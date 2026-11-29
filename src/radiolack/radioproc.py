@@ -20,9 +20,10 @@ Each message is a JSON header and binary data, framed by their lengths
 Radiolack's asks it to, its socket closes, as when Radiolack's process
 ends, however it ends, or it receives SIGTERM, having released its
 receiver as a radio does: the antenna power off and rtl_tcp stopped. A
-receiver that has not released CLOSE_S later, such as a SoapySDR module
-stuck in its C code, ends it all the same (``_Deadline``): the system then
-releases the receiver's device, and no orphan keeps it open. It ignores
+SoapySDR source gives up waiting for a module stuck in its C code within
+its own stop time; whatever still waits CLOSE_S after the process started
+to stop ends it all the same (``_Deadline``): the system then releases
+the receiver's device, and no orphan keeps it open. It ignores
 SIGINT, the terminal's Ctrl-C, which Radiolack's process handles. Its log
 records go to Radiolack's, with its radio's number.
 """

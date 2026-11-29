@@ -251,7 +251,9 @@ the history under the tag `v0.1.0`.
   never saved;
   a reading thread per session that alone calls the device, into a
   `NativeBuffer` that drops the oldest, and closes the stream and the
-  device whatever ends it; settings under driver and serial number, the
+  device whatever ends it, the source's close waiting `STOP_S` at most
+  for it, even stuck in a module's C code, so that the engine still
+  closes the other radios and saves; settings under driver and serial number, the
   engine restoring them once the device is found; overflows, drops and,
   beside a loss, late blocks logged at most once a minute; pull request 5: the samples
   kept, in the device's format, handed to an I/Q recording's tap through

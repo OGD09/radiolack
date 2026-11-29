@@ -10,6 +10,7 @@ import logging
 import os
 import signal
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -248,7 +249,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
     async def test_it_ends_with_radiolack_s_process_even_with_its_receiver_stuck(self):
         # A SoapySDR module stuck opening the device, as one stuck in its C
         # code: Radiolack's process ends, which closes the socket and
-        # nothing more, and the radio's process ends all the same.
+        # nothing more, and the radio's process ends all the same, its
+        # source giving up waiting for the device (test_soapy).
         self.enterContext(stand_in_soapysdr())
         self.assertEqual(sys.path[0], str(STAND_IN_SOAPYSDR))   # the radio's process imports the stand-in alone
         note = self.root / "opening"
@@ -263,7 +265,22 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             radio._channel.close()
             await asyncio.wait_for(process.wait(), CLOSE_S + WAIT_S)
             await until(lambda: len(self.engine.radios) == 1)      # it took its radio away
-        self.assertEqual(process.returncode, STUCK_EXIT)
+        self.assertEqual(process.returncode, 0)
+
+
+
+class DeadlineTest(unittest.TestCase):
+    def test_its_deadline_ends_it_whatever_waits(self):
+        # What no source bounds, such as an event loop that waits without
+        # end: the deadline ends the process, from a thread of its own.
+        ended = subprocess.run(
+            [sys.executable, "-c", "import time; from radiolack.radioproc import _Deadline; "
+             "_Deadline(7, 0.2).start(); time.sleep(60)"],
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(path for path in sys.path if path)},
+            capture_output=True, text=True, timeout=WAIT_S)
+        self.assertEqual(ended.returncode, STUCK_EXIT)
+        self.assertEqual(ended.stderr, "radiolack: radio 7's receiver did not release within 0.2 s: "
+                                       "its process ends\n")
 
 
 if __name__ == "__main__":

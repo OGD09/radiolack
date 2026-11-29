@@ -1556,12 +1556,16 @@ class SoapySource:
     async def wait_closed(self) -> None:
         """Return once ``close`` has taken effect: the stream and the
         device are closed and the reading thread has ended, or ``stop_s``
-        has passed for it, which the log then says."""
+        has passed for it, which the log then says: a thread stuck in a
+        module's C code, such as one opening the device, never keeps the
+        engine from closing the other radios and saving."""
+        deadline = time.monotonic() + self._stop_s
         if self._task is not None:
-            await asyncio.wait({self._task})
+            # The session's task ends with its thread.
+            await asyncio.wait({self._task}, timeout=self._stop_s)
         thread = self._thread
         if thread is not None and thread.is_alive():
-            await asyncio.to_thread(thread.join, self._stop_s)
+            await asyncio.to_thread(thread.join, max(0.0, deadline - time.monotonic()))
             if thread.is_alive():
                 log.warning("the SoapySDR %s device did not stop within %g s", self._args["driver"], self._stop_s)
         self._losses.check(flush=True)

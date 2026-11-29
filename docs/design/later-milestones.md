@@ -262,7 +262,9 @@ additions); pull requests 3 to 6 rely on these:
   up to 5 s. Nobody reading for 2 s ends it too, releasing the device. Its
   `finally`, whatever ends it, deactivates and closes the stream and
   releases the device; a close repeated, or coming during that stop, only
-  waits for it (`wait_closed`, up to 5 s, then a warning).
+  waits for it (`wait_closed`, up to 5 s, then a warning), a thread stuck
+  in a module's C code included: the engine then closes the other radios
+  and saves all the same (2026-11-29).
 - **Receive only.** The source names `SOAPY_SDR_RX` alone; the stand-in
   refuses any other direction and `writeStream`, and records the request,
   which fails the test even when the code caught the refusal; a test reads
