@@ -121,8 +121,11 @@ the history under the tag `v0.1.0`.
   share, sent again when they change, and sends back its states, frames,
   refusals, settings, kept scan, observations and log records; framed
   JSON headers with binary data, the frames dropped for a parent behind;
-  closed, it releases its receiver, killed after 10 s; one that ends
-  unasked takes its radio away),
+  closed, it releases its receiver, killed after 10 s; its socket closed,
+  as when Radiolack's process ends however it ends, it releases its
+  receiver too, ending itself 10 s later whatever a call stuck in a
+  module's C code waits for (`_Deadline`), so that no orphan keeps the
+  device open; one that ends unasked takes its radio away),
   `report` (problem reports: the latest warnings and errors of the
   `radiolack` logger, kept in memory from `cli`'s start, which still writes
   them on the error output; the report's facts, without the receiver's

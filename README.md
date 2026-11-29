@@ -232,7 +232,9 @@ adds and removes receivers and chooses the one an interface shows
 are common to them. Each receiver after the first runs in a process of its own, so that
 two receivers at 2.4 MS/s fit on a laptop's processor; the first
 stays as long as Radiolack runs. Should a receiver's process stop, the
-receiver goes away and Radiolack says so.
+receiver goes away and Radiolack says so. A receiver's process ends with
+Radiolack, however Radiolack ends: one whose receiver does not answer
+within 10 seconds ends all the same, which releases the receiver.
 
 Without a desktop window, stop Radiolack with Ctrl+C.
 

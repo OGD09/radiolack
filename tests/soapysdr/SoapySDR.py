@@ -10,7 +10,13 @@ the search's arguments match, made by ``Device(args)`` or ``Device.make``,
 and giving samples in its native format at its sample rate, paced by the
 wall clock, as a receiver does, with the overflows, silent losses,
 time-outs and stream errors the test scripts. A test may make a driver's
-search fail (``search_failures``) or wait (``search_gate``). A test that must not wait
+search fail (``search_failures``) or wait (``search_gate``), and a device's
+opening wait (``open_gate``), as a module stuck in its C code. A program
+that a test starts, such as a radio's process, declares the devices that
+``SOAPYSDR_STAND_IN_DEVICES`` lists when it imports the stand-in: a JSON
+list of ``add``'s keyword arguments, where ``"open_waits": true`` gives
+an ``open_gate`` that nothing opens, and ``open_note`` a file written once
+the opening waits, which the test reads. A test that must not wait
 replaces ``clock`` and ``sleep``, the module's wall clock and its wait,
 which ``reset`` puts back.
 
@@ -45,7 +51,9 @@ caught by the code under test still fails the test.
 
 from __future__ import annotations
 
+import json
 import math
+import os
 import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
@@ -187,6 +195,8 @@ class DeviceSpec:
     unplugged_reads: str = "error"          # what reads give once unplugged: "error" or "timeout"
     fail_stream: bool = False               # its stream cannot be set up
     stop_gate: threading.Event | None = None  # deactivateStream waits for it, as a slow stop
+    open_gate: threading.Event | None = None  # making it waits for it, as a module stuck opening it
+    open_note: str = ""                     # a file written once the opening waits, for a test in another process
 
     def listing(self) -> dict[str, str]:
         return {"driver": self.driver, "serial": self.serial, "label": self.label or f"{self.driver} {self.serial}"}
@@ -198,6 +208,9 @@ def reset() -> None:
     global clock, sleep, search_gate
     for device in opened:
         device.close()
+    for spec in devices:
+        if spec.open_gate is not None:
+            spec.open_gate.set()        # an opening still waiting ends
     devices.clear()
     searches.clear()
     opened.clear()
@@ -312,6 +325,11 @@ class Device:
         wanted = _kwargs(args)
         for spec in devices:
             if _matches(spec, wanted):
+                if spec.open_gate is not None:
+                    if spec.open_note:
+                        with open(spec.open_note, "w", encoding="utf-8") as note:
+                            note.write("waiting\n")
+                    spec.open_gate.wait()
                 if spec.fail_open:
                     raise RuntimeError("SoapySDR::Device::make() device not found")
                 device = object.__new__(Device)
@@ -759,6 +777,15 @@ def rtl_sdr(**changes: Any) -> DeviceSpec:
     return add("rtlsdr", **{**values, **changes})
 
 
+def _declare_from_environment() -> None:
+    """The devices that ``SOAPYSDR_STAND_IN_DEVICES`` lists, for a program
+    that a test starts (module docstring)."""
+    for settings in json.loads(os.environ.get("SOAPYSDR_STAND_IN_DEVICES", "[]")):
+        if settings.pop("open_waits", False):
+            settings["open_gate"] = threading.Event()
+        add(**settings)
+
+
 def samples(start: int, count: int) -> np.ndarray:
     """The samples a stand-in device gives from index ``start``, as
     complex64 at full scale 1: a test compares what it read with these.
@@ -782,3 +809,6 @@ def _fill(buffer: np.ndarray, sample_format: str, values: np.ndarray, native_sca
     if len(target) < 2 * count:
         raise ValueError(f"a buffer of {len(target)} components cannot take {count} samples")
     target[:2 * count] = native
+
+
+_declare_from_environment()

@@ -1516,9 +1516,14 @@ the bookmarks of 2 m while the owner listens to shortwave on the HackRF.
   A child whose socket closes, or that receives SIGTERM, as the service's
   stop sends it to every process, does the same; it ignores the
   terminal's Ctrl-C, which Radiolack handles. One that has not exited ten
-  seconds after it was asked to close is killed. A child that ends
-  unasked, after an error, takes its radio away, saying why, its
-  interfaces moving to the first.
+  seconds after it was asked to close is killed. Its socket closes when
+  Radiolack's process ends, however it ends, even before that kill: the
+  child then ends itself ten seconds after it starts to close, from a
+  thread of its own, whatever a module stuck in its C code waits for, so
+  that no orphan keeps a receiver's device open (seen on 2026-11-29 with
+  a SoapySDR module stuck opening a device). A child that ends unasked,
+  after an error, takes its radio away, saying why, its interfaces moving
+  to the first.
 
 ### Spike, first pull request
 

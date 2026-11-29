@@ -17,11 +17,14 @@ those it goes to.
 
 Each message is a JSON header and binary data, framed by their lengths
 (``Channel``). Nothing reaches the network. The radio's process ends once
-Radiolack's asks it to, its socket closes or it receives SIGTERM, having
-released its receiver as a radio does: the antenna power off and rtl_tcp
-stopped. It ignores SIGINT, the terminal's Ctrl-C, which Radiolack's
-process handles. Its log records go to Radiolack's, with its radio's
-number.
+Radiolack's asks it to, its socket closes, as when Radiolack's process
+ends, however it ends, or it receives SIGTERM, having released its
+receiver as a radio does: the antenna power off and rtl_tcp stopped. A
+receiver that has not released CLOSE_S later, such as a SoapySDR module
+stuck in its C code, ends it all the same (``_Deadline``): the system then
+releases the receiver's device, and no orphan keeps it open. It ignores
+SIGINT, the terminal's Ctrl-C, which Radiolack's process handles. Its log
+records go to Radiolack's, with its radio's number.
 """
 
 from __future__ import annotations
@@ -29,10 +32,12 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import signal
 import socket
 import struct
 import sys
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -50,6 +55,8 @@ MAX_HEADER = 16 * 1024 * 1024       # bytes: the largest state, a band plan's bo
 MAX_DATA = 16 * 1024 * 1024         # bytes: a frame or an audio block is far smaller
 BEHIND_BYTES = 4 * 1024 * 1024      # what waits to be written before data is left out
 RECORDING_CLOSE_S = 10.0            # as the engine's, for a recording to reach the disk
+CLOSE_S = 10.0                      # for the radio's process to release its receiver and end once it stops
+STUCK_EXIT = 3                      # its exit status when its receiver did not release in time
 # The radio's methods that Radiolack's process may call, with whether they
 # take the interface that asked, after their arguments.
 CALLS = {"configure": False, "configure_demod": True, "configure_scanner": False,
@@ -423,6 +430,28 @@ class ChildEngine:
         self.stopped.set()
 
 
+class _Deadline:
+    """Ends the radio's process CLOSE_S after it starts to stop, from a
+    thread of its own, whatever its event loop or its other threads wait
+    for: a call stuck in a module's C code never keeps it, nor its
+    receiver's device, alive (module docstring)."""
+
+    def __init__(self, radio_id: int, seconds: float = CLOSE_S) -> None:
+        self._radio_id = radio_id
+        self._seconds = seconds
+        self._timer = threading.Timer(seconds, self._end)
+        self._timer.daemon = True
+
+    def start(self) -> None:
+        self._timer.start()
+
+    def _end(self) -> None:
+        # Neither the event loop nor the logging: either may be what waits.
+        os.write(2, f"radiolack: radio {self._radio_id}'s receiver did not release within "
+                    f"{self._seconds:g} s: its process ends\n".encode())
+        os._exit(STUCK_EXIT)
+
+
 class _Forward(logging.Handler):
     """Sends the radio's process's log records to Radiolack's process."""
 
@@ -535,6 +564,7 @@ async def _run(fd: int) -> int:
         engine.failure = f"it could not follow Radiolack: {error}"
     for task in (listening, stopped, signalled):
         task.cancel()
+    _Deadline(radio.id).start()
     # Settings as they stand before the radio closes: a scan that runs gives those of its start.
     engine.settings_changed()
     radio.close()
