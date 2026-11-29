@@ -6,7 +6,8 @@ stand_in_soapysdr``), so that ``import SoapySDR`` finds it whether the real
 module is installed or not. It keeps the real module's names and values for
 what Radiolack uses (SoapySDR 0.8's Python binding), and its devices are the
 ones a test declares with ``add``: each found by ``Device.enumerate`` when
-the search's arguments match, made by ``Device(args)`` or ``Device.make``,
+the search's arguments match, made by ``Device(args)`` or ``Device.make`` from
+SoapySDRKwargs or a string, never a dict (which the real binding mishandles),
 and giving samples in its native format at its sample rate, paced by the
 wall clock, as a receiver does, with the overflows, silent losses,
 time-outs and stream errors the test scripts. A test may make a driver's
@@ -289,6 +290,10 @@ class _Stream:
         self.reads = 0
 
 
+class SoapySDRKwargs(dict):
+    """The binding's map of device arguments, which ``Device`` takes."""
+
+
 class Device:
     """A stand-in device, made from the first declared one that matches."""
 
@@ -309,6 +314,10 @@ class Device:
 
     @staticmethod
     def make(args: Mapping[str, str] | str | None = None) -> Device:
+        if isinstance(args, dict) and not isinstance(args, SoapySDRKwargs):
+            # The real binding, built with SWIG 4.3, takes a dict for a list
+            # of argument strings, its keys, and searches every driver.
+            raise TypeError("Device.make takes SoapySDRKwargs or a string, not a dict")
         wanted = _kwargs(args)
         for spec in devices:
             if _matches(spec, wanted):

@@ -1654,7 +1654,12 @@ class SoapySource:
         if stop.is_set():
             return None
         try:
-            device = soapy.Device(listing)
+            # As SoapySDRKwargs, never a dict: a binding built with SWIG 4.3
+            # (Debian 13's) takes a dict for a list of argument strings, its
+            # keys, and makes a device of each, searching every driver,
+            # SoapyRemote's network search included, then opening the first
+            # device found, another receiver perhaps.
+            device = soapy.Device(soapy.SoapySDRKwargs(listing))
         except Exception as error:
             return f"the device cannot be opened: {_text(error)}", False
         stream = None

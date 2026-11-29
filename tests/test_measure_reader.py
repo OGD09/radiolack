@@ -183,7 +183,7 @@ class ReaderTest(unittest.TestCase):
                 with self.subTest(format=name):
                     soapy.reset()
                     soapy.add("test", native=name, rates_hz=(RATE_HZ,))
-                    device = soapy.Device({"driver": "test"})
+                    device = soapy.Device(soapy.SoapySDRKwargs({"driver": "test"}))
                     stream = device.setupStream(soapy.SOAPY_SDR_RX, name, [0])
                     device.activateStream(stream)
                     kind = reader.FORMATS[name]
@@ -244,7 +244,7 @@ class StandInTest(unittest.TestCase):
             self.assertEqual(soapy.Device("driver=hackrf,serial=a1").getDriverKey(), "hackrf")
             soapy.add("lime", fail_open=True)
             with self.assertRaises(RuntimeError):
-                soapy.Device({"driver": "lime"})
+                soapy.Device(soapy.SoapySDRKwargs({"driver": "lime"}))
 
     def test_every_transmit_request_fails_the_test(self):
         for ask in (lambda soapy, device: device.setupStream(soapy.SOAPY_SDR_TX, "CS8", [0]),

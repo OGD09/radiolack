@@ -1256,7 +1256,7 @@ class IQRecordingTest(EngineCase):
 def opened_capabilities(soapy, driver: str) -> Capabilities:
     """What the stand-in's ``driver`` device offers, read as the source
     reads it."""
-    return read_capabilities(soapy, soapy.Device({"driver": driver}), {"driver": driver})
+    return read_capabilities(soapy, soapy.Device(soapy.SoapySDRKwargs({"driver": driver})), {"driver": driver})
 
 
 def plain(soapy, driver: str = "test", **settings):
