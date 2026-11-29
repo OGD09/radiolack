@@ -121,8 +121,11 @@ the history under the tag `v0.1.0`.
   share, sent again when they change, and sends back its states, frames,
   refusals, settings, kept scan, observations and log records; framed
   JSON headers with binary data, the frames dropped for a parent behind;
-  closed, it releases its receiver, killed after 10 s; one that ends
-  unasked takes its radio away),
+  closed, it releases its receiver, killed after 10 s; its socket closed,
+  as when Radiolack's process ends however it ends, it releases its
+  receiver too, ending itself 10 s later whatever a call stuck in a
+  module's C code waits for (`_Deadline`), so that no orphan keeps the
+  device open; one that ends unasked takes its radio away),
   `report` (problem reports: the latest warnings and errors of the
   `radiolack` logger, kept in memory from `cli`'s start, which still writes
   them on the error output; the report's facts, without the receiver's
@@ -248,7 +251,9 @@ the history under the tag `v0.1.0`.
   never saved;
   a reading thread per session that alone calls the device, into a
   `NativeBuffer` that drops the oldest, and closes the stream and the
-  device whatever ends it; settings under driver and serial number, the
+  device whatever ends it, the source's close waiting `STOP_S` at most
+  for it, even stuck in a module's C code, so that the engine still
+  closes the other radios and saves; settings under driver and serial number, the
   engine restoring them once the device is found; overflows, drops and,
   beside a loss, late blocks logged at most once a minute; pull request 5: the samples
   kept, in the device's format, handed to an I/Q recording's tap through

@@ -10,21 +10,25 @@ import logging
 import os
 import signal
 import socket
+import subprocess
+import sys
 import tempfile
 import time
+import json
 import unittest
 from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
 from radiolack.keptscans import KeptScans
-from radiolack.radioproc import FRAME, Channel
-from radiolack.radioproxy import RadioProcess
+from radiolack.radioproc import FRAME, STUCK_EXIT, Channel
+from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests.fakes import FAKE_RTL_TCP, FakeRtlTcpRuns, FakeSource
+from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
 
 WAIT_S = 20.0       # for a radio's process to start and answer, on a busy computer
 
@@ -241,6 +245,42 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(radio.id, radio.source.kind) for radio in self.engine.radios],
                          [(1, "synthetic"), (2, "rtl_sdr")])
         self.assertIsInstance(self.engine.radios[1], RadioProcess)
+
+    async def test_it_ends_with_radiolack_s_process_even_with_its_receiver_stuck(self):
+        # A SoapySDR module stuck opening the device, as one stuck in its C
+        # code: Radiolack's process ends, which closes the socket and
+        # nothing more, and the radio's process ends all the same, its
+        # source giving up waiting for the device (test_soapy).
+        self.enterContext(stand_in_soapysdr())
+        self.assertEqual(sys.path[0], str(STAND_IN_SOAPYSDR))   # the radio's process imports the stand-in alone
+        note = self.root / "opening"
+        self.enterContext(mock.patch.dict(os.environ, {"SOAPYSDR_STAND_IN_DEVICES": json.dumps(
+            [{"driver": "stuck", "open_waits": True, "open_note": str(note)}])}))
+        radio = self.engine.add_radio({"kind": "soapy", "args": "driver=stuck"})
+        self.assertIsInstance(radio, RadioProcess)
+        self.engine.configure_radios({"id": radio.id}, self.engine.subscribe())
+        await until(note.exists)
+        process = radio._process
+        with self.assertLogs("radiolack.radioproxy", "ERROR"):
+            radio._channel.close()
+            await asyncio.wait_for(process.wait(), CLOSE_S + WAIT_S)
+            await until(lambda: len(self.engine.radios) == 1)      # it took its radio away
+        self.assertEqual(process.returncode, 0)
+
+
+
+class DeadlineTest(unittest.TestCase):
+    def test_its_deadline_ends_it_whatever_waits(self):
+        # What no source bounds, such as an event loop that waits without
+        # end: the deadline ends the process, from a thread of its own.
+        ended = subprocess.run(
+            [sys.executable, "-c", "import time; from radiolack.radioproc import _Deadline; "
+             "_Deadline(7, 0.2).start(); time.sleep(60)"],
+            env={**os.environ, "PYTHONPATH": os.pathsep.join(path for path in sys.path if path)},
+            capture_output=True, text=True, timeout=WAIT_S)
+        self.assertEqual(ended.returncode, STUCK_EXIT)
+        self.assertEqual(ended.stderr, "radiolack: radio 7's receiver did not release within 0.2 s: "
+                                       "its process ends\n")
 
 
 if __name__ == "__main__":

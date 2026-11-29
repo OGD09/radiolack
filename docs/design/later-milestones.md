@@ -262,7 +262,9 @@ additions); pull requests 3 to 6 rely on these:
   up to 5 s. Nobody reading for 2 s ends it too, releasing the device. Its
   `finally`, whatever ends it, deactivates and closes the stream and
   releases the device; a close repeated, or coming during that stop, only
-  waits for it (`wait_closed`, up to 5 s, then a warning).
+  waits for it (`wait_closed`, up to 5 s, then a warning), a thread stuck
+  in a module's C code included: the engine then closes the other radios
+  and saves all the same (2026-11-29).
 - **Receive only.** The source names `SOAPY_SDR_RX` alone; the stand-in
   refuses any other direction and `writeStream`, and records the request,
   which fails the test even when the code caught the refusal; a test reads
@@ -1516,9 +1518,14 @@ the bookmarks of 2 m while the owner listens to shortwave on the HackRF.
   A child whose socket closes, or that receives SIGTERM, as the service's
   stop sends it to every process, does the same; it ignores the
   terminal's Ctrl-C, which Radiolack handles. One that has not exited ten
-  seconds after it was asked to close is killed. A child that ends
-  unasked, after an error, takes its radio away, saying why, its
-  interfaces moving to the first.
+  seconds after it was asked to close is killed. Its socket closes when
+  Radiolack's process ends, however it ends, even before that kill: the
+  child then ends itself ten seconds after it starts to close, from a
+  thread of its own, whatever a module stuck in its C code waits for, so
+  that no orphan keeps a receiver's device open (seen on 2026-11-29 with
+  a SoapySDR module stuck opening a device). A child that ends unasked,
+  after an error, takes its radio away, saying why, its interfaces moving
+  to the first.
 
 ### Spike, first pull request
 

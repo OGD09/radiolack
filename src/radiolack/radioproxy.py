@@ -22,7 +22,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from .radio import source_summary
-from .radioproc import CALLS, Channel
+from .radioproc import CALLS, CLOSE_S, Channel
 from .report import Report, check_page, receiver_line
 from .scanners import Signal
 from .soapysearch import Device, device as soapy_device
@@ -32,7 +32,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-CLOSE_S = 10.0      # for the radio's process to release its receiver and end, before it is killed
 KILLED_S = 5.0      # for a killed process to end
 
 

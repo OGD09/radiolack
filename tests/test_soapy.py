@@ -749,6 +749,28 @@ class EngineTest(EngineCase):
     it is on the air through a correction and the settings of each
     device."""
 
+    async def test_a_device_stuck_opening_lets_the_engine_close_and_save(self):
+        # A module stuck in its C code as it opens the device: the engine
+        # closes all the same, within the source's stop time, and saves.
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        gate, note = threading.Event(), directory / "opening"
+        self.addCleanup(gate.set)
+        self.device(open_gate=gate, open_note=str(note))
+        source = self.source(stop_s=0.5)
+        engine = self.engine(source, store=Store(directory / "config"), save_delay_s=60.0)
+        subscription = engine.subscribe()
+        await eventually(note.exists)
+        engine.radios[0].configure_demod({"frequency_hz": 145_123_000}, subscription, 1)     # saved at the end alone
+        engine.close()
+        with self.assertLogs("radiolack.soapy", "WARNING") as logs:
+            await asyncio.wait_for(engine.wait_closed(), 5)
+        self.assertIn("did not stop within 0.5 s", logs.output[-1])
+        saved = Store(directory / "config").load(SETTINGS_FILE)
+        self.assertEqual(saved["receivers"][source.settings_key]["demod"]["frequency_hz"], 145_123_000)
+        self.assertTrue(source._thread.is_alive())      # still in the module's code
+        gate.set()
+        await eventually(lambda: not source._thread.is_alive())
+
     async def test_spectrum_audio_and_a_carrier_through_a_correction(self):
         air_hz = 145_012_345.6
         for correction in ("corr", "none"):
