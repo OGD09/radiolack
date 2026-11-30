@@ -5,18 +5,18 @@ Origin: Radiolack
 Label: Radiolack
 Suite: stable
 Codename: stable
-Date: Mon, 30 Nov 2026 11:06:10 +0000
+Date: Mon, 30 Nov 2026 12:19:59 +0000
 Architectures: all
 Components: main
 Description: Radiolack, a receive-only SDR receiver
 Acquire-By-Hash: yes
 SHA256:
- 8c80c42084f4218dfe150f4bc3807af3cfed8d33f56e49044ef4f590e7121302 55408 main/binary-all/Packages
- 39166e7e95da15dfe09e6e3843403c763673ca272d112876eda1a0be173e9e0d 3666 main/binary-all/Packages.gz
+ 957af0a78a2a2d7e274ee48b750247a6d6d35525a3d0745870a7707334743b39 56858 main/binary-all/Packages
+ 218a58f618a876e39de3ca68deef9f32732272f6257955a221730db1be6aab90 3768 main/binary-all/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQQ05izIs+XgB9tgmhRRVMHHv22ekwUCaw1YsQAKCRBRVMHHv22e
-ky90AQCHfYLSmEljJygHhAGy6SbmMhJz8P+1cTr/c2pOeq9+8QEA+JAiB8XR41Ih
-OMTfKQL1sBs3YG9RFo0U9jJc6+fWrQM=
-=LZjY
+iHUEARYKAB0WIQQ05izIs+XgB9tgmhRRVMHHv22ekwUCaw1qAgAKCRBRVMHHv22e
+k8reAP42w+hAOZ3sn+F0JSoSlj04gFVZmLbTls0PIJaCLZHz3wD8CB9H1hbyaJAm
+RVG+YH5QzgCpYWqKTdd7pJnJEU0MGgs=
+=cF7u
 -----END PGP SIGNATURE-----
