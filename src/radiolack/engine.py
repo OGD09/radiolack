@@ -86,6 +86,7 @@ from .recordings import check_folder, chosen_folder, delete_recording, is_record
     list_recordings
 from .remote import REMOTE_FILE, RemoteAccess
 from .rtldevices import RtlDevice
+from .soapy import same_rtl_receiver
 from .soapysearch import DeviceSearch
 from .scanners import checked_frequency
 from .spectrum import SpectrumAnalyzer
@@ -724,7 +725,8 @@ class Engine:
         receiver that ``source`` would read."""
         for other in self.radios:
             if other is not radio and (other.source.settings_key == source.settings_key
-                                       or other.source.reopen == source.reopen):
+                                       or other.source.reopen == source.reopen
+                                       or same_rtl_receiver(other.source.reopen, source.reopen)):
                 raise ValueError(f"receiver {other.id} reads this device already")
 
     def bookmarks_state(self) -> dict[str, Any]:

@@ -11,9 +11,10 @@ from pathlib import Path
 from radiolack.engine import Engine
 from radiolack.rtldevices import KNOWN_DEVICES, MAX_DEVICES, RtlDevice, list_devices, reads_as_index
 from radiolack.rtltcp import RtlSdrSource
+from radiolack.soapy import rtl_serial, same_rtl_receiver
 from radiolack.sources import Sources
 from radiolack.store import SETTINGS_FILE, Store
-from tests.fakes import FAKE_RTL_TCP, plug_usb_device
+from tests.fakes import FAKE_RTL_TCP, plug_usb_device, stand_in_soapysdr
 from tests.test_engine import ready_messages
 
 NESDR = {"manufacturer": "Nooelec", "product": "NESDR SMArt v5", "serial": "59196661"}
@@ -99,6 +100,36 @@ class ListTest(unittest.TestCase):
         self.assertEqual(KNOWN_DEVICES[0x0BDA, 0x2838], "Generic RTL2832U OEM")
 
 
+class RtlSerialTest(unittest.TestCase):
+    def test_names_the_rtl_sdr_receiver_that_a_source_reads(self):
+        for reopen, serial in (({"kind": "rtl_sdr", "device": "RTLSDR1"}, "RTLSDR1"),
+                               ({"kind": "rtl_sdr", "device": "0"}, "0"),
+                               ({"kind": "rtl_sdr", "device": ""}, None),
+                               ({"kind": "rtl_sdr"}, None),
+                               ({"kind": "soapy", "args": "driver=rtlsdr,serial=RTLSDR1"}, "RTLSDR1"),
+                               ({"kind": "soapy", "args": " serial=RTLSDR1 , driver=rtlsdr "}, "RTLSDR1"),
+                               ({"kind": "soapy", "args": "driver=rtlsdr"}, None),
+                               ({"kind": "soapy", "args": "driver=rtlsdr,serial="}, None),
+                               ({"kind": "soapy", "args": "driver=hackrf,serial=RTLSDR1"}, None),
+                               ({"kind": "soapy", "args": "serial=RTLSDR1"}, None),
+                               ({"kind": "soapy", "args": 7}, None),
+                               ({"kind": "soapy"}, None),
+                               ({"kind": "rtl_tcp", "host": "127.0.0.1", "port": 1}, None),
+                               ({"kind": "synthetic"}, None)):
+            with self.subTest(reopen=reopen):
+                self.assertEqual(rtl_serial(reopen), serial)
+
+    def test_the_same_receiver_whichever_reads_it(self):
+        rtl = {"kind": "rtl_sdr", "device": "RTLSDR1"}
+        soapy = {"kind": "soapy", "args": "driver=rtlsdr,serial=RTLSDR1"}
+        self.assertTrue(same_rtl_receiver(rtl, soapy))
+        self.assertTrue(same_rtl_receiver(soapy, rtl))
+        self.assertFalse(same_rtl_receiver(rtl, {"kind": "rtl_sdr", "device": "59196661"}))
+        self.assertFalse(same_rtl_receiver({"kind": "soapy", "args": "driver=rtlsdr"},
+                                           {"kind": "soapy", "args": "driver=rtlsdr"}))
+        self.assertFalse(same_rtl_receiver({"kind": "synthetic"}, {"kind": "synthetic"}))
+
+
 class EngineListTest(unittest.IsolatedAsyncioTestCase):
     """The engine's list, with Sources reading a fake tree and a fake rtl_tcp program."""
 
@@ -176,6 +207,21 @@ class EngineListTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "reads this device already"):
             engine.radios[0].configure_rtl_devices({"choose": "59196661"}, subscription)
         self.assertEqual(engine.radios[0].source.kind, "synthetic")
+
+    async def test_a_receiver_read_through_soapysdr_names_its_radio(self):
+        soapy = self.enterContext(stand_in_soapysdr())
+        soapy.add("rtlsdr", serial="RTLSDR1", label="Generic RTL2832U OEM :: RTLSDR1", formats=("CS8",))
+        plug_usb_device(self.root / "usb", "1-1", **BLOG, drivers=("usbfs",))
+        plug_usb_device(self.root / "usb", "1-2", **NESDR)
+        engine = self.engine(source={"kind": "soapy", "args": "driver=rtlsdr,serial=RTLSDR1"})
+        subscription = engine.subscribe()
+        # Read by this radio, yet not rtl_tcp's: listed as read by it, and nothing more.
+        self.assertEqual([(device["device"], device["in_use"], device["radio"])
+                          for device in self.listed(engine, subscription)["devices"]],
+                         [("RTLSDR1", False, 1), ("59196661", False, None)])
+        with self.assertRaisesRegex(ValueError, "receiver 1 reads this device already"):
+            engine.add_radio({"kind": "rtl_sdr", "device": "RTLSDR1"})
+        self.assertEqual(len(engine.radios), 1)
 
     async def test_refuses_a_receiver_not_plugged_in_or_that_rtl_tcp_cannot_tell(self):
         plug_usb_device(self.root / "usb", "1-1", **BLOG)

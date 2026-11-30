@@ -419,6 +419,33 @@ def args_text(pairs: Mapping[str, str]) -> str:
     return ",".join(f"{key}={value}" for key, value in ordered.items())
 
 
+def rtl_serial(reopen: Mapping[str, Any]) -> str | None:
+    """The RTL-SDR receiver that a source's ``reopen`` record reads, as
+    the RTL-SDR list names it: an RTL-SDR source's device, a serial number
+    or an index, or the serial number in a SoapySDR source's arguments
+    with the ``rtlsdr`` driver; None for any other source, and for
+    arguments that name no serial number."""
+    kind = reopen.get("kind")
+    if kind == "rtl_sdr":
+        device = reopen.get("device")
+        return device if isinstance(device, str) and device else None
+    if kind == "soapy":
+        try:
+            pairs = parse_args(reopen.get("args"))     # type: ignore[arg-type]: checked there
+        except ValueError:
+            return None
+        if pairs["driver"] == "rtlsdr" and pairs.get("serial"):
+            return pairs["serial"]
+    return None
+
+
+def same_rtl_receiver(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
+    """Whether two sources' ``reopen`` records name the same RTL-SDR
+    receiver, whether rtl_tcp or SoapySDR's rtlsdr module reads it."""
+    serial = rtl_serial(first)
+    return serial is not None and serial == rtl_serial(second)
+
+
 # ------------------------------------------------------------- the device
 
 

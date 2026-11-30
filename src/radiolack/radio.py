@@ -130,7 +130,7 @@ from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
 from .recordings import WAV_HEADER, AudioRecording, IQRecording, Recording, meta_name
 from .report import Report, check_page, receiver_line
 from .rtldevices import RtlDevice, reads_as_index
-from .soapy import SoapySource
+from .soapy import SoapySource, rtl_serial
 from .soapysearch import Device, device as soapy_device
 from .scanners import (DC_GAP_HZ, DEFAULT_LISTEN_S, DEFAULT_RESUME_S, DEFAULT_SWEEP_HZ, DEFAULT_THRESHOLD_DB,
                        DEFAULT_WINDOW_S, DETECTION_BLOCKS, MAX_IGNORED, SCAN_NAMES, SCANS, USABLE_FRACTION, Channel,
@@ -753,19 +753,22 @@ class Radio:
         """The RTL-SDR receivers message (docs/design/protocol.md), read
         from sysfs now: the receivers plugged in, none opened, and the one
         that the source in use reads, listed even when not found; each
-        with the radio that reads it, this one or another."""
+        with the radio that reads it, this one or another, through rtl_tcp
+        or through SoapySDR's rtlsdr module. ``in_use`` stays rtl_tcp's:
+        a receiver that this radio reads through SoapySDR is listed as
+        read by it, which the interface cannot choose."""
         listing = self._engine.rtl_listing
         if listing is None:
             raise RuntimeError("this engine lists no RTL-SDR receivers")
         listed = listing()
 
         def reads(radio: Radio, device: RtlDevice) -> bool:
-            in_use = radio.source.reopen.get("device") if radio.source.kind == "rtl_sdr" else None
-            if not isinstance(in_use, str):
+            in_use = rtl_serial(radio.source.reopen)
+            if in_use is None:
                 return False
             # Opened by its index, the first, and alone plugged in: that one.
-            alone = (listed is not None and len(listed) == 1 and bool(listed[0].serial)
-                     and in_use.isdigit() and int(in_use) == 0)
+            alone = (radio.source.kind == "rtl_sdr" and listed is not None and len(listed) == 1
+                     and bool(listed[0].serial) and in_use.isdigit() and int(in_use) == 0)
             return alone or device.serial == in_use
 
         devices = []
@@ -774,7 +777,8 @@ class Radio:
             devices.append({"device": device.serial or None, "name": device.name,
                             "manufacturer": device.manufacturer, "drivers": list(device.drivers),
                             "shared": device.shared, "reads_as_index": device.reads_as_index,
-                            "in_use": reader is self, "radio": None if reader is None else reader.id,
+                            "in_use": reader is self and self.source.kind == "rtl_sdr",
+                            "radio": None if reader is None else reader.id,
                             "found": True})
         in_use = self.source.reopen.get("device") if self.source.kind == "rtl_sdr" else None
         if isinstance(in_use, str) and not any(device["in_use"] for device in devices):
