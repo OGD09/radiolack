@@ -219,7 +219,7 @@ table.peaks tr.apart td { color: var(--muted); }
 #menu-button.recording .badge, #menu-button.scanning .badge { display: block; }
 #menu-button.scanning:not(.recording) .badge { background: var(--ok); }
 
-#marks { position: absolute; left: 0; right: 0; top: calc(70px + var(--antenna-room)); height: 0; z-index: 3; }
+#marks { position: absolute; left: 0; right: 0; top: calc(70px + var(--antenna-room) + env(safe-area-inset-top)); height: 0; z-index: 3; }
 .mark {
   position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; cursor: pointer;
   font: 11px/1.5 system-ui, sans-serif; color: var(--text); background: rgba(14, 17, 22, 0.78);
@@ -534,7 +534,7 @@ table.peaks tr.listening .seen { color: var(--accent); }
   #freq { font-size: 20px; }
   #meta { font-size: 11px; }
   #smeter { margin-top: 2px; }
-  #marks { top: calc(62px + var(--antenna-room)); }
+  #marks { top: calc(62px + var(--antenna-room) + env(safe-area-inset-top)); }
   #menu { top: calc(66px + var(--antenna-room) + env(safe-area-inset-top)); }
 }
 

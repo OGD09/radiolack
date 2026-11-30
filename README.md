@@ -1812,7 +1812,10 @@ the letter R rather than Radiolack's icon: the part of iOS that makes the
 Home Screen icon refuses Radiolack's certificate, which Safari trusts, so
 it never gets the icon. Opened from the Home Screen as a web app,
 Radiolack runs apart from Safari: it asks for the code once more, then
-stays paired too.
+stays paired too. It fills the screen, under the status bar as in Safari:
+a Home Screen icon added with Radiolack 0.29.3 or older kept a status bar
+of its own, below which iOS 26 placed every touch about a button's height
+lower than the buttons drawn. Remove such an icon and add it again.
 
 The local authority vouches only for private addresses and for names ending
 in `.local`, `.home.arpa` or `.internal`: name constraints, in the
