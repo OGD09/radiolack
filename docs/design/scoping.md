@@ -345,6 +345,15 @@ Done when, from the owner's iPhone on the home Wi-Fi, the owner can tune and
 listen with less than half a second of delay, and no device connects without
 the code.
 
+Accepted on 2026-11-15. Installed from the Debian package, Radiolack turned
+remote access on from Settings; the owner's iPhone paired with the code,
+stayed paired when Safari opened again, and was refused, with no
+interface, after a wrong code in a private tab. On the home Wi-Fi, the
+iPhone and the computer played the same voice with no delay the owner could
+hear, a tap on the iPhone tuned the computer's window within half a second,
+and each kept its own palette. Through the VPN, a slight delay between the
+two is expected.
+
 ### v2: scanners
 
 Designed with the owner on 2026-11-12 (see Decisions).
@@ -366,6 +375,20 @@ the same signals, a memory scan started from the iPhone stops on an active
 bookmark and goes on with the iPhone locked, a sweep lists the channels
 active across a band and brings the receiver back, the History tab keeps
 what was detected across a restart, and every test passes in CI.
+
+Accepted on 2026-11-30, with Radiolack 0.29.4 and every test passing in
+CI. A memory scan started from the iPhone stopped on an active bookmark,
+resumed after the transmission, visited a bookmark outside the span and
+went on for five minutes with the iPhone locked; the History kept its lines
+and counts across a restart (2026-11-19, with 0.16.1). The sweep, a range
+scan since 0.19.0, stepped an RTL-SDR read through SoapySDR across 118 to
+137 MHz for three passes, listed the active channels in Signals and the
+History, and brought the centre frequency and the VFO back. The computer
+and the iPhone showed the same signals, sorted by frequency since 0.17.0,
+and an Ignore or a Restore on the iPhone reached the computer. The first
+checks, on 2026-11-19, had found the list hard to follow while its rows
+moved, and the sweep listening to no signal: the signals scan and the list
+sorted by frequency answered them.
 
 ### v3: next to the receiver
 
