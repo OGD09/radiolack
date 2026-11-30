@@ -47,6 +47,7 @@ from .bandplan import load_plan
 from .bookmarks import Bookmark
 from .keptscans import KeptScans
 from .scanners import Signal
+from .soapy import same_rtl_receiver
 from .soapysearch import Device, DeviceSearch
 
 log = logging.getLogger(__name__)
@@ -400,7 +401,8 @@ class ChildEngine:
 
     def check_free(self, source: Any, radio: Any = None) -> None:
         for other in self._others:
-            if other.source.settings_key == source.settings_key or other.source.reopen == source.reopen:
+            if (other.source.settings_key == source.settings_key or other.source.reopen == source.reopen
+                    or same_rtl_receiver(other.source.reopen, source.reopen)):
                 raise ValueError(f"receiver {other.id} reads this device already")
 
     def check_no_search(self) -> None:

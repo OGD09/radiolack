@@ -398,7 +398,9 @@ The receivers plugged in:
   plugged in, it starts from the settings kept for the first receiver,
   `--rtl-sdr` without a device, which were its own.
 - A device that another of Radiolack's receivers reads shows "read by
-  receiver N" ([Several receivers](#several-receivers)). A receiver that
+  receiver N" ([Several receivers](#several-receivers)), and so does one
+  that a receiver reads through SoapySDR (`driver=rtlsdr`), the receiver
+  shown included. A receiver that
   another program holds stays listed, with "in use by
   another program" (Gqrx or an rtl_tcp, for instance), or "held by the DVB
   driver" when Linux took it as a TV tuner (the rtl-sdr package's
