@@ -20,6 +20,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+from radiolack import radioproc
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
 from radiolack.keptscans import KeptScans
@@ -281,6 +282,21 @@ class DeadlineTest(unittest.TestCase):
         self.assertEqual(ended.returncode, STUCK_EXIT)
         self.assertEqual(ended.stderr, "radiolack: radio 7's receiver did not release within 0.2 s: "
                                        "its process ends\n")
+
+
+class MainTest(unittest.TestCase):
+    """The radio's process as it starts, without running a radio: the
+    stand-ins leave this process's signals and its event loop alone."""
+
+    def test_it_has_the_allocator_keep_the_memory_freed_before_the_radio_runs(self):
+        order: list[str] = []
+        radio = mock.Mock(side_effect=lambda fd: order.append(f"radio {fd}"))      # in place of the coroutine
+        with mock.patch.object(radioproc.signal, "signal"), \
+                mock.patch.object(radioproc, "keep_freed_memory", side_effect=lambda: order.append("allocator")), \
+                mock.patch.object(radioproc, "_run", new=radio), \
+                mock.patch.object(radioproc.asyncio, "run", return_value=0):
+            self.assertEqual(radioproc.main(["7"]), 0)
+        self.assertEqual(order, ["allocator", "radio 7"])
 
 
 if __name__ == "__main__":

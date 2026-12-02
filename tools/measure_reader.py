@@ -61,6 +61,10 @@ samples come later lost nothing, and at a low rate a device that hands
 over its transfers less often than the read's wait times out without
 losing anything.
 
+Like Radiolack's own processes, the tool has the allocator keep the memory
+its blocks free (radiolack/allocator.py), so that they cost here what they
+cost there.
+
 It needs the SoapySDR Python module (Debian's python3-soapysdr) and the
 device's SoapySDR module, and runs from a checkout of the repository; the
 Debian package does not install it.
@@ -85,7 +89,8 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from measure_rates import Pipeline, block_size, load, processor  # noqa: E402
-from radiolack.rtltcp import BUFFER_S  # noqa: E402  (measure_rates puts src on the path)
+from radiolack.allocator import keep_freed_memory  # noqa: E402  (measure_rates puts src on the path)
+from radiolack.rtltcp import BUFFER_S  # noqa: E402
 from radiolack.soapy import FORMATS, NativeBuffer, native_format, to_complex  # noqa: E402
 
 RATE_HZ = 2_400_000.0
@@ -471,6 +476,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextIO = sys.stderr) -> int:
     options = build_parser().parse_args(argv)
+    keep_freed_memory()     # as Radiolack's processes do
     try:
         soapy = importlib.import_module("SoapySDR")     # only now: the tests give a stand-in
     except ImportError as error:

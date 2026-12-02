@@ -45,6 +45,10 @@ finds none and copies nothing. The VFO is in AM with its 8 kHz filter, or
 in SAM with the same filter for synchronous AM, the audio on and detection
 on, as an interface listening would have them.
 
+Like Radiolack's own processes, the tool has the allocator keep the memory
+its blocks free (radiolack/allocator.py), so that they cost here what they
+cost there.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -68,6 +72,7 @@ import numpy as np
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY / "src"))
+from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, WFM_DEEMPHASIS_S,  # noqa: E402
                             DemodSettings, Demodulator, audio_taps)
 from radiolack.radio import FRAME_RATE, _process_block  # noqa: E402
@@ -380,6 +385,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextIO = sys.stderr) -> int:
     options = build_parser().parse_args(argv)
+    keep_freed_memory()     # as Radiolack's processes do
     started = datetime.now(timezone.utc)
     first_load = load()
     scene = Scene(options.seed, impulses=options.impulses)

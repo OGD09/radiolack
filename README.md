@@ -239,6 +239,16 @@ SoapySDR receiver that does not answer, the first included, holds
 Radiolack's stop 5 seconds at most: the other receivers still close and
 the settings are still saved.
 
+Radiolack keeps the memory that its processing frees instead of handing
+it back to the system and asking for it again at every block of samples,
+thirty times a second, which took nearly a third of its processor time:
+it holds a few megabytes more per receiver at 2.4 MS/s for it, and 25 to
+30 MB at 8 MS/s. As it starts, in its own process and in each receiver's,
+it sets glibc's allocator for that, unless the environment already sets
+it (`MALLOC_TRIM_THRESHOLD_`, `MALLOC_MMAP_THRESHOLD_`, `MALLOC_TOP_PAD_`
+or `MALLOC_MMAP_MAX_`, or the same in `GLIBC_TUNABLES`), whose settings
+then stand.
+
 Without a desktop window, stop Radiolack with Ctrl+C.
 
 Radiolack listens on 127.0.0.1 only, unless Settings or `--remote` turns
@@ -2522,6 +2532,8 @@ untouched (see [data/README.md](data/README.md)).
 ```text
 src/radiolack/
   cli.py        command line
+  allocator.py  glibc's allocator, set to keep the memory that the
+                processing frees at every block
   server.py     local web server (aiohttp): interface files, the stream and
                 the recordings' downloads, and remote access's HTTPS
                 listener

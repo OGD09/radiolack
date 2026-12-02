@@ -21,6 +21,15 @@ the history under the tag `v0.1.0`.
 - `src/radiolack/`: `cli` (entry point: `--ui`, `--port`, `--remote`,
   `--scan`, `--bias-tee`, `--rtl-sdr`, `--rtl-tcp`, `--soapy`, the last
   three together and repeated, a radio each, four at most, one rtl_tcp),
+  `allocator` (glibc's allocator, set as Radiolack's process and each
+  radio's start so that it keeps the memory that the blocks' arrays free,
+  which it otherwise hands back to the system and takes again at every
+  block, about 900 page faults a block at 2.4 MS/s: its mapping and trim
+  thresholds through `mallopt`, both or neither, as either alone makes
+  more page faults than neither, above what a block needs at 8 MS/s, and
+  never where the environment sets glibc's allocator itself; the
+  measuring tools set it as Radiolack does; `tests/test_allocator.py`
+  counts the page faults of a program of its own),
   `server` (aiohttp on 127.0.0.1,
   own event loop in a background thread; interface files, read once at
   start, the `/stream` WebSocket and the recordings' downloads

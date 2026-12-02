@@ -174,8 +174,8 @@ DRIVER_PLLS = ("unknown", "truncating", "rounding")
 # where it is tuned.
 _SETTINGS = ("hf_input", "converter_lo_hz", "converter", "sample_rate_hz", "centre_hz", "gain_db", "ppm",
              "driver_pll", "tuner_grid", "rtl_agc", "bias_tee")
-# Full-scale value of each unsigned 8-bit sample.
-_LEVELS = (np.arange(256, dtype=np.float32) - np.float32(127.5)) / np.float32(127.5)
+# The middle of an unsigned 8-bit sample's range, which is also how far full scale lies from it.
+_MIDDLE = np.float32(127.5)
 
 log = logging.getLogger(__name__)
 
@@ -514,10 +514,7 @@ class RtlTcpSource:
         self.sample_rate_hz = settings.sample_rate_hz
         self.exact_centre_hz = tuning.centre_hz
         self.rate_scale = tuning.scale
-        pairs = _LEVELS[np.frombuffer(data, np.uint8)].reshape(-1, 2)
-        if _conversion(settings).inverted:
-            pairs = np.ascontiguousarray(pairs[:, ::-1])     # Q, I: the band as it is on the air
-        return pairs.ravel().view(np.complex64)
+        return _to_samples(data, _conversion(settings).inverted)
 
     def describe(self) -> dict[str, Any]:
         """The receiver's settings and the connection state, as JSON values."""
@@ -1402,6 +1399,21 @@ def _direct_input(settings: Settings, tuner: Tuner | None) -> int:
     if tuner is None or _tuned_hz(settings) >= tuner.range_hz[0]:
         return 0
     return _DIRECT_INPUTS.get(settings.hf_input, 0)
+
+
+def _to_samples(data: bytes | bytearray, swapped: bool) -> np.ndarray:
+    """The samples of whole I/Q pairs of unsigned bytes, as rtl_tcp sends
+    them: each byte from -1 to 1 around 127.5, in single precision. With
+    ``swapped``, each pair is read Q then I: the band as it is on the air
+    behind a converter that mirrors it. The values are computed, which
+    NumPy does over twice as fast as it looks them up in a table of the 256
+    of them; they are the same."""
+    levels = np.frombuffer(data, np.uint8).astype(np.float32)
+    levels -= _MIDDLE
+    levels /= _MIDDLE
+    if swapped:
+        levels = np.ascontiguousarray(levels.reshape(-1, 2)[:, ::-1]).reshape(-1)
+    return levels.view(np.complex64)
 
 
 def _nearest(gains_db: tuple[float, ...], gain_db: float) -> float:

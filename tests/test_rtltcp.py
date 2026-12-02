@@ -13,7 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
-from radiolack.rtltcp import RtlSdrSource, RtlTcpSource, parse_address, tuner_for
+from radiolack.rtltcp import RtlSdrSource, RtlTcpSource, _to_samples, parse_address, tuner_for
 from radiolack import r82xx
 from tests.fakes import FAKE_RTL_TCP, LOOPBACK, FakeRtlTcp, FakeRtlTcpRuns, fake_codes, free_port, sample_codes
 
@@ -1175,6 +1175,33 @@ class AddressParsingTest(unittest.TestCase):
         for text, reason in reasons.items():
             with self.subTest(text=text[:20]), self.assertRaisesRegex(ValueError, reason):
                 parse_address(text)
+
+
+class SamplesTest(unittest.TestCase):
+    """rtl_tcp's bytes as samples, without a server."""
+
+    # Each byte's level, as single precision gives it: -1 for 0, 1 for 255.
+    LEVELS = (np.arange(256, dtype=np.float32) - np.float32(127.5)) / np.float32(127.5)
+
+    def test_every_byte_gives_its_level_exactly(self):
+        for data in (bytes(range(256)), bytearray(range(256))):
+            with self.subTest(kind=type(data).__name__):
+                samples = _to_samples(data, False)
+                self.assertEqual(samples.dtype, np.complex64)
+                np.testing.assert_array_equal(samples.real, self.LEVELS[0::2])      # I first
+                np.testing.assert_array_equal(samples.imag, self.LEVELS[1::2])
+        self.assertEqual((self.LEVELS[0], self.LEVELS[255]), (-1.0, 1.0))
+
+    def test_swapped_each_pair_is_read_q_then_i(self):
+        samples = _to_samples(bytes(range(256)), True)
+        self.assertEqual(samples.dtype, np.complex64)
+        np.testing.assert_array_equal(samples.real, self.LEVELS[1::2])
+        np.testing.assert_array_equal(samples.imag, self.LEVELS[0::2])
+
+    def test_the_bytes_given_stay_as_they_are(self):
+        data = bytearray(range(256))
+        _to_samples(data, True)[:] = 0      # the samples are the caller's own
+        self.assertEqual(data, bytearray(range(256)))
 
 
 class ConnectionTest(SourceTest):
