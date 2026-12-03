@@ -55,6 +55,10 @@ above the centre frequency, the VFO on it, its 1 kHz tone at 2.5 kHz of
 deviation, and three steady carriers within 1.2 MHz of the centre, for
 detection: the same scene at every rate.
 
+Like Radiolack's own processes, the tool has the allocator keep the memory
+its blocks free (radiolack/allocator.py), so that they cost here what they
+cost there.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -78,6 +82,7 @@ import numpy as np
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY / "src"))
+from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import MODE_BANDWIDTHS_HZ, DemodSettings, Demodulator  # noqa: E402
 from radiolack.radio import FRAME_RATE, _process_block  # noqa: E402
 from radiolack.rtltcp import BUFFER_S, SAMPLE_RATES_HZ  # noqa: E402
@@ -484,6 +489,7 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
          clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep) -> int:
     """Run the measures; ``clock`` and ``sleep`` pace the paced one."""
     options = build_parser().parse_args(argv)
+    keep_freed_memory()     # as Radiolack's processes do
     started = datetime.now(timezone.utc)
     first_load = load()
     runs: list[Run] = []

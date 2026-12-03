@@ -11,7 +11,7 @@ import threading
 import webbrowser
 from collections.abc import Iterator
 
-from . import __version__, report, window
+from . import __version__, allocator, report, window
 from .recordings import default_folder
 from .remote import DEFAULT_PORT, MIN_PORT, private_addresses
 from .rtltcp import DEFAULT_ADDRESS, RTL_TCP_PROGRAM, RtlSdrSource, RtlTcpSource, parse_address
@@ -158,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     radios = args.radios or []
     _checked_radios(parser, radios)
+    allocator.keep_freed_memory()   # for the engine's blocks, which would otherwise ask the system for it again
     report.keep_recent_messages()   # for the reports that the interface offers to share
     kinds = {kind for kind, _ in radios}
     if "rtl_sdr" in kinds and shutil.which(RTL_TCP_PROGRAM) is None:

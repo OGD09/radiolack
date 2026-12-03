@@ -187,6 +187,12 @@ class ProblemReportTest(unittest.TestCase):
             self.assertEqual(run_main("--ui", "none", "--remote", str(ephemeral_port()))[0], 1)
         keep.assert_called_once_with()
 
+    def test_has_the_allocator_keep_the_memory_freed_from_the_start(self):
+        with own_settings(), mock.patch.object(cli, "private_addresses", list), \
+                mock.patch.object(cli.allocator, "keep_freed_memory") as keep:
+            self.assertEqual(run_main("--ui", "none", "--remote", str(ephemeral_port()))[0], 1)
+        keep.assert_called_once_with()
+
 
 class RemoteOptionTest(unittest.TestCase):
     """--remote, with 127.0.0.1 in place of this computer's local network

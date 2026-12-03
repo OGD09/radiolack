@@ -43,6 +43,8 @@ deviation, and three steady carriers within 1.2 MHz of the centre, for
 detection, as in measure_rates.py; every frequency a whole number of hertz,
 so that the scene repeats without a seam. Detection is on, as the engine
 starts. No store, so nothing is saved; temporary XDG folders all the same.
+Like Radiolack's own process, the tool's Radiolack process has the
+allocator keep the memory its blocks free (radiolack/allocator.py).
 
 Linux only (/proc). It needs no receiver and reaches no network: every
 socket is on 127.0.0.1, on ports the system chooses. It runs from a
@@ -329,11 +331,13 @@ async def serve(receiver_ports: Sequence[int], out: TextIO) -> None:
     JSON line, then runs until SIGTERM or its input closes."""
     from aiohttp import web
 
+    from radiolack.allocator import keep_freed_memory
     from radiolack.engine import Engine
     from radiolack.remote import RemoteAccess
     from radiolack.rtltcp import RtlTcpSource
     from radiolack.server import InterfaceFiles, RemoteListener, WEB_DIR, create_app
 
+    keep_freed_memory()     # as Radiolack's process does when it starts
     loop = asyncio.get_running_loop()
     stop = asyncio.Event()
     loop.add_signal_handler(signal.SIGTERM, stop.set)

@@ -25,7 +25,9 @@ its own stop time; whatever still waits CLOSE_S after the process started
 to stop ends it all the same (``_Deadline``): the system then releases
 the receiver's device, and no orphan keeps it open. It ignores
 SIGINT, the terminal's Ctrl-C, which Radiolack's process handles. Its log
-records go to Radiolack's, with its radio's number.
+records go to Radiolack's, with its radio's number. Like Radiolack's
+process, it has the allocator keep the memory its blocks free
+(allocator.py).
 """
 
 from __future__ import annotations
@@ -43,6 +45,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .allocator import keep_freed_memory
 from .bandplan import load_plan
 from .bookmarks import Bookmark
 from .keptscans import KeptScans
@@ -614,6 +617,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("usage: python3 -m radiolack.radioproc FD (Radiolack starts it)", file=sys.stderr)
         return 2
     signal.signal(signal.SIGINT, signal.SIG_IGN)    # Radiolack's process handles the terminal's Ctrl-C
+    keep_freed_memory()     # for the radio's blocks, as Radiolack's process does for its own (allocator.py)
     return asyncio.run(_run(int(argv[0])))
 
 
