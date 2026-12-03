@@ -2,9 +2,11 @@
 filter, with its frequency shift and rate change."""
 
 import unittest
+from unittest import mock
 
 import numpy as np
 
+from radiolack import dsp
 from radiolack.dsp import FftFilter, kaiser_length, lowpass, rate_ratio, shaped, smooth_numbers
 
 RNG = np.random.default_rng(7)
@@ -83,6 +85,47 @@ class FftFilterTest(unittest.TestCase):
                 output = in_chunks(FftFilter(taps, 1.0), samples, cuts)
                 self.assertEqual(len(output), len(samples))
                 np.testing.assert_allclose(output, expected, atol=1e-4 * np.abs(expected).max())
+
+    def test_continues_across_calls_of_every_size(self):
+        # Calls of no sample, a few, or that end within a segment, at its
+        # edges or beyond: segments that start among the remembered samples
+        # and go on into the new ones, short segments among them or after
+        # them, whether NumPy transforms in place (NumPy 2) or not (NumPy 1),
+        # and whatever the segments' array, not cleared, starts with: NaN
+        # here, which the FFT would spread to every bin.
+        def uncleared(shape, dtype):
+            return np.full(shape, np.nan, dtype)
+
+        for taps, down, tolerance in ((RNG.standard_normal(301), 1, 1e-6), (lowpass(0.08, 0.04, 1.0), 4, 1e-3)):
+            probe = FftFilter(taps, 1.0, down=down)
+            n, hop = probe._size, probe._size - probe._overlap
+            sizes = [0, 1, down - 1, down, down + 1, hop - 1, hop, hop + 1, n - 1, n, n + 1, 2 * n + 3]
+            chunks = [int(size) for _ in range(3) for size in RNG.permutation(sizes)]
+            samples = complex_noise(sum(chunks))
+            expected = np.convolve(samples.astype(np.complex128), taps)[:len(samples)][::down]
+            for in_place in sorted({False, dsp._FFT_IN_PLACE}):
+                with (self.subTest(down=down, in_place=in_place), mock.patch.object(dsp, "_FFT_IN_PLACE", in_place),
+                      mock.patch.object(np, "empty", uncleared)):
+                    filter_ = FftFilter(taps, 1.0, down=down)
+                    parts = [filter_.process(chunk) for chunk in np.split(samples, np.cumsum(chunks)[:-1])]
+                    self.assertEqual({part.dtype for part in parts}, {np.dtype(np.complex64)})
+                    output = np.concatenate(parts)
+                    self.assertEqual(len(output), len(samples) // down)
+                    np.testing.assert_allclose(output, expected[:len(output)], rtol=0,
+                                               atol=tolerance * np.abs(expected).max())
+
+    def test_keeps_no_view_of_the_samples_it_is_given(self):
+        # A source may fill the same array again with its next block.
+        taps = RNG.standard_normal(301)
+        samples = complex_noise(6_000)
+        expected = np.convolve(samples.astype(np.complex128), taps)[:len(samples)]
+        filter_ = FftFilter(taps, 1.0)
+        block = np.empty(2_000, np.complex64)
+        output = []
+        for start in range(0, len(samples), len(block)):
+            block[:] = samples[start:start + len(block)]
+            output.append(filter_.process(block))
+        np.testing.assert_allclose(np.concatenate(output), expected, rtol=0, atol=1e-6 * np.abs(expected).max())
 
     def test_lowers_the_rate_like_keeping_every_nth_sample(self):
         taps = lowpass(0.08, 0.04, 1.0)

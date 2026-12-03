@@ -175,9 +175,11 @@ the history under the tag `v0.1.0`.
   limits, names and checks of the saved file, a scan that ran read back as
   interrupted, one running on each radio at most),
   `preferences` (the interfaces' preferences and their checks), `spectrum`
-  (display FFT with NumPy, noise estimate around the VFO, or beyond a WFM
-  channel), `dsp` (FIR design and overlap-save FFT filters that shift and
-  resample, a few samples among zeros filtered alone, the Hann window),
+  (display FFT with NumPy, in double precision, noise estimate around the
+  VFO, or beyond a WFM channel), `dsp` (FIR design and overlap-save FFT
+  filters that shift and resample, their segments gathered from the
+  samples straight into double precision, which NumPy 2 transforms faster
+  than single, a few samples among zeros filtered alone, the Hann window),
   `fine` (the fine spectrum of the VFO's channel for the deep zoom: FFTs
   of 8192 bins of the front filter's output, about ten frames a second,
   started again at each change of setting, and the binary fine frame),

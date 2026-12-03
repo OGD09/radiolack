@@ -5,7 +5,9 @@ the end of the previous one, goes through an FFT, is multiplied by the
 filter's frequency response and comes back through a smaller inverse FFT,
 which also shifts it in frequency and lowers its sample rate. NumPy computes
 this far faster than a convolution sample by sample, and any filter length
-costs about the same.
+costs about the same. The segments go straight from the samples into one
+array, in double precision, whose transforms NumPy 2 computes faster than in
+single precision; the output keeps single precision, as the input.
 """
 
 from __future__ import annotations
@@ -18,6 +20,8 @@ import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 _SEGMENT_FACTOR = 3     # FFT segments hold at least 3 times the filter's memory
+# NumPy 2 transforms an array in place; NumPy 1 returns a new one.
+_FFT_IN_PLACE = np.lib.NumpyVersion(np.__version__) >= "2.0.0"
 
 
 def kaiser_beta(attenuation_db: float) -> float:
@@ -65,6 +69,12 @@ def shaped(response: Callable[[np.ndarray], np.ndarray], transition_hz: float, r
 def hann(size: int) -> np.ndarray:
     """Periodic Hann window of ``size`` samples, for FFTs."""
     return (0.5 - 0.5 * np.cos(2 * np.pi * np.arange(size) / size)).astype(np.float32)
+
+
+def _row_ffts(rows: np.ndarray) -> np.ndarray:
+    """The FFT of each row of ``rows``, a complex128 array, in its place
+    where NumPy can."""
+    return np.fft.fft(rows, axis=1, out=rows) if _FFT_IN_PLACE else np.fft.fft(rows, axis=1)
 
 
 class FftFilter:
@@ -162,28 +172,53 @@ class FftFilter:
 
     def process(self, samples: np.ndarray) -> np.ndarray:
         """Filter ``samples`` (complex), continuing the previous ones."""
-        buffer = np.concatenate((self._buffer, np.asarray(samples, np.complex64)))
-        n, overlap = self._size, self._overlap
-        usable = self._usable(len(buffer))              # new samples processed now
+        samples = np.asarray(samples, np.complex64)
+        held = len(self._buffer)
+        usable = self._usable(held + len(samples))      # samples processed now, the remembered ones first
         if usable <= 0:
-            self._buffer = buffer
+            self._buffer = np.concatenate((self._buffer, samples))
             return np.zeros(0, np.complex64)
+        output = self._output(self._spectra(samples, usable)[:, self._bins], None, usable)
+        # What waits for the next call, copied: the caller may reuse its array.
+        self._buffer = (samples[usable - held:].copy() if usable >= held
+                        else np.concatenate((self._buffer[usable:], samples)))
+        return output
+
+    def _spectra(self, samples: np.ndarray, usable: int) -> np.ndarray:
+        """The spectra of the segments of the remembered samples followed by
+        ``samples`` that process ``usable`` of them: whole segments, one
+        every hop, then a shorter one for what is left. Gathered straight
+        into one array, in double precision, rather than joined first."""
+        held = len(self._buffer)
+        n, overlap = self._size, self._overlap
         hop = n - overlap
         full = usable // hop                            # whole segments; a shorter one may follow
         rest = usable - full * hop
-        spectra = []
-        if full:
+        rows = full + (1 if rest else 0)
+        # Not cleared, which costs a pass over it: every sample is written
+        # below, as what an array starts with may be anything, NaN included,
+        # which the FFT would spread to every bin.
+        segments = np.empty((rows, n), np.complex128)
+        # Segment r reads the stream from r * hop: those that start among the
+        # remembered samples go on into the new ones. The zeros after a short
+        # segment reach none of its valid outputs.
+        inside = min(rows, -(-held // hop))
+        for row in range(inside):
+            start = row * hop
+            length = n if row < full else overlap + rest
+            kept = min(held - start, length)
+            segments[row, :kept] = self._buffer[start:start + kept]
+            segments[row, kept:length] = samples[:length - kept]
+            segments[row, length:] = 0
+        if full > inside:
             # A strided view: NumPy reads the segments in place, which is much faster.
-            spectra.append(np.fft.fft(sliding_window_view(buffer, n)[:full * hop:hop], axis=1))
-        if rest:
-            # The zeros after the short segment reach none of its valid outputs.
-            last = np.zeros(n, np.complex64)
-            last[:overlap + rest] = buffer[full * hop:full * hop + overlap + rest]
-            spectra.append(np.fft.fft(last)[np.newaxis])
-        both = spectra[0] if len(spectra) == 1 else np.concatenate(spectra)
-        output = self._output(both[:, self._bins], None, usable)
-        self._buffer = buffer[usable:]
-        return output
+            first = inside * hop - held
+            segments[inside:full] = sliding_window_view(samples[first:], n)[:(full - inside) * hop:hop]
+        if rest and full >= inside:
+            start = full * hop - held
+            segments[full, :overlap + rest] = samples[start:start + overlap + rest]
+            segments[full, overlap + rest:] = 0
+        return _row_ffts(segments)
 
     def process_sparse(self, count: int, indices: np.ndarray, values: np.ndarray) -> np.ndarray:
         """Filter ``count`` samples that are zero but at ``indices``, in
@@ -236,9 +271,9 @@ class FftFilter:
             terms = picked[:, np.newaxis] * self._turn[np.outer(offsets, self._bins) % n]
             chosen = np.add.reduceat(terms, firsts, axis=0)
         else:
-            dense = np.zeros((len(touched), n), np.complex64)
+            dense = np.zeros((len(touched), n), np.complex128)
             dense[np.repeat(np.arange(len(touched)), counts), offsets] = picked
-            chosen = np.fft.fft(dense, axis=1)[:, self._bins]
+            chosen = _row_ffts(dense)[:, self._bins]
         output = self._output(chosen, touched, usable)
         rest = held + count - usable
         buffer = np.zeros(rest, np.complex64)

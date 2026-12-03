@@ -34,11 +34,12 @@ FLAG_SQUELCH_OPEN = 0x1
 
 
 def blackman_harris(size: int) -> np.ndarray:
-    """Periodic 4-term Blackman-Harris window (sidelobes below -92 dB)."""
+    """Periodic 4-term Blackman-Harris window (sidelobes below -92 dB), in
+    double precision: the windowed samples' FFTs run in double precision,
+    which NumPy 2 computes faster than in single precision."""
     phase = 2 * np.pi * np.arange(size) / size
-    window = (0.35875 - 0.48829 * np.cos(phase) + 0.14128 * np.cos(2 * phase)
-              - 0.01168 * np.cos(3 * phase))
-    return window.astype(np.float32)
+    return (0.35875 - 0.48829 * np.cos(phase) + 0.14128 * np.cos(2 * phase)
+            - 0.01168 * np.cos(3 * phase))
 
 
 class SpectrumAnalyzer:
@@ -61,8 +62,7 @@ class SpectrumAnalyzer:
         self.ffts_per_frame = ffts_per_frame
         self.db_min = float(db_min)
         self.db_step = float(db_step)
-        self._window = blackman_harris(fft_size)
-        window = self._window.astype(np.float64)
+        self._window = window = blackman_harris(fft_size)
         # Scales |X|^2 so that a full-scale tone on a bin centre reads 1 (0 dBFS).
         self._scale = 1.0 / float(window.sum()) ** 2
         # Equivalent noise bandwidth of the window, in bins: noise of power p
