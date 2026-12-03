@@ -1816,6 +1816,17 @@ joining a network you do not trust. On each device, once:
 3. Enter the access code that Settings shows. The device stays paired: it
    then opens the interface at that address directly.
 
+A device that still warns each time it opens the address does not trust the
+certificate yet. On an iPhone or iPad, installing the profile is not enough:
+full trust for it must also be turned on, in Settings, General, About,
+Certificate Trust Settings. Going on past the warning is not trust: the
+device accepts at most the certificate it was shown, and Radiolack gives
+itself a new one each time remote access turns on. An iPhone without that
+trust warns at each opening, and its Home Screen app does not reconnect by
+itself after Radiolack restarts. Each computer that runs Radiolack has a
+local authority of its own, whose certificate names it, "Radiolack on NAME":
+a device installs and trusts the certificate of each computer it reaches.
+
 On an iPhone or iPad, Safari's Share > Add to Home Screen then puts
 Radiolack on the Home Screen. An iPhone with iOS 26.6.1 shows it there as
 the letter R rather than Radiolack's icon: the part of iOS that makes the
