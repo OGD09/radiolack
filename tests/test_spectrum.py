@@ -37,9 +37,14 @@ class SpectrumAnalyzerTest(unittest.TestCase):
         rng = np.random.default_rng(3)
         noise = (rng.standard_normal(2 * 64 * SIZE) * np.sqrt(variance / 2)).astype(np.float32)
         power = SpectrumAnalyzer(fft_size=SIZE, ffts_per_frame=64).power(noise.view(np.complex64))
-        window = blackman_harris(SIZE).astype(np.float64)
+        window = blackman_harris(SIZE)
         per_bin = variance * (window ** 2).sum() / window.sum() ** 2
         self.assertAlmostEqual(10 * np.log10(power.mean()), 10 * np.log10(per_bin), delta=0.3)
+
+    def test_transforms_in_double_precision(self):
+        # Which NumPy 2 computes faster than single precision, whatever the samples' precision.
+        power = self.analyzer.power(tone(0.0, 0.1, 4 * SIZE))
+        self.assertEqual(power.dtype, np.float64)
 
     def test_frame_uses_the_last_ffts_of_a_block(self):
         block = np.zeros(10 * SIZE, np.complex64)
