@@ -132,9 +132,13 @@ html, body {
   width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1;
   stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.85));
 }
-/* The lengths themselves, the calibration, the problem report, the legal notice and the questions that ask to confirm, in modal dialogs dressed as the menu. */
+/* The lengths themselves, the calibration, the problem report, the legal notice and the questions that ask to confirm, in modal dialogs dressed as the menu,
+   centred within the safe area and at least 16 px inside it: a Home Screen app on iOS draws the page under the status bar. */
 #antenna-dialog, #calibrate-dialog, #report-dialog, #legal-dialog, #confirm-dialog {
-  width: 320px; max-width: calc(100% - 32px); padding: 0; color: var(--text); background: var(--panel);
+  top: env(safe-area-inset-top); right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left);
+  width: 320px; max-width: calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  max-height: calc(100% - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  padding: 0; color: var(--text); background: var(--panel);
   border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
   font-size: 12.5px; user-select: text; -webkit-user-select: text;
 }
@@ -147,7 +151,7 @@ html, body {
 #legal-dialog .dialog-body, #confirm-dialog .dialog-body { padding: 10px 14px 12px; }
 #antenna-dialog h2, #calibrate-dialog h2, #report-dialog h2, #legal-dialog h2 { margin: 0; font-size: 13px; font-weight: 600; }
 /* The legal notice scrolls under its title, which keeps the close button in sight. */
-#legal-dialog[open] { display: flex; flex-direction: column; max-height: calc(100% - 32px); }
+#legal-dialog[open] { display: flex; flex-direction: column; }
 #confirm-text { margin: 4px 0 12px; font-size: 13px; overflow-wrap: anywhere; }
 #confirm-dialog .actions { justify-content: flex-end; margin-bottom: 0; }
 #legal-dialog .dialog-body { display: flex; flex-direction: column; min-height: 0; }
