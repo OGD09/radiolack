@@ -1,10 +1,10 @@
 # Plugins
 
 Designed with the owner on 2026-12-03, one question at a time, after
-0.29.6. [`scoping.md`](scoping.md) holds its summary among the milestones,
-and its decision of 2026-12-03. Nothing is built yet, and the interface
-gets a design of its own, with mock-ups, before any implementation
-([Interface](#interface-to-design-with-mock-ups)).
+0.29.6, and its interface the same day, on mock-ups
+([Interface](#interface)). [`scoping.md`](scoping.md) holds its summary
+among the milestones, and its decisions of 2026-12-03. Nothing is built
+yet.
 
 Goal: decoders that Radiolack ships, each tied to the parts of the band
 plan where its signals live, which turn what the receivers hear into
@@ -60,7 +60,8 @@ Taken with the owner on 2026-12-03, in this order.
   implementation.** The owner's direction: tabs at the side or the top
   hold every result and visual, and can be detached to see the results
   and the spectrum and waterfall together; on an iPhone one or the
-  other, but every plugin usable there.
+  other, but every plugin usable there. It was designed the same day
+  ([Interface](#interface)).
 - **Offline by default, the network as options.** Every plugin works
   without the Internet. Each use of the network is a setting of its own,
   off by default, which only this computer's interfaces change: the
@@ -158,7 +159,7 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
 - **Views that every plugin shares** show them: a table of the
   entities, a journal of the messages, a gallery of the images, the map.
   A plugin with a need of its own may add a view, since it lives in the
-  repository. Where the views sit is the interface's design.
+  repository. Where the views sit is in [Interface](#interface).
 - **Kept in memory, within limits** that each plugin sets: an entity
   leaves after a time without a frame (an aircraft after 60 s), and a
   journal keeps its latest messages (1,000 by default).
@@ -184,7 +185,7 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
 - When the VFO or the span covers an entry with a decoder, a discreet
   button in the line under the frequency, such as "Decode APRS", starts
   its plugin; where the plugin takes the whole receiver, the button
-  offers to reserve it.
+  offers to reserve it ([The suggestion](#the-suggestion)).
 - A plugin may start by itself whenever its entries come within reach:
   a setting of each plugin on each radio, off by default.
 - The plugins of private correspondence are never suggested and never
@@ -207,7 +208,7 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
   state, as for a scan.
 - The receivers' list shows the plugin that holds each receiver, and the
   menu icon's dot shows running plugins as it shows scans and
-  recordings.
+  recordings ([A reserved receiver](#a-reserved-receiver)).
 
 ### Scheduling
 
@@ -252,8 +253,9 @@ Designed now, built last, with the satellite plugin.
 - Results go only to the interfaces that ask for them, once a second at
   most and only when they change, as the signals found do; an image goes
   on demand, as a recording's download does.
-- A page may ask for results without the spectrum and the audio, for a
-  detached tab.
+- A page may ask for one plugin's results without the spectrum and the
+  audio, for a plugin's own window
+  ([A plugin in its own window](#a-plugin-in-its-own-window)).
 - A remote device starts, stops, reserves and releases plugins, changes
   their settings and sees their results, as it starts scans and
   recordings; the network options and the antenna's position stay with
@@ -299,7 +301,8 @@ decodes is the user's responsibility.
   its size weighed in the map's pull request.
 - Drawn by the interface, with the antenna's position and range rings
   when the position is known, each aircraft with its heading and a short
-  track; the online tiles go beneath when their option is on.
+  track; the online tiles go beneath when their option is on. Its
+  controls are in [The map on a touch screen](#the-map-on-a-touch-screen).
 
 ### Tests
 
@@ -328,31 +331,191 @@ decodes is the user's responsibility.
   docstring, and `packaging/copyright` repeats its notice, as for
   `r82xx`.
 
-## Interface (to design with mock-ups)
+## Interface
 
-Before any implementation, the interface gets a design of its own, with
-mock-ups among which the owner chooses, as for the menus (2026-11-15).
-It starts from the owner's direction:
+Designed with the owner on 2026-12-03, one question at a time, on
+clickable mock-ups with simulated data, as the menus were (2026-11-15).
+The mock-ups stay outside the repository: this section says what was
+chosen. It follows the owner's direction: tabs hold every result and
+visual, the results show together with the spectrum and waterfall, and
+on an iPhone one or the other shows, every plugin usable there. While no
+plugin runs, nothing changes: the spectrum and waterfall fill the window
+(2026-11-08), and the menu icon stays where it is (2026-11-15).
 
-- tabs at the side or the top hold every result and visual: the tables,
-  the journals, the galleries, the map;
-- a tab can be detached, to see the results and the spectrum and
-  waterfall together;
-- on an iPhone, one or the other at a time, and every plugin usable
-  there.
+### The pane
 
-It settles:
+- The running plugins' tabs live in a pane at the right of the spectrum
+  and waterfall, in the same window: one tab per running plugin,
+  whichever receiver runs it, with the count of its results. The pane
+  comes with the first plugin started and goes with the last one
+  stopped.
+- ADS-B's tab holds the map and the aircraft's table, one above the
+  other, side by side when the pane takes the whole window. A click on
+  an aircraft, on the map or in the table, selects it in both.
+- The divider between the spectrum and the pane drags, so that the user
+  shares the width. The pane's head ends with three buttons: the whole
+  window for the pane, ⧉ ([A plugin in its own
+  window](#a-plugin-in-its-own-window)), and the arrow that folds the
+  pane into a handle under the speaker, which counts the results and
+  opens the pane again.
+- On an iPhone the pane never shares the screen: the handle opens the
+  results full screen, "‹ Spectrum" goes back to the spectrum, and ADS-B
+  shows its map or its table (Map | Aircraft).
+- Set aside: a tab bar along the top, which takes 40 px of the
+  spectrum's height while a plugin runs and shows the results beside the
+  spectrum only once a tab is detached; and a rail at the left, a tab
+  bar at the bottom on an iPhone, which takes 64 px of the width.
 
-- where the tabs sit, and how they share the screen with the spectrum and
-  waterfall, which fill it today (2026-11-08), and with the one menu
-  (2026-11-15);
-- where the plugins are managed (started, stopped, reserved, set): a
-  Decode menu beside Scan and Record, as proposed, or the tabs;
-- what detaching is: a second native window that `window.py` opens on
-  the desktop, a second window in a remote browser, each a page that asks
-  the engine for results alone;
-- the suggestion's button and the way a reserved receiver shows;
-- the map's controls on a touch screen.
+### Decode and the plugin's tab
+
+- **Decode**, a menu entry after Record, key 5, starts the plugins;
+  Receivers, Display, Settings and About move to keys 6 to 9. The name
+  says what it does, where "Plugins" would suggest something to install
+  apart, while every plugin ships with Radiolack.
+- Decode is a launcher, one line per plugin: its state (off; running,
+  and on which receiver; waiting, and why; stopped by an error, and
+  why), what it takes (a whole receiver, the VFO's audio, a channel of
+  the span), Start…, then Show and Stop once it runs, and the "Start by
+  itself" box at the line's end, which works whether the plugin runs or
+  not.
+- Start… asks on which receiver, and says first what happens to each:
+  reserved and set to 1090 MHz, its VFO tuned to 144.800 MHz, a channel
+  outside its span that waits. A receiver that another plugin holds is
+  greyed.
+- The plugins of private correspondence stand apart, under the line on
+  the law, without the box: they start from Decode alone.
+- At Decode's foot, the Map part holds the antenna's position and the
+  online tiles, which serve every map and belong to no plugin: settings
+  of this computer's interfaces alone, as the recordings folder in
+  Record. A remote device's Decode says where they are set.
+- A start from Decode opens the pane on the plugin's tab; on an iPhone
+  the menu closes and the results come to the front. Stopping the last
+  plugin takes the pane away. The menu icon's dot says that plugins run.
+- **A plugin's own settings live in its tab, and there alone**: the icon
+  at the right of the tab's head opens them in a panel over the results,
+  a sheet at the bottom on an iPhone, as the Mode and filter panel does,
+  and the results follow each change at once. A plugin that does not run
+  has no tab: its settings change while it runs, and stay saved with its
+  radio. Stop sits in the tab's head as on the launcher's line, so that
+  a plugin stops without looking for its tab; a + after the pane's last
+  tab opens Decode.
+- This is an exception to the decision of 2026-11-15, every setting
+  behind the one menu icon: a plugin's settings stay with the results
+  they act on. Decode keeps what must work while a plugin is off, its
+  start and its start by itself, and what serves every map.
+- Set aside: every setting in Decode, the tab's head opening the
+  plugin's line there, which takes two presses to stop a plugin from its
+  results; and a first form of this choice, where Decode also held a
+  plugin's settings while it was off, which put them in two places.
+
+### A plugin in its own window
+
+- On the computer, ⧉ in the pane's head opens the shown plugin alone in
+  a window of its own: from Radiolack's window, a second window of the
+  application (`window.py`), which stays on Radiolack's pages and writes
+  nothing to disk, as the first does; through remote access, a browser
+  window. The main window folds its pane, whose handle opens it again
+  with the plugin's tab still there: two views of one plugin.
+- One window per plugin, ADS-B on one screen and APRS on another; ⧉
+  never opens a second window for the same plugin.
+- The window shows the plugin's results alone: no spectrum and no sound,
+  which stays in the main window, and no menu, the plugins starting from
+  Decode in the main window. The plugin's head keeps Stop and its
+  settings, which are the plugin's and not the window's: every window
+  follows a change.
+- Stop, in the window or in Decode, stops the plugin and closes its
+  window; closing the window changes nothing else, the plugin running on
+  with its tab in the pane.
+- Each window is a page of its own, which asks the engine for one
+  plugin's results and rebuilds alone after a reload: the windows share
+  no state. Closing Radiolack's main window closes the others, as
+  Radiolack stops, and no plugin's window opens again at the next start.
+- Nothing of it on an iPhone: no ⧉, one view at a time.
+- Set aside: the whole pane moving into a window, with a chip in the
+  main window that brings it back: one window with every tab, but a
+  state that both windows must agree on, after a reload too, when
+  WebKit's web process ends and takes both pages with it.
+
+### The suggestion
+
+- The button sits at the end of the line under the frequency, after the
+  receiver's chip, outlined in blue with Decode's icon; nothing moves or
+  blinks. On an iPhone it takes a line of its own.
+- It shows on the VFO's frequency for a plugin of the VFO's audio
+  (APRS), and as soon as the span covers the entry for a plugin of a
+  channel of the span (ISM) or of the whole receiver (ADS-B); never for
+  private correspondence. Several plugins within reach get a button
+  each, the VFO's first.
+- **A press starts APRS or ISM at once**: they take neither the receiver
+  nor the VFO, and Stop is one press away. **ADS-B opens a card** under
+  the button, as it takes the whole receiver: decode while listening,
+  which takes nothing and waits when the span leaves 1090 MHz, or
+  reserve the receiver; the card has its "Start by itself" too. A plugin
+  that starts by itself never reserves.
+- Once the plugin runs, the button becomes its chip, a green dot and its
+  name, whose press shows its results; after Stop, the suggestion comes
+  back.
+- After a start, the pane opens beside the spectrum on a computer; on an
+  iPhone the spectrum stays, and the handle counts the results.
+- A switch in Decode, Suggestions, on by default, which each device
+  keeps for itself, turns the buttons off.
+- Europe's plan has no entry at 433.920 MHz yet: the ISM plugin adds
+  one, with its source, to be suggested there.
+- Set aside: a card at every press, saying what the plugin takes, with
+  Start, Cancel and "Start by itself", which takes two presses every
+  time, even for APRS.
+
+### A reserved receiver
+
+- A receiver that nobody may move shows as one that does not tune, which
+  the interface already draws: the VFO tunes within the span; zoomed
+  out, beyond the span is hatched, as beyond a receiver's reach is
+  today, and the pointer's tip there says "Reserved for ADS-B: a click
+  tunes nothing".
+- Refused, each naming the plugin: a frequency typed or a bookmark
+  outside the span, a step past its edge, the scans, a mode that needs
+  another rate. In Receivers, the centre frequency and the rate are
+  greyed; the gain stays the user's. The status line ends with "reserved
+  for ADS-B".
+- **The plugin's chip takes an amber lock** in place of its green dot
+  while the shown receiver is reserved, whatever the suggestions'
+  switch. A press opens a card, a sheet on an iPhone, that says what the
+  reservation holds, with Show ADS-B and Release. A refused gesture
+  pulses the chip, and the status line says why for 6 s, as it does
+  today for a frequency typed beyond a receiver's reach.
+- In Receivers, the receiver's card carries an amber tag with a lock and
+  the plugin's name, and Release, even while another receiver is shown;
+  a plugin that decodes while listening gets a green tag there.
+- Release keeps the plugin running while listening, waiting when the
+  span leaves its frequency; Stop, in its tab or in Decode, stops it.
+  Both bring back the receiver's settings.
+- The menu icon's dot shows running plugins, as it shows scans and
+  recordings.
+- The same on an iPhone and on remote devices, a tap in place of the
+  pointer's tip.
+- Set aside: a bar at the top of the waterfall, where the update notice
+  shows, for as long as the reservation lasts, hours for ADS-B, with
+  Show and Release and the refusals written in it.
+
+### The map on a touch screen
+
+- On an iPhone, ADS-B's map fills the screen, and its table is one press
+  away (Map | Aircraft).
+- A pinch zooms in or out, a drag moves the map, a double tap zooms in.
+- A tap on an aircraft chooses it, within a finger's width: its details
+  open at the screen's foot, and × or a tap elsewhere closes them. When
+  several aircraft lie under the finger, a short list asks which,
+  nearest to the finger first, six at most.
+- **+, − and back to the antenna** stay at the right, halfway up, always
+  shown, 44 px each: one finger does everything, the thumb of the hand
+  that holds the phone too, and the pinch, a gesture of two fingers, has
+  the one-finger equivalent that WCAG 2.5.1 asks for.
+- North stays up, without rotation; the scale sits at the bottom left.
+- On the computer, the mouse drags, the wheel zooms, a double click
+  zooms in, and the same three buttons stay.
+- Set aside: gestures alone, a two-finger tap zooming out and the button
+  back to the antenna shown once the map has moved, which clears the map
+  as phones' map applications do but takes two fingers to zoom out.
 
 ## ADS-B, the first plugin
 
@@ -429,13 +592,15 @@ modulator, and each answer is decided here.
 4. The plugins' core: a plugin and its radio, the thread and its queue,
    the inputs, `PLUGINS`, the protocol's states and commands, the
    settings and `--decode`, with a plugin made for the tests.
-5. Reserved receivers.
+5. Reserved receivers, and how the interface shows them.
 6. ADS-B: the spike's decoder completed, its results, the fake rtl_tcp's
    device.
-7. The views and the tabs, as the interface's design chose, remote
-   devices included.
-8. The offline map, with the antenna's position.
-9. Detached tabs, if the interface's design does not bring them earlier.
+7. The pane, its tabs and the views, Decode and the plugins' settings
+   in their tabs ([Interface](#interface)), remote devices and the
+   iPhone included.
+8. The offline map, with the antenna's position and its controls on
+   touch screens.
+9. A plugin in its own window, on the computer.
 
 Then the plugins after ADS-B, in their order.
 
@@ -458,6 +623,8 @@ written when its turn comes.
 - A reserved receiver serves nothing else, and ADS-B takes one whole.
 - The offline map is coarse: coastlines, borders, places and airports.
 - A satellite's images decode after its pass, not as it goes.
+- On an iPhone, the results and the spectrum show one at a time, and no
+  plugin gets a window of its own.
 
 ## Open questions
 
@@ -468,5 +635,9 @@ written when its turn comes.
   satellite plugin.
 - A database of aircraft registrations and types: its source, licence
   and size.
-- Detached tabs on Windows and macOS, whose window shells are chosen
-  before v4.
+- A plugin's own window on Windows and macOS, whose window shells are
+  chosen before v4.
+- Moving the map without a drag, as WCAG 2.2's criterion 2.5.7 asks: a
+  press on an aircraft in the table could centre the map on it, or
+  arrows at the map's edges move it. Decided with the map's pull
+  request, or at v4's accessibility review.
