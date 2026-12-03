@@ -12,7 +12,8 @@ request's rules and limits) and docs/design/later-milestones.md (SoapySDR
 and those that follow, up to v4); docs/design/range-scan.md designs the
 range scan that replaces the sweep and the signals scan,
 docs/design/bookmark-categories.md the bookmarks' categories, and
-docs/design/plugins.md the plugins, the decoders that Radiolack ships.
+docs/design/plugins.md the plugins, the decoders that Radiolack ships,
+and their interface.
 docs/design/ui-mockup.html is the visual reference, and docs/design/lessons.md
 keeps what the rewrite reuses from the airband explorer, whose code stays in
 the history under the tag `v0.1.0`.
