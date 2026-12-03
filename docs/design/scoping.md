@@ -9,6 +9,8 @@ precision, and the milestones that follow it up to v4, were designed with
 the owner on 2026-11-16
 ([`coverage-and-precision.md`](coverage-and-precision.md),
 [`later-milestones.md`](later-milestones.md)).
+The plugins, decoders that Radiolack ships, were designed with the owner
+on 2026-12-03 ([`plugins.md`](plugins.md)).
 Visual reference: [`ui-mockup.html`](ui-mockup.html), validated on 2026-11-08
 (simulated data, no receiver, no audio).
 
@@ -115,6 +117,7 @@ radio program, only on receiver drivers.
 | 2026-11-23 | The waterfall's time scale, as the owner chose among three mock-ups, its handle on the waterfall's right edge rather than the left, where the timestamps run: a drag up or down, the wheel (15% a notch) or the arrow keys set the time the waterfall's height shows, from 10 s to 20 min, continuously, a double click bringing back the default 25 lines a second, and Display's Speed becomes Time shown, on a logarithmic slider over the same reach. The preference stays the speed in lines a second, so that saved ones still apply and a taller window shows more time, as before. While the time changes, the waterfall stretches its lines on the graphics card; once the gesture ends (the wheel's 0.4 s after its last notch), each spectrum's history is drawn again at the new speed, each new line taking the highest code of the lines it replaces, with the newest's time and centre, and a shorter time after a longer one leaves the past as coarse as it was (owner's choice). A line that spans four frames or more keeps the highest power of each bin among them, so that a slow waterfall keeps brief signals (owner's choice); a faster one keeps their mean, as lines of one and two frames striped the noise by about 2 dB with the highest. The timestamps take the shortest step of 10 s, 15 s, 30 s, 1, 2, 5 and 10 min that leaves 40 px between two. The engine, the server and the protocol do not change. Set aside: a chip with a list of six durations, and three buttons always shown. |
 | 2026-12-02 | The allocator's thresholds, on the owner's yes after a performance audit: as they start, Radiolack's process and each radio's have glibc's allocator keep the memory that the engine's blocks free (allocator.py), by its mapping threshold, 16 MiB, and its trim threshold, 64 MiB, set through `mallopt`, both or neither, as either alone makes more page faults than neither, and never where the environment sets glibc's allocator itself. Left to itself, the allocator handed each block's arrays back to the system and took them again: about 900 page faults a block at 2.4 MS/s and 2,800 at 8 MS/s. Measured on the owner's laptop, each rate in a process of its own, back to back, the engine's block takes 13.8% of one core at 2.4 MS/s instead of 19.6%, and 32% at 8 MS/s instead of 46%; Radiolack's process, with one NFM listener on a stand-in rtl_tcp at 2.4 MS/s (`tools/measure_radios.py`, two measures each, in turn), takes 20.4 and 20.8% of one core instead of 35.1 and 29.4%, with 2 page faults a second instead of 24,000 to 25,000, and holds 2 to 3 MB more; back to back the engine alone holds 8 MB more at 2.4 MS/s and 25 to 30 MB at 8 MS/s. The thresholds stand above what a block needs at 8 MS/s, the highest rate offered, where its largest array lies between 4 and 8 MiB and it frees about 19 MiB at once: 8 MiB and 24 MiB were the smallest of those tried that left no page fault there. `tools/measure_rates.py` had not shown the loss, as it measures several rates in one process: the larger rates' arrays raise glibc's own thresholds for the smaller ones, 14.6% at 2.4 MS/s where a process of that rate alone took 19.6%; a Radiolack process reads one receiver. The measuring tools now set the allocator as Radiolack does. With it, the rtl_tcp client computes its samples from rtl_tcp's bytes instead of looking them up in a table of the 256 values: about 0.15 ms a block instead of 0.4 ms, in the event loop's thread, for the same values. Set aside: work arrays kept in each filter, more code for part of a block's arrays. |
 | 2026-12-03 | Double precision in the filters and the display spectrum, on the owner's yes after the performance audit: `dsp.FftFilter` gathers the segments of the samples it remembers and of the new ones straight into one array in double precision, which NumPy 2 transforms in place, instead of first joining them into a copy of the whole block, transformed in single precision, and keeps a copy of what waits for the next call rather than a view of that copy; the display spectrum's window is in double precision, and with it its FFTs. NumPy 2 computes an FFT in single precision 25 to 33% slower than in double: 1.31 ms instead of 0.98 for the 16 segments of 6,400 samples of the front filter at 2.4 MS/s. Measured on the owner's laptop, main's filters and window and these in one process, block by block in turn, two runs of 600 blocks each, as runs in processes of their own, in turn, varied by up to a third from one to the next there: the engine's block takes 16% less processor time at 2.4 MS/s in NFM (2.9 and 3.6 ms instead of 3.5 and 4.3, about 2 points of one core), 14% less in WFM (5.9 ms instead of 6.9), 10% less with SAM, the notch, the blanker and the fine spectrum together, and 17% less at 8 MS/s in NFM (7.7 and 8.0 ms instead of 9.3 and 9.5, about 5 points of one core); the process holds 2.5 MB less at 2.4 MS/s and 4.7 MB less at 8 MS/s. Over 30 blocks of each, the display codes were the same, the audio within 1 of 32,767, the channel level within 2e-7 dB, the squelch and the signals found the same, and 4 of 73,728 codes of the fine spectrum one step apart. NumPy 1, Debian 12's and Ubuntu 24.04's, computes FFTs in double precision whatever the samples: there the change saves the copy of the block alone, not measured. The output stays in single precision, as the samples. Left as they were: the FFTs of the fine spectrum's frames and of SAM's search, about ten a second each. Set aside: SciPy's FFTs, 1.6 times as fast as NumPy's in double precision, a dependency more for about a tenth of a block. |
+| 2026-12-03 | Plugins, designed with the owner one question at a time ([`plugins.md`](plugins.md)): decoders that Radiolack ships, each tied to the band plan's entries where its signals live. They are Radiolack's own Python code, in the repository only, which keeps the decision of 2026-11-08: no decoder of another project runs beside Radiolack, while code under a licence that fits may be ported into it. Three levels, all designed now: a plugin decodes what Radiolack already receives, takes a whole receiver that the user reserves for it, or takes one at set times, the last built with the satellite plugin. The band plan names the plugin of each entry; a discreet button suggests it when the VFO or the span covers the entry, and starting by itself there is an option of each plugin, off by default. Everything works offline; the map's online tiles and the satellites' orbital elements are options, off by default, which only this computer changes, and feeding community sites is left out. What is decoded is the user's responsibility: everything feasible in the clear, never a decryption, the plugins of private correspondence keeping defaults of their own. The interface gets a design of its own, with mock-ups, before any implementation. ADS-B comes first, after a spike on its decoding cost; the milestone comes after DRM and before v4. |
 
 ## Scope
 
@@ -138,6 +141,8 @@ In scope, across the milestones below:
   plans), with named channels and known frequencies, then the other regions.
 - Remote access: control and audio over the local network.
 - A service on a computer next to the receiver, from v3.
+- Plugins: decoders that Radiolack ships, tied to the band plan, ADS-B
+  first ([`plugins.md`](plugins.md)).
 - Language: English only.
 
 Out of scope:
@@ -148,6 +153,7 @@ Out of scope:
 - Receivers attached to phones, and native mobile apps.
 - Opening a receiver to anyone on the internet (a public WebSDR).
 - Driving other radio programs.
+- Decrypting what is encrypted.
 
 Dropped from the current code: the VHF airband explorer and its Gqrx bridge.
 Their migrated history in `data/` stays untouched; it is never written,
@@ -280,6 +286,10 @@ flowchart LR
 - No telemetry and no account. Radiolack talks only to the receiver, to the
   clients the user lets in and, for its update check, which About can
   turn off, to its APT repository.
+- From the plugins' milestone, two network options, off by default and
+  changed only from this computer: the map's online tiles, which
+  Radiolack fetches and caches, and the satellites' orbital elements
+  ([`plugins.md`](plugins.md)).
 - No browser data on disk: the window's WebKit context is ephemeral, and the
   engine saves what the interface needs with the settings.
 - Recordings, from v3, stay on the computer that receives, readable by its
@@ -602,6 +612,24 @@ Built on 2026-11-23, one pull request, waiting for the owner's check
 ([`later-milestones.md`](later-milestones.md), section 7, Where the
 milestone stands).
 
+### Plugins
+
+Designed with the owner on 2026-12-03 ([`plugins.md`](plugins.md)):
+Radiolack's own decoders, tied to the band plan, which turn what the
+receivers hear into data.
+
+1. The interface's design, with mock-ups, before any code.
+2. Spike: ADS-B's decoding cost at 2.4 MS/s, and the frames it finds.
+3. The plugins' core, reserved receivers, ADS-B, its views and the
+   offline map.
+4. Then one plugin per step: APRS, ISM sensors, AIS, POCSAG, the map's
+   online tiles, and scheduling with Meteor-M.
+
+Done when, for ADS-B's step: started with `--decode adsb` next to the
+receivers, Radiolack shows the aircraft within reach in a table and on
+the offline map, on the desktop and on the owner's iPhone; or the
+spike's report closes the step and says why.
+
 ### Later milestones
 
 - v4, public release: Windows and macOS builds and installers, code signing,
@@ -621,6 +649,7 @@ milestone stands).
 | 8 | What do synchronous AM, the notch, the blanker and the fine spectrum cost? | 6% of one core together. | Answered on 2026-11-17: 3.2 to 3.3% of one core together on the owner's laptop, against 12.5% for the engine itself, once synchronous AM and the blanker, over their 1.5% each, were reworked once; the blanker stays at its share, 1.40 and 1.54% in two measures, and is kept with that cost, by the owner's decision of 2026-11-16 ([Spike 8 result](#spike-8-result-2026-11-17)). |
 | 9 | Do two radios run in one Radiolack under 60% of two cores without the audio running dry? | Otherwise each radio gets a process of its own. | Measured on 2026-11-22: yes on the computer next to the receivers, 29% of two cores, the audio never short; on the owner's laptop, busy with its desktop, not quite: in two ten-minute measures of three, one listener ran dry once, and one 10 s window reached 64% of two cores. Two radios in a process each ran there as one radio alone does ([Spike 9 result](#spike-9-result-2026-11-22)). Decided the same day: a process per radio (see Decisions). |
 | 10 | Which libraries decode DRM's audio codings under a licence that fits, and does a real broadcast decode in real time? | The DRM milestone goes on, or closes on the report. | DRM, first pull request. |
+| 11 | Does a Python decoder hold ADS-B at 2.4 MS/s, finding its frames and nothing that was not sent? | ADS-B is the first plugin, on a receiver of its own; otherwise a compiled part, or APRS first. | Plugins, first spike ([`plugins.md`](plugins.md)). |
 
 ### Spike 1 result (2026-11-08)
 
@@ -1293,7 +1322,8 @@ These costs wait for v4:
 
 None for now: recording and wide FM were answered on 2026-11-14 (see
 Decisions). What the milestones after v3 still have to learn is in the
-spikes above, each with the rule that reads its result.
+spikes above, each with the rule that reads its result; the plugins' own
+open questions are in [`plugins.md`](plugins.md).
 
 ## Repository plan
 
