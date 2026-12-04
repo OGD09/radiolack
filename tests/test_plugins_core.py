@@ -10,8 +10,8 @@ import unittest
 
 import numpy as np
 
-from radiolack.plugins.core import (ChannelInput, Output, Plugin, PluginRun, Results, Setting, channel_waits,
-                                    load_plugins)
+from radiolack.plugins.core import (ChannelInput, Output, Plugin, PluginRun, Reservation, Results, Setting,
+                                    channel_waits, load_plugins)
 from tests import probe_plugins
 
 RATE_HZ = 245_760.0
@@ -91,7 +91,9 @@ class PluginTest(unittest.TestCase):
                                ({"input": "recording"}, "input"), ({"rates": (2.0, 1.0)}, "rates"),
                                ({"rates": (0.0, 1.0)}, "rates"), ({"views": ("map",)}, "view"),
                                ({"input": "channel"}, "channel"), ({"messages": 0}, "limits"),
-                               ({"settings": (Setting("a", "A", "bool", False),) * 2}, "share a key")):
+                               ({"settings": (Setting("a", "A", "bool", False),) * 2}, "share a key"),
+                               ({"input": "audio", "reserve": lambda settings: Reservation(1e6, (1e6,))},
+                                "a receiver plugin alone reserves its receiver")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -112,13 +114,24 @@ class PluginTest(unittest.TestCase):
     def test_describes_itself_for_the_hello(self) -> None:
         described = probe_plugins.AUDIO.describe()
         self.assertEqual(described, {"id": "probe_audio", "name": "Audio probe", "family": "private",
-                                     "input": "audio", "views": ["table"], "settings": []})
+                                     "input": "audio", "reserves": False, "views": ["table"], "settings": []})
+        self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
+
+    def test_a_reservation_names_a_frequency_and_rates(self) -> None:
+        self.assertEqual(probe_plugins.RESERVING.reserve({"centre_hz": 2e6, "fail": False}),
+                         Reservation(2e6, probe_plugins.RESERVED_RATES_HZ))
+        for centre_hz, rates_hz in ((0.0, (1e6,)), (float("nan"), (1e6,)), (1e6, ()), (1e6, (1e6, -1.0)),
+                                    (1e6, (float("inf"),))):
+            with self.subTest(centre_hz=centre_hz, rates_hz=rates_hz), \
+                    self.assertRaisesRegex(ValueError, "a reservation needs a centre frequency and rates above 0"):
+                Reservation(centre_hz, rates_hz)
 
 
 class LoadTest(unittest.TestCase):
     def test_loads_a_module_and_its_other_names(self) -> None:
         plugins = load_plugins(probe_plugins.NAMES)
-        self.assertEqual(list(plugins), ["probe", "probe_channel", "probe_audio", "probe_held"])
+        self.assertEqual(list(plugins), ["probe", "probe_channel", "probe_audio", "probe_held",
+                                         "probe_reserving"])
         self.assertIs(plugins["probe_channel"], probe_plugins.CHANNEL)
 
     def test_refuses_what_gives_no_plugin(self) -> None:

@@ -73,7 +73,17 @@ change their settings, which the radio saves (plugins/host.py): each
 takes the samples as read, a channel of them or the VFO's audio, which
 the radio computes while such a plugin runs, and keeps the radio reading
 without any client while it runs or waits. A client follows the results
-of the plugins it names. No plugin starts by itself.
+of the plugins it names. No plugin starts by itself. A plugin may reserve
+the receiver: the radio tunes it where the plugin asks, at the first rate
+it offers that the receiver takes, refusing while a scan, a calibration or
+a check of the driver's computation runs, or an I/Q recording at another
+rate; from then on it refuses, from every client and naming the plugin,
+whatever would move the receiver: another centre frequency, sample rate,
+converter or receiver, the VFO outside the span, the scans, the
+calibration and the driver's check. The gain, the antenna power, the
+correction and the recordings stay the user's. Released, the receiver and
+the VFO come back where they were, as after a scan; meanwhile the settings
+saved are those of the reservation's start.
 
 This computer's interfaces may ask for a problem report (report.py), which
 the radio sends to the one that asked, for its user to share or not. Any
@@ -134,6 +144,7 @@ from .demod import (AUDIO_MODES, MODE_BANDWIDTHS_HZ, MODES, SQUELCH_MARGIN_DB, D
 from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
+from .plugins.core import Plugin, Value
 from .plugins.host import PluginHost
 from .recordings import WAV_HEADER, AudioRecording, IQRecording, Recording, meta_name
 from .report import Report, check_page, receiver_line
@@ -169,6 +180,9 @@ STATION_TIMEOUT_S = 6.0     # a calibration's station whose carrier is not measu
 # Source settings that leave a calibration running: they change what the
 # receiver hears, not where it tunes nor how its samples are labelled.
 CALIBRATION_KEEPS = ("gain_db", "stage_gains_db", "rtl_agc", "bias_tee", "antenna", "dc_removal")
+# Source settings that a reserved receiver still takes: what it hears, and
+# the correction, never where it tunes nor at what rate.
+RESERVATION_KEEPS = (*CALIBRATION_KEEPS, "ppm", "device_settings")
 RECORDING_PROGRESS_S = 1.0      # a recording's length and size go to the clients this often
 LOCAL_SETTINGS = ("address",)   # source settings only this computer's interfaces may change
 # Source settings that start at their default at each start, never saved:
@@ -295,9 +309,13 @@ class Radio:
         # The automatic calibration that runs, or the latest, until another
         # starts: it runs while its ``ended`` is None.
         self._calibration: _CalibrationRun | None = None
+        # Where the receiver and the VFO were when a plugin reserved the
+        # receiver: its centre frequency and sample rate, and the VFO's settings.
+        self._reserved_home: tuple[float, float, DemodSettings] | None = None
         # The plugins (plugins/host.py), from the engine's.
         self._plugins = PluginHost(engine.plugins, saved_plugins, on_state=self._plugins_changed,
-                                   on_settings=engine.settings_changed)
+                                   on_settings=engine.settings_changed, reserve=self._reserve_receiver,
+                                   release=self._release_receiver)
         self._adopt()
         self.watch_bookmarks()
 
@@ -311,9 +329,11 @@ class Radio:
     def summary(self) -> dict[str, Any]:
         """What the radios message says of this radio: what it reads, and
         the scan and the recordings that run."""
+        holder = self._plugins.holder
         return {"id": self.id, **source_summary(self.source), "scan": self._running_scan(),
                 "recording": [kind for kind, running in (("audio", self._audio), ("iq", self._iq))
-                              if running is not None]}
+                              if running is not None],
+                "plugins": self._plugins.running_ids(), "reserved": None if holder is None else holder.id}
 
     @property
     def kept_scan(self) -> KeptScan | None:
@@ -492,7 +512,10 @@ class Radio:
         driver's computation that runs stops first, bringing the receiver
         back, so that the change applies to the receiver as it was; so does
         a calibration that runs, unless the changes are all among
-        CALIBRATION_KEEPS."""
+        CALIBRATION_KEEPS. While a plugin holds the receiver, only the
+        settings among RESERVATION_KEEPS change."""
+        if not set(changes) <= set(RESERVATION_KEEPS):
+            self._check_unreserved()
         self._end_driver_check(STOPPED)
         if not set(changes) <= set(CALIBRATION_KEEPS):
             self._end_calibration("source" if "kind" in changes else "tuned")
@@ -549,11 +572,17 @@ class Radio:
         case. Tuning the VFO stops a scan; tuning it, or another mode or
         filter, stops a check of the driver's computation, whose carrier it
         moves, and a calibration that runs, whose VFO comes back first: the
-        changes then apply to the VFO as it was."""
+        changes then apply to the VFO as it was. While a plugin holds the
+        receiver, the VFO tunes within the span alone."""
         if subscription is not None and change_id is not None:
             subscription.acknowledged = change_id
             subscription.changed("demod")
         demod = self._demod.changed(changes)
+        holder = self._plugins.holder
+        if holder is not None and demod.frequency_hz != self._demod.frequency_hz:
+            centre_hz, rate_hz = self._span()
+            if abs(demod.frequency_hz - centre_hz) > rate_hz / 2:
+                raise ValueError(f"the receiver is reserved for {holder.name}: the VFO tunes within its span")
         if (demod.frequency_hz, demod.mode, demod.bandwidth_hz) != (
                 self._demod.frequency_hz, self._demod.mode, self._demod.bandwidth_hz):
             self._end_driver_check(STOPPED)
@@ -587,14 +616,82 @@ class Radio:
         self._plugins.configure(changes, subscription)
 
     def _plugins_changed(self) -> None:
-        """The plugins state changed: the clients learn it, and the radio
-        reads while a plugin runs or waits."""
+        """The plugins state changed: the clients learn it, and the radios'
+        list the plugins that run and the one holding the receiver, and the
+        radio reads while a plugin runs or waits."""
         for subscription in self.clients:
             subscription.changed("plugins")
+        self._engine.radios_changed()
         if self._plugins.running:
             self._wanted.set()
         elif self._idle():
             self._wanted.clear()
+
+    def _check_unreserved(self) -> None:
+        """Raise ValueError, naming the plugin, while one holds the receiver."""
+        holder = self._plugins.holder
+        if holder is not None:
+            raise ValueError(f"the receiver is reserved for {holder.name}")
+
+    def _reserve_receiver(self, plugin: Plugin, settings: Mapping[str, Value]) -> None:
+        """Tune the receiver where ``plugin`` asks, at the first of its rates
+        that the receiver takes, the VFO brought into the span if it lies
+        outside; raises ValueError, saying why, changing nothing. Called by
+        the plugins' host, which then holds the receiver for the plugin."""
+        assert plugin.reserve is not None
+        reservation = plugin.reserve(settings)
+        refused = f"{plugin.name} cannot reserve the receiver"
+        settable = self.source.describe()["settable"]
+        if "centre_hz" not in settable or "sample_rate_hz" not in settable:
+            raise ValueError(f"{refused}: it does not tune")
+        scan = self._running_scan()
+        if scan is not None:
+            raise ValueError(f"{refused}: the {SCAN_NAMES[scan]} runs")
+        if self._running_calibration() is not None:
+            raise ValueError(f"{refused}: the calibration runs")
+        if self._driver_check is not None:
+            raise ValueError(f"{refused}: the check of the driver's computation runs")
+        home_centre_hz, home_rate_hz = self._span()
+        rates_hz = reservation.rates_hz
+        if self._iq is not None:
+            # An I/Q recording keeps its sample rate.
+            rates_hz = tuple(rate_hz for rate_hz in rates_hz if rate_hz == home_rate_hz)
+            if not rates_hz:
+                raise ValueError(f"{refused}: an I/Q recording runs at another sample rate")
+        # Set first: the settings saved as the receiver tunes are the home's.
+        self._reserved_home = (home_centre_hz, home_rate_hz, self._demod)
+        refusal = ""
+        for rate_hz in rates_hz:
+            try:
+                self._configure({"centre_hz": reservation.centre_hz, "sample_rate_hz": rate_hz}, restoring=False)
+                break
+            except ValueError as error:      # the source changed nothing
+                refusal = str(error)
+        else:
+            self._reserved_home = None
+            raise ValueError(f"{refused}: {refusal}")
+        centre_hz, rate_hz = self._span()
+        if abs(self._demod.frequency_hz - centre_hz) > rate_hz / 2:
+            # Clear of the DC spike, as a receiver's first VFO.
+            self._demod = dataclasses.replace(self._demod, frequency_hz=float(round(centre_hz + rate_hz / 4)))
+            self._demod_changed()
+
+    def _release_receiver(self) -> None:
+        """Bring the receiver and the VFO back where the reservation found
+        them. Called by the plugins' host once no plugin holds the receiver."""
+        home, self._reserved_home = self._reserved_home, None
+        if home is None:
+            return
+        centre_hz, rate_hz, demod = home
+        if self._span() != (centre_hz, rate_hz):
+            try:
+                self._configure({"centre_hz": centre_hz, "sample_rate_hz": rate_hz}, restoring=False)
+            except ValueError as error:
+                log.warning("the receiver did not come back to %.0f Hz at %.0f Hz after its reservation: %s",
+                            centre_hz, rate_hz, error)
+        if demod.frequency_hz != self._demod.frequency_hz:
+            self._demod = dataclasses.replace(self._demod, frequency_hz=demod.frequency_hz)
+            self._demod_changed()
 
     def scanner_state(self) -> dict[str, Any]:
         """The scanner state message (docs/design/protocol.md)."""
@@ -853,6 +950,7 @@ class Radio:
         elif name == "choose":
             if not isinstance(value, str) or not value:
                 raise ValueError("choose names a receiver plugged in, by its serial number")
+            self._check_unreserved()
             self._choose_rtl_device(value)
         else:
             raise ValueError(f"unknown rtl_devices field: {str(name)[:40]}")
@@ -968,6 +1066,7 @@ class Radio:
                                        or not 0 < request_id <= MAX_REQUEST_ID):
             raise ValueError("a request id must be a whole number from 1")
         if action == "identify":
+            self._check_unreserved()
             self.identify_driver(subscription, request_id)
             return
         self._carrier_waiting[subscription] = request_id
@@ -1067,6 +1166,7 @@ class Radio:
             self._end_calibration("stopped")
         elif action == "start":
             if self._running_calibration() is None:
+                self._check_unreserved()
                 self._start_calibration()
         else:
             raise ValueError("a calibration message takes the action start or stop")
@@ -1710,7 +1810,9 @@ class Radio:
         off."""
         if scan is None:
             self._stop_scan(None)
-        elif scan == "memory":
+            return
+        self._check_unreserved()
+        if scan == "memory":
             if self._memory is None:
                 self._start_memory()
         elif scan == "sweep":
@@ -2107,6 +2209,7 @@ class Radio:
         sources = self._engine.sources
         if sources is None or "soapy" not in sources.kinds:
             raise ValueError("this Radiolack does not open SoapySDR devices")
+        self._check_unreserved()
         self._engine.check_no_search()
         new = sources.open({"kind": "soapy", "args": args})
         if self.source.kind == "soapy" and new.reopen == self.source.reopen:
@@ -2177,6 +2280,12 @@ class Radio:
         self._forget_calibration()
         if not isinstance(saved, dict):
             return
+        if self._plugins.holder is not None:
+            # The settings saved for this receiver win over a reservation
+            # made before the source knew which receiver it reads.
+            log.warning("the receiver is no longer reserved for %s: its own settings apply",
+                        self._plugins.holder.name)
+            self._plugins.release()
         # A scan started before, such as --scan's, which the receiver's
         # first opening follows at once, starts again from these settings.
         scan = "signals" if self._sweep_here else self._running_scan()
@@ -2206,12 +2315,19 @@ class Radio:
     def receiver_settings(self) -> dict[str, Any]:
         """The settings saved for the receiver in use: while a scan or a
         calibration runs, with the centre frequency, and the VFO's
-        frequency, mode and filter width, at its start, and while a check of
+        frequency, mode and filter width, at its start, while a check of
         the driver's computation runs, with the centre frequency at its
-        start."""
+        start, and while a plugin holds the receiver, with the centre
+        frequency, the sample rate and the VFO's frequency of the
+        reservation's start."""
         state = self.state()
         source = {name: state[name] for name in state["settable"] if name not in UNSAVED_SETTINGS}
         demod = self._demod.describe()
+        if self._reserved_home is not None:
+            centre_hz, rate_hz, start = self._reserved_home
+            demod["frequency_hz"] = start.frequency_hz
+            source.update(centre_hz=centre_hz, sample_rate_hz=rate_hz)
+            return {"source": source, "demod": demod}
         run = self._running_calibration()
         home = run.home if run is not None else self._home
         if home is not None:

@@ -15,6 +15,14 @@ receives all of them at once, then, at most once a second and only when
 they changed, every entity and the messages that came since. A plugin
 that the user stops takes its results away; one stopped by an error keeps
 them until it starts again.
+
+A plugin that declares where it tunes a receiver may reserve its radio's
+(docs/design/plugins.md, Reserved receivers), one plugin at a time: the
+radio tunes the receiver for it, or refuses saying why, before anything
+changes, and from then on refuses what would move the receiver, naming
+the plugin. Releasing the receiver keeps the plugin running, passive;
+stopping the plugin, by the user or after an error, releases it. Either
+way the radio brings the receiver back where it was.
 """
 
 from __future__ import annotations
@@ -30,7 +38,7 @@ import numpy as np
 from .core import Plugin, PluginRun, Value
 
 RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at most this often
-FIELDS = ("id", "run", "settings", "results")
+FIELDS = ("id", "run", "reserve", "settings", "results")
 
 
 class PluginHost:
@@ -38,16 +46,22 @@ class PluginHost:
     engine's plugins by id, ``saved`` their settings as the radio saved
     them. ``on_state`` is called when the plugins state changes, and
     ``on_settings`` when a setting does, which the radio saves; both on the
-    event loop."""
+    event loop. ``reserve`` tunes the radio's receiver for a plugin and its
+    settings, or raises ValueError, saying why, changing nothing;
+    ``release`` brings the receiver back."""
 
     def __init__(self, catalogue: Mapping[str, Plugin], saved: object, *, on_state: Callable[[], None],
-                 on_settings: Callable[[], None]) -> None:
+                 on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
+                 release: Callable[[], None]) -> None:
         self._catalogue = dict(catalogue)
         saved_plugins = saved if isinstance(saved, dict) else {}
         self._settings = {plugin_id: plugin.restored(saved_plugins.get(plugin_id))
                           for plugin_id, plugin in self._catalogue.items()}
         self._on_state = on_state
         self._on_settings = on_settings
+        self._reserve = reserve
+        self._release = release
+        self.holder: Plugin | None = None       # the plugin that holds the receiver, if any
         self._runs: dict[str, PluginRun] = {}
         # Each interface that follows results: by plugin, the run it heard
         # of last, its latest message's sequence and its results' version.
@@ -61,6 +75,11 @@ class PluginHost:
     def running(self) -> bool:
         """Whether a plugin runs or waits, which keeps the radio reading."""
         return any(run.active for run in self._runs.values())
+
+    def running_ids(self) -> list[str]:
+        """The plugins that run or wait, in the catalogue's order."""
+        return [plugin_id for plugin_id in self._catalogue
+                if (run := self._runs.get(plugin_id)) is not None and run.active]
 
     @property
     def wants_audio(self) -> bool:
@@ -81,7 +100,7 @@ class PluginHost:
                             "lost_s": 0.0 if run is None else round(run.lost_s, 3)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
-        return {"type": "plugins", "plugins": plugins}
+        return {"type": "plugins", "plugins": plugins, "holder": None if self.holder is None else self.holder.id}
 
     def configure(self, changes: Mapping[str, object], subscription: Any) -> None:
         """Apply an interface's plugin command; raises ValueError, saying
@@ -98,23 +117,39 @@ class PluginHost:
         plugin = self._catalogue.get(plugin_id) if isinstance(plugin_id, str) else None
         if plugin is None:
             raise ValueError(f"unknown plugin: {str(changes.get('id'))[:40]}")
-        run_asked = changes.get("run")
+        run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
         if "run" in changes and not isinstance(run_asked, bool):
             raise ValueError("a plugin's run is true or false")
-        if "settings" not in changes and "run" not in changes:
-            raise ValueError("a plugin command names its run or its settings")
+        if "reserve" in changes and not isinstance(reserve_asked, bool):
+            raise ValueError("a plugin's reserve is true or false")
+        if not any(name in changes for name in ("settings", "run", "reserve")):
+            raise ValueError("a plugin command names its run, its reserve or its settings")
+        if run_asked is False and reserve_asked is True:
+            raise ValueError("a plugin that stops holds no receiver")
         settings = self._settings[plugin.id]
         if "settings" in changes:
             settings = plugin.changed(settings, changes["settings"])
         if self._closed:
             raise ValueError("the receiver is closing")
+        if (self.holder is plugin and plugin.reserve is not None
+                and plugin.reserve(settings) != plugin.reserve(self._settings[plugin.id])):
+            raise ValueError(f"the receiver is reserved for {plugin.name}: release it to change where it tunes")
+        if reserve_asked is True and self.holder is not plugin:
+            if plugin.reserve is None:
+                raise ValueError(f"{plugin.name} does not take a receiver of its own")
+            if self.holder is not None:
+                raise ValueError(f"the receiver is reserved for {self.holder.name}")
+            self._reserve(plugin, settings)     # may refuse: nothing changed yet
+            self.holder = plugin
         if settings != self._settings[plugin.id]:
             self._settings[plugin.id] = settings
             run = self._runs.get(plugin.id)
             if run is not None and run.active:
                 run.configure(settings)
             self._on_settings()
-        if run_asked is True:
+        if run_asked is False or (reserve_asked is False and self.holder is plugin):
+            self._release_from(plugin.id)
+        if run_asked is True or reserve_asked is True:
             self._start(plugin)
         elif run_asked is False:
             self._stop(plugin.id)
@@ -134,12 +169,23 @@ class PluginHost:
             if run.active and run.plugin.input == "audio":
                 run.feed(pcm, rate_hz, vfo_hz, time_s)
 
+    def release(self) -> None:
+        """Release the receiver, the plugin that held it running on,
+        passive."""
+        if self.holder is not None:
+            self._release_from(self.holder.id)
+            self._on_state()
+
     def detach(self, subscription: Any) -> None:
         """An interface no longer shows the radio: it follows nothing."""
         self._followers.pop(subscription, None)
 
     def close(self) -> None:
-        """Stop every plugin, for good. Safe to repeat."""
+        """Stop every plugin, for good, the receiver released first. Safe to
+        repeat."""
+        if self.holder is not None:
+            self.holder = None
+            self._release()
         self._closed = True
         for run in self._runs.values():
             run.stop()
@@ -185,8 +231,15 @@ class PluginHost:
         if run is None or self._closed:
             return
         if not run.active:
+            self._release_from(plugin_id)       # a plugin stopped by an error holds nothing
             self._send_results(plugin_id)
         self._on_state()
+
+    def _release_from(self, plugin_id: str) -> None:
+        """Release the receiver if ``plugin_id`` holds it."""
+        if self.holder is not None and self.holder.id == plugin_id:
+            self.holder = None
+            self._release()
 
     def _tick(self) -> None:
         """Once a second while plugins run: entities without news leave,

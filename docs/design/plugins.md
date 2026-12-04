@@ -640,15 +640,34 @@ stays Python. So read, the spike passes its three rules.
   while a plugin runs or waits. A radio in a process of its own loads the
   same modules and runs its plugins there; their results cross to
   Radiolack's process as its other replies do.
+- Reserved receivers, in the engine and the protocol (pull request 5,
+  its first half): a `receiver` plugin declares where it tunes a
+  receiver of its own (`Reservation`: a centre frequency and its rates,
+  the one it prefers first), which its settings may place. The
+  `plugin` message's `reserve` starts it if off and tunes the receiver
+  at the first rate the receiver takes, or refuses saying why; the radio
+  then refuses, from every interface and naming the plugin, whatever
+  would move the receiver ([Reserved receivers](#reserved-receivers)),
+  and the plugins state and the radios' list name the plugin that holds
+  it. Release, the plugin's stop, after an error too, the radio's
+  removal and Radiolack's end bring back the centre frequency, the rate
+  and the VFO's frequency; the settings saved meanwhile are those of the
+  reservation's start. Settled while building it: the VFO, outside the
+  new span, comes a quarter of it above the centre, as a receiver's
+  first VFO; the holder's settings that would tune it elsewhere are
+  refused until it is released; an I/Q recording keeps its rate, so a
+  reservation that needs another is refused; a receiver whose source
+  learns, once reserved, which receiver it reads takes its own saved
+  settings, releasing it, the plugin running on.
 - `PLUGINS` is empty: the hello lists none, and nothing changes for the
   user until ADS-B. `tests/probe_plugins.py`, never shipped, declares a
-  plugin for each input and one that a test holds back to fill its
-  queue.
+  plugin for each input, one that a test holds back to fill its queue
+  and one that reserves its receiver.
 - Left for later: the recording input (the satellite), `--decode`
-  (ADS-B), the views and Decode (pull request 7), which plugin holds a
-  reserved receiver (5), the band plan's `decoder` field and the
-  suggestion, the start by itself, and what lasts saved in the
-  recordings folder.
+  (ADS-B), the views and Decode (pull request 7), how the interface
+  shows a reserved receiver (5, its second half, after ADS-B), the band
+  plan's `decoder` field and the suggestion, the start by itself, and
+  what lasts saved in the recordings folder.
 
 ## Pull requests
 
@@ -667,7 +686,12 @@ stays Python. So read, the spike passes its three rules.
    `--decode` with ADS-B, the first plugin it can start; and the
    results' views with the pane (7), while the results already cross the
    protocol ([Where the core stands](#where-the-core-stands-2026-12-04)).
-5. Reserved receivers, and how the interface shows them.
+5. Reserved receivers, and how the interface shows them: the engine
+   and the protocol done on 2026-12-04
+   ([Where the core stands](#where-the-core-stands-2026-12-04)); the
+   interface comes after ADS-B, with the hatched span, the greyed
+   centre and rate, the amber tag with Release and the refusals named,
+   the chip's lock and its card moving to 7.
 6. ADS-B: the spike's decoder completed, its results, the fake rtl_tcp's
    device.
 7. The pane, its tabs and the views, Decode and the plugins' settings

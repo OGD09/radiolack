@@ -29,7 +29,7 @@ preferences apart from this computer's.
                    {"id": "asia-pacific", "name": "Asia-Pacific (ITU Region 3)"}],
     "listings": ["rtl_sdr"],
     "radios": [{"id": 1, "kind": "rtl_sdr", "device": "0", "tuner": "Rafael Micro R820T", "status": "idle",
-                "centre_hz": 145000000, "scan": null, "recording": []}],
+                "centre_hz": 145000000, "scan": null, "recording": [], "plugins": [], "reserved": null}],
     "plugins": []}
    ```
 
@@ -82,7 +82,8 @@ preferences apart from this computer's.
    radio offers (docs/design/plugins.md), none so far, each as:
 
    ```json
-   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "views": ["table", "journal"],
+   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "reserves": true,
+    "views": ["table", "journal"],
     "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
                   "options": [], "range": null, "integer": false}]}
    ```
@@ -92,7 +93,9 @@ preferences apart from this computer's.
    `private` for a plugin that decodes private correspondence. `input` is
    what it decodes: `audio`, the VFO's audio; `channel`, a channel of the
    span, which the plugin's settings place; `receiver`, the receiver's
-   samples. `views` lists the shared views that show its results:
+   samples. `reserves` is true for a `receiver` plugin that may reserve
+   its receiver, tuning it where it decodes (the `plugin` message's
+   `reserve`, below). `views` lists the shared views that show its results:
    `table`, its entities, and `journal`, its messages. `settings`
    describes each setting: its `key` in the plugins state and the
    `plugin` message, its `name`, its `type`, `bool`, `choice` or
@@ -537,9 +540,9 @@ preferences apart from this computer's.
    ```json
    {"type": "radios", "radios": [
      {"id": 1, "kind": "rtl_sdr", "device": "59196661", "tuner": "Rafael Micro R820T", "status": "streaming",
-      "centre_hz": 145000000, "scan": "memory", "recording": []},
+      "centre_hz": 145000000, "scan": "memory", "recording": [], "plugins": [], "reserved": null},
      {"id": 2, "kind": "rtl_sdr", "device": "RTLSDR1", "tuner": "Rafael Micro R820T", "status": "streaming",
-      "centre_hz": 1090000000, "scan": null, "recording": ["audio"]}],
+      "centre_hz": 1090000000, "scan": null, "recording": ["audio"], "plugins": ["adsb"], "reserved": "adsb"}],
     "shown": 2, "max": 4, "names": {"rtl_sdr:RTLSDR1": "V3 ADS-B"}}
    ```
 
@@ -552,6 +555,8 @@ preferences apart from this computer's.
    | `centre_hz` | The centre frequency that its source state gives, in whole hertz, or null when it gives none. |
    | `scan` | The scan that runs on it, as the scanner state's `scan`. |
    | `recording` | The recordings that run on it: `audio`, `iq`, both or neither. |
+   | `plugins` | The plugins that run or wait on it, by `id`, in the hello's order. |
+   | `reserved` | The `id` of the plugin that holds its receiver, as the plugins state's `holder`, or null. |
    | `shown` | The `id` of the radio that this interface shows. |
    | `max` | The most radios the engine runs at once: 4. |
    | `names` | The names that the user gave the devices, which the interface shows in place of their own (the `radio` message's `rename`), by device: the radio's `kind` and `device` joined by a colon, `""` for a null `device` (`"rtl_sdr:RTLSDR1"`, `"soapy:hackrf 0001"`, `"rtl_tcp:127.0.0.1:1234"`, `"synthetic:"`). The devices that no radio reads keep theirs, which the device lists show; 64 at most, the latest named kept. |
@@ -693,7 +698,8 @@ preferences apart from this computer's.
     {"type": "plugins", "plugins": [
       {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true}, "lost_s": 0.0},
       {"id": "sensors", "state": "waiting", "why": "its channel, 433.920000 MHz, lies outside the span",
-       "settings": {"frequency_hz": 433920000.0}, "lost_s": 0.0}]}
+       "settings": {"frequency_hz": 433920000.0}, "lost_s": 0.0}],
+     "holder": "adsb"}
     ```
 
     | Field | Meaning |
@@ -702,6 +708,7 @@ preferences apart from this computer's.
     | `why` | Null when off or running. |
     | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
+    | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
     A plugin starts only when an interface asks (the `plugin` message,
     below), never at start, and goes on without any client: the radio
@@ -1489,6 +1496,8 @@ above):
 {"type": "plugin", "id": "adsb", "run": true}
 {"type": "plugin", "id": "adsb", "settings": {"correct": false}}
 {"type": "plugin", "id": "adsb", "settings": {"correct": true}, "run": true}
+{"type": "plugin", "id": "adsb", "reserve": true}
+{"type": "plugin", "id": "adsb", "reserve": false}
 {"type": "plugin", "results": ["adsb"]}
 ```
 
@@ -1497,7 +1506,34 @@ or stops it; starting one that runs or waits, or stopping one that is
 off, changes nothing, and one stopped by an error starts again.
 `settings` changes the settings it names, each checked as the hello
 describes it, which a plugin that runs takes from its next block; they
-apply before `run`. `results`, alone in its message, lists the plugins
+apply before `run`. `reserve`, true, reserves the radio's receiver for a
+plugin that the hello says `reserves`, starting it if off: the engine
+tunes the receiver to the plugin's centre frequency at the first of the
+plugin's rates that the receiver takes, and brings the VFO a quarter of
+the span above the centre when it lies outside, or refuses, naming the
+plugin and saying why, changing nothing: a receiver that does not tune,
+none of the rates or the frequency within its reach, a scan, a
+calibration or a check of the driver's computation that runs, an I/Q
+recording at another sample rate, another plugin holding the receiver.
+Reserving the receiver that the plugin holds changes nothing; `run`
+false with `reserve` true is refused. While a plugin holds the receiver,
+the engine refuses, from every interface, remote devices included, and
+with an error that names the plugin ("the receiver is reserved for
+ADS-B"): a `source` message that changes anything but the gains, the
+antenna power, the antenna, the correction, the device's settings or the
+DC removal; a `demod` message that tunes the VFO outside the span; a
+`scanner` message that starts a scan; a `calibration` message that
+starts one; a `carrier` message that checks the driver's computation;
+an `rtl_devices` message's `choose`; a `devices` message's `choose` or
+`args`; and the holder's settings that would tune it elsewhere. The
+audio and I/Q recordings go on and start as usual. `reserve` false
+releases the receiver, the plugin running on; stopping the plugin, by
+`run` false or after an error, releases it too, as do removing the radio
+and closing the engine. Released, the receiver comes back to the centre
+frequency and sample rate it had, and the VFO to its frequency, as after
+a scan; meanwhile the settings saved for the receiver are those of the
+reservation's start. A receiver that goes away while reserved is a
+waiting state, which holds the reservation. `results`, alone in its message, lists the plugins
 whose results the interface follows from now on, on that radio: the
 others no longer, and an empty list none. The engine refuses other
 fields and values, an unknown setting and a value outside its setting's,
@@ -2086,7 +2122,12 @@ and later.
   a new version: the hello's `plugins`, the plugins state, a plugin's
   results and the `plugin` message. An older interface ignores them; a
   newer one reads a hello without `plugins`, an older engine's, as one
-  that offers none.
+  that offers none. The same day, the reserved receivers (plugins.md,
+  pull request 5), without a new version: the hello's `reserves`, the
+  plugins state's `holder`, the radios message's `plugins` and
+  `reserved`, and the `plugin` message's `reserve`. An older interface
+  ignores them, and shows a refusal as any other; a newer one reads
+  their absence as no plugin reserving anything.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

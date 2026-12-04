@@ -265,7 +265,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                              {"id": "asia-pacific", "name": "Asia-Pacific (ITU Region 3)"}],
                           "listings": [],
                           "radios": [{"id": 1, "kind": "test", "device": None, "tuner": None, "status": "streaming",
-                                      "centre_hz": 145_000_000, "scan": None, "recording": []}],
+                                      "centre_hz": 145_000_000, "scan": None, "recording": [],
+                                      "plugins": [], "reserved": None}],
                           "plugins": []})
             self.assertEqual(PROTOCOL_VERSION, 6)
             self.assertEqual(ws.compress, 0)    # deflate, which browsers offer, is not worth it on the loopback
@@ -287,7 +288,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "scans", "scans": []})
             self.assertEqual((await ws.receive_json(timeout=5))["type"], "calibration")
             # Without plugins, the list is empty.
-            self.assertEqual(await ws.receive_json(timeout=5), {"type": "plugins", "plugins": []})
+            self.assertEqual(await ws.receive_json(timeout=5), {"type": "plugins", "plugins": [], "holder": None})
             # Without a settings folder, nothing is saved.
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "storage", "directory": None, "saving": False, "problem": ""})
