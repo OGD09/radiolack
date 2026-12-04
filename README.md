@@ -329,8 +329,8 @@ nothing. Escape, a click outside the menu or its close button closes it,
 and the icon opens the last menu shown again. In a window 600 px wide or
 less, the list of menus comes first, and a menu takes its place with an
 arrow back to the list. A dot on the icon tells that a recording runs, in
-red, or that the memory scan or the range scan runs, in green, on any
-receiver.
+red, or that the memory scan, the range scan or a plugin runs, in green,
+on any receiver.
 
 ## Several receivers
 
@@ -343,8 +343,11 @@ menu opens on one card per receiver, numbered from 1:
 - Each card names the device and its serial number, or an rtl_tcp
   server's address, and says whether it is receiving, with its own
   centre frequency, waits for its device or is idle,
-  read by no interface and running nothing. A tag tells a scan or a
-  recording that runs on it, such as "Memory scan" or "Recording audio".
+  read by no interface and running nothing. A tag tells a scan, a
+  recording or a plugin that runs on it, such as "Memory scan",
+  "Recording audio" or "ADS-B"; an amber tag with a lock, the plugin that
+  holds its receiver, beside Release, which lets it go
+  ([Decoding](#decoding)).
 - The card of the receiver this window shows is framed in blue and says
   "Shown here"; the others have "Show here", which shows that receiver in
   this window alone; the others go on with their scans and recordings.
@@ -368,8 +371,8 @@ devices: one that another receiver reads shows "read by receiver N" and
 cannot be chosen. Remove stops the receiver's scan and its recordings,
 releases its device and keeps its settings; the interfaces that showed it
 show receiver 1, which stays as long as Radiolack runs and cannot be
-removed. While a scan or a recording runs on it, a second press
-confirms, saying what stops.
+removed. While a scan, a recording or a plugin runs on it, a second
+press confirms, saying what stops.
 
 With several receivers, a chip beside the frequency, such as "2
 RTL2838UHIDIR", names the receiver this window shows; a press on it opens
@@ -1600,10 +1603,11 @@ Radiolack decodes what its receivers hear with decoders of its own,
 written in Python and shipped with it, which it calls plugins
 ([docs/design/plugins.md](docs/design/plugins.md)): ADS-B so far. A
 plugin runs beside its receiver, without any interface, until stopped,
-and none runs at start unless `--decode` starts it. The interface does
-not show them yet: their pane, the Decode menu and the map come in the
-next steps, and meanwhile `tools/watch_plugin.py` prints a plugin's
-results in a terminal.
+and none runs at start unless `--decode` starts it. The interface shows
+a receiver that a plugin reserves, below, but not yet the plugins'
+results: their pane, the Decode menu and the map come in the next steps,
+and meanwhile `tools/watch_plugin.py` prints a plugin's results in a
+terminal.
 
 **ADS-B** shows the aircraft that a receiver at 1090 MHz hears: their
 address, call sign, barometric altitude, speed over the ground or
@@ -1629,7 +1633,25 @@ to 1090 MHz at 2.4 MS/s, and from then on refuses, from every interface,
 whatever would move it, saying that the receiver is reserved for ADS-B:
 another centre frequency, sample rate, converter or receiver, the VFO
 outside the span, the scans and the calibration. The gain, the antenna
-power, the frequency correction and the recordings stay yours. The
+power, the frequency correction and the recordings stay yours. Every
+interface, a phone's included, shows the reserved receiver as one that
+does not tune: the VFO tunes within the span, and beyond it, zoomed out,
+the view is hatched, where the pointer's tip says "Reserved for ADS-B: a
+click tunes nothing". A frequency typed or a bookmark outside the span,
+or a step past its edge, tunes nothing, and the head of the status line
+says why for six seconds, such as "Refused: receiver 1 is reserved for
+ADS-B; 145.500 MHz lies outside its span"; the status line ends with
+"reserved for ADS-B" as long as the reservation lasts. In the Receivers
+menu, the centre frequency, the sample rate, the converter, the
+shortwave input, the rtl-sdr driver, an rtl_tcp server's address and
+"Change device…" are greyed, as are the scans'
+Start and Calibrate, each saying "Receiver 1 is reserved for ADS-B:
+release it to …". The receiver's card carries an amber tag with a lock,
+"ADS-B", and Release, from any interface, whichever receiver it shows:
+Release lets the receiver go and keeps ADS-B running while you listen, as
+below. A plugin that runs without holding its receiver gives its card a
+green tag, and the dot on the menu's icon is green while any plugin
+runs. The
 receiver must tune and reach 1090 MHz, as an RTL-SDR does; otherwise
 Radiolack says why and runs on without ADS-B. Stopping ADS-B, or
 releasing the receiver, brings back the centre frequency, the sample

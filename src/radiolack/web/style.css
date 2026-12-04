@@ -429,7 +429,7 @@ a.link, a.btn { display: inline-flex; align-items: center; text-decoration: none
 .receiver-cards .shown .card-num { background: var(--accent); color: #04111f; }
 .receiver-cards .card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .receiver-cards .card-serial { margin-left: 2px; font: 11.5px ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-weight: 400; color: var(--muted); }
-.receiver-cards .card-act { grid-row: span 2; grid-column: 3; display: flex; gap: 6px; }
+.receiver-cards .card-act { grid-row: span 2; grid-column: 3; display: flex; align-items: center; gap: 6px; }
 .receiver-cards .card-sub { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
 .receiver-cards .state { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .receiver-cards .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--muted); }
@@ -441,6 +441,10 @@ a.link, a.btn { display: inline-flex; align-items: center; text-decoration: none
 .receiver-cards .tag.here { background: rgba(89, 167, 255, 0.16); color: var(--accent); }
 .receiver-cards .tag.scan { background: rgba(60, 207, 154, 0.14); color: var(--ok); }
 .receiver-cards .tag.rec { background: rgba(255, 95, 87, 0.14); color: var(--rec); }
+/* A plugin that holds the receiver: amber, with a lock; one that decodes while listening: green. */
+.receiver-cards .tag.held { display: inline-flex; align-items: center; gap: 4px; background: rgba(242, 179, 61, 0.14); color: var(--warn); }
+.receiver-cards .tag.held .ico { width: 12px; height: 12px; stroke-width: 2; }
+.receiver-cards .tag.plugin { background: rgba(60, 207, 154, 0.14); color: var(--ok); }
 .add-receiver {
   width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0 4px;
   padding: 9px 12px; border: 1px dashed rgba(255, 255, 255, 0.18); border-radius: 9px; background: transparent;

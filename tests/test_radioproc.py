@@ -224,8 +224,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         error = await message_where(subscription, state("error"))
         self.assertEqual((error["command"], error["message"]),
                          ("demod", "the receiver is reserved for Reserving probe: the VFO tunes within its span"))
-        # Released, the receiver comes back.
-        radio.configure_plugin({"id": "probe_reserving", "reserve": False}, subscription)
+        # Released from an interface that shows the first radio, the receiver comes back.
+        self.engine.configure_radios({"release": radio.id}, self.engine.subscribe())
         await until(lambda: radio.summary()["reserved"] is None)
         self.assertEqual((radio.state()["centre_hz"], radio.state()["sample_rate_hz"]), home)
         self.assertEqual(radio.summary()["plugins"], ["probe_reserving"])

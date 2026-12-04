@@ -667,8 +667,7 @@ stays Python. So read, the spike passes its three rules.
   input, one that a test holds back to fill its queue and one that
   reserves its receiver.
 - Left for later: the recording input (the satellite), the views and
-  Decode (pull request 7), how the interface shows a reserved receiver
-  (5, its second half), the band plan's `decoder` field and the
+  Decode (pull request 7), the band plan's `decoder` field and the
   suggestion, the start by itself, and what lasts saved in the
   recordings folder.
 
@@ -714,6 +713,38 @@ stays Python. So read, the spike passes its three rules.
   computer next to the receivers; the table and the map of the
   [Done when](#done-when) come with 7 and 8.
 
+### Where the reserved receiver's interface stands (2026-12-04)
+
+- `web/reservation.js` names the plugin that holds the receiver shown,
+  from the radios' `reserved` and the hello's `plugins`, and what is
+  said of it; the interface then draws the receiver as one that does
+  not tune ([A reserved receiver](#a-reserved-receiver)): the VFO
+  within the span, beyond it hatched, the pointer's tip "Reserved for
+  ADS-B: a click tunes nothing", and the status line ending with
+  "reserved for ADS-B".
+- A frequency typed or a bookmark outside the span, or a step past its
+  edge, is refused before anything is sent, the head of the status line
+  saying why for 6 s; a refusal from the engine that names a
+  reservation goes there too, beside its usual place.
+- In Receivers, the source settings that a reservation holds are
+  greyed, the engine's `RESERVATION_KEEPS` alone left, which the tests
+  compare, with "Change device…" and the device list; the scans' Start,
+  Current window and Calibrate are greyed too, saying "Receiver 1 is
+  reserved for ADS-B: release it to scan.", rather than send what the
+  engine refuses: a departure from the design's list, which named the
+  scans among the refusals, as a greyed control that says why is
+  plainer than a refusal after a press.
+- Each card carries the holder's amber tag with its lock and Release,
+  and a green tag per plugin that runs without holding it; Remove's
+  second press names the plugins it stops. Release on another
+  receiver's card needed the protocol: the `radio` message's `release`,
+  which the engine passes to that radio as the plugin message's
+  `reserve` false, its process's included.
+- The menu icon's dot is green while a plugin runs on any receiver, as
+  for a scan.
+- The plugin's chip, its lock, its card and the pulse at a refused
+  gesture come with the pane (7), as decided.
+
 ## Pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
@@ -734,9 +765,10 @@ stays Python. So read, the spike passes its three rules.
 5. Reserved receivers, and how the interface shows them: the engine
    and the protocol done on 2026-12-04
    ([Where the core stands](#where-the-core-stands-2026-12-04)); the
-   interface comes after ADS-B, with the hatched span, the greyed
-   centre and rate, the amber tag with Release and the refusals named,
-   the chip's lock and its card moving to 7.
+   interface done the same day, after ADS-B, with the hatched span, the
+   greyed centre and rate, the amber tag with Release and the refusals
+   named, the chip's lock and its card moving to 7
+   ([Where the reserved receiver's interface stands](#where-the-reserved-receivers-interface-stands-2026-12-04)).
 6. ADS-B: the spike's decoder completed, its results, the fake rtl_tcp's
    device, `--decode`: done on 2026-12-04, with `tools/watch_plugin.py`
    for the check before the pane

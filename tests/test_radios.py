@@ -17,7 +17,7 @@ RADIOS_SCRIPT = """
 const r = await import(process.argv[1]);
 const kinds = ['synthetic', 'rtl_sdr', 'rtl_tcp', 'soapy'];
 const radio = (id, more = {}) => ({ id, kind: 'rtl_sdr', device: '59196661', tuner: 'Rafael Micro R820T',
-  status: 'streaming', scan: null, recording: [], centreHz: null, ...more });
+  status: 'streaming', scan: null, recording: [], centreHz: null, plugins: [], reserved: null, ...more });
 const nesdr = radio(1, { scan: 'memory' });
 const v3 = radio(2, { device: 'RTLSDR1', recording: ['audio', 'iq'] });
 const state = (shown, ...radios) => ({ radios, shown, max: 4, names: {}, naming: true });
@@ -37,17 +37,21 @@ const band = radio(3, { kind: 'synthetic', device: null, status: 'idle', scan: '
 const hackrf = radio(5, { kind: 'soapy', device: 'hackrf 0001', status: 'connecting' });
 const given = { 'rtl_sdr:RTLSDR1': 'V3 ADS-B', 'soapy:hackrf 0001': 'Bench HackRF' };
 const named = { ...state(2, radio(1, { centreHz: 145000000 }), v3, hackrf), names: given };
+const plugins = [{ id: 'adsb', name: 'ADS-B', reserves: true }, { id: 'aprs', name: 'APRS', reserves: false }];
+const held = radio(2, { device: 'RTLSDR1', plugins: ['adsb', 'aprs', 'other'], reserved: 'adsb' });
 const out = {
   names: [...names.entries()].sort(),
-  namedCards: r.receiverCards(named, names, 104100000).map((card) => `${card.id}|${card.name}|${card.serial}|${card.stateText}`),
+  namedCards: r.receiverCards(named, names, 104100000, []).map((card) => `${card.id}|${card.name}|${card.serial}|${card.stateText}`),
   namedShown: r.shownReceiver(named, names),
   unnamedShown: r.shownReceiver({ ...state(1, nesdr), naming: false }, names),
   namedAdd: adds({ ...state(1, nesdr), names: given }, source, listed, soapy, true),
-  cards: r.receiverCards(state(2, nesdr, v3, band, tcp, hackrf), names, 104100000),
-  cardsWithoutCentre: r.receiverCards(state(1, radio(1, { device: '0' })), new Map(), null),
+  cards: r.receiverCards(state(2, nesdr, v3, band, tcp, hackrf), names, 104100000, []),
+  cardsWithoutCentre: r.receiverCards(state(1, radio(1, { device: '0' })), new Map(), null, []),
+  heldCards: r.receiverCards(state(1, nesdr, held), names, null, plugins),
+  heldRemove: [r.removeView(state(2, radio(1), held), true, plugins), r.removePress(state(2, radio(1), held), false, plugins)],
   shownReceiver: [r.shownReceiver(state(2, nesdr, v3), names), r.shownReceiver(state(1, band), names), r.shownReceiver(null, names)],
   keys: [nesdr, radio(3, { kind: 'synthetic', device: null })].map(r.radioKey),
-  badge: [[radio(1)], [nesdr, radio(2)], [radio(1), v3]].map(r.radiosBadge),
+  badge: [[radio(1)], [nesdr, radio(2)], [radio(1), v3], [radio(1), held]].map((radios) => r.radiosBadge(radios)),
   add: adds(state(1, nesdr), source, listed, soapy, true),
   addWithoutList: adds(state(1, radio(1, { kind: 'synthetic', device: null })), source, null, null, true),
   addFull: adds({ ...state(1, nesdr, v3), max: 2 }, source, listed, soapy, true),
@@ -59,11 +63,11 @@ const out = {
     r.addRow(state(1, nesdr), []),
     r.addRow({ ...state(1, nesdr, v3), max: 2 }, [])],
   remove: [
-    r.removeView(state(1, nesdr, v3), false), r.removeView(state(2, nesdr, v3), false),
-    r.removeView(state(2, nesdr, v3), true), r.removeView(state(2, nesdr, radio(2)), true), r.removeView(null, false),
-    r.removeView(state(1, nesdr), false)],
-  press: [r.removePress(state(1, nesdr, v3), false), r.removePress(state(2, nesdr, v3), false),
-    r.removePress(state(2, nesdr, v3), true), r.removePress(state(2, nesdr, radio(2)), false)],
+    r.removeView(state(1, nesdr, v3), false, []), r.removeView(state(2, nesdr, v3), false, []),
+    r.removeView(state(2, nesdr, v3), true, []), r.removeView(state(2, nesdr, radio(2)), true, []), r.removeView(null, false, []),
+    r.removeView(state(1, nesdr), false, [])],
+  press: [r.removePress(state(1, nesdr, v3), false, []), r.removePress(state(2, nesdr, v3), false, []),
+    r.removePress(state(2, nesdr, v3), true, []), r.removePress(state(2, nesdr, radio(2)), false, [])],
   restore: [r.radioToRestore(state(1, nesdr, v3), 'rtl_sdr:RTLSDR1'), r.radioToRestore(state(2, nesdr, v3), 'rtl_sdr:RTLSDR1'),
     r.radioToRestore(state(1, nesdr, v3), 'soapy:hackrf 0001'), r.radioToRestore(state(1, nesdr, v3), '')],
 };
@@ -77,15 +81,19 @@ const radio = { id: 1, kind: 'rtl_sdr', device: '59196661', tuner: 'Rafael Micro
 const valid = { type: 'radios', radios: [radio, { ...radio, id: 2, device: null, tuner: null, scan: null, recording: [] }],
   shown: 2, max: 4 };
 const named = { ...valid, radios: [{ ...radio, centre_hz: 145000000 }], shown: 1, names: { 'rtl_sdr:59196661': 'Nooelec 2 m' } };
+const reserved = { ...valid, radios: [{ ...radio, plugins: ['adsb'], reserved: 'adsb' }], shown: 1 };
 const out = {
   valid: s.decodeRadios(valid),
   named: s.decodeRadios(named),
+  reserved: s.decodeRadios(reserved),
   refused: [
     { ...valid, radios: [] }, { ...valid, radios: null }, { ...valid, shown: 3 }, { ...valid, shown: null },
     { ...valid, max: 0 }, { ...valid, radios: [{ ...radio, id: 0 }] }, { ...valid, radios: [{ ...radio, recording: [1] }] },
     { ...valid, radios: [{ ...radio, scan: 1 }] }, { ...valid, radios: [null] },
     { ...named, names: null }, { ...named, names: ['x'] }, { ...named, names: { a: 3 } },
     { ...named, radios: [{ ...radio, centre_hz: 'x' }] },
+    { ...reserved, radios: [{ ...radio, plugins: 'adsb' }] }, { ...reserved, radios: [{ ...radio, plugins: [1] }] },
+    { ...reserved, radios: [{ ...radio, reserved: 1 }] },
   ].map(s.decodeRadios),
 };
 console.log(JSON.stringify(out));
@@ -108,24 +116,39 @@ class RadiosModuleTest(unittest.TestCase):
                                         ["soapy:airspy 0002", "Airspy"], ["soapy:hackrf 0001", "HackRF One"]])
         self.assertEqual(out["cards"], [
             {"id": 1, "name": "NESDR SMArt v5", "serial": "59196661", "shown": False, "state": "live",
-             "stateText": "Receiving", "tags": [{"kind": "scan", "text": "memory scan"}]},
+             "stateText": "Receiving", "tags": [{"kind": "scan", "text": "memory scan", "title": ""}], "release": False},
             {"id": 2, "name": "RTL2838UHIDIR", "serial": "RTLSDR1", "shown": True, "state": "live",
              "stateText": "Receiving \N{MIDDLE DOT} 104.100 MHz",
-             "tags": [{"kind": "rec", "text": "recording audio"}, {"kind": "rec", "text": "recording I/Q"}]},
+             "tags": [{"kind": "rec", "text": "recording audio", "title": ""},
+                      {"kind": "rec", "text": "recording I/Q", "title": ""}], "release": False},
             {"id": 3, "name": "Synthetic band", "serial": "", "shown": False, "state": "idle", "stateText": "Idle",
-             "tags": [{"kind": "scan", "text": "range scan"}]},
+             "tags": [{"kind": "scan", "text": "range scan", "title": ""}], "release": False},
             {"id": 4, "name": "rtl_tcp server", "serial": "127.0.0.1:1234", "shown": False, "state": "wait",
-             "stateText": "Waiting for its device", "tags": []},
+             "stateText": "Waiting for its device", "tags": [], "release": False},
             {"id": 5, "name": "HackRF One", "serial": "0001", "shown": False, "state": "wait", "stateText": "Connecting",
-             "tags": []}])
+             "tags": [], "release": False}])
         # Before any list, an RTL-SDR is named by its kind; without the centre, the state alone.
         self.assertEqual(out["cardsWithoutCentre"], [
-            {"id": 1, "name": "RTL-SDR", "serial": "0", "shown": True, "state": "live", "stateText": "Receiving", "tags": []}])
+            {"id": 1, "name": "RTL-SDR", "serial": "0", "shown": True, "state": "live", "stateText": "Receiving", "tags": [],
+             "release": False}])
         self.assertEqual(out["shownReceiver"], [
             {"id": 2, "name": "RTL2838UHIDIR", "given": "", "own": "RTL2838UHIDIR", "naming": True}, None, None])
         self.assertEqual(out["keys"], ["rtl_sdr:59196661", "synthetic:"])
-        self.assertEqual(out["badge"], [{"scanning": False, "recording": False}, {"scanning": True, "recording": False},
-                                        {"scanning": False, "recording": True}])
+        self.assertEqual(out["badge"], [{"scanning": False, "recording": False, "decoding": False},
+                                        {"scanning": True, "recording": False, "decoding": False},
+                                        {"scanning": False, "recording": True, "decoding": False},
+                                        {"scanning": False, "recording": False, "decoding": True}])
+
+    def test_a_plugin_that_holds_a_receiver_tags_its_card_with_release(self):
+        out = self.run_script(RADIOS_SCRIPT, "radios.js")
+        # The holder first, amber; the others that run, green, an unknown one by its id.
+        self.assertEqual(out["heldCards"][1]["tags"], [
+            {"kind": "held", "text": "ADS-B", "title": "Reserved for ADS-B: nothing moves it"},
+            {"kind": "plugin", "text": "APRS", "title": ""}, {"kind": "plugin", "text": "other", "title": ""}])
+        self.assertEqual([card["release"] for card in out["heldCards"]], [False, True])
+        # Removing it stops its plugins: a second press.
+        self.assertEqual(out["heldRemove"], [
+            {"shown": True, "enabled": True, "button": "Confirm: stops ADS-B, APRS, other", "title": ""}, "arm"])
 
     def test_a_receiver_is_added_from_a_device_that_none_reads(self):
         out = self.run_script(RADIOS_SCRIPT, "radios.js")
@@ -181,13 +204,17 @@ class RadiosModuleTest(unittest.TestCase):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
         self.assertEqual(out["valid"], {"radios": [
             {"id": 1, "kind": "rtl_sdr", "device": "59196661", "tuner": "Rafael Micro R820T", "status": "streaming",
-             "scan": "memory", "recording": ["audio"], "centreHz": None},
+             "scan": "memory", "recording": ["audio"], "centreHz": None, "plugins": [], "reserved": None},
             {"id": 2, "kind": "rtl_sdr", "device": None, "tuner": None, "status": "streaming", "scan": None,
-             "recording": [], "centreHz": None}], "shown": 2, "max": 4, "names": {}, "naming": False})
+             "recording": [], "centreHz": None, "plugins": [], "reserved": None}],
+            "shown": 2, "max": 4, "names": {}, "naming": False})
+        # From an engine whose plugins run: those that run, and the one that holds the receiver.
+        self.assertEqual((out["reserved"]["radios"][0]["plugins"], out["reserved"]["radios"][0]["reserved"]),
+                         (["adsb"], "adsb"))
         # From an engine that keeps names and sends each radio's centre frequency.
         self.assertEqual(out["named"]["radios"][0]["centreHz"], 145000000)
         self.assertEqual((out["named"]["names"], out["named"]["naming"]), ({"rtl_sdr:59196661": "Nooelec 2 m"}, True))
-        self.assertEqual(out["refused"], [None] * 13)
+        self.assertEqual(out["refused"], [None] * 16)
 
 
 if __name__ == "__main__":

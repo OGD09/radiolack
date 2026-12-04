@@ -45,7 +45,7 @@ const DRIVER_PLLS = ['unknown', 'truncating', 'rounding'];
 const CONVERTERS = ['none', 'up', 'down', 'down_inverted'];
 const COMMANDS = ['source', 'demod', 'audio', 'fine', 'bookmark', 'scanner', 'observations', 'scans', 'preferences',
   'recording', 'recordings', 'update', 'remote', 'report', 'carrier', 'devices', 'calibration', 'rtl_devices',
-  'radio'];
+  'radio', 'plugin'];
 const DEVICE_SEARCHES = ['never', 'searching', 'done', 'failed', 'unavailable'];
 const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed', 'failed', 'unavailable'];
 
@@ -139,6 +139,17 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @typedef {object} BandPlanChoice
  * @property {string} id
  * @property {string} name
+ */
+
+/**
+ * A plugin that the engine offers, as its hello lists it: its `id`, which
+ * the radios and the plugin message name it by, its name, and whether it
+ * may reserve its receiver. The rest of the hello's entry comes with the
+ * plugins' pane.
+ * @typedef {object} PluginEntry
+ * @property {string} id
+ * @property {string} name
+ * @property {boolean} reserves
  */
 
 /**
@@ -533,6 +544,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {string | null} scan        the scan that runs on it, as the scanner state's
  * @property {string[]} recording        what it records: "audio", "iq", both or neither
  * @property {number | null} centreHz    its source's centre frequency; null from an older engine
+ * @property {string[]} plugins          the plugins that run or wait on it, by id; none from an older engine
+ * @property {string | null} reserved    the plugin that holds its receiver, by id, or null
  */
 
 /**
@@ -555,7 +568,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 /**
  * @typedef {'source' | 'demod' | 'audio' | 'fine' | 'bookmark' | 'scanner' | 'observations' | 'scans'
  *   | 'preferences' | 'recording' | 'recordings' | 'update' | 'remote' | 'report' | 'carrier' | 'devices'
- *   | 'calibration' | 'rtl_devices' | 'radio'} Command
+ *   | 'calibration' | 'rtl_devices' | 'radio' | 'plugin'} Command
  */
 
 /**
@@ -999,6 +1012,19 @@ export function decodeBandPlans(list) {
   if (!Array.isArray(list)) return [];
   return list.filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string' && entry.id
     && typeof entry.name === 'string' && entry.name).map((entry) => ({ id: entry.id, name: entry.name }));
+}
+
+/**
+ * The plugins that a hello lists, leaving out malformed entries: none from
+ * an engine older than the plugins.
+ * @param {unknown} list  the hello's `plugins`
+ * @returns {PluginEntry[]}
+ */
+export function decodePlugins(list) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string' && entry.id
+    && typeof entry.name === 'string' && entry.name)
+    .map((entry) => ({ id: entry.id, name: entry.name, reserves: entry.reserves === true }));
 }
 
 /**
@@ -1461,7 +1487,10 @@ export function decodeRadios(message) {
   const radio = (r) => r !== null && typeof r === 'object' && whole(r.id) && typeof r.kind === 'string'
     && textOrNull(r.device) && textOrNull(r.tuner) && typeof r.status === 'string' && textOrNull(r.scan)
     && Array.isArray(r.recording) && r.recording.every((/** @type {unknown} */ kind) => typeof kind === 'string')
-    && (r.centre_hz === undefined || r.centre_hz === null || Number.isFinite(r.centre_hz));
+    && (r.centre_hz === undefined || r.centre_hz === null || Number.isFinite(r.centre_hz))
+    && (r.plugins === undefined || (Array.isArray(r.plugins)
+      && r.plugins.every((/** @type {unknown} */ id) => typeof id === 'string')))
+    && (r.reserved === undefined || textOrNull(r.reserved));
   const m = message;
   if (!Array.isArray(m.radios) || !m.radios.length || !m.radios.every(radio) || !whole(m.shown) || !whole(m.max)) return null;
   if (!m.radios.some((/** @type {any} */ r) => r.id === m.shown)) return null;
@@ -1470,7 +1499,8 @@ export function decodeRadios(message) {
     || !Object.values(m.names).every((name) => typeof name === 'string'))) return null;
   return {
     radios: m.radios.map((/** @type {any} */ r) => ({ id: r.id, kind: r.kind, device: r.device, tuner: r.tuner,
-      status: r.status, scan: r.scan, recording: r.recording.slice(), centreHz: r.centre_hz ?? null })),
+      status: r.status, scan: r.scan, recording: r.recording.slice(), centreHz: r.centre_hz ?? null,
+      plugins: r.plugins ? r.plugins.slice() : [], reserved: r.reserved ?? null })),
     shown: m.shown,
     max: m.max,
     names: naming ? { ...m.names } : {},
@@ -1574,6 +1604,8 @@ export class EngineStream {
   #spectra = [];          // the spectra the engine sends when asked, as its last hello listed them
   /** @type {BandPlanChoice[]} */
   #bandPlans = [];        // the band plans the engine offers, as its last hello listed them
+  /** @type {PluginEntry[]} */
+  #plugins = [];          // the plugins the engine offers, as its last hello listed them
   #remoteOff = false;     // the computer turned remote access off: retrying until it is on again
   #retryMs = RETRY_FIRST_MS;
   #timer = 0;
@@ -1671,6 +1703,15 @@ export class EngineStream {
    */
   get bandPlans() {
     return this.#bandPlans.map((choice) => ({ ...choice }));
+  }
+
+  /**
+   * The plugins the engine offers, as its last hello listed them: none from
+   * an engine older than the plugins.
+   * @returns {PluginEntry[]}
+   */
+  get plugins() {
+    return this.#plugins.map((plugin) => ({ ...plugin }));
   }
 
   /** Connect, unless already connected or connecting. */
@@ -2223,6 +2264,20 @@ export class EngineStream {
   }
 
   /**
+   * Let the receiver of the radio with this id go from the plugin that
+   * holds it, which runs on: every interface receives the radios again,
+   * and that radio's states, or this one an error. Sends nothing to an
+   * engine whose hello lists no plugin that reserves, older than the
+   * message's `release`.
+   * @param {number} id
+   * @returns {boolean}
+   */
+  releaseRadio(id) {
+    if (!this.#severalRadios || !this.#plugins.some((plugin) => plugin.reserves)) return false;
+    return this.#send({ type: 'radio', release: id });
+  }
+
+  /**
    * Ask the engine to read the SoapySDR device that device arguments name,
    * such as "driver=rtlsdr", as `chooseDevice` does. This computer's
    * interfaces only.
@@ -2436,6 +2491,7 @@ export class EngineStream {
     this.#severalRadios = Array.isArray(message.radios);
     this.#spectra = names(message.spectra);
     this.#bandPlans = decodeBandPlans(message.band_plans);
+    this.#plugins = decodePlugins(message.plugins);
     this.#remoteOff = false;
     this.#retryMs = RETRY_FIRST_MS;
     if (this.#audio) socket.send(JSON.stringify({ type: 'audio', on: true }));

@@ -30,6 +30,8 @@ import { clampSpeed, draggedSpan, sliderSpan, sliderValue, spanOf, spanText, spe
 import { centreInUseNote, clearedCentre, driverPllView, gridStepHz } from './tunerpll.js';
 import { SOAPY_KIND, deviceAt, devicesView, switchesAtOnce } from './devices.js';
 import { RTL_LIST_MS, receiverList, rtlDeviceAt } from './rtldevices.js';
+import { isReservationRefusal, outsideSpan, refusal, releaseFirst, reservedSettable, reservedStatus, reservedTip,
+  shownHolder, spanEnds } from './reservation.js';
 import { REMOVE_CONFIRM_MS, addOptions, addRow, learnNames, radioKey, radioToRestore, radiosBadge, receiverCards,
   removePress, removeView, shownReceiver } from './radios.js';
 import { advancedView, nearestIndex, renderAdvanced } from './advanced.js';
@@ -336,6 +338,8 @@ let firstSearchAsked = false;   // this connection asked for the first search of
 let rtlListed = null;       // the RTL-SDR receivers plugged in (stream.js RtlDevicesState), as the engine answered last
 let rtlTimer = 0;           // asks for them again while the Receiver menu shows
 let radios = null;          // the engine's radios (stream.js RadiosState), once received from an engine with several
+// The plugin that holds the receiver shown, or null (plugins.md, A reserved receiver).
+const holder = () => shownHolder(radios, stream.plugins);
 let radioRestored = false;  // this connection showed again the radio this device chose last, or found it gone
 let radioAsked = null;      // the id of the radio this interface asked to show, until the engine shows it or refuses
 let radioAdding = false;    // this interface asked for a new radio, which it shows once added, until refused
@@ -580,6 +584,10 @@ const stream = new EngineStream({
     }
     syncSource();
     syncMenuBadge();
+    // A reservation that comes or goes changes what tunes: the scans, the status line and the tip.
+    if (scanner) syncScanner();
+    updateStatus();
+    viewChanged();
   },
   onReport: (report) => {
     $('#ab-report-msg').textContent = '';
@@ -614,6 +622,7 @@ const stream = new EngineStream({
     renderCalibration();
   },
   onError: (message, command) => {
+    if (isReservationRefusal(message)) showStatusNote(`Refused: ${message}`);
     if (command === 'demod' || command === 'audio') {
       demodError = message;     // the engine's settings came back before the error
       syncAudioNote();
@@ -675,7 +684,7 @@ const stream = new EngineStream({
       renderCalibration();
       return;
     }
-    if (command === 'radio') {
+    if (command === 'radio' || command === 'plugin') {
       radioAsked = null;
       radioAdding = false;
       radioNote = `Refused: ${message}.`;
@@ -1636,7 +1645,8 @@ function showTunePreview(at, f) {
   if (at && at.pointerType === 'mouse' && at.area !== 'band' && !(drag && drag.moved)) {
     const [lo, hi] = targetSpan(), target = snapAt(f);     // where the click tunes
     if (beyondReach(target)) {
-      tip = BEYOND_REACH_TIP;
+      const held = holder();
+      tip = held ? reservedTip(held) : BEYOND_REACH_TIP;
     } else if (streamState === 'open' && sourceTunes() && (f < lo || f > hi)) {
       range = spanAround(retuneCentre(target, {}));
       tip = 'Click: tune here';
@@ -1680,7 +1690,8 @@ function showHover(e, area) {
   } else if (h === fine && f >= fStart() && f <= fEnd()) {
     txt += ' · beyond the fine spectrum';
   } else {
-    txt += reachable(f) ? ' · outside the span' : ' · out of reach';
+    const held = holder();
+    txt += reachable(f) ? ' · outside the span' : held ? ` · ${reservedStatus(held)}` : ' · out of reach';
   }
   const seg = segmentAt(f);
   if (seg) txt += ` · ${seg.name}`;
@@ -1727,6 +1738,8 @@ function updateStatus() {
   if (streamState === 'open' && memoryRuns()) text += ' · memory scan';
   if (streamState === 'open' && sweepRuns()) text += ' · range scan';
   if (streamState === 'open') text += recordingStatus();
+  const held = streamState === 'open' ? holder() : null;
+  if (held) text += ` · ${reservedStatus(held)}`;
   shownRateNote = streamState === 'open' ? modeRateNote(S.mode, S.fs) : '';
   if (shownRateNote) text = `${shownRateNote} · ${text}`;
   if (statusNote) text = `${statusNote} · ${text}`;
@@ -1941,6 +1954,11 @@ function stepTune(dir, mult = 1) {
     }
     if (((dir > 0 && f > hi - edge) || (dir < 0 && f < lo + edge)) && retuneFor(Math.round(clamp(f, ...reach())), {})) return;
   }
+  const held = streamState === 'open' ? holder() : null;
+  if (held && (f < fStart() || f > fEnd())) {
+    showStatusNote(refusal(held, spanEnds(dir > 0 ? fEnd() : fStart())));
+    return;
+  }
   tune(f);
 }
 function setMode(mode) {
@@ -2145,7 +2163,8 @@ function syncMem() {
   // The scan's progress calls this several times a second: an unchanged text is not rewritten.
   const label = runs ? 'Stop the scan' : 'Scan the ticked bookmarks';
   if (memStart.textContent !== label) memStart.textContent = label;
-  memStart.disabled = !known || (!runs && watched === 0);
+  const held = holder();
+  memStart.disabled = !known || (!runs && (watched === 0 || held !== null));
   let text = '';
   if (runs) {
     const b = bookmarks.find((x) => x.id === memory.bookmarkId);
@@ -2154,7 +2173,8 @@ function syncMem() {
     if (memory.windows > 1 && memory.window !== null) text += `, window ${memory.window + 1} of ${memory.windows}`;
   } else if (known) {
     // While the range scan runs, the span is the one it brings the receiver back to.
-    if (watched) text = otherScanText('memory', 'scanning') || stoppedText(MEM_STOPPED, 'memory');
+    if (held) text = releaseFirst(held, 'scan');
+    else if (watched) text = otherScanText('memory', 'scanning') || stoppedText(MEM_STOPPED, 'memory');
     else if (!bookmarks.some((b) => b.scan)) text = 'Tick the bookmarks to scan.';
     else text = memoryVisits() ? "No ticked bookmark lies within the receiver's reach." : 'No ticked bookmark lies in the span.';
   }
@@ -2195,7 +2215,9 @@ const sweepKnown = () => scanner !== null && scanner.sweep !== null && stream.sc
 const sweepRuns = () => sweepKnown() && (scanner.scan === 'sweep' || scanner.scan === 'signals');
 // Whether the engine listens and counts passes: an older one does neither.
 const listeningKnown = () => sweepKnown() && scanner.sweep.listen !== null && scanner.listenS !== null;
-const sourceTunes = () => source !== null && source.settable.includes('centre_hz');
+// A receiver reserved for a plugin tunes nothing for this interface: the VFO
+// within the span, beyond it hatched, as a source that does not tune.
+const sourceTunes = () => source !== null && source.settable.includes('centre_hz') && holder() === null;
 // The part of the receiver's span that detection searches, as "Current
 // window" sets the range: its centre plus or minus 0.4 times the rate,
 // within it to the kHz.
@@ -2259,14 +2281,16 @@ function syncSweep() {
   // The scan's progress calls this several times a second: an unchanged text is not rewritten.
   const label = runs ? 'Stop' : 'Start';
   if (swStart.textContent !== label) swStart.textContent = label;
-  const tunes = sourceTunes() || rangeHere();
+  const held = holder();
+  const tunes = (sourceTunes() || rangeHere()) && held === null;
   swStart.disabled = !known || (!runs && (!tunes || (listens && !scanner.detection)));
-  const hereOff = !known || source === null || scanner.scan !== null;
+  const hereOff = !known || source === null || scanner.scan !== null || held !== null;
   if (swHere.disabled !== hereOff) swHere.disabled = hereOff;
   let text = '';
   if (runs) text = sweepProgress(sweep);
   else if (known) {
-    if (!tunes) text = 'The source in use does not tune: choose a range within the current window.';
+    if (held) text = releaseFirst(held, 'scan');
+    else if (!tunes) text = 'The source in use does not tune: choose a range within the current window.';
     else if (listens && !scanner.detection) text = 'Turn detection on to stop and listen.';
     else text = otherScanText('sweep', 'Start') || stoppedText(SWEEP_STOPPED, 'sweep');
   }
@@ -2656,11 +2680,11 @@ function followRtlList() {
   }
 }
 function toggleMenu(name) { if (openName === name) closeMenu(true); else showMenu(name); }
-// The dot on the menu's icon: red while a recording runs, green while a scan does, on any radio.
+// The dot on the menu's icon: red while a recording runs, green while a scan or a plugin does, on any radio.
 function syncMenuBadge() {
-  const others = radios ? radiosBadge(radios.radios) : { recording: false, scanning: false };
+  const others = radios ? radiosBadge(radios.radios) : { recording: false, scanning: false, decoding: false };
   const recordingNow = recordingRuns() || iqRuns() || others.recording;
-  const scanningNow = memoryRuns() || sweepRuns() || others.scanning;
+  const scanningNow = memoryRuns() || sweepRuns() || others.scanning || others.decoding;
   if (menuButton.classList.contains('recording') !== recordingNow) menuButton.classList.toggle('recording', recordingNow);
   if (menuButton.classList.contains('scanning') !== scanningNow) menuButton.classList.toggle('scanning', scanningNow);
 }
@@ -2730,7 +2754,9 @@ function selectRate(select, rateHz) {
   select.value = value;
 }
 function syncSource() {
-  const settable = new Set(streamState === 'open' && source ? source.settable : []);
+  // A reserved receiver takes only what it hears and the correction (plugins.md, A reserved receiver).
+  const held = streamState === 'open' ? holder() : null;
+  const settable = new Set(streamState === 'open' && source ? reservedSettable(source.settable, held) : []);
   const deviceEl = $('#src-device');
   const kinds = streamState === 'open' && source ? source.kinds : [];
   // No entry is selected before the engine answers; "SoapySDR device" while one is to be chosen.
@@ -2746,9 +2772,13 @@ function syncSource() {
     }));
     deviceEl.dataset.options = entries;
   }
-  deviceEl.disabled = kinds.length < 2;
+  deviceEl.disabled = kinds.length < 2 || held !== null;
   if (deviceEl.value !== receivers.value) deviceEl.value = receivers.value;
-  $('#src-note').textContent = [sourceNote(), receivers.note].filter(Boolean).join(' ');
+  const changeEl = $('#src-change');
+  if (changeEl.disabled !== (held !== null)) changeEl.disabled = held !== null;
+  if (held) showDeviceChoice(false);
+  const heldNote = held ? releaseFirst(held, 'change its settings') : '';
+  $('#src-note').textContent = [heldNote, sourceNote(), receivers.note].filter(Boolean).join(' ');
   syncDevices();
   const addressEl = $('#src-address');
   $('#src-address-field').hidden = !source || !source.settable.includes('address');
@@ -2807,7 +2837,8 @@ function syncSource() {
   const ppmEl = $('#src-ppm');
   if (!typingIn.has(ppmEl)) ppmEl.value = ppmText(source?.ppm ?? 0);
   ppmEl.disabled = !settable.has('ppm');
-  const calibrate = calibrateEntry(source, stream.measures, streamState === 'open');
+  const calibrate = held ? { enabled: false, note: releaseFirst(held, 'calibrate') }
+    : calibrateEntry(source, stream.measures, streamState === 'open');
   $('#src-calibrate').disabled = !calibrate.enabled;
   $('#src-calibrate-note').textContent = calibrate.note || (calibrationRuns()
     ? 'Calibrating on the stations: the receiver and the VFO move until it ends.' : '');
@@ -2939,7 +2970,7 @@ function syncRadios() {
   const part = $('#radio-cards-part');
   if (part.hidden !== !shown) part.hidden = !shown;
   syncRadioChip(shown);
-  const remove = removeView(shown ? radios : null, removeArmed !== 0);
+  const remove = removeView(shown ? radios : null, removeArmed !== 0, stream.plugins);
   const removeEl = $('#radio-remove');
   if (removeEl.hidden !== !remove.shown) removeEl.hidden = !remove.shown;
   if (removeEl.textContent !== remove.button) removeEl.textContent = remove.button;
@@ -2955,7 +2986,7 @@ function syncRadios() {
   if (!shown) return;
   // The cards are built again only when more than their states change, as
   // the centre frequency does while a scan runs: a button keeps its focus.
-  const cards = receiverCards(radios, deviceNames, source ? source.centreHz : null);
+  const cards = receiverCards(radios, deviceNames, source ? source.centreHz : null, stream.plugins);
   const listEl = $('#radio-cards');
   const entries = JSON.stringify(cards.map(({ state, stateText, ...rest }) => rest));
   if (listEl.dataset.cards !== entries) {
@@ -3000,7 +3031,8 @@ function syncRadios() {
   if (titleEl.textContent !== title) titleEl.textContent = title;
 }
 // One receiver's card: its number, device and serial, its state and what
-// runs on it, and either "Shown here" or the button that shows it here.
+// runs on it, Release while a plugin holds its receiver, and either "Shown
+// here" or the button that shows it here.
 function cardItem(card) {
   const item = document.createElement('li');
   item.className = card.shown ? 'card shown' : 'card';
@@ -3021,6 +3053,15 @@ function cardItem(card) {
   }
   const act = document.createElement('span');
   act.className = 'card-act';
+  if (card.release) {
+    const release = document.createElement('button');
+    release.type = 'button';
+    release.className = 'btn';
+    release.dataset.release = String(card.id);
+    release.textContent = 'Release';
+    release.setAttribute('aria-label', `Release receiver ${card.id}`);
+    act.append(release);
+  }
   if (card.shown) {
     const here = document.createElement('span');
     here.className = 'tag here';
@@ -3043,11 +3084,29 @@ function cardItem(card) {
   for (const tag of card.tags) {
     const el = document.createElement('span');
     el.className = `tag ${tag.kind}`;
-    el.textContent = tag.text;
+    if (tag.kind === 'held') el.append(lockIcon());
+    el.append(tag.text);
+    if (tag.title) el.title = tag.title;
     sub.append(el);
   }
   item.append(num, name, act, sub);
   return item;
+}
+// The lock of a reserved receiver's tag.
+function lockIcon() {
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('class', 'ico');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const body = document.createElementNS(ns, 'rect');
+  for (const [name, value] of [['x', '5.5'], ['y', '10.5'], ['width', '13'], ['height', '9.5'], ['rx', '1.6']]) {
+    body.setAttribute(name, value);
+  }
+  const shackle = document.createElementNS(ns, 'path');
+  shackle.setAttribute('d', 'M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7');
+  svg.append(body, shackle);
+  return svg;
 }
 // The chip beside the frequency: the receiver shown, with several.
 function syncRadioChip(shown) {
@@ -3085,6 +3144,13 @@ function disarmRemove() {
   removeArmed = 0;
 }
 $('#radio-cards').addEventListener('click', (e) => {
+  const release = e.target.closest('button[data-release]');
+  if (release) {
+    radioNote = '';
+    stream.releaseRadio(Number(release.dataset.release));
+    syncRadios();
+    return;
+  }
   const button = e.target.closest('button[data-show]');
   if (!button) return;
   const id = Number(button.dataset.show);
@@ -3117,7 +3183,7 @@ $('#src-change').addEventListener('click', () => {
   showDeviceChoice($('#src-device-choice').hidden);
 });
 $('#radio-remove').addEventListener('click', () => {
-  const press = removePress(radios, removeArmed !== 0);
+  const press = removePress(radios, removeArmed !== 0, stream.plugins);
   if (press === 'arm') {
     removeArmed = setTimeout(() => { removeArmed = 0; syncRadios(); }, REMOVE_CONFIRM_MS);
   } else if (press === 'remove') {
@@ -3227,7 +3293,11 @@ $('#src-converter-lo').addEventListener('change', (e) => {
 // nothing tunes and the status line says why.
 function tuneAnywhere(f, opts = {}) {
   if (!Number.isFinite(f)) return;
-  if (beyondReach(f)) { showStatusNote(beyondReachNote(f, reach())); return; }
+  if (beyondReach(f)) {
+    const held = holder();
+    showStatusNote(held ? refusal(held, outsideSpan(f)) : beyondReachNote(f, reach()));
+    return;
+  }
   if (streamState === 'open' && sourceTunes()) {
     f = Math.round(f);
     const [lo, hi] = targetSpan();

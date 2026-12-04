@@ -4,10 +4,13 @@
  * reads and runs, the one this interface shows framed; the name given to
  * its device; the row that adds
  * a receiver from a device that none reads, and the entries it opens; the
- * second press that removes a receiver while a scan or a recording runs
- * on it; the chip beside the frequency, with several receivers; the dot
- * on the menu's icon across the receivers; and the receiver that this
- * device chose last, which it shows again at each connection.
+ * second press that removes a receiver while a scan, a recording or a
+ * plugin runs on it; the plugin that holds a receiver, an amber tag with
+ * Release on its card, and those that decode while listening, a green tag
+ * each (plugins.md, A reserved receiver); the chip beside the frequency,
+ * with several receivers; the dot on the menu's icon across the
+ * receivers; and the receiver that this device chose last, which it shows
+ * again at each connection.
  */
 
 /** @typedef {import('./stream.js').Radio} Radio */
@@ -15,7 +18,9 @@
 /** @typedef {import('./stream.js').RtlDevicesState} RtlDevicesState */
 /** @typedef {import('./stream.js').DevicesState} DevicesState */
 /** @typedef {import('./stream.js').SourceState} SourceState */
+/** @typedef {import('./stream.js').PluginEntry} PluginEntry */
 
+import { pluginName } from './reservation.js';
 import { RTL_KIND, choosable, rtlLabel } from './rtldevices.js';
 
 /** How long the first press on Remove waits for the second, ms. */
@@ -40,14 +45,16 @@ export function radioKey(radio) {
 }
 
 /**
- * What a scan or a recording that runs on a radio is called.
+ * What a scan, a recording or a plugin that runs on a radio is called.
  * @param {Radio} radio
+ * @param {PluginEntry[]} plugins  the hello's
  * @returns {string[]}
  */
-function activity(radio) {
+function activity(radio, plugins) {
   const parts = [];
   if (radio.scan !== null) parts.push(SCAN_NAMES[radio.scan] ?? `${radio.scan} scan`);
   for (const kind of radio.recording) parts.push(RECORDING_NAMES[kind] ?? `recording ${kind}`);
+  for (const id of radio.plugins) parts.push(pluginName(id, plugins));
   return parts;
 }
 
@@ -100,7 +107,18 @@ export function deviceOf(radio, given, learned) {
  * @property {boolean} shown     this interface shows it
  * @property {'live' | 'wait' | 'idle'} state
  * @property {string} stateText
- * @property {{kind: 'scan' | 'rec', text: string}[]} tags   the scan and the recordings that run on it
+ * @property {CardTag[]} tags   the plugin that holds it, the scan, the recordings and the plugins that run on it
+ * @property {boolean} release  a plugin holds its receiver, which Release lets go
+ */
+
+/**
+ * A tag on a card: `held`, amber with a lock, for the plugin that holds the
+ * receiver; `scan`, `rec` and `plugin`, a plugin that decodes while
+ * listening. `title` says what the tag means, or ''.
+ * @typedef {object} CardTag
+ * @property {'held' | 'scan' | 'rec' | 'plugin'} kind
+ * @property {string} text
+ * @property {string} title
  */
 
 /**
@@ -110,9 +128,10 @@ export function deviceOf(radio, given, learned) {
  * @param {RadiosState} radios
  * @param {Map<string, string>} learned   the devices' own names, learnNames's
  * @param {number | null} shownCentreHz  the shown receiver's centre frequency, or null
+ * @param {PluginEntry[]} plugins  the hello's
  * @returns {ReceiverCard[]}
  */
-export function receiverCards(radios, learned, shownCentreHz) {
+export function receiverCards(radios, learned, shownCentreHz, plugins) {
   return radios.radios.map((radio) => {
     const shown = radio.id === radios.shown;
     const centreHz = shown && shownCentreHz !== null ? shownCentreHz : radio.centreHz;
@@ -129,12 +148,21 @@ export function receiverCards(radios, learned, shownCentreHz) {
       state = 'wait';
       stateText = 'Waiting for its device';
     }
-    /** @type {ReceiverCard['tags']} */
+    /** @type {CardTag[]} */
     const tags = [];
-    if (radio.scan !== null) tags.push({ kind: 'scan', text: SCAN_NAMES[radio.scan] ?? `${radio.scan} scan` });
-    for (const kind of radio.recording) tags.push({ kind: 'rec', text: RECORDING_NAMES[kind] ?? `recording ${kind}` });
+    if (radio.reserved !== null) {
+      const holder = pluginName(radio.reserved, plugins);
+      tags.push({ kind: 'held', text: holder, title: `Reserved for ${holder}: nothing moves it` });
+    }
+    if (radio.scan !== null) tags.push({ kind: 'scan', text: SCAN_NAMES[radio.scan] ?? `${radio.scan} scan`, title: '' });
+    for (const kind of radio.recording) {
+      tags.push({ kind: 'rec', text: RECORDING_NAMES[kind] ?? `recording ${kind}`, title: '' });
+    }
+    for (const id of radio.plugins) {
+      if (id !== radio.reserved) tags.push({ kind: 'plugin', text: pluginName(id, plugins), title: '' });
+    }
     const { name, serial } = deviceOf(radio, radios.names, learned);
-    return { id: radio.id, name, serial, shown, state, stateText, tags };
+    return { id: radio.id, name, serial, shown, state, stateText, tags, release: radio.reserved !== null };
   });
 }
 
@@ -165,15 +193,16 @@ export function shownReceiver(radios, learned) {
 }
 
 /**
- * Whether a scan or a recording runs on any radio, for the dot on the
- * menu's icon.
+ * Whether a scan, a recording or a plugin runs on any radio, for the dot
+ * on the menu's icon.
  * @param {Radio[]} radios
- * @returns {{scanning: boolean, recording: boolean}}
+ * @returns {{scanning: boolean, recording: boolean, decoding: boolean}}
  */
 export function radiosBadge(radios) {
   return {
     scanning: radios.some((radio) => radio.scan !== null),
     recording: radios.some((radio) => radio.recording.length > 0),
+    decoding: radios.some((radio) => radio.plugins.length > 0),
   };
 }
 
@@ -261,16 +290,17 @@ export function addRow(radios, options) {
 /**
  * @param {RadiosState | null} radios
  * @param {boolean} armed  a first press waits for the second
+ * @param {PluginEntry[]} plugins  the hello's
  * @returns {RemoveView}
  */
-export function removeView(radios, armed) {
+export function removeView(radios, armed, plugins) {
   const shown = radios ? radios.radios.find((radio) => radio.id === radios.shown) : undefined;
   if (!radios || !shown) return { shown: false, enabled: false, button: 'Remove', title: '' };
   const several = radios.radios.length > 1;
   if (shown === radios.radios[0]) {
     return { shown: several, enabled: false, button: 'Remove', title: 'Receiver 1 stays: change its device instead' };
   }
-  const running = activity(shown);
+  const running = activity(shown, plugins);
   if (armed && running.length) return { shown: several, enabled: true, button: `Confirm: stops ${running.join(', ')}`, title: '' };
   return { shown: several, enabled: true, button: 'Remove', title: '' };
 }
@@ -280,12 +310,13 @@ export function removeView(radios, armed) {
  * something runs, "remove" otherwise.
  * @param {RadiosState | null} radios
  * @param {boolean} armed
+ * @param {PluginEntry[]} plugins  the hello's
  * @returns {'arm' | 'remove' | 'none'}
  */
-export function removePress(radios, armed) {
+export function removePress(radios, armed, plugins) {
   const shown = radios ? radios.radios.find((radio) => radio.id === radios.shown) : undefined;
   if (!radios || !shown || shown === radios.radios[0]) return 'none';
-  return activity(shown).length && !armed ? 'arm' : 'remove';
+  return activity(shown, plugins).length && !armed ? 'arm' : 'remove';
 }
 
 /**

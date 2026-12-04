@@ -50,7 +50,8 @@ the history under the tag `v0.1.0`.
   the radios given at start or those used last, saved with their sources
   and scanner settings, and the radios' list for every client, with
   each one's centre frequency and the names given to the devices, which
-  any client changes, and what
+  any client changes, and a radio's receiver released from the plugin
+  that holds it for any client, whichever radio it shows, and what
   they share: the clients, each showing one radio, the first until it
   chooses another, the bookmarks, the
   band plan, the observations, the kept scans, the preferences, remote
@@ -363,11 +364,17 @@ the history under the tag `v0.1.0`.
   they say of those that cannot be chosen, and the entry that opens the one used last without a list),
   `radios.js` (the Receivers menu's receivers, the protocol's radios:
   one card each, its device's name as given or as the lists name it, its
-  state, its centre frequency and what runs on it, the one shown framed;
+  state, its centre frequency and what runs on it, the plugin that holds
+  its receiver an amber tag beside Release, the one shown framed;
   the shown receiver's heading and Name field; the "Add a receiver" row and
   the devices a receiver may be added from, the second press that
   removes a busy one, the chip beside the frequency, the menu dot across
   the receivers, and the receiver a device chose last),
+  `reservation.js` (a receiver reserved for a plugin, plugins.md, A
+  reserved receiver: the plugin that holds the receiver shown, the source
+  settings it leaves, the engine's `RESERVATION_KEEPS`, and what the
+  status line, the pointer's tip and the refusals say; the interface
+  draws such a receiver as one that does not tune),
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),
@@ -399,6 +406,8 @@ the history under the tag `v0.1.0`.
   devices state's decoding, `tests/test_rtldevices_list.py`
   `rtldevices.js` and the RTL-SDR receivers message's decoding,
   `tests/test_radios.py` `radios.js` and the radios message's decoding,
+  `tests/test_reservation.py` `reservation.js` and the hello's plugins'
+  decoding,
   `tests/test_categories.py` `categories.js`
   and the bookmarks message's decoding, `tests/test_memorytour.py` `memorytour.js`, `tests/test_signalrows.py` `signalrows.js`,
   `tests/test_modepanel.py` `modepanel.js`, `tests/test_volume.py` `volume.js`,

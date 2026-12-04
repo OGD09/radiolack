@@ -1613,7 +1613,8 @@ that another receiver shares or that rtl_tcp would read as an index (the
 receivers' `shared` and `reads_as_index`), saying why.
 
 A `radio` message chooses the radio that this interface shows, adds a
-radio, removes one or names the device that one reads, one field at a time:
+radio, removes one, names the device that one reads or releases one's
+receiver, one field at a time:
 
 ```json
 {"type": "radio", "id": 2}
@@ -1621,6 +1622,7 @@ radio, removes one or names the device that one reads, one field at a time:
 {"type": "radio", "add": {"kind": "soapy", "driver": "sdrplay", "serial": "1234"}}
 {"type": "radio", "remove": 2}
 {"type": "radio", "rename": {"id": 2, "name": "V3 ADS-B"}}
+{"type": "radio", "release": 2}
 ```
 
 | Field | Value |
@@ -1629,9 +1631,10 @@ radio, removes one or names the device that one reads, one field at a time:
 | `add` | A source, among the source state's `kinds`: `{"kind": KIND}` and, for an `rtl_sdr` source, its `device`, an index or a serial number; for a `soapy` source, a device among those found, by its `driver` and `serial`, or its device arguments, `args`. A new radio reads it, starting from the settings saved for its receiver, and the interface that added it shows it. |
 | `remove` | A radio's `id`, any but the first: the radio's scan and recordings stop, its receiver is released, its settings saved for when it comes back, and the interfaces that showed it show the first radio. |
 | `rename` | A radio's `id` and a `name` for the device that it reads, a text of 40 characters at most without control characters, its outer spaces removed; `""` forgets the name, and the interfaces show the device's own again. The name stays with the device, whichever radio reads it later, and is saved; every interface receives the radios again. |
+| `release` | A radio's `id`, whose receiver a plugin holds (the radios' `reserved`): the plugin lets it go and runs on, as the `plugin` message's `reserve` false does on the radio that the interface shows, from any interface, whichever radio it shows. |
 
 The engine refuses a message without a field or with more than one, an
-unknown or invalid field, an unknown radio, a name that is not one, a fifth radio, a source that
+unknown or invalid field, an unknown radio, a name that is not one, releasing a radio whose receiver no plugin holds, a fifth radio, a source that
 cannot open, a receiver that another radio reads, a SoapySDR device while
 a search runs, and removing the first radio, which stays, saying why. The radios after
 the first are saved with their sources and scanner settings, and open
@@ -2133,7 +2136,10 @@ and later.
   their absence as no plugin reserving anything. The same day, ADS-B
   (plugins.md, pull request 6), the first plugin offered, without a new
   version: its results are entities alone, an aircraft each (plugins.md,
-  ADS-B).
+  ADS-B). The same day, the `radio` message's `release` (plugins.md,
+  pull request 5, its second half), without a new version: an older
+  engine refuses it as an unknown field, and its interface does not send
+  it.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`
