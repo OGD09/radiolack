@@ -1059,8 +1059,10 @@ radiolack --soapy driver=sdrplay
   With several stages, the Receivers menu's Advanced section, at its
   bottom, has one slider per stage, under the receiver's names for them,
   such as a HackRF's LNA, AMP and VGA, or an SDRplay's IFGR and RFGR,
-  which are gain reductions: more is less gain. A stage's change shows in
-  the overall gain, and the other way round, as the receiver holds them.
+  which are gain reductions: more is less gain. "Tuner gain" stays a
+  gain there, more being more gain: its highest is the stages' least
+  reduction. A stage's change shows in the overall gain, and the other way
+  round, as the receiver holds them.
   A HackRF's input amplifier, AMP, is off at each first opening, whatever
   the receiver's default, and only its own slider turns it on: the overall
   gain moves LNA and VGA alone, around the amplifier as it is. The gains
@@ -1076,8 +1078,9 @@ radiolack --soapy driver=sdrplay
   written between two reads of the receiver, then read back: one that the
   receiver refuses keeps its value, and the note under Device
   says why. Radiolack leaves out the settings that are free text, which
-  the module would read as it likes, those named for transmission, and
-  more than 32. For shortwave on an RTL-SDR, the device list's RTL-SDR
+  the module would read as it likes, those named for transmission, those
+  that set what a gain stage sets, such as an SDRplay's "RF Gain Select",
+  which RFGR sets, and more than 32. For shortwave on an RTL-SDR, the device list's RTL-SDR
   entries' Shortwave list does more than the
   module's direct sampling ([Shortwave](#shortwave)).
 - Antenna power: a setting whose key or name speaks of a bias tee or

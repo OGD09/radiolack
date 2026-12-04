@@ -770,6 +770,19 @@ On 2026-12-04, with the RSPdx-R2 plugged in on the owner's laptop:
   antennas, settings, correction and antenna power, which the owner's
   acceptance checks take; the HackRF One.
 
+The same day, the owner's acceptance checks P6 to P11, P13 and P14 passed
+on the RSPdx-R2 with 0.30.1, P12, its correction, waiting for a clear
+spot. The owner then decided both findings:
+
+- **The overall gain runs as a gain**: for a driver of
+  `soapy.REDUCTION_DRIVERS`, `sdrplay`, the source's `gain_db` is the
+  mirror of SoapySDR's overall gain within its range, `low + high -
+  value`, both ways, so that the highest, 66 dB on the RSPdx-R2, is the
+  stages' least reduction. The stages keep their own values, reductions
+  under their names. A gain saved before the change reads as its mirror.
+- **`rfgain_sel` is left out** (`soapy.LEFT_OUT_SETTINGS`): `RFGR` sets
+  the same LNA state.
+
 ## 2. Listening tools
 
 Goal: what shortwave listening lacks after Coverage and precision: a zoom

@@ -263,9 +263,11 @@ the history under the tag `v0.1.0`.
   pull request 4: several gain stages, the overall gain through the
   module's spread, or the source's own around a held stage (the HackRF's
   AMP, at its lowest at each opening without saved gains, never moved by
-  the overall gain), each read back; the antenna sockets; the device's
+  the overall gain), each read back, an SDRplay's overall gain the mirror
+  of SoapySDR's sum of its reductions (`REDUCTION_DRIVERS`); the antenna sockets; the device's
   settings as it describes them, boxes, choices and numbers, bounded, free
-  texts and transmit-named ones left out, written between reads and read
+  texts, transmit-named ones and those that set what a gain stage sets
+  (`LEFT_OUT_SETTINGS`, SDRplay's `rfgain_sel`) left out, written between reads and read
   back, a refusal shown; antenna power by key or name, `bias_tee`, off as
   soon as the device opens and before it is released, on only when asked,
   never saved;
