@@ -1,0 +1,886 @@
+/*
+ * The plugins in the interface (docs/design/plugins.md, Interface): the
+ * Decode menu's lines, which start, show and stop each plugin; the pane at
+ * the right of the spectrum and waterfall, one tab per plugin that runs,
+ * waits or stopped on the receiver shown, with its results as a table or a
+ * journal and its own settings over them; the handle that folds it under
+ * the speaker; and the chips under the frequency, the plugin that holds
+ * the receiver with a lock whose card says what it holds. plugins.js says
+ * what they show; this module draws them and sends the plugin messages.
+ */
+
+import {
+  cellText, chips, columnName, columns, holdsText, inputText, isActive, journalLine, keepResults, resultsCount,
+  seenText, settingValue, sortEntities, startChoices, stateText,
+} from './plugins.js';
+
+/** @typedef {import('./stream.js').EngineStream} Stream */
+/** @typedef {import('./stream.js').PluginEntry} PluginEntry */
+/** @typedef {import('./stream.js').PluginState} PluginState */
+/** @typedef {import('./stream.js').PluginsState} PluginsState */
+/** @typedef {import('./stream.js').PluginResults} PluginResults */
+/** @typedef {import('./stream.js').RadiosState} RadiosState */
+/** @typedef {import('./stream.js').Radio} Radio */
+/** @typedef {import('./plugins.js').KeptResults} KeptResults */
+
+/**
+ * What the pane needs from the rest of the interface.
+ * @typedef {object} PaneHost
+ * @property {Stream} stream
+ * @property {() => boolean} sourceTunes      the receiver shown tunes, its own settings allowing
+ * @property {() => {centreHz: number, rateHz: number} | null} capture  the receiver shown's
+ * @property {(radio: Radio) => string} radioLabel  "Receiver 2 · RTL-SDR"
+ * @property {(menu: string | null) => void} openMenu  opens a menu by name, or closes the menu
+ * @property {() => void} onLayout             the spectrum's width changed
+ */
+
+const PANE_MIN_PX = 320;          // the pane's narrowest, and the spectrum's
+const NARROW_PX = 720;            // below this window width, the pane takes the whole window
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ICONS = {
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9',
+  maximize: 'M4.5 9V4.5H9M15 4.5h4.5V9M19.5 15v4.5H15M9 19.5H4.5V15',
+  restore: 'M9 4.5V9H4.5M15 4.5V9h4.5M19.5 15H15v4.5M4.5 15H9v4.5',
+  fold: 'M9.5 6l6 6-6 6',
+  plus: 'M12 5v14M5 12h14',
+  decode: 'M3 8.5c1.5-3.6 3-3.6 4.5 0s3 3.6 4.5 0 3-3.6 4.5 0 3 3.6 4.5 0',
+  lock: 'M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7',
+};
+
+/**
+ * An element with its class and text.
+ * @template {keyof HTMLElementTagNameMap} K
+ * @param {K} tag
+ * @param {string} [className]
+ * @param {string} [text]
+ * @returns {HTMLElementTagNameMap[K]}
+ */
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/**
+ * An icon of the interface's set, its path drawn in the text's colour.
+ * @param {keyof typeof ICONS} name
+ * @returns {SVGSVGElement}
+ */
+function paneIcon(name) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('class', 'ico');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  if (name === 'settings') {
+    for (const [cx, cy] of [[15, 7], [9, 17]]) {
+      const circle = document.createElementNS(SVG_NS, 'circle');
+      circle.setAttribute('cx', String(cx));
+      circle.setAttribute('cy', String(cy));
+      circle.setAttribute('r', '2');
+      svg.append(circle);
+    }
+  } else if (name === 'decode') {
+    for (const x of [4, 10, 16]) {
+      const rect = document.createElementNS(SVG_NS, 'rect');
+      for (const [key, value] of [['x', x], ['y', 14.5], ['width', 4], ['height', 4], ['rx', 0.8]]) {
+        rect.setAttribute(String(key), String(value));
+      }
+      if (x === 10) rect.setAttribute('class', 'fill');
+      svg.append(rect);
+    }
+  } else if (name === 'lock') {
+    const rect = document.createElementNS(SVG_NS, 'rect');
+    for (const [key, value] of [['x', 5.5], ['y', 10.5], ['width', 13], ['height', 9.5], ['rx', 1.6]]) {
+      rect.setAttribute(String(key), String(value));
+    }
+    svg.append(rect);
+  }
+  return svg;
+}
+
+/**
+ * A button with an icon alone, named for assistive technologies.
+ * @param {keyof typeof ICONS} icon
+ * @param {string} label
+ * @param {string} [className]
+ * @returns {HTMLButtonElement}
+ */
+function iconButton(icon, label, className = 'pane-icon') {
+  const button = el('button', className);
+  button.type = 'button';
+  button.setAttribute('aria-label', label);
+  button.title = label;
+  button.append(paneIcon(icon));
+  return button;
+}
+
+export class PluginsPane {
+  /** @type {PaneHost} */
+  #host;
+  /** @type {PluginEntry[]} */
+  #entries = [];
+  /** @type {PluginsState | null} */
+  #state = null;
+  /** @type {RadiosState | null} */
+  #radios = null;
+  /** @type {Map<string, KeptResults>} */
+  #results = new Map();
+  /** @type {string | null} */
+  #tab = null;              // the tab shown
+  /** @type {string | null} */
+  #choosing = null;         // the plugin whose Start… asks where
+  /** @type {string | null} */
+  #pending = null;          // a plugin started or shown from here, whose tab opens once it runs
+  #folded = false;
+  #full = false;
+  #widthPx = 0;             // 0: the default share of the window
+  #settingsOpen = false;
+  /** @type {{column: string | null, ascending: boolean}} */
+  #sort = { column: null, ascending: true };
+  #keys = { decode: '', layout: '', tabs: '', head: '', body: '', chips: '', handle: '', settings: '' };
+  /** @type {{x0: number, w0: number} | null} */
+  #drag = null;
+
+  #list = /** @type {HTMLElement} */ (document.getElementById('decode-list'));
+  #note = /** @type {HTMLElement} */ (document.getElementById('decode-note'));
+  #pane = /** @type {HTMLElement} */ (document.getElementById('pane'));
+  #divider = /** @type {HTMLElement} */ (document.getElementById('pane-divider'));
+  #tabs = /** @type {HTMLElement} */ (document.getElementById('pane-tabs'));
+  #head = /** @type {HTMLElement} */ (document.getElementById('pane-head'));
+  #body = /** @type {HTMLElement} */ (document.getElementById('pane-body'));
+  #panel = /** @type {HTMLElement} */ (document.getElementById('pane-settings'));
+  #handle = /** @type {HTMLButtonElement} */ (document.getElementById('pane-handle'));
+  #chips = /** @type {HTMLElement} */ (document.getElementById('plugin-chips'));
+  #card = /** @type {HTMLElement} */ (document.getElementById('plugin-card'));
+
+  /** @param {PaneHost} host */
+  constructor(host) {
+    this.#host = host;
+    this.#list.addEventListener('click', (event) => this.#onDecodeClick(event));
+    this.#tabs.addEventListener('click', (event) => this.#onTabsClick(event));
+    this.#head.addEventListener('click', (event) => this.#onHeadClick(event));
+    this.#body.addEventListener('click', (event) => this.#onBodyClick(event));
+    this.#panel.addEventListener('change', (event) => this.#onSettingChange(event));
+    this.#panel.addEventListener('click', (event) => {
+      if (/** @type {Element} */ (event.target).closest('[data-close]')) this.#toggleSettings(false);
+    });
+    this.#handle.addEventListener('click', () => this.#fold(false));
+    this.#chips.addEventListener('click', (event) => this.#onChipClick(event));
+    this.#card.addEventListener('click', (event) => this.#onCardClick(event));
+    document.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      if (!this.#card.hidden) { this.#closeCard(); event.stopPropagation(); }
+      else if (this.#settingsOpen) { this.#toggleSettings(false); event.stopPropagation(); }
+    }, true);
+    document.addEventListener('pointerdown', (event) => {
+      const target = /** @type {Element} */ (event.target);
+      if (!this.#card.hidden && !target.closest('#plugin-card, #plugin-chips')) this.#closeCard();
+    });
+    this.#divider.addEventListener('pointerdown', (event) => this.#dragStart(event));
+    this.#divider.addEventListener('pointermove', (event) => this.#dragMove(event));
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      this.#divider.addEventListener(type, () => { this.#drag = null; });
+    }
+    this.#divider.addEventListener('keydown', (event) => {
+      const step = event.key === 'ArrowLeft' ? 40 : event.key === 'ArrowRight' ? -40 : 0;
+      if (!step) return;
+      event.preventDefault();
+      this.#setWidth(this.#currentWidth() + step);
+    });
+    window.addEventListener('resize', () => { this.#applyLayout(); this.#drawTabs(); });
+    // "Seen" moves on, and the head follows the receiver's capture, which the source state brings.
+    window.setInterval(() => { if (this.#shown()) { this.#drawHead(); this.#drawBody(); } }, 1000);
+  }
+
+  /** A new connection: the hello's plugins, nothing kept from before. */
+  reset() {
+    this.#entries = this.#host.stream.plugins;
+    this.#state = null;
+    this.#results.clear();
+    this.#choosing = null;
+    this.#note.hidden = true;
+    this.#redraw();
+  }
+
+  /** @param {RadiosState} radios */
+  setRadios(radios) {
+    if (this.#radios && radios.shown !== this.#radios.shown) {
+      this.#results.clear();      // another receiver's: its results come again
+      this.#closeCard();
+    }
+    this.#radios = radios;
+    this.#redraw();
+  }
+
+  /** @param {PluginsState} state */
+  setState(state) {
+    const before = this.#state;
+    this.#state = state;
+    const active = this.#activeIds();
+    // A plugin started here, or one that the user asked to see, opens its tab once it runs.
+    if (this.#pending !== null && active.includes(this.#pending)) {
+      this.#tab = this.#pending;
+      this.#pending = null;
+      this.#folded = false;
+    } else if (before && active.length && !before.plugins.some((p) => isActive(p))) {
+      this.#folded = false;       // the first plugin to start brings the pane
+    }
+    if (this.#tab === null || !active.includes(this.#tab)) this.#tab = active[0] ?? null;
+    if (this.#tab === null) this.#settingsOpen = false;
+    this.#redraw();
+  }
+
+  /** @param {PluginResults} results */
+  setResults(results) {
+    keepResults(this.#results, results);
+    this.#drawTabs();
+    this.#drawHandle();
+    if (results.id === this.#tab) this.#drawBody();
+  }
+
+  /**
+   * An engine's refusal of a plugin message, under Decode's lines.
+   * @param {string} message
+   */
+  refused(message) {
+    this.#note.textContent = `Refused: ${message}`;
+    this.#note.hidden = false;
+    const note = /** @type {HTMLElement | null} */ (this.#panel.querySelector('#pane-settings-note'));
+    if (note && !this.#panel.hidden) {
+      note.textContent = `Refused: ${message}`;
+      note.hidden = false;
+      this.#keys.settings = '';         // the values come back as the engine keeps them at its next state
+    }
+  }
+
+  /** A gesture that the reservation refused: the lock's chip pulses. */
+  pulse() {
+    const chip = this.#chips.querySelector('.lock');
+    if (!chip) return;
+    chip.classList.remove('pulse');
+    void /** @type {HTMLElement} */ (chip).offsetWidth;      // starts the animation again
+    chip.classList.add('pulse');
+  }
+
+  /** The shown tab's plugin, if the pane shows. */
+  #shown() {
+    return !this.#pane.hidden && this.#tab !== null;
+  }
+
+  /** @returns {string[]} the plugins that have a tab, in the hello's order */
+  #activeIds() {
+    const state = this.#state;
+    if (!state) return [];
+    return this.#entries.filter((entry) => isActive(state.plugins.find((one) => one.id === entry.id)))
+      .map((entry) => entry.id);
+  }
+
+  /** @param {string} id */
+  #entry(id) {
+    return this.#entries.find((entry) => entry.id === id);
+  }
+
+  /** @param {string} id */
+  #pluginState(id) {
+    return this.#state?.plugins.find((one) => one.id === id);
+  }
+
+  /** The receiver shown's number, or null with an engine of one receiver. */
+  #shownRadio() {
+    return this.#radios ? this.#radios.shown : null;
+  }
+
+  #redraw() {
+    this.#drawDecode();
+    this.#applyLayout();
+    this.#drawTabs();
+    this.#drawHead();
+    this.#drawBody();
+    this.#drawSettings();
+    this.#drawHandle();
+    this.#drawChips();
+  }
+
+  // Decode.
+
+  #drawDecode() {
+    const radios = this.#radios ? this.#radios.radios : [];
+    const shown = this.#shownRadio();
+    const lines = this.#entries.map((entry) => {
+      const state = this.#pluginState(entry.id);
+      // A plugin that runs on another receiver says where, from the radios' list.
+      const elsewhere = radios.find((radio) => radio.id !== shown && radio.plugins.includes(entry.id));
+      const words = isActive(state) ? stateText(state, shown !== null && radios.length > 1 ? shown : null,
+        this.#state?.holder === entry.id)
+        : elsewhere ? { text: `Running on receiver ${elsewhere.id}${elsewhere.reserved === entry.id ? ', reserved' : ''}`,
+          kind: /** @type {const} */ ('ok') } : stateText(undefined, null, false);
+      const choices = this.#choosing === entry.id
+        ? startChoices(entry, state, radios, this.#host.sourceTunes(), this.#entries, this.#host.radioLabel) : null;
+      return { entry, state, words, elsewhere: elsewhere ? elsewhere.id : null, choices };
+    });
+    const key = JSON.stringify(lines.map((line) => [line.entry.id, line.words, line.elsewhere, line.choices,
+      line.state ? line.state.frequencyHz : null]));
+    if (key === this.#keys.decode) return;
+    this.#keys.decode = key;
+    if (!this.#entries.length) {
+      this.#list.replaceChildren(el('li', 'note', 'This engine offers no decoder.'));
+      return;
+    }
+    /** @type {HTMLElement[]} */
+    const items = [];
+    let privateHead = false;
+    for (const line of lines) {
+      if (line.entry.family === 'private' && !privateHead) {
+        privateHead = true;
+        items.push(el('li', 'decode-section', 'Private correspondence'));
+      }
+      items.push(this.#decodeLine(line));
+    }
+    this.#list.replaceChildren(...items);
+  }
+
+  /**
+   * @param {{entry: PluginEntry, state: PluginState | undefined, words: {text: string, kind: string},
+   *   elsewhere: number | null, choices: import('./plugins.js').StartChoice[] | null}} line
+   * @returns {HTMLElement}
+   */
+  #decodeLine(line) {
+    const { entry, state, words } = line;
+    const item = el('li', 'decode-line');
+    item.dataset.plugin = entry.id;
+    const head = el('div', 'decode-head');
+    head.append(el('b', '', entry.name));
+    const sub = el('div', 'decode-sub');
+    sub.append(el('span', `state ${words.kind}`, words.text), el('span', '', inputText(entry, state)));
+    const actions = el('div', 'actions');
+    const button = (/** @type {string} */ action, /** @type {string} */ text, primary = false) => {
+      const b = el('button', primary ? 'btn primary' : 'btn', text);
+      b.type = 'button';
+      b.dataset.action = action;
+      b.setAttribute('aria-label', `${text.replace('…', '')} ${entry.name}`);
+      return b;
+    };
+    if (isActive(state)) actions.append(button('show', 'Show'), button('stop', 'Stop'));
+    else if (line.elsewhere !== null) actions.append(button('show', 'Show'));
+    else {
+      const start = button('choose', 'Start…', true);
+      start.setAttribute('aria-expanded', String(line.choices !== null));
+      actions.append(start);
+    }
+    item.append(head, sub, actions);
+    if (line.choices) {
+      const card = el('div', 'start-choices');
+      card.append(el('p', 'note', 'Where it starts, and what happens there:'));
+      for (const choice of line.choices) {
+        const row = el('div', 'start-choice');
+        const b = el('button', 'btn', choice.label);
+        b.type = 'button';
+        b.dataset.action = 'start';
+        b.dataset.how = choice.action ?? '';
+        b.dataset.radio = choice.radio === null ? '' : String(choice.radio);
+        b.disabled = choice.action === null;
+        row.append(b, el('span', 'note', choice.text));
+        card.append(row);
+      }
+      item.append(card);
+    }
+    return item;
+  }
+
+  /** @param {Event} event */
+  #onDecodeClick(event) {
+    const button = /** @type {HTMLButtonElement | null} */ (/** @type {Element} */ (event.target)
+      .closest('button[data-action]'));
+    const line = button?.closest('li[data-plugin]');
+    if (!button || !(line instanceof HTMLElement) || !line.dataset.plugin) return;
+    const id = line.dataset.plugin;
+    this.#note.hidden = true;
+    const action = button.dataset.action;
+    if (action === 'choose') {
+      this.#choosing = this.#choosing === id ? null : id;
+      this.#drawDecode();
+    } else if (action === 'stop') {
+      this.#host.stream.sendPlugin(id, { run: false });
+    } else if (action === 'show') {
+      this.#showPlugin(id);
+    } else if (action === 'start') {
+      const radio = button.dataset.radio ? Number(button.dataset.radio) : null;
+      const how = button.dataset.how;
+      if (how !== 'reserve' && how !== 'run') return;
+      if (radio !== null && radio !== this.#shownRadio()) this.#host.stream.showRadio(radio);
+      // The engine takes the messages in order: the plugin starts on the radio just shown.
+      if (this.#host.stream.sendPlugin(id, how === 'reserve' ? { reserve: true } : { run: true })) {
+        this.#choosing = null;
+        this.#pending = id;
+        this.#host.openMenu(null);
+      }
+    }
+  }
+
+  /**
+   * Show a plugin's tab, on the receiver that runs it.
+   * @param {string} id
+   */
+  #showPlugin(id) {
+    const shown = this.#shownRadio();
+    const radio = this.#radios?.radios.find((one) => one.id !== shown && one.plugins.includes(id));
+    if (!isActive(this.#pluginState(id)) && radio) {
+      this.#pending = id;
+      this.#host.stream.showRadio(radio.id);
+    } else {
+      this.#tab = id;
+      this.#folded = false;
+      this.#redraw();
+    }
+    this.#host.openMenu(null);
+  }
+
+  // The pane.
+
+  #currentWidth() {
+    const window_ = window.innerWidth;
+    const width = this.#widthPx || Math.round(window_ * 0.42);
+    return Math.max(PANE_MIN_PX, Math.min(width, window_ - PANE_MIN_PX));
+  }
+
+  /** @param {number} px */
+  #setWidth(px) {
+    this.#widthPx = Math.max(PANE_MIN_PX, Math.min(px, window.innerWidth - PANE_MIN_PX));
+    this.#applyLayout();
+  }
+
+  /** @param {PointerEvent} event */
+  #dragStart(event) {
+    if (event.button !== 0) return;
+    this.#divider.setPointerCapture(event.pointerId);
+    this.#drag = { x0: event.clientX, w0: this.#currentWidth() };
+  }
+
+  /** @param {PointerEvent} event */
+  #dragMove(event) {
+    if (!this.#drag) return;
+    this.#setWidth(this.#drag.w0 - (event.clientX - this.#drag.x0));
+  }
+
+  /** @param {boolean} folded */
+  #fold(folded) {
+    this.#folded = folded;
+    if (folded) this.#toggleSettings(false);
+    this.#redraw();
+  }
+
+  /** Whether the pane shows, and how much of the window it takes. */
+  #applyLayout() {
+    const open = this.#activeIds().length > 0 && !this.#folded;
+    const narrow = window.innerWidth < NARROW_PX;
+    const full = open && (this.#full || narrow);
+    const width = !open ? 0 : full ? window.innerWidth : this.#currentWidth();
+    const key = `${open} ${full} ${width}`;
+    if (key === this.#keys.layout) return;
+    this.#keys.layout = key;
+    const root = document.documentElement;
+    this.#pane.hidden = !open;
+    root.style.setProperty('--pane-w', `${width}px`);
+    root.classList.toggle('pane-open', open);
+    root.classList.toggle('pane-full', full);
+    this.#divider.hidden = full;
+    this.#divider.setAttribute('aria-valuenow', String(width));
+    this.#host.onLayout();
+  }
+
+  #drawTabs() {
+    const active = this.#activeIds();
+    const tabs = active.map((id) => {
+      const entry = /** @type {PluginEntry} */ (this.#entry(id));
+      return { id, name: entry.name, count: resultsCount(entry, this.#results.get(id)), shown: id === this.#tab };
+    });
+    const key = JSON.stringify([tabs, this.#full, window.innerWidth < NARROW_PX]);
+    if (key === this.#keys.tabs) return;
+    this.#keys.tabs = key;
+    const list = el('div', 'pane-tablist');
+    list.setAttribute('role', 'tablist');
+    list.setAttribute('aria-label', 'Decoders');
+    for (const tab of tabs) {
+      const b = el('button', 'pane-tab');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', String(tab.shown));
+      b.setAttribute('aria-controls', 'pane-body');
+      b.dataset.tab = tab.id;
+      b.append(el('span', '', tab.name), el('span', 'count', String(tab.count)));
+      list.append(b);
+    }
+    const add = iconButton('plus', 'Start a decoder', 'pane-icon add');
+    add.dataset.act = 'decode';
+    list.append(add);
+    const tools = el('div', 'pane-tools');
+    if (window.innerWidth >= NARROW_PX) {
+      const whole = iconButton(this.#full ? 'restore' : 'maximize',
+        this.#full ? 'Share the window with the spectrum' : 'The whole window for the decoders');
+      whole.dataset.act = 'full';
+      tools.append(whole);
+    }
+    const fold = iconButton('fold', 'Fold the decoders under the speaker');
+    fold.dataset.act = 'fold';
+    tools.append(fold);
+    this.#tabs.replaceChildren(list, tools);
+  }
+
+  /** @param {Event} event */
+  #onTabsClick(event) {
+    const target = /** @type {Element} */ (event.target);
+    const tab = /** @type {HTMLElement | null} */ (target.closest('[data-tab]'));
+    if (tab && tab.dataset.tab) {
+      this.#tab = tab.dataset.tab;
+      this.#redraw();
+      return;
+    }
+    const act = /** @type {HTMLElement | null} */ (target.closest('[data-act]'))?.dataset.act;
+    if (act === 'decode') this.#host.openMenu('decode');
+    else if (act === 'full') { this.#full = !this.#full; this.#redraw(); }
+    else if (act === 'fold') this.#fold(true);
+  }
+
+  #drawHead() {
+    const id = this.#tab;
+    const entry = id === null ? undefined : this.#entry(id);
+    const state = id === null ? undefined : this.#pluginState(id);
+    if (!entry || !state) {
+      if (this.#keys.head !== '') { this.#keys.head = ''; this.#head.replaceChildren(); }
+      return;
+    }
+    const holds = this.#state?.holder === entry.id;
+    const words = stateText(state, null, holds);
+    const capture = holds ? this.#host.capture() : null;
+    const shown = this.#shownRadio();
+    const where = [shown === null ? null : `Receiver ${shown}`,
+      capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
+      state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null].filter(Boolean).join(' · ');
+    const key = JSON.stringify([entry.id, words, where, entry.settings.length, this.#settingsOpen]);
+    if (key === this.#keys.head) return;
+    this.#keys.head = key;
+    const title = el('div', 'pane-title');
+    title.append(el('b', '', entry.name), el('span', `state ${words.kind}`, words.text));
+    if (where) title.append(el('span', 'pane-where', where));
+    const stop = el('button', 'btn', 'Stop');
+    stop.type = 'button';
+    stop.dataset.act = 'stop';
+    stop.setAttribute('aria-label', `Stop ${entry.name}`);
+    const nodes = [title, stop];
+    if (entry.settings.length) {
+      const settings = iconButton('settings', `${entry.name}'s settings`);
+      settings.dataset.act = 'settings';
+      settings.setAttribute('aria-expanded', String(this.#settingsOpen));
+      settings.setAttribute('aria-controls', 'pane-settings');
+      nodes.push(settings);
+    }
+    this.#head.replaceChildren(...nodes);
+  }
+
+  /** @param {Event} event */
+  #onHeadClick(event) {
+    const act = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-act]'))
+      ?.dataset.act;
+    if (this.#tab === null) return;
+    if (act === 'stop') this.#host.stream.sendPlugin(this.#tab, { run: false });
+    else if (act === 'settings') this.#toggleSettings(!this.#settingsOpen);
+  }
+
+  /** @param {boolean} open */
+  #toggleSettings(open) {
+    this.#settingsOpen = open && this.#tab !== null;
+    this.#drawHead();
+    this.#drawSettings();
+    if (this.#settingsOpen) {
+      const first = /** @type {HTMLElement | null} */ (this.#panel.querySelector('input, select'));
+      first?.focus();
+    }
+  }
+
+  #drawBody() {
+    const id = this.#tab;
+    const entry = id === null ? undefined : this.#entry(id);
+    if (!entry || this.#pane.hidden) {
+      if (this.#keys.body !== '') { this.#keys.body = ''; this.#body.replaceChildren(); }
+      return;
+    }
+    const kept = this.#results.get(entry.id);
+    const now = Date.now() / 1000;
+    const nodes = [];
+    const table = entry.views.includes('table') || !entry.views.includes('journal');
+    /** @type {unknown[]} */
+    const keyParts = [entry.id];
+    if (table) {
+      const entities = kept ? kept.entities : [];
+      const keys = columns(entities);
+      const rows = sortEntities(entities, this.#sort.column, this.#sort.ascending).map((entity) => [entity.key,
+        ...keys.map((k) => cellText(k, entity.fields[k])), seenText(entity.lastS, now)]);
+      keyParts.push(keys, rows, this.#sort);
+      nodes.push(this.#table(keys, rows));
+    }
+    if (entry.views.includes('journal')) {
+      const lines = (kept ? kept.messages : []).slice(-200).reverse().map(journalLine);
+      keyParts.push(lines);
+      nodes.push(this.#journal(lines));
+    }
+    const key = JSON.stringify(keyParts);
+    if (key === this.#keys.body) return;
+    this.#keys.body = key;
+    const scroll = this.#body.scrollTop;
+    this.#body.replaceChildren(...nodes);
+    this.#body.scrollTop = scroll;
+  }
+
+  /**
+   * @param {string[]} keys
+   * @param {string[][]} rows  each entity's key, its cells and when it was seen
+   * @returns {HTMLElement}
+   */
+  #table(keys, rows) {
+    const table = el('table', 'results');
+    const head = el('tr');
+    for (const column of [...keys, 'seen']) {
+      const th = el('th');
+      th.scope = 'col';
+      const sorted = this.#sort.column === column;
+      th.setAttribute('aria-sort', sorted ? (this.#sort.ascending ? 'ascending' : 'descending') : 'none');
+      const b = el('button', 'sort', column === 'seen' ? 'Seen' : columnName(column));
+      b.type = 'button';
+      b.dataset.sort = column;
+      if (sorted) b.append(el('span', 'arrow', this.#sort.ascending ? ' ↑' : ' ↓'));
+      th.append(b);
+      head.append(th);
+    }
+    const thead = el('thead');
+    thead.append(head);
+    const body = el('tbody');
+    for (const [, ...cells] of rows) {
+      const tr = el('tr');
+      for (const cell of cells) tr.append(el('td', '', cell));
+      body.append(tr);
+    }
+    table.append(thead, body);
+    if (!rows.length) {
+      const wrap = el('div', 'results-wrap');
+      wrap.append(table, el('p', 'note empty', 'Nothing decoded yet.'));
+      return wrap;
+    }
+    return table;
+  }
+
+  /**
+   * @param {{time: string, text: string}[]} lines  the latest first
+   * @returns {HTMLElement}
+   */
+  #journal(lines) {
+    const list = el('ol', 'journal');
+    list.setAttribute('aria-label', 'Messages, the latest first');
+    for (const line of lines) {
+      const item = el('li');
+      item.append(el('time', '', line.time), el('span', '', line.text));
+      list.append(item);
+    }
+    if (!lines.length) list.append(el('li', 'note empty', 'No message yet.'));
+    return list;
+  }
+
+  /** @param {Event} event */
+  #onBodyClick(event) {
+    const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-sort]'));
+    if (!b || !b.dataset.sort) return;
+    const column = b.dataset.sort;
+    this.#sort = this.#sort.column === column ? { column, ascending: !this.#sort.ascending }
+      : { column, ascending: column !== 'seen' };
+    this.#drawBody();
+  }
+
+  #drawSettings() {
+    const id = this.#tab;
+    const entry = id === null ? undefined : this.#entry(id);
+    const state = id === null ? undefined : this.#pluginState(id);
+    const open = this.#settingsOpen && !!entry && !!state && !this.#pane.hidden;
+    const key = open && entry && state ? JSON.stringify([entry.id, state.settings]) : '';
+    if (this.#panel.hidden === !open && key === this.#keys.settings) return;
+    // A field being typed in keeps its text while another interface changes a setting: it comes on blur.
+    const focused = /** @type {HTMLElement | null} */ (this.#panel.querySelector(':focus'));
+    if (open && !this.#panel.hidden && focused && focused.dataset.setting && entry?.id === this.#panel
+      .querySelector('[data-plugin]')?.getAttribute('data-plugin')) return;
+    this.#keys.settings = key;
+    this.#panel.hidden = !open;
+    if (!open || !entry || !state) { this.#panel.replaceChildren(); return; }
+    const head = el('div', 'pane-settings-head');
+    head.append(el('h3', '', `${entry.name}'s settings`));
+    const close = el('button', 'close', '×');
+    close.type = 'button';
+    close.dataset.close = '';
+    close.setAttribute('aria-label', 'Close the settings');
+    head.append(close);
+    const form = el('div', 'pane-settings-body');
+    form.dataset.plugin = entry.id;
+    for (const setting of entry.settings) {
+      const value = state.settings[setting.key] ?? setting.default;
+      const inputId = `ps-${entry.id}-${setting.key}`;
+      if (setting.type === 'bool') {
+        const label = el('label', 'check');
+        const box = el('input');
+        box.type = 'checkbox';
+        box.id = inputId;
+        box.checked = value === true;
+        box.dataset.setting = setting.key;
+        label.append(box, ` ${setting.name}`);
+        form.append(label);
+        continue;
+      }
+      const field = el('div', 'field');
+      const label = el('label', '', setting.name);
+      label.htmlFor = inputId;
+      field.append(label);
+      if (setting.type === 'choice') {
+        const select = el('select');
+        select.id = inputId;
+        select.dataset.setting = setting.key;
+        for (const option of setting.options) {
+          const o = el('option', '', option.name);
+          o.value = option.value;
+          o.selected = option.value === value;
+          select.append(o);
+        }
+        field.append(select);
+      } else {
+        const input = el('input');
+        input.type = 'text';
+        input.inputMode = 'decimal';
+        input.id = inputId;
+        input.dataset.setting = setting.key;
+        input.value = String(value);
+        input.autocomplete = 'off';
+        field.append(input);
+      }
+      form.append(field);
+    }
+    form.append(el('p', 'note', 'Saved with this receiver; every interface follows a change at once.'));
+    const note = el('p', 'note');
+    note.id = 'pane-settings-note';
+    note.setAttribute('role', 'status');
+    note.hidden = true;
+    form.append(note);
+    this.#panel.replaceChildren(head, form);
+  }
+
+  /** @param {Event} event */
+  #onSettingChange(event) {
+    const input = /** @type {HTMLInputElement | HTMLSelectElement} */ (event.target);
+    const key = input.dataset.setting;
+    const owner = /** @type {HTMLElement | null} */ (input.closest('[data-plugin]'));
+    const id = owner?.dataset.plugin;
+    const setting = id ? this.#entry(id)?.settings.find((one) => one.key === key) : undefined;
+    if (!id || !setting) return;
+    const typed = input instanceof HTMLInputElement && input.type === 'checkbox' ? input.checked : input.value;
+    const checked = settingValue(setting, typed);
+    const note = /** @type {HTMLElement | null} */ (this.#panel.querySelector('#pane-settings-note'));
+    if ('error' in checked) {
+      if (note) { note.textContent = checked.error; note.hidden = false; }
+      return;
+    }
+    if (note) note.hidden = true;
+    input.blur();
+    this.#host.stream.sendPlugin(id, { settings: { [setting.key]: checked.value } });
+  }
+
+  #drawHandle() {
+    const active = this.#activeIds();
+    const show = active.length > 0 && this.#folded;
+    const total = active.reduce((sum, id) => sum + resultsCount(/** @type {PluginEntry} */ (this.#entry(id)),
+      this.#results.get(id)), 0);
+    const names = active.map((id) => this.#entry(id)?.name).join(', ');
+    const key = JSON.stringify([show, total, names]);
+    if (key === this.#keys.handle) return;
+    this.#keys.handle = key;
+    this.#handle.hidden = !show;
+    this.#handle.setAttribute('aria-label', `Show the decoders: ${names}, ${total} results`);
+    this.#handle.title = `${names}: show the results`;
+    this.#handle.replaceChildren(paneIcon('decode'), el('span', 'count', String(total)));
+  }
+
+  // The chips under the frequency.
+
+  #drawChips() {
+    const list = chips(this.#entries, this.#state);
+    const key = JSON.stringify(list);
+    if (key === this.#keys.chips) return;
+    this.#keys.chips = key;
+    this.#chips.replaceChildren(...list.map((chip) => {
+      const b = el('button', chip.lock ? 'plugin-chip lock' : 'plugin-chip');
+      b.type = 'button';
+      b.dataset.plugin = chip.id;
+      b.title = chip.title;
+      b.setAttribute('aria-label', chip.title);
+      if (chip.lock) {
+        b.setAttribute('aria-haspopup', 'dialog');
+        b.setAttribute('aria-expanded', String(!this.#card.hidden));
+        b.append(paneIcon('lock'));
+      } else b.append(el('span', 'dot'));
+      b.append(el('span', '', chip.name));
+      b.addEventListener('animationend', () => b.classList.remove('pulse'));
+      return b;
+    }));
+    if (!list.some((chip) => chip.lock)) this.#closeCard();
+  }
+
+  /** @param {Event} event */
+  #onChipClick(event) {
+    const chip = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-plugin]'));
+    const id = chip?.dataset.plugin;
+    if (!chip || !id) return;
+    if (!chip.classList.contains('lock')) {
+      this.#showPlugin(id);
+      return;
+    }
+    if (!this.#card.hidden) { this.#closeCard(); return; }
+    const entry = this.#entry(id);
+    if (!entry) return;
+    const capture = this.#host.capture();
+    const card = el('div', 'plugin-card-body');
+    card.append(el('h3', '', `Reserved for ${entry.name}`),
+      el('p', '', holdsText(entry.name, this.#shownRadio(), capture?.centreHz ?? null, capture?.rateHz ?? null)));
+    const actions = el('div', 'actions');
+    const show = el('button', 'btn', `Show ${entry.name}`);
+    show.type = 'button';
+    show.dataset.act = 'show';
+    const release = el('button', 'btn primary', 'Release');
+    release.type = 'button';
+    release.dataset.act = 'release';
+    release.title = `${entry.name} runs on, waiting while the span leaves its frequency`;
+    actions.append(show, release);
+    card.append(actions);
+    this.#card.dataset.plugin = id;
+    this.#card.replaceChildren(card);
+    this.#card.hidden = false;
+    const r = chip.getBoundingClientRect();
+    this.#card.style.top = `${Math.round(r.bottom + 6)}px`;
+    this.#card.style.left = `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - 150, window.innerWidth - 308)))}px`;
+    chip.setAttribute('aria-expanded', 'true');
+    release.focus();
+  }
+
+  /** @param {Event} event */
+  #onCardClick(event) {
+    const act = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-act]'))
+      ?.dataset.act;
+    const id = this.#card.dataset.plugin;
+    if (!id) return;
+    if (act === 'show') { this.#closeCard(); this.#showPlugin(id); }
+    else if (act === 'release') { this.#closeCard(); this.#host.stream.sendPlugin(id, { reserve: false }); }
+  }
+
+  #closeCard() {
+    if (this.#card.hidden) return;
+    this.#card.hidden = true;
+    this.#card.replaceChildren();
+    for (const chip of this.#chips.querySelectorAll('.lock')) chip.setAttribute('aria-expanded', 'false');
+  }
+}

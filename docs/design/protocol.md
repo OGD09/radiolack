@@ -699,18 +699,20 @@ preferences apart from this computer's.
 
     ```json
     {"type": "plugins", "plugins": [
-      {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true, "rate": "2.4"}, "lost_s": 0.0},
+      {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true, "rate": "2.4"}, "lost_s": 0.0,
+       "frequency_hz": 1090000000.0},
       {"id": "sensors", "state": "waiting", "why": "its channel, 433.920000 MHz, lies outside the span",
-       "settings": {"frequency_hz": 433920000.0}, "lost_s": 0.0}],
+       "settings": {"frequency_hz": 433920000.0}, "lost_s": 0.0, "frequency_hz": 433920000.0}],
      "holder": "adsb"}
     ```
 
     | Field | Meaning |
     | --- | --- |
-    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, or its channel outside the span or above the receiver's rate; `stopped`, its decoder failed, and `why` gives the error. |
+    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"); `stopped`, its decoder failed, and `why` gives the error. |
     | `why` | Null when off or running. |
     | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
+    | `frequency_hz` | Where it decodes, for its settings: the centre frequency of the receiver it reserves, for a plugin that the hello says `reserves`, or its channel's centre, for a `channel` plugin; null for the others, which decode the receiver's span or the VFO's audio wherever they are. An engine older than the field does not send it. |
     | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
     A plugin starts only when an interface asks (the `plugin` message,
@@ -2139,7 +2141,9 @@ and later.
   ADS-B). The same day, the `radio` message's `release` (plugins.md,
   pull request 5, its second half), without a new version: an older
   engine refuses it as an unknown field, and its interface does not send
-  it.
+  it. The same day, the plugins state's `frequency_hz`, for the Decode
+  menu (plugins.md, Where the pane stands), without a new version: an
+  older interface ignores it.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

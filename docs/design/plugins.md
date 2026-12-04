@@ -666,10 +666,10 @@ stays Python. So read, the spike passes its three rules.
   `tests/probe_plugins.py`, never shipped, declares a plugin for each
   input, one that a test holds back to fill its queue and one that
   reserves its receiver.
-- Left for later: the recording input (the satellite), the views and
-  Decode (pull request 7), the band plan's `decoder` field and the
-  suggestion, the start by itself, and what lasts saved in the
-  recordings folder.
+- Left for later: the recording input (the satellite), the band plan's
+  `decoder` field and the suggestion, the start by itself, and what
+  lasts saved in the recordings folder; the views and Decode came with
+  pull request 7a ([Where the pane stands](#where-the-pane-stands-2026-12-04)).
 
 ### Where ADS-B stands (2026-12-04)
 
@@ -685,7 +685,7 @@ stays Python. So read, the spike passes its three rules.
   each frame near the aircraft's latest position, within a minute; one
   farther than 1,000 kt and 2 NM allow is left out, and a pair starts
   again. A single frame near the antenna waits for the antenna's
-  position, which Decode sets (7).
+  position, which Decode's Map part sets (8).
 - Each aircraft is an entity keyed by its address: `address`,
   `callsign`, `altitude_ft`, `speed_kt` with `speed_type`,
   `track_deg` or `heading_deg`, `vertical_rate_ft_min`, `latitude`,
@@ -743,7 +743,57 @@ stays Python. So read, the spike passes its three rules.
 - The menu icon's dot is green while a plugin runs on any receiver, as
   for a scan.
 - The plugin's chip, its lock, its card and the pulse at a refused
-  gesture come with the pane (7), as decided.
+  gesture came with the pane (7a), as decided.
+
+### Where the pane stands (2026-12-04)
+
+Pull request 7a, the computer's half of 7 ([Interface](#interface)):
+
+- `web/plugins.js` says what the interface shows of the plugins, with no
+  DOM: Decode's lines, the receivers that Start… offers and what happens
+  to each, the results kept, the table's columns, cells and order, the
+  journal's lines, a setting's value as typed, the chips and the lock's
+  card. `web/pane.js` draws them and sends the plugin messages.
+  `stream.js` decodes the hello's whole entries, the plugins state and a
+  plugin's results, and follows every plugin's results on the radio
+  shown, again once it shows another.
+- **Decode**, after Record, key 5, Receivers to About moving to 6 to 9:
+  a line per plugin, its state, its input and where it decodes, then
+  Start…, or Show and Stop. Start… lists the receivers, each with what
+  happens there or why it cannot start: reserved and set to the
+  plugin's frequency, a receiver that does not tune decoding its span,
+  another plugin holding it. The plugins state gained each plugin's
+  `frequency_hz` for that, the centre of the receiver it reserves or its
+  channel's, an addition that an older interface ignores.
+- **The pane** at the right of the window, `--pane-w` wide, the
+  spectrum and waterfall taking the rest: one tab per plugin that runs,
+  waits or stopped after an error, the count of its results, + for
+  Decode, the divider that drags and takes the arrow keys, the whole
+  window and the fold into the handle under the speaker. Below 720 px the
+  pane takes the whole window, its arrow giving it back to the spectrum,
+  until 7b. The tab's head: the state, the receiver and, while held,
+  its centre and rate, Stop and the settings' icon, whose panel lies over
+  the results; a field being typed in keeps its text while another
+  interface changes a setting. The views: the table, sortable, with how
+  long ago each entity was heard, and the journal, the latest first.
+- **The chips** after the receiver's, a green dot or the holder's amber
+  lock, whose card says what the reservation holds, with Show and
+  Release; a refused gesture, the interface's or the engine's, pulses it.
+- Departures, on the owner's choice (2026-12-04): the pane shows the
+  plugins of the receiver shown only, where the design gave a tab to each
+  plugin whichever receiver runs it, as the protocol's plugin message,
+  plugins state and results are the radio shown's; Decode says on which
+  receiver another runs, and Show and Start… show that receiver first.
+  With one receiver per Radiolack, the owner's case, nothing differs.
+  "Start by itself", which needs the engine's start at start, waits for
+  its own pull request, and the pane's width, fold and whole window are
+  the page's, not saved.
+- Fixed with it: a plugin that may reserve its receiver, released or
+  started passive, now waits while its frequency lies outside the span,
+  "1090.000 MHz lies outside the span", as the design says, where it
+  said it ran.
+- Left for 7b and later: the iPhone's layout, the suggestion's button,
+  the map (8) and a plugin's window (9).
 
 ## Pull requests
 
@@ -775,7 +825,11 @@ stays Python. So read, the spike passes its three rules.
    ([Where ADS-B stands](#where-ads-b-stands-2026-12-04)).
 7. The pane, its tabs and the views, Decode and the plugins' settings
    in their tabs ([Interface](#interface)), remote devices and the
-   iPhone included.
+   iPhone included; split in two on the owner's choice (2026-12-04): 7a,
+   the computer's, remote browsers included, done the same day
+   ([Where the pane stands](#where-the-pane-stands-2026-12-04)); 7b,
+   the iPhone's: the results full screen from the handle, "‹ Spectrum",
+   and the settings and the lock's card as sheets at the bottom.
 8. The offline map, with the antenna's position and its controls on
    touch screens.
 9. A plugin in its own window, on the computer.

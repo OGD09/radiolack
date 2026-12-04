@@ -17,7 +17,9 @@ Three inputs so far:
   and waits while the channel lies outside the span;
 - "receiver": the receiver's samples as the radio reads them, at its rate.
   Such a plugin may take the receiver as it is, passive, or reserve it,
-  when it declares where it tunes the receiver (``Reservation``).
+  when it declares where it tunes the receiver (``Reservation``); one that
+  may reserve it waits, passive, while that frequency lies outside the
+  span.
 
 ``PluginRun`` runs one plugin in a thread of its own, fed through a queue
 that holds a second of the blocks the radio hands it at most: the oldest
@@ -27,8 +29,9 @@ radio hands it the samples as its source returned them, a fresh array that
 nobody changes, without copying them; the channel's filter runs in the
 plugin's thread. An exception in the decoder stops that plugin alone, which
 says why in its state and in the log. A plugin whose input does not fit,
-a rate outside those its decoder takes or a channel outside the span,
-waits, and says why.
+a rate outside those its decoder takes, a channel outside the span or,
+for a plugin that may reserve the receiver, its frequency outside the
+span, waits, and says why.
 
 Its results (``Results``) are of two kinds so far: entities, kept by a key
 with their latest fields, which leave after a time without news; and
@@ -363,6 +366,15 @@ def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> st
     return None
 
 
+def frequency_waits(wanted_hz: float, centre_hz: float, rate_hz: float) -> str | None:
+    """Why a receiver plugin that reserves, decoding a span it does not
+    hold, cannot decode samples at ``centre_hz`` and ``rate_hz``: its
+    frequency lies outside them. None when it lies within."""
+    if abs(wanted_hz - centre_hz) > rate_hz / 2:
+        return f"{wanted_hz / 1e6:.3f} MHz lies outside the span"
+    return None
+
+
 @dataclass
 class _Queued:
     samples: np.ndarray
@@ -487,6 +499,13 @@ class PluginRun:
                     rate_hz, frequency_hz = channel.rate_hz, wanted.frequency_hz
                 elif plugin.input == "audio":
                     samples = samples.astype(np.float32) / 32768.0
+                elif plugin.reserve is not None:
+                    # Released, or never reserved: it decodes the span while it holds its frequency.
+                    why = frequency_waits(plugin.reserve(settings).centre_hz, frequency_hz, rate_hz)
+                    if why is not None:
+                        decoder = None
+                        self._set_state("waiting", why)
+                        continue
                 low, high = plugin.rates
                 if not low <= rate_hz <= high:
                     decoder = None

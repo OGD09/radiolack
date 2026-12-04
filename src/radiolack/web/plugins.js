@@ -1,0 +1,333 @@
+/*
+ * The plugins as the interface shows them (docs/design/plugins.md,
+ * Interface): what Decode's lines say of each plugin and the receivers
+ * that Start… offers, the results kept for the pane, the table's columns
+ * and cells, the journal's lines, a setting's value as typed, the chip
+ * under the frequency and its card. No DOM: pane.js draws them.
+ */
+
+import { formatFrequency } from './frequency.js';
+
+/** @typedef {import('./stream.js').PluginEntry} PluginEntry */
+/** @typedef {import('./stream.js').PluginSetting} PluginSetting */
+/** @typedef {import('./stream.js').PluginState} PluginState */
+/** @typedef {import('./stream.js').PluginsState} PluginsState */
+/** @typedef {import('./stream.js').PluginEntity} PluginEntity */
+/** @typedef {import('./stream.js').PluginMessage} PluginMessage */
+/** @typedef {import('./stream.js').PluginResults} PluginResults */
+/** @typedef {import('./stream.js').Radio} Radio */
+
+/** The messages a journal keeps, the engine's own limit unless a plugin sets another. */
+export const JOURNAL_LIMIT = 1000;
+
+/**
+ * Whether a plugin has a tab: it runs, waits or stopped after an error.
+ * @param {PluginState | undefined} state
+ * @returns {boolean}
+ */
+export const isActive = (state) => state !== undefined && state.state !== 'off';
+
+/**
+ * What a plugin decodes, for Decode's line: the whole receiver, the VFO's
+ * audio or a channel of the span, and where, when the plugins state says.
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state
+ * @returns {string}
+ */
+export function inputText(entry, state) {
+  const where = state && state.frequencyHz !== null ? ` · ${formatFrequency(state.frequencyHz)} MHz` : '';
+  if (entry.input === 'receiver') return `A whole receiver${where}`;
+  if (entry.input === 'audio') return "The VFO's audio";
+  if (entry.input === 'channel') return `A channel of the span${where}`;
+  return 'Its own input';
+}
+
+/**
+ * A plugin's state in words, for Decode's line and its tab's head, and the
+ * kind of its dot: `off`, `ok` (running), `wait` or `error`.
+ * @param {PluginState | undefined} state
+ * @param {number | null} radio  the receiver it runs on, null with one receiver
+ * @param {boolean} holds        it holds that receiver
+ * @returns {{text: string, kind: 'off' | 'ok' | 'wait' | 'error'}}
+ */
+export function stateText(state, radio, holds) {
+  if (!state || state.state === 'off') return { text: 'Off', kind: 'off' };
+  const on = radio === null ? '' : ` on receiver ${radio}`;
+  const reserved = holds ? ', reserved' : '';
+  if (state.state === 'running') return { text: `Running${on}${reserved}`, kind: 'ok' };
+  if (state.state === 'waiting') return { text: `Waiting${on}${reserved}: ${state.why ?? ''}`, kind: 'wait' };
+  return { text: `Stopped by an error${on}: ${state.why ?? ''}`, kind: 'error' };
+}
+
+/**
+ * Where a plugin may start, one choice per receiver, and what happens to
+ * each: Start… shows them before anything changes.
+ * @typedef {object} StartChoice
+ * @property {number | null} radio  null with an engine of one receiver
+ * @property {string} label         "Receiver 2 · RTL-SDR", or "This receiver"
+ * @property {'reserve' | 'run' | null} action  null when it cannot start there
+ * @property {string} text          what happens to the receiver, or why not
+ */
+
+/**
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state  the plugin on the receiver shown
+ * @param {Radio[]} radios                 none with an engine of one receiver
+ * @param {boolean} shownTunes            the receiver shown tunes, for an engine of one receiver
+ * @param {PluginEntry[]} plugins          the hello's, for the names of plugins that hold a receiver
+ * @param {(radio: Radio) => string} label how a receiver is named
+ * @returns {StartChoice[]}
+ */
+export function startChoices(entry, state, radios, shownTunes, plugins, label) {
+  const at = state && state.frequencyHz !== null ? `${formatFrequency(state.frequencyHz)} MHz` : 'its frequency';
+  /**
+   * @param {boolean} tunes  the receiver tunes, which the simulated band does not
+   * @param {string | null} holder  the plugin that holds it
+   * @param {boolean} runs  this plugin runs or waits there already
+   * @returns {{action: 'reserve' | 'run' | null, text: string}}
+   */
+  const what = (tunes, holder, runs) => {
+    if (runs) return { action: null, text: 'It runs there already.' };
+    if (entry.input === 'receiver' && entry.reserves) {
+      if (holder !== null) {
+        const name = plugins.find((plugin) => plugin.id === holder)?.name ?? holder;
+        return { action: null, text: `Reserved for ${name}: release it first.` };
+      }
+      if (tunes) return { action: 'reserve', text: `Reserved and set to ${at}.` };
+      return { action: 'run', text: `Decodes its span, waiting while ${at} lies outside.` };
+    }
+    if (entry.input === 'receiver') return { action: 'run', text: 'Decodes its span as it is.' };
+    if (entry.input === 'audio') return { action: 'run', text: "Decodes its VFO's audio, wherever the VFO is." };
+    if (entry.input === 'channel') {
+      return { action: 'run', text: `Decodes the channel at ${at}, waiting while it lies outside the span.` };
+    }
+    return { action: 'run', text: 'Decodes its input.' };
+  };
+  if (!radios.length) {
+    return [{ radio: null, label: 'This receiver',
+      ...what(shownTunes, null, isActive(state)) }];
+  }
+  return radios.map((radio) => ({ radio: radio.id, label: label(radio),
+    ...what(radio.kind !== 'synthetic', radio.reserved, radio.plugins.includes(entry.id)) }));
+}
+
+/**
+ * The results the interface keeps of each plugin, by its id.
+ * @typedef {object} KeptResults
+ * @property {PluginEntity[]} entities
+ * @property {PluginMessage[]} messages  oldest first
+ */
+
+/**
+ * Keep a plugin's results: those that `reset` replace what was kept, the
+ * others bring every entity and the messages since; the journal keeps its
+ * latest `JOURNAL_LIMIT`.
+ * @param {Map<string, KeptResults>} kept
+ * @param {PluginResults} results
+ * @returns {KeptResults}
+ */
+export function keepResults(kept, results) {
+  const before = results.reset ? undefined : kept.get(results.id);
+  const messages = (before ? before.messages.concat(results.messages) : results.messages.slice()).slice(-JOURNAL_LIMIT);
+  const now = { entities: results.entities.slice(), messages };
+  kept.set(results.id, now);
+  return now;
+}
+
+/**
+ * How many results a plugin's tab counts: its entities, or its messages
+ * for a plugin whose only view is the journal.
+ * @param {PluginEntry} entry
+ * @param {KeptResults | undefined} kept
+ * @returns {number}
+ */
+export function resultsCount(entry, kept) {
+  if (!kept) return 0;
+  return entry.views.includes('table') || !entry.views.includes('journal') ? kept.entities.length
+    : kept.messages.length;
+}
+
+/** The units that a field's key ends with, and how its values read. */
+const UNITS = [
+  ['_ft_min', ' ft/min'], ['_ft', ' ft'], ['_kt', ' kt'], ['_deg', '°'], ['_dbfs', ' dBFS'], ['_db', ' dB'],
+  ['_hz', ' MHz'], ['_c', ' °C'], ['_pct', '%'], ['_s', ' s'],
+];
+
+/** Names that the words of a key do not give. */
+const NAMES = /** @type {Record<string, string>} */ ({ callsign: 'Call sign', level: 'Signal' });
+
+/** Columns first and last whatever order the fields come in. */
+const FIRST = ['callsign', 'name', 'address'];
+const LAST = ['level_dbfs', 'frames'];
+
+/**
+ * A field's unit, from its key's end, and the key without it.
+ * @param {string} key
+ * @returns {{base: string, unit: string}}
+ */
+function unitOf(key) {
+  for (const [end, unit] of UNITS) {
+    if (key.endsWith(end) && key.length > end.length) return { base: key.slice(0, -end.length), unit };
+  }
+  return { base: key, unit: '' };
+}
+
+/**
+ * A column's heading, from its field's key: "altitude_ft" reads
+ * "Altitude", "vertical_rate_ft_min" "Vertical rate".
+ * @param {string} key
+ * @returns {string}
+ */
+export function columnName(key) {
+  const { base } = unitOf(key);
+  const name = NAMES[base] ?? base.replace(/_/g, ' ');
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * A cell's text: a number with its key's unit, a frequency in MHz, "yes"
+ * or "no", a text as it is, "—" for nothing.
+ * @param {string} key
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function cellText(key, value) {
+  if (value === null || value === undefined || value === '') return '—';
+  if (typeof value === 'boolean') return value ? 'yes' : 'no';
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value)) return '—';
+    const { unit } = unitOf(key);
+    if (unit === ' MHz') return `${formatFrequency(value)} MHz`;
+    const number = Number.isInteger(value) ? value.toLocaleString('en-US') : String(value);
+    return `${number}${unit}`;
+  }
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value);
+}
+
+/**
+ * The table's columns: every field that an entity has, the call sign or
+ * name and the address first, the signal and the frames last, the others
+ * in the order they come.
+ * @param {PluginEntity[]} entities
+ * @returns {string[]}
+ */
+export function columns(entities) {
+  /** @type {string[]} */
+  const keys = [];
+  for (const entity of entities) {
+    for (const key of Object.keys(entity.fields)) if (!keys.includes(key)) keys.push(key);
+  }
+  const rank = (/** @type {string} */ key) => {
+    if (FIRST.includes(key)) return FIRST.indexOf(key) - FIRST.length;
+    if (LAST.includes(key)) return 1 + LAST.indexOf(key);
+    return 0;
+  };
+  return keys.map((key, index) => ({ key, index })).sort((a, b) => rank(a.key) - rank(b.key) || a.index - b.index)
+    .map((one) => one.key);
+}
+
+/**
+ * The entities in the table's order: by a column, `seen` sorting by the
+ * latest news, ascending or not; an entity without the field comes last
+ * either way, and ties keep the keys' order.
+ * @param {PluginEntity[]} entities
+ * @param {string | null} column  null: by key
+ * @param {boolean} ascending
+ * @returns {PluginEntity[]}
+ */
+export function sortEntities(entities, column, ascending) {
+  const sign = ascending ? 1 : -1;
+  /** @param {PluginEntity} entity */
+  const valueOf = (entity) => (column === 'seen' ? entity.lastS : column === null ? entity.key
+    : entity.fields[column]);
+  return entities.slice().sort((a, b) => {
+    const x = valueOf(a), y = valueOf(b);
+    const xMissing = x === null || x === undefined, yMissing = y === null || y === undefined;
+    if (xMissing || yMissing) return xMissing === yMissing ? a.key.localeCompare(b.key) : xMissing ? 1 : -1;
+    const order = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y));
+    return sign * order || a.key.localeCompare(b.key);
+  });
+}
+
+/**
+ * How long ago an entity was last heard of: "now" within 2 s.
+ * @param {number} lastS
+ * @param {number} nowS
+ * @returns {string}
+ */
+export function seenText(lastS, nowS) {
+  const ago = Math.max(0, nowS - lastS);
+  if (ago < 2) return 'now';
+  if (ago < 60) return `${Math.round(ago)} s`;
+  return `${Math.floor(ago / 60)} min`;
+}
+
+/**
+ * A journal's line: its time, as this computer's clock reads it, and its
+ * fields.
+ * @param {PluginMessage} message
+ * @returns {{time: string, text: string}}
+ */
+export function journalLine(message) {
+  const date = new Date(message.timeS * 1000);
+  const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
+  const time = `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
+  const text = Object.entries(message.fields).map(([key, value]) => `${columnName(key)}: ${cellText(key, value)}`)
+    .join(' · ');
+  return { time, text };
+}
+
+/**
+ * A setting's value as an interface took it, checked as the hello
+ * describes it, or null with why: the engine would refuse it.
+ * @param {PluginSetting} setting
+ * @param {string | boolean} input  a box's state, or a field's or a list's text
+ * @returns {{value: boolean | string | number} | {error: string}}
+ */
+export function settingValue(setting, input) {
+  if (setting.type === 'bool') return { value: input === true };
+  if (setting.type === 'choice') {
+    return setting.options.some((option) => option.value === input) ? { value: String(input) }
+      : { error: `${setting.name}: not one of its choices` };
+  }
+  const text = String(input).trim();
+  const number = text === '' ? NaN : Number(text);
+  const [lowest, highest] = setting.range ?? [-Infinity, Infinity];
+  if (!Number.isFinite(number)) return { error: `${setting.name}: not a number` };
+  if (setting.integer && !Number.isInteger(number)) return { error: `${setting.name}: a whole number` };
+  if (number < lowest || number > highest) return { error: `${setting.name}: from ${lowest} to ${highest}` };
+  return { value: number };
+}
+
+/**
+ * The chips under the frequency: one per plugin that runs or waits on the
+ * receiver shown, in the hello's order, the one that holds it with a lock.
+ * @param {PluginEntry[]} plugins
+ * @param {PluginsState | null} state
+ * @returns {{id: string, name: string, lock: boolean, title: string}[]}
+ */
+export function chips(plugins, state) {
+  if (!state) return [];
+  return plugins.filter((entry) => isActive(state.plugins.find((one) => one.id === entry.id))).map((entry) => {
+    const lock = state.holder === entry.id;
+    return { id: entry.id, name: entry.name, lock,
+      title: lock ? `${entry.name} holds this receiver: what it holds, Show or Release` : `Show ${entry.name}` };
+  });
+}
+
+/**
+ * What the lock's card says that a reservation holds.
+ * @param {string} name       the plugin's
+ * @param {number | null} radio  the receiver's number, null with one receiver
+ * @param {number | null} centreHz  where it holds it
+ * @param {number | null} rateHz
+ * @returns {string}
+ */
+export function holdsText(name, radio, centreHz, rateHz) {
+  const receiver = radio === null ? 'this receiver' : `receiver ${radio}`;
+  const at = centreHz === null ? '' : ` at ${formatFrequency(centreHz)} MHz`;
+  const rate = rateHz === null ? '' : `, ${(rateHz / 1e6).toFixed(rateHz % 1e5 === 0 ? 1 : 3)} MS/s`;
+  return `${name} holds ${receiver}${at}${rate}: its centre frequency, its sample rate, the device and the scans `
+    + 'wait for its release. The gain, the antenna and the correction stay yours, and the VFO tunes within the span.';
+}

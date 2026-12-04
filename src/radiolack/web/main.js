@@ -32,8 +32,9 @@ import { SOAPY_KIND, deviceAt, devicesView, switchesAtOnce } from './devices.js'
 import { RTL_LIST_MS, receiverList, rtlDeviceAt } from './rtldevices.js';
 import { isReservationRefusal, outsideSpan, refusal, releaseFirst, reservedSettable, reservedStatus, reservedTip,
   shownHolder, spanEnds } from './reservation.js';
-import { REMOVE_CONFIRM_MS, addOptions, addRow, learnNames, radioKey, radioToRestore, radiosBadge, receiverCards,
-  removePress, removeView, shownReceiver } from './radios.js';
+import { REMOVE_CONFIRM_MS, addOptions, addRow, deviceOf, learnNames, radioKey, radioToRestore, radiosBadge,
+  receiverCards, removePress, removeView, shownReceiver } from './radios.js';
+import { PluginsPane } from './pane.js';
 import { advancedView, nearestIndex, renderAdvanced } from './advanced.js';
 import { CATEGORY_NAME_MAX, UNCATEGORIZED, bookmarkSections, checkedCategoryName, moveRequest, removeQuestion, sectionName,
   sectionScanChange } from './categories.js';
@@ -132,7 +133,7 @@ const menuButton = $('#menu-button');
 const menuScrim = $('#menu-scrim');
 const modePanel = $('#mode-panel');
 const modeScrim = $('#mode-scrim');
-// The menus, in the order of the keys 1 to 8.
+// The menus, in the order of the keys 1 to 9.
 const MENUS = $$('#menu nav button[data-menu]').map((b) => b.dataset.menu);
 const ctxEl = $('#ctx');
 const hoverEl = $('#hoverinfo');
@@ -588,7 +589,10 @@ const stream = new EngineStream({
     if (scanner) syncScanner();
     updateStatus();
     viewChanged();
+    pane.setRadios(state);
   },
+  onPlugins: (state) => pane.setState(state),
+  onPluginResults: (results) => pane.setResults(results),
   onReport: (report) => {
     $('#ab-report-msg').textContent = '';
     $('#report-msg').textContent = '';
@@ -622,7 +626,7 @@ const stream = new EngineStream({
     renderCalibration();
   },
   onError: (message, command) => {
-    if (isReservationRefusal(message)) showStatusNote(`Refused: ${message}`);
+    if (isReservationRefusal(message)) refuseReserved(`Refused: ${message}`);
     if (command === 'demod' || command === 'audio') {
       demodError = message;     // the engine's settings came back before the error
       syncAudioNote();
@@ -684,7 +688,12 @@ const stream = new EngineStream({
       renderCalibration();
       return;
     }
-    if (command === 'radio' || command === 'plugin') {
+    if (command === 'plugin') {
+      if (!isReservationRefusal(message)) showStatusNote(`Refused: ${message}`);
+      pane.refused(message);
+      return;
+    }
+    if (command === 'radio') {
       radioAsked = null;
       radioAdding = false;
       radioNote = `Refused: ${message}.`;
@@ -711,6 +720,7 @@ const stream = new EngineStream({
     // A refusal before the stream ever opened would come back at each reload.
     if (state === 'unpaired' && streamOpened) { location.reload(); return; }
     if (state === 'open') streamOpened = true;
+    if (state === 'open') pane.reset();       // the hello's plugins, nothing kept from the engine before
     if (state === 'open') firstSearchAsked = false;     // asked again if the engine has still not searched
     if (state !== 'open') rtlListed = null;     // the engine may be another once the stream opens again
     if (state !== 'open') {
@@ -756,6 +766,20 @@ const stream = new EngineStream({
   },
 });
 function syncStream() { if (document.hidden && !audioWanted) stream.stop(); else stream.start(); }
+// The decoders: Decode's lines, their pane beside the spectrum and their chips under the frequency.
+const pane = new PluginsPane({
+  stream,
+  sourceTunes: () => source !== null && source.settable.includes('centre_hz'),
+  capture: () => (source ? { centreHz: source.centreHz, rateHz: source.rateHz } : null),
+  radioLabel: (radio) => `Receiver ${radio.id} · ${deviceOf(radio, radios ? radios.names : {}, deviceNames).name}`,
+  openMenu: (name) => { if (name) showMenu(name); else closeMenu(); },
+  onLayout: () => { layoutPending = true; },
+});
+// A gesture that the reservation refuses: the status line says why, and the lock's chip pulses.
+function refuseReserved(text) {
+  showStatusNote(text);
+  pane.pulse();
+}
 
 // The engine sends audio while this interface can play it with the volume up.
 function syncAudio() {
@@ -1768,7 +1792,7 @@ function gpuScale(width, specHeight, wfRows) {
 
 function layout() {
   DPR = Math.min(2, window.devicePixelRatio || 1);
-  appW = window.innerWidth;
+  appW = appEl.clientWidth || window.innerWidth;     // the pane, while it shows, takes the right of the window
   const H = window.innerHeight, bandH = bandHeight(), barsH = barsHeight();
   specH = Math.round(clamp(S.split, 0.12, 0.8) * (H - barsH));
   overviewEl.hidden = !overviewShown();
@@ -1956,7 +1980,7 @@ function stepTune(dir, mult = 1) {
   }
   const held = streamState === 'open' ? holder() : null;
   if (held && (f < fStart() || f > fEnd())) {
-    showStatusNote(refusal(held, spanEnds(dir > 0 ? fEnd() : fStart())));
+    refuseReserved(refusal(held, spanEnds(dir > 0 ? fEnd() : fStart())));
     return;
   }
   tune(f);
@@ -2599,7 +2623,7 @@ $('#ks-clear-all').addEventListener('click', () => {
 // Every menu behind one icon. The menu opens as a card under the readout,
 // the list of menus beside the chosen one; in one column (oneColumnQuery),
 // the list first, then the chosen menu with a back arrow. Escape, a press
-// outside it and its close button close it; the keys 1 to 8 open each menu,
+// outside it and its close button close it; the keys 1 to 9 open each menu,
 // or close it when it shows already. Which menu shows is this page's alone.
 let openName = null;        // the menu whose contents show, or null: the menu is closed or shows its list
 let lastMenu = MENUS[0];    // the menu that the icon opens again
@@ -3295,7 +3319,7 @@ function tuneAnywhere(f, opts = {}) {
   if (!Number.isFinite(f)) return;
   if (beyondReach(f)) {
     const held = holder();
-    showStatusNote(held ? refusal(held, outsideSpan(f)) : beyondReachNote(f, reach()));
+    if (held) refuseReserved(refusal(held, outsideSpan(f))); else showStatusNote(beyondReachNote(f, reach()));
     return;
   }
   if (streamState === 'open' && sourceTunes()) {
@@ -5498,7 +5522,7 @@ window.addEventListener('pointerdown', poke, { passive: true });   // a tap wake
 window.addEventListener('resize', () => { layoutPending = true; });
 
 const HINTS = {
-  mouse: 'Click: tune · Wheel: step · Ctrl + wheel: zoom · Right-click: menu · 1 to 8: menus',
+  mouse: 'Click: tune · Wheel: step · Ctrl + wheel: zoom · Right-click: menu · 1 to 9: menus',
   touch: 'Tap: tune · Pinch: zoom · Drag: scroll · Long press: menu',
 };
 function syncPointerMode() { hintEl.textContent = coarseQuery.matches ? HINTS.touch : HINTS.mouse; }

@@ -295,7 +295,7 @@ filter width under the frequency opens the Mode and filter panel
 ([Demodulation and audio](#demodulation-and-audio)). Everything else is in one menu,
 behind an icon: a small square at the top left with a mouse, a round button
 between the step buttons at the bottom on a touch screen. The menu lists
-eight menus beside the one it shows:
+nine menus beside the one it shows:
 
 - Radio: the mode, the band plan's mode and step, the squelch, the volume,
   the automatic notch, the noise blanker, the filter width and the tuning
@@ -306,6 +306,8 @@ eight menus beside the one it shows:
   ([Scanners](#scanners)).
 - Record: the recordings and, on this computer, their folder
   ([Recording](#recording)).
+- Decode: the decoders that ship with Radiolack, each one's state, Start…,
+  Show and Stop ([Decoding](#decoding)).
 - Receivers: one card per receiver ([Several receivers](#several-receivers)),
   then the settings of the one this window shows, under Device (its
   device, its name, "Change device…" and Remove), Tuning, Gain, Input and Advanced
@@ -323,7 +325,7 @@ eight menus beside the one it shows:
   which open GitHub's pages in your web browser; and the legal notice
   ([Legal notice](#legal-notice)).
 
-The keys 1 to 8 open these menus in this order, or close the one that
+The keys 1 to 9 open these menus in this order, or close the one that
 shows; in a field they type as usual, and with Ctrl, Alt or Meta they do
 nothing. Escape, a click outside the menu or its close button closes it,
 and the icon opens the last menu shown again. In a window 600 px wide or
@@ -1603,11 +1605,44 @@ Radiolack decodes what its receivers hear with decoders of its own,
 written in Python and shipped with it, which it calls plugins
 ([docs/design/plugins.md](docs/design/plugins.md)): ADS-B so far. A
 plugin runs beside its receiver, without any interface, until stopped,
-and none runs at start unless `--decode` starts it. The interface shows
-a receiver that a plugin reserves, below, but not yet the plugins'
-results: their pane, the Decode menu and the map come in the next steps,
-and meanwhile `tools/watch_plugin.py` prints a plugin's results in a
-terminal.
+and none runs at start unless `--decode` starts it, or an interface's
+Decode menu. Its results show in a pane beside the spectrum, on every
+interface, remote devices included; the map comes in a next step.
+
+**The Decode menu** (key 5) has a line per plugin: its state (Off;
+Running, and Reserved when it holds its receiver; Waiting, and why; or
+Stopped by an error, and why), what it takes, such as "A whole receiver ·
+1090.000 MHz", then Start…, or Show and Stop once it runs. Start… says
+first, for each receiver, what will happen there, such as "Reserved and
+set to 1090.000 MHz.", or why it cannot start there, a receiver that
+another plugin holds for instance; a press on a receiver starts the
+plugin there, shows that receiver if this window showed another, closes
+the menu and opens the plugin's tab. A plugin that runs on a receiver
+this window does not show says where, and Show goes there.
+
+**The pane** comes at the right of the spectrum and waterfall with the
+first plugin that runs on the receiver this window shows, and goes with
+the last one stopped. It has a tab per plugin, with the count of its
+results; + opens Decode. The divider between the spectrum and the pane
+drags to share the width, or takes the arrow keys. In the pane's head,
+the next button gives the whole window to the pane, or shares it again,
+and the arrow folds the pane under the speaker into a handle that counts
+the results and opens it again. In a window narrower than 720 px, a
+phone's for instance, the pane takes the whole window, and its arrow
+gives the window back to the spectrum. A plugin's tab shows its state, its
+receiver and, while it holds it, the centre frequency and the sample
+rate, Stop, and the icon that opens its settings over the results; a
+change there applies at once and shows on every interface, and the
+settings stay saved with the receiver. Its results show as a table, one
+row per entity, such as an aircraft, sorted by a press on a column's
+heading, with how long ago each was heard, or as a journal of messages,
+the latest first.
+
+**The chips** under the frequency, after the receiver's, name each plugin
+that runs on the receiver shown, a green dot before its name; a press
+shows its tab. The plugin that holds the receiver has an amber lock in
+place of the dot: a press opens a card that says what it holds, with Show
+and Release, and the chip pulses when a gesture is refused because of it.
 
 **ADS-B** shows the aircraft that a receiver at 1090 MHz hears: their
 address, call sign, barometric altitude, speed over the ground or
@@ -1641,15 +1676,16 @@ click tunes nothing". A frequency typed or a bookmark outside the span,
 or a step past its edge, tunes nothing, and the head of the status line
 says why for six seconds, such as "Refused: receiver 1 is reserved for
 ADS-B; 145.500 MHz lies outside its span"; the status line ends with
-"reserved for ADS-B" as long as the reservation lasts. In the Receivers
+"reserved for ADS-B" as long as the reservation lasts, and the lock's
+chip pulses. In the Receivers
 menu, the centre frequency, the sample rate, the converter, the
 shortwave input, the rtl-sdr driver, an rtl_tcp server's address and
 "Change device…" are greyed, as are the scans'
 Start and Calibrate, each saying "Receiver 1 is reserved for ADS-B:
 release it to …". The receiver's card carries an amber tag with a lock,
-"ADS-B", and Release, from any interface, whichever receiver it shows:
-Release lets the receiver go and keeps ADS-B running while you listen, as
-below. A plugin that runs without holding its receiver gives its card a
+"ADS-B", and Release, from any interface, whichever receiver it shows,
+as does the lock's card under the frequency: Release lets the receiver go
+and keeps ADS-B running while you listen, as below. A plugin that runs without holding its receiver gives its card a
 green tag, and the dot on the menu's icon is green while any plugin
 runs. The
 receiver must tune and reach 1090 MHz, as an RTL-SDR does; otherwise
@@ -1660,11 +1696,13 @@ ADS-B's settings are saved with its receiver: Correct one bit, on, and
 the sample rate when reserved, 2.4 MS/s, or 3.2 MS/s, which finds more
 weak frames on a receiver that keeps that rate without losing samples
 (an RTL-SDR plugged into the same computer, often not over a network);
-the interface's settings come with the pane. ADS-B also runs on a
-receiver it does not reserve, while the span holds 1090 MHz at 2.4 to
-3.2 MS/s, and waits otherwise.
+its tab's settings change them. ADS-B also runs on a receiver it does not
+reserve, after Release for instance, while the span holds 1090 MHz at 2.4
+to 3.2 MS/s, and waits otherwise, saying "Waiting: 1090.000 MHz lies
+outside the span".
 
-While Radiolack runs, with its interface on port 8080 for instance:
+In a terminal, while Radiolack runs, with its interface on port 8080 for
+instance:
 
 ```bash
 python3 tools/watch_plugin.py 8080 adsb

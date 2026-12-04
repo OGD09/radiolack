@@ -43,6 +43,7 @@ from radiolack.sources import Sources
 from radiolack.store import BOOKMARKS_FILE, OBSERVATIONS_FILE, SCANS_FILE, SETTINGS_FILE, Store, shown_path
 from radiolack.synthetic import Emitter, Schedule, SyntheticBand
 from radiolack.updates import UpdateResult
+from tests.fake_rtl_tcp import FLIGHTS
 from tests.fakes import (FAKE_RTL_TCP, LOOPBACK, FakeRtlTcpRuns, FakeUpdates, free_port, plug_usb_device,
                          stand_in_soapysdr)
 
@@ -68,9 +69,9 @@ MENU_BUTTON = "#menu-button"
 # green while the memory scan or the range scan does.
 RECORDING = re.compile(r"(^|\s)recording(\s|$)")
 SCANNING = re.compile(r"(^|\s)scanning(\s|$)")
-# The menus, in the order of the keys 1 to 8, with their titles (index.html).
-MENUS = {"radio": "Radio", "bookmarks": "Bookmarks", "scan": "Scan", "record": "Record", "receiver": "Receivers",
-         "display": "Display", "settings": "Settings", "about": "About"}
+# The menus, in the order of the keys 1 to 9, with their titles (index.html).
+MENUS = {"radio": "Radio", "bookmarks": "Bookmarks", "scan": "Scan", "record": "Record", "decode": "Decode",
+         "receiver": "Receivers", "display": "Display", "settings": "Settings", "about": "About"}
 # The controls that did nothing, which the menu left out on 2026-11-15 (docs/design/scoping.md); the
 # notch and the noise blanker came back, working, with the listening tools (later-milestones.md,
 # section 2), and the SoapySDR entry with SoapySDR sources (section 1).
@@ -2021,7 +2022,7 @@ class BrowserTest(unittest.TestCase):
                 expect(phone.locator("#dm-sql")).to_have_value(MID_SCALE)
 
     def test_keys_open_and_close_each_menu_and_the_icon_opens_the_last_one(self):
-        # Keys 1 to 8 open the menus, in their order, or close the one that
+        # Keys 1 to 9 open the menus, in their order, or close the one that
         # shows, except in a field or with Ctrl, Alt or Meta. Escape, a click
         # outside the menu and its close button close it, and nothing behind
         # it takes that click. About shows the version that runs.
@@ -2039,12 +2040,12 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#menu section:not([hidden])")).to_have_attribute("data-menu", name)
                     expect(page.locator('#menu nav button[aria-current="true"]')).to_have_attribute("data-menu", name)
                 expect(page.locator("#ab-version")).to_have_text(f"Radiolack {__version__}")
-                page.keyboard.press("7")
-                expect(page.locator('#menu section[data-menu="settings"]')).to_contain_text("1 to 8")
-                page.keyboard.press("7")        # the menu that shows: closes it
+                page.keyboard.press("8")
+                expect(page.locator('#menu section[data-menu="settings"]')).to_contain_text("1 to 9")
+                page.keyboard.press("8")        # the menu that shows: closes it
                 expect(menu).to_be_hidden()
                 expect(icon).to_have_attribute("aria-expanded", "false")
-                for key in ("9", "Control+2", "Alt+2", "Meta+2"):
+                for key in ("Control+2", "Alt+2", "Meta+2"):
                     page.keyboard.press(key)
                     expect(menu).to_be_hidden()
                 page.keyboard.press("2")
@@ -3327,6 +3328,62 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#radio-cards .tag.plugin")).to_have_text("ADS-B")
                     expect(page.locator("#src-center")).to_be_enabled()
                     expect(page.locator("#src-change")).to_be_enabled()
+
+    def test_decode_starts_a_plugin_whose_tab_shows_its_results_and_settings_until_it_stops(self):
+        # ADS-B, started from Decode on the fake receiver's sky, reserves it: every interface gets its
+        # tab beside the spectrum, with the aircraft in a table, its settings over them, the lock's
+        # chip under the frequency, and the handle once folded; Stop takes it all away.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
+        server.start()
+        self.addCleanup(server.stop)
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [first, second]:
+                for page in (first, second):
+                    expect(page.locator("#pane")).to_be_hidden()      # no plugin runs: the spectrum fills the window
+                first.keyboard.press("5")
+                expect(first.locator("#menu-title")).to_have_text("Decode")
+                line = first.locator('#decode-list li[data-plugin="adsb"]')
+                expect(line).to_contain_text("Off")
+                expect(line).to_contain_text("A whole receiver · 1090.000 MHz")
+                line.get_by_role("button", name="Start ADS-B").click()
+                expect(line).to_contain_text("Reserved and set to 1090.000 MHz.")
+                line.locator('button[data-action="start"]').click()
+                expect(first.locator("#menu")).to_be_hidden()     # the results come to the front
+                for page in (first, second):
+                    expect(page.locator("#pane")).to_be_visible()
+                    expect(page.locator('#pane-tabs [role="tab"]')).to_contain_text("ADS-B")
+                    expect(page.locator("#pane-head")).to_contain_text("Running, reserved")
+                    expect(page.locator("#plugin-chips .plugin-chip.lock")).to_have_text("ADS-B")
+                    for flight in FLIGHTS:
+                        expect(page.locator("#pane-body tbody")).to_contain_text(flight.callsign)
+                    expect(page.locator('#pane-tabs [role="tab"] .count')).to_have_text(str(len(FLIGHTS)))
+                # The lock's card says what the reservation holds.
+                first.locator("#plugin-chips .lock").click()
+                expect(first.locator("#plugin-card")).to_contain_text("ADS-B holds receiver 1 at 1090.000 MHz")
+                first.keyboard.press("Escape")
+                expect(first.locator("#plugin-card")).to_be_hidden()
+                # A setting changed in one tab shows in the other's.
+                second.get_by_role("button", name="ADS-B's settings").click()
+                correct = second.get_by_label("Correct one bit")
+                was = correct.is_checked()
+                correct.set_checked(not was)
+                first.get_by_role("button", name="ADS-B's settings").click()
+                expect(first.get_by_label("Correct one bit")).to_be_checked(checked=not was)
+                expect(second.get_by_label("Correct one bit")).to_be_checked(checked=not was)
+                # Folded under the speaker, the pane counts the results and comes back.
+                first.get_by_role("button", name="Fold the decoders under the speaker").click()
+                expect(first.locator("#pane")).to_be_hidden()
+                handle = first.locator("#pane-handle")
+                expect(handle).to_have_text(str(len(FLIGHTS)))
+                handle.click()
+                expect(first.locator("#pane")).to_be_visible()
+                # Stop, in the tab's head, takes the tab and the reservation away everywhere.
+                second.get_by_role("button", name="Stop ADS-B").click()
+                for page in (first, second):
+                    expect(page.locator("#pane")).to_be_hidden()
+                    expect(page.locator("#plugin-chips .plugin-chip")).to_have_count(0)
+                    expect(page.locator("#status")).not_to_contain_text("reserved for ADS-B")
 
     @staticmethod
     def readout_at(page: Page, fraction: float) -> tuple[float, str]:
