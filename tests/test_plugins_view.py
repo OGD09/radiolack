@@ -1,0 +1,213 @@
+"""Checks of the plugins as the interface shows them (plugins.js), and of the
+plugins' messages as stream.js decodes them: the hello's entries with their
+settings, the plugins state and a plugin's results, typed modules without a
+browser. Node.js runs a script that imports them from the interface's
+folder and prints what they give, as JSON. Skipped where Node.js is not
+installed; GitHub's runners and the type check's job have it."""
+
+import json
+import shutil
+import subprocess
+import unittest
+
+from radiolack.plugins import adsb
+from radiolack.server import WEB_DIR
+
+NODE = shutil.which("node")
+
+# The hello's entry for ADS-B, as the engine describes it.
+ADSB_ENTRY = json.dumps(adsb.PLUGIN.describe())
+
+DECODE_SCRIPT = """
+const s = await import(process.argv[1]);
+const adsb = ADSB_ENTRY;
+const setting = (fields) => ({ key: 'k', name: 'K', type: 'number', default: 1, options: [], range: [0, 10, 1],
+  integer: true, ...fields });
+const state = (fields) => ({ type: 'plugins', holder: null, plugins: [{ id: 'adsb', state: 'running', why: null,
+  settings: { correct: true, rate: '2.4' }, lost_s: 0.5, frequency_hz: 1090000000, ...fields }] });
+const results = (fields) => ({ type: 'plugin_results', id: 'adsb', reset: true,
+  entities: [{ key: 'abc', first_s: 1, last_s: 2, news: 3, fields: { callsign: 'TEST1' } }],
+  messages: [{ sequence: 1, time_s: 2, fields: { text: 'hi' } }], ...fields });
+console.log(JSON.stringify({
+  hello: s.decodePlugins([adsb, { ...adsb, id: 'more', family: 'private', input: 'later', views: [1, 'journal'],
+    settings: [setting({}), setting({ type: 'number', range: [10, 0, 1] }), setting({ type: 'bool', default: 1 }),
+      setting({ type: 'choice', default: 'b', options: [{ value: 'a', name: 'A' }] }), setting({ type: 'text' })] }]),
+  states: [state({}), state({ frequency_hz: undefined }), state({ state: 'gone' }), state({ lost_s: '1' }),
+    state({ settings: { correct: [] } }), { type: 'plugins', plugins: [], holder: 3 }].map(s.decodePluginsState),
+  results: [results({}), results({ reset: 1 }), results({ entities: [{ key: 'abc', fields: {} }] }),
+    results({ messages: [{ sequence: 1, time_s: 2, fields: [] }] })].map(s.decodePluginResults),
+}));
+""".replace("ADSB_ENTRY", ADSB_ENTRY)
+
+VIEW_SCRIPT = """
+const v = await import(process.argv[1]);
+const entry = (fields) => ({ id: 'adsb', name: 'ADS-B', family: 'open', input: 'receiver', reserves: true,
+  views: ['table'], settings: [], ...fields });
+const state = (fields) => ({ id: 'adsb', state: 'running', why: null, settings: {}, lostS: 0,
+  frequencyHz: 1090000000, ...fields });
+const radio = (id, fields) => ({ id, kind: 'rtl_sdr', device: String(id), tuner: null, status: 'streaming',
+  scan: null, recording: [], centreHz: null, plugins: [], reserved: null, ...fields });
+const label = (r) => `Receiver ${r.id}`;
+const plugins = [entry({}), entry({ id: 'aprs', name: 'APRS', input: 'audio', reserves: false })];
+const kept = new Map();
+const entity = (key, fields, lastS = 100) => ({ key, firstS: 1, lastS, news: 1, fields });
+v.keepResults(kept, { id: 'adsb', reset: true, entities: [entity('a', {})], messages: [
+  { sequence: 1, timeS: 0, fields: { n: 1 } }] });
+const added = v.keepResults(kept, { id: 'adsb', reset: false, entities: [entity('a', {}), entity('b', {})],
+  messages: [{ sequence: 2, timeS: 0, fields: { n: 2 } }] });
+const many = v.keepResults(new Map(), { id: 'j', reset: true, entities: [],
+  messages: Array.from({ length: v.JOURNAL_LIMIT + 5 }, (_, i) => ({ sequence: i, timeS: 0, fields: {} })) });
+const sky = [entity('b', { address: 'B', frames: 3, altitude_ft: 32000, callsign: 'TWO' }, 90),
+  entity('a', { address: 'A', speed_kt: 245, level_dbfs: -8.5 }, 99), entity('c', { address: 'C', altitude_ft: 900 })];
+console.log(JSON.stringify({
+  inputs: [v.inputText(entry({}), state({})), v.inputText(entry({}), undefined),
+    v.inputText(entry({ input: 'audio' }), state({ frequencyHz: null })),
+    v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 433920000 })), v.inputText(entry({ input: 'x' }))],
+  states: [v.stateText(undefined, null, false), v.stateText(state({}), 2, true), v.stateText(state({}), null, false),
+    v.stateText(state({ state: 'waiting', why: '1090.000 MHz lies outside the span' }), null, false),
+    v.stateText(state({ state: 'stopped', why: 'boom' }), 1, false)],
+  choices: [
+    v.startChoices(entry({}), state({ state: 'off' }), [], true, plugins, label),
+    v.startChoices(entry({}), state({ state: 'off' }), [], false, plugins, label),
+    v.startChoices(entry({}), state({}), [], true, plugins, label),
+    v.startChoices(entry({}), state({ state: 'off' }), [radio(1, { reserved: 'aprs' }),
+      radio(2, { kind: 'synthetic', device: null }), radio(3, { plugins: ['adsb'] }), radio(4)], true, plugins, label),
+    v.startChoices(plugins[1], state({ state: 'off', frequencyHz: null }), [], true, plugins, label),
+    v.startChoices(entry({ input: 'channel', reserves: false }), state({ state: 'off', frequencyHz: 433920000 }), [],
+      true, plugins, label)],
+  kept: [added.entities.map((e) => e.key), added.messages.map((m) => m.sequence), many.messages.length,
+    many.messages[0].sequence],
+  counts: [v.resultsCount(entry({}), added), v.resultsCount(entry({ views: ['journal'] }), added),
+    v.resultsCount(entry({}), undefined)],
+  names: ['altitude_ft', 'vertical_rate_ft_min', 'callsign', 'level_dbfs', 'speed_type', 'frequency_hz']
+    .map(v.columnName),
+  cells: [['altitude_ft', 32000], ['track_deg', 211.5], ['vertical_rate_ft_min', -1280], ['level_dbfs', -8.5],
+    ['frequency_hz', 433920000], ['callsign', 'AFR1'], ['flag', true], ['x', null], ['x', NaN], ['x', [1]]]
+    .map(([k, value]) => v.cellText(k, value)),
+  columns: v.columns(sky),
+  sorted: [v.sortEntities(sky, null, true), v.sortEntities(sky, 'altitude_ft', false),
+    v.sortEntities(sky, 'altitude_ft', true), v.sortEntities(sky, 'seen', false)]
+    .map((list) => list.map((e) => e.key)),
+  seen: [v.seenText(100, 101), v.seenText(100, 130.4), v.seenText(100, 250), v.seenText(100, 99)],
+  journal: v.journalLine({ sequence: 1, timeS: 0, fields: { altitude_ft: 100, text: 'hi' } }).text,
+  values: [
+    v.settingValue({ key: 'c', name: 'Correct', type: 'bool', default: true, options: [], range: null,
+      integer: false }, false),
+    v.settingValue({ key: 'r', name: 'Rate', type: 'choice', default: 'a', options: [{ value: 'a', name: 'A' }],
+      range: null, integer: false }, 'b'),
+    ...['5', '5.5', '11', '', 'x'].map((text) => v.settingValue({ key: 'n', name: 'Count', type: 'number',
+      default: 1, options: [], range: [0, 10, 1], integer: true }, text))],
+  chips: [v.chips(plugins, null), v.chips(plugins, { holder: 'adsb', plugins: [state({}),
+    state({ id: 'aprs', state: 'off' })] }), v.chips(plugins, { holder: null, plugins: [state({ state: 'waiting' }),
+    state({ id: 'aprs', state: 'stopped' })] })],
+  holds: [v.holdsText('ADS-B', 1, 1090000000, 2400000), v.holdsText('ADS-B', null, null, null)],
+}));
+"""
+
+
+@unittest.skipUnless(NODE, "Node.js runs the interface's modules")
+class PluginsViewTest(unittest.TestCase):
+    """plugins.js and the plugins' messages, run in Node.js."""
+
+    @staticmethod
+    def run_script(script: str, module: str):
+        done = subprocess.run([NODE, "--input-type=module", "-e", script, (WEB_DIR / module).as_uri()],
+                              capture_output=True, text=True, timeout=60, check=True)
+        return json.loads(done.stdout)
+
+    def test_decodes_the_hello_s_plugins_with_their_settings(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")["hello"]
+        self.assertEqual(out[0], {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver",
+                                  "reserves": True, "views": ["table"], "settings": [
+                                      {"key": "correct", "name": "Correct one bit", "type": "bool",
+                                       "default": True, "options": [], "range": None, "integer": False},
+                                      {"key": "rate", "name": "Sample rate when reserved", "type": "choice",
+                                       "default": "2.4", "options": [
+                                           {"value": "2.4", "name": "2.4 MS/s"},
+                                           {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
+                                       "range": None, "integer": False}]})
+        # A newer engine's input and family pass; a malformed setting is left out, the others kept.
+        self.assertEqual((out[1]["family"], out[1]["input"], out[1]["views"]), ("private", "later", ["journal"]))
+        self.assertEqual(out[1]["settings"], [{"key": "k", "name": "K", "type": "number", "default": 1,
+                                               "options": [], "range": [0, 10, 1], "integer": True}])
+
+    def test_decodes_the_plugins_state_and_the_results(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")
+        self.assertEqual(out["states"][0], {"plugins": [{"id": "adsb", "state": "running", "why": None,
+                                                         "settings": {"correct": True, "rate": "2.4"},
+                                                         "lostS": 0.5, "frequencyHz": 1090000000}],
+                                            "holder": None})
+        # An engine older than frequency_hz; then the malformed states.
+        self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
+        self.assertEqual(out["states"][2:], [None, None, None, None])
+        self.assertEqual(out["results"][0], {"id": "adsb", "reset": True, "entities": [
+            {"key": "abc", "firstS": 1, "lastS": 2, "news": 3, "fields": {"callsign": "TEST1"}}],
+            "messages": [{"sequence": 1, "timeS": 2, "fields": {"text": "hi"}}]})
+        self.assertEqual(out["results"][1:], [None, None, None])
+
+    def test_decode_s_lines(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        self.assertEqual(out["inputs"], ["A whole receiver · 1090.000 MHz", "A whole receiver", "The VFO's audio",
+                                         "A channel of the span · 433.920 MHz", "Its own input"])
+        self.assertEqual(out["states"], [
+            {"text": "Off", "kind": "off"}, {"text": "Running on receiver 2, reserved", "kind": "ok"},
+            {"text": "Running", "kind": "ok"},
+            {"text": "Waiting: 1090.000 MHz lies outside the span", "kind": "wait"},
+            {"text": "Stopped by an error on receiver 1: boom", "kind": "error"}])
+
+    def test_start_says_what_happens_to_each_receiver(self):
+        alone, fixed, running, several, audio, channel = self.run_script(VIEW_SCRIPT, "plugins.js")["choices"]
+        self.assertEqual(alone, [{"radio": None, "label": "This receiver", "action": "reserve",
+                                  "text": "Reserved and set to 1090.000 MHz."}])
+        self.assertEqual(fixed[0]["action"], "run")
+        self.assertEqual(fixed[0]["text"], "Decodes its span, waiting while 1090.000 MHz lies outside.")
+        self.assertEqual((running[0]["action"], running[0]["text"]), (None, "It runs there already."))
+        self.assertEqual([(choice["radio"], choice["label"], choice["action"], choice["text"]) for choice in several], [
+            (1, "Receiver 1", None, "Reserved for APRS: release it first."),
+            (2, "Receiver 2", "run", "Decodes its span, waiting while 1090.000 MHz lies outside."),
+            (3, "Receiver 3", None, "It runs there already."),
+            (4, "Receiver 4", "reserve", "Reserved and set to 1090.000 MHz.")])
+        self.assertEqual(audio[0]["text"], "Decodes its VFO's audio, wherever the VFO is.")
+        self.assertEqual(channel[0]["text"],
+                         "Decodes the channel at 433.920 MHz, waiting while it lies outside the span.")
+
+    def test_the_results_kept_and_counted(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        self.assertEqual(out["kept"], [["a", "b"], [1, 2], 1000, 5])
+        self.assertEqual(out["counts"], [2, 2, 0])
+
+    def test_the_table(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        self.assertEqual(out["names"], ["Altitude", "Vertical rate", "Call sign", "Signal", "Speed type",
+                                        "Frequency"])
+        self.assertEqual(out["cells"], ["32,000 ft", "211.5°", "-1,280 ft/min", "-8.5 dBFS", "433.920 MHz",
+                                        "AFR1", "yes", "—", "—", "[1]"])
+        self.assertEqual(out["columns"], ["callsign", "address", "altitude_ft", "speed_kt", "level_dbfs", "frames"])
+        # By key; by altitude, those without it last either way; by the latest news.
+        self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])
+        self.assertEqual(out["seen"], ["now", "30 s", "2 min", "now"])
+        self.assertEqual(out["journal"], "Altitude: 100 ft · Text: hi")
+
+    def test_a_setting_s_value_as_typed(self):
+        self.assertEqual(self.run_script(VIEW_SCRIPT, "plugins.js")["values"], [
+            {"value": False}, {"error": "Rate: not one of its choices"}, {"value": 5},
+            {"error": "Count: a whole number"}, {"error": "Count: from 0 to 10"}, {"error": "Count: not a number"},
+            {"error": "Count: not a number"}])
+
+    def test_the_chips_and_the_lock_s_card(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        self.assertEqual(out["chips"], [[], [
+            {"id": "adsb", "name": "ADS-B", "lock": True,
+             "title": "ADS-B holds this receiver: what it holds, Show or Release"}], [
+            {"id": "adsb", "name": "ADS-B", "lock": False, "title": "Show ADS-B"},
+            {"id": "aprs", "name": "APRS", "lock": False, "title": "Show APRS"}]])
+        self.assertEqual(out["holds"], [
+            "ADS-B holds receiver 1 at 1090.000 MHz, 2.4 MS/s: its centre frequency, its sample rate, the device "
+            "and the scans wait for its release. The gain, the antenna and the correction stay yours, and the VFO "
+            "tunes within the span.",
+            "ADS-B holds this receiver: its centre frequency, its sample rate, the device and the scans wait for "
+            "its release. The gain, the antenna and the correction stay yours, and the VFO tunes within the span."])
+
+
+if __name__ == "__main__":
+    unittest.main()

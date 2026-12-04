@@ -67,13 +67,17 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_every_plugin_is_off_at_first_with_its_settings(self):
         self.assertEqual(self.radio.plugins_state(), {"type": "plugins", "plugins": [
-            {"id": "probe", "state": "off", "why": None, "settings": PROBE_DEFAULTS, "lost_s": 0.0},
+            {"id": "probe", "state": "off", "why": None, "settings": PROBE_DEFAULTS, "lost_s": 0.0,
+             "frequency_hz": None},
             {"id": "probe_channel", "state": "off", "why": None,
-             "settings": {"frequency_hz": 144_907_120.0, "width_hz": 10_000.0}, "lost_s": 0.0},
-            {"id": "probe_audio", "state": "off", "why": None, "settings": {}, "lost_s": 0.0},
-            {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0},
+             "settings": {"frequency_hz": 144_907_120.0, "width_hz": 10_000.0}, "lost_s": 0.0,
+             "frequency_hz": 144_907_120.0},
+            {"id": "probe_audio", "state": "off", "why": None, "settings": {}, "lost_s": 0.0, "frequency_hz": None},
+            {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0,
+             "frequency_hz": None},
             {"id": "probe_reserving", "state": "off", "why": None,
-             "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0}], "holder": None})
+             "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
+             "frequency_hz": 1_090_000_000.0}], "holder": None})
         await asyncio.sleep(0.05)
         self.assertEqual(self.source.reads, 0)      # nothing runs, nobody listens
 
@@ -408,9 +412,13 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
         self.radio.configure_plugin({"id": "probe_reserving", "reserve": False})
         self.assert_home()
         self.assertIsNone(self.radio.plugins_state()["holder"])
-        self.assertEqual(self.state_of("probe_reserving")["state"], "running")
         self.assertIsNone(self.radio.summary()["reserved"])
-        self.radio.configure({"centre_hz": 146e6})      # nothing holds it any more
+        # Passive, it waits while its frequency lies outside the span, and decodes once the span holds it.
+        await eventually(lambda: self.state_of("probe_reserving")["state"] == "waiting")
+        self.assertEqual(self.state_of("probe_reserving")["why"], "1090.000 MHz lies outside the span")
+        self.radio.configure({"centre_hz": RESERVED_HZ + 50e3})       # nothing holds it any more
+        await eventually(lambda: self.state_of("probe_reserving")["state"] == "running")
+        self.radio.configure({"centre_hz": 146e6})
         # Releasing a receiver it does not hold changes nothing.
         self.radio.configure_plugin({"id": "probe_reserving", "reserve": False})
         self.assertEqual(self.span()[0], 146e6)
@@ -450,7 +458,8 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
                     self.radio.configure_plugin(changes)
                 self.assertEqual(self.state_of("probe_reserving"),
                                  {"id": "probe_reserving", "state": "off", "why": None,
-                                  "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0})
+                                  "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
+                                  "frequency_hz": 1_090_000_000.0})
                 self.assertIsNone(self.radio.plugins_state()["holder"])
                 self.assert_home()
 

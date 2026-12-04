@@ -45,7 +45,7 @@
     <div class="freq-line"><div id="freq" tabindex="0" role="spinbutton" aria-label="VFO frequency" title="Drag or wheel over a digit: change it · double-click: type a frequency"></div><button type="button" id="antenna" aria-label="Antenna length" aria-haspopup="dialog" aria-controls="antenna-dialog" title="Antenna length for this frequency">
       <svg viewBox="0 0 15 15" aria-hidden="true"><path d="M3 1.5c1.7 0 2.7.8 3.4 2.4l5.1 9.6M7.5 6 3 13.5"/></svg>
     </button></div>
-    <div id="meta"><button type="button" id="mode-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><b id="m-mode"></b><svg class="ico chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5 6 7.5 8.5 5"/></svg></button><span id="m-lock" hidden></span><span class="dot">·</span><button type="button" id="bw-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><span id="m-bw"></span></button><span class="dot">·</span><span id="m-seg"></span><button type="button" id="radio-chip" aria-haspopup="dialog" aria-controls="menu" hidden></button></div>
+    <div id="meta"><button type="button" id="mode-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><b id="m-mode"></b><svg class="ico chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5 6 7.5 8.5 5"/></svg></button><span id="m-lock" hidden></span><span class="dot">·</span><button type="button" id="bw-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><span id="m-bw"></span></button><span class="dot">·</span><span id="m-seg"></span><button type="button" id="radio-chip" aria-haspopup="dialog" aria-controls="menu" hidden></button><span id="plugin-chips"></span></div>
     <!-- The wheel over the S-meter, or a click or a tap on its bar, sets the squelch; the Radio menu sets it too. -->
     <div id="smeter" aria-hidden="true" title="Squelch: wheel or click"><div class="bar"><div class="fill"></div><div class="sql"></div></div><span id="s-text"></span></div>
   </div>
@@ -76,18 +76,19 @@
   </button>
   <div id="menu-scrim" hidden></div>
   <div id="menu" role="dialog" aria-label="Menu" data-level="content" hidden>
-    <!-- Listening first, then the receiver's and the interface's settings, then About: the keys 1 to 8 open them in this order. -->
+    <!-- Listening first, then the receiver's and the interface's settings, then About: the keys 1 to 9 open them in this order. -->
     <nav aria-label="Menus">
       <button type="button" data-menu="radio" aria-keyshortcuts="1" title="Radio (1)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12c1.5-4.6 3-4.6 4.5 0s3 4.6 4.5 0 3-4.6 4.5 0 3 4.6 4.5 0"/></svg><span>Radio</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
       <button type="button" data-menu="bookmarks" aria-keyshortcuts="2" title="Bookmarks (2)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10a1 1 0 0 1 1 1v16l-6-4.2-6 4.2v-16a1 1 0 0 1 1-1z"/></svg><span>Bookmarks</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
       <button type="button" data-menu="scan" aria-keyshortcuts="3" title="Scan (3)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.35-5.65M16 12a4 4 0 1 1-1.17-2.83M12 12l6.5-6.5"/></svg><span>Scan</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
       <button type="button" data-menu="record" aria-keyshortcuts="4" title="Record (4)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5"/><circle cx="12" cy="12" r="3.4" class="fill"/></svg><span>Record</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+      <button type="button" data-menu="decode" aria-keyshortcuts="5" title="Decode (5)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8.5c1.5-3.6 3-3.6 4.5 0s3 3.6 4.5 0 3-3.6 4.5 0 3 3.6 4.5 0"/><rect x="4" y="14.5" width="4" height="4" rx=".8"/><rect x="10" y="14.5" width="4" height="4" rx=".8" class="fill"/><rect x="16" y="14.5" width="4" height="4" rx=".8"/></svg><span>Decode</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
       <hr>
-      <button type="button" data-menu="receiver" aria-keyshortcuts="5" title="Receivers (5)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v10M8.5 21h7M8.8 7.8a4.5 4.5 0 0 1 6.4 0M6.3 5.3a8 8 0 0 1 11.4 0"/><circle cx="12" cy="11" r="1.4" class="fill"/></svg><span>Receivers</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
-      <button type="button" data-menu="display" aria-keyshortcuts="6" title="Display (6)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M4 17l3.5-4 2.5 2.5 3.5-10 3.5 10 2-2 1.5 3.5"/></svg><span>Display</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
-      <button type="button" data-menu="settings" aria-keyshortcuts="7" title="Settings (7)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+      <button type="button" data-menu="receiver" aria-keyshortcuts="6" title="Receivers (6)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 11v10M8.5 21h7M8.8 7.8a4.5 4.5 0 0 1 6.4 0M6.3 5.3a8 8 0 0 1 11.4 0"/><circle cx="12" cy="11" r="1.4" class="fill"/></svg><span>Receivers</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+      <button type="button" data-menu="display" aria-keyshortcuts="7" title="Display (7)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19.5h18M4 17l3.5-4 2.5 2.5 3.5-10 3.5 10 2-2 1.5 3.5"/></svg><span>Display</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+      <button type="button" data-menu="settings" aria-keyshortcuts="8" title="Settings (8)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>Settings</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
       <hr>
-      <button type="button" data-menu="about" aria-keyshortcuts="8" title="About (8)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1.1" class="fill"/></svg><span>About</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
+      <button type="button" data-menu="about" aria-keyshortcuts="9" title="About (9)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><circle cx="12" cy="7.8" r="1.1" class="fill"/></svg><span>About</span><svg class="ico chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></button>
     </nav>
     <div class="menu-content">
       <div class="menu-head">
@@ -258,6 +259,15 @@
             <p class="note">Chosen on this computer, while nothing records; the recordings made before stay where they are.</p>
           </div>
           <p class="note">Raw I/Q takes about 17 GB an hour at 2.4 MS/s in 8 bits, twice that in 16 bits and four times in 32-bit floats, up to 230 GB an hour at 8 MS/s. A recording goes on without any interface; a new audio rate ends an audio recording, a new sample rate or receiver an I/Q one, and so does a disk with less than 2 GiB free. The simulated band is not recorded.</p>
+        </div>
+      </section>
+
+      <section data-menu="decode" hidden>
+        <div class="menu-scroll">
+          <p class="note">Decoders that ship with Radiolack. Each one that runs gets a tab beside the spectrum, with its results and its settings.</p>
+          <ul class="decode-lines" id="decode-list"></ul>
+          <p class="note" id="decode-note" role="status" hidden></p>
+          <p class="note">A decoder goes on without any interface, and its results reach every interface, remote devices included.</p>
         </div>
       </section>
 
@@ -437,7 +447,7 @@
                 <dt>← →</dt><dd>Step (Shift: ×10)</dd>
                 <dt>+ − 0</dt><dd>Zoom, whole span</dd>
                 <dt>M</dt><dd>Next mode</dd>
-                <dt>1 to 8</dt><dd>Menus</dd>
+                <dt>1 to 9</dt><dd>Menus</dd>
                 <dt>Esc</dt><dd>Close</dd>
                 <dt>Double-click the frequency</dt><dd>Type a frequency</dd>
                 <dt>Drag or wheel over a digit</dt><dd>Change that digit</dd>
@@ -505,6 +515,10 @@
     <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9.5l5 5m0-5l-5 5"/></svg>
     <svg class="on" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9.5a3.5 3.5 0 0 1 0 5M18 7a7 7 0 0 1 0 10"/></svg>
   </button>
+  <!-- The decoders' pane, folded: its results counted under the speaker. -->
+  <button type="button" id="pane-handle" hidden></button>
+  <!-- What the plugin that holds the receiver shown holds, under its chip. -->
+  <div id="plugin-card" role="dialog" aria-label="Reserved receiver" hidden></div>
   <div id="volume-gauge" class="gone" aria-hidden="true"><div class="track"><div class="fill"></div></div><output></output></div>
 
   <div id="status"></div>
@@ -613,5 +627,12 @@
     </div>
   </dialog>
 </div>
+<!-- The decoders' pane, at the right of the spectrum and waterfall while a plugin runs on the receiver shown. -->
+<aside id="pane" aria-label="Decoders" hidden>
+  <div id="pane-divider" role="separator" aria-orientation="vertical" aria-label="Width of the decoders' pane" tabindex="0" title="Drag: share the width"></div>
+  <div id="pane-tabs"></div>
+  <div id="pane-head"></div>
+  <div id="pane-main"><div id="pane-body" role="tabpanel"></div><div id="pane-settings" role="dialog" aria-label="Decoder settings" hidden></div></div>
+</aside>
 </body>
 </html>

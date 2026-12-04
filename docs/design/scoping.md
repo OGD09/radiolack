@@ -124,6 +124,7 @@ radio program, only on receiver drivers.
 | 2026-12-04 | Reserved receivers ([`plugins.md`](plugins.md), Pull requests, 5) in two halves, on the owner's yes: the engine and the protocol first, then ADS-B, then how the interface shows them, whose chip's lock and card move to the pane (7). A plugin's reservation names its centre frequency and its rates, the preferred first; the radio refuses, from every interface, whatever would move a reserved receiver, naming the plugin, and brings the receiver and the VFO back at the release, as after a scan. |
 | 2026-12-04 | ADS-B, the first plugin ([`plugins.md`](plugins.md), Pull requests, 6, and Where ADS-B stands), on the owner's yes to its outline: DF 17, DF 18's own frames and DF 11; the call sign, the altitude, the airborne position from a pair of frames then near the aircraft's latest one, the velocity and the vertical rate, in aviation's units; surface positions, the position from a single frame near the antenna and Comm-B left for later. One entity per aircraft, kept a minute, and no message. Reserved, it takes 1090 MHz at 2.4 MS/s, or 3.2 MS/s then 2.4 MS/s when its setting asks, as only the owner knows whether a receiver keeps 3.2 MS/s. `--decode PLUGIN` starts plugins on the first radio at start; the service's command stays without it, the owner adding it to the computer next to the receivers. Until the pane, `tools/watch_plugin.py` prints the aircraft from a Radiolack that runs. |
 | 2026-12-04 | The reserved receiver in the interface ([`plugins.md`](plugins.md), Pull requests, 5, its second half), after ADS-B, on the owner's word to go on: the receiver drawn as one that does not tune, the refusals named in the status line, the settings that a reservation holds greyed in Receivers, the card's amber tag with Release, the plugins' green tags and the menu dot. Two departures from the design: the scans' and the calibration's buttons are greyed with a note that names the plugin, rather than refused after a press; and Release on another receiver's card takes the `radio` message's new `release`, which the design implied without naming. The plugin's chip and its card stay with the pane (7). |
+| 2026-12-04 | The plugins' pane and Decode ([`plugins.md`](plugins.md), Pull requests, 7, and Where the pane stands), on the owner's word, split in two on the owner's choice: 7a, the computer's and remote browsers', then 7b, the iPhone's. The pane shows the plugins of the receiver shown only, on the owner's choice, as the protocol's plugin messages are the radio shown's; Decode says on which receiver another runs, and Show and Start… show that receiver first. Decode takes key 5, the menus after it 6 to 9. The plugins state gains each plugin's `frequency_hz` for Start…'s words. "Start by itself" waits for its own pull request. Fixed with it: a plugin that may reserve its receiver waits, released or passive, while its frequency lies outside the span. |
 
 ## Scope
 
@@ -634,7 +635,8 @@ receivers hear into data.
    the protocol: done on 2026-12-04, their interface the same day, after
    ADS-B. ADS-B:
    done on 2026-12-04, its results printed by `tools/watch_plugin.py`
-   until its views and the offline map.
+   until its views and the offline map. The pane, its table and Decode
+   on the computer (7a): done on 2026-12-04; the iPhone's (7b) next.
 4. Then one plugin per step: APRS, ISM sensors, AIS, POCSAG, the map's
    online tiles, and scheduling with Meteor-M.
 

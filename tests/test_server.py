@@ -291,7 +291,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             # The plugins Radiolack offers, none running.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "plugins", "plugins": [
                 {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
-                 "lost_s": 0.0}], "holder": None})
+                 "lost_s": 0.0, "frequency_hz": 1_090_000_000.0}], "holder": None})
             # Without a settings folder, nothing is saved.
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "storage", "directory": None, "saving": False, "problem": ""})

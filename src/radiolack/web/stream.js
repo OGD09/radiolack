@@ -142,14 +142,88 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  */
 
 /**
+ * One of a plugin's settings, as the hello describes it: a `bool`, a
+ * `choice` among its options or a `number` within its range, [lowest,
+ * highest, step], the step 0 for none.
+ * @typedef {object} PluginSetting
+ * @property {string} key
+ * @property {string} name
+ * @property {'bool' | 'choice' | 'number'} type
+ * @property {boolean | string | number} default
+ * @property {{value: string, name: string}[]} options
+ * @property {[number, number, number] | null} range
+ * @property {boolean} integer
+ */
+
+/**
  * A plugin that the engine offers, as its hello lists it: its `id`, which
- * the radios and the plugin message name it by, its name, and whether it
- * may reserve its receiver. The rest of the hello's entry comes with the
- * plugins' pane.
+ * the radios and the plugin message name it by, its name, its family,
+ * `open` or `private`, what it decodes, `audio`, `channel` or `receiver`
+ * (or a newer engine's kind), whether it may reserve its receiver, the
+ * views of its results, `table` and `journal`, and its settings.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
+ * @property {'open' | 'private'} family
+ * @property {string} input
  * @property {boolean} reserves
+ * @property {string[]} views
+ * @property {PluginSetting[]} settings
+ */
+
+/**
+ * A plugin on the radio shown, as the plugins state gives it: `off`,
+ * `running`, `waiting` or `stopped` (`why` says why for the last two),
+ * its settings' values by key, the seconds of input it lost, and where it
+ * decodes, for a plugin that reserves its receiver or takes a channel, or
+ * null (and from an engine older than the field).
+ * @typedef {object} PluginState
+ * @property {string} id
+ * @property {'off' | 'running' | 'waiting' | 'stopped'} state
+ * @property {string | null} why
+ * @property {Record<string, boolean | string | number>} settings
+ * @property {number} lostS
+ * @property {number | null} frequencyHz
+ */
+
+/**
+ * The plugins state: each plugin on the radio shown, in the hello's order,
+ * and the one that holds its receiver, or null.
+ * @typedef {object} PluginsState
+ * @property {PluginState[]} plugins
+ * @property {string | null} holder
+ */
+
+/**
+ * One of a plugin's entities, such as an aircraft: its key, when the
+ * samples that first and last told of it were read, in seconds since 1970,
+ * how many blocks told of it, and its fields, the plugin's own.
+ * @typedef {object} PluginEntity
+ * @property {string} key
+ * @property {number} firstS
+ * @property {number} lastS
+ * @property {number} news
+ * @property {Record<string, unknown>} fields
+ */
+
+/**
+ * One of a plugin's messages: its sequence from the plugin's start, when
+ * its samples were read, and its fields.
+ * @typedef {object} PluginMessage
+ * @property {number} sequence
+ * @property {number} timeS
+ * @property {Record<string, unknown>} fields
+ */
+
+/**
+ * A plugin's results, as the engine sends them to the interfaces that
+ * follow them: every entity, and the messages, all of them with `reset`,
+ * which replaces those kept, else those since the previous results.
+ * @typedef {object} PluginResults
+ * @property {string} id
+ * @property {boolean} reset
+ * @property {PluginEntity[]} entities
+ * @property {PluginMessage[]} messages
  */
 
 /**
@@ -721,6 +795,11 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  *   the RTL-SDR receivers plugged in: sent when this interface asks for them, or chose one
  * @property {(radios: RadiosState) => void} [onRadios]
  *   from an engine with several radios: sent after the other states, then at every change
+ * @property {(plugins: PluginsState) => void} [onPlugins]
+ *   from an engine that offers plugins: the radio shown's, sent with its states, then at every change
+ * @property {(results: PluginResults) => void} [onPluginResults]
+ *   a plugin's results on the radio shown: every plugin's, which the stream follows itself, at once and
+ *   then at most once a second while they change
  * @property {(report: ProblemReport) => void} onReport     sent when this interface asks for one
  * @property {(measure: CarrierMeasure) => void} onCarrier  sent when this interface asks for one
  * @property {(check: DriverCheck) => void} onDriverCheck   sent when this interface asks for one
@@ -1024,7 +1103,107 @@ export function decodePlugins(list) {
   if (!Array.isArray(list)) return [];
   return list.filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string' && entry.id
     && typeof entry.name === 'string' && entry.name)
-    .map((entry) => ({ id: entry.id, name: entry.name, reserves: entry.reserves === true }));
+    .map((entry) => ({
+      id: entry.id, name: entry.name, family: entry.family === 'private' ? 'private' : 'open',
+      input: typeof entry.input === 'string' ? entry.input : '', reserves: entry.reserves === true,
+      views: Array.isArray(entry.views) ? entry.views.filter((/** @type {unknown} */ view) => typeof view === 'string')
+        : [],
+      settings: Array.isArray(entry.settings) ? entry.settings.map(decodePluginSetting)
+        .filter((/** @type {PluginSetting | null} */ setting) => setting !== null) : [],
+    }));
+}
+
+/**
+ * @param {unknown} value
+ * @returns {value is number}
+ */
+const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * One of the hello's settings of a plugin, or null when malformed: an
+ * interface cannot offer it.
+ * @param {any} s
+ * @returns {PluginSetting | null}
+ */
+function decodePluginSetting(s) {
+  if (!s || typeof s !== 'object' || typeof s.key !== 'string' || !s.key || typeof s.name !== 'string') return null;
+  if (s.type === 'bool') {
+    if (typeof s.default !== 'boolean') return null;
+    return { key: s.key, name: s.name, type: 'bool', default: s.default, options: [], range: null, integer: false };
+  }
+  if (s.type === 'choice') {
+    if (!Array.isArray(s.options)) return null;
+    const options = s.options.filter((/** @type {any} */ o) => o && typeof o.value === 'string'
+      && typeof o.name === 'string').map((/** @type {any} */ o) => ({ value: o.value, name: o.name }));
+    if (!options.length || !options.some((/** @type {{value: string}} */ o) => o.value === s.default)) return null;
+    return { key: s.key, name: s.name, type: 'choice', default: s.default, options, range: null, integer: false };
+  }
+  if (s.type === 'number') {
+    const range = s.range;
+    if (!isFiniteNumber(s.default) || !Array.isArray(range) || range.length !== 3 || !range.every(isFiniteNumber)
+      || range[0] > range[1] || range[2] < 0) return null;
+    return { key: s.key, name: s.name, type: 'number', default: s.default, options: [],
+      range: [range[0], range[1], range[2]], integer: s.integer === true };
+  }
+  return null;
+}
+
+/** @type {readonly string[]} */
+const PLUGIN_STATES = ['off', 'running', 'waiting', 'stopped'];
+
+/**
+ * Decode a plugins state message, or null when a field is missing or
+ * malformed; an entry's `frequency_hz`, which an engine older than it does
+ * not send, is null missing or malformed.
+ * @param {any} message  a parsed JSON message of type "plugins"
+ * @returns {PluginsState | null}
+ */
+export function decodePluginsState(message) {
+  const m = message;
+  if (!Array.isArray(m.plugins) || !(m.holder === null || typeof m.holder === 'string')) return null;
+  /** @type {PluginState[]} */
+  const plugins = [];
+  for (const p of m.plugins) {
+    if (!p || typeof p !== 'object' || typeof p.id !== 'string' || !PLUGIN_STATES.includes(p.state)
+      || !(p.why === null || typeof p.why === 'string') || !p.settings || typeof p.settings !== 'object'
+      || Array.isArray(p.settings) || !isFiniteNumber(p.lost_s)) return null;
+    /** @type {Record<string, boolean | string | number>} */
+    const settings = {};
+    for (const [key, value] of Object.entries(p.settings)) {
+      if (typeof value === 'boolean' || typeof value === 'string' || isFiniteNumber(value)) settings[key] = value;
+      else return null;
+    }
+    plugins.push({ id: p.id, state: p.state, why: p.why, settings, lostS: p.lost_s,
+      frequencyHz: isFiniteNumber(p.frequency_hz) ? p.frequency_hz : null });
+  }
+  return { plugins, holder: m.holder };
+}
+
+/**
+ * Decode a plugin's results, or null when a field is missing or malformed.
+ * @param {any} message  a parsed JSON message of type "plugin_results"
+ * @returns {PluginResults | null}
+ */
+export function decodePluginResults(message) {
+  const m = message;
+  /** @param {unknown} fields */
+  const isFields = (fields) => !!fields && typeof fields === 'object' && !Array.isArray(fields);
+  if (typeof m.id !== 'string' || typeof m.reset !== 'boolean' || !Array.isArray(m.entities)
+    || !Array.isArray(m.messages)) return null;
+  /** @type {PluginEntity[]} */
+  const entities = [];
+  for (const e of m.entities) {
+    if (!e || typeof e.key !== 'string' || !isFiniteNumber(e.first_s) || !isFiniteNumber(e.last_s)
+      || !isFiniteNumber(e.news) || !isFields(e.fields)) return null;
+    entities.push({ key: e.key, firstS: e.first_s, lastS: e.last_s, news: e.news, fields: e.fields });
+  }
+  /** @type {PluginMessage[]} */
+  const messages = [];
+  for (const g of m.messages) {
+    if (!g || !isFiniteNumber(g.sequence) || !isFiniteNumber(g.time_s) || !isFields(g.fields)) return null;
+    messages.push({ sequence: g.sequence, timeS: g.time_s, fields: g.fields });
+  }
+  return { id: m.id, reset: m.reset, entities, messages };
 }
 
 /**
@@ -1606,6 +1785,8 @@ export class EngineStream {
   #bandPlans = [];        // the band plans the engine offers, as its last hello listed them
   /** @type {PluginEntry[]} */
   #plugins = [];          // the plugins the engine offers, as its last hello listed them
+  /** @type {number | null} */
+  #shownRadio = null;     // the radio this interface shows, as the last radios message said
   #remoteOff = false;     // the computer turned remote access off: retrying until it is on again
   #retryMs = RETRY_FIRST_MS;
   #timer = 0;
@@ -2278,6 +2459,20 @@ export class EngineStream {
   }
 
   /**
+   * Start or stop a plugin of the radio shown, reserve its receiver for it
+   * or let it go, or change its settings, as the plugin message takes them:
+   * every interface receives the plugins state again, or this one an
+   * error. Sends nothing to an engine without plugins.
+   * @param {string} id
+   * @param {{run?: boolean, reserve?: boolean, settings?: Record<string, boolean | string | number>}} changes
+   * @returns {boolean}
+   */
+  sendPlugin(id, changes) {
+    if (!this.#plugins.some((plugin) => plugin.id === id)) return false;
+    return this.#send({ type: 'plugin', id, ...changes });
+  }
+
+  /**
    * Ask the engine to read the SoapySDR device that device arguments name,
    * such as "driver=rtlsdr", as `chooseDevice` does. This computer's
    * interfaces only.
@@ -2455,7 +2650,18 @@ export class EngineStream {
       if (listed && this.#handlers.onRtlDevices) this.#handlers.onRtlDevices(listed);
     } else if (message.type === 'radios') {
       const radios = decodeRadios(message);
+      if (radios && radios.shown !== this.#shownRadio) {
+        // The engine forgets what an interface followed on the radio it no longer shows.
+        this.#shownRadio = radios.shown;
+        this.#followResults(socket);
+      }
       if (radios && this.#handlers.onRadios) this.#handlers.onRadios(radios);
+    } else if (message.type === 'plugins') {
+      const plugins = decodePluginsState(message);
+      if (plugins && this.#handlers.onPlugins) this.#handlers.onPlugins(plugins);
+    } else if (message.type === 'plugin_results') {
+      const results = decodePluginResults(message);
+      if (results && this.#handlers.onPluginResults) this.#handlers.onPluginResults(results);
     } else if (message.type === 'calibration') {
       const calibration = decodeCalibration(message);
       if (calibration && this.#handlers.onCalibration) this.#handlers.onCalibration(calibration);
@@ -2492,11 +2698,24 @@ export class EngineStream {
     this.#spectra = names(message.spectra);
     this.#bandPlans = decodeBandPlans(message.band_plans);
     this.#plugins = decodePlugins(message.plugins);
+    this.#shownRadio = null;
     this.#remoteOff = false;
     this.#retryMs = RETRY_FIRST_MS;
     if (this.#audio) socket.send(JSON.stringify({ type: 'audio', on: true }));
     if (this.#asksFine) socket.send(JSON.stringify({ type: 'fine', on: true }));
+    this.#followResults(socket);
     this.#handlers.onState('open');
+  }
+
+  /**
+   * Follow every plugin's results on the radio shown, for an interface
+   * that takes them: after the hello, and again once it shows another
+   * radio. Nothing to an engine without plugins, which would refuse it.
+   * @param {WebSocket} socket
+   */
+  #followResults(socket) {
+    if (!this.#plugins.length || !this.#handlers.onPluginResults) return;
+    socket.send(JSON.stringify({ type: 'plugin', results: this.#plugins.map((plugin) => plugin.id) }));
   }
 
   /**

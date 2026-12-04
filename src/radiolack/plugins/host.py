@@ -97,10 +97,22 @@ class PluginHost:
             run = self._runs.get(plugin_id)
             plugins.append({"id": plugin_id, "state": "off" if run is None else run.state,
                             "why": None if run is None else run.why, "settings": dict(self._settings[plugin_id]),
-                            "lost_s": 0.0 if run is None else round(run.lost_s, 3)})
+                            "lost_s": 0.0 if run is None else round(run.lost_s, 3),
+                            "frequency_hz": self._frequency(plugin_id)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
         return {"type": "plugins", "plugins": plugins, "holder": None if self.holder is None else self.holder.id}
+
+    def _frequency(self, plugin_id: str) -> float | None:
+        """Where a plugin decodes, for its settings: the centre frequency
+        of the receiver it reserves, or its channel's; None for the
+        others, which decode wherever the receiver or the VFO is."""
+        plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
+        if plugin.reserve is not None:
+            return plugin.reserve(settings).centre_hz
+        if plugin.channel is not None:
+            return plugin.channel(settings).frequency_hz
+        return None
 
     def configure(self, changes: Mapping[str, object], subscription: Any) -> None:
         """Apply an interface's plugin command; raises ValueError, saying

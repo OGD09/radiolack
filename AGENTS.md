@@ -305,10 +305,11 @@ the history under the tag `v0.1.0`.
   receiver it reserves, its centre frequency and rates, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
   oldest, its losses logged at most once a minute, an exception stopping
-  it alone, a channel's filter in its thread, and keeps its results,
+  it alone, one that may reserve its receiver waiting while it does not
+  hold it and its frequency lies outside the span, a channel's filter in its thread, and keeps its results,
   entities by key that leave after its time without news and its latest
   messages; `host` holds a radio's
-  plugins: their state, the `plugin` command, the settings saved with
+  plugins: their state, with where each decodes, the `plugin` command, the settings saved with
   the radio, the radio reading while one runs or waits, the plugin that
   holds the receiver, one at most, released when it stops, reserved
   again on the receiver's own settings once its source learns which it
@@ -333,7 +334,8 @@ the history under the tag `v0.1.0`.
   settings, the correction and the rate when reserved at 1090 MHz).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
-  asks for), `audio.js` and
+  asks for, and the plugins' states and results, following every
+  plugin's results on the radio shown), `audio.js` and
   `audio-worklet.js` (audio output, AudioWorklet playback, and the audio
   lost since the page loaded, which a problem report tells), `gl.js`,
   `spectrum-gl.js` and `waterfall-gl.js` (WebGL2 views; the waterfall
@@ -375,6 +377,13 @@ the history under the tag `v0.1.0`.
   settings it leaves, the engine's `RESERVATION_KEEPS`, and what the
   status line, the pointer's tip and the refusals say; the interface
   draws such a receiver as one that does not tune),
+  `plugins.js` (what the Decode menu and the plugins' pane say: a
+  plugin's state, the choices of its Start, its results' columns, cells,
+  order and journal, the chips) and `pane.js` (the plugins' pane,
+  plugins.md, Where the pane stands: the Decode menu's lines, the pane
+  beside the spectrum or the whole window, its tabs, head, results and
+  settings, the handle that folds it, the chips and the lock's card that
+  releases a reserved receiver),
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),
@@ -408,6 +417,8 @@ the history under the tag `v0.1.0`.
   `tests/test_radios.py` `radios.js` and the radios message's decoding,
   `tests/test_reservation.py` `reservation.js` and the hello's plugins'
   decoding,
+  `tests/test_plugins_view.py` `plugins.js` and the plugins state's and
+  results' decoding,
   `tests/test_categories.py` `categories.js`
   and the bookmarks message's decoding, `tests/test_memorytour.py` `memorytour.js`, `tests/test_signalrows.py` `signalrows.js`,
   `tests/test_modepanel.py` `modepanel.js`, `tests/test_volume.py` `volume.js`,
