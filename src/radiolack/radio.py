@@ -68,6 +68,13 @@ receiver is chosen. Both stop by themselves when their disk falls short of
 space, the audio's file is full or the disk fails; every client then learns
 why. Neither starts by itself nor is saved.
 
+Any client may start and stop the engine's plugins on the radio, and
+change their settings, which the radio saves (plugins/host.py): each
+takes the samples as read, a channel of them or the VFO's audio, which
+the radio computes while such a plugin runs, and keeps the radio reading
+without any client while it runs or waits. A client follows the results
+of the plugins it names. No plugin starts by itself.
+
 This computer's interfaces may ask for a problem report (report.py), which
 the radio sends to the one that asked, for its user to share or not. Any
 interface may ask for the measure of the carrier at the VFO (carrier.py),
@@ -127,6 +134,7 @@ from .demod import (AUDIO_MODES, MODE_BANDWIDTHS_HZ, MODES, SQUELCH_MARGIN_DB, D
 from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
+from .plugins.host import PluginHost
 from .recordings import WAV_HEADER, AudioRecording, IQRecording, Recording, meta_name
 from .report import Report, check_page, receiver_line
 from .rtldevices import RtlDevice, reads_as_index
@@ -183,13 +191,14 @@ class Radio:
 
     The radio reads ``source``, or without one the source that the engine's
     sources open from ``saved_choice``, the source saved last, and starts
-    from ``saved_scanner``, the scanner settings saved. Its ``engine``
+    from ``saved_scanner`` and ``saved_plugins``, the scanner and the
+    plugins' settings saved. Its ``engine``
     holds what radios share: the bookmarks, the band plan, the
     observations, the kept scans, the receivers' saved settings, the
     sources and the recordings folder, and saves them."""
 
     def __init__(self, engine: Engine, source: Source | None, *, radio_id: int = 1, saved_choice: object = None,
-                 saved_scanner: object = None, frame_rate: float = FRAME_RATE,
+                 saved_scanner: object = None, saved_plugins: object = None, frame_rate: float = FRAME_RATE,
                  analyzer: SpectrumAnalyzer | None = None) -> None:
         self.id = radio_id
         self._engine = engine
@@ -286,6 +295,9 @@ class Radio:
         # The automatic calibration that runs, or the latest, until another
         # starts: it runs while its ``ended`` is None.
         self._calibration: _CalibrationRun | None = None
+        # The plugins (plugins/host.py), from the engine's.
+        self._plugins = PluginHost(engine.plugins, saved_plugins, on_state=self._plugins_changed,
+                                   on_settings=engine.settings_changed)
         self._adopt()
         self.watch_bookmarks()
 
@@ -315,10 +327,12 @@ class Radio:
 
     def detach(self, subscription: Subscription) -> None:
         """A client no longer shows this radio: the measures and the check
-        it alone waited for end, and without any client, scan, calibration
-        or recording, the radio stops reading."""
+        it alone waited for end, it follows no plugin's results, and without
+        any client, scan, calibration, recording or plugin, the radio stops
+        reading."""
         self.clients.discard(subscription)
         self._follow_fine()
+        self._plugins.detach(subscription)
         self._carrier_waiting.pop(subscription, None)
         if not self._carrier_waiting:
             self._carrier = None        # nobody waits: nothing more to measure
@@ -338,6 +352,10 @@ class Radio:
                 "sweep_window_s": self._sweep_window_s, "sweep_listen": self._sweep_listen,
                 "sweep_passes": self._sweep_passes, "ignored_hz": self._signals.ignored}
 
+    def plugin_settings(self) -> dict[str, Any]:
+        """Each plugin's settings as the engine saves them."""
+        return self._plugins.settings()
+
     def close(self) -> None:
         """Stop for good: the source is closed and the recordings that run
         stop; a check of the driver's computation brings the receiver back
@@ -346,6 +364,7 @@ class Radio:
         self._end_driver_check(STOPPED)
         self._end_calibration("closed")
         self._closed = True
+        self._plugins.close()
         self.clients.clear()
         self._wanted.set()
         self.source.close()
@@ -386,6 +405,7 @@ class Radio:
                 source = self.source
                 block = max(self.analyzer.fft_size, round(source.sample_rate_hz / self._frame_rate))
                 samples = await source.read(block)
+                read_s = time.time()
                 if samples is None or source is not self.source:
                     # Waiting, so check that clients still listen, and that
                     # signals no longer found are no longer shown as active;
@@ -403,7 +423,10 @@ class Radio:
                     if capture != self._vfo_set_in:
                         self._keep_vfo_in(*label)
                     self.watch_bookmarks()      # in case the source retuned by itself, as when it connects
-                audio = self._audio is not None or any(subscription.audio for subscription in self.clients)
+                # The plugins take the samples as read, which nothing changes, in their own threads.
+                self._plugins.feed_samples(samples, *label, source.rate_scale, read_s)
+                audio = (self._audio is not None or self._plugins.wants_audio
+                         or any(subscription.audio for subscription in self.clients))
                 threshold_db = self._threshold_db if self._detection else None
                 # The memory scan's channels are those of the span asked of the
                 # receiver: none while the samples still come from another.
@@ -428,6 +451,8 @@ class Radio:
                 self._check_carrier()
                 if self._audio is not None and pcm is not None and len(pcm):
                     self._record_audio(pcm)
+                if pcm is not None and len(pcm):
+                    self._plugins.feed_audio(pcm, self._demodulator.audio_rate_hz, self._demod.frequency_hz, read_s)
                 # Detection turned off, or another source, meanwhile: these signals are not news.
                 if detections is not None and self._detection and source is self.source:
                     found = self._signals.update(detections, time.monotonic())
@@ -550,6 +575,26 @@ class Radio:
         the radio computes it only while at least one client asks."""
         subscription.set_fine(on)
         self._follow_fine()
+
+    def plugins_state(self) -> dict[str, Any]:
+        """The plugins state message (docs/design/protocol.md)."""
+        return self._plugins.state()
+
+    def configure_plugin(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
+        """Start or stop a plugin, change its settings, or follow the
+        results of those that ``subscription`` names (plugins/host.py);
+        raises ValueError, saying why, before changing anything."""
+        self._plugins.configure(changes, subscription)
+
+    def _plugins_changed(self) -> None:
+        """The plugins state changed: the clients learn it, and the radio
+        reads while a plugin runs or waits."""
+        for subscription in self.clients:
+            subscription.changed("plugins")
+        if self._plugins.running:
+            self._wanted.set()
+        elif self._idle():
+            self._wanted.clear()
 
     def scanner_state(self) -> dict[str, Any]:
         """The scanner state message (docs/design/protocol.md)."""
@@ -1855,9 +1900,9 @@ class Radio:
 
     def _idle(self) -> bool:
         """Whether nothing needs the source's samples: no client, no scan, no
-        calibration and no recording, while the radio runs."""
+        calibration, no recording and no plugin, while the radio runs."""
         return (not self.clients and not self._scanning() and self._running_calibration() is None
-                and not self.recording_runs() and not self._closed)
+                and not self.recording_runs() and not self._plugins.running and not self._closed)
 
     def _stop_scan(self, reason: str | None) -> None:
         """Stop the scan that runs, if one does, for ``reason``: "tuned",

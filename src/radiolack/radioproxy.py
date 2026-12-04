@@ -52,7 +52,7 @@ class RadioProcess:
     it closes: its process opens the receiver again, from ``reopen``."""
 
     def __init__(self, engine: Engine, source: Source, *, radio_id: int, saved_scanner: object = None,
-                 frame_rate: float) -> None:
+                 saved_plugins: object = None, frame_rate: float) -> None:
         self.id = radio_id
         self._engine = engine
         self.source = _SourceMirror(source.kind, dict(source.reopen), source.settings_key)
@@ -62,10 +62,12 @@ class RadioProcess:
         self._states: dict[str, list[Any]] = {}     # each state's message, for local and remote clients
         self._receiver: dict[str, Any] = {}
         self._scanner: Any = saved_scanner
+        self._plugins: Any = saved_plugins
         self._running_files: set[str] = set()
         self._recording_runs = False
         self._soapy: Device | None = None
         self._start = {"op": "start", "id": radio_id, "source": self.source.reopen, "scanner": saved_scanner,
+                       "plugins": list(engine.plugin_names), "plugin_settings": saved_plugins,
                        "frame_rate": frame_rate}
         self._waiting: list[tuple[dict[str, Any], bytes]] = []     # what to send once the process runs
         self._channel: Channel | None = None
@@ -104,6 +106,9 @@ class RadioProcess:
     def calibration_state(self) -> dict[str, Any] | None:
         return self._state("calibration")
 
+    def plugins_state(self) -> dict[str, Any] | None:
+        return self._state("plugins")
+
     def summary(self) -> dict[str, Any]:
         return dict(self._summary)
 
@@ -116,6 +121,9 @@ class RadioProcess:
 
     def scanner_settings(self) -> Any:
         return self._scanner
+
+    def plugin_settings(self) -> Any:
+        return self._plugins
 
     def running_files(self) -> set[str]:
         return set(self._running_files)
@@ -165,6 +173,9 @@ class RadioProcess:
 
     def calibrate(self, changes: Mapping[str, object]) -> None:
         self._call("calibrate", "calibration", changes)
+
+    def configure_plugin(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
+        self._call("configure_plugin", "plugin", changes, subscription=subscription)
 
     def configure_devices(self, changes: Mapping[str, object]) -> None:
         if changes == {"search": True}:
@@ -324,6 +335,7 @@ class RadioProcess:
             self._engine.radios_changed()
         elif op == "settings":
             self._receiver, self._scanner = header["receiver"], header["scanner"]
+            self._plugins = header.get("plugins", self._plugins)
             self._engine.follow_settings(self, header.get("receivers", {}), header.get("reopen", {}))
         elif op == "kept":
             self._engine.follow_kept_scan(self, header["scan"], bool(header.get("soon")))

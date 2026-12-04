@@ -2619,7 +2619,8 @@ src/radiolack/
                 memory, and GitHub's page for a new issue
   window.py     desktop window (GTK 3 and WebKitGTK), which saves downloads
                 and opens GitHub's page for a new issue in the web browser
-  plugins/      the plugins, not used yet: so far mode_s.py, ADS-B's
+  plugins/      the plugins, none offered yet: core.py declares and runs
+                one, host.py keeps a radio's, mode_s.py is ADS-B's
                 decoding core
   web/          interface: ES modules served as they are, no build step
 tests/          tests without hardware

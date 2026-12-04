@@ -29,7 +29,8 @@ preferences apart from this computer's.
                    {"id": "asia-pacific", "name": "Asia-Pacific (ITU Region 3)"}],
     "listings": ["rtl_sdr"],
     "radios": [{"id": 1, "kind": "rtl_sdr", "device": "0", "tuner": "Rafael Micro R820T", "status": "idle",
-                "centre_hz": 145000000, "scan": null, "recording": []}]}
+                "centre_hz": 145000000, "scan": null, "recording": []}],
+    "plugins": []}
    ```
 
    `version` is the version of the Radiolack that runs, which About shows on
@@ -77,7 +78,28 @@ preferences apart from this computer's.
    below), with sources that open them. An engine older than the list
    sends no `listings`: it lists none. `radios` lists the engine's radios,
    as the radios message does (below); an engine older than several
-   radios sends none: it has one.
+   radios sends none: it has one. `plugins` lists the plugins that every
+   radio offers (docs/design/plugins.md), none so far, each as:
+
+   ```json
+   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "views": ["table", "journal"],
+    "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
+                  "options": [], "range": null, "integer": false}]}
+   ```
+
+   `id` names it in the plugins state, the results and the `plugin`
+   message; `name` is what an interface shows. `family` is `open`, or
+   `private` for a plugin that decodes private correspondence. `input` is
+   what it decodes: `audio`, the VFO's audio; `channel`, a channel of the
+   span, which the plugin's settings place; `receiver`, the receiver's
+   samples. `views` lists the shared views that show its results:
+   `table`, its entities, and `journal`, its messages. `settings`
+   describes each setting: its `key` in the plugins state and the
+   `plugin` message, its `name`, its `type`, `bool`, `choice` or
+   `number`, its `default`, a choice's `options`, each a `value` and a
+   `name`, a number's `range`, its lowest, its highest and its step, 0 for
+   none, and whether it is an `integer`. An engine older than the plugins
+   sends no `plugins`: it offers none.
 
 2. Then the source state, a JSON text message, sent again whenever it
    changes, whichever interface changed it. It also carries `dc_removal`, a
@@ -661,7 +683,40 @@ preferences apart from this computer's.
     calibration is forgotten when Radiolack stops. The proposal is applied
     as any change of the correction (`ppm`, below).
 
-13. Then, to this computer's interfaces only, the storage state, a JSON text
+13. Then the plugins state, a JSON text message, sent again whenever it
+    changes: as a plugin starts, stops, waits, or stops after an error, as
+    its settings change, and, at most once a second, as its losses grow.
+    Each plugin that the hello lists, on the radio that the interface
+    shows, in the hello's order:
+
+    ```json
+    {"type": "plugins", "plugins": [
+      {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true}, "lost_s": 0.0},
+      {"id": "sensors", "state": "waiting", "why": "its channel, 433.920000 MHz, lies outside the span",
+       "settings": {"frequency_hz": 433920000.0}, "lost_s": 0.0}]}
+    ```
+
+    | Field | Meaning |
+    | --- | --- |
+    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, or its channel outside the span or above the receiver's rate; `stopped`, its decoder failed, and `why` gives the error. |
+    | `why` | Null when off or running. |
+    | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default. |
+    | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
+
+    A plugin starts only when an interface asks (the `plugin` message,
+    below), never at start, and goes on without any client: the radio
+    reads while one of its plugins runs or waits, and computes the VFO's
+    audio while one takes it. Each runs in a thread of its own, fed
+    through a queue that holds a second of its input at most: the oldest
+    blocks go when it falls behind, never slowing the radio, and the
+    engine's log says so at most once a minute. An exception stops that
+    plugin alone. A `receiver` plugin takes the samples as the radio reads
+    them, before the DC removal; a `channel` plugin, the channel that its
+    settings place, shifted and resampled from them, wherever the VFO is;
+    an `audio` plugin, the audio that the VFO plays, whether or not an
+    interface listens.
+
+14. Then, to this computer's interfaces only, the storage state, a JSON text
     message, sent again whenever it changes:
 
     ```json
@@ -674,7 +729,7 @@ preferences apart from this computer's.
     | `saving` | False while some changes do not reach the disk: a file could not be written, and the engine tries again at the next change, or a file is left as it is until the next start, as it cannot be read or comes from a newer Radiolack. |
     | `problem` | What went wrong with the files, in sentences for the user, or empty. A file that could not be read and was set aside shows here while `saving` stays true. |
 
-14. Then, to this computer's interfaces only, the update state, a JSON text
+15. Then, to this computer's interfaces only, the update state, a JSON text
     message, sent again whenever it changes:
 
     ```json
@@ -689,7 +744,7 @@ preferences apart from this computer's.
     | `detail` | Why, with `failed` and `unavailable`, in a sentence for the user; otherwise empty. |
     | `check_at_start` | Whether the engine checks when it starts. |
 
-15. Then, to this computer's interfaces only, remote access's state, a JSON
+16. Then, to this computer's interfaces only, remote access's state, a JSON
     text message, sent again whenever it changes:
 
     ```json
@@ -714,7 +769,7 @@ preferences apart from this computer's.
     | `fingerprint` | The SHA-256 fingerprint of the local authority's root certificate, which devices install, as upper-case hex bytes separated by spaces; null before remote access first turns on. |
     | `problem` | Why remote access could not turn on, or, while on, why it listens nowhere, in sentences for the user; or empty. |
 
-16. Binary spectrum frames, about 30 per second while the source streams.
+17. Binary spectrum frames, about 30 per second while the source streams.
     Each frame is a 40-byte little-endian header followed by one byte per FFT
     bin:
 
@@ -757,7 +812,7 @@ preferences apart from this computer's.
     the automatic one, which is NaN while the engine has no noise estimate
     (the VFO outside the span); the squelch then stays closed.
 
-17. Binary audio frames, about 30 per second, only to an interface that asked
+18. Binary audio frames, about 30 per second, only to an interface that asked
     for audio (`audio` message). Each frame is a 16-byte little-endian header
     followed by 16-bit samples:
 
@@ -805,7 +860,7 @@ preferences apart from this computer's.
     filters' delay and the squelch's look-ahead: about 40 ms in NFM, AM, SAM
     and WFM, 45 ms in USB and LSB, 60 ms in CW.
 
-18. Binary fine frames, about 10 per second, only to an interface that asked
+19. Binary fine frames, about 10 per second, only to an interface that asked
     for the fine spectrum (`fine` message): the spectrum of the VFO's
     channel before the demodulator, at a few hertz per bin. Each frame has
     the spectrum frames' 40-byte little-endian header, of another kind,
@@ -869,7 +924,7 @@ preferences apart from this computer's.
     2048 bins, each the highest of the four it groups, so that narrow lines
     stay visible.
 
-19. The observations, a JSON text message, to one interface only, when it
+20. The observations, a JSON text message, to one interface only, when it
     asks for them (`observations` message): the channels where the engine
     found signals, the latest found first.
 
@@ -901,7 +956,7 @@ preferences apart from this computer's.
     most every 10 minutes, a second after a client clears some, and when it
     stops.
 
-20. A kept scan with its channels, a JSON text message, to one interface
+21. A kept scan with its channels, a JSON text message, to one interface
     only, when it asks for it (`scans` message's `get`): the kept scan's
     fields, as in the kept scans, with its channels, by frequency, in
     place of their count.
@@ -925,7 +980,7 @@ preferences apart from this computer's.
     the ignored frequencies never, and keeps at most 1000 channels in each
     scan, the least recently found leaving first.
 
-21. The recordings, a JSON text message, to one interface only, when it
+22. The recordings, a JSON text message, to one interface only, when it
     asks for them or deleted one (`recordings` message): the latest 500
     recordings of the recordings folder, the newest first.
 
@@ -946,7 +1001,7 @@ preferences apart from this computer's.
     | `free_bytes` | The space free on the folder's disk, or on its nearest folder that exists; null when it cannot be known. |
     | `problem` | Why the folder could not be read, in a sentence for the user, or empty. A folder not made yet holds no recording. |
 
-22. The RTL-SDR receivers plugged into this computer, a JSON text
+23. The RTL-SDR receivers plugged into this computer, a JSON text
     message, to one interface only, when it asks for them or chose one
     (`rtl_devices` message), from an engine whose hello's `listings` names
     `rtl_sdr`. The engine reads them from sysfs
@@ -971,7 +1026,7 @@ preferences apart from this computer's.
     Remote clients may ask for the list too: it names the receivers
     plugged in, as the source state names the tuner.
 
-23. A problem report, a JSON text message, to one interface of this
+24. A problem report, a JSON text message, to one interface of this
     computer only, when it asks for one (`report` message): what its user
     may share, or not, when Radiolack misbehaves (README.md, Problem
     reports).
@@ -986,7 +1041,7 @@ preferences apart from this computer's.
     | `text` | The report, in plain text: Radiolack's version, Python's, aiohttp's and NumPy's, the system, the desktop window's toolkit when the window runs, what the interface told of itself, the receiver's kind, state, tuner and sample rate, how long Radiolack has run, then its latest 50 warnings and errors, in UTC, oldest first; the home folder is written `~`. |
     | `issue_url` | GitHub's page for a new issue of Radiolack, with the report as its description, under a heading for the user's own: the oldest warnings and errors left out, as many as needed to keep the address under 7000 characters. |
 
-24. A carrier's measure, a JSON text message, to one interface only, when
+25. A carrier's measure, a JSON text message, to one interface only, when
     it asks for one (`carrier` message), about two seconds later: the
     strongest line within the VFO's filter, as the receiver gives the
     channel, before the demodulator, and unblanked whether the noise
@@ -1017,7 +1072,7 @@ preferences apart from this computer's.
     away stops waiting, and once none waits nothing more is measured.
     While an automatic calibration runs, a measure waits for its end.
 
-25. A driver's check, a JSON text message, to the interfaces that asked
+26. A driver's check, a JSON text message, to the interfaces that asked
     for it (`carrier` message with the action `identify`) only: which of
     the rtl-sdr driver's two computations an R820T's or R828D's PLL
     follows, or why none was named.
@@ -1052,7 +1107,29 @@ preferences apart from this computer's.
     receiver as it is back. An interface that goes away stops waiting;
     once none waits, the check stops.
 
-26. An error, to one interface only, when the engine refuses a message from
+27. A plugin's results, a JSON text message, to the interfaces that
+    follow them only (the `plugin` message's `results`, below): at once,
+    then at most once a second, when they changed.
+
+    ```json
+    {"type": "plugin_results", "id": "adsb", "reset": false,
+     "entities": [{"key": "3c6586", "first_s": 1764850000.2, "last_s": 1764850012.9, "news": 14,
+                   "fields": {"altitude_ft": 36000}}],
+     "messages": [{"sequence": 41, "time_s": 1764850012.9, "fields": {"df": 17}}]}
+    ```
+
+    | Field | Meaning |
+    | --- | --- |
+    | `id` | The plugin. |
+    | `reset` | True when these results replace those the interface kept: in the first message after it follows the plugin, after the plugin starts again, and as the plugin stops, with no entity and no message. False when they add to them. |
+    | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another. |
+    | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own. |
+
+    A plugin that the user stops takes its results away; one stopped by
+    an error keeps them until it starts again. An interface that shows
+    another radio follows nothing until it asks again.
+
+28. An error, to one interface only, when the engine refuses a message from
     it. `command` is the message's type, or null when it is not a JSON
     object of a known type:
 
@@ -1063,18 +1140,19 @@ preferences apart from this computer's.
 What is waiting for an interface goes out in this order: the source state,
 the demodulation settings, the bookmarks, the scanner state, the signals
 found, the recording state, the kept scans, the SoapySDR devices, the
-calibration state, the storage state, the update state and remote
-access's state, each when it changed (and the preferences
+calibration state, the plugins state, the storage state, the update state
+and remote access's state, each when it changed (and the preferences
 at the start), then the observations, the kept scans' channels, the
 recordings, the reports, the carrier's
-measures, the driver's checks and errors, in the
-order of the messages they answer, then audio frames, then fine frames,
+measures, the driver's checks, the plugins' results and errors, in the
+order they came, then audio frames, then fine frames,
 then spectrum frames. A client that reads too slowly loses its oldest
 frames: the engine keeps the latest four spectrum frames, fifteen audio
 frames (half a second) and two fine frames (a fifth of a second) for it and
 never slows down for one client; it keeps its latest states, and up to
 eight observations, kept scans' channels, recordings, reports, carrier's
-measures, driver's checks and errors together. When
+measures, driver's checks, plugins' results and errors together: one that
+loses a plugin's results misses the messages they carried. When
 Radiolack stops, the server closes the stream with code 1001 (going away).
 
 ## From the interface
@@ -1402,6 +1480,31 @@ stop it. An engine older than the automatic calibration refuses the
 message as one of an unknown type: an interface sends it only when the
 hello lists `calibration` among its `measures`.
 
+A `plugin` message starts or stops a plugin of the radio that the
+interface shows, changes its settings, or chooses the plugins whose
+results the interface follows (the plugins state and a plugin's results,
+above):
+
+```json
+{"type": "plugin", "id": "adsb", "run": true}
+{"type": "plugin", "id": "adsb", "settings": {"correct": false}}
+{"type": "plugin", "id": "adsb", "settings": {"correct": true}, "run": true}
+{"type": "plugin", "results": ["adsb"]}
+```
+
+`id` names a plugin that the hello lists. `run`, true or false, starts
+or stops it; starting one that runs or waits, or stopping one that is
+off, changes nothing, and one stopped by an error starts again.
+`settings` changes the settings it names, each checked as the hello
+describes it, which a plugin that runs takes from its next block; they
+apply before `run`. `results`, alone in its message, lists the plugins
+whose results the interface follows from now on, on that radio: the
+others no longer, and an empty list none. The engine refuses other
+fields and values, an unknown setting and a value outside its setting's,
+changing nothing. Remote clients may send it all. An engine older than
+the plugins refuses the message as one of an unknown type: an interface
+sends it only when the hello lists plugins.
+
 A `remote` message changes remote access ([Remote access](#remote-access)),
 one setting at a time:
 
@@ -1619,7 +1722,7 @@ and later.
 ## Connection life
 
 - The engine computes frames only while at least one client listens, a
-  scan runs or a recording does. The `rtl_sdr` and `rtl_tcp` sources connect at the first read
+  scan runs, a recording does, or a plugin runs or waits. The `rtl_sdr` and `rtl_tcp` sources connect at the first read
   and hang up 2 s after the last one; the `rtl_sdr` source starts rtl_tcp
   before connecting and stops it on hanging up.
 - A source that waits sends no frames, but the stream stays open: the source
@@ -1979,6 +2082,11 @@ and later.
   `names`, an older engine's, as one that cannot name the devices, and
   hides the Name field, and a radio without `centre_hz` as one without a
   centre frequency.
+  On 2026-12-04, the plugins' core (plugins.md, pull request 4), without
+  a new version: the hello's `plugins`, the plugins state, a plugin's
+  results and the `plugin` message. An older interface ignores them; a
+  newer one reads a hello without `plugins`, an older engine's, as one
+  that offers none.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

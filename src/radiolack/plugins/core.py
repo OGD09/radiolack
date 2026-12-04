@@ -1,0 +1,495 @@
+"""The plugins' core (docs/design/plugins.md, Design): what a plugin
+declares, how one runs beside its radio, and the results it gives.
+
+A plugin is a declaration, ``Plugin``: its id and name, its family (open
+or private correspondence), its input, the rates its decoder takes, its
+settings with their limits, the views that show its results, and how to
+make its decoder. A decoder receives blocks and returns results; it never
+touches the radio, the source, the files or the network.
+
+Three inputs so far:
+
+- "audio": the VFO's audio, 16-bit samples given as floats from -1 to 1,
+  at the audio rate, 12 kHz or 32 kHz in WFM;
+- "channel": a channel of the span, which a ``dsp.FftFilter`` shifts and
+  resamples from the receiver's samples without moving the receiver or the
+  VFO; the plugin names its frequency, width and rate from its settings,
+  and waits while the channel lies outside the span;
+- "receiver": the receiver's samples as the radio reads them, at its rate.
+
+``PluginRun`` runs one plugin in a thread of its own, fed through a queue
+that holds a second of the blocks the radio hands it at most: the oldest
+go when it falls behind, counted and logged at most once a minute
+(``rtltcp.Losses``), so that a slow plugin never delays the radio. The
+radio hands it the samples as its source returned them, a fresh array that
+nobody changes, without copying them; the channel's filter runs in the
+plugin's thread. An exception in the decoder stops that plugin alone, which
+says why in its state and in the log. A plugin whose input does not fit,
+a rate outside those its decoder takes or a channel outside the span,
+waits, and says why.
+
+Its results (``Results``) are of two kinds so far: entities, kept by a key
+with their latest fields, which leave after a time without news; and
+messages, in time order, the latest kept within a limit.
+"""
+
+from __future__ import annotations
+
+import collections
+import importlib
+import json
+import logging
+import math
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Protocol
+
+import numpy as np
+
+from ..dsp import FftFilter, lowpass, rate_ratio
+from ..rtltcp import Losses, finite_number
+
+log = logging.getLogger(__name__)
+
+INPUTS = ("audio", "channel", "receiver")
+FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
+VIEWS = ("table", "journal")        # the shared views that show entities and messages
+SETTING_KINDS = ("bool", "choice", "number")
+QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
+LOSSES_REPORT_S = 60.0          # a plugin's losses are logged at most this often
+DEFAULT_ENTITY_S = 60.0         # an entity leaves after this long without news, unless the plugin says
+DEFAULT_MESSAGES = 1000         # the messages kept, unless the plugin says
+CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
+MAX_WHY = 200                   # characters of an error kept in a plugin's state
+STATES = ("running", "waiting", "stopped")
+
+Value = bool | str | int | float
+
+
+@dataclass(frozen=True)
+class Setting:
+    """One of a plugin's settings: ``kind`` "bool", a box, "choice", one of
+    ``options`` (value and name), or "number", from ``low`` to ``high``,
+    by ``step`` when not 0, a whole number when ``integer``."""
+
+    key: str
+    name: str
+    kind: str
+    default: Value
+    options: tuple[tuple[str, str], ...] = ()
+    low: float = -math.inf
+    high: float = math.inf
+    step: float = 0.0
+    integer: bool = False
+
+    def __post_init__(self) -> None:
+        if self.kind not in SETTING_KINDS:
+            raise ValueError(f"setting {self.key}: unknown kind {self.kind}")
+        if self.kind == "number" and not (math.isfinite(self.low) and math.isfinite(self.high)
+                                          and self.low <= self.high):
+            raise ValueError(f"setting {self.key}: a number needs finite limits, the lowest first")
+        if self.kind == "choice" and not self.options:
+            raise ValueError(f"setting {self.key}: a choice needs options")
+        try:
+            default = self.checked(self.default)
+        except ValueError:
+            default = None
+        if default != self.default:
+            raise ValueError(f"setting {self.key}: its default is not one of its values")
+
+    def checked(self, value: object) -> Value:
+        """``value`` as the setting takes it; raises ValueError, saying why."""
+        if self.kind == "bool":
+            if not isinstance(value, bool):
+                raise ValueError(f"{self.name} must be true or false")
+            return value
+        if self.kind == "choice":
+            values = [option for option, _ in self.options]
+            if not isinstance(value, str) or value not in values:
+                raise ValueError(f"{self.name} must be one of: {', '.join(values)}")
+            return value
+        number = finite_number(value, self.name)
+        if not self.low - 1e-9 <= number <= self.high + 1e-9:
+            raise ValueError(f"{self.name} must be from {self.low:g} to {self.high:g}")
+        if self.step > 0:
+            number = min(self.low + round((number - self.low) / self.step) * self.step, self.high)
+        number = min(max(number, self.low), self.high)
+        return int(round(number)) if self.integer else float(number)
+
+    def describe(self) -> dict[str, Any]:
+        return {"key": self.key, "name": self.name, "type": self.kind, "default": self.default,
+                "options": [{"value": value, "name": name} for value, name in self.options],
+                "range": [self.low, self.high, self.step] if self.kind == "number" else None,
+                "integer": self.integer}
+
+
+@dataclass(frozen=True)
+class ChannelInput:
+    """The channel of the span that a "channel" plugin takes: its centre
+    frequency, its width and the rate its samples come at, above the
+    width."""
+
+    frequency_hz: float
+    width_hz: float
+    rate_hz: float
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.frequency_hz) and 0 < self.width_hz < self.rate_hz
+                and math.isfinite(self.rate_hz)):
+            raise ValueError("a channel needs a frequency, and a rate above its width")
+
+
+@dataclass(frozen=True)
+class Block:
+    """What a decoder receives: ``samples``, complex for the receiver and a
+    channel, floats from -1 to 1 for the audio, at ``rate_hz``;
+    ``frequency_hz``, the receiver's centre in use, the channel's centre or
+    the VFO's frequency; ``time_s``, when the radio read them, as
+    ``time.time()``."""
+
+    samples: np.ndarray
+    rate_hz: float
+    frequency_hz: float
+    time_s: float
+
+
+@dataclass
+class Output:
+    """What a decoder returns for a block: ``entities``, the fields that
+    changed of each entity by its key, and ``messages``, each one's fields,
+    in time order. Fields are JSON values, finite numbers alone: anything
+    else stops the plugin, as an exception does."""
+
+    entities: dict[str, dict[str, Any]] = field(default_factory=dict)
+    messages: list[dict[str, Any]] = field(default_factory=list)
+
+
+class Decoder(Protocol):
+    def process(self, block: Block) -> Output | None:
+        """The results of one block, if any."""
+
+
+@dataclass(frozen=True)
+class Plugin:
+    """A plugin's declaration (module docstring). ``make`` gives a new
+    decoder for a rate and the settings; ``rates`` are the lowest and the
+    highest rates the decoder takes, in hertz. A "channel" plugin's
+    ``channel`` gives its channel for the settings. ``entity_s`` and
+    ``messages`` bound its results."""
+
+    id: str
+    name: str
+    family: str
+    input: str
+    rates: tuple[float, float]
+    make: Callable[[float, Mapping[str, Value]], Decoder]
+    settings: tuple[Setting, ...] = ()
+    views: tuple[str, ...] = ("table", "journal")
+    channel: Callable[[Mapping[str, Value]], ChannelInput] | None = None
+    entity_s: float = DEFAULT_ENTITY_S
+    messages: int = DEFAULT_MESSAGES
+
+    def __post_init__(self) -> None:
+        if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
+            raise ValueError(f"a plugin's id is letters, digits and underscores: {self.id!r}")
+        if self.family not in FAMILIES:
+            raise ValueError(f"plugin {self.id}: unknown family {self.family}")
+        if self.input not in INPUTS:
+            raise ValueError(f"plugin {self.id}: unknown input {self.input}")
+        low, high = self.rates
+        if not 0 < low <= high < math.inf:
+            raise ValueError(f"plugin {self.id}: its rates are the lowest then the highest, above 0")
+        if (self.channel is None) != (self.input != "channel"):
+            raise ValueError(f"plugin {self.id}: a channel plugin alone names its channel")
+        if any(view not in VIEWS for view in self.views):
+            raise ValueError(f"plugin {self.id}: unknown view among {self.views}")
+        keys = [setting.key for setting in self.settings]
+        if len(set(keys)) != len(keys):
+            raise ValueError(f"plugin {self.id}: two settings share a key")
+        if not (self.entity_s > 0 and self.messages > 0):
+            raise ValueError(f"plugin {self.id}: its results need limits above 0")
+
+    def describe(self) -> dict[str, Any]:
+        """What the hello says of the plugin."""
+        return {"id": self.id, "name": self.name, "family": self.family, "input": self.input,
+                "views": list(self.views), "settings": [setting.describe() for setting in self.settings]}
+
+    def defaults(self) -> dict[str, Value]:
+        return {setting.key: setting.default for setting in self.settings}
+
+    def changed(self, current: Mapping[str, Value], changes: object) -> dict[str, Value]:
+        """``current`` with ``changes`` applied, each checked; raises
+        ValueError, saying why, for any that is not one of its values."""
+        if not isinstance(changes, dict):
+            raise ValueError("a plugin's settings must be an object")
+        settings = {setting.key: setting for setting in self.settings}
+        result = dict(current)
+        for key, value in changes.items():
+            setting = settings.get(key)
+            if setting is None:
+                raise ValueError(f"unknown setting of {self.name}: {str(key)[:40]}")
+            result[key] = setting.checked(value)
+        return result
+
+    def restored(self, saved: object) -> dict[str, Value]:
+        """The settings saved, those that are not among its values left at
+        their default."""
+        result = self.defaults()
+        for setting in self.settings:
+            if isinstance(saved, dict) and setting.key in saved:
+                try:
+                    result[setting.key] = setting.checked(saved[setting.key])
+                except ValueError:
+                    log.warning("the saved setting %s of %s is not used", setting.key, self.name)
+        return result
+
+
+def load_plugins(names: Sequence[str]) -> dict[str, Plugin]:
+    """The plugins that ``names`` name, by their id: each name is a module,
+    whose ``PLUGIN`` is the declaration, or ``module:NAME`` for another of
+    its names. Raises ValueError for a name that gives no plugin, and for
+    two plugins of the same id."""
+    plugins: dict[str, Plugin] = {}
+    for name in names:
+        module_name, _, attribute = name.partition(":")
+        try:
+            plugin = getattr(importlib.import_module(module_name), attribute or "PLUGIN")
+        except (ImportError, AttributeError) as error:
+            raise ValueError(f"no plugin in {name}: {error}") from error
+        if not isinstance(plugin, Plugin):
+            raise ValueError(f"{name} is not a plugin")
+        if plugin.id in plugins:
+            raise ValueError(f"two plugins are named {plugin.id}")
+        plugins[plugin.id] = plugin
+    return plugins
+
+
+class Results:
+    """A plugin's results (module docstring), which its thread adds and the
+    radio reads: entities by key, which leave ``entity_s`` after their
+    latest news, and the latest ``messages``, each with a sequence number.
+    ``version`` grows at each change."""
+
+    def __init__(self, entity_s: float = DEFAULT_ENTITY_S, messages: int = DEFAULT_MESSAGES) -> None:
+        self._entity_s = entity_s
+        self._lock = threading.Lock()
+        self._entities: dict[str, dict[str, Any]] = {}
+        self._messages: collections.deque[dict[str, Any]] = collections.deque(maxlen=messages)
+        self._sequence = 0      # the latest message's
+        self.version = 0
+
+    def add(self, output: Output, now_s: float) -> None:
+        if not (output.entities or output.messages):
+            return
+        with self._lock:
+            for key, fields in output.entities.items():
+                entity = self._entities.get(key)
+                if entity is None:
+                    entity = self._entities[key] = {"key": key, "first_s": now_s, "last_s": now_s, "news": 0,
+                                                    "fields": {}}
+                entity["last_s"] = now_s
+                entity["news"] += 1
+                entity["fields"].update(fields)
+            for fields in output.messages:
+                self._sequence += 1
+                self._messages.append({"sequence": self._sequence, "time_s": now_s, "fields": dict(fields)})
+            self.version += 1
+
+    def expire(self, now_s: float) -> None:
+        """The entities without news for ``entity_s`` leave."""
+        with self._lock:
+            gone = [key for key, entity in self._entities.items() if now_s - entity["last_s"] >= self._entity_s]
+            for key in gone:
+                del self._entities[key]
+            if gone:
+                self.version += 1
+
+    def since(self, sequence: int) -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+        """Every entity, the messages kept after ``sequence``, and the
+        latest message's sequence number."""
+        with self._lock:
+            entities = [{**entity, "fields": dict(entity["fields"])} for entity in self._entities.values()]
+            messages = [message for message in self._messages if message["sequence"] > sequence]
+            return entities, messages, self._sequence
+
+
+class _Channel:
+    """A channel plugin's filter, made again when the receiver's centre or
+    rate, or the channel, change."""
+
+    def __init__(self, channel: ChannelInput, centre_hz: float, rate_hz: float, rate_scale: float) -> None:
+        self.key = (channel, centre_hz, rate_hz, rate_scale)
+        up, down = rate_ratio(rate_hz, channel.rate_hz)
+        taps = lowpass(channel.width_hz / 2, (channel.rate_hz - channel.width_hz) / 2, rate_hz,
+                       CHANNEL_ATTENUATION_DB)
+        self.filter = FftFilter(taps, rate_hz, up=up, down=down)
+        # The samples show the channel nearer the centre by the rate's scale, as the VFO's (radio.py).
+        self.filter.set_shift((channel.frequency_hz - centre_hz) / rate_scale)
+        self.rate_hz = self.filter.output_rate_hz
+
+
+def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> str | None:
+    """Why ``channel`` cannot come from samples at ``centre_hz`` and
+    ``rate_hz``, or None."""
+    if rate_hz < channel.rate_hz:
+        return (f"its channel needs {channel.rate_hz / 1e3:g} kHz of samples: "
+                f"the receiver gives {rate_hz / 1e3:g} kHz")
+    if abs(channel.frequency_hz - centre_hz) + channel.width_hz / 2 > rate_hz / 2:
+        return f"its channel, {channel.frequency_hz / 1e6:.6f} MHz, lies outside the span"
+    return None
+
+
+@dataclass
+class _Queued:
+    samples: np.ndarray
+    rate_hz: float
+    frequency_hz: float     # the receiver's centre in use, or the VFO's frequency for the audio
+    rate_scale: float
+    time_s: float
+
+
+class PluginRun:
+    """One plugin running (module docstring). ``on_change`` is called, from
+    the plugin's thread, when its state changes; the radio passes it on to
+    its event loop. ``state`` is "running", "waiting" or "stopped", with
+    ``why`` for the last two."""
+
+    def __init__(self, plugin: Plugin, settings: Mapping[str, Value], on_change: Callable[[], None],
+                 *, clock: Callable[[], float] = time.monotonic, queue_s: float = QUEUE_S) -> None:
+        self.plugin = plugin
+        self._settings = dict(settings)
+        self._on_change = on_change
+        self._queue_s = queue_s
+        self.results = Results(plugin.entity_s, plugin.messages)
+        self.losses = Losses(f"plugin {plugin.id}", LOSSES_REPORT_S, clock, log, behind="the plugin")
+        self.lost_s = 0.0       # the input dropped since the start, in seconds
+        self._status: tuple[str, str | None] = ("running", None)    # set at once: read from another thread
+        self._condition = threading.Condition()
+        self._queue: collections.deque[_Queued] = collections.deque()
+        self._queued_s = 0.0
+        self._stopping = False
+        self._settings_changed = False
+        self._thread = threading.Thread(target=self._run, name=f"plugin {plugin.id}", daemon=True)
+        self._thread.start()
+
+    @property
+    def state(self) -> str:
+        return self._status[0]
+
+    @property
+    def why(self) -> str | None:
+        return self._status[1]
+
+    @property
+    def active(self) -> bool:
+        """Whether it runs or waits, rather than stopped."""
+        return self.state != "stopped"
+
+    def configure(self, settings: Mapping[str, Value]) -> None:
+        """New settings, which a new decoder takes from the next block."""
+        with self._condition:
+            self._settings = dict(settings)
+            self._settings_changed = True
+
+    def feed(self, samples: np.ndarray, rate_hz: float, frequency_hz: float, time_s: float,
+             rate_scale: float = 1.0) -> None:
+        """Queue a block, the oldest going when a second waits already; it
+        never waits for the plugin."""
+        length_s = len(samples) / rate_hz
+        with self._condition:
+            if self._stopping:
+                return
+            self._queue.append(_Queued(samples, rate_hz, frequency_hz, rate_scale, time_s))
+            self._queued_s += length_s
+            while self._queued_s > self._queue_s and len(self._queue) > 1:
+                dropped = self._queue.popleft()
+                self._queued_s -= len(dropped.samples) / dropped.rate_hz
+                self.losses.add(dropped=len(dropped.samples), rate_hz=dropped.rate_hz)
+                self.lost_s += len(dropped.samples) / dropped.rate_hz
+            self._condition.notify()
+        self.losses.check()
+
+    def stop(self) -> None:
+        """Stop after the block it may be decoding; the blocks waiting go."""
+        with self._condition:
+            self._stopping = True
+            self._queue.clear()
+            self._queued_s = 0.0
+            self._condition.notify()
+
+    def join(self, timeout_s: float | None = None) -> bool:
+        """Wait for its thread to end; returns whether it did."""
+        self._thread.join(timeout_s)
+        return not self._thread.is_alive()
+
+    def _take(self) -> tuple[_Queued, Mapping[str, Value], bool] | None:
+        with self._condition:
+            while not self._queue and not self._stopping:
+                self._condition.wait()
+            if self._stopping:
+                return None
+            queued = self._queue.popleft()
+            self._queued_s = max(0.0, self._queued_s - len(queued.samples) / queued.rate_hz)
+            changed, self._settings_changed = self._settings_changed, False
+            return queued, self._settings, changed
+
+    def _set_state(self, state: str, why: str | None) -> None:
+        if (state, why) != self._status:
+            self._status = (state, why)
+            self._on_change()
+
+    def _run(self) -> None:
+        plugin = self.plugin
+        decoder: Decoder | None = None
+        decoder_rate: float | None = None
+        channel: _Channel | None = None
+        try:
+            while (taken := self._take()) is not None:
+                queued, settings, changed = taken
+                if changed:
+                    decoder = None      # made again for the new settings
+                samples, rate_hz, frequency_hz = queued.samples, queued.rate_hz, queued.frequency_hz
+                if plugin.input == "channel":
+                    assert plugin.channel is not None
+                    wanted = plugin.channel(settings)
+                    why = channel_waits(wanted, frequency_hz, rate_hz)
+                    if why is not None:
+                        channel = None
+                        self._set_state("waiting", why)
+                        continue
+                    if channel is None or channel.key != (wanted, frequency_hz, rate_hz, queued.rate_scale):
+                        channel = _Channel(wanted, frequency_hz, rate_hz, queued.rate_scale)
+                    samples = channel.filter.process(samples)
+                    rate_hz, frequency_hz = channel.rate_hz, wanted.frequency_hz
+                elif plugin.input == "audio":
+                    samples = samples.astype(np.float32) / 32768.0
+                low, high = plugin.rates
+                if not low <= rate_hz <= high:
+                    decoder = None
+                    self._set_state("waiting", f"it takes {_rate(low)} to {_rate(high)}: "
+                                               f"its input comes at {_rate(rate_hz)}")
+                    continue
+                if decoder is None or rate_hz != decoder_rate:
+                    decoder, decoder_rate = plugin.make(rate_hz, settings), rate_hz
+                self._set_state("running", None)
+                if len(samples):
+                    output = decoder.process(Block(samples, rate_hz, frequency_hz, queued.time_s))
+                    if output is not None:
+                        # Checked here, where an error stops this plugin alone, not the interfaces' streams.
+                        json.dumps([output.entities, output.messages], allow_nan=False)
+                        self.results.add(output, queued.time_s)
+        except Exception as error:
+            log.exception("plugin %s stopped", plugin.id)
+            text = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
+            self._set_state("stopped", text[:MAX_WHY])
+        finally:
+            self.losses.check(flush=True)
+
+
+def _rate(rate_hz: float) -> str:
+    """A rate as the plugins' states write it."""
+    if rate_hz >= 1e6:
+        return f"{rate_hz / 1e6:g} MS/s"
+    return f"{rate_hz / 1e3:g} kS/s"
