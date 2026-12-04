@@ -293,6 +293,7 @@ class ReservableSource(FakeSource):
 
 RESERVED_HZ = 1_090_000_000.0
 RESERVED_RATE_HZ = probe_plugins.RESERVED_RATES_HZ[1]
+MOVED_HZ = 433_920_000.0     # where the holder moves the receiver, away from its home
 
 
 class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
@@ -378,8 +379,6 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
             lambda: self.radio.configure_scanner({"scan": "sweep"}),
             lambda: self.radio.calibrate({"action": "start"}),
             lambda: self.radio.measure_carrier({"action": "identify"}, self.engine.subscribe()),
-            lambda: self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": 145e6},
-                                                 "reserve": True}),
         ]
         for refuse in refused:
             with self.assertRaisesRegex(ValueError, "reserved for Reserving probe"):
@@ -394,6 +393,44 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((self.source.gain_db, self.source.ppm), (35.0, 1.5))
         self.assertEqual(self.radio.demod_state()["frequency_hz"], RESERVED_HZ - 100e3)
         self.assertEqual(self.span(), span)
+
+    async def test_the_holder_s_own_settings_move_the_receiver_in_place(self):
+        self.reserve()
+        client = self.engine.subscribe()
+        waiting(client)
+        self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": MOVED_HZ}})
+        self.assertEqual(self.span(), (MOVED_HZ, RESERVED_RATE_HZ))
+        state = self.radio.plugins_state()
+        self.assertEqual(state["holder"], "probe_reserving")
+        self.assertEqual(plugin_entry(state, "probe_reserving")["frequency_hz"], MOVED_HZ)
+        # The VFO, outside the new span, comes a quarter of it above the centre.
+        self.assertEqual(self.radio.demod_state()["frequency_hz"], MOVED_HZ + RESERVED_RATE_HZ / 4)
+        messages = waiting(client)
+        self.assertEqual(of_type(messages, "source")[-1]["centre_hz"], MOVED_HZ)
+        self.assertEqual(plugin_entry(of_type(messages, "plugins")[-1], "probe_reserving")["settings"]["centre_hz"],
+                         MOVED_HZ)
+        # A move that the receiver refuses changes nothing, the plugin holding it still.
+        with self.assertRaisesRegex(ValueError, "^Reserving probe cannot reserve the receiver: "
+                                                "the receiver tunes from 24 to 1766 MHz$"):
+            self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": 3e9}})
+        self.assertEqual(self.span(), (MOVED_HZ, RESERVED_RATE_HZ))
+        self.assertEqual(self.radio.plugins_state()["holder"], "probe_reserving")
+        self.assertEqual(plugin_entry(self.radio.plugins_state(), "probe_reserving")["settings"]["centre_hz"], MOVED_HZ)
+        # The release brings the receiver back where the first reservation found it.
+        self.engine.configure_radios({"release": self.radio.id}, client)
+        self.assert_home()
+
+    async def test_a_holder_stopped_or_released_with_new_settings_does_not_move_first(self):
+        for command in ({"reserve": False}, {"run": False}):
+            with self.subTest(command=command):
+                self.reserve()
+                with mock.patch.object(self.source, "configure", wraps=self.source.configure) as configure:
+                    self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": MOVED_HZ},
+                                                 **command})
+                self.assertNotIn(MOVED_HZ, [call.args[0].get("centre_hz") for call in configure.call_args_list])
+                self.assert_home()
+                self.assertIsNone(self.radio.plugins_state()["holder"])
+                self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": RESERVED_HZ}})
 
     async def test_another_plugin_does_not_take_a_reserved_receiver_and_a_passive_one_reserves_none(self):
         self.reserve()

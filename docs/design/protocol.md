@@ -1530,7 +1530,10 @@ DC removal; a `demod` message that tunes the VFO outside the span; a
 `scanner` message that starts a scan; a `calibration` message that
 starts one; a `carrier` message that checks the driver's computation;
 an `rtl_devices` message's `choose`; a `devices` message's `choose` or
-`args`; and the holder's settings that would tune it elsewhere. The
+`args`. The holder's own settings that tune it elsewhere move the
+receiver in place, still reserved, its home that of the reservation's
+start; one that the receiver refuses changes nothing and is refused,
+"ADS-B cannot reserve the receiver: …". The
 audio and I/Q recordings go on and start as usual. `reserve` false
 releases the receiver, the plugin running on; stopping the plugin, by
 `run` false or after an error, releases it too, as do removing the radio

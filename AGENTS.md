@@ -111,7 +111,7 @@ the history under the tag `v0.1.0`.
   and sends their results to the clients that follow them; reserves a
   radio's receiver for a plugin, tuning it where the plugin asks, then
   refuses from every client, naming the plugin, whatever would move it,
-  and brings the receiver and the VFO back at the release, the settings
+  but the plugin's own settings, which move it in place, and brings the receiver and the VFO back at the release, the settings
   saved meanwhile those of the reservation's start; idle without
   clients unless a scan, a recording or a plugin runs; remote clients get neither
   the storage, update nor remote access states, nor the recordings

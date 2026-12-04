@@ -654,8 +654,12 @@ stays Python. So read, the spike passes its three rules.
   and the VFO's frequency; the settings saved meanwhile are those of the
   reservation's start. Settled while building it: the VFO, outside the
   new span, comes a quarter of it above the centre, as a receiver's
-  first VFO; the holder's settings that would tune it elsewhere are
-  refused until it is released; an I/Q recording keeps its rate, so a
+  first VFO; the holder's settings that would tune it elsewhere were
+  refused until it was released, then move the receiver in place since
+  the owner's first try of 0.30.0 (2026-12-04), where ADS-B's sample rate
+  was refused while it held the receiver, its home staying that of the
+  reservation's start and a move the receiver refuses changing nothing;
+  an I/Q recording keeps its rate, so a
   reservation that needs another is refused; a receiver whose source
   learns, once reserved, which receiver it reads, as an RTL-SDR's does
   once rtl_tcp answers, comes back where it was, takes its own saved

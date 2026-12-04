@@ -1696,7 +1696,9 @@ ADS-B's settings are saved with its receiver: Correct one bit, on, and
 the sample rate when reserved, 2.4 MS/s, or 3.2 MS/s, which finds more
 weak frames on a receiver that keeps that rate without losing samples
 (an RTL-SDR plugged into the same computer, often not over a network);
-its tab's settings change them. ADS-B also runs on a receiver it does not
+its tab's settings change them, and a new sample rate moves the
+receiver at once while ADS-B holds it, the release still bringing back
+what it had before the reservation. ADS-B also runs on a receiver it does not
 reserve, after Release for instance, while the span holds 1090 MHz at 2.4
 to 3.2 MS/s, and waits otherwise, saying "Waiting: 1090.000 MHz lies
 outside the span".
