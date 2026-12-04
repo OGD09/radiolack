@@ -41,7 +41,12 @@ it, not even for a moment: SoapyHackRF's own spread switches it on above
 51 dB, so on a device with such a stage the overall gain never goes
 through the module's, and the source spreads it, less the held stages'
 gain, over the other stages as SoapySDR's default spread does, in the
-order the device lists them (``_overall``).
+order the device lists them (``_overall``). An SDRplay's stages, IFGR and
+RFGR, are gain reductions, and so is SoapySDR's overall gain, their sum:
+``gain_db`` is then its mirror within the overall range, so that more is
+more gain there too (``REDUCTION_DRIVERS``); the stages keep their own
+values. A setting that sets what a gain stage sets, such as SDRplay's
+``rfgain_sel`` beside RFGR, is left out (``LEFT_OUT_SETTINGS``).
 
 The device's antenna sockets, when it lists several, become ``antenna``,
 at the device's own choice until changed. Its settings (``getSettingInfo``,
@@ -142,7 +147,7 @@ import re
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import ModuleType
 from typing import Any
@@ -176,6 +181,14 @@ MAX_DESCRIPTION_CHARS = 300
 # Gain stages that start at their lowest and that the overall gain never
 # moves: the HackRF's input amplifier, which strong signals can damage.
 HELD_STAGES = ("AMP",)
+# The drivers whose gain stages are gain reductions, where more is less
+# gain, so that SoapySDR's overall gain, their sum, is too: SDRplay's IFGR
+# and RFGR. Radiolack's overall gain is its mirror within its range, so
+# that more is more gain (Capabilities.overall_gain).
+REDUCTION_DRIVERS = ("sdrplay",)
+# Settings left out of a driver's, as they set what a gain stage sets:
+# SDRplay's rfgain_sel, the LNA state that RFGR already sets.
+LEFT_OUT_SETTINGS = {"sdrplay": ("rfgain_sel",)}
 # What makes a setting antenna power: its key or name, lower case and with
 # letters and digits alone, holds one of these, such as SoapySDR's modules'
 # biastee, bias_tx and biasT_ctrl. Wide on purpose: a setting taken for
@@ -589,6 +602,7 @@ class Capabilities:
     stages: tuple[Stage, ...] = ()
     stage_gains_db: tuple[tuple[str, float], ...] = ()
     overall_range: Range | None = None
+    reductions: bool = False        # whether its stages are gain reductions (REDUCTION_DRIVERS)
     antennas: tuple[str, ...] = ()  # its sockets, when it lists several
     antenna: str = ""               # the socket in use when it opened
     settings: tuple[DeviceSetting, ...] = ()
@@ -675,6 +689,24 @@ class Capabilities:
                 low += gains[stage.name] - stage.span[0]
                 high -= stage.span[1] - gains[stage.name]
         return gain_values((low, max(low, high), step))
+
+    def overall_gain(self, value: float) -> float:
+        """SoapySDR's overall gain for Radiolack's, or the other way round:
+        the same value, or, for stages that are gain reductions, its mirror
+        within the overall range, so that more is more gain."""
+        if not self.reductions or self.overall_range is None:
+            return value
+        low, high, _ = self.overall_range
+        return low + high - value
+
+    def own_overall_db(self, stage_gains: Sequence[tuple[str, float]]) -> float:
+        """Radiolack's overall gain with the stages at ``stage_gains``:
+        SoapySDR's, the sum of each stage's gain above its lowest from the
+        overall range's lowest, as it reads it."""
+        gains = dict(stage_gains)
+        low = self.overall_range[0] if self.overall_range is not None else 0.0
+        return self.overall_gain(low + sum(gains.get(stage.name, stage.span[0]) - stage.span[0]
+                                           for stage in self.stages))
 
     def offered_gains_db(self, stage_gains: Sequence[tuple[str, float]]) -> tuple[float, ...]:
         """The values of ``gain_db``: the one stage's, or the overall ones."""
@@ -771,14 +803,16 @@ def read_capabilities(soapy: ModuleType, device: Any, listing: Mapping[str, str]
     antennas = _unique(_identifier(name) for name in _optional(lambda: device.listAntennas(receive, 0), ()))
     antennas = antennas[:MAX_ANTENNAS] if len(antennas) > 1 else ()
     antenna = _identifier(_optional(lambda: device.getAntenna(receive, 0), "")) if antennas else None
-    settings, values, power = _read_settings(receive, device)
+    settings, values, power = _read_settings(receive, device, LEFT_OUT_SETTINGS.get(driver, ()))
     capabilities = Capabilities(
         driver=driver, serial=str(listing.get("serial", "")), hardware=str(_optional(device.getHardwareKey, "")),
         frequency_ranges=frequencies, rates_hz=rates, rate_ranges=rate_ranges, bandwidths_hz=bandwidths,
         bandwidth_ranges=bandwidth_ranges, gain_stage=stage, gain_range=gain_range, gain_mode=gain_mode,
         gain_db=gain_db if gain_db is not None and math.isfinite(gain_db) else None, correction=correction,
         corr_component=corr, sample_format=sample_format, full_scale=full_scale, stages=stages,
-        stage_gains_db=stage_gains, overall_range=overall_range, antennas=antennas,
+        stage_gains_db=stage_gains, overall_range=overall_range,
+        reductions=driver in REDUCTION_DRIVERS and bool(stages) and not any(stage.held for stage in stages),
+        antennas=antennas,
         antenna=antenna if antenna in antennas else (antennas[0] if antennas else ""),
         settings=settings, setting_values=values, power=power)
     capabilities.nearest_rate(DEFAULT_SAMPLE_RATE_HZ)      # raises for a device without a rate offered
@@ -864,14 +898,15 @@ def _power_values(info: Any, kind: int, options: Sequence[str]) -> tuple[str | N
     return None, None
 
 
-def _read_settings(receive: int, device: Any
+def _read_settings(receive: int, device: Any, left_out: Collection[str] = ()
                    ) -> tuple[tuple[DeviceSetting, ...], tuple[tuple[str, Value], ...], tuple[PowerSetting, ...]]:
     """A device's settings as it describes them (module docstring), the
     device's own and then its receive channel's, with their values when it
     opened, and its antenna-power settings, the one ``bias_tee`` drives
     first: one of the receive channel's before the device's, one not named
     for transmission first, then in the order declared. A module that
-    cannot list them gives none."""
+    cannot list them gives none. The keys in ``left_out``, settings that
+    set what a gain stage sets (LEFT_OUT_SETTINGS), are left out."""
     declared: list[tuple[bool, Any]] = []
     for channel, call in ((False, lambda: device.getSettingInfo()),
                           (True, lambda: device.getSettingInfo(receive, 0))):
@@ -888,7 +923,7 @@ def _read_settings(receive: int, device: Any
     keys: set[str] = set()
     for order, (channel, info) in enumerate(declared):
         key = _identifier(getattr(info, "key", None))
-        if key is None or key in keys:
+        if key is None or key in keys or key in left_out:
             continue
         keys.add(key)
         name = _label(getattr(info, "name", ""), MAX_NAME_CHARS) or key
@@ -1177,7 +1212,7 @@ def fitted(settings: Settings, capabilities: Capabilities) -> Settings:
     if not gains:
         gain = None
     elif gain is None and not capabilities.gain_mode:
-        own = capabilities.gain_db if not capabilities.several_stages else sum(value for _, value in stage_gains)
+        own = capabilities.gain_db if not capabilities.several_stages else capabilities.own_overall_db(stage_gains)
         gain = _nearest(gains, own if own is not None else gains[0])
     elif gain is not None:
         gain = _nearest(gains, gain)
@@ -1943,7 +1978,7 @@ class SoapySource:
         taking what the next ones leave, the held stages untouched."""
         assert settings.gain_db is not None
         if not any(stage.held for stage in capabilities.stages):
-            device.setGain(receive, 0, settings.gain_db)
+            device.setGain(receive, 0, capabilities.overall_gain(settings.gain_db))
             return
         gains = dict(settings.stage_gains)
         others = [stage for stage in capabilities.stages if not stage.held]
@@ -1971,7 +2006,7 @@ class SoapySource:
         overall = settings.gain_db
         if overall is not None:
             try:
-                overall = round(float(device.getGain(receive, 0)), 2)
+                overall = round(capabilities.overall_gain(float(device.getGain(receive, 0))), 2)
             except Exception as error:
                 log.debug("the overall gain cannot be read: %s", error)
             if not math.isfinite(overall):

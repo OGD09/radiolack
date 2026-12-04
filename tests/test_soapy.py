@@ -1340,11 +1340,18 @@ class DeviceControlsTest(unittest.TestCase):
         self.assertEqual([stage.name for stage in offered.stages], ["IFGR", "RFGR"])
         self.assertTrue(offered.gain_mode)
         self.assertEqual((offered.antennas, offered.antenna), (("Antenna A", "Antenna B", "Antenna C"), "Antenna A"))
+        # rfgain_sel sets the LNA state that RFGR sets: left out.
         self.assertEqual([setting.key for setting in offered.settings],
-                         ["rfgain_sel", "iqcorr_ctrl", "agc_setpoint", "rfnotch_ctrl", "dabnotch_ctrl", "hdr_ctrl"])
-        self.assertEqual(dict(offered.setting_values), {"rfgain_sel": "0", "iqcorr_ctrl": True, "agc_setpoint": -30,
+                         ["iqcorr_ctrl", "agc_setpoint", "rfnotch_ctrl", "dabnotch_ctrl", "hdr_ctrl"])
+        self.assertEqual(dict(offered.setting_values), {"iqcorr_ctrl": True, "agc_setpoint": -30,
                                                         "rfnotch_ctrl": False, "dabnotch_ctrl": False,
                                                         "hdr_ctrl": False})
+        # Gain reductions: Radiolack's overall gain mirrors SoapySDR's, 30 dB
+        # of reductions when it opened, within 0 to 66 dB.
+        self.assertTrue(offered.reductions)
+        self.assertEqual((offered.overall_range[:2], offered.overall_gain(30.0), offered.overall_gain(36.0)),
+                         ((0.0, 66.0), 36.0, 30.0))
+        self.assertEqual(offered.own_overall_db(offered.stage_gains_db), 36.0)
         setpoint = offered.setting("agc_setpoint")
         self.assertEqual(setpoint.describe(), {"key": "agc_setpoint", "name": "AGC Setpoint",
                                                "description": "AGC Setpoint (dBfs)", "type": "number", "options": [],
@@ -1514,7 +1521,7 @@ class DeviceControlsSourceTest(SourceCase):
                          (None, {"IFGR": 50.0, "RFGR": 0.0}, "Antenna A", ["Antenna A", "Antenna B", "Antenna C"]))
         self.assertEqual((state["bias_tee"], state["device_refusal"]), (False, None))
         self.assertEqual([info["key"] for info in state["device_setting_info"]],
-                         ["rfgain_sel", "iqcorr_ctrl", "agc_setpoint", "rfnotch_ctrl", "dabnotch_ctrl", "hdr_ctrl"])
+                         ["iqcorr_ctrl", "agc_setpoint", "rfnotch_ctrl", "dabnotch_ctrl", "hdr_ctrl"])
         source.configure({"antenna": "Antenna B", "stage_gains_db": {"RFGR": 6},
                           "device_settings": {"rfnotch_ctrl": True, "agc_setpoint": -40}})
         await eventually(lambda: (device.antenna, device.gain_db["RFGR"]) == ("Antenna B", 6.0))
@@ -1531,6 +1538,25 @@ class DeviceControlsSourceTest(SourceCase):
         self.assertEqual(device.setting_values["hdr_ctrl"], "false")
         source.configure({"device_settings": {"dabnotch_ctrl": True}})       # the next change clears it
         self.assertIsNone(source.describe()["device_refusal"])
+
+    async def test_an_rspdx_r2s_overall_gain_is_more_gain_as_it_rises(self):
+        # IFGR and RFGR are gain reductions, and SoapySDR's overall gain is
+        # their sum: Radiolack's runs the other way, 66 dB the least reduction.
+        self.soapy.rspdx_r2()
+        source = self.source("driver=sdrplay")
+        device = await self.opened(source)
+        self.assertEqual(source.describe()["gains_db"][0], 0.0)
+        self.assertEqual(source.describe()["gains_db"][-1], 66.0)
+        source.configure({"gain_db": 66})
+        await eventually(lambda: device.gain_db == {"IFGR": 20.0, "RFGR": 0.0})
+        self.assertFalse(device.automatic_gain)
+        await eventually(lambda: source.describe()["gain_db"] == 66.0)
+        source.configure({"gain_db": 0})
+        await eventually(lambda: device.gain_db == {"IFGR": 59.0, "RFGR": 27.0})
+        await eventually(lambda: source.describe()["gain_db"] == 0.0)
+        # A stage moved by hand: the overall gain read back follows, mirrored.
+        source.configure({"stage_gains_db": {"IFGR": 50, "RFGR": 0}})
+        await eventually(lambda: source.describe()["gain_db"] == 36.0)
 
     async def test_an_rtl_sdrs_direct_sampling_is_a_choice(self):
         self.soapy.rtl_sdr()
