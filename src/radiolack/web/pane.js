@@ -708,10 +708,12 @@ export class PluginsPane {
     const open = this.#settingsOpen && !!entry && !!state && !this.#pane.hidden;
     const key = open && entry && state ? JSON.stringify([entry.id, state.settings]) : '';
     if (this.#panel.hidden === !open && key === this.#keys.settings) return;
-    // A field being typed in keeps its text while another interface changes a setting: it comes on blur.
+    // A text field being typed in keeps its text while another interface changes a setting: it comes on
+    // blur. A box or a list follows at once, and keeps the focus.
     const focused = /** @type {HTMLElement | null} */ (this.#panel.querySelector(':focus'));
-    if (open && !this.#panel.hidden && focused && focused.dataset.setting && entry?.id === this.#panel
-      .querySelector('[data-plugin]')?.getAttribute('data-plugin')) return;
+    const typing = focused instanceof HTMLInputElement && focused.type === 'text' && !!focused.dataset.setting;
+    if (open && !this.#panel.hidden && typing
+      && entry?.id === this.#panel.querySelector('[data-plugin]')?.getAttribute('data-plugin')) return;
     this.#keys.settings = key;
     this.#panel.hidden = !open;
     if (!open || !entry || !state) { this.#panel.replaceChildren(); return; }
@@ -772,6 +774,8 @@ export class PluginsPane {
     note.hidden = true;
     form.append(note);
     this.#panel.replaceChildren(head, form);
+    const again = focused?.id ? this.#panel.querySelector(`#${CSS.escape(focused.id)}`) : null;
+    if (again instanceof HTMLElement) again.focus();
   }
 
   /** @param {Event} event */
