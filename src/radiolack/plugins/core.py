@@ -16,6 +16,8 @@ Three inputs so far:
   VFO; the plugin names its frequency, width and rate from its settings,
   and waits while the channel lies outside the span;
 - "receiver": the receiver's samples as the radio reads them, at its rate.
+  Such a plugin may take the receiver as it is, passive, or reserve it,
+  when it declares where it tunes the receiver (``Reservation``).
 
 ``PluginRun`` runs one plugin in a thread of its own, fed through a queue
 that holds a second of the blocks the radio hands it at most: the oldest
@@ -142,6 +144,21 @@ class ChannelInput:
 
 
 @dataclass(frozen=True)
+class Reservation:
+    """Where a plugin that reserves its receiver tunes it: the centre
+    frequency on the air and the sample rates it takes, the one it prefers
+    first."""
+
+    centre_hz: float
+    rates_hz: tuple[float, ...]
+
+    def __post_init__(self) -> None:
+        if not (math.isfinite(self.centre_hz) and self.centre_hz > 0 and self.rates_hz
+                and all(math.isfinite(rate) and rate > 0 for rate in self.rates_hz)):
+            raise ValueError("a reservation needs a centre frequency and rates above 0")
+
+
+@dataclass(frozen=True)
 class Block:
     """What a decoder receives: ``samples``, complex for the receiver and a
     channel, floats from -1 to 1 for the audio, at ``rate_hz``;
@@ -176,8 +193,9 @@ class Plugin:
     """A plugin's declaration (module docstring). ``make`` gives a new
     decoder for a rate and the settings; ``rates`` are the lowest and the
     highest rates the decoder takes, in hertz. A "channel" plugin's
-    ``channel`` gives its channel for the settings. ``entity_s`` and
-    ``messages`` bound its results."""
+    ``channel`` gives its channel for the settings; a "receiver" plugin's
+    ``reserve``, where it tunes a receiver reserved for it, if it may
+    reserve one. ``entity_s`` and ``messages`` bound its results."""
 
     id: str
     name: str
@@ -188,6 +206,7 @@ class Plugin:
     settings: tuple[Setting, ...] = ()
     views: tuple[str, ...] = ("table", "journal")
     channel: Callable[[Mapping[str, Value]], ChannelInput] | None = None
+    reserve: Callable[[Mapping[str, Value]], Reservation] | None = None
     entity_s: float = DEFAULT_ENTITY_S
     messages: int = DEFAULT_MESSAGES
 
@@ -203,6 +222,8 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: its rates are the lowest then the highest, above 0")
         if (self.channel is None) != (self.input != "channel"):
             raise ValueError(f"plugin {self.id}: a channel plugin alone names its channel")
+        if self.reserve is not None and self.input != "receiver":
+            raise ValueError(f"plugin {self.id}: a receiver plugin alone reserves its receiver")
         if any(view not in VIEWS for view in self.views):
             raise ValueError(f"plugin {self.id}: unknown view among {self.views}")
         keys = [setting.key for setting in self.settings]
@@ -214,7 +235,8 @@ class Plugin:
     def describe(self) -> dict[str, Any]:
         """What the hello says of the plugin."""
         return {"id": self.id, "name": self.name, "family": self.family, "input": self.input,
-                "views": list(self.views), "settings": [setting.describe() for setting in self.settings]}
+                "reserves": self.reserve is not None, "views": list(self.views),
+                "settings": [setting.describe() for setting in self.settings]}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}

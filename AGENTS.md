@@ -106,7 +106,11 @@ the history under the tag `v0.1.0`.
   rate or another receiver (the I/Q), the disk or the WAV limit does,
   lists the recordings folder and deletes from it for the client that
   asks; runs each radio's plugins for any client, remote ones included,
-  and sends their results to the clients that follow them; idle without
+  and sends their results to the clients that follow them; reserves a
+  radio's receiver for a plugin, tuning it where the plugin asks, then
+  refuses from every client, naming the plugin, whatever would move it,
+  and brings the receiver and the VFO back at the release, the settings
+  saved meanwhile those of the reservation's start; idle without
   clients unless a scan, a recording or a plugin runs; remote clients get neither
   the storage, update nor remote access states, nor the recordings
   folder, which they may not change, nor the SoapySDR device arguments,
@@ -295,14 +299,17 @@ the history under the tag `v0.1.0`.
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, none yet; `core`
-  declares a plugin, its settings, input and rates, loads them and runs
+  declares a plugin, its settings, input and rates, and where it tunes a
+  receiver it reserves, its centre frequency and rates, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
   oldest, its losses logged at most once a minute, an exception stopping
   it alone, a channel's filter in its thread, and keeps its results,
   entities by key that leave after its time without news and its latest
-  messages; `host` holds a radio's plugins: their state, the `plugin`
-  command, the settings saved with the radio, the radio reading while one
-  runs or waits, and the results sent at most once a second to the
+  messages; `host` holds a radio's
+  plugins: their state, the `plugin` command, the settings saved with
+  the radio, the radio reading while one runs or waits, the plugin that
+  holds the receiver, one at most, released when it stops, and the
+  results sent at most once a second to the
   clients that follow them, through a radio's process too; `mode_s`,
   ADS-B's decoding core from the
   plugins' spike: Mode S frames found by their preamble in the samples'
@@ -475,8 +482,9 @@ the history under the tag `v0.1.0`.
   `tools/measure_plugins.py` loads it from its file; its parity is
   computed bit after bit, apart from the decoder's tables, which
   `tests/test_mode_s.py` tests against it. `tests/probe_plugins.py`
-  declares plugins made for the tests, never shipped, one per input and
-  one that a test holds back to fill its queue, which
+  declares plugins made for the tests, never shipped, one per input,
+  one that a test holds back to fill its queue and one that reserves its
+  receiver, which
   `tests/test_plugins_core.py`, `tests/test_plugins_radio.py` and
   `tests/test_radioproc.py` give an engine through its `plugins`
   parameter.

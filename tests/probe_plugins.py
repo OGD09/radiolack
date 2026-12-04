@@ -1,6 +1,7 @@
 """Plugins made for the tests, never shipped (docs/design/plugins.md, pull
-request 4): they report what reaches them, one for each input, and one
-that a test holds back to fill its queue.
+requests 4 and 5): they report what reaches them, one for each input, one
+that a test holds back to fill its queue, and one that reserves its
+receiver.
 
 - ``PLUGIN`` ("probe") takes the receiver: its entity "receiver" counts
   the blocks and samples, with their rate, frequency and mean power; a
@@ -12,6 +13,9 @@ that a test holds back to fill its queue.
   gives the rate and the largest sample.
 - ``HELD`` ("probe_held") takes the receiver and waits, at each block,
   until a test sets ``RELEASE``; ``MADE`` counts its decoders.
+- ``RESERVING`` ("probe_reserving") takes the receiver as ``PLUGIN``
+  does, and reserves it at ``centre_hz``, at ``RESERVED_RATES_HZ``, the
+  first rate first.
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from radiolack.plugins.core import Block, ChannelInput, Output, Plugin, Setting, Value
+from radiolack.plugins.core import Block, ChannelInput, Output, Plugin, Reservation, Setting, Value
 
 RELEASE = threading.Event()
 MADE: list[tuple[float, dict[str, Value]]] = []     # each "probe_held" decoder's rate and settings
@@ -99,5 +103,13 @@ HELD = Plugin(id="probe_held", name="Held probe", family="open", input="receiver
               views=("journal",), settings=(Setting("label", "Label", "choice", "one",
                                                     options=(("one", "One"), ("two", "Two"))),))
 
+RESERVED_RATES_HZ = (983_040.0, 491_520.0)     # four and two times the fake sources' rate
+
+RESERVING = Plugin(
+    id="probe_reserving", name="Reserving probe", family="open", input="receiver", rates=(1e3, 1e8), make=_Probe,
+    settings=(Setting("centre_hz", "Centre frequency", "number", 1_090_000_000.0, low=0.0, high=10.5e9),
+              Setting("fail", "Fail", "bool", False)),
+    reserve=lambda settings: Reservation(float(settings["centre_hz"]), RESERVED_RATES_HZ))
+
 NAMES = ("tests.probe_plugins", "tests.probe_plugins:CHANNEL", "tests.probe_plugins:AUDIO",
-         "tests.probe_plugins:HELD")
+         "tests.probe_plugins:HELD", "tests.probe_plugins:RESERVING")

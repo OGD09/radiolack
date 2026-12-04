@@ -206,10 +206,12 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         # One radio, which it shows.
         self.assertEqual(subscription.get_nowait(), {"type": "radios", "radios": [
             {"id": 1, "kind": "test", "device": None, "tuner": None, "status": "streaming",
-             "centre_hz": 145_000_000, "scan": None, "recording": []}], "shown": 1, "max": 4, "names": {}})
+             "centre_hz": 145_000_000, "scan": None, "recording": [], "plugins": [], "reserved": None}],
+            "shown": 1, "max": 4, "names": {}})
         self.assertEqual(subscription.get_nowait(), {"type": "scans", "scans": []})
         self.assertEqual(subscription.get_nowait(), CALIBRATION_IDLE)     # no calibration ran
-        self.assertEqual(subscription.get_nowait(), {"type": "plugins", "plugins": []})     # none offered
+        # None offered.
+        self.assertEqual(subscription.get_nowait(), {"type": "plugins", "plugins": [], "holder": None})
         # Without a store, nothing is saved.
         self.assertEqual(subscription.get_nowait(),
                          {"type": "storage", "directory": None, "saving": False, "problem": ""})

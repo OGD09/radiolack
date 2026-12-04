@@ -1,7 +1,9 @@
 """The plugins in their radio (radiolack.plugins.host, radio.py, engine.py):
 the plugins state, the commands and their refusals, the radio reading for
 a plugin without any client, the inputs from a fake source, the results
-that the clients follow, and the settings saved with each radio."""
+that the clients follow, the settings saved with each radio, and the
+receiver reserved for a plugin: what it tunes, what it refuses meanwhile,
+and how it comes back."""
 
 from __future__ import annotations
 
@@ -69,7 +71,9 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
             {"id": "probe_channel", "state": "off", "why": None,
              "settings": {"frequency_hz": 144_907_120.0, "width_hz": 10_000.0}, "lost_s": 0.0},
             {"id": "probe_audio", "state": "off", "why": None, "settings": {}, "lost_s": 0.0},
-            {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0}]})
+            {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0},
+            {"id": "probe_reserving", "state": "off", "why": None,
+             "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0}], "holder": None})
         await asyncio.sleep(0.05)
         self.assertEqual(self.source.reads, 0)      # nothing runs, nobody listens
 
@@ -148,7 +152,7 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
                 ({"run": True}, "^unknown plugin: None$"),
                 ({"id": ["probe"], "run": True}, "^unknown plugin: \\['probe'\\]$"),
                 ({"id": "probe", "run": "yes"}, "^a plugin's run is true or false$"),
-                ({"id": "probe"}, "^a plugin command names its run or its settings$"),
+                ({"id": "probe"}, "^a plugin command names its run, its reserve or its settings$"),
                 ({"id": "probe", "colour": "red"}, "^unknown plugin field: colour$"),
                 ({"id": "probe", "run": True, "settings": {"every": 0}}, "^Message every must be from 1 to 100$"),
                 ({"id": "probe", "run": True, "settings": {"every": 2, "other": 1}},
@@ -233,6 +237,221 @@ async def results_where_state(subscription: Subscription, wanted: Callable[[dict
                 if wanted(entry):
                     return entry
     return await asyncio.wait_for(find(), 5.0)
+
+
+class ReservableSource(FakeSource):
+    """A fake receiver that tunes from 24 MHz to 1.766 GHz at
+    ``RATES_HZ``, and takes a gain and a correction: each change at once,
+    all or none."""
+
+    RATES_HZ = (FAKE_RATE_HZ, probe_plugins.RESERVED_RATES_HZ[1])     # not the reservation's first
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.centre_hz = FAKE_CENTRE_HZ
+        self.sample_rate_hz = FAKE_RATE_HZ
+        self.gain_db = 20.0
+        self.ppm = 0.0
+
+    def describe(self) -> dict:
+        return {**super().describe(), "range_hz": [24e6, 1766e6], "sample_rates_hz": list(self.RATES_HZ),
+                "gain_db": self.gain_db, "ppm": self.ppm,
+                "settable": ["centre_hz", "sample_rate_hz", "gain_db", "ppm"]}
+
+    def configure(self, changes) -> None:
+        unknown = set(changes) - {"centre_hz", "sample_rate_hz", "gain_db", "ppm"}
+        if unknown:
+            raise ValueError(f"the fake receiver has no {sorted(unknown)[0]}")
+        centre_hz = float(changes.get("centre_hz", self.centre_hz))
+        rate_hz = float(changes.get("sample_rate_hz", self.sample_rate_hz))
+        if not 24e6 <= centre_hz <= 1766e6:
+            raise ValueError("the receiver tunes from 24 to 1766 MHz")
+        if rate_hz not in self.RATES_HZ:
+            raise ValueError(f"the receiver does not take {rate_hz:g} Hz")
+        self.centre_hz, self.sample_rate_hz = centre_hz, rate_hz
+        self.gain_db = float(changes.get("gain_db", self.gain_db))
+        self.ppm = float(changes.get("ppm", self.ppm))
+        if self.on_change is not None:
+            self.on_change()
+
+
+RESERVED_HZ = 1_090_000_000.0
+RESERVED_RATE_HZ = probe_plugins.RESERVED_RATES_HZ[1]
+
+
+class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
+    """A plugin that reserves its receiver."""
+
+    async def asyncSetUp(self):
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", INTERVAL_S))
+        self.source = ReservableSource()
+        self.engine = Engine(self.source, queue_size=4, plugins=probe_plugins.NAMES)
+        self.radio = self.engine.radios[0]
+        self.home_vfo_hz = self.radio.demod_state()["frequency_hz"]
+        self.task = asyncio.ensure_future(self.engine.run())
+
+    async def asyncTearDown(self):
+        self.engine.close()
+        self.task.cancel()
+        await asyncio.gather(self.task, return_exceptions=True)
+
+    def reserve(self) -> None:
+        self.radio.configure_plugin({"id": "probe_reserving", "reserve": True})
+
+    def span(self) -> tuple[float, float]:
+        return self.source.centre_hz, self.source.sample_rate_hz
+
+    def assert_home(self) -> None:
+        self.assertEqual(self.span(), (FAKE_CENTRE_HZ, FAKE_RATE_HZ))
+        self.assertEqual(self.radio.demod_state()["frequency_hz"], self.home_vfo_hz)
+
+    async def test_reserving_starts_the_plugin_and_tunes_at_the_first_rate_taken(self):
+        client = self.engine.subscribe()
+        waiting(client)
+        self.reserve()
+        self.assertEqual(self.span(), (RESERVED_HZ, RESERVED_RATE_HZ))
+        state = self.radio.plugins_state()
+        self.assertEqual(state["holder"], "probe_reserving")
+        self.assertEqual(plugin_entry(state, "probe_reserving")["state"], "running")
+        # The VFO comes into the span, a quarter of it above the centre.
+        self.assertEqual(self.radio.demod_state()["frequency_hz"], RESERVED_HZ + RESERVED_RATE_HZ / 4)
+        summary = self.radio.summary()
+        self.assertEqual((summary["plugins"], summary["reserved"]), (["probe_reserving"], "probe_reserving"))
+        messages = waiting(client)
+        self.assertEqual(of_type(messages, "plugins")[-1]["holder"], "probe_reserving")
+        self.assertEqual(of_type(messages, "radios")[-1]["radios"][0]["reserved"], "probe_reserving")
+        self.assertEqual(of_type(messages, "source")[-1]["centre_hz"], RESERVED_HZ)
+        # The plugin reads the receiver where it tuned it.
+        follower = self.engine.subscribe()
+        self.radio.configure_plugin({"results": ["probe_reserving"]}, follower)
+        message = await results_where(follower, lambda message: entity(message, "receiver") is not None)
+        fields = entity(message, "receiver")["fields"]
+        self.assertEqual((fields["frequency_hz"], fields["rate_hz"]), (RESERVED_HZ, RESERVED_RATE_HZ))
+
+    async def test_a_vfo_already_within_the_span_stays(self):
+        self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": FAKE_CENTRE_HZ + 100e3}})
+        self.reserve()
+        self.assertEqual(self.radio.demod_state()["frequency_hz"], self.home_vfo_hz)
+
+    async def test_while_reserved_nothing_moves_the_receiver(self):
+        self.reserve()
+        span, vfo_hz = self.span(), self.radio.demod_state()["frequency_hz"]
+        refused = [
+            lambda: self.radio.configure({"centre_hz": 145e6}),
+            lambda: self.radio.configure({"sample_rate_hz": FAKE_RATE_HZ}),
+            lambda: self.radio.configure({"gain_db": 30.0, "centre_hz": 145e6}),
+            lambda: self.radio.configure({"kind": "test"}),
+            lambda: self.radio.configure_demod({"frequency_hz": RESERVED_HZ + RESERVED_RATE_HZ}),
+            lambda: self.radio.configure_scanner({"scan": "signals"}),
+            lambda: self.radio.configure_scanner({"scan": "sweep"}),
+            lambda: self.radio.calibrate({"action": "start"}),
+            lambda: self.radio.measure_carrier({"action": "identify"}, self.engine.subscribe()),
+            lambda: self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": 145e6},
+                                                 "reserve": True}),
+        ]
+        for refuse in refused:
+            with self.assertRaisesRegex(ValueError, "reserved for Reserving probe"):
+                refuse()
+        self.assertEqual((self.span(), self.radio.demod_state()["frequency_hz"]), (span, vfo_hz))
+        # Settings that do not move it are the user's, and the VFO within the
+        # span; the plugin's own, while it tunes where it did.
+        self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": RESERVED_HZ}})
+        self.radio.configure({"gain_db": 35.0})
+        self.radio.configure({"ppm": 1.5})
+        self.radio.configure_demod({"frequency_hz": RESERVED_HZ - 100e3, "mode": "AM"})
+        self.assertEqual((self.source.gain_db, self.source.ppm), (35.0, 1.5))
+        self.assertEqual(self.radio.demod_state()["frequency_hz"], RESERVED_HZ - 100e3)
+        self.assertEqual(self.span(), span)
+
+    async def test_another_plugin_does_not_take_a_reserved_receiver_and_a_passive_one_reserves_none(self):
+        self.reserve()
+        with self.assertRaisesRegex(ValueError, "^Probe does not take a receiver of its own$"):
+            self.radio.configure_plugin({"id": "probe", "reserve": True})
+        self.assertEqual(self.state_of("probe")["state"], "off")
+        # Asking again changes nothing.
+        self.reserve()
+        self.assertEqual(self.radio.plugins_state()["holder"], "probe_reserving")
+
+    def state_of(self, plugin_id: str) -> dict:
+        return plugin_entry(self.radio.plugins_state(), plugin_id)
+
+    async def test_releasing_brings_the_receiver_back_and_the_plugin_runs_on(self):
+        self.reserve()
+        self.radio.configure_plugin({"id": "probe_reserving", "reserve": False})
+        self.assert_home()
+        self.assertIsNone(self.radio.plugins_state()["holder"])
+        self.assertEqual(self.state_of("probe_reserving")["state"], "running")
+        self.assertIsNone(self.radio.summary()["reserved"])
+        self.radio.configure({"centre_hz": 146e6})      # nothing holds it any more
+        # Releasing a receiver it does not hold changes nothing.
+        self.radio.configure_plugin({"id": "probe_reserving", "reserve": False})
+        self.assertEqual(self.span()[0], 146e6)
+
+    async def test_stopping_the_plugin_releases_the_receiver(self):
+        self.reserve()
+        self.radio.configure_plugin({"id": "probe_reserving", "run": False})
+        self.assert_home()
+        self.assertIsNone(self.radio.plugins_state()["holder"])
+        self.assertEqual(self.radio.summary()["plugins"], [])
+
+    async def test_a_plugin_stopped_by_an_error_releases_the_receiver(self):
+        self.reserve()
+        with self.assertLogs("radiolack.plugins.core", "ERROR"):
+            self.radio.configure_plugin({"id": "probe_reserving", "settings": {"fail": True}})
+            await eventually(lambda: self.state_of("probe_reserving")["state"] == "stopped")
+            await eventually(lambda: self.radio.plugins_state()["holder"] is None)
+        self.assert_home()
+
+    async def test_closing_the_engine_releases_the_receiver(self):
+        self.reserve()
+        self.engine.close()
+        self.assertEqual(self.span(), (FAKE_CENTRE_HZ, FAKE_RATE_HZ))
+
+    async def test_refused_reservations_change_nothing(self):
+        cases = [
+            ({"id": "probe_reserving", "settings": {"centre_hz": 3e9}, "reserve": True},
+             "^Reserving probe cannot reserve the receiver: the receiver tunes from 24 to 1766 MHz$"),
+            ({"id": "probe_reserving", "settings": {"centre_hz": 0.0}, "reserve": True},
+             "a reservation needs a centre frequency"),
+            ({"id": "probe_reserving", "run": False, "reserve": True}, "a plugin that stops holds no receiver"),
+            ({"id": "probe_reserving", "reserve": "yes"}, "a plugin's reserve is true or false"),
+        ]
+        for changes, refusal in cases:
+            with self.subTest(changes=changes):
+                with self.assertRaisesRegex(ValueError, refusal):
+                    self.radio.configure_plugin(changes)
+                self.assertEqual(self.state_of("probe_reserving"),
+                                 {"id": "probe_reserving", "state": "off", "why": None,
+                                  "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0})
+                self.assertIsNone(self.radio.plugins_state()["holder"])
+                self.assert_home()
+
+    async def test_a_scan_or_an_iq_recording_at_another_rate_refuses_the_reservation(self):
+        self.radio.configure_scanner({"scan": "signals"})
+        with self.assertRaisesRegex(ValueError, "^Reserving probe cannot reserve the receiver: the range scan runs$"):
+            self.reserve()
+        self.radio.configure_scanner({"scan": None})
+        with mock.patch.object(self.radio, "_iq", mock.Mock()):     # a recording, never awaited meanwhile
+            with self.assertRaisesRegex(ValueError, "^Reserving probe cannot reserve the receiver: "
+                                                    "an I/Q recording runs at another sample rate$"):
+                self.reserve()
+        self.assertIsNone(self.radio.plugins_state()["holder"])
+        self.assert_home()
+
+    async def test_a_receiver_that_does_not_tune_refuses_the_reservation(self):
+        engine = Engine(FakeSource(), queue_size=4, plugins=probe_plugins.NAMES)
+        self.addCleanup(engine.close)
+        with self.assertRaisesRegex(ValueError, "^Reserving probe cannot reserve the receiver: it does not tune$"):
+            engine.radios[0].configure_plugin({"id": "probe_reserving", "reserve": True})
+
+    async def test_the_settings_saved_meanwhile_are_those_of_the_reservation_s_start(self):
+        self.radio.configure_demod({"mode": "AM"})
+        self.reserve()
+        self.radio.configure({"gain_db": 33.0})
+        saved = self.radio.receiver_settings()
+        self.assertEqual((saved["source"]["centre_hz"], saved["source"]["sample_rate_hz"],
+                          saved["source"]["gain_db"]), (FAKE_CENTRE_HZ, FAKE_RATE_HZ, 33.0))
+        self.assertEqual((saved["demod"]["frequency_hz"], saved["demod"]["mode"]), (self.home_vfo_hz, "AM"))
 
 
 class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):

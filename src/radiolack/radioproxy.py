@@ -56,7 +56,8 @@ class RadioProcess:
         self.id = radio_id
         self._engine = engine
         self.source = _SourceMirror(source.kind, dict(source.reopen), source.settings_key)
-        self._summary: dict[str, Any] = {"id": radio_id, **source_summary(source), "scan": None, "recording": []}
+        self._summary: dict[str, Any] = {"id": radio_id, **source_summary(source), "scan": None, "recording": [],
+                                         "plugins": [], "reserved": None}
         source.close()      # it never read: nothing to release
         self.clients: set[Subscription] = set()
         self._states: dict[str, list[Any]] = {}     # each state's message, for local and remote clients

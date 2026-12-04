@@ -202,6 +202,33 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         saved = self.store.load(SETTINGS_FILE)
         self.assertEqual(saved["radios"][0]["plugins"]["probe"], {"every": 3, "label": "one", "fail": False})
 
+    async def test_a_plugin_reserves_its_receiver_in_its_process(self):
+        self.engine.close()
+        self.engine = self.started(plugins=probe_plugins.NAMES)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "0"})
+        home = radio.state()["centre_hz"], radio.state()["sample_rate_hz"]
+        radio.configure_plugin({"id": "probe_reserving", "reserve": True}, subscription)
+        # The radios' list says which plugin holds it, once tuned for it.
+        await until(lambda: radio.summary()["reserved"] == "probe_reserving")
+        self.assertEqual(radio.plugins_state()["holder"], "probe_reserving")
+        self.assertEqual(radio.summary()["plugins"], ["probe_reserving"])
+        self.assertEqual(radio.state()["centre_hz"], 1.09e9)
+        self.assertIn(radio.state()["sample_rate_hz"], probe_plugins.RESERVED_RATES_HZ)
+        self.assertEqual(self.engine.radios_state()["radios"][1]["reserved"], "probe_reserving")
+        # The settings kept here are those of the reservation's start.
+        saved = radio.receiver_settings()["source"]
+        self.assertEqual((saved["centre_hz"], saved["sample_rate_hz"]), home)
+        # A refusal from the parent's command names the plugin.
+        radio.configure_demod({"frequency_hz": 145e6}, subscription, 1)
+        error = await message_where(subscription, state("error"))
+        self.assertEqual((error["command"], error["message"]),
+                         ("demod", "the receiver is reserved for Reserving probe: the VFO tunes within its span"))
+        # Released, the receiver comes back.
+        radio.configure_plugin({"id": "probe_reserving", "reserve": False}, subscription)
+        await until(lambda: radio.summary()["reserved"] is None)
+        self.assertEqual((radio.state()["centre_hz"], radio.state()["sample_rate_hz"]), home)
+        self.assertEqual(radio.summary()["plugins"], ["probe_reserving"])
+
     async def test_it_watches_the_bookmarks(self):
         radio, subscription = await self.shown({"kind": "synthetic"})
         centre_hz = radio.state()["centre_hz"]
