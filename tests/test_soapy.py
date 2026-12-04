@@ -907,7 +907,14 @@ class EngineTest(EngineCase):
         self.soapy.rspdx_r2()
         key = "soapy sdrplay 2305012345"
 
-        async def run(**changes) -> tuple[dict, object]:
+        def restored(device) -> bool:
+            return (device.antenna, device.gain_db["RFGR"], device.setting_values["rfnotch_ctrl"]) \
+                == ("Antenna B", 6.0, "true")
+
+        async def run(holds=None, **changes) -> tuple[dict, object]:
+            """The state and the device of an engine that opened the
+            device, changed it by ``changes`` and, once the device ``holds``,
+            closed."""
             engine = Engine(self.source("driver=sdrplay"), sources=Sources(), store=Store(directory))
             task = asyncio.ensure_future(engine.run())
             subscription = engine.subscribe()
@@ -917,6 +924,10 @@ class EngineTest(EngineCase):
             if changes:
                 engine.radios[0].configure(changes)
                 await eventually(lambda: device.antenna == changes["antenna"])
+            if holds is not None:
+                # The saved settings reach the device after its opening:
+                # checked before the engine closes it.
+                await eventually(lambda: holds(device))
             state = engine.radios[0].state()
             remote = engine.radios[0].state(remote=True)["settable"]
             engine.unsubscribe(subscription)
@@ -932,13 +943,11 @@ class EngineTest(EngineCase):
             self.assertIn(name, state["remote"])
         saved = json.loads((directory / SETTINGS_FILE).read_text(encoding="utf-8"))["receivers"][key]["source"]
         self.assertEqual((saved["antenna"], saved["stage_gains_db"], saved["device_settings"]["rfnotch_ctrl"]),
-                         ("Antenna B", {"IFGR": 40.0, "RFGR": 6.0}, True))
+                         ("Antenna B", {"IFGR": 50.0, "RFGR": 6.0}, True))
         self.assertNotIn("bias_tee", saved)
-        state, device = await run()
+        state, device = await run(holds=restored)
         self.assertEqual((state["antenna"], state["stage_gains_db"]["RFGR"], state["device_settings"]["rfnotch_ctrl"],
                           state["bias_tee"]), ("Antenna B", 6.0, True, False))
-        await eventually(lambda: (device.antenna, device.gain_db["RFGR"], device.setting_values["rfnotch_ctrl"])
-                         == ("Antenna B", 6.0, "true"))
         self.assertEqual(device.setting_values["biasT_ctrl"], "false")
 
     async def test_a_saved_file_never_turns_the_antenna_power_on(self):
@@ -1291,11 +1300,11 @@ class DeviceControlsTest(unittest.TestCase):
     settings, and how it checks the changes asked of them."""
 
     def test_antenna_power_and_transmission_by_key_or_name(self):
-        for key, name in (("biastee", "Bias Tee"), ("bias_tx", "Antenna Bias"), ("biasT_ctrl", "Bias-T Enable"),
+        for key, name in (("biastee", "Bias Tee"), ("bias_tx", "Antenna Bias"), ("biasT_ctrl", "BiasT Enable"),
                           ("ant_power", ""), ("x", "Antenna power"), ("BIAS", "")):
             with self.subTest(key=key):
                 self.assertTrue(is_antenna_power(key, name))
-        for key, name in (("rfnotch_ctrl", "RF Notch Filter"), ("agc_setpoint", "AGC Setpoint"),
+        for key, name in (("rfnotch_ctrl", "RfNotch Enable"), ("agc_setpoint", "AGC Setpoint"),
                           ("direct_samp", "Direct Sampling"), ("antenna", "Antenna")):
             with self.subTest(key=key):
                 self.assertFalse(is_antenna_power(key, name))
@@ -1332,13 +1341,14 @@ class DeviceControlsTest(unittest.TestCase):
         self.assertTrue(offered.gain_mode)
         self.assertEqual((offered.antennas, offered.antenna), (("Antenna A", "Antenna B", "Antenna C"), "Antenna A"))
         self.assertEqual([setting.key for setting in offered.settings],
-                         ["rfnotch_ctrl", "dabnotch_ctrl", "hdr_ctrl", "iqcorr_ctrl", "agc_setpoint"])
-        self.assertEqual(dict(offered.setting_values), {"rfnotch_ctrl": False, "dabnotch_ctrl": False,
-                                                        "hdr_ctrl": False, "iqcorr_ctrl": True, "agc_setpoint": -30})
+                         ["rfgain_sel", "iqcorr_ctrl", "agc_setpoint", "rfnotch_ctrl", "dabnotch_ctrl", "hdr_ctrl"])
+        self.assertEqual(dict(offered.setting_values), {"rfgain_sel": "0", "iqcorr_ctrl": True, "agc_setpoint": -30,
+                                                        "rfnotch_ctrl": False, "dabnotch_ctrl": False,
+                                                        "hdr_ctrl": False})
         setpoint = offered.setting("agc_setpoint")
         self.assertEqual(setpoint.describe(), {"key": "agc_setpoint", "name": "AGC Setpoint",
                                                "description": "AGC Setpoint (dBfs)", "type": "number", "options": [],
-                                               "range": [-60.0, 0.0, 1.0], "integer": True})
+                                               "range": [-60.0, 0.0, 0.0], "integer": True})
         self.assertEqual([setting.key for setting in offered.power], ["biasT_ctrl"])
 
     def test_an_rtl_sdr(self):
@@ -1413,13 +1423,13 @@ class DeviceControlsTest(unittest.TestCase):
                                                   "antenna": "Antenna B",
                                                   "device_settings": {"agc_setpoint": -40.2, "gone": True}}, offered)
         self.assertEqual((dict(changed.stage_gains), changed.antenna, dict(changed.device_settings)["agc_setpoint"]),
-                         ({"IFGR": 40.0, "RFGR": 6.0}, "Antenna B", -40))
+                         ({"IFGR": 50.0, "RFGR": 6.0}, "Antenna B", -40))
         self.assertNotIn("gone", dict(changed.device_settings))
         for changes, reason in (({"stage_gains_db": [1]}, "stages' gains must be an object"),
                                 ({"stage_gains_db": {"RFGR": "loud"}}, "the gain of RFGR"),
                                 ({"antenna": "Antenna D"}, "the antenna must be one of: Antenna A, Antenna B"),
                                 ({"antenna": 3}, "the antenna must be one of the device's"),
-                                ({"device_settings": {"hdr_ctrl": "yes"}}, "HDR Mode must be true or false"),
+                                ({"device_settings": {"hdr_ctrl": "yes"}}, "HDR Enable must be true or false"),
                                 ({"device_settings": {"agc_setpoint": 10}}, "AGC Setpoint must be from -60 to 0"),
                                 ({"device_settings": "on"}, "device's settings must be an object"),
                                 ({"bias_tee": 1}, "the antenna power must be true or false")):
@@ -1430,7 +1440,7 @@ class DeviceControlsTest(unittest.TestCase):
                                                   "device_settings": {"biastee": True}}, None)
         fitted = soapy_source.fitted(unknown, offered)
         self.assertEqual((dict(fitted.stage_gains), fitted.antenna, "biastee" in dict(fitted.device_settings)),
-                         ({"IFGR": 40.0, "RFGR": 4.0}, "Antenna A", False))
+                         ({"IFGR": 50.0, "RFGR": 0.0}, "Antenna A", False))
         with self.assertRaisesRegex(ValueError, "the setting x must be true, false, a number or a short text"):
             soapy_source.changed(settings, {"device_settings": {"x": [1]}}, None)
 
@@ -1501,10 +1511,10 @@ class DeviceControlsSourceTest(SourceCase):
         state = source.describe()
         self.assertTrue(device.automatic_gain)
         self.assertEqual((state["gain_db"], state["stage_gains_db"], state["antenna"], state["antennas"]),
-                         (None, {"IFGR": 40.0, "RFGR": 4.0}, "Antenna A", ["Antenna A", "Antenna B", "Antenna C"]))
+                         (None, {"IFGR": 50.0, "RFGR": 0.0}, "Antenna A", ["Antenna A", "Antenna B", "Antenna C"]))
         self.assertEqual((state["bias_tee"], state["device_refusal"]), (False, None))
         self.assertEqual([info["key"] for info in state["device_setting_info"]],
-                         ["rfnotch_ctrl", "dabnotch_ctrl", "hdr_ctrl", "iqcorr_ctrl", "agc_setpoint"])
+                         ["rfgain_sel", "iqcorr_ctrl", "agc_setpoint", "rfnotch_ctrl", "dabnotch_ctrl", "hdr_ctrl"])
         source.configure({"antenna": "Antenna B", "stage_gains_db": {"RFGR": 6},
                           "device_settings": {"rfnotch_ctrl": True, "agc_setpoint": -40}})
         await eventually(lambda: (device.antenna, device.gain_db["RFGR"]) == ("Antenna B", 6.0))
@@ -1516,7 +1526,7 @@ class DeviceControlsSourceTest(SourceCase):
             source.configure({"device_settings": {"hdr_ctrl": True}})
             await eventually(lambda: source.describe()["device_refusal"] is not None)
         state = source.describe()
-        self.assertEqual(state["device_refusal"], "the device refused HDR Mode: writeSetting(hdr_ctrl) refused")
+        self.assertEqual(state["device_refusal"], "the device refused HDR Enable: writeSetting(hdr_ctrl) refused")
         self.assertFalse(state["device_settings"]["hdr_ctrl"])
         self.assertEqual(device.setting_values["hdr_ctrl"], "false")
         source.configure({"device_settings": {"dabnotch_ctrl": True}})       # the next change clears it

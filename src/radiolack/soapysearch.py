@@ -7,9 +7,11 @@ never without a driver, as such a search runs every module's, SoapyRemote's
 included, which asks avahi-daemon to search the network, and never
 ``rtlsdr``, as an RTL-SDR has the Receiver menu's entries of its own.
 ``tools/check_search.py`` found that none of the listed drivers' searches
-makes a socket (scoping.md, spike 7). A search opens no receiver's stream,
-but each module's search talks to the devices plugged in, through libusb or
-the maker's library: some open a device to read its serial number.
+makes a socket (scoping.md, spike 7): ``sdrplay``'s, checked on an
+RSPdx-R2, goes through SDRplay's API service on this computer and writes
+two lines to the system log. A search opens no receiver's stream, but each
+module's search talks to the devices plugged in, through libusb or the
+maker's library: some open a device to read its serial number.
 
 A search runs in a thread of its own, one at a time, when this computer's
 interface asks for it (the engine decides when): never at start, nor for a
@@ -38,11 +40,11 @@ from typing import Any
 
 from .soapy import STOP_S, args_text, load_module
 
-# The drivers searched, in this order. ``sdrplay`` joins them, as the last
-# entry, once tools/check_search.py has checked its search on a computer
-# with SDRplay's API and module installed (later-milestones.md, section 1,
-# The drivers listed).
-LISTED_DRIVERS = ("hackrf", "airspy", "airspyhf", "lime", "bladerf")
+# The drivers searched, in this order; ``sdrplay`` last, once
+# tools/check_search.py had checked its search on a computer with SDRplay's
+# API and module installed (later-milestones.md, section 1, The drivers
+# listed).
+LISTED_DRIVERS = ("hackrf", "airspy", "airspyhf", "lime", "bladerf", "sdrplay")
 NEVER_SEARCHED = ("rtlsdr",)    # an RTL-SDR may be plugged in and in use: it has entries of its own
 MAX_DEVICES = 64                # devices kept from one search at most
 MAX_LABEL = 100                 # characters of a label

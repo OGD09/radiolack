@@ -49,7 +49,7 @@ def without_source(searches: list[dict[str, str]], driver: str) -> list[dict[str
 
 class ListedDriversTest(unittest.TestCase):
     def test_the_listed_drivers_are_local_usb_ones_without_rtlsdr(self):
-        self.assertEqual(LISTED_DRIVERS, ("hackrf", "airspy", "airspyhf", "lime", "bladerf"))
+        self.assertEqual(LISTED_DRIVERS, ("hackrf", "airspy", "airspyhf", "lime", "bladerf", "sdrplay"))
         self.assertEqual(NEVER_SEARCHED, ("rtlsdr",))
         for drivers in (("rtlsdr",), ("hackrf", "")):
             with self.subTest(drivers=drivers), self.assertRaises(ValueError):

@@ -24,24 +24,26 @@ which ``reset`` puts back.
 A device also has what a SoapySDR source reads and sets: its sample rates
 as a list or as ranges, its frequency range, its analogue bandwidths, its
 gain stages, each with its range and step and its gain at opening, and the
-overall gain that SoapySDR spreads across them (by default in the order
-listed, or as the device's module does, such as SoapyHackRF's), a gain
-mode, its antenna sockets, its settings, the device's and its receive
-channel's, each of a type with its default, options or range, a frequency
-correction of its own (a ``CORR`` frequency component, which SoapySDR's
-overall frequency spreads its remainder into unless the call gives its
-value, or a correction of the module's own, or none), a crystal that runs
-off, a tuner that moves in steps, a carrier on the air, which its samples
-then hold where the device's tuning and sampling clock put it, and a
-device that is unplugged and
+overall gain: SoapySDR 0.8's by default, for several stages a range from 0
+to the sum of their spans and a value, the sum of each stage's gain above
+its lowest, that SoapySDR spreads front first, or as the device's module
+does, such as SoapyHackRF's; a gain mode, its antenna sockets, its
+settings, the device's and its receive channel's, each of a type with its
+default, options or range, a frequency correction of its own (a ``CORR``
+frequency component, which SoapySDR's overall frequency spreads its
+remainder into unless the call gives its value, or a correction of the
+module's own, or none), a crystal that runs off, a tuner that moves in
+steps, a carrier on the air, which its samples then hold where the device's
+tuning and sampling clock put it, and a device that is unplugged and
 plugged again, whose stream cannot be set up or whose stop waits for the
 test. A device may refuse to write a gain stage, its antenna or a setting
 (``refuses``). ``hackrf_one``, ``rspdx_r2`` and ``rtl_sdr`` declare devices
 shaped as their modules (SoapyHackRF, SoapySDRPlay3 and SoapyRTLSDR)
 declare them: the RTL-SDR's as SoapyRTLSDR 0.3.3 declared one read on a
-receiver (its keys, names, types, values and options), the others as
-their modules' code was remembered, their real declarations to be read on
-the devices.
+receiver (its keys, names, types, values and options), the RSPdx-R2's as
+SoapySDRPlay3 with SDRplay's API 3.15 declared one read on a receiver, the
+HackRF's as its module's code was remembered, its real declarations to be
+read on the device.
 
 Receive only: every call that takes a direction refuses any but
 ``SOAPY_SDR_RX``, and ``writeStream`` refuses whatever it is given. A
@@ -450,18 +452,23 @@ class Device:
         self.automatic_gain = bool(automatic)
 
     def getGainRange(self, direction: int, channel: int, name: str | None = None) -> Range:  # noqa: N802
-        """A stage's range, or the overall gain's: SoapySDR's sum of the stages'."""
+        """A stage's range, or the overall gain's, as SoapySDR 0.8 gives it:
+        the one stage's, or from 0 to the sum of the stages' spans, which
+        an RSPdx-R2 read on a receiver gave, 0 to 66 dB for IFGR's 20 to
+        59 and RFGR's 0 to 27."""
         _receive_only("getGainRange", direction)
         if name is None:
-            return Range(sum(span[0] for span in self.spec.gains.values()),
-                         sum(span[1] for span in self.spec.gains.values()))
+            if len(self.spec.gains) == 1:
+                return Range(*next(iter(self.spec.gains.values())))
+            return Range(0.0, sum(high - low for low, high, _ in self.spec.gains.values()))
         return Range(*self.spec.gains[name])
 
     def setGain(self, direction: int, channel: int, *args: Any) -> None:  # noqa: N802
         """A stage's gain, ``(name, value)``, within its range and on its
         steps, rounded down as libhackrf does; or the overall gain,
         ``(value,)``, spread across the stages by the module's own rule or
-        SoapySDR's: each stage in turn takes what the next ones leave."""
+        SoapySDR's, as its code was remembered: each stage in turn, front
+        first, takes what remains above its lowest, up to its span."""
         _receive_only("setGain", direction)
         if len(args) == 2:
             self._set_stage(str(args[0]), float(args[1]))
@@ -473,13 +480,13 @@ class Device:
             for name, gain in self.spec.overall_gain(value).items():
                 self._set_stage(name, gain)
             return
-        names = list(self.spec.gains)
+        if len(self.spec.gains) == 1:
+            self._set_stage(next(iter(self.spec.gains)), value)
+            return
         remaining = value
-        for index, name in enumerate(names):
-            low, high, _ = self.spec.gains[name]
-            later = sum(self.spec.gains[other][0] for other in names[index + 1:])
-            self._set_stage(name, min(max(remaining - later, low), high))
-            remaining -= self.gain_db[name]
+        for name, (low, high, _) in self.spec.gains.items():
+            self._set_stage(name, low + min(remaining, high - low))
+            remaining -= self.gain_db[name] - low
 
     def _set_stage(self, name: str, value: float) -> None:
         if name in self.spec.refuses:
@@ -492,10 +499,13 @@ class Device:
         self.gain_writes.append((name, value))
 
     def getGain(self, direction: int, channel: int, name: str | None = None) -> float:  # noqa: N802
-        """A stage's gain, or the overall gain: the stages' sum."""
+        """A stage's gain, or the overall gain, as SoapySDR 0.8 gives it:
+        the one stage's, or the sum of each stage's gain above its lowest,
+        which an RSPdx-R2 read on a receiver gave, 30 dB for IFGR's 50 and
+        RFGR's 0."""
         _receive_only("getGain", direction)
         if name is None:
-            return sum(self.gain_db.values())
+            return sum(gain - self.spec.gains[stage][0] for stage, gain in self.gain_db.items())
         return self.gain_db[name]
 
     def listAntennas(self, direction: int, channel: int) -> list[str]:  # noqa: N802
@@ -744,24 +754,35 @@ def hackrf_one(**changes: Any) -> DeviceSpec:
 
 
 def rspdx_r2(**changes: Any) -> DeviceSpec:
-    """An RSPdx-R2 as SoapySDRPlay3 declares one: gain reductions IFGR and
-    RFGR, automatic gain, antennas A, B and C, its notch filters, its high
-    dynamic range mode, its IQ correction, its AGC set point and its antenna
-    power, ``biasT_ctrl``."""
+    """An RSPdx-R2 as SoapySDRPlay3, with SDRplay's API 3.15, declared one
+    read on a receiver on 2026-12-04: driver key SDRplay; gain reductions
+    IFGR and RFGR, without steps, at 50 and 0 when it opened, and automatic
+    gain; antennas A, B and C; its sample rates, listed and as ranges, up
+    to 10.66 MS/s; a correction of its own and a CORR component; its
+    settings, in their order, under their names, as it read them: RF Gain
+    Select, a choice that the module ties to RFGR, which the stand-in does
+    not, its IQ correction, its AGC set point, its antenna power,
+    ``biasT_ctrl``, its notch filters and its high dynamic range mode. The
+    serial number and the label are made up."""
+    listed = (62.5e3, 96e3, 125e3, 192e3, 250e3, 384e3, 500e3, 768e3, 1e6)
     values = dict(serial="2305012345", label="SDRplay Dev0 RSPdx-R2 2305012345", hardware="RSPdx-R2",
-                  native=SOAPY_SDR_CS16, formats=(SOAPY_SDR_CS16, SOAPY_SDR_CF32), full_scale=32767.0,
-                  rates_hz=(62.5e3, 125e3, 250e3, 500e3, 1e6, 2e6, 2.048e6, 3e6, 4e6, 5e6, 6e6, 7e6, 8e6, 9e6, 10e6),
+                  driver_key="SDRplay", native=SOAPY_SDR_CS16, formats=(SOAPY_SDR_CS16, SOAPY_SDR_CF32),
+                  full_scale=32767.0,
+                  rates_hz=(*listed, 2e6, 2.048e6, 3e6, 4e6, 5e6, 6e6, 7e6, 8e6, 9e6, 10.66e6),
+                  rate_ranges=(*((rate, rate, 0.0) for rate in listed), (2e6, 10.66e6, 0.0)),
                   frequency_range_hz=(1e3, 2e9), bandwidths_hz=(200e3, 300e3, 600e3, 1.536e6, 5e6, 6e6, 7e6, 8e6),
-                  gains={"IFGR": (20.0, 59.0, 1.0), "RFGR": (0.0, 27.0, 1.0)},
-                  gain_values={"IFGR": 40.0, "RFGR": 4.0}, gain_mode=True,
+                  gains={"IFGR": (20.0, 59.0, 0.0), "RFGR": (0.0, 27.0, 0.0)},
+                  gain_values={"IFGR": 50.0, "RFGR": 0.0}, gain_mode=True, correction="corr",
                   antennas=("Antenna A", "Antenna B", "Antenna C"),
-                  settings=(SettingSpec("rfnotch_ctrl", "false", "RF Notch Filter", "RF Notch Filter Control"),
-                            SettingSpec("dabnotch_ctrl", "false", "DAB Notch Filter", "DAB Notch Filter Control"),
-                            SettingSpec("hdr_ctrl", "false", "HDR Mode", "High Dynamic Range Mode Control"),
-                            SettingSpec("biasT_ctrl", "false", "Bias-T Enable", "BiasT Control"),
+                  settings=(SettingSpec("rfgain_sel", "0", "RF Gain Select", "RF Gain Select", type=ArgInfo.STRING,
+                                        options=tuple(str(state) for state in range(28))),
                             SettingSpec("iqcorr_ctrl", "true", "IQ Correction", "IQ Correction Control"),
                             SettingSpec("agc_setpoint", "-30", "AGC Setpoint", "AGC Setpoint (dBfs)",
-                                        type=ArgInfo.INT, range=(-60.0, 0.0, 1.0))))
+                                        type=ArgInfo.INT, range=(-60.0, 0.0, 0.0)),
+                            SettingSpec("biasT_ctrl", "false", "BiasT Enable", "BiasT Control"),
+                            SettingSpec("rfnotch_ctrl", "false", "RfNotch Enable", "RF Notch Filter Control"),
+                            SettingSpec("dabnotch_ctrl", "false", "DabNotch Enable", "DAB Notch Filter Control"),
+                            SettingSpec("hdr_ctrl", "false", "HDR Enable", "RSPdx HDR Control")))
     return add("sdrplay", **{**values, **changes})
 
 
