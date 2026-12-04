@@ -637,7 +637,10 @@ class Radio:
         """Tune the receiver where ``plugin`` asks, at the first of its rates
         that the receiver takes, the VFO brought into the span if it lies
         outside; raises ValueError, saying why, changing nothing. Called by
-        the plugins' host, which then holds the receiver for the plugin."""
+        the plugins' host, which then holds the receiver for the plugin, and
+        again when the plugin that holds it changes where it tunes: the
+        receiver then moves in place, its home that of the first
+        reservation."""
         assert plugin.reserve is not None
         reservation = plugin.reserve(settings)
         refused = f"{plugin.name} cannot reserve the receiver"
@@ -651,15 +654,17 @@ class Radio:
             raise ValueError(f"{refused}: the calibration runs")
         if self._driver_check is not None:
             raise ValueError(f"{refused}: the check of the driver's computation runs")
-        home_centre_hz, home_rate_hz = self._span()
+        current_centre_hz, current_rate_hz = self._span()
         rates_hz = reservation.rates_hz
         if self._iq is not None:
             # An I/Q recording keeps its sample rate.
-            rates_hz = tuple(rate_hz for rate_hz in rates_hz if rate_hz == home_rate_hz)
+            rates_hz = tuple(rate_hz for rate_hz in rates_hz if rate_hz == current_rate_hz)
             if not rates_hz:
                 raise ValueError(f"{refused}: an I/Q recording runs at another sample rate")
-        # Set first: the settings saved as the receiver tunes are the home's.
-        self._reserved_home = (home_centre_hz, home_rate_hz, self._demod)
+        moving = self._reserved_home is not None    # the holder tunes elsewhere: the home stays
+        if not moving:
+            # Set first: the settings saved as the receiver tunes are the home's.
+            self._reserved_home = (current_centre_hz, current_rate_hz, self._demod)
         refusal = ""
         for rate_hz in rates_hz:
             try:
@@ -668,7 +673,8 @@ class Radio:
             except ValueError as error:      # the source changed nothing
                 refusal = str(error)
         else:
-            self._reserved_home = None
+            if not moving:
+                self._reserved_home = None
             raise ValueError(f"{refused}: {refusal}")
         centre_hz, rate_hz = self._span()
         if abs(self._demod.frequency_hz - centre_hz) > rate_hz / 2:

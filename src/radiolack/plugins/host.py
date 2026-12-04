@@ -143,9 +143,10 @@ class PluginHost:
             settings = plugin.changed(settings, changes["settings"])
         if self._closed:
             raise ValueError("the receiver is closing")
-        if (self.holder is plugin and plugin.reserve is not None
+        if (self.holder is plugin and plugin.reserve is not None and reserve_asked is not False
+                and run_asked is not False
                 and plugin.reserve(settings) != plugin.reserve(self._settings[plugin.id])):
-            raise ValueError(f"the receiver is reserved for {plugin.name}: release it to change where it tunes")
+            self._reserve(plugin, settings)     # moves the receiver it holds, or refuses: nothing changed yet
         if reserve_asked is True and self.holder is not plugin:
             if plugin.reserve is None:
                 raise ValueError(f"{plugin.name} does not take a receiver of its own")

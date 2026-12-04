@@ -249,11 +249,14 @@ export class PluginsPane {
   refused(message) {
     this.#note.textContent = `Refused: ${message}`;
     this.#note.hidden = false;
+    if (this.#panel.hidden) return;
+    // A refused change leaves the engine's state as it was, which sends none: the controls go back to it now.
+    this.#keys.settings = '';
+    this.#drawSettings();
     const note = /** @type {HTMLElement | null} */ (this.#panel.querySelector('#pane-settings-note'));
-    if (note && !this.#panel.hidden) {
+    if (note) {
       note.textContent = `Refused: ${message}`;
       note.hidden = false;
-      this.#keys.settings = '';         // the values come back as the engine keeps them at its next state
     }
   }
 

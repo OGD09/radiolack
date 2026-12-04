@@ -3371,6 +3371,15 @@ class BrowserTest(unittest.TestCase):
                 first.get_by_role("button", name="ADS-B's settings").click()
                 expect(first.get_by_label("Correct one bit")).to_be_checked(checked=not was)
                 expect(second.get_by_label("Correct one bit")).to_be_checked(checked=not was)
+                # The sample rate that it holds the receiver at moves the receiver at once, still reserved.
+                second.get_by_label("Sample rate when reserved").select_option("3.2")
+                for page in (first, second):
+                    expect(page.get_by_label("Sample rate when reserved")).to_have_value("3.2")
+                    expect(page.locator("#pane-head")).to_contain_text("Running, reserved")
+                    expect(page.locator("#pane-head")).to_contain_text("1090.000 MHz · 3.2 MS/s")
+                second.get_by_label("Sample rate when reserved").select_option("2.4")
+                for page in (first, second):
+                    expect(page.locator("#pane-head")).to_contain_text("1090.000 MHz · 2.4 MS/s")
                 # Folded under the speaker, the pane counts the results and comes back.
                 first.get_by_role("button", name="Fold the decoders under the speaker").click()
                 expect(first.locator("#pane")).to_be_hidden()
