@@ -119,6 +119,7 @@ radio program, only on receiver drivers.
 | 2026-12-03 | Double precision in the filters and the display spectrum, on the owner's yes after the performance audit: `dsp.FftFilter` gathers the segments of the samples it remembers and of the new ones straight into one array in double precision, which NumPy 2 transforms in place, instead of first joining them into a copy of the whole block, transformed in single precision, and keeps a copy of what waits for the next call rather than a view of that copy; the display spectrum's window is in double precision, and with it its FFTs. NumPy 2 computes an FFT in single precision 25 to 33% slower than in double: 1.31 ms instead of 0.98 for the 16 segments of 6,400 samples of the front filter at 2.4 MS/s. Measured on the owner's laptop, main's filters and window and these in one process, block by block in turn, two runs of 600 blocks each, as runs in processes of their own, in turn, varied by up to a third from one to the next there: the engine's block takes 16% less processor time at 2.4 MS/s in NFM (2.9 and 3.6 ms instead of 3.5 and 4.3, about 2 points of one core), 14% less in WFM (5.9 ms instead of 6.9), 10% less with SAM, the notch, the blanker and the fine spectrum together, and 17% less at 8 MS/s in NFM (7.7 and 8.0 ms instead of 9.3 and 9.5, about 5 points of one core); the process holds 2.5 MB less at 2.4 MS/s and 4.7 MB less at 8 MS/s. Over 30 blocks of each, the display codes were the same, the audio within 1 of 32,767, the channel level within 2e-7 dB, the squelch and the signals found the same, and 4 of 73,728 codes of the fine spectrum one step apart. NumPy 1, Debian 12's and Ubuntu 24.04's, computes FFTs in double precision whatever the samples: there the change saves the copy of the block alone, not measured. The output stays in single precision, as the samples. Left as they were: the FFTs of the fine spectrum's frames and of SAM's search, about ten a second each. Set aside: SciPy's FFTs, 1.6 times as fast as NumPy's in double precision, a dependency more for about a tenth of a block. |
 | 2026-12-03 | Plugins, designed with the owner one question at a time ([`plugins.md`](plugins.md)): decoders that Radiolack ships, each tied to the band plan's entries where its signals live. They are Radiolack's own Python code, in the repository only, which keeps the decision of 2026-11-08: no decoder of another project runs beside Radiolack, while code under a licence that fits may be ported into it. Three levels, all designed now: a plugin decodes what Radiolack already receives, takes a whole receiver that the user reserves for it, or takes one at set times, the last built with the satellite plugin. The band plan names the plugin of each entry; a discreet button suggests it when the VFO or the span covers the entry, and starting by itself there is an option of each plugin, off by default. Everything works offline; the map's online tiles and the satellites' orbital elements are options, off by default, which only this computer changes, and feeding community sites is left out. What is decoded is the user's responsibility: everything feasible in the clear, never a decryption, the plugins of private correspondence keeping defaults of their own. The interface gets a design of its own, with mock-ups, before any implementation. ADS-B comes first, after a spike on its decoding cost; the milestone comes after DRM and before v4. |
 | 2026-12-03 | The plugins' interface, as the owner chose on clickable mock-ups, one question at a time ([`plugins.md`](plugins.md), Interface). While no plugin runs, nothing changes. The running plugins' tabs live in a pane beside the spectrum and waterfall, in the same window, with a divider to drag, a button that gives the pane the whole window and an arrow that folds it into a handle under the speaker, which counts the results; on an iPhone the handle opens the results full screen and "‹ Spectrum" goes back, one view at a time. Decode, a menu entry after Record (key 5, Receivers to About moving to keys 6 to 9), is a launcher: each plugin's state, Start… with the receiver to use and what happens to it, Show, Stop and "Start by itself", the plugins of private correspondence apart without that box, and at its foot the antenna's position and the online tiles, which this computer alone sets. A plugin's own settings live in its tab, a panel over its results, a sheet on an iPhone, with Stop in the tab's head: an exception to the decision of 2026-11-15, every setting behind the one menu icon. On the computer, ⧉ opens the shown plugin alone in a window of its own, a second window of the application or a browser window, its results alone, and the pane folds: one window per plugin, which Stop closes, none on an iPhone. The suggestion's button under the frequency starts APRS or ISM at the first press, as they take neither the receiver nor the VFO, while ADS-B opens a card that offers to decode while listening or to reserve the receiver; once the plugin runs, the button becomes its chip with a green dot, and a switch in Decode, on by default, turns the suggestions off on each device. A reserved receiver shows as one that does not tune: the VFO within the span, beyond it hatched, refusals naming the plugin, and the plugin's chip with an amber lock, whose card says what the reservation holds, with Show and Release, and which pulses at a refused gesture while the status line says why for 6 s; its card in Receivers carries the plugin's tag and Release. On a touch screen, ADS-B's map takes a pinch, a drag, a double tap and a tap that chooses an aircraft, a short list asking which when several lie under the finger, and keeps +, − and back to the antenna always shown, so that one finger does everything (WCAG 2.5.1). Set aside: a tab bar along the top and a rail at the side; every setting in Decode; the whole pane moving into a window; a card at every press of the suggestion; a bar over the waterfall for a reserved receiver; a map without buttons on touch screens. |
+| 2026-12-04 | The plugins' spike settled, on the owner's yes after its measure ([Spike 11 result](#spike-11-result-2026-12-03)): its first rule reads the work, back to back, as spike 7 decided, and no longer the paced share, which on a processor that slows down between blocks measures the processor; its second rule asks 95% of the frames 15 dB over the noise at 2.4 MS/s, 12 dB being out of reach there for a decoder of the magnitudes, a half bit spanning 1.2 samples. Both pass: 8.2 and 6.0% of one core, 98.7% of the frames. ADS-B takes 2.4 MS/s, and 3.2 MS/s where a receiver keeps that rate without losing samples, which finds 98.3% at 12 dB; 2 MS/s is out. ADS-B's first step corrects one bit of an extended squitter, within the spike's limits, which the design had left for later; the decoder stays Python, without a compiled part. |
 
 ## Scope
 
@@ -621,7 +622,9 @@ receivers hear into data.
 
 1. The interface's design, with mock-ups, before any code: done on
    2026-12-03 (see Decisions).
-2. Spike: ADS-B's decoding cost at 2.4 MS/s, and the frames it finds.
+2. Spike: ADS-B's decoding cost at 2.4 MS/s, and the frames it finds:
+   measured on 2026-12-03, its rules settled on 2026-12-04
+   ([Spike 11 result](#spike-11-result-2026-12-03)).
 3. The plugins' core, reserved receivers, ADS-B, its views and the
    offline map.
 4. Then one plugin per step: APRS, ISM sensors, AIS, POCSAG, the map's
@@ -651,7 +654,7 @@ spike's report closes the step and says why.
 | 8 | What do synchronous AM, the notch, the blanker and the fine spectrum cost? | 6% of one core together. | Answered on 2026-11-17: 3.2 to 3.3% of one core together on the owner's laptop, against 12.5% for the engine itself, once synchronous AM and the blanker, over their 1.5% each, were reworked once; the blanker stays at its share, 1.40 and 1.54% in two measures, and is kept with that cost, by the owner's decision of 2026-11-16 ([Spike 8 result](#spike-8-result-2026-11-17)). |
 | 9 | Do two radios run in one Radiolack under 60% of two cores without the audio running dry? | Otherwise each radio gets a process of its own. | Measured on 2026-11-22: yes on the computer next to the receivers, 29% of two cores, the audio never short; on the owner's laptop, busy with its desktop, not quite: in two ten-minute measures of three, one listener ran dry once, and one 10 s window reached 64% of two cores. Two radios in a process each ran there as one radio alone does ([Spike 9 result](#spike-9-result-2026-11-22)). Decided the same day: a process per radio (see Decisions). |
 | 10 | Which libraries decode DRM's audio codings under a licence that fits, and does a real broadcast decode in real time? | The DRM milestone goes on, or closes on the report. | DRM, first pull request. |
-| 11 | Does a Python decoder hold ADS-B at 2.4 MS/s, finding its frames and nothing that was not sent? | ADS-B is the first plugin, on a receiver of its own; otherwise a compiled part, or APRS first. | Plugins, first spike ([`plugins.md`](plugins.md)). |
+| 11 | Does a Python decoder hold ADS-B at 2.4 MS/s, finding its frames and nothing that was not sent? | ADS-B is the first plugin, on a receiver of its own; otherwise a compiled part, or APRS first. | Measured on 2026-12-03 on the owner's laptop and the computer next to the receivers, its rules settled on 2026-12-04: nothing decoded that was not sent; at 2.4 MS/s, 69% of the frames 12 dB over the noise found, 83% with one bit corrected, against 95%, and 98.7% from 15 dB, where 3.2 MS/s finds 98.3% at 12 dB; 8.2 and 6.0% of one core back to back, but 34.6% paced on the laptop, whose processor slows down between blocks; read back to back, at 15 dB, the decoder passes, and ADS-B stays Python ([Spike 11 result](#spike-11-result-2026-12-03)). |
 
 ### Spike 1 result (2026-11-08)
 
@@ -1298,6 +1301,120 @@ Not measured: the radios once split (the measure runs engines), the native
 window's own work on the laptop, another listener than the tool's model of
 the AudioWorklet, three radios, and a process per radio on the computer
 next to the receivers.
+
+### Spike 11 result (2026-12-03)
+
+Measured with `tools/measure_plugins.py` ([`plugins.md`](plugins.md),
+Pull requests, 3) on ADS-B's decoding core, `radiolack/plugins/mode_s.py`,
+which the engine does not use yet, and the modulator written for its
+tests, `tests/mode_s_modulator.py`. The owner chose to run the spike the
+day the plugins were designed, before DRM's milestone ends.
+
+The scene is a busy sky of 1,000 frames a second on average, arriving at
+random and overlapping as they come: extended squitters (DF 17, 45%, and
+DF 18, 5%), acquisition squitters (DF 11, 25%) and surveillance replies
+(DF 4, 5, 20 and 21, 25%), which the decoder sets aside, from 200
+fictitious aircraft, at 6, 9, 12, 15, 20 and 30 dB over the noise in
+equal shares (the pulses' power over the noise's within the sample rate),
+their carriers' phases drawn at random and their frequencies within
+200 kHz of the receiver's. Each sample is the signal averaged over its
+time, as a receiver whose band is its sample rate gives it. The decoder
+takes the scene in the engine's blocks, 30 a second, correcting one bit
+within its limits: five runs of 10 s at each rate after 1 s not timed,
+seeds 1 to 5, back to back and then paced, a block every 1/30 s. A frame
+counts as found when one returned carries its bytes and starts within
+1 µs of it. The rules were fixed beforehand (plugins.md, Spike, first
+pull request).
+
+The processor time of the decoding thread, in % of one core (the median of
+the runs, then the lowest and the highest), and, paced, the blocks' mean
+and longest time and those over their 33 ms, of 1,500 at each rate:
+
+| Computer | MS/s | Back to back | Paced | Paced block, mean / longest | Over 33 ms |
+| --- | --- | --- | --- | --- | --- |
+| Owner's laptop | 2 | 7.0 (6.9 to 7.1) | 30.0 (28.3 to 32.8) | 10.2 / 26.1 ms | 0 |
+| Owner's laptop | 2.4 | 8.2 (8.0 to 8.5) | 34.6 (32.3 to 41.7) | 11.9 / 28.8 ms | 0 |
+| Owner's laptop | 3.2 | 9.9 (9.7 to 10.0) | 29.0 (25.7 to 29.8) | 9.4 / 34.1 ms | 1 |
+| Computer next to the receivers | 2 | 4.1 (3.9 to 7.7) | 17.1 (7.3 to 18.2) | 4.6 / 8.8 ms | 0 |
+| Computer next to the receivers | 2.4 | 6.0 (4.8 to 9.6) | 18.0 (13.9 to 20.7) | 6.1 / 9.7 ms | 0 |
+| Computer next to the receivers | 3.2 | 7.8 (5.8 to 38.2) | 13.3 (13.0 to 16.8) | 4.7 / 10.0 ms | 0 |
+
+The owner's laptop has an Intel Core i7-7500U, four logical processors,
+and ran Python 3.13.5 and NumPy 2.2.4, a load average of about 1; the
+computer next to the receivers an Intel Core i7-1280P, 20 logical
+processors, Python 3.14.4 and NumPy 2.3.5, with its Radiolack service
+running, a load average of 1 to 5, which reached 5 in the run that took
+38.2% at 3.2 MS/s. Both run the powersave governor.
+
+The frames alone in the air, about 5,600 at each level, found without
+correction, then with one bit corrected; both computers found the same
+frames:
+
+| MS/s | 6 dB | 9 dB | 12 dB | 15 dB | 20 dB | 30 dB |
+| --- | --- | --- | --- | --- | --- | --- |
+| 2 | 0.1, 0.1% | 6.9, 10.1% | 41.0, 46.6% | 65.6, 69.2% | 81.9, 83.1% | 90.9, 91.2% |
+| 2.4 | 0.0, 0.0% | 4.5, 6.4% | 69.2, 83.0% | 98.7, 99.2% | 100, 100% | 100, 100% |
+| 3.2 | 0.2, 0.2% | 43.2, 59.2% | 98.3, 99.3% | 100, 100% | 100, 100% | 100, 100% |
+
+Of the frames that another overlaps, about 1,270 at each level, the
+decoder finds few: at 2.4 MS/s, 6.6% at 12 dB, 44.2% at 20 dB and 81.9%
+at 30 dB, corrected ones included.
+
+- **Rule 3 passes.** None of the 70,189 frames returned over the three
+  rates carried content that was not sent, the 2,900 corrected included,
+  and none came twice.
+- **Rule 2 fails at 2.4 MS/s.** 69.2% of the frames 12 dB over the noise
+  are found, 83.0% with one bit corrected, against 95%; 98.7% from 15 dB.
+  The rule allowed two reworks within the spike, and both were made: the
+  second reading of the bits, with their neighbours' pulses and the
+  frame's amplitude (48% at 12 dB before it), then the placement to a
+  tenth of a sample and the correction. The frames lost at 12 dB are lost
+  in their bits, not in the search: in a scene of its own, 99.6% of them
+  passed the thresholds and had their bits read. At 2.4 MS/s a half bit
+  spans 1.2 samples and shares its edge samples with its neighbours: told
+  each frame's exact start and amplitude and every neighbouring bit's
+  true value, the same reading of the magnitudes found 76% of 400
+  extended squitters at 12 dB, in a measure of its own. 95% at 12 dB is
+  out of reach at 2.4 MS/s for a decoder that reads the magnitudes; at
+  3.2 MS/s, 98.3% are found, 99.3% with the correction.
+- **2 MS/s is out.** Two samples a bit leave a frame's place ambiguous:
+  41.0% of the frames are found at 12 dB, and 90.9% even at 30 dB. The
+  fallback of rule 1, measuring again at 2 MS/s, leaves nothing to fall
+  back on.
+- **Rule 1, as written, fails on the laptop; the work passes on both.**
+  Paced at 2.4 MS/s, the laptop showed 34.6% of one core, over the 20%,
+  and the computer next to the receivers 18.0%, within it, with two runs
+  over it, 20.5 and 20.7%. Back to back, the work, the decoder takes 8.2
+  and 6.0%. The paced figure is mostly the processor slowing down between
+  blocks, as spike 7 found for the engine: on the laptop, the decoder held
+  to one core and paced at 2.4 MS/s took 31.0% of one core, and 8.5%
+  while a busy loop on its other core kept the processor at speed, its
+  blocks taking 10.5 ms, then 2.9 ms, on average (two runs of 5 s each).
+  Spike 7 decided that back to back measures the work, and that paced
+  tells whether a block fits its period: the rule's "paced" went against
+  that decision. Every paced block fitted its 33 ms but one, 34.1 ms, at
+  3.2 MS/s on the laptop.
+
+Decided on 2026-12-04 by the owner, on these four proposals:
+
+1. Rule 1 reads the work, back to back, as spike 7 decided; paced tells
+   whether a block fits its period. The decoder passes on both computers,
+   8.2 and 6.0% of one core at 2.4 MS/s.
+2. Rule 2 asks 95% of the frames 15 dB over the noise at 2.4 MS/s, where
+   98.7% are found; 3.2 MS/s is offered where a receiver keeps that rate
+   without losing samples, which the owner's receivers will tell in
+   ADS-B's pull request.
+3. ADS-B's first step keeps the correction of one bit.
+4. The decoder stays Python, without a compiled part.
+
+`tools/measure_plugins.py` reads its rules so.
+
+Not measured: a real receiver's samples, its filter, gain and noise, and
+real aircraft, whose frames belong to other people; the other signals of
+1090 MHz, Mode A/C replies and interference among them; the decoder
+beside the engine in one process, as it will run; and the correction's
+false frames over hours, where the measure, 55 s at each rate on each
+computer, found none.
 
 ## Preparing a public release
 

@@ -821,6 +821,14 @@ playing its audio, for ten minutes, and the tool reports Radiolack's
 processor time and whether the audio ran dry; `--radios` sets how many,
 one to four. Linux only.
 
+`tools/measure_plugins.py` measures the plugins' decoders
+([docs/design/plugins.md](docs/design/plugins.md)), so far the decoding
+core of ADS-B, the plugins' first: on a synthetic sky of 1,000 Mode S
+frames a second at 2, 2.4 and 3.2 MS/s, the processor time it takes, back
+to back and paced, the frames it finds at each level over the noise, and
+any frame it returns that was not sent. It needs no receiver and takes
+about four minutes.
+
 Three more developer tools prepare SoapySDR receivers (the Any receiver
 milestone, [docs/design/later-milestones.md](docs/design/later-milestones.md),
 section 1). `tools/measure_rates.py` measures the processor time of the
@@ -2611,6 +2619,8 @@ src/radiolack/
                 memory, and GitHub's page for a new issue
   window.py     desktop window (GTK 3 and WebKitGTK), which saves downloads
                 and opens GitHub's page for a new issue in the web browser
+  plugins/      the plugins, not used yet: so far mode_s.py, ADS-B's
+                decoding core
   web/          interface: ES modules served as they are, no build step
 tests/          tests without hardware
 tools/          measure_pll.py: measures how well Radiolack labels an
@@ -2620,7 +2630,8 @@ tools/          measure_pll.py: measures how well Radiolack labels an
                 stays off the network; measure_reader.py: whether a
                 Python thread reads a SoapySDR receiver without losing
                 samples; measure_radios.py: several radios in one
-                Radiolack; run from a checkout
+                Radiolack; measure_plugins.py: the plugins' decoders;
+                run from a checkout
 docs/design/    design documents
 docs/identity/  the logo for this README and the social preview
 packaging/      Debian package (build script, manual page, menu entry,
