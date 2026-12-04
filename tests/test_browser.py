@@ -3434,8 +3434,10 @@ class BrowserTest(unittest.TestCase):
                     self.assertAlmostEqual(box["x"], 0, delta=0.5)
                     self.assertAlmostEqual(box["width"], width, delta=0.5)
                     self.assertAlmostEqual(box["y"] + box["height"], height, delta=0.5)
+                    # Over the + of the tabs, which the press must not reach.
                     page.locator("#pane-scrim").tap(position={"x": width / 2, "y": 20})
                     expect(sheet).to_be_hidden()
+                    expect(page.locator("#menu")).to_be_hidden()
                     expect(page.locator("#pane-head")).to_contain_text("Running, reserved")
                     page.get_by_role("button", name="Back to the spectrum").tap()
                     expect(pane).to_be_hidden()

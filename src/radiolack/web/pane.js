@@ -185,7 +185,7 @@ export class PluginsPane {
     }, true);
     document.addEventListener('pointerdown', (event) => {
       const target = /** @type {Element} */ (event.target);
-      if (!this.#card.hidden && !target.closest('#plugin-card, #plugin-chips')) this.#closeCard();
+      if (!this.#card.hidden && !target.closest('#plugin-card, #plugin-chips, #plugin-scrim')) this.#closeCard();
     });
     this.#divider.addEventListener('pointerdown', (event) => this.#dragStart(event));
     this.#divider.addEventListener('pointermove', (event) => this.#dragMove(event));
@@ -198,9 +198,14 @@ export class PluginsPane {
       event.preventDefault();
       this.#setWidth(this.#currentWidth() + step);
     });
-    // A sheet's scrim takes the press that closes it, which would otherwise reach the spectrum under it.
-    this.#paneScrim.addEventListener('pointerdown', (event) => { event.preventDefault(); this.#toggleSettings(false); });
-    this.#cardScrim.addEventListener('pointerdown', (event) => { event.preventDefault(); this.#closeCard(); });
+    // A sheet's scrim takes the press that closes it, which would otherwise reach what lies under it. It closes
+    // the sheet on the click, not on the press: on a touch screen the click follows the finger's lift wherever it
+    // lands, and a scrim gone at the press would hand it to a button under it.
+    for (const scrim of [this.#paneScrim, this.#cardScrim]) {
+      scrim.addEventListener('pointerdown', (event) => event.preventDefault());
+    }
+    this.#paneScrim.addEventListener('click', () => this.#toggleSettings(false));
+    this.#cardScrim.addEventListener('click', () => this.#closeCard());
     window.addEventListener('resize', () => { this.#applyLayout(); this.#drawTabs(); });
     // The card placed under its chip, or risen from the bottom edge, is placed again at its next opening.
     ONE_VIEW.addEventListener('change', () => { this.#closeCard(); this.#keys.settings = ''; this.#drawSettings(); });
