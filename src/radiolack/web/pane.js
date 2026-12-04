@@ -5,8 +5,11 @@
  * waits or stopped on the receiver shown, with its results as a table or a
  * journal and its own settings over them; the handle that folds it under
  * the speaker; and the chips under the frequency, the plugin that holds
- * the receiver with a lock whose card says what it holds. plugins.js says
- * what they show; this module draws them and sends the plugin messages.
+ * the receiver with a lock whose card says what it holds. On a phone, or
+ * in a narrow window, one view shows at a time: the handle opens the
+ * results over the whole window, "‹ Spectrum" goes back, and the settings
+ * and the lock's card rise from the bottom edge. plugins.js says what they
+ * show; this module draws them and sends the plugin messages.
  */
 
 import {
@@ -35,7 +38,9 @@ import {
  */
 
 const PANE_MIN_PX = 320;          // the pane's narrowest, and the spectrum's
-const NARROW_PX = 720;            // below this window width, the pane takes the whole window
+// Where the results and the spectrum show one at a time: a window narrower than 720 px, or a phone on its side.
+const ONE_VIEW = window.matchMedia('(max-width: 719.98px), (pointer: coarse) and (max-height: 500px)');
+const COARSE = window.matchMedia('(pointer: coarse)');
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICONS = {
   settings: 'M4 7h9M17 7h3M4 17h3M11 17h9',
@@ -135,7 +140,7 @@ export class PluginsPane {
   #choosing = null;         // the plugin whose Start… asks where
   /** @type {string | null} */
   #pending = null;          // a plugin started or shown from here, whose tab opens once it runs
-  #folded = false;
+  #folded = ONE_VIEW.matches;   // on one view, the results come only when this interface asks for them
   #full = false;
   #widthPx = 0;             // 0: the default share of the window
   #settingsOpen = false;
@@ -156,6 +161,8 @@ export class PluginsPane {
   #handle = /** @type {HTMLButtonElement} */ (document.getElementById('pane-handle'));
   #chips = /** @type {HTMLElement} */ (document.getElementById('plugin-chips'));
   #card = /** @type {HTMLElement} */ (document.getElementById('plugin-card'));
+  #paneScrim = /** @type {HTMLElement} */ (document.getElementById('pane-scrim'));
+  #cardScrim = /** @type {HTMLElement} */ (document.getElementById('plugin-scrim'));
 
   /** @param {PaneHost} host */
   constructor(host) {
@@ -178,7 +185,7 @@ export class PluginsPane {
     }, true);
     document.addEventListener('pointerdown', (event) => {
       const target = /** @type {Element} */ (event.target);
-      if (!this.#card.hidden && !target.closest('#plugin-card, #plugin-chips')) this.#closeCard();
+      if (!this.#card.hidden && !target.closest('#plugin-card, #plugin-chips, #plugin-scrim')) this.#closeCard();
     });
     this.#divider.addEventListener('pointerdown', (event) => this.#dragStart(event));
     this.#divider.addEventListener('pointermove', (event) => this.#dragMove(event));
@@ -191,7 +198,17 @@ export class PluginsPane {
       event.preventDefault();
       this.#setWidth(this.#currentWidth() + step);
     });
+    // A sheet's scrim takes the press that closes it, which would otherwise reach what lies under it. It closes
+    // the sheet on the click, not on the press: on a touch screen the click follows the finger's lift wherever it
+    // lands, and a scrim gone at the press would hand it to a button under it.
+    for (const scrim of [this.#paneScrim, this.#cardScrim]) {
+      scrim.addEventListener('pointerdown', (event) => event.preventDefault());
+    }
+    this.#paneScrim.addEventListener('click', () => this.#toggleSettings(false));
+    this.#cardScrim.addEventListener('click', () => this.#closeCard());
     window.addEventListener('resize', () => { this.#applyLayout(); this.#drawTabs(); });
+    // The card placed under its chip, or risen from the bottom edge, is placed again at its next opening.
+    ONE_VIEW.addEventListener('change', () => { this.#closeCard(); this.#keys.settings = ''; this.#drawSettings(); });
     // "Seen" moves on, and the head follows the receiver's capture, which the source state brings.
     window.setInterval(() => { if (this.#shown()) { this.#drawHead(); this.#drawBody(); } }, 1000);
   }
@@ -218,7 +235,6 @@ export class PluginsPane {
 
   /** @param {PluginsState} state */
   setState(state) {
-    const before = this.#state;
     this.#state = state;
     const active = this.#activeIds();
     // A plugin started here, or one that the user asked to see, opens its tab once it runs.
@@ -226,8 +242,10 @@ export class PluginsPane {
       this.#tab = this.#pending;
       this.#pending = null;
       this.#folded = false;
-    } else if (before && active.length && !before.plugins.some((p) => isActive(p))) {
-      this.#folded = false;       // the first plugin to start brings the pane
+    } else if (!active.length) {
+      // The first plugin to start brings the pane beside the spectrum; on one view, the handle alone, which
+      // counts its results, as another interface's start would otherwise take this one's screen.
+      this.#folded = ONE_VIEW.matches;
     }
     if (this.#tab === null || !active.includes(this.#tab)) this.#tab = active[0] ?? null;
     if (this.#tab === null) this.#settingsOpen = false;
@@ -257,6 +275,20 @@ export class PluginsPane {
     if (note) {
       note.textContent = `Refused: ${message}`;
       note.hidden = false;
+    }
+  }
+
+  /**
+   * The menu opens: a pane over the whole window, under which the menu would
+   * lie unseen, gives way, folded on one view and beside the spectrum
+   * otherwise.
+   */
+  giveWay() {
+    if (!document.documentElement.classList.contains('pane-full')) return;
+    if (ONE_VIEW.matches) this.#fold(true);
+    else {
+      this.#full = false;
+      this.#redraw();
     }
   }
 
@@ -479,10 +511,10 @@ export class PluginsPane {
   /** Whether the pane shows, and how much of the window it takes. */
   #applyLayout() {
     const open = this.#activeIds().length > 0 && !this.#folded;
-    const narrow = window.innerWidth < NARROW_PX;
-    const full = open && (this.#full || narrow);
+    const oneView = ONE_VIEW.matches;
+    const full = open && (this.#full || oneView);
     const width = !open ? 0 : full ? window.innerWidth : this.#currentWidth();
-    const key = `${open} ${full} ${width}`;
+    const key = `${open} ${full} ${width} ${oneView}`;
     if (key === this.#keys.layout) return;
     this.#keys.layout = key;
     const root = document.documentElement;
@@ -490,6 +522,7 @@ export class PluginsPane {
     root.style.setProperty('--pane-w', `${width}px`);
     root.classList.toggle('pane-open', open);
     root.classList.toggle('pane-full', full);
+    root.classList.toggle('one-view', oneView);
     this.#divider.hidden = full;
     this.#divider.setAttribute('aria-valuenow', String(width));
     this.#host.onLayout();
@@ -501,9 +534,19 @@ export class PluginsPane {
       const entry = /** @type {PluginEntry} */ (this.#entry(id));
       return { id, name: entry.name, count: resultsCount(entry, this.#results.get(id)), shown: id === this.#tab };
     });
-    const key = JSON.stringify([tabs, this.#full, window.innerWidth < NARROW_PX]);
+    const oneView = ONE_VIEW.matches;
+    const key = JSON.stringify([tabs, this.#full, oneView]);
     if (key === this.#keys.tabs) return;
     this.#keys.tabs = key;
+    /** @type {HTMLElement[]} */
+    const nodes = [];
+    if (oneView) {
+      const back = el('button', 'pane-back', '‹ Spectrum');
+      back.type = 'button';
+      back.dataset.act = 'fold';
+      back.setAttribute('aria-label', 'Back to the spectrum');
+      nodes.push(back);
+    }
     const list = el('div', 'pane-tablist');
     list.setAttribute('role', 'tablist');
     list.setAttribute('aria-label', 'Decoders');
@@ -520,17 +563,18 @@ export class PluginsPane {
     const add = iconButton('plus', 'Start a decoder', 'pane-icon add');
     add.dataset.act = 'decode';
     list.append(add);
-    const tools = el('div', 'pane-tools');
-    if (window.innerWidth >= NARROW_PX) {
+    nodes.push(list);
+    if (!oneView) {
+      const tools = el('div', 'pane-tools');
       const whole = iconButton(this.#full ? 'restore' : 'maximize',
         this.#full ? 'Share the window with the spectrum' : 'The whole window for the decoders');
       whole.dataset.act = 'full';
-      tools.append(whole);
+      const fold = iconButton('fold', 'Fold the decoders under the speaker');
+      fold.dataset.act = 'fold';
+      tools.append(whole, fold);
+      nodes.push(tools);
     }
-    const fold = iconButton('fold', 'Fold the decoders under the speaker');
-    fold.dataset.act = 'fold';
-    tools.append(fold);
-    this.#tabs.replaceChildren(list, tools);
+    this.#tabs.replaceChildren(...nodes);
   }
 
   /** @param {Event} event */
@@ -599,7 +643,9 @@ export class PluginsPane {
     this.#drawHead();
     this.#drawSettings();
     if (this.#settingsOpen) {
-      const first = /** @type {HTMLElement | null} */ (this.#panel.querySelector('input, select'));
+      // On a touch screen a field would bring the keyboard up over the sheet: the focus goes to its close button.
+      const first = /** @type {HTMLElement | null} */ (this.#panel.querySelector(COARSE.matches
+        ? '[data-close]' : 'input, select'));
       first?.focus();
     }
   }
@@ -706,6 +752,7 @@ export class PluginsPane {
     const entry = id === null ? undefined : this.#entry(id);
     const state = id === null ? undefined : this.#pluginState(id);
     const open = this.#settingsOpen && !!entry && !!state && !this.#pane.hidden;
+    this.#paneScrim.hidden = !(open && ONE_VIEW.matches);      // a sheet: the results behind it take no press
     const key = open && entry && state ? JSON.stringify([entry.id, state.settings]) : '';
     if (this.#panel.hidden === !open && key === this.#keys.settings) return;
     // A text field being typed in keeps its text while another interface changes a setting: it comes on
@@ -867,9 +914,13 @@ export class PluginsPane {
     this.#card.dataset.plugin = id;
     this.#card.replaceChildren(card);
     this.#card.hidden = false;
+    // Under its chip; on one view, a sheet that rises from the bottom edge over a scrim.
+    const oneView = ONE_VIEW.matches;
+    this.#cardScrim.hidden = !oneView;
     const r = chip.getBoundingClientRect();
-    this.#card.style.top = `${Math.round(r.bottom + 6)}px`;
-    this.#card.style.left = `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - 150, window.innerWidth - 308)))}px`;
+    this.#card.style.top = oneView ? '' : `${Math.round(r.bottom + 6)}px`;
+    this.#card.style.left = oneView ? ''
+      : `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - 150, window.innerWidth - 308)))}px`;
     chip.setAttribute('aria-expanded', 'true');
     release.focus();
   }
@@ -887,6 +938,7 @@ export class PluginsPane {
   #closeCard() {
     if (this.#card.hidden) return;
     this.#card.hidden = true;
+    this.#cardScrim.hidden = true;
     this.#card.replaceChildren();
     for (const chip of this.#chips.querySelectorAll('.lock')) chip.setAttribute('aria-expanded', 'false');
   }

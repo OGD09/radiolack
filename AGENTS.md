@@ -385,7 +385,10 @@ the history under the tag `v0.1.0`.
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
   beside the spectrum or the whole window, its tabs, head, results and
   settings, the handle that folds it, the chips and the lock's card that
-  releases a reserved receiver),
+  releases a reserved receiver; on a phone or in a narrow window, one
+  view at a time, `ONE_VIEW`, "‹ Spectrum" and the settings and the
+  card rising from the bottom edge over a scrim, Where the iPhone's pane
+  stands),
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),

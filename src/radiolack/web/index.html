@@ -264,7 +264,7 @@
 
       <section data-menu="decode" hidden>
         <div class="menu-scroll">
-          <p class="note">Decoders that ship with Radiolack. Each one that runs gets a tab beside the spectrum, with its results and its settings.</p>
+          <p class="note">Decoders that ship with Radiolack. Each one that runs gets a tab beside the spectrum, or in its place on a phone, with its results and its settings.</p>
           <ul class="decode-lines" id="decode-list"></ul>
           <p class="note" id="decode-note" role="status" hidden></p>
           <p class="note">A decoder goes on without any interface, and its results reach every interface, remote devices included.</p>
@@ -517,7 +517,8 @@
   </button>
   <!-- The decoders' pane, folded: its results counted under the speaker. -->
   <button type="button" id="pane-handle" hidden></button>
-  <!-- What the plugin that holds the receiver shown holds, under its chip. -->
+  <!-- What the plugin that holds the receiver shown holds, under its chip, or over a scrim on one view. -->
+  <div id="plugin-scrim" class="sheet-scrim" hidden></div>
   <div id="plugin-card" role="dialog" aria-label="Reserved receiver" hidden></div>
   <div id="volume-gauge" class="gone" aria-hidden="true"><div class="track"><div class="fill"></div></div><output></output></div>
 
@@ -632,7 +633,7 @@
   <div id="pane-divider" role="separator" aria-orientation="vertical" aria-label="Width of the decoders' pane" tabindex="0" title="Drag: share the width"></div>
   <div id="pane-tabs"></div>
   <div id="pane-head"></div>
-  <div id="pane-main"><div id="pane-body" role="tabpanel"></div><div id="pane-settings" role="dialog" aria-label="Decoder settings" hidden></div></div>
+  <div id="pane-main"><div id="pane-body" role="tabpanel"></div><div id="pane-scrim" class="sheet-scrim" hidden></div><div id="pane-settings" role="dialog" aria-label="Decoder settings" hidden></div></div>
 </aside>
 </body>
 </html>

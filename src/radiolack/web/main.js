@@ -2634,6 +2634,7 @@ function openMenuCard() {
   if (!menuEl.hidden) return;
   closeCtx();
   closeModePanel();
+  pane.giveWay();      // a pane over the whole window would hide the menu
   menuEl.hidden = false;
   menuScrim.hidden = false;
   menuButton.setAttribute('aria-expanded', 'true');

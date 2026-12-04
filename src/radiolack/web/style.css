@@ -617,6 +617,23 @@ ol.journal time { color: var(--muted); flex: none; }
 #plugin-card h3 { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--warn); }
 #plugin-card p { margin: 0 0 10px; color: var(--muted); }
 #plugin-card .actions { display: flex; gap: 6px; justify-content: flex-end; }
+/* One view at a time, on a phone or in a narrow window: the pane takes the whole window with its way back to the
+   spectrum first, and its settings and the lock's card rise from the bottom edge over a scrim, as the Mode and
+   filter panel does; a press on the scrim closes them. */
+.sheet-scrim { position: fixed; inset: 0; background: rgba(5, 7, 10, 0.45); touch-action: none; }
+.sheet-scrim[hidden] { display: none; }
+#pane-scrim { z-index: 1; }
+#plugin-scrim { z-index: 9; }
+html.pane-full #pane { border-left: 0; padding-left: env(safe-area-inset-left); }
+.pane-back {
+  flex: none; padding: 4px 8px; background: transparent; border: 1px solid transparent; border-radius: 6px;
+  color: var(--accent); font: inherit; cursor: pointer; white-space: nowrap;
+}
+html.one-view #pane-settings, html.one-view #plugin-card {
+  position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none; max-height: 70%;
+  overflow-y: auto; overscroll-behavior: contain; border-radius: 14px 14px 0 0; border-bottom: 0;
+  padding: 4px calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+}
 
 @media (hover: hover) {
   #freq .d:hover { background: rgba(255, 255, 255, 0.1); }
@@ -635,6 +652,7 @@ ol.journal time { color: var(--muted); flex: none; }
   #ctx button:hover:not(:disabled) { background: var(--control-hover); }
   .meta-button:hover { border-color: var(--line); background: rgba(15, 18, 23, 0.8); }
   .family-modes button:hover:not([aria-checked="true"]) { background: var(--control-hover); }
+  .pane-back:hover { background: var(--control-hover); }
 }
 
 /* Short viewports (phones in landscape): compact readout, and the menu under it. */
@@ -697,7 +715,15 @@ ol.journal time { color: var(--muted); flex: none; }
   .segmented button { min-height: 36px; }
   .list .item { min-height: 40px; }
   .btn, .link, .add-receiver { min-height: 36px; }
-  #radio-chip { min-height: 28px; }
+  #radio-chip, .plugin-chip { min-height: 28px; }
+  .pane-tab, .pane-back { min-height: 40px; }
+  .pane-icon { width: 40px; height: 40px; }
+  table.results th .sort { padding: 10px; }
+  /* Under the speaker, which grows to a finger's size. */
+  #pane-handle {
+    top: calc(62px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));
+    height: 40px; min-width: 44px; justify-content: center;
+  }
   .freq-link { min-height: 32px; }
   #ctx button { padding: 12px 14px; }
   .mark, #vfo-return { font-size: 12px; padding: 3px 8px; }
