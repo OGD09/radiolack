@@ -3300,7 +3300,8 @@ class BrowserTest(unittest.TestCase):
             server.start_plugin("adsb")         # again after the previous browser's release
             with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [first, second]:
                 for page in (first, second):
-                    expect(page.locator("#status")).to_contain_text(reserved)
+                    # Frames from 1090 MHz: until the first, the interface knows no span.
+                    expect(page.locator("#status")).to_contain_text(re.compile(rf" {DOT} \d+ fps {reserved}$"))
                     expect(page.locator("#radio-cards .tag.held")).to_have_text("ADS-B")
                     expect(page.locator("#radio-cards button[data-release]")).to_have_text("Release")
                     expect(page.locator("#src-center")).to_be_disabled()
