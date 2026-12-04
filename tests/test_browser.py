@@ -3394,6 +3394,78 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#plugin-chips .plugin-chip")).to_have_count(0)
                     expect(page.locator("#status")).not_to_contain_text("reserved for ADS-B")
 
+    def test_on_a_phone_the_results_and_the_spectrum_show_one_at_a_time(self):
+        # ADS-B, started elsewhere, leaves a phone on its spectrum: the handle counts the aircraft and
+        # opens them over the whole screen, "‹ Spectrum" goes back, and the settings and the lock's card
+        # rise from the bottom edge over a scrim that closes them; + gives the screen back to the menu.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
+        server.start()
+        self.addCleanup(server.stop)
+        for browser in BROWSERS:
+            for options in (PHONE, PHONE_ON_ITS_SIDE):
+                width, height = options["viewport"]["width"], options["viewport"]["height"]
+                with (self.subTest(browser=browser, viewport=options["viewport"]),
+                      self.interfaces(browser, server.url, 1, **options) as [page]):
+                    page.keyboard.press("Escape")       # the Receivers menu lies over the readout
+                    server.start_plugin("adsb")         # as another interface would start it
+                    handle = page.locator("#pane-handle")
+                    expect(handle).to_have_text(str(len(FLIGHTS)))
+                    expect(page.locator("#pane")).to_be_hidden()
+                    speaker, box = page.locator("#sound").bounding_box(), handle.bounding_box()
+                    self.assertGreaterEqual(box["y"], speaker["y"] + speaker["height"])    # under the speaker
+                    self.assertGreaterEqual(min(box["width"], box["height"]), 40)
+                    handle.tap()
+                    pane = page.locator("#pane")
+                    expect(pane).to_be_visible()
+                    box = pane.bounding_box()
+                    for got, wanted in zip((box["x"], box["y"], box["width"], box["height"]), (0, 0, width, height)):
+                        self.assertAlmostEqual(got, wanted, delta=0.5)
+                    for flight in FLIGHTS:
+                        expect(page.locator("#pane-body tbody")).to_contain_text(flight.callsign)
+                    for name in ("The whole window for the decoders", "Fold the decoders under the speaker"):
+                        expect(page.get_by_role("button", name=name)).to_have_count(0)
+                    # The settings rise from the bottom edge, the focus on their close button.
+                    page.get_by_role("button", name="ADS-B's settings").tap()
+                    sheet = page.locator("#pane-settings")
+                    expect(sheet).to_be_visible()
+                    expect(sheet.get_by_role("button", name="Close the settings")).to_be_focused()
+                    box = sheet.bounding_box()
+                    self.assertAlmostEqual(box["x"], 0, delta=0.5)
+                    self.assertAlmostEqual(box["width"], width, delta=0.5)
+                    self.assertAlmostEqual(box["y"] + box["height"], height, delta=0.5)
+                    page.locator("#pane-scrim").tap(position={"x": width / 2, "y": 20})
+                    expect(sheet).to_be_hidden()
+                    expect(page.locator("#pane-head")).to_contain_text("Running, reserved")
+                    page.get_by_role("button", name="Back to the spectrum").tap()
+                    expect(pane).to_be_hidden()
+                    expect(handle).to_be_visible()
+                    # The lock's card rises from the bottom edge too; a press on its scrim tunes nothing.
+                    vfo = page.locator("#freq").get_attribute("aria-valuenow")
+                    page.locator("#plugin-chips .lock").tap()
+                    card = page.locator("#plugin-card")
+                    expect(card).to_contain_text("ADS-B holds receiver 1 at 1090.000 MHz")
+                    box = card.bounding_box()
+                    self.assertAlmostEqual(box["x"], 0, delta=0.5)
+                    self.assertAlmostEqual(box["width"], width, delta=0.5)
+                    self.assertAlmostEqual(box["y"] + box["height"], height, delta=0.5)
+                    page.locator("#plugin-scrim").tap(position={"x": width / 4, "y": height / 3})
+                    expect(card).to_be_hidden()
+                    expect(page.locator("#freq")).to_have_attribute("aria-valuenow", vfo)
+                    page.locator("#plugin-chips .lock").tap()
+                    card.get_by_role("button", name="Show ADS-B").tap()
+                    expect(pane).to_be_visible()
+                    # + opens Decode, which the results would hide: the spectrum comes back under the menu.
+                    page.get_by_role("button", name="Start a decoder").tap()
+                    expect(page.locator("#menu-title")).to_have_text("Decode")
+                    expect(page.locator("#menu")).to_be_visible()
+                    expect(pane).to_be_hidden()
+                    line = page.locator('#decode-list li[data-plugin="adsb"]')
+                    expect(line).to_contain_text("Running")
+                    line.get_by_role("button", name="Stop ADS-B").tap()       # for the next viewport
+                    expect(line).to_contain_text("Off")
+                    expect(handle).to_be_hidden()
+
     @staticmethod
     def readout_at(page: Page, fraction: float) -> tuple[float, str]:
         """The readout under the pointer, moved over the spectrum at ``fraction``

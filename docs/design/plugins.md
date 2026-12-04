@@ -774,8 +774,8 @@ Pull request 7a, the computer's half of 7 ([Interface](#interface)):
   waits or stopped after an error, the count of its results, + for
   Decode, the divider that drags and takes the arrow keys, the whole
   window and the fold into the handle under the speaker. Below 720 px the
-  pane takes the whole window, its arrow giving it back to the spectrum,
-  until 7b. The tab's head: the state, the receiver and, while held,
+  pane took the whole window, its arrow giving it back to the spectrum,
+  until 7b ([Where the iPhone's pane stands](#where-the-iphones-pane-stands-2026-12-04)). The tab's head: the state, the receiver and, while held,
   its centre and rate, Stop and the settings' icon, whose panel lies over
   the results; a field being typed in keeps its text while another
   interface changes a setting. The views: the table, sortable, with how
@@ -798,6 +798,36 @@ Pull request 7a, the computer's half of 7 ([Interface](#interface)):
   said it ran.
 - Left for 7b and later: the iPhone's layout, the suggestion's button,
   the map (8) and a plugin's window (9).
+
+### Where the iPhone's pane stands (2026-12-04)
+
+Pull request 7b, the iPhone's half of 7 ([The pane](#the-pane)):
+
+- One view at a time, the results or the spectrum, on a phone and in any
+  window narrower than 720 px, a phone on its side included (a touch
+  screen less than 500 px high): `pane.js`'s `ONE_VIEW`, which sets the
+  page's `one-view` class that the style sheet follows.
+- There the results come only when this interface asks for them: a
+  start from Decode, Show, a plugin's chip, the lock's card's Show or
+  the handle, which opens them over the whole screen. A plugin started
+  elsewhere, by `--decode` or another interface, or already running when
+  the page loads, leaves the spectrum, and the handle under the speaker,
+  a finger's size on a touch screen, counts its results: the design said
+  so of the suggestion's start, and a start that another device made
+  would otherwise take this one's screen.
+- "‹ Spectrum" opens the tab bar and goes back to the spectrum, in place
+  of the whole window's button and the fold's arrow.
+- The plugin's settings and the lock's card rise from the bottom edge,
+  the width of the screen, over a scrim that a press closes them on and
+  that keeps the press from the spectrum, as the Mode and filter panel
+  does; the settings put the focus on their close button on a touch
+  screen, where a field would bring the keyboard up over them.
+- A menu that opens while the pane takes the whole window, from + or a
+  key, would lie under it, unseen: the pane gives way, folded on one
+  view and sharing the window again on a computer, which fixes 7a's +
+  in the whole window.
+- Map | Aircraft waits for the map (8): until then a tab shows its
+  results as on the computer, ADS-B's table scrolling sideways.
 
 ## Pull requests
 
@@ -833,7 +863,9 @@ Pull request 7a, the computer's half of 7 ([Interface](#interface)):
    the computer's, remote browsers included, done the same day
    ([Where the pane stands](#where-the-pane-stands-2026-12-04)); 7b,
    the iPhone's: the results full screen from the handle, "‹ Spectrum",
-   and the settings and the lock's card as sheets at the bottom.
+   and the settings and the lock's card as sheets at the bottom, done
+   the same day
+   ([Where the iPhone's pane stands](#where-the-iphones-pane-stands-2026-12-04)).
 8. The offline map, with the antenna's position and its controls on
    touch screens.
 9. A plugin in its own window, on the computer.

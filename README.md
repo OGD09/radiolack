@@ -1647,13 +1647,17 @@ results; + opens Decode. The divider between the spectrum and the pane
 drags to share the width, or takes the arrow keys. In the pane's head,
 the next button gives the whole window to the pane, or shares it again,
 and the arrow folds the pane under the speaker into a handle that counts
-the results and opens it again. In a window narrower than 720 px, a
-phone's for instance, the pane takes the whole window, and its arrow
-gives the window back to the spectrum. A plugin's tab shows its state, its
-receiver and, while it holds it, the centre frequency and the sample
-rate, Stop, and the icon that opens its settings over the results; a
-change there applies at once and shows on every interface, and the
-settings stay saved with the receiver. Its results show as a table, one
+the results and opens it again. On a phone, and in a window narrower
+than 720 px, the results and the spectrum show one at a time: a plugin
+that starts elsewhere leaves the spectrum, and the handle under the
+speaker counts its results; the handle, a start from Decode, Show or a
+plugin's chip open them over the whole screen, and "‹ Spectrum", at the
+start of the tabs, goes back; + gives the screen back to Decode. A
+plugin's tab shows its state, its receiver and, while it holds it, the
+centre frequency and the sample rate, Stop, and the icon that opens its
+settings over the results, rising from the bottom edge on a phone, where
+a press above them closes them; a change there applies at once and shows
+on every interface, and the settings stay saved with the receiver. Its results show as a table, one
 row per entity, such as an aircraft, sorted by a press on a column's
 heading, with how long ago each was heard, or as a journal of messages,
 the latest first.
@@ -1662,7 +1666,8 @@ the latest first.
 that runs on the receiver shown, a green dot before its name; a press
 shows its tab. The plugin that holds the receiver has an amber lock in
 place of the dot: a press opens a card that says what it holds, with Show
-and Release, and the chip pulses when a gesture is refused because of it.
+and Release, rising from the bottom edge on a phone, and the chip pulses
+when a gesture is refused because of it.
 
 **ADS-B** shows the aircraft that a receiver at 1090 MHz hears: their
 address, call sign, barometric altitude, speed over the ground or
