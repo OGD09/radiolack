@@ -308,11 +308,14 @@ class Losses:
     count gives. The blocks that took longer join a line only beside a
     loss: alone, the buffer absorbed them, and they are forgotten once
     ``interval_s`` has passed. An rtl_tcp source counts only the samples
-    dropped; a SoapySDR source counts them all (soapy.py)."""
+    dropped; a SoapySDR source counts them all (soapy.py). A plugin's
+    queue counts the blocks it dropped, ``behind`` naming the plugin as
+    what fell behind (plugins/core.py)."""
 
     def __init__(self, name: str, interval_s: float = REPORT_S, clock: Callable[[], float] = time.monotonic,
-                 logger: logging.Logger | None = None) -> None:
+                 logger: logging.Logger | None = None, behind: str = "the engine") -> None:
         self.name = name
+        self._behind = behind       # what fell behind when samples are dropped
         self._interval_s = interval_s
         self._clock = clock
         self._log = log if logger is None else logger
@@ -354,7 +357,7 @@ class Losses:
                 parts.append(f"{self.overflows} overflows reported by the device")
             if self.dropped:
                 length = f" ({self.dropped_s:.1f} s)" if self.dropped_s else ""
-                parts.append(f"{self.dropped} samples dropped{length}, the engine behind")
+                parts.append(f"{self.dropped} samples dropped{length}, {self._behind} behind")
             if self.late_blocks:
                 parts.append(f"{self.late_blocks} blocks took the engine longer than their period")
             if self.unrecorded:

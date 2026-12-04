@@ -79,6 +79,8 @@ from .bandplan import DEFAULT_PLAN, checked_plan, load_plan
 from .bookmarks import Bookmarks
 from .keptscans import KeptScans
 from .observations import Observations
+from .plugins import PLUGINS
+from .plugins.core import Plugin, load_plugins
 from .preferences import check_preferences, saved_preferences
 from .radio import FRAME_RATE, Radio
 from .radioproxy import RadioProcess
@@ -107,7 +109,7 @@ RECORDING_CLOSE_S = 10.0        # a stopping engine waits this long for each rec
 MAX_RADIOS = 4          # radios at once, each reading a receiver of its own
 AnyRadio = Radio | RadioProcess     # the first radio, in Radiolack's process, or another in its own
 # A radio's own states, which a client receives again when it shows another radio.
-RADIO_STATES = ("source", "demod", "scanner", "peaks", "recording", "devices", "calibration")
+RADIO_STATES = ("source", "demod", "scanner", "peaks", "recording", "devices", "calibration", "plugins")
 LOCAL_STATES = ("storage", "update", "remote")    # states only this computer's interfaces receive
 LOCAL_DEVICE_FIELDS = ("search", "args")    # SoapySDR device requests only this computer's interfaces may make
 LOCAL_RECORDING_SETTINGS = ("folder",)      # recording settings only this computer's interfaces may change
@@ -438,10 +440,15 @@ class Engine:
                  remote: RemoteAccess | None = None, recordings: Path | None = None,
                  frame_rate: float = FRAME_RATE, analyzer: SpectrumAnalyzer | None = None,
                  queue_size: int = CLIENT_QUEUE, save_delay_s: float = SAVE_DELAY_S,
-                 observations_save_s: float = OBSERVATIONS_SAVE_S, radio_processes: bool = False) -> None:
+                 observations_save_s: float = OBSERVATIONS_SAVE_S, radio_processes: bool = False,
+                 plugins: Sequence[str] = PLUGINS) -> None:
         if frame_rate <= 0:
             raise ValueError(f"the frame rate must be positive, not {frame_rate}")
         self.sources = sources
+        # The plugins that every radio offers, by id, and the modules that
+        # declare them, which the radios' processes load too.
+        self.plugins: dict[str, Plugin] = load_plugins(plugins)
+        self.plugin_names = tuple(plugins)
         # The radios after the first each in a process of their own, which
         # opens sources as ``sources`` would (Sources.recipe).
         self._radio_processes = radio_processes and hasattr(sources, "recipe")
@@ -483,6 +490,7 @@ class Engine:
             self.rtl_listing = getattr(sources, "rtl_devices", None)
         self._states["scans"] = lambda _: self.scans_state()
         self._states["calibration"] = lambda subscription: subscription.radio.calibration_state()
+        self._states["plugins"] = lambda subscription: subscription.radio.plugins_state()
         self._states["storage"] = lambda _: self.storage_state()
         self._states["update"] = lambda _: self.update_state()
         self._remote = remote
@@ -545,13 +553,14 @@ class Engine:
             raise ValueError(f"{MAX_RADIOS} radios at most")
         self.radios: list[AnyRadio] = []
         radio = self._new_radio(source, saved_choice=saved_choice, saved_scanner=settings.get("scanner"),
-                                analyzer=analyzer)
+                                saved_plugins=settings.get("plugins"), analyzer=analyzer)
         saved_radios = settings.get("radios")
         if source is None and not more_sources and sources is not None and isinstance(saved_radios, list):
             self._reopen_radios(sources, saved_radios)
         for more in more_sources:
             self.check_free(more)
-            self._new_radio(more, saved_scanner=_saved_scanner(saved_radios, more.reopen))
+            saved = _saved_radio(saved_radios, more.reopen)
+            self._new_radio(more, saved_scanner=saved.get("scanner"), saved_plugins=saved.get("plugins"))
         self._radios_sent = [radio.summary() for radio in self.radios]
         self._preferences = saved_preferences(settings.get("interface")) or {}     # this computer's
         # Updates: whether to check at start, what the latest check found, and the check running.
@@ -1175,16 +1184,17 @@ class Engine:
         self.settings_changed()
 
     def _new_radio(self, source: Source | None, *, saved_choice: object = None, saved_scanner: object = None,
-                   analyzer: SpectrumAnalyzer | None = None) -> AnyRadio:
+                   saved_plugins: object = None, analyzer: SpectrumAnalyzer | None = None) -> AnyRadio:
         """A new radio reading ``source``, which runs at once if the engine
         does."""
         radio: AnyRadio
         if self._radio_processes and self.radios and source is not None:
             radio = RadioProcess(self, source, radio_id=self._next_radio, saved_scanner=saved_scanner,
-                                 frame_rate=self._frame_rate)
+                                 saved_plugins=saved_plugins, frame_rate=self._frame_rate)
         else:
             radio = Radio(self, source, radio_id=self._next_radio, saved_choice=saved_choice,
-                          saved_scanner=saved_scanner, frame_rate=self._frame_rate, analyzer=analyzer)
+                          saved_scanner=saved_scanner, saved_plugins=saved_plugins, frame_rate=self._frame_rate,
+                          analyzer=analyzer)
         self._next_radio += 1
         self.radios.append(radio)
         if self._tasks or (self.radios and self.radios[0] in self._tasks):
@@ -1207,7 +1217,7 @@ class Engine:
             except ValueError as error:
                 log.warning("a saved radio is not used: %s", error)
                 continue
-            self._new_radio(source, saved_scanner=entry.get("scanner"))
+            self._new_radio(source, saved_scanner=entry.get("scanner"), saved_plugins=entry.get("plugins"))
 
     def _radio(self, radio_id: object) -> AnyRadio:
         if isinstance(radio_id, bool) or not isinstance(radio_id, int):
@@ -1343,9 +1353,11 @@ class Engine:
         settings["receivers"] = {**self.receivers, **{each.settings_key: each.receiver_settings()
                                                       for each in self.radios}}
         settings["scanner"] = radio.scanner_settings()
+        settings["plugins"] = radio.plugin_settings()
         if self.sources is not None and len(self.radios) > 1:
             # The radios after the first, which an older Radiolack leaves out.
-            settings["radios"] = [{"source": other.source.reopen, "scanner": other.scanner_settings()}
+            settings["radios"] = [{"source": other.source.reopen, "scanner": other.scanner_settings(),
+                                   "plugins": other.plugin_settings()}
                                   for other in self.radios[1:]]
         settings["band_plan"] = self._band_plan
         settings["device_names"] = dict(self.device_names)
@@ -1413,13 +1425,13 @@ def _given_differ(state: Mapping[str, Any], saved: object, given: frozenset[str]
     return any(name in state["settable"] and saved_values.get(name) != state[name] for name in given)
 
 
-def _saved_scanner(saved_radios: object, reopen: Mapping[str, Any]) -> object:
-    """The scanner settings saved for the radio that read the receiver
-    that ``reopen`` opens, if any."""
+def _saved_radio(saved_radios: object, reopen: Mapping[str, Any]) -> dict[str, Any]:
+    """What was saved of the radio that read the receiver that ``reopen``
+    opens, its scanner and plugins' settings: empty if nothing."""
     for entry in saved_radios if isinstance(saved_radios, list) else ():
         if isinstance(entry, dict) and entry.get("source") == reopen:
-            return entry.get("scanner")
-    return None
+            return entry
+    return {}
 
 
 def _saved_recordings_folder(saved: object) -> Path | None:

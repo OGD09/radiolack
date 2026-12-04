@@ -76,7 +76,7 @@ _CLIENT_MESSAGE_LIMIT = 64 * 1024
 _MAX_CHANGE_ID = 2 ** 53 - 1         # the largest whole number JavaScript counts exactly
 _COMMANDS = ("source", "demod", "audio", "fine", "bookmark", "band_plan", "scanner", "observations", "scans",
              "preferences", "recording", "recordings", "update", "remote", "report", "carrier", "calibration",
-             "devices", "rtl_devices", "radio")
+             "devices", "rtl_devices", "radio", "plugin")
 _LOCAL_COMMANDS = ("update", "remote", "report")     # refused to remote devices
 # The fields of other commands refused to remote devices.
 _LOCAL_FIELDS = {"source": LOCAL_SETTINGS, "recording": LOCAL_RECORDING_SETTINGS, "devices": LOCAL_DEVICE_FIELDS}
@@ -253,7 +253,8 @@ async def _serve_stream(ws: web.WebSocketResponse, engine: Engine, remote: Remot
                             "recording": list(RECORDING_KINDS), "measures": list(MEASURES),
                             "spectra": list(SPECTRA), "band_plans": plan_choices(),
                             "listings": ["rtl_sdr"] if engine.lists_rtl_devices else [],
-                            "radios": engine.radios_state()["radios"]})
+                            "radios": engine.radios_state()["radios"],
+                            "plugins": [plugin.describe() for plugin in engine.plugins.values()]})
     except ConnectionResetError:
         return
     subscription = engine.subscribe(device=device)
@@ -360,6 +361,8 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
             radio.configure_devices(changes)
         elif kind == "rtl_devices":
             radio.configure_rtl_devices(changes, subscription)
+        elif kind == "plugin":
+            radio.configure_plugin(changes, subscription)
         else:
             on = changes.pop("on", None)
             what = "audio" if kind == "audio" else "the fine spectrum"

@@ -1,0 +1,335 @@
+"""The plugins' core (radiolack.plugins.core): the declarations, their
+settings, the results, and a plugin running in its thread with its queue,
+on synthetic blocks."""
+
+from __future__ import annotations
+
+import threading
+import time
+import unittest
+
+import numpy as np
+
+from radiolack.plugins.core import (ChannelInput, Output, Plugin, PluginRun, Results, Setting, channel_waits,
+                                    load_plugins)
+from tests import probe_plugins
+
+RATE_HZ = 245_760.0
+CENTRE_HZ = 145_000_000.0
+
+
+def eventually(condition, timeout_s: float = 5.0) -> None:
+    """Wait until ``condition()`` holds; fail after ``timeout_s``."""
+    deadline = time.monotonic() + timeout_s
+    while not condition():
+        if time.monotonic() > deadline:
+            raise AssertionError("the condition never held")
+        time.sleep(0.005)
+
+
+def tone(count: int, offset_hz: float, rate_hz: float = RATE_HZ) -> np.ndarray:
+    return (0.1 * np.exp(2j * np.pi * offset_hz * np.arange(count) / rate_hz)).astype(np.complex64)
+
+
+class Changes:
+    """Counts the state changes a run reports, from its thread."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self._lock = threading.Lock()
+
+    def __call__(self) -> None:
+        with self._lock:
+            self.count += 1
+
+
+class SettingTest(unittest.TestCase):
+    def test_checks_each_kind(self) -> None:
+        box = Setting("on", "On", "bool", False)
+        self.assertIs(box.checked(True), True)
+        with self.assertRaisesRegex(ValueError, "On must be true or false"):
+            box.checked(1)
+        choice = Setting("mode", "Mode", "choice", "a", options=(("a", "A"), ("b", "B")))
+        self.assertEqual(choice.checked("b"), "b")
+        with self.assertRaisesRegex(ValueError, "Mode must be one of: a, b"):
+            choice.checked("c")
+        number = Setting("gain", "Gain", "number", 2, low=0, high=10, step=2, integer=True)
+        self.assertEqual(number.checked(5.2), 6)
+        self.assertIsInstance(number.checked(5.2), int)
+        self.assertEqual(number.checked(10), 10)
+        for wrong in (11, -1, True, "3", float("nan"), None):
+            with self.assertRaises(ValueError):
+                number.checked(wrong)
+
+    def test_refuses_a_wrong_declaration(self) -> None:
+        with self.assertRaisesRegex(ValueError, "unknown kind"):
+            Setting("x", "X", "text", "")
+        with self.assertRaisesRegex(ValueError, "finite limits"):
+            Setting("x", "X", "number", 0)
+        with self.assertRaisesRegex(ValueError, "needs options"):
+            Setting("x", "X", "choice", "a")
+        with self.assertRaisesRegex(ValueError, "its default"):
+            Setting("x", "X", "number", 20, low=0, high=10)
+
+    def test_describes_itself(self) -> None:
+        number = Setting("gain", "Gain", "number", 2.0, low=0, high=10, step=0.5)
+        self.assertEqual(number.describe(), {"key": "gain", "name": "Gain", "type": "number", "default": 2.0,
+                                             "options": [], "range": [0, 10, 0.5], "integer": False})
+        choice = Setting("mode", "Mode", "choice", "a", options=(("a", "A"),))
+        self.assertEqual(choice.describe()["options"], [{"value": "a", "name": "A"}])
+        self.assertIsNone(choice.describe()["range"])
+
+
+class PluginTest(unittest.TestCase):
+    def test_refuses_a_wrong_declaration(self) -> None:
+        def make(rate_hz, settings):
+            return None
+
+        good = {"id": "x", "name": "X", "family": "open", "input": "receiver", "rates": (1.0, 2.0), "make": make}
+        Plugin(**good)
+        for wrong, message in (({"id": "1x"}, "id"), ({"id": "a-b"}, "id"), ({"family": "secret"}, "family"),
+                               ({"input": "recording"}, "input"), ({"rates": (2.0, 1.0)}, "rates"),
+                               ({"rates": (0.0, 1.0)}, "rates"), ({"views": ("map",)}, "view"),
+                               ({"input": "channel"}, "channel"), ({"messages": 0}, "limits"),
+                               ({"settings": (Setting("a", "A", "bool", False),) * 2}, "share a key")):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
+                Plugin(**{**good, **wrong})
+
+    def test_changes_and_restores_its_settings(self) -> None:
+        plugin = probe_plugins.PLUGIN
+        self.assertEqual(plugin.defaults(), {"every": 1, "label": "one", "fail": False})
+        self.assertEqual(plugin.changed(plugin.defaults(), {"every": 3.4}),
+                         {"every": 3, "label": "one", "fail": False})
+        with self.assertRaisesRegex(ValueError, "unknown setting of Probe: colour"):
+            plugin.changed(plugin.defaults(), {"colour": "red"})
+        with self.assertRaisesRegex(ValueError, "must be an object"):
+            plugin.changed(plugin.defaults(), ["every"])
+        with self.assertLogs("radiolack.plugins.core", "WARNING"):
+            restored = plugin.restored({"every": 500, "label": "two", "other": 1})
+        self.assertEqual(restored, {"every": 1, "label": "two", "fail": False})
+        self.assertEqual(plugin.restored("not saved"), plugin.defaults())
+
+    def test_describes_itself_for_the_hello(self) -> None:
+        described = probe_plugins.AUDIO.describe()
+        self.assertEqual(described, {"id": "probe_audio", "name": "Audio probe", "family": "private",
+                                     "input": "audio", "views": ["table"], "settings": []})
+
+
+class LoadTest(unittest.TestCase):
+    def test_loads_a_module_and_its_other_names(self) -> None:
+        plugins = load_plugins(probe_plugins.NAMES)
+        self.assertEqual(list(plugins), ["probe", "probe_channel", "probe_audio", "probe_held"])
+        self.assertIs(plugins["probe_channel"], probe_plugins.CHANNEL)
+
+    def test_refuses_what_gives_no_plugin(self) -> None:
+        for names, message in ((["tests.no_such_module"], "no plugin"), (["tests.probe_plugins:NOTHING"], "no plugin"),
+                               (["tests.probe_plugins:RELEASE"], "not a plugin"),
+                               (["tests.probe_plugins", "tests.probe_plugins"], "two plugins")):
+            with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
+                load_plugins(names)
+
+    def test_the_package_ships_none_yet(self) -> None:
+        from radiolack.plugins import PLUGINS
+        self.assertEqual(load_plugins(PLUGINS), {})
+
+
+class ResultsTest(unittest.TestCase):
+    def test_keeps_entities_by_key_with_their_latest_fields(self) -> None:
+        results = Results(entity_s=60.0, messages=3)
+        results.add(Output(entities={"a": {"x": 1, "y": 2}}), 100.0)
+        results.add(Output(entities={"a": {"y": 3}, "b": {"x": 4}}), 101.0)
+        entities, messages, latest = results.since(0)
+        self.assertEqual(entities, [{"key": "a", "first_s": 100.0, "last_s": 101.0, "news": 2,
+                                     "fields": {"x": 1, "y": 3}},
+                                    {"key": "b", "first_s": 101.0, "last_s": 101.0, "news": 1, "fields": {"x": 4}}])
+        self.assertEqual((messages, latest), ([], 0))
+        version = results.version
+        results.expire(160.0)       # "a" is 59 s old
+        self.assertEqual(results.version, version)
+        results.expire(161.0)
+        self.assertEqual([entity["key"] for entity in results.since(0)[0]], [])
+        self.assertGreater(results.version, version)
+
+    def test_keeps_the_latest_messages(self) -> None:
+        results = Results(entity_s=60.0, messages=3)
+        for number in range(5):
+            results.add(Output(messages=[{"n": number}]), 100.0 + number)
+        _, messages, latest = results.since(0)
+        self.assertEqual([message["fields"]["n"] for message in messages], [2, 3, 4])
+        self.assertEqual([message["sequence"] for message in messages], [3, 4, 5])
+        self.assertEqual(latest, 5)
+        self.assertEqual([message["fields"]["n"] for message in results.since(4)[1]], [4])
+
+    def test_an_empty_output_changes_nothing(self) -> None:
+        results = Results()
+        results.add(Output(), 1.0)
+        self.assertEqual(results.version, 0)
+
+    def test_returns_copies(self) -> None:
+        results = Results()
+        results.add(Output(entities={"a": {"x": 1}}), 1.0)
+        results.since(0)[0][0]["fields"]["x"] = 2
+        self.assertEqual(results.since(0)[0][0]["fields"], {"x": 1})
+
+
+class ChannelTest(unittest.TestCase):
+    def test_waits_outside_the_span_or_below_its_rate(self) -> None:
+        channel = ChannelInput(145_100_000.0, 10_000.0, 25_000.0)
+        self.assertIsNone(channel_waits(channel, CENTRE_HZ, RATE_HZ))
+        self.assertIn("outside the span", channel_waits(channel, CENTRE_HZ - 100_000.0, RATE_HZ))
+        self.assertIn("needs 25 kHz", channel_waits(channel, 145_100_000.0, 20_000.0))
+
+    def test_needs_a_rate_above_its_width(self) -> None:
+        with self.assertRaises(ValueError):
+            ChannelInput(1e6, 25_000.0, 25_000.0)
+
+
+class RunTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.runs: list[PluginRun] = []
+        probe_plugins.RELEASE.clear()
+        probe_plugins.MADE.clear()
+
+    def tearDown(self) -> None:
+        probe_plugins.RELEASE.set()
+        for run in self.runs:
+            run.stop()
+            self.assertTrue(run.join(5.0))
+
+    def start(self, plugin: Plugin, settings=None, **options) -> tuple[PluginRun, Changes]:
+        changes = Changes()
+        run = PluginRun(plugin, settings if settings is not None else plugin.defaults(), changes, **options)
+        self.runs.append(run)
+        return run, changes
+
+    def entity(self, run: PluginRun, key: str) -> dict:
+        eventually(lambda: any(entity["key"] == key for entity in run.results.since(0)[0]))
+        return next(entity for entity in run.results.since(0)[0] if entity["key"] == key)
+
+    def test_decodes_the_receiver_s_blocks(self) -> None:
+        run, _ = self.start(probe_plugins.PLUGIN, {"every": 2, "label": "two", "fail": False})
+        for _ in range(4):
+            run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1000.0)
+        eventually(lambda: run.results.since(0)[0] and run.results.since(0)[0][0]["fields"]["blocks"] == 4)
+        fields = self.entity(run, "receiver")["fields"]
+        self.assertEqual(fields["samples"], 4 * 8192)
+        self.assertEqual((fields["rate_hz"], fields["frequency_hz"], fields["label"]), (RATE_HZ, CENTRE_HZ, "two"))
+        self.assertAlmostEqual(fields["power"], 0.01, places=4)
+        self.assertEqual([message["fields"] for message in run.results.since(0)[1]], [{"block": 2}, {"block": 4}])
+        self.assertEqual(self.entity(run, "receiver")["last_s"], 1000.0)
+        self.assertEqual((run.state, run.why, run.lost_s), ("running", None, 0.0))
+
+    def test_waits_for_a_rate_it_takes(self) -> None:
+        run, changes = self.start(probe_plugins.AUDIO)
+        run.feed(np.zeros(100, np.int16), 4_000.0, CENTRE_HZ, 1.0)
+        eventually(lambda: run.state == "waiting")
+        self.assertEqual(run.why, "it takes 8 kS/s to 48 kS/s: its input comes at 4 kS/s")
+        run.feed(np.full(120, 16384, np.int16), 12_000.0, CENTRE_HZ, 2.0)
+        eventually(lambda: run.state == "running")
+        self.assertIsNone(run.why)
+        self.assertEqual(changes.count, 2)
+        fields = self.entity(run, "audio")["fields"]
+        self.assertEqual(fields, {"rate_hz": 12_000.0, "dtype": "float32", "peak": 0.5})
+
+    def test_takes_a_channel_of_the_span(self) -> None:
+        run, _ = self.start(probe_plugins.CHANNEL, {"frequency_hz": 145_050_000.0, "width_hz": 10_000.0})
+        # A tone 52 kHz above the centre: 2 kHz above the channel's frequency.
+        for _ in range(12):
+            run.feed(tone(8192, 52_000.0), RATE_HZ, CENTRE_HZ, 1.0)
+        fields = self.entity(run, "channel")["fields"]
+        self.assertAlmostEqual(fields["strongest_hz"], 145_052_000.0, delta=20.0)
+        self.assertAlmostEqual(fields["rate_hz"], 25_000.0, delta=100.0)
+
+    def test_a_channel_follows_the_correction_s_scale(self) -> None:
+        run, _ = self.start(probe_plugins.CHANNEL, {"frequency_hz": 145_050_000.0, "width_hz": 10_000.0})
+        # Samples 1.01 times faster than labelled show the channel nearer the centre.
+        for _ in range(12):
+            run.feed(tone(8192, 52_000.0 / 1.01), RATE_HZ, CENTRE_HZ, 1.0, rate_scale=1.01)
+        fields = self.entity(run, "channel")["fields"]
+        self.assertAlmostEqual(fields["strongest_hz"], 145_050_000.0 + 2_000.0 / 1.01, delta=20.0)
+
+    def test_a_channel_outside_the_span_waits(self) -> None:
+        run, _ = self.start(probe_plugins.CHANNEL, {"frequency_hz": 146_000_000.0, "width_hz": 10_000.0})
+        run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: run.state == "waiting")
+        self.assertEqual(run.why, "its channel, 146.000000 MHz, lies outside the span")
+        run.feed(tone(8192, 0.0), RATE_HZ, 146_000_000.0, 1.0)
+        eventually(lambda: run.state == "running")
+
+    def test_an_exception_stops_it_alone(self) -> None:
+        run, changes = self.start(probe_plugins.PLUGIN, {"every": 1, "label": "one", "fail": True})
+        with self.assertLogs("radiolack.plugins.core", "ERROR") as logged:
+            run.feed(tone(1000, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+            eventually(lambda: run.state == "stopped")
+        self.assertEqual(run.why, "RuntimeError: the probe was asked to fail")
+        self.assertFalse(run.active)
+        self.assertIn("plugin probe stopped", logged.output[0])
+        self.assertTrue(run.join(5.0))
+        self.assertEqual(changes.count, 1)
+        run.feed(tone(1000, 0.0), RATE_HZ, CENTRE_HZ, 1.0)      # ignored: nothing decodes it
+
+    def test_results_that_are_not_json_stop_it_alone(self) -> None:
+        class NumPyNumber:
+            def __init__(self, rate_hz, settings) -> None:
+                pass
+
+            def process(self, block):
+                return Output(entities={"a": {"level": np.float32(0.5)}})
+
+        class NotFinite(NumPyNumber):
+            def process(self, block):
+                return Output(messages=[{"level": float("nan")}])
+
+        for decoder, why in ((NumPyNumber, "^TypeError: Object of type float32 is not JSON serializable$"),
+                             (NotFinite, "^ValueError: Out of range float values are not JSON compliant")):
+            with self.subTest(decoder=decoder.__name__):
+                run, _ = self.start(Plugin(id="wrong", name="Wrong", family="open", input="receiver",
+                                           rates=(1.0, 1e9), make=decoder))
+                with self.assertLogs("radiolack.plugins.core", "ERROR"):
+                    run.feed(np.zeros(10, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+                    eventually(lambda: run.state == "stopped")
+                self.assertRegex(run.why, why)
+                self.assertEqual(run.results.version, 0)
+
+    def test_drops_the_oldest_beyond_a_second(self) -> None:
+        clock = [0.0]
+        run, _ = self.start(probe_plugins.HELD, clock=lambda: clock[0])
+        block = np.zeros(int(RATE_HZ / 10), np.complex64)       # 0.1 s
+        run.feed(block, RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: len(probe_plugins.MADE) == 1)        # the first block is taken, and held
+        with self.assertLogs("radiolack.plugins.core", "WARNING") as logged:
+            for _ in range(15):     # 1.5 s wait: 0.5 s of them go
+                run.feed(block, RATE_HZ, CENTRE_HZ, 1.0)
+        self.assertAlmostEqual(run.lost_s, 0.5, places=6)
+        # The first loss at once, the others within the minute that follows.
+        self.assertEqual(len(logged.output), 1)
+        self.assertIn("plugin probe_held: 24576 samples dropped (0.1 s), the plugin behind", logged.output[0])
+        probe_plugins.RELEASE.set()
+        eventually(lambda: len(run.results.since(0)[1]) == 11)     # the one held, then the second that waited
+
+    def test_takes_new_settings_with_a_new_decoder(self) -> None:
+        probe_plugins.RELEASE.set()
+        run, _ = self.start(probe_plugins.HELD)
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: len(run.results.since(0)[1]) == 1)
+        run.configure({"label": "two"})
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        run.feed(np.zeros(100, np.complex64), 2 * RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: len(run.results.since(0)[1]) == 3)
+        self.assertEqual(probe_plugins.MADE, [(RATE_HZ, {"label": "one"}), (RATE_HZ, {"label": "two"}),
+                                              (2 * RATE_HZ, {"label": "two"})])
+
+    def test_stops_with_blocks_waiting(self) -> None:
+        run, _ = self.start(probe_plugins.HELD)
+        for _ in range(3):
+            run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: len(probe_plugins.MADE) == 1)
+        run.stop()
+        probe_plugins.RELEASE.set()
+        self.assertTrue(run.join(5.0))
+        self.assertEqual(len(run.results.since(0)[1]), 1)       # the block it held, not those that waited
+        self.assertEqual(run.state, "running")      # stopped by the radio: the radio forgets it
+
+
+if __name__ == "__main__":
+    unittest.main()

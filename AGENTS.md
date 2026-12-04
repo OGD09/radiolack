@@ -105,8 +105,9 @@ the history under the tag `v0.1.0`.
   until a client stops it or a new audio rate (the audio), a new sample
   rate or another receiver (the I/Q), the disk or the WAV limit does,
   lists the recordings folder and deletes from it for the client that
-  asks; idle without
-  clients unless a scan or a recording runs; remote clients get neither
+  asks; runs each radio's plugins for any client, remote ones included,
+  and sends their results to the clients that follow them; idle without
+  clients unless a scan, a recording or a plugin runs; remote clients get neither
   the storage, update nor remote access states, nor the recordings
   folder, which they may not change, nor the SoapySDR device arguments,
   which they may not give, may not search for SoapySDR devices, and get
@@ -292,8 +293,18 @@ the history under the tag `v0.1.0`.
   `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` unless the user set it, as Skia's
   GPU painting crashed WebKitGTK 2.50's web process; Radiolack's pages on
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
-  browser), `plugins` (the plugins, docs/design/plugins.md, which the
-  engine does not use yet; so far `mode_s`, ADS-B's decoding core from the
+  browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
+  names the modules whose `PLUGIN` the engine offers, none yet; `core`
+  declares a plugin, its settings, input and rates, loads them and runs
+  one in a thread of its own, behind a queue of a second that drops the
+  oldest, its losses logged at most once a minute, an exception stopping
+  it alone, a channel's filter in its thread, and keeps its results,
+  entities by key that leave after its time without news and its latest
+  messages; `host` holds a radio's plugins: their state, the `plugin`
+  command, the settings saved with the radio, the radio reading while one
+  runs or waits, and the results sent at most once a second to the
+  clients that follow them, through a radio's process too; `mode_s`,
+  ADS-B's decoding core from the
   plugins' spike: Mode S frames found by their preamble in the samples'
   magnitude, against the median of the latest magnitudes, placed to a
   tenth of a sample, their bits read in two passes, the second with the
@@ -463,7 +474,12 @@ the history under the tag `v0.1.0`.
   busy sky of them, importing NumPy alone so that
   `tools/measure_plugins.py` loads it from its file; its parity is
   computed bit after bit, apart from the decoder's tables, which
-  `tests/test_mode_s.py` tests against it.
+  `tests/test_mode_s.py` tests against it. `tests/probe_plugins.py`
+  declares plugins made for the tests, never shipped, one per input and
+  one that a test holds back to fill its queue, which
+  `tests/test_plugins_core.py`, `tests/test_plugins_radio.py` and
+  `tests/test_radioproc.py` give an engine through its `plugins`
+  parameter.
 - `tools/`: development tools, run from a checkout and never installed:
   the Debian package and pip take `src/radiolack` alone.
   `measure_pll.py` (coverage-and-precision.md, pull requests 13 and 14a)

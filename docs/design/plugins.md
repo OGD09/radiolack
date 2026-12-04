@@ -621,6 +621,35 @@ period; the second asks 95% of the frames 15 dB over the noise at
 losing samples; ADS-B's first step keeps the correction; the decoder
 stays Python. So read, the spike passes its three rules.
 
+### Where the core stands (2026-12-04)
+
+- `plugins/core.py` declares a plugin (`Plugin`, its `Setting`s, the
+  channel it takes, `ChannelInput`), loads those that `PLUGINS` names,
+  each a module whose `PLUGIN` declares it, and runs one
+  (`PluginRun`): its thread, its queue of a second, its losses through
+  `rtltcp.Losses`, its decoder made again for a new rate or new settings,
+  a channel's `dsp.FftFilter` in the plugin's thread, its states, and its
+  results (`Results`): entities by key, gone after the plugin's time
+  without news, and its latest messages.
+- `plugins/host.py` holds a radio's plugins: the plugins state, the
+  `plugin` message and its refusals, the settings saved with the radio,
+  and the results sent to the interfaces that follow them, at once, then
+  at most once a second when they changed, every entity and the messages
+  since. The radio hands it each block as read and the VFO's audio, which
+  it computes while an audio plugin runs, and reads without any interface
+  while a plugin runs or waits. A radio in a process of its own loads the
+  same modules and runs its plugins there; their results cross to
+  Radiolack's process as its other replies do.
+- `PLUGINS` is empty: the hello lists none, and nothing changes for the
+  user until ADS-B. `tests/probe_plugins.py`, never shipped, declares a
+  plugin for each input and one that a test holds back to fill its
+  queue.
+- Left for later: the recording input (the satellite), `--decode`
+  (ADS-B), the views and Decode (pull request 7), which plugin holds a
+  reserved receiver (5), the band plan's `decoder` field and the
+  suggestion, the start by itself, and what lasts saved in the
+  recordings folder.
+
 ## Pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
@@ -632,7 +661,12 @@ stays Python. So read, the spike passes its three rules.
    2026-12-04.
 4. The plugins' core: a plugin and its radio, the thread and its queue,
    the inputs, `PLUGINS`, the protocol's states and commands, the
-   settings and `--decode`, with a plugin made for the tests.
+   settings and `--decode`, with a plugin made for the tests. Built on
+   2026-12-04 without three of them, on the owner's yes: the recording
+   input comes with the satellite, the first plugin that needs it;
+   `--decode` with ADS-B, the first plugin it can start; and the
+   results' views with the pane (7), while the results already cross the
+   protocol ([Where the core stands](#where-the-core-stands-2026-12-04)).
 5. Reserved receivers, and how the interface shows them.
 6. ADS-B: the spike's decoder completed, its results, the fake rtl_tcp's
    device.

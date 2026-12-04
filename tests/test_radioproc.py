@@ -29,6 +29,7 @@ from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
+from tests import probe_plugins
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
 
 WAIT_S = 20.0       # for a radio's process to start and answer, on a busy computer
@@ -132,12 +133,12 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.store = Store(self.root / "config")
         self.engine = self.started()
 
-    def started(self, given: bool = True) -> Engine:
+    def started(self, given: bool = True, plugins: tuple[str, ...] = ()) -> Engine:
         """An engine whose first radio reads a fake source, or without
-        ``given`` the source used last."""
+        ``given`` the source used last, offering ``plugins``."""
         engine = Engine(FakeSource() if given else None, sources=Sources(rtl_tcp_program=FAKE_RTL_TCP, usb_devices=self.root / "usb"),
                         store=self.store, recordings=self.root / "recordings", radio_processes=True,
-                        save_delay_s=0.05)
+                        save_delay_s=0.05, plugins=plugins)
         task = asyncio.ensure_future(engine.run())
 
         async def stop() -> None:
@@ -176,6 +177,30 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([(entry["id"], entry["kind"], entry["status"])
                           for entry in self.engine.radios_state()["radios"]],
                          [(1, "test", "streaming"), (2, "synthetic", "streaming")])
+
+    async def test_its_plugins_run_in_its_process_with_their_settings_saved_here(self):
+        self.engine.close()
+        self.engine = self.started(plugins=probe_plugins.NAMES)
+        radio, subscription = await self.shown({"kind": "synthetic"})
+
+        def probe(message: dict) -> dict:
+            return next(entry for entry in message["plugins"] if entry["id"] == "probe")
+        radio.configure_plugin({"id": "probe", "settings": {"every": 3}, "run": True}, subscription)
+        await message_where(subscription, state("plugins", lambda message: probe(message)["state"] == "running"))
+        radio.configure_plugin({"results": ["probe"]}, subscription)
+        results = await message_where(subscription, state("plugin_results", lambda message: bool(message["messages"])))
+        self.assertEqual(results["id"], "probe")
+        self.assertTrue(all(message["fields"]["block"] % 3 == 0 for message in results["messages"]))
+        [receiver] = results["entities"]
+        self.assertEqual(receiver["fields"]["rate_hz"], radio.state()["sample_rate_hz"])
+        # A refusal reaches the interface that asked.
+        radio.configure_plugin({"id": "nothing", "run": True}, subscription)
+        error = await message_where(subscription, state("error"))
+        self.assertEqual((error["command"], error["message"]), ("plugin", "unknown plugin: nothing"))
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        saved = self.store.load(SETTINGS_FILE)
+        self.assertEqual(saved["radios"][0]["plugins"]["probe"], {"every": 3, "label": "one", "fail": False})
 
     async def test_it_watches_the_bookmarks(self):
         radio, subscription = await self.shown({"kind": "synthetic"})

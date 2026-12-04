@@ -10,7 +10,9 @@ holds copies of what the radios share, which Radiolack's process sends
 whenever they change (the bookmarks, the band plan, the receivers' saved
 settings, the other radios' receivers, the search for SoapySDR devices,
 the recordings folder), and sends back what the radio changes there (the
-signals it found, its kept scan, its receiver's settings). ``ClientProxy``
+signals it found, its kept scan, its receiver's settings and its
+plugins'). The radio's process loads the plugins that Radiolack's offers,
+which run there. ``ClientProxy``
 stands in for each interface that shows the radio: what the radio sends an
 interface crosses once, whatever the number of interfaces, with the ids of
 those it goes to.
@@ -49,6 +51,7 @@ from .allocator import keep_freed_memory
 from .bandplan import load_plan
 from .bookmarks import Bookmark
 from .keptscans import KeptScans
+from .plugins.core import load_plugins
 from .scanners import Signal
 from .soapy import same_rtl_receiver
 from .soapysearch import Device, DeviceSearch
@@ -66,7 +69,8 @@ STUCK_EXIT = 3                      # its exit status when its receiver did not 
 # take the interface that asked, after their arguments.
 CALLS = {"configure": False, "configure_demod": True, "configure_scanner": False,
          "configure_recording": True, "measure_carrier": True, "calibrate": False,
-         "configure_devices": False, "configure_rtl_devices": True, "end_kept_scan": False}
+         "configure_devices": False, "configure_rtl_devices": True, "end_kept_scan": False,
+         "configure_plugin": True}
 # The states whose message differs for a remote client.
 REMOTE_VARIANTS = ("source", "recording", "devices")
 
@@ -339,6 +343,7 @@ class ChildEngine:
         self.observations = FollowedObservations(channel)
         self.bookmarks = TickedBookmarks([])
         self.plan = load_plan(str(start.get("band_plan")))
+        self.plugins = load_plugins([str(name) for name in start.get("plugins", ())])
         self.device_search: FollowedSearch | None = None
         self.default_recordings: Path | None = None
         self._recordings: Path | None = None
@@ -379,7 +384,8 @@ class ChildEngine:
         if self.radio is None:
             return
         self._channel.post({"op": "settings", "receiver": self.radio.receiver_settings(),
-                            "scanner": self.radio.scanner_settings(), "receivers": self.receivers.taken(),
+                            "scanner": self.radio.scanner_settings(), "plugins": self.radio.plugin_settings(),
+                            "receivers": self.receivers.taken(),
                             "reopen": self.reopen.taken()})
 
     def observations_changed(self, soon: bool = False) -> None:
@@ -484,6 +490,7 @@ def _states(radio: Any, engine: ChildEngine, outlet: Outlet) -> None:
         "peaks": lambda remote: radio.peaks_state(),
         "recording": lambda remote: radio.recording_state(remote),
         "calibration": lambda remote: radio.calibration_state(),
+        "plugins": lambda remote: radio.plugins_state(),
         "devices": lambda remote: (None if engine.device_search is None else radio.devices_state(remote)),
     }
 
@@ -506,7 +513,8 @@ async def _run(fd: int) -> int:
         sources = Sources.from_recipe(start["sources"])
         engine = ChildEngine(channel, outlet, start, sources)
         radio = Radio(engine, sources.open(start["source"]), radio_id=int(start["id"]),
-                      saved_scanner=start.get("scanner"), frame_rate=float(start["frame_rate"]))
+                      saved_scanner=start.get("scanner"), saved_plugins=start.get("plugin_settings"),
+                      frame_rate=float(start["frame_rate"]))
     except (ValueError, KeyError, TypeError) as error:
         channel.post({"op": "failed", "message": str(error)})
         await channel.drain()

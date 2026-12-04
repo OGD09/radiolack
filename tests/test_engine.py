@@ -39,7 +39,7 @@ FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - DC_BIN) * FAKE_RATE_HZ / 8192
 # What a new client gets first; a remote client, without the last two.
 STATES = ("source", "demod", "bookmarks", "band_plan", "scanner", "peaks", "preferences", "recording", "radios",
           "scans",
-          "calibration", "storage", "update")
+          "calibration", "plugins", "storage", "update")
 
 # The calibration state before any calibration ran.
 CALIBRATION_IDLE = {"type": "calibration", "running": False, "stations": [], "results": [], "proposal": None,
@@ -209,6 +209,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "centre_hz": 145_000_000, "scan": None, "recording": []}], "shown": 1, "max": 4, "names": {}})
         self.assertEqual(subscription.get_nowait(), {"type": "scans", "scans": []})
         self.assertEqual(subscription.get_nowait(), CALIBRATION_IDLE)     # no calibration ran
+        self.assertEqual(subscription.get_nowait(), {"type": "plugins", "plugins": []})     # none offered
         # Without a store, nothing is saved.
         self.assertEqual(subscription.get_nowait(),
                          {"type": "storage", "directory": None, "saving": False, "problem": ""})
