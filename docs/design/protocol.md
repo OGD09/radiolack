@@ -606,7 +606,7 @@ preferences apart from this computer's.
 
     ```json
     {"type": "devices", "search": "done", "detail": "",
-     "drivers": ["hackrf", "airspy", "airspyhf", "lime", "bladerf"],
+     "drivers": ["hackrf", "airspy", "airspyhf", "lime", "bladerf", "sdrplay"],
      "devices": [{"driver": "hackrf", "serial": "0001", "label": "HackRF One #0 0001", "in_use": true},
                  {"driver": "airspy", "serial": "0002", "label": "airspy 0002", "in_use": false}],
      "chosen": true, "args": "driver=hackrf,serial=0001"}

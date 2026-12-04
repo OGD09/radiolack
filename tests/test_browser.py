@@ -661,23 +661,23 @@ class BrowserTest(unittest.TestCase):
                     first.get_by_label("RFGR").fill(position)
                     expect(second.get_by_label("RFGR")).to_have_value(position)
                     expect(second.locator("#src-advanced-controls output").nth(1)).to_have_text(text)
-                notch = first.get_by_label("RF Notch Filter")
+                notch = first.get_by_label("RfNotch Enable")
                 expect(first.locator("#src-advanced-controls")).to_contain_text("RF Notch Filter Control")
                 notch.uncheck()
-                expect(second.get_by_label("RF Notch Filter")).not_to_be_checked()
+                expect(second.get_by_label("RfNotch Enable")).not_to_be_checked()
                 notch.check()
-                expect(second.get_by_label("RF Notch Filter")).to_be_checked()
+                expect(second.get_by_label("RfNotch Enable")).to_be_checked()
                 setpoint = first.get_by_label("AGC Setpoint")
                 setpoint.fill("-41")
                 setpoint.press("Enter")
                 expect(second.get_by_label("AGC Setpoint")).to_have_value("-41")
                 # Refused: the box shows what the device holds, and the note why. A click, not
                 # check(), which would find the box already back as the device holds it.
-                first.get_by_label("HDR Mode").click()
+                first.get_by_label("HDR Enable").click()
                 for page in (first, second):
                     expect(page.locator("#src-note")).to_contain_text(
-                        "Change refused: the device refused HDR Mode: writeSetting(hdr_ctrl) refused.")
-                    expect(page.get_by_label("HDR Mode")).not_to_be_checked()
+                        "Change refused: the device refused HDR Enable: writeSetting(hdr_ctrl) refused.")
+                    expect(page.get_by_label("HDR Enable")).not_to_be_checked()
                 # Its antenna power, as an RTL-SDR's, without a voltage it does not know.
                 power = first.locator("#src-power")
                 expect(first.locator("#src-power-v")).to_have_text("off")
@@ -3222,7 +3222,7 @@ class BrowserTest(unittest.TestCase):
         soapy.add("hackrf", serial="0001", label="HackRF One 0001", hardware="test-tuner")
         directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / "radiolack"
         url = self.serve(sources=Sources(), store=Store(directory))
-        searched = "hackrf, airspy, airspyhf, lime and bladerf"
+        searched = "hackrf, airspy, airspyhf, lime, bladerf and sdrplay"
         for browser in BROWSERS:
             with self.subTest(browser=browser), self.interfaces(browser, url, 2) as [first, second]:
                 expect(first.locator("#src-device")).to_be_enabled()

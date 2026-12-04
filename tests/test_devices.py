@@ -89,7 +89,7 @@ class DevicesModuleTest(unittest.TestCase):
         self.assertEqual(found["names"], ["", "a", "a and b", "a, b and c"])
         # An engine without devices state switches at once and says why it refuses.
         self.assertEqual(found["atOnce"], [True, False, True])
-        searched = "hackrf, airspy, airspyhf, lime and bladerf"
+        searched = "hackrf, airspy, airspyhf, lime, bladerf and sdrplay"
         self.assertEqual(found["notes"], [
             "Not searched yet.", "Not searched yet: the computer searches.", f"Searching {searched}…",
             "The SoapySDR Python module is not installed.", f"The airspy search failed: busy. Searched: {searched}.",

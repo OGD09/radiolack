@@ -195,9 +195,24 @@ service](#as-a-service).
 
 An SDRplay needs SDRplay's own API, a closed library with a service of its
 own, from SDRplay, and the SoapySDRPlay3 module, built by the user from its
-source: Radiolack ships and installs neither, and an SDRplay opens through its
-device arguments, `driver=sdrplay`, rather than from the list of devices
-found ([SoapySDR receivers](#soapysdr-receivers)).
+source: Radiolack ships and installs neither. Once they are installed, the
+list of devices found shows an SDRplay ([SoapySDR
+receivers](#soapysdr-receivers)).
+
+SDRplay's service registers each receiver with SDRplay over the network: its
+program, in the API's version 3.15.2, sends the receiver's serial number,
+unencrypted, to SDRplay's server, which SDRplay's licence allows. Radiolack
+neither asks for it nor needs it: to keep the service off the network, add
+to it, with `sudo systemctl edit sdrplay` (the unit's name as SDRplay's
+installer gives it):
+
+```ini
+[Service]
+IPAddressDeny=any
+```
+
+then `sudo systemctl restart sdrplay`. An RSPdx-R2 was found, opened and
+read at 8 MS/s with that block in place.
 
 ## Usage
 
@@ -999,13 +1014,13 @@ radiolack --soapy driver=sdrplay
 - Or choose the receiver in the Receivers menu: "SoapySDR device" in the
   device list, under "Change device…", shows the SoapySDR devices found, a "Search again" button
   and the "SoapySDR device arguments" field. The first time the menu shows
-  them, Radiolack searches for HackRF, Airspy, Airspy HF+, LimeSDR and
-  bladeRF devices, one driver at a time, never without a driver and never
-  for RTL-SDR receivers, which have the list's entries of their own;
-  "Search again" searches once more, after plugging a receiver in for
-  instance. Choosing a device found opens it, by its driver and serial
-  number; any other device, an SDRplay or an RTL-SDR for instance, opens
-  by its arguments, typed in the field as `--soapy` takes them, such as
+  them, Radiolack searches for HackRF, Airspy, Airspy HF+, LimeSDR,
+  bladeRF and SDRplay devices, one driver at a time, never without a
+  driver and never for RTL-SDR receivers, which have the list's entries of
+  their own; "Search again" searches once more, after plugging a receiver
+  in for instance. Choosing a device found opens it, by its driver and
+  serial number; any other device, an RTL-SDR for instance, opens by its
+  arguments, typed in the field as `--soapy` takes them, such as
   `driver=rtlsdr`, which Radiolack checks as `--soapy` does, saying why it
   refuses them. The list shows the device in use first, whether a search
   found it or not; a search leaves the drivers of the devices in use alone,
@@ -1093,10 +1108,12 @@ radiolack --soapy driver=sdrplay
   ([As a service](#as-a-service)).
 - Checked on a receiver so far: an RTL-SDR through `driver=rtlsdr`, which
   opens, takes its gain and sample rates, plays WFM, is released when no
-  interface is open, and stops. Its frequency correction, the Advanced
-  section's stages and settings, its antenna power and an I/Q recording
-  are not yet checked on a receiver, nor is any other driver: an SDRplay
-  and a HackRF come next. Other receivers work as far as SoapySDR and
+  interface is open, and stops; and an SDRplay RSPdx-R2, which the search
+  finds, and whose samples a reading thread took at 8 MS/s for a minute
+  without losing any (`tools/measure_reader.py`). Their frequency
+  correction, the Advanced section's stages and settings, their antenna
+  power and an I/Q recording are not yet checked on a receiver, nor is a
+  HackRF, which comes next. Other receivers work as far as SoapySDR and
   their modules do. The tests run against a stand-in for SoapySDR's
   Python module ([Tests](#tests)).
 

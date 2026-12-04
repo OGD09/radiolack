@@ -128,8 +128,10 @@ section; pull requests 2 to 6 rely on these:
   the higher rates is the demodulator's front filter, whose transition
   stays 8 kHz; a first stage of decimation would lower it, should 10 MS/s
   be wanted later. Those figures are back to back, the rule's measure
-  (below, Back to back and paced); 8 MS/s is to confirm on a receiver at
-  that rate, the RSPdx-R2.
+  (below, Back to back and paced); 8 MS/s, to confirm on a receiver at
+  that rate, was confirmed on the RSPdx-R2 on 2026-12-04: a reading thread
+  took its samples for a minute without losing any, the engine's
+  processing at 32% of one core (scoping.md, Spike 7 result).
 - **The intake.** `NativeBuffer` (tools/measure_rates.py) is the buffer
   that pull request 2 starts from: the samples kept as bytes in the
   device's format, half a second at most, the oldest dropped and counted,
@@ -156,10 +158,13 @@ section; pull requests 2 to 6 rely on these:
   that every search names one of them.
 - **The drivers listed**: `hackrf`, `airspy`, `lime` and `bladerf`, whose
   searches made no socket; `airspyhf`, by its code (libusb's listing);
-  `sdrplay` once `tools/check_search.py sdrplay` has run on the owner's
-  laptop with SDRplay's API and module installed, before pull request 3
-  lists it: SDRplay's closed API speaks to SDRplay's service on the same
-  computer, which the rule, about the network, does not exclude.
+  `sdrplay` once `tools/check_search.py sdrplay` had run on the owner's
+  laptop with SDRplay's API and module installed: SDRplay's closed API
+  speaks to SDRplay's service on the same computer, which the rule, about
+  the network, does not exclude. It ran on 2026-12-04 with an RSPdx-R2
+  plugged in (SDRplay's API 3.15, SoapySDRPlay3): no socket, the device
+  found, and two lines written to the system log, which the tool's trap
+  now replaces rather than refusing their socket.
 - **The stand-in module**, `tests/soapysdr/SoapySDR.py`, which
   `tests.fakes.stand_in_soapysdr` puts first on the import path whether
   the real module is installed or not: SoapySDR 0.8's names and values for
@@ -209,9 +214,10 @@ section; pull requests 2 to 6 rely on these:
   took longer than their period and the samples its buffer dropped, an
   engine or a reader behind, beside the device's overflows (logged at
   most once a minute, with their count), so that a rate that a computer
-  does not hold shows on that computer. 8 MS/s remains to be confirmed
-  with a receiver at that rate, the RSPdx-R2, once pull request 2's
-  source runs it.
+  does not hold shows on that computer. 8 MS/s, which remained to be
+  confirmed with a receiver at that rate, was on the RSPdx-R2 on
+  2026-12-04, through `tools/measure_reader.py`, which reads it as pull
+  request 2's source does.
 
 ### Pull requests
 
@@ -345,13 +351,12 @@ additions); pull requests 3 to 6 rely on these:
 As built, pull request 3 (`soapysearch.py`, the devices state and the
 `devices` message, `devices.js`); pull requests 4 to 6 rely on these:
 
-- **The drivers searched**: `hackrf`, `airspy`, `airspyhf`, `lime` and
-  `bladerf` (`soapysearch.LISTED_DRIVERS`), in that order, each alone with
-  `driver=NAME`. `sdrplay` is not listed yet: it joins as the tuple's last
-  entry, a one-line change with its test's expectations, once
-  `tools/check_search.py sdrplay` has run on the owner's laptop; until then
-  an SDRplay opens through the arguments field, `driver=sdrplay`. A search
-  that names no driver or `rtlsdr` raises before reaching the module.
+- **The drivers searched**: `hackrf`, `airspy`, `airspyhf`, `lime`,
+  `bladerf` and `sdrplay` (`soapysearch.LISTED_DRIVERS`), in that order,
+  each alone with `driver=NAME`; `sdrplay` joined last once
+  `tools/check_search.py sdrplay` had run on the owner's laptop
+  (2026-12-04, The drivers listed above). A search that names no driver
+  or `rtlsdr` raises before reaching the module.
 - **When a search runs.** Only when one of this computer's interfaces
   asks: the first time when the Receiver menu shows the SoapySDR part
   while no search has run since the engine started, then on "Search
@@ -444,6 +449,16 @@ rely on these:
   where more is less gain. What the module makes of an overall gain, which
   it may take as a reduction or spread otherwise, is to read on the
   RSPdx-R2, as are its stages' ranges and its settings' keys and types.
+  Read on 2026-12-04: `IFGR` 20 to 59 and `RFGR` 0 to 27, the LNA's
+  states, both without steps, at 50 and 0 when the device opened; the
+  module leaves the overall gain to SoapySDR, whose range, 0 to 66, is
+  the sum of the stages' spans and whose value, 30 then, the sum of each
+  stage's gain above its lowest: a sum of reductions, so that a higher
+  overall gain is less gain. Its settings, in their order: `rfgain_sel`,
+  "RF Gain Select", a choice from 0 to 27 that the module ties to `RFGR`,
+  `iqcorr_ctrl`, `agc_setpoint`, from -60 to 0 dBFS, `biasT_ctrl`,
+  `rfnotch_ctrl`, `dabnotch_ctrl` and `hdr_ctrl`; no setting of the
+  channel. The stand-in declares them so.
 - **Antenna sockets**: `listAntennas` with more than one name becomes
   `antenna` and `antennas` (16 at most), the device's own choice until
   changed, then saved; one socket or none shows nothing.
@@ -531,7 +546,8 @@ rely on these:
   types, values and options; one antenna, `RX`; driver key `RTLSDR`),
   their descriptions and `direct_samp`'s option names as the module's code
   was remembered; the HackRF's and the RSPdx-R2's are remembered, to be
-  read on the devices.
+  read on the devices. The RSPdx-R2's were read on 2026-12-04 and the
+  stand-in follows them (SDRplay's stages, above).
 - **The order of the first settings** at an opening, sample rate,
   correction, then frequency, for which librtlsdr printed "[R82XX] PLL
   not locked!" twice, harmlessly, as its sample rate sets the tuner's
@@ -736,6 +752,23 @@ On 2026-11-18, after pull request 6:
   RSPdx-R2 and the HackRF One altogether. `sdrplay` joins the searched
   drivers only once `tools/check_search.py sdrplay` has run with SDRplay's
   API and module installed. Done when is therefore not yet met.
+
+On 2026-12-04, with the RSPdx-R2 plugged in on the owner's laptop:
+
+- **Checked on the receiver**: `tools/check_search.py sdrplay` found it
+  without making a socket, once its trap replaced the system log, so
+  `sdrplay` joined the searched drivers, last; its declarations, read
+  through SoapySDR, which the stand-in now follows; and 8 MS/s read for a
+  minute without losing a sample (`tools/measure_reader.py`), which
+  confirms the rates offered. SDRplay's service was kept off the network
+  meanwhile (README.md, Installation).
+- **Found**: the overall gain of an SDRplay, SoapySDR's sum of its
+  reductions, is less gain as it rises; and `rfgain_sel` shows in the
+  Advanced section beside `RFGR`, the same LNA state twice. Both are for
+  the owner's checks of the gains and settings to decide.
+- **Not yet checked**: the RSPdx-R2 in Radiolack itself, its gains,
+  antennas, settings, correction and antenna power, which the owner's
+  acceptance checks take; the HackRF One.
 
 ## 2. Listening tools
 

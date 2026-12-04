@@ -282,7 +282,7 @@ the history under the tag `v0.1.0`.
   `raw_format`, SigMF's datatype and the full scale where it is not the
   format's; receive stream only), `soapysearch` (the search for SoapySDR devices,
   pull request 3: the listed local USB drivers, `LISTED_DRIVERS`, `sdrplay`
-  to join them, one at a time with `driver=NAME` alone, never without a
+  last, one at a time with `driver=NAME` alone, never without a
   driver nor `rtlsdr`, in a thread of its own, one search at a time; each
   device's driver, serial number and label alone, in memory only; the
   search's state, a failed driver's and the missing module's),
@@ -554,7 +554,9 @@ the history under the tag `v0.1.0`.
   longer than their period); `check_search.py` runs `SoapySDR.Device.enumerate` for each
   driver named under `unshare -rn`, with a preloaded library, compiled at
   each run, whose seccomp filter refuses and reports every socket but
-  netlink's and whose stand-ins for librtlsdr's listing find no receiver;
+  netlink's, whose stand-ins for librtlsdr's listing find no receiver,
+  and whose stand-ins for the system log write its messages on the error
+  output, counted, rather than through a socket;
   it refuses `rtlsdr` and a search without a driver; `measure_reader.py`
   opens a SoapySDR receiver, reads it from a thread into a `NativeBuffer`
   while the engine's processing takes its blocks, and reports the samples

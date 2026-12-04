@@ -25,10 +25,17 @@ search off the network and away from an RTL-SDR, whatever the modules do:
   receivers: they report the call and find no receiver, so that no search
   opens an RTL-SDR, even one whose module the filter would not exclude.
 
+The library also replaces the C library's system log functions
+(``syslog`` and the like), which some modules call, SDRplay's API library
+among them: the message goes to the error output, counted in the report,
+instead of through a socket to the system log, which the filter would
+otherwise refuse and report as any other socket.
+
 Before any search, a check of its own makes sure the trap works: a socket
 of the internet family and one of the Unix family must be refused and
-reported. The library is compiled with the C compiler (``cc``) into a
-temporary folder, removed at the end.
+reported, and a message to the system log reported without a socket. The
+library is compiled with the C compiler (``cc``) into a temporary folder,
+removed at the end.
 
 It refuses the ``rtlsdr`` driver and a search without a driver, which
 reaches every module, SoapyRemote's included. ``remote``, the search that
@@ -66,6 +73,7 @@ TRAP = "radiolack-trap:"    # the library's lines on the error output
 LIBRARY = r"""
 #define _GNU_SOURCE
 #include <errno.h>
+#include <stdarg.h>
 #include <linux/audit.h>
 #include <linux/filter.h>
 #include <linux/seccomp.h>
@@ -134,6 +142,39 @@ int rtlsdr_get_device_usb_strings(uint32_t index, char *manufacturer, char *prod
 }
 int rtlsdr_get_index_by_serial(const char *serial) { (void)serial; say(TRAP " rtlsdr_get_index_by_serial\n"); return -1; }
 int rtlsdr_open(void **device, uint32_t index) { (void)device; (void)index; say(TRAP " rtlsdr_open\n"); return -1; }
+
+/* The system log: the message reported on the error output, no socket. */
+static void logged(const char *format, va_list arguments) {
+    char line[256];
+    int length = vsnprintf(line, sizeof line, format, arguments);
+    if (length < 0) return;
+    for (char *next = line; *next; next++) {
+        if (*next == '\n' || *next == '\r') *next = ' ';
+    }
+    say(TRAP " syslog ");
+    say(line);
+    say("\n");
+}
+void openlog(const char *ident, int option, int facility) { (void)ident; (void)option; (void)facility; }
+void closelog(void) {}
+void vsyslog(int priority, const char *format, va_list arguments) { (void)priority; logged(format, arguments); }
+void syslog(int priority, const char *format, ...) {
+    va_list arguments;
+    va_start(arguments, format);
+    vsyslog(priority, format, arguments);
+    va_end(arguments);
+}
+void __vsyslog_chk(int priority, int flag, const char *format, va_list arguments) {
+    (void)flag;
+    vsyslog(priority, format, arguments);
+}
+void __syslog_chk(int priority, int flag, const char *format, ...) {
+    va_list arguments;
+    (void)flag;
+    va_start(arguments, format);
+    vsyslog(priority, format, arguments);
+    va_end(arguments);
+}
 """
 
 # The child processes' code, run with ``python3 -I``.
@@ -146,6 +187,7 @@ for family in (socket.AF_INET, socket.AF_UNIX):
     except PermissionError:
         print("refused", family)
 print("receivers", ctypes.CDLL(None).rtlsdr_get_device_count())
+ctypes.CDLL(None).syslog(6, b"%s", b"self-check")
 """
 SEARCH = """
 import sys
@@ -167,6 +209,7 @@ class Search:
     found: int | None = None                        # devices listed, None if the search failed
     sockets: list[str] = field(default_factory=list)    # the sockets it tried to make
     rtlsdr: list[str] = field(default_factory=list)     # its calls into librtlsdr
+    logged: list[str] = field(default_factory=list)     # its messages to the system log
     problem: str = ""                               # why the search could not run
 
     @property
@@ -192,10 +235,10 @@ def describe_socket(line: str) -> str:
     return f"{FAMILIES.get(family, f'family {family}')} {TYPES.get(kind, f'type {kind}')}"
 
 
-def trapped(stderr: str) -> tuple[list[str], list[str], bool]:
-    """The sockets refused, the librtlsdr calls, and whether the trap was
-    installed, from a child's error output."""
-    sockets, rtlsdr, installed = [], [], False
+def trapped(stderr: str) -> tuple[list[str], list[str], list[str], bool]:
+    """The sockets refused, the librtlsdr calls, the messages to the system
+    log, and whether the trap was installed, from a child's error output."""
+    sockets, rtlsdr, logged, installed = [], [], [], False
     for line in stderr.splitlines():
         if not line.startswith(TRAP):
             continue
@@ -206,7 +249,9 @@ def trapped(stderr: str) -> tuple[list[str], list[str], bool]:
             sockets.append(describe_socket(what))
         elif what.startswith("rtlsdr_"):
             rtlsdr.append(what)
-    return sockets, rtlsdr, installed
+        elif what.startswith("syslog"):
+            logged.append(what[len("syslog"):].strip())
+    return sockets, rtlsdr, logged, installed
 
 
 def command(library: Path, *program: str) -> list[str]:
@@ -235,10 +280,10 @@ def build(folder: Path, compiler: str) -> Path:
 
 
 def self_check(library: Path) -> str:
-    """Empty when the trap refuses and reports a socket of each family;
-    otherwise what went wrong."""
+    """Empty when the trap refuses and reports a socket of each family and
+    reports a message to the system log; otherwise what went wrong."""
     result = run(command(library, *python(SELF_CHECK)))
-    sockets, rtlsdr, installed = trapped(result.stderr)
+    sockets, rtlsdr, logged, installed = trapped(result.stderr)
     if not installed:
         return f"the trap did not install: {result.stderr.strip()[-300:]}"
     if result.returncode != 0:
@@ -248,6 +293,8 @@ def self_check(library: Path) -> str:
         return f"the trap let a socket through: refused {refused}, reported {sockets}"
     if "receivers 0" not in result.stdout.splitlines() or rtlsdr != ["rtlsdr_get_device_count"]:
         return f"librtlsdr's listing is not replaced: {result.stdout.strip()!r}, reported {rtlsdr}"
+    if logged != ["self-check"]:
+        return f"the system log is not replaced: reported {logged}"
     return ""
 
 
@@ -274,7 +321,7 @@ def search(library: Path, driver: str) -> Search:
     except subprocess.TimeoutExpired:
         result.problem = f"no answer within {TIMEOUT_S:g} s"
         return result
-    result.sockets, result.rtlsdr, installed = trapped(child.stderr)
+    result.sockets, result.rtlsdr, result.logged, installed = trapped(child.stderr)
     if not installed:
         result.problem = "the trap did not install"
     elif child.returncode != 0:
@@ -287,8 +334,8 @@ def search(library: Path, driver: str) -> Search:
 
 
 def report(searches: Sequence[Search]) -> list[str]:
-    lines = ["| Driver | Devices found | Sockets tried | librtlsdr calls | Verdict |",
-             "| --- | --- | --- | --- | --- |"]
+    lines = ["| Driver | Devices found | Sockets tried | librtlsdr calls | System log messages | Verdict |",
+             "| --- | --- | --- | --- | --- | --- |"]
     for done in searches:
         if done.sockets:
             verdict = "tried to make a socket"
@@ -302,7 +349,7 @@ def report(searches: Sequence[Search]) -> list[str]:
             verdict = "stays off the network"
         found = "" if done.found is None else str(done.found)
         lines.append(f"| {done.driver} | {found} | {', '.join(done.sockets) or 'none'} |"
-                     f" {', '.join(done.rtlsdr) or 'none'} | {verdict} |")
+                     f" {', '.join(done.rtlsdr) or 'none'} | {len(done.logged)} | {verdict} |")
     return lines
 
 
@@ -310,8 +357,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run SoapySDR's search for each driver named, as Radiolack will, in a network namespace of"
                     " its own, every socket but netlink's refused and reported, librtlsdr's listing and opening"
-                    " replaced; report what each search tried. Opens no device. Refuses rtlsdr and a search"
-                    " without a driver; 'remote' is the control that does reach for the network.")
+                    " and the system log replaced; report what each search tried. Opens no device. Refuses rtlsdr"
+                    " and a search without a driver; 'remote' is the control that does reach for the network.")
     parser.add_argument("drivers", nargs="*", type=driver_name, default=list(DRIVERS),
                         help=f"drivers to search (default: {' '.join(DRIVERS)})")
     parser.add_argument("--compiler", default="cc", help="the C compiler (default cc)")
@@ -341,7 +388,7 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
             print(f"The trap does not work here, so no search runs: {problem}", file=err)
             return EXIT_UNABLE
         print("The trap refused and reported a socket of the internet and the Unix families, and replaced"
-              " librtlsdr's listing.", file=err)
+              " librtlsdr's listing and the system log.", file=err)
         registered = factories(library)
         searches = []
         for driver in options.drivers:

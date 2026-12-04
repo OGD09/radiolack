@@ -660,7 +660,7 @@ spike's report closes the step and says why.
 | 4 | Python DSP load with scanners at 2.4 MS/s. | Measured on an i7-7500U: display FFT and one NFM channel take about 15% of one core, 23% with four channels. | Answered on 2026-11-12: the scanners need no channel of their own. Detection reads the FFTs that the engine computes anyway, 0.4 ms per averaged array about three times a second, and the memory scan reads its bookmarks' channels there, 0.08 ms per block for 200 bookmarks: together under 1% of one core, against 4.0 ms per block of 1/30 s, 12%, for the engine itself (its FFTs, one NFM channel and the audio). |
 | 5 | Packaging Python, NumPy and drivers for Windows and macOS, including the WinUSB driver on Windows. | Public release. | Before v4 |
 | 6 | Does a carrier's measured frequency move with the centre frequency, as the tuner's PLL steps predict from the driver's code? | It decides whether Radiolack places its centre frequencies where the PLL is exact. | Answered on 2026-11-16: yes. The carrier moves by 203 Hz across centre frequencies 48 kHz apart, as the driver's older computation predicts within 0.13 Hz ([Spike 6 result](#spike-6-result-2026-11-16)). Placing the centre frequencies does not make that computation exact: decided the same day, the grid and the compensation (see Decisions). |
-| 7 | Which sample rates above 3.2 MS/s does the engine hold under 50% of one core? Does a SoapySDR search by driver stay off the network? Does a Python thread read 2.4 MS/s without losing samples? | They set the rates offered, the drivers listed and where the reader runs. | Answered on 2026-11-18 on the owner's laptop: the engine and the samples' intake hold 4 to 8 MS/s under 50% of one core back to back, 33 to 38% at 8 MS/s in two measures, and 10 MS/s, 48 to 54%, on the limit, is not offered; the searches of `hackrf`, `airspy`, `lime` and `bladerf` make no socket, `airspyhf` stays by its code and `sdrplay` waits for its module; and a thread read the owner's V3 at 2.4 MS/s for 60 s without losing a sample, so the reader stays a thread. Paced as a receiver delivers its blocks, the engine takes a third to 45% of one core at every rate on that laptop, whose processor slows down between blocks, and a few blocks take longer than their 33 ms, most at 8 and 10 MS/s: 8 MS/s is to confirm on the RSPdx-R2 ([Spike 7 result](#spike-7-result-2026-11-18)). |
+| 7 | Which sample rates above 3.2 MS/s does the engine hold under 50% of one core? Does a SoapySDR search by driver stay off the network? Does a Python thread read 2.4 MS/s without losing samples? | They set the rates offered, the drivers listed and where the reader runs. | Answered on 2026-11-18 on the owner's laptop: the engine and the samples' intake hold 4 to 8 MS/s under 50% of one core back to back, 33 to 38% at 8 MS/s in two measures, and 10 MS/s, 48 to 54%, on the limit, is not offered; the searches of `hackrf`, `airspy`, `lime` and `bladerf` make no socket, `airspyhf` stays by its code and `sdrplay` waits for its module; and a thread read the owner's V3 at 2.4 MS/s for 60 s without losing a sample, so the reader stays a thread. Paced as a receiver delivers its blocks, the engine takes a third to 45% of one core at every rate on that laptop, whose processor slows down between blocks, and a few blocks take longer than their 33 ms, most at 8 and 10 MS/s: 8 MS/s is to confirm on the RSPdx-R2 ([Spike 7 result](#spike-7-result-2026-11-18)). On 2026-12-04, on the owner's RSPdx-R2, the `sdrplay` search made no socket, and a thread read it at 8 MS/s for 60 s without losing a sample, the engine's processing at 32% of one core: `sdrplay` joins the drivers listed, and 8 MS/s is confirmed. |
 | 8 | What do synchronous AM, the notch, the blanker and the fine spectrum cost? | 6% of one core together. | Answered on 2026-11-17: 3.2 to 3.3% of one core together on the owner's laptop, against 12.5% for the engine itself, once synchronous AM and the blanker, over their 1.5% each, were reworked once; the blanker stays at its share, 1.40 and 1.54% in two measures, and is kept with that cost, by the owner's decision of 2026-11-16 ([Spike 8 result](#spike-8-result-2026-11-17)). |
 | 9 | Do two radios run in one Radiolack under 60% of two cores without the audio running dry? | Otherwise each radio gets a process of its own. | Measured on 2026-11-22: yes on the computer next to the receivers, 29% of two cores, the audio never short; on the owner's laptop, busy with its desktop, not quite: in two ten-minute measures of three, one listener ran dry once, and one 10 s window reached 64% of two cores. Two radios in a process each ran there as one radio alone does ([Spike 9 result](#spike-9-result-2026-11-22)). Decided the same day: a process per radio (see Decisions). |
 | 10 | Which libraries decode DRM's audio codings under a licence that fits, and does a real broadcast decode in real time? | The DRM milestone goes on, or closes on the report. | DRM, first pull request. |
@@ -976,8 +976,9 @@ every block and detection searched three times a second at every rate.
 - **What it means for the devices.** A rate between two that were measured
   costs no more than the higher one, the cost growing with the rate: a
   device's rates up to 8 MS/s are offered, those above are not. The
-  RSPdx-R2's, from 62.5 kHz to 10 MS/s in SoapySDRPlay3's list, are offered
-  up to 8 MS/s: 9 and 10 MS/s are not. The HackRF One's, 2 to
+  RSPdx-R2's, from 62.5 kHz to 10 MS/s in SoapySDRPlay3's list (to
+  10.66 MS/s as read on the device on 2026-12-04), are offered up to
+  8 MS/s: those above are not. The HackRF One's, 2 to
   20 MS/s, are offered from 2 to 8 MS/s: the 10 to 20 MS/s that it can give
   are not, and its documentation advises 8 MS/s or more against aliases
   (to be read again in pull request 2), which leaves 8 MS/s as its rate.
@@ -1077,6 +1078,23 @@ of the drivers searched plugged in.
   SDRplay's API and module for the RSPdx-R2, before pull request 3 lists
   it; a Unix socket to SDRplay's service there is not the network, which
   the rule is about, and the planning session reads what the tool reports.
+- **`sdrplay`, decided on 2026-12-04**, with SDRplay's API 3.15.2 and
+  SoapySDRPlay3 installed on the owner's laptop and the RSPdx-R2 plugged
+  in: its search found the device and made two Unix datagram sockets,
+  which the trap refused, and nothing else. They were the API library's
+  messages to the system log (`__syslog_chk`, through `/dev/log`), not
+  SDRplay's service and not the network: the trap now replaces the C
+  library's system log functions, writing the messages on the error
+  output, counted, and the search then gives
+
+  | Driver | Devices found | Sockets tried | librtlsdr calls | System log messages | Verdict |
+  | --- | --- | --- | --- | --- | --- |
+  | sdrplay | 1 | none | none | 2 | stays off the network |
+
+  the two messages saying that the API opened and closed. By the rule,
+  `sdrplay` joins the list, last. The search talks to SDRplay's service,
+  which reaches the network by itself to register the receiver unless the
+  user blocks it (README.md, Installation).
 
 Limits of the method: the trap sees the `socket()` system calls of the
 search's process on x86-64; it would miss a socket that the process did
@@ -1226,6 +1244,11 @@ the next.
   10 MS/s in the planning session's measure, 7 and 10 of 750 in the
   tool's, and now and then at the lower rates from 3.2 MS/s, which the
   buffer, half a second, absorbs while the mean stays well under.
+  Confirmed on 2026-12-04: `tools/measure_reader.py driver=sdrplay --rate
+  8` read the RSPdx-R2 for 60 s, in CS16, without losing a sample, no
+  overflow from the device and no block dropped by the buffer, the reading
+  thread at 2.2% of one core and the engine's processing at 32%, the
+  laptop otherwise busy (load average 4 to 6).
 - **What pull request 2 reports when its source runs**: the blocks that
   took longer than their period and the samples the buffer dropped, an
   engine or a reader behind, with the device's overflows (logged at most
@@ -1239,7 +1262,9 @@ transfers), NumPy 2, another computer, the searches with a device plugged
 in, `airspyhf` and `sdrplay` searched; the reading thread with another
 device than the V3, another module's timestamps, a rate above 2.4 MS/s
 from a real device, or for longer than a minute; and a paced block's time
-on another governor or computer.
+on another governor or computer. Since measured, on 2026-12-04: `sdrplay`
+searched with a device plugged in, and the reading thread on the RSPdx-R2
+at 8 MS/s for a minute.
 
 ### Spike 9 result (2026-11-22)
 
