@@ -1,0 +1,99 @@
+"""Tests for tools/watch_plugin.py: its table, then whole runs against a
+Radiolack whose ADS-B decodes the fake rtl_tcp's sky, over real sockets on
+ephemeral ports."""
+
+import importlib.util
+import io
+import socket
+import sys
+import unittest
+from pathlib import Path
+
+import aiohttp
+
+from radiolack.rtltcp import RtlTcpSource
+from radiolack.server import LocalServer
+from tests.fake_rtl_tcp import ADSB_HZ, FLIGHTS
+from tests.fakes import LOOPBACK, FakeRtlTcp
+from tests.mode_s_modulator import Traffic
+
+TOOL_PATH = Path(__file__).resolve().parents[1] / "tools" / "watch_plugin.py"
+
+
+def load_tool():
+    spec = importlib.util.spec_from_file_location("watch_plugin", TOOL_PATH)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+tool = load_tool()
+
+
+class TableTest(unittest.TestCase):
+    def test_columns_in_the_order_fields_come_and_rows_by_key(self):
+        lines = tool.table([{"key": "b", "fields": {"callsign": "TWO", "altitude_ft": 1000}},
+                            {"key": "a", "fields": {"callsign": "ONE", "speed_kt": 250.5}}])
+        self.assertEqual(lines, ["key  callsign  altitude_ft  speed_kt",
+                                 "a    ONE                    250.5",
+                                 "b    TWO       1000"])
+
+    def test_states_in_words(self):
+        self.assertEqual(tool.described({"state": "off", "why": None, "lost_s": 0.0}, False),
+                         "off: start it with --decode or from an interface")
+        self.assertEqual(tool.described({"state": "running", "why": None, "lost_s": 1.5}, True),
+                         "running, holding the receiver, 1.5 s of samples lost")
+
+
+class RunTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004, sky=(ADSB_HZ, Traffic(FLIGHTS)))
+        await self.fake.__aenter__()
+        self.addAsyncCleanup(self.fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, self.fake.port, centre_hz=ADSB_HZ, sample_rate_hz=2_400_000,
+                              settle_s=0.1)
+        self.server = LocalServer(source=source)
+        self.server.start()
+        self.addCleanup(self.server.stop)
+
+    async def run_tool(self, *arguments: str) -> tuple[int, str, str]:
+        out, err = io.StringIO(), io.StringIO()
+        code = await tool.run([str(self.server.port), *arguments], out, err)
+        return code, out.getvalue(), err.getvalue()
+
+    async def test_prints_the_aircraft_while_an_interface_runs_the_plugin(self):
+        origin = f"http://{LOOPBACK}:{self.server.port}"
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            await operator.send_json({"type": "plugin", "id": "adsb", "run": True})
+            code, out, err = await self.run_tool("adsb", "--seconds", "12", "--no-clear")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("ADS-B: running", out)
+        for flight in FLIGHTS:
+            self.assertRegex(out, rf"{flight.address:06x} +{flight.address:06X} .*{flight.callsign}")
+
+    async def test_says_the_plugin_is_off(self):
+        code, out, err = await self.run_tool("adsb", "--seconds", "1", "--no-clear")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("ADS-B: off: start it with --decode or from an interface, 0 entities", out)
+
+    async def test_an_unknown_plugin(self):
+        code, out, err = await self.run_tool("nothing", "--seconds", "5")
+        self.assertEqual((code, out), (1, ""))
+        self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' (it offers: adsb)\n")
+
+
+class NoRadiolackTest(unittest.IsolatedAsyncioTestCase):
+    async def test_nobody_answers(self):
+        with socket.socket() as probe:
+            probe.bind((LOOPBACK, 0))
+            port = probe.getsockname()[1]       # bound, never listening
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(port), "adsb", "--seconds", "5"], out, err)
+        self.assertEqual(code, 1)
+        self.assertRegex(err.getvalue(), rf"^watch_plugin.py: no Radiolack answers on http://{LOOPBACK}:{port}: ")
+
+
+if __name__ == "__main__":
+    unittest.main()

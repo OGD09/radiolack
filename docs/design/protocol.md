@@ -79,13 +79,16 @@ preferences apart from this computer's.
    sends no `listings`: it lists none. `radios` lists the engine's radios,
    as the radios message does (below); an engine older than several
    radios sends none: it has one. `plugins` lists the plugins that every
-   radio offers (docs/design/plugins.md), none so far, each as:
+   radio offers (docs/design/plugins.md), ADS-B so far, each as:
 
    ```json
-   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "reserves": true,
-    "views": ["table", "journal"],
+   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "reserves": true, "views": ["table"],
     "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
-                  "options": [], "range": null, "integer": false}]}
+                  "options": [], "range": null, "integer": false},
+                 {"key": "rate", "name": "Sample rate when reserved", "type": "choice", "default": "2.4",
+                  "options": [{"value": "2.4", "name": "2.4 MS/s"},
+                              {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
+                  "range": null, "integer": false}]}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -696,7 +699,7 @@ preferences apart from this computer's.
 
     ```json
     {"type": "plugins", "plugins": [
-      {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true}, "lost_s": 0.0},
+      {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true, "rate": "2.4"}, "lost_s": 0.0},
       {"id": "sensors", "state": "waiting", "why": "its channel, 433.920000 MHz, lies outside the span",
        "settings": {"frequency_hz": 433920000.0}, "lost_s": 0.0}],
      "holder": "adsb"}
@@ -2127,7 +2130,10 @@ and later.
   plugins state's `holder`, the radios message's `plugins` and
   `reserved`, and the `plugin` message's `reserve`. An older interface
   ignores them, and shows a refusal as any other; a newer one reads
-  their absence as no plugin reserving anything.
+  their absence as no plugin reserving anything. The same day, ADS-B
+  (plugins.md, pull request 6), the first plugin offered, without a new
+  version: its results are entities alone, an aircraft each (plugins.md,
+  ADS-B).
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

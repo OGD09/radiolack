@@ -32,7 +32,9 @@ finds the signals in the span, which every interface lists, watches the
 ticked bookmarks, outside the span too with a receiver that tunes, and
 scans a range, stopping to listen to each signal it finds if asked, across
 windows with such a receiver ([Scanners](#scanners)), from an interface
-or, with `--scan`, at each start. Any interface records the
+or, with `--scan`, at each start. It decodes ADS-B, the aircraft within
+reach of a receiver tuned to 1090 MHz, with `--decode adsb`
+([Decoding](#decoding)). Any interface records the
 audio into WAV files and the receiver's raw I/Q into SigMF files, and lists
 the recordings, which it downloads or deletes ([Recording](#recording)).
 Levels are in
@@ -216,6 +218,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb` so far, which reserves the receiver at 1090 MHz: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -225,7 +228,7 @@ stops Radiolack.
 `--rtl-sdr`, `--rtl-tcp` and `--soapy` may come together, and `--rtl-sdr`
 and `--soapy` more than once, up to four receivers: each receiver given
 is read on its own, in the order given, with its own spectrum, VFO,
-scans and recordings, and `--scan` and `--bias-tee` apply to the first.
+scans and recordings, and `--scan`, `--decode` and `--bias-tee` apply to the first.
 Without them, Radiolack opens the receivers used last. The Receivers menu
 adds and removes receivers and chooses the one an interface shows
 ([Several receivers](#several-receivers)); the bookmarks and the History
@@ -1591,6 +1594,64 @@ all, for every interface, a paired device's included: each waits for a
 second press within 5 s. The other interfaces show the change when they
 next ask.
 
+## Decoding
+
+Radiolack decodes what its receivers hear with decoders of its own,
+written in Python and shipped with it, which it calls plugins
+([docs/design/plugins.md](docs/design/plugins.md)): ADS-B so far. A
+plugin runs beside its receiver, without any interface, until stopped,
+and none runs at start unless `--decode` starts it. The interface does
+not show them yet: their pane, the Decode menu and the map come in the
+next steps, and meanwhile `tools/watch_plugin.py` prints a plugin's
+results in a terminal.
+
+**ADS-B** shows the aircraft that a receiver at 1090 MHz hears: their
+address, call sign, barometric altitude, speed over the ground or
+through the air, track or heading, vertical rate, position, signal
+level and frames heard, each aircraft gone after a minute without a
+frame. It reads the extended squitters that aircraft and other
+transmitters send unasked (DF 17, and DF 18 with an ICAO or another
+address), and the acquisition squitters (DF 11) for the addresses heard,
+and corrects one wrong bit of an extended squitter from an aircraft
+heard in the last minute. A position needs two frames, an even and an
+odd one, within ten seconds; then each frame places the aircraft on its
+own. Surface positions, a position from a single frame near the antenna
+and the other messages come later. Radiolack keeps no database of
+registrations or types, and sends nothing anywhere: the aircraft stay in
+memory.
+
+```bash
+radiolack --ui none --rtl-sdr --decode adsb
+```
+
+`--decode adsb` reserves the first receiver for ADS-B: Radiolack tunes it
+to 1090 MHz at 2.4 MS/s, and from then on refuses, from every interface,
+whatever would move it, saying that the receiver is reserved for ADS-B:
+another centre frequency, sample rate, converter or receiver, the VFO
+outside the span, the scans and the calibration. The gain, the antenna
+power, the frequency correction and the recordings stay yours. The
+receiver must tune and reach 1090 MHz, as an RTL-SDR does; otherwise
+Radiolack says why and runs on without ADS-B. Stopping ADS-B, or
+releasing the receiver, brings back the centre frequency, the sample
+rate and the VFO it had; the settings saved meanwhile are those it had.
+ADS-B's settings are saved with its receiver: Correct one bit, on, and
+the sample rate when reserved, 2.4 MS/s, or 3.2 MS/s, which finds more
+weak frames on a receiver that keeps that rate without losing samples
+(an RTL-SDR plugged into the same computer, often not over a network);
+the interface's settings come with the pane. ADS-B also runs on a
+receiver it does not reserve, while the span holds 1090 MHz at 2.4 to
+3.2 MS/s, and waits otherwise.
+
+While Radiolack runs, with its interface on port 8080 for instance:
+
+```bash
+python3 tools/watch_plugin.py 8080 adsb
+```
+
+prints the aircraft each time they change, at most once a second, until
+Ctrl-C; `--radio` names another receiver than the first. It only reads:
+it starts, stops and sets nothing.
+
 ## Recording
 
 The Record menu records the audio that the VFO plays, and the receiver's
@@ -1957,6 +2018,9 @@ answers: the output also says when the memory scan then stops because no
 ticked bookmark lies within that range, and when a scan stops because the
 receiver refused a window. Without `--scan`, no scan runs at start.
 
+`--decode adsb` likewise decodes ADS-B from each start, its receiver
+reserved at 1090 MHz ([Decoding](#decoding)).
+
 ### As a service
 
 On a computer without a display, next to the receiver, the Debian package's
@@ -1995,13 +2059,15 @@ ExecStart=/usr/bin/radiolack --ui none --rtl-sdr --remote --port 8080 --scan mem
 ```
 
 The service's command leaves out `--bias-tee`: for an active antenna that
-needs the receiver's power, add it there.
+needs the receiver's power, add it there; and `--decode adsb`, which
+would keep the receiver at 1090 MHz: add it for a receiver given to
+ADS-B.
 
 With several receivers ([Several receivers](#several-receivers)), give
 each in the service's command, an RTL-SDR by its serial number, which the
 Receivers menu's device list shows: the receivers given at start replace
 the receivers used last, so a receiver added from an interface lasts until
-the service restarts. `--scan` and `--bias-tee` apply to the first receiver
+the service restarts. `--scan`, `--decode` and `--bias-tee` apply to the first receiver
 given:
 
 ```ini
@@ -2619,9 +2685,9 @@ src/radiolack/
                 memory, and GitHub's page for a new issue
   window.py     desktop window (GTK 3 and WebKitGTK), which saves downloads
                 and opens GitHub's page for a new issue in the web browser
-  plugins/      the plugins, none offered yet: core.py declares and runs
-                one, host.py keeps a radio's, mode_s.py is ADS-B's
-                decoding core
+  plugins/      the plugins: core.py declares and runs one, host.py keeps
+                a radio's, mode_s.py finds Mode S frames, adsb.py reads
+                ADS-B's aircraft from them
   web/          interface: ES modules served as they are, no build step
 tests/          tests without hardware
 tools/          measure_pll.py: measures how well Radiolack labels an
@@ -2632,6 +2698,7 @@ tools/          measure_pll.py: measures how well Radiolack labels an
                 Python thread reads a SoapySDR receiver without losing
                 samples; measure_radios.py: several radios in one
                 Radiolack; measure_plugins.py: the plugins' decoders;
+                watch_plugin.py: a plugin's results in a terminal;
                 run from a checkout
 docs/design/    design documents
 docs/identity/  the logo for this README and the social preview

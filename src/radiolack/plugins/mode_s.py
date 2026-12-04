@@ -61,7 +61,7 @@ for the next block; a frame found twice there is returned once.
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
@@ -150,11 +150,13 @@ def syndrome(data: bytes) -> int:
 class Frame:
     """A frame accepted: where it starts, in samples from the first that
     the finder took, to a tenth of a sample; its bytes, with its parity;
-    whether one of its bits was corrected."""
+    whether one of its bits was corrected; its pulses' amplitude, the
+    noise taken out, in the samples' units (1 for full scale)."""
 
     start: float
     data: bytes
     corrected: bool = False
+    amplitude: float = field(default=0.0, compare=False)
 
     @property
     def downlink_format(self) -> int:
@@ -270,8 +272,8 @@ class FrameFinder:
         self.activity.read += positions.size
         if not positions.size:
             return []
-        rows, margins = self._bits(buffer, positions, phases, noise)
-        frames = self._accept(rows, margins, positions + phases / PHASES)
+        rows, margins, amplitudes = self._bits(buffer, positions, phases, noise)
+        frames = self._accept(rows, margins, positions + phases / PHASES, amplitudes)
         self.activity.frames += len(frames)
         self.activity.corrected += sum(frame.corrected for frame in frames)
         return frames
@@ -321,10 +323,11 @@ class FrameFinder:
         return positions[at[kept]], phase[kept]
 
     def _bits(self, buffer: np.ndarray, positions: np.ndarray, phases: np.ndarray,
-              noise: float) -> tuple[np.ndarray, np.ndarray]:
+              noise: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The 112 bits of the frames starting at ``positions`` and
-        ``phases``, packed in bytes, and for each bit how much closer its
-        samples stood to its value than to the other's."""
+        ``phases``, packed in bytes, for each bit how much closer its
+        samples stood to its value than to the other's, and each frame's
+        amplitude as fitted to its samples."""
         magnitude = buffer[positions[:, None, None] + self._bit_index[phases]]
         before, first, second, after = self._bit_shares[:, phases]
         ones = ((first - second) * magnitude).sum(axis=-1) > 0
@@ -345,9 +348,10 @@ class FrameFinder:
                      / np.maximum(np.einsum("ijk,ijk->i", read, read), 1e-12))[:, None, None]
         miss_one = ((magnitude - np.sqrt(np.square(amplitude * if_one) + noise_floor)) ** 2).sum(axis=-1)
         miss_zero = ((magnitude - np.sqrt(np.square(amplitude * if_zero) + noise_floor)) ** 2).sum(axis=-1)
-        return np.packbits(miss_one < miss_zero, axis=1), np.abs(miss_one - miss_zero)
+        return np.packbits(miss_one < miss_zero, axis=1), np.abs(miss_one - miss_zero), amplitude[:, 0, 0]
 
-    def _accept(self, rows: np.ndarray, margins: np.ndarray, begin: np.ndarray) -> list[Frame]:
+    def _accept(self, rows: np.ndarray, margins: np.ndarray, begin: np.ndarray,
+                amplitudes: np.ndarray) -> list[Frame]:
         """The frames whose parity holds, then those corrected, without
         those already returned."""
         formats = rows[:, 0] >> 3
@@ -358,14 +362,16 @@ class FrameFinder:
         frames: list[Frame] = []
         for at in np.flatnonzero(exact):
             size = LONG_BITS // 8 if squitter[at] else SHORT_BITS // 8
-            self._add(frames, Frame(self._first + float(begin[at]), rows[at, :size].tobytes()))
+            self._add(frames, Frame(self._first + float(begin[at]), rows[at, :size].tobytes(),
+                                    amplitude=float(amplitudes[at])))
         for at in np.flatnonzero(~exact) if self.correct else ():
             bit = _SINGLE_BITS.get(int(remainders[at]))
             if bit is None or np.count_nonzero(margins[at] < margins[at, bit]) >= CORRECTABLE:
                 continue
             row = rows[at].copy()
             row[bit // 8] ^= 0x80 >> bit % 8
-            frame = Frame(self._first + float(begin[at]), row.tobytes(), corrected=True)
+            frame = Frame(self._first + float(begin[at]), row.tobytes(), corrected=True,
+                          amplitude=float(amplitudes[at]))
             heard = self._addresses.get(frame.address)
             if (frame.downlink_format in EXTENDED_SQUITTERS and heard is not None
                     and heard > frame.start - self._address_samples):

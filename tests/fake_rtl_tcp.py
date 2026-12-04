@@ -16,6 +16,9 @@ port given. The device decides what it does:
   automatic calibration measures.
 - "crackle": serves noise with an impulse of CRACKLE_SAMPLES samples every
   CRACKLE_PERIOD, which a noise blanker removes, until SIGTERM.
+- "adsb": serves noise and, at 1090 MHz, the Mode S frames that FLIGHTS,
+  fictitious aircraft, send (tests/mode_s_modulator.py), from its first
+  sample, until SIGTERM.
 - any other value: serves until SIGTERM.
 
 Like rtl_tcp, it opens the receiver for a moment before it listens. Each run
@@ -34,6 +37,7 @@ import time
 
 from radiolack import r82xx
 from tests.fakes import FakeRtlTcp, reference_carriers
+from tests.mode_s_modulator import Flight, Traffic
 
 OPEN_S = 0.2    # rtl_tcp opens the receiver before it listens
 CARRIER_HZ = 145_010_000            # the "carrier" device's carrier, on the air
@@ -41,6 +45,9 @@ CARRIER_CRYSTAL_PPB = 3_210         # and its crystal's error
 REFERENCES_CRYSTAL_PPB = -4_270     # the "references" device's crystal's error
 CRACKLE_PERIOD = 2_000              # the "crackle" device's impulses: one every this many samples,
 CRACKLE_SAMPLES = 2                 # each this long
+ADSB_HZ = 1_090_000_000
+FLIGHTS = (Flight(0x3C6DD5, "TEST101", 50.2, -30.4, 34_000, 320, -180, 0, level_db=20.0),
+           Flight(0x4B1A2C, "TEST202", 49.6, -29.2, 12_500, -150, 260, 1280, level_db=16.0))
 FOUND = ("Found 1 device(s):\n  0:  Realtek, RTL2838UHIDIR, SN: 00000001\n\n"
          "Using device 0: Generic RTL2832U OEM\n")
 FAILURES = {
@@ -77,6 +84,8 @@ async def serve(port: int, device: str) -> None:
         scene = {"carriers": reference_carriers(), "crystal_ppb": REFERENCES_CRYSTAL_PPB}
     elif device == "crackle":
         scene = {"carriers": {}, "impulses": (CRACKLE_PERIOD, CRACKLE_SAMPLES)}
+    elif device == "adsb":
+        scene = {"carriers": {}, "sky": (ADSB_HZ, Traffic(FLIGHTS))}
     async with FakeRtlTcp(port=port, chunk_bytes=8000, **scene) as fake:
         fake.on_command = lambda command, value: log(f"command {command} {value}")
         await asyncio.Event().wait()

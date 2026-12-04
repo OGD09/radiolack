@@ -252,6 +252,18 @@ class ReservableSource(FakeSource):
         self.sample_rate_hz = FAKE_RATE_HZ
         self.gain_db = 20.0
         self.ppm = 0.0
+        self.key = "test"
+
+    @property
+    def settings_key(self) -> str:
+        return self.key
+
+    def learn(self, key: str) -> None:
+        """Learn which receiver it reads, as an RTL-SDR's source does once
+        connected."""
+        self.key = key
+        if self.on_change is not None:
+            self.on_change()
 
     def describe(self) -> dict:
         return {**super().describe(), "range_hz": [24e6, 1766e6], "sample_rates_hz": list(self.RATES_HZ),
@@ -443,6 +455,28 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(engine.close)
         with self.assertRaisesRegex(ValueError, "^Reserving probe cannot reserve the receiver: it does not tune$"):
             engine.radios[0].configure_plugin({"id": "probe_reserving", "reserve": True})
+
+    async def test_a_receiver_learnt_once_reserved_takes_its_own_settings_and_stays_reserved(self):
+        self.engine.receivers["test:0001"] = {"source": {"centre_hz": 146e6, "gain_db": 30.0},
+                                              "demod": {"frequency_hz": 146.1e6, "mode": "AM"}}
+        self.reserve()
+        self.source.learn("test:0001")
+        self.assertEqual(self.radio.plugins_state()["holder"], "probe_reserving")
+        self.assertEqual(self.span(), (RESERVED_HZ, RESERVED_RATE_HZ))
+        self.assertEqual(self.source.gain_db, 30.0)
+        saved = self.radio.receiver_settings()
+        self.assertEqual((saved["source"]["centre_hz"], saved["demod"]["frequency_hz"]), (146e6, 146.1e6))
+        self.radio.configure_plugin({"id": "probe_reserving", "reserve": False})
+        self.assertEqual(self.span(), (146e6, FAKE_RATE_HZ))
+        self.assertEqual(self.radio.demod_state()["frequency_hz"], 146.1e6)
+
+    async def test_given_at_start(self):
+        self.radio.start_given_plugin("probe_reserving")
+        self.assertEqual(self.radio.plugins_state()["holder"], "probe_reserving")
+        self.radio.start_given_plugin("probe")      # passive: it runs, the receiver as it is
+        self.assertEqual(self.state_of("probe")["state"], "running")
+        with self.assertRaisesRegex(ValueError, r"^no plugin is named 'nothing' \(Radiolack offers: probe, "):
+            self.radio.start_given_plugin("nothing")
 
     async def test_the_settings_saved_meanwhile_are_those_of_the_reservation_s_start(self):
         self.radio.configure_demod({"mode": "AM"})

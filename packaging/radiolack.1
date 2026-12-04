@@ -9,6 +9,7 @@ radiolack \- receive\-only SDR receiver with band plans
 [\fB\-\-port\fR \fIPORT\fR]
 [\fB\-\-remote\fR [\fIPORT\fR]]
 [\fB\-\-scan\fR \fImemory\fR|\fIsweep\fR|\fIsignals\fR]
+[\fB\-\-decode\fR \fIPLUGIN\fR]...
 [\fB\-\-bias\-tee\fR]
 [\fB\-\-rtl\-sdr\fR [\fIDEVICE\fR]]...
 [\fB\-\-rtl\-tcp\fR [\fIADDRESS\fR]]
@@ -133,6 +134,16 @@ than the current window with a source that does not tune, or a range scan
 that stops to listen with detection turned off, Radiolack says
 why, in its output and in its interface, and runs on without it.
 Without this option, no scan runs at start.
+.TP
+\fB\-\-decode\fR \fIPLUGIN\fR
+Start a plugin at start, on the first radio: \fIadsb\fR, ADS-B, which
+reserves the receiver, tuned to 1090 MHz at the sample rate its settings
+choose, 2.4 MS/s unless set, and shows the aircraft within reach. The
+plugin goes on without any interface, and the receiver then opens at
+start. Given several times, it starts each plugin given. When a plugin
+cannot start, for instance with a receiver that does not tune or does
+not reach 1090 MHz, Radiolack says why in its output and runs on without
+it. Without this option, no plugin runs at start.
 .TP
 \fB\-\-bias\-tee\fR
 Turn the antenna power on at start, for the first receiver given or

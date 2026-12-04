@@ -210,8 +210,10 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
             "shown": 1, "max": 4, "names": {}})
         self.assertEqual(subscription.get_nowait(), {"type": "scans", "scans": []})
         self.assertEqual(subscription.get_nowait(), CALIBRATION_IDLE)     # no calibration ran
-        # None offered.
-        self.assertEqual(subscription.get_nowait(), {"type": "plugins", "plugins": [], "holder": None})
+        # The plugins Radiolack offers, none running.
+        self.assertEqual(subscription.get_nowait(), {"type": "plugins", "plugins": [
+            {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
+             "lost_s": 0.0}], "holder": None})
         # Without a store, nothing is saved.
         self.assertEqual(subscription.get_nowait(),
                          {"type": "storage", "directory": None, "saving": False, "problem": ""})

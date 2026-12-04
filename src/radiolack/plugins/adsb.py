@@ -1,0 +1,330 @@
+"""ADS-B, the first plugin (docs/design/plugins.md, ADS-B): the aircraft
+within reach, from the Mode S frames that ``mode_s.FrameFinder`` finds in
+the whole receiver's samples at 1090 MHz.
+
+Its messages are read as DO-260B lays them out, in the 56 bits that an
+extended squitter carries after its address:
+
+- DF 17, and DF 18 with CF 0 (an ICAO address) or CF 1 (another
+  address, its key starting with "~"); DF 18's other formats, TIS-B and
+  ADS-R, which a ground station sends of others, are left out. DF 11,
+  the acquisition squitter, tells an address heard.
+- Type codes 1 to 4, the call sign: eight characters of ICAO's six-bit
+  code, read from its table; one outside it, the message is left out.
+- 9 to 18, the airborne position with the barometric altitude, and 20 to
+  22, with the GNSS height, whose position alone is read: the altitude
+  in 25 ft steps where its Q bit is set, in Gillham's code otherwise;
+  the position in CPR. An even and an odd frame within ten seconds of
+  each other place the aircraft wherever it is (global decoding); then
+  each frame alone, near its latest position, within a minute (local
+  decoding). A position farther from the latest than the aircraft could
+  fly meanwhile, at 1,000 kt and two nautical miles more, is left out,
+  and global decoding starts again.
+- 19, the airborne velocity: over the ground, east and north (subtypes
+  1 and 2), giving the speed and the track, or through the air, the
+  heading and the indicated or true airspeed (3 and 4); supersonic
+  subtypes in 4 kt steps; the vertical rate.
+
+Surface positions, the single frame placed near the antenna, Comm-B and
+the other type codes come later.
+
+Each aircraft is an entity, keyed by its address in six hexadecimal
+digits, whose fields change as frames come: ``address``, ``callsign``,
+``altitude_ft``, ``speed_kt`` with ``speed_type`` ("ground", "indicated"
+or "true"), ``track_deg`` over the ground or ``heading_deg``,
+``vertical_rate_ft_min``, ``latitude`` and ``longitude``, ``level_dbfs``,
+the latest frame's pulses in decibels below the receiver's full scale,
+and ``frames``, those heard since it was first. An aircraft leaves after
+60 s without a frame. The plugin sends no message: a busy sky brings
+hundreds of frames a second.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+from .core import Block, Output, Plugin, Reservation, Setting, Value
+from .mode_s import ALL_CALL_REPLY, Frame, FrameFinder
+
+FREQUENCY_HZ = 1_090_000_000.0
+RATES = {"2.4": (2_400_000.0,), "3.2": (3_200_000.0, 2_400_000.0)}   # what the receiver is asked, the first first
+LOWEST_RATE_HZ = 2_400_000.0
+HIGHEST_RATE_HZ = 3_200_000.0
+AIRCRAFT_S = 60.0               # an aircraft leaves after this long without a frame
+PAIR_S = 10.0                   # an even and an odd frame this close place an aircraft
+LOCAL_S = 60.0                  # a position this recent places the next frame alone
+FASTEST_KT = 1000.0             # a position farther than this allows is left out
+MARGIN_NM = 2.0
+CPR_ZONES = 15                  # NZ
+CPR_SCALE = 1 << 17
+EARTH_NM = 3440.065             # the Earth's mean radius, in nautical miles
+
+CHARACTERS = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ##### ###############0123456789######"     # ICAO's six-bit code
+
+
+def _zone_edges() -> tuple[float, ...]:
+    """The latitudes where NL, the longitude zones, steps down from 59 to
+    2: the edge between NL zones and NL - 1, for NL from 59 down."""
+    edges = []
+    for zones in range(59, 1, -1):
+        ratio = (1 - math.cos(math.pi / (2 * CPR_ZONES))) / (1 - math.cos(2 * math.pi / zones))
+        edges.append(math.degrees(math.acos(math.sqrt(ratio))))
+    return tuple(edges)
+
+
+ZONE_EDGES = _zone_edges()
+
+
+def longitude_zones(latitude: float) -> int:
+    """NL, from the table of its edges; 2 at 87 degrees exactly, as
+    DO-260B sets it, where the last edge falls."""
+    latitude = abs(latitude)
+    if latitude == 87:
+        return 2
+    zones = 59
+    for edge in ZONE_EDGES:
+        if latitude < edge:
+            return zones
+        zones -= 1
+    return 1
+
+
+def altitude_ft(field_12: int) -> int | None:
+    """An airborne position's 12 bits of altitude, or None when it gives
+    none or cannot be read."""
+    if field_12 == 0:
+        return None
+    if field_12 & 0x10:         # the Q bit: 25 ft steps
+        steps = (field_12 >> 5) << 4 | field_12 & 0xF
+        return steps * 25 - 1000
+    return _gillham(field_12)
+
+
+def _gillham(field_12: int) -> int | None:
+    """Gillham's code, C1 A1 C2 A2 C4 A4 B1 Q B2 D2 B4 D4."""
+    c1, a1, c2, a2, c4, a4, b1, _, b2, d2, b4, d4 = ((field_12 >> shift) & 1 for shift in range(11, -1, -1))
+    gray = 0
+    for bit in (d2, d4, a1, a2, a4, b1, b2, b4):
+        gray = gray << 1 | bit
+    fives = 0
+    while gray:                 # from the reflected binary code
+        fives ^= gray
+        gray >>= 1
+    hundreds = 0
+    for bit in (c1, c2, c4):
+        hundreds = hundreds << 1 | bit
+    hundreds ^= hundreds >> 1 ^ hundreds >> 2
+    if hundreds in (0, 5, 6):
+        return None
+    if hundreds == 7:
+        hundreds = 5
+    if fives % 2:
+        hundreds = 6 - hundreds
+    return fives * 500 + hundreds * 100 - 1300
+
+
+def callsign(message: int) -> str | None:
+    """Type codes 1 to 4: the call sign, without its padding, or None
+    when a character lies outside the code."""
+    characters = "".join(CHARACTERS[(message >> shift) & 0x3F] for shift in range(42, -1, -6))
+    if "#" in characters:
+        return None
+    return characters.rstrip() or None
+
+
+def global_position(even: tuple[int, int], odd: tuple[int, int], odd_latest: bool) -> tuple[float, float] | None:
+    """Where an even and an odd frame's CPR place an aircraft, from the
+    latest's, or None when they lie in different zones."""
+    lat_even = 360 / (4 * CPR_ZONES)
+    lat_odd = 360 / (4 * CPR_ZONES - 1)
+    j = math.floor((59 * even[0] - 60 * odd[0]) / CPR_SCALE + 0.5)
+    latitude_even = lat_even * (j % 60 + even[0] / CPR_SCALE)
+    latitude_odd = lat_odd * (j % 59 + odd[0] / CPR_SCALE)
+    if latitude_even >= 270:
+        latitude_even -= 360
+    if latitude_odd >= 270:
+        latitude_odd -= 360
+    if abs(latitude_even) > 90 or abs(latitude_odd) > 90:
+        return None
+    zones = longitude_zones(latitude_even)
+    if zones != longitude_zones(latitude_odd):
+        return None
+    latitude = latitude_odd if odd_latest else latitude_even
+    lon_zones = max(zones - odd_latest, 1)
+    m = math.floor((even[1] * (zones - 1) - odd[1] * zones) / CPR_SCALE + 0.5)
+    lon = odd[1] if odd_latest else even[1]
+    longitude = 360 / lon_zones * (m % lon_zones + lon / CPR_SCALE)
+    return latitude, (longitude + 180) % 360 - 180
+
+
+def local_position(cpr: tuple[int, int], odd: bool, reference: tuple[float, float]) -> tuple[float, float]:
+    """Where one frame's CPR places an aircraft near ``reference``."""
+    lat_size = 360 / (4 * CPR_ZONES - odd)
+    lat_ref, lon_ref = reference
+    j = math.floor(lat_ref / lat_size) + math.floor(0.5 + (lat_ref % lat_size) / lat_size - cpr[0] / CPR_SCALE)
+    latitude = lat_size * (j + cpr[0] / CPR_SCALE)
+    lon_size = 360 / max(longitude_zones(latitude) - odd, 1)
+    m = math.floor(lon_ref / lon_size) + math.floor(0.5 + (lon_ref % lon_size) / lon_size - cpr[1] / CPR_SCALE)
+    longitude = lon_size * (m + cpr[1] / CPR_SCALE)
+    return latitude, (longitude + 180) % 360 - 180
+
+
+def distance_nm(one: tuple[float, float], other: tuple[float, float]) -> float:
+    """The great-circle distance between two positions."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (*one, *other))
+    half = (math.sin((lat2 - lat1) / 2) ** 2
+            + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2)
+    return 2 * EARTH_NM * math.asin(min(1.0, math.sqrt(half)))
+
+
+@dataclass
+class _Aircraft:
+    """What the decoder keeps of an aircraft between frames."""
+
+    last_s: float
+    frames: int = 0
+    cpr: dict[bool, tuple[tuple[int, int], float]] = field(default_factory=dict)   # odd: CPR and time
+    position: tuple[float, float] | None = None
+    position_s: float = 0.0
+
+
+class AdsbDecoder:
+    """The decoder for one rate and the settings (module docstring)."""
+
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        self._finder = FrameFinder(rate_hz, correct=bool(settings.get("correct", True)))
+        self._rate_hz = rate_hz
+        self._aircraft: dict[str, _Aircraft] = {}
+
+    def process(self, block: Block) -> Output | None:
+        changed = self._read_frames(self._finder.process(block.samples), block.time_s)
+        return Output(entities=changed) if changed else None
+
+    def _read_frames(self, frames: list[Frame], now_s: float) -> dict[str, dict[str, Any]]:
+        """The fields that ``frames``, read at ``now_s``, change, by
+        aircraft; then the aircraft without a frame for a minute leave."""
+        changed: dict[str, dict[str, Any]] = {}
+        for frame in frames:
+            fields = self._read(frame, now_s)
+            if fields is not None:
+                key, values = fields
+                changed.setdefault(key, {}).update(values)
+        self._aircraft = {key: aircraft for key, aircraft in self._aircraft.items()
+                          if now_s - aircraft.last_s < AIRCRAFT_S}
+        return changed
+
+    def _read(self, frame: Frame, now_s: float) -> tuple[str, dict[str, Any]] | None:
+        """The aircraft's key and the fields that ``frame`` gives, or None
+        for a frame that tells nothing to keep."""
+        data = frame.data
+        downlink_format = frame.downlink_format
+        address = f"{frame.address:06x}"
+        if downlink_format == 18:
+            control = data[0] & 0x7
+            if control not in (0, 1):
+                return None             # TIS-B and ADS-R: of others
+            key = address if control == 0 else "~" + address
+        elif downlink_format in (17, ALL_CALL_REPLY):
+            key = address
+        else:
+            return None
+        aircraft = self._aircraft.get(key)
+        if aircraft is None:
+            aircraft = self._aircraft[key] = _Aircraft(now_s)
+        aircraft.last_s = now_s
+        aircraft.frames += 1
+        values: dict[str, Any] = {"address": address.upper(), "frames": aircraft.frames}
+        if frame.amplitude > 0:
+            values["level_dbfs"] = round(20 * math.log10(frame.amplitude), 1)
+        if downlink_format != ALL_CALL_REPLY:
+            values.update(self._message(aircraft, int.from_bytes(data[4:11], "big"), now_s))
+        return key, values
+
+    def _message(self, aircraft: _Aircraft, message: int, now_s: float) -> dict[str, Any]:
+        type_code = message >> 51
+        if 1 <= type_code <= 4:
+            name = callsign(message)
+            return {} if name is None else {"callsign": name}
+        if 9 <= type_code <= 18 or 20 <= type_code <= 22:
+            values: dict[str, Any] = {}
+            if type_code <= 18:
+                altitude = altitude_ft((message >> 36) & 0xFFF)
+                if altitude is not None:
+                    values["altitude_ft"] = altitude
+            odd = bool((message >> 34) & 1)
+            cpr = ((message >> 17) & 0x1FFFF, message & 0x1FFFF)
+            position = self._place(aircraft, cpr, odd, now_s)
+            if position is not None:
+                values["latitude"], values["longitude"] = round(position[0], 5), round(position[1], 5)
+            return values
+        if type_code == 19:
+            return _velocity(message)
+        return {}
+
+    def _place(self, aircraft: _Aircraft, cpr: tuple[int, int], odd: bool,
+               now_s: float) -> tuple[float, float] | None:
+        """Where an airborne position frame places the aircraft, if it
+        does, kept as its latest position."""
+        aircraft.cpr[odd] = (cpr, now_s)
+        position = None
+        if aircraft.position is not None and now_s - aircraft.position_s < LOCAL_S:
+            position = local_position(cpr, odd, aircraft.position)
+        else:
+            other = aircraft.cpr.get(not odd)
+            if other is not None and now_s - other[1] <= PAIR_S:
+                even_cpr, odd_cpr = (other[0], cpr) if odd else (cpr, other[0])
+                position = global_position(even_cpr, odd_cpr, odd)
+        if position is None:
+            return None
+        if aircraft.position is not None:
+            allowed = MARGIN_NM + FASTEST_KT * max(now_s - aircraft.position_s, 0.0) / 3600
+            if distance_nm(aircraft.position, position) > allowed:
+                # One of the two is wrong: start again from a pair.
+                aircraft.position = None
+                aircraft.cpr = {odd: (cpr, now_s)}
+                return None
+        aircraft.position, aircraft.position_s = position, now_s
+        return position
+
+
+def _velocity(message: int) -> dict[str, Any]:
+    """Type code 19: the speed, its direction and the vertical rate."""
+    subtype = (message >> 48) & 0x7
+    if not 1 <= subtype <= 4:
+        return {}
+    unit = 4 if subtype in (2, 4) else 1
+    values: dict[str, Any] = {}
+    if subtype <= 2:
+        east, north = (message >> 32) & 0x3FF, (message >> 21) & 0x3FF
+        if east and north:
+            east_kt = (east - 1) * unit * (-1 if (message >> 42) & 1 else 1)
+            north_kt = (north - 1) * unit * (-1 if (message >> 31) & 1 else 1)
+            values["speed_kt"] = round(math.hypot(east_kt, north_kt))
+            values["speed_type"] = "ground"
+            values["track_deg"] = round(math.degrees(math.atan2(east_kt, north_kt)) % 360, 1)
+    else:
+        if (message >> 42) & 1:
+            values["heading_deg"] = round(((message >> 32) & 0x3FF) * 360 / 1024, 1)
+        airspeed = (message >> 21) & 0x3FF
+        if airspeed:
+            values["speed_kt"] = (airspeed - 1) * unit
+            values["speed_type"] = "true" if (message >> 31) & 1 else "indicated"
+    rate = (message >> 10) & 0x1FF
+    if rate:
+        values["vertical_rate_ft_min"] = (rate - 1) * 64 * (-1 if (message >> 19) & 1 else 1)
+    return values
+
+
+def _reservation(settings: Mapping[str, Value]) -> Reservation:
+    return Reservation(FREQUENCY_HZ, RATES[str(settings.get("rate", "2.4"))])
+
+
+PLUGIN = Plugin(
+    id="adsb", name="ADS-B", family="open", input="receiver", rates=(LOWEST_RATE_HZ, HIGHEST_RATE_HZ),
+    make=AdsbDecoder, views=("table",), entity_s=AIRCRAFT_S, reserve=_reservation,
+    settings=(Setting("correct", "Correct one bit", "bool", True),
+              Setting("rate", "Sample rate when reserved", "choice", "2.4",
+                      options=(("2.4", "2.4 MS/s"), ("3.2", "3.2 MS/s, or 2.4 MS/s where refused")))))

@@ -141,9 +141,9 @@ class LoadTest(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 load_plugins(names)
 
-    def test_the_package_ships_none_yet(self) -> None:
-        from radiolack.plugins import PLUGINS
-        self.assertEqual(load_plugins(PLUGINS), {})
+    def test_the_package_ships_ads_b(self) -> None:
+        from radiolack.plugins import PLUGINS, adsb
+        self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN})
 
 
 class ResultsTest(unittest.TestCase):

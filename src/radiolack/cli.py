@@ -124,6 +124,12 @@ def build_parser() -> argparse.ArgumentParser:
              "stopping to listen; when it cannot start, say why and run on without it",
     )
     parser.add_argument(
+        "--decode", action="append", default=[], metavar="PLUGIN",
+        help="start a plugin at start, on the first radio, which goes on without any interface: adsb, "
+             "ADS-B, reserving the receiver at 1090 MHz; repeat it for several; when one cannot start, "
+             "say why and run on without it",
+    )
+    parser.add_argument(
         "--bias-tee", action="store_true",
         help="turn the antenna power (bias tee: 4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, "
              "or a SoapySDR device's own) on at start, for the first receiver given or reopened; off otherwise, "
@@ -188,6 +194,8 @@ def main(argv: list[str] | None = None) -> int:
             _power_antenna(server)
         if args.scan is not None:
             _start_scan(server, args.scan)
+        for plugin_id in args.decode:
+            _start_plugin(server, plugin_id)
         if args.ui == "window":
             reason = window.unavailable_reason()
             if reason is None:
@@ -264,6 +272,18 @@ def _start_scan(server: LocalServer, scan: str) -> None:
         print(f"radiolack: the {name} cannot start: {error}", file=sys.stderr)
     except TimeoutError:
         print(f"radiolack: the {name} did not start in time", file=sys.stderr)
+
+
+def _start_plugin(server: LocalServer, plugin_id: str) -> None:
+    """Start a plugin given to --decode, before any interface opens; when
+    it cannot start, the error output says why, and Radiolack runs on
+    without it."""
+    try:
+        server.start_plugin(plugin_id)
+    except ValueError as error:
+        print(f"radiolack: --decode {plugin_id} cannot start: {error}", file=sys.stderr)
+    except TimeoutError:
+        print(f"radiolack: --decode {plugin_id} did not start in time", file=sys.stderr)
 
 
 @contextlib.contextmanager
