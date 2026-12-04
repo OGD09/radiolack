@@ -656,11 +656,14 @@ class Engine:
         """Answer a client's radio message, which asks for one thing: show
         the radio whose ``id`` it gives, ``add`` a radio reading the source
         that it describes, which the client then shows, ``remove`` the
-        radio whose id it gives, or ``rename`` the device that a radio reads. Raises ValueError, changing nothing, when
-        refused. Only this computer's interfaces may give a SoapySDR
-        device's arguments (server.py)."""
+        radio whose id it gives, ``rename`` the device that a radio reads,
+        or ``release`` the receiver of the radio whose id it gives from the
+        plugin that holds it, which runs on, as the plugin message's
+        ``reserve`` false does on the radio shown. Raises ValueError,
+        changing nothing, when refused. Only this computer's interfaces may
+        give a SoapySDR device's arguments (server.py)."""
         if len(changes) != 1:
-            raise ValueError("a radio message asks for one thing: id, add, remove or rename")
+            raise ValueError("a radio message asks for one thing: id, add, remove, rename or release")
         name, value = next(iter(changes.items()))
         if name == "id":
             self._show(subscription, self._radio(value))
@@ -672,6 +675,12 @@ class Engine:
             if not isinstance(value, dict) or set(value) != {"id", "name"}:
                 raise ValueError("rename gives a radio's id and its device's name")
             self.rename_device(self._radio(value["id"]), value["name"])
+        elif name == "release":
+            radio = self._radio(value)
+            holder = radio.summary()["reserved"]
+            if holder is None:
+                raise ValueError(f"receiver {radio.id} is not reserved")
+            radio.configure_plugin({"id": holder, "reserve": False}, subscription)
         else:
             raise ValueError(f"unknown radio field: {str(name)[:40]}")
 

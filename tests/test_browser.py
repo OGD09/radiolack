@@ -3287,6 +3287,46 @@ class BrowserTest(unittest.TestCase):
                 expect(field).to_be_focused()
                 expect(second.locator("#status")).to_contain_text(address)
 
+    def test_a_receiver_reserved_for_a_plugin_tunes_nothing_until_its_card_releases_it(self):
+        # ADS-B, started as --decode starts it, holds the fake receiver at
+        # 1090 MHz: every interface shows it reserved, refuses what would
+        # move it, naming the plugin, and lets it go from its card.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
+        server.start()
+        self.addCleanup(server.stop)
+        reserved = f"{DOT} reserved for ADS-B"
+        for browser in BROWSERS:
+            server.start_plugin("adsb")         # again after the previous browser's release
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [first, second]:
+                for page in (first, second):
+                    expect(page.locator("#status")).to_contain_text(reserved)
+                    expect(page.locator("#radio-cards .tag.held")).to_have_text("ADS-B")
+                    expect(page.locator("#radio-cards button[data-release]")).to_have_text("Release")
+                    expect(page.locator("#src-center")).to_be_disabled()
+                    expect(page.locator("#src-rate")).to_be_disabled()
+                    expect(page.locator("#src-change")).to_be_disabled()
+                    expect(page.locator("#src-ppm")).to_be_enabled()      # the correction stays the user's
+                    expect(page.locator("#src-note")).to_contain_text(
+                        "Receiver 1 is reserved for ADS-B: release it to change its settings.")
+                    expect(page.locator(MENU_BUTTON)).to_have_class(SCANNING)
+                first.keyboard.press("Escape")      # the Receivers menu lies over the frequency
+                first.locator("#freq").dblclick()
+                first.locator("#freq input").fill("145.5")
+                first.locator("#freq input").press("Enter")
+                expect(first.locator("#status")).to_contain_text(
+                    "Refused: receiver 1 is reserved for ADS-B; 145.500 MHz lies outside its span")
+                expect(first.locator("#freq")).to_have_attribute("aria-valuenow", re.compile(r"^10(8[89]|9[01])\d{6}$"))
+                # Released from the other interface's card, ADS-B runs on, waiting
+                # once the receiver goes back where it was.
+                second.locator("#radio-cards button[data-release]").click()
+                for page in (first, second):
+                    expect(page.locator("#status")).not_to_contain_text(reserved)
+                    expect(page.locator("#radio-cards .tag.held")).to_have_count(0)
+                    expect(page.locator("#radio-cards .tag.plugin")).to_have_text("ADS-B")
+                    expect(page.locator("#src-center")).to_be_enabled()
+                    expect(page.locator("#src-change")).to_be_enabled()
+
     @staticmethod
     def readout_at(page: Page, fraction: float) -> tuple[float, str]:
         """The readout under the pointer, moved over the spectrum at ``fraction``

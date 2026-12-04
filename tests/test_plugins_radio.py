@@ -340,6 +340,22 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
         fields = entity(message, "receiver")["fields"]
         self.assertEqual((fields["frequency_hz"], fields["rate_hz"]), (RESERVED_HZ, RESERVED_RATE_HZ))
 
+    async def test_an_interface_releases_a_radio_s_receiver_by_its_id(self):
+        client = self.engine.subscribe()
+        self.reserve()
+        self.engine.configure_radios({"release": self.radio.id}, client)
+        self.assert_home()
+        state = self.radio.plugins_state()
+        self.assertIsNone(state["holder"])
+        self.assertEqual(plugin_entry(state, "probe_reserving")["state"], "running")
+        self.assertIsNone(self.radio.summary()["reserved"])
+        for refused, message in (({"release": self.radio.id}, "receiver 1 is not reserved"),
+                                 ({"release": 9}, "no such receiver"),
+                                 ({"release": True}, "whole number"),
+                                 ({"release": 1, "id": 1}, "one thing")):
+            with self.subTest(refused=refused), self.assertRaisesRegex(ValueError, message):
+                self.engine.configure_radios(refused, client)
+
     async def test_a_vfo_already_within_the_span_stays(self):
         self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": FAKE_CENTRE_HZ + 100e3}})
         self.reserve()
