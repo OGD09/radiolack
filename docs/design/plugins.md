@@ -3,8 +3,8 @@
 Designed with the owner on 2026-12-03, one question at a time, after
 0.29.6, and its interface the same day, on mock-ups
 ([Interface](#interface)). [`scoping.md`](scoping.md) holds its summary
-among the milestones, and its decisions of 2026-12-03. Nothing is built
-yet.
+among the milestones, and its decisions of 2026-12-03. Only the spike's
+decoding core is built ([Spike, first pull request](#spike-first-pull-request)).
 
 Goal: decoders that Radiolack ships, each tied to the parts of the band
 plan where its signals live, which turn what the receivers hear into
@@ -78,7 +78,8 @@ Taken with the owner on 2026-12-03, in this order.
 - **ADS-B first**, as the owner chose over APRS, knowing that its first
   step brings the reserved receiver, the map and a decoding cost at
   2.4 MS/s that the spike measures. The milestone comes after DRM and
-  before v4; its interface's design may start at once.
+  before v4; its interface's design may start at once. The owner chose
+  the same day to run its spike at once, before DRM's milestone ends.
 
 ## Design
 
@@ -519,16 +520,18 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
 
 ## ADS-B, the first plugin
 
-- **Input**: the whole receiver, reserved, tuned to 1090 MHz at 2.4 MS/s
+- **Input**: the whole receiver, reserved, tuned to 1090 MHz at 2.4 MS/s,
+  or 3.2 MS/s where the receiver keeps that rate without losing samples
   (an RTL-SDR or a SoapySDR device), or passive, on a span that covers
-  1090 MHz at 2 MS/s at least. The spike settles the rates.
+  1090 MHz at 2.4 MS/s at least: 2 MS/s is out (the spike's
+  [Result](#result-2026-12-03)).
 - **Decoding**: Mode S frames, found by their preamble in the samples'
   magnitude, their bits read from their pulses' positions and checked by
   their CRC-24. The extended squitters (DF 17 and 18): identification,
   airborne position (CPR, from an even and an odd frame, or from one
   frame near the antenna's position), airborne velocity, altitude; DF 11
-  for the addresses heard. Surface positions, Comm-B and error
-  correction come later.
+  for the addresses heard; one bit of an extended squitter corrected,
+  within the spike's limits. Surface positions and Comm-B come later.
 - **Results**: one entity per aircraft (address, call sign, altitude,
   speed, heading, vertical rate, position, signal level, frames, last
   seen), gone after 60 s without a frame; the positions on the map with a
@@ -538,10 +541,10 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
 - **Tests**: a modulator of Mode S frames, written for the tests, with
   fictitious aircraft at the rates the spike keeps; a device of the fake
   rtl_tcp program that serves them.
-- **The owner's check**: on lenovuntu, with its ADS-B antenna,
-  Radiolack started with `--decode adsb`; the aircraft show in the table
-  and on the map, on the desktop and on the owner's iPhone, at the
-  positions that a public tracker gives them.
+- **The owner's check**: on the computer next to the receivers, with its
+  ADS-B antenna, Radiolack started with `--decode adsb`; the aircraft show
+  in the table and on the map, on the desktop and on the owner's iPhone,
+  at the positions that a public tracker gives them.
 
 ## After ADS-B
 
@@ -578,9 +581,45 @@ modulator, and each answer is decided here.
 
 | Question | Passes when | If it fails |
 | --- | --- | --- |
-| Does a Python decoder hold ADS-B at 2.4 MS/s? | Paced at 2.4 MS/s on a scene of 1,000 frames a second, a busy sky, the decoder takes under 20% of one core, on the owner's laptop and on lenovuntu. | The measure is made again at 2 MS/s, two samples a bit. If that fails too, the owner chooses between a compiled part, as DRM's, and APRS first. |
+| Does a Python decoder hold ADS-B at 2.4 MS/s? | Paced at 2.4 MS/s on a scene of 1,000 frames a second, a busy sky, the decoder takes under 20% of one core, on the owner's laptop and on the computer next to the receivers. | The measure is made again at 2 MS/s, two samples a bit. If that fails too, the owner chooses between a compiled part, as DRM's, and APRS first. |
 | Does it find the frames? | It decodes at least 95% of the frames that stand 12 dB above the noise. | The demodulator is reworked within the spike, twice at most; then the owner decides. |
 | Does it decode anything that was not sent? | No frame passes with content that the modulator did not send, over the whole measure. | The checks are tightened until none passes. |
+
+### Result (2026-12-03)
+
+Measured on the owner's laptop and on the computer next to the receivers
+([`scoping.md`](scoping.md), Spike 11 result, for the scene and the
+tables). The owner settled its rules on 2026-12-04.
+
+- **Nothing that was not sent.** None of the 70,189 frames returned, the
+  2,900 corrected included, carried content that the modulator did not
+  send: the third rule passes.
+- **The frames found fail the second rule at 2.4 MS/s**: 69.2% of the
+  frames alone 12 dB over the noise, 83.0% with one bit corrected,
+  against 95%, after the two reworks that the rule allows; 98.7% from
+  15 dB. The frames lost are lost in their bits: a half bit spans 1.2
+  samples there, and even told every neighbouring bit and the frame's
+  amplitude, the same reading of the magnitudes finds 76% at 12 dB.
+  3.2 MS/s finds 98.3% at 12 dB, 99.3% with the correction.
+- **2 MS/s is out**: 41.0% at 12 dB, and 90.9% even at 30 dB.
+- **The processor time passes the first rule's 20% back to back** on both
+  computers, 8.2 and 6.0% of one core at 2.4 MS/s, and fails it paced on
+  the laptop, 34.6%, where the processor slows down between blocks: kept
+  at speed by a busy loop on its other core, the paced decoder took 8.5%.
+  Spike 7 decided that back to back measures the work; the rule's
+  "paced" went against that decision. Every paced block fitted its
+  33 ms but one, 34.1 ms.
+- **The correction**, `FrameFinder(rate, correct=True)`, which the design
+  left for later, is built: one bit of an extended squitter, among the
+  frame's three closest decisions, for an address heard without
+  correction in the last minute. It adds 14 points at 12 dB.
+
+Decided on 2026-12-04 by the owner: the first rule reads the work, back
+to back, as spike 7 decided, and paced tells whether a block fits its
+period; the second asks 95% of the frames 15 dB over the noise at
+2.4 MS/s, and ADS-B takes 3.2 MS/s where a receiver keeps it without
+losing samples; ADS-B's first step keeps the correction; the decoder
+stays Python. So read, the spike passes its three rules.
 
 ## Pull requests
 
@@ -588,7 +627,9 @@ modulator, and each answer is decided here.
 2. The interface's design: mock-ups, the owner's choice, written into
    this file. No code before it.
 3. The spike: ADS-B's decoding core, its modulator,
-   `tools/measure_plugins.py`, the measure and its decisions.
+   `tools/measure_plugins.py`, the measure and its decisions: measured
+   on 2026-12-03 ([Result](#result-2026-12-03)), its rules settled on
+   2026-12-04.
 4. The plugins' core: a plugin and its radio, the thread and its queue,
    the inputs, `PLUGINS`, the protocol's states and commands, the
    settings and `--decode`, with a plugin made for the tests.
@@ -607,11 +648,11 @@ Then the plugins after ADS-B, in their order.
 ## Done when
 
 ADS-B's step is done when Radiolack, started with `--decode adsb` on
-lenovuntu, shows the aircraft within reach of its ADS-B antenna in a
-table and on the offline map, on the owner's desktop and iPhone, at the
-positions a public tracker gives them; or when the spike's report closes
-the step and says why. Each plugin after it gets its own "done when",
-written when its turn comes.
+the computer next to the receivers, shows the aircraft within reach of
+its ADS-B antenna in a table and on the offline map, on the owner's
+desktop and iPhone, at the positions a public tracker gives them; or when
+the spike's report closes the step and says why. Each plugin after it
+gets its own "done when", written when its turn comes.
 
 ## Limits
 

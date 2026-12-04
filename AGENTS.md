@@ -292,7 +292,15 @@ the history under the tag `v0.1.0`.
   `WEBKIT_SKIA_ENABLE_CPU_RENDERING=1` unless the user set it, as Skia's
   GPU painting crashed WebKitGTK 2.50's web process; Radiolack's pages on
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
-  browser).
+  browser), `plugins` (the plugins, docs/design/plugins.md, which the
+  engine does not use yet; so far `mode_s`, ADS-B's decoding core from the
+  plugins' spike: Mode S frames found by their preamble in the samples'
+  magnitude, against the median of the latest magnitudes, placed to a
+  tenth of a sample, their bits read in two passes, the second with the
+  neighbours' pulses and the frame's amplitude, the extended and
+  acquisition squitters accepted on their parity, from byte tables, and,
+  on request, one bit of an extended squitter corrected within the limits
+  that its docstring gives).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for), `audio.js` and
@@ -450,6 +458,12 @@ the history under the tag `v0.1.0`.
   program's `references` device serves a carrier on every
   standard-frequency station through a crystal that is off, for the
   automatic calibration (`tests/test_calibration.py`).
+  `tests/mode_s_modulator.py` makes Mode S frames of fictitious aircraft
+  as a receiver's samples, each pulse averaged over each sample, and a
+  busy sky of them, importing NumPy alone so that
+  `tools/measure_plugins.py` loads it from its file; its parity is
+  computed bit after bit, apart from the decoder's tables, which
+  `tests/test_mode_s.py` tests against it.
 - `tools/`: development tools, run from a checkout and never installed:
   the Debian package and pip take `src/radiolack` alone.
   `measure_pll.py` (coverage-and-precision.md, pull requests 13 and 14a)
@@ -499,7 +513,14 @@ the history under the tag `v0.1.0`.
   a listener that plays its audio as the AudioWorklet does, for ten
   minutes, and reports Radiolack's processor time from /proc and whether
   the audio ran dry, needing no receiver; `tests/test_measure_radios.py`
-  runs it briefly, never reading its figures.
+  runs it briefly, never reading its figures. `measure_plugins.py`
+  (spike 11, plugins.md) measures the plugins' decoders, so far ADS-B's
+  decoding core, on a busy sky of the test modulator's Mode S frames at
+  2, 2.4 and 3.2 MS/s: the processor time back to back and paced, the
+  frames found at each level over the noise, with and without one bit
+  corrected, and any frame returned that was not sent, needing no
+  receiver; `tests/test_measure_plugins.py` runs it briefly, never reading
+  its figures.
 
 ## Commands
 
@@ -547,6 +568,11 @@ the history under the tag `v0.1.0`.
   [--seconds S] [--without-impulses] [--output FILE]`, synthetic samples only; about three
   minutes with its defaults. Figures depend on the computer's other work:
   compare configurations within one measure, not across measures.
+- Plugins' cost: `python3 tools/measure_plugins.py [--runs N] [--seconds S]
+  [--rates 2,2.4,3.2] [--frames-per-s F] [--seed N] [--output FILE]`,
+  synthetic samples only; about four minutes with its defaults. Its paced
+  figures depend on the processor's governor and the computer's other
+  work, as `measure_rates.py`'s do.
 - Release, only when the owner asks: `python3 packaging/release.py X.Y.Z` on
   a `main` without changes and at the commit of `origin/main`. It commits
   the version, tags it `vX.Y.Z` and commits the next `.dev0`; it pushes
