@@ -15,6 +15,7 @@ import unittest
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 from unittest import mock
 
 import numpy as np
@@ -201,6 +202,12 @@ class FakeRtlTcp:
     impulse that a noise blanker removes, at a phase of its own, at random,
     and full scale: their I or their Q byte, or both, is 0 or 255, which
     carriers and noise well within full scale never reach.
+
+    ``sky``, with ``carriers``, is a frequency on the air and what sends
+    Mode S frames there, such as the test modulator's ``Traffic``: its
+    ``samples`` for a span of time, at the current rate, while the
+    current setting's band holds that frequency, their levels over the
+    noise.
     """
 
     def __init__(self, *, port: int = 0, magic: bytes = b"RTL0", tuner_type: int = 5,
@@ -208,7 +215,7 @@ class FakeRtlTcp:
                  interval_s: float = 0.002, apply_delay_s: float = 0.05,
                  carriers: dict[float, float] | None = None, noise: float = 0.02,
                  crystal_ppb: int = 0, tuner_pll: Callable[[int, int, int, str], float] | None = None,
-                 impulses: tuple[int, int] | None = None) -> None:
+                 impulses: tuple[int, int] | None = None, sky: tuple[float, Any] | None = None) -> None:
         self.port = port
         self.magic = magic
         self.tuner_type = tuner_type
@@ -222,6 +229,7 @@ class FakeRtlTcp:
         self.crystal_ppb = crystal_ppb
         self.tuner_pll = tuner_pll
         self.impulses = impulses
+        self.sky = sky
         self.sending = True             # False: send no samples
         self.frequency_hz = 100_000_000     # left by a previous client
         self.sample_rate_hz = 2_048_000
@@ -238,6 +246,7 @@ class FakeRtlTcp:
         self._server: asyncio.Server | None = None
         self._rng = np.random.default_rng(7)
         self._sent = 0                  # carrier samples made so far, for their phases
+        self._time_s = 0.0              # how long they last, at the rates they came at
 
     @property
     def open_connections(self) -> int:
@@ -351,6 +360,12 @@ class FakeRtlTcp:
             offset_hz = frequency_hz - tuned_hz * scale
             if abs(offset_hz) < rate / 2:
                 samples += amplitude * np.exp(2j * np.pi * offset_hz * t)
+        if self.sky is not None:
+            frequency_hz, traffic = self.sky
+            offset_hz = frequency_hz - tuned_hz * scale
+            if abs(offset_hz) < rate / 2:
+                samples += traffic.samples(self._time_s, rate * scale, count, self.noise * math.sqrt(2), offset_hz)
+        self._time_s += count / (rate * scale)
         if self.impulses is not None:
             period, length = self.impulses
             hit = index % period < length

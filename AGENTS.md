@@ -21,7 +21,8 @@ the history under the tag `v0.1.0`.
 ## Layout
 
 - `src/radiolack/`: `cli` (entry point: `--ui`, `--port`, `--remote`,
-  `--scan`, `--bias-tee`, `--rtl-sdr`, `--rtl-tcp`, `--soapy`, the last
+  `--scan`, `--decode`, repeated, the plugins started on the first radio
+  at start, `--bias-tee`, `--rtl-sdr`, `--rtl-tcp`, `--soapy`, the last
   three together and repeated, a radio each, four at most, one rtl_tcp),
   `allocator` (glibc's allocator, set as Radiolack's process and each
   radio's start so that it keeps the memory that the blocks' arrays free,
@@ -298,7 +299,7 @@ the history under the tag `v0.1.0`.
   GPU painting crashed WebKitGTK 2.50's web process; Radiolack's pages on
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
-  names the modules whose `PLUGIN` the engine offers, none yet; `core`
+  names the modules whose `PLUGIN` the engine offers, ADS-B's; `core`
   declares a plugin, its settings, input and rates, and where it tunes a
   receiver it reserves, its centre frequency and rates, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
@@ -308,7 +309,9 @@ the history under the tag `v0.1.0`.
   messages; `host` holds a radio's
   plugins: their state, the `plugin` command, the settings saved with
   the radio, the radio reading while one runs or waits, the plugin that
-  holds the receiver, one at most, released when it stops, and the
+  holds the receiver, one at most, released when it stops, reserved
+  again on the receiver's own settings once its source learns which it
+  reads, and the
   results sent at most once a second to the
   clients that follow them, through a radio's process too; `mode_s`,
   ADS-B's decoding core from the
@@ -318,7 +321,15 @@ the history under the tag `v0.1.0`.
   neighbours' pulses and the frame's amplitude, the extended and
   acquisition squitters accepted on their parity, from byte tables, and,
   on request, one bit of an extended squitter corrected within the limits
-  that its docstring gives).
+  that its docstring gives, each frame with its pulses' amplitude;
+  `adsb`, the ADS-B plugin (plugins.md, Where ADS-B stands): DF 17, DF 18
+  with CF 0 or 1 and DF 11 read into one entity per aircraft, kept a
+  minute, without messages: the call sign, the altitude in 25 ft steps or
+  Gillham's code, the airborne position by CPR from an even and an odd
+  frame within 10 s, then near the latest within a minute, a jump beyond
+  1,000 kt starting a pair again, the longitude zones from a table of
+  their edges, the velocity and vertical rate, in aviation's units; its
+  settings, the correction and the rate when reserved at 1090 MHz).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for), `audio.js` and
@@ -481,7 +492,13 @@ the history under the tag `v0.1.0`.
   busy sky of them, importing NumPy alone so that
   `tools/measure_plugins.py` loads it from its file; its parity is
   computed bit after bit, apart from the decoder's tables, which
-  `tests/test_mode_s.py` tests against it. `tests/probe_plugins.py`
+  `tests/test_mode_s.py` tests against it; it also writes ADS-B's
+  messages apart from the plugin, the longitude zones from their
+  formula, and flies fictitious aircraft (`Flight`, `Traffic`) far out at
+  sea, which `tests/test_adsb.py` decodes and the fake rtl_tcp program's
+  `adsb` device serves at 1090 MHz, through `FakeRtlTcp`'s `sky`, while
+  its band holds it (`tests/test_radioproc.py` runs `--decode`'s path on
+  it). `tests/probe_plugins.py`
   declares plugins made for the tests, never shipped, one per input,
   one that a test holds back to fill its queue and one that reserves its
   receiver, which
@@ -544,7 +561,11 @@ the history under the tag `v0.1.0`.
   frames found at each level over the noise, with and without one bit
   corrected, and any frame returned that was not sent, needing no
   receiver; `tests/test_measure_plugins.py` runs it briefly, never reading
-  its figures.
+  its figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
+  plugin's entities, such as ADS-B's aircraft, from a Radiolack that
+  runs, through its stream on 127.0.0.1, reading only: it starts, stops
+  and sets nothing; `tests/test_watch_plugin.py` runs it against a
+  Radiolack on the fake rtl_tcp's sky.
 
 ## Commands
 
@@ -597,6 +618,10 @@ the history under the tag `v0.1.0`.
   synthetic samples only; about four minutes with its defaults. Its paced
   figures depend on the processor's governor and the computer's other
   work, as `measure_rates.py`'s do.
+- A plugin's results in a terminal: `python3 tools/watch_plugin.py PORT
+  PLUGIN [--radio ID] [--seconds S] [--clear|--no-clear]`, against a
+  Radiolack that runs; it reads only, the plugin started by `--decode` or
+  an interface.
 - Release, only when the owner asks: `python3 packaging/release.py X.Y.Z` on
   a `main` without changes and at the commit of `origin/main`. It commits
   the version, tags it `vX.Y.Z` and commits the next `.dev0`; it pushes

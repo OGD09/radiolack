@@ -657,17 +657,62 @@ stays Python. So read, the spike passes its three rules.
   first VFO; the holder's settings that would tune it elsewhere are
   refused until it is released; an I/Q recording keeps its rate, so a
   reservation that needs another is refused; a receiver whose source
-  learns, once reserved, which receiver it reads takes its own saved
-  settings, releasing it, the plugin running on.
-- `PLUGINS` is empty: the hello lists none, and nothing changes for the
-  user until ADS-B. `tests/probe_plugins.py`, never shipped, declares a
-  plugin for each input, one that a test holds back to fill its queue
-  and one that reserves its receiver.
-- Left for later: the recording input (the satellite), `--decode`
-  (ADS-B), the views and Decode (pull request 7), how the interface
-  shows a reserved receiver (5, its second half, after ADS-B), the band
-  plan's `decoder` field and the suggestion, the start by itself, and
-  what lasts saved in the recordings folder.
+  learns, once reserved, which receiver it reads, as an RTL-SDR's does
+  once rtl_tcp answers, comes back where it was, takes its own saved
+  settings, which become the reservation's home, and is reserved again,
+  or released, the plugin running on, when it refuses (changed with
+  ADS-B, whose `--decode` reserves before rtl_tcp answers).
+- `PLUGINS` offers ADS-B ([Where ADS-B stands](#where-ads-b-stands-2026-12-04)).
+  `tests/probe_plugins.py`, never shipped, declares a plugin for each
+  input, one that a test holds back to fill its queue and one that
+  reserves its receiver.
+- Left for later: the recording input (the satellite), the views and
+  Decode (pull request 7), how the interface shows a reserved receiver
+  (5, its second half), the band plan's `decoder` field and the
+  suggestion, the start by itself, and what lasts saved in the
+  recordings folder.
+
+### Where ADS-B stands (2026-12-04)
+
+- `plugins/adsb.py` reads the frames that `mode_s.FrameFinder` finds,
+  now with each frame's amplitude: DF 17, DF 18 with CF 0 or 1 (another
+  address, its key starting with "~"; TIS-B and ADS-R, of others, left
+  out) and DF 11; the call sign, the barometric altitude in 25 ft steps
+  or Gillham's code, the airborne position by CPR, the velocity over
+  the ground or through the air, supersonic included, and the vertical
+  rate. The GNSS height of type codes 20 to 22 is left out, their
+  position read.
+- A position comes from an even and an odd frame within 10 s, then from
+  each frame near the aircraft's latest position, within a minute; one
+  farther than 1,000 kt and 2 NM allow is left out, and a pair starts
+  again. A single frame near the antenna waits for the antenna's
+  position, which Decode sets (7).
+- Each aircraft is an entity keyed by its address: `address`,
+  `callsign`, `altitude_ft`, `speed_kt` with `speed_type`,
+  `track_deg` or `heading_deg`, `vertical_rate_ft_min`, `latitude`,
+  `longitude`, `level_dbfs`, the pulses' amplitude below full scale, and
+  `frames`; aviation's units, which the interface may convert. No
+  message: a busy sky brings hundreds of frames a second, which a
+  journal would not show. The view is the table; the map comes with 8.
+- Its settings: Correct one bit, on, and the sample rate when reserved,
+  2.4 MS/s, or 3.2 MS/s then 2.4 MS/s where the receiver refuses it: the
+  engine cannot know beforehand whether a receiver keeps 3.2 MS/s
+  without losing samples, an RTL-SDR over a network rarely does, so the
+  owner chooses, on the owner's yes to the outline. Passive, it takes a
+  span holding 1090 MHz at 2.4 to 3.2 MS/s.
+- `--decode PLUGIN`, repeated for several, starts each on the first
+  radio at start, reserving the receiver for a plugin that may reserve
+  it, and says why one cannot start; the service's command leaves it
+  out, which would reserve every installation's receiver.
+- The test modulator writes the call sign, CPR positions, altitudes and
+  velocities apart from the plugin, the longitude zones from their
+  formula where the plugin reads a table of their edges, and flies
+  fictitious aircraft (`Flight`, `Traffic`), which the fake rtl_tcp
+  program's `adsb` device serves at 1090 MHz.
+- Until the pane, `tools/watch_plugin.py` prints a plugin's entities
+  from a Radiolack that runs, reading only, for the owner's check on the
+  computer next to the receivers; the table and the map of the
+  [Done when](#done-when) come with 7 and 8.
 
 ## Pull requests
 
@@ -693,7 +738,9 @@ stays Python. So read, the spike passes its three rules.
    centre and rate, the amber tag with Release and the refusals named,
    the chip's lock and its card moving to 7.
 6. ADS-B: the spike's decoder completed, its results, the fake rtl_tcp's
-   device.
+   device, `--decode`: done on 2026-12-04, with `tools/watch_plugin.py`
+   for the check before the pane
+   ([Where ADS-B stands](#where-ads-b-stands-2026-12-04)).
 7. The pane, its tabs and the views, Decode and the plugins' settings
    in their tabs ([Interface](#interface)), remote devices and the
    iPhone included.

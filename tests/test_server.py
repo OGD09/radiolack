@@ -20,6 +20,7 @@ import aiohttp
 
 from radiolack import __version__, report
 from radiolack.bandplan import PLANS
+from radiolack.plugins import adsb
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
 from radiolack.server import LOOPBACK_HOST, PROTOCOL_VERSION, WEB_DIR, InterfaceUnreadable, LocalServer
@@ -267,7 +268,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                           "radios": [{"id": 1, "kind": "test", "device": None, "tuner": None, "status": "streaming",
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
-                          "plugins": []})
+                          "plugins": [adsb.PLUGIN.describe()]})
             self.assertEqual(PROTOCOL_VERSION, 6)
             self.assertEqual(ws.compress, 0)    # deflate, which browsers offer, is not worth it on the loopback
             state = await ws.receive_json(timeout=5)
@@ -287,8 +288,10 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((await ws.receive_json(timeout=5))["type"], "radios")
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "scans", "scans": []})
             self.assertEqual((await ws.receive_json(timeout=5))["type"], "calibration")
-            # Without plugins, the list is empty.
-            self.assertEqual(await ws.receive_json(timeout=5), {"type": "plugins", "plugins": [], "holder": None})
+            # The plugins Radiolack offers, none running.
+            self.assertEqual(await ws.receive_json(timeout=5), {"type": "plugins", "plugins": [
+                {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
+                 "lost_s": 0.0}], "holder": None})
             # Without a settings folder, nothing is saved.
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "storage", "directory": None, "saving": False, "problem": ""})
@@ -499,7 +502,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             '{"type": "bookmark", "action": "add", "name": "A", "mode": "NFM"}': (
                 "bookmark", "a bookmark needs a frequency"),
             '{"type": "preferences"}': ("preferences", "the preferences must be a JSON object"),
-            '{"type": "plugin", "id": "adsb", "run": true}': ("plugin", "unknown plugin: adsb"),
+            '{"type": "plugin", "id": "nothing", "run": true}': ("plugin", "unknown plugin: nothing"),
             '{"type": "plugin", "results": "all"}': ("plugin", "the results followed are a list of plugins' ids"),
             '{"type": "preferences", "values": {}, "theme": "dark"}': (
                 "preferences", "unknown preferences field: theme"),

@@ -122,6 +122,7 @@ radio program, only on receiver drivers.
 | 2026-12-04 | The plugins' spike settled, on the owner's yes after its measure ([Spike 11 result](#spike-11-result-2026-12-03)): its first rule reads the work, back to back, as spike 7 decided, and no longer the paced share, which on a processor that slows down between blocks measures the processor; its second rule asks 95% of the frames 15 dB over the noise at 2.4 MS/s, 12 dB being out of reach there for a decoder of the magnitudes, a half bit spanning 1.2 samples. Both pass: 8.2 and 6.0% of one core, 98.7% of the frames. ADS-B takes 2.4 MS/s, and 3.2 MS/s where a receiver keeps that rate without losing samples, which finds 98.3% at 12 dB; 2 MS/s is out. ADS-B's first step corrects one bit of an extended squitter, within the spike's limits, which the design had left for later; the decoder stays Python, without a compiled part. |
 | 2026-12-04 | The plugins' core ([`plugins.md`](plugins.md), Pull requests, 4), on the owner's yes to its outline, with three departures from the design's list: its inputs are the live ones alone, the VFO's audio, a channel of the span and the whole receiver, the recordings coming with the satellite, the first plugin that needs them; the results cross the protocol already, entities and messages, at most once a second and only to the interfaces that follow them, their views coming with the pane; `--decode` comes with ADS-B, the first plugin it can start. `PLUGINS` stays empty until ADS-B; a plugin made for the tests, which never ships, exercises each input. |
 | 2026-12-04 | Reserved receivers ([`plugins.md`](plugins.md), Pull requests, 5) in two halves, on the owner's yes: the engine and the protocol first, then ADS-B, then how the interface shows them, whose chip's lock and card move to the pane (7). A plugin's reservation names its centre frequency and its rates, the preferred first; the radio refuses, from every interface, whatever would move a reserved receiver, naming the plugin, and brings the receiver and the VFO back at the release, as after a scan. |
+| 2026-12-04 | ADS-B, the first plugin ([`plugins.md`](plugins.md), Pull requests, 6, and Where ADS-B stands), on the owner's yes to its outline: DF 17, DF 18's own frames and DF 11; the call sign, the altitude, the airborne position from a pair of frames then near the aircraft's latest one, the velocity and the vertical rate, in aviation's units; surface positions, the position from a single frame near the antenna and Comm-B left for later. One entity per aircraft, kept a minute, and no message. Reserved, it takes 1090 MHz at 2.4 MS/s, or 3.2 MS/s then 2.4 MS/s when its setting asks, as only the owner knows whether a receiver keeps 3.2 MS/s. `--decode PLUGIN` starts plugins on the first radio at start; the service's command stays without it, the owner adding it to the computer next to the receivers. Until the pane, `tools/watch_plugin.py` prints the aircraft from a Radiolack that runs. |
 
 ## Scope
 
@@ -629,8 +630,9 @@ receivers hear into data.
    ([Spike 11 result](#spike-11-result-2026-12-03)).
 3. The plugins' core: done on 2026-12-04, without ADS-B nor any
    interface yet (see Decisions). Reserved receivers in the engine and
-   the protocol: done on 2026-12-04, their interface after ADS-B. Then
-   ADS-B, its views and the offline map.
+   the protocol: done on 2026-12-04, their interface after ADS-B. ADS-B:
+   done on 2026-12-04, its results printed by `tools/watch_plugin.py`
+   until its views and the offline map.
 4. Then one plugin per step: APRS, ISM sensors, AIS, POCSAG, the map's
    online tiles, and scheduling with Meteor-M.
 

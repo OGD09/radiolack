@@ -963,6 +963,25 @@ class LocalServer:
             future.cancel()
             raise
 
+    def start_plugin(self, plugin_id: str) -> None:
+        """Start the plugin ``plugin_id``, given at start, on the engine's
+        first radio, as Radio.start_given_plugin does: it goes on without
+        any interface. Raises ValueError, saying why, when it cannot start,
+        and TimeoutError when the server does not answer in time."""
+        loop, engine = self._loop, self._engine
+        if loop is None or engine is None:
+            raise RuntimeError("the server is not running")
+
+        async def start() -> None:
+            engine.radios[0].start_given_plugin(plugin_id)
+
+        future = asyncio.run_coroutine_threadsafe(start(), loop)
+        try:
+            future.result(_START_TIMEOUT_S)
+        except TimeoutError:
+            future.cancel()
+            raise
+
     def power_antenna(self) -> None:
         """Turn the antenna power on for the receiver in use, given at start
         (cli's --bias-tee), as Radio.power_antenna does. Raises ValueError,

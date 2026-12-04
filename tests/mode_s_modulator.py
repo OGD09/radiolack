@@ -11,6 +11,17 @@ noise at a sample rate, each pulse integrated over each sample (a receiver
 whose band is its sample rate), with each frame's phase and frequency
 offset; ``busy_sky`` draws a scene's frames, arriving at random.
 
+ADS-B's messages, the 56 bits that an extended squitter carries, are
+written here from DO-260B's layouts, apart from the plugin's decoding
+(radiolack/plugins/adsb.py), by other means where there are two:
+``identification``, ``airborne_position`` with its altitude, in 25 ft
+steps or in Gillham's code, and its position in CPR, whose zones come
+from their defining formula where the plugin reads them from a table of
+their edges, ``ground_velocity`` and ``air_velocity``. ``Flight`` is a
+fictitious aircraft flying straight and level or climbing, and
+``Traffic`` the frames that a few of them send, at the rates an aircraft
+sends them, as a scene or as samples for any span of time.
+
 It imports only NumPy, so that the measure can load it from its file
 without the tests' package.
 """
@@ -58,6 +69,240 @@ def extended_squitter(address: int, message: bytes, downlink_format: int = 17, c
         raise ValueError("an extended squitter's message has 7 bytes")
     head = bytes([downlink_format << 3 | capability]) + address.to_bytes(3, "big") + message
     return head + parity(head).to_bytes(3, "big")
+
+
+CPR_BITS = 17
+CPR_ZONES = 15                  # NZ: the latitude zones between the equator and a pole
+
+
+def _bits(*fields: tuple[int, int]) -> int:
+    """Fields, each a value and its width in bits, the first leftmost."""
+    word = 0
+    for value, width in fields:
+        if not 0 <= value < 1 << width:
+            raise ValueError(f"{value} does not fit in {width} bits")
+        word = word << width | value
+    return word
+
+
+def _message(word: int) -> bytes:
+    return word.to_bytes(7, "big")
+
+
+def character_code(character: str) -> int:
+    """A call sign's character in ICAO's six-bit code: a letter from 1, a
+    digit as in ASCII, a space 32."""
+    if "A" <= character <= "Z":
+        return ord(character) - ord("A") + 1
+    if "0" <= character <= "9" or character == " ":
+        return ord(character)
+    raise ValueError(f"no call sign character {character!r}")
+
+
+def identification(callsign: str, category: int = 3, type_code: int = 4) -> bytes:
+    """Type codes 1 to 4: the aircraft's category and its call sign, eight
+    characters, padded with spaces."""
+    if len(callsign) > 8:
+        raise ValueError("a call sign has eight characters at most")
+    word = _bits((type_code, 5), (category, 3))
+    for character in callsign.ljust(8):
+        word = word << 6 | character_code(character)
+    return _message(word)
+
+
+def altitude_q(altitude_ft: int) -> int:
+    """The 12 bits of an altitude in 25 ft steps from -1,000 ft: the step's
+    11 bits around the Q bit, set, the eighth from the left."""
+    steps, rest = divmod(altitude_ft + 1000, 25)
+    if rest or not 0 <= steps < 1 << 11:
+        raise ValueError(f"{altitude_ft} ft is no 25 ft step from -1000 to 50175 ft")
+    return (steps >> 4) << 5 | 1 << 4 | steps & 0xF
+
+
+GRAY_HUNDREDS = {1: 0b001, 2: 0b011, 3: 0b010, 4: 0b110, 5: 0b100}     # C1 C2 C4
+
+
+def altitude_gillham(altitude_ft: int) -> int:
+    """The 12 bits of an altitude in Gillham's code, in 100 ft steps from
+    -1,200 ft, the Q bit clear: C1 A1 C2 A2 C4 A4 B1 Q B2 D2 B4 D4, the
+    500 ft steps in a reflected binary code over D2 D4 A1 A2 A4 B1 B2 B4,
+    the 100 ft steps within them in C1 C2 C4, counted down in odd 500 ft
+    steps."""
+    if altitude_ft % 100 or not -1200 <= altitude_ft <= 126_700:
+        raise ValueError(f"{altitude_ft} ft is no 100 ft step from -1200 to 126700 ft")
+    fives, hundreds = divmod(altitude_ft + 1200, 500)
+    hundreds = hundreds // 100 + 1
+    if fives % 2:
+        hundreds = 6 - hundreds
+    gray = fives ^ fives >> 1
+    d2, d4, a1, a2, a4, b1, b2, b4 = ((gray >> shift) & 1 for shift in range(7, -1, -1))
+    c1, c2, c4 = ((GRAY_HUNDREDS[hundreds] >> shift) & 1 for shift in (2, 1, 0))
+    return _bits(*((bit, 1) for bit in (c1, a1, c2, a2, c4, a4, b1, 0, b2, d2, b4, d4)))
+
+
+def longitude_zones(latitude: float) -> int:
+    """NL: the longitude zones at a latitude, from their defining formula."""
+    if latitude == 0:
+        return 59
+    if abs(latitude) == 87:
+        return 2
+    if abs(latitude) > 87:
+        return 1
+    ratio = (1 - math.cos(math.pi / (2 * CPR_ZONES))) / math.cos(math.pi * latitude / 180) ** 2
+    return math.floor(2 * math.pi / math.acos(1 - ratio))
+
+
+def cpr(latitude: float, longitude: float, odd: bool) -> tuple[int, int]:
+    """A position's CPR latitude and longitude, 17 bits each, in the even or
+    the odd format."""
+    scale = 1 << CPR_BITS
+    lat_size = 360 / (4 * CPR_ZONES - odd)
+    lat = math.floor(scale * (latitude % lat_size) / lat_size + 0.5)
+    rounded = lat_size * (math.floor(latitude / lat_size) + lat / scale)
+    lon_size = 360 / max(longitude_zones(rounded) - odd, 1)
+    lon = math.floor(scale * (longitude % lon_size) / lon_size + 0.5)
+    return lat % scale, lon % scale
+
+
+def airborne_position(latitude: float, longitude: float, altitude_ft: int, odd: bool, type_code: int = 11,
+                      gillham: bool = False) -> bytes:
+    """Type codes 9 to 18: the barometric altitude, and the position in
+    CPR, even or odd."""
+    altitude = altitude_gillham(altitude_ft) if gillham else altitude_q(altitude_ft)
+    lat, lon = cpr(latitude, longitude, odd)
+    return _message(_bits((type_code, 5), (0, 2), (0, 1), (altitude, 12), (0, 1), (int(odd), 1),
+                          (lat, CPR_BITS), (lon, CPR_BITS)))
+
+
+def _vertical(vertical_fpm: int) -> tuple[int, int]:
+    """The vertical rate's sign and its 9 bits, in 64 ft/min steps from 1,
+    0 for none."""
+    if vertical_fpm % 64 or abs(vertical_fpm) > 510 * 64:
+        raise ValueError(f"{vertical_fpm} ft/min is no 64 ft/min step")
+    return int(vertical_fpm < 0), abs(vertical_fpm) // 64 + 1
+
+
+def ground_velocity(east_kt: int, north_kt: int, vertical_fpm: int, supersonic: bool = False) -> bytes:
+    """Type code 19, subtypes 1 and 2: the velocity over the ground, east
+    and north, in knots (4 kt steps when supersonic), and the vertical
+    rate."""
+    unit = 4 if supersonic else 1
+    if east_kt % unit or north_kt % unit or max(abs(east_kt), abs(north_kt)) // unit > 1022:
+        raise ValueError("a velocity out of its range or steps")
+    down, rate = _vertical(vertical_fpm)
+    return _message(_bits((19, 5), (2 if supersonic else 1, 3), (0, 1), (0, 1), (0, 3),
+                          (int(east_kt < 0), 1), (abs(east_kt) // unit + 1, 10),
+                          (int(north_kt < 0), 1), (abs(north_kt) // unit + 1, 10),
+                          (1, 1), (down, 1), (rate, 9), (0, 2), (0, 1), (0, 7)))
+
+
+def air_velocity(heading_deg: float, airspeed_kt: int, vertical_fpm: int, true_airspeed: bool = False,
+                 supersonic: bool = False) -> bytes:
+    """Type code 19, subtypes 3 and 4: the heading, in 360/1024 degree
+    steps, and the indicated or true airspeed, in knots (4 kt steps when
+    supersonic), and the vertical rate."""
+    unit = 4 if supersonic else 1
+    if airspeed_kt % unit or not 0 <= airspeed_kt // unit <= 1022:
+        raise ValueError("an airspeed out of its range or steps")
+    heading = round(heading_deg % 360 * 1024 / 360) % 1024
+    down, rate = _vertical(vertical_fpm)
+    return _message(_bits((19, 5), (4 if supersonic else 3, 3), (0, 1), (0, 1), (0, 3),
+                          (1, 1), (heading, 10), (int(true_airspeed), 1), (airspeed_kt // unit + 1, 10),
+                          (0, 1), (down, 1), (rate, 9), (0, 2), (0, 1), (0, 7)))
+
+
+@dataclass(frozen=True)
+class Flight:
+    """A fictitious aircraft: its address, call sign, where it is at time
+    0, its altitude, its velocity over the ground and its vertical rate,
+    and its frames' level over the noise. It sends DF 17, or DF 18 with
+    ``df18`` (CF 0: an ICAO address)."""
+
+    address: int
+    callsign: str
+    latitude: float
+    longitude: float
+    altitude_ft: int
+    east_kt: int
+    north_kt: int
+    vertical_fpm: int = 0
+    level_db: float = 25.0
+    df18: bool = False
+
+    def position(self, time_s: float) -> tuple[float, float]:
+        """Where it is ``time_s`` from time 0, flying straight: a knot is
+        a minute of latitude an hour."""
+        latitude = self.latitude + self.north_kt * time_s / 3600 / 60
+        longitude = self.longitude + self.east_kt * time_s / 3600 / 60 / math.cos(math.radians(self.latitude))
+        return latitude, (longitude + 180) % 360 - 180
+
+    def altitude(self, time_s: float) -> int:
+        """Its altitude at ``time_s``, to 25 ft."""
+        return int(round((self.altitude_ft + self.vertical_fpm * time_s / 60) / 25) * 25)
+
+
+# What an aircraft sends, as (what, period in seconds, first at): its
+# position twice a second, even then odd, its velocity twice a second, its
+# identification every five seconds, an acquisition squitter every second.
+SCHEDULE = (("position", 0.5, 0.0), ("velocity", 0.5, 0.25), ("identification", 5.0, 0.1),
+            ("all-call", 1.0, 0.4))
+
+
+class Traffic:
+    """The frames that ``flights`` send from time 0, each flight's
+    schedule shifted by a part of a second of its own."""
+
+    def __init__(self, flights: Sequence[Flight]) -> None:
+        self.flights = tuple(flights)
+
+    def frames(self, start_s: float, end_s: float) -> list[tuple[float, Flight, bytes]]:
+        """The frames that start from ``start_s`` to before ``end_s``: when,
+        from whom and their bytes, in time order."""
+        frames = []
+        for index, flight in enumerate(self.flights):
+            shift = 0.037 * index
+            for what, period, first in SCHEDULE:
+                count = math.ceil((start_s - first - shift) / period)
+                while (at := first + shift + max(count, 0) * period) < end_s:
+                    count = max(count, 0) + 1
+                    if at >= start_s:
+                        frames.append((at, flight, self._frame(flight, what, at, round((at - first - shift) / period))))
+        frames.sort(key=lambda frame: frame[0])
+        return frames
+
+    @staticmethod
+    def _frame(flight: Flight, what: str, at: float, number: int) -> bytes:
+        downlink_format = 18 if flight.df18 else 17
+        capability = 0 if flight.df18 else 5
+        if what == "all-call":
+            return all_call_reply(flight.address)
+        if what == "position":
+            latitude, longitude = flight.position(at)
+            message = airborne_position(latitude, longitude, flight.altitude(at), odd=bool(number % 2))
+        elif what == "velocity":
+            message = ground_velocity(flight.east_kt, flight.north_kt, flight.vertical_fpm)
+        else:
+            message = identification(flight.callsign)
+        return extended_squitter(flight.address, message, downlink_format, capability)
+
+    def scene(self, rate_hz: float, seconds: float, seed: int) -> Scene:
+        """The frames of the first ``seconds``, over the scene's noise."""
+        return Scene(rate_hz, [Sent(at * rate_hz, data, flight.level_db) for at, flight, data
+                               in self.frames(0.0, seconds - LONGEST_S)], seed)
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        """The frames' samples alone, without noise, for ``count`` samples
+        from ``start_s``, their carrier ``offset_hz`` from the receiver's
+        centre; their levels over ``noise_rms``."""
+        samples = np.zeros(count, dtype=np.complex64)
+        for at, flight, data in self.frames(start_s - LONGEST_S, start_s + count / rate_hz):
+            sent = Sent((at - start_s) * rate_hz, data, flight.level_db, offset_hz=offset_hz)
+            first, wave = waveform(sent, rate_hz, noise_rms)
+            begin, end = max(first, 0), min(first + wave.size, count)
+            if begin < end:
+                samples[begin:end] += wave[begin - first:end - first]
+        return samples
 
 
 def all_call_reply(address: int, capability: int = 5) -> bytes:

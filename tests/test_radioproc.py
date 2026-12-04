@@ -24,12 +24,13 @@ from radiolack import radioproc
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
 from radiolack.keptscans import KeptScans
+from radiolack.plugins import PLUGINS
 from radiolack.radioproc import FRAME, STUCK_EXIT, Channel
 from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests import probe_plugins
+from tests import fake_rtl_tcp, probe_plugins
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
 
 WAIT_S = 20.0       # for a radio's process to start and answer, on a busy computer
@@ -228,6 +229,30 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await until(lambda: radio.summary()["reserved"] is None)
         self.assertEqual((radio.state()["centre_hz"], radio.state()["sample_rate_hz"]), home)
         self.assertEqual(radio.summary()["plugins"], ["probe_reserving"])
+
+    async def test_ads_b_shows_the_aircraft_of_the_fake_sky(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "adsb"})
+        radio.configure_plugin({"id": "adsb", "reserve": True}, subscription)
+        radio.configure_plugin({"results": ["adsb"]}, subscription)
+        seen: dict[str, dict] = {}
+
+        def all_placed(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results":
+                for entity in message["entities"]:
+                    seen[entity["key"]] = entity["fields"]
+            return all({"callsign", "latitude"} <= seen.get(f"{flight.address:06x}", {}).keys()
+                       for flight in fake_rtl_tcp.FLIGHTS)
+        await message_where(subscription, all_placed, timeout=60)
+        self.assertEqual(radio.state()["centre_hz"], fake_rtl_tcp.ADSB_HZ)
+        for flight in fake_rtl_tcp.FLIGHTS:
+            fields = seen[f"{flight.address:06x}"]
+            self.assertEqual(fields["callsign"], flight.callsign)
+            # Near where it started: the fake sends a few seconds at most.
+            self.assertLess(abs(fields["latitude"] - flight.latitude), 0.05)
+            self.assertLess(abs(fields["longitude"] - flight.longitude), 0.05)
+        self.assertEqual(set(seen), {f"{flight.address:06x}" for flight in fake_rtl_tcp.FLIGHTS})
 
     async def test_it_watches_the_bookmarks(self):
         radio, subscription = await self.shown({"kind": "synthetic"})

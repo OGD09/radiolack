@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""Watch a plugin's results in a terminal: the table of its entities, such
+as ADS-B's aircraft, from a Radiolack already running, before the
+interface's pane shows them (docs/design/plugins.md, pull requests 6 and
+7).
+
+It connects to that Radiolack's stream on 127.0.0.1, as an interface does,
+shows the radio given (the first unless told), follows the plugin's
+results and prints its entities each time they come, at most once a
+second: one line per entity, its key and its fields, sorted by key, with
+the plugin's state above them. It reads only: it starts, stops and sets
+nothing, so the plugin runs because an interface or ``--decode`` started
+it, and the tool says so while it is off.
+
+It stops after ``--seconds``, its exit status 0, or on Ctrl-C, 130; 1
+when no Radiolack answers, the plugin is unknown or the stream closes. It runs
+from a checkout of the repository; the Debian package does not install
+it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+import time
+from collections.abc import Sequence
+from typing import Any, TextIO
+
+import aiohttp
+
+HOST = "127.0.0.1"
+CONNECT_S = 10.0
+CLEAR = "\x1b[H\x1b[2J"         # a terminal's cursor home and clear screen
+EXIT_INTERRUPTED = 130
+
+
+class Failed(Exception):
+    """The watch cannot go on, for the reason given."""
+
+
+def cell(value: Any) -> str:
+    if isinstance(value, float):
+        return f"{value:g}"
+    return "" if value is None else str(value)
+
+
+def table(entities: list[dict[str, Any]]) -> list[str]:
+    """The entities as aligned lines: the key and every field, the columns
+    in the order the fields first come, the rows sorted by key."""
+    columns: list[str] = []
+    for entity in entities:
+        for name in entity["fields"]:
+            if name not in columns:
+                columns.append(name)
+    rows = [["key", *columns]]
+    for entity in sorted(entities, key=lambda entity: entity["key"]):
+        rows.append([entity["key"], *(cell(entity["fields"].get(name)) for name in columns)])
+    widths = [max(len(row[index]) for row in rows) for index in range(len(rows[0]))]
+    return ["  ".join(text.ljust(width) for text, width in zip(row, widths)).rstrip() for row in rows]
+
+
+class Watch:
+    """One watch of ``options.plugin`` on the Radiolack at ``options.port``."""
+
+    def __init__(self, options: argparse.Namespace, out: TextIO) -> None:
+        self.options = options
+        self.out = out
+        self.name = options.plugin
+        self.state = "unknown"
+        self.entities: list[dict[str, Any]] = []
+        self.clear = options.clear if options.clear is not None else out.isatty()
+
+    def show(self) -> None:
+        lines = [f"{time.strftime('%H:%M:%S')}  {self.name}: {self.state}, {len(self.entities)} entities"]
+        if self.entities:
+            lines += table(self.entities)
+        text = "\n".join(lines) + "\n"
+        print((CLEAR if self.clear else "") + text, file=self.out, end="" if self.clear else "\n", flush=True)
+
+    async def run(self) -> None:
+        url = f"http://{HOST}:{self.options.port}"
+        async with aiohttp.ClientSession() as session:
+            try:
+                ws = await asyncio.wait_for(session.ws_connect(f"{url}/stream", origin=url), CONNECT_S)
+            except (aiohttp.ClientError, OSError, TimeoutError) as problem:
+                raise Failed(f"no Radiolack answers on {url}: {problem or type(problem).__name__}") from problem
+            async with ws:
+                await self.follow(ws)
+
+    async def follow(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        async for message in ws:
+            if message.type != aiohttp.WSMsgType.TEXT:
+                continue        # spectrum and audio frames
+            data = json.loads(message.data)
+            kind = data.get("type")
+            if kind == "hello":
+                await self.start(ws, data)
+            elif kind == "plugins":
+                entry = next((plugin for plugin in data["plugins"] if plugin["id"] == self.options.plugin), None)
+                if entry is not None:
+                    self.state = described(entry, data.get("holder") == self.options.plugin)
+                    self.show()
+            elif kind == "plugin_results" and data.get("id") == self.options.plugin:
+                self.entities = data["entities"]        # every entity the plugin keeps
+                self.show()
+            elif kind == "error":
+                raise Failed(f"Radiolack refused a message: {data.get('message')}")
+        raise Failed("the stream closed")
+
+    async def start(self, ws: aiohttp.ClientWebSocketResponse, hello: dict[str, Any]) -> None:
+        offered = {plugin["id"]: plugin["name"] for plugin in hello.get("plugins", [])}
+        if self.options.plugin not in offered:
+            raise Failed(f"this Radiolack offers no plugin {self.options.plugin!r}"
+                         f" (it offers: {', '.join(offered) or 'none'})")
+        self.name = offered[self.options.plugin]
+        if self.options.radio is not None:
+            await ws.send_json({"type": "radio", "id": self.options.radio})
+        await ws.send_json({"type": "plugin", "results": [self.options.plugin]})
+
+
+def described(entry: dict[str, Any], holds: bool) -> str:
+    """A plugin's state as the plugins state gives it, in words."""
+    state = entry["state"]
+    if state == "off":
+        return "off: start it with --decode or from an interface"
+    text = state + (f" ({entry['why']})" if entry.get("why") else "")
+    if holds:
+        text += ", holding the receiver"
+    if entry.get("lost_s"):
+        text += f", {entry['lost_s']:g} s of samples lost"
+    return text
+
+
+def port_number(text: str) -> int:
+    port = int(text)
+    if not 1 <= port <= 65535:
+        raise argparse.ArgumentTypeError("a port is a number from 1 to 65535")
+    return port
+
+
+def positive(kind: type):
+    def parse(text: str):
+        value = kind(text)
+        if not value > 0:
+            raise argparse.ArgumentTypeError("must be above 0")
+        return value
+    return parse
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="watch_plugin.py",
+        description="Print a plugin's entities, such as ADS-B's aircraft, from a Radiolack already running, "
+                    "each time they come. It reads only: start the plugin with --decode or from an interface.",
+        epilog="It connects to 127.0.0.1 only. Exit status: 0 after --seconds, 130 after Ctrl-C, 1 when no "
+               "Radiolack answers, the plugin is unknown or the stream closes.")
+    parser.add_argument("port", type=port_number,
+                        help="the port of that Radiolack on 127.0.0.1 (its address http://127.0.0.1:PORT/)")
+    parser.add_argument("plugin", help="the plugin's id, such as adsb")
+    parser.add_argument("--radio", type=positive(int), metavar="ID",
+                        help="the radio whose plugin to watch, by its number (default: the first)")
+    parser.add_argument("--seconds", type=positive(float), metavar="S", help="stop after S seconds")
+    parser.add_argument("--clear", action=argparse.BooleanOptionalAction, default=None,
+                        help="clear the terminal before each table (default: when the output is a terminal)")
+    return parser
+
+
+async def run(argv: Sequence[str], out: TextIO = sys.stdout, err: TextIO = sys.stderr) -> int:
+    """Watch as ``argv`` asks; the exit status."""
+    options = build_parser().parse_args(argv)
+    try:
+        await asyncio.wait_for(Watch(options, out).run(), options.seconds)
+    except TimeoutError:
+        return 0        # --seconds ran out
+    except Failed as problem:
+        print(f"watch_plugin.py: {problem}", file=err)
+        return 1
+    return 0
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    try:
+        return asyncio.run(run(sys.argv[1:] if argv is None else argv))
+    except KeyboardInterrupt:
+        return EXIT_INTERRUPTED
+
+
+if __name__ == "__main__":
+    sys.exit(main())

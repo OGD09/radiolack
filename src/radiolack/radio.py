@@ -834,6 +834,18 @@ class Radio:
                 self._scanner_changed()
             raise
 
+    def start_given_plugin(self, plugin_id: str) -> None:
+        """Start the plugin ``plugin_id`` given at start (cli's --decode),
+        as an interface would, reserving the receiver for a plugin that
+        may reserve it: it goes on without any interface. Raises
+        ValueError, saying why, when it cannot start."""
+        plugin = self._engine.plugins.get(plugin_id)
+        if plugin is None:
+            offered = ", ".join(self._engine.plugins) or "none"
+            raise ValueError(f"no plugin is named {plugin_id[:40]!r} (Radiolack offers: {offered})")
+        self.configure_plugin({"id": plugin.id, "reserve": True} if plugin.reserve is not None
+                              else {"id": plugin.id, "run": True})
+
     def power_antenna(self) -> None:
         """Turn the antenna power on for the receiver in use at start (cli's
         --bias-tee). Raises ValueError, saying why, for a source without it.
@@ -2280,15 +2292,12 @@ class Radio:
         self._forget_calibration()
         if not isinstance(saved, dict):
             return
-        if self._plugins.holder is not None:
-            # The settings saved for this receiver win over a reservation
-            # made before the source knew which receiver it reads.
-            log.warning("the receiver is no longer reserved for %s: its own settings apply",
-                        self._plugins.holder.name)
-            self._plugins.release()
         # A scan started before, such as --scan's, which the receiver's
-        # first opening follows at once, starts again from these settings.
+        # first opening follows at once, starts again from these settings;
+        # so does a reservation, such as --decode's, whose home they become.
         scan = "signals" if self._sweep_here else self._running_scan()
+        holder = self._plugins.holder
+        self._release_receiver()        # the settings restored apply to the receiver as it was
         self._kept_resumed = True       # a range scan's kept scan goes on
         try:
             self._stop_scan(None)
@@ -2300,6 +2309,12 @@ class Radio:
                     self._start_scan(scan)
                 except ValueError as error:
                     log.warning("the %s stopped: %s", SCAN_NAMES[scan], error)
+            if holder is not None:
+                try:
+                    self._reserve_receiver(holder, self._plugins.settings()[holder.id])
+                except ValueError as error:
+                    log.warning("the receiver is no longer reserved: %s", error)
+                    self._plugins.release()     # the plugin runs on, passive
         finally:
             self._kept_resumed = False
         if self._sweep is None and KeptScans.end(self._kept, time.time(), "stopped"):

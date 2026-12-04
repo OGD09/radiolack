@@ -336,6 +336,53 @@ class ScanOptionTest(unittest.TestCase):
         self.assertRegex(out, URL_LINE)
 
 
+class DecodeOptionTest(unittest.TestCase):
+    """--decode: each plugin given starts before any interface opens, and
+    one that cannot start is reported while Radiolack runs on."""
+
+    def test_repeated(self):
+        self.assertEqual(cli.build_parser().parse_args([]).decode, [])
+        self.assertEqual(cli.build_parser().parse_args(["--decode", "adsb", "--decode", "other"]).decode,
+                         ["adsb", "other"])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            cli.build_parser().parse_args(["--decode"])
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_says_why_a_plugin_cannot_start_and_runs_on(self):
+        # The simulated band, the first time: it does not tune.
+        with own_settings():
+            code, out, err = run_main("--ui", "none", "--decode", "adsb", "--decode", "nothing")
+        self.assertEqual((code, err), (0, "radiolack: --decode adsb cannot start: ADS-B cannot reserve the "
+                                          "receiver: it does not tune\n"
+                                          "radiolack: --decode nothing cannot start: no plugin is named "
+                                          "'nothing' (Radiolack offers: adsb)\n"))
+        self.assertRegex(out, URL_LINE)
+
+    def test_reads_the_receiver_at_start_without_any_interface(self):
+        with silent_rtl_tcp() as (rtl_tcp, address), own_settings():
+            code, out, err = run_main("--ui", "none", "--rtl-tcp", address, "--decode", "adsb",
+                                      stop_signals=functools.partial(stop_once_connected, rtl_tcp))
+            self.assertEqual((code, err), (0, ""))
+            connection, _ = rtl_tcp.accept()
+            connection.close()
+
+    def test_starts_the_plugins_before_the_window_opens(self):
+        events = []
+        with mock.patch.object(cli.LocalServer, "start_plugin", autospec=True,
+                               side_effect=lambda server, plugin: events.append(f"plugin {plugin}")), \
+                mock.patch.object(cli.window, "unavailable_reason", return_value=None), \
+                mock.patch.object(cli.window, "show", side_effect=lambda url: events.append("window")):
+            code, out, err = run_main("--decode", "adsb", "--decode", "other")
+        self.assertEqual((code, out, err), (0, "", ""))
+        self.assertEqual(events, ["plugin adsb", "plugin other", "window"])
+
+    def test_says_when_a_plugin_did_not_start_in_time(self):
+        with mock.patch.object(cli.LocalServer, "start_plugin", side_effect=TimeoutError()):
+            code, out, err = run_main("--ui", "none", "--decode", "adsb")
+        self.assertEqual((code, err), (0, "radiolack: --decode adsb did not start in time\n"))
+        self.assertRegex(out, URL_LINE)
+
+
 class BiasTeeOptionTest(unittest.TestCase):
     """--bias-tee: the antenna power of the receiver given or reopened at
     start, ignored with a warning by a source without it."""
