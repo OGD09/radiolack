@@ -649,21 +649,28 @@ class Capabilities:
         return f"the sample rate must be one this device offers, up to {MAX_RATE_HZ / 1e6:g} MS/s: " \
                f"{', '.join(parts) or 'none'} MS/s"
 
-    def bandwidth_for(self, rate_hz: float) -> float | None:
+    def bandwidth_for(self, rate_hz: float, minimum_hz: float = 0.0) -> float | None:
         """The analogue bandwidth for ``rate_hz``: the nearest at or below
-        BANDWIDTH_SHARE of it, or the narrowest if all are wider; None for a
-        device without one."""
+        BANDWIDTH_SHARE of it, or the narrowest if all are wider; narrower
+        than ``minimum_hz``, the narrowest at or above it instead, or the
+        widest if none is; None for a device without one."""
         target = BANDWIDTH_SHARE * rate_hz
         values = list(self.bandwidths_hz)
         for low, high, step in self.bandwidth_ranges:
             value = min(max(target, low), high)
+            least = min(max(minimum_hz, low), high)
             if step > 0:
                 value = low + math.floor((value - low) / step + 1e-9) * step
-            values += [low, value]
+                least = min(low + math.ceil((least - low) / step - 1e-9) * step, high)
+            values += [low, value, least]
         if not values:
             return None
         below = [value for value in values if value <= target + 0.5]
-        return max(below) if below else min(values)
+        chosen = max(below) if below else min(values)
+        if chosen >= minimum_hz - 0.5:
+            return chosen
+        wide = [value for value in values if value >= minimum_hz - 0.5]
+        return min(wide) if wide else max(values)
 
     def gains_db(self) -> tuple[float, ...]:
         """The gains offered for the one stage, lowest first, in its steps,
@@ -1014,6 +1021,9 @@ class Settings:
     antenna: str | None = None      # None: the device's own choice
     device_settings: tuple[tuple[str, Value], ...] = ()     # by key
     bias_tee: bool = False          # antenna power, never saved
+    # A reserving plugin's narrowest analogue bandwidth (widen_bandwidth):
+    # neither an interface's setting nor saved; 0 for none.
+    min_bandwidth_hz: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -1472,6 +1482,19 @@ class SoapySource:
     def centre_off_grid(self, request_hz: int) -> float | None:
         return None
 
+    def widen_bandwidth(self, minimum_hz: float) -> None:
+        """Keep the device's analogue bandwidth at ``minimum_hz`` at least
+        (engine.Source.widen_bandwidth, Capabilities.bandwidth_for), 0 for
+        its choice for the rate alone; the reading thread asks the device
+        between its reads, or at its opening."""
+        minimum_hz = float(minimum_hz)
+        if not (math.isfinite(minimum_hz) and minimum_hz >= 0):
+            raise ValueError("the bandwidth is 0 or above")
+        with self._lock:
+            if minimum_hz != self._settings.min_bandwidth_hz:
+                self._settings = replace(self._settings, min_bandwidth_hz=minimum_hz)
+                self._generation += 1
+
     def centre_in_use(self, centre_hz: float) -> float:
         """Where the device sits on the air for ``centre_hz``, with the
         other settings as they are: within half a hertz of it."""
@@ -1850,7 +1873,8 @@ class SoapySource:
                           _text(error))
         if rate_changed:
             device.setSampleRate(receive, 0, rate)
-            bandwidth = capabilities.bandwidth_for(rate)
+        if rate_changed or before is None or before.min_bandwidth_hz != settings.min_bandwidth_hz:
+            bandwidth = capabilities.bandwidth_for(rate, settings.min_bandwidth_hz)
             if bandwidth is not None:
                 device.setBandwidth(receive, 0, bandwidth)
         if capabilities.correction and (old is None or old.whole_ppm != new.whole_ppm):

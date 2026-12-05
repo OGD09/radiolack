@@ -117,14 +117,19 @@ class PluginTest(unittest.TestCase):
                                      "input": "audio", "reserves": False, "views": ["table"], "settings": []})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
 
-    def test_a_reservation_names_a_frequency_and_rates(self) -> None:
+    def test_a_reservation_names_a_frequency_rates_and_a_bandwidth(self) -> None:
         self.assertEqual(probe_plugins.RESERVING.reserve({"centre_hz": 2e6, "fail": False}),
-                         Reservation(2e6, probe_plugins.RESERVED_RATES_HZ))
+                         Reservation(2e6, probe_plugins.RESERVED_RATES_HZ, probe_plugins.RESERVED_BANDWIDTH_HZ))
+        self.assertEqual(Reservation(2e6, (1e6,)).min_bandwidth_hz, 0.0)
         for centre_hz, rates_hz in ((0.0, (1e6,)), (float("nan"), (1e6,)), (1e6, ()), (1e6, (1e6, -1.0)),
                                     (1e6, (float("inf"),))):
             with self.subTest(centre_hz=centre_hz, rates_hz=rates_hz), \
                     self.assertRaisesRegex(ValueError, "a reservation needs a centre frequency and rates above 0"):
                 Reservation(centre_hz, rates_hz)
+        for bandwidth_hz in (-1.0, float("nan"), float("inf")):
+            with self.subTest(bandwidth_hz=bandwidth_hz), \
+                    self.assertRaisesRegex(ValueError, "a reservation's bandwidth is 0 or above"):
+                Reservation(1e6, (1e6,), bandwidth_hz)
 
 
 class LoadTest(unittest.TestCase):

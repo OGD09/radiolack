@@ -225,8 +225,8 @@ class DecoderTest(unittest.TestCase):
 class DeclarationTest(unittest.TestCase):
     def test_reserves_1090_mhz_at_the_rate_chosen(self):
         plugin = adsb.PLUGIN
-        self.assertEqual(plugin.reserve(plugin.defaults()), Reservation(1.09e9, (2.4e6,)))
-        self.assertEqual(plugin.reserve({**plugin.defaults(), "rate": "3.2"}), Reservation(1.09e9, (3.2e6, 2.4e6)))
+        self.assertEqual(plugin.reserve(plugin.defaults()), Reservation(1.09e9, (2.4e6,), 2e6))
+        self.assertEqual(plugin.reserve({**plugin.defaults(), "rate": "3.2"}), Reservation(1.09e9, (3.2e6, 2.4e6), 2e6))
         self.assertEqual(plugin.defaults(), {"correct": True, "rate": "2.4"})
         self.assertEqual((plugin.input, plugin.rates, plugin.entity_s), ("receiver", (2.4e6, 3.2e6), 60.0))
         self.assertTrue(plugin.describe()["reserves"])

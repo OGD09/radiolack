@@ -178,6 +178,13 @@ class Source(Protocol):
         """The centre asked for which the tuner, off its grid, is asked for
         ``request_hz``; None when none is."""
 
+    def widen_bandwidth(self, minimum_hz: float) -> None:
+        """Keep the receiver's analogue bandwidth at ``minimum_hz`` at least,
+        wider than the source's own choice for the sample rate if need be,
+        until called again: a reserving plugin's (plugins.core.Reservation),
+        never saved nor shown; 0 gives the source's own choice back. A
+        source that chooses no analogue bandwidth ignores it."""
+
     @property
     def settings_key(self) -> str:
         """Such as "rtl_sdr 0": the kind of source and which receiver."""
@@ -241,6 +248,9 @@ class FixedSource:
 
     def centre_off_grid(self, request_hz: int) -> float | None:
         return None
+
+    def widen_bandwidth(self, minimum_hz: float) -> None:
+        """No analogue bandwidth to choose."""
 
     @property
     def settings_key(self) -> str:

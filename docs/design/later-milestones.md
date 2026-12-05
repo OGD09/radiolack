@@ -291,7 +291,9 @@ additions); pull requests 3 to 6 rely on these:
   null, the simulated band an empty list and null.
 - **Analogue bandwidth**: the nearest at or below 0.8 times the rate among
   the listed ones and the ranges' steps, the narrowest if all are wider,
-  set with each new rate.
+  set with each new rate; while a plugin holds the receiver and names a
+  wider one, the narrowest at or above it, or the widest
+  ([plugins.md](plugins.md), Reserved receivers).
 - **Correction.** A device declares one of its own by
   `hasFrequencyCorrection`, or by a `CORR` frequency component where the
   binding lacks that call. It takes the whole ppm by

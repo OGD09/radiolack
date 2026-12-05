@@ -1048,7 +1048,10 @@ radiolack --soapy driver=sdrplay
   driver once it opens. Its sample rates are those the receiver offers, up
   to 8 MS/s, which the engine holds; where the receiver has an analogue
   filter, Radiolack sets it to the nearest bandwidth at or below 0.8 times
-  the sample rate. The frequency correction: a receiver that corrects
+  the sample rate, or, while a plugin that needs a wider one holds the
+  receiver, to the narrowest at or above what it needs: ADS-B's 2 MHz
+  gives an SDRplay 5 MHz at 2.4 MS/s rather than 1.536 MHz. The frequency
+  correction: a receiver that corrects
   itself takes the nearest whole ppm, as an RTL-SDR does, and Radiolack the
   rest by where it says the samples were taken, never by asking for a
   slightly different frequency as it does through rtl_tcp: a tuner moves in
@@ -1719,7 +1722,8 @@ radiolack --ui none --rtl-sdr --decode adsb
 ```
 
 `--decode adsb` reserves the first receiver for ADS-B: Radiolack tunes it
-to 1090 MHz at 2.4 MS/s, and from then on refuses, from every interface,
+to 1090 MHz at 2.4 MS/s, a SoapySDR receiver's analogue filter at least
+2 MHz wide, and from then on refuses, from every interface,
 whatever would move it, saying that the receiver is reserved for ADS-B:
 another centre frequency, sample rate, converter or receiver, the VFO
 outside the span, the scans and the calibration. The gain, the antenna

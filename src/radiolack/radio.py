@@ -75,15 +75,17 @@ the radio computes while such a plugin runs, and keeps the radio reading
 without any client while it runs or waits. A client follows the results
 of the plugins it names. No plugin starts by itself. A plugin may reserve
 the receiver: the radio tunes it where the plugin asks, at the first rate
-it offers that the receiver takes, refusing while a scan, a calibration or
-a check of the driver's computation runs, or an I/Q recording at another
-rate; from then on it refuses, from every client and naming the plugin,
-whatever would move the receiver: another centre frequency, sample rate,
-converter or receiver, the VFO outside the span, the scans, the
-calibration and the driver's check. The gain, the antenna power, the
-correction and the recordings stay the user's. Released, the receiver and
-the VFO come back where they were, as after a scan; meanwhile the settings
-saved are those of the reservation's start.
+it offers that the receiver takes, its analogue bandwidth widened to the
+one the plugin needs (engine.Source.widen_bandwidth), refusing while a
+scan, a calibration or a check of the driver's computation runs, or an
+I/Q recording at another rate; from then on it refuses, from every
+client and naming the plugin, whatever would move the receiver: another
+centre frequency, sample rate, converter or receiver, the VFO outside the
+span, the scans, the calibration and the driver's check. The gain, the
+antenna power, the correction and the recordings stay the user's.
+Released, the receiver, its bandwidth included, and the VFO come back
+where they were, as after a scan; meanwhile the settings saved are those
+of the reservation's start.
 
 This computer's interfaces may ask for a problem report (report.py), which
 the radio sends to the one that asked, for its user to share or not. Any
@@ -676,6 +678,7 @@ class Radio:
             if not moving:
                 self._reserved_home = None
             raise ValueError(f"{refused}: {refusal}")
+        self.source.widen_bandwidth(reservation.min_bandwidth_hz)
         centre_hz, rate_hz = self._span()
         if abs(self._demod.frequency_hz - centre_hz) > rate_hz / 2:
             # Clear of the DC spike, as a receiver's first VFO.
@@ -688,6 +691,7 @@ class Radio:
         home, self._reserved_home = self._reserved_home, None
         if home is None:
             return
+        self.source.widen_bandwidth(0.0)
         centre_hz, rate_hz, demod = home
         if self._span() != (centre_hz, rate_hz):
             try:

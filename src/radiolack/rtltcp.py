@@ -587,6 +587,10 @@ class RtlTcpSource:
             return "range"
         return request, int(settings.sample_rate_hz)
 
+    def widen_bandwidth(self, minimum_hz: float) -> None:
+        """Nothing to widen: librtlsdr sets the tuner's bandwidth from the
+        sample rate, and Radiolack sends rtl_tcp no bandwidth."""
+
     def centre_off_grid(self, request_hz: int) -> float | None:
         """The centre on the air, a whole hertz within reach, for which the
         receiver asks its tuner for ``request_hz`` with ``tuner_grid`` off

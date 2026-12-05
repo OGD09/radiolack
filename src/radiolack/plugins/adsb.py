@@ -53,6 +53,10 @@ FREQUENCY_HZ = 1_090_000_000.0
 RATES = {"2.4": (2_400_000.0,), "3.2": (3_200_000.0, 2_400_000.0)}   # what the receiver is asked, the first first
 LOWEST_RATE_HZ = 2_400_000.0
 HIGHEST_RATE_HZ = 3_200_000.0
+# The analogue bandwidth that Mode S's half-microsecond pulses need: an
+# SDRplay's 1.536 MHz, its choice for 2.4 MS/s, decoded fewer than half the
+# frames that its 5 MHz did, on an aircraft, alternated every 2.5 s.
+BANDWIDTH_HZ = 2_000_000.0
 AIRCRAFT_S = 60.0               # an aircraft leaves after this long without a frame
 PAIR_S = 10.0                   # an even and an odd frame this close place an aircraft
 LOCAL_S = 60.0                  # a position this recent places the next frame alone
@@ -319,7 +323,7 @@ def _velocity(message: int) -> dict[str, Any]:
 
 
 def _reservation(settings: Mapping[str, Value]) -> Reservation:
-    return Reservation(FREQUENCY_HZ, RATES[str(settings.get("rate", "2.4"))])
+    return Reservation(FREQUENCY_HZ, RATES[str(settings.get("rate", "2.4"))], BANDWIDTH_HZ)
 
 
 PLUGIN = Plugin(

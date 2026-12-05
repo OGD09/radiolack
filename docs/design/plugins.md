@@ -198,7 +198,11 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
   suggestion. The plugin then sets the centre frequency and the sample
   rate it needs, within the receiver's reach and rates, the gain staying
   the user's; a receiver that cannot give them refuses the reservation
-  and says why.
+  and says why. A plugin may also name the narrowest analogue bandwidth
+  its signals need: a receiver whose filter Radiolack chooses for the
+  rate, a SoapySDR device's, takes the narrowest at or above it, or its
+  widest, until the release gives the rate's own back; others keep
+  theirs.
 - While it is reserved, nobody moves the receiver: tuning, rate changes
   and scans are refused on it, from this computer and from remote
   devices, naming the plugin that holds it. Its spectrum, waterfall and
@@ -524,7 +528,12 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
   or 3.2 MS/s where the receiver keeps that rate without losing samples
   (an RTL-SDR or a SoapySDR device), or passive, on a span that covers
   1090 MHz at 2.4 MS/s at least: 2 MS/s is out (the spike's
-  [Result](#result-2026-12-03)).
+  [Result](#result-2026-12-03)). Reserved, it asks for 2 MHz of analogue
+  bandwidth at least: on an RSPdx-R2 at 2.4 MS/s, with the antenna and
+  the gain unchanged, the 1.536 MHz filter that the rate alone gives
+  decoded 32 frames of one aircraft and 5 MHz 78, the two alternated
+  every 2.5 s for three minutes (2026-12-05); the SDRplay's own DC
+  correction changed nothing.
 - **Decoding**: Mode S frames, found by their preamble in the samples'
   magnitude, their bits read from their pulses' positions and checked by
   their CRC-24. The extended squitters (DF 17 and 18): identification,
@@ -643,7 +652,8 @@ stays Python. So read, the spike passes its three rules.
 - Reserved receivers, in the engine and the protocol (pull request 5,
   its first half): a `receiver` plugin declares where it tunes a
   receiver of its own (`Reservation`: a centre frequency and its rates,
-  the one it prefers first), which its settings may place. The
+  the one it prefers first, and since 2026-12-05 the narrowest analogue
+  bandwidth it needs, `engine.Source.widen_bandwidth`), which its settings may place. The
   `plugin` message's `reserve` starts it if off and tunes the receiver
   at the first rate the receiver takes, or refuses saying why; the radio
   then refuses, from every interface and naming the plugin, whatever
