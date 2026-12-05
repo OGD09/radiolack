@@ -150,15 +150,20 @@ class ChannelInput:
 class Reservation:
     """Where a plugin that reserves its receiver tunes it: the centre
     frequency on the air and the sample rates it takes, the one it prefers
-    first."""
+    first, and the narrowest analogue bandwidth its signals need, which a
+    receiver that chooses its bandwidth for the rate widens to while the
+    plugin holds it (engine.Source.widen_bandwidth); 0 for none."""
 
     centre_hz: float
     rates_hz: tuple[float, ...]
+    min_bandwidth_hz: float = 0.0
 
     def __post_init__(self) -> None:
         if not (math.isfinite(self.centre_hz) and self.centre_hz > 0 and self.rates_hz
                 and all(math.isfinite(rate) and rate > 0 for rate in self.rates_hz)):
             raise ValueError("a reservation needs a centre frequency and rates above 0")
+        if not (math.isfinite(self.min_bandwidth_hz) and self.min_bandwidth_hz >= 0):
+            raise ValueError("a reservation's bandwidth is 0 or above")
 
 
 @dataclass(frozen=True)

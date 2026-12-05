@@ -259,7 +259,8 @@ the history under the tag `v0.1.0`.
   pull request 2: the `SoapySDR` module imported only when such a source
   opens its device or `--soapy` is given, a waiting state naming
   `python3-soapysdr` without it; device arguments that must name a
-  driver; the device's range, rates up to 8 MS/s, analogue bandwidth, one
+  driver; the device's range, rates up to 8 MS/s, analogue bandwidth,
+  widened while a reserving plugin asks for more (`widen_bandwidth`), one
   gain stage, correction (the whole ppm to a device that takes one, the
   rest by the label alone, the frequency asked staying the one tuned) and
   native format with the drivers' full scales;
@@ -307,7 +308,8 @@ the history under the tag `v0.1.0`.
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's; `core`
   declares a plugin, its settings, input and rates, and where it tunes a
-  receiver it reserves, its centre frequency and rates, loads them and runs
+  receiver it reserves, its centre frequency, rates and narrowest
+  analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
   oldest, its losses logged at most once a minute, an exception stopping
   it alone, one that may reserve its receiver waiting while it does not
@@ -336,7 +338,8 @@ the history under the tag `v0.1.0`.
   frame within 10 s, then near the latest within a minute, a jump beyond
   1,000 kt starting a pair again, the longitude zones from a table of
   their edges, the velocity and vertical rate, in aviation's units; its
-  settings, the correction and the rate when reserved at 1090 MHz).
+  settings, the correction and the rate when reserved at 1090 MHz, where
+  it asks for 2 MHz of analogue bandwidth at least).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for, and the plugins' states and results, following every

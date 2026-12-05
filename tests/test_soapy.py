@@ -262,6 +262,19 @@ class CapabilitiesTest(unittest.TestCase):
         self.assertEqual(ranged.bandwidth_for(100e3), 200e3)
         self.assertIsNone(capabilities().bandwidth_for(2.4e6))
 
+    def test_a_minimum_widens_the_bandwidth_alone(self):
+        listed = capabilities(bandwidths_hz=(200e3, 600e3, 1.536e6, 5e6, 8e6))
+        self.assertEqual(listed.bandwidth_for(2.4e6, 2e6), 5e6)         # an SDRplay's, for ADS-B
+        self.assertEqual(listed.bandwidth_for(2.4e6, 1.536e6), 1.536e6)
+        self.assertEqual(listed.bandwidth_for(8e6, 2e6), 5e6)           # wide enough already
+        self.assertEqual(listed.bandwidth_for(2.4e6, 9e6), 8e6)         # none so wide: the widest
+        self.assertEqual(listed.bandwidth_for(2.4e6, 0.0), 1.536e6)
+        ranged = capabilities(bandwidth_ranges=((200e3, 8e6, 1e3),))
+        self.assertEqual(ranged.bandwidth_for(2.4e6, 2e6), 2e6)
+        self.assertEqual(ranged.bandwidth_for(2.4e6, 2_000_500.0), 2_001_000.0)    # up to the step
+        self.assertEqual(ranged.bandwidth_for(2.4e6, 9e6), 8e6)
+        self.assertIsNone(capabilities().bandwidth_for(2.4e6, 2e6))
+
     def test_gains_of_one_stage(self):
         self.assertEqual(len(capabilities().gains_db()), 41)
         self.assertEqual(capabilities(gain_range=(0.0, 49.6, 0.0)).gains_db()[-2:], (49.0, 49.6))
@@ -503,6 +516,26 @@ class SourceTest(SourceCase):
                 await self.samples(source)
                 self.assertEqual(self.soapy.opened[0].bandwidth_hz, expected)
                 await self.closed(source)
+
+    async def test_a_minimum_bandwidth_widens_it_until_given_back(self):
+        self.device(rates_hz=(RATE_HZ, 2.4e6), bandwidths_hz=(600e3, 1.536e6, 5e6))
+        source = self.source()
+        source.configure({"sample_rate_hz": 2.4e6})
+        source.widen_bandwidth(2e6)         # before the opening: the opening asks for it
+        await self.samples(source)
+        device = self.soapy.opened[0]
+        self.assertEqual(device.bandwidth_hz, 5e6)
+        source.widen_bandwidth(0.0)
+        await eventually(lambda: device.bandwidth_hz == 1.536e6)
+        source.widen_bandwidth(2e6)
+        await eventually(lambda: device.bandwidth_hz == 5e6)
+        source.configure({"sample_rate_hz": RATE_HZ})       # a new rate keeps the minimum
+        await eventually(lambda: device.rate_hz == RATE_HZ)
+        self.assertEqual(device.bandwidth_hz, 5e6)
+        self.assertNotIn("min_bandwidth_hz", source.describe())
+        for wrong in (-1.0, float("nan")):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, "the bandwidth is 0 or above"):
+                source.widen_bandwidth(wrong)
 
     async def test_one_gain_stage_takes_the_gain(self):
         device = self.device(gains={"TUNER": (0.0, 40.0, 1.0)}, gain_mode=True)

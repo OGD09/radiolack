@@ -104,12 +104,13 @@ HELD = Plugin(id="probe_held", name="Held probe", family="open", input="receiver
                                                     options=(("one", "One"), ("two", "Two"))),))
 
 RESERVED_RATES_HZ = (983_040.0, 491_520.0)     # four and two times the fake sources' rate
+RESERVED_BANDWIDTH_HZ = 400_000.0
 
 RESERVING = Plugin(
     id="probe_reserving", name="Reserving probe", family="open", input="receiver", rates=(1e3, 1e8), make=_Probe,
     settings=(Setting("centre_hz", "Centre frequency", "number", 1_090_000_000.0, low=0.0, high=10.5e9),
               Setting("fail", "Fail", "bool", False)),
-    reserve=lambda settings: Reservation(float(settings["centre_hz"]), RESERVED_RATES_HZ))
+    reserve=lambda settings: Reservation(float(settings["centre_hz"]), RESERVED_RATES_HZ, RESERVED_BANDWIDTH_HZ))
 
 NAMES = ("tests.probe_plugins", "tests.probe_plugins:CHANNEL", "tests.probe_plugins:AUDIO",
          "tests.probe_plugins:HELD", "tests.probe_plugins:RESERVING")

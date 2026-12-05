@@ -246,7 +246,7 @@ async def results_where_state(subscription: Subscription, wanted: Callable[[dict
 class ReservableSource(FakeSource):
     """A fake receiver that tunes from 24 MHz to 1.766 GHz at
     ``RATES_HZ``, and takes a gain and a correction: each change at once,
-    all or none."""
+    all or none; ``min_bandwidth_hz`` is the one it was asked last."""
 
     RATES_HZ = (FAKE_RATE_HZ, probe_plugins.RESERVED_RATES_HZ[1])     # not the reservation's first
 
@@ -256,7 +256,11 @@ class ReservableSource(FakeSource):
         self.sample_rate_hz = FAKE_RATE_HZ
         self.gain_db = 20.0
         self.ppm = 0.0
+        self.min_bandwidth_hz = 0.0
         self.key = "test"
+
+    def widen_bandwidth(self, minimum_hz: float) -> None:
+        self.min_bandwidth_hz = minimum_hz
 
     @property
     def settings_key(self) -> str:
@@ -320,6 +324,7 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
 
     def assert_home(self) -> None:
         self.assertEqual(self.span(), (FAKE_CENTRE_HZ, FAKE_RATE_HZ))
+        self.assertEqual(self.source.min_bandwidth_hz, 0.0)
         self.assertEqual(self.radio.demod_state()["frequency_hz"], self.home_vfo_hz)
 
     async def test_reserving_starts_the_plugin_and_tunes_at_the_first_rate_taken(self):
@@ -327,6 +332,7 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
         waiting(client)
         self.reserve()
         self.assertEqual(self.span(), (RESERVED_HZ, RESERVED_RATE_HZ))
+        self.assertEqual(self.source.min_bandwidth_hz, probe_plugins.RESERVED_BANDWIDTH_HZ)
         state = self.radio.plugins_state()
         self.assertEqual(state["holder"], "probe_reserving")
         self.assertEqual(plugin_entry(state, "probe_reserving")["state"], "running")
