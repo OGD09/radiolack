@@ -87,7 +87,8 @@ the history under the tag `v0.1.0`.
   and back, whatever ends it, and sends every client its state, the
   latest forgotten with another receiver; keeps the
   interfaces' preferences, this computer's
-  and each paired device's; runs the memory scan, which tunes the VFO for
+  and each paired device's, and the antenna's position, which this
+  computer's interfaces alone set and every client gets; runs the memory scan, which tunes the VFO for
   every client and, with a receiver that tunes, visits the ticked
   bookmarks outside the span window after window, and the range scan
   (the protocol's sweep), which steps such a receiver across a range, or
@@ -183,7 +184,9 @@ the history under the tag `v0.1.0`.
   passes and ending, the squelch's open time while it listened, the
   limits, names and checks of the saved file, a scan that ran read back as
   interrupted, one running on each radio at most),
-  `preferences` (the interfaces' preferences and their checks), `spectrum`
+  `preferences` (the interfaces' preferences and their checks),
+  `position` (the antenna's position: its checks, rounded to five
+  decimals, and its saved form; never in a problem report), `spectrum`
   (display FFT with NumPy, in double precision, noise estimate around the
   VFO, or beyond a WFM channel), `dsp` (FIR design and overlap-save FFT
   filters that shift and resample, their segments gathered from the
@@ -388,7 +391,16 @@ the history under the tag `v0.1.0`.
   releases a reserved receiver; on a phone or in a narrow window, one
   view at a time, `ONE_VIEW`, "‹ Spectrum" and the settings and the
   card rising from the bottom edge over a scrim, Where the iPhone's pane
-  stands),
+  stands; ADS-B's map beside its table and the selection they share),
+  `map.js` (the offline map's geometry and data, plugins.md, Where the
+  map stands: Web Mercator, the lines file's decoding, the places file,
+  the places and airports labelled at each zoom, the antenna's position
+  typed, the range rings, the scale, the aircraft's tracks and labels,
+  the aircraft under a press and the view fitted to them), `mapview.js`
+  (the map drawn on a canvas, only when something changed, its mouse,
+  keys and buttons, `map-lines.bin` and `map-places.json` loaded once),
+  `mappart.js` (Decode's Map part: the antenna's position typed or
+  pasted, read-only on a remote device),
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),
@@ -429,6 +441,8 @@ the history under the tag `v0.1.0`.
   `tests/test_modepanel.py` `modepanel.js`, `tests/test_volume.py` `volume.js`,
   `tests/test_wfscale.py` `wfscale.js` and `history.js`'s lines and rescale,
   `tests/test_overview.py` `overview.js`,
+  `tests/test_map.py` `map.js`, on lines that `tools/build_map.py`
+  encodes and on the shipped ones,
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,
   the antenna power's warning and the device's fields' decoding, and
@@ -438,6 +452,10 @@ the history under the tag `v0.1.0`.
   plans' data, Europe's, France's, Europe's changed where France's
   national table differs, the Americas', ITU Region 2's, and
   Asia-Pacific's, ITU Region 3's ([docs/design/band-plan.md](docs/design/band-plan.md)).
+  `map-lines.bin` and `map-places.json` are the map's data, Natural
+  Earth's, public domain, which `tools/build_map.py` writes: never edit
+  them by hand; `packaging/copyright` names them, and the server serves
+  `.bin` files as `application/octet-stream`.
   `pair.html`, `pair.css` and `pair.js` (typed) are the pairing page that
   remote access serves to a device that is not paired, with `style.css`
   and the icons. `favicon.svg` and `apple-touch-icon.png` (the iPhone's
@@ -592,7 +610,12 @@ the history under the tag `v0.1.0`.
   plugin's entities, such as ADS-B's aircraft, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
   and sets nothing; `tests/test_watch_plugin.py` runs it against a
-  Radiolack on the fake rtl_tcp's sky.
+  Radiolack on the fake rtl_tcp's sky. `build_map.py` (plugins.md, Where
+  the map stands) writes `web/map-lines.bin` and `web/map-places.json`
+  from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
+  `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same
+  layers giving the same files; `tests/test_build_map.py` builds small
+  files of its own and checks the shipped ones.
 
 ## Commands
 
@@ -645,6 +668,10 @@ the history under the tag `v0.1.0`.
   synthetic samples only; about four minutes with its defaults. Its paced
   figures depend on the processor's governor and the computer's other
   work, as `measure_rates.py`'s do.
+- The map's files: `python3 tools/build_map.py FOLDER [--output DIR]`, with
+  the four Natural Earth GeoJSON files that its docstring names in
+  `FOLDER`, downloaded only on the owner's yes; it writes into
+  `src/radiolack/web/` by default, in about five seconds.
 - A plugin's results in a terminal: `python3 tools/watch_plugin.py PORT
   PLUGIN [--radio ID] [--seconds S] [--clear|--no-clear]`, against a
   Radiolack that runs; it reads only, the plugin started by `--decode` or

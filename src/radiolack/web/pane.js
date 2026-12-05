@@ -5,7 +5,11 @@
  * waits or stopped on the receiver shown, with its results as a table or a
  * journal and its own settings over them; the handle that folds it under
  * the speaker; and the chips under the frequency, the plugin that holds
- * the receiver with a lock whose card says what it holds. On a phone, or
+ * the receiver with a lock whose card says what it holds. A plugin whose
+ * results go on a map, ADS-B's, shows it above its table, beside it when
+ * the pane takes the whole window (mapview.js); a press on an aircraft, on
+ * the map or in the table, selects it in both, and the table's centres the
+ * map on it. On a phone, or
  * in a narrow window, one view shows at a time: the handle opens the
  * results over the whole window, "‹ Spectrum" goes back, and the settings
  * and the lock's card rise from the bottom edge. plugins.js says what they
@@ -13,9 +17,10 @@
  */
 
 import {
-  cellText, chips, columnName, columns, holdsText, inputText, isActive, journalLine, keepResults, resultsCount,
-  seenText, settingValue, sortEntities, startChoices, stateText,
+  cellText, chips, columnName, columns, holdsText, inputText, isActive, journalLine, keepResults, mapAircraft,
+  resultsCount, seenText, settingValue, sortEntities, startChoices, stateText,
 } from './plugins.js';
+import { MapView } from './mapview.js';
 
 /** @typedef {import('./stream.js').EngineStream} Stream */
 /** @typedef {import('./stream.js').PluginEntry} PluginEntry */
@@ -25,6 +30,7 @@ import {
 /** @typedef {import('./stream.js').RadiosState} RadiosState */
 /** @typedef {import('./stream.js').Radio} Radio */
 /** @typedef {import('./plugins.js').KeptResults} KeptResults */
+/** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 
 /**
  * What the pane needs from the rest of the interface.
@@ -149,6 +155,13 @@ export class PluginsPane {
   #keys = { decode: '', layout: '', tabs: '', head: '', body: '', chips: '', handle: '', settings: '' };
   /** @type {{x0: number, w0: number} | null} */
   #drag = null;
+  /** @type {MapView | null} */
+  #map = null;              // made with the first tab that has a map, then kept with its view
+  #resultsArea = el('div', 'results-area');     // the table beside the map
+  /** @type {string | null} */
+  #selected = null;         // the entity selected on the map and in the table
+  /** @type {AntennaPosition | null} */
+  #antenna = null;
 
   #list = /** @type {HTMLElement} */ (document.getElementById('decode-list'));
   #note = /** @type {HTMLElement} */ (document.getElementById('decode-note'));
@@ -290,6 +303,12 @@ export class PluginsPane {
       this.#full = false;
       this.#redraw();
     }
+  }
+
+  /** @param {AntennaPosition | null} position  the antenna's, for the maps */
+  setAntennaPosition(position) {
+    this.#antenna = position;
+    this.#map?.setAntenna(position);
   }
 
   /** A gesture that the reservation refused: the lock's chip pulses. */
@@ -654,42 +673,82 @@ export class PluginsPane {
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
     if (!entry || this.#pane.hidden) {
-      if (this.#keys.body !== '') { this.#keys.body = ''; this.#body.replaceChildren(); }
+      if (this.#keys.body !== '') {
+        this.#keys.body = '';
+        this.#body.classList.remove('with-map');
+        this.#body.replaceChildren();
+      }
       return;
     }
     const kept = this.#results.get(entry.id);
     const now = Date.now() / 1000;
     const nodes = [];
-    const table = entry.views.includes('table') || !entry.views.includes('journal');
+    const withMap = entry.views.includes('map');
+    const table = withMap || entry.views.includes('table') || !entry.views.includes('journal');
+    const entities = kept ? kept.entities : [];
+    if (this.#selected !== null && !entities.some((entity) => entity.key === this.#selected)) this.#selected = null;
     /** @type {unknown[]} */
-    const keyParts = [entry.id];
+    const keyParts = [entry.id, withMap, this.#selected];
     if (table) {
-      const entities = kept ? kept.entities : [];
       const keys = columns(entities);
       const rows = sortEntities(entities, this.#sort.column, this.#sort.ascending).map((entity) => [entity.key,
         ...keys.map((k) => cellText(k, entity.fields[k])), seenText(entity.lastS, now)]);
       keyParts.push(keys, rows, this.#sort);
-      nodes.push(this.#table(keys, rows));
+      nodes.push(this.#table(keys, rows, withMap));
     }
     if (entry.views.includes('journal')) {
       const lines = (kept ? kept.messages : []).slice(-200).reverse().map(journalLine);
       keyParts.push(lines);
       nodes.push(this.#journal(lines));
     }
+    if (withMap) {
+      const map = this.#mapView();
+      map.setAircraft(mapAircraft(entities));
+      map.select(this.#selected);
+      if (!this.#body.classList.contains('with-map')) {
+        this.#body.classList.add('with-map');
+        this.#body.replaceChildren(map.element, this.#resultsArea);
+      }
+    } else if (this.#body.classList.contains('with-map')) {
+      this.#body.classList.remove('with-map');
+      this.#body.replaceChildren();
+    }
     const key = JSON.stringify(keyParts);
     if (key === this.#keys.body) return;
     this.#keys.body = key;
-    const scroll = this.#body.scrollTop;
-    this.#body.replaceChildren(...nodes);
-    this.#body.scrollTop = scroll;
+    const scroller = withMap ? this.#resultsArea : this.#body;
+    const scroll = scroller.scrollTop;
+    if (withMap) this.#resultsArea.replaceChildren(...nodes);
+    else this.#body.replaceChildren(...nodes);
+    scroller.scrollTop = scroll;
+  }
+
+  /** The map, made once and kept, with its view, while the page lasts. */
+  #mapView() {
+    if (!this.#map) {
+      const map = new MapView();
+      map.setAntenna(this.#antenna);
+      map.onSelect = (key) => {
+        this.#selected = key;
+        this.#drawBody();
+        if (key !== null) {
+          const row = /** @type {HTMLElement | null} */ (this.#resultsArea.querySelector(
+            `tr[data-key="${CSS.escape(key)}"]`));
+          row?.scrollIntoView({ block: 'nearest' });
+        }
+      };
+      this.#map = map;
+    }
+    return this.#map;
   }
 
   /**
    * @param {string[]} keys
    * @param {string[][]} rows  each entity's key, its cells and when it was seen
+   * @param {boolean} selectable  a press on a row selects its entity, on the map too
    * @returns {HTMLElement}
    */
-  #table(keys, rows) {
+  #table(keys, rows, selectable) {
     const table = el('table', 'results');
     const head = el('tr');
     for (const column of [...keys, 'seen']) {
@@ -707,9 +766,25 @@ export class PluginsPane {
     const thead = el('thead');
     thead.append(head);
     const body = el('tbody');
-    for (const [, ...cells] of rows) {
+    for (const [key, ...cells] of rows) {
       const tr = el('tr');
-      for (const cell of cells) tr.append(el('td', '', cell));
+      cells.forEach((cell, index) => {
+        if (selectable && index === 0) {
+          // The first cell's button selects the row's entity: a press anywhere on the row does it too.
+          const td = el('td');
+          const pick = el('button', 'pick', cell);
+          pick.type = 'button';
+          pick.setAttribute('aria-pressed', String(key === this.#selected));
+          // A row without a first cell's value, such as an aircraft without its call sign yet, is named by its key.
+          pick.setAttribute('aria-label', `${cell === '—' ? key : cell}: select and centre the map on it`);
+          td.append(pick);
+          tr.append(td);
+        } else tr.append(el('td', '', cell));
+      });
+      if (selectable) {
+        tr.dataset.key = key;
+        tr.classList.toggle('picked', key === this.#selected);
+      }
       body.append(tr);
     }
     table.append(thead, body);
@@ -739,7 +814,19 @@ export class PluginsPane {
 
   /** @param {Event} event */
   #onBodyClick(event) {
-    const b = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-sort]'));
+    const target = /** @type {Element} */ (event.target);
+    const row = /** @type {HTMLElement | null} */ (target.closest('tr[data-key]'));
+    if (row && row.dataset.key && this.#map) {
+      this.#selected = row.dataset.key;
+      this.#map.centreOn(row.dataset.key);
+      this.#drawBody();
+      // The table was drawn again: the focus goes back to the row's button.
+      const pick = /** @type {HTMLElement | null} */ (this.#resultsArea.querySelector(
+        `tr[data-key="${CSS.escape(row.dataset.key)}"] .pick`));
+      if (target.closest('.pick')) pick?.focus();
+      return;
+    }
+    const b = /** @type {HTMLElement | null} */ (target.closest('[data-sort]'));
     if (!b || !b.dataset.sort) return;
     const column = b.dataset.sort;
     this.#sort = this.#sort.column === column ? { column, ascending: !this.#sort.ascending }

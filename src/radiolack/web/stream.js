@@ -160,7 +160,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * the radios and the plugin message name it by, its name, its family,
  * `open` or `private`, what it decodes, `audio`, `channel` or `receiver`
  * (or a newer engine's kind), whether it may reserve its receiver, the
- * views of its results, `table` and `journal`, and its settings.
+ * views of its results, `table`, `journal` and `map`, and its settings.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
@@ -772,6 +772,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  *   their categories by name, or null from an engine without categories
  * @property {(plan: string) => void} [onBandPlan]
  *   the band plan in use, one of `bandPlans`: sent next, then at every change
+ * @property {(position: AntennaPosition | null) => void} [onAntennaPosition]
+ *   the antenna's position, or null when none is set: sent next, then at every change
  * @property {(scanner: ScannerState) => void} onScanner    sent next, then at every change
  * @property {(peaks: Peak[]) => void} onPeaks
  *   sent next, then when the list changes, at most about once a second: active signals first, strongest first
@@ -1070,6 +1072,27 @@ export function decodeBookmarks(message) {
       category: categories === null ? null : b.category });
   }
   return { bookmarks, categories };
+}
+
+/**
+ * Where the antenna stands, in degrees.
+ * @typedef {object} AntennaPosition
+ * @property {number} latitude   -90 to 90
+ * @property {number} longitude  -180 to 180
+ */
+
+/**
+ * Decode an antenna position message: the position, null when none is
+ * set, or undefined for a malformed message.
+ * @param {any} message  a parsed JSON message of type "antenna_position"
+ * @returns {AntennaPosition | null | undefined}
+ */
+export function decodeAntennaPosition(message) {
+  const { latitude, longitude } = message;
+  if (latitude === null && longitude === null) return null;
+  if (typeof latitude !== 'number' || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return undefined;
+  if (typeof longitude !== 'number' || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return undefined;
+  return { latitude, longitude };
 }
 
 /**
@@ -1971,6 +1994,19 @@ export class EngineStream {
   }
 
   /**
+   * Ask the engine to set the antenna's position, or to forget it with
+   * null, for every interface (`onAntennaPosition`). Only this computer's
+   * interfaces may: the engine refuses a remote device's. Returns false,
+   * sending nothing, when the stream is not open.
+   * @param {AntennaPosition | null} position
+   * @returns {boolean}
+   */
+  setAntennaPosition(position) {
+    return this.#send({ type: 'antenna_position', latitude: position ? position.latitude : null,
+      longitude: position ? position.longitude : null });
+  }
+
+  /**
    * Ask the engine to add a bookmark. Every interface then receives the
    * bookmarks, or this one an error. Returns false, sending nothing, when
    * the stream is not open.
@@ -2603,6 +2639,9 @@ export class EngineStream {
     } else if (message.type === 'band_plan') {
       const plan = decodeBandPlan(message);
       if (plan && this.#handlers.onBandPlan) this.#handlers.onBandPlan(plan);
+    } else if (message.type === 'antenna_position') {
+      const position = decodeAntennaPosition(message);
+      if (position !== undefined && this.#handlers.onAntennaPosition) this.#handlers.onAntennaPosition(position);
     } else if (message.type === 'scanner') {
       const scanner = decodeScanner(message);
       if (scanner) this.#handlers.onScanner(scanner);

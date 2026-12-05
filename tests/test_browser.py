@@ -3394,6 +3394,58 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#plugin-chips .plugin-chip")).to_have_count(0)
                     expect(page.locator("#status")).not_to_contain_text("reserved for ADS-B")
 
+    def test_the_map_follows_the_antenna_set_in_decode_and_the_table_selects_an_aircraft(self):
+        # ADS-B's tab holds the map beside its table. The antenna's position typed in Decode on one
+        # interface reaches the other; a row's press selects its aircraft; Forget takes the position away.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("adsb")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [first, second]:
+                for page in (first, second):
+                    expect(page.locator("#pane-body .map canvas")).to_be_visible()
+                    expect(page.locator("#pane-body .map-note")).to_be_hidden()      # the map's files loaded
+                    expect(page.get_by_role("button", name="Zoom in")).to_be_visible()
+                    expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
+                first.keyboard.press("5")
+                expect(first.locator("#menu-title")).to_have_text("Decode")
+                first.get_by_label("Antenna latitude (°)").fill("48.858374")
+                first.get_by_label("Antenna longitude (°)").fill("2.294481")
+                first.get_by_label("Antenna longitude (°)").press("Enter")
+                # Once the engine has it, the field shows the position in use, rounded, and Escape closes the menu.
+                expect(first.get_by_label("Antenna longitude (°)")).to_have_value("2.29448")
+                first.keyboard.press("Escape")
+                expect(first.locator("#menu")).to_be_hidden()
+                for page in (first, second):
+                    expect(page.get_by_role("button", name="Centre on the antenna")).to_be_enabled()
+                second.keyboard.press("5")
+                expect(second.get_by_label("Antenna latitude (°)")).to_have_value("48.85837")
+                expect(second.get_by_label("Antenna longitude (°)")).to_have_value("2.29448")
+                # A wrong value says why and sends nothing.
+                second.get_by_label("Antenna latitude (°)").fill("91")
+                second.get_by_label("Antenna latitude (°)").press("Enter")
+                expect(second.locator("#map-msg")).to_have_text("The latitude is a number of degrees from -90 to 90.")
+                second.get_by_label("Antenna latitude (°)").press("Escape")
+                expect(second.get_by_label("Antenna latitude (°)")).to_have_value("48.85837")
+                expect(second.locator("#menu")).to_be_visible()      # that Escape restored the field alone
+                second.keyboard.press("Escape")
+                expect(second.locator("#menu")).to_be_hidden()
+                # A row's press selects its aircraft, in this interface alone.
+                flight = FLIGHTS[0]
+                pick = first.get_by_role("button", name=f"{flight.callsign}: select and centre the map on it")
+                pick.click()
+                expect(pick).to_have_attribute("aria-pressed", "true")
+                expect(second.get_by_role("button", name=f"{flight.callsign}: select and centre the map on it")
+                       ).to_have_attribute("aria-pressed", "false")
+                # Forget, from Decode, leaves every map without an antenna.
+                first.keyboard.press("5")
+                first.get_by_role("button", name="Forget").click()
+                expect(first.get_by_label("Antenna latitude (°)")).to_have_value("")
+                for page in (first, second):
+                    expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
+
     def test_on_a_phone_the_results_and_the_spectrum_show_one_at_a_time(self):
         # ADS-B, started elsewhere, leaves a phone on its spectrum: the handle counts the aircraft and
         # opens them over the whole screen, "‹ Spectrum" goes back, and the settings and the lock's card

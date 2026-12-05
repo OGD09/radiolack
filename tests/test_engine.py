@@ -37,7 +37,7 @@ from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, LOOPBACK, 
 DC_BIN = 4096       # the centre frequency, with 8192-point FFTs
 FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - DC_BIN) * FAKE_RATE_HZ / 8192
 # What a new client gets first; a remote client, without the last two.
-STATES = ("source", "demod", "bookmarks", "band_plan", "scanner", "peaks", "preferences", "recording", "radios",
+STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "scanner", "peaks", "preferences", "recording", "radios",
           "scans",
           "calibration", "plugins", "storage", "update")
 
@@ -197,6 +197,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         })
         self.assertEqual(subscription.get_nowait(), {"type": "bookmarks", "bookmarks": [], "categories": []})
         self.assertEqual(subscription.get_nowait(), {"type": "band_plan", "plan": "europe"})
+        self.assertEqual(subscription.get_nowait(), {"type": "antenna_position", "latitude": None, "longitude": None})
         self.assertEqual(subscription.get_nowait(), scanner_state())
         self.assertEqual(subscription.get_nowait(), {"type": "peaks", "peaks": []})
         self.assertEqual(subscription.get_nowait(), {"type": "preferences", "values": {}})
@@ -1588,6 +1589,72 @@ class BandPlanTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertLogs("radiolack", "WARNING"):
                     engine = self.engine()
                 self.assertEqual(engine.band_plan_state()["plan"], "europe")
+
+
+class AntennaPositionTest(unittest.IsolatedAsyncioTestCase):
+    """The antenna's position: none until set, shared by every client,
+    remote ones included, and saved."""
+
+    async def asyncSetUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.store = Store(Path(temporary.name) / "radiolack")
+
+    def engine(self) -> Engine:
+        engine = Engine(FakeSource(), store=self.store, save_delay_s=0.01)
+        self.addAsyncCleanup(BandPlanTest.stop, engine)
+        return engine
+
+    async def test_a_position_reaches_every_client_and_is_saved(self):
+        engine = self.engine()
+        self.assertEqual(engine.antenna_position_state(),
+                         {"type": "antenna_position", "latitude": None, "longitude": None})
+        subscriptions = [engine.subscribe(), engine.subscribe(device="phone")]
+        for subscription in subscriptions:
+            waiting(subscription)
+        engine.configure_antenna_position({"latitude": -33.8567844, "longitude": 151.213108})
+        expected = {"type": "antenna_position", "latitude": -33.85678, "longitude": 151.21311}
+        for subscription in subscriptions:
+            self.assertEqual(of_type(waiting(subscription), "antenna_position"), [expected])
+        engine.configure_antenna_position({"latitude": -33.85678, "longitude": 151.21311})   # the same
+        self.assertEqual(waiting(subscriptions[0]), [])
+        deadline = time.monotonic() + 5
+        while self.store.load(SETTINGS_FILE).get("antenna_position") != {"latitude": -33.85678,
+                                                                       "longitude": 151.21311}:
+            self.assertLess(time.monotonic(), deadline, "the position was not saved")
+            await asyncio.sleep(0.01)
+        self.assertEqual(self.engine().antenna_position_state(), expected)
+
+    async def test_a_position_is_forgotten_with_two_nulls(self):
+        engine = self.engine()
+        engine.configure_antenna_position({"latitude": 0, "longitude": -0.0})
+        self.assertEqual(engine.antenna_position_state(),
+                         {"type": "antenna_position", "latitude": 0.0, "longitude": 0.0})
+        self.assertEqual(str(engine.antenna_position_state()["longitude"]), "0.0")   # no -0.0
+        engine.configure_antenna_position({"latitude": None, "longitude": None})
+        self.assertEqual(engine.antenna_position_state(),
+                         {"type": "antenna_position", "latitude": None, "longitude": None})
+
+    async def test_refused_changes_change_nothing(self):
+        engine = self.engine()
+        engine.configure_antenna_position({"latitude": 10, "longitude": 20})
+        subscription = engine.subscribe()
+        waiting(subscription)
+        for changes in ({}, {"latitude": 10}, {"latitude": 91, "longitude": 0}, {"latitude": 0, "longitude": -181},
+                        {"latitude": "10", "longitude": 0}, {"latitude": True, "longitude": 0},
+                        {"latitude": float("nan"), "longitude": 0}, {"latitude": None, "longitude": 3},
+                        {"latitude": 1, "longitude": 2, "altitude": 3}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                engine.configure_antenna_position(changes)
+        self.assertEqual((engine.antenna_position_state()["latitude"], waiting(subscription)), (10.0, []))
+
+    async def test_a_saved_position_that_is_not_one_gives_none(self):
+        for saved in ("here", {"latitude": 100, "longitude": 0}, {"latitude": 1}, [1, 2]):
+            with self.subTest(saved=saved):
+                self.store.save(SETTINGS_FILE, {"antenna_position": saved})
+                with self.assertLogs("radiolack", "WARNING"):
+                    engine = self.engine()
+                self.assertIsNone(engine.antenna_position_state()["latitude"])
 
 
 class RemoteClientTest(unittest.IsolatedAsyncioTestCase):

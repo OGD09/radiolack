@@ -1,0 +1,386 @@
+/*
+ * The offline map's geometry and data (docs/design/plugins.md, The map),
+ * apart from the page so that the tests run it in Node: Web Mercator, the
+ * lines file that tools/build_map.py writes from Natural Earth, the antenna's
+ * position typed in Decode, the range rings and the scale, which places get
+ * a label at each zoom, the aircraft's short tracks, and which aircraft lies
+ * under a press. mapview.js draws the map from these.
+ */
+
+/** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
+
+export const TILE_PX = 256;             // the world's width in pixels at zoom 0
+export const MIN_ZOOM = 2;
+export const MAX_ZOOM = 14;
+export const COARSE_BELOW_DEG = 30;     // tools/build_map.py: the coarse lines beyond this span of longitude
+export const RING_NM = [50, 100, 150, 200, 250];
+export const TRACK_S = 120;             // an aircraft's track: its positions of the latest two minutes
+export const TRACK_POINTS = 120;
+export const NM_M = 1852;
+const EARTH_M = 6378137;                // Web Mercator's sphere
+const MAX_LATITUDE = 85.05112878;
+
+export const KIND_COAST = 0;
+export const KIND_BORDER = 1;
+
+/**
+ * Where a position lies on the world of Web Mercator, from 0 to 1 eastwards
+ * and southwards.
+ * @param {number} latitude
+ * @param {number} longitude
+ * @returns {{x: number, y: number}}
+ */
+export function project(latitude, longitude) {
+  const lat = Math.max(-MAX_LATITUDE, Math.min(MAX_LATITUDE, latitude)) * Math.PI / 180;
+  return { x: (longitude + 180) / 360, y: (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2 };
+}
+
+/**
+ * The position at a point of the world, the other way round.
+ * @param {number} x
+ * @param {number} y
+ * @returns {{latitude: number, longitude: number}}
+ */
+export function unproject(x, y) {
+  const n = Math.PI * (1 - 2 * y);
+  return { latitude: Math.atan(Math.sinh(n)) * 180 / Math.PI, longitude: x * 360 - 180 };
+}
+
+/**
+ * The metres that one pixel spans at ``latitude`` and ``zoom``.
+ * @param {number} latitude
+ * @param {number} zoom
+ */
+export function metresPerPixel(latitude, zoom) {
+  return 2 * Math.PI * EARTH_M * Math.cos(latitude * Math.PI / 180) / (TILE_PX * 2 ** zoom);
+}
+
+/**
+ * One layer of lines: each line's points as world coordinates, x then y,
+ * one after the other, and its bounding box.
+ * @typedef {object} MapLayer
+ * @property {number} kind     KIND_COAST or KIND_BORDER
+ * @property {boolean} coarse  drawn beyond COARSE_BELOW_DEG of longitude
+ * @property {Float64Array[]} lines
+ * @property {Float64Array} boxes  each line's smallest x, smallest y, largest x, largest y
+ */
+
+/**
+ * Read the lines file (tools/build_map.py's docstring gives its layout).
+ * Throws an Error for a file of another kind or cut short.
+ * @param {ArrayBuffer} buffer
+ * @returns {MapLayer[]}
+ */
+export function decodeLines(buffer) {
+  const bytes = new Uint8Array(buffer);
+  const magic = 'RLMAPLN1';
+  if (bytes.length < 10 || String.fromCharCode(...bytes.subarray(0, 8)) !== magic) {
+    throw new Error('not a map lines file');
+  }
+  const view = new DataView(buffer);
+  let at = 8;
+  const count = view.getUint16(at, true);
+  at += 2;
+  const varint = () => {
+    let value = 0;
+    let scale = 1;
+    for (;;) {
+      if (at >= bytes.length) throw new Error('the map lines file is cut short');
+      const byte = bytes[at++];
+      value += (byte & 0x7f) * scale;
+      if (byte < 0x80) return value;
+      scale *= 128;
+      if (scale > 2 ** 49) throw new Error('a varint is too long');
+    }
+  };
+  const zigzag = () => {
+    const value = varint();
+    return value % 2 ? -(value + 1) / 2 : value / 2;
+  };
+  /** @type {MapLayer[]} */
+  const layers = [];
+  for (let layer = 0; layer < count; layer++) {
+    if (at + 6 > bytes.length) throw new Error('the map lines file is cut short');
+    const kind = bytes[at];
+    const coarse = bytes[at + 1] === 1;
+    const lineCount = view.getUint32(at + 2, true);
+    at += 6;
+    const lines = [];
+    const boxes = new Float64Array(lineCount * 4);
+    for (let index = 0; index < lineCount; index++) {
+      const points = varint();
+      const line = new Float64Array(points * 2);
+      let lon = 0;
+      let lat = 0;
+      let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+      for (let point = 0; point < points; point++) {
+        lon += zigzag();
+        lat += zigzag();
+        const { x, y } = project(lat * 1e-4, lon * 1e-4);
+        line[point * 2] = x;
+        line[point * 2 + 1] = y;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      lines.push(line);
+      boxes.set([minX, minY, maxX, maxY], index * 4);
+    }
+    layers.push({ kind, coarse, lines, boxes });
+  }
+  return layers;
+}
+
+/**
+ * A place or an airport on the map, its world coordinates computed once.
+ * @typedef {object} MapPlace
+ * @property {string} name
+ * @property {number} x
+ * @property {number} y
+ * @property {number} rank     a place's Natural Earth scalerank, 0 the largest; -1 for an airport
+ * @property {string} [code]   an airport's
+ * @property {string} [kind]   an airport's: major, mid, small, military…
+ */
+
+/**
+ * Read the places file: its places then its airports, leaving out
+ * malformed entries.
+ * @param {any} document
+ * @returns {{places: MapPlace[], airports: MapPlace[], source: string}}
+ */
+export function decodePlaces(document) {
+  /** @type {MapPlace[]} */
+  const places = [];
+  /** @type {MapPlace[]} */
+  const airports = [];
+  const valid = (/** @type {unknown} */ lat, /** @type {unknown} */ lon) => typeof lat === 'number'
+    && typeof lon === 'number' && Math.abs(lat) <= 90 && Math.abs(lon) <= 180;
+  for (const entry of Array.isArray(document?.places) ? document.places : []) {
+    if (!Array.isArray(entry)) continue;
+    const [name, lat, lon, rank] = entry;
+    if (typeof name !== 'string' || !valid(lat, lon) || typeof rank !== 'number') continue;
+    places.push({ name, ...project(lat, lon), rank });
+  }
+  for (const entry of Array.isArray(document?.airports) ? document.airports : []) {
+    if (!Array.isArray(entry)) continue;
+    const [code, name, lat, lon, kind] = entry;
+    if (typeof code !== 'string' || typeof name !== 'string' || !valid(lat, lon)) continue;
+    airports.push({ name, code, kind: typeof kind === 'string' ? kind : '', ...project(lat, lon), rank: -1 });
+  }
+  return { places, airports, source: typeof document?.source === 'string' ? document.source : '' };
+}
+
+/**
+ * The largest place rank labelled at ``zoom``: the capitals and largest
+ * cities zoomed out, every place once the view spans a region.
+ * @param {number} zoom
+ */
+export function placeRankAt(zoom) {
+  return Math.max(0, Math.min(10, Math.floor(zoom * 1.25 - 3)));
+}
+
+/**
+ * Whether an airport of ``kind`` is drawn at ``zoom``: the major ones from
+ * zoom 6, the others from zoom 8.
+ * @param {string} kind
+ * @param {number} zoom
+ */
+export function airportShownAt(kind, zoom) {
+  return zoom >= (kind.includes('major') ? 6 : 8);
+}
+
+/**
+ * Read a number of degrees typed by hand: a decimal number, its comma read
+ * as a point when it holds no point, with an optional N, S, E or W after it
+ * (S and W negative) instead of a sign. NaN for anything else.
+ * @param {string} text
+ * @returns {number}
+ */
+export function parseDegrees(text) {
+  let value = text.trim().replace(/\s+/g, '').replace(/°/g, '').toUpperCase();
+  let sign = 1;
+  const hemisphere = value.match(/[NSEW]$/);
+  if (hemisphere) {
+    if (hemisphere[0] === 'S' || hemisphere[0] === 'W') sign = -1;
+    value = value.slice(0, -1);
+    if (/^[+-]/.test(value)) return NaN;      // "-30 W": a sign and a hemisphere
+  }
+  if (!value.includes('.')) value = value.replace(',', '.');
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(value)) return NaN;
+  return sign * Number(value);
+}
+
+/**
+ * The position that Decode's two fields give, or why none.
+ * @param {string} latitudeText
+ * @param {string} longitudeText
+ * @returns {{position: AntennaPosition | null, error: string}}
+ *   null without error when both fields are empty
+ */
+export function readPosition(latitudeText, longitudeText) {
+  if (!latitudeText.trim() && !longitudeText.trim()) return { position: null, error: '' };
+  const latitude = parseDegrees(latitudeText);
+  const longitude = parseDegrees(longitudeText);
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90) {
+    return { position: null, error: 'The latitude is a number of degrees from -90 to 90.' };
+  }
+  if (!Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+    return { position: null, error: 'The longitude is a number of degrees from -180 to 180.' };
+  }
+  return { position: { latitude: Math.round(latitude * 1e5) / 1e5, longitude: Math.round(longitude * 1e5) / 1e5 },
+    error: '' };
+}
+
+/**
+ * A pasted "latitude, longitude" (or the two separated by a space or a
+ * semicolon), split in two; null for a text that is not one.
+ * @param {string} text
+ * @returns {[string, string] | null}
+ */
+export function splitPair(text) {
+  const parts = text.trim().split(/\s*[;,]\s*|\s+/).filter(Boolean);
+  if (parts.length !== 2) return null;
+  if (!parts.every((part) => Number.isFinite(parseDegrees(part)))) return null;
+  return [parts[0], parts[1]];
+}
+
+/**
+ * A position's text in Decode's fields.
+ * @param {number} degrees
+ */
+export function degreesText(degrees) {
+  return String(Math.round(degrees * 1e5) / 1e5);
+}
+
+/**
+ * The points of a range ring, ``nm`` around ``centre``, as positions: a
+ * circle on the Earth, which Web Mercator stretches away from the equator.
+ * @param {AntennaPosition} centre
+ * @param {number} nm
+ * @param {number} [steps]
+ * @returns {{latitude: number, longitude: number}[]}
+ */
+export function ringPoints(centre, nm, steps = 96) {
+  const distance = nm * NM_M / 6371008.8;
+  const lat1 = centre.latitude * Math.PI / 180;
+  const lon1 = centre.longitude * Math.PI / 180;
+  const points = [];
+  for (let step = 0; step <= steps; step++) {
+    const bearing = 2 * Math.PI * step / steps;
+    const lat2 = Math.asin(Math.sin(lat1) * Math.cos(distance)
+      + Math.cos(lat1) * Math.sin(distance) * Math.cos(bearing));
+    const lon2 = lon1 + Math.atan2(Math.sin(bearing) * Math.sin(distance) * Math.cos(lat1),
+      Math.cos(distance) - Math.sin(lat1) * Math.sin(lat2));
+    points.push({ latitude: lat2 * 180 / Math.PI, longitude: ((lon2 * 180 / Math.PI + 540) % 360) - 180 });
+  }
+  return points;
+}
+
+/**
+ * The scale bar: the round distance, in nautical miles, closest to
+ * ``targetPx`` pixels without exceeding it, and its length in pixels.
+ * @param {number} latitude
+ * @param {number} zoom
+ * @param {number} [targetPx]
+ * @returns {{nm: number, px: number, text: string}}
+ */
+export function scaleBar(latitude, zoom, targetPx = 100) {
+  const nmPerPx = metresPerPixel(latitude, zoom) / NM_M;
+  const most = targetPx * nmPerPx;
+  const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+  let nm = steps[0];
+  for (const step of steps) if (step <= most) nm = step;
+  return { nm, px: nm / nmPerPx, text: `${nm} NM` };
+}
+
+/**
+ * An aircraft's recent positions, the latest last.
+ * @typedef {{x: number, y: number, s: number}[]} Track
+ */
+
+/**
+ * Keep each aircraft's track: its new position added when it moved, the
+ * positions older than TRACK_S, and the aircraft no longer listed, left out.
+ * @param {Map<string, Track>} tracks
+ * @param {{key: string, latitude: number, longitude: number}[]} positions
+ * @param {number} nowS
+ */
+export function keepTracks(tracks, positions, nowS) {
+  const listed = new Set();
+  for (const { key, latitude, longitude } of positions) {
+    listed.add(key);
+    const { x, y } = project(latitude, longitude);
+    let track = tracks.get(key);
+    if (!track) tracks.set(key, track = []);
+    const last = track[track.length - 1];
+    if (!last || last.x !== x || last.y !== y) track.push({ x, y, s: nowS });
+    while (track.length > TRACK_POINTS || (track.length > 1 && nowS - track[0].s > TRACK_S)) track.shift();
+  }
+  for (const key of [...tracks.keys()]) if (!listed.has(key)) tracks.delete(key);
+}
+
+/**
+ * The aircraft whose label shows: each label sits right of its aircraft,
+ * ``heightPx`` high, and shows only where it overlaps no label placed
+ * before it, the selected aircraft's placed first, the others in the order
+ * given.
+ * @param {{key: string, px: number, py: number, widthPx: number}[]} labels
+ * @param {string | null} selected
+ * @param {number} [heightPx]
+ * @returns {Set<string>}
+ */
+export function labelsShown(labels, selected, heightPx = 14) {
+  const order = [...labels].sort((a, b) => Number(b.key === selected) - Number(a.key === selected));
+  /** @type {number[][]} */
+  const taken = [];
+  const shown = new Set();
+  for (const { key, px, py, widthPx } of order) {
+    const box = [px + 8, py - heightPx / 2, px + 12 + widthPx, py + heightPx / 2];
+    if (taken.some((other) => box[0] < other[2] && box[2] > other[0] && box[1] < other[3] && box[3] > other[1])) {
+      continue;
+    }
+    taken.push(box);
+    shown.add(key);
+  }
+  return shown;
+}
+
+/**
+ * The aircraft under a press at (px, py), within ``reachPx``: the nearest
+ * first.
+ * @param {{key: string, px: number, py: number}[]} shown  the aircraft where they are drawn
+ * @param {number} px
+ * @param {number} py
+ * @param {number} reachPx
+ * @returns {string[]}
+ */
+export function aircraftUnder(shown, px, py, reachPx) {
+  return shown.map((one) => ({ key: one.key, d: Math.hypot(one.px - px, one.py - py) }))
+    .filter((one) => one.d <= reachPx)
+    .sort((a, b) => a.d - b.d || (a.key < b.key ? -1 : 1))
+    .map((one) => one.key);
+}
+
+/**
+ * A view that shows every position given, at most at ``maxZoom``: its
+ * centre in world coordinates and its zoom; null without positions.
+ * @param {{x: number, y: number}[]} points
+ * @param {number} widthPx
+ * @param {number} heightPx
+ * @param {number} [maxZoom]
+ * @returns {{x: number, y: number, zoom: number} | null}
+ */
+export function fitView(points, widthPx, heightPx, maxZoom = 9) {
+  if (!points.length) return null;
+  let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
+  for (const { x, y } of points) {
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  const spanX = Math.max(maxX - minX, 1e-9);
+  const spanY = Math.max(maxY - minY, 1e-9);
+  const zoom = Math.log2(Math.min((widthPx * 0.8) / (spanX * TILE_PX), (heightPx * 0.8) / (spanY * TILE_PX)));
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2,
+    zoom: Math.max(MIN_ZOOM, Math.min(maxZoom, Math.floor(zoom))) };
+}

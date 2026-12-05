@@ -60,7 +60,7 @@ log = logging.getLogger(__name__)
 
 INPUTS = ("audio", "channel", "receiver")
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
-VIEWS = ("table", "journal")        # the shared views that show entities and messages
+VIEWS = ("table", "journal", "map")     # the shared views: entities, messages, and entities with a position
 SETTING_KINDS = ("bool", "choice", "number")
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
 LOSSES_REPORT_S = 60.0          # a plugin's losses are logged at most this often

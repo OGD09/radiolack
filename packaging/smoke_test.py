@@ -71,11 +71,13 @@ STOP_TIMEOUT_S = 20
 UPDATE_TIMEOUT_S = 60   # Radiolack's update check gives up after 30 s
 ADDRESS_LINE = re.compile(r"Radiolack is running at (http://127\.0\.0\.1:\d+/) ")
 # The files that an interface file names: the page's style sheet, script and
-# icons, the modules they import, the audio worklet and the band plan.
+# icons, the modules they import, the audio worklet, the band plan and the
+# map's data.
 FILE_NAME = re.compile(r"""["'](?:\./)?([a-z0-9][a-z0-9_-]*\.(?:css|js|json|svg|png))["']""")
 FILE_TYPES = {".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml",
-              ".png": "image/png"}
+              ".png": "image/png", ".bin": "application/octet-stream"}
 ICONS = {"favicon.svg", "apple-touch-icon.png"}     # what the pages name as their icons
+MAP_LINES_MAGIC = b"RLMAPLN1"     # tools/build_map.py
 PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
 OTHER_SITE = "radiolack.example"
 
@@ -192,6 +194,9 @@ async def check_interface(session: aiohttp.ClientSession, url: str) -> None:
                                                      f"not {expected}")
         if name.endswith(".png"):
             check(body.startswith(PNG_SIGNATURE), f"/{name} is not a PNG image")
+            continue
+        if name.endswith(".bin"):
+            check(body.startswith(MAP_LINES_MAGIC), f"/{name} is not the map's lines")
             continue
         body = body.decode("utf-8")
         if name.endswith(".json"):

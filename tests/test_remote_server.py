@@ -293,9 +293,9 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe()]})
-        kinds = [(await ws.receive_json(timeout=5))["type"] for _ in range(9)]
-        self.assertEqual(kinds, ["source", "demod", "bookmarks", "band_plan", "scanner", "peaks", "preferences",
-                                 "recording", "radios"])
+        kinds = [(await ws.receive_json(timeout=5))["type"] for _ in range(10)]
+        self.assertEqual(kinds, ["source", "demod", "bookmarks", "band_plan", "antenna_position", "scanner", "peaks",
+                                 "preferences", "recording", "radios"])
         [paired] = (await self.next_remote(lambda state: state["devices"][0]["connected"]))["devices"]
         await ws.close()
         await self.next_remote(lambda state: not state["devices"][0]["connected"])
@@ -375,7 +375,8 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                         {"type": "update", "check": True}, {"type": "source", "address": "192.168.1.2:1234"},
                         {"type": "report"}, {"type": "devices", "search": True},
                         {"type": "devices", "args": "driver=rtlsdr"},
-                        {"type": "radio", "add": {"kind": "soapy", "args": "driver=rtlsdr"}}):
+                        {"type": "radio", "add": {"kind": "soapy", "args": "driver=rtlsdr"}},
+                        {"type": "antenna_position", "latitude": 1, "longitude": 2}):
             with self.subTest(command=command):
                 await ws.send_json(command)
                 self.assertEqual(await self.next_error(ws),
