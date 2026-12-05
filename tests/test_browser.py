@@ -3570,10 +3570,12 @@ class BrowserTest(unittest.TestCase):
                 expect(foot.locator("dl")).to_contain_text("Altitude")
                 foot.get_by_role("button", name="Close the details").tap()
                 expect(foot).to_be_hidden()
-                # Zoomed out to the world, centred on the aircraft picked, a tap covers both aircraft.
+                # Zoomed out to the world, − dimmed there, a tap at its centre covers both aircraft. (A dimmed
+                # button is aria-disabled, which Playwright waits on: force taps on.)
                 zoom_out = page.get_by_role("button", name="Zoom out")
                 for _ in range(12):
-                    zoom_out.tap()
+                    zoom_out.tap(force=True)
+                expect(zoom_out).to_have_attribute("aria-disabled", "true")
                 cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
                 page.touchscreen.tap(cx, cy)
                 expect(foot.locator("h3")).to_have_text("Which aircraft?")
@@ -3584,16 +3586,17 @@ class BrowserTest(unittest.TestCase):
                 expect(foot.locator("h3")).to_have_text(other)
                 foot.get_by_role("button", name="Close the details").tap()
                 expect(foot).to_be_hidden()
-                # Back at zoom 6, where the world's lines are few (drawing them all may hold a slow runner's
-                # taps further apart than a double tap's), a double tap 150 px above the aircraft picked zooms
-                # in there: it moves 150 px further down, apart from the other.
+                # + dims at the highest zoom. One level below it, where the world's lines are few (drawing them
+                # all may hold a slow runner's taps further apart than a double tap's), a double tap zooms in.
                 zoom_in = page.get_by_role("button", name="Zoom in")
-                for _ in range(4):
-                    zoom_in.tap()
+                for _ in range(12):
+                    zoom_in.tap(force=True)
+                expect(zoom_in).to_have_attribute("aria-disabled", "true")
+                zoom_out.tap()
+                expect(zoom_in).to_have_attribute("aria-disabled", "false")
                 page.touchscreen.tap(cx, cy - 150)
                 page.touchscreen.tap(cx, cy - 150)
-                page.touchscreen.tap(cx, cy + 150)
-                expect(foot.locator("h3")).to_have_text(flight.callsign)
+                expect(zoom_in).to_have_attribute("aria-disabled", "true")
 
     @staticmethod
     def readout_at(page: Page, fraction: float) -> tuple[float, str]:

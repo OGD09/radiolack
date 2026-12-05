@@ -1674,8 +1674,8 @@ Radiolack: it works offline and fetches nothing. Each aircraft is an
 arrow along its track, with its call sign and its track over the latest
 two minutes. The mouse drags the map, the wheel zooms at the pointer and
 a double click zooms in; +, − and the antenna's button, at the right,
-zoom and centre the map on the antenna, and the arrow keys move the
-focused map, + and − zooming. A click on an aircraft, or on its call
+zoom and centre the map on the antenna, + and − dimmed at the zoom's
+limits, and the arrow keys move the focused map, + and − zooming. A click on an aircraft, or on its call
 sign in the table, selects it, its altitude beside its call sign and its
 row lit; the call sign in the table also centres the map on it. The
 selection is this window's own. On a touch screen, a finger drags the

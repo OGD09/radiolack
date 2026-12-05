@@ -901,6 +901,8 @@ Pull request 8b, [The map on a touch screen](#the-map-on-a-touch-screen):
   measure that phones use, as a lift-to-lift measure failed when a busy
   page delayed the lift; the browser's own double click, which a double
   tap may also bring, zooms only after a mouse's press.
+- **+ and −** dim at the zoom's limits through `aria-disabled`, which,
+  unlike `disabled`, leaves a focused button its focus.
 - **A tap** chooses within 24 px; one aircraft there is selected, and
   several, six at most, the nearest first, fill a list at the map's
   foot, "Which aircraft?", none selected meanwhile; a press elsewhere on

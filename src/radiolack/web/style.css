@@ -584,7 +584,7 @@ html.pane-full:not(.one-view) #pane-body.with-map .results-area { flex: 1 1 38%;
   background: var(--sheet); color: var(--text); cursor: pointer;
 }
 .map-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.map-button:disabled { opacity: 0.4; cursor: default; }
+.map-button:disabled, .map-button[aria-disabled="true"] { opacity: 0.4; cursor: default; }
 .map-note { position: absolute; left: 12px; top: 8px; margin: 0; }
 .map-note[hidden] { display: none; }
 .map-credit { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 10.5px; color: var(--faint); pointer-events: none; }
@@ -684,7 +684,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
 }
 
 @media (hover: hover) {
-  .map-button:not(:disabled):hover { background: var(--control-hover); }
+  .map-button:not(:disabled):not([aria-disabled="true"]):hover { background: var(--control-hover); }
   .map-choices button:hover { background: var(--control-hover); }
   #freq .d:hover { background: rgba(255, 255, 255, 0.1); }
   #antenna:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }

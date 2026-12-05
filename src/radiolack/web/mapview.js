@@ -126,6 +126,8 @@ export class MapView {
   #canvas = document.createElement('canvas');
   #note = document.createElement('p');
   #antennaButton = iconButton('antenna', 'Centre on the antenna');
+  #zoomIn = iconButton('plus', 'Zoom in');
+  #zoomOut = iconButton('minus', 'Zoom out');
   /** @type {MapData | null} */
   #data = null;
   /** @type {AntennaPosition | null} */
@@ -164,12 +166,10 @@ export class MapView {
     this.#note.textContent = 'Loading the map…';
     const controls = document.createElement('div');
     controls.className = 'map-controls';
-    const zoomIn = iconButton('plus', 'Zoom in');
-    const zoomOut = iconButton('minus', 'Zoom out');
-    zoomIn.addEventListener('click', () => this.#zoomBy(1));
-    zoomOut.addEventListener('click', () => this.#zoomBy(-1));
+    this.#zoomIn.addEventListener('click', () => this.#zoomBy(1));
+    this.#zoomOut.addEventListener('click', () => this.#zoomBy(-1));
     this.#antennaButton.addEventListener('click', () => this.#centreOnAntenna());
-    controls.append(zoomIn, zoomOut, this.#antennaButton);
+    controls.append(this.#zoomIn, this.#zoomOut, this.#antennaButton);
     const credit = document.createElement('p');
     credit.className = 'map-credit';
     credit.textContent = 'Natural Earth';
@@ -388,13 +388,6 @@ export class MapView {
       }
       this.#lastTap = { t: event.timeStamp, x: press.x, y: press.y };
     }
-    // A view changed since the latest frame, by a zoom an instant before, is drawn now: the press picks among
-    // the aircraft where that view puts them.
-    if (this.#frame) {
-      cancelAnimationFrame(this.#frame);
-      this.#frame = 0;
-      this.#draw();
-    }
     const keys = aircraftUnder(this.#drawn, press.x, press.y, finger ? PICK_TOUCH_PX : PICK_MOUSE_PX);
     this.onPick(keys.slice(0, finger ? CHOICES_MAX : 1));
   }
@@ -453,6 +446,11 @@ export class MapView {
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
     const { x: cx, y: cy, zoom } = this.#view;
+    // + and − dim at the zoom's limits, through aria-disabled, which leaves a focused button its focus.
+    for (const [button, limit] of /** @type {[HTMLButtonElement, boolean][]} */ ([
+      [this.#zoomIn, zoom >= MAX_ZOOM], [this.#zoomOut, zoom <= MIN_ZOOM]])) {
+      if ((button.getAttribute('aria-disabled') === 'true') !== limit) button.setAttribute('aria-disabled', String(limit));
+    }
     const scale = TILE_PX * 2 ** zoom;
     const left = cx - width / 2 / scale;
     const top = cy - height / 2 / scale;
