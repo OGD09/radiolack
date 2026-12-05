@@ -44,8 +44,9 @@ gain, over the other stages as SoapySDR's default spread does, in the
 order the device lists them (``_overall``). An SDRplay's stages, IFGR and
 RFGR, are gain reductions, and so is SoapySDR's overall gain, their sum:
 ``gain_db`` is then its mirror within the overall range, so that more is
-more gain there too (``REDUCTION_DRIVERS``); the stages keep their own
-values. A setting that sets what a gain stage sets, such as SDRplay's
+more gain there too (``REDUCTION_DRIVERS``), and the source spreads it
+itself, each stage within its range (``_overall``); the stages keep their
+own values. A setting that sets what a gain stage sets, such as SDRplay's
 ``rfgain_sel`` beside RFGR, is left out (``LEFT_OUT_SETTINGS``).
 
 The device's antenna sockets, when it lists several, become ``antenna``,
@@ -1999,8 +2000,24 @@ class SoapySource:
         switch it on, as SoapyHackRF's does above 51 dB, never through it:
         the overall gain less the held stages' goes to the other stages as
         SoapySDR's own spread does, each in the order the device lists them
-        taking what the next ones leave, the held stages untouched."""
+        taking what the next ones leave, the held stages untouched; on a
+        device whose stages are gain reductions, never through it either:
+        SoapySDR's spread hands each stage what remains less the gain the
+        previous one reads back, so that a stage reading back other than it
+        was asked, an SDRplay's IFGR at 50 dB as its automatic gain wrote
+        it, left RFGR -30, which the module stores as LNA state 226 and the
+        API refuses; the source spreads it the same way from what it asks,
+        each stage within its range."""
         assert settings.gain_db is not None
+        if capabilities.reductions:
+            low = capabilities.overall_range[0] if capabilities.overall_range is not None else 0.0
+            remaining = capabilities.overall_gain(settings.gain_db) - low
+            for stage in capabilities.stages:
+                lowest, highest, _ = stage.span
+                share = min(max(remaining, 0.0), highest - lowest)
+                device.setGain(receive, 0, stage.name, lowest + share)
+                remaining -= share
+            return
         if not any(stage.held for stage in capabilities.stages):
             device.setGain(receive, 0, capabilities.overall_gain(settings.gain_db))
             return
