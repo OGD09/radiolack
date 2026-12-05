@@ -2,11 +2,11 @@ Origin: Radiolack
 Label: Radiolack
 Suite: stable
 Codename: stable
-Date: Fri, 04 Dec 2026 19:01:17 +0000
+Date: Sat, 05 Dec 2026 01:34:24 +0000
 Architectures: all
 Components: main
 Description: Radiolack, a receive-only SDR receiver
 Acquire-By-Hash: yes
 SHA256:
- 3ce1c0f618be9cf056b0880a18dd73fd2fba1c8307ef5154074e711effac8df2 64108 main/binary-all/Packages
- 6c91ed82475526d771ae3fc744c1a1452e9e041294eb90629fd7bfa4637e64ae 4088 main/binary-all/Packages.gz
+ 4b3bbec85b8fdcf5a5e6bbff26fe60ad24cb85f9b45ea934620a3464a264cd07 65558 main/binary-all/Packages
+ 8c929b9c738354fda5d283ca4fb0c3bc9f2b96c5f339bae1d174b0ab995974ab 4154 main/binary-all/Packages.gz
