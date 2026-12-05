@@ -101,6 +101,21 @@ console.log(JSON.stringify({
   fit: [m.fitView([], 800, 600), m.fitView([m.project(50, -30)], 800, 600),
     m.fitView([m.project(50, -30), m.project(49, -29)], 800, 600),
     m.fitView([m.project(70, -170), m.project(-50, 170)], 800, 600)].map((v) => v && [round(v.x), round(v.y), v.zoom]),
+  pinch: [
+    m.pinchView({ x: 0.5, y: 0.5, zoom: 5 }, { x: 400, y: 300, d: 100 }, { x: 400, y: 300, d: 200 }, 800, 600),
+    m.pinchView({ x: 0.5, y: 0.5, zoom: 5 }, { x: 600, y: 150, d: 100 }, { x: 600, y: 150, d: 200 }, 800, 600),
+    m.pinchView({ x: 0.5, y: 0.5, zoom: 5 }, { x: 400, y: 300, d: 100 }, { x: 500, y: 250, d: 100 }, 800, 600),
+    m.pinchView({ x: 0.5, y: 0.5, zoom: 13 }, { x: 400, y: 300, d: 10 }, { x: 400, y: 300, d: 1000 }, 800, 600),
+    m.pinchView({ x: 0.5, y: 0.5, zoom: 3 }, { x: 400, y: 300, d: 1000 }, { x: 400, y: 300, d: 10 }, 800, 600),
+    m.pinchView({ x: 0.5, y: 0.5, zoom: 5 }, { x: 400, y: 300, d: 0 }, { x: 400, y: 300, d: 50 }, 800, 600),
+    m.pinchView({ x: 0.001, y: 0.5, zoom: 2 }, { x: 400, y: 300, d: 100 }, { x: 790, y: 300, d: 100 }, 800, 600),
+  ].map((v) => [round(v.x, 9), round(v.y, 9), round(v.zoom, 9)]),
+  taps: [m.CHOICES_MAX, m.DOUBLE_TAP_MS, m.DOUBLE_TAP_PX,
+    m.isDoubleTap(null, { t: 100, x: 0, y: 0 }),
+    m.isDoubleTap({ t: 0, x: 0, y: 0 }, { t: 300, x: 18, y: 24 }),
+    m.isDoubleTap({ t: 0, x: 0, y: 0 }, { t: 301, x: 0, y: 0 }),
+    m.isDoubleTap({ t: 0, x: 0, y: 0 }, { t: 100, x: 30, y: 1 }),
+    m.isDoubleTap({ t: 100, x: 0, y: 0 }, { t: 50, x: 0, y: 0 })],
 }));
 """
 
@@ -246,6 +261,30 @@ class MapTest(unittest.TestCase):
         self.assertEqual(two[2], 8)
         # The whole Pacific: below the smallest zoom, held at it.
         self.assertEqual(wide[2], 2)
+
+    def test_pinch(self) -> None:
+        def at(view_x: float, view_y: float, zoom: float, px: float, py: float) -> tuple[float, float]:
+            # The world point under (px, py) of an 800 x 600 view.
+            scale = 256 * 2 ** zoom
+            return view_x + (px - 400) / scale, view_y + (py - 300) / scale
+        centred, aside, moved, highest, lowest, from_zero, edge = self.found["pinch"]
+        # The fingers twice as far apart: one zoom level in, about their midpoint.
+        self.assertEqual(centred, [0.5, 0.5, 6])
+        wx, wy = at(0.5, 0.5, 5, 600, 150)
+        self.assertEqual(aside[2], 6)
+        for got, wanted in zip(at(aside[0], aside[1], 6, 600, 150), (wx, wy)):
+            self.assertAlmostEqual(got, wanted, places=8)
+        # The same distance, the midpoint moved: the map follows it, at the same zoom.
+        self.assertEqual(moved, [round(0.5 - 100 / (256 * 32), 9), round(0.5 + 50 / (256 * 32), 9), 5])
+        # Held within the zooms; no distance at the start leaves the zoom as it was.
+        self.assertEqual(highest[2], 14)
+        self.assertEqual(lowest[2], 2)
+        self.assertEqual(from_zero, [0.5, 0.5, 5])
+        # Held within the world.
+        self.assertEqual(edge[0], 0)
+
+    def test_taps(self) -> None:
+        self.assertEqual(self.found["taps"], [6, 300, 30, False, True, False, False, False])
 
 
 if __name__ == "__main__":

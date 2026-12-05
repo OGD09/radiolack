@@ -6,15 +6,19 @@
  * track and their call sign. North stays up; the scale sits at the bottom
  * left; +, − and back to the antenna stay at the right, halfway up. The
  * mouse drags the map, the wheel zooms where it points, a double click zooms
- * in there; the arrow keys move the map and + and − zoom while it has the
- * focus. A click on an aircraft selects it, on the map and in the table; a
- * click elsewhere selects none. It draws only when something changed, as
- * WebKitGTK paints on the processor. map.js holds its geometry.
+ * in there; a finger drags it, a pinch zooms, a double tap zooms in (The map
+ * on a touch screen); the arrow keys move the map and + and − zoom while it
+ * has the focus. A click on an aircraft picks it, a tap any of the six
+ * nearest within a finger's width, and a press elsewhere none: its owner
+ * selects or asks which, in the foot that it fills. It draws only when
+ * something changed, as WebKitGTK paints on the processor. map.js holds its
+ * geometry.
  */
 
 import {
-  COARSE_BELOW_DEG, KIND_BORDER, KIND_COAST, MAX_ZOOM, MIN_ZOOM, RING_NM, TILE_PX, airportShownAt, aircraftUnder,
-  decodeLines, decodePlaces, fitView, keepTracks, labelsShown, placeRankAt, project, ringPoints, scaleBar, unproject,
+  CHOICES_MAX, COARSE_BELOW_DEG, KIND_BORDER, KIND_COAST, MAX_ZOOM, MIN_ZOOM, RING_NM, TILE_PX, airportShownAt,
+  aircraftUnder, decodeLines, decodePlaces, fitView, isDoubleTap, keepTracks, labelsShown, pinchView, placeRankAt,
+  project, ringPoints, scaleBar, unproject,
 } from './map.js';
 
 /** @typedef {import('./map.js').MapLayer} MapLayer */
@@ -39,6 +43,7 @@ const ANTENNA_ZOOM = 7;
 const PICK_MOUSE_PX = 12;
 const PICK_TOUCH_PX = 24;
 const DRAG_PX = 4;
+const RING_LABEL_PX = 14;     // a range ring's label shows that far at least from the one inside it
 const COLOURS = {
   coast: 'rgba(215, 221, 229, 0.42)',
   border: 'rgba(215, 221, 229, 0.22)',
@@ -110,8 +115,13 @@ function iconButton(name, label) {
 export class MapView {
   /** The map's element, which its owner places. */
   element = document.createElement('div');
-  /** @type {(key: string | null) => void} */
-  onSelect = () => {};
+  /** At the map's foot, over it: what its owner says of the aircraft picked. */
+  foot = document.createElement('div');
+  /**
+   * A press picked these aircraft, the nearest first: none, one, or, under a finger, up to six.
+   * @type {(keys: string[]) => void}
+   */
+  onPick = () => {};
 
   #canvas = document.createElement('canvas');
   #note = document.createElement('p');
@@ -132,8 +142,15 @@ export class MapView {
   #frame = 0;
   /** @type {{key: string, px: number, py: number}[]} */
   #drawn = [];
-  /** @type {{id: number, x: number, y: number, moved: boolean, view: {x: number, y: number}} | null} */
-  #press = null;
+  /** @type {{id: number, t: number, x: number, y: number, moved: boolean, view: {x: number, y: number}} | null} */
+  #press = null;            // the one pointer down, which drags the map, or picks if it did not move
+  /** @type {Map<number, {x: number, y: number}>} */
+  #pointers = new Map();    // the pointers down, two at most
+  /** @type {{view: {x: number, y: number, zoom: number}, from: {x: number, y: number, d: number}} | null} */
+  #pinch = null;
+  /** @type {{t: number, x: number, y: number} | null} */
+  #lastTap = null;          // where the latest tap was, and when its finger lifted
+  #lastPointerType = 'mouse';
 
   constructor() {
     this.element.className = 'map';
@@ -156,15 +173,18 @@ export class MapView {
     const credit = document.createElement('p');
     credit.className = 'map-credit';
     credit.textContent = 'Natural Earth';
-    this.element.append(this.#canvas, controls, this.#note, credit);
+    this.foot.className = 'map-foot';
+    this.foot.hidden = true;
+    this.element.append(this.#canvas, controls, this.#note, credit, this.foot);
 
     this.#canvas.addEventListener('pointerdown', (event) => this.#pointerDown(event));
     this.#canvas.addEventListener('pointermove', (event) => this.#pointerMove(event));
     this.#canvas.addEventListener('pointerup', (event) => this.#pointerUp(event));
-    this.#canvas.addEventListener('pointercancel', () => { this.#press = null; });
+    this.#canvas.addEventListener('pointercancel', (event) => this.#pointerCancel(event));
     this.#canvas.addEventListener('wheel', (event) => this.#wheel(event), { passive: false });
     this.#canvas.addEventListener('dblclick', (event) => {
       event.preventDefault();
+      if (this.#lastPointerType !== 'mouse') return;      // a finger's double tap zoomed in already
       const { x, y } = this.#local(event);
       this.#zoomBy(1, x, y);
     });
@@ -209,14 +229,17 @@ export class MapView {
   }
 
   /**
-   * Centre the view on an aircraft, zooming in to ANTENNA_ZOOM at least.
+   * Centre the view on an aircraft, zooming in to ANTENNA_ZOOM at least: in
+   * the part of the map that its foot, if shown, leaves clear.
    * @param {string} key
    */
   centreOn(key) {
     const one = this.#aircraft.find((aircraft) => aircraft.key === key);
     if (!one) return;
     const { x, y } = project(one.latitude, one.longitude);
-    this.#view = { x, y, zoom: Math.max(this.#view.zoom, ANTENNA_ZOOM) };
+    const zoom = Math.max(this.#view.zoom, ANTENNA_ZOOM);
+    const covered = this.foot.hidden ? 0 : Math.max(0, this.element.clientHeight - this.foot.offsetTop);
+    this.#view = { x, y: Math.max(0, Math.min(1, y + covered / 2 / (TILE_PX * 2 ** zoom))), zoom };
     this.#placed = true;
     this.#redraw();
   }
@@ -292,18 +315,44 @@ export class MapView {
     return { x: event.clientX - box.left, y: event.clientY - box.top };
   }
 
+  /** The two pointers' midpoint and the distance between them. */
+  #span() {
+    const [a, b] = this.#pointers.values();
+    return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, d: Math.hypot(a.x - b.x, a.y - b.y) };
+  }
+
   /** @param {PointerEvent} event */
   #pointerDown(event) {
-    if (event.button !== 0 || this.#press) return;
+    // A mouse's other buttons, and a third finger, do nothing.
+    if (event.button !== 0 || this.#pointers.has(event.pointerId) || this.#pointers.size >= 2) return;
+    this.#lastPointerType = event.pointerType;
     this.#canvas.setPointerCapture(event.pointerId);
-    this.#press = { id: event.pointerId, ...this.#local(event), moved: false, view: { x: this.#view.x, y: this.#view.y } };
+    const point = this.#local(event);
+    this.#pointers.set(event.pointerId, point);
+    if (this.#pointers.size === 2) {
+      // A pinch: neither finger's lift picks.
+      this.#press = null;
+      this.#pinch = { view: { ...this.#view }, from: this.#span() };
+    } else {
+      this.#press = { id: event.pointerId, t: event.timeStamp, ...point, moved: false,
+        view: { x: this.#view.x, y: this.#view.y } };
+    }
   }
 
   /** @param {PointerEvent} event */
   #pointerMove(event) {
+    if (!this.#pointers.has(event.pointerId)) return;
+    const { x, y } = this.#local(event);
+    this.#pointers.set(event.pointerId, { x, y });
+    if (this.#pinch) {
+      this.#view = pinchView(this.#pinch.view, this.#pinch.from, this.#span(),
+        this.element.clientWidth, this.element.clientHeight);
+      this.#placed = true;
+      this.#redraw();
+      return;
+    }
     const press = this.#press;
     if (!press || press.id !== event.pointerId) return;
-    const { x, y } = this.#local(event);
     if (!press.moved && Math.hypot(x - press.x, y - press.y) < DRAG_PX) return;
     press.moved = true;
     const scale = TILE_PX * 2 ** this.#view.zoom;
@@ -315,13 +364,39 @@ export class MapView {
 
   /** @param {PointerEvent} event */
   #pointerUp(event) {
+    if (!this.#pointers.delete(event.pointerId)) return;
+    if (this.#pinch) {
+      this.#pinch = null;
+      // The finger left drags on from where it is, and its lift picks nothing.
+      const [left] = this.#pointers;
+      if (left) {
+        const [id, { x, y }] = left;
+        this.#press = { id, t: event.timeStamp, x, y, moved: true, view: { x: this.#view.x, y: this.#view.y } };
+      }
+      return;
+    }
     const press = this.#press;
     if (!press || press.id !== event.pointerId) return;
     this.#press = null;
     if (press.moved) return;
-    const reach = event.pointerType === 'mouse' ? PICK_MOUSE_PX : PICK_TOUCH_PX;
-    const [nearest] = aircraftUnder(this.#drawn, press.x, press.y, reach);
-    this.onSelect(nearest ?? null);
+    const finger = event.pointerType !== 'mouse';
+    if (finger) {
+      if (isDoubleTap(this.#lastTap, { t: press.t, x: press.x, y: press.y })) {
+        this.#lastTap = null;
+        this.#zoomBy(1, press.x, press.y);
+        return;
+      }
+      this.#lastTap = { t: event.timeStamp, x: press.x, y: press.y };
+    }
+    const keys = aircraftUnder(this.#drawn, press.x, press.y, finger ? PICK_TOUCH_PX : PICK_MOUSE_PX);
+    this.onPick(keys.slice(0, finger ? CHOICES_MAX : 1));
+  }
+
+  /** @param {PointerEvent} event  the browser took the pointer back: what it did stays, and nothing picks */
+  #pointerCancel(event) {
+    this.#pointers.delete(event.pointerId);
+    this.#press = null;
+    this.#pinch = null;
   }
 
   /** @param {WheelEvent} event */
@@ -473,6 +548,7 @@ export class MapView {
     ctx.font = '10.5px system-ui, sans-serif';
     ctx.textBaseline = 'bottom';
     ctx.textAlign = 'center';
+    let labelY = Infinity;      // the latest ring's label: a ring's shows only clear of it, as the view widens
     for (const nm of RING_NM) {
       const points = ringPoints(antenna, nm);
       ctx.beginPath();
@@ -484,8 +560,11 @@ export class MapView {
       ctx.stroke();
       const north = project(points[0].latitude, points[0].longitude);
       const [nx, ny] = at(north.x, north.y);
-      ctx.fillStyle = COLOURS.ringText;
-      ctx.fillText(`${nm} NM`, nx, ny - 2);
+      if (labelY - ny >= RING_LABEL_PX) {
+        ctx.fillStyle = COLOURS.ringText;
+        ctx.fillText(`${nm} NM`, nx, ny - 2);
+        labelY = ny;
+      }
     }
     ctx.textAlign = 'start';
     const centre = project(antenna.latitude, antenna.longitude);

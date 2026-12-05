@@ -114,6 +114,9 @@ console.log(JSON.stringify({
     entity('e', { latitude: 91, longitude: 2 }), entity('f', { latitude: 1, longitude: -181 }),
     entity('g', { latitude: '1', longitude: 2 }), entity('h', { latitude: NaN, longitude: 2 }),
     entity('i', { altitude_ft: 100 })]),
+  names_of: [entity('a', { callsign: 'TWO', address: 'B' }), entity('b', { name: 'Ship', address: 'B' }),
+    entity('c', { callsign: '', address: 'C' }), entity('d', { address: 7 })].map(v.entityName),
+  details: v.entityDetails(sky[0], v.columns(sky), 130.4),
 }));
 """
 
@@ -237,6 +240,16 @@ class PluginsViewTest(unittest.TestCase):
              "detail": ""},
             {"key": "c", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "C", "detail": ""},
             {"key": "d", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "d", "detail": ""}])
+
+    def test_an_entity_s_name_and_details(self):
+        found = self.run_script(VIEW_SCRIPT, "plugins.js")
+        # The call sign, the name, the address, then the key.
+        self.assertEqual(found["names_of"], ["TWO", "Ship", "C", "d"])
+        # The table's columns that it has, in the table's order and words, then when it was seen.
+        self.assertEqual(found["details"], [
+            {"name": "Call sign", "value": "TWO"}, {"name": "Address", "value": "B"},
+            {"name": "Altitude", "value": "32,000 ft"}, {"name": "Frames", "value": "3"},
+            {"name": "Seen", "value": "40 s"}])
 
 
 if __name__ == "__main__":

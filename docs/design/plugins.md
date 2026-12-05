@@ -830,9 +830,10 @@ Pull request 7b, the iPhone's half of 7 ([The pane](#the-pane)):
   key, would lie under it, unseen: the pane gives way, folded on one
   view and sharing the window again on a computer, which fixes 7a's +
   in the whole window.
-- Map | Aircraft waits for the map's touch screens (8b): until then a
-  tab shows its results as on the computer, the map above ADS-B's
-  table, which scrolls sideways.
+- Map | Aircraft came with the map's touch screens (8b,
+  [Where the map's touch screens stand](#where-the-maps-touch-screens-stand-2026-12-05)):
+  a tab without a map shows its results as on the computer, ADS-B's
+  table scrolling sideways.
 
 ### Where the map stands (2026-12-05)
 
@@ -880,9 +881,39 @@ map](#the-map)), split from its touch screens (8b) on the owner's choice:
   it, which answers WCAG 2.2's criterion 2.5.7 without a drag.
 - **Left for later**: the single frame near the antenna ([Where ADS-B
   stands](#where-ads-b-stands-2026-12-04)); the online tiles (After
-  ADS-B, 5); the touch screens (8b: Map | Aircraft, the pinch, the
-  double tap, the finger's width, the details at the foot and the list
-  of six).
+  ADS-B, 5). The touch screens came with 8b, the next section.
+
+### Where the map's touch screens stand (2026-12-05)
+
+Pull request 8b, [The map on a touch screen](#the-map-on-a-touch-screen):
+
+- **One view at a time** (`ONE_VIEW`): Map | Aircraft above ADS-B's
+  results shows the map, which takes the rest of the screen, or its
+  table; the map first. A call sign's press in the table brings the map
+  back, centred on that aircraft in the part that its details leave
+  clear.
+- **The gestures**, on the map's canvas through pointer events: a finger
+  drags; a second finger starts a pinch, whose zoom follows the
+  distance between them and whose midpoint keeps the world point that
+  lay under it (`pinchView`), the finger left dragging on without
+  choosing; a double tap zooms in where it lands, its second press
+  within 300 ms of the first lift and 30 px of it (`isDoubleTap`), the
+  measure that phones use, as a lift-to-lift measure failed when a busy
+  page delayed the lift; the browser's own double click, which a double
+  tap may also bring, zooms only after a mouse's press.
+- **A tap** chooses within 24 px; one aircraft there is selected, and
+  several, six at most, the nearest first, fill a list at the map's
+  foot, "Which aircraft?", none selected meanwhile; a press elsewhere on
+  the map, or ×, closes it. A mouse's click still selects the nearest
+  within 12 px, without a list.
+- **The details**, on one view while the map shows: the selected
+  aircraft's call sign, or else its address, and the table's columns
+  that it has, with when it was last heard, at the map's foot, clear of
+  the buttons at the right; × or a tap elsewhere closes them. The foot's
+  head and its × stay while "Seen" moves every second, which would
+  otherwise take the focus away from ×.
+- **The range rings' labels** show only 14 px clear of the ring's
+  inside them, which 8a piled onto one another as the view widened.
 
 ## Pull requests
 
@@ -926,7 +957,8 @@ map](#the-map)), split from its touch screens (8b) on the owner's choice:
    the data, the antenna's position and the map on the computer and in
    remote browsers, done the same day
    ([Where the map stands](#where-the-map-stands-2026-12-05)); 8b, its
-   touch screens.
+   touch screens, done the same day
+   ([Where the map's touch screens stand](#where-the-maps-touch-screens-stand-2026-12-05)).
 9. A plugin in its own window, on the computer.
 
 Then the plugins after ADS-B, in their order.

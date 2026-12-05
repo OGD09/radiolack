@@ -1678,8 +1678,15 @@ zoom and centre the map on the antenna, and the arrow keys move the
 focused map, + and − zooming. A click on an aircraft, or on its call
 sign in the table, selects it, its altitude beside its call sign and its
 row lit; the call sign in the table also centres the map on it. The
-selection is this window's own. Touch screens' gestures come in a next
-step: on a phone, the map shows above the table.
+selection is this window's own. On a touch screen, a finger drags the
+map, a pinch zooms and a double tap zooms in; a tap chooses an aircraft
+within a finger's width, and when several lie under it, a list at the
+map's foot asks which, the nearest first, six at most. On a phone, and in
+a window narrower than 720 px, the map fills the results and Map |
+Aircraft, above it, shows its table instead: a call sign's press there
+brings the map back, centred on that aircraft, with its details at the
+map's foot, as a tap on an aircraft opens them; × or a tap elsewhere on
+the map closes them.
 
 **The antenna's position**, at the foot of the Decode menu, under Map,
 centres the maps and draws range rings around the antenna, every 50 NM
