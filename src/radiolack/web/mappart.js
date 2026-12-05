@@ -6,7 +6,7 @@
  * shows it and says where it is set. map.js reads what is typed.
  */
 
-import { degreesText, readPosition, splitPair } from './map.js';
+import { degreesText, parseDegrees, readPosition, splitPair } from './map.js';
 
 /** @typedef {import('./stream.js').EngineStream} Stream */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
@@ -80,12 +80,26 @@ export class MapPart {
     return degreesText(field === this.#latitude ? this.#position.latitude : this.#position.longitude);
   }
 
-  /** @param {boolean} [force]  the fields go back to the position in use, even one being typed in */
+  /**
+   * Whether a field holds the position in use, as typed: "2.294481" once
+   * the engine rounded it to 2.29448, for instance.
+   * @param {HTMLInputElement} field
+   */
+  #holdsPosition(field) {
+    if (!this.#position) return false;
+    const typed = Math.round(parseDegrees(field.value) * 1e5) / 1e5;
+    return typed === (field === this.#latitude ? this.#position.latitude : this.#position.longitude);
+  }
+
+  /**
+   * @param {boolean} [force]  the fields go back to the position in use, even one being typed in; without it, a
+   *   field being typed in is written only when it holds that position, so that Escape then closes the menu
+   */
   #sync(force = false) {
     const remote = this.#stream.remote;
     for (const field of [this.#latitude, this.#longitude]) {
       field.readOnly = remote;
-      if (force || document.activeElement !== field) field.value = this.#text(field);
+      if (force || document.activeElement !== field || this.#holdsPosition(field)) field.value = this.#text(field);
     }
     this.#forget.hidden = remote;
     this.#forget.disabled = !this.#position;

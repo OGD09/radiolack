@@ -3414,7 +3414,10 @@ class BrowserTest(unittest.TestCase):
                 first.get_by_label("Antenna latitude (°)").fill("48.858374")
                 first.get_by_label("Antenna longitude (°)").fill("2.294481")
                 first.get_by_label("Antenna longitude (°)").press("Enter")
+                # Once the engine has it, the field shows the position in use, rounded, and Escape closes the menu.
+                expect(first.get_by_label("Antenna longitude (°)")).to_have_value("2.29448")
                 first.keyboard.press("Escape")
+                expect(first.locator("#menu")).to_be_hidden()
                 for page in (first, second):
                     expect(page.get_by_role("button", name="Centre on the antenna")).to_be_enabled()
                 second.keyboard.press("5")
@@ -3426,7 +3429,9 @@ class BrowserTest(unittest.TestCase):
                 expect(second.locator("#map-msg")).to_have_text("The latitude is a number of degrees from -90 to 90.")
                 second.get_by_label("Antenna latitude (°)").press("Escape")
                 expect(second.get_by_label("Antenna latitude (°)")).to_have_value("48.85837")
+                expect(second.locator("#menu")).to_be_visible()      # that Escape restored the field alone
                 second.keyboard.press("Escape")
+                expect(second.locator("#menu")).to_be_hidden()
                 # A row's press selects its aircraft, in this interface alone.
                 flight = FLIGHTS[0]
                 pick = first.get_by_role("button", name=f"{flight.callsign}: select and centre the map on it")
