@@ -268,7 +268,8 @@ the history under the tag `v0.1.0`.
   module's spread, or the source's own around a held stage (the HackRF's
   AMP, at its lowest at each opening without saved gains, never moved by
   the overall gain), each read back, an SDRplay's overall gain the mirror
-  of SoapySDR's sum of its reductions (`REDUCTION_DRIVERS`); the antenna sockets; the device's
+  of SoapySDR's sum of its reductions (`REDUCTION_DRIVERS`), spread by the
+  source too, each stage within its range; the antenna sockets; the device's
   settings as it describes them, boxes, choices and numbers, bounded, free
   texts, transmit-named ones and those that set what a gain stage sets
   (`LEFT_OUT_SETTINGS`, SDRplay's `rfgain_sel`) left out, written between reads and read

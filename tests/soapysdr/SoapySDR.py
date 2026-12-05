@@ -187,6 +187,12 @@ class DeviceSpec:
     # SoapySDR's default, in the order listed.
     overall_gain: Callable[[float], dict[str, float]] | None = None
     gain_mode: bool = False                 # whether it offers automatic gain
+    # Whether a stage's gain is kept within its range and steps; otherwise
+    # stored as asked, as SoapySDRPlay3 does, the API refusing it later.
+    bounded_gains: bool = True
+    # Stages that read back a gain of their own whatever was asked, as the
+    # SDRplay API's automatic gain writes its own while it runs.
+    gains_read_back: dict[str, float] = field(default_factory=dict)
     antennas: tuple[str, ...] = ()          # its sockets, the first in use at opening
     settings: tuple[SettingSpec, ...] = ()
     refuses: tuple[str, ...] = ()           # stages, setting keys or "antenna" whose writes it refuses
@@ -468,7 +474,9 @@ class Device:
         steps, rounded down as libhackrf does; or the overall gain,
         ``(value,)``, spread across the stages by the module's own rule or
         SoapySDR's, as its code was remembered: each stage in turn, front
-        first, takes what remains above its lowest, up to its span."""
+        first, takes what remains above its lowest, up to its span, what
+        remains then less the stage's gain read back, as an RSPdx-R2's
+        RFGR of 226 showed."""
         _receive_only("setGain", direction)
         if len(args) == 2:
             self._set_stage(str(args[0]), float(args[1]))
@@ -486,15 +494,16 @@ class Device:
         remaining = value
         for name, (low, high, _) in self.spec.gains.items():
             self._set_stage(name, low + min(remaining, high - low))
-            remaining -= self.gain_db[name] - low
+            remaining -= self.getGain(direction, channel, name) - low
 
     def _set_stage(self, name: str, value: float) -> None:
         if name in self.spec.refuses:
             raise RuntimeError(f"setGain({name}) refused")
         low, high, step = self.spec.gains[name]
-        value = min(max(value, low), high)
-        if step > 0:
-            value = low + math.floor((value - low) / step + 1e-9) * step
+        if self.spec.bounded_gains:
+            value = min(max(value, low), high)
+            if step > 0:
+                value = low + math.floor((value - low) / step + 1e-9) * step
         self.gain_db[name] = value
         self.gain_writes.append((name, value))
 
@@ -504,9 +513,10 @@ class Device:
         which an RSPdx-R2 read on a receiver gave, 30 dB for IFGR's 50 and
         RFGR's 0."""
         _receive_only("getGain", direction)
+        gains = {**self.gain_db, **self.spec.gains_read_back}
         if name is None:
-            return sum(gain - self.spec.gains[stage][0] for stage, gain in self.gain_db.items())
-        return self.gain_db[name]
+            return sum(gain - self.spec.gains[stage][0] for stage, gain in gains.items())
+        return gains[name]
 
     def listAntennas(self, direction: int, channel: int) -> list[str]:  # noqa: N802
         _receive_only("listAntennas", direction)
@@ -762,8 +772,9 @@ def rspdx_r2(**changes: Any) -> DeviceSpec:
     settings, in their order, under their names, as it read them: RF Gain
     Select, a choice that the module ties to RFGR, which the stand-in does
     not, its IQ correction, its AGC set point, its antenna power,
-    ``biasT_ctrl``, its notch filters and its high dynamic range mode. The
-    serial number and the label are made up."""
+    ``biasT_ctrl``, its notch filters and its high dynamic range mode.
+    Like SoapySDRPlay3, it stores a stage's gain as asked, even outside the
+    stage's range. The serial number and the label are made up."""
     listed = (62.5e3, 96e3, 125e3, 192e3, 250e3, 384e3, 500e3, 768e3, 1e6)
     values = dict(serial="2305012345", label="SDRplay Dev0 RSPdx-R2 2305012345", hardware="RSPdx-R2",
                   driver_key="SDRplay", native=SOAPY_SDR_CS16, formats=(SOAPY_SDR_CS16, SOAPY_SDR_CF32),
@@ -772,7 +783,7 @@ def rspdx_r2(**changes: Any) -> DeviceSpec:
                   rate_ranges=(*((rate, rate, 0.0) for rate in listed), (2e6, 10.66e6, 0.0)),
                   frequency_range_hz=(1e3, 2e9), bandwidths_hz=(200e3, 300e3, 600e3, 1.536e6, 5e6, 6e6, 7e6, 8e6),
                   gains={"IFGR": (20.0, 59.0, 0.0), "RFGR": (0.0, 27.0, 0.0)},
-                  gain_values={"IFGR": 50.0, "RFGR": 0.0}, gain_mode=True, correction="corr",
+                  gain_values={"IFGR": 50.0, "RFGR": 0.0}, gain_mode=True, bounded_gains=False, correction="corr",
                   antennas=("Antenna A", "Antenna B", "Antenna C"),
                   settings=(SettingSpec("rfgain_sel", "0", "RF Gain Select", "RF Gain Select", type=ArgInfo.STRING,
                                         options=tuple(str(state) for state in range(28))),

@@ -1591,6 +1591,24 @@ class DeviceControlsSourceTest(SourceCase):
         source.configure({"stage_gains_db": {"IFGR": 50, "RFGR": 0}})
         await eventually(lambda: source.describe()["gain_db"] == 36.0)
 
+    async def test_an_rspdx_r2s_overall_gain_keeps_each_stage_within_its_range(self):
+        # A stage that reads back other than it was asked, IFGR at 50 as
+        # the API's automatic gain wrote it: SoapySDR's spread would hand
+        # RFGR what remains less that, -30, which the module stores as LNA
+        # state 226. The source spreads it itself, each stage within its
+        # range, as SoapySDR does when every stage holds what it is asked.
+        self.soapy.rspdx_r2(gains_read_back={"IFGR": 50.0})
+        source = self.source("driver=sdrplay")
+        device = await self.opened(source)
+        device.gain_writes.clear()
+        source.configure({"gain_db": 66})
+        await eventually(lambda: device.gain_writes[-2:] == [("IFGR", 20.0), ("RFGR", 0.0)])
+        source.configure({"gain_db": 25})
+        await eventually(lambda: device.gain_writes[-2:] == [("IFGR", 59.0), ("RFGR", 2.0)])
+        self.assertTrue(all(0.0 <= gain <= 27.0 for name, gain in device.gain_writes if name == "RFGR"))
+        # What the device reads back shows: IFGR at 50.
+        await eventually(lambda: source.describe()["stage_gains_db"] == {"IFGR": 50.0, "RFGR": 2.0})
+
     async def test_an_rtl_sdrs_direct_sampling_is_a_choice(self):
         self.soapy.rtl_sdr()
         source = self.source("driver=rtlsdr")

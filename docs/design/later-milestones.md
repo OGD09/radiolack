@@ -782,6 +782,12 @@ spot. The owner then decided both findings:
   value`, both ways, so that the highest, 66 dB on the RSPdx-R2, is the
   stages' least reduction. The stages keep their own values, reductions
   under their names. A gain saved before the change reads as its mirror.
+  Since 2026-12-05 the source spreads it itself, IFGR first, then RFGR,
+  each within its range, as SoapySDR does when every stage holds what it
+  is asked: SoapySDR's spread hands a stage what remains less the gain
+  the previous one reads back, and an RSPdx-R2 whose IFGR read back 50 dB
+  as its automatic gain had written it got RFGR -30, stored by the module
+  as LNA state 226, which the API refused (`OutOfRange`).
 - **`rfgain_sel` is left out** (`soapy.LEFT_OUT_SETTINGS`): `RFGR` sets
   the same LNA state.
 

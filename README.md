@@ -1069,7 +1069,8 @@ radiolack --soapy driver=sdrplay
   such as a HackRF's LNA, AMP and VGA, or an SDRplay's IFGR and RFGR,
   which are gain reductions: more is less gain. "Tuner gain" stays a
   gain there, more being more gain: its highest is the stages' least
-  reduction. A stage's change shows in the overall gain, and the other way
+  reduction. Radiolack spreads it over IFGR first, then RFGR, each within
+  its range. A stage's change shows in the overall gain, and the other way
   round, as the receiver holds them.
   A HackRF's input amplifier, AMP, is off at each first opening, whatever
   the receiver's default, and only its own slider turns it on: the overall
