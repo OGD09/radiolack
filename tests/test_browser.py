@@ -3590,19 +3590,10 @@ class BrowserTest(unittest.TestCase):
                 zoom_in = page.get_by_role("button", name="Zoom in")
                 for _ in range(4):
                     zoom_in.tap()
-                page.evaluate("""() => { window.__taps = [];  // DIAGNOSTIC, to remove
-                  const c = document.querySelector('#pane-body .map canvas');
-                  for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'dblclick', 'click']) {
-                    c.addEventListener(t, (e) => window.__taps.push([t, e.pointerType ?? null,
-                      Math.round(e.timeStamp), Math.round(e.offsetX), Math.round(e.offsetY), e.isPrimary ?? null]));
-                  } }""")
                 page.touchscreen.tap(cx, cy - 150)
                 page.touchscreen.tap(cx, cy - 150)
                 page.touchscreen.tap(cx, cy + 150)
-                try:
-                    expect(foot.locator("h3")).to_have_text(flight.callsign)
-                except AssertionError as error:     # DIAGNOSTIC, to remove
-                    raise AssertionError(f"{error}\n{box}\n{page.evaluate('window.__taps')}") from None
+                expect(foot.locator("h3")).to_have_text(flight.callsign)
 
     @staticmethod
     def readout_at(page: Page, fraction: float) -> tuple[float, str]:

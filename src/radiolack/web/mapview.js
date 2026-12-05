@@ -388,6 +388,13 @@ export class MapView {
       }
       this.#lastTap = { t: event.timeStamp, x: press.x, y: press.y };
     }
+    // A view changed since the latest frame, by a zoom an instant before, is drawn now: the press picks among
+    // the aircraft where that view puts them.
+    if (this.#frame) {
+      cancelAnimationFrame(this.#frame);
+      this.#frame = 0;
+      this.#draw();
+    }
     const keys = aircraftUnder(this.#drawn, press.x, press.y, finger ? PICK_TOUCH_PX : PICK_MOUSE_PX);
     this.onPick(keys.slice(0, finger ? CHOICES_MAX : 1));
   }
