@@ -9,16 +9,19 @@
  * results go on a map, ADS-B's, shows it above its table, beside it when
  * the pane takes the whole window (mapview.js); a press on an aircraft, on
  * the map or in the table, selects it in both, and the table's centres the
- * map on it. On a phone, or
+ * map on it; when a finger's tap covers several, a list at the map's foot
+ * asks which. On a phone, or
  * in a narrow window, one view shows at a time: the handle opens the
- * results over the whole window, "‹ Spectrum" goes back, and the settings
- * and the lock's card rise from the bottom edge. plugins.js says what they
- * show; this module draws them and sends the plugin messages.
+ * results over the whole window, "‹ Spectrum" goes back, the settings
+ * and the lock's card rise from the bottom edge, and Map | Aircraft shows
+ * the map or its table, the selected aircraft's details at the map's foot.
+ * plugins.js says what they show; this module draws them and sends the
+ * plugin messages.
  */
 
 import {
-  cellText, chips, columnName, columns, holdsText, inputText, isActive, journalLine, keepResults, mapAircraft,
-  resultsCount, seenText, settingValue, sortEntities, startChoices, stateText,
+  cellText, chips, columnName, columns, entityDetails, entityName, holdsText, inputText, isActive, journalLine,
+  keepResults, mapAircraft, resultsCount, seenText, settingValue, sortEntities, startChoices, stateText,
 } from './plugins.js';
 import { MapView } from './mapview.js';
 
@@ -129,6 +132,21 @@ function iconButton(icon, label, className = 'pane-icon') {
   return button;
 }
 
+/** Map | Aircraft, which shows the map or its table on one view. */
+function mapSwitch() {
+  const group = el('div', 'segmented map-switch');
+  group.setAttribute('role', 'group');
+  group.setAttribute('aria-label', 'Show');
+  for (const [shows, text] of [['map', 'Map'], ['table', 'Aircraft']]) {
+    const b = el('button', '', text);
+    b.type = 'button';
+    b.dataset.mapShows = shows;
+    b.setAttribute('aria-pressed', String(shows === 'map'));
+    group.append(b);
+  }
+  return group;
+}
+
 export class PluginsPane {
   /** @type {PaneHost} */
   #host;
@@ -152,7 +170,7 @@ export class PluginsPane {
   #settingsOpen = false;
   /** @type {{column: string | null, ascending: boolean}} */
   #sort = { column: null, ascending: true };
-  #keys = { decode: '', layout: '', tabs: '', head: '', body: '', chips: '', handle: '', settings: '' };
+  #keys = { decode: '', layout: '', tabs: '', head: '', body: '', chips: '', handle: '', settings: '', foot: '' };
   /** @type {{x0: number, w0: number} | null} */
   #drag = null;
   /** @type {MapView | null} */
@@ -160,6 +178,10 @@ export class PluginsPane {
   #resultsArea = el('div', 'results-area');     // the table beside the map
   /** @type {string | null} */
   #selected = null;         // the entity selected on the map and in the table
+  /** @type {string[]} */
+  #choices = [];            // the aircraft under a finger, among which the map's foot asks which
+  #mapShows = 'map';        // on one view, the map or its table: Map | Aircraft
+  #mapSwitch = mapSwitch();
   /** @type {AntennaPosition | null} */
   #antenna = null;
 
@@ -221,7 +243,12 @@ export class PluginsPane {
     this.#cardScrim.addEventListener('click', () => this.#closeCard());
     window.addEventListener('resize', () => { this.#applyLayout(); this.#drawTabs(); });
     // The card placed under its chip, or risen from the bottom edge, is placed again at its next opening.
-    ONE_VIEW.addEventListener('change', () => { this.#closeCard(); this.#keys.settings = ''; this.#drawSettings(); });
+    ONE_VIEW.addEventListener('change', () => {
+      this.#closeCard();
+      this.#keys.settings = '';
+      this.#drawSettings();
+      this.#drawBody();       // Map | Aircraft comes or goes
+    });
     // "Seen" moves on, and the head follows the receiver's capture, which the source state brings.
     window.setInterval(() => { if (this.#shown()) { this.#drawHead(); this.#drawBody(); } }, 1000);
   }
@@ -687,6 +714,9 @@ export class PluginsPane {
     const table = withMap || entry.views.includes('table') || !entry.views.includes('journal');
     const entities = kept ? kept.entities : [];
     if (this.#selected !== null && !entities.some((entity) => entity.key === this.#selected)) this.#selected = null;
+    // The aircraft that a tap's list offers, those still there: one left is the one meant.
+    this.#choices = this.#choices.filter((key) => entities.some((entity) => entity.key === key));
+    if (this.#choices.length === 1) this.#selected = this.#choices.pop() ?? null;
     /** @type {unknown[]} */
     const keyParts = [entry.id, withMap, this.#selected];
     if (table) {
@@ -703,12 +733,25 @@ export class PluginsPane {
     }
     if (withMap) {
       const map = this.#mapView();
-      map.setAircraft(mapAircraft(entities));
+      const aircraft = mapAircraft(entities);
+      map.setAircraft(aircraft);
       map.select(this.#selected);
-      if (!this.#body.classList.contains('with-map')) {
+      // On one view, Map | Aircraft above the map or its table; otherwise both.
+      const oneView = ONE_VIEW.matches;
+      const children = oneView ? [this.#mapSwitch, map.element, this.#resultsArea] : [map.element, this.#resultsArea];
+      if (!this.#body.classList.contains('with-map') || this.#body.firstElementChild !== children[0]) {
         this.#body.classList.add('with-map');
-        this.#body.replaceChildren(map.element, this.#resultsArea);
+        this.#body.replaceChildren(...children);
       }
+      const showsMap = !oneView || this.#mapShows === 'map';
+      const showsTable = !oneView || this.#mapShows === 'table';
+      if (map.element.hidden === showsMap) map.element.hidden = !showsMap;
+      if (this.#resultsArea.hidden === showsTable) this.#resultsArea.hidden = !showsTable;
+      for (const b of this.#mapSwitch.querySelectorAll('button')) {
+        const pressed = String(b.dataset.mapShows === this.#mapShows);
+        if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+      }
+      this.#drawFoot(map, entities, aircraft, oneView && showsMap, now);
     } else if (this.#body.classList.contains('with-map')) {
       this.#body.classList.remove('with-map');
       this.#body.replaceChildren();
@@ -728,18 +771,116 @@ export class PluginsPane {
     if (!this.#map) {
       const map = new MapView();
       map.setAntenna(this.#antenna);
-      map.onSelect = (key) => {
-        this.#selected = key;
-        this.#drawBody();
-        if (key !== null) {
-          const row = /** @type {HTMLElement | null} */ (this.#resultsArea.querySelector(
-            `tr[data-key="${CSS.escape(key)}"]`));
-          row?.scrollIntoView({ block: 'nearest' });
+      map.onPick = (keys) => {
+        if (keys.length > 1) {
+          // Several under the finger: the foot asks which, and none is selected meanwhile.
+          this.#choices = keys;
+          this.#selected = null;
+          this.#drawBody();
+          return;
         }
+        this.#pick(keys[0] ?? null);
       };
       this.#map = map;
     }
     return this.#map;
+  }
+
+  /**
+   * Select an entity, or none, on the map and in the table, whose row comes into view.
+   * @param {string | null} key
+   */
+  #pick(key) {
+    this.#choices = [];
+    this.#selected = key;
+    this.#drawBody();
+    if (key !== null) {
+      const row = /** @type {HTMLElement | null} */ (this.#resultsArea.querySelector(
+        `tr[data-key="${CSS.escape(key)}"]`));
+      if (!this.#resultsArea.hidden) row?.scrollIntoView({ block: 'nearest' });
+    }
+  }
+
+  /**
+   * The map's foot: the list that asks which aircraft a finger meant, or, on
+   * one view while the map shows, the selected one's details; × or a press
+   * on the map elsewhere closes either.
+   * @param {MapView} map
+   * @param {import('./stream.js').PluginEntity[]} entities
+   * @param {import('./mapview.js').MapAircraft[]} aircraft  those on the map
+   * @param {boolean} details  the selected one's details show there
+   * @param {number} now
+   */
+  #drawFoot(map, entities, aircraft, details, now) {
+    const selected = details && this.#selected !== null
+      ? entities.find((entity) => entity.key === this.#selected) : undefined;
+    /** @type {{title: string, close: string, choices: string[][], details: {name: string, value: string}[]} | null} */
+    let shown = null;
+    if (this.#choices.length) {
+      shown = { title: 'Which aircraft?', close: 'Close the list', details: [], choices: this.#choices.map((k) => {
+        const one = aircraft.find((a) => a.key === k);
+        return [k, one ? one.label : k, one ? one.detail : ''];
+      }) };
+    } else if (selected) {
+      const name = entityName(selected);
+      shown = { title: name, close: 'Close the details', choices: [],
+        details: entityDetails(selected, columns(entities), now) };
+    }
+    const text = JSON.stringify(shown);
+    if (text === this.#keys.foot) return;
+    const before = /** @type {typeof shown} */ (this.#keys.foot ? JSON.parse(this.#keys.foot) : null);
+    this.#keys.foot = text;
+    const foot = map.foot;
+    if (!shown) {
+      foot.hidden = true;
+      foot.replaceChildren();
+      return;
+    }
+    // The head, and its × with the focus that it may have, stay while their words do: "Seen" moves every second.
+    const label = shown.choices.length ? shown.title : `${shown.title}'s details`;
+    if (!before || before.title !== shown.title || before.close !== shown.close
+      || before.choices.length > 0 !== shown.choices.length > 0) {
+      const head = el('div', 'map-foot-head');
+      const close = el('button', 'close', '×');
+      close.type = 'button';
+      close.dataset.footClose = '';
+      close.setAttribute('aria-label', shown.close);
+      head.append(el('h3', '', shown.title), close);
+      foot.replaceChildren(head);
+      foot.setAttribute('role', 'group');
+      foot.setAttribute('aria-label', label);
+    }
+    const focused = /** @type {HTMLElement | null} */ (foot.querySelector('[data-choose]:focus'));
+    /** @type {HTMLElement} */
+    let list;
+    if (shown.choices.length) {
+      list = el('ul', 'map-choices');
+      for (const [k, name, detail] of shown.choices) {
+        const item = el('li');
+        const b = el('button');
+        b.type = 'button';
+        b.dataset.choose = k;
+        b.append(el('span', '', name));
+        if (detail) b.append(el('span', 'detail', detail));
+        item.append(b);
+        list.append(item);
+      }
+    } else {
+      list = el('dl', 'map-details');
+      for (const { name, value } of shown.details) {
+        const item = el('div');
+        item.append(el('dt', '', name), el('dd', '', value));
+        list.append(item);
+      }
+    }
+    const head = /** @type {HTMLElement} */ (foot.firstElementChild);
+    head.nextElementSibling?.remove();
+    head.after(list);
+    if (focused?.dataset.choose) {
+      /** @type {HTMLElement | null} */ (list.querySelector(`[data-choose="${CSS.escape(focused.dataset.choose)}"]`))
+        ?.focus();
+    }
+    foot.hidden = false;
   }
 
   /**
@@ -815,14 +956,41 @@ export class PluginsPane {
   /** @param {Event} event */
   #onBodyClick(event) {
     const target = /** @type {Element} */ (event.target);
+    const shows = /** @type {HTMLElement | null} */ (target.closest('[data-map-shows]'))?.dataset.mapShows;
+    if (shows) {
+      this.#mapShows = shows;
+      this.#drawBody();
+      return;
+    }
+    const chosen = /** @type {HTMLElement | null} */ (target.closest('[data-choose]'))?.dataset.choose;
+    if (chosen !== undefined && this.#map) {
+      this.#pick(chosen);
+      // The list went: the focus goes to the details' × on one view, or else to the map.
+      (this.#map.foot.querySelector('button') ?? this.#map.element).focus();
+      return;
+    }
+    if (target.closest('[data-foot-close]') && this.#map) {
+      this.#pick(null);
+      this.#map.element.focus();
+      return;
+    }
     const row = /** @type {HTMLElement | null} */ (target.closest('tr[data-key]'));
     if (row && row.dataset.key && this.#map) {
-      this.#selected = row.dataset.key;
-      this.#map.centreOn(row.dataset.key);
+      const key = row.dataset.key;
+      this.#choices = [];
+      this.#selected = key;
+      // On one view the map comes, with its details at the foot, then centres on it above them.
+      const toMap = ONE_VIEW.matches && this.#mapShows === 'table';
+      if (toMap) this.#mapShows = 'map';
       this.#drawBody();
+      this.#map.centreOn(key);
+      if (toMap) {
+        if (target.closest('.pick')) this.#map.foot.querySelector('button')?.focus();
+        return;
+      }
       // The table was drawn again: the focus goes back to the row's button.
       const pick = /** @type {HTMLElement | null} */ (this.#resultsArea.querySelector(
-        `tr[data-key="${CSS.escape(row.dataset.key)}"] .pick`));
+        `tr[data-key="${CSS.escape(key)}"] .pick`));
       if (target.closest('.pick')) pick?.focus();
       return;
     }

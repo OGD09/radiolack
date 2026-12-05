@@ -3,8 +3,9 @@
  * apart from the page so that the tests run it in Node: Web Mercator, the
  * lines file that tools/build_map.py writes from Natural Earth, the antenna's
  * position typed in Decode, the range rings and the scale, which places get
- * a label at each zoom, the aircraft's short tracks, and which aircraft lies
- * under a press. mapview.js draws the map from these.
+ * a label at each zoom, the aircraft's short tracks, which aircraft lie
+ * under a press, the view during a pinch and the double tap. mapview.js
+ * draws the map from these.
  */
 
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
@@ -17,6 +18,9 @@ export const RING_NM = [50, 100, 150, 200, 250];
 export const TRACK_S = 120;             // an aircraft's track: its positions of the latest two minutes
 export const TRACK_POINTS = 120;
 export const NM_M = 1852;
+export const CHOICES_MAX = 6;           // the aircraft that a tap's list offers, the nearest first
+export const DOUBLE_TAP_MS = 300;
+export const DOUBLE_TAP_PX = 30;
 const EARTH_M = 6378137;                // Web Mercator's sphere
 const MAX_LATITUDE = 85.05112878;
 
@@ -360,6 +364,43 @@ export function aircraftUnder(shown, px, py, reachPx) {
     .filter((one) => one.d <= reachPx)
     .sort((a, b) => a.d - b.d || (a.key < b.key ? -1 : 1))
     .map((one) => one.key);
+}
+
+/**
+ * The view during a pinch: the zoom follows the distance between the two
+ * fingers, and the world point that lay under their midpoint at the
+ * pinch's start stays under their midpoint, which may move.
+ * @param {{x: number, y: number, zoom: number}} start  the view at the pinch's start
+ * @param {{x: number, y: number, d: number}} from     the fingers' midpoint and distance then, in px
+ * @param {{x: number, y: number, d: number}} to       now
+ * @param {number} widthPx
+ * @param {number} heightPx
+ * @returns {{x: number, y: number, zoom: number}}
+ */
+export function pinchView(start, from, to, widthPx, heightPx) {
+  const ratio = from.d > 0 && to.d > 0 ? to.d / from.d : 1;
+  const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, start.zoom + Math.log2(ratio)));
+  const before = TILE_PX * 2 ** start.zoom;
+  const after = TILE_PX * 2 ** zoom;
+  const wx = start.x + (from.x - widthPx / 2) / before;
+  const wy = start.y + (from.y - heightPx / 2) / before;
+  const clamp = (/** @type {number} */ v) => Math.max(0, Math.min(1, v));
+  return { x: clamp(wx - (to.x - widthPx / 2) / after), y: clamp(wy - (to.y - heightPx / 2) / after), zoom };
+}
+
+/**
+ * Whether a tap makes a double tap with the one before it: its finger
+ * pressed within ``maxMs`` of the lift of the one before, and within
+ * ``maxPx`` of it.
+ * @param {{t: number, x: number, y: number} | null} before  the tap before, when its finger lifted, in ms
+ * @param {{t: number, x: number, y: number}} tap            this one, when its finger pressed
+ * @param {number} [maxMs]
+ * @param {number} [maxPx]
+ * @returns {boolean}
+ */
+export function isDoubleTap(before, tap, maxMs = DOUBLE_TAP_MS, maxPx = DOUBLE_TAP_PX) {
+  return before !== null && tap.t - before.t >= 0 && tap.t - before.t <= maxMs
+    && Math.hypot(tap.x - before.x, tap.y - before.y) <= maxPx;
 }
 
 /**

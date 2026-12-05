@@ -384,21 +384,26 @@ the history under the tag `v0.1.0`.
   draws such a receiver as one that does not tune),
   `plugins.js` (what the Decode menu and the plugins' pane say: a
   plugin's state, the choices of its Start, its results' columns, cells,
-  order and journal, the chips) and `pane.js` (the plugins' pane,
+  order and journal, the chips, an entity's name and details) and `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
   beside the spectrum or the whole window, its tabs, head, results and
   settings, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one
   view at a time, `ONE_VIEW`, "‹ Spectrum" and the settings and the
   card rising from the bottom edge over a scrim, Where the iPhone's pane
-  stands; ADS-B's map beside its table and the selection they share),
+  stands; ADS-B's map beside its table and the selection they share,
+  the map's foot that asks which aircraft a finger meant, and on one
+  view Map | Aircraft and the selected aircraft's details at the map's
+  foot, Where the map's touch screens stand),
   `map.js` (the offline map's geometry and data, plugins.md, Where the
   map stands: Web Mercator, the lines file's decoding, the places file,
   the places and airports labelled at each zoom, the antenna's position
   typed, the range rings, the scale, the aircraft's tracks and labels,
-  the aircraft under a press and the view fitted to them), `mapview.js`
+  the aircraft under a press and the view fitted to them, the view
+  during a pinch and the double tap), `mapview.js`
   (the map drawn on a canvas, only when something changed, its mouse,
-  keys and buttons, `map-lines.bin` and `map-places.json` loaded once),
+  fingers, keys and buttons, the foot that its owner fills,
+  `map-lines.bin` and `map-places.json` loaded once),
   `mappart.js` (Decode's Map part: the antenna's position typed or
   pasted, read-only on a remote device),
   `categories.js` (the Bookmarks menu's categories: the

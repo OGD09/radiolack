@@ -3526,6 +3526,78 @@ class BrowserTest(unittest.TestCase):
                     expect(line).to_contain_text("Off")
                     expect(handle).to_be_hidden()
 
+    def test_on_a_phone_the_map_and_its_aircraft_show_one_at_a_time(self):
+        # On a phone, ADS-B's map fills the results and its table is one press away (Map | Aircraft); a
+        # call sign's press there brings the map back with that aircraft's details at its foot, which ×
+        # closes. A tap that covers several aircraft asks which; a double tap zooms in where it lands.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("adsb")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1, **PHONE) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu lies over the readout
+                page.locator("#pane-handle").tap()
+                body = page.locator("#pane-body")
+                canvas = body.locator(".map canvas")
+                expect(canvas).to_be_visible()
+                expect(body.locator(".map-note")).to_be_hidden()      # the map's files loaded
+                expect(body.locator(".results-area")).to_be_hidden()
+                shows_map = page.get_by_role("button", name="Map", exact=True)
+                shows_table = page.get_by_role("button", name="Aircraft", exact=True)
+                expect(shows_map).to_have_attribute("aria-pressed", "true")
+                # The map's buttons, a finger's size, stay at the right, halfway up.
+                box = canvas.bounding_box()
+                controls = body.locator(".map-controls").bounding_box()
+                self.assertAlmostEqual(controls["x"] + controls["width"], box["x"] + box["width"] - 10, delta=0.5)
+                self.assertAlmostEqual(controls["y"] + controls["height"] / 2, box["y"] + box["height"] / 2,
+                                       delta=0.5)
+                for name in ("Zoom in", "Zoom out", "Centre on the antenna: set its position in Decode first"):
+                    button = page.get_by_role("button", name=name).bounding_box()
+                    self.assertEqual((button["width"], button["height"]), (44, 44))
+                shows_table.tap()
+                expect(shows_table).to_have_attribute("aria-pressed", "true")
+                expect(canvas).to_be_hidden()
+                flight = FLIGHTS[0]
+                pick = page.get_by_role("button", name=f"{flight.callsign}: select and centre the map on it")
+                expect(pick).to_be_visible(timeout=CALLSIGN_WAIT_MS)
+                pick.tap()
+                expect(canvas).to_be_visible()
+                expect(shows_map).to_have_attribute("aria-pressed", "true")
+                foot = body.locator(".map-foot")
+                expect(foot.locator("h3")).to_have_text(flight.callsign)
+                expect(foot.locator("dl")).to_contain_text("Altitude")
+                foot.get_by_role("button", name="Close the details").tap()
+                expect(foot).to_be_hidden()
+                # Zoomed out to the world, − dimmed there, a tap at its centre covers both aircraft. (A dimmed
+                # button is aria-disabled, which Playwright waits on: force taps on.)
+                zoom_out = page.get_by_role("button", name="Zoom out")
+                for _ in range(12):
+                    zoom_out.tap(force=True)
+                expect(zoom_out).to_have_attribute("aria-disabled", "true")
+                cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                page.touchscreen.tap(cx, cy)
+                expect(foot.locator("h3")).to_have_text("Which aircraft?")
+                choices = foot.locator(".map-choices button")
+                expect(choices).to_have_count(len(FLIGHTS))
+                other = FLIGHTS[1].callsign
+                choices.filter(has_text=other).tap()
+                expect(foot.locator("h3")).to_have_text(other)
+                foot.get_by_role("button", name="Close the details").tap()
+                expect(foot).to_be_hidden()
+                # + dims at the highest zoom. One level below it, where the world's lines are few (drawing them
+                # all may hold a slow runner's taps further apart than a double tap's), a double tap zooms in.
+                zoom_in = page.get_by_role("button", name="Zoom in")
+                for _ in range(12):
+                    zoom_in.tap(force=True)
+                expect(zoom_in).to_have_attribute("aria-disabled", "true")
+                zoom_out.tap()
+                expect(zoom_in).to_have_attribute("aria-disabled", "false")
+                page.touchscreen.tap(cx, cy - 150)
+                page.touchscreen.tap(cx, cy - 150)
+                expect(zoom_in).to_have_attribute("aria-disabled", "true")
+
     @staticmethod
     def readout_at(page: Page, fraction: float) -> tuple[float, str]:
         """The readout under the pointer, moved over the spectrum at ``fraction``

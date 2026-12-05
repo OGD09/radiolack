@@ -333,6 +333,34 @@ export function holdsText(name, radio, centreHz, rateHz) {
 }
 
 /**
+ * An entity's name: its call sign, or its name or address, or else its key.
+ * @param {PluginEntity} entity
+ * @returns {string}
+ */
+export function entityName(entity) {
+  const { fields } = entity;
+  const name = [fields.callsign, fields.name, fields.address].find((value) => typeof value === 'string' && value);
+  return typeof name === 'string' ? name : entity.key;
+}
+
+/**
+ * An entity's details, as the map's foot shows them on one view: each of
+ * the table's columns that it has, its name and its cell, then when it was
+ * last seen.
+ * @param {PluginEntity} entity
+ * @param {string[]} keys  the table's columns
+ * @param {number} nowS
+ * @returns {{name: string, value: string}[]}
+ */
+export function entityDetails(entity, keys, nowS) {
+  return [
+    ...keys.map((key) => ({ name: columnName(key), value: cellText(key, entity.fields[key]) }))
+      .filter((detail) => detail.value !== '—'),
+    { name: 'Seen', value: seenText(entity.lastS, nowS) },
+  ];
+}
+
+/**
  * The entities that the map draws, those with a position: each with its
  * direction, its track over the ground or else its heading, its call sign,
  * or its name or address, as its label, and its altitude for the selected
@@ -349,10 +377,8 @@ export function mapAircraft(entities) {
     const longitude = number(fields.longitude);
     if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) continue;
     const direction = number(fields.track_deg) ?? number(fields.heading_deg);
-    const name = [fields.callsign, fields.name, fields.address].find((value) => typeof value === 'string' && value);
     const altitude = number(fields.altitude_ft);
-    out.push({ key: entity.key, latitude, longitude, directionDeg: direction,
-      label: typeof name === 'string' ? name : entity.key,
+    out.push({ key: entity.key, latitude, longitude, directionDeg: direction, label: entityName(entity),
       detail: altitude === null ? '' : cellText('altitude_ft', altitude) });
   }
   return out;
