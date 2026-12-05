@@ -82,7 +82,7 @@ preferences apart from this computer's.
    radio offers (docs/design/plugins.md), ADS-B so far, each as:
 
    ```json
-   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "reserves": true, "views": ["table"],
+   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "reserves": true, "views": ["map", "table"],
     "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
                   "options": [], "range": null, "integer": false},
                  {"key": "rate", "name": "Sample rate when reserved", "type": "choice", "default": "2.4",
@@ -99,7 +99,10 @@ preferences apart from this computer's.
    samples. `reserves` is true for a `receiver` plugin that may reserve
    its receiver, tuning it where it decodes (the `plugin` message's
    `reserve`, below). `views` lists the shared views that show its results:
-   `table`, its entities, and `journal`, its messages. `settings`
+   `table`, its entities, `journal`, its messages, and `map`, its
+   entities with a `latitude` and a `longitude` on the offline map, with
+   their `track_deg` or `heading_deg`. An interface leaves out a view it
+   does not know. `settings`
    describes each setting: its `key` in the plugins state and the
    `plugin` message, its `name`, its `type`, `bool`, `choice` or
    `number`, its `default`, a choice's `options`, each a `value` and a
@@ -228,6 +231,18 @@ preferences apart from this computer's.
    loads that plan's file, and the engine takes from it the channels that
    the signals found show on, the modes of the range scan, the stations of
    the automatic calibration and WFM's de-emphasis.
+
+   Then the antenna's position, a JSON text message, sent again whenever
+   it changes, to every interface, remote ones included, for their maps:
+
+   ```json
+   {"type": "antenna_position", "latitude": 48.85837, "longitude": 2.29448}
+   ```
+
+   `latitude`, from -90 to 90, and `longitude`, from -180 to 180, are in
+   degrees, rounded to five decimals, both null when no position is set.
+   The engine saves it with the other settings; it never goes into a
+   problem report (plugins.md, Results).
 
 5. Then the scanner state, a JSON text message, sent again whenever it
    changes, whichever interface or scan changed it. The engine saves its
@@ -1273,6 +1288,20 @@ nothing. Remote clients may choose it. An engine older than the choice of
 plan refuses the message as one of an unknown type: an interface sends it
 only for a plan that the hello lists.
 
+An `antenna_position` message sets the antenna's position, for every
+interface, or forgets it:
+
+```json
+{"type": "antenna_position", "latitude": 48.85837, "longitude": 2.29448}
+```
+
+Both fields are required: numbers of degrees, the latitude from -90 to
+90 and the longitude from -180 to 180, or both null to forget the
+position. The engine refuses another field or value, and a remote
+device's message, changing nothing; otherwise it rounds them to five
+decimals, saves them and every interface receives the antenna position
+message. Setting the position in use changes nothing.
+
 A `scanner` message changes the signal detection, the memory scan or the
 range scan (the sweep), the same for every interface:
 
@@ -2147,6 +2176,13 @@ and later.
   it. The same day, the plugins state's `frequency_hz`, for the Decode
   menu (plugins.md, Where the pane stands), without a new version: an
   older interface ignores it.
+  On 2026-12-05, the antenna's position (plugins.md, pull request 8a),
+  without a new version: the antenna position message and the
+  `antenna_position` message. An older interface ignores the first; an
+  older engine refuses the second as one of an unknown type, which a
+  newer interface shows as any refusal. The same day, the `map` view, in
+  ADS-B's `views`, without a new version: an older interface shows the
+  table alone.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

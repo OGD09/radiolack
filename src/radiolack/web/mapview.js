@@ -1,0 +1,587 @@
+/*
+ * The offline map in a plugin's tab (docs/design/plugins.md, The map): the
+ * coastlines, borders, places and airports of Natural Earth that
+ * tools/build_map.py reduced into map-lines.bin and map-places.json, the
+ * antenna with its range rings, and the aircraft with their heading, a short
+ * track and their call sign. North stays up; the scale sits at the bottom
+ * left; +, − and back to the antenna stay at the right, halfway up. The
+ * mouse drags the map, the wheel zooms where it points, a double click zooms
+ * in there; the arrow keys move the map and + and − zoom while it has the
+ * focus. A click on an aircraft selects it, on the map and in the table; a
+ * click elsewhere selects none. It draws only when something changed, as
+ * WebKitGTK paints on the processor. map.js holds its geometry.
+ */
+
+import {
+  COARSE_BELOW_DEG, KIND_BORDER, KIND_COAST, MAX_ZOOM, MIN_ZOOM, RING_NM, TILE_PX, airportShownAt, aircraftUnder,
+  decodeLines, decodePlaces, fitView, keepTracks, labelsShown, placeRankAt, project, ringPoints, scaleBar, unproject,
+} from './map.js';
+
+/** @typedef {import('./map.js').MapLayer} MapLayer */
+/** @typedef {import('./map.js').MapPlace} MapPlace */
+/** @typedef {import('./map.js').Track} Track */
+/** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
+
+/**
+ * An aircraft as the map draws it.
+ * @typedef {object} MapAircraft
+ * @property {string} key
+ * @property {number} latitude
+ * @property {number} longitude
+ * @property {number | null} directionDeg  its track over the ground, or its heading
+ * @property {string} label                its call sign, or its address
+ * @property {string} detail               its altitude, for the selected one
+ */
+
+/** @typedef {{layers: MapLayer[], places: MapPlace[], airports: MapPlace[]}} MapData */
+
+const ANTENNA_ZOOM = 7;
+const PICK_MOUSE_PX = 12;
+const PICK_TOUCH_PX = 24;
+const DRAG_PX = 4;
+const COLOURS = {
+  coast: 'rgba(215, 221, 229, 0.42)',
+  border: 'rgba(215, 221, 229, 0.22)',
+  place: '#8b95a3',
+  airport: 'rgba(139, 149, 163, 0.85)',
+  ring: 'rgba(89, 167, 255, 0.28)',
+  ringText: 'rgba(89, 167, 255, 0.7)',
+  antenna: '#59a7ff',
+  track: 'rgba(215, 221, 229, 0.35)',
+  aircraft: '#d7dde5',
+  selected: '#59a7ff',
+  label: '#d7dde5',
+  halo: 'rgba(10, 12, 15, 0.85)',
+  scale: '#d7dde5',
+};
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ICON_PATHS = {
+  plus: ['M12 5v14', 'M5 12h14'],
+  minus: ['M5 12h14'],
+  antenna: ['M12 12v9', 'M12 12l-4 9', 'M12 12l4 9', 'M7.5 7.5a6.4 6.4 0 0 1 9 0', 'M4.6 4.6a10.5 10.5 0 0 1 14.8 0'],
+};
+
+/** @type {Promise<MapData> | null} */
+let loading = null;
+
+/**
+ * The map's data, fetched once for every map of the page.
+ * @returns {Promise<MapData>}
+ */
+function loadMapData() {
+  if (!loading) {
+    loading = Promise.all([
+      fetch('map-lines.bin').then((response) => {
+        if (!response.ok) throw new Error(`map-lines.bin: ${response.status}`);
+        return response.arrayBuffer();
+      }),
+      fetch('map-places.json').then((response) => {
+        if (!response.ok) throw new Error(`map-places.json: ${response.status}`);
+        return response.json();
+      }),
+    ]).then(([lines, places]) => ({ layers: decodeLines(lines), ...decodePlaces(places) }));
+    loading.catch(() => { loading = null; });       // the next map tries again
+  }
+  return loading;
+}
+
+/**
+ * @param {string} name  one of ICON_PATHS
+ * @param {string} label
+ */
+function iconButton(name, label) {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.className = 'map-button';
+  b.setAttribute('aria-label', label);
+  b.title = label;
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  for (const d of ICON_PATHS[/** @type {keyof typeof ICON_PATHS} */ (name)]) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    svg.append(path);
+  }
+  b.append(svg);
+  return b;
+}
+
+export class MapView {
+  /** The map's element, which its owner places. */
+  element = document.createElement('div');
+  /** @type {(key: string | null) => void} */
+  onSelect = () => {};
+
+  #canvas = document.createElement('canvas');
+  #note = document.createElement('p');
+  #antennaButton = iconButton('antenna', 'Centre on the antenna');
+  /** @type {MapData | null} */
+  #data = null;
+  /** @type {AntennaPosition | null} */
+  #antenna = null;
+  /** @type {MapAircraft[]} */
+  #aircraft = [];
+  /** @type {Map<string, Track>} */
+  #tracks = new Map();
+  /** @type {string | null} */
+  #selected = null;
+  /** @type {{x: number, y: number, zoom: number}} */
+  #view = { x: 0.5, y: 0.5, zoom: MIN_ZOOM };
+  #placed = false;          // the view was placed on the antenna or the aircraft, or moved by the user
+  #frame = 0;
+  /** @type {{key: string, px: number, py: number}[]} */
+  #drawn = [];
+  /** @type {{id: number, x: number, y: number, moved: boolean, view: {x: number, y: number}} | null} */
+  #press = null;
+
+  constructor() {
+    this.element.className = 'map';
+    this.element.tabIndex = 0;
+    this.element.setAttribute('role', 'application');
+    this.element.setAttribute('aria-roledescription', 'map');
+    this.element.setAttribute('aria-label',
+      'Map of the aircraft. The arrow keys move it, + and − zoom; the table selects an aircraft and centres on it.');
+    this.#canvas.setAttribute('aria-hidden', 'true');
+    this.#note.className = 'map-note note';
+    this.#note.textContent = 'Loading the map…';
+    const controls = document.createElement('div');
+    controls.className = 'map-controls';
+    const zoomIn = iconButton('plus', 'Zoom in');
+    const zoomOut = iconButton('minus', 'Zoom out');
+    zoomIn.addEventListener('click', () => this.#zoomBy(1));
+    zoomOut.addEventListener('click', () => this.#zoomBy(-1));
+    this.#antennaButton.addEventListener('click', () => this.#centreOnAntenna());
+    controls.append(zoomIn, zoomOut, this.#antennaButton);
+    const credit = document.createElement('p');
+    credit.className = 'map-credit';
+    credit.textContent = 'Natural Earth';
+    this.element.append(this.#canvas, controls, this.#note, credit);
+
+    this.#canvas.addEventListener('pointerdown', (event) => this.#pointerDown(event));
+    this.#canvas.addEventListener('pointermove', (event) => this.#pointerMove(event));
+    this.#canvas.addEventListener('pointerup', (event) => this.#pointerUp(event));
+    this.#canvas.addEventListener('pointercancel', () => { this.#press = null; });
+    this.#canvas.addEventListener('wheel', (event) => this.#wheel(event), { passive: false });
+    this.#canvas.addEventListener('dblclick', (event) => {
+      event.preventDefault();
+      const { x, y } = this.#local(event);
+      this.#zoomBy(1, x, y);
+    });
+    this.element.addEventListener('keydown', (event) => this.#key(event));
+    new ResizeObserver(() => this.#redraw()).observe(this.element);
+    this.#syncAntennaButton();
+
+    loadMapData().then((data) => {
+      this.#data = data;
+      this.#note.hidden = true;
+      this.#redraw();
+    }, (error) => {
+      this.#note.textContent = `The map could not load: ${error instanceof Error ? error.message : error}`;
+    });
+  }
+
+  /** @param {AntennaPosition | null} position */
+  setAntenna(position) {
+    const before = this.#antenna;
+    this.#antenna = position;
+    this.#syncAntennaButton();
+    // A position set for the first time, or moved, brings the view there unless the user placed it.
+    if (position && (!before || before.latitude !== position.latitude || before.longitude !== position.longitude)) {
+      if (!this.#placed || !before) this.#centreOnAntenna();
+    }
+    this.#redraw();
+  }
+
+  /** @param {MapAircraft[]} aircraft  those with a position */
+  setAircraft(aircraft) {
+    this.#aircraft = aircraft;
+    keepTracks(this.#tracks, aircraft, Date.now() / 1000);
+    if (!this.#placed && !this.#antenna) this.#fit();
+    this.#redraw();
+  }
+
+  /** @param {string | null} key */
+  select(key) {
+    if (key === this.#selected) return;
+    this.#selected = key;
+    this.#redraw();
+  }
+
+  /**
+   * Centre the view on an aircraft, zooming in to ANTENNA_ZOOM at least.
+   * @param {string} key
+   */
+  centreOn(key) {
+    const one = this.#aircraft.find((aircraft) => aircraft.key === key);
+    if (!one) return;
+    const { x, y } = project(one.latitude, one.longitude);
+    this.#view = { x, y, zoom: Math.max(this.#view.zoom, ANTENNA_ZOOM) };
+    this.#placed = true;
+    this.#redraw();
+  }
+
+  #syncAntennaButton() {
+    const label = this.#antenna ? 'Centre on the antenna' : 'Centre on the antenna: set its position in Decode first';
+    this.#antennaButton.disabled = !this.#antenna;
+    this.#antennaButton.setAttribute('aria-label', label);
+    this.#antennaButton.title = label;
+  }
+
+  #centreOnAntenna() {
+    if (!this.#antenna) return;
+    const { x, y } = project(this.#antenna.latitude, this.#antenna.longitude);
+    this.#view = { x, y, zoom: ANTENNA_ZOOM };
+    this.#placed = true;
+    this.#redraw();
+  }
+
+  /** The view that shows every aircraft, before the user moved it. */
+  #fit() {
+    const width = this.element.clientWidth;
+    const height = this.element.clientHeight;
+    if (!width || !height) return;
+    const view = fitView(this.#aircraft.map((one) => project(one.latitude, one.longitude)), width, height);
+    if (!view) return;
+    this.#view = view;
+    this.#placed = true;
+  }
+
+  /**
+   * @param {number} steps   whole zoom levels, or fractions from the wheel
+   * @param {number} [px]    the point that stays put, by default the centre
+   * @param {number} [py]
+   */
+  #zoomBy(steps, px, py) {
+    const width = this.element.clientWidth;
+    const height = this.element.clientHeight;
+    const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.#view.zoom + steps));
+    if (zoom === this.#view.zoom) return;
+    const ax = px ?? width / 2;
+    const ay = py ?? height / 2;
+    const before = TILE_PX * 2 ** this.#view.zoom;
+    const after = TILE_PX * 2 ** zoom;
+    // The world point under (ax, ay) stays there.
+    const wx = this.#view.x + (ax - width / 2) / before;
+    const wy = this.#view.y + (ay - height / 2) / before;
+    this.#view = { x: wx - (ax - width / 2) / after, y: wy - (ay - height / 2) / after, zoom };
+    this.#placed = true;
+    this.#redraw();
+  }
+
+  /**
+   * @param {number} dx  pixels
+   * @param {number} dy
+   */
+  #panBy(dx, dy) {
+    const scale = TILE_PX * 2 ** this.#view.zoom;
+    this.#view = { ...this.#view, x: this.#clampX(this.#view.x + dx / scale),
+      y: Math.max(0, Math.min(1, this.#view.y + dy / scale)) };
+    this.#placed = true;
+    this.#redraw();
+  }
+
+  /** @param {number} x */
+  #clampX(x) {
+    return Math.max(0, Math.min(1, x));
+  }
+
+  /** @param {MouseEvent} event */
+  #local(event) {
+    const box = this.#canvas.getBoundingClientRect();
+    return { x: event.clientX - box.left, y: event.clientY - box.top };
+  }
+
+  /** @param {PointerEvent} event */
+  #pointerDown(event) {
+    if (event.button !== 0 || this.#press) return;
+    this.#canvas.setPointerCapture(event.pointerId);
+    this.#press = { id: event.pointerId, ...this.#local(event), moved: false, view: { x: this.#view.x, y: this.#view.y } };
+  }
+
+  /** @param {PointerEvent} event */
+  #pointerMove(event) {
+    const press = this.#press;
+    if (!press || press.id !== event.pointerId) return;
+    const { x, y } = this.#local(event);
+    if (!press.moved && Math.hypot(x - press.x, y - press.y) < DRAG_PX) return;
+    press.moved = true;
+    const scale = TILE_PX * 2 ** this.#view.zoom;
+    this.#view = { ...this.#view, x: this.#clampX(press.view.x - (x - press.x) / scale),
+      y: Math.max(0, Math.min(1, press.view.y - (y - press.y) / scale)) };
+    this.#placed = true;
+    this.#redraw();
+  }
+
+  /** @param {PointerEvent} event */
+  #pointerUp(event) {
+    const press = this.#press;
+    if (!press || press.id !== event.pointerId) return;
+    this.#press = null;
+    if (press.moved) return;
+    const reach = event.pointerType === 'mouse' ? PICK_MOUSE_PX : PICK_TOUCH_PX;
+    const [nearest] = aircraftUnder(this.#drawn, press.x, press.y, reach);
+    this.onSelect(nearest ?? null);
+  }
+
+  /** @param {WheelEvent} event */
+  #wheel(event) {
+    event.preventDefault();
+    const lines = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
+    const { x, y } = this.#local(event);
+    this.#zoomBy(Math.max(-1, Math.min(1, -lines / 240)), x, y);
+  }
+
+  /** @param {KeyboardEvent} event */
+  #key(event) {
+    if (event.target !== this.element || event.altKey || event.ctrlKey || event.metaKey) return;
+    const width = this.element.clientWidth;
+    const height = this.element.clientHeight;
+    const moves = /** @type {Record<string, [number, number]>} */ ({
+      ArrowLeft: [-width / 4, 0], ArrowRight: [width / 4, 0], ArrowUp: [0, -height / 4], ArrowDown: [0, height / 4],
+    });
+    if (moves[event.key]) this.#panBy(...moves[event.key]);
+    else if (event.key === '+' || event.key === '=') this.#zoomBy(1);
+    else if (event.key === '-' || event.key === '_') this.#zoomBy(-1);
+    else return;
+    event.preventDefault();
+    event.stopPropagation();       // the spectrum's own keys stay with the spectrum
+  }
+
+  #redraw() {
+    if (this.#frame) return;
+    this.#frame = requestAnimationFrame(() => {
+      this.#frame = 0;
+      this.#draw();
+    });
+  }
+
+  #draw() {
+    const width = this.element.clientWidth;
+    const height = this.element.clientHeight;
+    if (!width || !height) return;          // hidden: drawn again once shown
+    if (!this.#placed && this.#aircraft.length) this.#fit();      // the size it needs is known now
+    const ratio = window.devicePixelRatio || 1;
+    const canvas = this.#canvas;
+    if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+    }
+    const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+    const { x: cx, y: cy, zoom } = this.#view;
+    const scale = TILE_PX * 2 ** zoom;
+    const left = cx - width / 2 / scale;
+    const top = cy - height / 2 / scale;
+    const right = cx + width / 2 / scale;
+    const bottom = cy + height / 2 / scale;
+    /** @param {number} wx @param {number} wy */
+    const at = (wx, wy) => [(wx - left) * scale, (wy - top) * scale];
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    if (this.#data) {
+      const coarse = (right - left) * 360 > COARSE_BELOW_DEG;
+      for (const layer of this.#data.layers) {
+        if (layer.coarse !== coarse) continue;
+        ctx.strokeStyle = layer.kind === KIND_COAST ? COLOURS.coast : COLOURS.border;
+        ctx.lineWidth = 1;
+        ctx.setLineDash(layer.kind === KIND_BORDER ? [4, 3] : []);
+        ctx.beginPath();
+        const { lines, boxes } = layer;
+        for (let index = 0; index < lines.length; index++) {
+          const b = index * 4;
+          if (boxes[b] > right || boxes[b + 2] < left || boxes[b + 1] > bottom || boxes[b + 3] < top) continue;
+          const line = lines[index];
+          let [px, py] = at(line[0], line[1]);
+          ctx.moveTo(px, py);
+          for (let i = 2; i < line.length; i += 2) {
+            const [qx, qy] = at(line[i], line[i + 1]);
+            if (Math.abs(qx - px) + Math.abs(qy - py) < 0.75 && i < line.length - 2) continue;
+            ctx.lineTo(qx, qy);
+            px = qx; py = qy;
+          }
+        }
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+      this.#drawPlaces(ctx, at, left, top, right, bottom, zoom, width, height);
+    }
+    if (this.#antenna) this.#drawAntenna(ctx, at);
+    this.#drawAircraft(ctx, at);
+    this.#drawScale(ctx, height);
+  }
+
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {(wx: number, wy: number) => number[]} at
+   * @param {number} left @param {number} top @param {number} right @param {number} bottom
+   * @param {number} zoom @param {number} width @param {number} height
+   */
+  #drawPlaces(ctx, at, left, top, right, bottom, zoom, width, height) {
+    const data = /** @type {MapData} */ (this.#data);
+    /** @type {number[][]} */
+    const taken = [];
+    const free = (/** @type {number[]} */ box) => !taken.some((other) => box[0] < other[2] && box[2] > other[0]
+      && box[1] < other[3] && box[3] > other[1]);
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    const inView = (/** @type {MapPlace} */ place) => place.x >= left && place.x <= right
+      && place.y >= top && place.y <= bottom;
+    for (const airport of data.airports) {
+      if (!inView(airport) || !airportShownAt(airport.kind ?? '', zoom)) continue;
+      const [px, py] = at(airport.x, airport.y);
+      const text = airport.code || airport.name;
+      const w = ctx.measureText(text).width;
+      const box = [px - 4, py - 7, px + 7 + w, py + 7];
+      if (!free(box)) continue;
+      taken.push(box);
+      ctx.strokeStyle = COLOURS.airport;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(px - 3.5, py); ctx.lineTo(px + 3.5, py);
+      ctx.moveTo(px, py - 3.5); ctx.lineTo(px, py + 3.5);
+      ctx.stroke();
+      ctx.fillStyle = COLOURS.airport;
+      ctx.fillText(text, px + 6, py);
+    }
+    const largest = placeRankAt(zoom);
+    for (const place of data.places) {          // sorted by rank, the largest first
+      if (place.rank > largest) break;
+      if (!inView(place)) continue;
+      const [px, py] = at(place.x, place.y);
+      const w = ctx.measureText(place.name).width;
+      const box = [px - 3, py - 7, px + 6 + w, py + 7];
+      if (box[2] > width + 40 || !free(box)) continue;
+      taken.push(box);
+      ctx.fillStyle = COLOURS.place;
+      ctx.beginPath();
+      ctx.arc(px, py, 2, 0, 2 * Math.PI);
+      ctx.fill();
+      ctx.fillText(place.name, px + 5, py);
+    }
+  }
+
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {(wx: number, wy: number) => number[]} at
+   */
+  #drawAntenna(ctx, at) {
+    const antenna = /** @type {AntennaPosition} */ (this.#antenna);
+    ctx.strokeStyle = COLOURS.ring;
+    ctx.lineWidth = 1;
+    ctx.font = '10.5px system-ui, sans-serif';
+    ctx.textBaseline = 'bottom';
+    ctx.textAlign = 'center';
+    for (const nm of RING_NM) {
+      const points = ringPoints(antenna, nm);
+      ctx.beginPath();
+      points.forEach((point, index) => {
+        const { x, y } = project(point.latitude, point.longitude);
+        const [px, py] = at(x, y);
+        if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      });
+      ctx.stroke();
+      const north = project(points[0].latitude, points[0].longitude);
+      const [nx, ny] = at(north.x, north.y);
+      ctx.fillStyle = COLOURS.ringText;
+      ctx.fillText(`${nm} NM`, nx, ny - 2);
+    }
+    ctx.textAlign = 'start';
+    const centre = project(antenna.latitude, antenna.longitude);
+    const [ax, ay] = at(centre.x, centre.y);
+    ctx.fillStyle = COLOURS.antenna;
+    ctx.strokeStyle = COLOURS.halo;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(ax, ay - 7); ctx.lineTo(ax + 6, ay + 5); ctx.lineTo(ax - 6, ay + 5);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fill();
+  }
+
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {(wx: number, wy: number) => number[]} at
+   */
+  #drawAircraft(ctx, at) {
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = COLOURS.track;
+    for (const [, track] of this.#tracks) {
+      if (track.length < 2) continue;
+      ctx.beginPath();
+      track.forEach((point, index) => {
+        const [px, py] = at(point.x, point.y);
+        if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      });
+      ctx.stroke();
+    }
+    /** @type {{key: string, px: number, py: number}[]} */
+    const drawn = [];
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textBaseline = 'middle';
+    // The selected aircraft last, over the others.
+    const order = [...this.#aircraft].sort((a, b) => Number(a.key === this.#selected) - Number(b.key === this.#selected));
+    const placed = order.map((one) => {
+      const { x, y } = project(one.latitude, one.longitude);
+      const [px, py] = at(x, y);
+      const text = one.key === this.#selected && one.detail ? `${one.label} \u00b7 ${one.detail}` : one.label;
+      return { one, px, py, text, widthPx: ctx.measureText(text).width };
+    });
+    const labelled = labelsShown(placed.map(({ one, px, py, widthPx }) => ({ key: one.key, px, py, widthPx })),
+      this.#selected);
+    for (const { one, px, py, text } of placed) {
+      drawn.push({ key: one.key, px, py });
+      const selected = one.key === this.#selected;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.fillStyle = selected ? COLOURS.selected : COLOURS.aircraft;
+      ctx.strokeStyle = COLOURS.halo;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      if (one.directionDeg === null) {
+        ctx.arc(0, 0, 4, 0, 2 * Math.PI);
+      } else {
+        ctx.rotate(one.directionDeg * Math.PI / 180);
+        ctx.moveTo(0, -8); ctx.lineTo(5.5, 6); ctx.lineTo(0, 3); ctx.lineTo(-5.5, 6);
+        ctx.closePath();
+      }
+      ctx.stroke();
+      ctx.fill();
+      ctx.restore();
+      if (!labelled.has(one.key)) continue;
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = COLOURS.halo;
+      ctx.strokeText(text, px + 10, py);
+      ctx.fillStyle = selected ? COLOURS.selected : COLOURS.label;
+      ctx.fillText(text, px + 10, py);
+    }
+    this.#drawn = drawn;
+  }
+
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} height
+   */
+  #drawScale(ctx, height) {
+    const { latitude } = unproject(this.#view.x, this.#view.y);
+    const bar = scaleBar(latitude, this.#view.zoom);
+    const x = 12;
+    const y = height - 14;
+    ctx.strokeStyle = COLOURS.halo;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 5); ctx.lineTo(x, y); ctx.lineTo(x + bar.px, y); ctx.lineTo(x + bar.px, y - 5);
+    ctx.stroke();
+    ctx.strokeStyle = COLOURS.scale;
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.font = '11px system-ui, sans-serif';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = COLOURS.halo;
+    ctx.strokeText(bar.text, x + 4, y - 4);
+    ctx.fillStyle = COLOURS.scale;
+    ctx.fillText(bar.text, x + 4, y - 4);
+  }
+}

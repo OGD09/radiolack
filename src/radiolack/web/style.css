@@ -568,6 +568,30 @@ table.results th .sort { width: 100%; padding: 6px 10px; background: transparent
 table.results th[aria-sort="ascending"] .sort, table.results th[aria-sort="descending"] .sort { color: var(--text); }
 table.results td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .results-wrap .empty, .journal .empty { padding: 4px 12px; }
+/* A plugin's map above its table, beside it when the pane takes the whole window. */
+#pane-body.with-map { display: flex; flex-direction: column; overflow: hidden; }
+#pane-body.with-map .results-area { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+html.pane-full:not(.one-view) #pane-body.with-map { flex-direction: row; }
+.map { position: relative; flex: 0 0 55%; min-height: 180px; overflow: hidden; border-bottom: 1px solid var(--line); }
+html.pane-full:not(.one-view) .map { flex: 1 1 62%; border-bottom: 0; border-right: 1px solid var(--line); }
+html.pane-full:not(.one-view) #pane-body.with-map .results-area { flex: 1 1 38%; }
+.map:focus-visible { outline-offset: -2px; }
+.map canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.map canvas:active { cursor: grabbing; }
+.map-controls { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 6px; }
+.map-button {
+  display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--sheet); color: var(--text); cursor: pointer;
+}
+.map-button svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.map-button:disabled { opacity: 0.4; cursor: default; }
+.map-note { position: absolute; left: 12px; top: 8px; margin: 0; }
+.map-note[hidden] { display: none; }
+.map-credit { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 10.5px; color: var(--faint); pointer-events: none; }
+table.results tr[data-key] { cursor: pointer; }
+table.results tr.picked td { background: rgba(89, 167, 255, 0.12); }
+table.results .pick { padding: 0; border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+table.results tr.picked .pick { color: var(--accent); }
 ol.journal { list-style: none; margin: 0; padding: 4px 0; font-variant-numeric: tabular-nums; }
 ol.journal li { display: flex; gap: 10px; padding: 3px 12px; border-bottom: 1px solid var(--line); }
 ol.journal time { color: var(--muted); flex: none; }
@@ -636,6 +660,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
 }
 
 @media (hover: hover) {
+  .map-button:not(:disabled):hover { background: var(--control-hover); }
   #freq .d:hover { background: rgba(255, 255, 255, 0.1); }
   #antenna:hover { color: var(--text); background: rgba(255, 255, 255, 0.07); }
   #menu-button:hover, #sound:hover { color: var(--text); border-color: rgba(89, 167, 255, 0.5); }

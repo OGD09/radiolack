@@ -1,0 +1,252 @@
+"""Checks of the offline map's geometry and data (map.js), a typed module,
+without a browser: Node.js runs a script that imports it from the
+interface's folder and prints what it gives, as JSON. The lines file comes
+from tools/build_map.py's own encoding, and from the package. Skipped where
+Node.js is not installed; GitHub's runners and the type check's job have
+it."""
+
+import importlib.util
+import json
+import math
+import shutil
+import struct
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from radiolack.server import WEB_DIR
+
+NODE = shutil.which("node")
+
+TOOL = Path(__file__).resolve().parent.parent / "tools" / "build_map.py"
+_spec = importlib.util.spec_from_file_location("build_map", TOOL)
+build_map = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(build_map)
+
+# Two layers: a coast of two lines, one across the antimeridian's side,
+# and a border of one line.
+COAST = [[(2.29448, 48.85837), (2.35, 48.9), (2.4, 48.85)], [(179.5, -16.5), (179.9, -16.0)]]
+BORDER = [[(-30.0, 50.0), (-29.5, 50.25)]]
+
+SCRIPT = """
+const m = await import(process.argv[1]);
+const fs = await import('node:fs');
+const round = (v, n = 6) => Math.round(v * 10 ** n) / 10 ** n;
+const buffer = (path) => { const b = fs.readFileSync(path); return b.buffer.slice(b.byteOffset, b.byteOffset + b.length); };
+const failure = (f) => { try { f(); return null; } catch (error) { return error.message; } };
+const small = m.decodeLines(buffer(process.argv[2]));
+const shipped = m.decodeLines(buffer(process.argv[3]));
+const bytes = new Uint8Array(buffer(process.argv[2]));
+const tracks = new Map();
+m.keepTracks(tracks, [{ key: 'a', latitude: 50, longitude: -30 }, { key: 'b', latitude: 1, longitude: 2 }], 0);
+m.keepTracks(tracks, [{ key: 'a', latitude: 50, longitude: -30 }, { key: 'b', latitude: 1.1, longitude: 2 }], 1);
+m.keepTracks(tracks, [{ key: 'a', latitude: 50.1, longitude: -30 }], 200);
+const long = new Map();
+for (let s = 0; s < 150; s++) m.keepTracks(long, [{ key: 'a', latitude: 0, longitude: s / 100 }], s * 0.5);
+const ring = m.ringPoints({ latitude: 50, longitude: -30 }, 100, 8);
+const nearPole = m.ringPoints({ latitude: 89.5, longitude: 179.9 }, 250, 8);
+const p = m.project(48.85837, 2.29448);
+console.log(JSON.stringify({
+  constants: [m.TILE_PX, m.MIN_ZOOM, m.MAX_ZOOM, m.COARSE_BELOW_DEG, m.RING_NM, m.TRACK_S, m.TRACK_POINTS, m.NM_M],
+  project: [m.project(0, 0), m.project(0, 180), m.project(90, -180), m.project(-90, 0)].map((q) => [round(q.x), round(q.y)]),
+  back: [round(m.unproject(p.x, p.y).latitude), round(m.unproject(p.x, p.y).longitude)],
+  metres: [round(m.metresPerPixel(0, 0), 3), round(m.metresPerPixel(60, 10), 3)],
+  small: small.map((layer) => ({ kind: layer.kind, coarse: layer.coarse,
+    lines: layer.lines.map((line) => Array.from({ length: line.length / 2 }, (_, i) => {
+      const q = m.unproject(line[2 * i], line[2 * i + 1]);
+      return [round(q.longitude, 4), round(q.latitude, 4)];
+    })),
+    boxes: Array.from(layer.boxes).map((v) => round(v, 9)),
+    expected: layer.lines.map((line) => {
+      const xs = line.filter((_, i) => i % 2 === 0); const ys = line.filter((_, i) => i % 2 === 1);
+      return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)].map((v) => round(v, 9));
+    }).flat() })),
+  shipped: shipped.map((layer) => [layer.kind, layer.coarse, layer.lines.length > 100]),
+  errors: [failure(() => m.decodeLines(new ArrayBuffer(4))),
+    failure(() => m.decodeLines(new TextEncoder().encode('RLMAPLN2\\u0000\\u0000').buffer)),
+    failure(() => m.decodeLines(bytes.slice(0, 14).buffer)),
+    failure(() => m.decodeLines(bytes.slice(0, bytes.length - 1).buffer)),
+    failure(() => m.decodeLines(new Uint8Array([...bytes.slice(0, 10), 0, 0, 1, 0, 0, 0,
+      255, 255, 255, 255, 255, 255, 255, 255, 1]).buffer))],
+  places: (() => {
+    const d = m.decodePlaces({ source: 'S', places: [['Paris', 48.8566, 2.3522, 0], ['Bad', 91, 0, 1], 'x',
+      ['NoRank', 1, 2], [3, 1, 2, 0]], airports: [['CDG', 'Charles de Gaulle', 49.0097, 2.5478, 'major'],
+      ['', 'Field', 44.5, -0.5, 7], ['X', 'Bad', 0, 200, 'small'], ['Y', null, 0, 0, 'small']] });
+    return { source: d.source, places: d.places.map((q) => [q.name, q.rank]),
+      airports: d.airports.map((q) => [q.code, q.name, q.kind, q.rank]), empty: m.decodePlaces(null) };
+  })(),
+  ranks: [0, 2, 3, 4, 6, 8, 10, 14].map(m.placeRankAt),
+  airports: [['major', 5.9], ['major', 6], ['mid', 7.9], ['mid', 8], ['', 8], ['military major', 6]]
+    .map(([k, z]) => m.airportShownAt(k, z)),
+  degrees: ['48.85837', ' -30,5 ', '+2.5', '30 W', '30W', '45.5 s', '12.5N', '2,294,48', '1.5.2', '', 'abc',
+    '-30 W', '30°', '.5', '5.', 'E'].map((t) => { const v = m.parseDegrees(t); return Number.isNaN(v) ? 'NaN' : v; }),
+  positions: [['48.858374', '2.294481'], ['', ''], ['  ', ''], ['91', '0'], ['0', '-180.5'], ['x', '1'],
+    ['-90', '180'], ['-0.000001', '0']].map(([a, b]) => m.readPosition(a, b)),
+  pairs: ['48.85837, 2.29448', '48.85837;2.29448', '48.85837 2.29448', '48,85837, 2,29448', '1', '1, 2, 3',
+    'a, b', '50N 30W'].map(m.splitPair),
+  texts: [48.858374999, -30, 0, 2.5].map(m.degreesText),
+  ring: [ring.length, ring.map((q) => [round(q.latitude, 6), round(q.longitude, 6)])],
+  pole: nearPole.every((q) => Math.abs(q.longitude) <= 180 && Math.abs(q.latitude) <= 90),
+  scales: [[0, 7], [50, 7], [50, 2], [50, 14], [0, 0]].map(([lat, z]) => {
+    const s = m.scaleBar(lat, z); return [s.nm, round(s.px, 3), s.text]; }),
+  tracks: [...tracks].map(([k, t]) => [k, t.length, t.map((q) => q.s)]),
+  long: [long.get('a').length, long.get('a')[0].s],
+  labels: [...m.labelsShown([{ key: 'a', px: 0, py: 0, widthPx: 40 }, { key: 'b', px: 10, py: 5, widthPx: 40 },
+    { key: 'c', px: 0, py: 20, widthPx: 40 }], null)],
+  labelsSelected: [...m.labelsShown([{ key: 'a', px: 0, py: 0, widthPx: 40 }, { key: 'b', px: 10, py: 5, widthPx: 40 },
+    { key: 'c', px: 0, py: 20, widthPx: 40 }], 'b')],
+  under: [m.aircraftUnder([{ key: 'b', px: 10, py: 0 }, { key: 'a', px: 0, py: 10 }, { key: 'c', px: 50, py: 50 }],
+    0, 0, 12), m.aircraftUnder([{ key: 'c', px: 50, py: 50 }], 0, 0, 24)],
+  fit: [m.fitView([], 800, 600), m.fitView([m.project(50, -30)], 800, 600),
+    m.fitView([m.project(50, -30), m.project(49, -29)], 800, 600),
+    m.fitView([m.project(70, -170), m.project(-50, 170)], 800, 600)].map((v) => v && [round(v.x), round(v.y), v.zoom]),
+}));
+"""
+
+
+def web_mercator(latitude: float, longitude: float) -> tuple[float, float]:
+    lat = math.radians(latitude)
+    return (longitude + 180) / 360, (1 - math.log(math.tan(lat) + 1 / math.cos(lat)) / math.pi) / 2
+
+
+def nm_between(a: tuple[float, float], b: tuple[float, float]) -> float:
+    """The great-circle distance between two (latitude, longitude), in nautical miles."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6371008.8 * math.asin(math.sqrt(h)) / 1852
+
+
+@unittest.skipUnless(NODE, "Node.js runs the interface's modules")
+class MapTest(unittest.TestCase):
+    """map.js, run in Node.js."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            small = Path(folder) / "small.bin"
+            layers = [build_map.encode_layer(build_map.KIND_COAST, build_map.DETAIL_FINE, COAST, 0.0001),
+                      build_map.encode_layer(build_map.KIND_BORDER, build_map.DETAIL_COARSE, BORDER, 0.0001)]
+            small.write_bytes(build_map.MAGIC + struct.pack("<H", len(layers)) + b"".join(layers))
+            done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "map.js").as_uri(),
+                                   str(small), str(WEB_DIR / "map-lines.bin")],
+                                  capture_output=True, text=True, timeout=120, check=True)
+        cls.found = json.loads(done.stdout)
+
+    def test_constants_match_the_build_tool(self) -> None:
+        self.assertEqual(self.found["constants"],
+                         [256, 2, 14, build_map.COARSE_BELOW_DEG, [50, 100, 150, 200, 250], 120, 120, 1852])
+
+    def test_web_mercator(self) -> None:
+        project = self.found["project"]
+        self.assertEqual(project[0], [0.5, 0.5])
+        self.assertEqual(project[1], [1, 0.5])
+        # The poles are held at Web Mercator's limit, the world's top and bottom edges.
+        self.assertEqual(project[2], [0, 0])
+        self.assertEqual(project[3], [0.5, 1])
+        self.assertEqual(self.found["back"], [48.85837, 2.29448])
+        # The equator's 40,075 km over 256 pixels at zoom 0; half of it at 60 degrees, over 2**10 more.
+        self.assertAlmostEqual(self.found["metres"][0], 156543.034, places=2)
+        self.assertAlmostEqual(self.found["metres"][1], 156543.034 / 2 / 1024, places=2)
+
+    def test_reads_the_lines_that_the_tool_writes(self) -> None:
+        coast, border = self.found["small"]
+        self.assertEqual((coast["kind"], coast["coarse"], border["kind"], border["coarse"]), (0, False, 1, True))
+        self.assertEqual(coast["lines"], [[[2.2945, 48.8584], [2.35, 48.9], [2.4, 48.85]],
+                                          [[179.5, -16.5], [179.9, -16.0]]])
+        self.assertEqual(border["lines"], [[[-30.0, 50.0], [-29.5, 50.25]]])
+        for layer in (coast, border):
+            self.assertEqual(layer["boxes"], layer["expected"])
+
+    def test_reads_the_shipped_lines(self) -> None:
+        self.assertEqual(self.found["shipped"], [[0, False, True], [1, False, True], [0, True, True],
+                                                 [1, True, True]])
+
+    def test_refuses_other_files(self) -> None:
+        self.assertEqual(self.found["errors"], [
+            "not a map lines file", "not a map lines file", "the map lines file is cut short",
+            "the map lines file is cut short", "a varint is too long"])
+
+    def test_places(self) -> None:
+        places = self.found["places"]
+        self.assertEqual(places["source"], "S")
+        self.assertEqual(places["places"], [["Paris", 0]])
+        self.assertEqual(places["airports"], [["CDG", "Charles de Gaulle", "major", -1], ["", "Field", "", -1]])
+        self.assertEqual(places["empty"], {"places": [], "airports": [], "source": ""})
+        self.assertEqual(self.found["ranks"], [0, 0, 0, 2, 4, 7, 9, 10])
+        self.assertEqual(self.found["airports"], [False, True, False, True, True, True])
+
+    def test_degrees_typed(self) -> None:
+        self.assertEqual(self.found["degrees"], [
+            48.85837, -30.5, 2.5, -30, -30, -45.5, 12.5, "NaN", "NaN", "NaN", "NaN", "NaN", 30, 0.5, 5, "NaN"])
+
+    def test_position_typed(self) -> None:
+        latitude = "The latitude is a number of degrees from -90 to 90."
+        longitude = "The longitude is a number of degrees from -180 to 180."
+        self.assertEqual(self.found["positions"], [
+            {"position": {"latitude": 48.85837, "longitude": 2.29448}, "error": ""},
+            {"position": None, "error": ""},
+            {"position": None, "error": ""},
+            {"position": None, "error": latitude},
+            {"position": None, "error": longitude},
+            {"position": None, "error": latitude},
+            {"position": {"latitude": -90, "longitude": 180}, "error": ""},
+            {"position": {"latitude": 0, "longitude": 0}, "error": ""}])
+
+    def test_pasted_pair(self) -> None:
+        self.assertEqual(self.found["pairs"], [
+            ["48.85837", "2.29448"], ["48.85837", "2.29448"], ["48.85837", "2.29448"],
+            # Decimal commas within a pair split it in four: no pair.
+            None, None, None, None, ["50N", "30W"]])
+        self.assertEqual(self.found["texts"], ["48.85837", "-30", "0", "2.5"])
+
+    def test_range_ring(self) -> None:
+        count, points = self.found["ring"]
+        self.assertEqual(count, 9)
+        self.assertEqual(points[0], points[-1])
+        for point in points:
+            self.assertAlmostEqual(nm_between((50, -30), tuple(point)), 100, delta=0.01)
+        # Due north first, then clockwise: east after a quarter.
+        self.assertGreater(points[0][0], 50)
+        self.assertAlmostEqual(points[0][1], -30, places=6)
+        self.assertGreater(points[2][1], -30)
+        self.assertTrue(self.found["pole"])
+
+    def test_scale_bar(self) -> None:
+        scales = self.found["scales"]
+        for (nm, px, text), (latitude, zoom) in zip(scales, [(0, 7), (50, 7), (50, 2), (50, 14), (0, 0)]):
+            self.assertEqual(text, f"{nm} NM")
+            self.assertLessEqual(px, 100)
+            nm_per_px = 156543.03392804097 * math.cos(math.radians(latitude)) / 2 ** zoom / 1852
+            self.assertAlmostEqual(px * nm_per_px, nm, delta=0.0005 * nm_per_px)   # px rounded to 3 decimals
+        self.assertEqual([nm for nm, _, _ in scales], [50, 20, 1000, 0.2, 5000])
+
+    def test_tracks(self) -> None:
+        # a: a repeated position adds nothing; a move 200 s later leaves the older position out. b: gone once
+        # no longer listed.
+        self.assertEqual(self.found["tracks"], [["a", 1, [200]]])
+        # 150 positions half a second apart: the latest 120, within two minutes.
+        self.assertEqual(self.found["long"], [120, 15])
+
+    def test_labels(self) -> None:
+        # b's label overlaps a's; c's lies below both.
+        self.assertEqual(self.found["labels"], ["a", "c"])
+        self.assertEqual(self.found["labelsSelected"], ["b", "c"])
+
+    def test_aircraft_under_a_press(self) -> None:
+        self.assertEqual(self.found["under"], [["a", "b"], []])
+
+    def test_fit_view(self) -> None:
+        none, one, two, wide = self.found["fit"]
+        self.assertIsNone(none)
+        x, y = web_mercator(50, -30)
+        self.assertEqual(one, [round(x, 6), round(y, 6), 9])
+        (x1, y1), (x2, y2) = web_mercator(50, -30), web_mercator(49, -29)
+        self.assertEqual(two[2], math.floor(math.log2(min(640 / ((x2 - x1) * 256), 480 / ((y2 - y1) * 256)))))
+        self.assertEqual(two[2], 8)
+        # The whole Pacific: below the smallest zoom, held at it.
+        self.assertEqual(wide[2], 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

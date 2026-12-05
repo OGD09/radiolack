@@ -27,7 +27,10 @@ device once it gave one, until then this computer's. It keeps what its
 radios find, apart from the simulated band's, as observations
 (observations.py), which a client receives when it asks, and may clear,
 and each range scan under a name with the channels it found (keptscans.py),
-which every client receives, and may rename or delete. With an update
+which every client receives, and may rename or delete. It keeps the
+antenna's position (position.py), which every client receives for its maps
+and only this computer's interfaces change (server.py refuses the others).
+With an update
 check (updates.py), it checks for a newer Radiolack when it starts, unless
 turned off, and when a client asks, and tells every client what the check
 found.
@@ -54,8 +57,8 @@ folder, while no recording runs, which is saved.
 With a store (store.py), it starts from what was saved: the source used
 last and the settings saved for each receiver (each receiver, by its
 ``settings_key``, has its own), the scanner settings, the bookmarks, the
-preferences, whether to check for updates at start, what remote access
-keeps, the recordings folder chosen, the observations and the kept scans.
+preferences, the antenna's position, whether to check for updates at
+start, what remote access keeps, the recordings folder chosen, the observations and the kept scans.
 It saves them a moment after they change, as changes come in bursts, and
 when it stops; the observations, which change with every signal found, at
 most every 10 minutes, unless a client cleared some, and when it stops.
@@ -81,6 +84,7 @@ from .keptscans import KeptScans
 from .observations import Observations
 from .plugins import PLUGINS
 from .plugins.core import Plugin, load_plugins
+from .position import checked_position, saved_position, stored_position
 from .preferences import check_preferences, saved_preferences
 from .radio import FRAME_RATE, Radio
 from .radioproxy import RadioProcess
@@ -470,6 +474,7 @@ class Engine:
             "demod": lambda subscription: subscription.radio.demod_state(subscription.acknowledged),
             "bookmarks": lambda _: self.bookmarks_state(),
             "band_plan": lambda _: self.band_plan_state(),
+            "antenna_position": lambda _: self.antenna_position_state(),
             "scanner": lambda subscription: subscription.radio.scanner_state(),
             "peaks": lambda subscription: subscription.radio.peaks_state(),
             "preferences": lambda subscription: self.preferences_state(subscription.device),
@@ -542,6 +547,8 @@ class Engine:
         # the modes the range scan takes and WFM's de-emphasis.
         self._band_plan = _saved_band_plan(settings.get("band_plan"))
         self.plan = load_plan(self._band_plan)
+        # Where the antenna stands, for the maps, or None.
+        self._antenna_position = saved_position(settings.get("antenna_position"))
         # Recording: the default folder and the one chosen, if any; the
         # recordings whose thread may still write, and the clients'
         # requests that wait for the disk.
@@ -783,6 +790,28 @@ class Engine:
             subscription.changed("band_plan")
             subscription.changed("peaks")       # on the new plan's channels
         self._share(band_plan=plan)
+        self.settings_changed()
+
+    def antenna_position_state(self) -> dict[str, Any]:
+        """The antenna position message (docs/design/protocol.md): where
+        the antenna stands, or null latitude and longitude."""
+        return {"type": "antenna_position", **stored_position(self._antenna_position)}
+
+    def configure_antenna_position(self, changes: Mapping[str, object]) -> None:
+        """Set the antenna's position, ``latitude`` and ``longitude`` in
+        degrees, or forget it, both null, for every client. Raises
+        ValueError, changing nothing, for another field or value."""
+        for name in changes:
+            if name not in ("latitude", "longitude"):
+                raise ValueError(f"unknown antenna position field: {str(name)[:40]}")
+        if "latitude" not in changes or "longitude" not in changes:
+            raise ValueError("the antenna's position needs a latitude and a longitude")
+        position = checked_position(changes["latitude"], changes["longitude"])
+        if position == self._antenna_position:
+            return
+        self._antenna_position = position
+        for subscription in self._clients:
+            subscription.changed("antenna_position")
         self.settings_changed()
 
     def observations_state(self) -> dict[str, Any]:
@@ -1369,6 +1398,7 @@ class Engine:
                                    "plugins": other.plugin_settings()}
                                   for other in self.radios[1:]]
         settings["band_plan"] = self._band_plan
+        settings["antenna_position"] = stored_position(self._antenna_position)
         settings["device_names"] = dict(self.device_names)
         settings["interface"] = dict(self._preferences)
         settings["updates"] = {"check_at_start": self._check_at_start}

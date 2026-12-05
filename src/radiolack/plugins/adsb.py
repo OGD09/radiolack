@@ -36,7 +36,7 @@ or "true"), ``track_deg`` over the ground or ``heading_deg``,
 the latest frame's pulses in decibels below the receiver's full scale,
 and ``frames``, those heard since it was first. An aircraft leaves after
 60 s without a frame. The plugin sends no message: a busy sky brings
-hundreds of frames a second.
+hundreds of frames a second. Its views are the map and the table.
 """
 
 from __future__ import annotations
@@ -324,7 +324,7 @@ def _reservation(settings: Mapping[str, Value]) -> Reservation:
 
 PLUGIN = Plugin(
     id="adsb", name="ADS-B", family="open", input="receiver", rates=(LOWEST_RATE_HZ, HIGHEST_RATE_HZ),
-    make=AdsbDecoder, views=("table",), entity_s=AIRCRAFT_S, reserve=_reservation,
+    make=AdsbDecoder, views=("map", "table"), entity_s=AIRCRAFT_S, reserve=_reservation,
     settings=(Setting("correct", "Correct one bit", "bool", True),
               Setting("rate", "Sample rate when reserved", "choice", "2.4",
                       options=(("2.4", "2.4 MS/s"), ("3.2", "3.2 MS/s, or 2.4 MS/s where refused")))))

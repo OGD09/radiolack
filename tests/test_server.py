@@ -34,7 +34,7 @@ from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRun
                          plug_usb_device)
 
 # The states a stream of this computer's interface starts with, after hello, in this order.
-STATES = ("source", "demod", "bookmarks", "band_plan", "scanner", "peaks", "preferences", "recording", "radios",
+STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "scanner", "peaks", "preferences", "recording", "radios",
           "scans",
           "calibration", "plugins", "storage", "update", "remote")
 RECORDING_NAME = "2026-11-06_21-20-00Z_145.500000MHz_NFM.wav"
@@ -52,6 +52,7 @@ FILE_TYPES = {
     ".json": "application/json; charset=utf-8",
     ".svg": "image/svg+xml; charset=utf-8",
     ".png": "image/png",
+    ".bin": "application/octet-stream",
 }
 # The audio worklet audio.js loads.
 WORKLET_URL = re.compile(r"^const WORKLET_URL = '([a-z0-9-]+\.js)';$", re.MULTILINE)
@@ -166,6 +167,18 @@ class LocalServerTest(unittest.TestCase):
                 self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
                 self.assertEqual(json.loads(body)["format"], 2)
 
+    def test_serves_the_map_s_files(self):
+        view = get(self.server, "/mapview.js")[2].decode("utf-8")
+        for name, kind in (("map-lines.bin", ".bin"), ("map-places.json", ".json")):
+            with self.subTest(name=name):
+                self.assertIn(f"fetch('{name}')", view)
+                status, headers, body = get(self.server, f"/{name}")
+                self.assertEqual(status, 200)
+                self.assertEqual(headers["Content-Type"], FILE_TYPES[kind])
+                self.assertEqual(headers["Cache-Control"], "no-store")
+                self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual(get(self.server, "/map-lines.bin")[2][:8], b"RLMAPLN1")
+
     def test_serves_the_audio_worklet_the_interface_loads(self):
         name = WORKLET_URL.search(get(self.server, "/audio.js")[2].decode("utf-8")).group(1)
         status, headers, body = get(self.server, f"/{name}")
@@ -278,6 +291,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "bookmarks", "bookmarks": [], "categories": []})
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "band_plan", "plan": "europe"})
             self.assertEqual(await ws.receive_json(timeout=5),
+                             {"type": "antenna_position", "latitude": None, "longitude": None})
+            self.assertEqual(await ws.receive_json(timeout=5),
                              SCANNER_STATE)
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "peaks", "peaks": []})
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "preferences", "values": {}})
@@ -338,6 +353,19 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             error = await next_text(sender)
             self.assertEqual((error["type"], error["command"]), ("error", "demod"))
             await self.assert_no_text(other)
+
+    async def test_the_antenna_position_reaches_every_client(self):
+        async with self.connect(self.origin) as sender, self.connect(self.origin) as other:
+            for ws in (sender, other):
+                await self.start(ws)
+            await sender.send_json({"type": "antenna_position", "latitude": 48.858374, "longitude": 2.294481})
+            for ws in (sender, other):
+                self.assertEqual(await next_text(ws),
+                                 {"type": "antenna_position", "latitude": 48.85837, "longitude": 2.29448})
+            await sender.send_json({"type": "antenna_position", "latitude": None, "longitude": None})
+            for ws in (sender, other):
+                self.assertEqual(await next_text(ws),
+                                 {"type": "antenna_position", "latitude": None, "longitude": None})
 
     async def test_a_bookmark_change_reaches_every_client(self):
         async with self.connect(self.origin) as sender, self.connect(self.origin) as other:
@@ -421,7 +449,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                 "type": "error", "command": "preferences", "message": "the preferences must be a JSON object"})
             await self.assert_no_text(other)
         async with self.connect(self.origin) as later:
-            for kind in ("hello", "source", "demod", "bookmarks", "band_plan", "scanner", "peaks"):
+            for kind in ("hello", "source", "demod", "bookmarks", "band_plan", "antenna_position", "scanner", "peaks"):
                 self.assertEqual((await later.receive_json(timeout=5))["type"], kind)
             self.assertEqual(await later.receive_json(timeout=5), {"type": "preferences", "values": values})
 
@@ -545,6 +573,10 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             '{"type": "band_plan"}': ("band_plan", "unknown band plan: None"),
             '{"type": "band_plan", "plan": "mars"}': ("band_plan", "unknown band plan: mars"),
             '{"type": "band_plan", "plan": "europe", "region": 1}': ("band_plan", "unknown band plan field: region"),
+            '{"type": "antenna_position", "latitude": 1}': (
+                "antenna_position", "the antenna's position needs a latitude and a longitude"),
+            '{"type": "antenna_position", "latitude": 91, "longitude": 0}': (
+                "antenna_position", "the antenna's latitude must lie from -90 to 90 degrees"),
             '{"type": "calibration", "action": "start"}': (
                 "calibration", "this receiver has no frequency correction to calibrate"),
         }

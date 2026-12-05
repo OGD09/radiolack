@@ -89,7 +89,7 @@ class PluginTest(unittest.TestCase):
         Plugin(**good)
         for wrong, message in (({"id": "1x"}, "id"), ({"id": "a-b"}, "id"), ({"family": "secret"}, "family"),
                                ({"input": "recording"}, "input"), ({"rates": (2.0, 1.0)}, "rates"),
-                               ({"rates": (0.0, 1.0)}, "rates"), ({"views": ("map",)}, "view"),
+                               ({"rates": (0.0, 1.0)}, "rates"), ({"views": ("gallery",)}, "view"),
                                ({"input": "channel"}, "channel"), ({"messages": 0}, "limits"),
                                ({"settings": (Setting("a", "A", "bool", False),) * 2}, "share a key"),
                                ({"input": "audio", "reserve": lambda settings: Reservation(1e6, (1e6,))},

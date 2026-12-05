@@ -35,6 +35,7 @@ import { isReservationRefusal, outsideSpan, refusal, releaseFirst, reservedSetta
 import { REMOVE_CONFIRM_MS, addOptions, addRow, deviceOf, learnNames, radioKey, radioToRestore, radiosBadge,
   receiverCards, removePress, removeView, shownReceiver } from './radios.js';
 import { PluginsPane } from './pane.js';
+import { MapPart } from './mappart.js';
 import { advancedView, nearestIndex, renderAdvanced } from './advanced.js';
 import { CATEGORY_NAME_MAX, UNCATEGORIZED, bookmarkSections, checkedCategoryName, moveRequest, removeQuestion, sectionName,
   sectionScanChange } from './categories.js';
@@ -592,6 +593,10 @@ const stream = new EngineStream({
     pane.setRadios(state);
   },
   onPlugins: (state) => pane.setState(state),
+  onAntennaPosition: (position) => {
+    mapPart.set(position);
+    pane.setAntennaPosition(position);
+  },
   onPluginResults: (results) => pane.setResults(results),
   onReport: (report) => {
     $('#ab-report-msg').textContent = '';
@@ -688,6 +693,10 @@ const stream = new EngineStream({
       renderCalibration();
       return;
     }
+    if (command === 'antenna_position') {
+      mapPart.refused(message);
+      return;
+    }
     if (command === 'plugin') {
       if (!isReservationRefusal(message)) showStatusNote(`Refused: ${message}`);
       pane.refused(message);
@@ -721,6 +730,7 @@ const stream = new EngineStream({
     if (state === 'unpaired' && streamOpened) { location.reload(); return; }
     if (state === 'open') streamOpened = true;
     if (state === 'open') pane.reset();       // the hello's plugins, nothing kept from the engine before
+    if (state === 'open') mapPart.reset();    // a remote device shows the antenna's position, set on the computer
     if (state === 'open') firstSearchAsked = false;     // asked again if the engine has still not searched
     if (state !== 'open') rtlListed = null;     // the engine may be another once the stream opens again
     if (state !== 'open') {
@@ -775,6 +785,8 @@ const pane = new PluginsPane({
   openMenu: (name) => { if (name) showMenu(name); else closeMenu(); },
   onLayout: () => { layoutPending = true; },
 });
+// Decode's Map part: the antenna's position, for every map.
+const mapPart = new MapPart(stream);
 // A gesture that the reservation refuses: the status line says why, and the lock's chip pulses.
 function refuseReserved(text) {
   showStatusNote(text);

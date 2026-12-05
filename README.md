@@ -852,6 +852,11 @@ to back and paced, the frames it finds at each level over the noise, and
 any frame it returns that was not sent. It needs no receiver and takes
 about four minutes.
 
+`tools/build_map.py` builds the map's files, `map-lines.bin` and
+`map-places.json` in the interface's folder, from four of Natural Earth's
+1:10m layers, whose download its help gives; the same layers give the
+same files, byte for byte.
+
 Three more developer tools prepare SoapySDR receivers (the Any receiver
 milestone, [docs/design/later-milestones.md](docs/design/later-milestones.md),
 section 1). `tools/measure_rates.py` measures the processor time of the
@@ -1627,7 +1632,7 @@ written in Python and shipped with it, which it calls plugins
 plugin runs beside its receiver, without any interface, until stopped,
 and none runs at start unless `--decode` starts it, or an interface's
 Decode menu. Its results show in a pane beside the spectrum, on every
-interface, remote devices included; the map comes in a next step.
+interface, remote devices included, ADS-B's on a map too.
 
 **The Decode menu** (key 5) has a line per plugin: its state (Off;
 Running, and Reserved when it holds its receiver; Waiting, and why; or
@@ -1661,6 +1666,31 @@ on every interface, and the settings stay saved with the receiver. Its results s
 row per entity, such as an aircraft, sorted by a press on a column's
 heading, with how long ago each was heard, or as a journal of messages,
 the latest first.
+
+**The map**, in ADS-B's tab above its table, or beside it when the pane
+takes the whole window, draws the coastlines, borders, places and
+airports of Natural Earth's public-domain data, which ship with
+Radiolack: it works offline and fetches nothing. Each aircraft is an
+arrow along its track, with its call sign and its track over the latest
+two minutes. The mouse drags the map, the wheel zooms at the pointer and
+a double click zooms in; +, − and the antenna's button, at the right,
+zoom and centre the map on the antenna, and the arrow keys move the
+focused map, + and − zooming. A click on an aircraft, or on its call
+sign in the table, selects it, its altitude beside its call sign and its
+row lit; the call sign in the table also centres the map on it. The
+selection is this window's own. Touch screens' gestures come in a next
+step: on a phone, the map shows above the table.
+
+**The antenna's position**, at the foot of the Decode menu, under Map,
+centres the maps and draws range rings around the antenna, every 50 NM
+up to 250 NM. Type its latitude and longitude in decimal degrees, north
+and east positive (a comma counts as a decimal point, and a trailing N,
+S, E or W gives the sign), or paste "latitude, longitude" into either
+field to fill both; Escape brings back the position in use, and Forget
+removes it. Radiolack keeps it, to about a metre, in its settings on this
+computer, and sends it only to its own interfaces, never in a problem
+report: it is set from this computer alone, and a remote device shows it
+read-only.
 
 **The chips** under the frequency, after the receiver's, name each plugin
 that runs on the receiver shown, a green dot before its name; a press
@@ -1855,8 +1885,9 @@ Radiolack keeps its settings and bookmarks in `~/.config/radiolack`
   settings of this computer's interfaces: the display, waterfall and
   overlay settings, the volume, the tuning step, the band plan's choice of
   mode and whether the spectrum marks the signals found. Last, it records whether Radiolack checks for updates at start
-  ([Updates](#updates)) and the recordings folder chosen in Settings
-  ([Recording](#recording)).
+  ([Updates](#updates)), the recordings folder chosen in Settings
+  ([Recording](#recording)) and the antenna's position
+  ([Decoding](#decoding)).
 - `bookmarks.json` holds the bookmarks and, once one is made, their
   categories, listed beside the bookmarks: an older Radiolack reads the
   same bookmarks, and loses only the categories when it saves them.
@@ -2786,6 +2817,7 @@ tools/          measure_pll.py: measures how well Radiolack labels an
                 samples; measure_radios.py: several radios in one
                 Radiolack; measure_plugins.py: the plugins' decoders;
                 watch_plugin.py: a plugin's results in a terminal;
+                build_map.py: the map's files from Natural Earth;
                 run from a checkout
 docs/design/    design documents
 docs/identity/  the logo for this README and the social preview

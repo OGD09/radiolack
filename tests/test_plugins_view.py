@@ -34,6 +34,10 @@ console.log(JSON.stringify({
       setting({ type: 'choice', default: 'b', options: [{ value: 'a', name: 'A' }] }), setting({ type: 'text' })] }]),
   states: [state({}), state({ frequency_hz: undefined }), state({ state: 'gone' }), state({ lost_s: '1' }),
     state({ settings: { correct: [] } }), { type: 'plugins', plugins: [], holder: 3 }].map(s.decodePluginsState),
+  antenna: [{ latitude: 48.85837, longitude: 2.29448 }, { latitude: null, longitude: null },
+    { latitude: 91, longitude: 0 }, { latitude: 0, longitude: -181 }, { latitude: null, longitude: 2 },
+    { latitude: '1', longitude: 2 }, {}].map((fields) => s.decodeAntennaPosition({ type: 'antenna_position',
+    ...fields }) ?? 'malformed'),
   results: [results({}), results({ reset: 1 }), results({ entities: [{ key: 'abc', fields: {} }] }),
     results({ messages: [{ sequence: 1, time_s: 2, fields: [] }] })].map(s.decodePluginResults),
 }));
@@ -101,6 +105,15 @@ console.log(JSON.stringify({
     state({ id: 'aprs', state: 'off' })] }), v.chips(plugins, { holder: null, plugins: [state({ state: 'waiting' }),
     state({ id: 'aprs', state: 'stopped' })] })],
   holds: [v.holdsText('ADS-B', 1, 1090000000, 2400000), v.holdsText('ADS-B', null, null, null)],
+  aircraft: v.mapAircraft([
+    entity('a', { latitude: 50.2, longitude: -30.4, track_deg: 119.4, heading_deg: 7, callsign: 'TEST101',
+      address: '3C6DD5', altitude_ft: 34000 }),
+    entity('b', { latitude: -33.86, longitude: 151.2, heading_deg: 270, name: 'Ship', address: 'B' }),
+    entity('c', { latitude: 1, longitude: 2, address: 'C', track_deg: 'x' }),
+    entity('d', { latitude: 1, longitude: 2, callsign: '' }),
+    entity('e', { latitude: 91, longitude: 2 }), entity('f', { latitude: 1, longitude: -181 }),
+    entity('g', { latitude: '1', longitude: 2 }), entity('h', { latitude: NaN, longitude: 2 }),
+    entity('i', { altitude_ft: 100 })]),
 }));
 """
 
@@ -118,7 +131,7 @@ class PluginsViewTest(unittest.TestCase):
     def test_decodes_the_hello_s_plugins_with_their_settings(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")["hello"]
         self.assertEqual(out[0], {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver",
-                                  "reserves": True, "views": ["table"], "settings": [
+                                  "reserves": True, "views": ["map", "table"], "settings": [
                                       {"key": "correct", "name": "Correct one bit", "type": "bool",
                                        "default": True, "options": [], "range": None, "integer": False},
                                       {"key": "rate", "name": "Sample rate when reserved", "type": "choice",
@@ -144,6 +157,12 @@ class PluginsViewTest(unittest.TestCase):
             {"key": "abc", "firstS": 1, "lastS": 2, "news": 3, "fields": {"callsign": "TEST1"}}],
             "messages": [{"sequence": 1, "timeS": 2, "fields": {"text": "hi"}}]})
         self.assertEqual(out["results"][1:], [None, None, None])
+
+    def test_decodes_the_antenna_position(self):
+        # A position, then none set, then the malformed messages, which are dropped.
+        self.assertEqual(self.run_script(DECODE_SCRIPT, "stream.js")["antenna"], [
+            {"latitude": 48.85837, "longitude": 2.29448}, "malformed", "malformed", "malformed", "malformed",
+            "malformed", "malformed"])
 
     def test_decode_s_lines(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
@@ -207,6 +226,17 @@ class PluginsViewTest(unittest.TestCase):
             "tunes within the span.",
             "ADS-B holds this receiver: its centre frequency, its sample rate, the device and the scans wait for "
             "its release. The gain, the antenna and the correction stay yours, and the VFO tunes within the span."])
+
+    def test_the_map_s_aircraft(self):
+        # Those with a position alone; the track first, then the heading; the call sign, the name, the
+        # address, then the key as the label; the altitude as the table writes it.
+        self.assertEqual(self.run_script(VIEW_SCRIPT, "plugins.js")["aircraft"], [
+            {"key": "a", "latitude": 50.2, "longitude": -30.4, "directionDeg": 119.4, "label": "TEST101",
+             "detail": "34,000 ft"},
+            {"key": "b", "latitude": -33.86, "longitude": 151.2, "directionDeg": 270, "label": "Ship",
+             "detail": ""},
+            {"key": "c", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "C", "detail": ""},
+            {"key": "d", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "d", "detail": ""}])
 
 
 if __name__ == "__main__":

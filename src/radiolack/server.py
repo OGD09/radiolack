@@ -76,8 +76,8 @@ _CLIENT_MESSAGE_LIMIT = 64 * 1024
 _MAX_CHANGE_ID = 2 ** 53 - 1         # the largest whole number JavaScript counts exactly
 _COMMANDS = ("source", "demod", "audio", "fine", "bookmark", "band_plan", "scanner", "observations", "scans",
              "preferences", "recording", "recordings", "update", "remote", "report", "carrier", "calibration",
-             "devices", "rtl_devices", "radio", "plugin")
-_LOCAL_COMMANDS = ("update", "remote", "report")     # refused to remote devices
+             "devices", "rtl_devices", "radio", "plugin", "antenna_position")
+_LOCAL_COMMANDS = ("update", "remote", "report", "antenna_position")     # refused to remote devices
 # The fields of other commands refused to remote devices.
 _LOCAL_FIELDS = {"source": LOCAL_SETTINGS, "recording": LOCAL_RECORDING_SETTINGS, "devices": LOCAL_DEVICE_FIELDS}
 RECORDING_KINDS = ("audio", "iq")  # what the engine records, as the hello tells
@@ -117,15 +117,16 @@ CONTENT_SECURITY_POLICY = "; ".join((
 
 # Interface files served next to the page: flat lower-case names only, so a
 # request can never reach a file outside WEB_DIR. Each type, with the
-# charset of the text ones.
+# charset of the text ones; .bin, the map's coastlines and borders.
 _FILE_TYPES = {
     ".css": ("text/css", "utf-8"),
     ".js": ("text/javascript", "utf-8"),
     ".json": ("application/json", "utf-8"),
     ".svg": ("image/svg+xml", "utf-8"),
     ".png": ("image/png", None),
+    ".bin": ("application/octet-stream", None),
 }
-_FILE_NAME = r"[a-z0-9][a-z0-9_-]*\.(?:css|js|json|svg|png)"
+_FILE_NAME = r"[a-z0-9][a-z0-9_-]*\.(?:css|js|json|svg|png|bin)"
 _FILE_ROUTE = rf"/{{name:{_FILE_NAME}}}"
 # A recording to download: the engine checks the name.
 _RECORDING_ROUTE = r"/recordings/{name:[A-Za-z0-9._-]+}"
@@ -332,6 +333,8 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
             engine.edit_bookmarks(changes)
         elif kind == "band_plan":
             engine.configure_band_plan(changes)
+        elif kind == "antenna_position":
+            engine.configure_antenna_position(changes)
         elif kind == "scanner":
             radio.configure_scanner(changes)
         elif kind == "observations":

@@ -30,6 +30,13 @@ Comment: Holds rtl-sdr's table of the USB IDs of RTL2832U devices
  GNU General Public License, version 2 or later; the copy is under version
  3 or later, as the "or later" allows.
 
+Files: src/radiolack/web/map-lines.bin src/radiolack/web/map-places.json
+Copyright: none
+License: public-domain
+ Built by tools/build_map.py from Natural Earth's 1:10m coastlines, land
+ borders, populated places and airports, which Natural Earth places in the
+ public domain (https://www.naturalearthdata.com/about/terms-of-use/).
+
 License: GPL-3+
  This program is free software: you can redistribute it and/or modify
  it under the terms of the GNU General Public License as published by

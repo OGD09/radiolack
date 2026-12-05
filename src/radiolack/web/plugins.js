@@ -331,3 +331,29 @@ export function holdsText(name, radio, centreHz, rateHz) {
   return `${name} holds ${receiver}${at}${rate}: its centre frequency, its sample rate, the device and the scans `
     + 'wait for its release. The gain, the antenna and the correction stay yours, and the VFO tunes within the span.';
 }
+
+/**
+ * The entities that the map draws, those with a position: each with its
+ * direction, its track over the ground or else its heading, its call sign,
+ * or its name or address, as its label, and its altitude for the selected
+ * one's label.
+ * @param {PluginEntity[]} entities
+ * @returns {import('./mapview.js').MapAircraft[]}
+ */
+export function mapAircraft(entities) {
+  const number = (/** @type {unknown} */ value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+  const out = [];
+  for (const entity of entities) {
+    const { fields } = entity;
+    const latitude = number(fields.latitude);
+    const longitude = number(fields.longitude);
+    if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) continue;
+    const direction = number(fields.track_deg) ?? number(fields.heading_deg);
+    const name = [fields.callsign, fields.name, fields.address].find((value) => typeof value === 'string' && value);
+    const altitude = number(fields.altitude_ft);
+    out.push({ key: entity.key, latitude, longitude, directionDeg: direction,
+      label: typeof name === 'string' ? name : entity.key,
+      detail: altitude === null ? '' : cellText('altitude_ft', altitude) });
+  }
+  return out;
+}

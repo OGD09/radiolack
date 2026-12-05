@@ -688,15 +688,19 @@ stays Python. So read, the spike passes its three rules.
 - A position comes from an even and an odd frame within 10 s, then from
   each frame near the aircraft's latest position, within a minute; one
   farther than 1,000 kt and 2 NM allow is left out, and a pair starts
-  again. A single frame near the antenna waits for the antenna's
-  position, which Decode's Map part sets (8).
+  again. A single frame near the antenna waits: Decode's Map part sets
+  the antenna's position since 8a, but a pair comes within a second or
+  two from an aircraft heard well, and a single frame decoded near the
+  antenna is wrong for an aircraft beyond 180 NM, a reach that a good
+  antenna on a hill exceeds, which the pair's global decoding never is
+  ([Where the map stands](#where-the-map-stands-2026-12-05)).
 - Each aircraft is an entity keyed by its address: `address`,
   `callsign`, `altitude_ft`, `speed_kt` with `speed_type`,
   `track_deg` or `heading_deg`, `vertical_rate_ft_min`, `latitude`,
   `longitude`, `level_dbfs`, the pulses' amplitude below full scale, and
   `frames`; aviation's units, which the interface may convert. No
   message: a busy sky brings hundreds of frames a second, which a
-  journal would not show. The view is the table; the map comes with 8.
+  journal would not show. Its views are the map and the table (8a).
 - Its settings: Correct one bit, on, and the sample rate when reserved,
   2.4 MS/s, or 3.2 MS/s then 2.4 MS/s where the receiver refuses it: the
   engine cannot know beforehand whether a receiver keeps 3.2 MS/s
@@ -826,8 +830,59 @@ Pull request 7b, the iPhone's half of 7 ([The pane](#the-pane)):
   key, would lie under it, unseen: the pane gives way, folded on one
   view and sharing the window again on a computer, which fixes 7a's +
   in the whole window.
-- Map | Aircraft waits for the map (8): until then a tab shows its
-  results as on the computer, ADS-B's table scrolling sideways.
+- Map | Aircraft waits for the map's touch screens (8b): until then a
+  tab shows its results as on the computer, the map above ADS-B's
+  table, which scrolls sideways.
+
+### Where the map stands (2026-12-05)
+
+Pull request 8a, the map on the computer and in remote browsers ([The
+map](#the-map)), split from its touch screens (8b) on the owner's choice:
+
+- **The data**: Natural Earth's 1:10m coastlines, land borders,
+  populated places and airports, public domain, taken from the
+  repository `nvkelso/natural-earth-vector` at a commit that
+  `tools/build_map.py` names, which reduces them into `web/map-lines.bin`
+  (1.65 MB: the lines within 0.002 degrees, and within 0.05 degrees for
+  views wider than 30 degrees of longitude, in steps of 0.0001 degrees
+  as varints) and `web/map-places.json` (270 kB: 7,342 places and 893
+  airports, names in ASCII). The owner chose 1:10m over 1:50m, whose
+  coasts are coarser near the antenna for the third of the size. The
+  interface reads them once, at the first map shown; the package grows
+  by about 2 MB.
+- **The antenna's position**, typed in Decode's Map part on this
+  computer's interfaces, in decimal degrees, a pasted "latitude,
+  longitude" filling both fields: the protocol's `antenna_position`
+  command, refused from a remote device, and state, sent to every
+  interface, remote ones included, whose Decode shows it read-only and
+  says where it is set. Rounded to five decimals, about a metre, kept in
+  `settings.json` alone: never in a problem report, the repository or
+  any request to the network. The online tiles' box waits for their own
+  pull request.
+- **The drawing**: Web Mercator on a canvas, north up, drawn again only
+  when something changed, as WebKitGTK paints on the processor; the
+  coasts and borders, the places by rank as the view narrows, the major
+  airports from zoom 6 and the others from 8, their labels never over
+  one another; the antenna with range rings at 50, 100, 150, 200 and
+  250 NM; each aircraft an arrow along its track, or its heading
+  without one, a circle without either, with its call sign and, once
+  selected, its altitude, the labels that would cover another's left
+  out, the selected one's first; its track over the latest two minutes;
+  the scale in nautical miles; Natural Earth's credit.
+- **The view**: centred on the antenna at its first position; without
+  one, fitted to the aircraft until the user moves it. The mouse drags,
+  the wheel zooms at the pointer, a double click zooms in; +, − and back
+  to the antenna, 44 px each, at the right halfway up; the arrow keys
+  move the focused map by a quarter of its size, + and − zoom.
+- **The selection**, in this interface alone: a click within 12 px of
+  an aircraft selects it, a click elsewhere clears it, and the row's
+  call sign, a button, selects it from the table and centres the map on
+  it, which answers WCAG 2.2's criterion 2.5.7 without a drag.
+- **Left for later**: the single frame near the antenna ([Where ADS-B
+  stands](#where-ads-b-stands-2026-12-04)); the online tiles (After
+  ADS-B, 5); the touch screens (8b: Map | Aircraft, the pinch, the
+  double tap, the finger's width, the details at the foot and the list
+  of six).
 
 ## Pull requests
 
@@ -867,6 +922,10 @@ Pull request 7b, the iPhone's half of 7 ([The pane](#the-pane)):
    the same day
    ([Where the iPhone's pane stands](#where-the-iphones-pane-stands-2026-12-04)).
 8. The offline map, with the antenna's position and its controls on
+   touch screens; split in two on the owner's choice (2026-12-05): 8a,
+   the data, the antenna's position and the map on the computer and in
+   remote browsers, done the same day
+   ([Where the map stands](#where-the-map-stands-2026-12-05)); 8b, its
    touch screens.
 9. A plugin in its own window, on the computer.
 
@@ -905,7 +964,3 @@ gets its own "done when", written when its turn comes.
   and size.
 - A plugin's own window on Windows and macOS, whose window shells are
   chosen before v4.
-- Moving the map without a drag, as WCAG 2.2's criterion 2.5.7 asks: a
-  press on an aircraft in the table could centre the map on it, or
-  arrows at the map's edges move it. Decided with the map's pull
-  request, or at v4's accessibility review.
