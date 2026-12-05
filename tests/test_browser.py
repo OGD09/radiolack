@@ -84,6 +84,9 @@ MID_SCALE = re.compile(r"^-5[6-8]$")    # the threshold that a press halfway alo
 PREFERENCES_SAVE_MS = 1000  # how often an interface gives the engine its changed preferences (main.js)
 HISTORY_CONFIRM_MS = 5000   # how long a first press of a Clear in the History waits for the second (main.js)
 RECORDINGS_CONFIRM_MS = 5000  # how long a first press of a recording's Delete waits for the second (main.js)
+# The fake sky sends each aircraft's call sign every 5 s of its own time, which runs slower than the wall
+# clock on a busy runner: 21 frames, about 4 s of the sky's time, in 10 s on one of webkit's.
+CALLSIGN_WAIT_MS = 30_000
 AUDIO_FRAME = 2         # the first byte of an audio frame (docs/design/protocol.md)
 FINE_FRAME = 3          # and of a fine frame, whose centre, in Hz, is the float64 at its byte 8
 # Display's line on the spectrum shown, on the simulated band (2.4 MS/s in
@@ -3356,7 +3359,8 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#pane-head")).to_contain_text("Running, reserved")
                     expect(page.locator("#plugin-chips .plugin-chip.lock")).to_have_text("ADS-B")
                     for flight in FLIGHTS:
-                        expect(page.locator("#pane-body tbody")).to_contain_text(flight.callsign)
+                        expect(page.locator("#pane-body tbody")).to_contain_text(flight.callsign,
+                                                                                timeout=CALLSIGN_WAIT_MS)
                     expect(page.locator('#pane-tabs [role="tab"] .count')).to_have_text(str(len(FLIGHTS)))
                 # The lock's card says what the reservation holds.
                 first.locator("#plugin-chips .lock").click()
@@ -3435,6 +3439,7 @@ class BrowserTest(unittest.TestCase):
                 # A row's press selects its aircraft, in this interface alone.
                 flight = FLIGHTS[0]
                 pick = first.get_by_role("button", name=f"{flight.callsign}: select and centre the map on it")
+                expect(pick).to_be_visible(timeout=CALLSIGN_WAIT_MS)
                 pick.click()
                 expect(pick).to_have_attribute("aria-pressed", "true")
                 expect(second.get_by_role("button", name=f"{flight.callsign}: select and centre the map on it")
@@ -3474,7 +3479,8 @@ class BrowserTest(unittest.TestCase):
                     for got, wanted in zip((box["x"], box["y"], box["width"], box["height"]), (0, 0, width, height)):
                         self.assertAlmostEqual(got, wanted, delta=0.5)
                     for flight in FLIGHTS:
-                        expect(page.locator("#pane-body tbody")).to_contain_text(flight.callsign)
+                        expect(page.locator("#pane-body tbody")).to_contain_text(flight.callsign,
+                                                                                timeout=CALLSIGN_WAIT_MS)
                     for name in ("The whole window for the decoders", "Fold the decoders under the speaker"):
                         expect(page.get_by_role("button", name=name)).to_have_count(0)
                     # The settings rise from the bottom edge, the focus on their close button.
