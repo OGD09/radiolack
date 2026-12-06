@@ -127,6 +127,7 @@ radio program, only on receiver drivers.
 | 2026-12-04 | The plugins' pane and Decode ([`plugins.md`](plugins.md), Pull requests, 7, and Where the pane stands), on the owner's word, split in two on the owner's choice: 7a, the computer's and remote browsers', then 7b, the iPhone's. The pane shows the plugins of the receiver shown only, on the owner's choice, as the protocol's plugin messages are the radio shown's; Decode says on which receiver another runs, and Show and Start… show that receiver first. Decode takes key 5, the menus after it 6 to 9. The plugins state gains each plugin's `frequency_hz` for Start…'s words. "Start by itself" waits for its own pull request. Fixed with it: a plugin that may reserve its receiver waits, released or passive, while its frequency lies outside the span. |
 | 2026-12-05 | The offline map ([`plugins.md`](plugins.md), Pull requests, 8, and Where the map stands), on the owner's word, split in two on the owner's choice: 8a, the data, the antenna's position and the map on the computer and in remote browsers, then 8b, its touch screens. Natural Earth's 1:10m layers, public domain, which the owner allowed to download, reduced by `tools/build_map.py` into about 1.9 MB that ship in `web/`, chosen over 1:50m's coarser coasts near the antenna. The antenna's position is typed in Decode on this computer's interfaces alone, rounded to about a metre, kept in its settings, sent to every interface and never in a problem report. WCAG 2.2's criterion 2.5.7, moving the map without a drag, is met by the table: a press on an aircraft's call sign selects it and centres the map on it, beside +, −, the antenna's button and the arrow keys. ADS-B's position from a single frame near the antenna stays for later: a pair comes within a second or two, and a single frame is wrong beyond 180 NM. |
 | 2026-12-05 | The map's touch screens ([`plugins.md`](plugins.md), Pull requests, 8b, and Where the map's touch screens stand), on the owner's word, as designed: Map \| Aircraft on one view, the pinch, the double tap, a tap within a finger's width, the list of six when several aircraft lie under it, and the details at the map's foot on one view. A double tap counts from the first lift to the second press, as phones measure it. |
+| 2026-12-06 | APRS, the second plugin, designed with the owner one question at a time ([`plugins.md`](plugins.md), APRS, the second plugin). It listens on a channel of its own within the span, by default, demodulating its FM itself, or on the VFO's audio, as its setting Listen chooses: the owner chose both over the VFO's audio alone, knowing the cost. The channel's frequency is a setting that the band plan in use fills, its lowest APRS entry, until the user or the suggestion gives one; the suggestion shows as soon as the span covers an APRS entry and starts the plugin on that entry's channel, and nothing ever tunes the VFO for it. It reads every APRS format that carries data: positions, uncompressed, compressed and Mic-E, objects and items, messages, status, weather and telemetry. Its stations are drawn on the map with shapes of Radiolack's own, by family of symbols, in metric units. Journals are saved on demand, the rule for every plugin: a button in the tab's head writes the journal into the recordings folder, each plugin in its domain's standard format, one line per frame led by its UTC time, TNC2 for APRS and raw frames for ADS-B; never at start. A spike measures its cost, the packets it finds against the noise, those it should not find and what the squelch loses, its rules settled with the design. Set aside: the VFO's audio alone; the plan's entry chosen anew without a setting; the plugin knowing 144.800 MHz; another's icons; journals in memory alone, or written whenever a plugin runs; one JSON format for every plugin. |
 
 ## Scope
 
@@ -639,13 +640,18 @@ receivers hear into data.
    done on 2026-12-04, its results printed by `tools/watch_plugin.py`
    until its views and the offline map. The pane, its table and Decode
    on the computer (7a): done on 2026-12-04; the iPhone's (7b) next.
-4. Then one plugin per step: APRS, ISM sensors, AIS, POCSAG, the map's
-   online tiles, and scheduling with Meteor-M.
+4. Then one plugin per step: APRS, designed on 2026-12-06 (see
+   Decisions), ISM sensors, AIS, POCSAG, the map's online tiles, and
+   scheduling with Meteor-M.
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
 receivers, Radiolack shows the aircraft within reach in a table and on
 the offline map, on the desktop and on the owner's iPhone; or the
-spike's report closes the step and says why.
+spike's report closes the step and says why. For APRS's: the owner,
+with the 2 m dipole on the RSPdx-R2, starts APRS from the suggestion at
+144.800 MHz and sees the stations within reach in the table, the
+journal and on the map, on the desktop and the iPhone, and saves a
+journal that an APRS program reads.
 
 ### Later milestones
 

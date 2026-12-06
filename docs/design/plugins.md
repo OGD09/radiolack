@@ -2,9 +2,10 @@
 
 Designed with the owner on 2026-12-03, one question at a time, after
 0.29.6, and its interface the same day, on mock-ups
-([Interface](#interface)). [`scoping.md`](scoping.md) holds its summary
-among the milestones, and its decisions of 2026-12-03. Only the spike's
-decoding core is built ([Spike, first pull request](#spike-first-pull-request)).
+([Interface](#interface)); APRS, its second plugin, on 2026-12-06
+([APRS, the second plugin](#aprs-the-second-plugin)).
+[`scoping.md`](scoping.md) holds its summary among the milestones, and
+its decisions. ADS-B is built, as the "Where … stands" sections say.
 
 Goal: decoders that Radiolack ships, each tied to the parts of the band
 plan where its signals live, which turn what the receivers hear into
@@ -100,11 +101,13 @@ Taken with the owner on 2026-12-03, in this order.
 ### Inputs
 
 - **The VFO's audio**, after the demodulator, at the audio rate, 12 kHz
-  or 32 kHz in WFM: signals modulated in audio, such as APRS's AFSK.
+  or 32 kHz in WFM: signals modulated in audio, such as APRS's AFSK,
+  which may take a channel of its own instead, as its setting chooses.
 - **A channel of the span**: a `dsp.FftFilter` shifts and resamples a
   part of the receiver's samples, as the VFO's front filter does,
   without moving the receiver or the VFO. The ISM sensors at 433.92 MHz
-  then decode while the owner listens within the 70 cm band. The plugin
+  then decode while the owner listens within the 70 cm band, and APRS
+  at 144.800 MHz within the 2 m band. The plugin
   names the channel's frequency, width and rate; a channel outside the
   span waits.
 - **The whole receiver**: its samples as the radio reads them, at its
@@ -168,7 +171,8 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
   setting asks (the satellite's images), into the recordings folder:
   journals and images, named after their start and their plugin, so that
   the folder's list, downloads and deletions take them, with the same
-  checks of free space as the recordings.
+  checks of free space as the recordings. The journals' rule came with
+  APRS ([Saved journals](#saved-journals)).
 - **The antenna's position**, for the map and for ADS-B's positions
   decoded from a single frame, is typed by hand on this computer's
   interfaces and kept in its settings: never in a problem report, on the
@@ -384,8 +388,9 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
   itself" box at the line's end, which works whether the plugin runs or
   not.
 - Start… asks on which receiver, and says first what happens to each:
-  reserved and set to 1090 MHz, its VFO tuned to 144.800 MHz, a channel
-  outside its span that waits. A receiver that another plugin holds is
+  reserved and set to 1090 MHz, a channel within its span decoded, a
+  channel outside its span that waits; nothing tunes the VFO
+  (2026-12-06). A receiver that another plugin holds is
   greyed.
 - The plugins of private correspondence stand apart, under the line on
   the law, without the box: they start from Decode alone.
@@ -446,10 +451,11 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
 - The button sits at the end of the line under the frequency, after the
   receiver's chip, outlined in blue with Decode's icon; nothing moves or
   blinks. On an iPhone it takes a line of its own.
-- It shows on the VFO's frequency for a plugin of the VFO's audio
-  (APRS), and as soon as the span covers the entry for a plugin of a
-  channel of the span (ISM) or of the whole receiver (ADS-B); never for
-  private correspondence. Several plugins within reach get a button
+- It shows on the VFO's frequency for a plugin of the VFO's audio, and
+  as soon as the span covers the entry for a plugin of a channel of the
+  span (ISM, and APRS, which listens on its channel by default since
+  2026-12-06) or of the whole receiver (ADS-B); never for private
+  correspondence. Several plugins within reach get a button
   each, the VFO's first.
 - **A press starts APRS or ISM at once**: they take neither the receiver
   nor the VFO, and Stop is one press away. **ADS-B opens a card** under
@@ -560,9 +566,11 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
 One plugin per step, each bringing a block or a level of its own, each
 with its own pull requests, and a spike first where a cost is unknown:
 
-1. **APRS**: the VFO's audio as input; AFSK at 1200 bauds, AX.25 and
-   APRS's positions and messages; the band plan's `decoder` field and
-   the suggestion's button; the journal; the stations on the map.
+1. **APRS**: the VFO's audio or a channel of its own as input; AFSK at
+   1200 bauds, AX.25 and APRS's formats; the band plan's `decoder` field
+   and the suggestion's button; the journal and its saving; the
+   stations on the map. Designed on 2026-12-06
+   ([APRS, the second plugin](#aprs-the-second-plugin)).
 2. **ISM sensors** at 433.92 and 868 MHz, and 315 and 915 MHz in the
    Americas' plan: a channel of the span as input; on-off keying and FSK;
    a first set of sensors, written or ported from rtl_433 file by file;
@@ -927,6 +935,307 @@ Pull request 8b, [The map on a touch screen](#the-map-on-a-touch-screen):
 - **The range rings' labels** show only 14 px clear of the ring's
   inside them, which 8a piled onto one another as the view widened.
 
+## APRS, the second plugin
+
+Designed with the owner on 2026-12-06, one question at a time, after
+0.32.1. It brings what ADS-B did not need: the VFO's audio as input, a
+channel of the span chosen by a setting, the band plan's `decoder` field
+and the suggestion's button, the journal as a view, and the journals
+saved on demand, which every plugin then follows.
+
+### Decisions (2026-12-06)
+
+Taken with the owner, in this order:
+
+- **Two ways to listen, a setting of the plugin, Listen**: "Its channel",
+  the default, where APRS takes a channel of the span and demodulates its
+  FM itself, decoding while the owner listens to anything else within
+  the span; or "The VFO", where it decodes the VFO's audio, what the
+  owner hears. The step list said the VFO's audio alone; the owner chose
+  both, knowing the cost: an FM demodulator of the plugin's own, a
+  channel's filter on the receiver's samples, and the channel's
+  frequency, a problem that ISM must solve too.
+- **The channel's frequency is a setting**, Frequency, which the band
+  plan in use fills until the user types one: its lowest entry whose
+  `decoder` names APRS, 144.800 MHz in Europe's and Asia-Pacific's plans,
+  144.390 MHz in the Americas'. Once typed, or set by the suggestion, it
+  stays as given, saved with the radio. Set aside: the plan's APRS entry
+  nearest the span's centre, chosen anew without a setting, which follows
+  a receiver moved to 70 cm but may choose the ISS's 145.825 MHz, within
+  the same 2.4 MHz, over 144.800; and 144.800 MHz written in the plugin,
+  against the decision that the plugins know no frequency.
+- **The suggestion starts its channel**: the button shows as soon as the
+  span covers an entry with APRS as its decoder, and a press starts APRS,
+  listening on its channel at that entry's frequency, without touching
+  the VFO or the receiver. "The VFO" is chosen in the plugin's settings.
+  Nothing ever tunes the VFO for APRS: Start… no longer says "its VFO
+  tuned to 144.800 MHz" ([Decode and the plugin's tab](#decode-and-the-plugins-tab)).
+- **Every format that carries data, telemetry included**: positions,
+  uncompressed, compressed and Mic-E; objects and items; messages, their
+  acknowledgements and bulletins; status; weather; telemetry. Raw NMEA,
+  queries and user-defined formats stay text, and a third-party packet
+  (`}`) too.
+- **The stations drawn with shapes of Radiolack's own**, about ten
+  families, as ADS-B's aircraft are, the symbol's name written out in
+  the table and the details. Set aside: a point for every station, less
+  legible on a busy map; and a set of icons by others, under Creative
+  Commons licences that would each need checking against
+  GPL-3.0-or-later, and some 200 images to ship.
+- **The journal saved on demand, the rule for every plugin**: a button in
+  the tab's head starts and stops writing the journal into the
+  recordings folder ([Saved journals](#saved-journals)). Set aside: memory
+  alone at this step; and writing whenever the plugin runs, which would
+  write unasked, against the rule of the recordings (scoping.md,
+  2026-11-14).
+- **Each plugin's own standard format** behind that shared button: APRS
+  as TNC2 lines, ADS-B as its raw frames, each line led by its UTC time,
+  so that other programs read the files. Set aside: one JSON Lines format
+  for every plugin, uniform but unread by APRS's and ADS-B's programs;
+  and both files side by side.
+
+### Its input
+
+- **Its channel** (`input` "channel"): 12.5 kHz wide at the setting's
+  frequency, at 24 kS/s, filtered from the receiver's samples by the
+  core (`ChannelInput`), waiting while it lies outside the span. The
+  plugin demodulates its FM: the phase's difference between samples,
+  without squelch or de-emphasis, then halves its rate to 12 kHz. The
+  spike says whether the ISS's Doppler, up to 3.5 kHz on 145.825 MHz,
+  needs a wider channel.
+- **The VFO** (`input` "audio"): the VFO's audio at 12 kHz, as the
+  listener gets it, after the 750 µs de-emphasis and the squelch's gate;
+  waiting, "it decodes NFM: the VFO is in USB", in any other mode,
+  WFM's 32 kHz included. Whether the squelch's gate loses packets is the
+  spike's fourth question.
+- **The core changes for it**: a plugin's input may be a function of its
+  settings, among those it declares, which the plugins state gives each
+  plugin as `input`; an audio block carries the VFO's mode, and a plugin
+  names the modes it decodes; a setting's default may come from the band
+  plan, the lowest entry whose `decoder` names the plugin, the setting
+  then saved only once given.
+
+### Decoding
+
+- **AFSK at 1200 bauds** (Bell 202: mark 1200 Hz, space 2200 Hz), in a
+  block that later plugins share (`plugins/afsk.py`): each tone's energy
+  over a bit, from its own correlator, their difference low-passed, each
+  tone's level followed apart so that the difference holds whatever the
+  twist between them, up to 9 dB either way: a transmitter with or
+  without pre-emphasis, heard through the VFO's de-emphasis or the
+  channel's flat discriminator. The bit clock is recovered from the
+  transitions by a digital phase-locked loop. The spike settles the
+  filters, and whether several slicers, each for a twist, find more.
+- **HDLC and AX.25** (`plugins/ax25.py`, shared with AIS later): NRZI,
+  the flags, the stuffed bits removed, the frame's FCS (CRC-16, as
+  HDLC's), then the address field's checks before any frame is
+  kept: two to ten addresses of six characters, capitals, digits and
+  spaces shifted left, their extension bit on the last alone, then a UI
+  frame (control 0x03) whose protocol is 0xF0. A frame that fails any
+  check is dropped silently, as noise brings candidates between flags
+  every few seconds.
+- **No bit corrected**: one bit's correction multiplies by the frame's
+  length, about a thousand bits, the noise frames that a 16-bit FCS lets
+  through; ADS-B's correction stood on an address heard before and a
+  frame of 112 bits.
+- **APRS** (`plugins/aprs.py`), the information field after the APRS
+  specification 1.0.1 and its 1.1 and 1.2 addenda, each read again for
+  the plugin's pull request:
+  - positions, uncompressed (`!`, `=`, `/`, `@`), compressed (base 91)
+    and Mic-E (the destination's latitude, the information's longitude,
+    speed and course, its standard message); position ambiguity, the
+    position taken at its box's centre; the DAO extension's extra digits;
+    course and speed, and the altitude (`/A=`), the rest of the comment
+    kept as text, PHG and RNG included;
+  - objects (`;`) and items (`)`), each an entity of its own, which a
+    kill removes at once: the core's `Output` gains the keys that leave;
+  - messages (`:`), with their number, acknowledgements and rejections,
+    and bulletins and announcements (`BLN`), in the journal only;
+  - status (`>`);
+  - weather, alone (`_`) or after a position with the weather symbol:
+    wind's direction, speed and gust, temperature, rain over the hour,
+    the day and since midnight, humidity, pressure and luminosity;
+  - telemetry: `T#` reports, and the `PARM.`, `UNIT.`, `EQNS.` and
+    `BITS.` messages that a station sends itself to name, scale and
+    label them, kept with the station; the base-91 telemetry of a
+    comment (`|…|`);
+  - kept as text: raw NMEA, queries, user-defined formats, a
+    third-party packet's content, and anything that does not parse,
+    which never stops the plugin.
+
+### Results
+
+- **A station per entity**, keyed by its call sign and SSID (`QX0AA-9`
+  in the tests): `callsign`,
+  `symbol`, the symbol's name, `latitude`, `longitude`, `altitude_m`,
+  `speed_km_h`, `course_deg`, `comment`, `status`, the weather's fields
+  (`wind_direction_deg`, `wind_speed_km_h`, `wind_gust_km_h`,
+  `temperature_c`, `rain_1h_mm`, `rain_24h_mm`, `rain_midnight_mm`,
+  `humidity_pct`, `pressure_hpa`, `luminosity_w_m2`), `telemetry`, its
+  values named and scaled as one line of text, `path`, the latest
+  packet's digipeaters, and `packets`. Metric units throughout, which
+  the owner reads: APRS's knots, feet, miles per hour, degrees
+  Fahrenheit and hundredths of an inch are converted.
+- **Objects and items** are entities too, keyed by their name after an
+  asterisk, which no call sign starts with, with the station that sent
+  them (`by`).
+- **A station leaves after an hour without a packet**: a fixed station
+  beacons every 10 to 30 minutes, a mobile every minute or two.
+- **A message per frame**, the journal's line: its time, the frame as
+  TNC2 writes it (`SOURCE>DESTINATION,PATH:information`, the bytes
+  outside printable ASCII as `<0xNN>`), and what it says, one line
+  ("Position 43.70000, 7.25000, 45 km/h", "Message to QX0AB: …").
+  Every copy that digipeaters repeat is a line of its own: their path is
+  what the journal shows of them. 1,000 kept, the core's default.
+- **Its views**: the map, the table and the journal.
+
+### Saved journals
+
+The rule for every plugin, which the owner set on 2026-12-06, built with
+APRS and taken up by ADS-B:
+
+- **A button in the tab's head**, Save, starts writing the plugin's
+  journal into the recordings folder, and its second press stops it;
+  while it writes, a red dot and the file's size stand beside it, and the
+  menu icon's dot says so, as for a recording. Remote devices start and
+  stop it too, as they start recordings; the folder stays this
+  computer's choice.
+- **One file per saving**, named after its start and its plugin,
+  `2026-12-06_14-30-00Z_aprs.txt`, `-2` and on for those of the same
+  second, which the folder's list, downloads and deletions take as they
+  take the recordings; written by a thread of its own, in batches, with
+  the recordings' checks of free space, and stopped by the disk as a
+  recording is.
+- **Never at start**, never by itself: stopping the plugin, or Radiolack,
+  stops the file. A plugin that stopped after an error closes it too.
+- **The plugin's own standard format, one line per frame**, each line led
+  by its UTC time in ISO 8601 to the millisecond and a space
+  (`2026-12-06T14:30:05.123Z `): APRS writes TNC2 lines, which APRS's
+  programs read; ADS-B writes its frames raw, as AVR does (`*8D4840D6…;`),
+  which Mode S decoders read. A plugin declares its format, which the
+  core writes; the line's head is common.
+- What the user saved belongs to the user: the files never go to the
+  network, and a problem report says neither their names nor their
+  content.
+
+### The map's stations
+
+- The map that ADS-B shows ([The map](#the-map)), with the plugin's own
+  units: APRS's range rings at 25, 50, 100 and 200 km, and its scale in
+  kilometres, where ADS-B keeps nautical miles.
+- Each station a shape of Radiolack's own, one per family of symbols: a
+  vehicle, a house, a weather station, a digipeater or gateway, a
+  balloon, an aircraft, a boat, a person, an emergency; a point for the
+  others; an object's shape outlined. Its call sign beside it, its track
+  over the hour for those that move. The symbols' names are written for
+  Radiolack from the APRS specification's table.
+- Selection, details, touch screens and the antenna's button as ADS-B's
+  ([Where the map stands](#where-the-map-stands-2026-12-05),
+  [Where the map's touch screens stand](#where-the-maps-touch-screens-stand-2026-12-05)).
+
+### Its tab
+
+- The map above, Stations | Journal under it; with the whole window, the
+  map at the left and the two at the right. On one view, Map | Stations
+  | Journal, as ADS-B's Map | Aircraft, whose names now come from the
+  plugin: what its entities are called, "Aircraft", "Stations".
+- Its settings: Listen (Its channel, The VFO) and Frequency, in MHz, as
+  every frequency is typed; the tab's head says where it decodes, "the
+  144.800 MHz channel" or "the VFO's audio".
+- Decode's line and Start… say the same: "decodes 144.800 MHz within the
+  span", "waits: 144.800 MHz lies outside the span", "decodes the VFO's
+  audio in NFM".
+
+### The band plan and the suggestion
+
+- `decoder: "aprs"` on the plans' APRS entries: 144.800 MHz in Europe's,
+  France's and Asia-Pacific's, 432.500 MHz in Europe's and France's,
+  144.390 MHz in the Americas', and Asia-Pacific's satellite APRS on
+  145.825 MHz; `decoder: "adsb"` on the ADS-B band. No entry is added:
+  the ISS's 145.825 MHz in the other plans waits for its source to be
+  read (band-plan.md). `tests/test_bandplan.py` checks that each names a
+  plugin that exists.
+- The suggestion as designed ([The suggestion](#the-suggestion)), for
+  every plugin: one button per plugin, for its entry nearest the VFO
+  when the span holds several; APRS's press starts it on that entry's
+  channel; ADS-B's opens its card. The Suggestions switch in Decode.
+- "Start by itself" stays for its own pull request.
+
+### Not in it
+
+- Transmitting in any form: no digipeating, no gateway to APRS-IS, no
+  acknowledgement of a message; feeding stays decided apart.
+- 300 bauds on shortwave and 9600 bauds (G3RUH) on 70 cm, rare in the
+  owner's region: a later step if asked.
+- The transmitters' models, which the destination names: their table is
+  others' work, of its own licence.
+- A shipped modulator: the simulated band's APRS bursts stay tones, and
+  only the tests make packets.
+- Two channels at once, as 144.800 and 145.825 MHz within one span: one
+  APRS per radio.
+
+### Its tests
+
+- **A modulator written for the tests** (`tests/afsk_modulator.py`),
+  apart from the plugin's code as ADS-B's is: AX.25 frames built bit
+  after bit with their FCS and bit stuffing, the APRS information fields
+  written from the specification with fictitious call signs under the Q
+  prefix, which the ITU gives no country, and positions far out at sea;
+  NRZI, AFSK at 1200 bauds, with or without pre-emphasis, then FM with
+  3 kHz of deviation, a frequency offset and noise at a given C/N in
+  12.5 kHz, as audio, as a channel or as a receiver's samples.
+- **The blocks alone**: the FCS against known frames, bit stuffing,
+  every APRS format on frames the modulator writes, Mic-E's table from
+  its formula, telemetry's scaling, the weather's conversions.
+- **End to end**: a device of the fake rtl_tcp program, `aprs`, serves
+  noise and, at 144.800 MHz, a few fictitious stations' packets, among
+  them a mobile with Mic-E, a weather station, telemetry, an object that
+  is killed and a message, while its band holds it; `--decode aprs` and
+  both listening modes decode them through the radio, its process too.
+- **The views** in the browsers, the saved journal's file and its list.
+- `tools/measure_plugins.py` gains APRS ([Its spike](#its-spike)).
+
+### Its spike
+
+The first pull request after this design: the AFSK and AX.25 blocks, the
+test modulator and the measure, which answers four questions on the
+owner's laptop. The rules are the owner's to settle with this design.
+
+| Question | Passes when | If it fails |
+| --- | --- | --- |
+| Does Python hold it? | Back to back, decoding takes under 5% of one core from the VFO's audio, and under 10% from its channel, the channel's filter on 2.4 MS/s included. | The blocks are vectorised further; then the owner chooses between a compiled part, as DRM's, and less. |
+| Does it find the packets? | It decodes at least 95% of the packets at a C/N of 12 dB in 12.5 kHz, in both modes, from transmitters with and without pre-emphasis, within 1 kHz of the channel's centre; the curve from 6 to 20 dB and at 3.5 kHz off reported. | The demodulator is reworked within the spike, twice at most; then the owner decides. |
+| Does it decode anything that was not sent? | No frame passes that the modulator did not send, over the whole measure and an hour of noise alone in each mode. | The checks are tightened until none passes. |
+| Does the squelch lose packets? | From the VFO, with the automatic squelch, it decodes at least 90% of what its channel decodes at 12 dB. | The owner chooses: the VFO's input taken before the gate, or the state telling to open the squelch. |
+
+### Its pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md).
+2. The spike: `plugins/afsk.py` and `plugins/ax25.py`, the test
+   modulator, `tools/measure_plugins.py`'s APRS, the measure and the
+   owner's decisions.
+3. The plugin: the core's changes (an input chosen by a setting, the
+   audio's mode, a default from the band plan, the keys that leave),
+   `plugins/aprs.py`, its entities and messages, the fake rtl_tcp's
+   `aprs` device, `--decode aprs`; `tools/watch_plugin.py` prints its
+   stations.
+4. Its tab and the map's stations: the views' names from the plugin, the
+   units per plugin, the shapes, the journal's lines, Listen and
+   Frequency.
+5. Saved journals, for every plugin: the protocol's command and state,
+   the files, the folder's list, the button; APRS's TNC2. ADS-B's raw
+   frames follow in ADS-B's own work.
+6. The band plan's `decoder` field and the suggestion, for every plugin,
+   ADS-B's card included.
+
+### APRS's done when
+
+APRS's step is done when the owner, on the owner's laptop with a 2 m
+dipole on the RSPdx-R2, starts APRS from the suggestion at
+144.800 MHz and sees the stations within reach in the table, the
+journal and on the map, on the desktop and the iPhone, at the positions
+a public APRS site gives them, and saves a journal whose lines an APRS
+program reads; or when the spike's report closes the step and says why.
+
 ## Pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
@@ -982,7 +1291,8 @@ the computer next to the receivers, shows the aircraft within reach of
 its ADS-B antenna in a table and on the offline map, on the owner's
 desktop and iPhone, at the positions a public tracker gives them; or when
 the spike's report closes the step and says why. Each plugin after it
-gets its own "done when", written when its turn comes.
+gets its own "done when", written when its turn comes: APRS's is in
+[its section](#aprss-done-when).
 
 ## Limits
 
@@ -992,6 +1302,8 @@ gets its own "done when", written when its turn comes.
 - Nothing encrypted is decrypted.
 - No feeding of community sites, for now.
 - A reserved receiver serves nothing else, and ADS-B takes one whole.
+- APRS decodes one channel per radio, at 1200 bauds only, and never
+  answers: no digipeating, no gateway, no acknowledgement.
 - The offline map is coarse: coastlines, borders, places and airports.
 - A satellite's images decode after its pass, not as it goes.
 - On an iPhone, the results and the spectrum show one at a time, and no
