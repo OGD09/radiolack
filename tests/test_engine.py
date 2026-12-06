@@ -9,6 +9,7 @@ import functools
 import contextlib
 import errno
 import json
+import logging
 import math
 import tempfile
 import time
@@ -22,7 +23,7 @@ import numpy as np
 from radiolack.carrier import CarrierMeasure
 from radiolack.converter import Conversion
 from radiolack.demod import AUDIO_HEADER, AUDIO_VERSION, FRAME_KIND_AUDIO, MODES, Demodulator
-from radiolack import __version__, bandplan, r82xx, recordings
+from radiolack import __version__, bandplan, r82xx, recordings, report
 from radiolack.engine import MAX_RADIOS, Engine, Source, Subscription
 from radiolack.recordings import meta_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
@@ -2583,6 +2584,21 @@ HOME_HZ = 146_000_000.0         # where the receiver is when a sweep starts
 HOME_VFO_HZ = 146_050_000.0
 
 
+@contextlib.contextmanager
+def reported():
+    """While it runs, Radiolack's warnings and errors are kept for the
+    problem reports, as from cli's start: within assertLogs, which replaces
+    the logger's handlers."""
+    recent = report.RecentMessages()
+    logger = logging.getLogger(report.LOGGER)
+    logger.addHandler(recent)
+    try:
+        with mock.patch.object(report, "_recent", recent):
+            yield
+    finally:
+        logger.removeHandler(recent)
+
+
 class TuningSource(FakeSource):
     """A fake receiver that tunes at once, from ``range_hz[0]`` to
     ``range_hz[1]``: carriers at fixed frequencies, each with its amplitude,
@@ -2745,9 +2761,17 @@ class SweepTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((engine.radios[0].scanner_state()["scan"], engine.radios[0].scanner_state()["sweep_low_hz"]),
                          ("sweep", SWEEP_HZ[0]))
         source.range_hz = (24e6, 145_100_000)       # it no longer tunes to the last two windows
-        with self.assertLogs("radiolack", "WARNING"):
+        with self.assertLogs("radiolack", "WARNING") as logs, reported():
             state = await next_scanner(subscription, until=lambda message: message["scan"] is None)
+            text = report.Report.now("a test receiver").text()
         self.assertEqual((state["stopped"], state["stopped_scan"], source.centre_hz), ("range", "sweep", 145_050_000))
+        # The output, and the problem report that repeats it, give the
+        # receiver's refusal, never the frequency asked of it.
+        self.assertEqual(logs.output, ["WARNING:radiolack.radio:the range scan stopped: the receiver did not tune: "
+                                       "the receiver tunes from 24 to 145.1 MHz"])
+        self.assertIn("the range scan stopped", text)
+        self.assertNotIn(f"{SWEEP_WINDOWS.centre(2):.0f}", text)     # the window refused
+        self.assertNotRegex(text, r"\d Hz")
         self.assertEqual(engine.radios[0].demod_state()["frequency_hz"], vfo_hz)
 
     async def test_a_new_range_starts_it_again_from_its_first_window(self):
@@ -3749,6 +3773,15 @@ class RecordingCase(unittest.IsolatedAsyncioTestCase):
         engine.close()
         await asyncio.wait_for(engine.wait_closed(), timeout=15)
 
+    def assert_report_leaves_out(self, name: str) -> None:
+        """The problem report of the moment gives a recording's warning,
+        never its file's name nor the frequency that names it."""
+        text = report.Report.now("a test receiver").text()
+        self.assertIn("recording", text)
+        frequency = name.split("_")[2]      # e.g. 145.500000MHz
+        for part in (name, Path(name).stem, frequency, frequency.removesuffix("MHz").rstrip("0"), "MHz"):
+            self.assertNotIn(part, text)
+
 
 class RecordingTest(RecordingCase):
     """Recording the audio: started and stopped by any client, kept up
@@ -3813,13 +3846,34 @@ class RecordingTest(RecordingCase):
         engine.radios[0].configure_recording({"audio": True})
         await next_recording(subscription, with_file)
         engine.radios[0].configure({"kind": "other"})
-        self.assertIsNotNone(engine.radios[0].recording_state()["audio"])
-        with self.assertLogs("radiolack", "WARNING") as logs:
+        name = engine.radios[0].recording_state()["audio"]["file"]
+        with self.assertLogs("radiolack", "WARNING") as logs, reported():
             engine.radios[0].configure({"kind": "synthetic"})
+            self.assert_report_leaves_out(name)
         state = engine.radios[0].recording_state()
         self.assertEqual((state["audio"], state["stopped"]),
                          (None, {"kind": "audio", "reason": "source", "detail": ""}))
-        self.assertIn("stopped: the simulated band was chosen", logs.output[0])
+        # Neither the file nor its frequency, which a problem report would repeat.
+        self.assertEqual(logs.output, ["WARNING:radiolack.radio:the audio recording stopped: "
+                                       "the simulated band was chosen"])
+
+    async def test_a_recording_incomplete_once_stopped_or_late_at_the_end_is_not_named_by_its_file(self):
+        engine = self.engine()
+        recording = recordings.AudioRecording(self.folder, 1_794_000_000, 145_500_000, "NFM", make_folder=False,
+                                              report=lambda *_: None)
+        recording.file = RECORDED_NAME
+        with self.assertLogs("radiolack", "WARNING") as logs, reported():
+            engine.radios[0]._recording_event(recording, "stopped", ("disk", "Input/output error"))
+            late = mock.Mock(spec=recordings.IQRecording, description="the I/Q recording",
+                             file="2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-data")
+            late.join.return_value = False
+            engine.unfinished.add(late)
+            await self.stopped(engine)
+            self.assert_report_leaves_out(RECORDED_NAME)
+            self.assert_report_leaves_out(late.file)
+        self.assertEqual(logs.output, [
+            "WARNING:radiolack.radio:the audio recording may be incomplete: a disk error (Input/output error)",
+            "WARNING:radiolack.engine:the I/Q recording did not reach the disk in time"])
 
     async def test_a_new_audio_rate_stops_it(self):
         engine = self.engine(WideSource())
@@ -4054,11 +4108,14 @@ class IQRecordingTest(RecordingCase):
         with self.assertRaises(ValueError):
             engine.radios[0].configure({"sample_rate_hz": 0})     # refused: it goes on
         self.assertIsNotNone(engine.radios[0].recording_state()["iq"])
-        with self.assertLogs("radiolack", "WARNING") as logs:
+        name = engine.radios[0].recording_state()["iq"]["file"]
+        with self.assertLogs("radiolack", "WARNING") as logs, reported():
             engine.radios[0].configure({"sample_rate_hz": 1_024_000})
+            self.assert_report_leaves_out(name)
         state = engine.radios[0].recording_state()
         self.assertEqual((state["iq"], state["stopped"]), (None, {"kind": "iq", "reason": "sample_rate", "detail": ""}))
-        self.assertIn("stopped: the receiver's sample rate changed", logs.output[0])
+        self.assertEqual(logs.output, ["WARNING:radiolack.radio:the I/Q recording stopped: "
+                                       "the receiver's sample rate changed"])
         # An audio recording leaves the I/Q's stop as it is; an I/Q recording clears it.
         engine.radios[0].configure_recording({"audio": True})
         engine.radios[0].configure_recording({"audio": False})
