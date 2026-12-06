@@ -33,6 +33,7 @@ from radiolack.store import BOOKMARKS_FILE, OBSERVATIONS_FILE, SETTINGS_FILE, St
 from radiolack.updates import UpdateResult
 from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, LOOPBACK, FakeRtlTcp, FakeSource, FakeUpdates,
                          fake_codes, free_port, wide_signal)
+from tests.test_tiles import PNG as TILE_PNG, write_mbtiles
 
 DC_BIN = 4096       # the centre frequency, with 8192-point FFTs
 FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - DC_BIN) * FAKE_RATE_HZ / 8192
@@ -199,8 +200,9 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(subscription.get_nowait(), {"type": "band_plan", "plan": "europe"})
         self.assertEqual(subscription.get_nowait(), {"type": "antenna_position", "latitude": None, "longitude": None})
         self.assertEqual(subscription.get_nowait(), {"type": "map_tiles", "source": "none", "key": None,
-                                                     "attribution": None, "custom_url": None,
-                                                     "custom_attribution": None})
+                                                     "attribution": None, "min_zoom": None, "max_zoom": None,
+                                                     "custom_url": None, "custom_attribution": None,
+                                                     "file": None, "file_problem": None})
         self.assertEqual(subscription.get_nowait(), scanner_state())
         self.assertEqual(subscription.get_nowait(), {"type": "peaks", "peaks": []})
         self.assertEqual(subscription.get_nowait(), {"type": "preferences", "values": {}})
@@ -1681,9 +1683,11 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         local, remote = engine.subscribe(), engine.subscribe(device="phone")
         self.assertEqual(of_type(waiting(local), "map_tiles"),
                          [{"type": "map_tiles", "source": "none", "key": None, "attribution": None,
-                           "custom_url": None, "custom_attribution": None}])
+                           "min_zoom": None, "max_zoom": None, "custom_url": None, "custom_attribution": None,
+                           "file": None, "file_problem": None}])
         self.assertEqual(of_type(waiting(remote), "map_tiles"),
-                         [{"type": "map_tiles", "source": "none", "key": None, "attribution": None}])
+                         [{"type": "map_tiles", "source": "none", "key": None, "attribution": None,
+                           "min_zoom": None, "max_zoom": None}])
         engine.configure_map_tiles({"source": "custom", **self.CUSTOM})
         [state] = of_type(waiting(local), "map_tiles")
         self.assertEqual((state["source"], state["attribution"], state["custom_url"], state["custom_attribution"]),
@@ -1692,7 +1696,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         # The remote device never learns the address, which may hold a key.
         [seen] = of_type(waiting(remote), "map_tiles")
         self.assertEqual(seen, {"type": "map_tiles", "source": "custom", "key": state["key"],
-                                "attribution": "Example maps"})
+                                "attribution": "Example maps", "min_zoom": None, "max_zoom": None})
         engine.configure_map_tiles({"source": "custom"})     # the same
         self.assertEqual(waiting(local), [])
         # OpenStreetMap keeps the custom server for later, under another key.
@@ -1707,7 +1711,8 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
             self.assertLess(time.monotonic(), deadline, "the background was not saved")
             await asyncio.sleep(0.01)
         self.assertEqual(self.store.load(SETTINGS_FILE)["map_tiles"],
-                         {"source": "osm", "url": self.CUSTOM["custom_url"], "attribution": "Example maps"})
+                         {"source": "osm", "url": self.CUSTOM["custom_url"], "attribution": "Example maps",
+                          "file": None})
         self.assertEqual(self.engine().map_tiles.describe(False), osm)
 
     async def test_the_problem_report_says_whether_the_maps_reach_the_network_without_the_address(self):
@@ -1748,6 +1753,71 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
                     engine = self.engine()
                 self.assertEqual(engine.map_tiles.source, "none")
                 self.assertNotIn("tiles.example", "\n".join(logs.output))
+
+    async def next_map_tiles(self, subscription) -> dict:
+        """The next map tiles or error message that ``subscription`` gets."""
+        deadline = time.monotonic() + 5
+        while True:
+            found = [message for message in waiting(subscription) if isinstance(message, dict)
+                     and (message["type"] == "map_tiles" or message.get("command") == "map_tiles")]
+            if found:
+                return found[0]
+            self.assertLess(time.monotonic(), deadline, "no map tiles message")
+            await asyncio.sleep(0.01)
+
+    async def test_a_tile_file_is_read_before_it_serves_and_kept(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = str(write_mbtiles(folder / "region.mbtiles", {(4, 1, 1): TILE_PNG, (9, 3, 3): TILE_PNG}))
+        engine = self.engine()
+        local, remote = engine.subscribe(), engine.subscribe(device="phone")
+        waiting(local), waiting(remote)
+        engine.configure_map_tiles({"source": "file", "file": path}, local)
+        self.assertEqual(engine.map_tiles.source, "none")       # until read
+        state = await self.next_map_tiles(local)
+        self.assertEqual((state["source"], state["attribution"], state["min_zoom"], state["max_zoom"], state["file"],
+                          state["file_problem"]), ("file", "Test map", 4, 9, path, None))
+        seen = await self.next_map_tiles(remote)
+        self.assertEqual(seen, {"type": "map_tiles", "source": "file", "key": state["key"], "attribution": "Test map",
+                                "min_zoom": 4, "max_zoom": 9})
+        engine.radios[0].report({}, local)
+        [made] = of_type(waiting(local), "report")
+        self.assertIn("Map background: a file of tiles, offline\n", made["text"])
+        self.assertNotIn(str(folder), made["text"])
+        deadline = time.monotonic() + 5
+        while self.store.load(SETTINGS_FILE).get("map_tiles", {}).get("file") != path:
+            self.assertLess(time.monotonic(), deadline, "the background was not saved")
+            await asyncio.sleep(0.01)
+        self.assertEqual(self.engine().map_tiles.describe(False), state)
+        # The same file again: its interface alone hears it, unchanged.
+        engine.configure_map_tiles({"source": "file", "file": path}, local)
+        self.assertEqual(await self.next_map_tiles(local), state)
+        self.assertEqual(waiting(remote), [])
+        # A file that cannot be used changes nothing, and the client that chose it learns why.
+        engine.configure_map_tiles({"source": "file", "file": str(folder / "text.mbtiles")}, local)
+        self.assertEqual(await self.next_map_tiles(local), {"type": "error", "command": "map_tiles",
+                                                            "message": "the file does not exist"})
+        self.assertEqual((engine.map_tiles.file, waiting(remote)), (path, []))
+
+    async def test_a_later_choice_wins_over_a_file_still_read(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = str(write_mbtiles(folder / "region.mbtiles", {(4, 1, 1): TILE_PNG}))
+        engine = self.engine()
+        subscription = engine.subscribe()
+        waiting(subscription)
+        engine.configure_map_tiles({"source": "file", "file": path}, subscription)
+        engine.configure_map_tiles({"source": "osm"}, subscription)
+        self.assertEqual((await self.next_map_tiles(subscription))["source"], "osm")
+        await asyncio.sleep(0.2)
+        self.assertEqual((engine.map_tiles.source, of_type(waiting(subscription), "map_tiles")), ("osm", []))
+
+    async def test_a_saved_file_that_is_gone_stays_chosen_and_says_so(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.store.save(SETTINGS_FILE, {"map_tiles": {"source": "file", "file": str(folder / "gone.mbtiles")}})
+        with self.assertLogs("radiolack", "WARNING"):
+            engine = self.engine()
+        state = engine.map_tiles.describe(False)
+        self.assertEqual((state["source"], state["key"], state["file_problem"]),
+                         ("file", None, "the file does not exist"))
 
 
 class RemoteClientTest(unittest.IsolatedAsyncioTestCase):

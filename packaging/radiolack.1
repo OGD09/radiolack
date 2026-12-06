@@ -198,7 +198,7 @@ Print a summary of the options and exit.
 The settings of each receiver, the scanners' settings, the preferences of
 this computer's interfaces, whether to check for updates at start, the
 recordings folder chosen in Settings, the antenna's position and the maps'
-background, with a custom tile server's address.
+background, with a custom tile server's address and a tile file's path.
 .TP
 \fI$XDG_CONFIG_HOME/radiolack/bookmarks.json\fR
 The bookmarks.
@@ -224,7 +224,8 @@ its sample rate for the raw I/Q's \fI.sigmf\-data\fR and
 \fI$XDG_CACHE_HOME/radiolack/tiles\fR
 The maps' online tiles, once Decode chooses OpenStreetMap or a custom
 tile server, 200\ MiB at most, the tiles used longest ago leaving first;
-nothing is fetched while the maps stay on Natural Earth, offline.
+nothing is fetched while the maps stay on Natural Earth or a tile file,
+offline.
 .TP
 \fI/etc/apt/sources.list.d/radiolack.sources\fR
 Radiolack's APT source, which the package adds with the repository's key,
@@ -238,7 +239,8 @@ The service, which the package never enables or starts.
 \fI/var/lib/radiolack\fR
 The service's settings folder, in place of \fI$XDG_CONFIG_HOME/radiolack\fR,
 with its recordings in \fI/var/lib/radiolack/recordings\fR, which only the
-service and root read, and which purging the package removes, as it
+service and root read, and where a tile file goes for the service's maps,
+its home folders hidden from it; purging the package removes it, as it
 removes the service's tiles in \fI/var/cache/radiolack\fR.
 .PP
 Without \fBXDG_CONFIG_HOME\fR, or when it is not an absolute path, the

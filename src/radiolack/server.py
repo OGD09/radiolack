@@ -33,7 +33,8 @@ are their own.
 
 Both applications serve the maps' tiles (``/tiles/KEY/Z/X/Y``) of the
 background in use, which a fetcher (tiles.py) takes from its tile server
-through its cache, so that no interface reaches the tile server itself.
+through its cache, so that no interface reaches the tile server itself, or
+reads from the tile file.
 """
 
 from __future__ import annotations
@@ -350,7 +351,7 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
         elif kind == "antenna_position":
             engine.configure_antenna_position(changes)
         elif kind == "map_tiles":
-            engine.configure_map_tiles(changes)
+            engine.configure_map_tiles(changes, subscription)
         elif kind == "scanner":
             radio.configure_scanner(changes)
         elif kind == "observations":
@@ -441,18 +442,27 @@ async def _download(request: web.Request, engine: Engine) -> web.StreamResponse:
 
 async def _tile(request: web.Request, engine: Engine, tiles: TileFetcher | None) -> web.Response:
     """The map tile that the request names, of the background in use:
-    HTTPNotFound for another background's, or a tile outside the world, or
-    without a fetcher; HTTPBadGateway when neither its server nor the cache
-    gives it."""
+    HTTPNotFound for another background's, a tile outside the world or
+    the tile file's zooms, a tile that the file lacks, or without a
+    fetcher; HTTPBadGateway when neither its server nor the cache gives
+    it, or the file cannot."""
     key = request.match_info["key"]
-    template = engine.map_tiles.template()
-    if tiles is None or template is None or key != engine.map_tiles.key():
+    background = engine.map_tiles
+    template, info = background.template(), background.tile_file()
+    if tiles is None or (template is None and info is None) or key != background.key():
         raise web.HTTPNotFound()
     z, x, y = (int(request.match_info[name]) for name in ("z", "x", "y"))
     if z > MAX_ZOOM or x >= 2 ** z or y >= 2 ** z:
         raise web.HTTPNotFound()
     try:
-        kind, body = await tiles.tile(template, key, z, x, y)
+        if info is not None:
+            found = (await tiles.file_tile(background.file, info.stamp, z, x, y)
+                     if info.min_zoom <= z <= info.max_zoom else None)
+            if found is None:
+                raise web.HTTPNotFound()
+            kind, body = found
+        else:
+            kind, body = await tiles.tile(str(template), key, z, x, y)
     except TileUnavailable:
         raise web.HTTPBadGateway(text="This map tile is unavailable.\n") from None
     return web.Response(body=body, content_type=kind, headers={"Cache-Control": "no-store"})

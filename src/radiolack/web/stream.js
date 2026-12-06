@@ -1105,14 +1105,19 @@ export function decodeAntennaPosition(message) {
  * server's address and attribution, kept while another background is in
  * use, null without one, undefined on a remote device.
  * @typedef {object} MapTiles
- * @property {'none' | 'osm' | 'custom'} source
- * @property {string | null} key
+ * @property {'none' | 'osm' | 'custom' | 'file'} source
+ * @property {string | null} key  null without tiles: offline, or a tile file that cannot be read
  * @property {string | null} attribution
+ * @property {number | null} minZoom  a tile file's zooms, null for a tile server's
+ * @property {number | null} maxZoom
  * @property {string | null | undefined} customUrl
  * @property {string | null | undefined} customAttribution
+ * @property {string | null | undefined} file  the tile file's path, this computer's interfaces alone
+ * @property {string | null | undefined} fileProblem  why the tile file in use cannot be read
  */
 
-const MAP_SOURCES = ['none', 'osm', 'custom'];
+const MAP_SOURCES = ['none', 'osm', 'custom', 'file'];
+const MAP_MAX_ZOOM = 19;
 
 /**
  * Decode a map tiles message, or null for a malformed one.
@@ -1122,17 +1127,27 @@ const MAP_SOURCES = ['none', 'osm', 'custom'];
 export function decodeMapTiles(message) {
   const { source, key, attribution } = message;
   if (!MAP_SOURCES.includes(source)) return null;
-  const offline = source === 'none';
-  if (offline ? key !== null || attribution !== null
-    : typeof key !== 'string' || !/^[0-9a-f]{16}$/.test(key) || typeof attribution !== 'string' || !attribution) {
+  // A tile file that cannot be read shows no tiles, as offline.
+  const tiles = source === 'none' || (source === 'file' && key === null) ? false
+    : typeof key === 'string' && /^[0-9a-f]{16}$/.test(key) && typeof attribution === 'string' && attribution !== ''
+      ? true : null;
+  if (tiles === null || (!tiles && (key !== null || attribution !== null))) return null;
+  const minZoom = message.min_zoom ?? null;
+  const maxZoom = message.max_zoom ?? null;
+  if (source === 'file' && tiles) {
+    if (![minZoom, maxZoom].every((zoom) => Number.isInteger(zoom) && zoom >= 0 && zoom <= MAP_MAX_ZOOM)
+      || minZoom > maxZoom) return null;
+  } else if (minZoom !== null || maxZoom !== null) {
     return null;
   }
   /** @param {unknown} value */
   const optional = (value) => (value === undefined || value === null || typeof value === 'string' ? value : false);
   const customUrl = optional(message.custom_url);
   const customAttribution = optional(message.custom_attribution);
-  if (customUrl === false || customAttribution === false) return null;
-  return { source, key, attribution, customUrl, customAttribution };
+  const file = optional(message.file);
+  const fileProblem = optional(message.file_problem);
+  if (customUrl === false || customAttribution === false || file === false || fileProblem === false) return null;
+  return { source, key, attribution, minZoom, maxZoom, customUrl, customAttribution, file, fileProblem };
 }
 
 /**
@@ -2048,18 +2063,25 @@ export class EngineStream {
 
   /**
    * Ask the engine to choose the maps' background, for every interface
-   * (`onMapTiles`): `none`, `osm` or `custom`, with a custom server's
-   * address and attribution, which replace those kept, or without them to
-   * use those kept. Only this computer's interfaces may: the engine refuses
-   * a remote device's. Returns false, sending nothing, when the stream is
-   * not open.
-   * @param {'none' | 'osm' | 'custom'} source
-   * @param {{url: string, attribution: string}} [custom]
+   * (`onMapTiles`): `none`, `osm`, `custom`, with a custom server's
+   * address and attribution, or `file`, with a tile file's path, which
+   * replace those kept, or without them to use those kept. The engine reads
+   * a tile file first: this interface then gets the state, or an error.
+   * Only this computer's interfaces may: the engine refuses a remote
+   * device's. Returns false, sending nothing, when the stream is not open.
+   * @param {'none' | 'osm' | 'custom' | 'file'} source
+   * @param {{url?: string, attribution?: string, file?: string}} [given]
    * @returns {boolean}
    */
-  setMapTiles(source, custom) {
-    return this.#send(custom ? { type: 'map_tiles', source, custom_url: custom.url,
-      custom_attribution: custom.attribution } : { type: 'map_tiles', source });
+  setMapTiles(source, given = {}) {
+    /** @type {Record<string, string>} */
+    const command = { type: 'map_tiles', source };
+    if (given.url !== undefined && given.attribution !== undefined) {
+      command.custom_url = given.url;
+      command.custom_attribution = given.attribution;
+    }
+    if (given.file !== undefined) command.file = given.file;
+    return this.#send(command);
   }
 
   /**

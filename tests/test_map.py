@@ -318,5 +318,45 @@ class MapTest(unittest.TestCase):
         self.assertEqual(self.found["taps"], [6, 300, 30, False, True, False, False, False])
 
 
+# What stream.js decodes of map tiles messages, valid or not.
+DECODE_TILES_SCRIPT = """
+const s = await import(process.argv[1]);
+const key = '0123456789abcdef';
+const none = { type: 'map_tiles', source: 'none', key: null, attribution: null, min_zoom: null, max_zoom: null,
+  custom_url: null, custom_attribution: null, file: null, file_problem: null };
+const file = { ...none, source: 'file', key, attribution: 'Region', min_zoom: 3, max_zoom: 12, file: '/maps/r.mbtiles' };
+const remote = { type: 'map_tiles', source: 'custom', key, attribution: 'Stand-in', min_zoom: null, max_zoom: null };
+console.log(JSON.stringify({
+  file: s.decodeMapTiles(file),
+  unread: s.decodeMapTiles({ ...file, key: null, attribution: null, min_zoom: null, max_zoom: null,
+    file_problem: 'the file does not exist' }),
+  remote: s.decodeMapTiles(remote),
+  refused: [
+    { ...file, min_zoom: null }, { ...file, max_zoom: 20 }, { ...file, min_zoom: 5, max_zoom: 4 },
+    { ...file, min_zoom: 2.5 }, { ...file, key: null }, { ...file, file: 3 }, { ...file, file_problem: false },
+    { ...remote, min_zoom: 0 }, { ...none, source: 'mbtiles' }, { ...remote, key: null },
+  ].map(s.decodeMapTiles),
+}));
+"""
+
+
+@unittest.skipUnless(NODE, "Node.js runs the interface's modules")
+class MapTilesDecodingTest(unittest.TestCase):
+    """stream.js's decoding of the map tiles message, run in Node.js."""
+
+    def test_a_map_tiles_message_decodes_only_when_whole(self) -> None:
+        done = subprocess.run([NODE, "--input-type=module", "-e", DECODE_TILES_SCRIPT,
+                               (WEB_DIR / "stream.js").as_uri()], capture_output=True, text=True, timeout=60, check=True)
+        found = json.loads(done.stdout)
+        self.assertEqual(found["file"], {
+            "source": "file", "key": "0123456789abcdef", "attribution": "Region", "minZoom": 3, "maxZoom": 12,
+            "customUrl": None, "customAttribution": None, "file": "/maps/r.mbtiles", "fileProblem": None})
+        self.assertEqual((found["unread"]["key"], found["unread"]["fileProblem"]), (None, "the file does not exist"))
+        # A remote device's: neither the custom server nor the file.
+        self.assertEqual(found["remote"], {"source": "custom", "key": "0123456789abcdef", "attribution": "Stand-in",
+                                           "minZoom": None, "maxZoom": None})
+        self.assertEqual(found["refused"], [None] * 10)
+
+
 if __name__ == "__main__":
     unittest.main()

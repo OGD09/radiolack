@@ -5,8 +5,9 @@
  * alone; a remote device's shows them and says where they are set. The
  * position is typed in decimal degrees, a pasted "latitude, longitude"
  * filling both fields, which map.js reads. The background is Natural
- * Earth, offline, OpenStreetMap or a custom tile server, whose address and
- * attribution the engine checks (tiles.py) and keeps while another is
+ * Earth, offline, OpenStreetMap, a custom tile server, whose address and
+ * attribution the engine checks (tiles.py), or a tile file on this
+ * computer, which the engine reads first; each kept while another is
  * chosen.
  */
 
@@ -21,6 +22,7 @@ const WHERE_LOCAL = 'Where the maps centre and draw their range rings, in decima
 const WHERE_REMOTE = "Set in Decode on the computer that runs Radiolack: this device's maps follow it.";
 const SOURCE_LOCAL = "An online background comes from its tile server through Radiolack, only the tiles in view, "
   + "which it keeps in its cache: the server then learns this computer's address and the places the maps show.";
+const SOURCE_FILE = 'A tile file is read on this computer, without the network, and serves every interface.';
 const SOURCE_REMOTE = 'Chosen in Decode on the computer that runs Radiolack.';
 
 export class MapPart {
@@ -35,12 +37,17 @@ export class MapPart {
   #where = /** @type {HTMLElement} */ (document.getElementById('map-where'));
   /** @type {MapTiles | null} */
   #tiles = null;
-  #customAsked = false;       // Custom chosen without a server kept: its fields wait for one
+  /** @type {'custom' | 'file' | null} */
+  #asked = null;              // Custom or File chosen without one kept: its fields wait for one
   #source = /** @type {HTMLSelectElement} */ (document.getElementById('map-source'));
   #custom = /** @type {HTMLElement} */ (document.getElementById('map-custom'));
   #url = /** @type {HTMLInputElement} */ (document.getElementById('map-url'));
   #attribution = /** @type {HTMLInputElement} */ (document.getElementById('map-attribution'));
   #use = /** @type {HTMLButtonElement} */ (document.getElementById('map-custom-use'));
+  #fileBox = /** @type {HTMLElement} */ (document.getElementById('map-file'));
+  #file = /** @type {HTMLInputElement} */ (document.getElementById('map-file-path'));
+  #useFile = /** @type {HTMLButtonElement} */ (document.getElementById('map-file-use'));
+  #fileProblem = /** @type {HTMLElement} */ (document.getElementById('map-file-problem'));
   #sourceMessage = /** @type {HTMLElement} */ (document.getElementById('map-source-msg'));
   #sourceNote = /** @type {HTMLElement} */ (document.getElementById('map-source-note'));
 
@@ -77,6 +84,10 @@ export class MapPart {
         if (event.key === 'Enter') this.#useCustom();
       });
     }
+    this.#useFile.addEventListener('click', () => this.#chooseFile());
+    this.#file.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') this.#chooseFile();
+    });
     this.#sync();
     this.#syncTiles();
   }
@@ -84,7 +95,7 @@ export class MapPart {
   /** A new connection: a remote device only shows the position and the background. */
   reset() {
     this.#message.textContent = '';
-    this.#customAsked = false;
+    this.#asked = null;
     this.#say('');
     this.#sync();
     this.#syncTiles(true);
@@ -93,7 +104,7 @@ export class MapPart {
   /** @param {MapTiles} tiles */
   setTiles(tiles) {
     this.#tiles = tiles;
-    if (tiles.source === 'custom') this.#customAsked = false;
+    if (tiles.source === this.#asked) this.#asked = null;
     this.#say('');
     this.#syncTiles();
   }
@@ -111,18 +122,29 @@ export class MapPart {
   }
 
   #chooseSource() {
-    const source = /** @type {'none' | 'osm' | 'custom'} */ (this.#source.value);
-    if (source === 'custom' && !this.#tiles?.customUrl) {
-      // No server kept yet: its fields first.
-      this.#customAsked = true;
+    const source = /** @type {'none' | 'osm' | 'custom' | 'file'} */ (this.#source.value);
+    if ((source === 'custom' && !this.#tiles?.customUrl) || (source === 'file' && !this.#tiles?.file)) {
+      // None kept yet: its fields first.
+      this.#asked = source;
       this.#say('');
       this.#syncTiles();
-      this.#url.focus();
+      (source === 'custom' ? this.#url : this.#file).focus();
       return;
     }
-    this.#customAsked = false;
+    this.#asked = null;
     this.#say(this.#stream.setMapTiles(source) ? '' : 'Not connected to Radiolack.');
     this.#syncTiles();
+  }
+
+  #chooseFile() {
+    if (this.#stream.remote) return;
+    const file = this.#file.value.trim();
+    if (!file) {
+      this.#say("Give the tile file's full path.");
+      this.#file.focus();
+      return;
+    }
+    this.#say(this.#stream.setMapTiles('file', { file }) ? 'Reading the file\u2026' : 'Not connected to Radiolack.');
   }
 
   #useCustom() {
@@ -138,20 +160,25 @@ export class MapPart {
   }
 
   /**
-   * @param {boolean} [force]  the custom server's fields go back to those kept, even while typed in
+   * @param {boolean} [force]  the custom server's and the file's fields go back to those kept, even while typed in
    */
   #syncTiles(force = false) {
     const remote = this.#stream.remote;
     const tiles = this.#tiles;
-    const source = this.#customAsked ? 'custom' : tiles?.source ?? 'none';
+    const source = this.#asked ?? tiles?.source ?? 'none';
     if (this.#source.value !== source) this.#source.value = source;
     this.#source.disabled = remote || !tiles;
     this.#custom.hidden = remote || source !== 'custom';
+    this.#fileBox.hidden = remote || source !== 'file';
     for (const [field, kept] of /** @type {[HTMLInputElement, string | null | undefined][]} */ ([
-      [this.#url, tiles?.customUrl], [this.#attribution, tiles?.customAttribution]])) {
+      [this.#url, tiles?.customUrl], [this.#attribution, tiles?.customAttribution], [this.#file, tiles?.file]])) {
       if (force || document.activeElement !== field) field.value = kept ?? '';
     }
-    this.#sourceNote.textContent = remote ? SOURCE_REMOTE : SOURCE_LOCAL;
+    const problem = tiles?.source === 'file' && tiles.fileProblem
+      ? `The file cannot be read: ${tiles.fileProblem}. Use this file again once it can.` : '';
+    if (this.#fileProblem.textContent !== problem) this.#fileProblem.textContent = problem;
+    this.#fileProblem.hidden = !problem;
+    this.#sourceNote.textContent = remote ? SOURCE_REMOTE : source === 'file' ? SOURCE_FILE : SOURCE_LOCAL;
   }
 
   /** @param {AntennaPosition | null} position */

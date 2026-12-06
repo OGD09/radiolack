@@ -250,20 +250,28 @@ preferences apart from this computer's.
 
    ```json
    {"type": "map_tiles", "source": "custom", "key": "3f9a0c1d2e4b5a6f", "attribution": "Tiles from Example",
-    "custom_url": "https://tiles.example/{z}/{y}/{x}?key=...", "custom_attribution": "Tiles from Example"}
+    "min_zoom": null, "max_zoom": null,
+    "custom_url": "https://tiles.example/{z}/{y}/{x}?key=...", "custom_attribution": "Tiles from Example",
+    "file": "/home/user/Maps/region.mbtiles", "file_problem": null}
    ```
 
    `source` is `none`, Natural Earth's lines alone, offline, `osm`,
-   OpenStreetMap's tiles, or `custom`, a custom tile server's. `key`,
-   sixteen lower-case hexadecimal digits, names the tiles that the
-   server then serves (`GET /tiles/<key>/<z>/<x>/<y>`, below), and
-   changes with the server; `attribution` is what the maps credit for
-   them; both null offline. `custom_url` and `custom_attribution` give
-   the custom server kept, even while another background is in use,
-   null without one; a remote device's message leaves them out, as the
-   address may hold a key. The engine saves the background with the
-   other settings; a problem report says only whether the maps are
-   online.
+   OpenStreetMap's tiles, `custom`, a custom tile server's, or `file`, an
+   MBTiles file's, offline. `key`, sixteen lower-case hexadecimal
+   digits, names the tiles that the server then serves (`GET
+   /tiles/<key>/<z>/<x>/<y>`, below), and changes with the server, or
+   with the file's path, size and modification time; `attribution` is
+   what the maps credit for them; both null offline, and for a file that
+   cannot be read. `min_zoom` and `max_zoom`, from 0 to 19, are a file's
+   zooms, null otherwise: the interface draws no tiles in a wider view
+   than the first, and enlarges those of the second in a deeper one.
+   `custom_url` and `custom_attribution` give the custom server kept, and
+   `file` the tile file's path, even while another background is in use,
+   null without one; `file_problem` says why the file in use cannot be
+   read, null otherwise. A remote device's message leaves out these four,
+   as the address may hold a key and the path names this computer's
+   folders. The engine saves the background with the other settings; a
+   problem report says only whether the maps are online.
 
 5. Then the scanner state, a JSON text message, sent again whenever it
    changes, whichever interface or scan changed it. The engine saves its
@@ -1330,25 +1338,36 @@ A `map_tiles` message chooses the maps' background, for every interface:
  "custom_attribution": "Tiles from Example"}
 ```
 
-`source`, required, is `none`, `osm` or `custom`. `custom_url` and
+`source`, required, is `none`, `osm`, `custom` or `file`. `custom_url` and
 `custom_attribution`, together or not at all, replace the custom server
 kept, whatever the source: the address an `http` or `https` one naming a
 host, 2048 characters at most, holding `{z}`, `{x}` and `{y}`, outside
 its host, and no other placeholder, nor any space or control character;
 the attribution one line of 1 to 200 characters. `custom` without them
-takes the server kept, and needs one. The engine refuses another field
-or value, and a remote device's message, changing nothing; otherwise it
-saves the background and every interface receives the map tiles
-message. Choosing the background in use changes nothing.
+takes the server kept, and needs one. `file` replaces the tile file
+kept, a full path, `~` standing for the home folder, 4096 characters at
+most; `file` as the source without it takes the file kept, and needs
+one. The engine refuses another field or value, and a remote device's
+message, changing nothing; otherwise it saves the background and every
+interface receives the map tiles message. Choosing the background in
+use changes nothing. A file given, or chosen again, is read first, in a
+worker thread: an MBTiles file whose `metadata` and `tiles` tables can
+be read, holding PNG, JPEG or WebP tiles within zooms 0 to 19, a
+`format` of `pbf` refused as vector tiles. The interface that asked then
+gets an `error` message naming the problem, the background unchanged,
+or every interface the map tiles message, that interface even when
+nothing changed; a choice made meanwhile wins over the file read.
 
 The map tiles are fetched by HTTP, on the loopback server and on remote
 access's: `GET /tiles/<key>/<z>/<x>/<y>` answers the tile of the
 background in use, `key` its key, `z` a zoom from 0 to 19, `x` and `y`
 its column and row from 0 to 2^z - 1, as a PNG, JPEG or WebP image of
 that type, with `Cache-Control: no-store`; the engine fetches it from its
-server through its cache (tiles.py). It answers 404 offline, for another
-key or a tile outside the world, 502 when neither the server nor the
-cache gives the tile, and 405 for `HEAD`. Remote access answers paired
+server through its cache, or reads it from the tile file, its row
+counted from the south there as MBTiles does (tiles.py). It answers 404
+offline, for another key, a tile outside the world, outside a file's
+zooms or that the file lacks, 502 when neither the server nor the cache
+gives the tile, or the file cannot be read, and 405 for `HEAD`. Remote access answers paired
 devices alone: 403 for the others.
 
 A `scanner` message changes the signal detection, the memory scan or the
@@ -2237,7 +2256,10 @@ and later.
   backgrounds stand), without a new version: the map tiles message, the
   `map_tiles` message and `GET /tiles/...`. An older interface ignores
   the first and draws Natural Earth alone; an older engine refuses the
-  second as one of an unknown type.
+  second as one of an unknown type. The same day, the tile file, before
+  any release of the background: the `file` source, the message's
+  `min_zoom`, `max_zoom`, `file` and `file_problem`, and the command's
+  `file`.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

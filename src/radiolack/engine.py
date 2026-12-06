@@ -30,9 +30,10 @@ and each range scan under a name with the channels it found (keptscans.py),
 which every client receives, and may rename or delete. It keeps the
 antenna's position (position.py), which every client receives for its maps
 and only this computer's interfaces change (server.py refuses the others),
-and the maps' background (tiles.py), offline or a tile server's, which
-every client receives, a remote device without the custom server's
-address, and only this computer's interfaces change too.
+and the maps' background (tiles.py), offline, a tile server's or a tile
+file's, which every client receives, a remote device without the custom
+server's address or the file's path, and only this computer's interfaces
+change too.
 With an update
 check (updates.py), it checks for a newer Radiolack when it starts, unless
 turned off, and when a client asks, and tells every client what the check
@@ -100,7 +101,7 @@ from .soapysearch import DeviceSearch
 from .scanners import checked_frequency
 from .spectrum import SpectrumAnalyzer
 from .devicenames import checked_name, device_key, renamed, saved_names
-from .tiles import MapTiles, changed_tiles, saved_tiles
+from .tiles import MapTiles, changed_tiles, needs_reading, read_tile_file, saved_tiles, with_file
 from .store import BOOKMARKS_FILE, OBSERVATIONS_FILE, SCANS_FILE, SETTINGS_FILE, Store
 from .updates import UpdateResult
 
@@ -564,8 +565,11 @@ class Engine:
         self.plan = load_plan(self._band_plan)
         # Where the antenna stands, for the maps, or None.
         self._antenna_position = saved_position(settings.get("antenna_position"))
-        # The maps' background: offline, or the tile server that the interfaces fetch through.
+        # The maps' background: offline, the tile server that the interfaces
+        # fetch through, or the tile file, read now; the latest choice's
+        # number, which a file read meanwhile must still be.
         self.map_tiles: MapTiles = saved_tiles(settings.get("map_tiles"))
+        self._map_tiles_choice = 0
         report.set_map_background(self.map_tiles.report_line())
         # Recording: the default folder and the one chosen, if any; the
         # recordings whose thread may still write, and the clients'
@@ -832,12 +836,37 @@ class Engine:
             subscription.changed("antenna_position")
         self.settings_changed()
 
-    def configure_map_tiles(self, changes: Mapping[str, object]) -> None:
+    def configure_map_tiles(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         """Choose the maps' background, for every client: ``source``,
-        ``none``, ``osm`` or ``custom``, and the custom server's
-        ``custom_url`` and ``custom_attribution`` together (tiles.py).
-        Raises ValueError, changing nothing, for another field or value."""
+        ``none``, ``osm``, ``custom`` or ``file``, the custom server's
+        ``custom_url`` and ``custom_attribution`` together, and the tile
+        ``file``'s path (tiles.py). A file given, or chosen again, is read
+        first, in a worker thread, as the disk may be slow: then it applies,
+        unless another choice came meanwhile, or ``subscription`` learns why
+        not. Raises ValueError, changing nothing, for another field or
+        value."""
         tiles = changed_tiles(self.map_tiles, changes)
+        self._map_tiles_choice += 1
+        if needs_reading(self.map_tiles, changes, tiles):
+            self.request(self._read_tile_file(tiles, self._map_tiles_choice, subscription))
+            return
+        self._use_map_tiles(tiles)
+
+    async def _read_tile_file(self, tiles: MapTiles, choice: int, subscription: Subscription | None) -> None:
+        try:
+            info = await asyncio.to_thread(read_tile_file, tiles.file)
+        except ValueError as error:
+            if subscription is not None:
+                subscription.reply({"type": "error", "command": "map_tiles", "message": str(error)})
+            return
+        if choice != self._map_tiles_choice:
+            return
+        tiles = with_file(tiles, info)
+        if tiles == self.map_tiles and subscription is not None:
+            subscription.changed("map_tiles")       # the same file, unchanged: its interface still hears it
+        self._use_map_tiles(tiles)
+
+    def _use_map_tiles(self, tiles: MapTiles) -> None:
         if tiles == self.map_tiles:
             return
         self.map_tiles = tiles

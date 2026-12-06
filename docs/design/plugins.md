@@ -581,9 +581,8 @@ with its own pull requests, and a spike first where a cost is unknown:
 4. **POCSAG**: the first plugin of private correspondence, with its
    defaults.
 5. **The map's online tiles**, as an option: brought forward on the
-   owner's choice, OpenStreetMap's and a custom server's done on
-   2026-12-06 ([Where the online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)),
-   a file of tiles on disk next.
+   owner's choice, OpenStreetMap's, a custom server's and a tile file's
+   done on 2026-12-06 ([Where the online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)).
 6. **Scheduling and Meteor-M**: the propagator, the orbital elements from
    a file or, as an option, from CelesTrak, the schedules, each pass's
    I/Q recorded and then decoded into images (QPSK, Viterbi,
@@ -996,10 +995,31 @@ in two pull requests, this one first:
   17; the attribution at the top right, on a dark ground, clear of the
   map's foot. 400 tiles kept in the page, a failed one asked again after
   30 s.
-- **Next**: a file of raster tiles on disk (MBTiles) that the user
-  provides, for a computer without the Internet, which the same route
-  and drawing serve without any request to the network; a vector file
-  stays out, as it would need a renderer of its own.
+- **The tile file**, the second pull request, asked by the owner for a
+  computer without the Internet: an MBTiles file of raster tiles that
+  the user provides, Tile file (offline) in Background, by its full
+  path, `~` standing for the home folder, typed on this computer, as
+  the recordings folder is, a browser's file picker giving no path.
+  The engine reads it in a worker thread when chosen, and again at each
+  start: its `metadata` and `tiles` tables through SQLite, from
+  Python's standard library, read only; its tiles' type from a tile,
+  PNG, JPEG or WebP; its zooms from its tiles, 19 at most; and its
+  attribution from its metadata, without markup, else its name, else
+  the file's. A file of vector tiles (`pbf`) is refused, as drawing it
+  would need a renderer of its own, and so is any other. A file that
+  cannot be read when chosen is refused, the background unchanged; one
+  that cannot be read at start stays chosen without tiles, Decode saying
+  why, until chosen again. The same route serves its tiles, one
+  read-only connection kept while the same file is in use, the row
+  counted from the south as MBTiles does, without the network or the
+  cache; the key follows the path, size and modification time, so that
+  a file replaced shows once chosen again. The map draws no tiles in a
+  view wider than the file's widest zoom, Natural Earth's places
+  showing again, and enlarges its deepest past it, to 17. The path, as
+  a custom server's address, stays on this computer; the problem
+  report says "Map background: a file of tiles, offline". The
+  service's sandbox hides the home folders: its file goes into
+  `/var/lib/radiolack`.
 
 ## APRS, the second plugin
 
@@ -1371,7 +1391,7 @@ gets its own "done when", written when its turn comes: APRS's is in
 - APRS decodes one channel per radio, at 1200 bauds only, and never
   answers: no digipeating, no gateway, no acknowledgement.
 - The offline map is coarse: coastlines, borders, places and airports;
-  an online background, chosen by the user, shows more.
+  an online background or a tile file, chosen by the user, shows more.
 - A satellite's images decode after its pass, not as it goes.
 - On an iPhone, the results and the spectrum show one at a time, and no
   plugin gets a window of its own.

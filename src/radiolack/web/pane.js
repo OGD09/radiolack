@@ -341,7 +341,7 @@ export class PluginsPane {
     this.#map?.setAntenna(position);
   }
 
-  /** @param {MapBackground | null} background  the maps' online background, or null for the offline map */
+  /** @param {MapBackground | null} background  the maps' tiles, or null for the offline map */
   setMapBackground(background) {
     this.#background = background;
     this.#map?.setBackground(background);
