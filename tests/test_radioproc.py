@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -290,6 +291,35 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
         self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["aprs"],
                          {"listen": "channel", "width": "12.5"})
+
+    async def test_aprs_saves_its_tnc2_journal_from_its_process(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "aprs"})
+        radio.configure({"centre_hz": 145_000_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+
+        def journal(message: dict) -> dict | None:
+            return next(entry for entry in message["plugins"] if entry["id"] == "aprs")["journal"]
+        radio.configure_plugin({"id": "aprs", "run": True, "journal": True}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: (journal(message) or {})
+                                                          .get("bytes", 0) > 0))
+        name = journal(plugins)["file"]
+        self.assertRegex(name, r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}Z_aprs\.txt$")
+        # The radios' list says it saves, and the file that grows is neither deleted nor downloaded.
+        self.assertEqual(self.engine.radios_state()["radios"][1]["recording"], ["journal"])
+        with self.assertRaisesRegex(ValueError, "^this recording runs"):
+            self.engine.configure_recordings({"delete": name}, subscription)
+        self.assertIsNone(self.engine.download_folder(name))
+        radio.configure_plugin({"id": "aprs", "journal": False}, subscription)
+        await message_where(subscription, state("plugins", lambda message: journal(message) is None))
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        # Lines end at a line feed alone: Mic-E's bytes 0x1C to 0x1E are no line breaks.
+        lines = (self.root / "recordings" / name).read_bytes().split(b"\n")[:-1]
+        self.assertTrue(lines)
+        self.assertTrue(all(re.fullmatch(rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z Q[A-Z0-9-]+>\S+:.*", line,
+                                         re.DOTALL) for line in lines), lines)
 
     async def test_aprs_decodes_the_vfo_s_audio_in_nfm(self):
         self.engine.close()

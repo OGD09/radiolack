@@ -20,7 +20,8 @@ from radiolack.engine import Engine, Subscription
 from radiolack.store import SETTINGS_FILE, Store
 from tests import probe_plugins
 from tests.fakes import FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, FakeSource
-from tests.test_engine import FakeSources, ThirdSource, eventually, of_type, waiting
+from tests.test_engine import (FakeSources, RecordingCase, SimulatedBandSource, SimulatedBandSources, ThirdSource,
+                               eventually, of_type, waiting)
 
 INTERVAL_S = 0.05       # the results' interval in these tests, for speed
 FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - 4096) * FAKE_RATE_HZ / 8192
@@ -68,17 +69,22 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
     async def test_every_plugin_is_off_at_first_with_its_settings(self):
         self.assertEqual(self.radio.plugins_state(), {"type": "plugins", "plugins": [
             {"id": "probe", "state": "off", "why": None, "settings": PROBE_DEFAULTS, "lost_s": 0.0,
-             "frequency_hz": None, "input": "receiver", "from_plan": []},
+             "frequency_hz": None, "input": "receiver", "from_plan": [], "journal": None,
+             "journal_stopped": None},
             {"id": "probe_channel", "state": "off", "why": None,
              "settings": {"frequency_hz": 144_907_120.0, "width_hz": 10_000.0}, "lost_s": 0.0,
-             "frequency_hz": 144_907_120.0, "input": "channel", "from_plan": []},
+             "frequency_hz": 144_907_120.0, "input": "channel", "from_plan": [], "journal": None,
+             "journal_stopped": None},
             {"id": "probe_audio", "state": "off", "why": None, "settings": {}, "lost_s": 0.0, "frequency_hz": None,
-             "input": "audio", "from_plan": []},
+             "input": "audio", "from_plan": [], "journal": None,
+             "journal_stopped": None},
             {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0,
-             "frequency_hz": None, "input": "receiver", "from_plan": []},
+             "frequency_hz": None, "input": "receiver", "from_plan": [], "journal": None,
+             "journal_stopped": None},
             {"id": "probe_reserving", "state": "off", "why": None,
              "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
-             "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": []}], "holder": None})
+             "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [], "journal": None,
+             "journal_stopped": None}], "holder": None})
         await asyncio.sleep(0.05)
         self.assertEqual(self.source.reads, 0)      # nothing runs, nobody listens
 
@@ -157,7 +163,7 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
                 ({"run": True}, "^unknown plugin: None$"),
                 ({"id": ["probe"], "run": True}, "^unknown plugin: \\['probe'\\]$"),
                 ({"id": "probe", "run": "yes"}, "^a plugin's run is true or false$"),
-                ({"id": "probe"}, "^a plugin command names its run, its reserve or its settings$"),
+                ({"id": "probe"}, "^a plugin command names its run, its reserve, its settings or its journal$"),
                 ({"id": "probe", "colour": "red"}, "^unknown plugin field: colour$"),
                 ({"id": "probe", "run": True, "settings": {"every": 0}}, "^Message every must be from 1 to 100$"),
                 ({"id": "probe", "run": True, "settings": {"every": 2, "other": 1}},
@@ -503,7 +509,8 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.state_of("probe_reserving"),
                                  {"id": "probe_reserving", "state": "off", "why": None,
                                   "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
-                                  "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": []})
+                                  "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [],
+                                  "journal": None, "journal_stopped": None})
                 self.assertIsNone(self.radio.plugins_state()["holder"])
                 self.assert_home()
 
@@ -626,6 +633,114 @@ class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):
             engine = self.engine()
         self.assertEqual(plugin_entry(engine.radios[0].plugins_state(), "probe")["settings"],
                          {"every": 1, "label": "two", "fail": False})
+
+
+
+class JournalTest(RecordingCase):
+    """A plugin's saved journal: started and stopped by any client while
+    the plugin runs, a line per frame in the recordings folder, listed as
+    it grows, stopped with its plugin, by the simulated band and by the
+    disk, never on the simulated band, and holding the folder."""
+
+    def engine(self, *args, **options):
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", INTERVAL_S))
+        return super().engine(*args, plugins=probe_plugins.NAMES, **options)
+
+    @staticmethod
+    def journal(radio) -> dict | None:
+        return plugin_entry(radio.plugins_state(), "probe")["journal"]
+
+    async def test_saves_a_line_per_frame_until_a_client_stops_it(self):
+        engine = self.engine()
+        radio = engine.radios[0]
+        radio.configure_plugin({"id": "probe", "run": True, "journal": True})
+        await eventually(lambda: (self.journal(radio) or {}).get("file") is not None)
+        self.assertEqual(radio.summary()["recording"], ["journal"])
+        name = self.journal(radio)["file"]
+        self.assertRegex(name, r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}Z_probe\.txt$")
+        self.assertIn(name, radio.running_files())
+        self.assertIsNone(engine.download_folder(name))
+        # Its size follows, every second at most.
+        await eventually(lambda: self.journal(radio)["bytes"] > 0, timeout=5)
+        with self.assertRaisesRegex(ValueError, "^a recording runs, or a journal is saved"):
+            radio.configure_recording({"folder": None}, engine.subscribe())
+        radio.configure_plugin({"id": "probe", "journal": False})
+        self.assertIsNone(self.journal(radio))
+        self.assertEqual(radio.summary()["recording"], [])
+        self.assertEqual(plugin_entry(radio.plugins_state(), "probe")["state"], "running")     # the plugin goes on
+        await self.stopped(engine)
+        lines = (self.folder / name).read_text(encoding="utf-8").splitlines()
+        self.assertGreater(len(lines), 0)
+        for line in lines:
+            self.assertRegex(line, r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z block \d+$")
+        self.assertEqual(engine.download_folder(name), self.folder)
+
+    async def test_stops_with_its_plugin_and_starts_afresh(self):
+        engine = self.engine()
+        radio = engine.radios[0]
+        radio.configure_plugin({"id": "probe", "run": True})
+        radio.configure_plugin({"id": "probe", "journal": True})
+        await eventually(lambda: (self.journal(radio) or {}).get("file") is not None)
+        radio.configure_plugin({"id": "probe", "run": False})
+        entry = plugin_entry(radio.plugins_state(), "probe")
+        self.assertEqual((entry["journal"], entry["journal_stopped"]), (None, None))
+        # An error stops the plugin, and its journal says so.
+        radio.configure_plugin({"id": "probe", "run": True, "journal": True})
+        with self.assertLogs("radiolack", "WARNING"):
+            radio.configure_plugin({"id": "probe", "settings": {"fail": True}})
+            # The run's state changes in its thread, its journal on the event loop.
+            await eventually(lambda: plugin_entry(radio.plugins_state(), "probe")["journal_stopped"] is not None)
+        entry = plugin_entry(radio.plugins_state(), "probe")
+        self.assertEqual((entry["state"], entry["journal"], entry["journal_stopped"]),
+                         ("stopped", None, {"reason": "plugin", "detail": ""}))
+
+    async def test_refusals_open_nothing(self):
+        engine = self.engine()
+        radio = engine.radios[0]
+        for changes, refusal in (
+                ({"id": "probe", "journal": True}, "^Probe does not run: start it to save its journal$"),
+                ({"id": "probe", "run": False, "journal": True},
+                 "^Probe does not run: start it to save its journal$"),
+                ({"id": "probe_channel", "run": True, "journal": True}, "^Channel probe saves no journal$"),
+                ({"id": "probe", "run": True, "journal": "yes"},
+                 "^a plugin's journal is saved or not: true or false$")):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, refusal):
+                radio.configure_plugin(changes)
+        self.assertEqual(plugin_entry(radio.plugins_state(), "probe")["state"], "off")
+        self.assertEqual(plugin_entry(radio.plugins_state(), "probe_channel")["state"], "off")
+        radio.configure_plugin({"id": "probe", "journal": False})       # none saved: nothing to stop
+        self.assertFalse(self.folder.exists())
+
+    async def test_never_on_the_simulated_band(self):
+        engine = self.engine(SimulatedBandSource())
+        radio = engine.radios[0]
+        with self.assertRaisesRegex(ValueError, "^the simulated band is not recorded$"):
+            radio.configure_plugin({"id": "probe", "run": True, "journal": True})
+        self.assertEqual(plugin_entry(radio.plugins_state(), "probe")["state"], "off")
+        self.assertFalse(self.folder.exists())
+
+    async def test_the_simulated_band_stops_it(self):
+        engine = self.engine(sources=SimulatedBandSources())
+        radio = engine.radios[0]
+        radio.configure_plugin({"id": "probe", "run": True, "journal": True})
+        await eventually(lambda: (self.journal(radio) or {}).get("file") is not None)
+        with self.assertLogs("radiolack", "WARNING") as logs:
+            radio.configure({"kind": "synthetic"})
+        entry = plugin_entry(radio.plugins_state(), "probe")
+        self.assertEqual((entry["journal"], entry["journal_stopped"]), (None, {"reason": "source", "detail": ""}))
+        self.assertIn("probe's saved journal stopped: the simulated band was chosen", logs.output[-1])
+        self.assertNotIn(".txt", "".join(logs.output))     # a problem report names no journal
+
+    async def test_stops_when_the_disk_falls_short(self):
+        engine = self.engine()
+        radio = engine.radios[0]
+        radio.configure_plugin({"id": "probe", "run": True, "journal": True})
+        await eventually(lambda: (self.journal(radio) or {}).get("file") is not None)
+        with mock.patch("radiolack.recordings.MIN_FREE_BYTES", 2 ** 62), self.assertLogs("radiolack", "WARNING"):
+            await eventually(lambda: plugin_entry(radio.plugins_state(), "probe")["journal_stopped"] is not None)
+        entry = plugin_entry(radio.plugins_state(), "probe")
+        self.assertEqual((entry["journal"], entry["journal_stopped"], entry["state"]),
+                         (None, {"reason": "space", "detail": ""}, "running"))
 
 
 if __name__ == "__main__":

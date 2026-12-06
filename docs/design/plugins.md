@@ -1503,6 +1503,64 @@ Its pull request 4, the tab and the map's stations:
 - The map does not fit its view again when another plugin's tab shows:
   it keeps the view the user left.
 
+### Where the saved journals stand (2026-12-06)
+
+APRS's pull request 5, the rule for every plugin
+([Saved journals](#saved-journals)):
+
+- **The core's hook**: a plugin that may save its journal names its
+  format, `Plugin.journal`, "TNC2" for APRS, which the hello carries as
+  `journal`; null for one that may not, which shows no Save button. Its
+  decoder gives a block's lines apart from its results,
+  `Output.journal`, each its frame's Unix time and its line in that
+  format, without the common head: never kept with the results, never
+  sent to a client, so that ADS-B's hundreds of frames a second fit.
+  While the run holds a writer (`PluginRun.save`), its thread hands it
+  a block's lines in one batch, and drops them otherwise; a writer that
+  can take no more, more than `PENDING_LIMIT_BYTES` waiting for the
+  disk, is let go, and the journal stops ("disk", "the disk did not
+  keep up"). A malformed line stops the plugin, as a malformed result
+  does. A radio in a process of its own writes the file in that process,
+  where its decoders run: the lines never cross the socket.
+- **APRS's lines** are its packets as TNC2 writes them, their
+  information's bytes as they came (`Packet.tnc2(raw=True)`), Mic-E's
+  0x1C to 0x1F included, which an APRS program needs; its tab still
+  shows them `<0xNN>`. Once its time is cut, `cut -d' ' -f2-`, each line
+  is a TNC2 line: `tests/test_aprs.py` reads every packet of the test
+  stations back from a saved file with a TNC2 parser of its own, and
+  with aprslib where it is installed, never a dependency.
+- **The protocol**: the `plugin` command's `journal`, true or false, any
+  client's, remote devices' included, as they start recordings. True
+  needs a plugin that names its format and runs, or starts with the same
+  command; refused on the simulated band, without a recordings folder,
+  and never at start. The plugins state gives each plugin's `journal`,
+  its file, null until its first frame, its start and its size, sent
+  again every second while it grows, and `journal_stopped`, why the
+  latest stopped by itself: `plugin` (after an error), `source` (the
+  simulated band chosen), `space` or `disk`, with its detail.
+- **The file**: `recordings.JournalRecording`, a thread of its own as the
+  recordings', `2026-12-06_14-30-00Z_aprs.txt`, readable by the user
+  only, the line's head the UTC time to the millisecond, a frame's
+  carriage returns and line feeds written as spaces, its other bytes as
+  they came. The folder's list gives it as `kind`
+  "journal", without a frequency, its `mode` the plugin's id; it
+  downloads as `text/plain`, and a journal that runs is neither
+  downloaded nor deleted. The folder may not change while one is saved.
+- **The radio**: the radios' list says `journal` among what records, so
+  that the menu icon's dot and the receiver's card ("saving a journal")
+  show it, and a radio in a process of its own saves its journals there.
+  Stopping the plugin, by the user or after an error, or Radiolack, or
+  removing its radio, stops its journal.
+- **The interface**: Save in the tab's head, with a red dot and the
+  file's size while it saves, and "Saving stopped: …" there once it
+  stopped by itself; the Record menu lists the file as "APRS journal",
+  "Saving" while it runs. The head keeps the button's focus as it
+  changes, and the size changes in place.
+- The output names the plugin whose journal stopped by itself, never the
+  file, which a problem report would repeat.
+- ADS-B's raw frames, AVR's lines, follow in ADS-B's own work: its
+  decoder's `Output.journal` and its plugin's `journal`, nothing more.
+
 ### Its pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
@@ -1523,7 +1581,8 @@ Its pull request 4, the tab and the map's stations:
    ([Where APRS's tab stands](#where-aprss-tab-stands-2026-12-06)).
 5. Saved journals, for every plugin: the protocol's command and state,
    the files, the folder's list, the button; APRS's TNC2. ADS-B's raw
-   frames follow in ADS-B's own work.
+   frames follow in ADS-B's own work: done on 2026-12-06
+   ([Where the saved journals stand](#where-the-saved-journals-stand-2026-12-06)).
 6. The suggestion, for every plugin, ADS-B's card included, with
    ADS-B's `decoder` (APRS's came with pull request 3).
 

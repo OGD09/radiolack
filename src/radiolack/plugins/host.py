@@ -28,12 +28,23 @@ way the radio brings the receiver back where it was.
 A setting that takes its default from the band plan (core.py) follows the
 plan in use until the user gives it a value, and is saved only once given:
 ``plan_changed`` brings the others to the new plan's.
+
+A plugin that names its journal's format saves its journal when an
+interface asks, never at start (docs/design/plugins.md, Saved journals):
+the radio opens a recording for it (recordings.JournalRecording), which the
+run hands every frame from then on, until an interface stops it, the
+plugin stops, by the user or after an error, the radio closes, or the
+recording stops by itself, short of space, on a disk error, or when the
+radio stops it ("source": the simulated band was chosen). The plugins state
+gives each one's file and size, every second while it grows, and why the
+latest stopped by itself.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import time
 from collections.abc import Callable, Mapping
 from typing import Any
@@ -42,8 +53,13 @@ import numpy as np
 
 from .core import Plugin, PluginRun, Value
 
+log = logging.getLogger(__name__)
+
 RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at most this often
-FIELDS = ("id", "run", "reserve", "settings", "results")
+FIELDS = ("id", "run", "reserve", "settings", "results", "journal")
+# Why a journal stopped by itself, as the output tells it.
+JOURNAL_STOPS = {"plugin": "its plugin stopped on an error", "source": "the simulated band was chosen",
+                 "space": "less than 2 GiB is free on its disk", "disk": "a disk error"}
 
 
 class PluginHost:
@@ -55,12 +71,14 @@ class PluginHost:
     settings, or raises ValueError, saying why, changing nothing;
     ``release`` brings the receiver back. ``planned`` gives the lowest
     frequency, in hertz, among the band plan's entries whose decoder names
-    a plugin, by its id, or None."""
+    a plugin, by its id, or None. ``open_journal`` opens and starts a
+    plugin's journal, by its id, or raises ValueError, saying why."""
 
     def __init__(self, catalogue: Mapping[str, Plugin], saved: object, *, on_state: Callable[[], None],
                  on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
                  release: Callable[[], None],
-                 planned: Callable[[str], float | None] = lambda plugin_id: None) -> None:
+                 planned: Callable[[str], float | None] = lambda plugin_id: None,
+                 open_journal: Callable[[str], Any] | None = None) -> None:
         self._catalogue = dict(catalogue)
         self._planned = planned
         saved_plugins = saved if isinstance(saved, dict) else {}
@@ -86,6 +104,10 @@ class PluginHost:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._timer: asyncio.TimerHandle | None = None
         self._closed = False
+        self._open_journal = open_journal
+        self._journals: dict[str, Any] = {}             # the journals saved, by plugin: JournalRecording
+        self._journal_bytes: dict[str, int] = {}        # their sizes as the latest state told them
+        self._journal_stopped: dict[str, dict[str, str]] = {}  # why each one's latest stopped by itself
 
     @property
     def running(self) -> bool:
@@ -101,6 +123,15 @@ class PluginHost:
     def wants_audio(self) -> bool:
         """Whether a plugin that takes the VFO's audio runs or waits."""
         return any(run.active and self._input(plugin_id) == "audio" for plugin_id, run in self._runs.items())
+
+    @property
+    def journals_run(self) -> bool:
+        """Whether a journal is saved."""
+        return bool(self._journals)
+
+    def journal_files(self) -> set[str]:
+        """The files of the journals saved, which their threads write."""
+        return {journal.file for journal in self._journals.values() if journal.file is not None}
 
     def settings(self) -> dict[str, dict[str, Value]]:
         """Each plugin's settings, as the radio saves them: those that the
@@ -153,10 +184,19 @@ class PluginHost:
                             "why": None if run is None else run.why, "settings": dict(self._settings[plugin_id]),
                             "lost_s": 0.0 if run is None else round(run.lost_s, 3),
                             "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id),
-                            "from_plan": sorted(self._from_plan[plugin_id])})
+                            "from_plan": sorted(self._from_plan[plugin_id]), "journal": self._journal_state(plugin_id),
+                            "journal_stopped": self._journal_stopped.get(plugin_id)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
         return {"type": "plugins", "plugins": plugins, "holder": None if self.holder is None else self.holder.id}
+
+    def _journal_state(self, plugin_id: str) -> dict[str, Any] | None:
+        """The journal saved for a plugin: its file, once made, its start and its size."""
+        journal = self._journals.get(plugin_id)
+        if journal is None:
+            return None
+        size = self._journal_bytes[plugin_id] = journal.bytes
+        return {"file": journal.file, "started": round(journal.started), "bytes": size}
 
     def _frequency(self, plugin_id: str) -> float | None:
         """Where a plugin decodes, for its settings: the centre frequency
@@ -187,14 +227,25 @@ class PluginHost:
         if plugin is None:
             raise ValueError(f"unknown plugin: {str(changes.get('id'))[:40]}")
         run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
+        journal_asked = changes.get("journal")
         if "run" in changes and not isinstance(run_asked, bool):
             raise ValueError("a plugin's run is true or false")
         if "reserve" in changes and not isinstance(reserve_asked, bool):
             raise ValueError("a plugin's reserve is true or false")
-        if not any(name in changes for name in ("settings", "run", "reserve")):
-            raise ValueError("a plugin command names its run, its reserve or its settings")
+        if "journal" in changes and not isinstance(journal_asked, bool):
+            raise ValueError("a plugin's journal is saved or not: true or false")
+        if not any(name in changes for name in ("settings", "run", "reserve", "journal")):
+            raise ValueError("a plugin command names its run, its reserve, its settings or its journal")
         if run_asked is False and reserve_asked is True:
             raise ValueError("a plugin that stops holds no receiver")
+        opens_journal = journal_asked is True and plugin.id not in self._journals
+        if opens_journal:
+            run = self._runs.get(plugin.id)
+            if plugin.journal is None or self._open_journal is None:
+                raise ValueError(f"{plugin.name} saves no journal")
+            if run_asked is False or not (run_asked is True or reserve_asked is True
+                                          or (run is not None and run.active)):
+                raise ValueError(f"{plugin.name} does not run: start it to save its journal")
         settings = self._settings[plugin.id]
         from_plan = self._from_plan[plugin.id]
         if "settings" in changes:
@@ -211,6 +262,29 @@ class PluginHost:
             settings = self._with_plan(plugin.id, settings, from_plan)
         if self._closed:
             raise ValueError("the receiver is closing")
+        # Opened before anything changes, as the radio may refuse it; let go
+        # should what follows refuse.
+        journal = self._open_journal(plugin.id) if opens_journal else None
+        try:
+            self._apply(plugin, changes, settings, from_plan)
+        except BaseException:
+            if journal is not None:
+                journal.stop()
+            raise
+        if journal_asked is False:
+            self._stop_journal(plugin.id, None)
+        elif journal is not None:
+            self._journals[plugin.id] = journal
+            self._journal_stopped.pop(plugin.id, None)
+            self._runs[plugin.id].save(journal)
+        self._on_state()
+
+    def _apply(self, plugin: Plugin, changes: Mapping[str, object], settings: dict[str, Value],
+               from_plan: set[str]) -> None:
+        """Apply a plugin command's run, reserve and settings, once checked;
+        raises ValueError, saying why, when the receiver refuses, changing
+        nothing."""
+        run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
         if (self.holder is plugin and plugin.reserve is not None and reserve_asked is not False
                 and run_asked is not False
                 and plugin.reserve(settings) != plugin.reserve(self._settings[plugin.id])):
@@ -238,7 +312,6 @@ class PluginHost:
             self._start(plugin)
         elif run_asked is False:
             self._stop(plugin.id)
-        self._on_state()
 
     def feed_samples(self, samples: np.ndarray, centre_hz: float, rate_hz: float, rate_scale: float,
                      time_s: float) -> None:
@@ -262,6 +335,30 @@ class PluginHost:
             self._release_from(self.holder.id)
             self._on_state()
 
+    def stop_journals(self, reason: str) -> None:
+        """Stop every journal saved, for ``reason`` (module docstring)."""
+        for plugin_id in list(self._journals):
+            self._stop_journal(plugin_id, reason)
+        self._on_state()
+
+    def journal_event(self, journal: Any, event: str, value: Any) -> None:
+        """What a journal's thread told, on the event loop: its file was
+        made ("opened", its name), or it stopped ("stopped", the reason and
+        its detail)."""
+        saved = self._journals.get(journal.plugin_id) is journal
+        if event == "opened":
+            journal.file = value
+            if saved:
+                self._on_state()
+            return
+        reason, detail = value
+        if saved:                               # by itself
+            self._stop_journal(journal.plugin_id, reason or "disk", detail)
+            self._on_state()
+        elif reason is not None:                # while closing its file, once stopped
+            log.warning("%s's saved journal may be incomplete: %s%s", journal.plugin_id,
+                        JOURNAL_STOPS.get(reason, reason), f" ({detail})" if detail else "")
+
     def detach(self, subscription: Any) -> None:
         """An interface no longer shows the radio: it follows nothing."""
         self._followers.pop(subscription, None)
@@ -273,6 +370,8 @@ class PluginHost:
             self.holder = None
             self._release()
         self._closed = True
+        for plugin_id in list(self._journals):
+            self._stop_journal(plugin_id, None)
         for run in self._runs.values():
             run.stop()
         self._runs.clear()
@@ -300,6 +399,7 @@ class PluginHost:
             self._timer = loop.call_later(RESULTS_INTERVAL_S, self._tick)
 
     def _stop(self, plugin_id: str) -> None:
+        self._stop_journal(plugin_id, None)
         run = self._runs.pop(plugin_id, None)
         if run is None:
             return
@@ -318,8 +418,30 @@ class PluginHost:
             return
         if not run.active:
             self._release_from(plugin_id)       # a plugin stopped by an error holds nothing
+            self._stop_journal(plugin_id, "plugin")
             self._send_results(plugin_id)
+        elif run.journal_behind:
+            self._stop_journal(plugin_id, "disk", "the disk did not keep up")
         self._on_state()
+
+    def _stop_journal(self, plugin_id: str, reason: str | None, detail: str = "") -> None:
+        """Stop the journal saved for a plugin, if any, for ``reason``, or
+        None when an interface asked or its plugin stopped: its thread writes
+        what came, then closes its file. The output tells of a stop by
+        itself, as no interface may be open to show it, naming the plugin
+        and never the file, which a problem report would repeat."""
+        journal = self._journals.pop(plugin_id, None)
+        if journal is None:
+            return
+        self._journal_bytes.pop(plugin_id, None)
+        run = self._runs.get(plugin_id)
+        if run is not None:
+            run.save(None)
+        journal.stop()
+        if reason is not None:
+            self._journal_stopped[plugin_id] = {"reason": reason, "detail": detail}
+            log.warning("%s's saved journal stopped: %s%s", plugin_id, JOURNAL_STOPS.get(reason, reason),
+                        f" ({detail})" if detail else "")
 
     def _release_from(self, plugin_id: str) -> None:
         """Release the receiver if ``plugin_id`` holds it."""
@@ -329,7 +451,8 @@ class PluginHost:
 
     def _tick(self) -> None:
         """Once a second while plugins run: entities without news leave,
-        the followers receive what changed, and the interfaces the losses."""
+        the followers receive what changed, and the interfaces the losses
+        and the journals' sizes."""
         self._timer = None
         if self._closed or not self._runs:
             return
@@ -337,12 +460,14 @@ class PluginHost:
         # The next tick first: whatever fails below, the results keep going.
         self._timer = self._loop.call_later(RESULTS_INTERVAL_S, self._tick)
         now_s = time.time()
-        lost = False
+        # The losses, and the journals as they grow, every second.
+        changed = any(journal.bytes != self._journal_bytes.get(plugin_id)
+                      for plugin_id, journal in self._journals.items())
         for plugin_id, run in self._runs.items():
             run.results.expire(now_s)
             self._send_results(plugin_id)
-            lost = lost or run.lost_s != self._lost_sent.get(plugin_id)
-        if lost:
+            changed = changed or run.lost_s != self._lost_sent.get(plugin_id)
+        if changed:
             self._on_state()
 
     # Results.

@@ -10,6 +10,7 @@ import unittest
 
 import numpy as np
 
+from radiolack.plugins import core
 from radiolack.plugins.core import (ChannelInput, Output, Plugin, PluginRun, Reservation, Results, Setting,
                                     channel_waits, load_plugins)
 from tests import probe_plugins
@@ -41,6 +42,25 @@ class Changes:
     def __call__(self) -> None:
         with self._lock:
             self.count += 1
+
+
+class Journal:
+    """A journal's writer that keeps the batches of lines, and takes
+    ``takes`` batches at most."""
+
+    def __init__(self, takes: int | None = None) -> None:
+        self.batches: list[list[tuple[float, str]]] = []
+        self._takes = takes
+
+    def write(self, lines) -> bool:
+        if self._takes is not None and len(self.batches) >= self._takes:
+            return False
+        self.batches.append(list(lines))
+        return True
+
+    @property
+    def lines(self) -> list[tuple[float, str]]:
+        return [line for batch in self.batches for line in batch]
 
 
 class SettingTest(unittest.TestCase):
@@ -109,7 +129,9 @@ class PluginTest(unittest.TestCase):
                                ({"entity_names": ("station",)}, "entities' names"),
                                ({"entity_names": ("station", "")}, "entities' names"),
                                ({"entity_names": (" station", "stations")}, "entities' names"),
-                               ({"track_s": 0.0}, "tracks"), ({"track_s": float("inf")}, "tracks")):
+                               ({"track_s": 0.0}, "tracks"), ({"track_s": float("inf")}, "tracks"),
+                               ({"journal": ""}, "journal's format"), ({"journal": " "}, "journal's format"),
+                               ({"journal": 3}, "journal's format")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -132,7 +154,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(described, {"id": "probe_audio", "name": "Audio probe", "family": "private",
                                      "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
-                                     "settings": []})
+                                     "journal": None, "settings": []})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
 
     def test_its_settings_may_choose_its_input(self) -> None:
@@ -272,6 +294,58 @@ class RunTest(unittest.TestCase):
         self.assertEqual([message["fields"] for message in run.results.since(0)[1]], [{"block": 2}, {"block": 4}])
         self.assertEqual(self.entity(run, "receiver")["last_s"], 1000.0)
         self.assertEqual((run.state, run.why, run.lost_s), ("running", None, 0.0))
+
+    def test_hands_each_frame_to_its_journal_from_the_samples_time(self) -> None:
+        run, _ = self.start(probe_plugins.PLUGIN)
+        journal = Journal()
+        run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1000.0)
+        eventually(lambda: run.results.since(0)[1])
+        run.save(journal)
+        run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1001.0)
+        run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1002.0)
+        eventually(lambda: len(journal.lines) == 2)
+        self.assertEqual(journal.batches, [[(1001.0, "block 2")], [(1002.0, "block 3")]])
+        # Neither kept with the results nor among the messages.
+        self.assertEqual([message["fields"] for message in run.results.since(0)[1]],
+                         [{"block": 1}, {"block": 2}, {"block": 3}])
+        run.save(None)
+        run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1003.0)
+        eventually(lambda: len(run.results.since(0)[1]) == 4)
+        self.assertEqual(len(journal.lines), 2)
+
+    def test_a_block_s_lines_go_in_one_batch_and_malformed_ones_stop_it(self) -> None:
+        run, _ = self.start(probe_plugins.JOURNALING, {"lines": 300, "bad": False})
+        journal = Journal()
+        run.save(journal)
+        run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1000.0)
+        eventually(lambda: journal.batches)
+        [batch] = journal.batches
+        self.assertEqual((len(batch), batch[0], batch[-1]), (300, (1000.0, "line 0"), (1000.0 + 299e-3, "line 299")))
+        # A busy sky's lines never reach the results: no version, nothing for the clients to send.
+        self.assertEqual((run.results.since(0), run.results.version), (([], [], 0), 0))
+        for bad in ([(1.0, 2)], [(float("nan"), "x")], [(True, "x")], [("1", "x")], [(1.0,)], ([1.0, "x"],)):
+            with self.subTest(bad=bad):
+                with self.assertRaises(TypeError):
+                    core._check_journal(list(bad) if isinstance(bad, tuple) else bad)
+        run.configure({"lines": 1, "bad": True})
+        with self.assertLogs("radiolack", "ERROR"):
+            run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1001.0)
+            eventually(lambda: run.state == "stopped")
+        self.assertIn("TypeError", run.why)
+
+    def test_lets_go_a_journal_that_cannot_take_more(self) -> None:
+        run, changes = self.start(probe_plugins.PLUGIN)
+        journal = Journal(takes=1)
+        run.save(journal)
+        for time_s in (1000.0, 1001.0, 1002.0):
+            run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, time_s)
+        eventually(lambda: run.journal_behind)
+        self.assertEqual(journal.lines, [(1000.0, "block 1")])
+        self.assertGreater(changes.count, 0)
+        eventually(lambda: len(run.results.since(0)[1]) == 3)
+        self.assertEqual(len(journal.lines), 1)
+        run.save(Journal())             # a new journal starts afresh
+        self.assertFalse(run.journal_behind)
 
     def test_waits_for_a_rate_it_takes(self) -> None:
         run, changes = self.start(probe_plugins.AUDIO)

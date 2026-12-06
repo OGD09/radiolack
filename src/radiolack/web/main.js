@@ -35,6 +35,7 @@ import { isReservationRefusal, outsideSpan, refusal, releaseFirst, reservedSetta
 import { REMOVE_CONFIRM_MS, addOptions, addRow, deviceOf, learnNames, radioKey, radioToRestore, radiosBadge,
   receiverCards, removePress, removeView, shownReceiver } from './radios.js';
 import { PluginsPane } from './pane.js';
+import { bytesText } from './plugins.js';
 import { MapPart } from './mappart.js';
 import { checkedUnits, ringChoiceText } from './units.js';
 import { advancedView, nearestIndex, renderAdvanced } from './advanced.js';
@@ -595,7 +596,13 @@ const stream = new EngineStream({
     viewChanged();
     pane.setRadios(state);
   },
-  onPlugins: (state) => pane.setState(state),
+  onPlugins: (state) => {
+    pluginsState = state;
+    pane.setState(state);
+    syncRecordingLive();      // a journal's size, every second while it grows
+    // A journal's file that came or went: the list changed.
+    if (recordShown() && recordingKeyNow() !== recordingsKey) askRecordings();
+  },
   onAntennaPosition: (position) => {
     mapPart.set(position);
     pane.setAntennaPosition(position);
@@ -4450,6 +4457,7 @@ const REC_STOPPED = {
 };
 const recAudio = $('#rec-audio'), recIq = $('#rec-iq'), recFolderEl = $('#rec-folder');
 let recordingList = null;   // the folder's recordings (stream.js RecordingList), once received
+let pluginsState = null;   // the plugins state of the receiver shown (stream.js PluginsState): its journals' sizes
 let recordingsStale = false; // the latest request for them did not reach the engine
 let recordNote = '';        // what this interface's last recording request or download did, or why not
 let folderNote = '';        // why this interface's last folder change did not happen
@@ -4463,9 +4471,11 @@ const iqKnown = () => recording !== null && stream.recordings.includes('iq');
 const recordingRuns = () => recordingKnown() && recording.audio !== null;
 const iqRuns = () => iqKnown() && recording.iq !== null;
 const recordShown = () => openName === 'record';
-// The running recordings' files and the folder: when any changes, so does the list.
+// The running recordings' files, the journals' and the folder: when any changes, so does the list.
 const recordingKeyNow = () => (recording
-  ? [recording.audio && recording.audio.file, recording.iq && recording.iq.file, recording.folder].map((v) => v ?? '').join('\n')
+  ? [recording.audio && recording.audio.file, recording.iq && recording.iq.file, recording.folder,
+    ...(pluginsState ? pluginsState.plugins.map((p) => p.journal && p.journal.file) : [])]
+    .map((v) => v ?? '').join('\n')
   : '');
 const fmtRate = (hz) => `${(hz / 1e6).toFixed(3)} MS/s`;
 // A length in seconds as m:ss, or h:mm:ss from an hour on.
@@ -4473,14 +4483,7 @@ function fmtLength(seconds) {
   const s = Math.floor(seconds), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
   return h ? `${h}:${pad2(m)}:${pad2(s % 60)}` : `${m}:${pad2(s % 60)}`;
 }
-// A size in the binary units of the recordings' limits: 2 GiB free, 4 GiB per file.
-function fmtBytes(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
-  let value = bytes / 1024, unit = 0;
-  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
-}
+const fmtBytes = bytesText;
 // Why the latest recording stopped by itself, with what went wrong with the disk.
 function recordingStop() {
   const stop = recording.stopped;
@@ -4558,13 +4561,19 @@ function recordingLink(file, text) {
   const name = escapeHtml(file);
   return `<a class="link" href="recordings/${encodeURIComponent(file)}" download="${name}" data-get="${name}">${text}</a>`;
 }
+// What a recording is: its frequency and mode, or a journal's plugin.
+function recordingTitle(f) {
+  if (f.kind !== 'journal') return `${formatFrequency(f.frequencyHz)} MHz ${escapeHtml(f.mode)}`;
+  const plugin = stream.plugins.find((entry) => entry.id === f.mode);
+  return `${escapeHtml(plugin ? plugin.name : f.mode)} journal`;
+}
 function recordingItem(f) {
   const name = escapeHtml(f.name), iq = f.kind === 'iq';
   let facts = fmtDate(f.startedS), acts;
   if (iq && f.rateHz !== null) facts += ` · ${fmtRate(f.rateHz)}`;
   if (f.running) {
     facts += ` · <span data-live="${name}"></span>`;     // the state's, every second
-    acts = '<span class="num">Recording</span>';
+    acts = `<span class="num">${f.kind === 'journal' ? 'Saving' : 'Recording'}</span>`;
   } else {
     if (f.seconds !== null) facts += ` · ${fmtLength(f.seconds)}`;
     if (f.bytes !== null) facts += ` · ${fmtBytes(f.bytes)}`;
@@ -4575,7 +4584,7 @@ function recordingItem(f) {
       + `<button type="button" class="link" data-del="${name}"${armed ? ` aria-label="Confirm deleting ${name}"` : ''}>`
       + `${armed ? 'Confirm' : 'Delete'}</button>`;
   }
-  return `<li class="rec" title="${name}"><span class="name">${formatFrequency(f.frequencyHz)} MHz ${escapeHtml(f.mode)}`
+  return `<li class="rec" title="${name}"><span class="name">${recordingTitle(f)}`
     + `<span class="facts">${facts}</span></span>${acts}</li>`;
 }
 function renderRecordings() {
@@ -4593,12 +4602,15 @@ function renderRecordings() {
   syncRecordNote();
 }
 // The running recordings' lengths and sizes, which their state brings every
-// second, each found by its file: rows that a pressed pointer keeps from an
-// older list get their own.
+// second, and the journals' sizes, which the plugins state brings, those of
+// the receiver shown, each found by its file: rows that a pressed pointer
+// keeps from an older list get their own.
 function syncRecordingLive() {
+  const journals = pluginsState ? pluginsState.plugins.map((p) => p.journal).filter(Boolean) : [];
   for (const el of document.querySelectorAll('#rec-list [data-live]')) {
     const r = [recordingRuns() && recording.audio, iqRuns() && recording.iq].find((r) => r && r.file === el.dataset.live);
-    const text = r ? `${fmtLength(r.seconds)} · ${fmtBytes(r.bytes)}` : '';
+    const j = journals.find((journal) => journal.file === el.dataset.live);
+    const text = r ? `${fmtLength(r.seconds)} · ${fmtBytes(r.bytes)}` : j ? fmtBytes(j.bytes) : '';
     if (el.textContent !== text) el.textContent = text;
   }
 }

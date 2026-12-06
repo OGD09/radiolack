@@ -3,8 +3,10 @@
  * Interface): what Decode's lines say of each plugin and the receivers
  * that Start… offers, the results kept for the pane, the table's columns
  * and cells, the journal's lines, a setting's value as shown and as typed,
- * a frequency in MHz, the chip under the frequency and its card, and the
- * entities that a map draws. No DOM: pane.js draws them.
+ * a frequency in MHz, the chip under the frequency and its card, the
+ * entities that a map draws, and the Save button of a plugin's journal
+ * (docs/design/plugins.md, Saved journals), with its size and why it
+ * stopped. No DOM: pane.js draws them.
  */
 
 import { formatFrequency, parseFrequency } from './frequency.js';
@@ -391,6 +393,68 @@ export function chips(plugins, state) {
     return { id: entry.id, name: entry.name, lock,
       title: lock ? `${entry.name} holds this receiver: what it holds, Show or Release` : `Show ${entry.name}` };
   });
+}
+
+/**
+ * A size in the binary units of the recordings' limits: 2 GiB free, 4 GiB
+ * per file.
+ * @param {number} bytes
+ * @returns {string}
+ */
+export function bytesText(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  const units = ['KiB', 'MiB', 'GiB', 'TiB'];
+  let value = bytes / 1024, unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit += 1; }
+  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
+}
+
+/**
+ * The Save button of a plugin's journal, in its tab's head: none for a
+ * plugin that saves none or does not run; pressed, with its size, while
+ * its journal is saved.
+ * @typedef {object} SaveButton
+ * @property {boolean} pressed
+ * @property {string} size     the file's size, or "starting" before its first frame; empty when not saved
+ * @property {string} label    what a press does, for assistive technologies
+ * @property {string} title
+ */
+
+/**
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state
+ * @returns {SaveButton | null}
+ */
+export function saveButton(entry, state) {
+  if (entry.journal === null || state === undefined || state.state === 'off' || state.state === 'stopped') {
+    return null;
+  }
+  const journal = state.journal;
+  if (journal === null) {
+    return { pressed: false, size: '', label: `Save ${entry.name}'s journal`,
+      title: `Saves each frame into the recordings folder, as ${entry.journal} lines` };
+  }
+  return { pressed: true, size: journal.file === null ? 'starting' : bytesText(journal.bytes),
+    label: `Stop saving ${entry.name}'s journal`, title: journal.file ?? `Saving ${entry.name}'s journal` };
+}
+
+/** Why a journal stopped by itself, in words. */
+const JOURNAL_STOPS = /** @type {Record<string, string>} */ ({
+  source: 'the simulated band was chosen', space: 'less than 2 GiB is free on its disk', disk: 'a disk error',
+});
+
+/**
+ * What the tab's head says of a journal that stopped by itself, or an
+ * empty text: one stopped with its plugin, after an error, says nothing,
+ * as the plugin's state does.
+ * @param {PluginState | undefined} state
+ * @returns {string}
+ */
+export function journalStopText(state) {
+  const stop = state?.journalStopped;
+  if (!stop || stop.reason === 'plugin' || state?.journal) return '';
+  const reason = JOURNAL_STOPS[stop.reason] ?? 'an unknown reason';
+  return `Saving stopped: ${stop.detail ? `${reason} (${stop.detail})` : reason}`;
 }
 
 /**

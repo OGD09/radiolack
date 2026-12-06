@@ -32,7 +32,8 @@ const KIND_NAMES = /** @type {Record<string, string>} */ ({
 const SCAN_NAMES = /** @type {Record<string, string>} */ ({
   memory: 'memory scan', sweep: 'range scan', signals: 'range scan',
 });
-const RECORDING_NAMES = /** @type {Record<string, string>} */ ({ audio: 'recording audio', iq: 'recording I/Q' });
+const RECORDING_NAMES = /** @type {Record<string, string>} */ ({ audio: 'recording audio', iq: 'recording I/Q',
+  journal: 'saving a journal' });
 
 /**
  * A radio's receiver, as the device remembers the radio it chose: radio

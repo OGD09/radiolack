@@ -1,5 +1,6 @@
-"""Recordings: what the VFO plays, in WAV files, and the receiver's raw I/Q,
-in SigMF files, and the list of the recordings in their folder.
+"""Recordings: what the VFO plays, in WAV files, the receiver's raw I/Q,
+in SigMF files, and a plugin's saved journal, in a text file; and the list
+of the recordings in their folder.
 
 Radiolack records only when an interface asks, never at start and never on
 the simulated band (engine.py). A recording is written by a thread of its
@@ -36,13 +37,23 @@ temporary name then renamed, with the first samples, then after the
 captures change, at most every META_INTERVAL_S, and at the end: a crash
 leaves a recording that reads.
 
+A saved journal (docs/design/plugins.md, Saved journals) holds a line per
+frame that a plugin decoded while it was saved, in the plugin's own
+standard format, such as APRS's TNC2, each led by the UTC time its samples
+were read, in ISO 8601 to the millisecond, and a space:
+``2026-12-06T14:30:05.123Z QX0AA>APRS:>Status``. It is named after its
+start and its plugin, such as ``2026-12-06_14-30-00Z_aprs.txt``, and
+written as text in UTF-8, a frame's line breaks written as spaces, and
+the bytes of a frame that are not UTF-8, which a plugin keeps as Python's
+surrogate escapes (APRS's raw TNC2), written as they came.
+
 A recording does not start, or stops by itself, when less than 2 GiB stays
 free on its disk (``space``): its thread checks the free space before each
 write, against what it is about to write, so that the disk never goes
 under 2 GiB through it, whatever the rate. An audio recording also stops
 when its file reaches the WAV format's limit of 4 GiB (``full``), and both
 stop on a disk error or a disk too slow for them (``disk``, with what went
-wrong): more audio waiting for the disk than PENDING_LIMIT_BYTES, or I/Q
+wrong): more audio, or journal, waiting for the disk than PENDING_LIMIT_BYTES, or I/Q
 than IQ_PENDING_S of it (IQ_PENDING_LIMIT_BYTES at least). The thread
 writes what came about twice a second, and as soon as WRITE_BATCH_BYTES
 wait, so that it keeps up with 64 MB a second, a SoapySDR device's 8 MS/s
@@ -55,7 +66,7 @@ the user chose another folder, which must exist. The list shows the latest
 LIST_LIMIT recordings of the folder, the newest first: the regular files
 named as Radiolack names them, which alone are downloaded or deleted. An
 I/Q recording is listed and deleted as its data file, with its metadata,
-whose format gives its length.
+whose format gives its length; a journal, with its plugin and its size.
 """
 
 from __future__ import annotations
@@ -72,7 +83,7 @@ import struct
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO, NamedTuple
@@ -103,6 +114,7 @@ EXTENSION = {"name": "radiolack", "version": "1.0.0", "optional": True}   # Radi
 FULL_SCALE_FIELD = "radiolack:full_scale"   # an integer format's full scale, where it is not its type's
 META_HEAD_BYTES = 65536             # of an I/Q recording's metadata, read for its format in the list
 IQ_MODE = "I/Q"                     # an I/Q recording's mode in the list
+JOURNAL_SUFFIX = ".txt"
 DATA_SUFFIX = ".sigmf-data"
 META_SUFFIX = ".sigmf-meta"
 MAX_COUNT = 999                     # recordings of the same name, -2 to -999 after the first
@@ -112,6 +124,10 @@ _START = r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P<mhz>\d{1,5}\.\d{6
 _COUNT = r"(?:-(?P<count>[1-9]\d{0,2}))?"
 _AUDIO_NAME = re.compile(_START + "(?P<mode>" + "|".join(MODES) + ")" + _COUNT + r"\.wav")
 _IQ_NAME = re.compile(_START + r"(?P<msps>\d{1,3}\.\d{6})MSps" + _COUNT + r"\.(?P<part>sigmf-data|sigmf-meta)")
+# A plugin's id: letters, digits and underscores, a letter first (plugins/core.py).
+_LINE_BREAK = re.compile(r"\r\n|[\r\n]")     # within a journal's frame
+_JOURNAL_NAME = re.compile(r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P<plugin>[A-Za-z][A-Za-z0-9_]{0,63})"
+                           + _COUNT + r"\.txt")
 # SigMF's datatype: in the global object alone, which comes first in the metadata Radiolack writes.
 _DATATYPE = re.compile(rb'"core:datatype"\s*:\s*"([a-z0-9_]{1,16})"')
 
@@ -145,6 +161,30 @@ def iq_name(started: float, frequency_hz: float, rate_hz: float, count: int = 1)
     return f"{_stamp(started)}_{frequency_hz / 1e6:.6f}MHz_{rate_hz / 1e6:.6f}MSps{_suffix(count)}{DATA_SUFFIX}"
 
 
+def journal_name(started: float, plugin_id: str, count: int = 1) -> str:
+    """The name of the journal of the plugin ``plugin_id`` saved from
+    ``started`` (Unix time): the ``count``-th of that name."""
+    return f"{_stamp(started)}_{plugin_id}{_suffix(count)}{JOURNAL_SUFFIX}"
+
+
+def journal_line(time_s: float, frame: str) -> str:
+    """A journal's line: the frame ``frame``, as its plugin's format writes
+    it, read at ``time_s`` (Unix time), with its line break; a carriage
+    return or a line feed within it written as a space, every other
+    character kept, Mic-E's 0x1C to 0x1F included."""
+    return f"{_utc(time_s)} {_LINE_BREAK.sub(' ', frame)}\n"
+
+
+def _journal_bytes(lines: Sequence[tuple[float, str]]) -> bytes:
+    """A batch of a journal's lines as the file holds them: UTF-8, the bytes
+    that a frame kept as surrogate escapes given back as they came."""
+    text = "".join(journal_line(time_s, frame) for time_s, frame in lines)
+    try:
+        return text.encode("utf-8", errors="surrogateescape")
+    except UnicodeEncodeError:      # a lone surrogate that escapes no byte
+        return text.encode("utf-8", errors="replace")
+
+
 def meta_name(data_name: str) -> str:
     """The name of the metadata of the I/Q recording whose data file is ``data_name``."""
     if not data_name.endswith(DATA_SUFFIX):
@@ -163,10 +203,10 @@ def _suffix(count: int) -> str:
 class _Named(NamedTuple):
     """What a recording's file name tells."""
     started: int            # Unix time
-    frequency_hz: int
-    mode: str               # the audio's mode, or IQ_MODE
+    frequency_hz: int | None    # none for a journal
+    mode: str               # the audio's mode, IQ_MODE, or a journal's plugin's id
     count: int              # 1, then 2 and on for the names already taken
-    part: str               # "wav", or "sigmf-data" or "sigmf-meta" for I/Q
+    part: str               # "wav", "sigmf-data" or "sigmf-meta" for I/Q, or "txt" for a journal
     rate_hz: int | None     # an I/Q recording's sample rate
 
 
@@ -175,7 +215,7 @@ def _named(name: object) -> _Named | None:
     so; None otherwise."""
     if not isinstance(name, str):
         return None
-    match = _AUDIO_NAME.fullmatch(name) or _IQ_NAME.fullmatch(name)
+    match = _AUDIO_NAME.fullmatch(name) or _IQ_NAME.fullmatch(name) or _JOURNAL_NAME.fullmatch(name)
     if match is None:
         return None
     try:
@@ -183,6 +223,8 @@ def _named(name: object) -> _Named | None:
     except ValueError:      # such as a 13th month
         return None
     count = int(match["count"] or 1)
+    if match.re is _JOURNAL_NAME:
+        return _Named(int(started.timestamp()), None, match["plugin"], count, "txt", None)
     # Six decimals of MHz or MS/s: their digits are hertz, or samples per second.
     frequency_hz = int(match["mhz"].replace(".", ""))
     if match.re is _AUDIO_NAME:
@@ -195,7 +237,7 @@ def _named(name: object) -> _Named | None:
 
 def is_recording_name(name: object) -> bool:
     """Whether ``name`` is named as Radiolack names its recordings, as listed
-    and deleted: a WAV file, or an I/Q recording's data file."""
+    and deleted: a WAV file, an I/Q recording's data file, or a journal."""
     named = _named(name)
     return named is not None and named.part != "sigmf-meta"
 
@@ -356,7 +398,7 @@ class Recording:
 
     kind = ""
 
-    def __init__(self, folder: Path, started: float, frequency_hz: float, *, make_folder: bool,
+    def __init__(self, folder: Path, started: float, frequency_hz: float | None, *, make_folder: bool,
                  report: Report) -> None:
         self.folder = folder
         self.started = started
@@ -662,6 +704,50 @@ class IQRecording(Recording):
         return problem
 
 
+class JournalRecording(Recording):
+    """A plugin's saved journal (module docstring) into a text file named
+    after ``started`` and the plugin's id. ``bytes`` is what it wrote, the
+    thread's own, which the engine reads for the interfaces."""
+
+    kind = "journal"
+
+    def __init__(self, folder: Path, started: float, plugin_id: str, *, make_folder: bool,
+                 report: Report) -> None:
+        super().__init__(folder, started, None, make_folder=make_folder, report=report)
+        if _JOURNAL_NAME.fullmatch(journal_name(started, plugin_id)) is None:
+            raise ValueError(f"no journal for a plugin named {plugin_id!r}")
+        self.plugin_id = plugin_id
+        self.bytes = 0
+
+    def write(self, lines: Sequence[tuple[float, str]]) -> bool:
+        """Hand over a block's lines, each the time (Unix time) of a frame
+        that the plugin decoded and the frame as its format writes it.
+        Returns False, taking nothing, when too much already waits for the
+        disk."""
+        data = _journal_bytes(lines)
+        return not data or self._queue(data, len(data), PENDING_LIMIT_BYTES)
+
+    def _consume(self, items: list[bytes]) -> str | None:
+        if self._descriptor is None:
+            self._create()
+        data = b"".join(items)
+        _write_all(self._descriptor, data)
+        self.bytes += len(data)
+        return None
+
+    def _create(self) -> None:
+        """Make the file, under the first name not taken."""
+        for count in range(1, MAX_COUNT + 1):
+            name = journal_name(self.started, self.plugin_id, count)
+            descriptor = _new_file(self.folder / name)
+            if descriptor is None:
+                continue
+            self._descriptor = descriptor
+            self._report(self, "opened", name)
+            return
+        raise FileExistsError(errno.EEXIST, "every name for this journal is taken")
+
+
 def _make_folders(folder: Path) -> None:
     """Make ``folder`` and the folders missing above it, readable by the user only."""
     missing = []
@@ -707,7 +793,8 @@ def _utc(when: float) -> str:
 def _describe(folder: Path, name: str, named: _Named, running: bool) -> dict[str, Any] | None:
     """A recording's entry in the list; None once it is no longer there."""
     iq = named.part == "sigmf-data"
-    entry: dict[str, Any] = {"name": name, "kind": "iq" if iq else "audio", "started": named.started,
+    kind = "iq" if iq else "journal" if named.part == "txt" else "audio"
+    entry: dict[str, Any] = {"name": name, "kind": kind, "started": named.started,
                              "frequency_hz": named.frequency_hz, "mode": named.mode, "bytes": None, "seconds": None,
                              "running": running}
     if iq:
@@ -723,7 +810,7 @@ def _describe(folder: Path, name: str, named: _Named, running: bool) -> dict[str
         if not stat.S_ISREG(info.st_mode):
             return None
         entry["bytes"] = info.st_size
-        if not iq:
+        if kind == "audio":
             entry["seconds"] = wav_seconds(os.pread(descriptor, WAV_HEADER.size, 0), info.st_size)
     except OSError:
         pass

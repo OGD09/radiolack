@@ -82,7 +82,8 @@ class ReservationModuleTest(unittest.TestCase):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
         adsb = {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"],
                 "modes": [], "reserves": True, "views": ["table"],
-                "entityNames": {"one": "entity", "several": "entities"}, "trackS": 120, "settings": []}
+                "entityNames": {"one": "entity", "several": "entities"}, "trackS": 120, "journal": None,
+                "settings": []}
         self.assertEqual(out, [[adsb, {**adsb, "id": "probe", "reserves": False}], [], []])
 
 

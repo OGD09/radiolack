@@ -45,6 +45,16 @@ Its results (``Results``) are of two kinds so far: entities, kept by a key
 with their latest fields, which leave after a time without news, or at
 once when the decoder says they are gone; and messages, in time order,
 the latest kept within a limit.
+
+A plugin that names its journal's format (``Plugin.journal``), APRS's
+TNC2, may save its journal (docs/design/plugins.md, Saved journals): each
+block's output gives the journal's lines apart (``Output.journal``), each
+with its frame's time, however many come, ADS-B's hundreds a second
+included; they are neither kept with the results nor sent to any client.
+While its run holds a ``JournalWriter`` (``PluginRun.save``), its thread
+hands the writer a block's lines in one batch, and drops them otherwise;
+a writer that cannot take more is let go, and the run's state changes,
+so that the radio stops it.
 """
 
 from __future__ import annotations
@@ -204,11 +214,23 @@ class Output:
     in time order, and ``gone``, the keys of the entities that leave at
     once, after those changes, as an APRS object killed. Fields are JSON
     values, finite numbers alone: anything else stops the plugin, as an
-    exception does."""
+    exception does. ``journal`` holds the lines of its saved journal, each
+    its frame's time, a finite Unix time, and the line in the plugin's
+    format (``Plugin.journal``), without the time that heads it in the
+    file; a malformed one stops the plugin too."""
 
     entities: dict[str, dict[str, Any]] = field(default_factory=dict)
     messages: list[dict[str, Any]] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)
+    journal: list[tuple[float, str]] = field(default_factory=list)
+
+
+class JournalWriter(Protocol):
+    """What saves a plugin's journal: recordings.JournalRecording, which
+    takes a block's lines, each its time and its text, in one batch;
+    False when it can take no more."""
+
+    def write(self, lines: Sequence[tuple[float, str]]) -> bool: ...
 
 
 class Decoder(Protocol):
@@ -230,7 +252,9 @@ class Plugin:
     reserve one. ``entity_s`` and ``messages`` bound its results.
     ``entity_names`` says what its entities are called, one and several,
     "station" and "stations", for the interface's words; ``track_s``, how
-    long the map's tracks of its entities last."""
+    long the map's tracks of its entities last. ``journal`` names the
+    standard format of its output's journal lines, "TNC2" for APRS, for a
+    plugin that may save its journal; None for one that may not."""
 
     id: str
     name: str
@@ -248,6 +272,7 @@ class Plugin:
     modes: tuple[str, ...] = ()
     entity_names: tuple[str, str] = DEFAULT_ENTITY_NAMES
     track_s: float = DEFAULT_TRACK_S
+    journal: str | None = None
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -283,6 +308,8 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: its entities' names are one and several, neither empty")
         if not 0 < self.track_s < math.inf:
             raise ValueError(f"plugin {self.id}: its tracks need a length above 0")
+        if self.journal is not None and (not isinstance(self.journal, str) or not self.journal.strip()):
+            raise ValueError(f"plugin {self.id}: its journal's format has a name")
 
     @property
     def inputs(self) -> tuple[str, ...]:
@@ -304,7 +331,7 @@ class Plugin:
         return {"id": self.id, "name": self.name, "family": self.family, "input": self.input,
                 "inputs": list(self.inputs), "modes": list(self.modes), "reserves": self.reserve is not None,
                 "views": list(self.views), "entity_names": list(self.entity_names), "track_s": self.track_s,
-                "settings": [setting.describe() for setting in self.settings]}
+                "journal": self.journal, "settings": [setting.describe() for setting in self.settings]}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}
@@ -473,6 +500,8 @@ class PluginRun:
         self._queued_s = 0.0
         self._stopping = False
         self._settings_changed = False
+        self._journal: JournalWriter | None = None
+        self.journal_behind = False     # its journal's writer let go, as it could not take more
         self._thread = threading.Thread(target=self._run, name=f"plugin {plugin.id}", daemon=True)
         self._thread.start()
 
@@ -514,6 +543,12 @@ class PluginRun:
             self._condition.notify()
         self.losses.check()
 
+    def save(self, journal: JournalWriter | None) -> None:
+        """Hand the frames that come from now on to ``journal``, or to none."""
+        with self._condition:
+            self._journal = journal
+            self.journal_behind = False
+
     def stop(self) -> None:
         """Stop after the block it may be decoding; the blocks waiting go."""
         with self._condition:
@@ -537,6 +572,19 @@ class PluginRun:
             self._queued_s = max(0.0, self._queued_s - len(queued.samples) / queued.rate_hz)
             changed, self._settings_changed = self._settings_changed, False
             return queued, self._settings, changed
+
+    def _save(self, output: Output) -> None:
+        """Hand the journal's lines of ``output`` to the journal's writer,
+        if any, in one batch."""
+        with self._condition:
+            journal = self._journal
+        if journal is None or not output.journal:
+            return
+        if not journal.write(output.journal):
+            with self._condition:
+                if self._journal is journal:
+                    self._journal, self.journal_behind = None, True
+            self._on_change()
 
     def _set_state(self, state: str, why: str | None) -> None:
         if (state, why) != self._status:
@@ -599,13 +647,25 @@ class PluginRun:
                     if output is not None:
                         # Checked here, where an error stops this plugin alone, not the interfaces' streams.
                         json.dumps([output.entities, output.messages, output.gone], allow_nan=False)
+                        _check_journal(output.journal)
                         self.results.add(output, queued.time_s)
+                        self._save(output)
         except Exception as error:
             log.exception("plugin %s stopped", plugin.id)
             text = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
             self._set_state("stopped", text[:MAX_WHY])
         finally:
             self.losses.check(flush=True)
+
+
+def _check_journal(lines: object) -> None:
+    """Raise TypeError unless ``lines`` are a journal's: a list of a finite
+    time and a text each."""
+    if not isinstance(lines, list) or not all(
+            isinstance(line, tuple) and len(line) == 2 and isinstance(line[1], str)
+            and isinstance(line[0], (int, float)) and not isinstance(line[0], bool) and math.isfinite(line[0])
+            for line in lines):
+        raise TypeError("a journal's lines are each a finite time and a text")
 
 
 def _rate(rate_hz: float) -> str:

@@ -97,16 +97,21 @@ class Packet:
     information: bytes
     end: int = 0
 
-    def tnc2(self) -> str:
+    def tnc2(self, raw: bool = False) -> str:
         """The packet as TNC2 writes it: ``SOURCE>DESTINATION,PATH:INFO``,
         a digipeater that repeated it marked by an asterisk after the
         latest such, and the information's bytes outside printable ASCII
-        written ``<0xNN>``."""
+        written ``<0xNN>``, for the eye; or, ``raw``, the information's
+        bytes as they came, for APRS's programs, such as Mic-E's 0x1C to
+        0x1F, read as UTF-8 and those that are not UTF-8 kept as Python's
+        surrogate escapes, which a file written with them gives back."""
         head = f"{self.source}>{self.destination}"
         repeated = max((index for index, digipeater in enumerate(self.path) if digipeater.high), default=-1)
         for index, digipeater in enumerate(self.path):
             head += f",{digipeater}" + ("*" if index == repeated else "")
-        return f"{head}:{printable(self.information)}"
+        information = (self.information.decode("utf-8", errors="surrogateescape") if raw
+                       else printable(self.information))
+        return f"{head}:{information}"
 
 
 def printable(data: bytes) -> str:

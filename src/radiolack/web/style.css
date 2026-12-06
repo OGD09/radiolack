@@ -552,6 +552,10 @@ html.pane-full #app { visibility: hidden; }
 #pane-head:empty { display: none; }
 .pane-title { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
 .pane-where { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Save, a plugin's journal: pressed while it is saved, with a red dot and the file's size. */
+.pane-save { display: inline-flex; align-items: center; gap: 6px; }
+.pane-save-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rec); }
+.pane-save-size { color: var(--muted); font-size: 11.5px; font-variant-numeric: tabular-nums; }
 #pane .state, .decode-line .state { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
 #pane .state::before, .decode-line .state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--muted); flex: none; }
 #pane .state.ok, .decode-line .state.ok { color: var(--ok); }

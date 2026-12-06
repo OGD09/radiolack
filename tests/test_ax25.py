@@ -52,6 +52,9 @@ class ParseTest(unittest.TestCase):
     def test_bytes_outside_ascii_are_written_out(self):
         frame = modulator.frame("APRS", "QX0AA", b"`a\x1c\x7f\xff")
         self.assertEqual(ax25.parse(frame[:-2]).tnc2(), "QX0AA>APRS:`a<0x1c><0x7f><0xff>")
+        # Raw, for APRS's programs: the bytes as they came.
+        raw = ax25.parse(frame[:-2]).tnc2(raw=True)
+        self.assertEqual(raw.encode("utf-8", errors="surrogateescape"), b"QX0AA>APRS:`a\x1c\x7f\xff")
 
     def test_layouts_that_are_not_apras_are_refused(self):
         good = modulator.frame("APRS", "QX0AA", b"!")[:-2]

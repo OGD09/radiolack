@@ -5,7 +5,8 @@ receiver.
 
 - ``PLUGIN`` ("probe") takes the receiver: its entity "receiver" counts
   the blocks and samples, with their rate, frequency and mean power; a
-  message every ``every`` blocks; ``fail`` raises at the next block.
+  message every ``every`` blocks, and its journal's line, "block N";
+  ``fail`` raises at the next block.
 - ``CHANNEL`` ("probe_channel") takes a channel of ``width_hz`` at
   ``frequency_hz``, at 25 kHz: its entity "channel" gives the strongest
   frequency there.
@@ -22,6 +23,10 @@ receiver.
   gives what reaches it, the rate, the mode and the samples' kind, and a
   block read at time 0 says "gone" and removes it. ``NAMES`` leaves it
   out: the tests that take it name it.
+- ``JOURNALING`` ("probe_journaling") takes the receiver and gives
+  ``lines`` journal lines a block, "line N", a millisecond apart from the
+  block's time, as ADS-B's busy sky would, and no other result; with
+  ``bad``, a malformed line. ``NAMES`` leaves it out too.
 """
 
 from __future__ import annotations
@@ -54,6 +59,7 @@ class _Probe:
             "label": self._settings.get("label")}})
         if self._blocks % int(self._settings.get("every", 1)) == 0:
             output.messages.append({"block": self._blocks})
+            output.journal.append((block.time_s, f"block {self._blocks}"))
         return output
 
 
@@ -102,7 +108,7 @@ class _Held:
 
 
 PLUGIN = Plugin(
-    id="probe", name="Probe", family="open", input="receiver", rates=(1e3, 1e8), make=_Probe,
+    id="probe", name="Probe", family="open", input="receiver", rates=(1e3, 1e8), make=_Probe, journal="probe",
     settings=(Setting("every", "Message every", "number", 1, low=1, high=100, step=1, integer=True),
               Setting("label", "Label", "choice", "one", options=(("one", "One"), ("two", "Two"))),
               Setting("fail", "Fail", "bool", False)))
@@ -138,6 +144,23 @@ LISTENING = Plugin(
               Setting("frequency_hz", "Frequency", "number", 0, low=0, high=10.5e9, integer=True, planned=True)),
     channel=lambda settings: (ChannelInput(float(settings["frequency_hz"]), 10_000.0, 25_000.0)
                               if settings["frequency_hz"] else None))
+
+class _Journaling:
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        self._settings = dict(settings)
+
+    def process(self, block: Block) -> Output:
+        lines = [(block.time_s + index * 1e-3, f"line {index}") for index in range(int(self._settings["lines"]))]
+        if self._settings["bad"]:
+            lines.append((block.time_s, b"not a text"))     # type: ignore[arg-type]
+        return Output(journal=lines)
+
+
+JOURNALING = Plugin(
+    id="probe_journaling", name="Journaling probe", family="open", input="receiver", rates=(1e3, 1e8),
+    make=_Journaling, views=("journal",), journal="lines",
+    settings=(Setting("lines", "Lines a block", "number", 1, low=0, high=10_000, step=1, integer=True),
+              Setting("bad", "Malformed", "bool", False)))
 
 NAMES = ("tests.probe_plugins", "tests.probe_plugins:CHANNEL", "tests.probe_plugins:AUDIO",
          "tests.probe_plugins:HELD", "tests.probe_plugins:RESERVING")

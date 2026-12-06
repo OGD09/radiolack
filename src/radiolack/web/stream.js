@@ -20,7 +20,7 @@
  * computer's.
  */
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 const FRAME_KIND_SPECTRUM = 1;
 const FRAME_VERSION = 2;
 const HEADER_BYTES = 40;
@@ -166,7 +166,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * choose, the VFO's modes that it decodes from the audio, none for any,
  * whether it may reserve its receiver, the views of its results, `table`,
  * `journal` and `map`, what its entities are called, one and several, and
- * how long the map's tracks of them last, and its settings.
+ * how long the map's tracks of them last, the standard format of the
+ * journal it may save, such as "TNC2", or null for one that saves none, and
+ * its settings.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
@@ -178,6 +180,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {string[]} views
  * @property {{one: string, several: string}} entityNames
  * @property {number} trackS
+ * @property {string | null} journal
  * @property {PluginSetting[]} settings
  */
 
@@ -187,8 +190,10 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * its settings' values by key, the seconds of input it lost, where it
  * decodes, for a plugin that reserves its receiver or takes a channel, or
  * null (and from an engine older than the field), the input that its
- * settings choose, or null from an engine older than the field, and the
- * keys of its settings that the band plan gives, none from such an engine.
+ * settings choose, or null from an engine older than the field, the keys
+ * of its settings that the band plan gives, none from such an engine, the
+ * journal it saves, if any, and why the latest stopped by itself, if one
+ * did since the plugin's journal last started.
  * @typedef {object} PluginState
  * @property {string} id
  * @property {'off' | 'running' | 'waiting' | 'stopped'} state
@@ -198,6 +203,26 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {number | null} frequencyHz
  * @property {string | null} input
  * @property {string[]} fromPlan
+ * @property {SavedJournal | null} journal
+ * @property {JournalStop | null} journalStopped
+ */
+
+/**
+ * Why a plugin's journal stopped by itself: "plugin", its plugin stopped
+ * on an error, "source", the simulated band was chosen, "space" or "disk",
+ * with what went wrong with the disk.
+ * @typedef {object} JournalStop
+ * @property {string} reason
+ * @property {string} detail
+ */
+
+/**
+ * A plugin's journal that its radio saves: its file, null until its first
+ * frame, when it started, in Unix time, and its size.
+ * @typedef {object} SavedJournal
+ * @property {string | null} file
+ * @property {number} startedS
+ * @property {number} bytes
  */
 
 /**
@@ -449,10 +474,11 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * A recording in the recordings folder.
  * @typedef {object} RecordingFile
  * @property {string} name            its file, which Download and Delete take: an I/Q recording's data file
- * @property {string} kind            "audio" or "iq"
+ * @property {string} kind            "audio", "iq" or "journal"
  * @property {number} startedS        when it started, in Unix time, as its name tells
- * @property {number} frequencyHz     the VFO's frequency when it started, or the receiver's centre for I/Q
- * @property {string} mode            the mode when it started, or "I/Q"
+ * @property {number | null} frequencyHz
+ *   the VFO's frequency when it started, or the receiver's centre for I/Q; null for a journal
+ * @property {string} mode            the mode when it started, "I/Q", or a journal's plugin's id
  * @property {number | null} rateHz   an I/Q recording's sample rate; null for audio
  * @property {string | null} meta     an I/Q recording's metadata file; null for audio, or when it is missing
  * @property {number | null} bytes    its size, with an I/Q recording's metadata; null when it cannot be read
@@ -1211,6 +1237,8 @@ export function decodePlugins(list) {
         entityNames: names.length === 2 ? { one: names[0], several: names[1] }
           : { one: 'entity', several: 'entities' },
         trackS: isFiniteNumber(entry.track_s) && entry.track_s > 0 ? entry.track_s : 120,
+        // An engine older than the saved journals: none.
+        journal: typeof entry.journal === 'string' && entry.journal ? entry.journal : null,
         settings: Array.isArray(entry.settings) ? entry.settings.map(decodePluginSetting)
           .filter((/** @type {PluginSetting | null} */ setting) => setting !== null) : [],
       };
@@ -1283,9 +1311,35 @@ export function decodePluginsState(message) {
       frequencyHz: isFiniteNumber(p.frequency_hz) ? p.frequency_hz : null,
       input: typeof p.input === 'string' && p.input ? p.input : null,
       fromPlan: Array.isArray(p.from_plan) ? p.from_plan.filter((/** @type {unknown} */ key) => typeof key === 'string')
-        : [] });
+        : [],
+      journal: decodeSavedJournal(p.journal), journalStopped: decodeJournalStop(p.journal_stopped) });
   }
   return { plugins, holder: m.holder };
+}
+
+/**
+ * A plugin's saved journal, from the plugins state; null for none, or a
+ * malformed one, and from an engine older than the saved journals.
+ * @param {any} j
+ * @returns {SavedJournal | null}
+ */
+function decodeSavedJournal(j) {
+  if (!j || typeof j !== 'object' || !(j.file === null || typeof j.file === 'string') || !isFiniteNumber(j.started)
+    || !isFiniteNumber(j.bytes) || j.bytes < 0) return null;
+  return { file: j.file, startedS: j.started, bytes: j.bytes };
+}
+
+/**
+ * Why a plugin's journal stopped by itself, from the plugins state; null
+ * for none, or a malformed one.
+ * @param {any} stop
+ * @returns {JournalStop | null}
+ */
+function decodeJournalStop(stop) {
+  if (!stop || typeof stop !== 'object' || typeof stop.reason !== 'string' || typeof stop.detail !== 'string') {
+    return null;
+  }
+  return { reason: stop.reason, detail: stop.detail };
 }
 
 /**
@@ -1604,7 +1658,8 @@ export function decodeRecordings(message) {
   const files = [];
   for (const f of message.files) {
     const valid = f !== null && typeof f === 'object' && typeof f.name === 'string' && typeof f.kind === 'string'
-      && finite(f.started) && finite(f.frequency_hz) && typeof f.mode === 'string'
+      && finite(f.started) && (finite(f.frequency_hz) || (f.kind === 'journal' && f.frequency_hz === null))
+      && typeof f.mode === 'string'
       && sizeOrNull(f.bytes) && sizeOrNull(f.seconds) && typeof f.running === 'boolean'
       && (f.kind !== 'iq' || (finite(f.rate_hz) && f.rate_hz > 0 && (f.meta === null || typeof f.meta === 'string')));
     if (!valid) return null;
@@ -2605,11 +2660,13 @@ export class EngineStream {
 
   /**
    * Start or stop a plugin of the radio shown, reserve its receiver for it
-   * or let it go, or change its settings, as the plugin message takes them:
-   * every interface receives the plugins state again, or this one an
-   * error. Sends nothing to an engine without plugins.
+   * or let it go, change its settings, or start or stop saving its journal,
+   * as the plugin message takes them: every interface receives the plugins
+   * state again, or this one an error. Sends nothing to an engine without
+   * plugins.
    * @param {string} id
-   * @param {{run?: boolean, reserve?: boolean, settings?: Record<string, boolean | string | number>}} changes
+   * @param {{run?: boolean, reserve?: boolean, journal?: boolean,
+   *   settings?: Record<string, boolean | string | number>}} changes
    * @returns {boolean}
    */
   sendPlugin(id, changes) {

@@ -48,7 +48,9 @@ station leaves after an hour without a packet.
 
 Each packet is a message, the journal's line: ``frame``, the packet as
 TNC2 writes it, and ``says``, what it says in a line. Every copy that
-digipeaters repeat is a line of its own.
+digipeaters repeat is a line of its own. Its saved journal's lines
+(``Output.journal``) are the TNC2 lines with the information's bytes as
+they came, Mic-E's 0x1C to 0x1F included, which APRS's programs read.
 """
 
 from __future__ import annotations
@@ -764,6 +766,7 @@ class AprsDecoder:
             output.entities.setdefault(report.key, {}).update(_finite({**fields, "by": source}))
         output.entities.setdefault(source, {}).update(_finite(heard))
         output.messages.append({"frame": frame, "says": report.says})
+        output.journal.append((now_s, packet.tnc2(raw=True)))
 
     def _station(self, key: str, now_s: float) -> _Station:
         station = self._stations.pop(key, None) or _Station(now_s)
@@ -839,4 +842,4 @@ PLUGIN = Plugin(
     rates=(AUDIO_RATE_HZ, CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=AprsDecoder, settings=(LISTEN, FREQUENCY, WIDTH), views=("map", "table", "journal"),
     channel=_channel, entity_s=STATION_S, input_setting="listen", modes=("NFM",),
-    entity_names=("station", "stations"), track_s=STATION_S)
+    entity_names=("station", "stations"), track_s=STATION_S, journal="TNC2")

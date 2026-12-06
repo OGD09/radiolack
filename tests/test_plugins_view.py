@@ -43,6 +43,17 @@ console.log(JSON.stringify({
     state({ settings: { correct: [] } }), { type: 'plugins', plugins: [], holder: 3 }].map(s.decodePluginsState),
   fromPlan: [state({ from_plan: ['frequency_hz', 3] }), state({ from_plan: 'x' })]
     .map((message) => s.decodePluginsState(message)?.plugins[0].fromPlan),
+  saved: [state({ journal: { file: 'f.txt', started: 5, bytes: 120 }, journal_stopped: { reason: 'disk',
+    detail: 'full' } }), state({ journal: { file: null, started: 5, bytes: 0 } }),
+  state({ journal: { file: 3, started: 5, bytes: 0 }, journal_stopped: { reason: 'disk' } }),
+  state({ journal: { file: 'f.txt', started: 5, bytes: -1 }, journal_stopped: 'disk' })]
+    .map((message) => s.decodePluginsState(message)?.plugins[0])
+    .map((plugin) => [plugin?.journal, plugin?.journalStopped]),
+  recordings: [{ kind: 'journal', frequency_hz: null }, { kind: 'audio', frequency_hz: null }]
+    .map((fields) => s.decodeRecordings({ type: 'recordings', more: 0, free_bytes: null, problem: '', files: [{
+      name: 'n.txt', started: 5, mode: 'aprs', bytes: 27, seconds: null, running: true, ...fields }] })),
+  journals: [s.decodePlugins([aprs])[0].journal, s.decodePlugins([{ ...aprs, journal: '' }])[0].journal,
+    s.decodePlugins([{ ...aprs, journal: 3 }])[0].journal],
   antenna: [{ latitude: 48.85837, longitude: 2.29448 }, { latitude: null, longitude: null },
     { latitude: 91, longitude: 0 }, { latitude: 0, longitude: -181 }, { latitude: null, longitude: 2 },
     { latitude: '1', longitude: 2 }, {}].map((fields) => s.decodeAntennaPosition({ type: 'antenna_position',
@@ -56,9 +67,9 @@ VIEW_SCRIPT = """
 const v = await import(process.argv[1]);
 const entry = (fields) => ({ id: 'adsb', name: 'ADS-B', family: 'open', input: 'receiver', inputs: ['receiver'],
   modes: [], reserves: true, views: ['table'], entityNames: { one: 'aircraft', several: 'aircraft' }, trackS: 120,
-  settings: [], ...fields });
+  journal: null, settings: [], ...fields });
 const state = (fields) => ({ id: 'adsb', state: 'running', why: null, settings: {}, lostS: 0,
-  frequencyHz: 1090000000, input: null, fromPlan: [], ...fields });
+  frequencyHz: 1090000000, input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
 const frequency = { key: 'frequency_hz', name: 'Frequency', type: 'number', default: 0, options: [],
   range: [0, 3000000000, 1], integer: true, planned: true };
 const radio = (id, fields) => ({ id, kind: 'rtl_sdr', device: String(id), tuner: null, status: 'streaming',
@@ -155,6 +166,22 @@ console.log(JSON.stringify({
   metricAircraft: v.mapAircraft([entity('a', { latitude: 50.2, longitude: -30.4, altitude_ft: 34000 })], METRIC)
     .map((a) => a.detail),
   metricDetails: v.entityDetails(sky[0], v.columns(sky), 130.4, METRIC).map((d) => d.value),
+  saves: [v.saveButton(entry({}), state({})), v.saveButton(entry({ journal: 'TNC2' }), undefined),
+    v.saveButton(entry({ journal: 'TNC2' }), state({ state: 'off', journal: null })),
+    v.saveButton(entry({ journal: 'TNC2' }), state({ state: 'stopped', journal: null })),
+    v.saveButton(entry({ name: 'APRS', journal: 'TNC2' }), state({ journal: null })),
+    v.saveButton(entry({ name: 'APRS', journal: 'TNC2' }), state({ state: 'waiting',
+      journal: { file: null, startedS: 5, bytes: 0 } })),
+    v.saveButton(entry({ name: 'APRS', journal: 'TNC2' }), state({ journal: { file: 'f.txt', startedS: 5,
+      bytes: 1536 } }))],
+  stops: [v.journalStopText(undefined), v.journalStopText(state({ journal: null, journalStopped: null })),
+    v.journalStopText(state({ journal: null, journalStopped: { reason: 'plugin', detail: '' } })),
+    v.journalStopText(state({ journal: null, journalStopped: { reason: 'space', detail: '' } })),
+    v.journalStopText(state({ journal: null, journalStopped: { reason: 'disk', detail: 'No space' } })),
+    v.journalStopText(state({ journal: null, journalStopped: { reason: 'later', detail: '' } })),
+    v.journalStopText(state({ journal: { file: null, startedS: 1, bytes: 0 },
+      journalStopped: { reason: 'disk', detail: '' } }))],
+  bytes: [0, 1023, 1024, 1536, 10 * 1024, 5 * 1024 ** 2, 3.5 * 1024 ** 3, 2 * 1024 ** 5].map(v.bytesText),
 }));
 """
 
@@ -174,7 +201,7 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out[0], {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver",
                                   "inputs": ["receiver"], "modes": [], "reserves": True, "views": ["map", "table"],
                                   "entityNames": {"one": "aircraft", "several": "aircraft"}, "trackS": 120,
-                                  "settings": [
+                                  "journal": None, "settings": [
                                       {"key": "correct", "name": "Correct one bit", "type": "bool",
                                        "default": True, "options": [], "range": None, "integer": False,
                                        "planned": False},
@@ -207,7 +234,8 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["states"][0], {"plugins": [{"id": "adsb", "state": "running", "why": None,
                                                          "settings": {"correct": True, "rate": "2.4"},
                                                          "lostS": 0.5, "frequencyHz": 1090000000,
-                                                         "input": None, "fromPlan": []}],
+                                                         "input": None, "fromPlan": [], "journal": None,
+                                                         "journalStopped": None}],
                                             "holder": None})
         # An engine older than frequency_hz; then the malformed states.
         self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
@@ -218,6 +246,21 @@ class PluginsViewTest(unittest.TestCase):
             {"key": "abc", "firstS": 1, "lastS": 2, "news": 3, "fields": {"callsign": "TEST1"}}],
             "messages": [{"sequence": 1, "timeS": 2, "fields": {"text": "hi"}}]})
         self.assertEqual(out["results"][1:], [None, None, None])
+
+    def test_decodes_a_plugin_s_saved_journal(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")
+        # The journal's format, or none from an empty or malformed one.
+        self.assertEqual(out["journals"], ["TNC2", None, None])
+        self.assertEqual(out["saved"], [
+            [{"file": "f.txt", "startedS": 5, "bytes": 120}, {"reason": "disk", "detail": "full"}],
+            [{"file": None, "startedS": 5, "bytes": 0}, None],
+            # Malformed journals and stops are none.
+            [None, None], [None, None]])
+        # A journal in the recordings' list, without a frequency, which an audio recording needs.
+        self.assertEqual(out["recordings"], [
+            {"files": [{"name": "n.txt", "kind": "journal", "startedS": 5, "frequencyHz": None, "mode": "aprs",
+                        "rateHz": None, "meta": None, "bytes": 27, "seconds": None, "running": True}],
+             "more": 0, "freeBytes": None, "problem": ""}, None])
 
     def test_decodes_the_antenna_position(self):
         # A position, then none set, then the malformed messages, which are dropped.
@@ -338,6 +381,23 @@ class PluginsViewTest(unittest.TestCase):
              "shape": "house", "outlined": True},
             {"key": "k", "latitude": 1, "longitude": 2, "directionDeg": 10, "label": "k", "detail": "",
              "shape": None, "outlined": False}])
+
+    def test_the_save_button_and_why_a_journal_stopped(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        # None for a plugin that saves no journal, or does not run.
+        self.assertEqual(out["saves"][:4], [None, None, None, None])
+        self.assertEqual(out["saves"][4:], [
+            {"pressed": False, "size": "", "label": "Save APRS's journal",
+             "title": "Saves each frame into the recordings folder, as TNC2 lines"},
+            {"pressed": True, "size": "starting", "label": "Stop saving APRS's journal",
+             "title": "Saving APRS's journal"},
+            {"pressed": True, "size": "1.5 KiB", "label": "Stop saving APRS's journal", "title": "f.txt"}])
+        # Nothing while saving, nor for a journal stopped with its plugin.
+        self.assertEqual(out["stops"], [
+            "", "", "", "Saving stopped: less than 2 GiB is free on its disk",
+            "Saving stopped: a disk error (No space)", "Saving stopped: an unknown reason", ""])
+        self.assertEqual(out["bytes"], ["0 B", "1023 B", "1.0 KiB", "1.5 KiB", "10 KiB", "5.0 MiB", "3.5 GiB",
+                                        "2048 TiB"])
 
     def test_an_entity_s_name_and_details(self):
         found = self.run_script(VIEW_SCRIPT, "plugins.js")
