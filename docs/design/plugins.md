@@ -1143,7 +1143,12 @@ speed included. The units leave the plugins for the interface:
   converted and rounded, a distance to a tenth, an altitude and a speed
   to the unit, a vertical rate to the unit in ft/min and a tenth in m/s.
   The table, the journal, the details and the map's labels convert; the
-  sort keeps the values as the plugin gave them. A column's name has no
+  sort keeps the values as the plugin gave them. A journal's line that a
+  plugin writes itself (`says`) names such a value by its key between
+  braces, `{speed_km_h}`, and the message carries the value under that
+  key, which the interface converts in place: APRS's speeds and
+  altitudes, its temperatures, humidity, pressure and rain staying as it
+  writes them (protocol 8, 2026-12-06). A column's name has no
   unit, each cell its own.
 - **The range rings**: five around the antenna. Automatic gives them the
   round step, 1, 2 or 5 times a power of ten, 0.1 at least, that spreads
@@ -1406,7 +1411,9 @@ Taken with the owner, in this order:
 - **A message per frame**, the journal's line: its time, the frame as
   TNC2 writes it (`SOURCE>DESTINATION,PATH:information`, the bytes
   outside printable ASCII as `<0xNN>`), and what it says, one line
-  ("Position 43.70000, 7.25000, 45 km/h", "Message to QX0AB: …").
+  ("Position -30.50000, -120.00000, 24 kt", "Message to QX0AB: …"),
+  its speeds and altitude in the units chosen
+  ([Where the units stand](#where-the-units-stand-2026-12-06)).
   Every copy that digipeaters repeat is a line of its own: their path is
   what the journal shows of them. 1,000 kept, the core's default.
 - **Its views**: the map, the table and the journal.

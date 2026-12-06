@@ -428,8 +428,10 @@ the history under the tag `v0.1.0`.
   and Mic-E with ambiguity and DAO, weather, telemetry with the names a
   station sends, status and messages, in metric units, each with the
   map's shape of its symbol's family, an object or item `outlined`, and
-  one message per packet, its TNC2 line and what it says, a packet that
-  does not parse kept as text; its entities are stations, its tracks an
+  one message per packet, its TNC2 line and what it says, its speeds
+  and altitude by their keys between braces with their values beside,
+  which the interface converts, a packet that does not parse kept as
+  text; its entities are stations, its tracks an
   hour long, its saved journal raw TNC2 lines, the packets' bytes as they
   came, and its local output, a KISS TNC over TCP on port 8001, every
   frame heard as received, each client's frames, data and the TNC's
@@ -484,7 +486,8 @@ the history under the tag `v0.1.0`.
   `plugins.js` (what the Decode menu and the plugins' pane say: a
   plugin's state, the input its settings choose, the choices of its Start, the tabs of the
   plugins that run on other receivers, its results' columns, cells,
-  order and journal, a line's own text and frame, a frequency setting
+  order and journal, a line's own text, its values between braces in
+  the units chosen, and frame, a frequency setting
   shown and typed in MHz, empty while the band plan gives it, a local
   output's status and the port typed for it, the frames to transmit
   refused, the chips,

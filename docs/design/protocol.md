@@ -21,7 +21,7 @@ preferences apart from this computer's.
 1. First, one JSON text message:
 
    ```json
-   {"type": "hello", "protocol": 7, "version": "0.13.0", "remote": false,
+   {"type": "hello", "protocol": 8, "version": "0.13.0", "remote": false,
     "scanners": ["peaks", "memory", "history", "sweep", "signals", "scans"], "recording": ["audio", "iq"],
     "measures": ["carrier", "driver_pll", "calibration"], "spectra": ["fine"],
     "band_plans": [{"id": "europe", "name": "Europe (ITU Region 1)"}, {"id": "france", "name": "France (metropolitan)"},
@@ -1238,7 +1238,7 @@ preferences apart from this computer's.
     | `id` | The plugin. |
     | `reset` | True when these results replace those the interface kept: in the first message after it follows the plugin, after the plugin starts again, and as the plugin stops, with no entity and no message. False when they add to them. |
     | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another, or as soon as the plugin says it is gone (an APRS object killed): it is then missing from the next results. |
-    | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. |
+    | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, where a field's key between braces that the message carries as a number, such as `{speed_km_h}` beside `"speed_km_h": 77.8`, shows that value in the units the interface chooses, as the table converts it (protocol 8; other braces show as they are), and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. |
 
     A plugin that the user stops takes its results away; one stopped by
     an error keeps them until it starts again. An interface that shows

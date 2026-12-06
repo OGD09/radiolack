@@ -276,7 +276,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
     async def test_sends_hello_then_the_states_then_spectrum_frames(self):
         async with self.connect(self.origin, compress=15) as ws:
             self.assertEqual(await ws.receive_json(timeout=5),
-                             {"type": "hello", "protocol": 7, "version": __version__, "remote": False,
+                             {"type": "hello", "protocol": 8, "version": __version__, "remote": False,
                               "scanners": ["peaks", "memory", "history", "sweep", "signals", "scans"], "recording": ["audio", "iq"],
                               "measures": ["carrier", "driver_pll", "calibration"], "spectra": ["fine"],
                               "band_plans": [{"id": "europe", "name": "Europe (ITU Region 1)"},
@@ -288,7 +288,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe()]})
-            self.assertEqual(PROTOCOL_VERSION, 7)
+            self.assertEqual(PROTOCOL_VERSION, 8)
             self.assertEqual(ws.compress, 0)    # deflate, which browsers offer, is not worth it on the loopback
             state = await ws.receive_json(timeout=5)
             self.assertEqual((state["type"], state["kind"], state["centre_hz"]), ("source", "test", FAKE_CENTRE_HZ))

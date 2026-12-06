@@ -47,7 +47,10 @@ an hour, degrees Fahrenheit and hundredths of an inch are converted. A
 station leaves after an hour without a packet.
 
 Each packet is a message, the journal's line: ``frame``, the packet as
-TNC2 writes it, and ``says``, what it says in a line. Every copy that
+TNC2 writes it, and ``says``, what it says in a line, its speeds and
+altitude by their keys between braces, ``{speed_km_h}``, the message
+carrying their values under those keys (``JOURNAL_UNITS``), which the
+interface shows in the units chosen. Every copy that
 digipeaters repeat is a line of its own. Its saved journal's lines
 (``Output.journal``) are the TNC2 lines with the information's bytes as
 they came, Mic-E's 0x1C to 0x1F included, which APRS's programs read.
@@ -87,6 +90,8 @@ KNOT_KM_H = 1.852
 MPH_KM_H = 1.609344
 FOOT_M = 0.3048
 HUNDREDTH_INCH_MM = 0.254
+# The fields that a journal's line shows in the units an interface chooses, by their key between braces.
+JOURNAL_UNITS = ("speed_km_h", "altitude_m", "wind_speed_km_h", "wind_gust_km_h")
 KISS_PORT = 8001                # where Direwolf serves KISS over TCP, and APRS's programs look for it
 KISS_PENDING_LIMIT = 64 * 1024  # a KISS client's bytes since its latest FEND, at most (outputs-and-transmit.md)
 
@@ -515,13 +520,20 @@ def position_fields(lat: float, lon: float, table: str, code: str, comment: str,
     return fields, comment
 
 
+def _shown(key: str) -> str:
+    """Where a journal's line shows a field in the units an interface
+    chooses: the field's key between braces, which the message carries
+    beside it (``JOURNAL_UNITS``)."""
+    return "{" + key + "}"
+
+
 def _place_says(fields: Mapping[str, Any]) -> str:
     """A position's line in the journal."""
     said = f"{fields['latitude']:.5f}, {fields['longitude']:.5f}"
     if "speed_km_h" in fields:
-        said += f", {fields['speed_km_h']:g} km/h"
+        said += f", {_shown('speed_km_h')}"
     if "altitude_m" in fields:
-        said += f", {fields['altitude_m']:g} m"
+        said += f", {_shown('altitude_m')}"
     if "temperature_c" in fields:
         said += f", {fields['temperature_c']:g} °C"
     return said
@@ -534,9 +546,9 @@ def _weather_says(fields: Mapping[str, Any]) -> str:
         said.append(f"{fields['temperature_c']:g} °C")
     if "wind_speed_km_h" in fields:
         direction = fields.get("wind_direction_deg")
-        said.append(f"wind {fields['wind_speed_km_h']:g} km/h" + ("" if direction is None else f" from {direction:g}°"))
+        said.append(f"wind {_shown('wind_speed_km_h')}" + ("" if direction is None else f" from {direction:g}°"))
     if "wind_gust_km_h" in fields:
-        said.append(f"gusts {fields['wind_gust_km_h']:g} km/h")
+        said.append(f"gusts {_shown('wind_gust_km_h')}")
     if "humidity_pct" in fields:
         said.append(f"{fields['humidity_pct']:g}%")
     if "pressure_hpa" in fields:
@@ -544,6 +556,16 @@ def _weather_says(fields: Mapping[str, Any]) -> str:
     if "rain_1h_mm" in fields:
         said.append(f"rain {fields['rain_1h_mm']:g} mm in the hour")
     return ", ".join(said) or "without a value"
+
+
+def _journal_values(report: Report) -> dict[str, float]:
+    """The values that ``report``'s line shows between braces, which the
+    message carries under their keys for an interface to convert. A line
+    that a station's text alone made, a status or a message, carries none:
+    braces in it stay as they came."""
+    return {key: report.fields[key] for key in JOURNAL_UNITS
+            if key in report.fields and _shown(key) in report.says
+            and isinstance(report.fields[key], (int, float)) and math.isfinite(report.fields[key])}
 
 
 def _skip_timestamp(text: str) -> str:
@@ -776,7 +798,7 @@ class AprsDecoder:
                 output.gone.remove(report.key)
             output.entities.setdefault(report.key, {}).update(_finite({**fields, "by": source}))
         output.entities.setdefault(source, {}).update(_finite(heard))
-        output.messages.append({"frame": frame, "says": report.says})
+        output.messages.append({"frame": frame, "says": report.says, **_journal_values(report)})
         output.journal.append((now_s, packet.tnc2(raw=True)))
         output.frames.append(packet.frame)
 

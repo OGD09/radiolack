@@ -246,13 +246,43 @@ class WeatherTest(unittest.TestCase):
         self.assertEqual(report.fields["temperature_c"], round((-4 - 32) * 5 / 9, 1))
         self.assertNotIn("rain_1h_mm", report.fields)
         self.assertEqual(report.fields["luminosity_w_m2"], 123)
-        self.assertTrue(report.says.startswith("Weather -20 °C, wind 6.4 km/h from 220°"))
+        self.assertTrue(report.says.startswith("Weather -20 °C, wind {wind_speed_km_h} from 220°, "
+                                               "gusts {wind_gust_km_h}"))
+        self.assertEqual(aprs._journal_values(report), {"wind_speed_km_h": 6.4, "wind_gust_km_h": 8.0})
         self.assertEqual(read("_10090556c...s...g...t...l045").fields, {"luminosity_w_m2": 1045})
 
     def test_a_comment_after_a_weather_symbol_is_not_weather(self) -> None:
         fields = read(f"!{modulator.uncompressed(-30.0, -120.0, '/_')}temporary site").fields
         self.assertEqual(fields["comment"], "temporary site")
         self.assertNotIn("temperature_c", fields)
+
+
+class JournalTest(unittest.TestCase):
+    """The journal's line shows speeds and altitudes between braces, by
+    their keys, which the message carries for the interface to convert
+    (plugins.md, Where the units stand)."""
+
+    def test_a_position_s_speed_and_altitude_by_their_keys(self) -> None:
+        report = read(f"!{modulator.uncompressed(-30.5, -120.0)}088/036/A=001234Moving")
+        self.assertEqual(report.says, "Position -30.50000, -120.00000, {speed_km_h}, {altitude_m}")
+        self.assertEqual(aprs._journal_values(report), {"speed_km_h": round(36 * 1.852, 1),
+                                                         "altitude_m": round(1234 * 0.3048)})
+
+    def test_an_object_s_too(self) -> None:
+        report = read(f";BUOY 1   *010000z{modulator.uncompressed(-30.5, -120.0, BUOY)}000/005/A=000010")
+        self.assertEqual(report.says, "Object BUOY 1 at -30.50000, -120.00000, {speed_km_h}, {altitude_m}")
+        self.assertEqual(aprs._journal_values(report), {"speed_km_h": round(5 * 1.852, 1), "altitude_m": 3})
+
+    def test_a_position_without_them_carries_none(self) -> None:
+        report = read(f"!{modulator.uncompressed(-30.5, -120.0)}Fixed")
+        self.assertEqual((report.says, aprs._journal_values(report)), ("Position -30.50000, -120.00000", {}))
+
+    def test_a_station_s_own_braces_carry_nothing(self) -> None:
+        for information in (">{speed_km_h} is not a speed", "{altitude_m} kept as text"):
+            with self.subTest(information=information):
+                report = read(information) if information[0] == ">" else aprs.Report(information)
+                self.assertIn("{", report.says)
+                self.assertEqual(aprs._journal_values(report), {})
 
 
 class TelemetryTest(unittest.TestCase):
@@ -359,6 +389,11 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(entities["QX0HOM"]["packets"], 3)
         self.assertEqual(messages[-1], {"frame": "QX0MOB-9>APRS,WIDE1-1::QX0HOM   :Hello{7",
                                         "says": "Message to QX0HOM: Hello (number 7)"})
+        # The mobile's 42 kt, in the units of its fields, for the interface to convert.
+        self.assertEqual((messages[0]["says"], messages[0]["speed_km_h"]),
+                         ("Position -31.50000, -121.25000, {speed_km_h} · En route", round(42 * 1.852, 1)))
+        self.assertEqual(messages[1], {"frame": "QX0HOM>APRS:!3015.00S/12030.00W-Fixed station",
+                                       "says": "Position -30.25000, -120.50000"})
 
     def test_from_the_vfo_s_audio(self) -> None:
         decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})

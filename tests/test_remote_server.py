@@ -282,7 +282,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((again.value, again["samesite"], again["max-age"]), (cookie.value, "Lax", str(400 * 24 * 3600)))
         ws = await self.remote_stream(device)
         self.assertEqual(await ws.receive_json(timeout=5),
-                         {"type": "hello", "protocol": 7, "version": __version__, "remote": True,
+                         {"type": "hello", "protocol": 8, "version": __version__, "remote": True,
                           "scanners": ["peaks", "memory", "history", "sweep", "signals", "scans"], "recording": ["audio", "iq"],
                           "measures": ["carrier", "driver_pll", "calibration"], "spectra": ["fine"],
                           "band_plans": [{"id": "europe", "name": "Europe (ITU Region 1)"},
