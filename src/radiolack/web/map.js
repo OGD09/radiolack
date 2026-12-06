@@ -19,8 +19,8 @@ export const MIN_ZOOM = 2;
 export const MAX_ZOOM = 14;
 export const TILES_MAX_ZOOM = 17;       // the deepest view, and tiles, over an online background
 export const COARSE_BELOW_DEG = 30;     // tools/build_map.py: the coarse lines beyond this span of longitude
-export const TRACK_S = 120;             // an aircraft's track: its positions of the latest two minutes
-export const TRACK_POINTS = 120;
+export const TRACK_S = 120;             // an aircraft's track: its positions of the latest two minutes, by default
+export const TRACK_POINTS = 120;        // in so long a track, as many more in a longer one
 export const CHOICES_MAX = 6;           // the aircraft that a tap's list offers, the nearest first
 export const DOUBLE_TAP_MS = 300;
 export const DOUBLE_TAP_PX = 30;
@@ -304,18 +304,21 @@ export function scaleBar(latitude, zoom, unit = 'nm', targetPx = 100) {
 }
 
 /**
- * An aircraft's recent positions, the latest last.
+ * An entity's recent positions, the latest last.
  * @typedef {{x: number, y: number, s: number}[]} Track
  */
 
 /**
- * Keep each aircraft's track: its new position added when it moved, the
- * positions older than TRACK_S, and the aircraft no longer listed, left out.
+ * Keep each entity's track: its new position added when it moved, the
+ * positions older than ``trackS``, its plugin's, and the entities no
+ * longer listed, left out.
  * @param {Map<string, Track>} tracks
  * @param {{key: string, latitude: number, longitude: number}[]} positions
  * @param {number} nowS
+ * @param {number} [trackS]
  */
-export function keepTracks(tracks, positions, nowS) {
+export function keepTracks(tracks, positions, nowS, trackS = TRACK_S) {
+  const most = Math.max(TRACK_POINTS, Math.round(TRACK_POINTS * trackS / TRACK_S));
   const listed = new Set();
   for (const { key, latitude, longitude } of positions) {
     listed.add(key);
@@ -324,7 +327,7 @@ export function keepTracks(tracks, positions, nowS) {
     if (!track) tracks.set(key, track = []);
     const last = track[track.length - 1];
     if (!last || last.x !== x || last.y !== y) track.push({ x, y, s: nowS });
-    while (track.length > TRACK_POINTS || (track.length > 1 && nowS - track[0].s > TRACK_S)) track.shift();
+    while (track.length > most || (track.length > 1 && nowS - track[0].s > trackS)) track.shift();
   }
   for (const key of [...tracks.keys()]) if (!listed.has(key)) tracks.delete(key);
 }

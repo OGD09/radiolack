@@ -3663,6 +3663,44 @@ class BrowserTest(unittest.TestCase):
                     expect(line).to_contain_text("Off")
                     expect(handle).to_be_hidden()
 
+    def test_aprs_s_tab_shows_its_stations_or_its_journal_and_its_frequency_in_mhz(self):
+        # APRS on the fake receiver's packets at 144.800 MHz, its channel within the span: its head says
+        # where it decodes, its map draws the stations, and a switch under the map shows its stations or
+        # its journal, each line with its TNC2 frame. Its Frequency, the band plan's, shows empty in MHz
+        # until typed, and empty again gives it back to the plan.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("aprs", program=FAKE_RTL_TCP))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("aprs")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                expect(page.locator('#pane-tabs [role="tab"]')).to_contain_text("APRS")
+                expect(page.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
+                expect(page.locator("#pane-body .map canvas")).to_be_visible()
+                stations = page.get_by_role("button", name="Stations", exact=True)
+                journal = page.get_by_role("button", name="Journal", exact=True)
+                expect(stations).to_have_attribute("aria-pressed", "true")
+                expect(page.locator("#pane-body tbody")).to_contain_text("QX0WX", timeout=CALLSIGN_WAIT_MS)
+                journal.click()
+                expect(journal).to_have_attribute("aria-pressed", "true")
+                expect(page.locator("#pane-body tbody")).to_have_count(0)
+                expect(page.locator("#pane-body ol.journal .frame").first).to_contain_text(">")
+                stations.click()
+                expect(page.locator("#pane-body tbody")).to_be_visible()
+                page.get_by_role("button", name="APRS's settings").click()
+                frequency = page.get_by_label("Frequency (MHz)", exact=True)       # not the centre frequency
+                expect(frequency).to_have_value("")
+                expect(frequency).to_have_attribute("placeholder", "144.800, the band plan's")
+                frequency.fill("144.8")
+                frequency.press("Enter")
+                expect(frequency).to_have_value("144.800")
+                frequency.fill("")
+                frequency.press("Enter")
+                expect(frequency).to_have_value("")
+                expect(frequency).to_have_attribute("placeholder", "144.800, the band plan's")
+                expect(page.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
+
     def test_on_a_phone_the_map_and_its_aircraft_show_one_at_a_time(self):
         # On a phone, ADS-B's map fills the results and its table is one press away (Map | Aircraft); a
         # call sign's press there brings the map back with that aircraft's details at its foot, which ×

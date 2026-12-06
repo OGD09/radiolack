@@ -324,7 +324,9 @@ the history under the tag `v0.1.0`.
   APRS's; `core`
   declares a plugin, its settings, input and rates, the inputs that a
   setting chooses among, the VFO's modes that its audio input decodes,
-  the settings that the band plan gives (`planned`), and where it tunes a
+  the settings that the band plan gives (`planned`), what its entities
+  are called (`entity_names`), how long the map's tracks of them last
+  (`track_s`), and where it tunes a
   receiver it reserves, its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
@@ -374,9 +376,11 @@ the history under the tag `v0.1.0`.
   field read into one entity per station, object or item, kept an hour,
   a kill removing an object at once, positions uncompressed, compressed
   and Mic-E with ambiguity and DAO, weather, telemetry with the names a
-  station sends, status and messages, in metric units, and one message
-  per packet, its TNC2 line and what it says, a packet that does not
-  parse kept as text).
+  station sends, status and messages, in metric units, each with the
+  map's shape of its symbol's family, an object or item `outlined`, and
+  one message per packet, its TNC2 line and what it says, a packet that
+  does not parse kept as text; its entities are stations, its tracks an
+  hour long).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for, and the plugins' states and results, following every
@@ -424,21 +428,28 @@ the history under the tag `v0.1.0`.
   draws such a receiver as one that does not tune),
   `plugins.js` (what the Decode menu and the plugins' pane say: a
   plugin's state, the input its settings choose, the choices of its Start, its results' columns, cells,
-  order and journal, the chips, an entity's name and details) and `pane.js` (the plugins' pane,
+  order and journal, a line's own text and frame, a frequency setting
+  shown and typed in MHz, empty while the band plan gives it, the chips,
+  an entity's name and details, and the entities that a map draws) and
+  `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
   beside the spectrum or the whole window, its tabs, head, results and
   settings, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one
   view at a time, `ONE_VIEW`, "‹ Spectrum" and the settings and the
   card rising from the bottom edge over a scrim, Where the iPhone's pane
-  stands; ADS-B's map beside its table and the selection they share,
-  the map's foot that asks which aircraft a finger meant, and on one
-  view Map | Aircraft and the selected aircraft's details at the map's
-  foot, Where the map's touch screens stand),
+  stands; a plugin's map beside its results and the selection they
+  share, the map's tracks kept for each plugin while its results come,
+  the switch of its views, named after its entities, Stations | Journal
+  under APRS's map, the map's foot that asks which entity a finger
+  meant, and on one view Map | Aircraft, or Map | Stations | Journal,
+  and the selected entity's details at the map's foot, Where the map's
+  touch screens stand and Where APRS's tab stands),
   `map.js` (the offline map's geometry and data, plugins.md, Where the
   map stands: Web Mercator, the lines file's decoding, the places file,
   the places and airports labelled at each zoom, the antenna's position
-  typed, the range rings, the scale, the aircraft's tracks and labels,
+  typed, the range rings, the scale, the entities' tracks, as long as
+  their plugin keeps them, and labels,
   the aircraft under a press and the view fitted to them, the view
   during a pinch and the double tap, the online tiles in view and a
   tile's ancestor), `mapview.js`
@@ -450,8 +461,10 @@ the history under the tag `v0.1.0`.
   `mappart.js` (Decode's Map part: the antenna's position typed or
   pasted, and the background, Natural Earth, OpenStreetMap, a custom
   tile server or a tile file, read-only on a remote device),
-  `shapes.js` (plugins.md, Where the aircraft's shapes stand: the maps'
-  shapes, which an entity's `shape` field names, the arrow by default),
+  `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
+  APRS's tab stands: the maps' shapes, the aircraft's and APRS's
+  stations', which an entity's `shape` field names, the arrow by
+  default),
   `units.js` (plugins.md, Where the units stand: each quantity's units,
   the interface's own, kept with its preferences, aviation's by default,
   a field's value converted from its key's unit, and the range rings'

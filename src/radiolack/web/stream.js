@@ -163,16 +163,21 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * the radios and the plugin message name it by, its name, its family,
  * `open` or `private`, what it decodes by default, `audio`, `channel` or
  * `receiver` (or a newer engine's kind), and every input a setting may
- * choose, whether it may reserve its receiver, the views of its results,
- * `table`, `journal` and `map`, and its settings.
+ * choose, the VFO's modes that it decodes from the audio, none for any,
+ * whether it may reserve its receiver, the views of its results, `table`,
+ * `journal` and `map`, what its entities are called, one and several, and
+ * how long the map's tracks of them last, and its settings.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
  * @property {'open' | 'private'} family
  * @property {string} input
  * @property {string[]} inputs
+ * @property {string[]} modes
  * @property {boolean} reserves
  * @property {string[]} views
+ * @property {{one: string, several: string}} entityNames
+ * @property {number} trackS
  * @property {PluginSetting[]} settings
  */
 
@@ -181,8 +186,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * `running`, `waiting` or `stopped` (`why` says why for the last two),
  * its settings' values by key, the seconds of input it lost, where it
  * decodes, for a plugin that reserves its receiver or takes a channel, or
- * null (and from an engine older than the field), and the input that its
- * settings choose, or null from an engine older than the field.
+ * null (and from an engine older than the field), the input that its
+ * settings choose, or null from an engine older than the field, and the
+ * keys of its settings that the band plan gives, none from such an engine.
  * @typedef {object} PluginState
  * @property {string} id
  * @property {'off' | 'running' | 'waiting' | 'stopped'} state
@@ -191,6 +197,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {number} lostS
  * @property {number | null} frequencyHz
  * @property {string | null} input
+ * @property {string[]} fromPlan
  */
 
 /**
@@ -1190,13 +1197,20 @@ export function decodePlugins(list) {
     && typeof entry.name === 'string' && entry.name)
     .map((entry) => {
       const input = typeof entry.input === 'string' ? entry.input : '';
-      const inputs = Array.isArray(entry.inputs)
-        ? entry.inputs.filter((/** @type {unknown} */ one) => typeof one === 'string') : [];
+      /** @param {unknown} list */
+      const strings = (list) => (Array.isArray(list)
+        ? list.filter((/** @type {unknown} */ one) => typeof one === 'string' && one) : []);
+      const inputs = strings(entry.inputs);
+      const names = strings(entry.entity_names);
       return {
         id: entry.id, name: entry.name, family: entry.family === 'private' ? 'private' : 'open',
-        input, inputs: inputs.length ? inputs : [input], reserves: entry.reserves === true,
+        input, inputs: inputs.length ? inputs : [input], modes: strings(entry.modes), reserves: entry.reserves === true,
         views: Array.isArray(entry.views)
           ? entry.views.filter((/** @type {unknown} */ view) => typeof view === 'string') : [],
+        // An engine older than the names and the tracks' length: the core's own.
+        entityNames: names.length === 2 ? { one: names[0], several: names[1] }
+          : { one: 'entity', several: 'entities' },
+        trackS: isFiniteNumber(entry.track_s) && entry.track_s > 0 ? entry.track_s : 120,
         settings: Array.isArray(entry.settings) ? entry.settings.map(decodePluginSetting)
           .filter((/** @type {PluginSetting | null} */ setting) => setting !== null) : [],
       };
@@ -1267,7 +1281,9 @@ export function decodePluginsState(message) {
     }
     plugins.push({ id: p.id, state: p.state, why: p.why, settings, lostS: p.lost_s,
       frequencyHz: isFiniteNumber(p.frequency_hz) ? p.frequency_hz : null,
-      input: typeof p.input === 'string' && p.input ? p.input : null });
+      input: typeof p.input === 'string' && p.input ? p.input : null,
+      fromPlan: Array.isArray(p.from_plan) ? p.from_plan.filter((/** @type {unknown} */ key) => typeof key === 'string')
+        : [] });
   }
   return { plugins, holder: m.holder };
 }

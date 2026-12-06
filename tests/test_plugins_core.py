@@ -105,7 +105,11 @@ class PluginTest(unittest.TestCase):
                                ({"modes": ("NFM",)}, "names its modes"),
                                ({"input_setting": "listen"}, "chosen among its settings"),
                                ({"input_setting": "listen", "settings": (choice,)}, "chosen among its settings"),
-                               ({"input_setting": "listen", "settings": (listen,)}, "its input setting's default")):
+                               ({"input_setting": "listen", "settings": (listen,)}, "its input setting's default"),
+                               ({"entity_names": ("station",)}, "entities' names"),
+                               ({"entity_names": ("station", "")}, "entities' names"),
+                               ({"entity_names": (" station", "stations")}, "entities' names"),
+                               ({"track_s": 0.0}, "tracks"), ({"track_s": float("inf")}, "tracks")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -126,7 +130,8 @@ class PluginTest(unittest.TestCase):
     def test_describes_itself_for_the_hello(self) -> None:
         described = probe_plugins.AUDIO.describe()
         self.assertEqual(described, {"id": "probe_audio", "name": "Audio probe", "family": "private",
-                                     "input": "audio", "inputs": ["audio"], "reserves": False, "views": ["table"],
+                                     "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
+                                     "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
                                      "settings": []})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
 

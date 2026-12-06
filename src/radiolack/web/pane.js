@@ -6,23 +6,29 @@
  * journal and its own settings over them; the handle that folds it under
  * the speaker; and the chips under the frequency, the plugin that holds
  * the receiver with a lock whose card says what it holds. A plugin whose
- * results go on a map, ADS-B's, shows it above its table, beside it when
- * the pane takes the whole window (mapview.js); a press on an aircraft, on
+ * results go on a map, ADS-B's and APRS's, shows it above its table, or
+ * its table or its journal, Stations | Journal, beside them both when the
+ * pane takes the whole window (mapview.js), with each entity's track, kept
+ * here for each plugin while its results come; a press on an entity, on
  * the map or in the table, selects it in both, and the table's centres the
  * map on it; when a finger's tap covers several, a list at the map's foot
  * asks which. On a phone, or
  * in a narrow window, one view shows at a time: the handle opens the
  * results over the whole window, "‹ Spectrum" goes back, the settings
- * and the lock's card rise from the bottom edge, and Map | Aircraft shows
- * the map or its table, the selected aircraft's details at the map's foot.
+ * and the lock's card rise from the bottom edge, and Map | Aircraft, or
+ * Map | Stations | Journal, shows one of them, the selected entity's
+ * details at the map's foot. The views' names come from the plugin.
  * plugins.js says what they show; this module draws them and sends the
  * plugin messages.
  */
 
 import {
-  cellText, chips, columnName, columns, entityDetails, entityName, holdsText, inputText, isActive, journalLine,
-  keepResults, mapAircraft, resultsCount, seenText, settingValue, sortEntities, startChoices, stateText,
+  cellText, chips, columnName, columns, entityDetails, entityName, holdsText, inputText, isActive, isFrequency,
+  journalLine, keepResults, mapAircraft, resultsCount, seenText, settingText, settingValue, sortEntities,
+  startChoices, stateText, takenInput,
 } from './plugins.js';
+import { formatFrequency } from './frequency.js';
+import { keepTracks } from './map.js';
 import { MapView } from './mapview.js';
 import { DEFAULT_UNITS } from './units.js';
 
@@ -38,6 +44,8 @@ import { DEFAULT_UNITS } from './units.js';
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 /** @typedef {import('./units.js').Units} Units */
 /** @typedef {import('./units.js').RingChoice} RingChoice */
+/** @typedef {import('./map.js').Track} Track */
+/** @typedef {'map' | 'table' | 'journal'} View */
 
 /**
  * What the pane needs from the rest of the interface.
@@ -136,16 +144,34 @@ function iconButton(icon, label, className = 'pane-icon') {
   return button;
 }
 
-/** Map | Aircraft, which shows the map or its table on one view. */
-function mapSwitch() {
+/**
+ * A view's name, from the plugin: its table is named after its entities.
+ * @param {PluginEntry} entry
+ * @param {View} view
+ */
+function viewName(entry, view) {
+  if (view === 'map') return 'Map';
+  if (view === 'journal') return 'Journal';
+  const name = entry.entityNames.several;
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
+/**
+ * The switch among a plugin's views, which shows one at a time: Map |
+ * Aircraft on one view, Stations | Journal under a map.
+ * @param {PluginEntry} entry
+ * @param {View[]} views
+ * @returns {HTMLElement}
+ */
+function viewSwitch(entry, views) {
   const group = el('div', 'segmented map-switch');
   group.setAttribute('role', 'group');
   group.setAttribute('aria-label', 'Show');
-  for (const [shows, text] of [['map', 'Map'], ['table', 'Aircraft']]) {
-    const b = el('button', '', text);
+  for (const view of views) {
+    const b = el('button', '', viewName(entry, view));
     b.type = 'button';
-    b.dataset.mapShows = shows;
-    b.setAttribute('aria-pressed', String(shows === 'map'));
+    b.dataset.shows = view;
+    b.setAttribute('aria-pressed', 'false');
     group.append(b);
   }
   return group;
@@ -183,9 +209,13 @@ export class PluginsPane {
   /** @type {string | null} */
   #selected = null;         // the entity selected on the map and in the table
   /** @type {string[]} */
-  #choices = [];            // the aircraft under a finger, among which the map's foot asks which
-  #mapShows = 'map';        // on one view, the map or its table: Map | Aircraft
-  #mapSwitch = mapSwitch();
+  #choices = [];            // the entities under a finger, among which the map's foot asks which
+  /** @type {View} */
+  #shows = 'map';           // the view that shows alone: on one view, any; under a map, its table or its journal
+  /** @type {{key: string, element: HTMLElement} | null} */
+  #switch = null;           // the views' switch, made again for another plugin's views
+  /** @type {Map<string, Map<string, Track>>} */
+  #tracks = new Map();      // each plugin's entities' tracks, by its id
   /** @type {AntennaPosition | null} */
   #antenna = null;
   /** @type {MapBackground | null} */
@@ -268,6 +298,7 @@ export class PluginsPane {
     this.#entries = this.#host.stream.plugins;
     this.#state = null;
     this.#results.clear();
+    this.#tracks.clear();
     this.#choosing = null;
     this.#note.hidden = true;
     this.#redraw();
@@ -277,6 +308,7 @@ export class PluginsPane {
   setRadios(radios) {
     if (this.#radios && radios.shown !== this.#radios.shown) {
       this.#results.clear();      // another receiver's: its results come again
+      this.#tracks.clear();
       this.#closeCard();
     }
     this.#radios = radios;
@@ -305,6 +337,11 @@ export class PluginsPane {
   /** @param {PluginResults} results */
   setResults(results) {
     keepResults(this.#results, results);
+    const entry = this.#entry(results.id);
+    // The tracks grow while the results come, whichever tab shows.
+    if (entry?.views.includes('map')) {
+      keepTracks(this.#tracksOf(entry.id), mapAircraft(results.entities), Date.now() / 1000, entry.trackS);
+    }
     this.#drawTabs();
     this.#drawHandle();
     if (results.id === this.#tab) this.#drawBody();
@@ -391,6 +428,13 @@ export class PluginsPane {
   /** @param {string} id */
   #entry(id) {
     return this.#entries.find((entry) => entry.id === id);
+  }
+
+  /** @param {string} id */
+  #tracksOf(id) {
+    let tracks = this.#tracks.get(id);
+    if (!tracks) this.#tracks.set(id, tracks = new Map());
+    return tracks;
   }
 
   /** @param {string} id */
@@ -679,6 +723,7 @@ export class PluginsPane {
     const capture = holds ? this.#host.capture() : null;
     const shown = this.#shownRadio();
     const where = [shown === null ? null : `Receiver ${shown}`,
+      takenInput(entry, state) === 'receiver' ? null : inputText(entry, state),
       capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null].filter(Boolean).join(' · ');
     const key = JSON.stringify([entry.id, words, where, entry.settings.length, this.#settingsOpen]);
@@ -737,24 +782,41 @@ export class PluginsPane {
     }
     const kept = this.#results.get(entry.id);
     const now = Date.now() / 1000;
-    const nodes = [];
     const withMap = entry.views.includes('map');
-    const table = withMap || entry.views.includes('table') || !entry.views.includes('journal');
+    const hasTable = withMap || entry.views.includes('table') || !entry.views.includes('journal');
+    const hasJournal = entry.views.includes('journal');
+    const oneView = ONE_VIEW.matches;
+    // One view at a time: on one view, the map, the table or the journal; under a map, the table or the
+    // journal; beside a map over the whole window, both; without a map, both one under the other.
+    /** @type {View[]} */
+    const choices = [];
+    if (withMap && oneView) choices.push('map');
+    if (withMap && (oneView || (hasTable && hasJournal && !this.#full))) {
+      if (hasTable) choices.push('table');
+      if (hasJournal) choices.push('journal');
+    }
+    if (choices.length && !choices.includes(this.#shows)) this.#shows = choices[0];
+    const shows = choices.length ? this.#shows : null;
+    // The list under the map, hidden while the map shows alone: its table, as ever, unless its journal shows.
+    const list = shows === 'map' ? (hasTable ? 'table' : 'journal') : shows;
+    const showsTable = hasTable && (list === null || list === 'table');
+    const showsJournal = hasJournal && (list === null || list === 'journal');
     const entities = kept ? kept.entities : [];
     if (this.#selected !== null && !entities.some((entity) => entity.key === this.#selected)) this.#selected = null;
-    // The aircraft that a tap's list offers, those still there: one left is the one meant.
+    // The entities that a tap's list offers, those still there: one left is the one meant.
     this.#choices = this.#choices.filter((key) => entities.some((entity) => entity.key === key));
     if (this.#choices.length === 1) this.#selected = this.#choices.pop() ?? null;
+    const nodes = [];
     /** @type {unknown[]} */
-    const keyParts = [entry.id, withMap, this.#selected];
-    if (table) {
+    const keyParts = [entry.id, withMap, this.#selected, shows];
+    if (showsTable) {
       const keys = columns(entities);
       const rows = sortEntities(entities, this.#sort.column, this.#sort.ascending).map((entity) => [entity.key,
         ...keys.map((k) => cellText(k, entity.fields[k], this.#units)), seenText(entity.lastS, now)]);
       keyParts.push(keys, rows, this.#sort);
       nodes.push(this.#table(keys, rows, withMap));
     }
-    if (entry.views.includes('journal')) {
+    if (showsJournal) {
       const lines = (kept ? kept.messages : []).slice(-200).reverse()
         .map((message) => journalLine(message, this.#units));
       keyParts.push(lines);
@@ -763,24 +825,28 @@ export class PluginsPane {
     if (withMap) {
       const map = this.#mapView();
       const aircraft = mapAircraft(entities, this.#units);
-      map.setAircraft(aircraft);
+      const tracks = this.#tracksOf(entry.id);
+      keepTracks(tracks, aircraft, now, entry.trackS);
+      map.setAircraft(aircraft, tracks);
       map.select(this.#selected);
-      // On one view, Map | Aircraft above the map or its table; otherwise both.
-      const oneView = ONE_VIEW.matches;
-      const children = oneView ? [this.#mapSwitch, map.element, this.#resultsArea] : [map.element, this.#resultsArea];
-      if (!this.#body.classList.contains('with-map') || this.#body.firstElementChild !== children[0]) {
+      const views = this.#viewSwitch(entry, choices);
+      const children = !views ? [map.element, this.#resultsArea]
+        : oneView ? [views, map.element, this.#resultsArea] : [map.element, views, this.#resultsArea];
+      const current = this.#body.children;
+      if (!this.#body.classList.contains('with-map') || current.length !== children.length
+        || children.some((child, index) => current[index] !== child)) {
         this.#body.classList.add('with-map');
         this.#body.replaceChildren(...children);
       }
-      const showsMap = !oneView || this.#mapShows === 'map';
-      const showsTable = !oneView || this.#mapShows === 'table';
+      const showsMap = !oneView || shows === 'map';
+      const showsList = !oneView || shows !== 'map';
       if (map.element.hidden === showsMap) map.element.hidden = !showsMap;
-      if (this.#resultsArea.hidden === showsTable) this.#resultsArea.hidden = !showsTable;
-      for (const b of this.#mapSwitch.querySelectorAll('button')) {
-        const pressed = String(b.dataset.mapShows === this.#mapShows);
+      if (this.#resultsArea.hidden === showsList) this.#resultsArea.hidden = !showsList;
+      for (const b of views ? views.querySelectorAll('button') : []) {
+        const pressed = String(b.dataset.shows === shows);
         if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
       }
-      this.#drawFoot(map, entities, aircraft, oneView && showsMap, now);
+      this.#drawFoot(entry, map, entities, aircraft, oneView && showsMap, now);
     } else if (this.#body.classList.contains('with-map')) {
       this.#body.classList.remove('with-map');
       this.#body.replaceChildren();
@@ -793,6 +859,20 @@ export class PluginsPane {
     if (withMap) this.#resultsArea.replaceChildren(...nodes);
     else this.#body.replaceChildren(...nodes);
     scroller.scrollTop = scroll;
+  }
+
+  /**
+   * The switch among a plugin's views, kept while they stay the same, or
+   * null when they show together.
+   * @param {PluginEntry} entry
+   * @param {View[]} views
+   * @returns {HTMLElement | null}
+   */
+  #viewSwitch(entry, views) {
+    if (!views.length) return null;
+    const key = JSON.stringify([entry.id, views]);
+    if (this.#switch?.key !== key) this.#switch = { key, element: viewSwitch(entry, views) };
+    return this.#switch.element;
   }
 
   /** The map, made once and kept, with its view, while the page lasts. */
@@ -833,22 +913,24 @@ export class PluginsPane {
   }
 
   /**
-   * The map's foot: the list that asks which aircraft a finger meant, or, on
+   * The map's foot: the list that asks which entity a finger meant, or, on
    * one view while the map shows, the selected one's details; × or a press
    * on the map elsewhere closes either.
+   * @param {PluginEntry} entry
    * @param {MapView} map
    * @param {import('./stream.js').PluginEntity[]} entities
    * @param {import('./mapview.js').MapAircraft[]} aircraft  those on the map
    * @param {boolean} details  the selected one's details show there
    * @param {number} now
    */
-  #drawFoot(map, entities, aircraft, details, now) {
+  #drawFoot(entry, map, entities, aircraft, details, now) {
     const selected = details && this.#selected !== null
       ? entities.find((entity) => entity.key === this.#selected) : undefined;
     /** @type {{title: string, close: string, choices: string[][], details: {name: string, value: string}[]} | null} */
     let shown = null;
     if (this.#choices.length) {
-      shown = { title: 'Which aircraft?', close: 'Close the list', details: [], choices: this.#choices.map((k) => {
+      shown = { title: `Which ${entry.entityNames.one}?`, close: 'Close the list', details: [],
+        choices: this.#choices.map((k) => {
         const one = aircraft.find((a) => a.key === k);
         return [k, one ? one.label : k, one ? one.detail : ''];
       }) };
@@ -969,7 +1051,7 @@ export class PluginsPane {
   }
 
   /**
-   * @param {{time: string, text: string}[]} lines  the latest first
+   * @param {{time: string, text: string, frame: string}[]} lines  the latest first
    * @returns {HTMLElement}
    */
   #journal(lines) {
@@ -977,7 +1059,10 @@ export class PluginsPane {
     list.setAttribute('aria-label', 'Messages, the latest first');
     for (const line of lines) {
       const item = el('li');
-      item.append(el('time', '', line.time), el('span', '', line.text));
+      const says = el('span', '', line.text);
+      // The frame as its standard format writes it, under what it says.
+      if (line.frame) says.append(el('code', 'frame', line.frame));
+      item.append(el('time', '', line.time), says);
       list.append(item);
     }
     if (!lines.length) list.append(el('li', 'note empty', 'No message yet.'));
@@ -987,9 +1072,9 @@ export class PluginsPane {
   /** @param {Event} event */
   #onBodyClick(event) {
     const target = /** @type {Element} */ (event.target);
-    const shows = /** @type {HTMLElement | null} */ (target.closest('[data-map-shows]'))?.dataset.mapShows;
-    if (shows) {
-      this.#mapShows = shows;
+    const shows = /** @type {HTMLElement | null} */ (target.closest('[data-shows]'))?.dataset.shows;
+    if (shows === 'map' || shows === 'table' || shows === 'journal') {
+      this.#shows = shows;
       this.#drawBody();
       return;
     }
@@ -1011,8 +1096,8 @@ export class PluginsPane {
       this.#choices = [];
       this.#selected = key;
       // On one view the map comes, with its details at the foot, then centres on it above them.
-      const toMap = ONE_VIEW.matches && this.#mapShows === 'table';
-      if (toMap) this.#mapShows = 'map';
+      const toMap = ONE_VIEW.matches && this.#shows !== 'map';
+      if (toMap) this.#shows = 'map';
       this.#drawBody();
       this.#map.centreOn(key);
       if (toMap) {
@@ -1039,7 +1124,7 @@ export class PluginsPane {
     const state = id === null ? undefined : this.#pluginState(id);
     const open = this.#settingsOpen && !!entry && !!state && !this.#pane.hidden;
     this.#paneScrim.hidden = !(open && ONE_VIEW.matches);      // a sheet: the results behind it take no press
-    const key = open && entry && state ? JSON.stringify([entry.id, state.settings]) : '';
+    const key = open && entry && state ? JSON.stringify([entry.id, state.settings, state.fromPlan]) : '';
     if (this.#panel.hidden === !open && key === this.#keys.settings) return;
     // A text field being typed in keeps its text while another interface changes a setting: it comes on
     // blur. A box or a list follows at once, and keeps the focus.
@@ -1074,7 +1159,7 @@ export class PluginsPane {
         continue;
       }
       const field = el('div', 'field');
-      const label = el('label', '', setting.name);
+      const label = el('label', '', isFrequency(setting) ? `${setting.name} (MHz)` : setting.name);
       label.htmlFor = inputId;
       field.append(label);
       if (setting.type === 'choice') {
@@ -1094,9 +1179,16 @@ export class PluginsPane {
         input.inputMode = 'decimal';
         input.id = inputId;
         input.dataset.setting = setting.key;
-        input.value = String(value);
+        input.value = settingText(setting, value, state);
         input.autocomplete = 'off';
-        if (setting.planned) input.title = `${setting.default}: the band plan's`;
+        if (setting.planned) {
+          // The band plan's, until typed: its value shows in the empty field's place.
+          const planned = state.fromPlan.includes(setting.key) && typeof value === 'number'
+            && value !== setting.default;
+          const shown = isFrequency(setting) ? formatFrequency(Number(value)) : String(value);
+          input.placeholder = planned ? `${shown}, the band plan's` : "The band plan's";
+          input.title = "Empty: the band plan's";
+        }
         field.append(input);
       }
       form.append(field);

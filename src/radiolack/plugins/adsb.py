@@ -369,6 +369,7 @@ def _reservation(settings: Mapping[str, Value]) -> Reservation:
 PLUGIN = Plugin(
     id="adsb", name="ADS-B", family="open", input="receiver", rates=(LOWEST_RATE_HZ, HIGHEST_RATE_HZ),
     make=AdsbDecoder, views=("map", "table"), entity_s=AIRCRAFT_S, reserve=_reservation,
+    entity_names=("aircraft", "aircraft"),
     settings=(Setting("correct", "Correct one bit", "bool", True),
               Setting("rate", "Sample rate when reserved", "choice", "2.4",
                       options=(("2.4", "2.4 MS/s"), ("3.2", "3.2 MS/s, or 2.4 MS/s where refused")))))

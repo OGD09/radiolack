@@ -4,9 +4,10 @@
  * tools/build_map.py reduced into map-lines.bin and map-places.json, or,
  * over its lines, an online background's tiles, dimmed, which the server
  * fetches (tiles.py), only those in view, with its attribution; the
- * antenna with its range rings, and the aircraft, each with the shape that
- * its plugin names (shapes.js), its heading, a short track and its call
- * sign. North stays up; the scale sits at the bottom
+ * antenna with its range rings, and a plugin's entities, ADS-B's aircraft
+ * or APRS's stations, each with the shape that its plugin names
+ * (shapes.js), hollow for an APRS object, its heading, its track, as long
+ * as its plugin keeps it, and its call sign. North stays up; the scale sits at the bottom
  * left; +, − and back to the antenna stay at the right, halfway up. The
  * mouse drags the map, the wheel zooms where it points, a double click zooms
  * in there; a finger drags it, a pinch zooms, a double tap zooms in (The map
@@ -20,7 +21,7 @@
 
 import {
   CHOICES_MAX, COARSE_BELOW_DEG, KIND_BORDER, KIND_COAST, MAX_ZOOM, MIN_ZOOM, TILES_MAX_ZOOM, TILE_PX,
-  airportShownAt, aircraftUnder, ancestorTile, decodeLines, decodePlaces, fitView, isDoubleTap, keepTracks,
+  airportShownAt, aircraftUnder, ancestorTile, decodeLines, decodePlaces, fitView, isDoubleTap,
   labelsShown, metresPerPixel, pinchView, placeRankAt, project, ringPoints, scaleBar, tileZoom, tilesInView,
   unproject,
 } from './map.js';
@@ -43,6 +44,7 @@ import { shapeOf } from './shapes.js';
  * @property {string} label                its call sign, or its address
  * @property {string} detail               its altitude, for the selected one
  * @property {string | null} shape         the shape that its plugin names, shapes.js
+ * @property {boolean} outlined            drawn hollow: an APRS object or item, which a station places
  */
 
 /** @typedef {{layers: MapLayer[], places: MapPlace[], airports: MapPlace[]}} MapData */
@@ -57,6 +59,7 @@ import { shapeOf } from './shapes.js';
 /** @typedef {{image: HTMLImageElement, ready: boolean, loading: boolean, failedAt: number}} TileImage */
 
 const ANTENNA_ZOOM = 7;
+const DOT_PATH = 'M0 -4 A4 4 0 0 1 0 4 A4 4 0 0 1 0 -4 Z';     // a shape that turns, without a direction
 const PICK_MOUSE_PX = 12;
 const PICK_TOUCH_PX = 24;
 const DRAG_PX = 4;
@@ -295,10 +298,15 @@ export class MapView {
     return this.#background ? TILES_MAX_ZOOM : MAX_ZOOM;
   }
 
-  /** @param {MapAircraft[]} aircraft  those with a position */
-  setAircraft(aircraft) {
+  /**
+   * The entities to draw, and their tracks, which their owner keeps for each
+   * plugin (map.js, keepTracks).
+   * @param {MapAircraft[]} aircraft  those with a position
+   * @param {Map<string, Track>} tracks
+   */
+  setAircraft(aircraft, tracks) {
     this.#aircraft = aircraft;
-    keepTracks(this.#tracks, aircraft, Date.now() / 1000);
+    this.#tracks = tracks;
     if (!this.#placed && !this.#antenna) this.#fit();
     this.#redraw();
   }
@@ -800,21 +808,32 @@ export class MapView {
       const selected = one.key === this.#selected;
       ctx.save();
       ctx.translate(px, py);
-      ctx.fillStyle = selected ? COLOURS.selected : COLOURS.aircraft;
+      const colour = selected ? COLOURS.selected : COLOURS.aircraft;
+      ctx.fillStyle = colour;
       ctx.strokeStyle = COLOURS.halo;
       ctx.lineWidth = 2;
       const shape = shapeOf(one.shape);
+      /** @type {Path2D} */
+      let path;
+      let scale = 1;
       if (shape.turns && one.directionDeg === null) {
         // A shape that points somewhere, without a direction to point to: a dot.
-        ctx.beginPath();
-        ctx.arc(0, 0, 4, 0, 2 * Math.PI);
-        ctx.stroke();
-        ctx.fill();
+        path = this.#path(DOT_PATH);
       } else {
         if (shape.turns && one.directionDeg !== null) ctx.rotate(one.directionDeg * Math.PI / 180);
-        ctx.scale(shape.scale, shape.scale);
-        ctx.lineWidth = 2 / shape.scale;
-        const path = this.#path(shape.path);
+        scale = shape.scale;
+        ctx.scale(scale, scale);
+        path = this.#path(shape.path);
+      }
+      if (one.outlined) {
+        // Hollow: its outline in its colour over a wider halo.
+        ctx.lineWidth = 4 / scale;
+        ctx.stroke(path);
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 1.6 / scale;
+        ctx.stroke(path);
+      } else {
+        ctx.lineWidth = 2 / scale;
         ctx.stroke(path);
         ctx.fill(path);
       }

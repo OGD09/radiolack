@@ -82,8 +82,8 @@ preferences apart from this computer's.
    radio offers (docs/design/plugins.md), ADS-B and APRS so far, each as:
 
    ```json
-   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"],
-    "reserves": true, "views": ["map", "table"],
+   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"], "modes": [],
+    "reserves": true, "views": ["map", "table"], "entity_names": ["aircraft", "aircraft"], "track_s": 120.0,
     "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
                   "options": [], "range": null, "integer": false, "planned": false},
                  {"key": "rate", "name": "Sample rate when reserved", "type": "choice", "default": "2.4",
@@ -101,15 +101,22 @@ preferences apart from this computer's.
    `input`, unless one of its settings, a `choice` whose options' values
    are inputs, chooses among them (APRS's Listen: its channel or the
    VFO's audio); the plugins state's `input` then says which it takes.
+   `modes` lists the VFO's modes whose audio it decodes, for an `audio`
+   input, APRS's `["NFM"]`, or none for any mode.
    `reserves` is true for a `receiver` plugin that may reserve
    its receiver, tuning it where it decodes (the `plugin` message's
    `reserve`, below). `views` lists the shared views that show its results:
    `table`, its entities, `journal`, its messages, and `map`, its
    entities with a `latitude` and a `longitude` on the offline map, with
-   their `track_deg` or `heading_deg` and the `shape` that draws them,
-   which the table leaves out (the interface's `shapes.js`; an unknown
-   one draws an arrow). An interface leaves out a view it
-   does not know. `settings`
+   their `track_deg`, `heading_deg` or `course_deg`, their `altitude_ft`
+   or `altitude_m`, the `shape` that draws them and `outlined`, true for
+   one drawn hollow, such as an APRS object, which the table leaves out
+   (the interface's `shapes.js`; an unknown shape draws an arrow). An
+   interface leaves out a view it does not know. `entity_names` says what
+   its entities are called, one and several, ADS-B's `aircraft`, APRS's
+   `station` and `stations`, and `track_s` how many seconds of their
+   positions the map's tracks keep, two minutes unless the plugin sets
+   another, APRS's an hour. `settings`
    describes each setting: its `key` in the plugins state and the
    `plugin` message, its `name`, its `type`, `bool`, `choice` or
    `number`, its `default`, a choice's `options`, each a `value` and a
@@ -755,10 +762,10 @@ preferences apart from this computer's.
     ```json
     {"type": "plugins", "plugins": [
       {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true, "rate": "2.4"}, "lost_s": 0.0,
-       "frequency_hz": 1090000000.0, "input": "receiver"},
+       "frequency_hz": 1090000000.0, "input": "receiver", "from_plan": []},
       {"id": "aprs", "state": "waiting", "why": "its channel, 144.800000 MHz, lies outside the span",
        "settings": {"listen": "channel", "frequency_hz": 144800000.0, "width": "12.5"}, "lost_s": 0.0,
-       "frequency_hz": 144800000.0, "input": "channel"}],
+       "frequency_hz": 144800000.0, "input": "channel", "from_plan": ["frequency_hz"]}],
      "holder": "adsb"}
     ```
 
@@ -770,6 +777,7 @@ preferences apart from this computer's.
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
     | `frequency_hz` | Where it decodes, for its settings: the centre frequency of the receiver it reserves, for a plugin that the hello says `reserves`, or its channel's centre, for a plugin that takes a `channel`; null for the others, which decode the receiver's span or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
     | `input` | The input it takes, among the hello's `inputs`: the one its settings choose. An engine older than the field does not send it: the hello's `input`. |
+    | `from_plan` | The keys of its `planned` settings that the band plan gives, those that the user has not given, or gave their default: an interface shows them as the plan's rather than as typed. An engine older than the field does not send it: none. |
     | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
     A plugin starts only when an interface asks (the `plugin` message,
@@ -1194,7 +1202,7 @@ preferences apart from this computer's.
     | `id` | The plugin. |
     | `reset` | True when these results replace those the interface kept: in the first message after it follows the plugin, after the plugin starts again, and as the plugin stops, with no entity and no message. False when they add to them. |
     | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another, or as soon as the plugin says it is gone (an APRS object killed): it is then missing from the next results. |
-    | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own. |
+    | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. |
 
     A plugin that the user stops takes its results away; one stopped by
     an error keeps them until it starts again. An interface that shows
@@ -2281,6 +2289,13 @@ and later.
   APRS's input as the hello's `input` whatever its Listen setting
   chooses; a newer one reads their absence as a plugin of one input
   whose settings the plan does not give.
+  The same day, APRS's tab (plugins.md, APRS, pull request 4), without a
+  new version: the hello's `modes`, `entity_names` and `track_s`, the
+  plugins state's `from_plan`, an entity's `course_deg`, `altitude_m` and
+  `outlined` on the map, and a message's `says` and `frame` in the
+  journal. An older interface ignores them; a newer one reads their
+  absence as a plugin of any mode, whose entities are called entities,
+  with tracks of two minutes, none of whose settings the plan gives.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

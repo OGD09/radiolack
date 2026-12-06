@@ -81,7 +81,8 @@ class ReservationModuleTest(unittest.TestCase):
     def test_decodes_the_hello_s_plugins(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
         adsb = {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"],
-                "reserves": True, "views": ["table"], "settings": []}
+                "modes": [], "reserves": True, "views": ["table"],
+                "entityNames": {"one": "entity", "several": "entities"}, "trackS": 120, "settings": []}
         self.assertEqual(out, [[adsb, {**adsb, "id": "probe", "reserves": False}], [], []])
 
 
