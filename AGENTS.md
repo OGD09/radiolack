@@ -395,7 +395,9 @@ the history under the tag `v0.1.0`.
   and its start among the samples; its local outputs, Beast on port
   30005, each frame with a 12 MHz count of the samples since its start,
   which serves no MLAT, and its pulses' amplitude as the signal level,
-  and AVR on port 30002; `ax25`, from APRS's
+  AVR on port 30002, and SBS on port 30003, a line per message read,
+  MSG,1, 3, 4 and 8, as readsb writes them, in UTC, each frame handed to
+  the outputs as a `Heard`; `ax25`, from APRS's
   spike (plugins.md, APRS, the second plugin), HDLC's frames from tones
   decided one bit period after another, NRZI, flags, stuffed bits and
   aborts, the FCS from a byte table, and AX.25's UI frames of APRS's

@@ -54,11 +54,23 @@ Its local outputs (plugins.md, Local outputs) serve the same frames on
 127.0.0.1 to the programs that read them there, such as the feeders of
 the sites that gather ADS-B: Beast's binary frames, by default on port
 30005, with each frame's time and signal level, and AVR's lines, by
-default on 30002, as dump1090 and readsb serve them. A block's frames
-reach them in its output's ``frames``, each with its time in Beast's
-ticks: a 12 MHz count of the samples that the decoder took (``ticks``),
-steady from frame to frame but tied to no clock, which multilateration
-(MLAT) cannot use.
+default on 30002, as dump1090 and readsb serve them, and BaseStation's
+SBS lines, by default on 30003, as readsb writes them (``sbs_line``). A
+block's frames reach them in its output's ``frames``, each a ``Heard``:
+the frame, its time in Beast's ticks, a 12 MHz count of the samples
+that the decoder took (``ticks``), steady from frame to frame but tied
+to no clock, which multilateration (MLAT) cannot use, and, for SBS, when
+it was heard and what it told of its aircraft. SBS writes a line for
+each message that the decoder reads, of the transmission type that
+readsb gives it: MSG,1 the identification, the call sign; MSG,3 the
+airborne position with the barometric altitude, type codes 9 to 18, its
+altitude, and its position once placed; MSG,4 the airborne velocity, its
+speed and track over the ground and its vertical rate, an airspeed and
+a heading left out as readsb leaves them; MSG,8 DF 11's all-call reply.
+The types of the formats it does not read, surface positions (MSG,2),
+surveillance replies (MSG,5 and MSG,6) and air-to-air ones (MSG,7), are
+not written; nor are the frames that the table leaves out, TIS-B's and
+ADS-R's.
 """
 
 from __future__ import annotations
@@ -66,7 +78,9 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from datetime import UTC, datetime
+from types import MappingProxyType
+from typing import Any, NamedTuple
 
 from .core import Block, LocalOutput, Output, Plugin, Reservation, Setting, Value
 from .mode_s import ALL_CALL_REPLY, LONG_BITS, SHORT_BITS, Frame, FrameFinder
@@ -89,6 +103,7 @@ CPR_SCALE = 1 << 17
 EARTH_NM = 3440.065             # the Earth's mean radius, in nautical miles
 BEAST_PORT = 30005              # where dump1090 and readsb serve Beast, and the feeders read it
 AVR_PORT = 30002                # where they serve AVR's lines
+SBS_PORT = 30003                # where they serve BaseStation's SBS lines
 BEAST_HZ = 12_000_000           # Beast's ticks, those of its 12 MHz clock
 BEAST_ESCAPE = 0x1A             # starts a Beast frame, doubled within one
 BEAST_TYPES = {7: b"2", 14: b"3"}   # a short and a long Mode S frame's type
@@ -251,6 +266,22 @@ class _Aircraft:
     position_s: float = 0.0
 
 
+class Heard(NamedTuple):
+    """A frame as the local outputs take it (module docstring): its time in
+    Beast's ``ticks``, the ``frame``, when it was heard and when its block
+    was read, in Unix time, and, for a frame whose message the decoder
+    reads, its SBS transmission type (``sbs``, 0 for none), its aircraft's
+    key and the fields that it told of it."""
+
+    ticks: int
+    frame: Frame
+    time_s: float = 0.0
+    read_s: float = 0.0
+    sbs: int = 0
+    key: str = ""
+    values: Mapping[str, Any] = MappingProxyType({})
+
+
 class AdsbDecoder:
     """The decoder for one rate and the settings (module docstring)."""
 
@@ -265,28 +296,37 @@ class AdsbDecoder:
         self._samples += len(block.samples)
         # ``time_s`` is when the radio read the block, which its last
         # sample ends: each frame is that many samples before it.
-        journal = [(block.time_s - (self._samples - frame.start) / self._rate_hz, avr_line(frame.data))
-                   for frame in found]
-        frames = [(ticks(frame.start, self._rate_hz), frame) for frame in found]
-        changed = self._read_frames(found, block.time_s)
+        times = [block.time_s - (self._samples - frame.start) / self._rate_hz for frame in found]
+        journal = [(time_s, avr_line(frame.data)) for time_s, frame in zip(times, found)]
+        changed, reads = self._read_frames(found, block.time_s)
+        frames = [Heard(ticks(frame.start, self._rate_hz), frame, time_s, block.time_s, *read)
+                  for frame, time_s, read in zip(found, times, reads)]
         return Output(entities=changed, journal=journal, frames=frames) if changed or journal else None
 
-    def _read_frames(self, frames: list[Frame], now_s: float) -> dict[str, dict[str, Any]]:
+    def _read_frames(self, frames: list[Frame], now_s: float) -> tuple[dict[str, dict[str, Any]],
+                                                                         list[tuple[int, str, dict[str, Any]]]]:
         """The fields that ``frames``, read at ``now_s``, change, by
-        aircraft; then the aircraft without a frame for a minute leave."""
+        aircraft, and each frame's SBS type, key and fields (``Heard``),
+        0 and none for a frame that tells nothing to keep; then the
+        aircraft without a frame for a minute leave."""
         changed: dict[str, dict[str, Any]] = {}
+        reads: list[tuple[int, str, dict[str, Any]]] = []
         for frame in frames:
-            fields = self._read(frame, now_s)
-            if fields is not None:
-                key, values = fields
-                changed.setdefault(key, {}).update(values)
+            read = self._read(frame, now_s)
+            if read is None:
+                reads.append((0, "", {}))
+                continue
+            _, key, values = read
+            changed.setdefault(key, {}).update(values)
+            reads.append(read)
         self._aircraft = {key: aircraft for key, aircraft in self._aircraft.items()
                           if now_s - aircraft.last_s < AIRCRAFT_S}
-        return changed
+        return changed, reads
 
-    def _read(self, frame: Frame, now_s: float) -> tuple[str, dict[str, Any]] | None:
-        """The aircraft's key and the fields that ``frame`` gives, or None
-        for a frame that tells nothing to keep."""
+    def _read(self, frame: Frame, now_s: float) -> tuple[int, str, dict[str, Any]] | None:
+        """The SBS type of ``frame``'s message, 0 for none, its aircraft's
+        key and the fields that it gives, or None for a frame that tells
+        nothing to keep."""
         data = frame.data
         downlink_format = frame.downlink_format
         address = f"{frame.address:06x}"
@@ -307,9 +347,11 @@ class AdsbDecoder:
         values: dict[str, Any] = {"address": address.upper(), "frames": aircraft.frames}
         if frame.amplitude > 0:
             values["level_dbfs"] = round(20 * math.log10(frame.amplitude), 1)
-        if downlink_format != ALL_CALL_REPLY:
-            values.update(self._message(aircraft, int.from_bytes(data[4:11], "big"), now_s))
-        return key, values
+        if downlink_format == ALL_CALL_REPLY:
+            return 8, key, values
+        message = int.from_bytes(data[4:11], "big")
+        values.update(self._message(aircraft, message, now_s))
+        return sbs_type(message >> 51), key, values
 
     def _message(self, aircraft: _Aircraft, message: int, now_s: float) -> dict[str, Any]:
         type_code = message >> 51
@@ -387,24 +429,88 @@ def signal_level(amplitude: float) -> int:
     return min(255, round(amplitude * 255))
 
 
-def beast(frames: Sequence[tuple[int, Frame]]) -> bytes:
+def sbs_type(type_code: int) -> int:
+    """The SBS transmission type of an extended squitter's type code, as
+    readsb gives it, of those that the decoder reads: 0 for the others."""
+    if 1 <= type_code <= 4:
+        return 1
+    if 9 <= type_code <= 18:
+        return 3
+    if type_code == 19:
+        return 4
+    return 0
+
+
+def _sbs_time(time_s: float) -> str:
+    """A date and a time as SBS writes them, in UTC, as readsb does:
+    ``2026/12/06,14:30:05.123``."""
+    moment = datetime.fromtimestamp(time_s, UTC)
+    return f"{moment:%Y/%m/%d},{moment:%H:%M:%S}.{moment.microsecond // 1000:03d}"
+
+
+def sbs_line(heard: Heard) -> str | None:
+    """A frame's SBS line, as readsb writes it, its 22 fields without the
+    line's end: the transmission type, ``1,1``, the address, ``~`` before
+    one that is not ICAO's, ``1``, when it was heard and when its block was
+    read, then the call sign, the altitude in feet, the speed over the
+    ground in knots, the track, the latitude, the longitude, the vertical
+    rate in feet per minute, the squawk, the alert, emergency and ident
+    flags, which no message read gives, and on the ground, 0 for an
+    airborne message; None for a frame of no SBS type, or an
+    identification without a call sign."""
+    values = heard.values
+    if not heard.sbs or (heard.sbs == 1 and "callsign" not in values):
+        return None
+
+    def number(key: str) -> str:
+        value = values.get(key)
+        return "" if value is None else f"{value:.0f}"
+
+    kind = heard.sbs
+    position = kind == 3 and "latitude" in values and "longitude" in values
+    ground = kind == 4 and values.get("speed_type") == "ground"
+    fields = [
+        "MSG", str(kind), "1", "1", heard.key.upper(), "1", _sbs_time(heard.time_s), _sbs_time(heard.read_s),
+        values.get("callsign", "") if kind == 1 else "",
+        number("altitude_ft") if kind == 3 else "",
+        number("speed_kt") if ground else "",
+        number("track_deg") if ground else "",
+        f"{values['latitude']:.5f}" if position else "",
+        f"{values['longitude']:.5f}" if position else "",
+        number("vertical_rate_ft_min") if kind == 4 else "",
+        "", "", "", "",
+        "0" if kind in (3, 4) else "",
+    ]
+    return ",".join(fields)
+
+
+def sbs(frames: Sequence[Heard]) -> bytes:
+    """Frames as BaseStation's SBS lines, each ended by a carriage return
+    and a line feed, as readsb serves them; those of no SBS type left
+    out."""
+    lines = (sbs_line(heard) for heard in frames)
+    return "".join(line + "\r\n" for line in lines if line is not None).encode("ascii")
+
+
+def beast(frames: Sequence[Heard]) -> bytes:
     """Frames as Beast's binary output gives them, each its escape, its
     type, its six bytes of ticks, its signal level and its bytes, every
     escape byte after the type doubled."""
     written = bytearray()
-    for frame_ticks, frame in frames:
+    for heard in frames:
+        frame = heard.frame
         kind = BEAST_TYPES.get(len(frame.data))
         if kind is None:
             raise ValueError(f"a Mode S frame has 7 or 14 bytes, not {len(frame.data)}")
-        body = frame_ticks.to_bytes(6, "big") + bytes((signal_level(frame.amplitude),)) + frame.data
+        body = heard.ticks.to_bytes(6, "big") + bytes((signal_level(frame.amplitude),)) + frame.data
         written += bytes((BEAST_ESCAPE,)) + kind + body.replace(b"\x1a", b"\x1a\x1a")
     return bytes(written)
 
 
-def avr(frames: Sequence[tuple[int, Frame]]) -> bytes:
+def avr(frames: Sequence[Heard]) -> bytes:
     """Frames as AVR's lines, each ended by a line feed, as dump1090 and
     readsb serve them."""
-    return "".join(avr_line(frame.data) + "\n" for _, frame in frames).encode("ascii")
+    return "".join(avr_line(heard.frame.data) + "\n" for heard in frames).encode("ascii")
 
 
 def _velocity(message: int) -> dict[str, Any]:
@@ -443,7 +549,8 @@ PLUGIN = Plugin(
     id="adsb", name="ADS-B", family="open", input="receiver", rates=(LOWEST_RATE_HZ, HIGHEST_RATE_HZ),
     make=AdsbDecoder, views=("map", "table"), entity_s=AIRCRAFT_S, reserve=_reservation,
     entity_names=("aircraft", "aircraft"), journal="AVR",
-    outputs=(LocalOutput("beast", "Beast", BEAST_PORT, beast), LocalOutput("avr", "AVR", AVR_PORT, avr)),
+    outputs=(LocalOutput("beast", "Beast", BEAST_PORT, beast), LocalOutput("avr", "AVR", AVR_PORT, avr),
+             LocalOutput("sbs", "SBS", SBS_PORT, sbs)),
     settings=(Setting("correct", "Correct one bit", "bool", True),
               Setting("rate", "Sample rate when reserved", "choice", "2.4",
                       options=(("2.4", "2.4 MS/s"), ("3.2", "3.2 MS/s, or 2.4 MS/s where refused")))))

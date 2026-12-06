@@ -91,7 +91,8 @@ preferences apart from this computer's.
                               {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
                   "range": null, "integer": false, "planned": false}],
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
-                                 {"name": "avr", "label": "AVR", "port": 30002}]}
+                                 {"name": "avr", "label": "AVR", "port": 30002},
+                                 {"name": "sbs", "label": "SBS", "port": 30003}]}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -784,7 +785,8 @@ preferences apart from this computer's.
        "frequency_hz": 1090000000.0, "input": "receiver", "from_plan": [], "journal": null,
        "journal_stopped": null, "outputs": [
          {"name": "beast", "on": true, "port": 30005, "listening": 30005, "clients": 1, "why": null},
-         {"name": "avr", "on": false, "port": 30002, "listening": null, "clients": 0, "why": null}]},
+         {"name": "avr", "on": false, "port": 30002, "listening": null, "clients": 0, "why": null},
+         {"name": "sbs", "on": false, "port": 30003, "listening": null, "clients": 0, "why": null}]},
       {"id": "aprs", "state": "running", "why": null,
        "settings": {"listen": "channel", "frequency_hz": 144800000.0, "width": "12.5"}, "lost_s": 0.0,
        "frequency_hz": 144800000.0, "input": "channel", "from_plan": ["frequency_hz"],

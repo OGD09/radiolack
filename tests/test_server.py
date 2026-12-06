@@ -38,9 +38,10 @@ from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRun
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
           "calibration", "plugins", "storage", "update", "remote")
-# ADS-B's local outputs in the plugins state, both off on their own ports.
+# ADS-B's local outputs in the plugins state, all off on their own ports.
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
-                {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None}]
+                {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
+                {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
 RECORDING_NAME = "2026-11-06_21-20-00Z_145.500000MHz_NFM.wav"
 IQ_RECORDING_NAME = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-data"
 # The scanner state of an engine without a scan or a ticked bookmark, with the default settings.

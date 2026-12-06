@@ -44,9 +44,10 @@ STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_
           "calibration", "plugins", "storage", "update")
 
 # The calibration state before any calibration ran.
-# ADS-B's local outputs in the plugins state, both off on their own ports.
+# ADS-B's local outputs in the plugins state, all off on their own ports.
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
-                {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None}]
+                {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
+                {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
 CALIBRATION_IDLE = {"type": "calibration", "running": False, "stations": [], "results": [], "proposal": None,
                     "reason": None, "ended": None}
 
