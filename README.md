@@ -1975,7 +1975,8 @@ and luminosity, a station's telemetry, named and scaled as it describes
 it, the digipeaters of its latest packet and the packets heard, in the
 units that Decode's Units chooses. Its journal has a line per packet, the packet as TNC2
 writes it and what it says, such as a position or a message to another
-station, every copy that digipeaters repeat included. It reads
+station, its speeds and altitude in those units too, every copy that
+digipeaters repeat included. It reads
 positions, uncompressed, compressed and Mic-E, with their ambiguity and
 the DAO extension, objects and items, which a kill removes at once,
 messages, bulletins and announcements, status, weather and telemetry;

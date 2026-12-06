@@ -68,7 +68,7 @@ from .synthetic import SyntheticBand
 from .tiles import KEY_LENGTH, MAX_ZOOM, TileFetcher, TileUnavailable
 
 LOOPBACK_HOST = "127.0.0.1"
-PROTOCOL_VERSION = 7
+PROTOCOL_VERSION = 8
 WEB_DIR = Path(__file__).with_name("web")
 CLOSE_NOT_PAIRED = 4001     # closes a remote stream whose device is not paired, or no longer
 CLOSE_REMOTE_OFF = 4002     # closes the remote streams when remote access turns off

@@ -338,10 +338,30 @@ export function seenText(lastS, nowS) {
 }
 
 /**
+ * A `says` field's text, each field's key between braces that the message
+ * carries as a finite number, `{speed_km_h}` for instance, replaced with
+ * that value in the units chosen, as the table shows it; other braces stay
+ * as they are.
+ * @param {string} says
+ * @param {Record<string, unknown>} fields
+ * @param {Units} units
+ * @returns {string}
+ */
+function saysText(says, fields, units) {
+  return says.replace(/\{([a-z0-9_]+)\}/g, (whole, key) => {
+    const value = Object.hasOwn(fields, key) ? fields[key] : undefined;
+    const unit = fieldUnit(key);
+    return unit && typeof value === 'number' && Number.isFinite(value)
+      ? quantityText(value, unit.quantity, unit.unit, units) : whole;
+  });
+}
+
+/**
  * A journal's line: its time, as this computer's clock reads it, and what
- * it says: its `says` field, a plugin's own line of text, or else its
- * fields, in the units chosen; and its `frame`, the frame as its standard
- * format writes it, such as APRS's TNC2 line, or an empty text.
+ * it says: its `says` field, a plugin's own line of text, its values in
+ * the units chosen, or else its fields, in the units chosen; and its
+ * `frame`, the frame as its standard format writes it, such as APRS's
+ * TNC2 line, or an empty text.
  * @param {PluginMessage} message
  * @param {Units} [units]
  * @returns {{time: string, text: string, frame: string}}
@@ -352,7 +372,7 @@ export function journalLine(message, units = DEFAULT_UNITS) {
   const time = `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
   const { says, frame } = message.fields;
   const raw = typeof frame === 'string' ? frame : '';
-  const text = typeof says === 'string' ? says : Object.entries(message.fields)
+  const text = typeof says === 'string' ? saysText(says, message.fields, units) : Object.entries(message.fields)
     .filter(([key]) => !(key === 'frame' && raw))
     .map(([key, value]) => `${columnName(key)}: ${cellText(key, value, units)}`).join(' · ');
   return { time, text, frame: raw };

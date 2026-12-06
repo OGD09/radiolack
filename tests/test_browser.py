@@ -327,7 +327,7 @@ FINE_STAND_IN_PROBE = """async () => {
       const stream = new EngineStream(handlers, 'ws://stand-in');
       stream.start();
       const socket = sockets.at(-1);
-      socket.receive(JSON.stringify({ type: 'hello', protocol: 7, ...(spectra ? { spectra } : {}) }));
+      socket.receive(JSON.stringify({ type: 'hello', protocol: 8, ...(spectra ? { spectra } : {}) }));
       stream.setFine(true);
       for (const kind of [3, 9, 255]) socket.receive(frame(kind));
       const received = fine.length;

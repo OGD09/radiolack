@@ -20,7 +20,7 @@
  * computer's.
  */
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 const FRAME_KIND_SPECTRUM = 1;
 const FRAME_VERSION = 2;
 const HEADER_BYTES = 40;

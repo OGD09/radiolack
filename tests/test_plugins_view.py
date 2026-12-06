@@ -180,6 +180,13 @@ console.log(JSON.stringify({
   imperial: [['speed_kt', 450], ['distance_nm', 12.34], ['distance_km', 10]]
     .map(([k, value]) => v.cellText(k, value, { ...METRIC, speed: 'mph', distance: 'mi' })),
   metricJournal: v.journalLine({ sequence: 1, timeS: 0, fields: { altitude_ft: 100, text: 'hi' } }, METRIC).text,
+  saysUnits: [undefined, METRIC].map((units) => [
+    { says: 'Position -30.50000, -120.00000, {speed_km_h}, {altitude_m}', speed_km_h: 77.8, altitude_m: 376 },
+    { says: 'Weather 20 °C, wind {wind_speed_km_h}, gusts {wind_gust_km_h}', wind_speed_km_h: 16.1,
+      wind_gust_km_h: 24.1 },
+    { says: 'Status: {speed_km_h} and {altitude_m}' },
+    { says: 'Odd {speed_km_h} {altitude_m} {constructor} {frame}', speed_km_h: '5', altitude_m: NaN, frame: 'F' },
+  ].map((fields) => v.journalLine({ sequence: 1, timeS: 0, fields }, units).text)),
   metricAircraft: v.mapAircraft([entity('a', { latitude: 50.2, longitude: -30.4, altitude_ft: 34000 })], METRIC)
     .map((a) => a.detail),
   metricDetails: v.entityDetails(sky[0], v.columns(sky), 130.4, METRIC).map((d) => d.value),
@@ -377,6 +384,12 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["metric"], ["9,754 m", "-6.5 m/s", "0 m/s", "833 km/h", "22.9 km", "211.5°"])
         self.assertEqual(out["imperial"], ["518 mph", "14.2 mi", "6.2 mi"])
         self.assertEqual(out["metricJournal"], "Altitude: 30 m · Text: hi")
+        # A line's values between braces, in the units chosen: aviation's, then metric's as they came.
+        self.assertEqual(out["saysUnits"], [
+            ["Position -30.50000, -120.00000, 42 kt, 1,234 ft", "Weather 20 °C, wind 9 kt, gusts 13 kt",
+             "Status: {speed_km_h} and {altitude_m}", "Odd {speed_km_h} {altitude_m} {constructor} {frame}"],
+            ["Position -30.50000, -120.00000, 77.8 km/h, 376 m", "Weather 20 °C, wind 16.1 km/h, gusts 24.1 km/h",
+             "Status: {speed_km_h} and {altitude_m}", "Odd {speed_km_h} {altitude_m} {constructor} {frame}"]])
         self.assertEqual(out["metricAircraft"], ["10,363 m"])
         self.assertEqual(out["metricDetails"], ["TWO", "B", "9,754 m", "3", "40 s"])
 
