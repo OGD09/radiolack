@@ -1,7 +1,8 @@
 """Radiolack's tests. No test may read or write the owner's settings,
-recordings or GnuPG keys: the test run gets an empty folder of its own for
-the settings, through XDG_CONFIG_HOME (store.py), and the recordings,
-through XDG_DATA_HOME (recordings.py), and an empty GnuPG home in it through
+recordings, map tiles or GnuPG keys: the test run gets an empty folder of
+its own for the settings, through XDG_CONFIG_HOME (store.py), the
+recordings, through XDG_DATA_HOME (recordings.py), and the map tiles'
+cache, through XDG_CACHE_HOME (tiles.py), and an empty GnuPG home in it through
 GNUPGHOME, which the programs it starts inherit. The run removes the folder
 when it ends.
 
@@ -27,9 +28,11 @@ if os.environ.get(_RUN_FOLDER):
     # whenever a signal stops it, before it can remove it.
     os.environ.setdefault("XDG_CONFIG_HOME", os.environ[_RUN_FOLDER])
     os.environ.setdefault("XDG_DATA_HOME", os.environ[_RUN_FOLDER])
+    os.environ.setdefault("XDG_CACHE_HOME", os.environ[_RUN_FOLDER])
 else:
     _CONFIG_HOME = tempfile.mkdtemp(prefix="radiolack-tests-")
-    os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_DATA_HOME"] = os.environ[_RUN_FOLDER] = _CONFIG_HOME
+    os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_DATA_HOME"] = os.environ["XDG_CACHE_HOME"] = _CONFIG_HOME
+    os.environ[_RUN_FOLDER] = _CONFIG_HOME
     atexit.register(shutil.rmtree, _CONFIG_HOME, ignore_errors=True)
     # Tests that sign make a GnuPG home of their own; this one only keeps
     # any other gpg away from the owner's keys.

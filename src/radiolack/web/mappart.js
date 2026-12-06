@@ -1,19 +1,27 @@
 /*
  * Decode's Map part (docs/design/plugins.md, Decode and the plugin's tab):
- * the antenna's position, which serves every map and belongs to no
- * plugin. Typed on this computer's interfaces alone, in decimal degrees, a
- * pasted "latitude, longitude" filling both fields; a remote device's
- * shows it and says where it is set. map.js reads what is typed.
+ * the antenna's position and the maps' background, which serve every map
+ * and belong to no plugin. Both are set on this computer's interfaces
+ * alone; a remote device's shows them and says where they are set. The
+ * position is typed in decimal degrees, a pasted "latitude, longitude"
+ * filling both fields, which map.js reads. The background is Natural
+ * Earth, offline, OpenStreetMap or a custom tile server, whose address and
+ * attribution the engine checks (tiles.py) and keeps while another is
+ * chosen.
  */
 
 import { degreesText, parseDegrees, readPosition, splitPair } from './map.js';
 
 /** @typedef {import('./stream.js').EngineStream} Stream */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
+/** @typedef {import('./stream.js').MapTiles} MapTiles */
 
 const WHERE_LOCAL = 'Where the maps centre and draw their range rings, in decimal degrees; a pasted "latitude, '
   + 'longitude" fills both. Kept on this computer and sent nowhere else than to Radiolack\'s own interfaces.';
 const WHERE_REMOTE = "Set in Decode on the computer that runs Radiolack: this device's maps follow it.";
+const SOURCE_LOCAL = "An online background comes from its tile server through Radiolack, only the tiles in view, "
+  + "which it keeps in its cache: the server then learns this computer's address and the places the maps show.";
+const SOURCE_REMOTE = 'Chosen in Decode on the computer that runs Radiolack.';
 
 export class MapPart {
   /** @type {Stream} */
@@ -25,6 +33,16 @@ export class MapPart {
   #forget = /** @type {HTMLButtonElement} */ (document.getElementById('map-clear'));
   #message = /** @type {HTMLElement} */ (document.getElementById('map-msg'));
   #where = /** @type {HTMLElement} */ (document.getElementById('map-where'));
+  /** @type {MapTiles | null} */
+  #tiles = null;
+  #customAsked = false;       // Custom chosen without a server kept: its fields wait for one
+  #source = /** @type {HTMLSelectElement} */ (document.getElementById('map-source'));
+  #custom = /** @type {HTMLElement} */ (document.getElementById('map-custom'));
+  #url = /** @type {HTMLInputElement} */ (document.getElementById('map-url'));
+  #attribution = /** @type {HTMLInputElement} */ (document.getElementById('map-attribution'));
+  #use = /** @type {HTMLButtonElement} */ (document.getElementById('map-custom-use'));
+  #sourceMessage = /** @type {HTMLElement} */ (document.getElementById('map-source-msg'));
+  #sourceNote = /** @type {HTMLElement} */ (document.getElementById('map-source-note'));
 
   /** @param {Stream} stream */
   constructor(stream) {
@@ -52,13 +70,88 @@ export class MapPart {
       this.#longitude.value = '';
       this.#submit();
     });
+    this.#source.addEventListener('change', () => this.#chooseSource());
+    this.#use.addEventListener('click', () => this.#useCustom());
+    for (const field of [this.#url, this.#attribution]) {
+      field.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') this.#useCustom();
+      });
+    }
     this.#sync();
+    this.#syncTiles();
   }
 
-  /** A new connection: a remote device only shows the position. */
+  /** A new connection: a remote device only shows the position and the background. */
   reset() {
     this.#message.textContent = '';
+    this.#customAsked = false;
+    this.#say('');
     this.#sync();
+    this.#syncTiles(true);
+  }
+
+  /** @param {MapTiles} tiles */
+  setTiles(tiles) {
+    this.#tiles = tiles;
+    if (tiles.source === 'custom') this.#customAsked = false;
+    this.#say('');
+    this.#syncTiles();
+  }
+
+  /** @param {string} message  the engine's refusal */
+  tilesRefused(message) {
+    this.#say(`Refused: ${message}.`);
+    this.#syncTiles();
+  }
+
+  /** @param {string} text */
+  #say(text) {
+    this.#sourceMessage.textContent = text;
+    this.#sourceMessage.hidden = !text;
+  }
+
+  #chooseSource() {
+    const source = /** @type {'none' | 'osm' | 'custom'} */ (this.#source.value);
+    if (source === 'custom' && !this.#tiles?.customUrl) {
+      // No server kept yet: its fields first.
+      this.#customAsked = true;
+      this.#say('');
+      this.#syncTiles();
+      this.#url.focus();
+      return;
+    }
+    this.#customAsked = false;
+    this.#say(this.#stream.setMapTiles(source) ? '' : 'Not connected to Radiolack.');
+    this.#syncTiles();
+  }
+
+  #useCustom() {
+    if (this.#stream.remote) return;
+    const url = this.#url.value.trim();
+    const attribution = this.#attribution.value.trim();
+    if (!url || !attribution) {
+      this.#say(url ? "Give the attribution that the server's terms ask for." : "Give the tile server's address.");
+      (url ? this.#attribution : this.#url).focus();
+      return;
+    }
+    this.#say(this.#stream.setMapTiles('custom', { url, attribution }) ? '' : 'Not connected to Radiolack.');
+  }
+
+  /**
+   * @param {boolean} [force]  the custom server's fields go back to those kept, even while typed in
+   */
+  #syncTiles(force = false) {
+    const remote = this.#stream.remote;
+    const tiles = this.#tiles;
+    const source = this.#customAsked ? 'custom' : tiles?.source ?? 'none';
+    if (this.#source.value !== source) this.#source.value = source;
+    this.#source.disabled = remote || !tiles;
+    this.#custom.hidden = remote || source !== 'custom';
+    for (const [field, kept] of /** @type {[HTMLInputElement, string | null | undefined][]} */ ([
+      [this.#url, tiles?.customUrl], [this.#attribution, tiles?.customAttribution]])) {
+      if (force || document.activeElement !== field) field.value = kept ?? '';
+    }
+    this.#sourceNote.textContent = remote ? SOURCE_REMOTE : SOURCE_LOCAL;
   }
 
   /** @param {AntennaPosition | null} position */

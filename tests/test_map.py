@@ -109,7 +109,18 @@ console.log(JSON.stringify({
     m.pinchView({ x: 0.5, y: 0.5, zoom: 3 }, { x: 400, y: 300, d: 1000 }, { x: 400, y: 300, d: 10 }, 800, 600),
     m.pinchView({ x: 0.5, y: 0.5, zoom: 5 }, { x: 400, y: 300, d: 0 }, { x: 400, y: 300, d: 50 }, 800, 600),
     m.pinchView({ x: 0.001, y: 0.5, zoom: 2 }, { x: 400, y: 300, d: 100 }, { x: 790, y: 300, d: 100 }, 800, 600),
+    m.pinchView({ x: 0.5, y: 0.5, zoom: 13 }, { x: 400, y: 300, d: 10 }, { x: 400, y: 300, d: 1000 }, 800, 600,
+      m.TILES_MAX_ZOOM),
   ].map((v) => [round(v.x, 9), round(v.y, 9), round(v.zoom, 9)]),
+  tiles: {
+    max: m.TILES_MAX_ZOOM,
+    zooms: [-1, 0, 2.4, 2.5, 7.49, 16.6, 30].map(m.tileZoom),
+    // A view of 2 x 1.5 tiles of zoom 3 about the world's middle, and one beyond its edges.
+    middle: m.tilesInView(0.375, 0.40625, 0.625, 0.59375, 3),
+    edge: m.tilesInView(-0.1, -0.2, 0.05, 0.02, 3),
+    outside: m.tilesInView(1.2, 0.2, 1.4, 0.3, 3),
+    ancestors: [m.ancestorTile({ z: 5, x: 13, y: 6 }, 1), m.ancestorTile({ z: 5, x: 13, y: 6 }, 3)],
+  },
   taps: [m.CHOICES_MAX, m.DOUBLE_TAP_MS, m.DOUBLE_TAP_PX,
     m.isDoubleTap(null, { t: 100, x: 0, y: 0 }),
     m.isDoubleTap({ t: 0, x: 0, y: 0 }, { t: 300, x: 18, y: 24 }),
@@ -267,7 +278,7 @@ class MapTest(unittest.TestCase):
             # The world point under (px, py) of an 800 x 600 view.
             scale = 256 * 2 ** zoom
             return view_x + (px - 400) / scale, view_y + (py - 300) / scale
-        centred, aside, moved, highest, lowest, from_zero, edge = self.found["pinch"]
+        centred, aside, moved, highest, lowest, from_zero, edge, over_tiles = self.found["pinch"]
         # The fingers twice as far apart: one zoom level in, about their midpoint.
         self.assertEqual(centred, [0.5, 0.5, 6])
         wx, wy = at(0.5, 0.5, 5, 600, 150)
@@ -282,6 +293,26 @@ class MapTest(unittest.TestCase):
         self.assertEqual(from_zero, [0.5, 0.5, 5])
         # Held within the world.
         self.assertEqual(edge[0], 0)
+        # Over an online background, deeper.
+        self.assertEqual(over_tiles[2], 17)
+
+    def test_online_tiles(self) -> None:
+        tiles = self.found["tiles"]
+        self.assertEqual(tiles["max"], 17)
+        # The nearest whole zoom, within the tiles' zooms.
+        self.assertEqual(tiles["zooms"], [0, 0, 2, 3, 7, 17, 17])
+        # Every tile that the view touches, the nearest to its centre first.
+        middle = [(tile["x"], tile["y"]) for tile in tiles["middle"]]
+        self.assertEqual(sorted(middle), [(x, y) for x in (3, 4, 5) for y in (3, 4)])
+        self.assertEqual(set(middle[:4]), {(3, 3), (4, 3), (3, 4), (4, 4)})
+        self.assertEqual({tile["z"] for tile in tiles["middle"]}, {3})
+        # Never beyond the world's edges.
+        self.assertEqual([(tile["x"], tile["y"]) for tile in tiles["edge"]], [(0, 0)])
+        self.assertEqual(tiles["outside"], [])
+        # A tile's ancestor, and the part of it that the tile covers.
+        self.assertEqual(tiles["ancestors"], [
+            {"tile": {"z": 4, "x": 6, "y": 3}, "part": {"x": 0.5, "y": 0, "size": 0.5}},
+            {"tile": {"z": 2, "x": 1, "y": 0}, "part": {"x": 0.625, "y": 0.75, "size": 0.125}}])
 
     def test_taps(self) -> None:
         self.assertEqual(self.found["taps"], [6, 300, 30, False, True, False, False, False])

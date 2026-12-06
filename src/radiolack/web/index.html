@@ -276,6 +276,19 @@
             </div>
             <div class="row"><button type="button" class="btn" id="map-clear">Forget</button><span class="note" id="map-msg" role="status"></span></div>
             <p class="note" id="map-where">Where the maps centre and draw their range rings, in decimal degrees; a pasted "latitude, longitude" fills both. Kept on this computer and sent nowhere else than to Radiolack's own interfaces.</p>
+            <div class="field"><label for="map-source">Background</label><select id="map-source">
+              <option value="none">Natural Earth (offline)</option>
+              <option value="osm">OpenStreetMap (online)</option>
+              <option value="custom">Custom tile server (online)</option>
+            </select></div>
+            <div id="map-custom" hidden>
+              <div class="field"><label for="map-url">Tile address</label><input id="map-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://server/{z}/{x}/{y}.png"></div>
+              <div class="field"><label for="map-attribution">Attribution</label><input id="map-attribution" type="text" autocomplete="off" spellcheck="false" placeholder="As the server's terms ask"></div>
+              <div class="row"><button type="button" class="btn" id="map-custom-use">Use this server</button></div>
+              <p class="note">{z}, {x} and {y} stand for the zoom, the column and the row, in the order the server takes them. The address may hold a key: it stays on this computer.</p>
+            </div>
+            <p class="note" id="map-source-msg" role="status" hidden></p>
+            <p class="note" id="map-source-note">An online background comes from its tile server through Radiolack, only the tiles in view, which it keeps in its cache: the server then learns this computer's address and the places the maps show.</p>
           </div>
         </div>
       </section>

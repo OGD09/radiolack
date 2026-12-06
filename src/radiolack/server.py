@@ -28,7 +28,12 @@ that entered the access code, and turning it off stops it without stopping
 the first. Remote devices may not change remote access, the update check,
 the rtl_tcp server's address or the recordings folder, nor search for
 SoapySDR devices or open one by its device arguments, a radio's
-included, and the preferences they give are their own.
+included, nor choose the maps' background, and the preferences they give
+are their own.
+
+Both applications serve the maps' tiles (``/tiles/KEY/Z/X/Y``) of the
+background in use, which a fetcher (tiles.py) takes from its tile server
+through its cache, so that no interface reaches the tile server itself.
 """
 
 from __future__ import annotations
@@ -59,6 +64,7 @@ from .recordings import open_recording
 from .scanners import SCANNERS
 from .store import Store
 from .synthetic import SyntheticBand
+from .tiles import KEY_LENGTH, MAX_ZOOM, TileFetcher, TileUnavailable
 
 LOOPBACK_HOST = "127.0.0.1"
 PROTOCOL_VERSION = 6
@@ -76,8 +82,8 @@ _CLIENT_MESSAGE_LIMIT = 64 * 1024
 _MAX_CHANGE_ID = 2 ** 53 - 1         # the largest whole number JavaScript counts exactly
 _COMMANDS = ("source", "demod", "audio", "fine", "bookmark", "band_plan", "scanner", "observations", "scans",
              "preferences", "recording", "recordings", "update", "remote", "report", "carrier", "calibration",
-             "devices", "rtl_devices", "radio", "plugin", "antenna_position")
-_LOCAL_COMMANDS = ("update", "remote", "report", "antenna_position")     # refused to remote devices
+             "devices", "rtl_devices", "radio", "plugin", "antenna_position", "map_tiles")
+_LOCAL_COMMANDS = ("update", "remote", "report", "antenna_position", "map_tiles")     # refused to remote devices
 # The fields of other commands refused to remote devices.
 _LOCAL_FIELDS = {"source": LOCAL_SETTINGS, "recording": LOCAL_RECORDING_SETTINGS, "devices": LOCAL_DEVICE_FIELDS}
 RECORDING_KINDS = ("audio", "iq")  # what the engine records, as the hello tells
@@ -130,6 +136,8 @@ _FILE_NAME = r"[a-z0-9][a-z0-9_-]*\.(?:css|js|json|svg|png|bin)"
 _FILE_ROUTE = rf"/{{name:{_FILE_NAME}}}"
 # A recording to download: the engine checks the name.
 _RECORDING_ROUTE = r"/recordings/{name:[A-Za-z0-9._-]+}"
+# A map tile of the background in use, by its key, zoom, column and row.
+_TILE_ROUTE = rf"/tiles/{{key:[0-9a-f]{{{KEY_LENGTH}}}}}/{{z:[0-9]{{1,2}}}}/{{x:[0-9]{{1,7}}}}/{{y:[0-9]{{1,7}}}}"
 _PAGES = ("index.html", "pair.html")
 
 
@@ -177,11 +185,13 @@ class InterfaceFiles:
         )
 
 
-def create_app(port: int, engine: Engine, remote: RemoteListener, interface: InterfaceFiles) -> web.Application:
+def create_app(port: int, engine: Engine, remote: RemoteListener, interface: InterfaceFiles,
+               tiles: TileFetcher | None = None) -> web.Application:
     """Build the web application for a server listening on ``port``.
 
-    The application serves ``interface``, runs ``engine`` from its startup
-    to its cleanup, and passes the ``remote`` messages of its interfaces to
+    The application serves ``interface``, and the maps' tiles through
+    ``tiles``, none without it, runs ``engine`` from its startup to its
+    cleanup, and passes the ``remote`` messages of its interfaces to
     ``remote``.
     """
     names = (LOOPBACK_HOST, "localhost")
@@ -211,6 +221,9 @@ def create_app(port: int, engine: Engine, remote: RemoteListener, interface: Int
     async def recording(request: web.Request) -> web.StreamResponse:
         return await _download(request, engine)
 
+    async def tile(request: web.Request) -> web.Response:
+        return await _tile(request, engine, tiles)
+
     async def stream(request: web.Request) -> web.StreamResponse:
         # Any page may open a WebSocket to any address, but browsers always
         # tell the page's origin: only the interface itself may connect.
@@ -238,6 +251,7 @@ def create_app(port: int, engine: Engine, remote: RemoteListener, interface: Int
     app.router.add_get("/stream", stream)
     app.router.add_get(_FILE_ROUTE, interface_file)
     app.router.add_get(_RECORDING_ROUTE, recording, allow_head=False)
+    app.router.add_get(_TILE_ROUTE, tile, allow_head=False)
     app.on_shutdown.append(stop_streams)
     app.cleanup_ctx.append(run_engine)
     return app
@@ -335,6 +349,8 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
             engine.configure_band_plan(changes)
         elif kind == "antenna_position":
             engine.configure_antenna_position(changes)
+        elif kind == "map_tiles":
+            engine.configure_map_tiles(changes)
         elif kind == "scanner":
             radio.configure_scanner(changes)
         elif kind == "observations":
@@ -423,6 +439,25 @@ async def _download(request: web.Request, engine: Engine) -> web.StreamResponse:
     return response
 
 
+async def _tile(request: web.Request, engine: Engine, tiles: TileFetcher | None) -> web.Response:
+    """The map tile that the request names, of the background in use:
+    HTTPNotFound for another background's, or a tile outside the world, or
+    without a fetcher; HTTPBadGateway when neither its server nor the cache
+    gives it."""
+    key = request.match_info["key"]
+    template = engine.map_tiles.template()
+    if tiles is None or template is None or key != engine.map_tiles.key():
+        raise web.HTTPNotFound()
+    z, x, y = (int(request.match_info[name]) for name in ("z", "x", "y"))
+    if z > MAX_ZOOM or x >= 2 ** z or y >= 2 ** z:
+        raise web.HTTPNotFound()
+    try:
+        kind, body = await tiles.tile(template, key, z, x, y)
+    except TileUnavailable:
+        raise web.HTTPBadGateway(text="This map tile is unavailable.\n") from None
+    return web.Response(body=body, content_type=kind, headers={"Cache-Control": "no-store"})
+
+
 def _bind(host: str, port: int) -> socket.socket:
     """Return a listening TCP socket on ``host``, an IPv4 address."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -457,11 +492,12 @@ class RemoteListener:
     it refuses every request at once, then closes the remote streams and
     stops listening. ``host`` is this computer's mDNS name, without
     ``.local``, or "" for none. It serves ``interface``, the local
-    server's."""
+    server's, and the maps' tiles through ``tiles``, the local server's."""
 
     def __init__(self, engine: Engine, access: RemoteAccess, addresses: Callable[[], Sequence[str]],
-                 host: str, interface: InterfaceFiles) -> None:
+                 host: str, interface: InterfaceFiles, tiles: TileFetcher | None = None) -> None:
         self._engine = engine
+        self._tiles = tiles
         self._access = access
         self._addresses = addresses
         self._host = host
@@ -700,6 +736,7 @@ class RemoteListener:
         app.router.add_get("/certificate", self._certificate)
         app.router.add_get(_FILE_ROUTE, self._file)
         app.router.add_get(_RECORDING_ROUTE, self._recording, allow_head=False)
+        app.router.add_get(_TILE_ROUTE, self._tile, allow_head=False)
         return app
 
     async def _index(self, request: web.Request) -> web.Response:
@@ -716,6 +753,11 @@ class RemoteListener:
         if self._device(request) is None:
             raise web.HTTPForbidden(text="This device is not paired.\n")
         return await _download(request, self._engine)
+
+    async def _tile(self, request: web.Request) -> web.Response:
+        if self._device(request) is None:
+            raise web.HTTPForbidden(text="This device is not paired.\n")
+        return await _tile(request, self._engine, self._tiles)
 
     async def _certificate(self, _request: web.Request) -> web.Response:
         """The local authority's root certificate, which a device installs."""
@@ -852,7 +894,9 @@ class LocalServer:
     engine closes them when the server stops; with ``sources``, an
     interface may switch to another kind of source, and add a radio. Each
     radio after the first runs in a process of its own (radioproxy.py).
-    Without ``source`` and ``sources``, it reads the synthetic band. With a ``store``, the engine
+    Without ``source`` and ``sources``, it reads the synthetic band. With
+    ``tiles``, a folder, it fetches the maps' tiles through a cache there,
+    and serves none without it. With a ``store``, the engine
     starts from the saved settings and saves their changes; with ``updates``,
     it checks for a newer Radiolack. It records into ``recordings``, unless
     the user chose another folder; without it, it never does. No scan runs
@@ -869,8 +913,10 @@ class LocalServer:
     def __init__(self, port: int = 0, source: Source | None = None, store: Store | None = None,
                  sources: SourceOpener | None = None, updates: UpdateChecker | None = None,
                  remote_addresses: Callable[[], Sequence[str]] | None = None, host: str | None = None,
-                 recordings: Path | None = None, more_sources: Sequence[Source] = ()) -> None:
+                 recordings: Path | None = None, more_sources: Sequence[Source] = (),
+                 tiles: Path | None = None) -> None:
         self._source = source
+        self._tiles = tiles
         self._more_sources = tuple(more_sources)
         self._sources = sources
         self._store = store
@@ -1017,9 +1063,10 @@ class LocalServer:
         access = RemoteAccess()
         engine = Engine(source, more_sources=self._more_sources, sources=self._sources, store=self._store,
                         updates=self._updates, remote=access, recordings=self._recordings, radio_processes=True)
-        remote = RemoteListener(engine, access, self._remote_addresses, self._host, self._interface)
+        tiles = TileFetcher(self._tiles) if self._tiles is not None else None
+        remote = RemoteListener(engine, access, self._remote_addresses, self._host, self._interface, tiles)
         self._engine, self._access, self._remote = engine, access, remote
-        runner = web.AppRunner(create_app(self.port, engine, remote, self._interface), handle_signals=False)
+        runner = web.AppRunner(create_app(self.port, engine, remote, self._interface, tiles), handle_signals=False)
         await runner.setup()
         try:
             await web.SockSite(runner, self._sock).start()
@@ -1031,3 +1078,5 @@ class LocalServer:
             engine.close()      # ends the streams, so that no client holds up the shutdown
             await remote.close()
             await runner.cleanup()
+            if tiles is not None:
+                await tiles.close()
