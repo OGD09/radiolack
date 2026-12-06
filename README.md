@@ -3047,11 +3047,11 @@ which prevails over it. [Read the licence](LICENSE).
 kind, express or implied, including the warranties of merchantability,
 fitness for a particular purpose, accuracy and non-infringement. The author
 does not warrant that it works without errors or interruption, or that what
-it shows, plays, records or calculates is accurate or complete:
-frequencies, levels, measurements, audio, detected signals, the History and
-calculations may be wrong. Do not rely on it where an error could harm
-people or property, such as for safety of life, distress or emergency
-communications, or navigation.
+it shows, plays, records, decodes or calculates is accurate or complete:
+frequencies, levels, measurements, audio, detected signals, decoded messages
+and positions, the maps, the History and calculations may be wrong. Do not
+rely on it where an error could harm people or property, such as for safety
+of life, distress or emergency communications, or navigation.
 
 **Limitation of liability.** To the fullest extent permitted by applicable
 law, the author and the contributors are not liable for any damage arising
@@ -3081,12 +3081,12 @@ that applies to you, including those on:
 Where the law forbids something, do not do it with Radiolack. The author
 does not encourage or endorse any unlawful use.
 
-**Guidance, not a reference.** The band plan, the modes and steps it
-suggests, the antenna lengths and every other piece of guidance in
-Radiolack are simplified, and may be incomplete, outdated or wrong where
-you are: the band plan follows a simplified regional table. They are not
-legal references. The frequency allocation tables, licence conditions and
-regulations of your country, and its radio authority, are.
+**Guidance, not a reference.** The band plans, the modes and steps they
+suggest, the antenna lengths and every other piece of guidance in Radiolack
+may be incomplete, outdated or wrong where you are: the band plans are a
+guide written from regional and national documents, which change. They are
+not legal references. The frequency allocation tables, licence conditions
+and regulations of your country, and its radio authority, are.
 
 **Equipment and safety.** Installing and using antennas and radio equipment
 can be dangerous. Keep antennas and masts well away from power lines,
@@ -3094,10 +3094,21 @@ protect your installation against lightning, follow the instructions of
 your equipment's makers and the local rules on installations and, wherever
 equipment transmits, the limits on exposure to radio-frequency fields.
 
-**Other people's communications and data.** What you receive, record or
-keep, such as recordings and the History, may contain other people's
-communications, voices or personal data. You are responsible for keeping,
-using, sharing and deleting them lawfully.
+**Transmission.** Radiolack does not transmit: any transmit function it
+shows is greyed and disabled. Should a later version enable one, you alone
+will be responsible for holding the licence that it requires, for
+transmitting only on the frequencies, at the power and in the modes that
+your licence allows, for identifying your station, for filtering your
+transmitter's harmonics and spurious emissions, and for any harmful
+interference that you cause.
+
+**Other people's communications and data.** What you receive, decode, record
+or keep, such as recordings, the plugins' results and journals, and the
+History, may contain other people's communications, voices, call signs,
+positions or personal data. You are responsible for keeping, using, sharing
+and deleting them lawfully. If you pass any of it on to other programs or to
+networks that publish it, such as flight-tracking or APRS networks, you are
+also responsible for doing so under their terms.
 
 **Remote access.** You choose the devices you let in, and you are
 responsible for what is done through them. Keep the access code to
@@ -3105,16 +3116,19 @@ yourself, and reach Radiolack from outside your local network only through
 a private network that you control, such as your own VPN.
 
 **Privacy.** Radiolack has no telemetry and no account. It connects only to
-your receiver, to the devices you let in and, for its update check, which
-you can turn off, to its APT repository. Links to GitHub open in your web
-browser, where GitHub's terms and privacy statement apply. A problem report
-leaves only if you send it yourself. Your settings, bookmarks, History and
-recordings stay on the computer that runs Radiolack, unless you download
-them.
+your receiver, to the devices you let in, for its update check, which you
+can turn off, to its APT repository and, for the maps' online backgrounds,
+if you choose one, to OpenStreetMap's or another tile server, which then
+learns this computer's address and the places the maps show, under its own
+terms. Links to GitHub open in your web browser, where GitHub's terms and
+privacy statement apply. A problem report leaves only if you send it
+yourself. Your settings, bookmarks, History, recordings and journals stay on
+the computer that runs Radiolack, unless you download them.
 
 **Third parties.** Radiolack is not affiliated with, or endorsed by, the
 makers of the receivers and software it works with, radio authorities,
-amateur radio organisations or GitHub. Names such as RTL-SDR, Debian, Ubuntu
+amateur radio organisations, map and data providers such as OpenStreetMap,
+or GitHub. Names such as RTL-SDR, SoapySDR, Debian, Ubuntu, OpenStreetMap
 and GitHub belong to their owners.
 
 **Your rights.** Some countries do not allow some of the exclusions and
