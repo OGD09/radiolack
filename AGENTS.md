@@ -11,9 +11,10 @@ tuning to the hertz, the band plan from 0 Hz to 10.5 GHz: each pull
 request's rules and limits) and docs/design/later-milestones.md (SoapySDR
 and those that follow, up to v4); docs/design/range-scan.md designs the
 range scan that replaces the sweep and the signals scan,
-docs/design/bookmark-categories.md the bookmarks' categories, and
+docs/design/bookmark-categories.md the bookmarks' categories,
 docs/design/plugins.md the plugins, the decoders that Radiolack ships,
-and their interface.
+and their interface, and docs/design/outputs-and-transmit.md the
+transmit functions built behind one gate and shown greyed.
 docs/design/ui-mockup.html is the visual reference, and docs/design/lessons.md
 keeps what the rewrite reuses from the airband explorer, whose code stays in
 the history under the tag `v0.1.0`.
@@ -847,12 +848,33 @@ the history under the tag `v0.1.0`.
 
 ## Safety rules (non-negotiable)
 
-- Everything is receive-only: never add transmit features. A SoapySDR
-  source names the receive direction alone, reads and writes only the
-  device's own settings and its receive channel's, never a transmit
-  channel's, and neither shows nor writes a setting named for
-  transmission; a HackRF's `bias_tx` powers its socket in reception too,
-  and is antenna power, under the rule below, nothing else.
+- Radiolack never transmits (scoping.md, 2026-12-06, which keeps the
+  behaviour of 2026-11-08). Its one gate, `radiolack.transmit.ENABLED`
+  (docs/design/outputs-and-transmit.md, Safeguards), is the literal
+  False and stays so until the owner, licensed, decides otherwise in
+  scoping.md: only the owner changes it, never an agent, and no setting,
+  file, start option, environment variable, client or test reads into
+  it or changes it. While it is False, the transmit functions that an
+  amateur licence allows may be built, as that design lays them out,
+  and appear in the interface greyed: anything that asks to transmit, a
+  KISS program's frames included, goes through `transmit.request`,
+  which refuses it first; samples reach a device only through
+  `transmit.Key`, which refuses first; `soapytx.py` alone names a
+  transmit direction or writes a transmit setting. Tests read the
+  modulator's output back with Radiolack's own decoders, into a
+  collecting sink, never through those two points. Never transmit, and
+  never open a transmit stream, in a check, a test or a tool, on any
+  device, the stand-in SoapySDR module's included. Never build or show,
+  even greyed, a transmission that no amateur licence allows: ADS-B,
+  Mode S, AIS, the ISM sensors' protocols, anything outside the amateur
+  bands, a replay of signals received outside the amateur service.
+  Transmit settings ship without personal defaults: no call sign, no
+  band, the lowest power. A SoapySDR receive source (`soapy`)
+  names the receive direction alone, reads and writes only the device's
+  own settings and its receive channel's, never a transmit channel's,
+  and neither shows nor writes a setting named for transmission; a
+  HackRF's `bias_tx` powers its socket in reception too, and is antenna
+  power, under the rule below, nothing else.
 - Antenna power, an rtl_tcp source's or a SoapySDR device's setting that
   powers its socket (`soapy.is_antenna_power`), is off at each opening
   whatever the device or a saved file says, turned on only by the user's

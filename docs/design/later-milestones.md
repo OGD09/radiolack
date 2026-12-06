@@ -13,7 +13,11 @@ result decides: nothing waits for a new question.
 Rules they share:
 
 - Receive-only. Radiolack never transmits, whatever the receiver can do
-  (decision of 2026-11-08).
+  (decision of 2026-11-08, kept as behaviour on 2026-12-06): the
+  transmit functions that an amateur licence allows are built behind
+  the one gate, `radiolack.transmit.ENABLED`, False, and shown greyed
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), Part 2).
+  Nothing opens a transmit stream until the owner enables it.
 - Tests need no receiver and reach no network; the owner checks on
   hardware.
 - Protocol version 6 stays wherever a new field or message does: an older
@@ -271,7 +275,9 @@ additions); pull requests 3 to 6 rely on these:
   waits for it (`wait_closed`, up to 5 s, then a warning), a thread stuck
   in a module's C code included: the engine then closes the other radios
   and saves all the same (2026-11-29).
-- **Receive only.** The source names `SOAPY_SDR_RX` alone; the stand-in
+- **Receive only.** The source names `SOAPY_SDR_RX` alone (the transmit
+  path's `soapytx.py`, behind the gate, is the one module that names
+  another, [`outputs-and-transmit.md`](outputs-and-transmit.md)); the stand-in
   refuses any other direction and `writeStream`, and records the request,
   which fails the test even when the code caught the refusal; a test reads
   `soapy.py` for any transmit name.
