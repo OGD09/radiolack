@@ -117,7 +117,7 @@ preferences apart from this computer's.
    `station` and `stations`, and `track_s` how many seconds of their
    positions the map's tracks keep, two minutes unless the plugin sets
    another, APRS's an hour. `journal` names the standard format of the
-   lines of the journal that it may save, APRS's `TNC2`, or is null for
+   lines of the journal that it may save, APRS's `TNC2`, ADS-B's `AVR`, or is null for
    one that saves none; the lines go to the file alone, never to an
    interface (the `plugin` message's `journal`,
    below). `settings`

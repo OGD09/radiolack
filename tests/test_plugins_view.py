@@ -201,7 +201,7 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out[0], {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver",
                                   "inputs": ["receiver"], "modes": [], "reserves": True, "views": ["map", "table"],
                                   "entityNames": {"one": "aircraft", "several": "aircraft"}, "trackS": 120,
-                                  "journal": None, "settings": [
+                                  "journal": "AVR", "settings": [
                                       {"key": "correct", "name": "Correct one bit", "type": "bool",
                                        "default": True, "options": [], "range": None, "integer": False,
                                        "planned": False},

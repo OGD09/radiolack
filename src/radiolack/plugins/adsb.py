@@ -42,6 +42,13 @@ the latest frame's pulses in decibels below the receiver's full scale,
 and ``frames``, those heard since it was first. An aircraft leaves after
 60 s without a frame. The plugin sends no message: a busy sky brings
 hundreds of frames a second. Its views are the map and the table.
+
+Its saved journal (plugins.md, Saved journals) holds every frame that
+the finder accepts, of whatever format, those that the table leaves out
+included, corrected ones with their bit corrected: a block's frames in
+its output's ``journal``, each placed in time from the block's own and
+its start among the samples, and written as AVR does (``avr_line``),
+which Mode S decoders read.
 """
 
 from __future__ import annotations
@@ -52,7 +59,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .core import Block, Output, Plugin, Reservation, Setting, Value
-from .mode_s import ALL_CALL_REPLY, Frame, FrameFinder
+from .mode_s import ALL_CALL_REPLY, LONG_BITS, SHORT_BITS, Frame, FrameFinder
 
 FREQUENCY_HZ = 1_090_000_000.0
 RATES = {"2.4": (2_400_000.0,), "3.2": (3_200_000.0, 2_400_000.0)}   # what the receiver is asked, the first first
@@ -236,10 +243,17 @@ class AdsbDecoder:
         self._finder = FrameFinder(rate_hz, correct=bool(settings.get("correct", True)))
         self._rate_hz = rate_hz
         self._aircraft: dict[str, _Aircraft] = {}
+        self._samples = 0                       # those taken, the latest block's included
 
     def process(self, block: Block) -> Output | None:
-        changed = self._read_frames(self._finder.process(block.samples), block.time_s)
-        return Output(entities=changed) if changed else None
+        found = self._finder.process(block.samples)
+        self._samples += len(block.samples)
+        # ``time_s`` is when the radio read the block, which its last
+        # sample ends: each frame is that many samples before it.
+        journal = [(block.time_s - (self._samples - frame.start) / self._rate_hz, avr_line(frame.data))
+                   for frame in found]
+        changed = self._read_frames(found, block.time_s)
+        return Output(entities=changed, journal=journal) if changed or journal else None
 
     def _read_frames(self, frames: list[Frame], now_s: float) -> dict[str, dict[str, Any]]:
         """The fields that ``frames``, read at ``now_s``, change, by
@@ -334,6 +348,14 @@ class AdsbDecoder:
         return position
 
 
+def avr_line(data: bytes) -> str:
+    """A frame as AVR writes it, its bytes in upper-case hexadecimal
+    between an asterisk and a semicolon: ``*8D4840D6202CC371C32CE0576098;``."""
+    if len(data) not in (SHORT_BITS // 8, LONG_BITS // 8):
+        raise ValueError(f"a Mode S frame has 7 or 14 bytes, not {len(data)}")
+    return f"*{data.hex().upper()};"
+
+
 def _velocity(message: int) -> dict[str, Any]:
     """Type code 19: the speed, its direction and the vertical rate."""
     subtype = (message >> 48) & 0x7
@@ -369,7 +391,7 @@ def _reservation(settings: Mapping[str, Value]) -> Reservation:
 PLUGIN = Plugin(
     id="adsb", name="ADS-B", family="open", input="receiver", rates=(LOWEST_RATE_HZ, HIGHEST_RATE_HZ),
     make=AdsbDecoder, views=("map", "table"), entity_s=AIRCRAFT_S, reserve=_reservation,
-    entity_names=("aircraft", "aircraft"),
+    entity_names=("aircraft", "aircraft"), journal="AVR",
     settings=(Setting("correct", "Correct one bit", "bool", True),
               Setting("rate", "Sample rate when reserved", "choice", "2.4",
                       options=(("2.4", "2.4 MS/s"), ("3.2", "3.2 MS/s, or 2.4 MS/s where refused")))))

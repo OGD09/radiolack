@@ -369,7 +369,9 @@ the history under the tag `v0.1.0`.
   1,000 kt starting a pair again, the longitude zones from a table of
   their edges, the velocity and vertical rate, in aviation's units; its
   settings, the correction and the rate when reserved at 1090 MHz, where
-  it asks for 2 MHz of analogue bandwidth at least; `ax25`, from APRS's
+  it asks for 2 MHz of analogue bandwidth at least; its saved journal,
+  every frame accepted as AVR writes it, placed in time from its block's
+  and its start among the samples; `ax25`, from APRS's
   spike (plugins.md, APRS, the second plugin), HDLC's frames from tones
   decided one bit period after another, NRZI, flags, stuffed bits and
   aborts, the FCS from a byte table, and AX.25's UI frames of APRS's
