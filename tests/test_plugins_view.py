@@ -205,6 +205,10 @@ console.log(JSON.stringify({
     .map((one) => v.outputText(entry({}), one)),
   ports: ['30005', ' 40002 ', '1', '65535', '0', '65536', '', '3e4', '30005.5', '-1', 'x'].map(v.outputPort),
   refusedTexts: [undefined, state({}), state({ refused: 1 }), state({ refused: 12 })].map(v.refusedText),
+  elsewhere: [v.elsewhereTabs([], null, plugins, label),
+    v.elsewhereTabs([radio(1, { plugins: ['adsb'] })], 1, plugins, label),
+    v.elsewhereTabs([radio(1, { plugins: ['aprs'] }), radio(2, { plugins: ['aprs', 'adsb', 'gone'] }),
+      radio(3, {}), radio(4, { plugins: ['adsb'] })], 1, plugins, label)],
 }));
 """
 
@@ -442,6 +446,16 @@ class PluginsViewTest(unittest.TestCase):
             "Saving stopped: a disk error (No space)", "Saving stopped: an unknown reason", ""])
         self.assertEqual(out["bytes"], ["0 B", "1023 B", "1.0 KiB", "1.5 KiB", "10 KiB", "5.0 MiB", "3.5 GiB",
                                         "2048 TiB"])
+
+    def test_the_other_receivers_tabs(self):
+        # Beside the tabs of the receiver shown, one per plugin that runs on another receiver, in the
+        # receivers' order and the hello's; none with one receiver, nor for a plugin the hello does not offer.
+        none, alone, others = self.run_script(VIEW_SCRIPT, "plugins.js")["elsewhere"]
+        self.assertEqual((none, alone), ([], []))
+        self.assertEqual(others, [
+            {"id": "adsb", "radio": 2, "name": "ADS-B", "where": "Receiver 2"},
+            {"id": "aprs", "radio": 2, "name": "APRS", "where": "Receiver 2"},
+            {"id": "adsb", "radio": 4, "name": "ADS-B", "where": "Receiver 4"}])
 
     def test_a_local_output_s_status_and_port(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")

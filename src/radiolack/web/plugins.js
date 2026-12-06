@@ -144,6 +144,32 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
 }
 
 /**
+ * A tab for a plugin that runs on another receiver than the one shown:
+ * a press shows that receiver and the plugin's tab, as Decode's Show does.
+ * @typedef {object} ElsewhereTab
+ * @property {string} id      the plugin's
+ * @property {number} radio   the receiver that runs it
+ * @property {string} name    the plugin's
+ * @property {string} where   the receiver, as `label` names it
+ */
+
+/**
+ * The plugins that run on the other receivers, from the radios' list, in
+ * the receivers' order and then the hello's, beside the tabs of the
+ * receiver shown (plugins.md, Where the other receivers' tabs stand).
+ * @param {Radio[]} radios                 none with an engine of one receiver
+ * @param {number | null} shown            the receiver shown
+ * @param {PluginEntry[]} plugins          the hello's
+ * @param {(radio: Radio) => string} label how a receiver is named
+ * @returns {ElsewhereTab[]}
+ */
+export function elsewhereTabs(radios, shown, plugins, label) {
+  return radios.filter((radio) => radio.id !== shown).flatMap((radio) => plugins
+    .filter((entry) => radio.plugins.includes(entry.id))
+    .map((entry) => ({ id: entry.id, radio: radio.id, name: entry.name, where: label(radio) })));
+}
+
+/**
  * The results the interface keeps of each plugin, by its id.
  * @typedef {object} KeptResults
  * @property {PluginEntity[]} entities

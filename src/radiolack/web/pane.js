@@ -25,7 +25,7 @@
  */
 
 import {
-  cellText, chips, columnName, columns, entityDetails, entityName, holdsText, inputText, isActive, isFrequency,
+  cellText, chips, columnName, columns, elsewhereTabs, entityDetails, entityName, holdsText, inputText, isActive, isFrequency,
   journalLine, journalStopText, keepResults, mapAircraft, outputPort, outputText, refusedText, resultsCount, saveButton,
   seenText,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, OUTPUT_HOST,
@@ -624,13 +624,16 @@ export class PluginsPane {
   }
 
   /**
-   * Show a plugin's tab, on the receiver that runs it.
+   * Show a plugin's tab, on the receiver that runs it: `on`, a receiver that
+   * the user chose among those that run it, or the first other one.
    * @param {string} id
+   * @param {number} [on]
    */
-  #showPlugin(id) {
+  #showPlugin(id, on) {
     const shown = this.#shownRadio();
-    const radio = this.#radios?.radios.find((one) => one.id !== shown && one.plugins.includes(id));
-    if (!isActive(this.#pluginState(id)) && radio) {
+    const radio = this.#radios?.radios.find((one) => one.id !== shown && one.plugins.includes(id)
+      && (on === undefined || one.id === on));
+    if ((on !== undefined || !isActive(this.#pluginState(id))) && radio) {
       this.#pending = id;
       this.#host.stream.showRadio(radio.id);
     } else {
@@ -701,8 +704,11 @@ export class PluginsPane {
       const entry = /** @type {PluginEntry} */ (this.#entry(id));
       return { id, name: entry.name, count: resultsCount(entry, this.#results.get(id)), shown: id === this.#tab };
     });
+    // The other receivers' plugins, whose results this interface does not follow: a press shows that receiver.
+    const others = elsewhereTabs(this.#radios ? this.#radios.radios : [], this.#shownRadio(), this.#entries,
+      this.#host.radioLabel);
     const oneView = ONE_VIEW.matches;
-    const key = JSON.stringify([tabs, this.#full, oneView]);
+    const key = JSON.stringify([tabs, others, this.#full, oneView]);
     if (key === this.#keys.tabs) return;
     this.#keys.tabs = key;
     /** @type {HTMLElement[]} */
@@ -727,6 +733,18 @@ export class PluginsPane {
       b.append(el('span', '', tab.name), el('span', 'count', String(tab.count)));
       list.append(b);
     }
+    for (const other of others) {
+      const b = el('button', 'pane-tab elsewhere');
+      b.type = 'button';
+      b.setAttribute('role', 'tab');
+      b.setAttribute('aria-selected', 'false');
+      b.title = `${other.name} on ${other.where}: show that receiver`;
+      b.setAttribute('aria-label', b.title);
+      b.dataset.tab = other.id;
+      b.dataset.radio = String(other.radio);
+      b.append(el('span', '', other.name), el('span', 'where', `Receiver ${other.radio}`));
+      list.append(b);
+    }
     const add = iconButton('plus', 'Start a decoder', 'pane-icon add');
     add.dataset.act = 'decode';
     list.append(add);
@@ -748,6 +766,10 @@ export class PluginsPane {
   #onTabsClick(event) {
     const target = /** @type {Element} */ (event.target);
     const tab = /** @type {HTMLElement | null} */ (target.closest('[data-tab]'));
+    if (tab && tab.dataset.tab && tab.dataset.radio) {
+      this.#showPlugin(tab.dataset.tab, Number(tab.dataset.radio));
+      return;
+    }
     if (tab && tab.dataset.tab) {
       this.#tab = tab.dataset.tab;
       this.#redraw();

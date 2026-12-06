@@ -1737,6 +1737,27 @@ APRS's pull request 5, the rule for every plugin
   decoder's `Output.journal` and its plugin's `journal`, nothing more
   ([Where ADS-B's journal stands](#where-ads-bs-journal-stands-2026-12-06)).
 
+### Where the other receivers' tabs stand (2026-12-06)
+
+The pane showed the plugins of the receiver shown alone (Departures, 7a),
+so that, with ADS-B on one receiver and APRS on another, the owner's
+case, the other plugin could be reached through Decode alone. On the
+owner's word, the lighter of two fixes:
+
+- After the tabs of the receiver shown, a tab for each plugin that runs
+  on another receiver, from the radios' list, in the receivers' order and
+  then the hello's (`plugins.js`'s `elsewhereTabs`): its name, the
+  receiver's number and no count, as this interface does not follow that
+  receiver's results; its title says "ADS-B on Receiver 2 · …: show that
+  receiver". A press shows that receiver and opens the plugin's tab, as
+  Decode's Show does.
+- The pane still comes with a plugin on the receiver shown: a receiver
+  shown without one keeps the whole window, and Decode reaches the
+  others.
+- Set aside: every receiver's results followed by every interface, which
+  the design gave and which would send each plugin's results to every
+  client, remote ones included, whichever receiver it shows.
+
 ### Where the suggestion stands (2026-12-06)
 
 APRS's pull request 6, the suggestion for every plugin

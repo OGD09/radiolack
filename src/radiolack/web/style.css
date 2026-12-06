@@ -538,6 +538,7 @@ html.pane-full #app { visibility: hidden; }
   background: transparent; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap;
 }
 .pane-tab[aria-selected="true"] { color: var(--text); background: var(--control); border-color: var(--line); }
+.pane-tab .where { font-size: 11px; color: var(--muted); }
 .pane-tab .count { font-size: 11px; padding: 0 6px; border-radius: 999px; background: rgba(89, 167, 255, 0.16); color: var(--accent); font-variant-numeric: tabular-nums; }
 .pane-tools { display: flex; gap: 2px; }
 .pane-icon {

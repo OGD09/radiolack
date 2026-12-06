@@ -482,7 +482,8 @@ the history under the tag `v0.1.0`.
   status line, the pointer's tip and the refusals say; the interface
   draws such a receiver as one that does not tune),
   `plugins.js` (what the Decode menu and the plugins' pane say: a
-  plugin's state, the input its settings choose, the choices of its Start, its results' columns, cells,
+  plugin's state, the input its settings choose, the choices of its Start, the tabs of the
+  plugins that run on other receivers, its results' columns, cells,
   order and journal, a line's own text and frame, a frequency setting
   shown and typed in MHz, empty while the band plan gives it, a local
   output's status and the port typed for it, the frames to transmit
