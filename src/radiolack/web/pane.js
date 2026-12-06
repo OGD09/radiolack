@@ -921,6 +921,7 @@ export class PluginsPane {
     }
     if (withMap) {
       const map = this.#mapView();
+      map.setNames(entry.entityNames.several);
       const aircraft = mapAircraft(entities, this.#units);
       const tracks = this.#tracksOf(entry.id);
       keepTracks(tracks, aircraft, now, entry.trackS);
