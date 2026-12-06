@@ -35,6 +35,7 @@ import { isReservationRefusal, outsideSpan, refusal, releaseFirst, reservedSetta
 import { REMOVE_CONFIRM_MS, addOptions, addRow, deviceOf, learnNames, radioKey, radioToRestore, radiosBadge,
   receiverCards, removePress, removeView, shownReceiver } from './radios.js';
 import { PluginsPane } from './pane.js';
+import { decodedEntries } from './suggestions.js';
 import { bytesText } from './plugins.js';
 import { MapPart } from './mappart.js';
 import { checkedUnits, ringChoiceText } from './units.js';
@@ -165,6 +166,7 @@ const S = {
   radio: '',      // the receiver of the radio this device chose last (radios.js radioKey), shown again at each connection
   // The units of the decoders' results and maps, and the maps' range rings (units.js).
   unitDistance: 'nm', unitAltitude: 'ft', unitSpeed: 'kt', unitVerticalRate: 'ft_min', rings: 'auto',
+  suggestions: true,      // the decoders that the band plan names within reach, under the frequency (suggestions.js)
 };
 const view = { f0: 0, f1: 0 };
 let plan = { name: '', ranges: [], bands: [], channels: [], spots: [] };    // band plan, empty until loaded
@@ -1583,6 +1585,8 @@ function updateMeta() {
     const el = $(sel);
     if (el.textContent !== text) el.textContent = text;
   }
+  // The suggestion's buttons follow the span and the VFO.
+  pane.setReach(source ? { centreHz: source.centreHz, rateHz: source.rateHz, vfoHz: vfo } : null);
   const lock = S.mode !== 'SAM' || samLocked === null ? '' : samLocked ? 'locked' : 'no lock';
   if (lockEl.textContent !== lock) {
     lockEl.textContent = lock;
@@ -3548,6 +3552,8 @@ for (const b of $$('#mode-group button')) b.addEventListener('click', () => setM
 // One setting, two boxes: the Radio menu's and the Mode and filter panel's.
 const syncAutoMode = () => { for (const s of syncers) s(); };
 bindCheck('dm-auto', 'autoMode', syncAutoMode);
+// Decode's Suggestions switch, which each device keeps for itself.
+bindCheck('decode-suggest', 'suggestions', () => pane.setSuggesting(S.suggestions));
 
 // The Mode and filter panel: the mode and the filter width under the
 // frequency open it, the Radio menu's mode, filter width and band plan box
@@ -3780,6 +3786,7 @@ function loadPlan(id) {
   }).then((current) => {
     if (!current) return;
     renderPlanList();
+    pane.setPlan(decodedEntries(plan));
     layoutPending = true;               // the overview bar shows the plan, or hides without one
     lastSeg = segmentAt(S.vfo);         // the VFO's range gives its step now
     setView(view.f0, view.f1);          // the view reaches the plan's end now, and redraws the overlays
@@ -4850,7 +4857,8 @@ function syncStorage() {
 // squelch, receiver, remote access) and which menu shows.
 const PREFERENCES = ['autoMode', 'step', 'avg', 'fill', 'peakHold', 'grid', 'autoRange', 'top', 'range', 'palette',
   'wfAuto', 'wfMin', 'wfMax', 'wfSpeed', 'timestamps', 'showPlan', 'showOverview', 'showMarks', 'showChannels', 'split', 'volume',
-  'peakMarks', 'autoHide', 'radio', 'unitDistance', 'unitAltitude', 'unitSpeed', 'unitVerticalRate', 'rings'];
+  'peakMarks', 'autoHide', 'radio', 'unitDistance', 'unitAltitude', 'unitSpeed', 'unitVerticalRate', 'rings',
+  'suggestions'];
 const PREFERENCE_SELECTS = { step: '#dm-step', palette: '#wf-pal', ...UNIT_SELECTS };
 const PREFERENCES_SAVE_MS = 1000;
 let preferencesLoaded = false;      // the engine's applied: nothing is saved before
@@ -4885,6 +4893,7 @@ function applyPreferences(values) {
   savedPreferences = JSON.stringify(preferencesNow());
   restoreRadio();
   syncUnits();
+  pane.setSuggesting(S.suggestions);
   syncDisplay();
   syncDemod();
   updateMeta();

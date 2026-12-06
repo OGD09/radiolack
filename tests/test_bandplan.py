@@ -24,11 +24,11 @@ from radiolack.server import WEB_DIR
 MODES = {"NFM", "AM", "USB", "LSB", "CW", "WFM"}
 COLOUR = re.compile(r"#[0-9a-f]{6}")
 REQUIRED_KEYS = {"from", "to", "name", "type"}
-BAND_KEYS = REQUIRED_KEYS | {"short", "mode", "step", "segments"}
+BAND_KEYS = REQUIRED_KEYS | {"short", "mode", "step", "segments", "decoder"}
 CHANNEL_SET_KEYS = {"name", "from", "to", "label", "spacing", "mode", "first", "count", "number", "list"}
 CHANNEL_KEYS = {"n", "f", "note"}
 SPOT_KEYS = {"f", "name", "type", "mode", "reference", "decoder"}
-PLUGIN_IDS = set(load_plugins(PLUGINS))      # a spot's decoder names one of them
+PLUGIN_IDS = set(load_plugins(PLUGINS))      # an entry's decoder names one of them
 LOWEST_HZ = 0
 HIGHEST_HZ = 10_500_000_000     # keeps the 3 cm amateur band whole
 ALLOCATION_TABLE_HZ = 8_300     # where the ITU allocation table starts: "Not allocated" below
@@ -147,6 +147,8 @@ class PlanFileChecks:
                     self.assertIn(entry["step"], CHANNEL_SPACINGS)
                 if "segments" in entry:
                     self.assertTrue(entry["segments"])
+                if "decoder" in entry:
+                    self.assertIn(entry["decoder"], PLUGIN_IDS)
 
     def test_short_names_are_shorter_and_on_bands_only(self):
         for band in self.bands:
@@ -543,6 +545,25 @@ class EnginePlanTest(unittest.TestCase):
                 self.assertEqual(bandplan.load_plan(plan).decoder_frequency("aprs"), frequency)
                 self.assertIsNone(bandplan.load_plan(plan).decoder_frequency("adsb"))
         self.assertIsNone(BandPlan().decoder_frequency("aprs"))
+
+    def test_each_plan_names_the_ads_b_segment_for_adsb(self):
+        # Footnote 5.328AA's segment, in every region (band-plan.md); the plugins know no frequency.
+        for plan in bandplan.PLANS:
+            with self.subTest(plan=plan):
+                data = json.loads(plan_path(plan).read_text())
+                named = [(entry["from"], entry["to"]) for band in data["bands"]
+                         for entry in (band, *band.get("segments", ())) if entry.get("decoder") == "adsb"]
+                self.assertEqual(named, [(1_087_700_000, 1_092_300_000)])
+
+    def test_a_band_s_or_segment_s_decoder_is_a_plugin_s_id(self):
+        band = {"from": 144_000_000, "to": 146_000_000, "name": "2 m", "type": "amateur"}
+        segment = {"from": 144_500_000, "to": 145_000_000, "name": "Packets", "type": "amateur"}
+        BandPlan.parse({**SMALL_PLAN, "bands": [{**band, "decoder": "aprs",
+                                                  "segments": [{**segment, "decoder": "aprs"}]}]})
+        for decoder in ("", "9aprs", "a-b", 1, True, ["aprs"]):
+            for entry in ({**band, "decoder": decoder}, {**band, "segments": [{**segment, "decoder": decoder}]}):
+                with self.subTest(decoder=decoder), self.assertRaises(ValueError):
+                    BandPlan.parse({**SMALL_PLAN, "bands": [entry]})
 
     def test_a_spot_s_decoder_is_a_plugin_s_id(self):
         spot = {"f": 145_000_000, "name": "Packets", "type": "amateur-digital"}

@@ -323,7 +323,7 @@ nine menus beside the one it shows:
 - Record: the recordings and, on this computer, their folder
   ([Recording](#recording)).
 - Decode: the decoders that ship with Radiolack, each one's state, Start…,
-  Show and Stop ([Decoding](#decoding)).
+  Show and Stop, and the Suggestions switch ([Decoding](#decoding)).
 - Receivers: one card per receiver ([Several receivers](#several-receivers)),
   then the settings of the one this window shows, under Device (its
   device, its name, "Change device…" and Remove), Tuning, Gain, Input and Advanced
@@ -1798,6 +1798,27 @@ shows its tab. The plugin that holds the receiver has an amber lock in
 place of the dot: a press opens a card that says what it holds, with Show
 and Release, rising from the bottom edge on a phone, and the chip pulses
 when a gesture is refused because of it.
+
+**The suggestion**: where the band plan names a decoder within reach of
+the receiver shown, a button outlined in blue follows the chips, such as
+"Decode APRS 144.800", on a line of its own on a phone. APRS's shows while one of
+the plan's APRS frequencies, such as 144.800 MHz in Europe, lies within
+the span, its channel 12.5 kHz from the span's edges; a press starts it
+there, on its own channel, without touching the VFO or the receiver,
+12.5 kHz wide, or 20 kHz on a satellite's frequency, and sets its
+Listen, Frequency and Width settings so: the button names the frequency
+it starts on, as it replaces a frequency typed there or "The VFO". ADS-B's shows while the span
+overlaps the ADS-B segment, 1087.7 to 1092.3 MHz: a press opens a card
+that decodes while listening, which takes nothing and waits while
+1090 MHz lies outside the span, or reserves the receiver, as Start…
+does; Reserve is greyed while another plugin holds the receiver, and
+absent where the receiver does not tune. With several plugins within
+reach, each has its button, on its frequency nearest the VFO. Once the
+plugin runs, its chip takes the button's place; after Stop, the button
+comes back. A start from it opens the pane beside the spectrum on a
+computer, and leaves the spectrum on a phone, the handle counting the
+results. The Suggestions switch in Decode, on by default and kept for
+each device, turns the buttons off.
 
 **ADS-B** shows the aircraft that a receiver at 1090 MHz hears: their
 address, call sign, category (such as Light, Heavy, Rotorcraft or

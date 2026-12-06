@@ -343,7 +343,7 @@
     {"from": 919400000, "to": 925000000, "name": "Railway radio (GSM-R)", "type": "land-mobile"},
     {"from": 925000000, "to": 960000000, "name": "Mobile networks (900 MHz downlink)", "type": "cellular"},
     {"from": 960000000, "to": 1164000000, "name": "Aeronautical navigation (DME, SSR)", "type": "navigation", "segments": [
-      {"from": 1087700000, "to": 1092300000, "name": "ADS-B (1090 MHz)", "type": "aeronautical"}
+      {"from": 1087700000, "to": 1092300000, "name": "ADS-B (1090 MHz)", "type": "aeronautical", "decoder": "adsb"}
     ]},
     {"from": 1164000000, "to": 1215000000, "name": "Satellite navigation (GNSS), DME", "type": "navigation"},
     {"from": 1215000000, "to": 1240000000, "name": "Satellite navigation (GNSS), radar", "type": "navigation"},

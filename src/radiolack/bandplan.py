@@ -13,7 +13,9 @@ band's; the channel sets, with their channels and modes; and the known
 frequencies' modes, and which of them are standard-frequency stations, which
 the automatic calibration measures (calibration.py), and which a plugin
 decodes, whose lowest gives that plugin's default frequency
-(``BandPlan.decoder_frequency``, plugins/core.py). ``BandPlan.mode_at`` gives the mode that the History's
+(``BandPlan.decoder_frequency``, plugins/core.py); a band or a segment
+may name a plugin too, which the engine checks and only the interface's
+suggestion reads. ``BandPlan.mode_at`` gives the mode that the History's
 Bookmark button gives a frequency: a known frequency's within
 SPOT_TOLERANCE_HZ, else a channel set's within half its spacing of one of
 its channels, else the range's, if any; ``plan_mode`` the mode that the
@@ -262,6 +264,7 @@ def _entry(item: object, modes: Sequence[str]) -> tuple[str, int, int, str | Non
     if step is not None and (isinstance(step, bool) or not isinstance(step, (int, float))
                              or not math.isfinite(step) or step <= 0):
         raise ValueError(f"{name}: the step must be a positive number")
+    _decoder(item, name)        # for the interface's suggestion alone
     return name, low, high, _mode(item.get("mode"), name, modes), step
 
 
@@ -297,11 +300,16 @@ def _spot(item: object, modes: Sequence[str]) -> tuple[tuple[int, str | None], b
     reference = item.get("reference", False)
     if "reference" in item and reference is not True:
         raise ValueError(f"{name}: reference must be true or absent")
+    return (_hz(item.get("f"), f"{name}: f"), _mode(item.get("mode"), name, modes)), reference, _decoder(item, name)
+
+
+def _decoder(item: dict, name: str) -> str | None:
+    """The plugin that an entry names as its decoder, if any."""
     decoder = item.get("decoder")
     if decoder is not None and not (isinstance(decoder, str) and decoder.isascii()
                                     and decoder.replace("_", "").isalnum() and decoder[:1].isalpha()):
         raise ValueError(f"{name}: decoder must be a plugin's id")
-    return (_hz(item.get("f"), f"{name}: f"), _mode(item.get("mode"), name, modes)), reference, decoder
+    return decoder
 
 
 def _list(value: object, what: str) -> list:

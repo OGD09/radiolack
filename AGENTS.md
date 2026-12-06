@@ -180,7 +180,9 @@ the history under the tag `v0.1.0`.
   the channel a signal shows on, for the lists, the standard-frequency
   stations, for the automatic calibration, and WFM's de-emphasis,
   `wfm_deemphasis_us`, and the frequency that a plugin's planned setting
-  takes, the lowest entry whose `decoder` names it; an unreadable plan gives
+  takes, the lowest entry whose `decoder` names it, a band's or a
+  segment's `decoder`, ADS-B's, being checked for the interface's
+  suggestion alone; an unreadable plan gives
   no mode and Europe's 50 µs, which the output says; `tests/test_bandplan.py` checks in Node
   that its modes agree with the interface's), `observations` (the channels
   where signals were found, for the History: how signals join a channel,
@@ -330,7 +332,9 @@ the history under the tag `v0.1.0`.
   setting chooses among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
-  (`track_s`), the format of its saved journal (`journal`), and where it tunes a
+  (`track_s`), the format of its saved journal (`journal`), the settings
+  that a press on its suggestion sets by the band plan's type of the
+  entry (`suggested`), and where it tunes a
   receiver it reserves, its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
@@ -484,6 +488,10 @@ the history under the tag `v0.1.0`.
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),
+  `suggestions.js` (the suggestion, plugins.md, Where the suggestion
+  stands: the band plan's entries that name a plugin, the buttons under
+  the frequency for the receiver shown, one per plugin within reach, on
+  its entry nearest the VFO, what a press sets, and ADS-B's card),
   `channels.js` (the band plan's channels and known
   frequencies: what the VFO is on, the Automatic step along a set's
   channels, what the band strip draws of them and what a press there lands
@@ -515,7 +523,8 @@ the history under the tag `v0.1.0`.
   `tests/test_reservation.py` `reservation.js` and the hello's plugins'
   decoding,
   `tests/test_plugins_view.py` `plugins.js` and the plugins state's and
-  results' decoding,
+  results' decoding, `tests/test_suggestions.py` `suggestions.js` on the
+  shipped band plans and plugins,
   `tests/test_categories.py` `categories.js`
   and the bookmarks message's decoding, `tests/test_memorytour.py` `memorytour.js`, `tests/test_signalrows.py` `signalrows.js`,
   `tests/test_modepanel.py` `modepanel.js`, `tests/test_volume.py` `volume.js`,

@@ -41,6 +41,12 @@ the lowest frequency among the plan's entries whose decoder names the
 plugin, until the user gives one; the radio's plugins (host.py) follow
 the plan and save such a setting only once given.
 
+The interface suggests a plugin where the band plan names it
+(docs/design/plugins.md, The suggestion); a press there gives its planned
+setting the entry's frequency, and the settings that the plugin declares
+for the entry's type (``Plugin.suggested``), as APRS's 20 kHz channel on a
+satellite's entry.
+
 Its results (``Results``) are of two kinds so far: entities, kept by a key
 with their latest fields, which leave after a time without news, or at
 once when the decoder says they are gone; and messages, in time order,
@@ -254,7 +260,9 @@ class Plugin:
     "station" and "stations", for the interface's words; ``track_s``, how
     long the map's tracks of its entities last. ``journal`` names the
     standard format of its output's journal lines, "TNC2" for APRS, for a
-    plugin that may save its journal; None for one that may not."""
+    plugin that may save its journal; None for one that may not.
+    ``suggested`` gives the settings that a press on its suggestion sets,
+    by the band plan's type of the entry, "" for any other type."""
 
     id: str
     name: str
@@ -273,6 +281,7 @@ class Plugin:
     entity_names: tuple[str, str] = DEFAULT_ENTITY_NAMES
     track_s: float = DEFAULT_TRACK_S
     journal: str | None = None
+    suggested: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -310,6 +319,13 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: its tracks need a length above 0")
         if self.journal is not None and (not isinstance(self.journal, str) or not self.journal.strip()):
             raise ValueError(f"plugin {self.id}: its journal's format has a name")
+        for kind, settings in self.suggested.items():
+            if not isinstance(kind, str):
+                raise ValueError(f"plugin {self.id}: its suggested settings go by the band plan's types")
+            try:
+                self.changed(self.defaults(), dict(settings))
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"plugin {self.id}: its suggested settings for {kind or 'any type'!r}: {error}") from None
 
     @property
     def inputs(self) -> tuple[str, ...]:
@@ -331,7 +347,8 @@ class Plugin:
         return {"id": self.id, "name": self.name, "family": self.family, "input": self.input,
                 "inputs": list(self.inputs), "modes": list(self.modes), "reserves": self.reserve is not None,
                 "views": list(self.views), "entity_names": list(self.entity_names), "track_s": self.track_s,
-                "journal": self.journal, "settings": [setting.describe() for setting in self.settings]}
+                "journal": self.journal, "settings": [setting.describe() for setting in self.settings],
+                "suggested": {kind: dict(settings) for kind, settings in self.suggested.items()}}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}

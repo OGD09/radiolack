@@ -89,7 +89,8 @@ preferences apart from this computer's.
                  {"key": "rate", "name": "Sample rate when reserved", "type": "choice", "default": "2.4",
                   "options": [{"value": "2.4", "name": "2.4 MS/s"},
                               {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
-                  "range": null, "integer": false, "planned": false}]}
+                  "range": null, "integer": false, "planned": false}],
+    "suggested": {}}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -129,8 +130,15 @@ preferences apart from this computer's.
    value from the band plan in use, the lowest frequency whose `decoder`
    names the plugin, until the user gives it one, and follows the plan
    when it changes; its `default`, 0 for APRS's Frequency, gives it back
-   to the plan, and is its value where the plan has none. An engine older
-   than the plugins sends no `plugins`: it offers none.
+   to the plan, and is its value where the plan has none. `suggested`
+   gives the settings that a press on the plugin's suggestion sets, by the
+   band plan's `type` of the entry that it suggests the plugin on, `""`
+   for any other type: APRS's `{"": {"listen": "channel", "width":
+   "12.5"}, "satellite": {"listen": "channel", "width": "20"}}`, its
+   `planned` setting taking the entry's frequency besides; none for a
+   plugin whose suggestion opens a card, ADS-B's, nor from an engine older
+   than the field (docs/design/plugins.md, The suggestion). An engine
+   older than the plugins sends no `plugins`: it offers none.
 
 2. Then the source state, a JSON text message, sent again whenever it
    changes, whichever interface changed it. It also carries `dc_removal`, a

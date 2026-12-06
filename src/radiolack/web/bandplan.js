@@ -25,6 +25,7 @@ const COLOUR = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
  * @property {string} rgb           colour as "r,g,b", for rgb() and rgba()
  * @property {string | null} mode   demodulator the plan names, if any
  * @property {number | null} step   tuning step in Hz, if the plan gives one
+ * @property {string | null} decoder  the plugin that decodes its signals, if the plan names one
  */
 
 /**
@@ -67,8 +68,10 @@ const COLOUR = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
  * @property {number} f             Hz
  * @property {string} name
  * @property {string} rgb           colour of its type, as "r,g,b"
+ * @property {string} type          one of the plan's types, such as "satellite"
  * @property {string | null} mode   demodulator a click selects, if any
  * @property {boolean} reference    a standard-frequency carrier
+ * @property {string | null} decoder  the plugin that decodes it, if the plan names one
  */
 
 /**
@@ -90,6 +93,7 @@ const COLOUR = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
  * @property {string} rgb
  * @property {string | null} mode
  * @property {number | null} step
+ * @property {string | null} decoder
  * @property {unknown[]} segments
  */
 
@@ -202,7 +206,7 @@ function readEntry(item, colours, modes) {
   }
   const segments = item.segments ?? [];
   if (!Array.isArray(segments)) fail(`${name}: segments must be a list`);
-  return { from, to, name, short, rgb, mode, step, segments };
+  return { from, to, name, short, rgb, mode, step, decoder: readDecoder(item.decoder, name), segments };
 }
 
 /**
@@ -268,7 +272,20 @@ function readSpot(item, bands, colours, modes) {
   const rgb = colours.get(String(item.type));
   if (rgb === undefined) fail(`${name}: unknown type ${String(item.type)}`);
   if (item.reference !== undefined && item.reference !== true) fail(`${name}: reference must be true or absent`);
-  return { f, name, rgb, mode: readMode(item.mode, name, modes), reference: item.reference === true };
+  return { f, name, rgb, type: String(item.type), mode: readMode(item.mode, name, modes),
+    reference: item.reference === true, decoder: readDecoder(item.decoder, name) };
+}
+
+/**
+ * An optional plugin's id, as the engine checks it (bandplan.py).
+ * @param {unknown} value
+ * @param {string} name  what the decoder belongs to, for the error
+ * @returns {string | null}
+ */
+function readDecoder(value, name) {
+  if (value === undefined) return null;
+  if (typeof value !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(value)) fail(`${name}: decoder must be a plugin's id`);
+  return value;
 }
 
 /**
@@ -304,7 +321,8 @@ function readMode(value, name, modes) {
  * @returns {PlanRange}
  */
 function toRange(entry, band, kind) {
-  return { from: entry.from, to: entry.to, name: entry.name, band, kind, rgb: entry.rgb, mode: entry.mode, step: entry.step };
+  return { from: entry.from, to: entry.to, name: entry.name, band, kind, rgb: entry.rgb, mode: entry.mode, step: entry.step,
+    decoder: entry.decoder };
 }
 
 /**

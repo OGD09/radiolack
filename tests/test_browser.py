@@ -3701,6 +3701,55 @@ class BrowserTest(unittest.TestCase):
                 expect(frequency).to_have_attribute("placeholder", "144.800, the band plan's")
                 expect(page.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
 
+    def test_the_suggestion_starts_aprs_on_its_channel_and_opens_ads_b_s_card(self):
+        # Where the band plan names a decoder within the span, a button follows the chips: APRS's starts it at
+        # once on its channel, for every interface, and comes back after Stop; Decode's Suggestions switch
+        # turns it off on its own interface alone. ADS-B's opens a card that decodes while listening.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for device, name, button in (("aprs", "APRS", "Decode APRS 144.800"), ("adsb", "ADS-B", "Decode ADS-B")):
+            server = LocalServer(source=RtlSdrSource(device, program=FAKE_RTL_TCP))
+            server.start()
+            self.addCleanup(server.stop)
+            for browser in BROWSERS:
+                with self.subTest(browser=browser, device=device), \
+                        self.interfaces(browser, server.url, 2) as [first, second]:
+                    for page in (first, second):
+                        page.keyboard.press("Escape")       # the Receivers menu
+                    if device == "adsb":                    # the receiver starts at 2 m: to 1090 MHz
+                        first.locator("#freq").dblclick()
+                        first.locator("#freq input").fill("1090")
+                        first.locator("#freq input").press("Enter")
+                    for page in (first, second):
+                        expect(page.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
+                    first.locator("#plugin-chips .plugin-suggest").click()
+                    if device == "adsb":
+                        card = first.locator("#plugin-card")
+                        expect(card).to_contain_text("Decode while listening")
+                        expect(card.get_by_role("button", name="Reserve the receiver")).to_be_enabled()
+                        card.get_by_role("button", name="Decode while listening").click()
+                        expect(card).to_be_hidden()
+                    for page in (first, second):
+                        expect(page.locator("#plugin-chips .plugin-chip")).to_have_text(name)
+                        expect(page.locator("#plugin-chips .plugin-suggest")).to_have_count(0)
+                    expect(first.locator("#pane")).to_be_visible()
+                    if device == "aprs":
+                        expect(first.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
+                        first.get_by_role("button", name="APRS's settings").click()
+                        # Given by the press, its frequency stays as typed would.
+                        expect(first.get_by_label("Frequency (MHz)", exact=True)).to_have_value("144.800")
+                        expect(first.get_by_label("Width", exact=True)).to_have_value("12.5")
+                    else:
+                        expect(first.locator("#pane-head")).not_to_contain_text("reserved")
+                    first.get_by_role("button", name=f"Stop {name}").click()
+                    for page in (first, second):
+                        expect(page.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
+                    first.keyboard.press("5")
+                    first.get_by_label("Suggestions", exact=True).set_checked(False)
+                    expect(first.locator("#plugin-chips .plugin-suggest")).to_have_count(0)
+                    expect(second.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
+                    first.get_by_label("Suggestions", exact=True).set_checked(True)
+                    expect(first.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
+
     def test_on_a_phone_the_map_and_its_aircraft_show_one_at_a_time(self):
         # On a phone, ADS-B's map fills the results and its table is one press away (Map | Aircraft); a
         # call sign's press there brings the map back with that aircraft's details at its foot, which ×

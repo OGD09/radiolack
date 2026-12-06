@@ -842,4 +842,6 @@ PLUGIN = Plugin(
     rates=(AUDIO_RATE_HZ, CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=AprsDecoder, settings=(LISTEN, FREQUENCY, WIDTH), views=("map", "table", "journal"),
     channel=_channel, entity_s=STATION_S, input_setting="listen", modes=("NFM",),
-    entity_names=("station", "stations"), track_s=STATION_S, journal="TNC2")
+    entity_names=("station", "stations"), track_s=STATION_S, journal="TNC2",
+    # The suggestion starts its channel, wider on a satellite's entry for its Doppler (plugins.md, APRS).
+    suggested={"": {"listen": "channel", "width": "12.5"}, "satellite": {"listen": "channel", "width": "20"}})
