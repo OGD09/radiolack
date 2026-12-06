@@ -706,8 +706,7 @@ class Radio:
             try:
                 self._configure({"centre_hz": centre_hz, "sample_rate_hz": rate_hz}, restoring=False)
             except ValueError as error:
-                log.warning("the receiver did not come back to %.0f Hz at %.0f Hz after its reservation: %s",
-                            centre_hz, rate_hz, error)
+                log.warning("the receiver did not come back after its reservation: %s", error)
         if demod.frequency_hz != self._demod.frequency_hz:
             self._demod = dataclasses.replace(self._demod, frequency_hz=demod.frequency_hz)
             self._demod_changed()
@@ -1402,7 +1401,7 @@ class Radio:
         try:
             self.source.configure({"tuner_grid": False, "centre_hz": point.centre_hz})
         except ValueError as error:
-            log.warning("the driver's check did not move the receiver to %.0f Hz: %s", point.centre_hz, error)
+            log.warning("the driver's check did not move the receiver: %s", error)
             self._end_driver_check(STOPPED)
             return
         check.expected = (point.centre_hz, self.source.describe()["centre_in_use_hz"])
@@ -1442,8 +1441,7 @@ class Radio:
             try:
                 self.source.configure(changes)
             except ValueError as error:
-                log.warning("the receiver did not come back to %.0f Hz after the driver's check: %s",
-                            centre_hz, error)
+                log.warning("the receiver did not come back after the driver's check: %s", error)
                 if "tuner_grid" in back:
                     try:
                         self.source.configure({"tuner_grid": grid})
@@ -1516,8 +1514,7 @@ class Radio:
                 try:
                     self.source.configure({"centre_hz": station.centre_hz})
                 except ValueError as error:
-                    log.warning("the calibration skipped %d Hz: the receiver did not tune to %.0f Hz: %s",
-                                station.frequency_hz, station.centre_hz, error)
+                    log.warning("the calibration skipped a station: the receiver did not tune to it: %s", error)
                     run.results.append(calibration.Result(station.frequency_hz, None, None, None,
                                                           calibration.REFUSED))
                     self._calibration_changed()
@@ -1569,8 +1566,7 @@ class Radio:
                 try:
                     self.source.configure({"centre_hz": centre_hz})
                 except ValueError as error:
-                    log.warning("the receiver did not come back to %.0f Hz after the calibration: %s", centre_hz,
-                                error)
+                    log.warning("the receiver did not come back after the calibration: %s", error)
             vfo = dataclasses.replace(self._demod, frequency_hz=start.frequency_hz, mode=start.mode,
                                       bandwidth_hz=start.bandwidth_hz)
             if vfo != self._demod:
@@ -1759,7 +1755,7 @@ class Radio:
             self._progress_timer = None
         if reason is not None:
             self._recording_stopped = {"kind": kind, "reason": reason, "detail": detail}
-            log.warning("the recording %s stopped: %s%s", recording.file or f"of {kind} just started",
+            log.warning("%s stopped: %s%s", recording.description,
                         _RECORDING_STOPS.get(reason, reason), f" ({detail})" if detail else "")
         self._recording_changed()
         if self._idle():
@@ -1796,7 +1792,7 @@ class Radio:
         if running:                             # by itself
             self._stop_recording(recording.kind, reason or "disk", detail)
         elif reason is not None:                # while closing its files, once stopped
-            log.warning("the recording %s may be incomplete: %s%s", recording.file or "just started",
+            log.warning("%s may be incomplete: %s%s", recording.description,
                         _RECORDING_STOPS.get(reason, reason), f" ({detail})" if detail else "")
 
     def _recording_progress(self) -> None:
@@ -1965,8 +1961,8 @@ class Radio:
         try:
             self.source.configure({"centre_hz": centre_hz})
         except ValueError as error:
-            log.warning("the %s stopped: the receiver did not tune to %.0f Hz: %s",
-                        SCAN_NAMES[self._running_scan() or "sweep"], centre_hz, error)
+            log.warning("the %s stopped: the receiver did not tune: %s",
+                        SCAN_NAMES[self._running_scan() or "sweep"], error)
             self._stop_scan("range")
 
     def _step_sweep(self, sweep: Sweep, centre_hz: float, squelch_open: bool, label: tuple[float, float]) -> None:
@@ -2097,7 +2093,7 @@ class Radio:
             try:
                 self.source.configure({"centre_hz": centre_hz})
             except ValueError as error:
-                log.warning("the receiver did not come back to %.0f Hz after the scan: %s", centre_hz, error)
+                log.warning("the receiver did not come back after the scan: %s", error)
         if vfo_hz != self._demod.frequency_hz:
             self._demod = dataclasses.replace(self._demod, frequency_hz=vfo_hz)
             self._demod_changed()

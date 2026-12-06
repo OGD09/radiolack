@@ -1097,7 +1097,7 @@ class Engine:
             await asyncio.wait(set(self.closing))
         for recording in list(self.unfinished):
             if not await asyncio.to_thread(recording.join, RECORDING_CLOSE_S):
-                log.warning("the recording %s did not reach the disk in time", recording.file or "just started")
+                log.warning("%s did not reach the disk in time", recording.description)
         if self._store is None:
             return
         self._save_now.set()

@@ -22,7 +22,7 @@ jobs:
   tests:
     name: Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     strategy:
       # Finish both versions so a failure shows whether it is version-specific.
       fail-fast: false
@@ -45,8 +45,8 @@ jobs:
 
       # No PYTHONPATH: the tests import the installed package, which also
       # checks that the interface files ship with it.
-      # The suite runs in about five minutes: the limit leaves it room, under
-      # the job's.
+      # The suite ran in 7.6 minutes on Python 3.15 (2026-12-06, 1,788 tests)
+      # and went past the former 8: the limit leaves it room, under the job's.
       - name: Run the tests
-        timeout-minutes: 8
+        timeout-minutes: 12
         run: python -m unittest discover -s tests -t . -v
