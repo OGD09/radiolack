@@ -221,8 +221,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * settings choose, or null from an engine older than the field, the keys
  * of its settings that the band plan gives, none from such an engine, the
  * journal it saves, if any, why the latest stopped by itself, if one did
- * since the plugin's journal last started, and its local outputs' states,
- * none from an engine older than them.
+ * since the plugin's journal last started, its local outputs' states,
+ * none from an engine older than them, and the requests to transmit
+ * refused since it started, 0 from such an engine.
  * @typedef {object} PluginState
  * @property {string} id
  * @property {'off' | 'running' | 'waiting' | 'stopped'} state
@@ -235,6 +236,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {SavedJournal | null} journal
  * @property {JournalStop | null} journalStopped
  * @property {OutputState[]} outputs
+ * @property {number} refused
  */
 
 /**
@@ -1378,7 +1380,8 @@ export function decodePluginsState(message) {
       fromPlan: Array.isArray(p.from_plan) ? p.from_plan.filter((/** @type {unknown} */ key) => typeof key === 'string')
         : [],
       journal: decodeSavedJournal(p.journal), journalStopped: decodeJournalStop(p.journal_stopped),
-      outputs: decodeOutputs(p.outputs) });
+      outputs: decodeOutputs(p.outputs),
+      refused: Number.isInteger(p.refused) && p.refused >= 0 ? p.refused : 0 });
   }
   return { plugins, holder: m.holder };
 }

@@ -44,7 +44,9 @@ until this computer turns them on, an interface of its own or a start
 option, never a remote client, each on its port, saved with the plugin's
 settings. An output that is on listens while its plugin runs or waits
 (plugins/outputs.py); the plugins state gives each one's port, whether it
-listens and its clients, or why it does not listen.
+listens and its clients, or why it does not listen, and each plugin's
+requests to transmit since it started, such as the frames that a KISS
+output's programs sent, all refused (``refused``, from transmit.py).
 """
 
 from __future__ import annotations
@@ -58,6 +60,7 @@ from typing import Any
 
 import numpy as np
 
+from .. import transmit
 from .core import OUTPUTS_KEY, Plugin, PluginRun, Value
 from .outputs import OutputListener
 
@@ -87,8 +90,9 @@ class PluginHost:
                  on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
                  release: Callable[[], None],
                  planned: Callable[[str], float | None] = lambda plugin_id: None,
-                 open_journal: Callable[[str], Any] | None = None) -> None:
+                 open_journal: Callable[[str], Any] | None = None, radio: int = 1) -> None:
         self._catalogue = dict(catalogue)
+        self._radio = radio
         self._planned = planned
         saved_plugins = saved if isinstance(saved, dict) else {}
         self._settings = {plugin_id: plugin.restored(saved_plugins.get(plugin_id))
@@ -110,6 +114,10 @@ class PluginHost:
         # of last, its latest message's sequence and its results' version.
         self._followers: dict[Any, dict[str, tuple[PluginRun | None, int, int]]] = {}
         self._lost_sent: dict[str, float] = {}      # each run's losses as the latest state told them
+        # The requests to transmit refused before each run started, and
+        # each run's as the latest state told them (transmit.py).
+        self._refused_before: dict[str, int] = {}
+        self._refused_sent: dict[str, int] = {}
         self._loop: asyncio.AbstractEventLoop | None = None
         self._timer: asyncio.TimerHandle | None = None
         self._closed = False
@@ -212,10 +220,18 @@ class PluginHost:
                             "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id),
                             "from_plan": sorted(self._from_plan[plugin_id]), "journal": self._journal_state(plugin_id),
                             "journal_stopped": self._journal_stopped.get(plugin_id),
-                            "outputs": self._outputs_state(plugin_id)})
+                            "outputs": self._outputs_state(plugin_id), "refused": self._refused(plugin_id)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
+                self._refused_sent[plugin_id] = self._refused(plugin_id)
         return {"type": "plugins", "plugins": plugins, "holder": None if self.holder is None else self.holder.id}
+
+    def _refused(self, plugin_id: str) -> int:
+        """The requests to transmit that a plugin's run made, all refused
+        (transmit.py), since it started; 0 while it does not run."""
+        if plugin_id not in self._runs:
+            return 0
+        return transmit.refused(plugin_id, self._radio) - self._refused_before.get(plugin_id, 0)
 
     def _outputs_state(self, plugin_id: str) -> list[dict[str, Any]]:
         """Each of a plugin's outputs: on or off, its port, whether it
@@ -451,6 +467,8 @@ class PluginHost:
 
         self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed)
         self._lost_sent[plugin.id] = 0.0
+        self._refused_before[plugin.id] = transmit.refused(plugin.id, self._radio)
+        self._refused_sent[plugin.id] = 0
         self._listen(plugin.id)
         if self._timer is None:
             self._timer = loop.call_later(RESULTS_INTERVAL_S, self._tick)
@@ -520,7 +538,7 @@ class PluginHost:
             if listener is None and active and chosen["on"]:
                 assert self._loop is not None       # set when the run started
                 listener = OutputListener(self._catalogue[plugin_id].name, output, chosen["port"], self._loop,
-                                          self._on_state)
+                                          self._on_state, radio=self._radio)
                 self._listeners[key] = (chosen["port"], listener)
             if listener is not None and listener.listening:
                 sinks[output.name] = listener
@@ -541,8 +559,8 @@ class PluginHost:
 
     def _tick(self) -> None:
         """Once a second while plugins run: entities without news leave,
-        the followers receive what changed, and the interfaces the losses
-        and the journals' sizes."""
+        the followers receive what changed, and the interfaces the losses,
+        the requests to transmit refused and the journals' sizes."""
         self._timer = None
         if self._closed or not self._runs:
             return
@@ -556,7 +574,8 @@ class PluginHost:
         for plugin_id, run in self._runs.items():
             run.results.expire(now_s)
             self._send_results(plugin_id)
-            changed = changed or run.lost_s != self._lost_sent.get(plugin_id)
+            changed = (changed or run.lost_s != self._lost_sent.get(plugin_id)
+                       or self._refused(plugin_id) != self._refused_sent.get(plugin_id))
         if changed:
             self._on_state()
 

@@ -23,7 +23,18 @@ them out. A frame that fails any check is dropped silently.
 
 ``Packet`` is a frame so accepted: its addresses, source, destination and
 digipeaters, and its information field; ``tnc2`` writes it as TNC2 does,
-the line that APRS's programs read and that a saved journal holds.
+the line that APRS's programs read and that a saved journal holds, and
+``frame`` keeps the frame's bytes as they came, its FCS left out.
+
+KISS, the framing between a TNC and the programs of a computer (Mike
+Chepponis's and Phil Karn's "The KISS TNC", 1987), carries such frames to
+APRS's programs: each frame between two FEND bytes, 0xC0, after a type
+byte whose high nibble is the TNC's port and low nibble the command, 0 for
+data; within, FEND written FESC TFEND (0xDB 0xDC) and FESC written FESC
+TFESC (0xDB 0xDD); the frame's bytes as received, without the FCS, which
+the TNC checks and leaves out. ``kiss_frame`` writes a frame on port 0;
+``KissDecoder`` reads the frames that a program sends, from its bytes as
+they come.
 """
 
 from __future__ import annotations
@@ -96,6 +107,7 @@ class Packet:
     path: tuple[Address, ...]
     information: bytes
     end: int = 0
+    frame: bytes = b""              # the frame's bytes as received, its FCS left out
 
     def tnc2(self, raw: bool = False) -> str:
         """The packet as TNC2 writes it: ``SOURCE>DESTINATION,PATH:INFO``,
@@ -154,7 +166,7 @@ def parse(frame: bytes, end: int = 0) -> Packet | None:
     information = frame[offset + 2:]
     if len(information) > MAX_INFORMATION:
         return None
-    return Packet(addresses[0], addresses[1], tuple(addresses[2:]), bytes(information), end)
+    return Packet(addresses[0], addresses[1], tuple(addresses[2:]), bytes(information), end, bytes(frame))
 
 
 class HdlcDecoder:
@@ -208,3 +220,73 @@ class HdlcDecoder:
             return None
         return parse(frame[:-2], sample)
 
+
+FEND = 0xC0                     # KISS's frame end (module docstring)
+FESC = 0xDB                     # its escape
+TFEND = 0xDC                    # FEND escaped
+TFESC = 0xDD                    # FESC escaped
+KISS_DATA = 0x00                # the type byte of a data frame on port 0
+KISS_LIMIT = 1024               # the longest frame a program may send, escaped (outputs-and-transmit.md)
+_FEND = bytes([FEND])
+_FESC = bytes([FESC])
+
+
+def kiss_frame(frame: bytes) -> bytes:
+    """``frame``, an AX.25 frame without its FCS, as a KISS data frame on
+    port 0, FEND and FESC escaped within."""
+    escaped = frame.replace(_FESC, bytes([FESC, TFESC])).replace(_FEND, bytes([FESC, TFEND]))
+    return _FEND + bytes([KISS_DATA]) + escaped + _FEND
+
+
+def _unescape(escaped: bytes) -> bytes | None:
+    """A KISS frame's bytes, FESC TFEND and FESC TFESC read back, or None
+    where an FESC is followed by any other byte or ends the frame."""
+    pieces = escaped.split(_FESC)
+    out = bytearray(pieces[0])
+    for piece in pieces[1:]:
+        if not piece or piece[0] not in (TFEND, TFESC):
+            return None
+        out.append(FEND if piece[0] == TFEND else FESC)
+        out += piece[1:]
+    return bytes(out)
+
+
+class KissDecoder:
+    """The KISS frames that a program sends, from its bytes as they come,
+    one decoder per connection as a frame may straddle two reads. ``push``
+    returns each frame completed, its type byte first and its bytes read
+    back, which may be a command rather than data. The bytes before the
+    first FEND, the empty frames between two FENDs and those whose escapes
+    are broken are dropped; a frame longer than ``limit`` escaped is
+    dropped too, and ``too_long`` then set, for the caller to drop the
+    program that sent it."""
+
+    def __init__(self, limit: int = KISS_LIMIT) -> None:
+        self._limit = limit
+        self._frame = bytearray()
+        self._open = False          # an FEND came: the bytes that follow are a frame's
+        self._too_long = False      # the frame being read went beyond the limit
+        self.too_long = False       # a frame went beyond the limit, since the decoder began
+
+    def push(self, data: bytes) -> list[bytes]:
+        frames: list[bytes] = []
+        for index, part in enumerate(data.split(_FEND)):
+            if index > 0:
+                self._close(frames)
+                self._open = True
+            if not self._open or self._too_long:
+                continue
+            if len(self._frame) + len(part) > self._limit:
+                self._too_long = self.too_long = True
+                self._frame.clear()
+            else:
+                self._frame += part
+        return frames
+
+    def _close(self, frames: list[bytes]) -> None:
+        if self._open and self._frame and not self._too_long:
+            frame = _unescape(bytes(self._frame))
+            if frame:
+                frames.append(frame)
+        self._frame.clear()
+        self._too_long = False

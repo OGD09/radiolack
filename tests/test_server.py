@@ -42,6 +42,7 @@ STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
                 {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
+APRS_OUTPUTS = [{"name": "kiss", "on": False, "port": 8001, "listening": None, "clients": 0, "why": None}]
 RECORDING_NAME = "2026-11-06_21-20-00Z_145.500000MHz_NFM.wav"
 IQ_RECORDING_NAME = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-data"
 # The scanner state of an engine without a scan or a ticked bookmark, with the default settings.
@@ -316,11 +317,11 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "plugins", "plugins": [
                 {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
                  "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [],
-                 "journal": None, "journal_stopped": None, "outputs": ADSB_OUTPUTS},
+                 "journal": None, "journal_stopped": None, "outputs": ADSB_OUTPUTS, "refused": 0},
                 {"id": "aprs", "state": "off", "why": None,
                  "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
                  "frequency_hz": 144_800_000.0, "input": "channel", "from_plan": ["frequency_hz"],
-                 "journal": None, "journal_stopped": None, "outputs": []}], "holder": None})
+                 "journal": None, "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0}], "holder": None})
             # Without a settings folder, nothing is saved.
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "storage", "directory": None, "saving": False, "problem": ""})

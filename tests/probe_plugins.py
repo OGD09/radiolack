@@ -30,7 +30,8 @@ receiver.
 - ``OUTPUTTING`` ("probe_outputs") takes the receiver and gives one frame
   a block, its number, and no other result; its local outputs write them,
   "text" as "block N" lines, on port 30101 unless chosen, and "upper" as
-  "BLOCK N" lines, on 30102, whose clients' bytes go to ``INBOUND``.
+  "BLOCK N" lines, on 30102, whose clients' bytes go to ``INBOUND``, the
+  radio of each of their connections to ``CONNECTED``.
   ``BAD_OUTPUT`` ("probe_bad_output") writes a text rather than bytes.
   ``NAMES`` leaves both out too. Tests choose port 0 for every output,
   never the declared ports.
@@ -47,10 +48,15 @@ from radiolack.plugins.core import Block, ChannelInput, LocalOutput, Output, Plu
 
 RELEASE = threading.Event()
 INBOUND: list[bytes] = []       # what "probe_outputs"'s "upper" clients sent
+CONNECTED: list[int] = []       # the radio of each of their connections
 
 
 class _Collect:
-    """A client's connection that keeps what it sends in ``INBOUND``."""
+    """A client's connection that keeps what it sends in ``INBOUND``, and
+    its radio in ``CONNECTED``."""
+
+    def __init__(self, radio: int) -> None:
+        CONNECTED.append(radio)
 
     def receive(self, data: bytes) -> bool:
         INBOUND.append(data)

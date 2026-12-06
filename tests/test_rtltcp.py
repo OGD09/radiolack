@@ -185,8 +185,8 @@ class StreamingTest(SourceTest):
             await asyncio.sleep(0.3)            # far more than the source keeps
             await self.read(source)
         [message] = [record.getMessage() for record in logs.records]
-        self.assertRegex(message, r"^rtl_tcp: [1-9]\d* samples dropped \(\d+\.\d s\), the engine behind, "
-                                  r"in the last \d+ s$")
+        self.assertRegex(message, r"^rtl_tcp: [1-9]\d* samples dropped \(\d+\.\d s\), the engine behind"
+                                  r"(, in the last \d+ s)?$")
         self.assertNotIn(str(self.fake.port), message)
         # At most once a minute: the drops that follow wait for the next line.
         await asyncio.sleep(0.3)

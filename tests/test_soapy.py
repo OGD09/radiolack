@@ -345,12 +345,29 @@ class LossesTest(unittest.TestCase):
             losses.add(dropped=512_000, rate_hz=1_024_000)
             losses.check(flush=True)
         self.assertEqual([record.getMessage() for record in logs.records], [
-            "SoapySDR test: 2 overflows reported by the device, 1000 samples dropped, the engine behind, in the "
-            "last 0 s",
+            "SoapySDR test: 2 overflows reported by the device, 1000 samples dropped, the engine behind",
             "SoapySDR test: 1 overflows reported by the device, 3 blocks took the engine longer than their "
             "period, in the last 61 s",
-            "SoapySDR test: 5 samples dropped, the engine behind, in the last 0 s",
-            "SoapySDR test: 1712000 samples dropped (1.0 s), the engine behind, in the last 0 s"])
+            "SoapySDR test: 5 samples dropped, the engine behind",
+            "SoapySDR test: 1712000 samples dropped (1.0 s), the engine behind"])
+
+    def test_a_span_under_a_second_is_left_out(self):
+        clock = FakeClock()
+        losses = Losses("SoapySDR test", 60.0, clock, soapy_source.log)
+        with self.assertLogs("radiolack.soapy", logging.WARNING) as logs:
+            clock.now += 0.99
+            losses.add(dropped=10)
+            losses.check()
+            clock.now += 61
+            losses.add(dropped=20)
+            losses.check()
+            clock.now += 1
+            losses.add(dropped=30)
+            losses.check(flush=True)
+        self.assertEqual([record.getMessage() for record in logs.records], [
+            "SoapySDR test: 10 samples dropped, the engine behind",
+            "SoapySDR test: 20 samples dropped, the engine behind, in the last 61 s",
+            "SoapySDR test: 30 samples dropped, the engine behind, in the last 1 s"])
 
     def test_late_blocks_alone_are_not_logged_and_are_forgotten_after_a_minute(self):
         clock = FakeClock()

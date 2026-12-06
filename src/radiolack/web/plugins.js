@@ -6,9 +6,10 @@
  * a frequency in MHz, the chip under the frequency and its card, the
  * entities that a map draws, the Save button of a plugin's journal
  * (docs/design/plugins.md, Saved journals), with its size and why it
- * stopped, and what the settings say of its local outputs and the port
- * typed for one (docs/design/plugins.md, Local outputs). No DOM: pane.js
- * draws them.
+ * stopped, and what the settings say of its local outputs, the port
+ * typed for one and the frames to transmit that their programs sent, all
+ * refused (docs/design/plugins.md, Local outputs). No DOM: pane.js draws
+ * them.
  */
 
 import { formatFrequency, parseFrequency } from './frequency.js';
@@ -481,6 +482,18 @@ export function outputText(entry, output) {
   }
   if (output.why) return output.why.charAt(0).toUpperCase() + output.why.slice(1);
   return `Listens while ${entry.name} runs`;
+}
+
+/**
+ * What the settings say of the requests to transmit that a plugin's local
+ * outputs' programs made since it started, all refused
+ * (docs/design/outputs-and-transmit.md, The seam), or '' while none came.
+ * @param {PluginState | undefined} state
+ * @returns {string}
+ */
+export function refusedText(state) {
+  if (!state || state.refused <= 0) return '';
+  return `Frames to transmit refused: ${state.refused} · Radiolack does not transmit`;
 }
 
 /**

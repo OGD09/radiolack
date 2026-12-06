@@ -157,7 +157,16 @@ the history under the tag `v0.1.0`.
   them on the error output; the report's facts, without the receiver's
   address or frequency, the home folder written `~`; GitHub's page for a
   new issue with it, the oldest messages left out to keep its address
-  short; Radiolack sends nothing itself), `updates` (update check: apt run
+  short; Radiolack sends nothing itself), `transmit` (transmission's
+  gate and seam, outputs-and-transmit.md, Safeguards and The seam:
+  `ENABLED`, the literal False, and `request`, the one function through
+  which anything asks to transmit, a KISS program's frames included,
+  which refuses first, counts the refusals by radio and plugin for the
+  plugins state's `refused`, logs them at most once a minute by
+  `Losses`, never a frame's content, and refuses again past the gate
+  until the design's pull requests 3 and 4; nothing else:
+  `tests/test_transmit.py` reads its syntax tree and the package's, never
+  changes the gate), `updates` (update check: apt run
   as the user, with Radiolack's APT source alone and none of the system's
   apt configuration, in a temporary folder; only for the Debian package's
   Radiolack), `store` (settings, bookmarks, observations, kept scans and
@@ -240,7 +249,8 @@ the history under the tag `v0.1.0`.
   rtl_tcp the user runs, whose address the interface can change,
   `RtlSdrSource` runs rtl_tcp itself while it connects; a lost server is a
   waiting state; the samples dropped for an engine behind logged at most
-  once a minute, by `Losses`, which `soapy` shares; direct sampling below the tuner's range for shortwave;
+  once a minute, by `Losses`, which `soapy`, the plugins' queues and
+  `transmit`'s refusals share, a span under a second left out; direct sampling below the tuner's range for shortwave;
   the antenna power, off at each connection unless turned on, never saved,
   turned off before the source closes; the converter in front of the
   receiver, converting only the frequency it sends and swapping I and Q
@@ -338,7 +348,7 @@ the history under the tag `v0.1.0`.
   that a press on its suggestion sets by the band plan's type of the
   entry (`suggested`), its local outputs (`LocalOutput`: a format's
   name, label, default port, writer of a block's frames and maker of
-  each client's connection, `connect`), and where it tunes a
+  each client's connection, `connect`, given the radio's id), and where it tunes a
   receiver it reserves, its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
@@ -370,7 +380,8 @@ the history under the tag `v0.1.0`.
   naming the plugin and never the file, the local outputs, on or off and
   their ports, saved with the radio under `outputs`, changed from this
   computer's interfaces alone, each listening while its plugin runs or
-  waits, and the
+  waits, the requests to transmit refused since each plugin started
+  (`refused`, from `transmit`), and the
   results sent at most once a second to the
   clients that follow them, through a radio's process too; `mode_s`,
   ADS-B's decoding core from the
@@ -401,8 +412,11 @@ the history under the tag `v0.1.0`.
   spike (plugins.md, APRS, the second plugin), HDLC's frames from tones
   decided one bit period after another, NRZI, flags, stuffed bits and
   aborts, the FCS from a byte table, and AX.25's UI frames of APRS's
-  layout alone, each a `Packet` with its addresses, its information and
-  its TNC2 line; `afsk`, 1200 bauds' AFSK from audio at 12 kHz, each
+  layout alone, each a `Packet` with its addresses, its information, its
+  TNC2 line and its frame's bytes as received, and KISS's framing: a
+  frame written on port 0 (`kiss_frame`), and the frames that a program
+  sends read back (`KissDecoder`), a frame beyond 1 KiB escaped dropped
+  and said; `afsk`, 1200 bauds' AFSK from audio at 12 kHz, each
   tone's amplitude over 1.2 bits divided by its own highest over eight,
   whatever the twist, and a phase-locked bit clock, its loop in Python,
   and `FmAudio`, a channel's FM as that audio, band-passed, without
@@ -417,7 +431,11 @@ the history under the tag `v0.1.0`.
   one message per packet, its TNC2 line and what it says, a packet that
   does not parse kept as text; its entities are stations, its tracks an
   hour long, its saved journal raw TNC2 lines, the packets' bytes as they
-  came).
+  came, and its local output, a KISS TNC over TCP on port 8001, every
+  frame heard as received, each client's frames, data and the TNC's
+  parameters, handed to `transmit.request`, which refuses them, a client
+  that keeps to KISS kept connected, one that sends a frame beyond 1 KiB
+  or 64 KiB without an FEND closed (`KissClient`)).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for, and the plugins' states and results, following every
@@ -467,7 +485,8 @@ the history under the tag `v0.1.0`.
   plugin's state, the input its settings choose, the choices of its Start, its results' columns, cells,
   order and journal, a line's own text and frame, a frequency setting
   shown and typed in MHz, empty while the band plan gives it, a local
-  output's status and the port typed for it, the chips,
+  output's status and the port typed for it, the frames to transmit
+  refused, the chips,
   an entity's name and details, the entities that a map draws, and the
   Save button of a plugin's journal, its size and why it stopped) and
   `pane.js` (the plugins' pane,

@@ -20,9 +20,10 @@ that the system refuses, leaves the output off with the reason
 (``why``), and the plugin goes on decoding.
 
 Each client that connects gets a connection of its own from the output's
-``connect`` (``core.OutputConnection``), which takes every read of what
-the client sends, a frame possibly cut across reads, and is closed once
-when the client goes, however it goes: by itself, closed for not keeping
+``connect``, given the radio's id (``core.OutputConnection``), which
+takes every read of what the client sends, a frame possibly cut across
+reads, and is closed once when the client goes, however it goes: by
+itself, closed for not keeping
 up, for a read that its connection refuses (``receive`` returning False)
 or fails on, or with the listener; the clients closed for a refused
 read are logged at most once a minute too. The core keeps none of what
@@ -59,16 +60,17 @@ DROPS_REPORT_S = 60.0           # the clients closed for that are logged at most
 
 class OutputListener:
     """One output of the plugin named ``plugin_name``, as the log names
-    it, listening on ``HOST`` and ``port``, 0 for any free port, on
-    ``loop`` (module docstring). ``on_change`` is called
+    it, of the radio ``radio``, listening on ``HOST`` and ``port``, 0 for
+    any free port, on ``loop`` (module docstring). ``on_change`` is called
     on the loop when its clients come or go. ``port`` is the one it
     listens on once listening; ``why`` says why it does not listen, or is
     None."""
 
     def __init__(self, plugin_name: str, output: LocalOutput, port: int, loop: asyncio.AbstractEventLoop,
-                 on_change: Callable[[], None], *, clock: Callable[[], float] = time.monotonic) -> None:
+                 on_change: Callable[[], None], *, radio: int, clock: Callable[[], float] = time.monotonic) -> None:
         self.name = f"{plugin_name}'s {output.label} output"
         self._output = output
+        self._radio = radio
         self._loop = loop
         self._on_change = on_change
         self._clock = clock
@@ -155,7 +157,7 @@ class OutputListener:
             client.abort()
             return
         try:
-            client.connection = self._output.connect()
+            client.connection = self._output.connect(self._radio)
         except Exception:
             log.exception("%s closed a client: its connection could not be made", self.name)
             client.abort()

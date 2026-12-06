@@ -25,13 +25,13 @@ from radiolack import radioproc
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
 from radiolack.keptscans import KeptScans
-from radiolack.plugins import PLUGINS
+from radiolack.plugins import PLUGINS, ax25
 from radiolack.radioproc import FRAME, STUCK_EXIT, Channel
 from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests import fake_rtl_tcp, probe_plugins
+from tests import afsk_modulator, fake_rtl_tcp, probe_plugins
 from tests.test_adsb import beast_frames
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
 
@@ -321,6 +321,51 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
         self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["aprs"],
                          {"listen": "channel", "width": "12.5"})
+
+    async def test_aprs_serves_kiss_and_refuses_what_its_clients_send_from_its_process(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "aprs"})
+        radio.configure({"centre_hz": 145_000_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+        radio.configure_plugin({"id": "aprs", "run": True, "outputs": {"kiss": {"on": True, "port": 0}}},
+                               subscription)
+
+        def aprs_state(where: Callable[[dict], bool]) -> Callable[[object], bool]:
+            return state("plugins", lambda message: any(
+                entry["id"] == "aprs" and where(entry) for entry in message["plugins"]))
+        plugins = await message_where(subscription, aprs_state(
+            lambda entry: any(output["name"] == "kiss" and output["listening"] for output in entry["outputs"])))
+        entry = next(entry for entry in plugins["plugins"] if entry["id"] == "aprs")   # type: ignore[index]
+        self.assertEqual(entry["refused"], 0)
+        port = next(output["listening"] for output in entry["outputs"] if output["name"] == "kiss")
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        try:
+            decoder, sources = ax25.KissDecoder(), set()
+            wanted = {source for source, _, _, _ in afsk_modulator.stations()}
+            deadline = time.monotonic() + 60
+            while not wanted <= sources:
+                self.assertLess(time.monotonic(), deadline, "not every station in time")
+                for frame in decoder.push(await asyncio.wait_for(reader.read(65536), WAIT_S)):
+                    self.assertEqual(frame[0], ax25.KISS_DATA)
+                    packet = ax25.parse(frame[1:])
+                    self.assertIsNotNone(packet)
+                    sources.add(str(packet.source))      # type: ignore[union-attr]
+            # A beacon and TXDELAY, refused, counted in its state; the client still served.
+            beacon = afsk_modulator.frame("APRS", "QX0AA", b"!0000.00S/00000.00W-")[:-2]
+            with self.assertLogs("radiolack", logging.WARNING) as logged:
+                writer.write(ax25.kiss_frame(beacon) + b"\xc0\x01\x32\xc0")
+                await writer.drain()
+                await message_where(subscription, aprs_state(lambda entry: entry["refused"] == 2), timeout=10)
+            # The first logged at once, the next within the minute's line.
+            self.assertTrue(any("KISS programs sent 1 frames to transmit; Radiolack does not transmit" in line
+                                for line in logged.output), logged.output)
+            served: list[bytes] = []
+            while not served:
+                self.assertLess(time.monotonic(), deadline + 30, "no frame served after the refusal")
+                served = decoder.push(await asyncio.wait_for(reader.read(65536), WAIT_S))
+        finally:
+            writer.close()
 
     async def test_aprs_saves_its_tnc2_journal_from_its_process(self):
         self.engine.close()

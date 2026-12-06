@@ -26,7 +26,8 @@
 
 import {
   cellText, chips, columnName, columns, entityDetails, entityName, holdsText, inputText, isActive, isFrequency,
-  journalLine, journalStopText, keepResults, mapAircraft, outputPort, outputText, resultsCount, saveButton, seenText,
+  journalLine, journalStopText, keepResults, mapAircraft, outputPort, outputText, refusedText, resultsCount, saveButton,
+  seenText,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, OUTPUT_HOST,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
@@ -1222,7 +1223,7 @@ export class PluginsPane {
     this.#paneScrim.hidden = !(open && ONE_VIEW.matches);      // a sheet: the results behind it take no press
     const remote = this.#host.stream.remote;
     const key = open && entry && state
-      ? JSON.stringify([entry.id, state.settings, state.fromPlan, state.outputs, remote]) : '';
+      ? JSON.stringify([entry.id, state.settings, state.fromPlan, state.outputs, state.refused, remote]) : '';
     if (this.#panel.hidden === !open && key === this.#keys.settings) return;
     // A text field being typed in keeps its text while another interface changes a setting: it comes on
     // blur. A box or a list follows at once, and keeps the focus.
@@ -1343,6 +1344,8 @@ export class PluginsPane {
       box.setAttribute('aria-describedby', status.id);
       nodes.push(row, status);
     }
+    const refused = refusedText(state);
+    if (refused) nodes.push(el('p', 'note output-status', refused));
     nodes.push(el('p', 'note', remote ? "Set on this computer: a remote device shows them only."
       : `Served on ${OUTPUT_HOST} alone, while ${entry.name} runs, to this computer's programs, such as a `
         + 'feeder; saved with this receiver.'));

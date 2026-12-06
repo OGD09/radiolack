@@ -48,6 +48,7 @@ STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
                 {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
+APRS_OUTPUTS = [{"name": "kiss", "on": False, "port": 8001, "listening": None, "clients": 0, "why": None}]
 CALIBRATION_IDLE = {"type": "calibration", "running": False, "stations": [], "results": [], "proposal": None,
                     "reason": None, "ended": None}
 
@@ -225,11 +226,11 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(subscription.get_nowait(), {"type": "plugins", "plugins": [
             {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
              "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": ADSB_OUTPUTS},
+             "journal_stopped": None, "outputs": ADSB_OUTPUTS, "refused": 0},
             {"id": "aprs", "state": "off", "why": None,
              "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
              "frequency_hz": 144_800_000.0, "input": "channel", "from_plan": ["frequency_hz"], "journal": None,
-             "journal_stopped": None, "outputs": []}], "holder": None})
+             "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0}], "holder": None})
         # Without a store, nothing is saved.
         self.assertEqual(subscription.get_nowait(),
                          {"type": "storage", "directory": None, "saving": False, "problem": ""})
