@@ -1021,6 +1021,35 @@ in two pull requests, this one first:
   service's sandbox hides the home folders: its file goes into
   `/var/lib/radiolack`.
 
+### Where the units stand (2026-12-06)
+
+Asked by the owner after the tile file: the maps' distance unit and
+range rings, and then every unit that the results show, altitude and
+speed included. The units leave the plugins for the interface:
+
+- **Decode's Units part**, under Map: Distance (NM, km or mi), Altitude
+  (ft or m), Speed (kt, km/h or mph) and Vertical rate (ft/min or m/s),
+  aviation's units by default; and the maps' Range rings, Automatic by
+  default, None, or every 10, 25, 50 or 100 of the distance unit. Each
+  interface's own, kept with its preferences, a remote device's
+  included: neither the engine nor the protocol changes.
+- **The conversion** (`units.js`) follows a field's key's end, as the
+  table's units already did: `_nm`, `_km`, `_mi`, `_ft`, `_m`, `_kt`,
+  `_km_h`, `_mph`, `_ft_min` and `_m_s`, a plugin giving its values in
+  any of them; a value in the unit chosen shows as it is, another
+  converted and rounded, a distance to a tenth, an altitude and a speed
+  to the unit, a vertical rate to the unit in ft/min and a tenth in m/s.
+  The table, the journal, the details and the map's labels convert; the
+  sort keeps the values as the plugin gave them. A column's name has no
+  unit, each cell its own.
+- **The range rings**: five around the antenna. Automatic gives them the
+  round step, 1, 2 or 5 times a power of ten, 0.1 at least, that spreads
+  them across half the view's larger side, so that they follow the zoom; a
+  fixed step keeps them where they are. The scale bar follows the
+  distance unit.
+- Set aside: a unit per plugin, which ADS-B and APRS would set apart;
+  the rings' step typed freely; units that a plugin's settings choose.
+
 ## APRS, the second plugin
 
 Designed with the owner on 2026-12-06, one question at a time, after
@@ -1207,9 +1236,10 @@ APRS and taken up by ADS-B:
 
 ### The map's stations
 
-- The map that ADS-B shows ([The map](#the-map)), with the plugin's own
-  units: APRS's range rings at 25, 50, 100 and 200 km, and its scale in
-  kilometres, where ADS-B keeps nautical miles.
+- The map that ADS-B shows ([The map](#the-map)), in the units that the
+  interface chose for every plugin
+  ([Where the units stand](#where-the-units-stand-2026-12-06)), which
+  replace the metric units first designed for APRS.
 - Each station a shape of Radiolack's own, one per family of symbols: a
   vehicle, a house, a weather station, a digipeater or gateway, a
   balloon, an aircraft, a boat, a person, an emergency; a point for the

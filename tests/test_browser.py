@@ -3493,6 +3493,32 @@ class BrowserTest(unittest.TestCase):
                 for page in (first, second):
                     expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
 
+    def test_the_units_chosen_in_decode_are_this_interface_s_own(self):
+        # Aviation's units at first; metres chosen on one interface convert its table alone, and the
+        # range rings' choices follow its distance unit.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("adsb")
+        in_feet = re.compile(r"^[\d,]+ ft$")
+        in_metres = re.compile(r"^[\d,]+ m$")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [first, second]:
+                for page in (first, second):
+                    expect(page.locator("#pane-body td").filter(has_text=in_feet).first).to_be_visible(
+                        timeout=CALLSIGN_WAIT_MS)
+                first.keyboard.press("5")
+                expect(first.locator("#unit-altitude")).to_have_value("ft")
+                first.locator("#unit-altitude").select_option("m")
+                first.locator("#unit-distance").select_option("km")
+                expect(first.locator('#map-rings option[value="10"]')).to_have_text("Every 10 km")
+                first.keyboard.press("Escape")
+                expect(first.locator("#pane-body td").filter(has_text=in_metres).first).to_be_visible()
+                expect(first.locator("#pane-body td").filter(has_text=in_feet)).to_have_count(0)
+                expect(second.locator("#pane-body td").filter(has_text=in_feet).first).to_be_visible()
+                expect(second.locator("#pane-body td").filter(has_text=in_metres)).to_have_count(0)
+
     def test_a_background_chosen_in_decode_shows_under_every_map(self):
         # Decode's Background on one interface: a custom tile server, here a stand-in on 127.0.0.1, whose
         # tiles every map then draws through Radiolack with its attribution; Natural Earth takes them away;

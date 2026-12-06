@@ -1,0 +1,120 @@
+"""Checks of the units that the decoders' results and their maps show
+(units.js), a typed module, without a browser: Node.js runs a script that
+imports it from the interface's folder and prints what it gives, as JSON;
+and of Decode's Units part in index.html, whose choices must be the
+module's. Skipped where Node.js is not installed; GitHub's runners and the
+type check's job have it."""
+
+import json
+import re
+import shutil
+import subprocess
+import unittest
+
+from radiolack.server import WEB_DIR
+
+NODE = shutil.which("node")
+
+SCRIPT = """
+const u = await import(process.argv[1]);
+const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s' };
+console.log(JSON.stringify({
+  choices: Object.fromEntries(Object.entries(u.UNIT_CHOICES).map(([q, units]) => [q, Object.keys(units)])),
+  defaults: u.DEFAULT_UNITS,
+  rings: [u.RING_CHOICES, u.RING_COUNT],
+  fields: ['altitude_ft', 'vertical_rate_ft_min', 'speed_kt', 'ground_speed_km_h', 'range_mi', 'height_m',
+    'climb_m_s', 'ft', '_ft', 'track_deg', 'frames', 'altitude_feet'].map(u.fieldUnit),
+  checked: [u.checkedUnits({}), u.checkedUnits(METRIC),
+    u.checkedUnits({ distance: 'm', altitude: 'km', speed: 3, verticalRate: 'toString' })],
+  texts: [
+    u.quantityText(32000, 'altitude', 'ft', u.DEFAULT_UNITS), u.quantityText(12.25, 'distance', 'nm', u.DEFAULT_UNITS),
+    u.quantityText(32000, 'altitude', 'ft', METRIC), u.quantityText(1000, 'altitude', 'm', u.DEFAULT_UNITS),
+    u.quantityText(100, 'speed', 'kt', METRIC), u.quantityText(100, 'speed', 'km_h', u.DEFAULT_UNITS),
+    u.quantityText(-640, 'verticalRate', 'ft_min', METRIC), u.quantityText(-5, 'verticalRate', 'ft_min', METRIC),
+    u.quantityText(-0.004, 'distance', 'nm', METRIC), u.quantityText(1, 'distance', 'mi', METRIC)],
+  ringTexts: u.RING_CHOICES.map((c) => u.ringChoiceText(c, 'km')),
+  ringDistances: [
+    u.ringDistances('auto', 'nm', 100000), u.ringDistances('auto', 'km', 3000), u.ringDistances('auto', 'km', 50),
+    u.ringDistances('auto', 'km', 2000000), u.ringDistances('auto', 'mi', 0), u.ringDistances('none', 'nm', 100000),
+    u.ringDistances('25', 'mi', 1)].map((rings) => rings.map((r) => [Math.round(r.metres * 1000) / 1000, r.text])),
+}));
+"""
+
+
+@unittest.skipUnless(NODE, "Node.js runs the interface's modules")
+class UnitsTest(unittest.TestCase):
+    """units.js, run in Node.js, and the Units part that offers its choices."""
+
+    @classmethod
+    def setUpClass(cls):
+        done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "units.js").as_uri()],
+                              capture_output=True, text=True, timeout=60, check=True)
+        cls.found = json.loads(done.stdout)
+
+    def test_aviation_s_units_by_default(self):
+        self.assertEqual(self.found["defaults"],
+                         {"distance": "nm", "altitude": "ft", "speed": "kt", "verticalRate": "ft_min"})
+        self.assertEqual(self.found["rings"], [["auto", "none", "10", "25", "50", "100"], 5])
+
+    def test_a_field_s_unit_from_its_key_s_end(self):
+        self.assertEqual(self.found["fields"], [
+            {"base": "altitude", "quantity": "altitude", "unit": "ft"},
+            {"base": "vertical_rate", "quantity": "verticalRate", "unit": "ft_min"},
+            {"base": "speed", "quantity": "speed", "unit": "kt"},
+            {"base": "ground_speed", "quantity": "speed", "unit": "km_h"},
+            {"base": "range", "quantity": "distance", "unit": "mi"},
+            {"base": "height", "quantity": "altitude", "unit": "m"},
+            {"base": "climb", "quantity": "verticalRate", "unit": "m_s"},
+            None, None, None, None, None])
+
+    def test_the_units_chosen_each_or_its_default(self):
+        metric = {"distance": "km", "altitude": "m", "speed": "km_h", "verticalRate": "m_s"}
+        defaults = self.found["defaults"]
+        self.assertEqual(self.found["checked"], [defaults, metric, defaults])
+
+    def test_a_value_in_the_unit_chosen(self):
+        # As it is in its own unit; converted and rounded otherwise, a rounded zero without its sign.
+        self.assertEqual(self.found["texts"], [
+            "32,000 ft", "12.25 NM", "9,754 m", "3,281 ft", "185 km/h", "54 kt", "-3.3 m/s", "0 m/s", "0 km",
+            "1.6 km"])
+
+    def test_the_range_rings(self):
+        self.assertEqual(self.found["ringTexts"],
+                         ["Automatic", "None", "Every 10 km", "Every 25 km", "Every 50 km", "Every 100 km"])
+        nm, km, mi = 1852, 1000, 1609.344
+        expected = [
+            # 100 km across half the view: five rings of 10 NM; of 0.5 km for 3 km; 0.1 at least.
+            [[10 * n * nm, f"{10 * n} NM"] for n in range(1, 6)],
+            [[0.5 * n * km, f"{0.5 * n:g} km"] for n in range(1, 6)],
+            [[0.1 * n * km, f"{0.1 * n:.1f} km"] for n in range(1, 6)],
+            [[200 * n * km, f"{200 * n:,} km"] for n in range(1, 6)],
+            [[0.1 * n * mi, f"{0.1 * n:.1f} mi"] for n in range(1, 6)],
+            [],
+            # A step chosen whatever the view.
+            [[25 * n * mi, f"{25 * n} mi"] for n in range(1, 6)],
+        ]
+        found = self.found["ringDistances"]
+        self.assertEqual(len(found), len(expected))
+        for rings, wanted in zip(found, expected):
+            self.assertEqual([text for _, text in rings], [text for _, text in wanted])
+            for (metres, _), (wanted_metres, _) in zip(rings, wanted):
+                self.assertAlmostEqual(metres, wanted_metres, places=3)
+
+    def test_the_units_part_offers_the_module_s_choices(self):
+        page = (WEB_DIR / "index.html").read_text(encoding="utf-8")
+
+        def options(select_id):
+            found = re.search(rf'<select id="{select_id}">(.*?)</select>', page, re.S)
+            self.assertIsNotNone(found, select_id)
+            return re.findall(r'<option value="([^"]*)"', found.group(1))
+
+        choices = self.found["choices"]
+        self.assertEqual(options("unit-distance"), choices["distance"])
+        self.assertEqual(options("unit-altitude"), choices["altitude"])
+        self.assertEqual(options("unit-speed"), choices["speed"])
+        self.assertEqual(options("unit-vertical-rate"), choices["verticalRate"])
+        self.assertEqual(options("map-rings"), self.found["rings"][0])
+
+
+if __name__ == "__main__":
+    unittest.main()

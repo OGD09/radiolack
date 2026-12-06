@@ -18,10 +18,12 @@
  */
 
 import {
-  CHOICES_MAX, COARSE_BELOW_DEG, KIND_BORDER, KIND_COAST, MAX_ZOOM, MIN_ZOOM, RING_NM, TILES_MAX_ZOOM, TILE_PX,
+  CHOICES_MAX, COARSE_BELOW_DEG, KIND_BORDER, KIND_COAST, MAX_ZOOM, MIN_ZOOM, TILES_MAX_ZOOM, TILE_PX,
   airportShownAt, aircraftUnder, ancestorTile, decodeLines, decodePlaces, fitView, isDoubleTap, keepTracks,
-  labelsShown, pinchView, placeRankAt, project, ringPoints, scaleBar, tileZoom, tilesInView, unproject,
+  labelsShown, metresPerPixel, pinchView, placeRankAt, project, ringPoints, scaleBar, tileZoom, tilesInView,
+  unproject,
 } from './map.js';
+import { DEFAULT_UNITS, ringDistances } from './units.js';
 
 /** @typedef {import('./map.js').MapLayer} MapLayer */
 /** @typedef {import('./map.js').MapPlace} MapPlace */
@@ -155,6 +157,10 @@ export class MapView {
   #data = null;
   /** @type {AntennaPosition | null} */
   #antenna = null;
+  /** @type {import('./units.js').DistanceUnit} */
+  #distanceUnit = DEFAULT_UNITS.distance;
+  /** @type {import('./units.js').RingChoice} */
+  #rings = 'auto';
   /** @type {MapAircraft[]} */
   #aircraft = [];
   /** @type {Map<string, Track>} */
@@ -221,6 +227,18 @@ export class MapView {
     }, (error) => {
       this.#note.textContent = `The map could not load: ${error instanceof Error ? error.message : error}`;
     });
+  }
+
+  /**
+   * The distance unit of the range rings and the scale, and the rings' step.
+   * @param {import('./units.js').DistanceUnit} unit
+   * @param {import('./units.js').RingChoice} rings
+   */
+  setDistances(unit, rings) {
+    if (unit === this.#distanceUnit && rings === this.#rings) return;
+    this.#distanceUnit = unit;
+    this.#rings = rings;
+    this.#redraw();
   }
 
   /** @param {AntennaPosition | null} position */
@@ -554,7 +572,10 @@ export class MapView {
     if (tileZ !== null && this.#background) {
       this.#drawTiles(ctx, this.#background.key, tileZ, left, top, right, bottom, scale);
     }
-    if (this.#antenna) this.#drawAntenna(ctx, at);
+    if (this.#antenna) {
+      const radiusM = metresPerPixel(unproject(cx, cy).latitude, zoom) * Math.max(width, height) / 2;
+      this.#drawAntenna(ctx, at, radiusM);
+    }
     this.#drawAircraft(ctx, at);
     this.#drawScale(ctx, height);
   }
@@ -699,8 +720,9 @@ export class MapView {
   /**
    * @param {CanvasRenderingContext2D} ctx
    * @param {(wx: number, wy: number) => number[]} at
+   * @param {number} radiusM  the view's half width, which automatic rings span
    */
-  #drawAntenna(ctx, at) {
+  #drawAntenna(ctx, at, radiusM) {
     const antenna = /** @type {AntennaPosition} */ (this.#antenna);
     ctx.strokeStyle = COLOURS.ring;
     ctx.lineWidth = 1;
@@ -708,8 +730,8 @@ export class MapView {
     ctx.textBaseline = 'bottom';
     ctx.textAlign = 'center';
     let labelY = Infinity;      // the latest ring's label: a ring's shows only clear of it, as the view widens
-    for (const nm of RING_NM) {
-      const points = ringPoints(antenna, nm);
+    for (const ring of ringDistances(this.#rings, this.#distanceUnit, radiusM)) {
+      const points = ringPoints(antenna, ring.metres);
       ctx.beginPath();
       points.forEach((point, index) => {
         const { x, y } = project(point.latitude, point.longitude);
@@ -721,7 +743,7 @@ export class MapView {
       const [nx, ny] = at(north.x, north.y);
       if (labelY - ny >= RING_LABEL_PX) {
         ctx.fillStyle = COLOURS.ringText;
-        ctx.fillText(`${nm} NM`, nx, ny - 2);
+        ctx.fillText(ring.text, nx, ny - 2);
         labelY = ny;
       }
     }
@@ -803,7 +825,7 @@ export class MapView {
    */
   #drawScale(ctx, height) {
     const { latitude } = unproject(this.#view.x, this.#view.y);
-    const bar = scaleBar(latitude, this.#view.zoom);
+    const bar = scaleBar(latitude, this.#view.zoom, this.#distanceUnit);
     const x = 12;
     const y = height - 14;
     ctx.strokeStyle = COLOURS.halo;
