@@ -416,16 +416,17 @@ class OutputOptionTest(unittest.TestCase):
 
     def test_turns_the_output_on_saved_and_says_why_another_is_not(self):
         with own_settings() as settings_file:
-            code, out, err = run_main("--ui", "none", "--output", "adsb:beast:40005", "--output", "adsb:sbs",
+            code, out, err = run_main("--ui", "none", "--output", "adsb:beast:40005", "--output", "adsb:mlat",
                                       "--output", "nothing:beast", "--output", "aprs:kiss")
-            self.assertEqual((code, err), (0, "radiolack: --output adsb:sbs is not turned on: ADS-B has no "
-                                              "output named 'sbs' (ADS-B offers: beast, avr)\n"
+            self.assertEqual((code, err), (0, "radiolack: --output adsb:mlat is not turned on: ADS-B has no "
+                                              "output named 'mlat' (ADS-B offers: beast, avr, sbs)\n"
                                               "radiolack: --output nothing:beast is not turned on: no plugin "
                                               "is named 'nothing' (Radiolack offers: adsb, aprs)\n"))
             self.assertRegex(out, URL_LINE)
             saved = json.loads(settings_file.read_text())
         self.assertEqual(saved["plugins"]["adsb"]["outputs"], {"beast": {"on": True, "port": 40005},
-                                                               "avr": {"on": False, "port": 30002}})
+                                                               "avr": {"on": False, "port": 30002},
+                                                               "sbs": {"on": False, "port": 30003}})
         # APRS's KISS TNC, on Direwolf's port.
         self.assertEqual(saved["plugins"]["aprs"]["outputs"], {"kiss": {"on": True, "port": 8001}})
 

@@ -234,7 +234,8 @@ class PluginsViewTest(unittest.TestCase):
                                            {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
                                        "range": None, "integer": False, "planned": False}],
                                   "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
-                                                               {"name": "avr", "label": "AVR", "port": 30002}]})
+                                                               {"name": "avr", "label": "AVR", "port": 30002},
+                                                               {"name": "sbs", "label": "SBS", "port": 30003}]})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
