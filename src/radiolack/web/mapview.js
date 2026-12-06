@@ -44,7 +44,9 @@ import {
 
 /**
  * An online background as the map draws it: its tiles' key and its attribution.
- * @typedef {{key: string, attribution: string}} MapBackground
+ * The tiles drawn under the map: a tile file's zooms, null for a tile
+ * server's, from 0 to TILES_MAX_ZOOM.
+ * @typedef {{key: string, attribution: string, minZoom: number | null, maxZoom: number | null}} MapBackground
  */
 
 /** @typedef {{image: HTMLImageElement, ready: boolean, loading: boolean, failedAt: number}} TileImage */
@@ -234,13 +236,14 @@ export class MapView {
   }
 
   /**
-   * The background: an online one's tiles over Natural Earth's lines, or
-   * those lines alone with null.
+   * The background: a tile server's or a tile file's tiles over Natural
+   * Earth's lines, or those lines alone with null.
    * @param {MapBackground | null} background
    */
   setBackground(background) {
     const before = this.#background;
-    if (before?.key === background?.key && before?.attribution === background?.attribution) return;
+    if (before?.key === background?.key && before?.attribution === background?.attribution
+      && before?.minZoom === background?.minZoom && before?.maxZoom === background?.maxZoom) return;
     if (before?.key !== background?.key) this.#tileImages.clear();
     this.#background = background;
     this.#credit.textContent = background ? background.attribution : 'Natural Earth';
@@ -248,7 +251,23 @@ export class MapView {
     this.#redraw();
   }
 
-  /** The deepest zoom: deeper over an online background, whose tiles show more. */
+  /**
+   * The tiles' zoom for the view's, a tile file's deepest past it; null
+   * without tiles, or in a view wider than a tile file's widest zoom,
+   * where Natural Earth's lines and places show alone.
+   * @param {number} zoom
+   */
+  #tileZoom(zoom) {
+    const background = this.#background;
+    if (!background) return null;
+    const z = Math.min(tileZoom(zoom), background.maxZoom ?? TILES_MAX_ZOOM);
+    return z < (background.minZoom ?? 0) ? null : z;
+  }
+
+  /**
+   * The deepest zoom: deeper over tiles, which show more; past a tile
+   * file's deepest, its tiles are enlarged.
+   */
   #maxZoom() {
     return this.#background ? TILES_MAX_ZOOM : MAX_ZOOM;
   }
@@ -497,6 +516,7 @@ export class MapView {
     const scale = TILE_PX * 2 ** zoom;
     const left = cx - width / 2 / scale;
     const top = cy - height / 2 / scale;
+    const tileZ = this.#tileZoom(zoom);
     const right = cx + width / 2 / scale;
     const bottom = cy + height / 2 / scale;
     /** @param {number} wx @param {number} wy */
@@ -528,10 +548,12 @@ export class MapView {
         ctx.stroke();
       }
       ctx.setLineDash([]);
-      // An online background's tiles name their own places.
-      if (!this.#background) this.#drawPlaces(ctx, at, left, top, right, bottom, zoom, width, height);
+      // Tiles name their own places.
+      if (tileZ === null) this.#drawPlaces(ctx, at, left, top, right, bottom, zoom, width, height);
     }
-    if (this.#background) this.#drawTiles(ctx, this.#background.key, left, top, right, bottom, scale);
+    if (tileZ !== null && this.#background) {
+      this.#drawTiles(ctx, this.#background.key, tileZ, left, top, right, bottom, scale);
+    }
     if (this.#antenna) this.#drawAntenna(ctx, at);
     this.#drawAircraft(ctx, at);
     this.#drawScale(ctx, height);
@@ -543,11 +565,11 @@ export class MapView {
    * meanwhile. Then the tiles in view that are missing are asked for.
    * @param {CanvasRenderingContext2D} ctx
    * @param {string} key
+   * @param {number} z  the tiles' zoom
    * @param {number} left @param {number} top @param {number} right @param {number} bottom
    * @param {number} scale  the world's width in px
    */
-  #drawTiles(ctx, key, left, top, right, bottom, scale) {
-    const z = tileZoom(this.#view.zoom);
+  #drawTiles(ctx, key, z, left, top, right, bottom, scale) {
     const n = 2 ** z;
     const wanted = tilesInView(left, top, right, bottom, z);
     ctx.fillStyle = COLOURS.dim;

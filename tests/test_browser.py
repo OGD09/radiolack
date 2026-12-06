@@ -49,6 +49,7 @@ from radiolack.updates import UpdateResult
 from tests.fake_rtl_tcp import FLIGHTS
 from tests.fakes import (FAKE_RTL_TCP, LOOPBACK, FakeRtlTcpRuns, FakeUpdates, free_port, plug_usb_device,
                          stand_in_soapysdr)
+from tests.test_tiles import write_mbtiles
 
 ENABLED = os.environ.get("RADIOLACK_BROWSER_TESTS") == "1"
 DRIVEN = ("chromium", "firefox", "webkit")      # the browsers that the tests drive
@@ -437,8 +438,8 @@ class StandInTiles:
         def chunk(kind: bytes, data: bytes) -> bytes:
             return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
 
-        png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
-               + chunk(b"IDAT", image) + chunk(b"IEND", b""))
+        png = self.png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
+                          + chunk(b"IDAT", image) + chunk(b"IEND", b""))
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -3492,11 +3493,16 @@ class BrowserTest(unittest.TestCase):
                 for page in (first, second):
                     expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
 
-    def test_an_online_background_chosen_in_decode_shows_under_every_map(self):
+    def test_a_background_chosen_in_decode_shows_under_every_map(self):
         # Decode's Background on one interface: a custom tile server, here a stand-in on 127.0.0.1, whose
-        # tiles every map then draws through Radiolack with its attribution; Natural Earth takes them away.
+        # tiles every map then draws through Radiolack with its attribution; Natural Earth takes them away;
+        # then a tile file, whose own attribution shows.
         tiles = StandInTiles()
         self.addCleanup(tiles.stop)
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        region = write_mbtiles(folder / "region.mbtiles",
+                               {(z, x, y): tiles.png for z in range(4) for x in range(2 ** z) for y in range(2 ** z)},
+                               {"name": "Region tiles", "format": "png"})
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for browser in BROWSERS:
             # A Radiolack of its own for each browser: none keeps a custom server yet.
@@ -3536,6 +3542,23 @@ class BrowserTest(unittest.TestCase):
                 for page in (first, second):
                     expect(page.locator("#pane-body .map-credit")).to_have_text("Natural Earth")
                 expect(first.get_by_label("Background")).to_have_value("none")
+                # A tile file: its path first, a missing file refused, then its tiles under every map.
+                background.select_option("file")
+                expect(first.locator("#map-file")).to_be_visible()
+                first.get_by_role("button", name="Use this file").click()
+                expect(first.locator("#map-source-msg")).to_have_text("Give the tile file's full path.")
+                first.get_by_label("Tile file").fill(str(folder / "missing.mbtiles"))
+                first.get_by_role("button", name="Use this file").click()
+                expect(first.locator("#map-source-msg")).to_have_text("Refused: the file does not exist.")
+                first.get_by_label("Tile file").fill(str(region))
+                first.get_by_role("button", name="Use this file").click()
+                for page in (first, second):
+                    credit = page.locator("#pane-body .map-credit")
+                    expect(credit).to_have_text("Region tiles")
+                    expect(credit).to_have_class(re.compile(r"\bover-tiles\b"))
+                expect(first.locator("#map-source-msg")).to_be_hidden()
+                expect(second.get_by_label("Background")).to_have_value("file")
+                expect(second.get_by_label("Tile file")).to_have_value(str(region))
             server.stop()
             tiles.paths.clear()
 

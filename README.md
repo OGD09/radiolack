@@ -1678,10 +1678,10 @@ the latest first.
 **The map**, in ADS-B's tab above its table, or beside it when the pane
 takes the whole window, draws the coastlines, borders, places and
 airports of Natural Earth's public-domain data, which ship with
-Radiolack: by default it works offline and fetches nothing. An online
-background, chosen in Decode (below), draws its tiles over Natural
-Earth's lines, dimmed so that the aircraft stand out, with its
-attribution at the top right, and lets the map zoom three levels
+Radiolack: by default it works offline and fetches nothing. Another
+background, chosen in Decode (below), online or from a file, draws its
+tiles over Natural Earth's lines, dimmed so that the aircraft stand out,
+with its attribution at the top right, and lets the map zoom three levels
 deeper. Each aircraft is an
 arrow along its track, with its call sign and its track over the latest
 two minutes. The mouse drags the map, the wheel zooms at the pointer and
@@ -1712,8 +1712,8 @@ report: it is set from this computer alone, and a remote device shows it
 read-only.
 
 **The background**, under the antenna's position, is Natural Earth
-(offline), by default, OpenStreetMap (online), or a custom tile server
-(online). For a custom server, give its tile address, with `{z}`, `{x}`
+(offline), by default, OpenStreetMap (online), a custom tile server
+(online), or a tile file (offline). For a custom server, give its tile address, with `{z}`, `{x}`
 and `{y}` for the zoom, the column and the row in the order the server
 takes them, such as `https://server/tile/{z}/{y}/{x}`, and the
 attribution that its terms ask for, then Use this server; a server on
@@ -1736,6 +1736,23 @@ remote device shows it. OpenStreetMap's tiles are run by volunteers and
 donations, under a usage policy that Radiolack follows; using those of
 another service, such as satellite imagery, is up to its terms and to
 you.
+
+**A tile file** brings a detailed map to a computer without the
+Internet: an MBTiles file of raster tiles, PNG, JPEG or WebP, such as
+those that map tools export for a region. Choose Tile file, give the
+file's full path, such as `~/Maps/region.mbtiles`, then Use this file.
+Radiolack reads it on this computer, never reaching the network, and
+serves its tiles to every interface, remote devices included; the maps
+show the attribution that the file gives, else its name. The file's
+zooms are its own: past its deepest, the map enlarges its tiles, and in
+a view wider than its widest, Natural Earth's lines and places show
+alone. A file of vector tiles (`pbf`) is refused, as drawing it would
+need a renderer of its own. Radiolack keeps the path while another
+background is chosen, and reads the file again at each start: if it
+cannot, after the file moved or a disk was unplugged, the maps show
+Natural Earth and Decode says why, until Use this file reads it again. A
+file replaced under the same path shows once chosen again. The path
+stays on this computer, as a custom server's address does.
 
 **The chips** under the frequency, after the receiver's, name each plugin
 that runs on the receiver shown, a green dot before its name; a press
@@ -1933,8 +1950,8 @@ Radiolack keeps its settings and bookmarks in `~/.config/radiolack`
   mode and whether the spectrum marks the signals found. Last, it records whether Radiolack checks for updates at start
   ([Updates](#updates)), the recordings folder chosen in Settings
   ([Recording](#recording)), the antenna's position and the maps'
-  background, with a custom tile server's address and attribution
-  ([Decoding](#decoding)).
+  background, with a custom tile server's address and attribution and a
+  tile file's path ([Decoding](#decoding)).
 - `bookmarks.json` holds the bookmarks and, once one is made, their
   categories, listed beside the bookmarks: an older Radiolack reads the
   same bookmarks, and loses only the categories when it saves them.
@@ -2092,7 +2109,7 @@ from a phone goes on with the phone locked ([Scanners](#scanners)). It
 cannot change what belongs to this computer, remote access itself, the update
 check, the rtl_tcp server's address, the antenna's position and the maps'
 background, and does not see where the settings are saved nor a custom tile
-server's address.
+server's address or a tile file's path.
 
 A paired device keeps interface settings of its own, such as the display,
 the palette and the volume: it starts from this computer's, follows them
@@ -2305,7 +2322,11 @@ Its settings, bookmarks and History live in its state directory,
 `/var/lib/radiolack`, which only the service and root read, its
 recordings in `/var/lib/radiolack/recordings`, and the maps' online
 tiles, once an online background is chosen, in its cache directory,
-`/var/cache/radiolack/tiles`; `sudo apt purge radiolack` removes them. The sandbox lets the service write nowhere else: to record
+`/var/cache/radiolack/tiles`; `sudo apt purge radiolack` removes them.
+The sandbox hides the home folders from the service: for a tile file,
+copy it into its state directory, `sudo cp region.mbtiles
+/var/lib/radiolack/`, and choose `/var/lib/radiolack/region.mbtiles`;
+a purge removes it too. The sandbox lets the service write nowhere else: to record
 into another folder, such as a disk mounted on `/media/radio`, which I/Q
 recordings, about 17 GB an hour, may well need, make it
 writable by the plugdev group, open it to the service with
@@ -2848,8 +2869,9 @@ src/radiolack/
   spectrum.py   display FFT, and the noise level around the VFO
   synthetic.py  simulated 2 m band
   updates.py    update check: asks the APT repository for a newer version
-  tiles.py      the maps' online backgrounds: their choice and checks, the
-                tiles fetched from their server and kept in a cache on disk
+  tiles.py      the maps' backgrounds: their choice and checks, the tiles
+                fetched from their server and kept in a cache on disk, and
+                those read from an MBTiles file
   report.py     problem reports: the latest warnings and errors, kept in
                 memory, and GitHub's page for a new issue
   window.py     desktop window (GTK 3 and WebKitGTK), which saves downloads

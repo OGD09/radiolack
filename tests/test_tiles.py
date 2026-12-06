@@ -1,9 +1,11 @@
-"""The maps' online backgrounds (tiles.py): the choices and their checks,
-the caching headers, the cache on disk and the fetcher, against a stand-in
-tile server on 127.0.0.1, never a real one."""
+"""The maps' backgrounds (tiles.py): the choices and their checks, the
+caching headers, the cache on disk and the fetcher, against a stand-in
+tile server on 127.0.0.1, never a real one, and the tile files, which the
+tests write themselves."""
 
 import asyncio
 import os
+import sqlite3
 import tempfile
 import time
 import unittest
@@ -13,12 +15,34 @@ from aiohttp import web
 
 from radiolack import __version__, tiles
 from radiolack.tiles import (OSM_ATTRIBUTION, OSM_TEMPLATE, CachedTile, MapTiles, TileCache, TileFetcher,
-                             TileUnavailable, changed_tiles, checked_attribution, checked_template, fresh_for,
-                             image_type, saved_tiles)
+                             TileFile, TileFileReader, TileUnavailable, changed_tiles, checked_attribution,
+                             checked_file, checked_template, fresh_for, image_type, needs_reading, read_tile_file,
+                             saved_tiles, with_file)
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 40
 JPEG = b"\xff\xd8\xff\xe0" + b"\x01" * 40
 WEBP = b"RIFF\x20\x00\x00\x00WEBPVP8 " + b"\x02" * 30
+
+
+def write_mbtiles(path: Path, tiles_: dict[tuple[int, int, int], bytes],
+                  metadata: dict[str, str] | None = None) -> Path:
+    """An MBTiles file at ``path`` holding ``tiles_`` by their zoom, column
+    and row as the maps count them, from the north, which the file keeps
+    from the south, as TMS counts."""
+    database = sqlite3.connect(path)
+    try:
+        database.execute("CREATE TABLE metadata (name TEXT, value TEXT)")
+        database.execute("CREATE TABLE tiles (zoom_level INTEGER, tile_column INTEGER, tile_row INTEGER, "
+                         "tile_data BLOB)")
+        database.execute("CREATE UNIQUE INDEX tile_index ON tiles (zoom_level, tile_column, tile_row)")
+        database.executemany("INSERT INTO metadata VALUES (?, ?)",
+                             ({"name": "Test map", "format": "png"} if metadata is None else metadata).items())
+        database.executemany("INSERT INTO tiles VALUES (?, ?, ?, ?)",
+                             [(z, x, (1 << z) - 1 - y, body) for (z, x, y), body in tiles_.items()])
+        database.commit()
+    finally:
+        database.close()
+    return path
 
 
 class ChoiceTest(unittest.TestCase):
@@ -43,7 +67,8 @@ class ChoiceTest(unittest.TestCase):
     def test_a_remote_device_never_gets_the_custom_server(self):
         kept = MapTiles("osm", "https://a.example/{z}/{x}/{y}.png?key=secret", "A")
         self.assertEqual(kept.describe(True), {"type": "map_tiles", "source": "osm", "key": kept.key(),
-                                               "attribution": OSM_ATTRIBUTION})
+                                               "attribution": OSM_ATTRIBUTION, "min_zoom": None,
+                                               "max_zoom": None})
         self.assertEqual(kept.describe(False)["custom_url"], kept.url)
         self.assertNotIn("secret", kept.report_line())
 
@@ -114,6 +139,130 @@ class ChoiceTest(unittest.TestCase):
     def test_images(self):
         self.assertEqual([image_type(body) for body in (PNG, JPEG, WEBP, b"<svg/>", b"", b"RIFF0000WAVE")],
                          ["image/png", "image/jpeg", "image/webp", None, None, None])
+
+
+class TileFileTest(unittest.TestCase):
+    """An MBTiles file chosen as the background: its path's checks, what
+    it says of itself and its tiles."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+
+    def file(self, tiles_=None, metadata=None, name="map.mbtiles") -> Path:
+        return write_mbtiles(self.folder / name, {(2, 1, 0): PNG, (2, 1, 1): PNG, (4, 3, 2): PNG}
+                             if tiles_ is None else tiles_, metadata)
+
+    def test_paths(self):
+        self.assertEqual(checked_file(" /maps/../maps/region.mbtiles "), "/maps/region.mbtiles")
+        self.assertEqual(checked_file("~/Maps/region.mbtiles"), os.path.expanduser("~/Maps/region.mbtiles"))
+        for path, why in ((None, "is a path"), ("", "is empty"), ("  ", "is empty"), ("maps/region.mbtiles", "full path"),
+                          ("/maps/a\0b", "is a path"), ("/" + "a" * tiles.FILE_PATH_MAX, "is a path")):
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, why):
+                checked_file(path)
+
+    def test_what_a_file_says_of_itself(self):
+        path = self.file(metadata={"name": "Region", "format": "png",
+                                   "attribution": '<a href="https://example.org">&copy; Example</a>\n data'})
+        info = read_tile_file(str(path))
+        status = path.stat()
+        self.assertEqual(info, TileFile("\u00a9 Example data", "image/png", 2, 4,
+                                        f"{status.st_size}-{status.st_mtime_ns}"))
+        # Without an attribution, its name, then the file's.
+        self.assertEqual(read_tile_file(str(self.file(metadata={"name": "Region"}, name="b.mbtiles"))).attribution,
+                         "Region")
+        self.assertEqual(read_tile_file(str(self.file(metadata={}, name="c.mbtiles"))).attribution, "c.mbtiles")
+        long = read_tile_file(str(self.file(metadata={"attribution": "x" * 300}, name="d.mbtiles"))).attribution
+        self.assertEqual(len(long), tiles.ATTRIBUTION_MAX)
+        # Its zooms are its tiles', within the map's; its tiles' type is theirs.
+        deep = read_tile_file(str(self.file({(18, 1, 1): JPEG, (21, 2, 2): JPEG}, {"format": "jpg"}, "e.mbtiles")))
+        self.assertEqual((deep.kind, deep.min_zoom, deep.max_zoom), ("image/jpeg", 18, tiles.MAX_ZOOM))
+
+    def test_files_that_are_not_used(self):
+        (self.folder / "text.mbtiles").write_text("not a database")
+        (self.folder / "folder.mbtiles").mkdir()
+        empty = sqlite3.connect(self.folder / "empty.mbtiles")
+        empty.execute("CREATE TABLE other (a)")
+        empty.close()
+        cases = [
+            (self.folder / "missing.mbtiles", "does not exist"),
+            (self.folder / "folder.mbtiles", "not a file"),
+            (self.folder / "text.mbtiles", "not an MBTiles file"),
+            (self.folder / "empty.mbtiles", "not an MBTiles file"),
+            (self.file({}, name="none.mbtiles"), "holds no tiles"),
+            (self.file({(25, 1, 1): PNG}, name="deep.mbtiles"), "no tiles from zoom 0 to 19"),
+            (self.file({(1, 0, 0): b"\x1f\x8b..."}, {"format": "pbf"}, "vector.mbtiles"), "vector tiles"),
+            (self.file({(1, 0, 0): PNG}, {"format": "tiff"}, "tiff.mbtiles"), "are tiff, not PNG"),
+            (self.file({(1, 0, 0): b"GIF89a..."}, {}, "gif.mbtiles"), "not PNG, JPEG or WebP images")]
+        if os.geteuid() != 0:
+            locked = self.file(name="locked.mbtiles")
+            locked.chmod(0)
+            cases.append((locked, "may not read"))
+        for path, why in cases:
+            with self.subTest(path=path.name), self.assertRaisesRegex(ValueError, why) as raised:
+                read_tile_file(str(path))
+            self.assertNotIn(str(self.folder), str(raised.exception))
+
+    def test_the_reader_counts_rows_from_the_north(self):
+        path = str(write_mbtiles(self.folder / "rows.mbtiles", {(2, 1, 0): PNG, (2, 1, 3): JPEG, (3, 0, 0): b"x"}))
+        reader = TileFileReader()
+        self.addCleanup(reader.close)
+        self.assertEqual(reader.tile(path, "1", 2, 1, 0), ("image/png", PNG))
+        self.assertEqual(reader.tile(path, "1", 2, 1, 3), ("image/jpeg", JPEG))
+        self.assertIsNone(reader.tile(path, "1", 2, 1, 1))
+        with self.assertRaisesRegex(TileUnavailable, "not a PNG, JPEG or WebP"):
+            reader.tile(path, "1", 3, 0, 0)
+        # Another file takes the first's place.
+        other = str(write_mbtiles(self.folder / "other.mbtiles", {(2, 1, 0): WEBP}))
+        self.assertEqual(reader.tile(other, "1", 2, 1, 0), ("image/webp", WEBP))
+        # A file replaced, then chosen again, opens again; one that cannot be read, once it can.
+        os.rename(other, other + ".old")
+        write_mbtiles(Path(other), {(2, 1, 0): JPEG})
+        self.assertEqual(reader.tile(other, "1", 2, 1, 0), ("image/webp", WEBP))      # the same choice
+        self.assertEqual(reader.tile(other, "2", 2, 1, 0), ("image/jpeg", JPEG))
+        os.replace(other, other + ".new")
+        Path(other).write_text("not a database")
+        with self.assertRaisesRegex(TileUnavailable, "cannot be read"):
+            reader.tile(other, "3", 2, 1, 0)
+        os.replace(other + ".new", other)
+        self.assertEqual(reader.tile(other, "3", 2, 1, 0), ("image/jpeg", JPEG))
+
+    def test_a_file_chosen(self):
+        path = str(self.file())
+        info = read_tile_file(path)
+        chosen = changed_tiles(MapTiles(), {"source": "file", "file": path})
+        self.assertEqual(chosen, MapTiles("file", file=path))
+        self.assertTrue(needs_reading(MapTiles(), {"source": "file", "file": path}, chosen))
+        used = with_file(chosen, info)
+        self.assertEqual((used.attribution_in_use(), used.template(), used.tile_file()), ("Test map", None, info))
+        self.assertRegex(used.key(), "^[0-9a-f]{16}$")
+        self.assertEqual(used.report_line(), "Map background: a file of tiles, offline")
+        # Another source keeps the file, read, which choosing it again reads anew.
+        osm = changed_tiles(used, {"source": "osm"})
+        self.assertEqual((osm.file, osm.file_info, osm.tile_file(), osm.attribution_in_use()),
+                         (path, info, None, OSM_ATTRIBUTION))
+        self.assertTrue(needs_reading(osm, {"source": "file"}, changed_tiles(osm, {"source": "file"})))
+        self.assertFalse(needs_reading(used, {"source": "file"}, changed_tiles(used, {"source": "file"})))
+        # The key follows the file's path and stamp.
+        self.assertNotEqual(used.key(), with_file(chosen, TileFile("Test map", "image/png", 2, 4, "other")).key())
+        # The path and the problem stay on this computer.
+        self.assertEqual(used.describe(True), {"type": "map_tiles", "source": "file", "key": used.key(),
+                                               "attribution": "Test map", "min_zoom": 2, "max_zoom": 4})
+        here = used.describe(False)
+        self.assertEqual((here["file"], here["file_problem"]), (path, None))
+        self.assertEqual(saved_tiles(used.stored()), used)
+        with self.assertRaisesRegex(ValueError, "needs its path"):
+            changed_tiles(MapTiles(), {"source": "file"})
+
+    def test_a_saved_file_that_cannot_be_read_stays_chosen_with_its_problem(self):
+        path = str(self.folder / "gone.mbtiles")
+        with self.assertLogs("radiolack", "WARNING") as logs:
+            kept = saved_tiles({"source": "file", "file": path})
+        self.assertEqual((kept.source, kept.file, kept.key(), kept.attribution_in_use()), ("file", path, None, None))
+        self.assertEqual(kept.describe(False)["file_problem"], "the file does not exist")
+        self.assertNotIn("file_problem", kept.describe(True))
+        self.assertNotIn(str(self.folder), "\n".join(logs.output))
 
 
 class FreshnessTest(unittest.TestCase):

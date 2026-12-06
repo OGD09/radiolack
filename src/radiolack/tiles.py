@@ -1,15 +1,19 @@
-"""The maps' online backgrounds (docs/design/plugins.md, Network options):
-raster tiles that Radiolack fetches from a tile server, keeps in a cache on
-disk and serves to its own interfaces, remote devices included, which never
-reach the tile server themselves.
+"""The maps' backgrounds (docs/design/plugins.md, Network options): raster
+tiles that Radiolack fetches from a tile server, keeps in a cache on disk
+and serves to its own interfaces, remote devices included, which never
+reach the tile server themselves; or raster tiles that it reads from a file
+on this computer, without the network.
 
 The maps' background is one of ``SOURCES``: Natural Earth's lines alone,
-offline, by default; OpenStreetMap's standard tiles; or a tile server that
+offline, by default; OpenStreetMap's standard tiles; a tile server that
 the user names, by an address holding ``{z}``, ``{x}`` and ``{y}``, with the
-attribution that its terms ask for. Only this computer's interfaces choose
-it (server.py refuses the others). The custom server's address may hold a
-key: it stays on this computer, never in a remote device's state, the log
-or a problem report, which name its host at most.
+attribution that its terms ask for; or an MBTiles file of PNG, JPEG or
+WebP tiles that the user names by its path, read when chosen and at
+start, whose own metadata gives the attribution. Only this computer's
+interfaces choose it (server.py refuses the others). The custom server's
+address may hold a key, and the file's path names this computer's
+folders: both stay on this computer, never in a remote device's state, the
+log or a problem report, which name the server's host at most.
 
 OpenStreetMap's tile usage policy, read again on 2026-12-06, shapes the
 fetching for every server: a user agent naming Radiolack and its version;
@@ -22,8 +26,14 @@ the attribution shown on the map. The cache, in
 tile whose server cannot be reached is served from the cache however old,
 so that a map seen before still shows offline.
 
-Only PNG, JPEG and WebP images are served, whatever the server calls them,
-each ``TILE_MAX_BYTES`` at most.
+Only PNG, JPEG and WebP images are served, whatever the server or the
+file calls them, each ``TILE_MAX_BYTES`` at most.
+
+An MBTiles file (MBTiles 1.3) is an SQLite database: its ``metadata``
+table, by name and value, and its ``tiles`` table, by zoom, column and
+row, the row counted from the south as TMS counts it. It is opened read
+only, and a vector file (``pbf``) is refused, as it would need a renderer
+of its own.
 """
 
 from __future__ import annotations
@@ -31,18 +41,23 @@ from __future__ import annotations
 import asyncio
 import email.utils
 import hashlib
+import html
 import json
 import logging
 import os
 import re
+import sqlite3
+import stat
 import tempfile
 import threading
 import time
 import unicodedata
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from contextlib import closing
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 import aiohttp
 from yarl import URL
@@ -51,13 +66,17 @@ from . import PROJECT_URL, __version__
 
 log = logging.getLogger("radiolack")
 
-SOURCES = ("none", "osm", "custom")
+SOURCES = ("none", "osm", "custom", "file")
 OSM_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 OSM_ATTRIBUTION = "© OpenStreetMap contributors"
 USER_AGENT = f"Radiolack/{__version__} (+{PROJECT_URL})"
 PLACEHOLDERS = ("{z}", "{x}", "{y}")
 URL_MAX = 2048
 ATTRIBUTION_MAX = 200
+FILE_PATH_MAX = 4096
+METADATA_ROWS_MAX = 200         # a file's metadata rows read, enough for its standard names
+RASTER_FORMATS = ("png", "jpg", "jpeg", "webp")
+VECTOR_FORMATS = ("pbf", "mvt")
 MAX_ZOOM = 19                   # the deepest tile asked for; the interface asks for 17 at most
 KEY_LENGTH = 16                 # hexadecimal digits of the source's key
 CACHE_LIMIT_BYTES = 200 * 1024 * 1024
@@ -72,19 +91,37 @@ FOLDER_NAME = "tiles"
 _MAGIC = b"RLTILE1\n"           # a cached tile: this, its header in JSON on one line, then the image
 _PLACEHOLDER = re.compile(r"\{[^{}]*\}")
 _AUTHORITY = re.compile(r"https?://([^/?#]+)", re.IGNORECASE)
+_TAG = re.compile(r"<[^<>]*>")
+
+
+@dataclass(frozen=True)
+class TileFile:
+    """What an MBTiles file says of itself, read when chosen."""
+
+    attribution: str
+    kind: str                   # its tiles' media type
+    min_zoom: int
+    max_zoom: int
+    stamp: str                  # its size and modification time, which change the tiles' key
 
 
 @dataclass(frozen=True)
 class MapTiles:
-    """The maps' background: its ``source``, and the custom server's
-    ``url`` and ``attribution``, kept while another source is in use."""
+    """The maps' background: its ``source``; the custom server's ``url``
+    and ``attribution``, and the tile ``file``'s path, each kept while
+    another source is in use; what the file says of itself, ``file_info``,
+    once read, or why it cannot be, ``file_problem``."""
 
     source: str = "none"
     url: str = ""
     attribution: str = ""
+    file: str = ""
+    file_info: TileFile | None = None
+    file_problem: str | None = None
 
     def template(self) -> str | None:
-        """The address of the tiles in use, or None offline."""
+        """The address of the tiles in use, or None offline, a file's
+        included."""
         if self.source == "osm":
             return OSM_TEMPLATE
         if self.source == "custom":
@@ -97,31 +134,48 @@ class MapTiles:
             return OSM_ATTRIBUTION
         if self.source == "custom":
             return self.attribution
+        if self.source == "file" and self.file_info is not None:
+            return self.file_info.attribution
         return None
+
+    def tile_file(self) -> TileFile | None:
+        """The file in use, once read, or None."""
+        return self.file_info if self.source == "file" else None
 
     def key(self) -> str | None:
         """The tiles' name in the interfaces' addresses and the cache,
-        which changes with the server's address and stands for it without
-        telling it; None offline."""
+        which changes with the server's address, or the file's path and
+        stamp, and stands for them without telling them; None without
+        tiles."""
         template = self.template()
-        if template is None:
+        if template is not None:
+            name = template
+        elif self.source == "file" and self.file_info is not None:
+            name = f"file\n{self.file}\n{self.file_info.stamp}"
+        else:
             return None
-        return hashlib.sha256(template.encode("utf-8")).hexdigest()[:KEY_LENGTH]
+        return hashlib.sha256(name.encode("utf-8")).hexdigest()[:KEY_LENGTH]
 
     def describe(self, remote: bool) -> dict[str, Any]:
         """The map tiles message (docs/design/protocol.md): a remote device
         gets neither the custom server's address nor its attribution
-        unless in use."""
+        unless in use, nor the file's path or problem."""
+        info = self.tile_file()
         state: dict[str, Any] = {"type": "map_tiles", "source": self.source, "key": self.key(),
-                                 "attribution": self.attribution_in_use()}
+                                 "attribution": self.attribution_in_use(),
+                                 "min_zoom": info.min_zoom if info else None,
+                                 "max_zoom": info.max_zoom if info else None}
         if not remote:
             state["custom_url"] = self.url or None
             state["custom_attribution"] = self.attribution or None
+            state["file"] = self.file or None
+            state["file_problem"] = self.file_problem if self.source == "file" else None
         return state
 
     def stored(self) -> dict[str, Any]:
         """What the settings file keeps."""
-        return {"source": self.source, "url": self.url or None, "attribution": self.attribution or None}
+        return {"source": self.source, "url": self.url or None, "attribution": self.attribution or None,
+                "file": self.file or None}
 
     def report_line(self) -> str:
         """The problem report's line: whether the maps reach the network,
@@ -130,6 +184,8 @@ class MapTiles:
             return "Map background: OpenStreetMap, online"
         if self.source == "custom":
             return "Map background: a custom tile server, online"
+        if self.source == "file":
+            return "Map background: a file of tiles, offline"
         return "Map background: Natural Earth, offline"
 
 
@@ -182,13 +238,29 @@ def checked_attribution(text: object) -> str:
     return text
 
 
+def checked_file(path: object) -> str:
+    """A tile file's path, a full one, ``~`` standing for the home folder,
+    as an absolute path. Raises ValueError, saying why, for another value."""
+    if not isinstance(path, str) or len(path) > FILE_PATH_MAX or "\0" in path:
+        raise ValueError("the tile file is a path, such as ~/Maps/region.mbtiles")
+    path = os.path.expanduser(path.strip())
+    if not path:
+        raise ValueError("the tile file's path is empty")
+    if not os.path.isabs(path):
+        raise ValueError("give the tile file's full path, such as ~/Maps/region.mbtiles")
+    return os.path.normpath(path)
+
+
 def changed_tiles(current: MapTiles, changes: Mapping[str, object]) -> MapTiles:
-    """The background that ``changes`` asks for: ``source``, required, and
-    the custom server's ``custom_url`` and ``custom_attribution``, given
-    together. Raises ValueError, changing nothing, for another field or
-    value, and for a custom source without a server."""
+    """The background that ``changes`` asks for: ``source``, required, the
+    custom server's ``custom_url`` and ``custom_attribution``, given
+    together, and the tile ``file``'s path. Raises ValueError, changing
+    nothing, for another field or value, for a custom source without a
+    server and a file source without a file. A file given anew, or chosen
+    again, is still to read (``needs_reading``): its ``file_info`` is that
+    of the file kept, if the same, until then."""
     for name in changes:
-        if name not in ("source", "custom_url", "custom_attribution"):
+        if name not in ("source", "custom_url", "custom_attribution", "file"):
             raise ValueError(f"unknown map tiles field: {str(name)[:40]}")
     source = changes.get("source")
     if source not in SOURCES:
@@ -201,25 +273,56 @@ def changed_tiles(current: MapTiles, changes: Mapping[str, object]) -> MapTiles:
         attribution = checked_attribution(changes["custom_attribution"])
     if source == "custom" and not url:
         raise ValueError("a custom tile server needs its address and its attribution")
-    return MapTiles(str(source), url, attribution)
+    file, info, problem = current.file, current.file_info, current.file_problem
+    if "file" in changes:
+        file = checked_file(changes["file"])
+        if file != current.file:
+            info, problem = None, None
+    if source == "file" and not file:
+        raise ValueError("a file of tiles needs its path")
+    return MapTiles(str(source), url, attribution, file, info, problem)
 
 
-def saved_tiles(saved: object) -> MapTiles:
+def needs_reading(current: MapTiles, changes: Mapping[str, object], wanted: MapTiles) -> bool:
+    """Whether the file of ``wanted``, which ``changes`` asks for, is to be
+    read before it serves: given, or chosen again, or not read yet."""
+    return wanted.source == "file" and ("file" in changes or current.source != "file"
+                                        or wanted.file_info is None)
+
+
+def with_file(tiles: MapTiles, info: TileFile | None, problem: str | None = None) -> MapTiles:
+    """``tiles`` with its file read: what it says of itself, or why not."""
+    return replace(tiles, file_info=info, file_problem=problem)
+
+
+def saved_tiles(saved: object, read: Callable[[str], TileFile] | None = None) -> MapTiles:
     """The background as the settings file kept it: offline when it kept
-    none or something else, which the log says without the address."""
+    none or something else, which the log says without the address. Its
+    file, in use, is read through ``read`` (``read_tile_file``); a file
+    that cannot be read stays chosen, its problem said, for the user to
+    choose it again once back."""
     if saved is None:
         return MapTiles()
     try:
         if not isinstance(saved, dict):
             raise ValueError("not an object")
-        url, attribution = saved.get("url"), saved.get("attribution")
+        url, attribution, file = saved.get("url"), saved.get("attribution"), saved.get("file")
         changes: dict[str, object] = {"source": saved.get("source")}
         if url is not None or attribution is not None:
             changes.update(custom_url=url, custom_attribution=attribution)
-        return changed_tiles(MapTiles(), changes)
+        if file is not None:
+            changes["file"] = file
+        tiles = changed_tiles(MapTiles(), changes)
     except ValueError as error:
         log.warning("the saved map background is not used: %s", error)
         return MapTiles()
+    if tiles.source != "file":
+        return tiles
+    try:
+        return with_file(tiles, (read or read_tile_file)(tiles.file))
+    except ValueError as error:
+        log.warning("the map's tile file cannot be read: %s", error)
+        return with_file(tiles, None, str(error))
 
 
 def tile_url(template: str, z: int, x: int, y: int) -> str:
@@ -246,6 +349,115 @@ def image_type(body: bytes) -> str | None:
     if len(body) >= 12 and body[:4] == b"RIFF" and body[8:12] == b"WEBP":
         return "image/webp"
     return None
+
+
+def read_tile_file(path: str) -> TileFile:
+    """What the MBTiles file at ``path`` says of itself: the attribution of
+    its metadata, without markup, else its name, else the file's; its
+    tiles' type, from a tile; its zooms, from its tiles, ``MAX_ZOOM`` at
+    most. Raises ValueError, saying why without the path, for a file that
+    cannot be read, is no MBTiles file, holds no tiles, or vector or other
+    tiles. Blocks: for a worker thread, as the disk may be slow."""
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        raise ValueError("the file does not exist") from None
+    except OSError as error:
+        raise ValueError(f"the file cannot be reached: {error.strerror or error}") from None
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError("this is not a file")
+    if not os.access(path, os.R_OK):
+        raise ValueError("Radiolack may not read the file")
+    try:
+        with closing(_open_tile_file(path)) as database:
+            metadata = {str(name).lower(): value for name, value in database.execute(
+                "SELECT name, value FROM metadata LIMIT ?", (METADATA_ROWS_MAX,)) if isinstance(value, str)}
+            fmt = metadata.get("format", "").strip().lower()
+            if fmt in VECTOR_FORMATS:
+                raise ValueError("the file holds vector tiles, which Radiolack does not draw: "
+                                 "choose one of PNG, JPEG or WebP tiles")
+            if fmt and fmt not in RASTER_FORMATS:
+                raise ValueError(f"the file's tiles are {fmt[:20]}, not PNG, JPEG or WebP")
+            low, high = database.execute("SELECT MIN(zoom_level), MAX(zoom_level) FROM tiles").fetchone()
+            row = database.execute("SELECT tile_data FROM tiles LIMIT 1").fetchone()
+    except sqlite3.Error:
+        raise ValueError("the file is not an MBTiles file") from None
+    if row is None or not isinstance(low, int) or not isinstance(high, int):
+        raise ValueError("the file holds no tiles")
+    if high < 0 or low > MAX_ZOOM:
+        raise ValueError(f"the file holds no tiles from zoom 0 to {MAX_ZOOM}")
+    sample = row[0]
+    kind = image_type(bytes(sample)) if isinstance(sample, (bytes, memoryview)) else None
+    if kind is None:
+        raise ValueError("the file's tiles are not PNG, JPEG or WebP images")
+    attribution = (_plain(metadata.get("attribution", "")) or _plain(metadata.get("name", ""))
+                   or _plain(os.path.basename(path)))
+    return TileFile(attribution, kind, max(low, 0), min(high, MAX_ZOOM), f"{info.st_size}-{info.st_mtime_ns}")
+
+
+def _open_tile_file(path: str) -> sqlite3.Connection:
+    """A read-only connection to an MBTiles file, usable from any thread
+    under its holder's lock."""
+    return sqlite3.connect(f"file:{quote(path)}?mode=ro", uri=True, check_same_thread=False)
+
+
+def _plain(text: str) -> str:
+    """A metadata text as one line of plain text, ``ATTRIBUTION_MAX``
+    characters at most: its markup and control characters left out."""
+    text = html.unescape(_TAG.sub(" ", text))
+    text = "".join(" " if unicodedata.category(character)[0] in "CZ" else character for character in text)
+    text = " ".join(text.split())
+    return text if len(text) <= ATTRIBUTION_MAX else text[:ATTRIBUTION_MAX - 1].rstrip() + "\u2026"
+
+
+class TileFileReader:
+    """Reads the tiles of the file in use, through one read-only connection
+    kept open while the same file, by its path and stamp (``TileFile``), is
+    in use, and closed after an error. Its methods block, for a worker
+    thread."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._file: tuple[str, str] | None = None
+        self._database: sqlite3.Connection | None = None
+
+    def tile(self, path: str, stamp: str, z: int, x: int, y: int) -> tuple[str, bytes] | None:
+        """The tile's media type and image, or None when the file holds no
+        such tile. Raises TileUnavailable, saying why, when the file cannot
+        be read or the tile is no PNG, JPEG or WebP image. A file chosen
+        again with another stamp, replaced meanwhile, opens again."""
+        with self._lock:
+            try:
+                if self._database is None or self._file != (path, stamp):
+                    self._close()
+                    self._database = _open_tile_file(path)
+                    self._file = (path, stamp)
+                row = self._database.execute(
+                    "SELECT tile_data FROM tiles WHERE zoom_level = ? AND tile_column = ? AND tile_row = ?",
+                    (z, x, (1 << z) - 1 - y)).fetchone()
+            except sqlite3.Error as error:
+                self._close()
+                raise TileUnavailable(f"the tile file cannot be read: {error}") from None
+        if row is None:
+            return None
+        body = bytes(row[0]) if isinstance(row[0], (bytes, memoryview)) else b""
+        if len(body) > TILE_MAX_BYTES:
+            raise TileUnavailable(f"a tile of the file is larger than {TILE_MAX_BYTES // (1024 * 1024)} MiB")
+        kind = image_type(body)
+        if kind is None:
+            raise TileUnavailable("a tile of the file is not a PNG, JPEG or WebP image")
+        return kind, body
+
+    def close(self) -> None:
+        """Close the file."""
+        with self._lock:
+            self._close()
+
+    def _close(self) -> None:
+        if self._database is not None:
+            self._database.close()
+        self._database = None
+        self._file = None
 
 
 def fresh_for(headers: Mapping[str, str], now: float) -> float | None:
@@ -438,6 +650,7 @@ class TileFetcher:
 
     def __init__(self, folder: Path, limit: int = CACHE_LIMIT_BYTES, clock: Callable[[], float] = time.time) -> None:
         self.cache = TileCache(folder, limit)
+        self.files = TileFileReader()
         self._clock = clock
         self._session: aiohttp.ClientSession | None = None
         self._fetches: asyncio.Semaphore | None = None
@@ -460,19 +673,31 @@ class TileFetcher:
         # A client that goes away leaves the fetch to the others, and to the cache.
         return await asyncio.shield(pending)
 
+    async def file_tile(self, path: str, stamp: str, z: int, x: int, y: int) -> tuple[str, bytes] | None:
+        """The tile's media type and image from the tile file at ``path``,
+        read with ``stamp``, or None when it holds no such tile. Raises
+        TileUnavailable when the file cannot give it, which the log says
+        once a minute at most."""
+        try:
+            return await asyncio.to_thread(self.files.tile, path, stamp, z, x, y)
+        except TileUnavailable as error:
+            self._warn(str(error))
+            raise
+
     def _settled(self, name: tuple[str, int, int, int], done: asyncio.Future) -> None:
         self._pending.pop(name, None)
         if not done.cancelled():
             done.exception()        # retrieved: whoever waited has it
 
     async def close(self) -> None:
-        """Stop the fetches and close the connections."""
+        """Stop the fetches and close the connections and the tile file."""
         for pending in list(self._pending.values()):
             pending.cancel()
         await asyncio.gather(*self._pending.values(), return_exceptions=True)
         if self._session is not None:
             await self._session.close()
             self._session = None
+        await asyncio.to_thread(self.files.close)
 
     async def _fetch(self, template: str, key: str, z: int, x: int, y: int,
                      kept: CachedTile | None) -> tuple[str, bytes]:
@@ -514,13 +739,16 @@ class TileFetcher:
         return tile.kind, tile.body
 
     def _fallback(self, kept: CachedTile | None, reason: str) -> tuple[str, bytes]:
-        now = time.monotonic()
-        if now - self._warned_s >= WARNING_EVERY_S:
-            self._warned_s = now
-            log.warning("map tiles: %s%s", reason, "; the tiles kept are shown" if kept is not None else "")
+        self._warn(reason + ("; the tiles kept are shown" if kept is not None else ""))
         if kept is None:
             raise TileUnavailable(reason)
         return kept.kind, kept.body
+
+    def _warn(self, reason: str) -> None:
+        now = time.monotonic()
+        if now - self._warned_s >= WARNING_EVERY_S:
+            self._warned_s = now
+            log.warning("map tiles: %s", reason)
 
     def _client(self) -> aiohttp.ClientSession:
         if self._session is None:

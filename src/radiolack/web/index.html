@@ -280,12 +280,19 @@
               <option value="none">Natural Earth (offline)</option>
               <option value="osm">OpenStreetMap (online)</option>
               <option value="custom">Custom tile server (online)</option>
+              <option value="file">Tile file (offline)</option>
             </select></div>
             <div id="map-custom" hidden>
               <div class="field"><label for="map-url">Tile address</label><input id="map-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://server/{z}/{x}/{y}.png"></div>
               <div class="field"><label for="map-attribution">Attribution</label><input id="map-attribution" type="text" autocomplete="off" spellcheck="false" placeholder="As the server's terms ask"></div>
               <div class="row"><button type="button" class="btn" id="map-custom-use">Use this server</button></div>
               <p class="note">{z}, {x} and {y} stand for the zoom, the column and the row, in the order the server takes them. The address may hold a key: it stays on this computer.</p>
+            </div>
+            <div id="map-file" hidden>
+              <div class="field"><label for="map-file-path">Tile file</label><input id="map-file-path" type="text" autocomplete="off" spellcheck="false" placeholder="~/Maps/region.mbtiles"></div>
+              <div class="row"><button type="button" class="btn" id="map-file-use">Use this file</button></div>
+              <p class="note" id="map-file-problem" role="status" hidden></p>
+              <p class="note">The full path of an MBTiles file of raster tiles, PNG, JPEG or WebP, on this computer; its own attribution shows on the maps.</p>
             </div>
             <p class="note" id="map-source-msg" role="status" hidden></p>
             <p class="note" id="map-source-note">An online background comes from its tile server through Radiolack, only the tiles in view, which it keeps in its cache: the server then learns this computer's address and the places the maps show.</p>
