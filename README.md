@@ -1791,6 +1791,11 @@ and the maps' labels and scale, show their values in them, converted and
 rounded; a table still sorts by the values themselves. Range rings
 spaces the maps' five rings: Automatic, at first, to a round step that
 follows the zoom, None, or every 10, 25, 50 or 100 of the distance unit.
+Ring colour draws them and their distances in Blue, at first, White,
+Yellow, Orange, Red, Green or Black. Over an online background or a tile
+file, each ring and its distance take a dark outline, or a light one
+under Black, which sets them apart from light and dark tiles alike; over
+Natural Earth's dark background they stay faint, Black alone outlined.
 
 **The chips** under the frequency, after the receiver's, name each plugin
 that runs on the receiver shown, a green dot before its name; a press

@@ -4,11 +4,12 @@
  * tools/build_map.py reduced into map-lines.bin and map-places.json, or,
  * over its lines, an online background's tiles, dimmed, which the server
  * fetches (tiles.py), only those in view, with its attribution; the
- * antenna with its range rings, and a plugin's entities, ADS-B's aircraft
- * or APRS's stations, each with the shape that its plugin names
- * (shapes.js), hollow for an APRS object, its heading, its track, as long
- * as its plugin keeps it, and its call sign. North stays up; the scale sits at the bottom
- * left; +, − and back to the antenna stay at the right, halfway up. The
+ * antenna with its range rings, in the colour chosen, cased over tiles,
+ * and a plugin's entities, ADS-B's aircraft or APRS's stations, each
+ * with the shape that its plugin names (shapes.js), hollow for an APRS
+ * object, its heading, its track, as long as its plugin keeps it, and
+ * its call sign. North stays up; the scale sits at the bottom left; +,
+ * − and back to the antenna stay at the right, halfway up. The
  * mouse drags the map, the wheel zooms where it points, a double click zooms
  * in there; a finger drags it, a pinch zooms, a double tap zooms in (The map
  * on a touch screen); the arrow keys move the map and + and − zoom while it
@@ -25,7 +26,7 @@ import {
   labelsShown, metresPerPixel, pinchView, placeRankAt, project, ringPoints, scaleBar, tileZoom, tilesInView,
   unproject,
 } from './map.js';
-import { DEFAULT_UNITS, ringDistances } from './units.js';
+import { DEFAULT_RING_COLOUR, DEFAULT_UNITS, ringColour, ringDistances } from './units.js';
 import { shapeOf } from './shapes.js';
 
 /** @typedef {import('./map.js').MapLayer} MapLayer */
@@ -64,6 +65,9 @@ const PICK_MOUSE_PX = 12;
 const PICK_TOUCH_PX = 24;
 const DRAG_PX = 4;
 const RING_LABEL_PX = 14;     // a range ring's label shows that far at least from the one inside it
+// The range rings' opacity, their line's and their label's, faint on Natural Earth's dark background, and
+// stronger over their casing, which tiles and a dark colour take.
+const RING_ALPHA = { line: 0.28, label: 0.7, casedLine: 0.75, casedLabel: 1 };
 const TILES_LOADING = 6;      // the tiles asked for at once, as a browser asks a server
 const TILES_KEPT = 400;       // the tiles kept in memory, those drawn longest ago leaving first
 const TILE_RETRY_MS = 30000;  // a tile that failed is asked for again after this, once drawn
@@ -73,14 +77,13 @@ const COLOURS = {
   border: 'rgba(215, 221, 229, 0.22)',
   place: '#8b95a3',
   airport: 'rgba(139, 149, 163, 0.85)',
-  ring: 'rgba(89, 167, 255, 0.28)',
-  ringText: 'rgba(89, 167, 255, 0.7)',
   antenna: '#59a7ff',
   track: 'rgba(215, 221, 229, 0.35)',
   aircraft: '#d7dde5',
   selected: '#59a7ff',
   label: '#d7dde5',
   halo: 'rgba(10, 12, 15, 0.85)',
+  lightHalo: 'rgba(215, 221, 229, 0.85)',    // a dark ring colour's casing (units.js ringColour)
   scale: '#d7dde5',
   dim: 'rgba(10, 12, 15, 0.45)',   // over the tiles, so that the aircraft stand out
 };
@@ -167,6 +170,8 @@ export class MapView {
   #distanceUnit = DEFAULT_UNITS.distance;
   /** @type {import('./units.js').RingChoice} */
   #rings = 'auto';
+  /** @type {import('./units.js').RingColourName} */
+  #ringColour = DEFAULT_RING_COLOUR;
   /** @type {MapAircraft[]} */
   #aircraft = [];
   /** @type {Map<string, Path2D>} */
@@ -238,14 +243,16 @@ export class MapView {
   }
 
   /**
-   * The distance unit of the range rings and the scale, and the rings' step.
+   * The distance unit of the range rings and the scale, and the rings' step and colour.
    * @param {import('./units.js').DistanceUnit} unit
    * @param {import('./units.js').RingChoice} rings
+   * @param {import('./units.js').RingColourName} colour
    */
-  setDistances(unit, rings) {
-    if (unit === this.#distanceUnit && rings === this.#rings) return;
+  setDistances(unit, rings, colour) {
+    if (unit === this.#distanceUnit && rings === this.#rings && colour === this.#ringColour) return;
     this.#distanceUnit = unit;
     this.#rings = rings;
+    this.#ringColour = colour;
     this.#redraw();
   }
 
@@ -582,12 +589,13 @@ export class MapView {
       // Tiles name their own places.
       if (tileZ === null) this.#drawPlaces(ctx, at, left, top, right, bottom, zoom, width, height);
     }
+    const overTiles = tileZ !== null && this.#background !== null;
     if (tileZ !== null && this.#background) {
       this.#drawTiles(ctx, this.#background.key, tileZ, left, top, right, bottom, scale);
     }
     if (this.#antenna) {
       const radiusM = metresPerPixel(unproject(cx, cy).latitude, zoom) * Math.max(width, height) / 2;
-      this.#drawAntenna(ctx, at, radiusM);
+      this.#drawAntenna(ctx, at, radiusM, overTiles);
     }
     this.#drawAircraft(ctx, at);
     this.#drawScale(ctx, height);
@@ -734,11 +742,17 @@ export class MapView {
    * @param {CanvasRenderingContext2D} ctx
    * @param {(wx: number, wy: number) => number[]} at
    * @param {number} radiusM  the view's half width, which automatic rings span
+   * @param {boolean} overTiles  whether the rings lie over a background's tiles
    */
-  #drawAntenna(ctx, at, radiusM) {
+  #drawAntenna(ctx, at, radiusM, overTiles) {
     const antenna = /** @type {AntennaPosition} */ (this.#antenna);
-    ctx.strokeStyle = COLOURS.ring;
-    ctx.lineWidth = 1;
+    // Over tiles, light or dark, a casing under each ring and a halo under its label keep them apart, as a
+    // dark colour's do over Natural Earth's dark background; there the others stay faint, without one.
+    const { rgb, dark } = ringColour(this.#ringColour);
+    const cased = overTiles || dark;
+    const casing = dark ? COLOURS.lightHalo : COLOURS.halo;
+    const line = `rgba(${rgb.join(', ')}, ${cased ? RING_ALPHA.casedLine : RING_ALPHA.line})`;
+    const label = `rgba(${rgb.join(', ')}, ${cased ? RING_ALPHA.casedLabel : RING_ALPHA.label})`;
     ctx.font = '10.5px system-ui, sans-serif';
     ctx.textBaseline = 'bottom';
     ctx.textAlign = 'center';
@@ -751,11 +765,23 @@ export class MapView {
         const [px, py] = at(x, y);
         if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
       });
+      if (cased) {
+        ctx.strokeStyle = casing;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+      }
+      ctx.strokeStyle = line;
+      ctx.lineWidth = 1;
       ctx.stroke();
       const north = project(points[0].latitude, points[0].longitude);
       const [nx, ny] = at(north.x, north.y);
       if (labelY - ny >= RING_LABEL_PX) {
-        ctx.fillStyle = COLOURS.ringText;
+        if (cased) {
+          ctx.strokeStyle = casing;
+          ctx.lineWidth = 3;
+          ctx.strokeText(ring.text, nx, ny - 2);
+        }
+        ctx.fillStyle = label;
         ctx.fillText(ring.text, nx, ny - 2);
         labelY = ny;
       }

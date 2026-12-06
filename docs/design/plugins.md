@@ -1050,6 +1050,40 @@ speed included. The units leave the plugins for the interface:
 - Set aside: a unit per plugin, which ADS-B and APRS would set apart;
   the rings' step typed freely; units that a plugin's settings choose.
 
+### Where the rings' colour stands (2026-12-06)
+
+Asked by the owner once the online backgrounds came: the range rings
+could hardly be seen on some of them. They were the map's one drawing
+without a casing, a 1 px line of the accent at 28% and its label at 70%,
+over tiles dimmed at 45%: a light tile dims to a middle grey of nearly
+the same luminance, 1.05 to 1.2:1 for the line and 1.15 to 1.5:1 for the
+labels on a street map's land, water, parks and roads, where WCAG's
+non-text contrast asks 3:1. Natural Earth's dark background and dark
+tiles kept them visible, faint by design. Of the options measured and
+drawn on synthetic tiles, the owner chose a colour of their own with
+the casing:
+
+- **Ring colour**, in Decode's Units part beside Range rings: Blue, the
+  accent, by default, White, Yellow, Orange, Red, Green or Black, each
+  interface's own, kept with its preferences, a remote device's
+  included, an unknown value giving Blue. The labels take the colour
+  too. A list rather than a colour picker: WebKitGTK's and the
+  iPhone's `<input type=color>` are uncertain, and a list keeps each
+  colour's casing known (`units.js`, `ringColour`).
+- **The casing**, over tiles: a 3 px line under each ring and a 3 px
+  halo under its label, the map's dark halo under a light colour and a
+  light one under a dark colour, Black alone, whichever sets it apart
+  better by WCAG's contrast; the ring then drawn at 75% and its label
+  opaque, 3.6:1 at least against its casing whatever the colour and the
+  tile, which `tests/test_units.py` checks apart from the module.
+- **Natural Earth's background** keeps the rings as they were, faint and
+  without a casing, in the colour chosen; Black, which would vanish
+  there, takes its light casing.
+- Set aside: a stronger dimming, 1.3 to 1.4:1 at 65% and the background
+  darker; a colour following the tiles' mean luminance, lost on busy
+  tiles, changing as the view moves and reading the canvas back at each
+  drawing; the casing alone, without a choice.
+
 ### Where the aircraft's shapes stand (2026-12-06)
 
 Asked by the owner with the units: aircraft drawn differently by kind,
