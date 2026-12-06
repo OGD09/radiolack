@@ -599,7 +599,8 @@ const stream = new EngineStream({
   },
   onMapTiles: (tiles) => {
     mapPart.setTiles(tiles);
-    pane.setMapBackground(tiles.key && tiles.attribution ? { key: tiles.key, attribution: tiles.attribution } : null);
+    pane.setMapBackground(tiles.key && tiles.attribution ? { key: tiles.key, attribution: tiles.attribution,
+      minZoom: tiles.minZoom, maxZoom: tiles.maxZoom } : null);
   },
   onPluginResults: (results) => pane.setResults(results),
   onReport: (report) => {

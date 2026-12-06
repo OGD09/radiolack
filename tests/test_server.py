@@ -30,7 +30,7 @@ from radiolack.fine import FINE_SIZE, FINE_VERSION, FRAME_KIND_FINE
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import BOOKMARKS_FILE, SETTINGS_FILE, Store
 from radiolack.updates import UpdateResult
-from tests.test_tiles import PNG as TILE_PNG, StandInTileServer
+from tests.test_tiles import JPEG as TILE_JPEG, PNG as TILE_PNG, StandInTileServer, write_mbtiles
 from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRuns, FakeSource, FakeUpdates,
                          plug_usb_device)
 
@@ -295,7 +295,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                              {"type": "antenna_position", "latitude": None, "longitude": None})
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "map_tiles", "source": "none", "key": None, "attribution": None,
-                              "custom_url": None, "custom_attribution": None})
+                              "min_zoom": None, "max_zoom": None, "custom_url": None,
+                              "custom_attribution": None, "file": None, "file_problem": None})
             self.assertEqual(await ws.receive_json(timeout=5),
                              SCANNER_STATE)
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "peaks", "peaks": []})
@@ -808,6 +809,27 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         # Offline, the tiles are no longer served.
         await self.choose(source="none")
         self.assertEqual((await self.tile(f"tiles/{key}/3/1/2"))[0], 404)
+
+    async def test_serves_the_tiles_of_a_file(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = write_mbtiles(folder / "region.mbtiles", {(3, 1, 2): TILE_PNG, (5, 0, 0): TILE_JPEG})
+        state = await self.choose(source="file", file=str(path))
+        self.assertEqual((state["source"], state["attribution"], state["min_zoom"], state["max_zoom"], state["file"],
+                          state["file_problem"]), ("file", "Test map", 3, 5, str(path), None))
+        key = state["key"]
+        status, headers, body = await self.tile(f"tiles/{key}/3/1/2")
+        self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"], body),
+                         (200, "image/png", "no-store", TILE_PNG))
+        self.assertEqual((await self.tile(f"tiles/{key}/5/0/0"))[1]["Content-Type"], "image/jpeg")
+        # A tile that the file lacks, or outside its zooms: none, and nothing asked of the network.
+        for path_ in (f"tiles/{key}/3/1/1", f"tiles/{key}/2/0/0", f"tiles/{key}/6/0/0"):
+            with self.subTest(path=path_):
+                self.assertEqual((await self.tile(path_))[0], 404)
+        self.assertEqual(self.tiles.requests, [])
+        # A file that cannot be used changes nothing.
+        refused = await self.choose(source="file", file=str(folder / "other.mbtiles"))
+        self.assertEqual(refused, {"type": "error", "command": "map_tiles", "message": "the file does not exist"})
+        self.assertEqual((await self.tile(f"tiles/{key}/3/1/2"))[0], 200)
 
     async def test_refusals(self):
         for changes, message in (({"source": "satellite"}, "unknown map background: satellite"),

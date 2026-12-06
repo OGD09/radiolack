@@ -189,10 +189,13 @@ the history under the tag `v0.1.0`.
   `preferences` (the interfaces' preferences and their checks),
   `position` (the antenna's position: its checks, rounded to five
   decimals, and its saved form; never in a problem report), `tiles` (the
-  maps' online backgrounds, plugins.md, Where the online backgrounds
-  stand: Natural Earth offline, OpenStreetMap or a custom tile server,
+  maps' backgrounds, plugins.md, Where the online backgrounds
+  stand: Natural Earth offline, OpenStreetMap, a custom tile server,
   whose address, which may hold a key, never reaches a remote device, the
-  log or a problem report, chosen from this computer alone; the tiles
+  log or a problem report, or an MBTiles file of raster tiles, by a path
+  that stays on this computer too, read through SQLite, read only, when
+  chosen and at start, its row counted from the south, vector files
+  refused, chosen from this computer alone; the tiles
   fetched under OpenStreetMap's tile usage policy for every server, only
   those that a map asks for, honouring their caching headers, and kept in
   `$XDG_CACHE_HOME/radiolack/tiles`, 200 MiB at most, served stale when
@@ -442,10 +445,10 @@ the history under the tag `v0.1.0`.
   fingers, keys and buttons, the foot that its owner fills,
   `map-lines.bin` and `map-places.json` loaded once, and an online
   background's tiles, dimmed, asked from the server a few at a time,
-  with their attribution),
+  with their attribution, within a tile file's zooms),
   `mappart.js` (Decode's Map part: the antenna's position typed or
-  pasted, and the background, Natural Earth, OpenStreetMap or a custom
-  tile server, read-only on a remote device),
+  pasted, and the background, Natural Earth, OpenStreetMap, a custom
+  tile server or a tile file, read-only on a remote device),
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),
@@ -487,7 +490,8 @@ the history under the tag `v0.1.0`.
   `tests/test_wfscale.py` `wfscale.js` and `history.js`'s lines and rescale,
   `tests/test_overview.py` `overview.js`,
   `tests/test_map.py` `map.js`, on lines that `tools/build_map.py`
-  encodes and on the shipped ones, and the online tiles in view,
+  encodes and on the shipped ones, and the online tiles in view, and
+  stream.js's decoding of the map tiles message,
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,
   the antenna power's warning and the device's fields' decoding, and
