@@ -1085,6 +1085,40 @@ a radiosonde sends no ADS-B, on 400 to 406 MHz, a plugin of its own.
 - Set aside: the aircraft's model, by a database of registrations; a
   colour per category, which the selection's colour would compete with.
 
+### Where ADS-B's journal stands (2026-12-06)
+
+On the owner's word, alongside APRS's pull request 5 and plugged in
+after it, the saved journals ([Where the saved journals stand](#where-the-saved-journals-stand-2026-12-06)),
+whose hook it takes as it is:
+
+- **Every frame**: each frame that the finder accepts, DF 17, DF 18 of
+  every control field and DF 11, those that the table leaves out
+  included, such as TIS-B's and ADS-R's, and a corrected frame with its
+  bit corrected. The owner chose every frame over the table's alone.
+- **AVR's line** (`adsb.avr_line`): the frame's bytes in upper-case
+  hexadecimal between an asterisk and a semicolon,
+  `*8D4840D6202CC371C32CE0576098;`, after the time that heads every
+  journal's line, the owner's choice among three: bare AVR lines, which
+  lose the time; the time and AVR's line; and AVR with a timestamp,
+  `@` and a 12 MHz counter, which Mode S decoders read as a receiver's
+  clock for multilateration, not as a time of day.
+- **Its time**: the block's time is when the radio read it, which its
+  last sample ends; a frame's is that many samples before it, from its
+  start, which the finder places to a tenth of a sample. Each block
+  carries its own time, so no error builds up across blocks.
+- **Its readers**: dump1090's and readsb's raw inputs take a line that
+  starts with `*`, `@`, `%`, `<` or `:` and refuse any other, the time's
+  head included (their `decodeHexMessage`, read in their sources), so
+  the time is cut first: `cut -d' ' -f2-`. They take the frames as
+  heard when they come.
+- **Its rate**: about 50 bytes a line, 50 to 100 kB a second for 1,000
+  to 2,000 frames a second, within the 16 MiB that a journal may wait
+  for the disk.
+- `tests/test_adsb.py` finds every frame of the test modulator's sky
+  once, in time order, within a tenth of a microsecond of its start, a
+  TIS-B frame in the journal without an entity, and AVR's lines of the
+  long and short frames.
+
 ## APRS, the second plugin
 
 Designed with the owner on 2026-12-06, one question at a time, after
@@ -1558,8 +1592,9 @@ APRS's pull request 5, the rule for every plugin
   changes, and the size changes in place.
 - The output names the plugin whose journal stopped by itself, never the
   file, which a problem report would repeat.
-- ADS-B's raw frames, AVR's lines, follow in ADS-B's own work: its
-  decoder's `Output.journal` and its plugin's `journal`, nothing more.
+- ADS-B's raw frames, AVR's lines, followed in ADS-B's own work: its
+  decoder's `Output.journal` and its plugin's `journal`, nothing more
+  ([Where ADS-B's journal stands](#where-ads-bs-journal-stands-2026-12-06)).
 
 ### Its pull requests
 
@@ -1581,7 +1616,8 @@ APRS's pull request 5, the rule for every plugin
    ([Where APRS's tab stands](#where-aprss-tab-stands-2026-12-06)).
 5. Saved journals, for every plugin: the protocol's command and state,
    the files, the folder's list, the button; APRS's TNC2. ADS-B's raw
-   frames follow in ADS-B's own work: done on 2026-12-06
+   frames followed in ADS-B's own work
+   ([Where ADS-B's journal stands](#where-ads-bs-journal-stands-2026-12-06)): done on 2026-12-06
    ([Where the saved journals stand](#where-the-saved-journals-stand-2026-12-06)).
 6. The suggestion, for every plugin, ADS-B's card included, with
    ADS-B's `decoder` (APRS's came with pull request 3).

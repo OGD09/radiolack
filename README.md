@@ -1684,7 +1684,7 @@ Stations | Journal, and both beside the map when the pane takes the
 whole window.
 
 **Save**, in the tab's head of a plugin that runs and writes its frames
-in a standard format, such as APRS's TNC2, saves its journal into the
+in a standard format, such as APRS's TNC2 or ADS-B's AVR, saves its journal into the
 recordings folder, from any interface, a paired device's included: a
 line per frame from then on, each led by its UTC time to the
 millisecond, such as `2026-12-06T14:30:05.123Z QX0AA>APRS:>On the air`.
@@ -1870,6 +1870,21 @@ python3 tools/watch_plugin.py 8080 adsb
 prints the aircraft each time they change, at most once a second, until
 Ctrl-C; `--radio` names another receiver than the first. It only reads:
 it starts, stops and sets nothing.
+
+Save, in ADS-B's tab's head, saves its journal: every frame it accepts,
+those of aircraft that the table leaves out included, such as TIS-B's,
+written raw as AVR writes them after the time that heads every line,
+`2026-12-06T14:30:05.123Z *8D4840D6202CC371C32CE0576098;`. A busy sky
+writes about 50 kB a second. Mode S decoders read bare AVR lines: cut
+the time with
+
+```bash
+cut -d' ' -f2- 2026-12-06_14-30-00Z_adsb.txt > frames.txt
+```
+
+and dump1090's raw input, on port 30001, or readsb's, on the port its
+`--net-ri-port` gives, takes them, as `nc localhost 30001 < frames.txt`
+sends them, as frames heard at that moment.
 
 **APRS** shows the stations that send APRS packets within reach, as
 AFSK at 1200 bauds, and the objects and items they place: each one's

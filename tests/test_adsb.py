@@ -1,7 +1,8 @@
 """ADS-B's plugin (radiolack.plugins.adsb), on the test modulator's messages
 and frames (tests/mode_s_modulator.py), written apart from it: the
 longitude zones, the altitudes, the call signs, CPR's positions, the
-velocities, and the aircraft that a sky of fictitious flights shows."""
+velocities, the aircraft that a sky of fictitious flights shows, and its
+frames kept with their times and written as AVR lines."""
 
 from __future__ import annotations
 
@@ -12,7 +13,7 @@ import numpy as np
 
 from radiolack.plugins import adsb
 from radiolack.plugins.core import Block, Reservation
-from radiolack.plugins.mode_s import Frame
+from radiolack.plugins.mode_s import Frame, syndrome
 from tests import mode_s_modulator as modulator
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -158,23 +159,28 @@ def decode(frames: list[Frame], times: list[float], settings=None) -> dict:
 
 
 class DecoderTest(unittest.TestCase):
-    def sky(self, rate_hz: float, seconds: float = 12.0) -> tuple[dict, Traffic]:
+    def sky(self, rate_hz: float, seconds: float = 12.0) -> tuple[dict, Traffic, list[tuple[float, bytes]]]:
+        """The entities that a sky of ``FLIGHTS`` gives, its traffic, and
+        the frames of its journal, with their times, block after block;
+        each block's time is when its last sample ends, as the radio's."""
         traffic = Traffic(FLIGHTS)
         scene = traffic.scene(rate_hz, seconds, seed=5)
         decoder = adsb.AdsbDecoder(rate_hz, {"correct": True, "rate": "2.4"})
         size = int(rate_hz / 30)
         entities: dict[str, dict] = {}
+        frames: list[tuple[float, bytes]] = []
         for start in range(0, int(seconds * rate_hz) - size + 1, size):
             output = decoder.process(Block(scene.block(start, size), rate_hz, adsb.FREQUENCY_HZ,
                                            (start + size) / rate_hz))
+            frames.extend((time_s, bytes.fromhex(line[1:-1])) for time_s, line in (output.journal if output else []))
             for key, fields in (output.entities if output else {}).items():
                 entities.setdefault(key, {}).update(fields)
-        return entities, traffic
+        return entities, traffic, frames
 
     def test_a_sky_of_flights(self):
         for rate_hz in (2_400_000.0, 3_200_000.0):
             with self.subTest(rate_hz=rate_hz):
-                entities, traffic = self.sky(rate_hz)
+                entities, traffic, _ = self.sky(rate_hz)
                 self.assertEqual(set(entities), {f"{flight.address:06x}" for flight in FLIGHTS})
                 for flight in FLIGHTS:
                     fields = entities[f"{flight.address:06x}"]
@@ -195,6 +201,34 @@ class DecoderTest(unittest.TestCase):
                     self.assertGreaterEqual(fields["frames"], 60)
                     self.assertAlmostEqual(fields["level_dbfs"],
                                            20 * math.log10(modulator.amplitude(flight.level_db)), delta=1.5)
+
+    def test_a_sky_s_frames_with_their_times(self):
+        for rate_hz in (2_400_000.0, 3_200_000.0):
+            with self.subTest(rate_hz=rate_hz):
+                _, traffic, frames = self.sky(rate_hz)
+                sent = traffic.frames(0.0, 12.0 - modulator.LONGEST_S)
+                # Every frame sent, each kept once, in time order, within
+                # a tenth of a microsecond of its start: the finder places
+                # a start to a tenth of a sample.
+                self.assertEqual([data for _, data in frames], [data for _, _, data in sent])
+                self.assertEqual(frames, sorted(frames, key=lambda frame: frame[0]))
+                for (time_s, _), (at, _, _) in zip(frames, sent):
+                    self.assertAlmostEqual(time_s, at, delta=1e-7)
+                self.assertEqual({data[:1].hex() for _, data in frames}, {"8d", "90", "5d"})   # DF 17, 18 and 11
+
+    def test_the_journal_holds_frames_that_the_table_leaves_out(self):
+        # A TIS-B frame, a ground station's of others, alone in a block: no
+        # entity, yet its line in the journal.
+        tis_b = modulator.extended_squitter(0x111111, modulator.identification("ABC"), 18, 2)
+        rate_hz = 2_400_000.0
+        scene = modulator.Scene(rate_hz, [modulator.Sent(1000.0, tis_b, 25.0)], seed=1)
+        decoder = adsb.AdsbDecoder(rate_hz, {})
+        output = decoder.process(Block(scene.block(0, 24_000), rate_hz, adsb.FREQUENCY_HZ, 24_000 / rate_hz))
+        self.assertIsNotNone(output)
+        self.assertEqual(output.entities, {})
+        [(time_s, line)] = output.journal
+        self.assertEqual(line, adsb.avr_line(tis_b))
+        self.assertAlmostEqual(time_s, 1000.0 / rate_hz, delta=1e-7)
 
     def frame(self, data: bytes) -> Frame:
         return Frame(0.0, data, amplitude=0.1)
@@ -245,12 +279,38 @@ class DecoderTest(unittest.TestCase):
             self.assertIsNone(decoder.process(Block(noise, 2_400_000.0, adsb.FREQUENCY_HZ, index / 30)))
 
 
+class AvrTest(unittest.TestCase):
+    def test_a_long_and_a_short_frame(self):
+        # An identification, KLM1023, and an all-call reply.
+        long = bytes.fromhex("8D4840D6202CC371C32CE0576098")
+        self.assertEqual(syndrome(long), 0)
+        self.assertEqual(adsb.avr_line(long), "*8D4840D6202CC371C32CE0576098;")
+        short = modulator.all_call_reply(0xABCDEF)
+        self.assertEqual(adsb.avr_line(short), f"*{short.hex().upper()};")
+        self.assertEqual(len(adsb.avr_line(short)), 16)
+
+    def test_a_line_reads_back(self):
+        for data in (modulator.extended_squitter(0x3C6DD5, modulator.identification("TEST101")),
+                     modulator.extended_squitter(0x8D0011, modulator.ground_velocity(10, -20, 640), 18, 0),
+                     modulator.all_call_reply(0x4B1A2C)):
+            with self.subTest(data=data.hex()):
+                line = adsb.avr_line(data)
+                self.assertRegex(line, r"^\*([0-9A-F]{14}|[0-9A-F]{28});$")
+                self.assertEqual(bytes.fromhex(line[1:-1]), data)
+
+    def test_other_lengths_are_refused(self):
+        for size in (0, 6, 8, 13, 15):
+            with self.subTest(size=size), self.assertRaises(ValueError):
+                adsb.avr_line(bytes(size))
+
+
 class DeclarationTest(unittest.TestCase):
     def test_reserves_1090_mhz_at_the_rate_chosen(self):
         plugin = adsb.PLUGIN
         self.assertEqual(plugin.reserve(plugin.defaults()), Reservation(1.09e9, (2.4e6,), 2e6))
         self.assertEqual(plugin.reserve({**plugin.defaults(), "rate": "3.2"}), Reservation(1.09e9, (3.2e6, 2.4e6), 2e6))
         self.assertEqual(plugin.defaults(), {"correct": True, "rate": "2.4"})
+        self.assertEqual((plugin.journal, plugin.describe()["journal"]), ("AVR", "AVR"))
         self.assertEqual((plugin.input, plugin.rates, plugin.entity_s), ("receiver", (2.4e6, 3.2e6), 60.0))
         self.assertTrue(plugin.describe()["reserves"])
 
