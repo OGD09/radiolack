@@ -10,7 +10,9 @@ the owner on 2026-11-16
 ([`coverage-and-precision.md`](coverage-and-precision.md),
 [`later-milestones.md`](later-milestones.md)).
 The plugins, decoders that Radiolack ships, and their interface were
-designed with the owner on 2026-12-03 ([`plugins.md`](plugins.md)).
+designed with the owner on 2026-12-03 ([`plugins.md`](plugins.md)), and
+their local outputs and the transmit functions built and greyed on
+2026-12-06 ([`outputs-and-transmit.md`](outputs-and-transmit.md)).
 Visual reference: [`ui-mockup.html`](ui-mockup.html), validated on 2026-11-08
 (simulated data, no receiver, no audio).
 
@@ -135,6 +137,7 @@ radio program, only on receiver drivers.
 | 2026-12-06 | The aircraft's shapes ([`plugins.md`](plugins.md), Where the aircraft's shapes stand), on the owner's word that aircraft be drawn by kind: ADS-B carries no model, only the emitter category that the identification message declares, which the plugin now reads, its name for the table and a shape for the map. Radiolack's own drawings: light aircraft, small, large and heavy jets, fast jets, helicopters, gliders, balloons, parachutists, drones, space vehicles, vehicles and obstacles, the arrow for an aircraft without a category. The entity's `shape` field, for the map alone, is shared with every plugin, APRS's stations included. Set aside: the aircraft's model, which needs a database of registrations; radiosondes, which send no ADS-B, a plugin of their own. |
 | 2026-12-06 | ADS-B's saved journal ([`plugins.md`](plugins.md), Where ADS-B's journal stands), on the owner's word: every frame that the finder accepts, those that the table leaves out included, each line the journal's UTC time, a space and the frame as AVR writes it (`*8D…;`); cutting the time gives the lines that dump1090's and readsb's raw inputs read. Set aside: bare AVR lines, which lose the time; AVR's `@` timestamp, a receiver's 12 MHz clock rather than a time of day; the table's frames alone. |
 | 2026-12-06 | The range rings' colour ([`plugins.md`](plugins.md), Where the rings' colour stands), on the owner's word, a colour to choose with the casing, after the rings could hardly be seen over some online backgrounds: Ring colour, in Decode's Units part, Blue by default, White, Yellow, Orange, Red, Green or Black, each interface's own; over tiles, a casing under each ring and a halo under its label, dark under a light colour and light under Black, so that no choice vanishes; Natural Earth's background keeps the rings as they were, in the colour chosen. Set aside: a colour picker; a stronger dimming of the tiles; a colour following the tiles' luminance. |
+| 2026-12-06 | Transmission, on the owner's word after one objection ([`outputs-and-transmit.md`](outputs-and-transmit.md), Part 2): the rule of 2026-11-08 no longer keeps transmission out of the code, and keeps its effect: Radiolack never transmits until the owner, licensed, decides otherwise in a row of its own. The transmit functions that an amateur licence allows and a plugin could offer, APRS's first (the frames of KISS programs, a position beacon, acknowledgements, messages, digipeating), are built now, the owner's choice over writing them at the enabling, knowing that the device's part stays unexercised until then, and shown in the interface greyed, with a note that says why; the same for every future plugin. One gate, `radiolack.transmit.ENABLED`, the literal False, which no setting, file, option or client changes, only a reviewed commit and a release, checked first at the one function through which anything asks to transmit, where a KISS program's frames are refused and counted, and again at the one point where samples would reach a device; no test sets it True, and nothing opens a transmit stream, the stand-in SoapySDR module's included. The frames, the modulator and channel access are tested on synthetic samples that Radiolack's own decoders read back. The call sign, the bands and the power are settings of this computer, empty, none and lowest by default. Enabling takes the owner's licence and call sign, this decision row, a review of AGENTS.md's rule and tests on a dummy load. A transmission that no amateur licence allows (ADS-B, Mode S, AIS, the ISM sensors', a replay of signals received outside the amateur service) is never built nor shown. The five APRS functions are built now, the owner's yes to the list; POCSAG's amateur paging and the satellites' uplinks come with their plugins; the VFO's voice and CW, FT8 and WSPR are not planned. Set aside: the gate, the greyed interface and the refusal alone until the enabling; the frames' builders alone. |
 
 ## Scope
 
@@ -164,7 +167,10 @@ In scope, across the milestones below:
 
 Out of scope:
 
-- Transmitting, in any form, whatever the receiver can do.
+- Transmitting, in any form, whatever the receiver can do, while
+  `radiolack.transmit.ENABLED` is False: the functions an amateur
+  licence allows are built behind it and shown greyed
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), 2026-12-06).
 - Tuning below one hertz.
 - Transcribing what is heard.
 - Receivers attached to phones, and native mobile apps.
@@ -648,7 +654,10 @@ receivers hear into data.
    until its views and the offline map. The pane, its table and Decode
    on the computer (7a): done on 2026-12-04; the iPhone's (7b) next.
 4. Then one plugin per step: APRS, designed on 2026-12-06 (see
-   Decisions), ISM sensors, AIS, POCSAG, the map's online tiles, and
+   Decisions), with the plugins' local outputs and the transmit
+   functions built and greyed, designed the same day
+   ([`outputs-and-transmit.md`](outputs-and-transmit.md)), ISM sensors,
+   AIS, POCSAG, the map's online tiles, and
    scheduling with Meteor-M.
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the

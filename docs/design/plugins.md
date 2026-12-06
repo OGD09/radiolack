@@ -19,8 +19,13 @@ of the data they carry.
 
 Rules it keeps:
 
-- Receive-only (2026-11-08). A plugin never transmits, never opens a
-  receiver itself and never turns antenna power on.
+- Receive-only (2026-11-08, kept as behaviour on 2026-12-06). A plugin
+  never transmits, never opens a receiver itself and never turns antenna
+  power on. The transmit functions that an amateur licence allows are
+  built behind the one gate, `radiolack.transmit.ENABLED`, False, and
+  shown greyed in its settings; whatever asks to transmit, a KISS
+  program's frames included, is refused at `transmit.request`
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), Part 2).
 - No other radio program (2026-11-08): Radiolack starts no decoder of
   another project; its plugins are its own code.
 - Tests need no receiver and reach no network; the owner checks on
@@ -1388,13 +1393,17 @@ APRS and taken up by ADS-B:
 ### Not in it
 
 - Transmitting in any form: no digipeating, no gateway to APRS-IS, no
-  acknowledgement of a message; feeding stays decided apart.
+  acknowledgement of a message, all of which are built behind the gate
+  and shown greyed
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md)); feeding
+  stays decided apart.
 - 300 bauds on shortwave and 9600 bauds (G3RUH) on 70 cm, rare in the
   owner's region: a later step if asked.
 - The transmitters' models, which the destination names: their table is
   others' work, of its own licence.
-- A shipped modulator: the simulated band's APRS bursts stay tones, and
-  only the tests make packets.
+- A modulator for the simulated band: its APRS bursts stay tones, and
+  only the tests make packets for reception; the transmit path's
+  modulator, behind the gate, never feeds the simulated band.
 - Two channels at once, as 144.800 and 145.825 MHz within one span: one
   APRS per radio.
 
@@ -1783,7 +1792,8 @@ gets its own "done when", written when its turn comes: APRS's is in
 - No feeding of community sites, for now.
 - A reserved receiver serves nothing else, and ADS-B takes one whole.
 - APRS decodes one channel per radio, at 1200 bauds only, and never
-  answers: no digipeating, no gateway, no acknowledgement.
+  answers: no digipeating, no gateway, no acknowledgement, which are
+  built behind the gate and shown greyed.
 - The offline map is coarse: coastlines, borders, places and airports;
   an online background or a tile file, chosen by the user, shows more.
 - A satellite's images decode after its pass, not as it goes.
