@@ -15,6 +15,7 @@ some of the browsers, as CI runs one job per browser.
 from __future__ import annotations
 
 import contextlib
+import http.server
 import json
 import math
 import os
@@ -23,8 +24,10 @@ import shutil
 import struct
 import sys
 import tempfile
+import threading
 import time
 import unittest
+import zlib
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from unittest import mock
@@ -420,6 +423,44 @@ def kept_channel(frequency_hz: int, last_s: float) -> dict:
     hours[12] = 2
     return {"frequency_hz": frequency_hz, "first_s": last_s - 86_400, "last_s": last_s, "transmissions": 2,
             "active_s": 30.0, "margin_db": 20.0, "hours": hours}
+
+
+class StandInTiles:
+    """A tile server on 127.0.0.1, in a thread of its own, which answers
+    every tile with the same small PNG image and notes the paths asked for."""
+
+    def __init__(self):
+        paths = self.paths = []
+        row = b"\x00" + b"\x40\x60\x80" * 4
+        image = zlib.compress(row * 4)
+
+        def chunk(kind: bytes, data: bytes) -> bytes:
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 4, 4, 8, 2, 0, 0, 0))
+               + chunk(b"IDAT", image) + chunk(b"IEND", b""))
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                paths.append(self.path.split("?")[0])
+                self.send_response(200)
+                self.send_header("Content-Type", "image/png")
+                self.send_header("Content-Length", str(len(png)))
+                self.send_header("Cache-Control", "max-age=3600")
+                self.end_headers()
+                self.wfile.write(png)
+
+            def log_message(self, *_args):
+                pass
+
+        self._server = http.server.ThreadingHTTPServer((LOOPBACK, 0), Handler)
+        self.template = f"http://{LOOPBACK}:{self._server.server_port}/{{z}}/{{x}}/{{y}}.png"
+        self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._server.shutdown()
+        self._server.server_close()
 
 
 class ChosenBrowsersTest(unittest.TestCase):
@@ -3450,6 +3491,53 @@ class BrowserTest(unittest.TestCase):
                 expect(first.get_by_label("Antenna latitude (°)")).to_have_value("")
                 for page in (first, second):
                     expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
+
+    def test_an_online_background_chosen_in_decode_shows_under_every_map(self):
+        # Decode's Background on one interface: a custom tile server, here a stand-in on 127.0.0.1, whose
+        # tiles every map then draws through Radiolack with its attribution; Natural Earth takes them away.
+        tiles = StandInTiles()
+        self.addCleanup(tiles.stop)
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            # A Radiolack of its own for each browser: none keeps a custom server yet.
+            server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP),
+                                 tiles=Path(self.enterContext(tempfile.TemporaryDirectory())))
+            server.start()
+            self.addCleanup(server.stop)
+            server.start_plugin("adsb")
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [first, second]:
+                for page in (first, second):
+                    expect(page.locator("#pane-body .map-credit")).to_have_text("Natural Earth")
+                first.keyboard.press("5")
+                background = first.get_by_label("Background")
+                expect(background).to_have_value("none")
+                expect(first.locator("#map-custom")).to_be_hidden()
+                # Custom without a server kept: its fields first, nothing sent.
+                background.select_option("custom")
+                expect(first.locator("#map-custom")).to_be_visible()
+                first.get_by_role("button", name="Use this server").click()
+                expect(first.locator("#map-source-msg")).to_have_text("Give the tile server's address.")
+                first.get_by_label("Tile address").fill(tiles.template)
+                first.get_by_label("Attribution").fill("Stand-in tiles")
+                first.get_by_role("button", name="Use this server").click()
+                for page in (first, second):
+                    credit = page.locator("#pane-body .map-credit")
+                    expect(credit).to_have_text("Stand-in tiles")
+                    expect(credit).to_have_class(re.compile(r"\bover-tiles\b"))
+                deadline = time.monotonic() + TIMEOUT_MS / 1000
+                while not tiles.paths:
+                    self.assertLess(time.monotonic(), deadline, "no tile was asked for")
+                    time.sleep(0.05)
+                self.assertTrue(all(re.fullmatch(r"/\d+/\d+/\d+\.png", path) for path in tiles.paths), tiles.paths)
+                second.keyboard.press("5")
+                expect(second.get_by_label("Background")).to_have_value("custom")
+                expect(second.get_by_label("Tile address")).to_have_value(tiles.template)
+                second.get_by_label("Background").select_option("none")
+                for page in (first, second):
+                    expect(page.locator("#pane-body .map-credit")).to_have_text("Natural Earth")
+                expect(first.get_by_label("Background")).to_have_value("none")
+            server.stop()
+            tiles.paths.clear()
 
     def test_on_a_phone_the_results_and_the_spectrum_show_one_at_a_time(self):
         # ADS-B, started elsewhere, leaves a phone on its spectrum: the handle counts the aircraft and

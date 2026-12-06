@@ -329,9 +329,11 @@ class PackageTest(unittest.TestCase):
             "Unit.Wants": ["network-online.target"], "Unit.After": ["network-online.target"],
             "Service.Restart": ["on-failure"], "Service.RestartSec": ["10"],
             "Install.WantedBy": ["multi-user.target"],
-            # Its settings, bookmarks, History and recordings in its state directory, which only it reads.
+            # Its settings, bookmarks, History and recordings in its state directory, and the maps' tiles in
+            # its cache directory, which only it reads.
             "Service.StateDirectory": ["radiolack"], "Service.StateDirectoryMode": ["0700"],
-            "Service.Environment": ["XDG_CONFIG_HOME=%S XDG_DATA_HOME=%S PYTHONUNBUFFERED=1"],
+            "Service.CacheDirectory": ["radiolack"], "Service.CacheDirectoryMode": ["0700"],
+            "Service.Environment": ["XDG_CONFIG_HOME=%S XDG_DATA_HOME=%S XDG_CACHE_HOME=%C PYTHONUNBUFFERED=1"],
             # A user of its own, in the group that opens the receivers, without any privilege, in a sandbox.
             "Service.DynamicUser": ["yes"], "Service.SupplementaryGroups": ["plugdev"],
             "Service.CapabilityBoundingSet": [""], "Service.NoNewPrivileges": ["yes"],
@@ -379,6 +381,11 @@ class PackageTest(unittest.TestCase):
             (private / "radiolack/settings.json").write_text("{}", encoding="utf-8")
             (root / "var/lib/radiolack").symlink_to("private/radiolack")
             (private / "other").mkdir()
+            # Its cache directory, the maps' tiles, likewise.
+            cache = root / "var/cache/private"
+            (cache / "radiolack/tiles").mkdir(parents=True)
+            (root / "var/cache/radiolack").symlink_to("private/radiolack")
+            (cache / "other").mkdir()
             # dpkg removes the package's files between prerm and postrm: the removal keeps its enabling and state.
             run("prerm", "remove")
             (root / UNIT).unlink()
@@ -386,9 +393,11 @@ class PackageTest(unittest.TestCase):
             self.assertTrue(link.is_symlink())
             self.assertTrue((root / "var/lib/radiolack/settings.json").is_file())
             run("postrm", "purge")
-            for path in (link, state, root / "var/lib/radiolack", private / "radiolack"):
+            for path in (link, state, root / "var/lib/radiolack", private / "radiolack", root / "var/cache/radiolack",
+                         cache / "radiolack"):
                 self.assertFalse(path.exists() or path.is_symlink(), path)
             self.assertTrue((private / "other").is_dir())
+            self.assertTrue((cache / "other").is_dir())
             # Nothing reached this computer's systemd: DPKG_ROOT is another system's.
             self.assertEqual(calls(), ["py3compile -p radiolack", "py3compile -p radiolack", "py3clean -p radiolack"])
 

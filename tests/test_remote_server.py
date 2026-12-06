@@ -28,6 +28,7 @@ from radiolack.remote import REMOTE_FILE, SESSION_COOKIE
 from radiolack.server import CLOSE_MOVING, CLOSE_NOT_PAIRED, CLOSE_REMOTE_OFF, LocalServer, _limit_unsent
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import Store
+from tests.test_tiles import PNG as TILE_PNG, StandInTileServer
 from tests.fakes import LOOPBACK, FakeSource, free_port
 from tests.test_server import RECORDING_NAME, next_text, read_start
 
@@ -86,7 +87,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
     def serve(self) -> LocalServer:
         server = LocalServer(source=FakeSource(), store=Store(self.directory),
                              remote_addresses=lambda: list(self.addresses), host=HOST,
-                             recordings=self.directory.parent / "recordings")
+                             recordings=self.directory.parent / "recordings", tiles=self.directory.parent / "tiles")
         server.start()
         self.addCleanup(server.stop)
         return server
@@ -293,9 +294,9 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe()]})
-        kinds = [(await ws.receive_json(timeout=5))["type"] for _ in range(10)]
-        self.assertEqual(kinds, ["source", "demod", "bookmarks", "band_plan", "antenna_position", "scanner", "peaks",
-                                 "preferences", "recording", "radios"])
+        kinds = [(await ws.receive_json(timeout=5))["type"] for _ in range(11)]
+        self.assertEqual(kinds, ["source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner",
+                                 "peaks", "preferences", "recording", "radios"])
         [paired] = (await self.next_remote(lambda state: state["devices"][0]["connected"]))["devices"]
         await ws.close()
         await self.next_remote(lambda state: not state["devices"][0]["connected"])
@@ -376,7 +377,8 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                         {"type": "report"}, {"type": "devices", "search": True},
                         {"type": "devices", "args": "driver=rtlsdr"},
                         {"type": "radio", "add": {"kind": "soapy", "args": "driver=rtlsdr"}},
-                        {"type": "antenna_position", "latitude": 1, "longitude": 2}):
+                        {"type": "antenna_position", "latitude": 1, "longitude": 2},
+                        {"type": "map_tiles", "source": "osm"}):
             with self.subTest(command=command):
                 await ws.send_json(command)
                 self.assertEqual(await self.next_error(ws),
@@ -392,6 +394,30 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
         while (message := await next_text(ws))["type"] != "demod":
             self.assertNotIn(message["type"], ("storage", "update", "remote"))
         self.assertEqual(message["frequency_hz"], 145_020_000)
+
+    async def test_a_paired_device_gets_the_map_tiles_through_this_computer(self):
+        tiles = StandInTileServer()
+        await tiles.start()
+        self.addAsyncCleanup(tiles.stop)
+        await self.local.send_json({"type": "map_tiles", "source": "custom", "custom_url": tiles.template,
+                                    "custom_attribution": "Stand-in"})
+        while (state := await next_text(self.local))["type"] != "map_tiles":
+            continue
+        await self.turn_on()
+        path = f"tiles/{state['key']}/2/1/1"
+        self.assertEqual((await self.get(self.device(), path))[0], 403)     # not paired
+        self.assertEqual(tiles.requests, [])
+        device = self.device()
+        await self.pair(device)
+        status, headers, body = await self.get(device, path)
+        self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"], body),
+                         (200, "image/png", "no-store", TILE_PNG))
+        # The device's state names the key and the attribution, never the address, which may hold a key.
+        ws = await self.remote_stream(device)
+        while (seen := await next_text(ws))["type"] != "map_tiles":
+            continue
+        self.assertEqual(seen, {"type": "map_tiles", "source": "custom", "key": state["key"],
+                                "attribution": "Stand-in"})
 
     async def test_a_paired_device_records_and_downloads_but_does_not_choose_the_folder(self):
         await self.turn_on()

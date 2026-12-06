@@ -1674,7 +1674,11 @@ the latest first.
 **The map**, in ADS-B's tab above its table, or beside it when the pane
 takes the whole window, draws the coastlines, borders, places and
 airports of Natural Earth's public-domain data, which ship with
-Radiolack: it works offline and fetches nothing. Each aircraft is an
+Radiolack: by default it works offline and fetches nothing. An online
+background, chosen in Decode (below), draws its tiles over Natural
+Earth's lines, dimmed so that the aircraft stand out, with its
+attribution at the top right, and lets the map zoom three levels
+deeper. Each aircraft is an
 arrow along its track, with its call sign and its track over the latest
 two minutes. The mouse drags the map, the wheel zooms at the pointer and
 a double click zooms in; +, − and the antenna's button, at the right,
@@ -1702,6 +1706,32 @@ removes it. Radiolack keeps it, to about a metre, in its settings on this
 computer, and sends it only to its own interfaces, never in a problem
 report: it is set from this computer alone, and a remote device shows it
 read-only.
+
+**The background**, under the antenna's position, is Natural Earth
+(offline), by default, OpenStreetMap (online), or a custom tile server
+(online). For a custom server, give its tile address, with `{z}`, `{x}`
+and `{y}` for the zoom, the column and the row in the order the server
+takes them, such as `https://server/tile/{z}/{y}/{x}`, and the
+attribution that its terms ask for, then Use this server; a server on
+the local network, such as one of your own for a computer without the
+Internet, may be `http://`. Radiolack keeps the custom server while
+another background is chosen. The address may hold a key: it stays on
+this computer, never on a remote device nor in the log or a problem
+report, which says only whether the maps are online. Radiolack fetches
+the tiles itself, only those that a map shows, never ahead, with its name
+and version as its user agent, and serves them to its interfaces, remote
+devices included, which never reach the tile server: the server then
+learns this computer's address and the places the maps show. It keeps
+them in `~/.cache/radiolack/tiles` (`$XDG_CACHE_HOME/radiolack/tiles`),
+200 MiB at most, the tiles used longest ago leaving first, each as long
+as its server's caching headers say, a week without them; a tile that
+the server cannot give comes from the cache however old, so that the
+places seen before still show offline, and Natural Earth's lines show
+where no tile does. The background is chosen from this computer alone; a
+remote device shows it. OpenStreetMap's tiles are run by volunteers and
+donations, under a usage policy that Radiolack follows; using those of
+another service, such as satellite imagery, is up to its terms and to
+you.
 
 **The chips** under the frequency, after the receiver's, name each plugin
 that runs on the receiver shown, a green dot before its name; a press
@@ -1898,7 +1928,8 @@ Radiolack keeps its settings and bookmarks in `~/.config/radiolack`
   overlay settings, the volume, the tuning step, the band plan's choice of
   mode and whether the spectrum marks the signals found. Last, it records whether Radiolack checks for updates at start
   ([Updates](#updates)), the recordings folder chosen in Settings
-  ([Recording](#recording)) and the antenna's position
+  ([Recording](#recording)), the antenna's position and the maps'
+  background, with a custom tile server's address and attribution
   ([Decoding](#decoding)).
 - `bookmarks.json` holds the bookmarks and, once one is made, their
   categories, listed beside the bookmarks: an older Radiolack reads the
@@ -2055,8 +2086,9 @@ the receiver's settings, the source, the bookmarks and the scanners reach
 everyone, and it may clear the History. A memory scan or a sweep started
 from a phone goes on with the phone locked ([Scanners](#scanners)). It
 cannot change what belongs to this computer, remote access itself, the update
-check and the rtl_tcp server's address, and does not see where the settings
-are saved.
+check, the rtl_tcp server's address, the antenna's position and the maps'
+background, and does not see where the settings are saved nor a custom tile
+server's address.
 
 A paired device keeps interface settings of its own, such as the display,
 the palette and the volume: it starts from this computer's, follows them
@@ -2266,9 +2298,10 @@ only the devices, address families and system calls that Radiolack and
 rtl_tcp need, so that a flaw in remote access reaches neither a user's
 account nor the system; `systemd-analyze security radiolack` details it.
 Its settings, bookmarks and History live in its state directory,
-`/var/lib/radiolack`, which only the service and root read, and its
-recordings in `/var/lib/radiolack/recordings`; `sudo apt purge radiolack`
-removes them. The sandbox lets the service write nowhere else: to record
+`/var/lib/radiolack`, which only the service and root read, its
+recordings in `/var/lib/radiolack/recordings`, and the maps' online
+tiles, once an online background is chosen, in its cache directory,
+`/var/cache/radiolack/tiles`; `sudo apt purge radiolack` removes them. The sandbox lets the service write nowhere else: to record
 into another folder, such as a disk mounted on `/media/radio`, which I/Q
 recordings, about 17 GB an hour, may well need, make it
 writable by the plugdev group, open it to the service with
@@ -2811,6 +2844,8 @@ src/radiolack/
   spectrum.py   display FFT, and the noise level around the VFO
   synthetic.py  simulated 2 m band
   updates.py    update check: asks the APT repository for a newer version
+  tiles.py      the maps' online backgrounds: their choice and checks, the
+                tiles fetched from their server and kept in a cache on disk
   report.py     problem reports: the latest warnings and errors, kept in
                 memory, and GitHub's page for a new issue
   window.py     desktop window (GTK 3 and WebKitGTK), which saves downloads

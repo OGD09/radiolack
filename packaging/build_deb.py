@@ -132,7 +132,9 @@ sys.exit(main())
 # administrator enabled it, restarts it after an upgrade when it runs, stops it
 # before its removal and, when purged, forgets its enabling. The purge also
 # removes its state directory: under DynamicUser, systemd keeps it in
-# /var/lib/private/radiolack, which /var/lib/radiolack points to.
+# /var/lib/private/radiolack, which /var/lib/radiolack points to; and its
+# cache directory, the maps' tiles, in /var/cache/private/radiolack and
+# /var/cache/radiolack.
 POSTINST = f"""\
 #!/bin/sh
 set -e
@@ -175,6 +177,7 @@ fi
 if [ "$1" = purge ]; then
     deb-systemd-helper purge {SERVICE} >/dev/null || true
     rm -rf "$DPKG_ROOT/var/lib/{PACKAGE}" "$DPKG_ROOT/var/lib/private/{PACKAGE}"
+    rm -rf "$DPKG_ROOT/var/cache/{PACKAGE}" "$DPKG_ROOT/var/cache/private/{PACKAGE}"
 fi
 """
 

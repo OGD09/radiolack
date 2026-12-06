@@ -244,6 +244,27 @@ preferences apart from this computer's.
    The engine saves it with the other settings; it never goes into a
    problem report (plugins.md, Results).
 
+   Then the maps' background, a JSON text message, sent again whenever it
+   changes, to every interface, remote ones included (plugins.md, Where
+   the online backgrounds stand):
+
+   ```json
+   {"type": "map_tiles", "source": "custom", "key": "3f9a0c1d2e4b5a6f", "attribution": "Tiles from Example",
+    "custom_url": "https://tiles.example/{z}/{y}/{x}?key=...", "custom_attribution": "Tiles from Example"}
+   ```
+
+   `source` is `none`, Natural Earth's lines alone, offline, `osm`,
+   OpenStreetMap's tiles, or `custom`, a custom tile server's. `key`,
+   sixteen lower-case hexadecimal digits, names the tiles that the
+   server then serves (`GET /tiles/<key>/<z>/<x>/<y>`, below), and
+   changes with the server; `attribution` is what the maps credit for
+   them; both null offline. `custom_url` and `custom_attribution` give
+   the custom server kept, even while another background is in use,
+   null without one; a remote device's message leaves them out, as the
+   address may hold a key. The engine saves the background with the
+   other settings; a problem report says only whether the maps are
+   online.
+
 5. Then the scanner state, a JSON text message, sent again whenever it
    changes, whichever interface or scan changed it. The engine saves its
    settings with the other settings, but never whether a scan runs:
@@ -1302,6 +1323,34 @@ device's message, changing nothing; otherwise it rounds them to five
 decimals, saves them and every interface receives the antenna position
 message. Setting the position in use changes nothing.
 
+A `map_tiles` message chooses the maps' background, for every interface:
+
+```json
+{"type": "map_tiles", "source": "custom", "custom_url": "https://tiles.example/{z}/{y}/{x}",
+ "custom_attribution": "Tiles from Example"}
+```
+
+`source`, required, is `none`, `osm` or `custom`. `custom_url` and
+`custom_attribution`, together or not at all, replace the custom server
+kept, whatever the source: the address an `http` or `https` one naming a
+host, 2048 characters at most, holding `{z}`, `{x}` and `{y}`, outside
+its host, and no other placeholder, nor any space or control character;
+the attribution one line of 1 to 200 characters. `custom` without them
+takes the server kept, and needs one. The engine refuses another field
+or value, and a remote device's message, changing nothing; otherwise it
+saves the background and every interface receives the map tiles
+message. Choosing the background in use changes nothing.
+
+The map tiles are fetched by HTTP, on the loopback server and on remote
+access's: `GET /tiles/<key>/<z>/<x>/<y>` answers the tile of the
+background in use, `key` its key, `z` a zoom from 0 to 19, `x` and `y`
+its column and row from 0 to 2^z - 1, as a PNG, JPEG or WebP image of
+that type, with `Cache-Control: no-store`; the engine fetches it from its
+server through its cache (tiles.py). It answers 404 offline, for another
+key or a tile outside the world, 502 when neither the server nor the
+cache gives the tile, and 405 for `HEAD`. Remote access answers paired
+devices alone: 403 for the others.
+
 A `scanner` message changes the signal detection, the memory scan or the
 range scan (the sweep), the same for every interface:
 
@@ -1752,6 +1801,7 @@ and `Referrer-Policy: no-referrer`.
 | `POST /pair` | Checks an access code, below. |
 | `GET /stream` | The stream, to a paired device. |
 | `GET /recordings/<file>` | A recording, or an I/Q recording's metadata, to a paired device, as on the loopback server ([From the interface](#from-the-interface)); 403 to any other. |
+| `GET /tiles/<key>/<z>/<x>/<y>` | A map tile, to a paired device, as on the loopback server ([From the interface](#from-the-interface)); 403 to any other. |
 
 A device is paired while it sends the `__Host-radiolack` cookie that the
 right code gave it. The engine keeps only the cookie's SHA-256, forgets a
@@ -2183,6 +2233,11 @@ and later.
   newer interface shows as any refusal. The same day, the `map` view, in
   ADS-B's `views`, without a new version: an older interface shows the
   table alone.
+  On 2026-12-06, the maps' background (plugins.md, Where the online
+  backgrounds stand), without a new version: the map tiles message, the
+  `map_tiles` message and `GET /tiles/...`. An older interface ignores
+  the first and draws Natural Earth alone; an older engine refuses the
+  second as one of an unknown type.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

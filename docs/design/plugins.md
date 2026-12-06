@@ -66,7 +66,8 @@ Taken with the owner on 2026-12-03, in this order.
 - **Offline by default, the network as options.** Every plugin works
   without the Internet. Each use of the network is a setting of its own,
   off by default, which only this computer's interfaces change: the
-  map's online tiles, fetched by Radiolack and kept in its cache, and the
+  map's online tiles, fetched by Radiolack and kept in its cache, from
+  OpenStreetMap or a tile server that the user names (2026-12-06), and the
   satellites' orbital elements. Feeding community sites (FlightAware,
   ADS-B Exchange, APRS-IS) is left out, to decide apart.
 - **Everything feasible, in the clear.** The owner chose to leave what
@@ -275,12 +276,12 @@ Designed now, built last, with the satellite plugin.
 
 - **The map's online tiles**: off by default. Radiolack then fetches
   them from OpenStreetMap's tile servers, under their tile usage policy,
-  read again before that pull request, with Radiolack's name and version
-  as its user agent; keeps them in a bounded cache in
-  `$XDG_CACHE_HOME/radiolack`; and serves them to the interfaces. A
-  remote device never reaches the tile server, and the
-  Content-Security-Policy stays as it is. The map then shows
-  OpenStreetMap's attribution.
+  read again on 2026-12-06, or from a tile server that the user names,
+  with Radiolack's name and version as its user agent; keeps them in a
+  bounded cache in `$XDG_CACHE_HOME/radiolack`; and serves them to the
+  interfaces. A remote device never reaches the tile server, and the
+  Content-Security-Policy stays as it is. The map then shows the tiles'
+  attribution ([Where the online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)).
 - **The orbital elements**: off by default; CelesTrak's, for the
   satellites that the plugins name ([Scheduling](#scheduling)).
 - Both are settings of this computer's interfaces alone, and the problem
@@ -579,7 +580,10 @@ with its own pull requests, and a spike first where a cost is unknown:
    the map.
 4. **POCSAG**: the first plugin of private correspondence, with its
    defaults.
-5. **The map's online tiles**, as an option.
+5. **The map's online tiles**, as an option: brought forward on the
+   owner's choice, OpenStreetMap's and a custom server's done on
+   2026-12-06 ([Where the online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)),
+   a file of tiles on disk next.
 6. **Scheduling and Meteor-M**: the propagator, the orbital elements from
    a file or, as an option, from CelesTrak, the schedules, each pass's
    I/Q recorded and then decoded into images (QPSK, Viterbi,
@@ -876,8 +880,8 @@ map](#the-map)), split from its touch screens (8b) on the owner's choice:
   interface, remote ones included, whose Decode shows it read-only and
   says where it is set. Rounded to five decimals, about a metre, kept in
   `settings.json` alone: never in a problem report, the repository or
-  any request to the network. The online tiles' box waits for their own
-  pull request.
+  any request to the network. The online tiles came with their own pull
+  request (2026-12-06).
 - **The drawing**: Web Mercator on a canvas, north up, drawn again only
   when something changed, as WebKitGTK paints on the processor; the
   coasts and borders, the places by rank as the view narrows, the major
@@ -898,8 +902,9 @@ map](#the-map)), split from its touch screens (8b) on the owner's choice:
   call sign, a button, selects it from the table and centres the map on
   it, which answers WCAG 2.2's criterion 2.5.7 without a drag.
 - **Left for later**: the single frame near the antenna ([Where ADS-B
-  stands](#where-ads-b-stands-2026-12-04)); the online tiles (After
-  ADS-B, 5). The touch screens came with 8b, the next section.
+  stands](#where-ads-b-stands-2026-12-04)). The touch screens came with
+  8b, the next section, and the online tiles on 2026-12-06 ([Where the
+  online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)).
 
 ### Where the map's touch screens stand (2026-12-05)
 
@@ -934,6 +939,67 @@ Pull request 8b, [The map on a touch screen](#the-map-on-a-touch-screen):
   otherwise take the focus away from ×.
 - **The range rings' labels** show only 14 px clear of the ring's
   inside them, which 8a piled onto one another as the view widened.
+
+### Where the online backgrounds stand (2026-12-06)
+
+Asked by the owner after ADS-B's step, as a choice in Decode's Map part
+that keeps Natural Earth by default; designed with the owner the same day
+in two pull requests, this one first:
+
+- **The choice**: Background, under the antenna's position: Natural
+  Earth (offline), OpenStreetMap (online) or a custom tile server
+  (online), set from this computer's interfaces alone, as the network
+  options are, and shown read-only on a remote device. A custom server is
+  an address holding `{z}`, `{x}` and `{y}`, in the order the server
+  takes them (Esri's `{z}/{y}/{x}` for one), `http://` allowed for a
+  server on the local network, and the attribution that its terms ask
+  for, required; no other placeholder, such as `{s}` or `{-y}`. The
+  owner asked for the custom server at once, for other plugins later and
+  for providers such as Esri: Radiolack names none but OpenStreetMap,
+  whose use the user's own terms govern. The protocol's `map_tiles`
+  state and command; the custom server is kept while another background
+  is in use.
+- **The address may hold a key**: it stays on this computer, in
+  `settings.json`; a remote device's state names the tiles by a key, the
+  first 16 hexadecimal digits of the address's SHA-256, and their
+  attribution alone; the log names the server's host at most, and the
+  problem report says only "Map background: OpenStreetMap, online", "a
+  custom tile server, online" or "Natural Earth, offline".
+- **The fetching** (`tiles.py`), as OpenStreetMap's policy asks, for
+  every server: `Radiolack/VERSION (+PROJECT_URL)` as the user agent, no
+  Referer; only the tiles that a map shows, which the interface asks for,
+  six at a time from the page and four from the server, the nearest to the
+  centre first, never ahead nor in bulk; each tile kept as its server's
+  `Cache-Control` or `Expires` say, seven days without them, `no-store`
+  never kept, then asked again with `If-None-Match` and
+  `If-Modified-Since`; one fetch for a tile that several interfaces ask
+  for at once. The policy advises against a caching proxy in front of
+  its servers; Radiolack's cache is the application's own, for one user's
+  interfaces, honouring the headers, which the policy then allows.
+- **The cache**: `$XDG_CACHE_HOME/radiolack/tiles`, by the tiles' key,
+  zoom, column and row, one file each with its headers, readable by the
+  user alone, 200 MiB at most, the tiles used longest ago leaving first
+  down to 90%; the service's in `/var/cache/radiolack` (`CacheDirectory`),
+  which the purge removes. A tile whose server cannot be reached comes
+  from the cache however old, so that a map seen before shows offline;
+  the warning comes once a minute at most.
+- **What is served**: PNG, JPEG and WebP alone, recognised by their
+  first bytes whatever the server calls them, 2 MiB each at most, under
+  `/tiles/KEY/Z/X/Y` on both listeners, a paired device's only, for the
+  background in use alone, zoom 19 at most: never an SVG, which could
+  carry a script.
+- **The drawing**: the tiles over Natural Earth's lines, which show
+  where a tile is missing, an ancestor's part enlarged while a tile
+  loads, five zooms up at most; the tiles dimmed so that the aircraft
+  stand out in the dark interface; Natural Earth's places and airports
+  left out, the tiles naming their own; the map three zooms deeper, to
+  17; the attribution at the top right, on a dark ground, clear of the
+  map's foot. 400 tiles kept in the page, a failed one asked again after
+  30 s.
+- **Next**: a file of raster tiles on disk (MBTiles) that the user
+  provides, for a computer without the Internet, which the same route
+  and drawing serve without any request to the network; a vector file
+  stays out, as it would need a renderer of its own.
 
 ## APRS, the second plugin
 
@@ -1304,7 +1370,8 @@ gets its own "done when", written when its turn comes: APRS's is in
 - A reserved receiver serves nothing else, and ADS-B takes one whole.
 - APRS decodes one channel per radio, at 1200 bauds only, and never
   answers: no digipeating, no gateway, no acknowledgement.
-- The offline map is coarse: coastlines, borders, places and airports.
+- The offline map is coarse: coastlines, borders, places and airports;
+  an online background, chosen by the user, shows more.
 - A satellite's images decode after its pass, not as it goes.
 - On an iPhone, the results and the spectrum show one at a time, and no
   plugin gets a window of its own.

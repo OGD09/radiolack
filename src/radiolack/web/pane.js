@@ -25,6 +25,7 @@ import {
 } from './plugins.js';
 import { MapView } from './mapview.js';
 
+/** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').EngineStream} Stream */
 /** @typedef {import('./stream.js').PluginEntry} PluginEntry */
 /** @typedef {import('./stream.js').PluginState} PluginState */
@@ -184,6 +185,8 @@ export class PluginsPane {
   #mapSwitch = mapSwitch();
   /** @type {AntennaPosition | null} */
   #antenna = null;
+  /** @type {MapBackground | null} */
+  #background = null;
 
   #list = /** @type {HTMLElement} */ (document.getElementById('decode-list'));
   #note = /** @type {HTMLElement} */ (document.getElementById('decode-note'));
@@ -336,6 +339,12 @@ export class PluginsPane {
   setAntennaPosition(position) {
     this.#antenna = position;
     this.#map?.setAntenna(position);
+  }
+
+  /** @param {MapBackground | null} background  the maps' online background, or null for the offline map */
+  setMapBackground(background) {
+    this.#background = background;
+    this.#map?.setBackground(background);
   }
 
   /** A gesture that the reservation refused: the lock's chip pulses. */
@@ -771,6 +780,7 @@ export class PluginsPane {
     if (!this.#map) {
       const map = new MapView();
       map.setAntenna(this.#antenna);
+      map.setBackground(this.#background);
       map.onPick = (keys) => {
         if (keys.length > 1) {
           // Several under the finger: the foot asks which, and none is selected meanwhile.
