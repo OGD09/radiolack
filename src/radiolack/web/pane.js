@@ -33,7 +33,7 @@ import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
 import { cardChoices, suggestions } from './suggestions.js';
 import { MapView } from './mapview.js';
-import { DEFAULT_UNITS } from './units.js';
+import { DEFAULT_RING_COLOUR, DEFAULT_UNITS } from './units.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').EngineStream} Stream */
@@ -47,6 +47,7 @@ import { DEFAULT_UNITS } from './units.js';
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 /** @typedef {import('./units.js').Units} Units */
 /** @typedef {import('./units.js').RingChoice} RingChoice */
+/** @typedef {import('./units.js').RingColourName} RingColourName */
 /** @typedef {import('./suggestions.js').Decoded} Decoded */
 /** @typedef {import('./suggestions.js').Reach} Reach */
 /** @typedef {import('./suggestions.js').Suggestion} Suggestion */
@@ -232,6 +233,8 @@ export class PluginsPane {
   #units = DEFAULT_UNITS;   // this interface's, for the results and the maps
   /** @type {RingChoice} */
   #rings = 'auto';
+  /** @type {RingColourName} */
+  #ringColour = DEFAULT_RING_COLOUR;
   /** @type {Decoded[]} */
   #decoded = [];            // the band plan's entries that name a plugin
   /** @type {Reach | null} */
@@ -407,14 +410,16 @@ export class PluginsPane {
   }
 
   /**
-   * The units that the results and the maps show, and the maps' range rings.
+   * The units that the results and the maps show, and the maps' range rings and their colour.
    * @param {Units} units
    * @param {RingChoice} rings
+   * @param {RingColourName} ringColour
    */
-  setUnits(units, rings) {
+  setUnits(units, rings, ringColour) {
     this.#units = units;
     this.#rings = rings;
-    this.#map?.setDistances(units.distance, rings);
+    this.#ringColour = ringColour;
+    this.#map?.setDistances(units.distance, rings, ringColour);
     this.#drawBody();
   }
 
@@ -972,7 +977,7 @@ export class PluginsPane {
       const map = new MapView();
       map.setAntenna(this.#antenna);
       map.setBackground(this.#background);
-      map.setDistances(this.#units.distance, this.#rings);
+      map.setDistances(this.#units.distance, this.#rings, this.#ringColour);
       map.onPick = (keys) => {
         if (keys.length > 1) {
           // Several under the finger: the foot asks which, and none is selected meanwhile.

@@ -483,8 +483,10 @@ the history under the tag `v0.1.0`.
   default),
   `units.js` (plugins.md, Where the units stand: each quantity's units,
   the interface's own, kept with its preferences, aviation's by default,
-  a field's value converted from its key's unit, and the range rings'
-  distances, Automatic following the view or a fixed step),
+  a field's value converted from its key's unit, the range rings'
+  distances, Automatic following the view or a fixed step, and their
+  colour, the interface's own too, and the casing, dark or light, that
+  sets it apart over tiles, Where the rings' colour stands),
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),
@@ -533,7 +535,8 @@ the history under the tag `v0.1.0`.
   `tests/test_map.py` `map.js`, on lines that `tools/build_map.py`
   encodes and on the shipped ones, and the online tiles in view, and
   stream.js's decoding of the map tiles message,
-  `tests/test_units.py` `units.js` and Decode's Units part's choices,
+  `tests/test_units.py` `units.js`, Decode's Units part's choices and
+  the rings' colours' contrast against their casing,
   `tests/test_shapes.py` `shapes.js` and the shapes that ADS-B names,
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,

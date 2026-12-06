@@ -2,7 +2,8 @@
 (units.js), a typed module, without a browser: Node.js runs a script that
 imports it from the interface's folder and prints what it gives, as JSON;
 and of Decode's Units part in index.html, whose choices must be the
-module's. Skipped where Node.js is not installed; GitHub's runners and the
+module's. The rings' colours are checked against WCAG's contrast, apart
+from the module's computation. Skipped where Node.js is not installed; GitHub's runners and the
 type check's job have it."""
 
 import json
@@ -14,6 +15,20 @@ import unittest
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
+
+
+def over(top, alpha, bottom):
+    """``top`` at ``alpha`` over ``bottom``, as a canvas paints it."""
+    return tuple(alpha * t + (1 - alpha) * b for t, b in zip(top, bottom))
+
+
+def contrast(a, b):
+    """WCAG's contrast ratio between two colours."""
+    def luminance(rgb):
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in (v / 255 for v in rgb))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    high, low = sorted((luminance(a), luminance(b)), reverse=True)
+    return (high + 0.05) / (low + 0.05)
 
 SCRIPT = """
 const u = await import(process.argv[1]);
@@ -37,6 +52,9 @@ console.log(JSON.stringify({
     u.ringDistances('auto', 'nm', 100000), u.ringDistances('auto', 'km', 3000), u.ringDistances('auto', 'km', 50),
     u.ringDistances('auto', 'km', 2000000), u.ringDistances('auto', 'mi', 0), u.ringDistances('none', 'nm', 100000),
     u.ringDistances('25', 'mi', 1)].map((rings) => rings.map((r) => [Math.round(r.metres * 1000) / 1000, r.text])),
+  ringColours: [Object.keys(u.RING_COLOURS), u.DEFAULT_RING_COLOUR],
+  ringColour: Object.fromEntries(Object.keys(u.RING_COLOURS).map((name) => [name, u.ringColour(name)])),
+  unknownColours: ['purple', '', null, 3, 'toString', 'BLUE'].map(u.ringColour),
 }));
 """
 
@@ -114,6 +132,32 @@ class UnitsTest(unittest.TestCase):
         self.assertEqual(options("unit-speed"), choices["speed"])
         self.assertEqual(options("unit-vertical-rate"), choices["verticalRate"])
         self.assertEqual(options("map-rings"), self.found["rings"][0])
+        self.assertEqual(options("map-ring-colour"), self.found["ringColours"][0])
+
+    def test_the_rings_colours_blue_first_and_by_default(self):
+        names, default = self.found["ringColours"]
+        self.assertEqual(names, ["blue", "white", "yellow", "orange", "red", "green", "black"])
+        self.assertEqual(default, "blue")
+        # Blue is the accent that the rings always took, which Natural Earth's background keeps.
+        self.assertEqual(self.found["ringColour"]["blue"], {"rgb": [89, 167, 255], "dark": False})
+
+    def test_an_unknown_ring_colour_is_the_default(self):
+        self.assertEqual(self.found["unknownColours"], [self.found["ringColour"]["blue"]] * 6)
+
+    def test_each_ring_colour_stands_out_from_its_casing(self):
+        # A dark colour takes the light casing, the others the dark one, and each line, at the opacity that
+        # mapview.js draws over a casing, keeps 3:1 at least against its casing over light and dark tiles.
+        dark_casing, light_casing, dim = (10, 12, 15), (215, 221, 229), (10, 12, 15)
+        tiles = [(242, 239, 233), (170, 211, 223), (255, 255, 255), (200, 250, 204), (31, 33, 36), (10, 12, 15)]
+        for name, colour in self.found["ringColour"].items():
+            with self.subTest(colour=name):
+                rgb = tuple(colour["rgb"])
+                self.assertEqual(colour["dark"], name == "black")
+                casing = light_casing if colour["dark"] else dark_casing
+                for tile in tiles:
+                    dimmed = over(dim, 0.45, tile)
+                    under = over(casing, 0.85, dimmed)
+                    self.assertGreaterEqual(contrast(over(rgb, 0.75, under), under), 3, tile)
 
 
 if __name__ == "__main__":

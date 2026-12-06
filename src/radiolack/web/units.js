@@ -3,8 +3,9 @@
  * (docs/design/plugins.md, Where the units stand): each quantity's
  * choices, the interface's own, kept with its preferences, aviation's by
  * default; a field's value, in the unit that its key's end names, shown in
- * the unit chosen; and the range rings' distances, at a step chosen or
- * one that follows the view.
+ * the unit chosen; the range rings' distances, at a step chosen or one
+ * that follows the view; and the rings' colour, the interface's own too,
+ * with the casing that keeps it apart from any background.
  */
 
 /** @typedef {'nm' | 'km' | 'mi'} DistanceUnit */
@@ -20,6 +21,13 @@
  * @property {VerticalRateUnit} verticalRate
  */
 /** @typedef {'auto' | 'none' | '10' | '25' | '50' | '100'} RingChoice */
+/** @typedef {'blue' | 'white' | 'yellow' | 'orange' | 'red' | 'green' | 'black'} RingColourName */
+/**
+ * A ring colour as the map draws it: its red, green and blue, and whether
+ * it is dark, which a light casing keeps apart from the backgrounds, the
+ * others taking a dark one.
+ * @typedef {{rgb: [number, number, number], dark: boolean}} RingColour
+ */
 
 /**
  * Each quantity's units: how each reads, its size in the SI unit, metres
@@ -53,6 +61,21 @@ export const DEFAULT_UNITS = Object.freeze({ distance: 'nm', altitude: 'ft', spe
 /** @type {RingChoice[]} */
 export const RING_CHOICES = ['auto', 'none', '10', '25', '50', '100'];
 export const RING_COUNT = 5;
+
+/**
+ * The range rings' colours, in the Units part's order: the interface's
+ * accent, Blue, first and by default.
+ * @type {Record<RingColourName, string>}
+ */
+export const RING_COLOURS = {
+  blue: '#59a7ff', white: '#f2f4f7', yellow: '#ffd84d', orange: '#ff9b42', red: '#ff5f57', green: '#3ccf9a',
+  black: '#0a0c0f',
+};
+/** @type {RingColourName} */
+export const DEFAULT_RING_COLOUR = 'blue';
+// The casings: the map's halo, under a light colour, and its text's colour, under a dark one.
+const DARK_CASING = [10, 12, 15];
+const LIGHT_CASING = [215, 221, 229];
 
 /**
  * The units of a field's key end, `_ft` or `_km_h` for instance, each a
@@ -163,4 +186,38 @@ export function ringDistances(choice, unit, radiusM) {
     const distance = Math.round(step * (index + 1) * 10) / 10;
     return { metres: distance * si, text: `${numberText(distance, 1)} ${label}` };
   });
+}
+
+/**
+ * WCAG's relative luminance of a colour.
+ * @param {number[]} rgb  0 to 255 each
+ */
+function luminance(rgb) {
+  const [r, g, b] = rgb.map((value) => {
+    const c = value / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+/**
+ * WCAG's contrast ratio between two colours.
+ * @param {number[]} a @param {number[]} b
+ */
+function contrast(a, b) {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+/**
+ * The range rings' colour that ``name`` names, the default for any other
+ * value: dark when the light casing sets it apart better than the dark one.
+ * @param {unknown} name
+ * @returns {RingColour}
+ */
+export function ringColour(name) {
+  const hex = typeof name === 'string' && Object.hasOwn(RING_COLOURS, name)
+    ? RING_COLOURS[/** @type {RingColourName} */ (name)] : RING_COLOURS[DEFAULT_RING_COLOUR];
+  const rgb = /** @type {[number, number, number]} */ ([1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)));
+  return { rgb, dark: contrast(rgb, LIGHT_CASING) > contrast(rgb, DARK_CASING) };
 }

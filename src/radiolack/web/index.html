@@ -321,15 +321,26 @@
                 <option value="m_s">Metres a second (m/s)</option>
               </select></div>
             </div>
-            <div class="field"><label for="map-rings">Range rings</label><select id="map-rings">
-              <option value="auto">Automatic</option>
-              <option value="none">None</option>
-              <option value="10">Every 10 NM</option>
-              <option value="25">Every 25 NM</option>
-              <option value="50">Every 50 NM</option>
-              <option value="100">Every 100 NM</option>
-            </select></div>
-            <p class="note">This interface's own, for the decoders' results and the maps: aviation's units at first. Automatic spaces the five rings to the map's zoom; the other choices, in the distance unit, keep their step.</p>
+            <div class="grid2">
+              <div class="field"><label for="map-rings">Range rings</label><select id="map-rings">
+                <option value="auto">Automatic</option>
+                <option value="none">None</option>
+                <option value="10">Every 10 NM</option>
+                <option value="25">Every 25 NM</option>
+                <option value="50">Every 50 NM</option>
+                <option value="100">Every 100 NM</option>
+              </select></div>
+              <div class="field"><label for="map-ring-colour">Ring colour</label><select id="map-ring-colour">
+                <option value="blue">Blue</option>
+                <option value="white">White</option>
+                <option value="yellow">Yellow</option>
+                <option value="orange">Orange</option>
+                <option value="red">Red</option>
+                <option value="green">Green</option>
+                <option value="black">Black</option>
+              </select></div>
+            </div>
+            <p class="note">This interface's own, for the decoders' results and the maps: aviation's units at first. Automatic spaces the five rings to the map's zoom; the other choices, in the distance unit, keep their step. Over an online background or a tile file, the rings and their distances take an outline that sets them apart from the tiles.</p>
           </div>
         </div>
       </section>

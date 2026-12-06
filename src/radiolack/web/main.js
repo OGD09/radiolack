@@ -164,8 +164,8 @@ const S = {
   peakMarks: true,
   autoHide: true,
   radio: '',      // the receiver of the radio this device chose last (radios.js radioKey), shown again at each connection
-  // The units of the decoders' results and maps, and the maps' range rings (units.js).
-  unitDistance: 'nm', unitAltitude: 'ft', unitSpeed: 'kt', unitVerticalRate: 'ft_min', rings: 'auto',
+  // The units of the decoders' results and maps, and the maps' range rings and their colour (units.js).
+  unitDistance: 'nm', unitAltitude: 'ft', unitSpeed: 'kt', unitVerticalRate: 'ft_min', rings: 'auto', ringColour: 'blue',
   suggestions: true,      // the decoders that the band plan names within reach, under the frequency (suggestions.js)
 };
 const view = { f0: 0, f1: 0 };
@@ -808,9 +808,9 @@ const pane = new PluginsPane({
 });
 // Decode's Map part: the antenna's position and the background, for every map.
 const mapPart = new MapPart(stream);
-// Decode's Units part: this interface's units and range rings, for the pane's results and maps.
+// Decode's Units part: this interface's units, range rings and ring colour, for the pane's results and maps.
 const UNIT_SELECTS = { unitDistance: '#unit-distance', unitAltitude: '#unit-altitude', unitSpeed: '#unit-speed',
-  unitVerticalRate: '#unit-vertical-rate', rings: '#map-rings' };
+  unitVerticalRate: '#unit-vertical-rate', rings: '#map-rings', ringColour: '#map-ring-colour' };
 function syncUnits() {
   const units = checkedUnits({ distance: S.unitDistance, altitude: S.unitAltitude, speed: S.unitSpeed,
     verticalRate: S.unitVerticalRate });
@@ -822,7 +822,7 @@ function syncUnits() {
     const text = ringChoiceText(option.value, units.distance);
     if (option.textContent !== text) option.textContent = text;
   }
-  pane.setUnits(units, S.rings);
+  pane.setUnits(units, S.rings, S.ringColour);
 }
 for (const [key, selector] of Object.entries(UNIT_SELECTS)) {
   $(selector).addEventListener('change', (e) => { S[key] = e.target.value; syncUnits(); });
@@ -4858,7 +4858,7 @@ function syncStorage() {
 const PREFERENCES = ['autoMode', 'step', 'avg', 'fill', 'peakHold', 'grid', 'autoRange', 'top', 'range', 'palette',
   'wfAuto', 'wfMin', 'wfMax', 'wfSpeed', 'timestamps', 'showPlan', 'showOverview', 'showMarks', 'showChannels', 'split', 'volume',
   'peakMarks', 'autoHide', 'radio', 'unitDistance', 'unitAltitude', 'unitSpeed', 'unitVerticalRate', 'rings',
-  'suggestions'];
+  'ringColour', 'suggestions'];
 const PREFERENCE_SELECTS = { step: '#dm-step', palette: '#wf-pal', ...UNIT_SELECTS };
 const PREFERENCES_SAVE_MS = 1000;
 let preferencesLoaded = false;      // the engine's applied: nothing is saved before
