@@ -65,7 +65,7 @@ from radiolack.correction import corrected_hz  # noqa: E402
 from radiolack.rtltcp import TUNERS as _TUNERS  # noqa: E402
 
 HOST = "127.0.0.1"
-PROTOCOL = 6
+PROTOCOL = 7
 STEP_HZ = 1234              # the first sweep's step
 STEPS = 40                  # and its centre frequencies, the first one included
 MULTIPLES = 8               # the second sweep's centre frequencies, on the grid

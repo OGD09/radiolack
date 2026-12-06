@@ -1683,6 +1683,21 @@ journal shows one of the two under its map, chosen there, such as
 Stations | Journal, and both beside the map when the pane takes the
 whole window.
 
+**Save**, in the tab's head of a plugin that runs and writes its frames
+in a standard format, such as APRS's TNC2, saves its journal into the
+recordings folder, from any interface, a paired device's included: a
+line per frame from then on, each led by its UTC time to the
+millisecond, such as `2026-12-06T14:30:05.123Z QX0AA>APRS:>On the air`.
+While it saves, a red dot and the file's size stand beside Save, and the
+menu icon's dot and the receiver's card say so; a second press stops it,
+as stopping the plugin, by you or after an error, or Radiolack does. It
+never starts by itself, nor at start, and never on the simulated band,
+which stops it. The file is named after its start in UTC and its
+plugin, such as `2026-12-06_14-30-00Z_aprs.txt`, and the Record menu
+lists, downloads and deletes it as a recording ([Recording](#recording)),
+with the same checks of free space: when it stops by itself, the tab's
+head says why.
+
 **The map**, in ADS-B's and APRS's tabs above their results, or beside
 them when the pane takes the whole window, draws the coastlines, borders, places and
 airports of Natural Earth's public-domain data, which ship with
@@ -1894,7 +1909,10 @@ vehicle, a house, a weather station, a digipeater, a balloon, an
 aircraft, a boat, a person, an emergency, or a point for the others,
 an object or an item hollow, with its call sign and its track over the
 latest hour; Stations | Journal, under the map, shows its table or its
-journal. `python3 tools/watch_plugin.py 8080 aprs` prints its stations
+journal. Save, in its tab's head, saves its journal as TNC2 lines, each
+packet's bytes as they came, after the time that heads every line: for
+a program that reads bare TNC2 lines, cut the time with
+`cut -d' ' -f2- 2026-12-06_14-30-00Z_aprs.txt > packets.txt`. `python3 tools/watch_plugin.py 8080 aprs` prints its stations
 in a terminal.
 
 ## Recording
@@ -1956,13 +1974,17 @@ UTC, the receiver's centre frequency and the sample rate, such as
 `-3` and so on when a name is taken. The metadata follows the captures
 within 5 s, and at the end, so that a crash leaves files that read.
 
+A plugin's saved journal ([Decoding](#decoding)) is a text file in the
+same folder, `2026-12-06_14-30-00Z_aprs.txt`, which the menu lists as
+"APRS journal", with its size, and downloads as text.
+
 The recordings go to `~/.local/share/radiolack/recordings`
 (`$XDG_DATA_HOME/radiolack/recordings` when that variable is set), which
 Radiolack makes when needed; the folder and the files are readable by the
 user only. Record > Folder, on this computer only, chooses another
 folder, which must exist and which Radiolack must be able to write into;
 `~` stands for the home folder. The folder changes only while nothing
-records, and the recordings made before stay where they are: the list, the
+records and no journal is saved, and the recordings made before stay where they are: the list, the
 downloads and the deletions follow the new folder. An empty field, or
 Default folder, comes back to the default one.
 
@@ -2885,9 +2907,9 @@ src/radiolack/
                 settings, the signals found and the recording state,
                 sends audio and the fine spectrum to those that ask, and
                 records the audio and the receiver's raw I/Q
-  recordings.py the audio's WAV files and the raw I/Q's SigMF files, each
-                recording written by a thread of its own, their folder and
-                its list
+  recordings.py the audio's WAV files, the raw I/Q's SigMF files and the
+                plugins' saved journals, each recording written by a thread
+                of its own, their folder and its list
   scanners.py   detection: the signals in the receiver's span, their list
                 and the ignored frequencies; the memory scan, its windows
                 and its visits; the range scan's windows, passes and

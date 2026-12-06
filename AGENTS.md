@@ -110,7 +110,10 @@ the history under the tag `v0.1.0`.
   rate or another receiver (the I/Q), the disk or the WAV limit does,
   lists the recordings folder and deletes from it for the client that
   asks; runs each radio's plugins for any client, remote ones included,
-  and sends their results to the clients that follow them; reserves a
+  and sends their results to the clients that follow them, and saves a
+  plugin's journal while it runs, when a client asks, never on the
+  simulated band, until a client, the plugin's stop or the disk stops
+  it, the recordings folder unchanged meanwhile; reserves a
   radio's receiver for a plugin, tuning it where the plugin asks, then
   refuses from every client, naming the plugin, whatever would move it,
   but the plugin's own settings, which move it in place, and brings the receiver and the VFO back at the release, the settings
@@ -120,7 +123,8 @@ the history under the tag `v0.1.0`.
   folder, which they may not change, nor the SoapySDR device arguments,
   which they may not give, may not search for SoapySDR devices, and get
   lighter spectrum frames),
-  `recordings` (the audio's WAV files and the raw I/Q's SigMF files, data
+  `recordings` (the audio's WAV files, the plugins' saved journals,
+  text files of a line per frame, and the raw I/Q's SigMF files, data
   and metadata, the I/Q in the receiver's format, `cu8`, `ci8`,
   `ci16_le` or `cf32_le`, with `radiolack:full_scale`, a declared optional
   extension, where an integer format's full scale is not its type's;
@@ -128,7 +132,7 @@ the history under the tag `v0.1.0`.
   most, that checks the free space before each write, and the WAV limit
   for the audio, the I/Q waiting for the disk bounded by its rate and
   format; named after their start, frequency and mode, or sample rate for
-  the I/Q; the recordings folder, `$XDG_DATA_HOME/radiolack/recordings`
+  the I/Q, or their start and plugin for a journal; the recordings folder, `$XDG_DATA_HOME/radiolack/recordings`
   unless the user chose another, its checks and its list; opening a
   recording's file to download it, and deleting a recording, with an I/Q
   recording's metadata, only for the files named as recordings; an I/Q
@@ -326,7 +330,7 @@ the history under the tag `v0.1.0`.
   setting chooses among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
-  (`track_s`), and where it tunes a
+  (`track_s`), the format of its saved journal (`journal`), and where it tunes a
   receiver it reserves, its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
@@ -336,12 +340,16 @@ the history under the tag `v0.1.0`.
   blocks of an input no longer chosen left out, and keeps its results,
   entities by key that leave after its time without news or when the
   plugin says so (`Output.gone`), and its latest
-  messages; `host` holds a radio's
+  messages, handing each block's journal lines (`Output.journal`),
+  never kept nor sent to clients, to its journal's writer in one batch
+  while it holds one, which it lets go when it can take no more; `host` holds a radio's
   plugins: their state, with where each decodes and the input it takes, the `plugin` command, the settings saved with
   the radio, those that the band plan gives following it and saved only once given, the radio reading while one runs or waits, the plugin that
   holds the receiver, one at most, released when it stops, reserved
   again on the receiver's own settings once its source learns which it
-  reads, and the
+  reads, the journals saved, one per plugin, opened by the radio, stopped
+  with their plugin, by the simulated band and by the disk, the output
+  naming the plugin and never the file, and the
   results sent at most once a second to the
   clients that follow them, through a radio's process too; `mode_s`,
   ADS-B's decoding core from the
@@ -380,7 +388,8 @@ the history under the tag `v0.1.0`.
   map's shape of its symbol's family, an object or item `outlined`, and
   one message per packet, its TNC2 line and what it says, a packet that
   does not parse kept as text; its entities are stations, its tracks an
-  hour long).
+  hour long, its saved journal raw TNC2 lines, the packets' bytes as they
+  came).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for, and the plugins' states and results, following every
@@ -430,7 +439,8 @@ the history under the tag `v0.1.0`.
   plugin's state, the input its settings choose, the choices of its Start, its results' columns, cells,
   order and journal, a line's own text and frame, a frequency setting
   shown and typed in MHz, empty while the band plan gives it, the chips,
-  an entity's name and details, and the entities that a map draws) and
+  an entity's name and details, the entities that a map draws, and the
+  Save button of a plugin's journal, its size and why it stopped) and
   `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
   beside the spectrum or the whole window, its tabs, head, results and

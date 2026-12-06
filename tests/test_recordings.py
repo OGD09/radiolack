@@ -17,9 +17,10 @@ from unittest import mock
 import numpy as np
 
 from radiolack import __version__, recordings
-from radiolack.recordings import (AudioRecording, IQRecording, check_folder, chosen_folder, default_folder,
-                                  delete_recording, iq_name, is_recording_file, is_recording_name, list_recordings,
-                                  meta_name, open_recording, recording_name, wav_header, wav_seconds)
+from radiolack.recordings import (AudioRecording, IQRecording, JournalRecording, check_folder, chosen_folder,
+                                  default_folder, delete_recording, iq_name, is_recording_file, is_recording_name,
+                                  journal_line, journal_name, list_recordings, meta_name, open_recording,
+                                  recording_name, wav_header, wav_seconds)
 from tests.sigmf_check import check_sigmf
 
 STARTED = 1_794_000_000.0       # 2026-11-06 21:20:00 UTC
@@ -27,6 +28,7 @@ NAME = "2026-11-06_21-20-00Z_145.500000MHz_NFM.wav"
 IQ_NAME = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-data"
 IQ_META = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-meta"
 IQ_RATE = 2_400_000.0
+JOURNAL = "2026-11-06_21-20-00Z_aprs.txt"
 AS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0     # permissions do not stop root
 
 
@@ -148,6 +150,28 @@ class NameTest(unittest.TestCase):
                      "." + IQ_META, "../" + IQ_META, IQ_NAME.replace("MSps", "MHz"), "notes.txt", None):
             with self.subTest(name=name):
                 self.assertFalse(is_recording_file(name))
+
+
+    def test_names_a_journal_after_its_start_and_its_plugin(self):
+        self.assertEqual(journal_name(STARTED + 0.9, "aprs"), JOURNAL)
+        self.assertEqual(journal_name(STARTED, "probe_2", count=4), "2026-11-06_21-20-00Z_probe_2-4.txt")
+        for name in (JOURNAL, JOURNAL.replace(".txt", "-2.txt"), journal_name(STARTED, "probe_2")):
+            with self.subTest(name=name):
+                self.assertTrue(is_recording_name(name))
+        for name in ("notes.txt", JOURNAL.replace("aprs", "2aprs"), JOURNAL.replace("aprs", "ap-rs"),
+                     JOURNAL.replace("aprs", ""), JOURNAL.replace(".txt", ".log"), JOURNAL.replace(".txt", "-0.txt"),
+                     "../" + JOURNAL, "." + JOURNAL):
+            with self.subTest(name=name):
+                self.assertFalse(is_recording_name(name))
+
+    def test_a_journal_s_line_is_its_time_and_its_frame_on_one_line(self):
+        self.assertEqual(journal_line(STARTED + 5.1234, "QX0AA>APRS:>Status"),
+                         "2026-11-06T21:20:05.123Z QX0AA>APRS:>Status\n")
+        self.assertEqual(journal_line(STARTED, "one\ntwo\r\nthree\rfour"),
+                         "2026-11-06T21:20:00.000Z one two three four\n")
+        # Mic-E's bytes are no line breaks.
+        self.assertEqual(journal_line(STARTED, "QX0AA>APRS:`a\x1c\x1d\x1e\x1f\x7f"),
+                         "2026-11-06T21:20:00.000Z QX0AA>APRS:`a\x1c\x1d\x1e\x1f\x7f\n")
 
 
 class WavTest(unittest.TestCase):
@@ -487,6 +511,81 @@ class IQRecordingTest(TemporaryFolder):
         self.assertEqual(len(self.captures()), 1)
 
 
+class JournalRecordingTest(TemporaryFolder):
+    def record(self, folder: Path | None = None, make_folder: bool = True) -> Reports:
+        reports = Reports()
+        self.recording = JournalRecording(folder or self.folder, STARTED, "aprs", make_folder=make_folder,
+                                          report=reports)
+        self.recording.start()
+        self.addCleanup(self.recording.join, 10)
+        self.addCleanup(self.recording.stop)
+        return reports
+
+    def test_writes_a_line_per_frame_readable_by_the_user_only(self):
+        folder = self.folder / "data" / "radiolack" / "recordings"
+        reports = self.record(folder)
+        self.assertTrue(self.recording.write([(STARTED + 1, "QX0AA>APRS:>One")]))
+        self.assertTrue(self.recording.write([(STARTED + 2.5, "QX0AB>APRS:>Caf\u00e9")]))
+        self.assertTrue(self.recording.write([]))       # a block without a frame
+        raw = b"QX0AC>APRS:`a\x1c\xff".decode("utf-8", errors="surrogateescape")     # as ax25's raw TNC2
+        self.assertTrue(self.recording.write([(STARTED + 3, raw)]))
+        self.recording.stop()
+        self.assertEqual(reports.wait(self), (None, ""))
+        self.assertEqual(reports.files, [JOURNAL])
+        path = folder / JOURNAL
+        data = ("2026-11-06T21:20:01.000Z QX0AA>APRS:>One\n2026-11-06T21:20:02.500Z QX0AB>APRS:>Caf\u00e9\n"
+                .encode("utf-8") + b"2026-11-06T21:20:03.000Z QX0AC>APRS:`a\x1c\xff\n")
+        self.assertEqual(path.read_bytes(), data)       # the bytes that are not UTF-8 as they came
+        self.assertEqual(self.recording.bytes, len(data))
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
+
+    def test_no_frame_leaves_no_file_and_a_name_taken_gets_a_number(self):
+        reports = self.record()
+        self.recording.stop()
+        self.assertEqual(reports.wait(self), (None, ""))
+        self.assertEqual(list(self.folder.iterdir()), [])
+        (self.folder / JOURNAL).write_text("taken")
+        reports = self.record()
+        self.recording.write([(STARTED, "F")])
+        self.recording.stop()
+        reports.wait(self)
+        self.assertEqual(reports.files, [JOURNAL.replace(".txt", "-2.txt")])
+        self.assertEqual((self.folder / JOURNAL).read_text(), "taken")
+
+    def test_refuses_a_plugin_id_that_names_no_file(self):
+        for plugin_id in ("", "2aprs", "a/b", "../x"):
+            with self.subTest(plugin_id=plugin_id), self.assertRaises(ValueError):
+                JournalRecording(self.folder, STARTED, plugin_id, make_folder=True, report=Reports())
+
+    def test_stops_when_space_falls_short_or_on_a_disk_error(self):
+        with mock.patch.object(recordings, "MIN_FREE_BYTES", 2 ** 62):
+            reports = self.record()
+            self.assertEqual(reports.wait(self), ("space", ""))
+        self.assertEqual(list(self.folder.iterdir()), [])
+        reports = self.record()
+        failure = OSError(errno.EIO, "Input/output error")
+        with mock.patch.object(recordings, "_write_all", side_effect=failure):
+            self.recording.write([(STARTED, "F")])
+            self.assertEqual(reports.wait(self), ("disk", "Input/output error"))
+
+    def test_what_may_wait_for_the_disk_outlasts_a_slow_disk_s_stall(self):
+        # ADS-B near a hub: 2,000 frames a second of about 50 bytes, through 10 s of a stalled USB key.
+        self.assertGreaterEqual(recordings.PENDING_LIMIT_BYTES, 10 * 2_000 * 50)
+        self.record()
+        line = (STARTED, "*8D4840D6202CC371C32CE0576098;")
+        with mock.patch.object(recordings, "_write_all", side_effect=lambda *_: time.sleep(1)):    # a stalled disk
+            self.assertTrue(self.recording.write([line] * 2_000))       # its first batch, stalled
+            accepted = sum(self.recording.write([line] * 2_000) for _ in range(10))
+        self.assertEqual(accepted, 10)
+
+    def test_too_much_waiting_for_the_disk_is_refused(self):
+        self.record()
+        with mock.patch.object(recordings, "PENDING_LIMIT_BYTES", 150):     # 112 bytes, then 86 more
+            self.assertTrue(self.recording.write([(STARTED, "x" * 30), (STARTED, "x" * 30)]))
+            self.assertFalse(self.recording.write([(STARTED, "x" * 60)]))
+
+
 class ListTest(TemporaryFolder):
     def test_lists_the_recordings_newest_first(self):
         first, second = NAME, recording_name(STARTED + 60, 9_420_000.0, "SAM")
@@ -525,6 +624,18 @@ class ListTest(TemporaryFolder):
             {"name": IQ_NAME, "kind": "iq", "started": STARTED, "frequency_hz": 145_000_000, "mode": "I/Q",
              "bytes": 480_000 + len(meta_text), "seconds": 0.1, "running": False, "rate_hz": 2_400_000,
              "meta": IQ_META},
+        ])
+
+    def test_lists_a_journal_with_its_plugin_and_its_size(self):
+        write_wav(self.folder / NAME, 1.0)
+        later = journal_name(STARTED + 60, "aprs")
+        (self.folder / later).write_text("2026-11-06T21:21:00.000Z F\n")
+        listed = list_recordings(self.folder, running={later})
+        self.assertEqual(listed["files"], [
+            {"name": later, "kind": "journal", "started": STARTED + 60, "frequency_hz": None, "mode": "aprs",
+             "bytes": 27, "seconds": None, "running": True},
+            {"name": NAME, "kind": "audio", "started": STARTED, "frequency_hz": 145_500_000, "mode": "NFM",
+             "bytes": 44 + 24_000, "seconds": 1.0, "running": False},
         ])
 
     def test_an_iq_recordings_length_follows_the_format_its_metadata_gives(self):
@@ -623,6 +734,14 @@ class DeleteAndReadTest(TemporaryFolder):
         with file:
             self.assertEqual(file.read(), (self.folder / NAME).read_bytes())
         self.assertEqual(size, 44 + 12_000)
+
+    def test_deletes_and_reads_a_journal(self):
+        (self.folder / JOURNAL).write_text("line\n")
+        file, size = open_recording(self.folder, JOURNAL)
+        with file:
+            self.assertEqual((file.read(), size), (b"line\n", 5))
+        delete_recording(self.folder, JOURNAL)
+        self.assertEqual(list(self.folder.iterdir()), [])
 
     def test_reads_nothing_else(self):
         target = self.folder / "secret.txt"

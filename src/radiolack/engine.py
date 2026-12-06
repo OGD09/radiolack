@@ -1047,11 +1047,11 @@ class Engine:
         checked, as the disk may be slow, it applies, or ``subscription``
         learns why not. Raises ValueError, changing nothing, without a
         recordings folder, for a value that is not a full path, and while a
-        recording runs."""
+        recording runs or a journal is saved."""
         self.check_recordings()
         folder = chosen_folder(value)
         if self._recording_runs():
-            raise ValueError("a recording runs: stop it before choosing another folder")
+            raise ValueError("a recording runs, or a journal is saved: stop it before choosing another folder")
         self.request(self._choose_folder(folder, subscription))
 
     def close(self) -> None:
@@ -1384,7 +1384,7 @@ class Engine:
             if folder is not None:
                 await asyncio.to_thread(check_folder, folder)
             if self._recording_runs():
-                raise ValueError("a recording runs: stop it before choosing another folder")
+                raise ValueError("a recording runs, or a journal is saved: stop it before choosing another folder")
         except ValueError as error:
             if subscription is not None:
                 subscription.reply({"type": "error", "command": "recording", "message": str(error)})

@@ -271,7 +271,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
     async def test_sends_hello_then_the_states_then_spectrum_frames(self):
         async with self.connect(self.origin, compress=15) as ws:
             self.assertEqual(await ws.receive_json(timeout=5),
-                             {"type": "hello", "protocol": 6, "version": __version__, "remote": False,
+                             {"type": "hello", "protocol": 7, "version": __version__, "remote": False,
                               "scanners": ["peaks", "memory", "history", "sweep", "signals", "scans"], "recording": ["audio", "iq"],
                               "measures": ["carrier", "driver_pll", "calibration"], "spectra": ["fine"],
                               "band_plans": [{"id": "europe", "name": "Europe (ITU Region 1)"},
@@ -283,7 +283,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe()]})
-            self.assertEqual(PROTOCOL_VERSION, 6)
+            self.assertEqual(PROTOCOL_VERSION, 7)
             self.assertEqual(ws.compress, 0)    # deflate, which browsers offer, is not worth it on the loopback
             state = await ws.receive_json(timeout=5)
             self.assertEqual((state["type"], state["kind"], state["centre_hz"]), ("source", "test", FAKE_CENTRE_HZ))
@@ -311,10 +311,12 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             # The plugins Radiolack offers, none running.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "plugins", "plugins": [
                 {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
-                 "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": []},
+                 "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [],
+                 "journal": None, "journal_stopped": None},
                 {"id": "aprs", "state": "off", "why": None,
                  "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
-                 "frequency_hz": 144_800_000.0, "input": "channel", "from_plan": ["frequency_hz"]}], "holder": None})
+                 "frequency_hz": 144_800_000.0, "input": "channel", "from_plan": ["frequency_hz"],
+                 "journal": None, "journal_stopped": None}], "holder": None})
             # Without a settings folder, nothing is saved.
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "storage", "directory": None, "saving": False, "problem": ""})
@@ -906,6 +908,15 @@ class RecordingStreamTest(unittest.IsolatedAsyncioTestCase):
                 # Neither guessed nor JSON: browsers keep the name as it is.
                 self.assertEqual((headers["Content-Type"], headers["Content-Disposition"]),
                                  ("application/octet-stream", f'attachment; filename="{path.name}"'))
+
+    async def test_serves_a_saved_journal_as_text(self):
+        self.folder.mkdir()
+        path = self.folder / "2026-11-06_21-20-00Z_aprs.txt"
+        path.write_text("2026-11-06T21:20:01.000Z QX0AA>APRS:>Status\n", encoding="utf-8")
+        status, headers, body = await asyncio.to_thread(get, self.server, f"/recordings/{path.name}")
+        self.assertEqual((status, body), (200, path.read_bytes()))
+        self.assertEqual((headers["Content-Type"], headers["Content-Disposition"]),
+                         ("text/plain; charset=utf-8", f'attachment; filename="{path.name}"'))
 
     async def test_serves_nothing_else(self):
         self.folder.mkdir()

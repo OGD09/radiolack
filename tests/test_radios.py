@@ -19,7 +19,7 @@ const kinds = ['synthetic', 'rtl_sdr', 'rtl_tcp', 'soapy'];
 const radio = (id, more = {}) => ({ id, kind: 'rtl_sdr', device: '59196661', tuner: 'Rafael Micro R820T',
   status: 'streaming', scan: null, recording: [], centreHz: null, plugins: [], reserved: null, ...more });
 const nesdr = radio(1, { scan: 'memory' });
-const v3 = radio(2, { device: 'RTLSDR1', recording: ['audio', 'iq'] });
+const v3 = radio(2, { device: 'RTLSDR1', recording: ['audio', 'iq', 'journal'] });
 const state = (shown, ...radios) => ({ radios, shown, max: 4, names: {}, naming: true });
 const device = (serial, more = {}) => ({ device: serial, name: 'NESDR SMArt v5', manufacturer: 'Nooelec', drivers: [],
   shared: false, readsAsIndex: false, inUse: false, radio: null, found: true, ...more });
@@ -120,7 +120,8 @@ class RadiosModuleTest(unittest.TestCase):
             {"id": 2, "name": "RTL2838UHIDIR", "serial": "RTLSDR1", "shown": True, "state": "live",
              "stateText": "Receiving \N{MIDDLE DOT} 104.100 MHz",
              "tags": [{"kind": "rec", "text": "recording audio", "title": ""},
-                      {"kind": "rec", "text": "recording I/Q", "title": ""}], "release": False},
+                      {"kind": "rec", "text": "recording I/Q", "title": ""},
+                      {"kind": "rec", "text": "saving a journal", "title": ""}], "release": False},
             {"id": 3, "name": "Synthetic band", "serial": "", "shown": False, "state": "idle", "stateText": "Idle",
              "tags": [{"kind": "scan", "text": "range scan", "title": ""}], "release": False},
             {"id": 4, "name": "rtl_tcp server", "serial": "127.0.0.1:1234", "shown": False, "state": "wait",
@@ -174,7 +175,8 @@ class RadiosModuleTest(unittest.TestCase):
         first = {"shown": True, "enabled": False, "button": "Remove", "title": "Receiver 1 stays: change its device instead"}
         self.assertEqual(out["remove"], [
             first, {"shown": True, "enabled": True, "button": "Remove", "title": ""},
-            {"shown": True, "enabled": True, "button": "Confirm: stops recording audio, recording I/Q", "title": ""},
+            {"shown": True, "enabled": True,
+             "button": "Confirm: stops recording audio, recording I/Q, saving a journal", "title": ""},
             {"shown": True, "enabled": True, "button": "Remove", "title": ""},
             {"shown": False, "enabled": False, "button": "Remove", "title": ""},
             {**first, "shown": False}])

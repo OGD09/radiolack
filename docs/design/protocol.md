@@ -21,7 +21,7 @@ preferences apart from this computer's.
 1. First, one JSON text message:
 
    ```json
-   {"type": "hello", "protocol": 6, "version": "0.13.0", "remote": false,
+   {"type": "hello", "protocol": 7, "version": "0.13.0", "remote": false,
     "scanners": ["peaks", "memory", "history", "sweep", "signals", "scans"], "recording": ["audio", "iq"],
     "measures": ["carrier", "driver_pll", "calibration"], "spectra": ["fine"],
     "band_plans": [{"id": "europe", "name": "Europe (ITU Region 1)"}, {"id": "france", "name": "France (metropolitan)"},
@@ -84,7 +84,7 @@ preferences apart from this computer's.
    ```json
    {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"], "modes": [],
     "reserves": true, "views": ["map", "table"], "entity_names": ["aircraft", "aircraft"], "track_s": 120.0,
-    "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
+    "journal": null, "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
                   "options": [], "range": null, "integer": false, "planned": false},
                  {"key": "rate", "name": "Sample rate when reserved", "type": "choice", "default": "2.4",
                   "options": [{"value": "2.4", "name": "2.4 MS/s"},
@@ -116,7 +116,11 @@ preferences apart from this computer's.
    its entities are called, one and several, ADS-B's `aircraft`, APRS's
    `station` and `stations`, and `track_s` how many seconds of their
    positions the map's tracks keep, two minutes unless the plugin sets
-   another, APRS's an hour. `settings`
+   another, APRS's an hour. `journal` names the standard format of the
+   lines of the journal that it may save, APRS's `TNC2`, or is null for
+   one that saves none; the lines go to the file alone, never to an
+   interface (the `plugin` message's `journal`,
+   below). `settings`
    describes each setting: its `key` in the plugins state and the
    `plugin` message, its `name`, its `type`, `bool`, `choice` or
    `number`, its `default`, a choice's `options`, each a `value` and a
@@ -619,7 +623,7 @@ preferences apart from this computer's.
    | `device` | Which receiver it reads: an `rtl_sdr` source's index or serial number, an `rtl_tcp` source's address, a `soapy` source's driver and serial number, or its device arguments until known; null for the simulated band. |
    | `centre_hz` | The centre frequency that its source state gives, in whole hertz, or null when it gives none. |
    | `scan` | The scan that runs on it, as the scanner state's `scan`. |
-   | `recording` | The recordings that run on it: `audio`, `iq`, both or neither. |
+   | `recording` | The recordings that run on it: `audio`, `iq`, and `journal` while a plugin's journal is saved, or none. |
    | `plugins` | The plugins that run or wait on it, by `id`, in the hello's order. |
    | `reserved` | The `id` of the plugin that holds its receiver, as the plugins state's `holder`, or null. |
    | `shown` | The `id` of the radio that this interface shows. |
@@ -755,17 +759,21 @@ preferences apart from this computer's.
 
 13. Then the plugins state, a JSON text message, sent again whenever it
     changes: as a plugin starts, stops, waits, or stops after an error, as
-    its settings change, and, at most once a second, as its losses grow.
+    its settings change, as its journal starts or stops, and, at most once
+    a second, as its losses or its journal grow.
     Each plugin that the hello lists, on the radio that the interface
     shows, in the hello's order:
 
     ```json
     {"type": "plugins", "plugins": [
       {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true, "rate": "2.4"}, "lost_s": 0.0,
-       "frequency_hz": 1090000000.0, "input": "receiver", "from_plan": []},
-      {"id": "aprs", "state": "waiting", "why": "its channel, 144.800000 MHz, lies outside the span",
+       "frequency_hz": 1090000000.0, "input": "receiver", "from_plan": [], "journal": null,
+       "journal_stopped": null},
+      {"id": "aprs", "state": "running", "why": null,
        "settings": {"listen": "channel", "frequency_hz": 144800000.0, "width": "12.5"}, "lost_s": 0.0,
-       "frequency_hz": 144800000.0, "input": "channel", "from_plan": ["frequency_hz"]}],
+       "frequency_hz": 144800000.0, "input": "channel", "from_plan": ["frequency_hz"],
+       "journal": {"file": "2026-12-06_14-30-00Z_aprs.txt", "started": 1796567400, "bytes": 5120},
+       "journal_stopped": null}],
      "holder": "adsb"}
     ```
 
@@ -778,6 +786,8 @@ preferences apart from this computer's.
     | `frequency_hz` | Where it decodes, for its settings: the centre frequency of the receiver it reserves, for a plugin that the hello says `reserves`, or its channel's centre, for a plugin that takes a `channel`; null for the others, which decode the receiver's span or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
     | `input` | The input it takes, among the hello's `inputs`: the one its settings choose. An engine older than the field does not send it: the hello's `input`. |
     | `from_plan` | The keys of its `planned` settings that the band plan gives, those that the user has not given, or gave their default: an interface shows them as the plan's rather than as typed. An engine older than the field does not send it: none. |
+    | `journal` | The journal it saves (the `plugin` message's `journal`, below): its `file` in the recordings folder, null until its first frame, its start (`started`, in Unix time) and its size in `bytes`; null when it saves none. An engine older than the field does not send it: none. |
+    | `journal_stopped` | Why its latest journal stopped by itself, until another starts: `reason`, `plugin` (it stopped after an error), `source` (the simulated band was chosen), `space` (less than 2 GiB free) or `disk` (a disk error, or a disk that did not keep up), and `detail`, a sentence for the user with `disk`, otherwise empty. Null when an interface stopped it, its plugin was stopped, or none stopped by itself since the radio started. |
     | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
     A plugin starts only when an interface asks (the `plugin` message,
@@ -1069,13 +1079,15 @@ preferences apart from this computer's.
        "started": 1794670262, "frequency_hz": 145000000, "mode": "I/Q", "bytes": 212161024, "seconds": 44.2,
        "running": false, "rate_hz": 2400000, "meta": "2026-11-14_15-31-02Z_145.000000MHz_2.400000MSps.sigmf-meta"},
       {"name": "2026-11-14_15-30-45Z_145.500000MHz_NFM.wav", "kind": "audio", "started": 1794670245,
-       "frequency_hz": 145500000, "mode": "NFM", "bytes": 2947244, "seconds": 61.4, "running": false}],
+       "frequency_hz": 145500000, "mode": "NFM", "bytes": 2947244, "seconds": 61.4, "running": false},
+      {"name": "2026-11-14_15-20-00Z_aprs.txt", "kind": "journal", "started": 1794669600,
+       "frequency_hz": null, "mode": "aprs", "bytes": 48213, "seconds": null, "running": false}],
      "more": 0, "free_bytes": 52613349376, "problem": ""}
     ```
 
     | Field | Meaning |
     | --- | --- |
-    | `files` | The regular files of the folder named as the engine names its recordings, links excluded: WAV files, and I/Q recordings' data files. Each gives its `name`, its `kind` (`audio` or `iq`), its start (`started`, in Unix time), `frequency_hz` and `mode` as its name tells them (`I/Q` for an I/Q recording), its size in `bytes` and its length in `seconds`, to the tenth, from its WAV header, or its data's size and the format that its metadata's `core:datatype` names, within the metadata's first 64 KiB; both are null when the file cannot be read, and `seconds` for a file that is not Radiolack's WAV and for an I/Q recording whose metadata is missing or names no format that the engine knows. `running` is true for a recording that runs. An I/Q recording also gives `rate_hz`, its sample rate as its name tells it, and `meta`, its metadata file, which `bytes` includes, or null when it is missing. |
+    | `files` | The regular files of the folder named as the engine names its recordings, links excluded: WAV files, I/Q recordings' data files, and plugins' saved journals. Each gives its `name`, its `kind` (`audio`, `iq` or `journal`), its start (`started`, in Unix time), `frequency_hz` and `mode` as its name tells them (`I/Q` for an I/Q recording; for a journal, null and its plugin's `id`), its size in `bytes` and its length in `seconds`, to the tenth, from its WAV header, or its data's size and the format that its metadata's `core:datatype` names, within the metadata's first 64 KiB; both are null when the file cannot be read, and `seconds` for a file that is not Radiolack's WAV and for an I/Q recording whose metadata is missing or names no format that the engine knows. `running` is true for a recording that runs. An I/Q recording also gives `rate_hz`, its sample rate as its name tells it, and `meta`, its metadata file, which `bytes` includes, or null when it is missing. |
     | `more` | How many older recordings the folder holds besides. |
     | `free_bytes` | The space free on the folder's disk, or on its nearest folder that exists; null when it cannot be known. |
     | `problem` | Why the folder could not be read, in a sentence for the user, or empty. A folder not made yet holds no recording. |
@@ -1529,8 +1541,8 @@ Recordings are downloaded by HTTP, on the loopback server and on remote
 access's: `GET /recordings/<file>` answers a recording of the list, or an
 I/Q recording's metadata, which the engine names so, a regular file that is
 not one of a recording that runs, as an attachment with its length, of
-type `audio/wav` for a WAV file and `application/octet-stream` for SigMF's
-files, which a browser then saves under their own name, and
+type `audio/wav` for a WAV file, `text/plain; charset=utf-8` for a
+journal and `application/octet-stream` for SigMF's files, which a browser then saves under their own name, and
 `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and
 `Referrer-Policy: no-referrer`. It answers 404 for any other name, a link
 included, 403 for a recording that cannot be read, and 405 for `HEAD`.
@@ -1623,6 +1635,8 @@ above):
 {"type": "plugin", "id": "adsb", "settings": {"correct": true}, "run": true}
 {"type": "plugin", "id": "adsb", "reserve": true}
 {"type": "plugin", "id": "adsb", "reserve": false}
+{"type": "plugin", "id": "aprs", "journal": true}
+{"type": "plugin", "id": "aprs", "run": true, "journal": true}
 {"type": "plugin", "results": ["adsb"]}
 ```
 
@@ -1661,7 +1675,24 @@ and closing the engine. Released, the receiver comes back to the centre
 frequency and sample rate it had, and the VFO to its frequency, as after
 a scan; meanwhile the settings saved for the receiver are those of the
 reservation's start. A receiver that goes away while reserved is a
-waiting state, which holds the reservation. `results`, alone in its message, lists the plugins
+waiting state, which holds the reservation. `journal`, true or false,
+starts or stops saving the plugin's journal into the recordings folder,
+one file per saving named after its start and the plugin
+(`2026-12-06_14-30-00Z_aprs.txt`), a line per frame decoded from then
+on, its UTC time to the millisecond, a space and the frame in the format
+that the hello's `journal` names; any client's, remote devices'
+included, as for the recordings. The engine refuses it, changing
+nothing, for a plugin whose `journal` is null, one that neither runs,
+waits nor starts with the same message ("APRS does not run: start it to
+save its journal"), on the simulated band ("the simulated band is not
+recorded") and without a recordings folder. Saving a journal that is
+saved, or stopping one that is not, changes nothing. The journal stops
+when an interface stops it, when its plugin stops, by `run` false or
+after an error, when its radio goes or the engine closes, and by itself
+on the simulated band and as a recording does on the disk (the plugins
+state's `journal_stopped`). While one is saved, the recordings folder
+may not change, as while a recording runs, and the radios message's
+`recording` says `journal`. `results`, alone in its message, lists the plugins
 whose results the interface follows from now on, on that radio: the
 others no longer, and an empty list none. The engine refuses other
 fields and values, an unknown setting and a value outside its setting's,
@@ -1997,6 +2028,13 @@ and later.
 
 ## Versions
 
+- 7 (2026-12-06): the plugins' saved journals (plugins.md, APRS, pull
+  request 5): the hello's `journal`, the `plugin` message's `journal`,
+  the plugins state's `journal` and `journal_stopped`, the radios
+  message's `recording` `journal`, the recordings list's `kind`
+  `journal`, whose `frequency_hz` is null, and a journal's download as
+  text. A new version, as an older interface's recordings list would
+  refuse a journal's null frequency, and show no recording at all.
 - 6 (2026-11-11): remote access: the hello's `remote`, remote access's
   state, the `remote` message, the HTTPS server, remote clients and their
   close codes 4001 and 4002. The storage and update states go to this

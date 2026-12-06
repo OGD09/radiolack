@@ -6,11 +6,16 @@ from a channel, with fictitious stations far out at sea."""
 
 from __future__ import annotations
 
+import importlib.util
 import re
+import tempfile
+import threading
 import unittest
+from pathlib import Path
 
 import numpy as np
 
+from radiolack import recordings
 from radiolack.plugins import aprs, ax25
 from radiolack.plugins.core import Block, ChannelInput, Output, _Channel
 from radiolack.server import WEB_DIR
@@ -29,6 +34,24 @@ def packet(information: bytes | str, source: str = "QX0AA-9", destination: str =
     parsed = ax25.parse(frame[:-2])
     assert parsed is not None
     return parsed
+
+
+APRSLIB = importlib.util.find_spec("aprslib") is not None
+# TNC2 as APRS-IS and APRS's programs read it: SOURCE>DESTINATION, the path,
+# a digipeater that repeated marked by an asterisk, then the information's
+# bytes as they came.
+_CALL = rb"[A-Z0-9]{1,6}(?:-(?:1[0-5]|[1-9]))?"
+_TNC2 = re.compile(rb"(?P<source>" + _CALL + rb")>(?P<destination>" + _CALL + rb")(?P<path>(?:," + _CALL
+                   + rb"\*?)*):(?P<information>[^\r\n]*)", re.DOTALL)
+
+
+def tnc2_line(line: bytes) -> tuple[str, str, list[str], bytes]:
+    """A TNC2 line read: its source, destination, path and information."""
+    match = _TNC2.fullmatch(line)
+    if match is None:
+        raise AssertionError(f"not a TNC2 line: {line!r}")
+    path = [hop.decode("ascii") for hop in match["path"].split(b",")[1:]]
+    return (match["source"].decode("ascii"), match["destination"].decode("ascii"), path, match["information"])
 
 
 def read(information: bytes | str, **options) -> aprs.Report:
@@ -303,9 +326,9 @@ class DecoderTest(unittest.TestCase):
     def sent(self) -> list[tuple[str, str, bytes, tuple[str, ...]]]:
         return modulator.stations()
 
-    def audio(self, rate_hz: float = 12_000.0) -> np.ndarray:
+    def audio(self, rate_hz: float = 12_000.0, sent=None) -> np.ndarray:
         parts = [np.zeros(int(rate_hz / 10))]
-        for source, destination, information, path in self.sent():
+        for source, destination, information, path in self.sent() if sent is None else sent:
             frame = modulator.frame(destination, source, information, path)
             parts += [0.4 * modulator.afsk(modulator.tones(modulator.hdlc_bits(frame)), rate_hz),
                       np.zeros(int(rate_hz / 10))]
@@ -366,6 +389,59 @@ class DecoderTest(unittest.TestCase):
             if output is not None:
                 outputs.append(output)
         self.check(outputs)
+
+    def saved_journal(self, sent=None) -> list[bytes]:
+        """The stations' packets, or those ``sent``, decoded and saved as the
+        plugin's journal, each line of the file."""
+        decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        audio = self.audio(sent=sent)
+        lines = []
+        for start in range(0, len(audio), 1200):
+            output = decoder.process(Block(audio[start:start + 1200], 12_000.0, 144_800_000.0,
+                                           1_794_000_000.0 + start / 12_000, "NFM"))
+            if output is not None:
+                lines += output.journal
+        events: list[tuple[str, object]] = []
+        stopped = threading.Event()
+
+        def report(_recording, event: str, value: object) -> None:
+            events.append((event, value))
+            if event == "stopped":
+                stopped.set()
+        with tempfile.TemporaryDirectory() as folder:
+            journal = recordings.JournalRecording(Path(folder), 1_794_000_000.0, "aprs", make_folder=False,
+                                                  report=report)
+            journal.start()
+            self.assertTrue(journal.write(lines))
+            journal.stop()
+            self.assertTrue(stopped.wait(10))
+            journal.join(10)
+            [name] = [value for event, value in events if event == "opened"]
+            return (Path(folder) / str(name)).read_bytes().split(b"\n")[:-1]
+
+    def test_its_saved_journal_s_lines_read_as_tnc2_once_their_time_is_cut(self) -> None:
+        read = []
+        for line in self.saved_journal():
+            # As `cut -d' ' -f2-` does: the time, then a TNC2 line.
+            time, tnc2 = line.split(b" ", 1)
+            self.assertRegex(time.decode("ascii"), r"^2026-11-06T21:\d{2}:\d{2}\.\d{3}Z$")
+            read.append(tnc2_line(tnc2))
+        # Every packet sent, its information's bytes as they came, Mic-E's included.
+        self.assertEqual(read, [(source, destination, list(path), information)
+                                for source, destination, information, path in self.sent()])
+
+    def test_its_saved_journal_keeps_the_bytes_above_ascii_as_they_came(self) -> None:
+        sent = [("QX0AA", "APRS", b">Caf\xc3\xa9 20\xb0C \xff\x80", ()),    # UTF-8, then bytes that are not
+                ("QX0AB", "APRS", b"`a\x1c\x1d\x1e\x1f\x7f>/", ("WIDE1-1",))]
+        read = [tnc2_line(line.split(b" ", 1)[1]) for line in self.saved_journal(sent)]
+        self.assertEqual([information for *_, information in read], [information for _s, _d, information, _p in sent])
+
+    @unittest.skipUnless(APRSLIB, "aprslib, a check where it is installed, never a dependency")
+    def test_aprslib_reads_them(self) -> None:
+        import aprslib
+        for line, (source, destination, _information, _path) in zip(self.saved_journal(), self.sent(), strict=True):
+            parsed = aprslib.parse(line.split(b" ", 1)[1])
+            self.assertEqual((parsed["from"], parsed["to"]), (source, destination))
 
     def test_its_rates(self) -> None:
         aprs.AprsDecoder(24_100.0, {"listen": "channel"})        # within 1%

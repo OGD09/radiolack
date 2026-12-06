@@ -68,7 +68,7 @@ from .synthetic import SyntheticBand
 from .tiles import KEY_LENGTH, MAX_ZOOM, TileFetcher, TileUnavailable
 
 LOOPBACK_HOST = "127.0.0.1"
-PROTOCOL_VERSION = 6
+PROTOCOL_VERSION = 7
 WEB_DIR = Path(__file__).with_name("web")
 CLOSE_NOT_PAIRED = 4001     # closes a remote stream whose device is not paired, or no longer
 CLOSE_REMOTE_OFF = 4002     # closes the remote streams when remote access turns off
@@ -92,6 +92,7 @@ RECORDING_KINDS = ("audio", "iq")  # what the engine records, as the hello tells
 MEASURES = ("carrier", "driver_pll", "calibration")
 SPECTRA = ("fine",)     # the spectra the engine sends besides the spectrum frames when asked, as the hello tells
 _DOWNLOAD_CHUNK = 256 * 1024    # a recording goes out in parts this large
+_DOWNLOAD_TYPES = {".wav": "audio/wav", ".txt": "text/plain; charset=utf-8"}     # SigMF's files: bytes
 _REMOTE_HEARTBEAT_S = 20.0      # a device that stops answering pings loses its stream
 _UNSENT_LIMIT = 16 * 1024       # bytes a device's stream keeps unsent, in its socket and in its transport
 _REMOTE_KEEPALIVE_S = 15.0      # an idle HTTPS connection closes after this long
@@ -403,8 +404,8 @@ async def _download(request: web.Request, engine: Engine) -> web.StreamResponse:
     """The recording's file that the request names, as an attachment: only
     one named as the engine names them, in its recordings folder, a regular
     file and not one of a recording that runs; HTTPNotFound for any other.
-    A WAV file is audio; SigMF files are bytes, which a browser saves under
-    their own name."""
+    A WAV file is audio, a journal text; SigMF files are bytes, which a
+    browser saves under their own name."""
     name = request.match_info["name"]
     folder = engine.download_folder(name)
     if folder is None:
@@ -418,7 +419,7 @@ async def _download(request: web.Request, engine: Engine) -> web.StreamResponse:
         raise web.HTTPForbidden(text="This recording cannot be read.\n") from None
     try:
         response = web.StreamResponse(headers={
-            "Content-Type": "audio/wav" if name.endswith(".wav") else "application/octet-stream",
+            "Content-Type": _DOWNLOAD_TYPES.get(Path(name).suffix, "application/octet-stream"),
             "Content-Disposition": f'attachment; filename="{name}"',
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",

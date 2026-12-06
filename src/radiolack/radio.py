@@ -148,7 +148,7 @@ from .keptscans import KeptScan, KeptScans, checked_name
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
 from .plugins.core import Plugin, Value
 from .plugins.host import PluginHost
-from .recordings import WAV_HEADER, AudioRecording, IQRecording, Recording, meta_name
+from .recordings import WAV_HEADER, AudioRecording, IQRecording, JournalRecording, Recording, meta_name
 from .report import Report, check_page, receiver_line
 from .rtldevices import RtlDevice, reads_as_index
 from .soapy import SoapySource, rtl_serial
@@ -318,7 +318,8 @@ class Radio:
         self._plugins = PluginHost(engine.plugins, saved_plugins, on_state=self._plugins_changed,
                                    on_settings=engine.settings_changed, reserve=self._reserve_receiver,
                                    release=self._release_receiver,
-                                   planned=lambda plugin_id: self._engine.plan.decoder_frequency(plugin_id))
+                                   planned=lambda plugin_id: self._engine.plan.decoder_frequency(plugin_id),
+                                   open_journal=self._open_journal)
         self._adopt()
         self.watch_bookmarks()
 
@@ -331,11 +332,12 @@ class Radio:
 
     def summary(self) -> dict[str, Any]:
         """What the radios message says of this radio: what it reads, and
-        the scan and the recordings that run."""
+        the scan and the recordings that run, a journal saved among them."""
         holder = self._plugins.holder
         return {"id": self.id, **source_summary(self.source), "scan": self._running_scan(),
-                "recording": [kind for kind, running in (("audio", self._audio), ("iq", self._iq))
-                              if running is not None],
+                "recording": [kind for kind, running in (("audio", self._audio is not None),
+                                                         ("iq", self._iq is not None),
+                                                         ("journal", self._plugins.journals_run)) if running],
                 "plugins": self._plugins.running_ids(), "reserved": None if holder is None else holder.id}
 
     @property
@@ -1486,7 +1488,7 @@ class Radio:
         if _conversion(described).active:
             raise ValueError("a converter is set in front of the receiver: its oscillator would pass for the "
                              "crystal's error")
-        if self.recording_runs():
+        if self._recording_audio_or_iq():
             raise ValueError("a recording runs: stop it before calibrating")
         low_hz, high_hz = described["range_hz"]
         stations = calibration.stations(self._engine.plan.references, described["sample_rate_hz"], (low_hz, high_hz),
@@ -1716,12 +1718,18 @@ class Radio:
                                                                          self._recording_progress)
         self._recording_changed()
 
-    def recording_runs(self) -> bool:
+    def _recording_audio_or_iq(self) -> bool:
+        """Whether the audio or the I/Q is recorded."""
         return self._audio is not None or self._iq is not None
 
+    def recording_runs(self) -> bool:
+        """Whether a recording runs, or a journal is saved."""
+        return self._audio is not None or self._iq is not None or self._plugins.journals_run
+
     def running_files(self) -> set[str]:
-        """The files of the recordings that run, which their threads write."""
-        files = set()
+        """The files of the recordings that run and the journals saved, which
+        their threads write."""
+        files = self._plugins.journal_files()
         if self._audio is not None and self._audio.file is not None:
             files.add(self._audio.file)
         if self._iq is not None and self._iq.file is not None:
@@ -1746,7 +1754,7 @@ class Radio:
         if recording is None:
             return
         recording.stop()
-        if self._progress_timer is not None and not self.recording_runs():
+        if self._progress_timer is not None and not self._recording_audio_or_iq():
             self._progress_timer.cancel()
             self._progress_timer = None
         if reason is not None:
@@ -1757,16 +1765,33 @@ class Radio:
         if self._idle():
             self._wanted.clear()
 
+    def _open_journal(self, plugin_id: str) -> JournalRecording:
+        """Start saving a plugin's journal, for the plugins (plugins/host.py):
+        into a file that its thread makes with the first frame. Raises
+        ValueError, starting nothing, without a recordings folder and on
+        the simulated band."""
+        folder = self._recording_folder()
+        journal = JournalRecording(folder, time.time(), plugin_id,
+                                   make_folder=folder == self._engine.default_recordings, report=self._reporter())
+        self._engine.unfinished.add(journal)
+        journal.start()
+        return journal
+
     def _recording_event(self, recording: Recording, event: str, value: Any) -> None:
         """What a recording's thread told: its file was made ("opened", its
-        name), or it stopped ("stopped", the reason and its detail)."""
+        name), or it stopped ("stopped", the reason and its detail). A
+        journal's goes to the plugins."""
+        if event != "opened":
+            self._engine.unfinished.discard(recording)
+        if isinstance(recording, JournalRecording):
+            self._plugins.journal_event(recording, event, value)
+            return
         running = recording is self._audio or recording is self._iq
         if event == "opened":
             recording.file = value
             if running:
                 self._recording_changed()
             return
-        self._engine.unfinished.discard(recording)
         reason, detail = value
         if running:                             # by itself
             self._stop_recording(recording.kind, reason or "disk", detail)
@@ -1778,7 +1803,7 @@ class Radio:
         """Every RECORDING_PROGRESS_S while a recording runs, the clients
         learn its length and size."""
         self._progress_timer = None
-        if not self.recording_runs() or self._closed:
+        if not self._recording_audio_or_iq() or self._closed:
             return
         self._recording_changed()
         self._progress_timer = asyncio.get_running_loop().call_later(RECORDING_PROGRESS_S,
@@ -2218,6 +2243,7 @@ class Radio:
         self._stop_recording("iq", "receiver")      # while the source in use still holds its tap
         if new.kind in UNRECORDED_KINDS:
             self._stop_recording("audio", "source")
+            self._plugins.stop_journals("source")
         old.on_change = None
         old.close()
         self._engine.closing.add(asyncio.ensure_future(self._release(old)))

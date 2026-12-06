@@ -24,8 +24,8 @@
 
 import {
   cellText, chips, columnName, columns, entityDetails, entityName, holdsText, inputText, isActive, isFrequency,
-  journalLine, keepResults, mapAircraft, resultsCount, seenText, settingText, settingValue, sortEntities,
-  startChoices, stateText, takenInput,
+  journalLine, journalStopText, keepResults, mapAircraft, resultsCount, saveButton, seenText, settingText,
+  settingValue, sortEntities, startChoices, stateText, takenInput,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
@@ -214,6 +214,8 @@ export class PluginsPane {
   #shows = 'map';           // the view that shows alone: on one view, any; under a map, its table or its journal
   /** @type {{key: string, element: HTMLElement} | null} */
   #switch = null;           // the views' switch, made again for another plugin's views
+  /** @type {HTMLButtonElement | null} */
+  #save = null;             // the Save button of the journal of the tab shown, in its head
   /** @type {Map<string, Map<string, Track>>} */
   #tracks = new Map();      // each plugin's entities' tracks, by its id
   /** @type {AntennaPosition | null} */
@@ -725,9 +727,17 @@ export class PluginsPane {
     const where = [shown === null ? null : `Receiver ${shown}`,
       takenInput(entry, state) === 'receiver' ? null : inputText(entry, state),
       capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
-      state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null].filter(Boolean).join(' · ');
-    const key = JSON.stringify([entry.id, words, where, entry.settings.length, this.#settingsOpen]);
-    if (key === this.#keys.head) return;
+      state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
+      journalStopText(state) || null].filter(Boolean).join(' · ');
+    const save = saveButton(entry, state);
+    // The journal's size and file change in place: a head drawn again would
+    // take the focus from its buttons every second.
+    const key = JSON.stringify([entry.id, words, where, save && [save.pressed, save.label],
+      entry.settings.length, this.#settingsOpen]);
+    if (key === this.#keys.head) {
+      if (save) this.#updateSave(save);
+      return;
+    }
     this.#keys.head = key;
     const title = el('div', 'pane-title');
     title.append(el('b', '', entry.name), el('span', `state ${words.kind}`, words.text));
@@ -736,7 +746,26 @@ export class PluginsPane {
     stop.type = 'button';
     stop.dataset.act = 'stop';
     stop.setAttribute('aria-label', `Stop ${entry.name}`);
-    const nodes = [title, stop];
+    /** @type {HTMLElement[]} */
+    const nodes = [title];
+    if (save) {
+      // Save, pressed while the journal is saved, with a red dot and its size beside it.
+      const button = el('button', 'btn pane-save', 'Save');
+      button.type = 'button';
+      button.dataset.act = 'journal';
+      button.title = save.title;
+      button.setAttribute('aria-label', save.label);
+      button.setAttribute('aria-pressed', String(save.pressed));
+      if (save.pressed) {
+        const size = el('span', 'pane-save-size', save.size);
+        size.setAttribute('aria-hidden', 'true');
+        button.prepend(el('span', 'pane-save-dot'));
+        button.append(size);
+      }
+      this.#save = button;
+      nodes.push(button);
+    }
+    nodes.push(stop);
     if (entry.settings.length) {
       const settings = iconButton('settings', `${entry.name}'s settings`);
       settings.dataset.act = 'settings';
@@ -744,7 +773,25 @@ export class PluginsPane {
       settings.setAttribute('aria-controls', 'pane-settings');
       nodes.push(settings);
     }
+    if (!save) this.#save = null;
+    // The button pressed keeps the focus as the head is drawn again, Save
+    // becoming Stop saving.
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.#head.contains(active) ? active.dataset.act : undefined;
     this.#head.replaceChildren(...nodes);
+    if (focused) nodes.find((node) => node.dataset.act === focused)?.focus();
+  }
+
+  /**
+   * The Save button's size and title, written only when they change.
+   * @param {import('./plugins.js').SaveButton} save
+   */
+  #updateSave(save) {
+    const button = this.#save;
+    if (!button) return;
+    if (button.title !== save.title) button.title = save.title;
+    const size = button.querySelector('.pane-save-size');
+    if (size && size.textContent !== save.size) size.textContent = save.size;
   }
 
   /** @param {Event} event */
@@ -753,6 +800,9 @@ export class PluginsPane {
       ?.dataset.act;
     if (this.#tab === null) return;
     if (act === 'stop') this.#host.stream.sendPlugin(this.#tab, { run: false });
+    else if (act === 'journal') {
+      this.#host.stream.sendPlugin(this.#tab, { journal: !this.#pluginState(this.#tab)?.journal });
+    }
     else if (act === 'settings') this.#toggleSettings(!this.#settingsOpen);
   }
 
