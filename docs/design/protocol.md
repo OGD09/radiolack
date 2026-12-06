@@ -101,7 +101,9 @@ preferences apart from this computer's.
    `reserve`, below). `views` lists the shared views that show its results:
    `table`, its entities, `journal`, its messages, and `map`, its
    entities with a `latitude` and a `longitude` on the offline map, with
-   their `track_deg` or `heading_deg`. An interface leaves out a view it
+   their `track_deg` or `heading_deg` and the `shape` that draws them,
+   which the table leaves out (the interface's `shapes.js`; an unknown
+   one draws an arrow). An interface leaves out a view it
    does not know. `settings`
    describes each setting: its `key` in the plugins state and the
    `plugin` message, its `name`, its `type`, `bool`, `choice` or

@@ -11,6 +11,10 @@ extended squitter carries after its address:
   the acquisition squitter, tells an address heard.
 - Type codes 1 to 4, the call sign: eight characters of ICAO's six-bit
   code, read from its table; one outside it, the message is left out.
+  And the emitter category, which the type code's set (4 for A, 3 for B,
+  2 for C) and the message's three bits name: its name, and the shape
+  that the map draws it with; none for "no information" and the
+  reserved ones, set D's included.
 - 9 to 18, the airborne position with the barometric altitude, and 20 to
   22, with the GNSS height, whose position alone is read: the altitude
   in 25 ft steps where its Q bit is set, in Gillham's code otherwise;
@@ -30,8 +34,9 @@ the other type codes come later.
 
 Each aircraft is an entity, keyed by its address in six hexadecimal
 digits, whose fields change as frames come: ``address``, ``callsign``,
-``altitude_ft``, ``speed_kt`` with ``speed_type`` ("ground", "indicated"
-or "true"), ``track_deg`` over the ground or ``heading_deg``,
+``category`` with ``shape``, ``altitude_ft``, ``speed_kt`` with
+``speed_type`` ("ground", "indicated" or "true"), ``track_deg`` over the
+ground or ``heading_deg``,
 ``vertical_rate_ft_min``, ``latitude`` and ``longitude``, ``level_dbfs``,
 the latest frame's pulses in decibels below the receiver's full scale,
 and ``frames``, those heard since it was first. An aircraft leaves after
@@ -67,6 +72,29 @@ CPR_SCALE = 1 << 17
 EARTH_NM = 3440.065             # the Earth's mean radius, in nautical miles
 
 CHARACTERS = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ##### ###############0123456789######"     # ICAO's six-bit code
+
+# The emitter categories, by type code and category bits, as DO-260B names
+# them, each with the shape of the map's that draws it (web/shapes.js).
+CATEGORIES: dict[tuple[int, int], tuple[str, str]] = {
+    (4, 1): ("Light", "light"),                     # under 15,500 lb
+    (4, 2): ("Small", "small"),                     # 15,500 to 75,000 lb
+    (4, 3): ("Large", "large"),                     # 75,000 to 300,000 lb
+    (4, 4): ("High vortex large", "large"),         # such as the B757
+    (4, 5): ("Heavy", "heavy"),                     # over 300,000 lb
+    (4, 6): ("High performance", "fast"),           # over 5 g and 400 kt
+    (4, 7): ("Rotorcraft", "rotorcraft"),
+    (3, 1): ("Glider", "glider"),
+    (3, 2): ("Lighter than air", "balloon"),
+    (3, 3): ("Parachutist", "parachutist"),
+    (3, 4): ("Ultralight", "light"),
+    (3, 6): ("Drone", "drone"),
+    (3, 7): ("Space vehicle", "space"),
+    (2, 1): ("Emergency vehicle", "vehicle"),       # on the surface
+    (2, 2): ("Service vehicle", "vehicle"),
+    (2, 3): ("Point obstacle", "obstacle"),
+    (2, 4): ("Cluster obstacle", "obstacle"),
+    (2, 5): ("Line obstacle", "obstacle"),
+}
 
 
 def _zone_edges() -> tuple[float, ...]:
@@ -137,6 +165,12 @@ def callsign(message: int) -> str | None:
     if "#" in characters:
         return None
     return characters.rstrip() or None
+
+
+def category(message: int) -> tuple[str, str] | None:
+    """Type codes 1 to 4: the emitter category's name and shape, or None
+    for no information or a reserved category."""
+    return CATEGORIES.get((message >> 51, (message >> 48) & 0x7))
 
 
 def global_position(even: tuple[int, int], odd: tuple[int, int], odd_latest: bool) -> tuple[float, float] | None:
@@ -251,7 +285,13 @@ class AdsbDecoder:
         type_code = message >> 51
         if 1 <= type_code <= 4:
             name = callsign(message)
-            return {} if name is None else {"callsign": name}
+            if name is None:
+                return {}
+            values = {"callsign": name}
+            kind = category(message)
+            if kind is not None:
+                values["category"], values["shape"] = kind
+            return values
         if 9 <= type_code <= 18 or 20 <= type_code <= 22:
             values: dict[str, Any] = {}
             if type_code <= 18:

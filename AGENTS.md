@@ -346,7 +346,8 @@ the history under the tag `v0.1.0`.
   that its docstring gives, each frame with its pulses' amplitude;
   `adsb`, the ADS-B plugin (plugins.md, Where ADS-B stands): DF 17, DF 18
   with CF 0 or 1 and DF 11 read into one entity per aircraft, kept a
-  minute, without messages: the call sign, the altitude in 25 ft steps or
+  minute, without messages: the call sign, the emitter category's name
+  and the map's shape for it, the altitude in 25 ft steps or
   Gillham's code, the airborne position by CPR from an even and an odd
   frame within 10 s, then near the latest within a minute, a jump beyond
   1,000 kt starting a pair again, the longitude zones from a table of
@@ -435,6 +436,8 @@ the history under the tag `v0.1.0`.
   `mappart.js` (Decode's Map part: the antenna's position typed or
   pasted, and the background, Natural Earth, OpenStreetMap, a custom
   tile server or a tile file, read-only on a remote device),
+  `shapes.js` (plugins.md, Where the aircraft's shapes stand: the maps'
+  shapes, which an entity's `shape` field names, the arrow by default),
   `units.js` (plugins.md, Where the units stand: each quantity's units,
   the interface's own, kept with its preferences, aviation's by default,
   a field's value converted from its key's unit, and the range rings'
@@ -483,6 +486,7 @@ the history under the tag `v0.1.0`.
   encodes and on the shipped ones, and the online tiles in view, and
   stream.js's decoding of the map tiles message,
   `tests/test_units.py` `units.js` and Decode's Units part's choices,
+  `tests/test_shapes.py` `shapes.js` and the shapes that ADS-B names,
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,
   the antenna power's warning and the device's fields' decoding, and

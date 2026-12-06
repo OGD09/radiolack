@@ -46,7 +46,7 @@ REFERENCES_CRYSTAL_PPB = -4_270     # the "references" device's crystal's error
 CRACKLE_PERIOD = 2_000              # the "crackle" device's impulses: one every this many samples,
 CRACKLE_SAMPLES = 2                 # each this long
 ADSB_HZ = 1_090_000_000
-FLIGHTS = (Flight(0x3C6DD5, "TEST101", 50.2, -30.4, 34_000, 320, -180, 0, level_db=20.0),
+FLIGHTS = (Flight(0x3C6DD5, "TEST101", 50.2, -30.4, 34_000, 320, -180, 0, level_db=20.0, category=(4, 5)),
            Flight(0x4B1A2C, "TEST202", 49.6, -29.2, 12_500, -150, 260, 1280, level_db=16.0))
 FOUND = ("Found 1 device(s):\n  0:  Realtek, RTL2838UHIDIR, SN: 00000001\n\n"
          "Using device 0: Generic RTL2832U OEM\n")

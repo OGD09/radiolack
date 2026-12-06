@@ -1,0 +1,96 @@
+/*
+ * The shapes that the maps draw their entities with (docs/design/plugins.md,
+ * Where the aircraft's shapes stand): Radiolack's own drawings, as SVG
+ * paths in a box from -12 to 12 pixels, its nose up, filled and outlined
+ * with a halo. A plugin names an entity's shape in its `shape` field, such
+ * as ADS-B's emitter categories; an entity without one, or with a shape
+ * unknown here, is drawn with `DEFAULT_SHAPE`. A shape that `turns` is
+ * rotated to the entity's direction, and drawn as a dot without one; the
+ * others stand upright.
+ */
+
+/**
+ * @typedef {object} Shape
+ * @property {string} path    SVG path data, every part clockwise so that they join when filled
+ * @property {boolean} turns  rotated to the direction
+ * @property {number} scale   of the drawing, for sizes that share a path
+ */
+
+/**
+ * A bar from one point to another, ``width`` wide, as a clockwise
+ * polygon's path.
+ * @param {number} x1 @param {number} y1 @param {number} x2 @param {number} y2 @param {number} width
+ */
+function bar(x1, y1, x2, y2, width) {
+  const length = Math.hypot(x2 - x1, y2 - y1);
+  const nx = (-(y2 - y1) / length) * width / 2;
+  const ny = ((x2 - x1) / length) * width / 2;
+  const points = [[x1 - nx, y1 - ny], [x2 - nx, y2 - ny], [x2 + nx, y2 + ny], [x1 + nx, y1 + ny]];
+  return `M${points.map(([x, y]) => `${round(x)} ${round(y)}`).join(' L')} Z`;
+}
+
+/**
+ * A circle's path, clockwise.
+ * @param {number} cx @param {number} cy @param {number} r
+ */
+function circle(cx, cy, r) {
+  return `M${round(cx)} ${round(cy - r)} A${r} ${r} 0 0 1 ${round(cx)} ${round(cy + r)} `
+    + `A${r} ${r} 0 0 1 ${round(cx)} ${round(cy - r)} Z`;
+}
+
+/** @param {number} value */
+function round(value) {
+  return Math.round(value * 100) / 100;
+}
+
+// A swept-wing jet, which three sizes share.
+const JET = 'M0 -10 L1.5 -7.5 L1.5 -2.5 L10 3 L10 4.5 L1.5 1.5 L1.2 6.5 L4 8.5 L4 9.5 L0 8.6 L-4 9.5 L-4 8.5 '
+  + 'L-1.2 6.5 L-1.5 1.5 L-10 4.5 L-10 3 L-1.5 -2.5 L-1.5 -7.5 Z';
+
+/** @type {Record<string, Shape>} */
+export const SHAPES = {
+  // The arrow of an entity whose kind is unknown.
+  arrow: { path: 'M0 -8 L5.5 6 L0 3 L-5.5 6 Z', turns: true, scale: 1 },
+  // A light aircraft: a straight wing, a small tail.
+  light: { path: 'M0 -8 L1.1 -6.5 L1.1 -3.5 L9 -3 L9 -1 L1.1 -0.5 L0.8 5 L3.5 6 L3.5 7.6 L0 7.2 L-3.5 7.6 '
+    + 'L-3.5 6 L-0.8 5 L-1.1 -0.5 L-9 -1 L-9 -3 L-1.1 -3.5 L-1.1 -6.5 Z', turns: true, scale: 0.85 },
+  small: { path: JET, turns: true, scale: 0.75 },
+  large: { path: JET, turns: true, scale: 0.95 },
+  heavy: { path: JET, turns: true, scale: 1.2 },
+  // A fast jet: a delta wing.
+  fast: { path: 'M0 -10 L1.8 -4 L8 6 L8 8 L1.8 6.2 L0 8.5 L-1.8 6.2 L-8 8 L-8 6 L-1.8 -4 Z', turns: true, scale: 0.85 },
+  // A helicopter seen from above: its rotor's blades across its body and tail.
+  rotorcraft: { path: [
+    'M0 -6 A3 4.5 0 0 1 0 3 A3 4.5 0 0 1 0 -6 Z', bar(0, 2, 0, 9, 1.4), bar(-2.6, 8.6, 2.6, 8.6, 1.4),
+    bar(-6.4, -7.9, 6.4, 4.9, 1.2), bar(6.4, -7.9, -6.4, 4.9, 1.2),
+  ].join(' '), turns: true, scale: 0.9 },
+  // A glider: long, thin wings.
+  glider: { path: 'M0 -6 L0.8 -4 L0.8 -2 L11 -1.5 L11 -0.4 L0.8 0 L0.6 6 L3 7 L3 8 L0 7.6 L-3 8 L-3 7 L-0.6 6 '
+    + 'L-0.8 0 L-11 -0.4 L-11 -1.5 L-0.8 -2 L-0.8 -4 Z', turns: true, scale: 0.9 },
+  // A balloon: its envelope, its neck and its basket.
+  balloon: { path: [circle(0, -3, 6), 'M-3.2 1.5 L3.2 1.5 L1.2 5 L-1.2 5 Z', 'M-1.6 6 L1.6 6 L1.6 8.6 L-1.6 8.6 Z']
+    .join(' '), turns: false, scale: 0.85 },
+  // A parachutist: the canopy, its lines and the person under it.
+  parachutist: { path: ['M-8 -2 A8 7 0 0 1 8 -2 Z', bar(-7, -2, -1, 5, 0.9), bar(1, 5, 7, -2, 0.9), circle(0, 6.5, 2)]
+    .join(' '), turns: false, scale: 0.85 },
+  // A drone: four rotors on a cross.
+  drone: { path: [bar(-5.5, -5.5, 5.5, 5.5, 1.4), bar(5.5, -5.5, -5.5, 5.5, 1.4), circle(-5.5, -5.5, 2.8),
+    circle(5.5, -5.5, 2.8), circle(5.5, 5.5, 2.8), circle(-5.5, 5.5, 2.8)].join(' '), turns: false, scale: 0.85 },
+  // A space vehicle: a rocket.
+  space: { path: 'M0 -10 L3 -4 L3 5 L5.5 9 L-5.5 9 L-3 5 L-3 -4 Z', turns: true, scale: 0.85 },
+  // A vehicle on the surface.
+  vehicle: { path: 'M-3.5 -7 L3.5 -7 L3.5 7 L-3.5 7 Z', turns: true, scale: 0.8 },
+  // An obstacle: a warning triangle.
+  obstacle: { path: 'M0 -8 L8 6 L-8 6 Z', turns: false, scale: 0.8 },
+};
+
+export const DEFAULT_SHAPE = 'arrow';
+
+/**
+ * The shape that an entity's `shape` field names, or the default one.
+ * @param {unknown} name
+ * @returns {Shape}
+ */
+export function shapeOf(name) {
+  return typeof name === 'string' && Object.hasOwn(SHAPES, name) ? SHAPES[name] : SHAPES[DEFAULT_SHAPE];
+}

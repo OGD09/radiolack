@@ -62,7 +62,7 @@ const added = v.keepResults(kept, { id: 'adsb', reset: false, entities: [entity(
 const many = v.keepResults(new Map(), { id: 'j', reset: true, entities: [],
   messages: Array.from({ length: v.JOURNAL_LIMIT + 5 }, (_, i) => ({ sequence: i, timeS: 0, fields: {} })) });
 const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s' };
-const sky = [entity('b', { address: 'B', frames: 3, altitude_ft: 32000, callsign: 'TWO' }, 90),
+const sky = [entity('b', { address: 'B', frames: 3, altitude_ft: 32000, callsign: 'TWO', shape: 'large' }, 90),
   entity('a', { address: 'A', speed_kt: 245, level_dbfs: -8.5 }, 99), entity('c', { address: 'C', altitude_ft: 900 })];
 console.log(JSON.stringify({
   inputs: [v.inputText(entry({}), state({})), v.inputText(entry({}), undefined),
@@ -108,8 +108,8 @@ console.log(JSON.stringify({
   holds: [v.holdsText('ADS-B', 1, 1090000000, 2400000), v.holdsText('ADS-B', null, null, null)],
   aircraft: v.mapAircraft([
     entity('a', { latitude: 50.2, longitude: -30.4, track_deg: 119.4, heading_deg: 7, callsign: 'TEST101',
-      address: '3C6DD5', altitude_ft: 34000 }),
-    entity('b', { latitude: -33.86, longitude: 151.2, heading_deg: 270, name: 'Ship', address: 'B' }),
+      address: '3C6DD5', altitude_ft: 34000, category: 'Heavy', shape: 'heavy' }),
+    entity('b', { latitude: -33.86, longitude: 151.2, heading_deg: 270, name: 'Ship', address: 'B', shape: 7 }),
     entity('c', { latitude: 1, longitude: 2, address: 'C', track_deg: 'x' }),
     entity('d', { latitude: 1, longitude: 2, callsign: '' }),
     entity('e', { latitude: 91, longitude: 2 }), entity('f', { latitude: 1, longitude: -181 }),
@@ -254,11 +254,13 @@ class PluginsViewTest(unittest.TestCase):
         # address, then the key as the label; the altitude as the table writes it.
         self.assertEqual(self.run_script(VIEW_SCRIPT, "plugins.js")["aircraft"], [
             {"key": "a", "latitude": 50.2, "longitude": -30.4, "directionDeg": 119.4, "label": "TEST101",
-             "detail": "34,000 ft"},
+             "detail": "34,000 ft", "shape": "heavy"},
             {"key": "b", "latitude": -33.86, "longitude": 151.2, "directionDeg": 270, "label": "Ship",
-             "detail": ""},
-            {"key": "c", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "C", "detail": ""},
-            {"key": "d", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "d", "detail": ""}])
+             "detail": "", "shape": None},
+            {"key": "c", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "C", "detail": "",
+             "shape": None},
+            {"key": "d", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "d", "detail": "",
+             "shape": None}])
 
     def test_an_entity_s_name_and_details(self):
         found = self.run_script(VIEW_SCRIPT, "plugins.js")
