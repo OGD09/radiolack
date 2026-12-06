@@ -797,8 +797,10 @@ export class PluginsPane {
     }
     if (choices.length && !choices.includes(this.#shows)) this.#shows = choices[0];
     const shows = choices.length ? this.#shows : null;
-    const showsTable = hasTable && (shows === null || shows === 'table');
-    const showsJournal = hasJournal && (shows === null || shows === 'journal');
+    // The list under the map, hidden while the map shows alone: its table, as ever, unless its journal shows.
+    const list = shows === 'map' ? (hasTable ? 'table' : 'journal') : shows;
+    const showsTable = hasTable && (list === null || list === 'table');
+    const showsJournal = hasJournal && (list === null || list === 'journal');
     const entities = kept ? kept.entities : [];
     if (this.#selected !== null && !entities.some((entity) => entity.key === this.#selected)) this.#selected = null;
     // The entities that a tap's list offers, those still there: one left is the one meant.
