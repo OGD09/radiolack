@@ -340,7 +340,16 @@ the history under the tag `v0.1.0`.
   1,000 kt starting a pair again, the longitude zones from a table of
   their edges, the velocity and vertical rate, in aviation's units; its
   settings, the correction and the rate when reserved at 1090 MHz, where
-  it asks for 2 MHz of analogue bandwidth at least).
+  it asks for 2 MHz of analogue bandwidth at least; `ax25`, from APRS's
+  spike (plugins.md, APRS, the second plugin), HDLC's frames from tones
+  decided one bit period after another, NRZI, flags, stuffed bits and
+  aborts, the FCS from a byte table, and AX.25's UI frames of APRS's
+  layout alone, each a `Packet` with its addresses, its information and
+  its TNC2 line; `afsk`, 1200 bauds' AFSK from audio at 12 kHz, each
+  tone's amplitude over 1.2 bits divided by its own highest over eight,
+  whatever the twist, and a phase-locked bit clock, its loop in Python,
+  and `FmAudio`, a channel's FM as that audio, band-passed, without
+  de-emphasis or squelch).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for, and the plugins' states and results, following every
@@ -550,7 +559,14 @@ the history under the tag `v0.1.0`.
   sea, which `tests/test_adsb.py` decodes and the fake rtl_tcp program's
   `adsb` device serves at 1090 MHz, through `FakeRtlTcp`'s `sky`, while
   its band holds it (`tests/test_radioproc.py` runs `--decode`'s path on
-  it). `tests/probe_plugins.py`
+  it). `tests/afsk_modulator.py` makes APRS's packets of fictitious
+  stations, call signs under the Q prefix and positions far out at sea,
+  importing NumPy alone, as the measure loads it from its file: the FCS
+  bit after bit, apart from `ax25`'s table, AX.25's addresses, HDLC's
+  bits, NRZI, AFSK with the space tone's twist, FM of 3 kHz' deviation
+  at a carrier offset and a C/N in 12.5 kHz, over white noise
+  (`Scene`, `traffic`); `tests/test_ax25.py` and `tests/test_afsk.py`
+  test the blocks against it. `tests/probe_plugins.py`
   declares plugins made for the tests, never shipped, one per input,
   one that a test holds back to fill its queue and one that reserves its
   receiver, which
@@ -609,13 +625,20 @@ the history under the tag `v0.1.0`.
   minutes, and reports Radiolack's processor time from /proc and whether
   the audio ran dry, needing no receiver; `tests/test_measure_radios.py`
   runs it briefly, never reading its figures. `measure_plugins.py`
-  (spike 11, plugins.md) measures the plugins' decoders, so far ADS-B's
-  decoding core, on a busy sky of the test modulator's Mode S frames at
-  2, 2.4 and 3.2 MS/s: the processor time back to back and paced, the
-  frames found at each level over the noise, with and without one bit
-  corrected, and any frame returned that was not sent, needing no
-  receiver; `tests/test_measure_plugins.py` runs it briefly, never reading
-  its figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
+  (spike 11, plugins.md) measures the plugins' decoders: by default
+  ADS-B's decoding core, on a busy sky of the test modulator's Mode S
+  frames at 2, 2.4 and 3.2 MS/s: the processor time back to back and
+  paced, the frames found at each level over the noise, with and without
+  one bit corrected, and any frame returned that was not sent; with
+  `--plugin aprs`, APRS's spike (plugins.md, APRS, Its spike), on the
+  AFSK test modulator's packets at C/N from 6 to 20 dB, on its channel,
+  12.5 and 20 kHz wide, and through the NFM demodulator as the VFO's
+  audio, squelch open and automatic: the processor time back to back,
+  the channel's filter from 2.4 MS/s included, the packets found near
+  the centre and 3.5 kHz off, any packet returned that was not sent, over
+  an hour of noise alone too; needing no receiver;
+  `tests/test_measure_plugins.py` runs both briefly, never reading their
+  figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
   and sets nothing; `tests/test_watch_plugin.py` runs it against a
@@ -676,7 +699,10 @@ the history under the tag `v0.1.0`.
   [--rates 2,2.4,3.2] [--frames-per-s F] [--seed N] [--output FILE]`,
   synthetic samples only; about four minutes with its defaults. Its paced
   figures depend on the processor's governor and the computer's other
-  work, as `measure_rates.py`'s do.
+  work, as `measure_rates.py`'s do. APRS's: `python3
+  tools/measure_plugins.py --plugin aprs [--runs N] [--packets P]
+  [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
+  ten minutes with its defaults.
 - The map's files: `python3 tools/build_map.py FOLDER [--output DIR]`, with
   the four Natural Earth GeoJSON files that its docstring names in
   `FOLDER`, downloaded only on the owner's yes; it writes into

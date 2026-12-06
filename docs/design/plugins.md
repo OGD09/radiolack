@@ -999,9 +999,11 @@ Taken with the owner, in this order:
   frequency, at 24 kS/s, filtered from the receiver's samples by the
   core (`ChannelInput`), waiting while it lies outside the span. The
   plugin demodulates its FM: the phase's difference between samples,
-  without squelch or de-emphasis, then halves its rate to 12 kHz. The
-  spike says whether the ISS's Doppler, up to 3.5 kHz on 145.825 MHz,
-  needs a wider channel.
+  without squelch or de-emphasis, then band-passes it from 600 Hz to
+  3 kHz and halves its rate to 12 kHz. The
+  ISS's Doppler, up to 3.5 kHz on 145.825 MHz, needed a wider
+  channel: a setting, Width, 12.5 kHz or 20 kHz, settles it
+  ([Its spike's result](#its-spikes-result-2026-12-06)).
 - **The VFO** (`input` "audio"): the VFO's audio at 12 kHz, as the
   listener gets it, after the 750 µs de-emphasis and the squelch's gate;
   waiting, "it decodes NFM: the VFO is in USB", in any other mode,
@@ -1138,8 +1140,9 @@ APRS and taken up by ADS-B:
   map at the left and the two at the right. On one view, Map | Stations
   | Journal, as ADS-B's Map | Aircraft, whose names now come from the
   plugin: what its entities are called, "Aircraft", "Stations".
-- Its settings: Listen (Its channel, The VFO) and Frequency, in MHz, as
-  every frequency is typed; the tab's head says where it decodes, "the
+- Its settings: Listen (Its channel, The VFO), Frequency, in MHz, as
+  every frequency is typed, and Width, 12.5 kHz or 20 kHz, for its
+  channel; the tab's head says where it decodes, "the
   144.800 MHz channel" or "the VFO's audio".
 - Decode's line and Start… say the same: "decodes 144.800 MHz within the
   span", "waits: 144.800 MHz lies outside the span", "decodes the VFO's
@@ -1157,7 +1160,8 @@ APRS and taken up by ADS-B:
 - The suggestion as designed ([The suggestion](#the-suggestion)), for
   every plugin: one button per plugin, for its entry nearest the VFO
   when the span holds several; APRS's press starts it on that entry's
-  channel; ADS-B's opens its card. The Suggestions switch in Decode.
+  channel, 20 kHz wide on a satellite's entry and 12.5 kHz on the
+  others; ADS-B's opens its card. The Suggestions switch in Decode.
 - "Start by itself" stays for its own pull request.
 
 ### Not in it
@@ -1207,20 +1211,57 @@ owner's laptop. The rules are the owner's to settle with this design.
 | Does it decode anything that was not sent? | No frame passes that the modulator did not send, over the whole measure and an hour of noise alone in each mode. | The checks are tightened until none passes. |
 | Does the squelch lose packets? | From the VFO, with the automatic squelch, it decodes at least 90% of what its channel decodes at 12 dB. | The owner chooses: the VFO's input taken before the gate, or the state telling to open the squelch. |
 
+### Its spike's result (2026-12-06)
+
+Measured on the owner's laptop, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin aprs` at its defaults: five runs of
+60 packets near the channel's centre and 60 at 3.5 kHz off, then an hour
+of noise alone, in about ten minutes. The four rules pass at the first
+measure, without a rework:
+
+- **Processor time**: 0.82% of one core from the VFO's audio, the AFSK
+  demodulator alone; 6.19% from its channel, the channel's filter from
+  2.4 MS/s making most of it.
+- **Packets found**: 100% at 12 dB, on its channel and from the VFO,
+  squelch open or automatic, from both kinds of transmitter; 96 to 100%
+  at 10 dB, about half at 8 dB, none at 6 dB, where FM's threshold
+  lies.
+- **Nothing that was not sent**: none of the 1,106 packets returned, and
+  nothing over an hour of noise alone on its channel, 12.5 and 20 kHz
+  wide, and from the VFO with the squelch open.
+- **The squelch**: from the VFO with the automatic squelch, exactly what
+  its channel finds; the 30 flags before a packet leave the squelch time
+  to open.
+- **The ISS's Doppler**: at 3.5 kHz off and 12 dB, 10% on the 12.5 kHz
+  channel and none from the VFO, whose NFM filter is 10 kHz wide; 84% on
+  a channel 20 kHz wide, which costs about 2 dB near the centre (52% for
+  96% at 10 dB from a transmitter that pre-emphasises). The channel's FM
+  audio is band-passed from 600 Hz, as the offset that a carrier off the
+  centre leaves in the discriminator's output otherwise reaches the
+  tones' correlators.
+
+Decided on 2026-12-06 by the owner: the rules read so, the spike passes,
+and the decoder stays Python. The channel's width becomes a setting,
+Width, 12.5 kHz by default, 20 kHz when the suggestion starts APRS on a
+satellite's entry; Asia-Pacific's 145.825 MHz keeps its `decoder`. Set
+aside: no ISS until the satellites' step, which brings their Doppler;
+and 20 kHz always, about 2 dB lost on every station on the ground.
+
 ### Its pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
 2. The spike: `plugins/afsk.py` and `plugins/ax25.py`, the test
    modulator, `tools/measure_plugins.py`'s APRS, the measure and the
-   owner's decisions.
+   owner's decisions: done on 2026-12-06
+   ([Its spike's result](#its-spikes-result-2026-12-06)).
 3. The plugin: the core's changes (an input chosen by a setting, the
    audio's mode, a default from the band plan, the keys that leave),
    `plugins/aprs.py`, its entities and messages, the fake rtl_tcp's
    `aprs` device, `--decode aprs`; `tools/watch_plugin.py` prints its
    stations.
 4. Its tab and the map's stations: the views' names from the plugin, the
-   units per plugin, the shapes, the journal's lines, Listen and
-   Frequency.
+   units per plugin, the shapes, the journal's lines, Listen, Frequency
+   and Width.
 5. Saved journals, for every plugin: the protocol's command and state,
    the files, the folder's list, the button; APRS's TNC2. ADS-B's raw
    frames follow in ADS-B's own work.
