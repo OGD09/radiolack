@@ -591,7 +591,7 @@ async def _run(fd: int) -> int:
         await asyncio.wait(set(engine.closing))
     for recording in list(engine.unfinished):
         if not await asyncio.to_thread(recording.join, RECORDING_CLOSE_S):
-            log.warning("the recording %s did not reach the disk in time", recording.file or "just started")
+            log.warning("%s did not reach the disk in time", recording.description)
     if engine.failure is not None:
         channel.post({"op": "failed", "message": engine.failure})
     outlet.flush()

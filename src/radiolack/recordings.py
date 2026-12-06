@@ -394,9 +394,12 @@ class Recording:
     ``make_folder``, the default folder's way. ``started`` and
     ``frequency_hz`` name the files. The thread tells ``report`` of its file
     once made, and that it stopped, with the reason when it stopped by
-    itself. ``file`` is for the engine, which sets it once told."""
+    itself. ``file`` is for the engine, which sets it once told.
+    ``description`` names it in the output, never by its file, whose name
+    holds the frequency, as a problem report repeats the output."""
 
     kind = ""
+    description = "the recording"
 
     def __init__(self, folder: Path, started: float, frequency_hz: float | None, *, make_folder: bool,
                  report: Report) -> None:
@@ -520,6 +523,7 @@ class AudioRecording(Recording):
     ``started``, ``frequency_hz`` and ``mode``."""
 
     kind = "audio"
+    description = "the audio recording"
 
     def __init__(self, folder: Path, started: float, frequency_hz: float, mode: str, *,
                  make_folder: bool, report: Report) -> None:
@@ -578,6 +582,7 @@ class IQRecording(Recording):
     before the first samples."""
 
     kind = "iq"
+    description = "the I/Q recording"
 
     def __init__(self, folder: Path, started: float, frequency_hz: float, rate_hz: float, *, hardware: str,
                  make_folder: bool, report: Report, datatype: str | None = "cu8",
@@ -717,6 +722,7 @@ class JournalRecording(Recording):
         if _JOURNAL_NAME.fullmatch(journal_name(started, plugin_id)) is None:
             raise ValueError(f"no journal for a plugin named {plugin_id!r}")
         self.plugin_id = plugin_id
+        self.description = f"{plugin_id}'s saved journal"
         self.bytes = 0
 
     def write(self, lines: Sequence[tuple[float, str]]) -> bool:
