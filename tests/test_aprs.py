@@ -12,10 +12,11 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
-from radiolack import recordings
+from radiolack import recordings, transmit
 from radiolack.plugins import aprs, ax25
 from radiolack.plugins.core import Block, ChannelInput, Output, _Channel
 from radiolack.server import WEB_DIR
@@ -369,6 +370,13 @@ class DecoderTest(unittest.TestCase):
             if output is not None:
                 outputs.append(output)
         self.check(outputs)
+        # The KISS output's frames: each as received, FCS left out, read back as a KISS program reads them.
+        sent = [modulator.frame(destination, source, information, path)[:-2]
+                for source, destination, information, path in self.sent()]
+        frames = [frame for output in outputs for frame in output.frames]
+        self.assertEqual(frames, sent)
+        written = b"".join(aprs.kiss(output.frames) for output in outputs)
+        self.assertEqual(ax25.KissDecoder().push(written), [b"\x00" + frame for frame in sent])
 
     def test_from_its_channel(self) -> None:
         rate_hz = 48_000.0
@@ -462,6 +470,91 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(later.entities["QX0AA-9"]["packets"], 1)
 
 
+class KissClientTest(unittest.TestCase):
+    """What a KISS client sends goes to the seam of transmission, which
+    refuses it: counted for APRS's state, logged at most once a minute,
+    without its content, the client kept connected."""
+
+    def setUp(self) -> None:
+        self.now = 1000.0
+        for patch in (mock.patch.object(transmit, "clock", lambda: self.now),
+                      mock.patch.dict(transmit._refused, clear=True), mock.patch.dict(transmit._reports, clear=True)):
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def beacon(self) -> bytes:
+        frame = modulator.frame("APRS", "QX0AA", b"!0000.00S/00000.00W-Beacon")[:-2]
+        return ax25.kiss_frame(frame)
+
+    def test_data_and_parameters_are_refused_at_the_seam(self) -> None:
+        client = aprs.KissClient(2)
+        with self.assertLogs(transmit.log, "WARNING") as logged:
+            # Data, then TXDELAY and the return from KISS, two parameters.
+            self.assertTrue(client.receive(self.beacon() + b"\xc0\x01\x32\xc0\xc0\xff\xc0"))
+        self.assertEqual(transmit.refused("aprs", 2), 3)
+        self.assertEqual(transmit.refused("aprs", 1), 0)
+        self.assertEqual(logged.output, ["WARNING:radiolack.transmit:plugin aprs: KISS programs sent 1 frames to "
+                                         "transmit; Radiolack does not transmit"])
+        self.assertNotIn("QX0AA", logged.output[0])
+
+    def test_a_frame_split_across_reads_and_clients_apart(self) -> None:
+        beacon = self.beacon()
+        one, two = aprs.KissClient(2), aprs.KissClient(2)
+        with self.assertLogs(transmit.log, "WARNING"):
+            self.assertTrue(one.receive(beacon[:10]))
+            self.assertTrue(two.receive(beacon[10:]))       # another client's bytes join nothing of the first's
+            self.assertEqual(transmit.refused("aprs", 2), 0)
+            self.assertTrue(one.receive(beacon[10:]))
+        self.assertEqual(transmit.refused("aprs", 2), 1)
+
+    def test_a_client_that_beacons_stays_connected(self) -> None:
+        client = aprs.KissClient(2)
+        with self.assertLogs(transmit.log, "WARNING"):
+            for _ in range(100):
+                self.now += 30.0
+                self.assertTrue(client.receive(self.beacon()))
+        self.assertEqual(transmit.refused("aprs", 2), 100)
+
+    def test_a_frame_beyond_the_limit_drops_the_client(self) -> None:
+        client = aprs.KissClient(2)
+        with self.assertNoLogs(transmit.log):
+            self.assertTrue(client.receive(b"\xc0\x00" + b"x" * (ax25.KISS_LIMIT - 1)))
+            self.assertFalse(client.receive(b"xx"))
+            self.assertFalse(client.receive(self.beacon()))
+        self.assertEqual(transmit.refused("aprs", 2), 0)
+        # A frame as long as the limit is still read.
+        with self.assertLogs(transmit.log, "WARNING"):
+            self.assertTrue(aprs.KissClient(2).receive(b"\xc0\x00" + b"x" * (ax25.KISS_LIMIT - 1) + b"\xc0"))
+
+    def test_bytes_without_an_fend_beyond_64_kib_drop_the_client(self) -> None:
+        client = aprs.KissClient(2)
+        with self.assertNoLogs(transmit.log):
+            for _ in range(64):
+                self.assertTrue(client.receive(b"x" * 1024))        # 64 KiB exactly, outside any frame
+            self.assertFalse(client.receive(b"x"))
+            self.assertFalse(client.receive(self.beacon()))
+        # An FEND starts the count again: a client's bytes across many frames, far beyond 64 KiB, are not pending.
+        client = aprs.KissClient(2)
+        with self.assertLogs(transmit.log, "WARNING"):
+            self.assertTrue(client.receive(b"x" * 60_000 + self.beacon()))
+            for _ in range(2000):
+                self.assertTrue(client.receive(self.beacon()))
+        self.assertEqual(transmit.refused("aprs", 2), 2001)
+
+    def test_a_closed_client_reads_nothing(self) -> None:
+        client = aprs.KissClient(2)
+        self.assertTrue(client.receive(self.beacon()[:10]))
+        client.close()
+        with self.assertNoLogs(transmit.log):
+            self.assertFalse(client.receive(self.beacon()[10:] + self.beacon()))
+        self.assertEqual(transmit.refused("aprs", 2), 0)
+
+    def test_nothing_complete_reaches_the_seam(self) -> None:
+        with self.assertNoLogs(transmit.log):
+            self.assertTrue(aprs.KissClient(2).receive(b"garbage\xc0\xc0\x00\xdbz\xc0"))
+        self.assertEqual(transmit.refused("aprs", 2), 0)
+
+
 class PluginTest(unittest.TestCase):
     def test_its_declaration(self) -> None:
         plugin = aprs.PLUGIN
@@ -475,6 +568,8 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(plugin.channel({"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}).width_hz,
                          12_500.0)
         self.assertTrue(next(setting for setting in plugin.settings if setting.key == "frequency_hz").planned)
+        self.assertEqual(plugin.describe()["outputs"], [{"name": "kiss", "label": "KISS", "port": 8001}])
+        self.assertIsInstance(plugin.outputs[0].connect(1), aprs.KissClient)
 
 
 if __name__ == "__main__":

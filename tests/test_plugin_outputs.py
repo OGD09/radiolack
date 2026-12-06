@@ -65,16 +65,18 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
         self.connections: list[Lines] = []
         self.changes = 0
 
-    def lines(self) -> Lines:
+    def lines(self, radio: int) -> Lines:
         """A connection of the tests' own, which reads lines and records
         its close."""
+        self.assertEqual(radio, 3)
         connection = Lines(self.received)
         self.connections.append(connection)
         return connection
 
     def listener(self, port: int = 0, connect=None, **options) -> OutputListener:
         output = LocalOutput("text", "Text", 30101, lambda frames: b"", *(() if connect is None else (connect,)))
-        listener = OutputListener("probe", output, port, asyncio.get_running_loop(), self.changed, **options)
+        listener = OutputListener("probe", output, port, asyncio.get_running_loop(), self.changed, radio=3,
+                                  **options)
         self.addCleanup(listener.close)
         return listener
 
@@ -199,7 +201,7 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("closed 2 clients whose bytes it refused", logged.output[0])
 
     def test_the_default_connection_takes_everything(self):
-        self.assertIs(core.Discard().receive(b"anything"), True)
+        self.assertIs(core.discard(1).receive(b"anything"), True)
 
     async def test_by_default_what_clients_send_is_discarded(self):
         discarding = self.listener()
@@ -211,7 +213,7 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_client_whose_bytes_its_connection_fails_on_is_closed_and_its_connection_too(self):
         failing = Lines([], fail=True)
-        listener = self.listener(connect=lambda: failing)
+        listener = self.listener(connect=lambda radio: failing)
         reader, writer = await self.connected(listener)
         with self.assertLogs("radiolack.plugins.outputs", "ERROR"):
             writer.write(b"x")
@@ -220,7 +222,7 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(failing.closes, 1)
 
     async def test_a_connection_that_cannot_be_made_closes_its_client_alone(self):
-        def refuse():
+        def refuse(radio):
             raise RuntimeError("no")
         listener = self.listener(connect=refuse)
         await eventually(lambda: listener.listening)
@@ -285,6 +287,7 @@ class RadioOutputsTest(unittest.IsolatedAsyncioTestCase):
         self.radio = self.engine.radios[0]
         self.task = asyncio.ensure_future(self.engine.run())
         probe_plugins.INBOUND.clear()
+        probe_plugins.CONNECTED.clear()
 
     async def asyncTearDown(self):
         self.engine.close()
@@ -333,6 +336,7 @@ class RadioOutputsTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue((await read_lines(reader, 1))[0].startswith("BLOCK "))
         writer.write(b"inbound bytes")
         await eventually(lambda: b"".join(probe_plugins.INBOUND) == b"inbound bytes")
+        self.assertEqual(probe_plugins.CONNECTED, [self.radio.id])
         # A new port: listening there, its clients closed.
         taken = socket.socket()
         self.addCleanup(taken.close)

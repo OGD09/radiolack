@@ -67,6 +67,8 @@ console.log(JSON.stringify({
     { name: 'z', on: true, port: 1, listening: 1.5, clients: 0, why: null },
     { name: 'w', on: true, port: 1, listening: null, clients: -1, why: null }, 'v'] }),
   state({ outputs: 'x' }), state({})].map((message) => s.decodePluginsState(message)?.plugins[0].outputs),
+  refused: [state({ refused: 3 }), state({ refused: -1 }), state({ refused: 1.5 }), state({ refused: '2' }), state({})]
+    .map((message) => s.decodePluginsState(message)?.plugins[0].refused),
   declared: [[{ name: 'beast', label: 'Beast', port: 30005 }, { name: '', label: 'X', port: 1 },
     { name: 'x', label: 'X', port: 65536 }, { name: 'y', label: 3, port: 1 }, null], 'x', undefined]
     .map((outputs) => s.decodePlugins([{ ...adsb, outputs }])[0].outputs),
@@ -81,7 +83,8 @@ const entry = (fields) => ({ id: 'adsb', name: 'ADS-B', family: 'open', input: '
   modes: [], reserves: true, views: ['table'], entityNames: { one: 'aircraft', several: 'aircraft' }, trackS: 120,
   journal: null, settings: [], outputs: [], ...fields });
 const state = (fields) => ({ id: 'adsb', state: 'running', why: null, settings: {}, lostS: 0,
-  frequencyHz: 1090000000, input: null, fromPlan: [], journal: null, journalStopped: null, outputs: [], ...fields });
+  frequencyHz: 1090000000, input: null, fromPlan: [], journal: null, journalStopped: null, outputs: [], refused: 0,
+  ...fields });
 const output = (fields) => ({ name: 'beast', on: true, port: 30005, listening: null, clients: 0, why: null,
   ...fields });
 const frequency = { key: 'frequency_hz', name: 'Frequency', type: 'number', default: 0, options: [],
@@ -201,6 +204,7 @@ console.log(JSON.stringify({
     output({ why: 'port 30005 is in use by another program: decoding goes on without this output' }), output({})]
     .map((one) => v.outputText(entry({}), one)),
   ports: ['30005', ' 40002 ', '1', '65535', '0', '65536', '', '3e4', '30005.5', '-1', 'x'].map(v.outputPort),
+  refusedTexts: [undefined, state({}), state({ refused: 1 }), state({ refused: 12 })].map(v.refusedText),
 }));
 """
 
@@ -261,7 +265,8 @@ class PluginsViewTest(unittest.TestCase):
                                                          "settings": {"correct": True, "rate": "2.4"},
                                                          "lostS": 0.5, "frequencyHz": 1090000000,
                                                          "input": None, "fromPlan": [], "journal": None,
-                                                         "journalStopped": None, "outputs": []}],
+                                                         "journalStopped": None, "outputs": [],
+                                                         "refused": 0}],
                                             "holder": None})
         # An engine older than frequency_hz; then the malformed states.
         self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
@@ -297,6 +302,8 @@ class PluginsViewTest(unittest.TestCase):
             [], []])
         # The hello's outputs, the same.
         self.assertEqual(out["declared"], [[{"name": "beast", "label": "Beast", "port": 30005}], [], []])
+        # The frames to transmit refused since it started; 0 from a malformed field or an older engine.
+        self.assertEqual(out["refused"], [3, 0, 0, 0, 0])
 
     def test_decodes_the_antenna_position(self):
         # A position, then none set, then the malformed messages, which are dropped.
@@ -445,6 +452,8 @@ class PluginsViewTest(unittest.TestCase):
         refused = {"error": "Port: a whole number from 1 to 65535"}
         self.assertEqual(out["ports"], [{"value": 30005}, {"value": 40002}, {"value": 1}, {"value": 65535},
                                         refused, refused, refused, refused, refused, refused, refused])
+        self.assertEqual(out["refusedTexts"], ["", "", "Frames to transmit refused: 1 · Radiolack does not transmit",
+                                               "Frames to transmit refused: 12 · Radiolack does not transmit"])
 
     def test_an_entity_s_name_and_details(self):
         found = self.run_script(VIEW_SCRIPT, "plugins.js")

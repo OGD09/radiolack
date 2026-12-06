@@ -271,22 +271,27 @@ class Discard:
         pass
 
 
+def discard(radio: int) -> OutputConnection:
+    """A local output's connection by default, on any radio: ``Discard``."""
+    return Discard()
+
+
 @dataclass(frozen=True)
 class LocalOutput:
     """A plugin's local output (module docstring): ``name``, the format's,
     lower-case letters and digits, ``label`` as the interface shows it, the
     TCP ``port`` it takes unless the user chooses another, ``write``, which
     gives a block's frames (``Output.frames``) in the format, and
-    ``connect``, called as each client connects, which gives what takes
-    that client's bytes (``OutputConnection``), ``Discard`` by default:
-    one per client, so that a format's frames cut across reads are read
-    whole, client by client."""
+    ``connect``, called with the radio's id as each client connects, which
+    gives what takes that client's bytes (``OutputConnection``),
+    ``Discard`` by default: one per client, so that a format's frames cut
+    across reads are read whole, client by client."""
 
     name: str
     label: str
     port: int
     write: Callable[[Sequence[Any]], bytes]
-    connect: Callable[[], OutputConnection] = Discard
+    connect: Callable[[int], OutputConnection] = discard
 
     def __post_init__(self) -> None:
         if not (self.name.isascii() and self.name.isalnum() and self.name.islower() and self.name[:1].isalpha()):

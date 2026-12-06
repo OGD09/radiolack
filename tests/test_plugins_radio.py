@@ -70,21 +70,21 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.radio.plugins_state(), {"type": "plugins", "plugins": [
             {"id": "probe", "state": "off", "why": None, "settings": PROBE_DEFAULTS, "lost_s": 0.0,
              "frequency_hz": None, "input": "receiver", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": []},
+             "journal_stopped": None, "outputs": [], "refused": 0},
             {"id": "probe_channel", "state": "off", "why": None,
              "settings": {"frequency_hz": 144_907_120.0, "width_hz": 10_000.0}, "lost_s": 0.0,
              "frequency_hz": 144_907_120.0, "input": "channel", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": []},
+             "journal_stopped": None, "outputs": [], "refused": 0},
             {"id": "probe_audio", "state": "off", "why": None, "settings": {}, "lost_s": 0.0, "frequency_hz": None,
              "input": "audio", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": []},
+             "journal_stopped": None, "outputs": [], "refused": 0},
             {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0,
              "frequency_hz": None, "input": "receiver", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": []},
+             "journal_stopped": None, "outputs": [], "refused": 0},
             {"id": "probe_reserving", "state": "off", "why": None,
              "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
              "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": []}], "holder": None})
+             "journal_stopped": None, "outputs": [], "refused": 0}], "holder": None})
         await asyncio.sleep(0.05)
         self.assertEqual(self.source.reads, 0)      # nothing runs, nobody listens
 
@@ -511,7 +511,7 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
                                  {"id": "probe_reserving", "state": "off", "why": None,
                                   "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
                                   "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [],
-                                  "journal": None, "journal_stopped": None, "outputs": []})
+                                  "journal": None, "journal_stopped": None, "outputs": [], "refused": 0})
                 self.assertIsNone(self.radio.plugins_state()["holder"])
                 self.assert_home()
 

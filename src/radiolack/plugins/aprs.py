@@ -51,21 +51,30 @@ TNC2 writes it, and ``says``, what it says in a line. Every copy that
 digipeaters repeat is a line of its own. Its saved journal's lines
 (``Output.journal``) are the TNC2 lines with the information's bytes as
 they came, Mic-E's 0x1C to 0x1F included, which APRS's programs read.
+
+Its local output, KISS (plugins.md, Local outputs), serves each frame
+heard, every digipeated copy included, as a KISS TNC over TCP would, on
+127.0.0.1 and port 8001 unless chosen, as Direwolf does, to APRS's
+programs such as YAAC, Xastir and aprx (``kiss``, from each block's
+``frames``, the frames as received); and hands whatever they send it to
+``transmit.request``, which refuses it (``KissClient``, one per
+connection): Radiolack does not transmit.
 """
 
 from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 
+from .. import transmit
 from . import ax25
 from .afsk import AUDIO_RATE_HZ, AfskDemodulator, FmAudio
-from .core import Block, ChannelInput, Output, Plugin, Setting, Value
+from .core import Block, ChannelInput, LocalOutput, Output, Plugin, Setting, Value
 
 CHANNEL_RATE_HZ = 24_000.0      # its channel's samples, twice the AFSK demodulator's audio
 RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it: AFSK holds 1% easily
@@ -78,6 +87,8 @@ KNOT_KM_H = 1.852
 MPH_KM_H = 1.609344
 FOOT_M = 0.3048
 HUNDREDTH_INCH_MM = 0.254
+KISS_PORT = 8001                # where Direwolf serves KISS over TCP, and APRS's programs look for it
+KISS_PENDING_LIMIT = 64 * 1024  # a KISS client's bytes since its latest FEND, at most (outputs-and-transmit.md)
 
 LISTEN = Setting("listen", "Listen", "choice", "channel", options=(("channel", "Its channel"), ("audio", "The VFO")))
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
@@ -767,6 +778,7 @@ class AprsDecoder:
         output.entities.setdefault(source, {}).update(_finite(heard))
         output.messages.append({"frame": frame, "says": report.says})
         output.journal.append((now_s, packet.tnc2(raw=True)))
+        output.frames.append(packet.frame)
 
     def _station(self, key: str, now_s: float) -> _Station:
         station = self._stations.pop(key, None) or _Station(now_s)
@@ -830,6 +842,47 @@ class AprsDecoder:
         return ", ".join(said)
 
 
+class KissClient:
+    """One client of the KISS output on ``radio``, from its connection to
+    its close (``core.OutputConnection``): its bytes read as KISS frames
+    (``ax25.KissDecoder``), each frame completed, data or a TNC's
+    parameter, handed to ``transmit.request``, which refuses it while
+    Radiolack does not transmit, counts it for APRS's state and logs it at
+    most once a minute; none is transmitted nor queued here. A client that
+    keeps to KISS stays connected, whatever it asks; one that sends a frame
+    beyond ``ax25.KISS_LIMIT``, or more than ``KISS_PENDING_LIMIT`` bytes
+    without an FEND, is to be dropped: the core hands every read here at
+    once and holds none, so these are the client's bounds."""
+
+    def __init__(self, radio: int) -> None:
+        self._radio = radio
+        self._decoder: ax25.KissDecoder | None = ax25.KissDecoder()
+        self._pending = 0           # bytes since the latest FEND, kept or dropped
+
+    def receive(self, data: bytes) -> bool:
+        """The client's bytes as they came; False once it is to be
+        dropped, and then nothing more read."""
+        if self._decoder is None:
+            return False
+        end = data.rfind(ax25.FEND)
+        self._pending = self._pending + len(data) if end < 0 else len(data) - end - 1
+        for frame in self._decoder.push(data):
+            transmit.request("kiss", PLUGIN.id, self._radio, frame)
+        if self._decoder.too_long or self._pending > KISS_PENDING_LIMIT:
+            self._decoder = None
+            return False
+        return True
+
+    def close(self) -> None:
+        """The client went: a frame it left unfinished is dropped."""
+        self._decoder = None
+
+
+def kiss(frames: Sequence[bytes]) -> bytes:
+    """Frames as received, each a KISS data frame on port 0."""
+    return b"".join(ax25.kiss_frame(frame) for frame in frames)
+
+
 def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
     frequency_hz = float(settings.get("frequency_hz", 0))
     if frequency_hz <= 0:
@@ -843,5 +896,6 @@ PLUGIN = Plugin(
     make=AprsDecoder, settings=(LISTEN, FREQUENCY, WIDTH), views=("map", "table", "journal"),
     channel=_channel, entity_s=STATION_S, input_setting="listen", modes=("NFM",),
     entity_names=("station", "stations"), track_s=STATION_S, journal="TNC2",
+    outputs=(LocalOutput("kiss", "KISS", KISS_PORT, kiss, KissClient),),
     # The suggestion starts its channel, wider on a satellite's entry for its Doppler (plugins.md, APRS).
     suggested={"": {"listen": "channel", "width": "12.5"}, "satellite": {"listen": "channel", "width": "20"}})

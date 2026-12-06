@@ -154,11 +154,14 @@ it. Without this option, no plugin runs at start.
 Turn on a plugin's local output at start, on the first radio, and save
 it, as the interface's Local outputs do: \fIadsb:beast\fR, the frames
 that ADS-B decodes in Beast's binary format, with their signal level, on
-port 30005, or \fIadsb:avr\fR, in AVR's text format, on port 30002,
-unless \fIPORT\fR or a port saved before says otherwise. The output
+port 30005, or \fIadsb:avr\fR, in AVR's text format, on port 30002, or
+\fIaprs:kiss\fR, the frames that APRS decodes as a KISS TNC over TCP
+serves them, on port 8001, for APRS programs such as YAAC, Xastir or
+aprx, unless \fIPORT\fR or a port saved before says otherwise. The output
 listens on 127.0.0.1 alone, while its plugin runs, for programs on this
 computer such as a feeder of a site that gathers ADS-B; Radiolack itself
-reaches no site. Beast's timestamps count the decoder's samples at
+reaches no site. Radiolack does not transmit: the frames that a KISS
+program sends to transmit are refused, counted and logged. Beast's timestamps count the decoder's samples at
 12 MHz, which suits no multilateration (MLAT). Given several times, it
 turns on each output given. It does not start the plugin: \fB\-\-decode\fR
 does. When a value is not one, or an output cannot be turned on,

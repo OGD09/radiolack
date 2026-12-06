@@ -305,17 +305,21 @@ class Losses:
     I/Q recording did not get, the event loop behind; logged on ``logger``
     at most every ``interval_s``, with their counts since the previous line,
     the samples dropped also in seconds of signal, from the sample rate each
-    count gives. The blocks that took longer join a line only beside a
+    count gives, and the time since the previous line, or since counting
+    began, once it reaches a second. The blocks that took longer join a line only beside a
     loss: alone, the buffer absorbed them, and they are forgotten once
     ``interval_s`` has passed. An rtl_tcp source counts only the samples
     dropped; a SoapySDR source counts them all (soapy.py). A plugin's
     queue counts the blocks it dropped, ``behind`` naming the plugin as
-    what fell behind (plugins/core.py)."""
+    what fell behind (plugins/core.py). The seam of transmission counts the
+    requests to transmit it refused, ``refusing`` naming who asked
+    (transmit.py)."""
 
     def __init__(self, name: str, interval_s: float = REPORT_S, clock: Callable[[], float] = time.monotonic,
-                 logger: logging.Logger | None = None, behind: str = "the engine") -> None:
+                 logger: logging.Logger | None = None, behind: str = "the engine", refusing: str = "") -> None:
         self.name = name
         self._behind = behind       # what fell behind when samples are dropped
+        self._refusing = refusing   # who asked to transmit, when requests are refused
         self._interval_s = interval_s
         self._clock = clock
         self._log = log if logger is None else logger
@@ -325,11 +329,12 @@ class Losses:
         self.dropped_s = 0.0        # the samples dropped, in seconds of signal
         self.late_blocks = 0
         self.unrecorded = 0
+        self.refused = 0            # requests to transmit refused
         self._since = clock()
         self._logged = -math.inf
 
     def add(self, *, overflows: int = 0, dropped: int = 0, rate_hz: float | None = None, late_blocks: int = 0,
-            unrecorded: int = 0) -> None:
+            unrecorded: int = 0, refused: int = 0) -> None:
         """Count losses; ``rate_hz`` is the sample rate of the ``dropped``
         samples, which gives their length."""
         with self._lock:
@@ -339,13 +344,14 @@ class Losses:
                 self.dropped_s += dropped / rate_hz
             self.late_blocks += late_blocks
             self.unrecorded += unrecorded
+            self.refused += refused
 
     def check(self, flush: bool = False) -> None:
         """Log the counts, if any loss, unless a line went out less than the
         interval ago; with ``flush``, whatever the interval."""
         with self._lock:
             now = self._clock()
-            if not (self.overflows or self.dropped or self.unrecorded):
+            if not (self.overflows or self.dropped or self.unrecorded or self.refused):
                 if self.late_blocks and now - self._since >= self._interval_s:
                     self.late_blocks = 0        # absorbed by the buffer: nothing lost
                     self._since = now
@@ -362,8 +368,15 @@ class Losses:
                 parts.append(f"{self.late_blocks} blocks took the engine longer than their period")
             if self.unrecorded:
                 parts.append(f"{self.unrecorded} samples not recorded, the event loop behind")
-            self._log.warning("%s: %s, in the last %.0f s", self.name, ", ".join(parts), now - self._since)
-            self.overflows = self.dropped = self.late_blocks = self.unrecorded = 0
+            if self.refused:
+                parts.append(f"{self._refusing} sent {self.refused} frames to transmit; Radiolack does not transmit")
+            # A span under a second, as when the first loss comes with the counting's start, says nothing.
+            span = now - self._since
+            if span >= 1:
+                self._log.warning("%s: %s, in the last %.0f s", self.name, ", ".join(parts), span)
+            else:
+                self._log.warning("%s: %s", self.name, ", ".join(parts))
+            self.overflows = self.dropped = self.late_blocks = self.unrecorded = self.refused = 0
             self.dropped_s = 0.0
             self._since = self._logged = now
 

@@ -774,7 +774,8 @@ preferences apart from this computer's.
 13. Then the plugins state, a JSON text message, sent again whenever it
     changes: as a plugin starts, stops, waits, or stops after an error, as
     its settings change, as its journal starts or stops, and, at most once
-    a second, as its losses or its journal grow.
+    a second, as its losses, its requests to transmit refused or its
+    journal grow.
     Each plugin that the hello lists, on the radio that the interface
     shows, in the hello's order:
 
@@ -784,12 +785,15 @@ preferences apart from this computer's.
        "frequency_hz": 1090000000.0, "input": "receiver", "from_plan": [], "journal": null,
        "journal_stopped": null, "outputs": [
          {"name": "beast", "on": true, "port": 30005, "listening": 30005, "clients": 1, "why": null},
-         {"name": "avr", "on": false, "port": 30002, "listening": null, "clients": 0, "why": null}]},
+         {"name": "avr", "on": false, "port": 30002, "listening": null, "clients": 0, "why": null}],
+       "refused": 0},
       {"id": "aprs", "state": "running", "why": null,
        "settings": {"listen": "channel", "frequency_hz": 144800000.0, "width": "12.5"}, "lost_s": 0.0,
        "frequency_hz": 144800000.0, "input": "channel", "from_plan": ["frequency_hz"],
        "journal": {"file": "2026-12-06_14-30-00Z_aprs.txt", "started": 1796567400, "bytes": 5120},
-       "journal_stopped": null, "outputs": []}],
+       "journal_stopped": null, "outputs": [
+         {"name": "kiss", "on": true, "port": 8001, "listening": 8001, "clients": 1, "why": null}],
+       "refused": 3}],
      "holder": "adsb"}
     ```
 
@@ -805,6 +809,7 @@ preferences apart from this computer's.
     | `journal` | The journal it saves (the `plugin` message's `journal`, below): its `file` in the recordings folder, null until its first frame, its start (`started`, in Unix time) and its size in `bytes`; null when it saves none. An engine older than the field does not send it: none. |
     | `journal_stopped` | Why its latest journal stopped by itself, until another starts: `reason`, `plugin` (it stopped after an error), `source` (the simulated band was chosen), `space` (less than 2 GiB free) or `disk` (a disk error, or a disk that did not keep up), and `detail`, a sentence for the user with `disk`, otherwise empty. Null when an interface stopped it, its plugin was stopped, or none stopped by itself since the radio started. |
     | `outputs` | Each of its local outputs that the hello lists, in the hello's order: its `name`; `on`, true when it is turned on; its `port` on 127.0.0.1, saved with the radio; `listening`, the port it listens on, which only `port` 0 makes differ, or null when it does not listen: turned off, its plugin neither running nor waiting, or its port refused; `clients`, the programs connected to it; and `why`, null, or why it does not listen although on and its plugin running, such as "port 30005 is in use by another program: decoding goes on without this output". It is sent again as clients come and go. An engine older than the field does not send it: none. |
+    | `refused` | The requests to transmit that it made since it started, all refused, as Radiolack does not transmit (docs/design/outputs-and-transmit.md, The seam): the frames and the TNC's parameters that APRS's KISS clients sent; 0 while it is off. An engine older than the field does not send it: 0. |
     | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
     A plugin starts only when an interface asks (the `plugin` message,

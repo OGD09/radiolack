@@ -352,13 +352,31 @@ account or key: the user installs, configures and runs the feeder.
   trust; a feeder must have MLAT off for Radiolack. SBS (BaseStation, port
   30003) comes in a pull request of its own on this core; meanwhile
   readsb reading Beast from Radiolack writes it.
+- **APRS's** (`aprs.kiss`, `aprs.KissClient`): a KISS TNC over TCP on
+  port 8001, where Direwolf serves it, for YAAC, Xastir, aprx and the
+  iGates: every frame heard, each digipeated copy included, a KISS data
+  frame on port 0 (`ax25.kiss_frame`), the frame's bytes as received
+  (`ax25.Packet.frame`), FCS left out, FEND and FESC escaped. Each
+  client's bytes are read as KISS frames (`ax25.KissDecoder`), each
+  frame, data or a TNC's parameter, handed to `transmit.request`
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), The seam),
+  which refuses it, counts it in the plugins state's `refused` since the
+  plugin started, which the settings show under KISS, and logs it at
+  most once a minute, by `Losses`, without its content; a client that
+  keeps to KISS stays connected, one that sends a frame beyond 1 KiB,
+  escaped, or 64 KiB without an FEND is closed. `connect` takes the
+  radio's id, which the seam counts by.
 - `tests/test_plugin_outputs.py` serves real sockets on port 0: every
   client served, a slow one closed and logged once a minute, what
   clients send handled or discarded, a taken port, the outputs of a
   plugin that runs alone, a remote device refused, the saved outputs.
   `tests/test_adsb.py` reads Beast and AVR back apart from the plugin,
   on the test modulator's sky; `tests/test_radioproc.py` reads Beast
-  from a radio's process on the fake rtl_tcp's sky.
+  from a radio's process on the fake rtl_tcp's sky, and APRS's KISS from
+  its fake band, a beacon sent back refused and counted.
+  `tests/test_ax25.py` writes and reads KISS against an encoder of its
+  own, `tests/test_aprs.py` refuses what clients send, and
+  `tests/test_transmit.py` checks the gate and the seam.
 
 ### Private correspondence
 
