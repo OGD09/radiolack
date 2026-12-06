@@ -435,6 +435,10 @@ the history under the tag `v0.1.0`.
   `mappart.js` (Decode's Map part: the antenna's position typed or
   pasted, and the background, Natural Earth, OpenStreetMap, a custom
   tile server or a tile file, read-only on a remote device),
+  `units.js` (plugins.md, Where the units stand: each quantity's units,
+  the interface's own, kept with its preferences, aviation's by default,
+  a field's value converted from its key's unit, and the range rings'
+  distances, Automatic following the view or a fixed step),
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),
@@ -478,6 +482,7 @@ the history under the tag `v0.1.0`.
   `tests/test_map.py` `map.js`, on lines that `tools/build_map.py`
   encodes and on the shipped ones, and the online tiles in view, and
   stream.js's decoding of the map tiles message,
+  `tests/test_units.py` `units.js` and Decode's Units part's choices,
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,
   the antenna power's warning and the device's fields' decoding, and

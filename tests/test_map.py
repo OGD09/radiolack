@@ -44,11 +44,11 @@ m.keepTracks(tracks, [{ key: 'a', latitude: 50, longitude: -30 }, { key: 'b', la
 m.keepTracks(tracks, [{ key: 'a', latitude: 50.1, longitude: -30 }], 200);
 const long = new Map();
 for (let s = 0; s < 150; s++) m.keepTracks(long, [{ key: 'a', latitude: 0, longitude: s / 100 }], s * 0.5);
-const ring = m.ringPoints({ latitude: 50, longitude: -30 }, 100, 8);
-const nearPole = m.ringPoints({ latitude: 89.5, longitude: 179.9 }, 250, 8);
+const ring = m.ringPoints({ latitude: 50, longitude: -30 }, 100 * 1852, 8);
+const nearPole = m.ringPoints({ latitude: 89.5, longitude: 179.9 }, 250 * 1852, 8);
 const p = m.project(48.85837, 2.29448);
 console.log(JSON.stringify({
-  constants: [m.TILE_PX, m.MIN_ZOOM, m.MAX_ZOOM, m.COARSE_BELOW_DEG, m.RING_NM, m.TRACK_S, m.TRACK_POINTS, m.NM_M],
+  constants: [m.TILE_PX, m.MIN_ZOOM, m.MAX_ZOOM, m.COARSE_BELOW_DEG, m.TRACK_S, m.TRACK_POINTS],
   project: [m.project(0, 0), m.project(0, 180), m.project(90, -180), m.project(-90, 0)].map((q) => [round(q.x), round(q.y)]),
   back: [round(m.unproject(p.x, p.y).latitude), round(m.unproject(p.x, p.y).longitude)],
   metres: [round(m.metresPerPixel(0, 0), 3), round(m.metresPerPixel(60, 10), 3)],
@@ -89,7 +89,8 @@ console.log(JSON.stringify({
   ring: [ring.length, ring.map((q) => [round(q.latitude, 6), round(q.longitude, 6)])],
   pole: nearPole.every((q) => Math.abs(q.longitude) <= 180 && Math.abs(q.latitude) <= 90),
   scales: [[0, 7], [50, 7], [50, 2], [50, 14], [0, 0]].map(([lat, z]) => {
-    const s = m.scaleBar(lat, z); return [s.nm, round(s.px, 3), s.text]; }),
+    const s = m.scaleBar(lat, z); return [s.distance, round(s.px, 3), s.text]; }),
+  otherScales: ['km', 'mi'].map((unit) => { const s = m.scaleBar(50, 7, unit); return [unit, s.distance, round(s.px, 3), s.text]; }),
   tracks: [...tracks].map(([k, t]) => [k, t.length, t.map((q) => q.s)]),
   long: [long.get('a').length, long.get('a')[0].s],
   labels: [...m.labelsShown([{ key: 'a', px: 0, py: 0, widthPx: 40 }, { key: 'b', px: 10, py: 5, widthPx: 40 },
@@ -161,7 +162,7 @@ class MapTest(unittest.TestCase):
 
     def test_constants_match_the_build_tool(self) -> None:
         self.assertEqual(self.found["constants"],
-                         [256, 2, 14, build_map.COARSE_BELOW_DEG, [50, 100, 150, 200, 250], 120, 120, 1852])
+                         [256, 2, 14, build_map.COARSE_BELOW_DEG, 120, 120])
 
     def test_web_mercator(self) -> None:
         project = self.found["project"]
@@ -246,6 +247,13 @@ class MapTest(unittest.TestCase):
             nm_per_px = 156543.03392804097 * math.cos(math.radians(latitude)) / 2 ** zoom / 1852
             self.assertAlmostEqual(px * nm_per_px, nm, delta=0.0005 * nm_per_px)   # px rounded to 3 decimals
         self.assertEqual([nm for nm, _, _ in scales], [50, 20, 1000, 0.2, 5000])
+        # In the distance unit chosen: 786 m a pixel at 50° and zoom 7.
+        for (unit, distance, px, text), size, expected in zip(self.found["otherScales"], [1000, 1609.344],
+                                                              [50, 20]):
+            self.assertEqual((distance, text), (expected, f"{expected} {unit}"))
+            metres_per_px = 156543.03392804097 * math.cos(math.radians(50)) / 2 ** 7
+            self.assertAlmostEqual(px * metres_per_px / size, distance, delta=0.0005 * metres_per_px / size)
+            self.assertLessEqual(px, 100)
 
     def test_tracks(self) -> None:
         # a: a repeated position adds nothing; a move 200 s later leaves the older position out. b: gone once

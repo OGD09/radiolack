@@ -24,6 +24,7 @@ import {
   keepResults, mapAircraft, resultsCount, seenText, settingValue, sortEntities, startChoices, stateText,
 } from './plugins.js';
 import { MapView } from './mapview.js';
+import { DEFAULT_UNITS } from './units.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').EngineStream} Stream */
@@ -35,6 +36,8 @@ import { MapView } from './mapview.js';
 /** @typedef {import('./stream.js').Radio} Radio */
 /** @typedef {import('./plugins.js').KeptResults} KeptResults */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
+/** @typedef {import('./units.js').Units} Units */
+/** @typedef {import('./units.js').RingChoice} RingChoice */
 
 /**
  * What the pane needs from the rest of the interface.
@@ -187,6 +190,10 @@ export class PluginsPane {
   #antenna = null;
   /** @type {MapBackground | null} */
   #background = null;
+  /** @type {Units} */
+  #units = DEFAULT_UNITS;   // this interface's, for the results and the maps
+  /** @type {RingChoice} */
+  #rings = 'auto';
 
   #list = /** @type {HTMLElement} */ (document.getElementById('decode-list'));
   #note = /** @type {HTMLElement} */ (document.getElementById('decode-note'));
@@ -345,6 +352,18 @@ export class PluginsPane {
   setMapBackground(background) {
     this.#background = background;
     this.#map?.setBackground(background);
+  }
+
+  /**
+   * The units that the results and the maps show, and the maps' range rings.
+   * @param {Units} units
+   * @param {RingChoice} rings
+   */
+  setUnits(units, rings) {
+    this.#units = units;
+    this.#rings = rings;
+    this.#map?.setDistances(units.distance, rings);
+    this.#drawBody();
   }
 
   /** A gesture that the reservation refused: the lock's chip pulses. */
@@ -731,18 +750,19 @@ export class PluginsPane {
     if (table) {
       const keys = columns(entities);
       const rows = sortEntities(entities, this.#sort.column, this.#sort.ascending).map((entity) => [entity.key,
-        ...keys.map((k) => cellText(k, entity.fields[k])), seenText(entity.lastS, now)]);
+        ...keys.map((k) => cellText(k, entity.fields[k], this.#units)), seenText(entity.lastS, now)]);
       keyParts.push(keys, rows, this.#sort);
       nodes.push(this.#table(keys, rows, withMap));
     }
     if (entry.views.includes('journal')) {
-      const lines = (kept ? kept.messages : []).slice(-200).reverse().map(journalLine);
+      const lines = (kept ? kept.messages : []).slice(-200).reverse()
+        .map((message) => journalLine(message, this.#units));
       keyParts.push(lines);
       nodes.push(this.#journal(lines));
     }
     if (withMap) {
       const map = this.#mapView();
-      const aircraft = mapAircraft(entities);
+      const aircraft = mapAircraft(entities, this.#units);
       map.setAircraft(aircraft);
       map.select(this.#selected);
       // On one view, Map | Aircraft above the map or its table; otherwise both.
@@ -781,6 +801,7 @@ export class PluginsPane {
       const map = new MapView();
       map.setAntenna(this.#antenna);
       map.setBackground(this.#background);
+      map.setDistances(this.#units.distance, this.#rings);
       map.onPick = (keys) => {
         if (keys.length > 1) {
           // Several under the finger: the foot asks which, and none is selected meanwhile.
@@ -834,7 +855,7 @@ export class PluginsPane {
     } else if (selected) {
       const name = entityName(selected);
       shown = { title: name, close: 'Close the details', choices: [],
-        details: entityDetails(selected, columns(entities), now) };
+        details: entityDetails(selected, columns(entities), now, this.#units) };
     }
     const text = JSON.stringify(shown);
     if (text === this.#keys.foot) return;

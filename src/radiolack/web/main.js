@@ -36,6 +36,7 @@ import { REMOVE_CONFIRM_MS, addOptions, addRow, deviceOf, learnNames, radioKey, 
   receiverCards, removePress, removeView, shownReceiver } from './radios.js';
 import { PluginsPane } from './pane.js';
 import { MapPart } from './mappart.js';
+import { checkedUnits, ringChoiceText } from './units.js';
 import { advancedView, nearestIndex, renderAdvanced } from './advanced.js';
 import { CATEGORY_NAME_MAX, UNCATEGORIZED, bookmarkSections, checkedCategoryName, moveRequest, removeQuestion, sectionName,
   sectionScanChange } from './categories.js';
@@ -161,6 +162,8 @@ const S = {
   peakMarks: true,
   autoHide: true,
   radio: '',      // the receiver of the radio this device chose last (radios.js radioKey), shown again at each connection
+  // The units of the decoders' results and maps, and the maps' range rings (units.js).
+  unitDistance: 'nm', unitAltitude: 'ft', unitSpeed: 'kt', unitVerticalRate: 'ft_min', rings: 'auto',
 };
 const view = { f0: 0, f1: 0 };
 let plan = { name: '', ranges: [], bands: [], channels: [], spots: [] };    // band plan, empty until loaded
@@ -796,6 +799,26 @@ const pane = new PluginsPane({
 });
 // Decode's Map part: the antenna's position and the background, for every map.
 const mapPart = new MapPart(stream);
+// Decode's Units part: this interface's units and range rings, for the pane's results and maps.
+const UNIT_SELECTS = { unitDistance: '#unit-distance', unitAltitude: '#unit-altitude', unitSpeed: '#unit-speed',
+  unitVerticalRate: '#unit-vertical-rate', rings: '#map-rings' };
+function syncUnits() {
+  const units = checkedUnits({ distance: S.unitDistance, altitude: S.unitAltitude, speed: S.unitSpeed,
+    verticalRate: S.unitVerticalRate });
+  for (const [key, selector] of Object.entries(UNIT_SELECTS)) {
+    const select = $(selector);
+    if (select.value !== S[key]) select.value = S[key];
+  }
+  for (const option of $('#map-rings').options) {
+    const text = ringChoiceText(option.value, units.distance);
+    if (option.textContent !== text) option.textContent = text;
+  }
+  pane.setUnits(units, S.rings);
+}
+for (const [key, selector] of Object.entries(UNIT_SELECTS)) {
+  $(selector).addEventListener('change', (e) => { S[key] = e.target.value; syncUnits(); });
+}
+syncUnits();
 // A gesture that the reservation refuses: the status line says why, and the lock's chip pulses.
 function refuseReserved(text) {
   showStatusNote(text);
@@ -4815,8 +4838,8 @@ function syncStorage() {
 // squelch, receiver, remote access) and which menu shows.
 const PREFERENCES = ['autoMode', 'step', 'avg', 'fill', 'peakHold', 'grid', 'autoRange', 'top', 'range', 'palette',
   'wfAuto', 'wfMin', 'wfMax', 'wfSpeed', 'timestamps', 'showPlan', 'showOverview', 'showMarks', 'showChannels', 'split', 'volume',
-  'peakMarks', 'autoHide', 'radio'];
-const PREFERENCE_SELECTS = { step: '#dm-step', palette: '#wf-pal' };
+  'peakMarks', 'autoHide', 'radio', 'unitDistance', 'unitAltitude', 'unitSpeed', 'unitVerticalRate', 'rings'];
+const PREFERENCE_SELECTS = { step: '#dm-step', palette: '#wf-pal', ...UNIT_SELECTS };
 const PREFERENCES_SAVE_MS = 1000;
 let preferencesLoaded = false;      // the engine's applied: nothing is saved before
 let savedPreferences = '';          // as last sent, in JSON
@@ -4849,6 +4872,7 @@ function applyPreferences(values) {
   S.wfMin = Math.min(S.wfMin, S.wfMax - 5);     // as the waterfall controls keep them
   savedPreferences = JSON.stringify(preferencesNow());
   restoreRadio();
+  syncUnits();
   syncDisplay();
   syncDemod();
   updateMeta();

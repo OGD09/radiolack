@@ -2,23 +2,25 @@
  * The offline map's geometry and data (docs/design/plugins.md, The map),
  * apart from the page so that the tests run it in Node: Web Mercator, the
  * lines file that tools/build_map.py writes from Natural Earth, the antenna's
- * position typed in Decode, the range rings and the scale, which places get
+ * position typed in Decode, the range rings and the scale, in the distance
+ * unit chosen (units.js), which places get
  * a label at each zoom, the aircraft's short tracks, which aircraft lie
  * under a press, the view during a pinch and the double tap, and the online
  * tiles that a view shows. mapview.js draws the map from these.
  */
 
+import { UNIT_CHOICES } from './units.js';
+
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
+/** @typedef {import('./units.js').DistanceUnit} DistanceUnit */
 
 export const TILE_PX = 256;             // the world's width in pixels at zoom 0
 export const MIN_ZOOM = 2;
 export const MAX_ZOOM = 14;
 export const TILES_MAX_ZOOM = 17;       // the deepest view, and tiles, over an online background
 export const COARSE_BELOW_DEG = 30;     // tools/build_map.py: the coarse lines beyond this span of longitude
-export const RING_NM = [50, 100, 150, 200, 250];
 export const TRACK_S = 120;             // an aircraft's track: its positions of the latest two minutes
 export const TRACK_POINTS = 120;
-export const NM_M = 1852;
 export const CHOICES_MAX = 6;           // the aircraft that a tap's list offers, the nearest first
 export const DOUBLE_TAP_MS = 300;
 export const DOUBLE_TAP_PX = 30;
@@ -259,15 +261,15 @@ export function degreesText(degrees) {
 }
 
 /**
- * The points of a range ring, ``nm`` around ``centre``, as positions: a
+ * The points of a range ring, ``metres`` around ``centre``, as positions: a
  * circle on the Earth, which Web Mercator stretches away from the equator.
  * @param {AntennaPosition} centre
- * @param {number} nm
+ * @param {number} metres
  * @param {number} [steps]
  * @returns {{latitude: number, longitude: number}[]}
  */
-export function ringPoints(centre, nm, steps = 96) {
-  const distance = nm * NM_M / 6371008.8;
+export function ringPoints(centre, metres, steps = 96) {
+  const distance = metres / 6371008.8;
   const lat1 = centre.latitude * Math.PI / 180;
   const lon1 = centre.longitude * Math.PI / 180;
   const points = [];
@@ -283,20 +285,22 @@ export function ringPoints(centre, nm, steps = 96) {
 }
 
 /**
- * The scale bar: the round distance, in nautical miles, closest to
- * ``targetPx`` pixels without exceeding it, and its length in pixels.
+ * The scale bar: the round distance, in ``unit``, closest to ``targetPx``
+ * pixels without exceeding it, and its length in pixels.
  * @param {number} latitude
  * @param {number} zoom
+ * @param {DistanceUnit} [unit]
  * @param {number} [targetPx]
- * @returns {{nm: number, px: number, text: string}}
+ * @returns {{distance: number, px: number, text: string}}
  */
-export function scaleBar(latitude, zoom, targetPx = 100) {
-  const nmPerPx = metresPerPixel(latitude, zoom) / NM_M;
-  const most = targetPx * nmPerPx;
+export function scaleBar(latitude, zoom, unit = 'nm', targetPx = 100) {
+  const { si, label } = UNIT_CHOICES.distance[unit];
+  const perPx = metresPerPixel(latitude, zoom) / si;
+  const most = targetPx * perPx;
   const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
-  let nm = steps[0];
-  for (const step of steps) if (step <= most) nm = step;
-  return { nm, px: nm / nmPerPx, text: `${nm} NM` };
+  let distance = steps[0];
+  for (const step of steps) if (step <= most) distance = step;
+  return { distance, px: distance / perPx, text: `${distance} ${label}` };
 }
 
 /**

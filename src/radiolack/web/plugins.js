@@ -7,6 +7,7 @@
  */
 
 import { formatFrequency } from './frequency.js';
+import { DEFAULT_UNITS, fieldUnit, quantityText } from './units.js';
 
 /** @typedef {import('./stream.js').PluginEntry} PluginEntry */
 /** @typedef {import('./stream.js').PluginSetting} PluginSetting */
@@ -16,6 +17,7 @@ import { formatFrequency } from './frequency.js';
 /** @typedef {import('./stream.js').PluginMessage} PluginMessage */
 /** @typedef {import('./stream.js').PluginResults} PluginResults */
 /** @typedef {import('./stream.js').Radio} Radio */
+/** @typedef {import('./units.js').Units} Units */
 
 /** The messages a journal keeps, the engine's own limit unless a plugin sets another. */
 export const JOURNAL_LIMIT = 1000;
@@ -147,10 +149,12 @@ export function resultsCount(entry, kept) {
     : kept.messages.length;
 }
 
-/** The units that a field's key ends with, and how its values read. */
+/**
+ * The units that a field's key ends with, and how its values read, apart
+ * from those that the interface converts to the units chosen (units.js).
+ */
 const UNITS = [
-  ['_ft_min', ' ft/min'], ['_ft', ' ft'], ['_kt', ' kt'], ['_deg', '°'], ['_dbfs', ' dBFS'], ['_db', ' dB'],
-  ['_hz', ' MHz'], ['_c', ' °C'], ['_pct', '%'], ['_s', ' s'],
+  ['_deg', '°'], ['_dbfs', ' dBFS'], ['_db', ' dB'], ['_hz', ' MHz'], ['_c', ' °C'], ['_pct', '%'], ['_s', ' s'],
 ];
 
 /** Names that the words of a key do not give. */
@@ -166,6 +170,8 @@ const LAST = ['level_dbfs', 'frames'];
  * @returns {{base: string, unit: string}}
  */
 function unitOf(key) {
+  const converted = fieldUnit(key);
+  if (converted) return { base: converted.base, unit: '' };
   for (const [end, unit] of UNITS) {
     if (key.endsWith(end) && key.length > end.length) return { base: key.slice(0, -end.length), unit };
   }
@@ -185,17 +191,21 @@ export function columnName(key) {
 }
 
 /**
- * A cell's text: a number with its key's unit, a frequency in MHz, "yes"
- * or "no", a text as it is, "—" for nothing.
+ * A cell's text: a number with its key's unit, or in the unit that
+ * ``units`` chooses for its quantity, a frequency in MHz, "yes" or "no", a
+ * text as it is, "—" for nothing.
  * @param {string} key
  * @param {unknown} value
+ * @param {Units} [units]
  * @returns {string}
  */
-export function cellText(key, value) {
+export function cellText(key, value, units = DEFAULT_UNITS) {
   if (value === null || value === undefined || value === '') return '—';
   if (typeof value === 'boolean') return value ? 'yes' : 'no';
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return '—';
+    const converted = fieldUnit(key);
+    if (converted) return quantityText(value, converted.quantity, converted.unit, units);
     const { unit } = unitOf(key);
     if (unit === ' MHz') return `${formatFrequency(value)} MHz`;
     const number = Number.isInteger(value) ? value.toLocaleString('en-US') : String(value);
@@ -265,16 +275,17 @@ export function seenText(lastS, nowS) {
 
 /**
  * A journal's line: its time, as this computer's clock reads it, and its
- * fields.
+ * fields, in the units chosen.
  * @param {PluginMessage} message
+ * @param {Units} [units]
  * @returns {{time: string, text: string}}
  */
-export function journalLine(message) {
+export function journalLine(message, units = DEFAULT_UNITS) {
   const date = new Date(message.timeS * 1000);
   const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
   const time = `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
-  const text = Object.entries(message.fields).map(([key, value]) => `${columnName(key)}: ${cellText(key, value)}`)
-    .join(' · ');
+  const text = Object.entries(message.fields)
+    .map(([key, value]) => `${columnName(key)}: ${cellText(key, value, units)}`).join(' · ');
   return { time, text };
 }
 
@@ -350,11 +361,12 @@ export function entityName(entity) {
  * @param {PluginEntity} entity
  * @param {string[]} keys  the table's columns
  * @param {number} nowS
+ * @param {Units} [units]
  * @returns {{name: string, value: string}[]}
  */
-export function entityDetails(entity, keys, nowS) {
+export function entityDetails(entity, keys, nowS, units = DEFAULT_UNITS) {
   return [
-    ...keys.map((key) => ({ name: columnName(key), value: cellText(key, entity.fields[key]) }))
+    ...keys.map((key) => ({ name: columnName(key), value: cellText(key, entity.fields[key], units) }))
       .filter((detail) => detail.value !== '—'),
     { name: 'Seen', value: seenText(entity.lastS, nowS) },
   ];
@@ -364,11 +376,12 @@ export function entityDetails(entity, keys, nowS) {
  * The entities that the map draws, those with a position: each with its
  * direction, its track over the ground or else its heading, its call sign,
  * or its name or address, as its label, and its altitude for the selected
- * one's label.
+ * one's label, in the units chosen.
  * @param {PluginEntity[]} entities
+ * @param {Units} [units]
  * @returns {import('./mapview.js').MapAircraft[]}
  */
-export function mapAircraft(entities) {
+export function mapAircraft(entities, units = DEFAULT_UNITS) {
   const number = (/** @type {unknown} */ value) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
   const out = [];
   for (const entity of entities) {
@@ -379,7 +392,7 @@ export function mapAircraft(entities) {
     const direction = number(fields.track_deg) ?? number(fields.heading_deg);
     const altitude = number(fields.altitude_ft);
     out.push({ key: entity.key, latitude, longitude, directionDeg: direction, label: entityName(entity),
-      detail: altitude === null ? '' : cellText('altitude_ft', altitude) });
+      detail: altitude === null ? '' : cellText('altitude_ft', altitude, units) });
   }
   return out;
 }

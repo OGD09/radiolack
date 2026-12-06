@@ -61,6 +61,7 @@ const added = v.keepResults(kept, { id: 'adsb', reset: false, entities: [entity(
   messages: [{ sequence: 2, timeS: 0, fields: { n: 2 } }] });
 const many = v.keepResults(new Map(), { id: 'j', reset: true, entities: [],
   messages: Array.from({ length: v.JOURNAL_LIMIT + 5 }, (_, i) => ({ sequence: i, timeS: 0, fields: {} })) });
+const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s' };
 const sky = [entity('b', { address: 'B', frames: 3, altitude_ft: 32000, callsign: 'TWO' }, 90),
   entity('a', { address: 'A', speed_kt: 245, level_dbfs: -8.5 }, 99), entity('c', { address: 'C', altitude_ft: 900 })];
 console.log(JSON.stringify({
@@ -117,6 +118,14 @@ console.log(JSON.stringify({
   names_of: [entity('a', { callsign: 'TWO', address: 'B' }), entity('b', { name: 'Ship', address: 'B' }),
     entity('c', { callsign: '', address: 'C' }), entity('d', { address: 7 })].map(v.entityName),
   details: v.entityDetails(sky[0], v.columns(sky), 130.4),
+  metric: [['altitude_ft', 32000], ['vertical_rate_ft_min', -1280], ['vertical_rate_ft_min', -5], ['speed_kt', 450],
+    ['distance_nm', 12.34], ['track_deg', 211.5]].map(([k, value]) => v.cellText(k, value, METRIC)),
+  imperial: [['speed_kt', 450], ['distance_nm', 12.34], ['distance_km', 10]]
+    .map(([k, value]) => v.cellText(k, value, { ...METRIC, speed: 'mph', distance: 'mi' })),
+  metricJournal: v.journalLine({ sequence: 1, timeS: 0, fields: { altitude_ft: 100, text: 'hi' } }, METRIC).text,
+  metricAircraft: v.mapAircraft([entity('a', { latitude: 50.2, longitude: -30.4, altitude_ft: 34000 })], METRIC)
+    .map((a) => a.detail),
+  metricDetails: v.entityDetails(sky[0], v.columns(sky), 130.4, METRIC).map((d) => d.value),
 }));
 """
 
@@ -209,6 +218,16 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])
         self.assertEqual(out["seen"], ["now", "30 s", "2 min", "now"])
         self.assertEqual(out["journal"], "Altitude: 100 ft · Text: hi")
+
+    def test_the_units_chosen(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        # Converted and rounded to the unit's decimals; a rounded zero without its sign; a unit that
+        # converts none kept.
+        self.assertEqual(out["metric"], ["9,754 m", "-6.5 m/s", "0 m/s", "833 km/h", "22.9 km", "211.5°"])
+        self.assertEqual(out["imperial"], ["518 mph", "14.2 mi", "6.2 mi"])
+        self.assertEqual(out["metricJournal"], "Altitude: 30 m · Text: hi")
+        self.assertEqual(out["metricAircraft"], ["10,363 m"])
+        self.assertEqual(out["metricDetails"], ["TWO", "B", "9,754 m", "3", "40 s"])
 
     def test_a_setting_s_value_as_typed(self):
         self.assertEqual(self.run_script(VIEW_SCRIPT, "plugins.js")["values"], [

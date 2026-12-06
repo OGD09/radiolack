@@ -1701,8 +1701,8 @@ map's foot, as a tap on an aircraft opens them; × or a tap elsewhere on
 the map closes them.
 
 **The antenna's position**, at the foot of the Decode menu, under Map,
-centres the maps and draws range rings around the antenna, every 50 NM
-up to 250 NM. Type its latitude and longitude in decimal degrees, north
+centres the maps and draws five range rings around the antenna, as Units
+chooses. Type its latitude and longitude in decimal degrees, north
 and east positive (a comma counts as a decimal point, and a trailing N,
 S, E or W gives the sign), or paste "latitude, longitude" into either
 field to fill both; Escape brings back the position in use, and Forget
@@ -1753,6 +1753,16 @@ cannot, after the file moved or a disk was unplugged, the maps show
 Natural Earth and Decode says why, until Use this file reads it again. A
 file replaced under the same path shows once chosen again. The path
 stays on this computer, as a custom server's address does.
+
+**The units**, under Units at the foot of the Decode menu, are each
+interface's own, kept with its other preferences: Distance (nautical
+miles, kilometres or miles), Altitude (feet or metres), Speed (knots,
+km/h or mph) and Vertical rate (feet a minute or metres a second),
+aviation's units at first. The decoders' tables, journals and details,
+and the maps' labels and scale, show their values in them, converted and
+rounded; a table still sorts by the values themselves. Range rings
+spaces the maps' five rings: Automatic, at first, to a round step that
+follows the zoom, None, or every 10, 25, 50 or 100 of the distance unit.
 
 **The chips** under the frequency, after the receiver's, name each plugin
 that runs on the receiver shown, a green dot before its name; a press

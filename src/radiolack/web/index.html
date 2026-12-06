@@ -297,6 +297,38 @@
             <p class="note" id="map-source-msg" role="status" hidden></p>
             <p class="note" id="map-source-note">An online background comes from its tile server through Radiolack, only the tiles in view, which it keeps in its cache: the server then learns this computer's address and the places the maps show.</p>
           </div>
+          <div id="decode-units">
+            <h3>Units</h3>
+            <div class="grid2">
+              <div class="field"><label for="unit-distance">Distance</label><select id="unit-distance">
+                <option value="nm">Nautical miles (NM)</option>
+                <option value="km">Kilometres (km)</option>
+                <option value="mi">Miles (mi)</option>
+              </select></div>
+              <div class="field"><label for="unit-altitude">Altitude</label><select id="unit-altitude">
+                <option value="ft">Feet (ft)</option>
+                <option value="m">Metres (m)</option>
+              </select></div>
+              <div class="field"><label for="unit-speed">Speed</label><select id="unit-speed">
+                <option value="kt">Knots (kt)</option>
+                <option value="km_h">Kilometres an hour (km/h)</option>
+                <option value="mph">Miles an hour (mph)</option>
+              </select></div>
+              <div class="field"><label for="unit-vertical-rate">Vertical rate</label><select id="unit-vertical-rate">
+                <option value="ft_min">Feet a minute (ft/min)</option>
+                <option value="m_s">Metres a second (m/s)</option>
+              </select></div>
+            </div>
+            <div class="field"><label for="map-rings">Range rings</label><select id="map-rings">
+              <option value="auto">Automatic</option>
+              <option value="none">None</option>
+              <option value="10">Every 10 NM</option>
+              <option value="25">Every 25 NM</option>
+              <option value="50">Every 50 NM</option>
+              <option value="100">Every 100 NM</option>
+            </select></div>
+            <p class="note">This interface's own, for the decoders' results and the maps: aviation's units at first. Automatic spaces the five rings to the map's zoom; the other choices, in the distance unit, keep their step.</p>
+          </div>
         </div>
       </section>
 
