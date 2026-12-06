@@ -33,8 +33,9 @@ ticked bookmarks, outside the span too with a receiver that tunes, and
 scans a range, stopping to listen to each signal it finds if asked, across
 windows with such a receiver ([Scanners](#scanners)), from an interface
 or, with `--scan`, at each start. It decodes ADS-B, the aircraft within
-reach of a receiver tuned to 1090 MHz, with `--decode adsb`
-([Decoding](#decoding)). Any interface records the
+reach of a receiver tuned to 1090 MHz, with `--decode adsb`, and APRS,
+the stations heard on its frequency, 144.800 MHz in Europe, with
+`--decode aprs` ([Decoding](#decoding)). Any interface records the
 audio into WAV files and the receiver's raw I/Q into SigMF files, and lists
 the recordings, which it downloads or deletes ([Recording](#recording)).
 Levels are in
@@ -233,7 +234,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb` so far, which reserves the receiver at 1090 MHz: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, or `aprs`, which decodes its channel at the band plan's APRS frequency: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -1636,7 +1637,7 @@ next ask.
 
 Radiolack decodes what its receivers hear with decoders of its own,
 written in Python and shipped with it, which it calls plugins
-([docs/design/plugins.md](docs/design/plugins.md)): ADS-B so far. A
+([docs/design/plugins.md](docs/design/plugins.md)): ADS-B and APRS so far. A
 plugin runs beside its receiver, without any interface, until stopped,
 and none runs at start unless `--decode` starts it, or an interface's
 Decode menu. Its results show in a pane beside the spectrum, on every
@@ -1841,6 +1842,41 @@ python3 tools/watch_plugin.py 8080 adsb
 prints the aircraft each time they change, at most once a second, until
 Ctrl-C; `--radio` names another receiver than the first. It only reads:
 it starts, stops and sets nothing.
+
+**APRS** shows the stations that send APRS packets within reach, as
+AFSK at 1200 bauds, and the objects and items they place: each one's
+call sign, symbol, position, altitude, speed and course, comment and
+status, a weather station's wind, temperature, rain, humidity, pressure
+and luminosity, a station's telemetry, named and scaled as it describes
+it, the digipeaters of its latest packet and the packets heard, in
+metric units. Its journal has a line per packet, the packet as TNC2
+writes it and what it says, such as a position or a message to another
+station, every copy that digipeaters repeat included. It reads
+positions, uncompressed, compressed and Mic-E, with their ambiguity and
+the DAO extension, objects and items, which a kill removes at once,
+messages, bulletins and announcements, status, weather and telemetry;
+what it does not read stays in the journal as text. A station goes
+after an hour without a packet. It only listens: it never digipeats,
+acknowledges a message or sends anything to APRS-IS.
+
+```bash
+radiolack --ui none --rtl-sdr --decode aprs
+```
+
+`--decode aprs` starts APRS on the first receiver without tuning it:
+APRS decodes a channel of the span, 12.5 kHz wide, at its Frequency,
+whatever the VFO does, and waits while that channel lies outside the
+span, saying "Waiting: its channel, 144.800000 MHz, lies outside the
+span". Its settings, saved with its receiver, change in its tab:
+Listen, its channel or the VFO's audio, which it decodes in NFM alone,
+waiting in any other mode, the automatic squelch losing no packet; Frequency, the
+band plan's APRS frequency until you give one, 144.800 MHz in Europe's
+and France's plans, 144.390 MHz in the Americas' and 144.800 MHz in
+Asia-Pacific's, following the plan when it changes, 0 giving it back to
+the plan; and Width, 12.5 kHz, or 20 kHz, which holds a satellite's
+Doppler, about 2 dB less sensitive near the centre. Its map comes with
+a later version; `python3 tools/watch_plugin.py 8080 aprs` prints its
+stations meanwhile.
 
 ## Recording
 
@@ -2888,7 +2924,9 @@ src/radiolack/
                 and opens GitHub's page for a new issue in the web browser
   plugins/      the plugins: core.py declares and runs one, host.py keeps
                 a radio's, mode_s.py finds Mode S frames, adsb.py reads
-                ADS-B's aircraft from them
+                ADS-B's aircraft from them, afsk.py and ax25.py find
+                AX.25 frames in AFSK, aprs.py reads APRS's stations
+                from them
   web/          interface: ES modules served as they are, no build step
 tests/          tests without hardware
 tools/          measure_pll.py: measures how well Radiolack labels an

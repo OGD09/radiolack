@@ -1,0 +1,395 @@
+"""Tests for APRS, the second plugin (radiolack/plugins/aprs.py): every
+format it reads, on information fields that the test modulator writes from
+the specification (tests/afsk_modulator.py), the examples of the APRS
+Protocol Reference, what it keeps as text, and the decoder from audio and
+from a channel, with fictitious stations far out at sea."""
+
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+
+from radiolack.plugins import aprs, ax25
+from radiolack.plugins.core import Block, ChannelInput, Output, _Channel
+from tests import afsk_modulator as modulator
+
+DELTA = 1e-5        # degrees: a hundredth of a minute is 1.7e-4
+BUOY = "\\N"        # the buoy's symbol: a backslash, kept out of the f-strings for Python 3.11
+
+
+def packet(information: bytes | str, source: str = "QX0AA-9", destination: str = "APRS",
+           path: tuple[str, ...] = ()) -> ax25.Packet:
+    """A packet as the AX.25 decoder returns it, from the modulator's frame."""
+    if isinstance(information, str):
+        information = information.encode("latin-1")
+    frame = modulator.frame(destination, source, information, path)
+    parsed = ax25.parse(frame[:-2])
+    assert parsed is not None
+    return parsed
+
+
+def read(information: bytes | str, **options) -> aprs.Report:
+    return aprs.read(packet(information, **options))
+
+
+class PositionTest(unittest.TestCase):
+    def test_uncompressed_positions_at_sea(self) -> None:
+        for latitude, longitude in ((-30.25, -120.5), (-55.123, -170.987), (12.0, -150.25), (-0.5, 179.99)):
+            for kind in "!=":
+                with self.subTest(latitude=latitude, longitude=longitude, kind=kind):
+                    report = read(f"{kind}{modulator.uncompressed(latitude, longitude, '/>')}")
+                    self.assertAlmostEqual(report.fields["latitude"], latitude, delta=1e-4)
+                    self.assertAlmostEqual(report.fields["longitude"], longitude, delta=1e-4)
+                    self.assertEqual((report.fields["symbol"], report.fields["family"]), ("Car", "vehicle"))
+                    self.assertTrue(report.says.startswith("Position "))
+
+    def test_the_specification_s_examples(self) -> None:
+        report = read("!4903.50N/07201.75W-Test /A=001234")
+        self.assertAlmostEqual(report.fields["latitude"], 49 + 3.5 / 60, delta=DELTA)
+        self.assertAlmostEqual(report.fields["longitude"], -(72 + 1.75 / 60), delta=DELTA)
+        self.assertEqual(report.fields["altitude_m"], round(1234 * 0.3048))
+        self.assertEqual((report.fields["symbol"], report.fields["comment"]), ("House", "Test"))
+        timed = read("@092345z4903.50N/07201.75W>088/036")
+        self.assertEqual((timed.fields["course_deg"], timed.fields["speed_km_h"]), (88, round(36 * 1.852, 1)))
+        self.assertAlmostEqual(read("/092345z4903.50N/07201.75W>").fields["latitude"], 49 + 3.5 / 60, delta=DELTA)
+
+    def test_ambiguity_takes_the_box_s_centre(self) -> None:
+        for ambiguity, box_minutes in ((1, 0.1), (2, 1.0), (3, 10.0), (4, 60.0)):
+            with self.subTest(ambiguity=ambiguity):
+                fields = read(f"!{modulator.uncompressed(-30.0, -120.0, '/-', ambiguity)}").fields
+                self.assertAlmostEqual(fields["latitude"], -(30 + box_minutes / 2 / 60), delta=DELTA)
+                self.assertAlmostEqual(fields["longitude"], -(120 + box_minutes / 2 / 60), delta=DELTA)
+
+    def test_the_dao_extension_adds_digits(self) -> None:
+        human = read("!3015.00S/12030.00W>Comment!W37!").fields
+        self.assertAlmostEqual(human["latitude"], -(30 + 15.003 / 60), delta=1e-7)
+        self.assertAlmostEqual(human["longitude"], -(120 + 30.007 / 60), delta=1e-7)
+        self.assertEqual(human["comment"], "Comment")
+        base = read("!3015.00S/12030.00W>!wA(!").fields     # 'A' and '(' are 32 and 7 in base 91
+        self.assertAlmostEqual(base["latitude"], -(30 + (15 + 32 / 91 * 0.01) / 60), delta=1e-7)
+        self.assertAlmostEqual(base["longitude"], -(120 + (30 + 7 / 91 * 0.01) / 60), delta=1e-7)
+        self.assertNotIn("comment", base)
+        # Datum without added precision.
+        self.assertAlmostEqual(read("!3015.00S/12030.00W>!W  !").fields["latitude"], -(30 + 15 / 60), delta=DELTA)
+
+    def test_compressed_positions(self) -> None:
+        for latitude, longitude in ((-30.25, -120.5), (49.5, -72.75), (-89.9, 179.9)):
+            with self.subTest(latitude=latitude, longitude=longitude):
+                fields = read(f"!{modulator.compressed(latitude, longitude, '/>')}").fields
+                self.assertAlmostEqual(fields["latitude"], latitude, delta=1e-5)
+                self.assertAlmostEqual(fields["longitude"], longitude, delta=1e-5)
+                self.assertNotIn("speed_km_h", fields)
+        moving = read(f"={modulator.compressed(-30.0, -120.0, '/>', course_deg=88, speed_kt=36.2)}").fields
+        self.assertEqual(moving["course_deg"], 88)
+        self.assertAlmostEqual(moving["speed_km_h"], 36.2 * 1.852, delta=1.5)       # 8% steps
+        high = read(f"!{modulator.compressed(-30.0, -120.0, '/O', altitude_ft=10_000)}").fields
+        self.assertAlmostEqual(high["altitude_m"], 3048, delta=7)
+        self.assertEqual(high["family"], "balloon")
+        # The specification's examples: a car at 49.5 N 72.75 W, 36.2 kt, 88 degrees.
+        example = read("=/5L!!<*e7>7P[").fields
+        self.assertAlmostEqual(example["latitude"], 49.5, delta=DELTA)
+        self.assertAlmostEqual(example["longitude"], -72.75, delta=DELTA)
+        self.assertEqual(example["course_deg"], 88)
+        self.assertAlmostEqual(read("=/5L!!<*e7OS]S").fields["altitude_m"], 10004 * 0.3048, delta=3)
+
+    def test_mic_e_from_its_formulas(self) -> None:
+        cases = [(-31.5, -121.25), (-12.75, -5.5), (-45.0, -105.33), (33.43, -12.13), (-20.0, 150.0), (-10.0, 99.5)]
+        for latitude, longitude in cases:
+            for speed, course in ((0, 0), (42, 270), (199, 359), (5, 360)):
+                with self.subTest(latitude=latitude, longitude=longitude, speed=speed, course=course):
+                    destination, information = modulator.mic_e(latitude, longitude, speed, course, "/>")
+                    fields = read(information, destination=destination).fields
+                    self.assertAlmostEqual(fields["latitude"], latitude, delta=1e-4)
+                    self.assertAlmostEqual(fields["longitude"], longitude, delta=1e-4)
+                    self.assertEqual(fields["speed_km_h"], round(speed * 1.852, 1))
+                    self.assertEqual(fields.get("course_deg"), None if course == 0 else course % 360)
+
+    def test_mic_e_s_messages(self) -> None:
+        for name, value in modulator.MIC_E_MESSAGES.items():
+            with self.subTest(name=name):
+                destination, information = modulator.mic_e(-30.0, -120.0, 10, 90, message=value)
+                report = read(information, destination=destination)
+                self.assertEqual(report.fields["mic_e"], name)
+                self.assertTrue(report.says.endswith(f"· {name}"))
+        for value in range(1, 8):
+            with self.subTest(custom=value):
+                destination, information = modulator.mic_e(-30.0, -120.0, 10, 90, message=value, custom=True)
+                self.assertEqual(read(information, destination=destination).fields["mic_e"], f"Custom-{7 - value}")
+
+    def test_mic_e_s_specification_example(self) -> None:
+        report = read('`(_fn"Oj/', destination="S32U6T")
+        self.assertAlmostEqual(report.fields["latitude"], 33 + 25.64 / 60, delta=DELTA)
+        self.assertAlmostEqual(report.fields["longitude"], -(12 + 7.74 / 60), delta=DELTA)
+        self.assertEqual((report.fields["speed_km_h"], report.fields["course_deg"]), (round(20 * 1.852, 1), 251))
+        self.assertEqual((report.fields["symbol"], report.fields["mic_e"]), ("Jeep", "Returning"))
+
+    def test_mic_e_s_altitude_and_radio_types(self) -> None:
+        for status, comment in ((">Mobile=", "Mobile"), ("]On the road=", "On the road"), ("`Hiking_(", "Hiking"),
+                                ("'Tracker|3", "Tracker"), (" Plain", "Plain")):
+            with self.subTest(status=status):
+                destination, information = modulator.mic_e(-30.0, -120.0, 10, 90, status=status)
+                self.assertEqual(read(information, destination=destination).fields["comment"], comment)
+        destination, information = modulator.mic_e(-30.0, -120.0, 10, 90, altitude_m=1234, status="Up")
+        fields = read(information, destination=destination).fields
+        self.assertEqual((fields["altitude_m"], fields["comment"]), (1234, "Up"))
+
+    def test_mic_e_s_ambiguity(self) -> None:
+        destination, information = modulator.mic_e(-30.0, -120.0, 10, 90, ambiguity=2)
+        self.assertEqual(destination[-2:], "ZZ")        # the longitude's offset and west, the latitude's last two digits
+        fields = read(information, destination=destination).fields
+        self.assertAlmostEqual(fields["latitude"], -(30 + 0.5 / 60), delta=DELTA)
+        self.assertAlmostEqual(fields["longitude"], -(120 + 0.5 / 60), delta=DELTA)
+
+    def test_course_and_speed_and_the_rest_of_the_comment(self) -> None:
+        fields = read("!3015.00S/12030.00W>045/020PHG2360 Rolling /A=000328 on").fields
+        self.assertEqual((fields["course_deg"], fields["speed_km_h"]), (45, round(20 * 1.852, 1)))
+        self.assertEqual(fields["altitude_m"], round(328 * 0.3048))
+        self.assertEqual(fields["comment"], "PHG2360 Rolling  on")
+        self.assertEqual(read("!3015.00S/12030.00W>/A=-00012").fields["altitude_m"], round(-12 * 0.3048))
+
+    def test_symbols_and_overlays(self) -> None:
+        self.assertEqual(aprs.symbol("/", "_"), ("Weather station", "weather"))
+        self.assertEqual(aprs.symbol("\\", "#"), ("Digipeater", "digipeater"))
+        self.assertEqual(aprs.symbol("R", "#"), ("Digipeater (R)", "digipeater"))
+        self.assertEqual(aprs.symbol("/", "~"), ("Symbol /~", "point"))
+        self.assertTrue(all(family in aprs.FAMILIES for _, family in aprs.SYMBOLS.values()))
+        # A compressed position's overlay digits are a to j.
+        self.assertEqual(read(f"!{modulator.compressed(-30.0, -120.0, 'c#')}").fields["symbol"], "Digipeater (2)")
+
+
+class ObjectTest(unittest.TestCase):
+    def test_objects_and_items_and_their_kill(self) -> None:
+        live = read(f";BUOY 1   *010000z{modulator.uncompressed(-30.5, -120.0, BUOY)}Drifting")
+        self.assertEqual((live.key, live.killed), ("*BUOY 1", False))
+        self.assertEqual((live.fields["name"], live.fields["kind"], live.fields["symbol"], live.fields["comment"]),
+                         ("BUOY 1", "object", "Buoy", "Drifting"))
+        self.assertAlmostEqual(live.fields["latitude"], -30.5, delta=DELTA)
+        killed = read(f";BUOY 1   _010000z{modulator.uncompressed(-30.5, -120.0, BUOY)}")
+        self.assertEqual((killed.key, killed.killed, killed.says), ("*BUOY 1", True, "Object BUOY 1 killed"))
+        item = read(f")AID 2!{modulator.uncompressed(-31.0, -121.0, '/A')}")
+        self.assertEqual((item.key, item.fields["kind"], item.fields["name"]), ("*AID 2", "item", "AID 2"))
+        self.assertEqual(read(f")AID 2_{modulator.uncompressed(-31.0, -121.0, '/A')}").killed, True)
+        compressed = read(f";BALLOON  *010000h{modulator.compressed(-30.0, -120.0, '/O', altitude_ft=30000)}")
+        self.assertAlmostEqual(compressed.fields["altitude_m"], 9144, delta=20)
+
+
+class MessageTest(unittest.TestCase):
+    def test_messages_acknowledgements_and_bulletins(self) -> None:
+        for information, says in ((":QX0AB    :Hello there{12", "Message to QX0AB: Hello there (number 12)"),
+                                  (":QX0AB-7  :No number", "Message to QX0AB-7: No number"),
+                                  (":QX0AB    :ack12", "Acknowledgement to QX0AB of 12"),
+                                  (":QX0AB    :rej12", "Rejection to QX0AB of 12"),
+                                  (":QX0AB    :Reply{MM}AA", "Message to QX0AB: Reply (number MM}AA)"),
+                                  (":BLN3     :Net at nine", "Bulletin 3: Net at nine"),
+                                  (":BLN4WX   :Gale warning", "Bulletin 4 to WX: Gale warning"),
+                                  (":BLNQ     :Digipeater off", "Announcement Q: Digipeater off")):
+            with self.subTest(information=information):
+                report = read(information)
+                self.assertEqual((report.says, report.fields, report.key), (says, {}, None))
+
+    def test_status(self) -> None:
+        self.assertEqual(read(">Net tonight").fields, {"status": "Net tonight"})
+        self.assertEqual(read(">092345zOn the air").fields, {"status": "On the air"})
+
+
+class WeatherTest(unittest.TestCase):
+    def test_a_weather_station_s_position(self) -> None:
+        text = f"!{modulator.uncompressed(-30.75, -119.75, '/_')}{modulator.weather(180, 10, 15, 68, 2, 100, 10132)}"
+        fields = read(text + "wRSW").fields
+        self.assertEqual(fields["family"], "weather")
+        self.assertEqual(fields["wind_direction_deg"], 180)
+        self.assertEqual(fields["wind_speed_km_h"], round(10 * 1.609344, 1))
+        self.assertEqual(fields["wind_gust_km_h"], round(15 * 1.609344, 1))
+        self.assertEqual(fields["temperature_c"], 20.0)
+        self.assertEqual(fields["rain_1h_mm"], round(2 * 0.254, 1))
+        self.assertEqual(fields["humidity_pct"], 100)
+        self.assertEqual(fields["pressure_hpa"], 1013.2)
+        self.assertEqual(fields["comment"], "wRSW")
+
+    def test_positionless_weather_and_unknown_values(self) -> None:
+        report = read("_10090556c220s004g005t-04r...p000P000h50b09900L123")
+        self.assertEqual(report.fields["wind_direction_deg"], 220)
+        self.assertEqual(report.fields["temperature_c"], round((-4 - 32) * 5 / 9, 1))
+        self.assertNotIn("rain_1h_mm", report.fields)
+        self.assertEqual(report.fields["luminosity_w_m2"], 123)
+        self.assertTrue(report.says.startswith("Weather -20 °C, wind 6.4 km/h from 220°"))
+        self.assertEqual(read("_10090556c...s...g...t...l045").fields, {"luminosity_w_m2": 1045})
+
+    def test_a_comment_after_a_weather_symbol_is_not_weather(self) -> None:
+        fields = read(f"!{modulator.uncompressed(-30.0, -120.0, '/_')}temporary site").fields
+        self.assertEqual(fields["comment"], "temporary site")
+        self.assertNotIn("temperature_c", fields)
+
+
+class TelemetryTest(unittest.TestCase):
+    def test_reports_named_and_scaled_by_their_station(self) -> None:
+        decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        output = Output()
+        for information in (":QX0TLM   :PARM.Battery,Temp,,,,Door,Light", ":QX0TLM   :UNIT.V,C",
+                            ":QX0TLM   :EQNS.0,0.1,0,0,1,-40", ":QX0TLM   :BITS.11000000,Test",
+                            "T#001,132,62,7,0,0,10000001"):
+            decoder._read(packet(information, source="QX0TLM"), 100.0, output)
+        self.assertEqual(output.entities["QX0TLM"]["telemetry"],
+                         "Battery 13.2 V, Temp 22 C, A3 7, A4 0, A5 0, on: Door")     # the named bits alone
+        self.assertEqual(output.messages[-1]["says"], "Telemetry 001")
+
+    def test_without_names_and_the_mic_e_sequence(self) -> None:
+        decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        output = Output()
+        decoder._read(packet("T#MIC199,000,255,073,123,01101001"), 1.0, output)
+        self.assertEqual(output.entities["QX0AA-9"]["telemetry"],
+                         "A1 199, A2 0, A3 255, A4 73, A5 123, on: B2, B3, B5, B8")
+        decoder._read(packet("T#151,45.7,2.3,190.0,91.0,-7.3,00001100"), 2.0, output)
+        self.assertEqual(output.entities["QX0AA-9"]["telemetry"],
+                         "A1 45.7, A2 2.3, A3 190, A4 91, A5 -7.3, on: B5, B6")
+
+    def test_a_comment_s_base_91_telemetry(self) -> None:
+        values = [modulator.base91(value, 2) for value in (5, 1, 8280, 300)]
+        decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        output = Output()
+        decoder._read(packet(f"!3015.00S/12030.00W>Hi |{''.join(values)}|"), 1.0, output)
+        fields = output.entities["QX0AA-9"]
+        self.assertEqual((fields["telemetry"], fields["comment"]), ("A1 1, A2 8280, A3 300", "Hi"))
+        bits = [modulator.base91(value, 2) for value in (1, 1, 2, 3, 4, 5, 0b101)]
+        decoder._read(packet(f"!3015.00S/12030.00W>|{''.join(bits)}|"), 2.0, output)
+        self.assertEqual(output.entities["QX0AA-9"]["telemetry"], "A1 1, A2 2, A3 3, A4 4, A5 5, on: B1, B3")
+
+    def test_wrong_equations_leave_the_values_raw(self) -> None:
+        decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        output = Output()
+        decoder._read(packet(":QX0AA-9  :EQNS.1e308,1e308,0,x,1,0"), 1.0, output)
+        decoder._read(packet("T#002,999,5,0,0,0"), 2.0, output)
+        self.assertEqual(output.entities["QX0AA-9"]["telemetry"], "A1 999, A2 5, A3 0, A4 0, A5 0")
+
+
+class TextTest(unittest.TestCase):
+    def test_what_it_does_not_read_is_kept_as_text(self) -> None:
+        decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        for information, says in (("$GPRMC,123519,A,4807.038,N", "$GPRMC,123519,A,4807.038,N"),
+                                  ("?APRS?", "?APRS?"), ("{Q1 user defined", "{Q1 user defined"),
+                                  ("}QX0CC>APRS,TCPIP:>third", "Third-party packet: QX0CC>APRS,TCPIP:>third"),
+                                  ("!4903.50N/0720", "!4903.50N/0720"), ("!9903.50N/07201.75W-", "!9903.50N/07201.75W-"),
+                                  ("`(_f", "`(_f"), (":SHORT:", ":SHORT:"), ("T#", "T#"), ("", "Empty"),
+                                  ("caf\xc3\xa9", "café")):
+            with self.subTest(information=information):
+                output = Output()
+                decoder._read(packet(information), 1.0, output)
+                self.assertEqual(output.messages[-1]["says"], says)
+                self.assertEqual(set(output.entities["QX0AA-9"]), {"callsign", "path", "packets"})
+
+    def test_noise_in_the_information_never_stops_it(self) -> None:
+        rng = np.random.default_rng(1)
+        decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        heads = list("!=/@;)`':>_T}") + ["T#", ";NAME     *", ")NAME!"]
+        for index in range(4000):
+            body = bytes(rng.integers(0, 256, int(rng.integers(0, 80))).tolist())
+            information = heads[index % len(heads)].encode() + body
+            output = Output()
+            decoder._read(packet(information, destination="S32U6T"), float(index), output)
+            self.assertEqual(len(output.messages), 1)
+
+
+class DecoderTest(unittest.TestCase):
+    def sent(self) -> list[tuple[str, str, bytes, tuple[str, ...]]]:
+        return modulator.stations()
+
+    def audio(self, rate_hz: float = 12_000.0) -> np.ndarray:
+        parts = [np.zeros(int(rate_hz / 10))]
+        for source, destination, information, path in self.sent():
+            frame = modulator.frame(destination, source, information, path)
+            parts += [0.4 * modulator.afsk(modulator.tones(modulator.hdlc_bits(frame)), rate_hz),
+                      np.zeros(int(rate_hz / 10))]
+        return np.concatenate(parts)
+
+    def check(self, outputs: list[Output]) -> None:
+        entities: dict[str, dict] = {}
+        gone: set[str] = set()
+        messages = []
+        for output in outputs:
+            for key, fields in output.entities.items():
+                entities.setdefault(key, {}).update(fields)
+                gone.discard(key)
+            for key in output.gone:
+                entities.pop(key, None)
+                gone.add(key)
+            messages += output.messages
+        self.assertEqual(len(messages), len(self.sent()))
+        self.assertEqual(set(entities), {"QX0MOB-9", "QX0HOM", "QX0WX", "QX0TLM"})
+        self.assertEqual(gone, {"*BUOY 1"})
+        mobile = entities["QX0MOB-9"]
+        self.assertAlmostEqual(mobile["latitude"], -31.5, delta=1e-4)
+        self.assertEqual((mobile["mic_e"], mobile["comment"], mobile["path"], mobile["packets"]),
+                         ("En route", "Mobile", "WIDE1-1", 2))
+        self.assertEqual(entities["QX0WX"]["temperature_c"], 20.0)
+        self.assertEqual(entities["QX0TLM"]["telemetry"], "Battery 13.2 V, Temp 22 C, A3 0, A4 0, A5 0, on: none")
+        self.assertEqual(entities["QX0HOM"]["packets"], 3)
+        self.assertEqual(messages[-1], {"frame": "QX0MOB-9>APRS,WIDE1-1::QX0HOM   :Hello{7",
+                                        "says": "Message to QX0HOM: Hello (number 7)"})
+
+    def test_from_the_vfo_s_audio(self) -> None:
+        decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        audio = self.audio()
+        outputs = []
+        for start in range(0, len(audio), 1200):
+            output = decoder.process(Block(audio[start:start + 1200], 12_000.0, 144_800_000.0, start / 12_000,
+                                           "NFM"))
+            if output is not None:
+                outputs.append(output)
+        self.check(outputs)
+
+    def test_from_its_channel(self) -> None:
+        rate_hz = 48_000.0
+        transmissions = []
+        at = int(rate_hz / 10)
+        for source, destination, information, path in self.sent():
+            sent = modulator.Transmission(modulator.frame(destination, source, information, path), at, 20.0,
+                                          300.0, 0.0)
+            transmissions.append(sent)
+            at += len(sent.samples(rate_hz)) + int(rate_hz / 10)
+        scene = modulator.Scene(rate_hz, transmissions, 7, at)
+        channel = _Channel(ChannelInput(0.0, 12_500.0, aprs.CHANNEL_RATE_HZ), 0.0, rate_hz, 1.0)
+        decoder = aprs.AprsDecoder(channel.rate_hz, {"listen": "channel"})
+        outputs = []
+        for start in range(0, scene.end, 4800):
+            samples = channel.filter.process(scene.block(start, 4800))
+            output = decoder.process(Block(samples, channel.rate_hz, 144_800_000.0, start / rate_hz))
+            if output is not None:
+                outputs.append(output)
+        self.check(outputs)
+
+    def test_its_rates(self) -> None:
+        aprs.AprsDecoder(24_100.0, {"listen": "channel"})        # within 1%
+        for rate_hz, listen in ((25_000.0, "channel"), (32_000.0, "audio"), (24_000.0, "audio")):
+            with self.subTest(rate_hz=rate_hz, listen=listen), self.assertRaises(ValueError):
+                aprs.AprsDecoder(rate_hz, {"listen": listen})
+
+    def test_stations_are_forgotten_after_an_hour(self) -> None:
+        decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        output = Output()
+        decoder._read(packet(">One"), 0.0, output)
+        decoder._read(packet(">Two"), 1.0, output)
+        self.assertEqual(output.entities["QX0AA-9"]["packets"], 2)
+        decoder._read(packet(">Other", source="QX0BB"), 3601.0, Output())
+        decoder._forget(3601.0)
+        later = Output()
+        decoder._read(packet(">Back"), 3602.0, later)
+        self.assertEqual(later.entities["QX0AA-9"]["packets"], 1)
+
+
+class PluginTest(unittest.TestCase):
+    def test_its_declaration(self) -> None:
+        plugin = aprs.PLUGIN
+        self.assertEqual((plugin.id, plugin.inputs, plugin.modes, plugin.views, plugin.entity_s),
+                         ("aprs", ("channel", "audio"), ("NFM",), ("table", "journal"), 3600.0))
+        self.assertEqual(plugin.defaults(), {"listen": "channel", "frequency_hz": 0, "width": "12.5"})
+        self.assertIsNone(plugin.channel(plugin.defaults()))
+        self.assertEqual(plugin.channel({"listen": "channel", "frequency_hz": 144_800_000, "width": "20"}),
+                         ChannelInput(144_800_000.0, 20_000.0, 24_000.0))
+        self.assertEqual(plugin.channel({"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}).width_hz,
+                         12_500.0)
+        self.assertTrue(next(setting for setting in plugin.settings if setting.key == "frequency_hz").planned)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -254,6 +254,59 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             self.assertLess(abs(fields["longitude"] - flight.longitude), 0.05)
         self.assertEqual(set(seen), {f"{flight.address:06x}" for flight in fake_rtl_tcp.FLIGHTS})
 
+    async def aprs_stations(self, radio: RadioProcess, subscription: Subscription) -> dict[str, dict]:
+        """The stations that APRS finds on the "aprs" device, once each
+        of its four stations has come with what it sends."""
+        radio.configure_plugin({"results": ["aprs"]}, subscription)
+        seen: dict[str, dict] = {}
+
+        def all_heard(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results":
+                for entity in message["entities"]:
+                    seen[entity["key"]] = entity["fields"]
+            return ("latitude" in seen.get("QX0MOB-9", {}) and "temperature_c" in seen.get("QX0WX", {})
+                    and "telemetry" in seen.get("QX0TLM", {}) and "latitude" in seen.get("QX0HOM", {}))
+        await message_where(subscription, all_heard, timeout=60)
+        return seen
+
+    async def test_aprs_decodes_its_channel_of_the_fake_band(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "aprs"})
+        radio.configure({"centre_hz": 145_000_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+        # Its frequency, the band plan's: 144.800 MHz in Europe's.
+        radio.configure_plugin({"id": "aprs", "run": True}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: any(
+            entry["id"] == "aprs" and entry["state"] == "running" for entry in message["plugins"])))
+        aprs_state = next(entry for entry in plugins["plugins"] if entry["id"] == "aprs")
+        self.assertEqual((aprs_state["frequency_hz"], aprs_state["input"]), (144_800_000.0, "channel"))
+        seen = await self.aprs_stations(radio, subscription)
+        self.assertAlmostEqual(seen["QX0MOB-9"]["latitude"], -31.5, delta=1e-4)
+        self.assertEqual(seen["QX0MOB-9"]["mic_e"], "En route")
+        self.assertEqual(seen["QX0TLM"]["telemetry"], "Battery 13.2 V, Temp 22 C, A3 0, A4 0, A5 0, on: none")
+        # The settings that the band plan gives are not saved.
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["aprs"],
+                         {"listen": "channel", "width": "12.5"})
+
+    async def test_aprs_decodes_the_vfo_s_audio_in_nfm(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "aprs"})
+        radio.configure({"centre_hz": 145_000_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+        radio.configure_demod({"frequency_hz": 144_800_000, "mode": "USB"}, subscription, 1)
+        radio.configure_plugin({"id": "aprs", "settings": {"listen": "audio"}, "run": True}, subscription)
+        waiting = await message_where(subscription, state("plugins", lambda message: any(
+            entry["id"] == "aprs" and entry["state"] == "waiting" for entry in message["plugins"])))
+        self.assertEqual(next(entry for entry in waiting["plugins"] if entry["id"] == "aprs")["why"],
+                         "it decodes NFM: the VFO is in USB")
+        radio.configure_demod({"mode": "NFM", "squelch_db": -150}, subscription, 2)
+        seen = await self.aprs_stations(radio, subscription)
+        self.assertEqual(seen["QX0WX"]["temperature_c"], 20.0)
+
     async def test_it_watches_the_bookmarks(self):
         radio, subscription = await self.shown({"kind": "synthetic"})
         centre_hz = radio.state()["centre_hz"]

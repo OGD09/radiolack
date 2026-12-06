@@ -30,6 +30,15 @@ export const JOURNAL_LIMIT = 1000;
 export const isActive = (state) => state !== undefined && state.state !== 'off';
 
 /**
+ * The input a plugin takes: the one its settings choose, as the plugins
+ * state says, or the hello's.
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state
+ * @returns {string}
+ */
+export const takenInput = (entry, state) => state?.input ?? entry.input;
+
+/**
  * What a plugin decodes, for Decode's line: the whole receiver, the VFO's
  * audio or a channel of the span, and where, when the plugins state says.
  * @param {PluginEntry} entry
@@ -38,9 +47,10 @@ export const isActive = (state) => state !== undefined && state.state !== 'off';
  */
 export function inputText(entry, state) {
   const where = state && state.frequencyHz !== null ? ` · ${formatFrequency(state.frequencyHz)} MHz` : '';
-  if (entry.input === 'receiver') return `A whole receiver${where}`;
-  if (entry.input === 'audio') return "The VFO's audio";
-  if (entry.input === 'channel') return `A channel of the span${where}`;
+  const input = takenInput(entry, state);
+  if (input === 'receiver') return `A whole receiver${where}`;
+  if (input === 'audio') return "The VFO's audio";
+  if (input === 'channel') return `A channel of the span${where}`;
   return 'Its own input';
 }
 
@@ -82,6 +92,7 @@ export function stateText(state, radio, holds) {
  */
 export function startChoices(entry, state, radios, shownTunes, plugins, label) {
   const at = state && state.frequencyHz !== null ? `${formatFrequency(state.frequencyHz)} MHz` : 'its frequency';
+  const input = takenInput(entry, state);
   /**
    * @param {boolean} tunes  the receiver tunes, which the simulated band does not
    * @param {string | null} holder  the plugin that holds it
@@ -90,7 +101,7 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
    */
   const what = (tunes, holder, runs) => {
     if (runs) return { action: null, text: 'It runs there already.' };
-    if (entry.input === 'receiver' && entry.reserves) {
+    if (input === 'receiver' && entry.reserves) {
       if (holder !== null) {
         const name = plugins.find((plugin) => plugin.id === holder)?.name ?? holder;
         return { action: null, text: `Reserved for ${name}: release it first.` };
@@ -98,9 +109,9 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
       if (tunes) return { action: 'reserve', text: `Reserved and set to ${at}.` };
       return { action: 'run', text: `Decodes its span, waiting while ${at} lies outside.` };
     }
-    if (entry.input === 'receiver') return { action: 'run', text: 'Decodes its span as it is.' };
-    if (entry.input === 'audio') return { action: 'run', text: "Decodes its VFO's audio, wherever the VFO is." };
-    if (entry.input === 'channel') {
+    if (input === 'receiver') return { action: 'run', text: 'Decodes its span as it is.' };
+    if (input === 'audio') return { action: 'run', text: "Decodes its VFO's audio, wherever the VFO is." };
+    if (input === 'channel') {
       return { action: 'run', text: `Decodes the channel at ${at}, waiting while it lies outside the span.` };
     }
     return { action: 'run', text: 'Decodes its input.' };

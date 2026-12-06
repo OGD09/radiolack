@@ -20,7 +20,7 @@ import aiohttp
 
 from radiolack import __version__, report
 from radiolack.bandplan import PLANS
-from radiolack.plugins import adsb
+from radiolack.plugins import adsb, aprs
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
 from radiolack.server import LOOPBACK_HOST, PROTOCOL_VERSION, WEB_DIR, InterfaceUnreadable, LocalServer
@@ -282,7 +282,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                           "radios": [{"id": 1, "kind": "test", "device": None, "tuner": None, "status": "streaming",
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
-                          "plugins": [adsb.PLUGIN.describe()]})
+                          "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe()]})
             self.assertEqual(PROTOCOL_VERSION, 6)
             self.assertEqual(ws.compress, 0)    # deflate, which browsers offer, is not worth it on the loopback
             state = await ws.receive_json(timeout=5)
@@ -311,7 +311,10 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             # The plugins Radiolack offers, none running.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "plugins", "plugins": [
                 {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
-                 "lost_s": 0.0, "frequency_hz": 1_090_000_000.0}], "holder": None})
+                 "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver"},
+                {"id": "aprs", "state": "off", "why": None,
+                 "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
+                 "frequency_hz": 144_800_000.0, "input": "channel"}], "holder": None})
             # Without a settings folder, nothing is saved.
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "storage", "directory": None, "saving": False, "problem": ""})

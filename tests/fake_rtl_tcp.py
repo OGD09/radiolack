@@ -19,6 +19,9 @@ port given. The device decides what it does:
 - "adsb": serves noise and, at 1090 MHz, the Mode S frames that FLIGHTS,
   fictitious aircraft, send (tests/mode_s_modulator.py), from its first
   sample, until SIGTERM.
+- "aprs": serves noise and, at APRS_HZ, the packets of fictitious APRS
+  stations (tests/afsk_modulator.py's ``stations``), one every
+  APRS_INTERVAL_S, round and round, until SIGTERM.
 - any other value: serves until SIGTERM.
 
 Like rtl_tcp, it opens the receiver for a moment before it listens. Each run
@@ -36,6 +39,7 @@ import sys
 import time
 
 from radiolack import r82xx
+from tests import afsk_modulator
 from tests.fakes import FakeRtlTcp, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -48,6 +52,17 @@ CRACKLE_SAMPLES = 2                 # each this long
 ADSB_HZ = 1_090_000_000
 FLIGHTS = (Flight(0x3C6DD5, "TEST101", 50.2, -30.4, 34_000, 320, -180, 0, level_db=20.0),
            Flight(0x4B1A2C, "TEST202", 49.6, -29.2, 12_500, -150, 260, 1280, level_db=16.0))
+APRS_HZ = 144_800_000
+APRS_INTERVAL_S = 0.8
+
+
+def aprs_beacons() -> afsk_modulator.Beacons:
+    """The "aprs" device's stations, sent round and round."""
+    return afsk_modulator.Beacons([afsk_modulator.frame(destination, source, information, path)
+                                   for source, destination, information, path in afsk_modulator.stations()],
+                                  APRS_INTERVAL_S)
+
+
 FOUND = ("Found 1 device(s):\n  0:  Realtek, RTL2838UHIDIR, SN: 00000001\n\n"
          "Using device 0: Generic RTL2832U OEM\n")
 FAILURES = {
@@ -86,6 +101,8 @@ async def serve(port: int, device: str) -> None:
         scene = {"carriers": {}, "impulses": (CRACKLE_PERIOD, CRACKLE_SAMPLES)}
     elif device == "adsb":
         scene = {"carriers": {}, "sky": (ADSB_HZ, Traffic(FLIGHTS))}
+    elif device == "aprs":
+        scene = {"carriers": {}, "sky": (APRS_HZ, aprs_beacons())}
     async with FakeRtlTcp(port=port, chunk_bytes=8000, **scene) as fake:
         fake.on_command = lambda command, value: log(f"command {command} {value}")
         await asyncio.Event().wait()

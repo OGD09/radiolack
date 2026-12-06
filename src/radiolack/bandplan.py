@@ -11,7 +11,9 @@ step, a band without segments being one range, a band with segments one
 range per segment, the parts that its segments leave out taking the
 band's; the channel sets, with their channels and modes; and the known
 frequencies' modes, and which of them are standard-frequency stations, which
-the automatic calibration measures (calibration.py). ``BandPlan.mode_at`` gives the mode that the History's
+the automatic calibration measures (calibration.py), and which a plugin
+decodes, whose lowest gives that plugin's default frequency
+(``BandPlan.decoder_frequency``, plugins/core.py). ``BandPlan.mode_at`` gives the mode that the History's
 Bookmark button gives a frequency: a known frequency's within
 SPOT_TOLERANCE_HZ, else a channel set's within half its spacing of one of
 its channels, else the range's, if any; ``plan_mode`` the mode that the
@@ -80,15 +82,19 @@ class ChannelSet:
 class BandPlan:
     """A band plan's name, ranges, channel sets and known frequencies, each
     sorted and without overlaps, the frequencies of its standard-frequency
-    stations, ``references``, lowest first, and its WFM de-emphasis's time
-    constant, in seconds; an empty plan, without a name, by default."""
+    stations, ``references``, lowest first, the known frequencies that a
+    plugin decodes, ``decoded``, each with that plugin's id, and its WFM
+    de-emphasis's time constant, in seconds; an empty plan, without a
+    name, by default."""
 
     def __init__(self, ranges: Iterable[PlanRange] = (), sets: Iterable[ChannelSet] = (),
                  spots: Iterable[tuple[int, str | None]] = (), references: Iterable[int] = (),
-                 name: str = "", wfm_deemphasis_s: float = WFM_DEEMPHASIS_S) -> None:
+                 name: str = "", wfm_deemphasis_s: float = WFM_DEEMPHASIS_S,
+                 decoded: Iterable[tuple[int, str]] = ()) -> None:
         self.name = name
         self.wfm_deemphasis_s = wfm_deemphasis_s
         self.references = tuple(sorted(set(references)))
+        self._decoded = tuple(sorted(decoded))
         self._ranges = tuple(ranges)
         self._range_starts = [entry.from_hz for entry in self._ranges]
         self._sets = tuple(sets)
@@ -133,8 +139,14 @@ class BandPlan:
             if above.from_hz < below.to_hz:
                 raise ValueError("channel sets overlap")
         known = [_spot(entry, modes) for entry in spots]
-        return cls(ranges, channel_sets, (spot for spot, _ in known),
-                   (spot[0] for spot, reference in known if reference), title, deemphasis / 1e6)
+        return cls(ranges, channel_sets, (spot for spot, _, _ in known),
+                   (spot[0] for spot, reference, _ in known if reference), title, deemphasis / 1e6,
+                   ((spot[0], decoder) for spot, _, decoder in known if decoder is not None))
+
+    def decoder_frequency(self, plugin_id: str) -> int | None:
+        """The lowest known frequency whose decoder is the plugin
+        ``plugin_id``, or None where none names it."""
+        return next((frequency for frequency, decoder in self._decoded if decoder == plugin_id), None)
 
     def range_at(self, frequency_hz: float) -> PlanRange | None:
         """The range that holds ``frequency_hz``, or None outside the plan."""
@@ -275,16 +287,21 @@ def _channel_set(item: object, modes: Sequence[str]) -> ChannelSet:
     return ChannelSet(low, high, spacing, _mode(item.get("mode"), name, modes), tuple(channels))
 
 
-def _spot(item: object, modes: Sequence[str]) -> tuple[tuple[int, str | None], bool]:
-    """A known frequency and its mode, and whether it is a standard-frequency
-    station, as bandplan.js reads it."""
+def _spot(item: object, modes: Sequence[str]) -> tuple[tuple[int, str | None], bool, str | None]:
+    """A known frequency and its mode, whether it is a standard-frequency
+    station, as bandplan.js reads it, and the plugin that decodes it, if
+    any."""
     if not isinstance(item, dict):
         raise ValueError("spots must be objects")
     name = _text(item.get("name"), "a spot's name")
     reference = item.get("reference", False)
     if "reference" in item and reference is not True:
         raise ValueError(f"{name}: reference must be true or absent")
-    return (_hz(item.get("f"), f"{name}: f"), _mode(item.get("mode"), name, modes)), reference
+    decoder = item.get("decoder")
+    if decoder is not None and not (isinstance(decoder, str) and decoder.isascii()
+                                    and decoder.replace("_", "").isalnum() and decoder[:1].isalpha()):
+        raise ValueError(f"{name}: decoder must be a plugin's id")
+    return (_hz(item.get("f"), f"{name}: f"), _mode(item.get("mode"), name, modes)), reference, decoder
 
 
 def _list(value: object, what: str) -> list:

@@ -818,6 +818,7 @@ Each known frequency (spot):
 | `type` | One of `types`. |
 | `mode` | Optional: the demodulator a click on the spot selects. |
 | `reference` | Optional, `true`: a standard-frequency carrier. |
+| `decoder` | Optional: the id of the plugin that decodes it, `aprs` on the APRS frequencies; the lowest that names a plugin is that plugin's default frequency (plugins.md, APRS). |
 
 `bandplan.js` throws on a malformed file: it ships with Radiolack and its
 tests check it, so an error there is a bug to show. It ignores fields it

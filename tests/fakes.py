@@ -204,7 +204,8 @@ class FakeRtlTcp:
     carriers and noise well within full scale never reach.
 
     ``sky``, with ``carriers``, is a frequency on the air and what sends
-    Mode S frames there, such as the test modulator's ``Traffic``: its
+    there, such as the Mode S test modulator's ``Traffic`` or the AFSK
+    test modulator's ``Beacons``: its
     ``samples`` for a span of time, at the current rate, while the
     current setting's band holds that frequency, their levels over the
     noise.

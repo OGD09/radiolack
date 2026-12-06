@@ -4,9 +4,10 @@ interfaces' commands, and the results sent to the interfaces that follow
 them.
 
 The radio hands every block it reads to the plugins that take the
-receiver or a channel, and the VFO's audio to those that take the audio;
-it computes that audio while one of them runs, as it does for an
-interface that listens. While a plugin runs or waits, the radio keeps
+receiver or a channel, and the VFO's audio, with its mode, to those that
+take the audio, each plugin's input being the one its settings choose; it
+computes that audio while one of them runs, as it does for an interface
+that listens. While a plugin runs or waits, the radio keeps
 reading without any interface. Any interface, remote devices included,
 starts and stops a plugin and changes its settings; a plugin that runs
 already starts again only once stopped by an error. Each interface
@@ -23,6 +24,10 @@ changes, and from then on refuses what would move the receiver, naming
 the plugin. Releasing the receiver keeps the plugin running, passive;
 stopping the plugin, by the user or after an error, releases it. Either
 way the radio brings the receiver back where it was.
+
+A setting that takes its default from the band plan (core.py) follows the
+plan in use until the user gives it a value, and is saved only once given:
+``plan_changed`` brings the others to the new plan's.
 """
 
 from __future__ import annotations
@@ -48,15 +53,26 @@ class PluginHost:
     ``on_settings`` when a setting does, which the radio saves; both on the
     event loop. ``reserve`` tunes the radio's receiver for a plugin and its
     settings, or raises ValueError, saying why, changing nothing;
-    ``release`` brings the receiver back."""
+    ``release`` brings the receiver back. ``planned`` gives the lowest
+    frequency, in hertz, among the band plan's entries whose decoder names
+    a plugin, by its id, or None."""
 
     def __init__(self, catalogue: Mapping[str, Plugin], saved: object, *, on_state: Callable[[], None],
                  on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
-                 release: Callable[[], None]) -> None:
+                 release: Callable[[], None],
+                 planned: Callable[[str], float | None] = lambda plugin_id: None) -> None:
         self._catalogue = dict(catalogue)
+        self._planned = planned
         saved_plugins = saved if isinstance(saved, dict) else {}
         self._settings = {plugin_id: plugin.restored(saved_plugins.get(plugin_id))
                           for plugin_id, plugin in self._catalogue.items()}
+        # The settings that the plan gives, by plugin: those that the user
+        # has not given, or gave their default, which stands for the plan's.
+        self._from_plan = {plugin_id: {setting.key for setting in plugin.settings if setting.planned
+                                       and self._settings[plugin_id][setting.key] == setting.default}
+                           for plugin_id, plugin in self._catalogue.items()}
+        for plugin_id in self._catalogue:
+            self._settings[plugin_id] = self._with_plan(plugin_id, self._settings[plugin_id])
         self._on_state = on_state
         self._on_settings = on_settings
         self._reserve = reserve
@@ -84,11 +100,49 @@ class PluginHost:
     @property
     def wants_audio(self) -> bool:
         """Whether a plugin that takes the VFO's audio runs or waits."""
-        return any(run.active and run.plugin.input == "audio" for run in self._runs.values())
+        return any(run.active and self._input(plugin_id) == "audio" for plugin_id, run in self._runs.items())
 
     def settings(self) -> dict[str, dict[str, Value]]:
-        """Each plugin's settings, as the radio saves them."""
-        return {plugin_id: dict(values) for plugin_id, values in self._settings.items()}
+        """Each plugin's settings, as the radio saves them: those that the
+        band plan gives left out."""
+        return {plugin_id: {key: value for key, value in values.items() if key not in self._from_plan[plugin_id]}
+                for plugin_id, values in self._settings.items()}
+
+    def plan_changed(self) -> None:
+        """The band plan in use changed: the settings that it gives follow
+        it, in the plugins that run too."""
+        changed = False
+        for plugin_id, values in self._settings.items():
+            planned = self._with_plan(plugin_id, values)
+            if planned != values:
+                self._settings[plugin_id] = planned
+                run = self._runs.get(plugin_id)
+                if run is not None and run.active:
+                    run.configure(planned)
+                changed = True
+        if changed:
+            self._on_state()
+
+    def _with_plan(self, plugin_id: str, values: Mapping[str, Value],
+                   from_plan: set[str] | None = None) -> dict[str, Value]:
+        """``values`` with the settings that the band plan gives,
+        ``from_plan`` or the plugin's, taken from it, their default where
+        it names no frequency or one outside their range."""
+        result = dict(values)
+        plugin = self._catalogue[plugin_id]
+        keys = self._from_plan[plugin_id] if from_plan is None else from_plan
+        for setting in plugin.settings:
+            if setting.key in keys:
+                frequency_hz = self._planned(plugin_id)
+                try:
+                    result[setting.key] = setting.default if frequency_hz is None else setting.checked(frequency_hz)
+                except ValueError:
+                    result[setting.key] = setting.default
+        return result
+
+    def _input(self, plugin_id: str) -> str:
+        """The input that a plugin's settings choose."""
+        return self._catalogue[plugin_id].input_for(self._settings[plugin_id])
 
     def state(self) -> dict[str, Any]:
         """The plugins state message (docs/design/protocol.md)."""
@@ -98,7 +152,7 @@ class PluginHost:
             plugins.append({"id": plugin_id, "state": "off" if run is None else run.state,
                             "why": None if run is None else run.why, "settings": dict(self._settings[plugin_id]),
                             "lost_s": 0.0 if run is None else round(run.lost_s, 3),
-                            "frequency_hz": self._frequency(plugin_id)})
+                            "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
         return {"type": "plugins", "plugins": plugins, "holder": None if self.holder is None else self.holder.id}
@@ -106,12 +160,14 @@ class PluginHost:
     def _frequency(self, plugin_id: str) -> float | None:
         """Where a plugin decodes, for its settings: the centre frequency
         of the receiver it reserves, or its channel's; None for the
-        others, which decode wherever the receiver or the VFO is."""
+        others, which decode wherever the receiver or the VFO is, and for a
+        channel without a frequency."""
         plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
         if plugin.reserve is not None:
             return plugin.reserve(settings).centre_hz
-        if plugin.channel is not None:
-            return plugin.channel(settings).frequency_hz
+        if plugin.channel is not None and plugin.input_for(settings) == "channel":
+            channel = plugin.channel(settings)
+            return None if channel is None else channel.frequency_hz
         return None
 
     def configure(self, changes: Mapping[str, object], subscription: Any) -> None:
@@ -139,8 +195,19 @@ class PluginHost:
         if run_asked is False and reserve_asked is True:
             raise ValueError("a plugin that stops holds no receiver")
         settings = self._settings[plugin.id]
+        from_plan = self._from_plan[plugin.id]
         if "settings" in changes:
             settings = plugin.changed(settings, changes["settings"])
+            # Given by the user, no longer the plan's, even at the plan's
+            # value; given its default, the plan's again.
+            from_plan = set(from_plan)
+            for setting in plugin.settings:
+                if setting.planned and setting.key in changes["settings"]:
+                    if settings[setting.key] == setting.default:
+                        from_plan.add(setting.key)
+                    else:
+                        from_plan.discard(setting.key)
+            settings = self._with_plan(plugin.id, settings, from_plan)
         if self._closed:
             raise ValueError("the receiver is closing")
         if (self.holder is plugin and plugin.reserve is not None and reserve_asked is not False
@@ -154,11 +221,15 @@ class PluginHost:
                 raise ValueError(f"the receiver is reserved for {self.holder.name}")
             self._reserve(plugin, settings)     # may refuse: nothing changed yet
             self.holder = plugin
+        saved_changed = from_plan != self._from_plan[plugin.id]
+        self._from_plan[plugin.id] = from_plan
         if settings != self._settings[plugin.id]:
             self._settings[plugin.id] = settings
             run = self._runs.get(plugin.id)
             if run is not None and run.active:
                 run.configure(settings)
+            saved_changed = True
+        if saved_changed:
             self._on_settings()
         if run_asked is False or (reserve_asked is False and self.holder is plugin):
             self._release_from(plugin.id)
@@ -172,15 +243,16 @@ class PluginHost:
                      time_s: float) -> None:
         """A block of the receiver's samples, as read, for the plugins that
         take the receiver or a channel."""
-        for run in self._runs.values():
-            if run.active and run.plugin.input != "audio":
+        for plugin_id, run in self._runs.items():
+            if run.active and self._input(plugin_id) != "audio":
                 run.feed(samples, rate_hz, centre_hz, time_s, rate_scale)
 
-    def feed_audio(self, pcm: np.ndarray, rate_hz: float, vfo_hz: float, time_s: float) -> None:
-        """A block of the VFO's audio, for the plugins that take it."""
-        for run in self._runs.values():
-            if run.active and run.plugin.input == "audio":
-                run.feed(pcm, rate_hz, vfo_hz, time_s)
+    def feed_audio(self, pcm: np.ndarray, rate_hz: float, vfo_hz: float, mode: str, time_s: float) -> None:
+        """A block of the VFO's audio, in ``mode``, for the plugins that
+        take it."""
+        for plugin_id, run in self._runs.items():
+            if run.active and self._input(plugin_id) == "audio":
+                run.feed(pcm, rate_hz, vfo_hz, time_s, mode=mode)
 
     def release(self) -> None:
         """Release the receiver, the plugin that held it running on,

@@ -16,6 +16,12 @@ receiver.
 - ``RESERVING`` ("probe_reserving") takes the receiver as ``PLUGIN``
   does, and reserves it at ``centre_hz``, at ``RESERVED_RATES_HZ``, the
   first rate first.
+- ``LISTENING`` ("probe_listening") takes a channel or the VFO's audio in
+  NFM, as its ``listen`` setting chooses, its channel at ``frequency_hz``,
+  which the band plan gives (``planned``), none at 0: its entity "heard"
+  gives what reaches it, the rate, the mode and the samples' kind, and a
+  block read at time 0 says "gone" and removes it. ``NAMES`` leaves it
+  out: the tests that take it name it.
 """
 
 from __future__ import annotations
@@ -74,6 +80,18 @@ class _AudioProbe:
                                           "peak": float(np.max(np.abs(block.samples)))}})
 
 
+class _Listening:
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        pass
+
+    def process(self, block: Block) -> Output:
+        if block.time_s == 0:
+            return Output(gone=["heard"], messages=[{"gone": True}])
+        return Output(entities={"heard": {"rate_hz": block.rate_hz, "mode": block.mode,
+                                          "complex": bool(np.iscomplexobj(block.samples)),
+                                          "frequency_hz": block.frequency_hz}})
+
+
 class _Held:
     def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
         MADE.append((rate_hz, dict(settings)))
@@ -111,6 +129,15 @@ RESERVING = Plugin(
     settings=(Setting("centre_hz", "Centre frequency", "number", 1_090_000_000.0, low=0.0, high=10.5e9),
               Setting("fail", "Fail", "bool", False)),
     reserve=lambda settings: Reservation(float(settings["centre_hz"]), RESERVED_RATES_HZ, RESERVED_BANDWIDTH_HZ))
+
+LISTENING = Plugin(
+    id="probe_listening", name="Listening probe", family="open", input="channel", rates=(8e3, 30e3),
+    make=_Listening, views=("table",), input_setting="listen", modes=("NFM",),
+    settings=(Setting("listen", "Listen", "choice", "channel", options=(("channel", "Its channel"),
+                                                                         ("audio", "The VFO"))),
+              Setting("frequency_hz", "Frequency", "number", 0, low=0, high=10.5e9, integer=True, planned=True)),
+    channel=lambda settings: (ChannelInput(float(settings["frequency_hz"]), 10_000.0, 25_000.0)
+                              if settings["frequency_hz"] else None))
 
 NAMES = ("tests.probe_plugins", "tests.probe_plugins:CHANNEL", "tests.probe_plugins:AUDIO",
          "tests.probe_plugins:HELD", "tests.probe_plugins:RESERVING")

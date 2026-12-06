@@ -139,7 +139,10 @@ Without this option, no scan runs at start.
 \fB\-\-decode\fR \fIPLUGIN\fR
 Start a plugin at start, on the first radio: \fIadsb\fR, ADS-B, which
 reserves the receiver, tuned to 1090 MHz at the sample rate its settings
-choose, 2.4 MS/s unless set, and shows the aircraft within reach. The
+choose, 2.4 MS/s unless set, and shows the aircraft within reach; or
+\fIaprs\fR, APRS, which decodes a channel of the span at the band plan's
+APRS frequency, 144.800 MHz in Europe's, without tuning the receiver,
+and shows the stations within reach. The
 plugin goes on without any interface, and the receiver then opens at
 start. Given several times, it starts each plugin given. When a plugin
 cannot start, for instance with a receiver that does not tune or does

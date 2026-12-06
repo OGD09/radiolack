@@ -17,6 +17,14 @@ deviation, at a carrier offset; ``Scene`` lays transmissions over white
 noise, each at a C/N measured in 12.5 kHz, as complex samples at a rate,
 block after block; ``traffic`` draws a scene's packets.
 
+APRS's information fields are written from the APRS specification, in
+the direction the stations write them, where the plugin reads them
+(radiolack/plugins/aprs.py): ``uncompressed`` and ``compressed``
+positions, ``mic_e``'s destination and information from its encoding's
+formulas, ``base91`` and ``weather``; ``stations`` are fictitious
+stations' packets, which ``Beacons`` sends round and round as the fake
+rtl_tcp's ``sky`` takes them, for its program's ``aprs`` device.
+
 It imports only NumPy, so that the measure can load it from its file
 without the tests' package.
 """
@@ -230,3 +238,179 @@ def traffic(rate_hz: float, count: int, seed: int, levels: Sequence[float] = LEV
         transmissions.append(each)
         start = each.end(rate_hz)
     return Scene(rate_hz, transmissions, seed, start + round(GAP_S[1] * rate_hz))
+
+
+# APRS's information fields, as stations write them.
+
+
+def base91(value: int, width: int) -> str:
+    """``value`` in ``width`` base-91 characters, the most significant first."""
+    characters = []
+    for _ in range(width):
+        value, digit = divmod(value, 91)
+        characters.append(chr(33 + digit))
+    if value:
+        raise ValueError("too large for its width")
+    return "".join(reversed(characters))
+
+
+def _degrees_minutes(value: float, degree_digits: int) -> str:
+    """``DDMM.hh`` or ``DDDMM.hh``, the minutes to the hundredth."""
+    hundredths = round(abs(value) * 6000)
+    degrees, hundredths = divmod(hundredths, 6000)
+    return f"{degrees:0{degree_digits}d}{hundredths // 100:02d}.{hundredths % 100:02d}"
+
+
+def uncompressed(latitude: float, longitude: float, symbol: str = "/>", ambiguity: int = 0) -> str:
+    """A position as ``DDMM.hhN/DDDMM.hhW>``, its last ``ambiguity``
+    digits of each written as spaces."""
+    lat = _degrees_minutes(latitude, 2) + ("N" if latitude >= 0 else "S")
+    lon = _degrees_minutes(longitude, 3) + ("E" if longitude >= 0 else "W")
+    for _ in range(ambiguity):      # the last digits, the point skipped
+        lat = _blank_last_digit(lat)
+        lon = _blank_last_digit(lon)
+    return f"{lat}{symbol[0]}{lon}{symbol[1]}"
+
+
+def _blank_last_digit(text: str) -> str:
+    index = max(position for position, character in enumerate(text) if character.isdigit())
+    return text[:index] + " " + text[index + 1:]
+
+
+def compressed(latitude: float, longitude: float, symbol: str = "/>", course_deg: float | None = None,
+               speed_kt: float | None = None, altitude_ft: float | None = None) -> str:
+    """A compressed position: the table, YYYY and XXXX in base 91, the
+    code, then the course and speed, or the altitude from a GGA sentence,
+    or neither."""
+    y = base91(round(380926 * (90 - latitude)), 4)
+    x = base91(round(190463 * (180 + longitude)), 4)
+    if altitude_ft is not None:
+        cs = base91(round(math.log(altitude_ft) / math.log(1.002)), 2)
+        kind = chr(33 + 0b00110010)         # current fix, a GGA sentence, software
+    elif course_deg is not None and speed_kt is not None:
+        cs = chr(33 + round(course_deg / 4) % 90) + chr(33 + round(math.log(speed_kt + 1) / math.log(1.08)))
+        kind = chr(33 + 0b00111010)         # current fix, an RMC sentence, software
+    else:
+        cs, kind = "  ", " "
+    return f"{symbol[0]}{y}{x}{symbol[1]}{cs}{kind}"
+
+
+MIC_E_MESSAGES = {"Off duty": 7, "En route": 6, "In service": 5, "Returning": 4, "Committed": 3, "Special": 2,
+                  "Priority": 1, "Emergency": 0}
+
+
+def mic_e(latitude: float, longitude: float, speed_kt: int, course_deg: int, symbol: str = "/>",
+          message: int = 7, custom: bool = False, status: str = "", altitude_m: int | None = None,
+          ambiguity: int = 0) -> tuple[str, bytes]:
+    """A Mic-E packet's destination and information field: the
+    latitude's digits, the message's three bits, north, the longitude's
+    offset and west in the destination; the longitude, speed, course and
+    symbol in the information, each byte its value plus 28."""
+    lat_hundredths = round(abs(latitude) * 6000)
+    lat_degrees, lat_hundredths = divmod(lat_hundredths, 6000)
+    digits = f"{lat_degrees:02d}{lat_hundredths:04d}"
+    lon_hundredths = round(abs(longitude) * 6000)
+    lon_degrees, lon_hundredths = divmod(lon_hundredths, 6000)
+    minutes, hundredths = divmod(lon_hundredths, 100)
+    # The degrees' byte and the offset: 0-9 as 90-99 with the offset, 10-99
+    # as they are, 100-109 as 80-89 and 110-179 as 10-79 with the offset.
+    if lon_degrees <= 9:
+        d, offset = lon_degrees + 90, True
+    elif lon_degrees <= 99:
+        d, offset = lon_degrees, False
+    elif lon_degrees <= 109:
+        d, offset = lon_degrees - 20, True
+    else:
+        d, offset = lon_degrees - 100, True
+    bits = ((message >> 2) & 1, (message >> 1) & 1, message & 1)
+    destination = ""
+    for index, digit in enumerate(digits):
+        value = int(digit)
+        blank = index >= 6 - ambiguity
+        if index < 3:
+            set_ = bits[index]
+            if blank:
+                character = ("K" if custom else "Z") if set_ else "L"
+            else:
+                character = chr((ord("A") if custom else ord("P")) + value) if set_ else digit
+        else:
+            set_ = (latitude >= 0, offset, longitude < 0)[index - 3]
+            character = ("Z" if set_ else "L") if blank else (chr(ord("P") + value) if set_ else digit)
+        destination += character
+    m = minutes if minutes >= 10 else minutes + 60
+    sp, dc, se = speed_kt // 10 + 80, (speed_kt % 10) * 10 + course_deg // 100 + 4, course_deg % 100
+    information = bytes([ord("`"), d + 28, m + 28, hundredths + 28, sp + 28, dc + 28, se + 28,
+                         ord(symbol[1]), ord(symbol[0])])
+    text = status
+    if altitude_m is not None:
+        text = base91(altitude_m + 10000, 3) + "}" + text
+    return destination, information + text.encode("latin-1")
+
+
+def weather(direction_deg: int, speed_mph: int, gust_mph: int, temperature_f: int, rain_hour: int,
+            humidity: int, pressure_tenths: int) -> str:
+    """The weather's fields after the wind: gust, temperature, rain in the
+    hour, humidity (00 for 100%) and pressure."""
+    return (f"{direction_deg:03d}/{speed_mph:03d}g{gust_mph:03d}t{temperature_f:03d}r{rain_hour:03d}"
+            f"h{humidity % 100:02d}b{pressure_tenths:05d}")
+
+
+def stations() -> list[tuple[str, str, bytes, tuple[str, ...]]]:
+    """A few fictitious stations' packets far out at sea, each its source,
+    destination, information and path: a mobile with Mic-E, a fixed
+    station, a weather station, telemetry with its names, an object that
+    is then killed, and a message."""
+    destination, information = mic_e(-31.5, -121.25, 42, 270, "/>", message=6, status=">Mobile")
+    buoy = uncompressed(-30.5, -120.0, "\\N")        # a backslash: kept out of the f-strings for Python 3.11
+    return [
+        ("QX0MOB-9", destination, information, ("WIDE1-1",)),
+        ("QX0HOM", "APRS", f"!{uncompressed(-30.25, -120.5, '/-')}Fixed station".encode(), ()),
+        ("QX0WX", "APRS", f"!{uncompressed(-30.75, -119.75, '/_')}{weather(180, 10, 15, 68, 2, 80, 10132)}".encode(),
+         ("WIDE2-1",)),
+        ("QX0TLM", "APRS", b":QX0TLM   :PARM.Battery,Temp", ()),
+        ("QX0TLM", "APRS", b":QX0TLM   :UNIT.V,C", ()),
+        ("QX0TLM", "APRS", b":QX0TLM   :EQNS.0,0.1,0,0,1,-40", ()),
+        ("QX0TLM", "APRS", b"T#001,132,62,0,0,0,00000000", ()),
+        ("QX0HOM", "APRS", f";BUOY 1   *010000z{buoy}Drifting".encode(), ()),
+        ("QX0HOM", "APRS", f";BUOY 1   _010000z{buoy}".encode(), ()),
+        ("QX0MOB-9", "APRS", b":QX0HOM   :Hello{7", ("WIDE1-1",)),
+    ]
+
+
+class Beacons:
+    """Packets sent one after another, one every ``interval_s`` from time
+    0, round and round, at ``level_db`` of C/N, as FM of 3 kHz' peak
+    deviation, as the fake rtl_tcp's ``sky`` takes them (tests/fakes.py):
+    their ``samples`` alone for a span of time, at a rate and a carrier
+    offset, over a noise whose RMS the caller gives."""
+
+    def __init__(self, frames: Sequence[bytes], interval_s: float = 0.8, level_db: float = 20.0) -> None:
+        self._frames = list(frames)
+        self._interval_s = interval_s
+        self._level_db = level_db
+        self._made: dict[tuple[int, float, float], np.ndarray] = {}     # each frame's unit wave, the latest few
+
+    def _wave(self, index: int, rate_hz: float, offset_hz: float) -> np.ndarray:
+        key = (index, rate_hz, offset_hz)
+        if key not in self._made:
+            if len(self._made) > 4:
+                self._made.clear()
+            audio = afsk(tones(hdlc_bits(self._frames[index])), rate_hz)
+            phase = 2 * math.pi * np.cumsum(offset_hz + DEVIATION_HZ * audio) / rate_hz
+            self._made[key] = np.exp(1j * phase).astype(np.complex64)
+        return self._made[key]
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        density = noise_rms ** 2 / rate_hz
+        amplitude = math.sqrt(10 ** (self._level_db / 10) * density * NOISE_BANDWIDTH_HZ)
+        end_s = start_s + count / rate_hz
+        for number in range(max(0, math.floor(start_s / self._interval_s) - 1),
+                            math.floor(end_s / self._interval_s) + 1):
+            wave = self._wave(number % len(self._frames), rate_hz, offset_hz)
+            first = round((number * self._interval_s - start_s) * rate_hz)
+            begin, end = max(first, 0), min(first + len(wave), count)
+            if begin < end:
+                out[begin:end] += amplitude * wave[begin - first:end - first]
+        return out
