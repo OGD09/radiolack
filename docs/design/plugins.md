@@ -311,11 +311,15 @@ account or key: the user installs, configures and runs the feeder.
   that of its format, its label, its default port, the function that
   writes a block's frames in the format, and `connect`, which gives each
   client that connects a connection of its own for the bytes it sends
-  (`OutputConnection`: `receive` for each read, `close` once as the
-  client goes, however it goes), so that a frame cut across reads is
-  read whole, client by client; `Discard` by default. The plugin hands the block's frames to the core in one
-  batch (`Output.frames`), which writes them only while a client
-  listens, in the plugin's thread.
+  (`OutputConnection`: `receive` for each read, which returns False to
+  have the client closed, `close` once as the client goes, however it
+  goes), so that a frame cut across reads is read whole, client by
+  client; `Discard`, which takes everything, by default. The core keeps
+  none of what clients send, each read going straight to the
+  connection: the bound on a client's unread bytes is the connection's
+  own. The plugin hands the block's frames to the core in one batch
+  (`Output.frames`), which writes them only while a client listens, in
+  the plugin's thread.
 - **Its listener** (`plugins/outputs.py`): a TCP listener per output
   turned on, on 127.0.0.1 and the port chosen, on the radio's event
   loop, so in a radio's own process too, while its plugin runs or

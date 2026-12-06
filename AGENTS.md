@@ -358,7 +358,8 @@ the history under the tag `v0.1.0`.
   each client let 256 KiB wait at most, one behind closed and logged at
   most once a minute, a refused port the output's `why`, each client's
   bytes taken by a connection of its own, which the output's `connect`
-  makes, closed once as the client goes, discarding by default; `host` holds a radio's
+  makes, which may refuse a read to have the client closed, closed once
+  as the client goes, discarding by default; `host` holds a radio's
   plugins: their state, with where each decodes and the input it takes, the `plugin` command, the settings saved with
   the radio, those that the band plan gives following it and saved only once given, the radio reading while one runs or waits, the plugin that
   holds the receiver, one at most, released when it stops, reserved

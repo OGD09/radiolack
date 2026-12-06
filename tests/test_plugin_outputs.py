@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from radiolack.engine import Engine
-from radiolack.plugins import outputs
+from radiolack.plugins import core, outputs
 from radiolack.plugins.core import LocalOutput
 from radiolack.plugins.outputs import CLIENT_BUFFER_BYTES, HOST, OutputListener
 from radiolack.store import SETTINGS_FILE, Store
@@ -36,7 +36,8 @@ async def read_lines(reader: asyncio.StreamReader, count: int) -> list[str]:
 
 class Lines:
     """A client's connection that reads lines, ``\n``-terminated, however
-    the reads cut them, into ``received``, and counts its closes."""
+    the reads cut them, into ``received``, refuses a line "refuse", and
+    counts its closes."""
 
     def __init__(self, received: list[bytes], fail: bool = False) -> None:
         self.received = received
@@ -44,12 +45,13 @@ class Lines:
         self.pending = b""
         self.closes = 0
 
-    def receive(self, data: bytes) -> None:
+    def receive(self, data: bytes) -> bool:
         if self.fail:
             raise ValueError("no")
         self.pending += data
         *whole, self.pending = self.pending.split(b"\n")
         self.received.extend(whole)
+        return b"refuse" not in whole
 
     def close(self) -> None:
         self.closes += 1
@@ -166,6 +168,23 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sorted(connection.closes for connection in self.connections), [0, 1])
         listener.close()
         await eventually(lambda: all(connection.closes == 1 for connection in self.connections))
+
+    async def test_a_client_whose_bytes_its_connection_refuses_is_closed_alone(self):
+        listener = self.listener(connect=self.lines)
+        reader, refused = await self.connected(listener)
+        kept_reader, kept = await self.connected(listener, 2)
+        refused.write(b"refuse\n")
+        self.assertEqual(await asyncio.wait_for(reader.read(), WAIT_S), b"")
+        await eventually(lambda: listener.clients == 1)
+        self.assertEqual(sorted(connection.closes for connection in self.connections), [0, 1])
+        # The other client still sends and is still served.
+        kept.write(b"fine\n")
+        await eventually(lambda: self.received[-1:] == [b"fine"])
+        listener.put(b"served\n")
+        self.assertEqual(await read_lines(kept_reader, 1), ["served\n"])
+
+    def test_the_default_connection_takes_everything(self):
+        self.assertIs(core.Discard().receive(b"anything"), True)
 
     async def test_by_default_what_clients_send_is_discarded(self):
         discarding = self.listener()

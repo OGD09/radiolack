@@ -52,8 +52,9 @@ INBOUND: list[bytes] = []       # what "probe_outputs"'s "upper" clients sent
 class _Collect:
     """A client's connection that keeps what it sends in ``INBOUND``."""
 
-    def receive(self, data: bytes) -> None:
+    def receive(self, data: bytes) -> bool:
         INBOUND.append(data)
+        return True
 
     def close(self) -> None:
         pass

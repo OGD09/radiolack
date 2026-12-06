@@ -23,7 +23,12 @@ Each client that connects gets a connection of its own from the output's
 ``connect`` (``core.OutputConnection``), which takes every read of what
 the client sends, a frame possibly cut across reads, and is closed once
 when the client goes, however it goes: by itself, closed for not keeping
-up, for a failing read, or with the listener. The default connection
+up, for a read that its connection refuses (``receive`` returning False)
+or fails on, or with the listener. The core keeps none of what clients
+send: each read goes straight to the connection, the kernel holding the
+rest, so the bound on a client's unread bytes that
+docs/design/outputs-and-transmit.md names is the connection's own, a
+KISS frame at most for APRS's. The default connection
 discards (``core.Discard``); a format that carries frames to transmit,
 such as KISS's, hands them to ``transmit.request``, which refuses them
 while transmission is not enabled (docs/design/outputs-and-transmit.md,
@@ -128,13 +133,16 @@ class OutputListener:
 
     def received(self, client: _Client, data: bytes) -> None:
         """What a client sent, which its connection takes; a client whose
-        bytes its connection fails on is closed."""
+        bytes its connection refuses, or fails on, is closed."""
         if client.connection is None:
             return
         try:
-            client.connection.receive(data)
+            taken = client.connection.receive(data)
         except Exception:
             log.exception("%s closed a client: what it sent could not be handled", self.name)
+            client.abort()
+            return
+        if taken is False:
             client.abort()
 
     def _joined(self, client: _Client) -> None:

@@ -249,11 +249,13 @@ class Output:
 class OutputConnection(Protocol):
     """What a local output makes of one client's bytes, from its
     connection to its end: ``receive`` takes each read as it comes, a
-    frame of the format possibly cut across reads, and ``close`` is
-    called once when the client goes, however it goes. Both run on the
-    radio's event loop; an exception in ``receive`` closes the client."""
+    frame of the format possibly cut across reads, and returns False to
+    have the client closed, for one that breaks the format or sends too
+    much; ``close`` is called once when the client goes, however it goes.
+    Both run on the radio's event loop; an exception in ``receive``
+    closes the client too."""
 
-    def receive(self, data: bytes) -> None: ...
+    def receive(self, data: bytes) -> bool: ...
 
     def close(self) -> None: ...
 
@@ -262,8 +264,8 @@ class Discard:
     """A client's connection whose bytes are discarded: a local output's
     by default."""
 
-    def receive(self, data: bytes) -> None:
-        pass
+    def receive(self, data: bytes) -> bool:
+        return True
 
     def close(self) -> None:
         pass
