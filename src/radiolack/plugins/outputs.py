@@ -19,11 +19,15 @@ are logged at most once a minute. A port that another program holds, or
 that the system refuses, leaves the output off with the reason
 (``why``), and the plugin goes on decoding.
 
-What clients send is read and handed to the output's ``inbound``, or
-discarded where the output has none: a format that carries frames to
-transmit, such as KISS's, hands them there to ``transmit.request``,
-which refuses them while transmission is not enabled
-(docs/design/outputs-and-transmit.md, The seam).
+Each client that connects gets a connection of its own from the output's
+``connect`` (``core.OutputConnection``), which takes every read of what
+the client sends, a frame possibly cut across reads, and is closed once
+when the client goes, however it goes: by itself, closed for not keeping
+up, for a failing read, or with the listener. The default connection
+discards (``core.Discard``); a format that carries frames to transmit,
+such as KISS's, hands them to ``transmit.request``, which refuses them
+while transmission is not enabled (docs/design/outputs-and-transmit.md,
+The seam).
 """
 
 from __future__ import annotations
@@ -37,7 +41,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .core import LocalOutput
+from .core import LocalOutput, OutputConnection
 
 log = logging.getLogger(__name__)
 
@@ -56,7 +60,7 @@ class OutputListener:
 
     def __init__(self, plugin_name: str, output: LocalOutput, port: int, loop: asyncio.AbstractEventLoop,
                  on_change: Callable[[], None], *, clock: Callable[[], float] = time.monotonic) -> None:
-        self._name = f"{plugin_name}'s {output.label} output"
+        self.name = f"{plugin_name}'s {output.label} output"
         self._output = output
         self._loop = loop
         self._on_change = on_change
@@ -90,7 +94,7 @@ class OutputListener:
         except OSError as error:
             listening.close()
             self.why = port_refused(port, error)
-            log.warning("%s cannot listen: %s", self._name, self.why)
+            log.warning("%s cannot listen: %s", self.name, self.why)
             return
         self.port = listening.getsockname()[1]
         self._starting = self._loop.create_task(self._serve(listening))
@@ -101,7 +105,7 @@ class OutputListener:
         except OSError as error:
             listening.close()
             self.port, self.why = None, port_refused(0, error)
-            log.warning("%s cannot listen: %s", self._name, self.why)
+            log.warning("%s cannot listen: %s", self.name, self.why)
             self._on_change()
         if self._closed and self._server is not None:
             self._server.close()
@@ -123,21 +127,25 @@ class OutputListener:
             transport.write(data)
 
     def received(self, client: _Client, data: bytes) -> None:
-        """What a client sent, which the output's inbound handles, or which
-        is discarded; a client whose bytes the handler fails on is closed."""
-        if self._output.inbound is None:
+        """What a client sent, which its connection takes; a client whose
+        bytes its connection fails on is closed."""
+        if client.connection is None:
             return
         try:
-            self._output.inbound(data)
+            client.connection.receive(data)
         except Exception:
-            log.exception("%s closed a client: what it sent could not be handled", self._name)
-            if client.transport is not None:
-                client.transport.abort()
+            log.exception("%s closed a client: what it sent could not be handled", self.name)
+            client.abort()
 
     def _joined(self, client: _Client) -> None:
         if self._closed:        # accepted as the listener closed
-            if client.transport is not None:
-                client.transport.abort()
+            client.abort()
+            return
+        try:
+            client.connection = self._output.connect()
+        except Exception:
+            log.exception("%s closed a client: its connection could not be made", self.name)
+            client.abort()
             return
         self._clients.add(client)
         self.wanted = True
@@ -153,7 +161,7 @@ class OutputListener:
     def _report(self, flush: bool = False) -> None:
         now = self._clock()
         if self._dropped and (flush or now - self._logged >= DROPS_REPORT_S):
-            log.warning("%s closed %d client%s that did not keep up", self._name, self._dropped,
+            log.warning("%s closed %d client%s that did not keep up", self.name, self._dropped,
                         "" if self._dropped == 1 else "s")
             self._dropped = 0
             self._logged = now
@@ -168,18 +176,23 @@ class OutputListener:
         if self._server is not None:
             self._server.close()        # else _serve closes it once made
         for client in list(self._clients):
-            if client.transport is not None:
-                client.transport.abort()
+            client.abort()
         self._clients.clear()
         self.port = None
 
 
 class _Client(asyncio.Protocol):
-    """One client of an output."""
+    """One client of an output, with the connection that takes its bytes,
+    closed once when it goes."""
 
     def __init__(self, listener: OutputListener) -> None:
         self._listener = listener
         self.transport: asyncio.Transport | None = None
+        self.connection: OutputConnection | None = None
+
+    def abort(self) -> None:
+        if self.transport is not None:
+            self.transport.abort()
 
     def connection_made(self, transport: asyncio.BaseTransport) -> None:
         assert isinstance(transport, asyncio.Transport)
@@ -190,6 +203,12 @@ class _Client(asyncio.Protocol):
         self._listener.received(self, data)
 
     def connection_lost(self, exc: Exception | None) -> None:
+        connection, self.connection = self.connection, None
+        if connection is not None:
+            try:
+                connection.close()
+            except Exception:
+                log.exception("%s: a client's connection failed to close", self._listener.name)
         self._listener._left(self)
 
 

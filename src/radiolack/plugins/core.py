@@ -69,7 +69,11 @@ output gives its frames apart (``Output.frames``), in the plugin's own
 form, which are neither kept with the results nor sent to any client;
 while its run has sinks for them (``PluginRun.publish``), its thread writes
 them in each output's format that a client listens to, and hands the bytes
-to that output's sink in one batch (plugins/outputs.py).
+to that output's sink in one batch (plugins/outputs.py). What a client
+sends goes to the connection that the output's ``connect`` made for it,
+one per client, which discards it by default (``Discard``): the KISS
+output's hands frames to transmit to ``transmit.request``, the one place
+that refuses them while transmission is not enabled.
 """
 
 from __future__ import annotations
@@ -242,19 +246,45 @@ class Output:
     frames: list[Any] = field(default_factory=list)
 
 
+class OutputConnection(Protocol):
+    """What a local output makes of one client's bytes, from its
+    connection to its end: ``receive`` takes each read as it comes, a
+    frame of the format possibly cut across reads, and ``close`` is
+    called once when the client goes, however it goes. Both run on the
+    radio's event loop; an exception in ``receive`` closes the client."""
+
+    def receive(self, data: bytes) -> None: ...
+
+    def close(self) -> None: ...
+
+
+class Discard:
+    """A client's connection whose bytes are discarded: a local output's
+    by default."""
+
+    def receive(self, data: bytes) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
 @dataclass(frozen=True)
 class LocalOutput:
     """A plugin's local output (module docstring): ``name``, the format's,
     lower-case letters and digits, ``label`` as the interface shows it, the
     TCP ``port`` it takes unless the user chooses another, ``write``, which
     gives a block's frames (``Output.frames``) in the format, and
-    ``inbound``, which receives what a client sends; None discards it."""
+    ``connect``, called as each client connects, which gives what takes
+    that client's bytes (``OutputConnection``), ``Discard`` by default:
+    one per client, so that a format's frames cut across reads are read
+    whole, client by client."""
 
     name: str
     label: str
     port: int
     write: Callable[[Sequence[Any]], bytes]
-    inbound: Callable[[bytes], None] | None = None
+    connect: Callable[[], OutputConnection] = Discard
 
     def __post_init__(self) -> None:
         if not (self.name.isascii() and self.name.isalnum() and self.name.islower() and self.name[:1].isalpha()):

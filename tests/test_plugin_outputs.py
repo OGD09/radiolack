@@ -34,15 +34,44 @@ async def read_lines(reader: asyncio.StreamReader, count: int) -> list[str]:
     return [(await asyncio.wait_for(reader.readline(), WAIT_S)).decode() for _ in range(count)]
 
 
+class Lines:
+    """A client's connection that reads lines, ``\n``-terminated, however
+    the reads cut them, into ``received``, and counts its closes."""
+
+    def __init__(self, received: list[bytes], fail: bool = False) -> None:
+        self.received = received
+        self.fail = fail
+        self.pending = b""
+        self.closes = 0
+
+    def receive(self, data: bytes) -> None:
+        if self.fail:
+            raise ValueError("no")
+        self.pending += data
+        *whole, self.pending = self.pending.split(b"\n")
+        self.received.extend(whole)
+
+    def close(self) -> None:
+        self.closes += 1
+
+
 class ListenerTest(unittest.IsolatedAsyncioTestCase):
     """One output's listener, on the test's event loop."""
 
     async def asyncSetUp(self):
         self.received: list[bytes] = []
+        self.connections: list[Lines] = []
         self.changes = 0
 
-    def listener(self, port: int = 0, inbound=None, **options) -> OutputListener:
-        output = LocalOutput("text", "Text", 30101, lambda frames: b"", inbound)
+    def lines(self) -> Lines:
+        """A connection of the tests' own, which reads lines and records
+        its close."""
+        connection = Lines(self.received)
+        self.connections.append(connection)
+        return connection
+
+    def listener(self, port: int = 0, connect=None, **options) -> OutputListener:
+        output = LocalOutput("text", "Text", 30101, lambda frames: b"", *(() if connect is None else (connect,)))
         listener = OutputListener("probe", output, port, asyncio.get_running_loop(), self.changed, **options)
         self.addCleanup(listener.close)
         return listener
@@ -81,7 +110,7 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_client_that_does_not_keep_up_is_closed_and_logged_at_most_once_a_minute(self):
         now = [0.0]
-        listener = self.listener(clock=lambda: now[0])
+        listener = self.listener(connect=self.lines, clock=lambda: now[0])
         slow = []
         for _ in range(2):
             client = socket.socket()
@@ -105,6 +134,8 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
             await eventually(lambda: listener.clients == 1)
         self.assertEqual(len(logged.records), 1)
         self.assertIn("closed 1 client that did not keep up", logged.output[0])
+        # Each dropped client's connection closed once, the reader's open.
+        await eventually(lambda: sorted(connection.closes for connection in self.connections) == [0, 1, 1])
         # The second, within the minute, waits for the next line.
         now[0] = 61.0
         with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
@@ -116,11 +147,27 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
         assert listener.port is not None
         return listener.port
 
-    async def test_what_clients_send_goes_to_the_inbound_handler_or_is_discarded(self):
-        listener = self.listener(inbound=self.received.append)
-        _, writer = await self.connected(listener)
-        writer.write(b"\xc0\x00hello\xc0")
-        await eventually(lambda: b"".join(self.received) == b"\xc0\x00hello\xc0")
+    async def test_each_client_has_its_connection_which_reads_frames_cut_across_reads(self):
+        listener = self.listener(connect=self.lines)
+        _, first = await self.connected(listener)
+        _, second = await self.connected(listener, 2)
+        self.assertEqual(len(self.connections), 2)
+        # A frame cut across two reads, another client's whole frame between them.
+        first.write(b"fra")
+        await first.drain()
+        await asyncio.sleep(0.05)
+        second.write(b"other\n")
+        await eventually(lambda: self.received == [b"other"])
+        first.write(b"me\n")
+        await eventually(lambda: self.received == [b"other", b"frame"])
+        # Each connection closed once as its client goes.
+        first.close()
+        await eventually(lambda: listener.clients == 1)
+        self.assertEqual(sorted(connection.closes for connection in self.connections), [0, 1])
+        listener.close()
+        await eventually(lambda: all(connection.closes == 1 for connection in self.connections))
+
+    async def test_by_default_what_clients_send_is_discarded(self):
         discarding = self.listener()
         reader, writer = await self.connected(discarding)
         writer.write(b"anything")
@@ -128,15 +175,41 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
         discarding.put(b"still served\n")
         self.assertEqual(await read_lines(reader, 1), ["still served\n"])
 
-    async def test_a_client_whose_bytes_the_handler_fails_on_is_closed(self):
-        def refuse(data: bytes) -> None:
-            raise ValueError("no")
-        listener = self.listener(inbound=refuse)
+    async def test_a_client_whose_bytes_its_connection_fails_on_is_closed_and_its_connection_too(self):
+        failing = Lines([], fail=True)
+        listener = self.listener(connect=lambda: failing)
         reader, writer = await self.connected(listener)
         with self.assertLogs("radiolack.plugins.outputs", "ERROR"):
             writer.write(b"x")
             await eventually(lambda: listener.clients == 0)
         self.assertEqual(await asyncio.wait_for(reader.read(), WAIT_S), b"")
+        self.assertEqual(failing.closes, 1)
+
+    async def test_a_connection_that_cannot_be_made_closes_its_client_alone(self):
+        def refuse():
+            raise RuntimeError("no")
+        listener = self.listener(connect=refuse)
+        await eventually(lambda: listener.listening)
+        with self.assertLogs("radiolack.plugins.outputs", "ERROR"):
+            reader, writer = await asyncio.open_connection(HOST, listener.port)
+            self.addCleanup(writer.close)
+            self.assertEqual(await asyncio.wait_for(reader.read(), WAIT_S), b"")
+        self.assertEqual((listener.clients, listener.listening), (0, True))
+
+    @unittest.skipUnless(Path("/proc/net/tcp").exists(), "Linux's table of sockets")
+    async def test_it_listens_on_127_0_0_1_alone(self):
+        listener = self.listener()
+        port = await self._port(listener)
+        self.assertEqual(HOST, "127.0.0.1")
+        # Another loopback address of Linux reaches nothing on that port.
+        with self.assertRaises(OSError):
+            await asyncio.wait_for(asyncio.open_connection("127.0.0.2", port), WAIT_S)
+        # Nothing listens on that port but 127.0.0.1's socket.
+        listening = [line.split() for line in Path("/proc/net/tcp").read_text().splitlines()[1:]
+                     if line.split()[3] == "0A" and int(line.split()[1].split(":")[1], 16) == port]
+        self.assertEqual([fields[1] for fields in listening], [f"0100007F:{port:04X}"])
+        self.assertFalse(any(int(line.split()[1].split(":")[-1], 16) == port and line.split()[3] == "0A"
+                             for line in Path("/proc/net/tcp6").read_text().splitlines()[1:]))
 
     async def test_a_port_already_taken_says_so_and_listens_nowhere(self):
         taken = socket.socket()

@@ -309,9 +309,11 @@ account or key: the user installs, configures and runs the feeder.
 
 - **Declared by the plugin** (`core.LocalOutput`): each output's name,
   that of its format, its label, its default port, the function that
-  writes a block's frames in the format, and what becomes of the bytes
-  that its clients send (`inbound`), discarded unless the plugin says
-  otherwise. The plugin hands the block's frames to the core in one
+  writes a block's frames in the format, and `connect`, which gives each
+  client that connects a connection of its own for the bytes it sends
+  (`OutputConnection`: `receive` for each read, `close` once as the
+  client goes, however it goes), so that a frame cut across reads is
+  read whole, client by client; `Discard` by default. The plugin hands the block's frames to the core in one
   batch (`Output.frames`), which writes them only while a client
   listens, in the plugin's thread.
 - **Its listener** (`plugins/outputs.py`): a TCP listener per output
@@ -327,8 +329,9 @@ account or key: the user installs, configures and runs the feeder.
   computer's interfaces alone, in the plugin's settings (Local
   outputs), or by `--output PLUGIN:FORMAT[:PORT]` at start, which saves
   them likewise; a remote device sees them and cannot change them.
-- **What comes in**: read and discarded, unless the output's `inbound`
-  takes it: KISS's frames to transmit go to `transmit.request`, which
+- **What comes in**: read and discarded, unless the output's
+  connection takes it: KISS's frames to transmit go to
+  `transmit.request`, which
   refuses them while `radiolack.transmit.ENABLED` is False
   ([`outputs-and-transmit.md`](outputs-and-transmit.md), The seam).
 - **ADS-B's** (`adsb.beast`, `adsb.avr`): Beast's binary format on port
@@ -341,7 +344,8 @@ account or key: the user installs, configures and runs the feeder.
   no clock and starting again with the plugin: it serves no
   multilateration (MLAT), which needs a receiver's clock the feeders
   trust; a feeder must have MLAT off for Radiolack. SBS (BaseStation, port
-  30003) is left out: readsb reading Beast from Radiolack writes it.
+  30003) comes in a pull request of its own on this core; meanwhile
+  readsb reading Beast from Radiolack writes it.
 - `tests/test_plugin_outputs.py` serves real sockets on port 0: every
   client served, a slow one closed and logged once a minute, what
   clients send handled or discarded, a taken port, the outputs of a

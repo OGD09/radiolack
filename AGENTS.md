@@ -337,8 +337,8 @@ the history under the tag `v0.1.0`.
   (`track_s`), the format of its saved journal (`journal`), the settings
   that a press on its suggestion sets by the band plan's type of the
   entry (`suggested`), its local outputs (`LocalOutput`: a format's
-  name, label, default port, writer of a block's frames and handler of
-  what clients send), and where it tunes a
+  name, label, default port, writer of a block's frames and maker of
+  each client's connection, `connect`), and where it tunes a
   receiver it reserves, its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
@@ -356,8 +356,9 @@ the history under the tag `v0.1.0`.
   outputs (plugins.md, Local outputs): a TCP listener per output turned
   on, on 127.0.0.1 alone and the port chosen, on the radio's event loop,
   each client let 256 KiB wait at most, one behind closed and logged at
-  most once a minute, a refused port the output's `why`, what clients
-  send handed to the output's `inbound` or discarded; `host` holds a radio's
+  most once a minute, a refused port the output's `why`, each client's
+  bytes taken by a connection of its own, which the output's `connect`
+  makes, closed once as the client goes, discarding by default; `host` holds a radio's
   plugins: their state, with where each decodes and the input it takes, the `plugin` command, the settings saved with
   the radio, those that the band plan gives following it and saved only once given, the radio reading while one runs or waits, the plugin that
   holds the receiver, one at most, released when it stops, reserved

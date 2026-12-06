@@ -219,11 +219,15 @@ class PluginHost:
 
     def _outputs_state(self, plugin_id: str) -> list[dict[str, Any]]:
         """Each of a plugin's outputs: on or off, its port, whether it
-        listens, on which port, with how many clients, or why not."""
+        listens, on which port, with how many clients, or why not; none
+        listens once its plugin no longer runs nor waits, as its listener
+        closes on the loop right after."""
+        run = self._runs.get(plugin_id)
+        active = run is not None and run.active and not self._closed
         states = []
         for output in self._catalogue[plugin_id].outputs:
             chosen = self._outputs[plugin_id][output.name]
-            _, listener = self._listeners.get((plugin_id, output.name), (None, None))
+            _, listener = self._listeners.get((plugin_id, output.name), (None, None)) if active else (None, None)
             states.append({"name": output.name, "on": chosen["on"], "port": chosen["port"],
                            "listening": None if listener is None else listener.port,
                            "clients": 0 if listener is None else listener.clients,

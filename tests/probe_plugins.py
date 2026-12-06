@@ -47,6 +47,16 @@ from radiolack.plugins.core import Block, ChannelInput, LocalOutput, Output, Plu
 
 RELEASE = threading.Event()
 INBOUND: list[bytes] = []       # what "probe_outputs"'s "upper" clients sent
+
+
+class _Collect:
+    """A client's connection that keeps what it sends in ``INBOUND``."""
+
+    def receive(self, data: bytes) -> None:
+        INBOUND.append(data)
+
+    def close(self) -> None:
+        pass
 MADE: list[tuple[float, dict[str, Value]]] = []     # each "probe_held" decoder's rate and settings
 
 
@@ -187,7 +197,7 @@ OUTPUTTING = Plugin(
     id="probe_outputs", name="Outputting probe", family="open", input="receiver", rates=(1e3, 1e8),
     make=_Outputting, views=("table",),
     outputs=(LocalOutput("text", "Text", 30101, _text),
-             LocalOutput("upper", "Upper", 30102, lambda frames: _text(frames).upper(), INBOUND.append)))
+             LocalOutput("upper", "Upper", 30102, lambda frames: _text(frames).upper(), _Collect)))
 
 BAD_OUTPUT = Plugin(
     id="probe_bad_output", name="Bad output probe", family="open", input="receiver", rates=(1e3, 1e8),

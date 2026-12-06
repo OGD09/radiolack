@@ -160,8 +160,10 @@ listens on 127.0.0.1 alone, while its plugin runs, for programs on this
 computer such as a feeder of a site that gathers ADS-B; Radiolack itself
 reaches no site. Beast's timestamps count the decoder's samples at
 12 MHz, which suits no multilateration (MLAT). Given several times, it
-turns on each output given. When an output cannot be turned on, or its
-port is taken, Radiolack says why in its output and runs on without it.
+turns on each output given. It does not start the plugin: \fB\-\-decode\fR
+does. When a value is not one, or an output cannot be turned on,
+Radiolack says why in its output and runs on without it; a port that
+another program holds leaves the output off, the plugin decoding on.
 .TP
 \fB\-\-bias\-tee\fR
 Turn the antenna power on at start, for the first receiver given or
