@@ -159,7 +159,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(described, {"id": "probe_audio", "name": "Audio probe", "family": "private",
                                      "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
-                                     "journal": None, "settings": [], "suggested": {}})
+                                     "journal": None, "settings": [], "suggested": {}, "outputs": []})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
 
     def test_declares_what_its_suggestion_sets_by_the_plan_s_types(self) -> None:

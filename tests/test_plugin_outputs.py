@@ -1,0 +1,351 @@
+"""A plugin's local outputs (radiolack.plugins.outputs, core.py, host.py):
+the listener on 127.0.0.1 and its clients, real sockets on ports that the
+system chooses, each client's bounded buffer, what clients send, a port
+already taken; then the outputs in their radio, off at first, turned on
+and off, listening while their plugin runs, refused to a remote client,
+saved with the radio's plugins. Never a fixed port: every output is asked
+port 0."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import socket
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from radiolack.engine import Engine
+from radiolack.plugins import outputs
+from radiolack.plugins.core import LocalOutput
+from radiolack.plugins.outputs import CLIENT_BUFFER_BYTES, HOST, OutputListener
+from radiolack.store import SETTINGS_FILE, Store
+from tests import probe_plugins
+from tests.fakes import FakeSource
+from tests.test_engine import eventually
+from tests.test_plugins_radio import plugin_entry
+
+WAIT_S = 10.0
+PLUGINS = (*probe_plugins.NAMES, "tests.probe_plugins:OUTPUTTING", "tests.probe_plugins:BAD_OUTPUT")
+
+
+async def read_lines(reader: asyncio.StreamReader, count: int) -> list[str]:
+    return [(await asyncio.wait_for(reader.readline(), WAIT_S)).decode() for _ in range(count)]
+
+
+class ListenerTest(unittest.IsolatedAsyncioTestCase):
+    """One output's listener, on the test's event loop."""
+
+    async def asyncSetUp(self):
+        self.received: list[bytes] = []
+        self.changes = 0
+
+    def listener(self, port: int = 0, inbound=None, **options) -> OutputListener:
+        output = LocalOutput("text", "Text", 30101, lambda frames: b"", inbound)
+        listener = OutputListener("probe", output, port, asyncio.get_running_loop(), self.changed, **options)
+        self.addCleanup(listener.close)
+        return listener
+
+    def changed(self) -> None:
+        self.changes += 1
+
+    async def connected(self, listener: OutputListener, clients: int = 1):
+        await eventually(lambda: listener.listening)
+        reader, writer = await asyncio.open_connection(HOST, listener.port)
+        self.addCleanup(writer.close)
+        await eventually(lambda: listener.clients == clients)
+        return reader, writer
+
+    async def test_listens_on_127_0_0_1_and_writes_to_every_client(self):
+        listener = self.listener()
+        self.assertFalse(listener.wanted)       # nobody yet: the plugin writes nothing
+        first, _ = await self.connected(listener)
+        second, _ = await self.connected(listener, 2)
+        self.assertTrue(listener.wanted)
+        self.assertGreaterEqual(self.changes, 2)
+        listener.put(b"one\n")
+        listener.put(b"two\n")
+        self.assertEqual(await read_lines(first, 2), ["one\n", "two\n"])
+        self.assertEqual(await read_lines(second, 2), ["one\n", "two\n"])
+        # Bound to the loopback address alone.
+        self.assertEqual(listener._server.sockets[0].getsockname()[0], HOST)
+
+    async def test_a_client_that_leaves_is_forgotten(self):
+        listener = self.listener()
+        _, writer = await self.connected(listener)
+        writer.close()
+        await eventually(lambda: listener.clients == 0)
+        self.assertFalse(listener.wanted)
+        listener.put(b"nobody\n")       # nobody to write to
+
+    async def test_a_client_that_does_not_keep_up_is_closed_and_logged_at_most_once_a_minute(self):
+        now = [0.0]
+        listener = self.listener(clock=lambda: now[0])
+        slow = []
+        for _ in range(2):
+            client = socket.socket()
+            client.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+            client.connect((HOST, (await self._port(listener))))
+            self.addCleanup(client.close)
+            slow.append(client)
+        await eventually(lambda: listener.clients == 2)
+        reader, _ = await self.connected(listener, 3)      # one that reads
+        # The slow clients' connections send little at once, so that what waits shows soon.
+        slow_ports = {client.getsockname()[1] for client in slow}
+        for client in listener._clients:
+            if client.transport.get_extra_info("peername")[1] in slow_ports:
+                client.transport.get_extra_info("socket").setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        chunk = b"x" * 65536
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
+            for _ in range(4 * CLIENT_BUFFER_BYTES // len(chunk)):
+                listener.put(chunk)
+                await reader.readexactly(len(chunk))     # the one that reads takes everything
+                await asyncio.sleep(0)
+            await eventually(lambda: listener.clients == 1)
+        self.assertEqual(len(logged.records), 1)
+        self.assertIn("closed 1 client that did not keep up", logged.output[0])
+        # The second, within the minute, waits for the next line.
+        now[0] = 61.0
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
+            listener.close()
+        self.assertIn("closed 1 client", logged.output[0])
+
+    async def _port(self, listener: OutputListener) -> int:
+        await eventually(lambda: listener.listening)
+        assert listener.port is not None
+        return listener.port
+
+    async def test_what_clients_send_goes_to_the_inbound_handler_or_is_discarded(self):
+        listener = self.listener(inbound=self.received.append)
+        _, writer = await self.connected(listener)
+        writer.write(b"\xc0\x00hello\xc0")
+        await eventually(lambda: b"".join(self.received) == b"\xc0\x00hello\xc0")
+        discarding = self.listener()
+        reader, writer = await self.connected(discarding)
+        writer.write(b"anything")
+        await writer.drain()
+        discarding.put(b"still served\n")
+        self.assertEqual(await read_lines(reader, 1), ["still served\n"])
+
+    async def test_a_client_whose_bytes_the_handler_fails_on_is_closed(self):
+        def refuse(data: bytes) -> None:
+            raise ValueError("no")
+        listener = self.listener(inbound=refuse)
+        reader, writer = await self.connected(listener)
+        with self.assertLogs("radiolack.plugins.outputs", "ERROR"):
+            writer.write(b"x")
+            await eventually(lambda: listener.clients == 0)
+        self.assertEqual(await asyncio.wait_for(reader.read(), WAIT_S), b"")
+
+    async def test_a_port_already_taken_says_so_and_listens_nowhere(self):
+        taken = socket.socket()
+        self.addCleanup(taken.close)
+        taken.bind((HOST, 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING"):
+            listener = self.listener(port)
+        self.assertFalse(listener.listening)
+        self.assertEqual(listener.why, f"port {port} is in use by another program: "
+                                       "decoding goes on without this output")
+        listener.put(b"nowhere")
+
+    async def test_closing_ends_every_client_and_stops_listening(self):
+        listener = self.listener()
+        reader, _ = await self.connected(listener)
+        port = listener.port
+        listener.close()
+        self.assertEqual(await asyncio.wait_for(reader.read(), WAIT_S), b"")
+        self.assertFalse(listener.listening)
+        await asyncio.sleep(0.05)
+        with self.assertRaises(OSError):
+            await asyncio.open_connection(HOST, port)
+        listener.close()        # safe to repeat
+
+    def test_the_reasons_a_port_is_refused(self):
+        self.assertIn("choose one from 1024 up", outputs.port_refused(80, PermissionError(13, "denied")))
+        self.assertEqual(outputs.port_refused(0, OSError(99, "Cannot assign")),
+                         "cannot listen on 127.0.0.1: Cannot assign")
+
+
+class RadioOutputsTest(unittest.IsolatedAsyncioTestCase):
+    """The outputs of a radio's plugins."""
+
+    async def asyncSetUp(self):
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", 0.05))
+        self.engine = Engine(FakeSource(), queue_size=4, plugins=PLUGINS)
+        self.radio = self.engine.radios[0]
+        self.task = asyncio.ensure_future(self.engine.run())
+        probe_plugins.INBOUND.clear()
+
+    async def asyncTearDown(self):
+        self.engine.close()
+        self.task.cancel()
+        await asyncio.gather(self.task, return_exceptions=True)
+
+    def outputs(self, plugin_id: str = "probe_outputs") -> dict[str, dict]:
+        return {output["name"]: output for output in plugin_entry(self.radio.plugins_state(), plugin_id)["outputs"]}
+
+    async def test_each_output_is_off_at_first_on_its_own_port(self):
+        self.assertEqual(self.outputs(), {
+            "text": {"name": "text", "on": False, "port": 30101, "listening": None, "clients": 0, "why": None},
+            "upper": {"name": "upper", "on": False, "port": 30102, "listening": None, "clients": 0, "why": None}})
+        self.assertEqual(plugin_entry(self.radio.plugins_state(), "probe")["outputs"], [])
+        self.assertEqual(probe_plugins.OUTPUTTING.describe()["outputs"], [{"name": "text", "label": "Text", "port": 30101},
+                                                {"name": "upper", "label": "Upper", "port": 30102}])
+
+    async def test_an_output_on_listens_while_its_plugin_runs_and_serves_its_frames(self):
+        self.radio.configure_plugin({"id": "probe_outputs", "outputs": {"text": {"on": True, "port": 0}}})
+        self.assertIsNone(self.outputs()["text"]["listening"])     # its plugin does not run
+        self.radio.configure_plugin({"id": "probe_outputs", "run": True})
+        await eventually(lambda: self.outputs()["text"]["listening"])
+        port = self.outputs()["text"]["listening"]
+        self.assertIsNone(self.outputs()["upper"]["listening"])    # off
+        reader, writer = await asyncio.open_connection(HOST, port)
+        self.addCleanup(writer.close)
+        await eventually(lambda: self.outputs()["text"]["clients"] == 1)
+        lines = await read_lines(reader, 3)
+        numbers = [int(line.split()[1]) for line in lines]
+        self.assertTrue(all(line.startswith("block ") for line in lines))
+        self.assertEqual(numbers, list(range(numbers[0], numbers[0] + 3)))
+        # Stopping the plugin closes it, and the clients.
+        self.radio.configure_plugin({"id": "probe_outputs", "run": False})
+        self.assertIsNone(self.outputs()["text"]["listening"])
+        self.assertTrue(self.outputs()["text"]["on"])
+        await asyncio.wait_for(reader.read(), WAIT_S)
+        with self.assertRaises(OSError):
+            await asyncio.open_connection(HOST, port)
+
+    async def test_turned_off_or_moved_while_its_plugin_runs(self):
+        self.radio.configure_plugin({"id": "probe_outputs", "run": True,
+                                     "outputs": {"upper": {"on": True, "port": 0}}})
+        await eventually(lambda: self.outputs()["upper"]["listening"])
+        reader, writer = await asyncio.open_connection(HOST, self.outputs()["upper"]["listening"])
+        self.addCleanup(writer.close)
+        self.assertTrue((await read_lines(reader, 1))[0].startswith("BLOCK "))
+        writer.write(b"inbound bytes")
+        await eventually(lambda: b"".join(probe_plugins.INBOUND) == b"inbound bytes")
+        # A new port: listening there, its clients closed.
+        taken = socket.socket()
+        self.addCleanup(taken.close)
+        taken.bind((HOST, 0))
+        free = taken.getsockname()[1]
+        taken.close()
+        self.radio.configure_plugin({"id": "probe_outputs", "outputs": {"upper": {"port": free}}})
+        await eventually(lambda: self.outputs()["upper"]["listening"] == free)
+        await asyncio.wait_for(reader.read(), WAIT_S)
+        self.radio.configure_plugin({"id": "probe_outputs", "outputs": {"upper": {"on": False}}})
+        self.assertEqual(self.outputs()["upper"], {"name": "upper", "on": False, "port": free, "listening": None,
+                                                   "clients": 0, "why": None})
+        self.assertEqual(plugin_entry(self.radio.plugins_state(), "probe_outputs")["state"], "running")
+
+    async def test_a_port_already_taken_leaves_the_plugin_decoding(self):
+        taken = socket.socket()
+        self.addCleanup(taken.close)
+        taken.bind((HOST, 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING"):
+            self.radio.configure_plugin({"id": "probe_outputs", "run": True,
+                                         "outputs": {"text": {"on": True, "port": port}}})
+        self.assertIsNone(self.outputs()["text"]["listening"])
+        self.assertIn(f"port {port} is in use by another program", self.outputs()["text"]["why"])
+        self.radio.configure_plugin({"results": ["probe_outputs"]}, self.engine.subscribe())
+        await eventually(lambda: plugin_entry(self.radio.plugins_state(), "probe_outputs")["state"] == "running")
+
+    async def test_a_remote_client_sees_them_but_does_not_change_them(self):
+        remote = self.engine.subscribe(device="phone")
+        with self.assertRaisesRegex(ValueError, "changed on this computer alone"):
+            self.radio.configure_plugin({"id": "probe_outputs", "run": True,
+                                         "outputs": {"text": {"on": True}}}, remote)
+        self.assertFalse(self.outputs()["text"]["on"])
+        self.assertEqual(plugin_entry(self.radio.plugins_state(), "probe_outputs")["state"], "off")
+        local = self.engine.subscribe()
+        self.radio.configure_plugin({"id": "probe_outputs", "outputs": {"text": {"on": True, "port": 0}}}, local)
+        self.assertTrue(self.outputs()["text"]["on"])
+
+    async def test_refusals_change_nothing(self):
+        for changes, message in (
+                ({"outputs": {"kiss": {"on": True}}}, "Outputting probe has no output kiss"),
+                ({"outputs": {"text": {"on": "yes"}}}, "on or off: true or false"),
+                ({"outputs": {"text": {"port": 70000}}}, "from 1 to 65535"),
+                ({"outputs": {"text": {"port": True}}}, "from 1 to 65535"),
+                ({"outputs": {"text": {"port": 3.5}}}, "from 1 to 65535"),
+                ({"outputs": {"text": {"colour": 1}}}, "unknown output field: colour"),
+                ({"outputs": {"text": True}}, "on and port"),
+                ({"outputs": ["text"]}, "an object, by the output's name")):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, message):
+                self.radio.configure_plugin({"id": "probe_outputs", "run": True, **changes})
+        self.assertEqual(plugin_entry(self.radio.plugins_state(), "probe_outputs")["state"], "off")
+        self.assertFalse(any(output["on"] for output in self.outputs().values()))
+
+    async def test_an_output_that_writes_no_bytes_stops_its_plugin(self):
+        self.radio.configure_plugin({"id": "probe_bad_output", "run": True,
+                                     "outputs": {"text": {"on": True, "port": 0}}})
+        await eventually(lambda: self.outputs("probe_bad_output")["text"]["listening"])
+        _, writer = await asyncio.open_connection(HOST, self.outputs("probe_bad_output")["text"]["listening"])
+        self.addCleanup(writer.close)
+        with self.assertLogs("radiolack.plugins.core", "ERROR"):
+            await eventually(lambda: plugin_entry(self.radio.plugins_state(), "probe_bad_output")["state"]
+                             == "stopped")
+        self.assertIn("wrote str, not bytes", plugin_entry(self.radio.plugins_state(), "probe_bad_output")["why"])
+        self.assertIsNone(self.outputs("probe_bad_output")["text"]["listening"])
+
+    async def test_closing_the_engine_closes_them(self):
+        self.radio.configure_plugin({"id": "probe_outputs", "run": True, "outputs": {"text": {"on": True, "port": 0}}})
+        await eventually(lambda: self.outputs()["text"]["listening"])
+        reader, writer = await asyncio.open_connection(HOST, self.outputs()["text"]["listening"])
+        self.addCleanup(writer.close)
+        self.engine.close()
+        await asyncio.wait_for(reader.read(), WAIT_S)
+
+
+class SavedOutputsTest(unittest.IsolatedAsyncioTestCase):
+    """The outputs saved with the radio's plugins."""
+
+    async def asyncSetUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.directory = Path(temporary.name) / "radiolack"
+
+    async def engine(self) -> Engine:
+        engine = Engine(FakeSource(), store=Store(self.directory), plugins=PLUGINS)
+
+        async def closed() -> None:
+            engine.close()
+            await asyncio.wait_for(engine.wait_closed(), timeout=5)
+        self.addAsyncCleanup(closed)
+        return engine
+
+    async def test_saved_with_the_plugin_s_settings_and_restored(self):
+        engine = await self.engine()
+        engine.radios[0].configure_plugin({"id": "probe_outputs", "outputs": {"text": {"on": True, "port": 30111}}})
+        self.assertEqual(engine.radios[0].plugin_settings()["probe_outputs"],
+                         {"outputs": {"text": {"on": True, "port": 30111}, "upper": {"on": False, "port": 30102}}})
+        # Those whose outputs are as declared save none.
+        self.assertEqual(engine.radios[0].plugin_settings()["probe"], probe_plugins.PLUGIN.defaults())
+        engine.close()
+        await asyncio.wait_for(engine.wait_closed(), timeout=5)
+        saved = json.loads((self.directory / SETTINGS_FILE).read_text(encoding="utf-8"))
+        self.assertEqual(saved["plugins"]["probe_outputs"]["outputs"]["text"], {"on": True, "port": 30111})
+        again = await self.engine()
+        entry = plugin_entry(again.radios[0].plugins_state(), "probe_outputs")
+        self.assertEqual(entry["outputs"][0], {"name": "text", "on": True, "port": 30111, "listening": None,
+                                               "clients": 0, "why": None})
+        self.assertEqual(entry["state"], "off")       # saved, nothing listens at start
+
+    async def test_saved_outputs_that_are_not_valid_are_off_on_their_own_port(self):
+        self.directory.mkdir()
+        (self.directory / SETTINGS_FILE).write_text(json.dumps({"version": 1, "plugins": {"probe_outputs": {
+            "outputs": {"text": {"on": "yes"}, "upper": {"on": True, "port": 30112}, "gone": {"on": True}}}}}),
+            encoding="utf-8")
+        with self.assertLogs("radiolack.plugins.host", "WARNING"):
+            engine = await self.engine()
+        entry = plugin_entry(engine.radios[0].plugins_state(), "probe_outputs")
+        self.assertEqual([(output["on"], output["port"]) for output in entry["outputs"]],
+                         [(False, 30101), (True, 30112)])
+
+
+if __name__ == "__main__":
+    unittest.main()

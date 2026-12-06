@@ -1,0 +1,202 @@
+"""A plugin's local outputs (docs/design/plugins.md, Local outputs): the
+frames it decodes, served on 127.0.0.1 alone, in a standard format, to
+the programs that read them there, such as the feeders of the sites that
+gather ADS-B, which Radiolack never reaches itself.
+
+A plugin declares each output (``core.LocalOutput``): its name, the
+format's, its label and its default port, how a block's frames are
+written in it, and what becomes of the bytes that a client sends. An
+``OutputListener`` serves one output of one plugin: a TCP listener on
+127.0.0.1 and the port chosen, on the radio's event loop, while the output
+is on and its plugin runs or waits.
+
+The plugin's thread writes a block's frames in the format only while a
+client listens (``wanted``), and hands the bytes to the event loop
+(``put``), which writes them to every client. Each client gets
+``CLIENT_BUFFER_BYTES`` at most waiting to be sent: one that does not take
+them in time is closed, never the decoder slowed; the clients closed so
+are logged at most once a minute. A port that another program holds, or
+that the system refuses, leaves the output off with the reason
+(``why``), and the plugin goes on decoding.
+
+What clients send is read and handed to the output's ``inbound``, which
+discards it unless the plugin says otherwise: Radiolack receives only,
+and a format that carries commands, such as KISS's frames to transmit,
+refuses them there.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import errno
+import logging
+import math
+import socket
+import time
+from collections.abc import Callable
+from typing import Any
+
+from .core import LocalOutput
+
+log = logging.getLogger(__name__)
+
+HOST = "127.0.0.1"              # the outputs listen there alone
+CLIENT_BUFFER_BYTES = 256 * 1024    # a client that lets more wait is closed
+DROPS_REPORT_S = 60.0           # the clients closed for that are logged at most this often
+
+
+class OutputListener:
+    """One output of the plugin named ``plugin_name``, as the log names
+    it, listening on ``HOST`` and ``port``, 0 for any free port, on
+    ``loop`` (module docstring). ``on_change`` is called
+    on the loop when its clients come or go. ``port`` is the one it
+    listens on once listening; ``why`` says why it does not listen, or is
+    None."""
+
+    def __init__(self, plugin_name: str, output: LocalOutput, port: int, loop: asyncio.AbstractEventLoop,
+                 on_change: Callable[[], None], *, clock: Callable[[], float] = time.monotonic) -> None:
+        self._name = f"{plugin_name}'s {output.label} output"
+        self._output = output
+        self._loop = loop
+        self._on_change = on_change
+        self._clock = clock
+        self._clients: set[_Client] = set()
+        self._server: asyncio.AbstractServer | None = None
+        self._starting: asyncio.Task[Any] | None = None
+        self._closed = False
+        self._dropped = 0               # clients closed since the latest line
+        self._logged = -math.inf
+        self.wanted = False             # whether a client listens: read from the plugin's thread
+        self.port: int | None = None
+        self.why: str | None = None
+        self._open(port)
+
+    @property
+    def listening(self) -> bool:
+        return self.port is not None
+
+    @property
+    def clients(self) -> int:
+        return len(self._clients)
+
+    def _open(self, port: int) -> None:
+        listening = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            listening.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            listening.bind((HOST, port))
+            listening.listen(16)
+            listening.setblocking(False)
+        except OSError as error:
+            listening.close()
+            self.why = port_refused(port, error)
+            log.warning("%s cannot listen: %s", self._name, self.why)
+            return
+        self.port = listening.getsockname()[1]
+        self._starting = self._loop.create_task(self._serve(listening))
+
+    async def _serve(self, listening: socket.socket) -> None:
+        try:
+            self._server = await self._loop.create_server(lambda: _Client(self), sock=listening)
+        except OSError as error:
+            listening.close()
+            self.port, self.why = None, port_refused(0, error)
+            log.warning("%s cannot listen: %s", self._name, self.why)
+            self._on_change()
+        if self._closed and self._server is not None:
+            self._server.close()
+
+    def put(self, data: bytes) -> None:
+        """Write ``data`` to every client, on the loop: one that already lets
+        ``CLIENT_BUFFER_BYTES`` wait is closed instead."""
+        if self._closed or not data:
+            return
+        for client in list(self._clients):
+            transport = client.transport
+            if transport is None or transport.is_closing():
+                continue
+            if transport.get_write_buffer_size() + len(data) > CLIENT_BUFFER_BYTES:
+                transport.abort()
+                self._dropped += 1
+                self._report()
+                continue
+            transport.write(data)
+
+    def received(self, client: _Client, data: bytes) -> None:
+        """What a client sent, which the output's inbound handles, or which
+        is discarded; a client whose bytes the handler fails on is closed."""
+        if self._output.inbound is None:
+            return
+        try:
+            self._output.inbound(data)
+        except Exception:
+            log.exception("%s closed a client: what it sent could not be handled", self._name)
+            if client.transport is not None:
+                client.transport.abort()
+
+    def _joined(self, client: _Client) -> None:
+        if self._closed:        # accepted as the listener closed
+            if client.transport is not None:
+                client.transport.abort()
+            return
+        self._clients.add(client)
+        self.wanted = True
+        self._on_change()
+
+    def _left(self, client: _Client) -> None:
+        if client in self._clients:
+            self._clients.discard(client)
+            self.wanted = bool(self._clients)
+            if not self._closed:
+                self._on_change()
+
+    def _report(self, flush: bool = False) -> None:
+        now = self._clock()
+        if self._dropped and (flush or now - self._logged >= DROPS_REPORT_S):
+            log.warning("%s closed %d client%s that did not keep up", self._name, self._dropped,
+                        "" if self._dropped == 1 else "s")
+            self._dropped = 0
+            self._logged = now
+
+    def close(self) -> None:
+        """Stop listening and close every client. Safe to repeat."""
+        if self._closed:
+            return
+        self._closed = True
+        self.wanted = False
+        self._report(flush=True)
+        if self._server is not None:
+            self._server.close()        # else _serve closes it once made
+        for client in list(self._clients):
+            if client.transport is not None:
+                client.transport.abort()
+        self._clients.clear()
+        self.port = None
+
+
+class _Client(asyncio.Protocol):
+    """One client of an output."""
+
+    def __init__(self, listener: OutputListener) -> None:
+        self._listener = listener
+        self.transport: asyncio.Transport | None = None
+
+    def connection_made(self, transport: asyncio.BaseTransport) -> None:
+        assert isinstance(transport, asyncio.Transport)
+        self.transport = transport
+        self._listener._joined(self)
+
+    def data_received(self, data: bytes) -> None:
+        self._listener.received(self, data)
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        self._listener._left(self)
+
+
+def port_refused(port: int, error: OSError) -> str:
+    """Why an output cannot listen on ``port``, as its state says it."""
+    where = f"{HOST}:{port}" if port else HOST
+    if error.errno == errno.EADDRINUSE:
+        return f"port {port} is in use by another program: decoding goes on without this output"
+    if error.errno == errno.EACCES:
+        return f"the system refuses port {port}: choose one from 1024 up"
+    return f"cannot listen on {where}: {error.strerror or error}"

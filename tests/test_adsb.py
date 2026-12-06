@@ -158,24 +158,32 @@ def decode(frames: list[Frame], times: list[float], settings=None) -> dict:
     return entities
 
 
+def sky(rate_hz: float, seconds: float = 12.0,
+        heard: list | None = None) -> tuple[dict, Traffic, list[tuple[float, bytes]]]:
+    """The entities that a sky of ``FLIGHTS`` gives, its traffic, and
+    the frames of its journal, with their times, block after block;
+    each block's time is when its last sample ends, as the radio's.
+    ``heard`` receives the frames that its outputs write, block after
+    block."""
+    traffic = Traffic(FLIGHTS)
+    scene = traffic.scene(rate_hz, seconds, seed=5)
+    decoder = adsb.AdsbDecoder(rate_hz, {"correct": True, "rate": "2.4"})
+    size = int(rate_hz / 30)
+    entities: dict[str, dict] = {}
+    frames: list[tuple[float, bytes]] = []
+    for start in range(0, int(seconds * rate_hz) - size + 1, size):
+        output = decoder.process(Block(scene.block(start, size), rate_hz, adsb.FREQUENCY_HZ,
+                                       (start + size) / rate_hz))
+        frames.extend((time_s, bytes.fromhex(line[1:-1])) for time_s, line in (output.journal if output else []))
+        if heard is not None and output is not None:
+            heard.append(output.frames)
+        for key, fields in (output.entities if output else {}).items():
+            entities.setdefault(key, {}).update(fields)
+    return entities, traffic, frames
+
+
 class DecoderTest(unittest.TestCase):
-    def sky(self, rate_hz: float, seconds: float = 12.0) -> tuple[dict, Traffic, list[tuple[float, bytes]]]:
-        """The entities that a sky of ``FLIGHTS`` gives, its traffic, and
-        the frames of its journal, with their times, block after block;
-        each block's time is when its last sample ends, as the radio's."""
-        traffic = Traffic(FLIGHTS)
-        scene = traffic.scene(rate_hz, seconds, seed=5)
-        decoder = adsb.AdsbDecoder(rate_hz, {"correct": True, "rate": "2.4"})
-        size = int(rate_hz / 30)
-        entities: dict[str, dict] = {}
-        frames: list[tuple[float, bytes]] = []
-        for start in range(0, int(seconds * rate_hz) - size + 1, size):
-            output = decoder.process(Block(scene.block(start, size), rate_hz, adsb.FREQUENCY_HZ,
-                                           (start + size) / rate_hz))
-            frames.extend((time_s, bytes.fromhex(line[1:-1])) for time_s, line in (output.journal if output else []))
-            for key, fields in (output.entities if output else {}).items():
-                entities.setdefault(key, {}).update(fields)
-        return entities, traffic, frames
+    sky = staticmethod(lambda *args, **options: sky(*args, **options))
 
     def test_a_sky_of_flights(self):
         for rate_hz in (2_400_000.0, 3_200_000.0):
@@ -279,6 +287,83 @@ class DecoderTest(unittest.TestCase):
             self.assertIsNone(decoder.process(Block(noise, 2_400_000.0, adsb.FREQUENCY_HZ, index / 30)))
 
 
+def beast_frames(data: bytes, partial: bool = False) -> list[tuple[int, int, bytes]]:
+    """Beast's binary frames read back, apart from the plugin's writer:
+    each one's ticks, signal level and bytes, an escape byte doubled
+    within them; with ``partial``, a frame cut at the end, as a socket's
+    read may cut it, is left out."""
+    frames = []
+    at = 0
+    try:
+        while at < len(data):
+            if data[at] != 0x1A or data[at + 1:at + 2] not in (b"2", b"3"):
+                raise AssertionError(f"no Beast frame at {at}")
+            size = 6 + 1 + (7 if data[at + 1:at + 2] == b"2" else 14)
+            at += 2
+            body = bytearray()
+            while len(body) < size:
+                byte = data[at]
+                at += 1
+                if byte == 0x1A:
+                    if data[at] != 0x1A:
+                        raise AssertionError(f"a lone escape at {at - 1}")
+                    at += 1
+                body.append(byte)
+            frames.append((int.from_bytes(body[:6], "big"), body[6], bytes(body[7:])))
+    except IndexError:
+        if not partial:
+            raise AssertionError("a frame cut at the end") from None
+    return frames
+
+
+class OutputsTest(unittest.TestCase):
+    """ADS-B's local outputs: Beast's binary frames and AVR's lines."""
+
+    def test_a_sky_s_frames_in_beast_and_avr(self):
+        for rate_hz in (2_400_000.0, 3_200_000.0):
+            with self.subTest(rate_hz=rate_hz):
+                heard: list = []
+                _, _, journal = sky(rate_hz, heard=heard)
+                beast = beast_frames(b"".join(adsb.beast(frames) for frames in heard))
+                avr = b"".join(adsb.avr(frames) for frames in heard).decode("ascii")
+                # Every frame of the journal, in both, in the same order.
+                self.assertEqual([data for _, _, data in beast], [data for _, data in journal])
+                self.assertEqual(avr, "".join(f"*{data.hex().upper()};\n" for _, data in journal))
+                # Beast's ticks: 12 MHz, as the frames' times are apart, to a tick or so.
+                ticks = [frame_ticks for frame_ticks, _, _ in beast]
+                self.assertEqual(ticks, sorted(ticks))
+                for (first, _), (second, _), before, after in zip(journal, journal[1:], ticks, ticks[1:]):
+                    self.assertAlmostEqual(after - before, (second - first) * 12e6, delta=2)
+                # Each frame's level: none silent, the strongest at full
+                # scale, and as many levels as the scene's aircraft give.
+                levels = [level for _, level, _ in beast]
+                self.assertTrue(all(level > 0 for level in levels))
+                self.assertGreater(len(set(levels)), 10)
+
+    def test_an_escape_byte_is_doubled_wherever_it_falls(self):
+        frame = Frame(start=0.0, data=bytes.fromhex("1a") * 7, amplitude=0x1A / 255)
+        written = adsb.beast([(0x1A1A, frame)])
+        self.assertEqual(written[:2], b"\x1a2")
+        self.assertEqual(written[2:], b"\x00" * 4 + b"\x1a" * 4 + b"\x1a\x1a" + b"\x1a" * 14)
+        self.assertEqual(beast_frames(written), [(0x1A1A, 0x1A, frame.data)])
+        long = Frame(start=0.0, data=bytes.fromhex("8D4840D6202CC371C32CE0576098"), amplitude=0.5)
+        self.assertEqual(adsb.beast([(5000, long)]), bytes.fromhex("1a33000000001388808d4840d6202cc371c32ce0576098"))
+        with self.assertRaises(ValueError):
+            adsb.beast([(0, Frame(start=0.0, data=bytes(8)))])
+
+    def test_the_signal_level_and_the_ticks(self):
+        self.assertEqual([adsb.signal_level(amplitude) for amplitude in (0.0, -1.0, math.nan, 0.5, 1.0, 3.0)],
+                         [0, 0, 0, 128, 255, 255])
+        self.assertEqual(adsb.ticks(2_400_000.0, 2_400_000.0), 12_000_000)
+        self.assertEqual(adsb.ticks(0.1, 2_400_000.0), 0)      # half a tick, rounded to even
+        self.assertEqual(adsb.ticks(float(1 << 48) / 5, 2_400_000.0), 0)    # Beast's six bytes wrap
+
+    def test_avr_s_lines(self):
+        short = modulator.all_call_reply(0xABCDEF)
+        self.assertEqual(adsb.avr([(0, Frame(start=0.0, data=short))]), f"*{short.hex().upper()};\n".encode())
+        self.assertEqual(adsb.avr([]), b"")
+
+
 class AvrTest(unittest.TestCase):
     def test_a_long_and_a_short_frame(self):
         # An identification, KLM1023, and an all-call reply.
@@ -313,6 +398,8 @@ class DeclarationTest(unittest.TestCase):
         self.assertEqual((plugin.journal, plugin.describe()["journal"]), ("AVR", "AVR"))
         self.assertEqual((plugin.input, plugin.rates, plugin.entity_s), ("receiver", (2.4e6, 3.2e6), 60.0))
         self.assertTrue(plugin.describe()["reserves"])
+        self.assertEqual(plugin.describe()["outputs"], [{"name": "beast", "label": "Beast", "port": 30005},
+                                                        {"name": "avr", "label": "AVR", "port": 30002}])
 
 
 if __name__ == "__main__":

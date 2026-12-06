@@ -38,6 +38,13 @@ recording stops by itself, short of space, on a disk error, or when the
 radio stops it ("source": the simulated band was chosen). The plugins state
 gives each one's file and size, every second while it grows, and why the
 latest stopped by itself.
+
+A plugin's local outputs (docs/design/plugins.md, Local outputs) are off
+until this computer turns them on, an interface of its own or a start
+option, never a remote client, each on its port, saved with the plugin's
+settings. An output that is on listens while its plugin runs or waits
+(plugins/outputs.py); the plugins state gives each one's port, whether it
+listens and its clients, or why it does not listen.
 """
 
 from __future__ import annotations
@@ -51,12 +58,14 @@ from typing import Any
 
 import numpy as np
 
-from .core import Plugin, PluginRun, Value
+from .core import OUTPUTS_KEY, Plugin, PluginRun, Value
+from .outputs import OutputListener
 
 log = logging.getLogger(__name__)
 
 RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at most this often
-FIELDS = ("id", "run", "reserve", "settings", "results", "journal")
+FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs")
+OUTPUT_FIELDS = ("on", "port")
 # Why a journal stopped by itself, as the output tells it.
 JOURNAL_STOPS = {"plugin": "its plugin stopped on an error", "source": "the simulated band was chosen",
                  "space": "less than 2 GiB is free on its disk", "disk": "a disk error"}
@@ -108,6 +117,11 @@ class PluginHost:
         self._journals: dict[str, Any] = {}             # the journals saved, by plugin: JournalRecording
         self._journal_bytes: dict[str, int] = {}        # their sizes as the latest state told them
         self._journal_stopped: dict[str, dict[str, str]] = {}  # why each one's latest stopped by itself
+        # Each plugin's outputs, on or off, and their ports, by name; and the
+        # listeners of those that listen, with the port each was asked.
+        self._outputs = {plugin_id: _restored_outputs(plugin, saved_plugins.get(plugin_id))
+                         for plugin_id, plugin in self._catalogue.items()}
+        self._listeners: dict[tuple[str, str], tuple[int, OutputListener]] = {}
 
     @property
     def running(self) -> bool:
@@ -138,6 +152,18 @@ class PluginHost:
         band plan gives left out."""
         return {plugin_id: {key: value for key, value in values.items() if key not in self._from_plan[plugin_id]}
                 for plugin_id, values in self._settings.items()}
+
+    def saved(self) -> dict[str, dict[str, Any]]:
+        """Each plugin's settings as the radio saves them, with its outputs
+        where any differs from its declaration's: off on its own port."""
+        saved: dict[str, dict[str, Any]] = {}
+        for plugin_id, values in self.settings().items():
+            plugin = self._catalogue[plugin_id]
+            outputs = self._outputs[plugin_id]
+            if any(outputs[output.name] != {"on": False, "port": output.port} for output in plugin.outputs):
+                values = {**values, OUTPUTS_KEY: {name: dict(output) for name, output in outputs.items()}}
+            saved[plugin_id] = values
+        return saved
 
     def plan_changed(self) -> None:
         """The band plan in use changed: the settings that it gives follow
@@ -185,10 +211,24 @@ class PluginHost:
                             "lost_s": 0.0 if run is None else round(run.lost_s, 3),
                             "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id),
                             "from_plan": sorted(self._from_plan[plugin_id]), "journal": self._journal_state(plugin_id),
-                            "journal_stopped": self._journal_stopped.get(plugin_id)})
+                            "journal_stopped": self._journal_stopped.get(plugin_id),
+                            "outputs": self._outputs_state(plugin_id)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
         return {"type": "plugins", "plugins": plugins, "holder": None if self.holder is None else self.holder.id}
+
+    def _outputs_state(self, plugin_id: str) -> list[dict[str, Any]]:
+        """Each of a plugin's outputs: on or off, its port, whether it
+        listens, on which port, with how many clients, or why not."""
+        states = []
+        for output in self._catalogue[plugin_id].outputs:
+            chosen = self._outputs[plugin_id][output.name]
+            _, listener = self._listeners.get((plugin_id, output.name), (None, None))
+            states.append({"name": output.name, "on": chosen["on"], "port": chosen["port"],
+                           "listening": None if listener is None else listener.port,
+                           "clients": 0 if listener is None else listener.clients,
+                           "why": None if listener is None else listener.why})
+        return states
 
     def _journal_state(self, plugin_id: str) -> dict[str, Any] | None:
         """The journal saved for a plugin: its file, once made, its start and its size."""
@@ -234,8 +274,13 @@ class PluginHost:
             raise ValueError("a plugin's reserve is true or false")
         if "journal" in changes and not isinstance(journal_asked, bool):
             raise ValueError("a plugin's journal is saved or not: true or false")
-        if not any(name in changes for name in ("settings", "run", "reserve", "journal")):
-            raise ValueError("a plugin command names its run, its reserve, its settings or its journal")
+        if not any(name in changes for name in ("settings", "run", "reserve", "journal", "outputs")):
+            raise ValueError("a plugin command names its run, its reserve, its settings, its journal or its outputs")
+        outputs = None
+        if "outputs" in changes:
+            if subscription is not None and getattr(subscription, "remote", False):
+                raise ValueError("a plugin's local outputs are changed on this computer alone")
+            outputs = _changed_outputs(plugin, self._outputs[plugin.id], changes["outputs"])
         if run_asked is False and reserve_asked is True:
             raise ValueError("a plugin that stops holds no receiver")
         opens_journal = journal_asked is True and plugin.id not in self._journals
@@ -277,6 +322,10 @@ class PluginHost:
             self._journals[plugin.id] = journal
             self._journal_stopped.pop(plugin.id, None)
             self._runs[plugin.id].save(journal)
+        if outputs is not None and outputs != self._outputs[plugin.id]:
+            self._outputs[plugin.id] = outputs
+            self._on_settings()
+        self._listen(plugin.id)
         self._on_state()
 
     def _apply(self, plugin: Plugin, changes: Mapping[str, object], settings: dict[str, Value],
@@ -375,6 +424,9 @@ class PluginHost:
         for run in self._runs.values():
             run.stop()
         self._runs.clear()
+        for _, listener in self._listeners.values():
+            listener.close()
+        self._listeners.clear()
         self._followers.clear()
         if self._timer is not None:
             self._timer.cancel()
@@ -395,6 +447,7 @@ class PluginHost:
 
         self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed)
         self._lost_sent[plugin.id] = 0.0
+        self._listen(plugin.id)
         if self._timer is None:
             self._timer = loop.call_later(RESULTS_INTERVAL_S, self._tick)
 
@@ -404,6 +457,7 @@ class PluginHost:
         if run is None:
             return
         run.stop()
+        self._listen(plugin_id)
         for subscription, followed in self._followers.items():
             if plugin_id in followed:
                 followed[plugin_id] = (None, 0, 0)
@@ -419,6 +473,7 @@ class PluginHost:
         if not run.active:
             self._release_from(plugin_id)       # a plugin stopped by an error holds nothing
             self._stop_journal(plugin_id, "plugin")
+            self._listen(plugin_id)
             self._send_results(plugin_id)
         elif run.journal_behind:
             self._stop_journal(plugin_id, "disk", "the disk did not keep up")
@@ -442,6 +497,37 @@ class PluginHost:
             self._journal_stopped[plugin_id] = {"reason": reason, "detail": detail}
             log.warning("%s's saved journal stopped: %s%s", plugin_id, JOURNAL_STOPS.get(reason, reason),
                         f" ({detail})" if detail else "")
+
+    def _listen(self, plugin_id: str) -> None:
+        """Bring a plugin's listeners in line with its outputs and its run:
+        each output that is on listens while the plugin runs or waits, on
+        the port chosen; the run hands its frames to those that listen."""
+        run = self._runs.get(plugin_id)
+        active = run is not None and run.active and not self._closed
+        sinks: dict[str, OutputListener] = {}
+        for output in self._catalogue[plugin_id].outputs:
+            key = (plugin_id, output.name)
+            chosen = self._outputs[plugin_id][output.name]
+            port, listener = self._listeners.get(key, (None, None))
+            if listener is not None and not (active and chosen["on"] and port == chosen["port"]):
+                listener.close()
+                del self._listeners[key]
+                listener = None
+            if listener is None and active and chosen["on"]:
+                assert self._loop is not None       # set when the run started
+                listener = OutputListener(self._catalogue[plugin_id].name, output, chosen["port"], self._loop,
+                                          self._on_state)
+                self._listeners[key] = (chosen["port"], listener)
+            if listener is not None and listener.listening:
+                sinks[output.name] = listener
+        if run is not None and self._loop is not None:
+            loop = self._loop
+
+            def deliver(sink: Any, data: bytes) -> None:    # in the plugin's thread
+                with contextlib.suppress(RuntimeError):     # the event loop closed: nobody to serve
+                    loop.call_soon_threadsafe(sink.put, data)
+
+            run.publish(sinks, deliver)
 
     def _release_from(self, plugin_id: str) -> None:
         """Release the receiver if ``plugin_id`` holds it."""
@@ -509,3 +595,55 @@ class PluginHost:
             followed[plugin_id] = (run, latest, version)
             subscription.reply({"type": "plugin_results", "id": plugin_id, "reset": reset,
                                 "entities": entities, "messages": messages})
+
+
+def _restored_outputs(plugin: Plugin, saved: object) -> dict[str, dict[str, Any]]:
+    """A plugin's outputs as saved, each off on its own port where nothing
+    valid was saved."""
+    outputs = {output.name: {"on": False, "port": output.port} for output in plugin.outputs}
+    saved_outputs = saved.get(OUTPUTS_KEY) if isinstance(saved, dict) else None
+    if not isinstance(saved_outputs, dict):
+        return outputs
+    for name, values in saved_outputs.items():
+        if name not in outputs:
+            continue
+        try:
+            outputs[name] = _checked_output(values, outputs[name])
+        except ValueError:
+            log.warning("the saved output %s of %s is not used", name, plugin.name)
+    return outputs
+
+
+def _changed_outputs(plugin: Plugin, current: Mapping[str, dict[str, Any]],
+                     changes: object) -> dict[str, dict[str, Any]]:
+    """A plugin's outputs with ``changes`` applied, each checked; raises
+    ValueError, saying why, for any that is not valid."""
+    if not isinstance(changes, dict):
+        raise ValueError("a plugin's outputs are an object, by the output's name")
+    outputs = {name: dict(values) for name, values in current.items()}
+    for name, values in changes.items():
+        if name not in outputs:
+            raise ValueError(f"{plugin.name} has no output {str(name)[:40]}")
+        outputs[name] = _checked_output(values, outputs[name])
+    return outputs
+
+
+def _checked_output(values: object, current: Mapping[str, Any]) -> dict[str, Any]:
+    """An output's ``on`` and ``port`` with ``values`` applied: on is true
+    or false, the port from 0, any free port, to 65535."""
+    if not isinstance(values, dict):
+        raise ValueError("an output's settings are an object: on and port")
+    for name in values:
+        if name not in OUTPUT_FIELDS:
+            raise ValueError(f"unknown output field: {str(name)[:40]}")
+    result = dict(current)
+    if "on" in values:
+        if not isinstance(values["on"], bool):
+            raise ValueError("an output is on or off: true or false")
+        result["on"] = values["on"]
+    if "port" in values:
+        port = values["port"]
+        if isinstance(port, bool) or not isinstance(port, int) or not 0 <= port <= 65535:
+            raise ValueError("an output's port is a whole number from 1 to 65535, or 0 for any free port")
+        result["port"] = port
+    return result

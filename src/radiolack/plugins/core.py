@@ -61,6 +61,15 @@ While its run holds a ``JournalWriter`` (``PluginRun.save``), its thread
 hands the writer a block's lines in one batch, and drops them otherwise;
 a writer that cannot take more is let go, and the run's state changes,
 so that the radio stops it.
+
+A plugin may declare local outputs (``LocalOutput``; docs/design/plugins.md,
+Local outputs): standard formats, such as ADS-B's Beast and AVR, that
+programs on this computer read on a TCP port of 127.0.0.1. Each block's
+output gives its frames apart (``Output.frames``), in the plugin's own
+form, which are neither kept with the results nor sent to any client;
+while its run has sinks for them (``PluginRun.publish``), its thread writes
+them in each output's format that a client listens to, and hands the bytes
+to that output's sink in one batch (plugins/outputs.py).
 """
 
 from __future__ import annotations
@@ -87,6 +96,7 @@ INPUTS = ("audio", "channel", "receiver")
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
 VIEWS = ("table", "journal", "map")     # the shared views: entities, messages, and entities with a position
 SETTING_KINDS = ("bool", "choice", "number")
+OUTPUTS_KEY = "outputs"         # where a plugin's outputs are saved among its settings: no setting takes it
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
 LOSSES_REPORT_S = 60.0          # a plugin's losses are logged at most this often
 DEFAULT_ENTITY_S = 60.0         # an entity leaves after this long without news, unless the plugin says
@@ -229,6 +239,44 @@ class Output:
     messages: list[dict[str, Any]] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)
     journal: list[tuple[float, str]] = field(default_factory=list)
+    frames: list[Any] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class LocalOutput:
+    """A plugin's local output (module docstring): ``name``, the format's,
+    lower-case letters and digits, ``label`` as the interface shows it, the
+    TCP ``port`` it takes unless the user chooses another, ``write``, which
+    gives a block's frames (``Output.frames``) in the format, and
+    ``inbound``, which receives what a client sends; None discards it."""
+
+    name: str
+    label: str
+    port: int
+    write: Callable[[Sequence[Any]], bytes]
+    inbound: Callable[[bytes], None] | None = None
+
+    def __post_init__(self) -> None:
+        if not (self.name.isascii() and self.name.isalnum() and self.name.islower() and self.name[:1].isalpha()):
+            raise ValueError(f"an output's name is lower-case letters and digits: {self.name!r}")
+        if not self.label.strip():
+            raise ValueError(f"output {self.name}: it needs a label")
+        if isinstance(self.port, bool) or not isinstance(self.port, int) or not 1 <= self.port <= 65535:
+            raise ValueError(f"output {self.name}: its port is from 1 to 65535")
+
+    def describe(self) -> dict[str, Any]:
+        return {"name": self.name, "label": self.label, "port": self.port}
+
+
+class OutputSink(Protocol):
+    """Where a run hands an output's bytes: outputs.OutputListener, which
+    says whether a client listens (``wanted``), read from the run's thread,
+    and takes a block's bytes on its event loop, which the run's
+    ``deliver`` reaches."""
+
+    wanted: bool
+
+    def put(self, data: bytes) -> None: ...
 
 
 class JournalWriter(Protocol):
@@ -261,6 +309,7 @@ class Plugin:
     long the map's tracks of its entities last. ``journal`` names the
     standard format of its output's journal lines, "TNC2" for APRS, for a
     plugin that may save its journal; None for one that may not.
+    ``outputs`` are its local outputs, each a format of its frames.
     ``suggested`` gives the settings that a press on its suggestion sets,
     by the band plan's type of the entry, "" for any other type."""
 
@@ -282,6 +331,7 @@ class Plugin:
     track_s: float = DEFAULT_TRACK_S
     journal: str | None = None
     suggested: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
+    outputs: tuple[LocalOutput, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -310,6 +360,11 @@ class Plugin:
         keys = [setting.key for setting in self.settings]
         if len(set(keys)) != len(keys):
             raise ValueError(f"plugin {self.id}: two settings share a key")
+        if OUTPUTS_KEY in keys:
+            raise ValueError(f"plugin {self.id}: {OUTPUTS_KEY!r} is where its outputs are saved, not a setting")
+        names = [output.name for output in self.outputs]
+        if len(set(names)) != len(names):
+            raise ValueError(f"plugin {self.id}: two outputs share a name")
         if not (self.entity_s > 0 and self.messages > 0):
             raise ValueError(f"plugin {self.id}: its results need limits above 0")
         if (len(self.entity_names) != 2
@@ -348,7 +403,8 @@ class Plugin:
                 "inputs": list(self.inputs), "modes": list(self.modes), "reserves": self.reserve is not None,
                 "views": list(self.views), "entity_names": list(self.entity_names), "track_s": self.track_s,
                 "journal": self.journal, "settings": [setting.describe() for setting in self.settings],
-                "suggested": {kind: dict(settings) for kind, settings in self.suggested.items()}}
+                "suggested": {kind: dict(settings) for kind, settings in self.suggested.items()},
+                "outputs": [output.describe() for output in self.outputs]}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}
@@ -519,6 +575,8 @@ class PluginRun:
         self._settings_changed = False
         self._journal: JournalWriter | None = None
         self.journal_behind = False     # its journal's writer let go, as it could not take more
+        self._sinks: dict[str, OutputSink] = {}     # by output's name
+        self._deliver: Callable[[OutputSink, bytes], None] | None = None
         self._thread = threading.Thread(target=self._run, name=f"plugin {plugin.id}", daemon=True)
         self._thread.start()
 
@@ -566,6 +624,15 @@ class PluginRun:
             self._journal = journal
             self.journal_behind = False
 
+    def publish(self, sinks: Mapping[str, OutputSink], deliver: Callable[[OutputSink, bytes], None]) -> None:
+        """Hand the frames that come from now on, written in each output's
+        format, to the sinks of those that ``sinks`` name, through
+        ``deliver``, which takes them to the sink's event loop; none when
+        ``sinks`` is empty."""
+        with self._condition:
+            self._sinks = dict(sinks)
+            self._deliver = deliver
+
     def stop(self) -> None:
         """Stop after the block it may be decoding; the blocks waiting go."""
         with self._condition:
@@ -602,6 +669,24 @@ class PluginRun:
                 if self._journal is journal:
                     self._journal, self.journal_behind = None, True
             self._on_change()
+
+    def _publish(self, output: Output) -> None:
+        """Write a block's frames in the format of each output that a client
+        listens to, and hand them to its sink."""
+        if not output.frames:
+            return
+        with self._condition:
+            sinks, deliver = self._sinks, self._deliver
+        if deliver is None:
+            return
+        for declared in self.plugin.outputs:
+            sink = sinks.get(declared.name)
+            if sink is not None and sink.wanted:
+                data = declared.write(output.frames)
+                if not isinstance(data, bytes):
+                    raise TypeError(f"output {declared.name} wrote {type(data).__name__}, not bytes")
+                if data:
+                    deliver(sink, data)
 
     def _set_state(self, state: str, why: str | None) -> None:
         if (state, why) != self._status:
@@ -665,8 +750,11 @@ class PluginRun:
                         # Checked here, where an error stops this plugin alone, not the interfaces' streams.
                         json.dumps([output.entities, output.messages, output.gone], allow_nan=False)
                         _check_journal(output.journal)
+                        if not isinstance(output.frames, list):
+                            raise TypeError("an output's frames are a list")
                         self.results.add(output, queued.time_s)
                         self._save(output)
+                        self._publish(output)
         except Exception as error:
             log.exception("plugin %s stopped", plugin.id)
             text = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__

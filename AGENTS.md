@@ -23,7 +23,8 @@ the history under the tag `v0.1.0`.
 
 - `src/radiolack/`: `cli` (entry point: `--ui`, `--port`, `--remote`,
   `--scan`, `--decode`, repeated, the plugins started on the first radio
-  at start, `--bias-tee`, `--rtl-sdr`, `--rtl-tcp`, `--soapy`, the last
+  at start, `--output`, repeated, their local outputs turned on and
+  saved there before, `--bias-tee`, `--rtl-sdr`, `--rtl-tcp`, `--soapy`, the last
   three together and repeated, a radio each, four at most, one rtl_tcp),
   `allocator` (glibc's allocator, set as Radiolack's process and each
   radio's start so that it keeps the memory that the blocks' arrays free,
@@ -335,7 +336,9 @@ the history under the tag `v0.1.0`.
   are called (`entity_names`), how long the map's tracks of them last
   (`track_s`), the format of its saved journal (`journal`), the settings
   that a press on its suggestion sets by the band plan's type of the
-  entry (`suggested`), and where it tunes a
+  entry (`suggested`), its local outputs (`LocalOutput`: a format's
+  name, label, default port, writer of a block's frames and handler of
+  what clients send), and where it tunes a
   receiver it reserves, its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
@@ -347,14 +350,24 @@ the history under the tag `v0.1.0`.
   plugin says so (`Output.gone`), and its latest
   messages, handing each block's journal lines (`Output.journal`),
   never kept nor sent to clients, to its journal's writer in one batch
-  while it holds one, which it lets go when it can take no more; `host` holds a radio's
+  while it holds one, which it lets go when it can take no more, and
+  each block's frames (`Output.frames`) to its local outputs, written in
+  their format only while a client listens; `outputs`, the local
+  outputs (plugins.md, Local outputs): a TCP listener per output turned
+  on, on 127.0.0.1 alone and the port chosen, on the radio's event loop,
+  each client let 256 KiB wait at most, one behind closed and logged at
+  most once a minute, a refused port the output's `why`, what clients
+  send handed to the output's `inbound` or discarded; `host` holds a radio's
   plugins: their state, with where each decodes and the input it takes, the `plugin` command, the settings saved with
   the radio, those that the band plan gives following it and saved only once given, the radio reading while one runs or waits, the plugin that
   holds the receiver, one at most, released when it stops, reserved
   again on the receiver's own settings once its source learns which it
   reads, the journals saved, one per plugin, opened by the radio, stopped
   with their plugin, by the simulated band and by the disk, the output
-  naming the plugin and never the file, and the
+  naming the plugin and never the file, the local outputs, on or off and
+  their ports, saved with the radio under `outputs`, changed from this
+  computer's interfaces alone, each listening while its plugin runs or
+  waits, and the
   results sent at most once a second to the
   clients that follow them, through a radio's process too; `mode_s`,
   ADS-B's decoding core from the
@@ -376,7 +389,10 @@ the history under the tag `v0.1.0`.
   settings, the correction and the rate when reserved at 1090 MHz, where
   it asks for 2 MHz of analogue bandwidth at least; its saved journal,
   every frame accepted as AVR writes it, placed in time from its block's
-  and its start among the samples; `ax25`, from APRS's
+  and its start among the samples; its local outputs, Beast on port
+  30005, each frame with a 12 MHz count of the samples since its start,
+  which serves no MLAT, and its pulses' amplitude as the signal level,
+  and AVR on port 30002; `ax25`, from APRS's
   spike (plugins.md, APRS, the second plugin), HDLC's frames from tones
   decided one bit period after another, NRZI, flags, stuffed bits and
   aborts, the FCS from a byte table, and AX.25's UI frames of APRS's
@@ -445,7 +461,8 @@ the history under the tag `v0.1.0`.
   `plugins.js` (what the Decode menu and the plugins' pane say: a
   plugin's state, the input its settings choose, the choices of its Start, its results' columns, cells,
   order and journal, a line's own text and frame, a frequency setting
-  shown and typed in MHz, empty while the band plan gives it, the chips,
+  shown and typed in MHz, empty while the band plan gives it, a local
+  output's status and the port typed for it, the chips,
   an entity's name and details, the entities that a map draws, and the
   Save button of a plugin's journal, its size and why it stopped) and
   `pane.js` (the plugins' pane,
@@ -654,10 +671,13 @@ the history under the tag `v0.1.0`.
   declares plugins made for the tests, never shipped, one per input,
   one that a test holds back to fill its queue, one that reserves its
   receiver, and `LISTENING`, outside `NAMES`, whose setting chooses its
-  channel or the VFO's audio in NFM, at a planned frequency, which
-  `tests/test_plugins_core.py`, `tests/test_plugins_radio.py` and
-  `tests/test_radioproc.py` give an engine through its `plugins`
-  parameter.
+  channel or the VFO's audio in NFM, at a planned frequency, and
+  `OUTPUTTING`, outside `NAMES` too, with two local outputs, which
+  `tests/test_plugin_outputs.py` serves on port 0, never on the
+  declared ports, reading them through real sockets on 127.0.0.1, which
+  `tests/test_plugins_core.py`, `tests/test_plugins_radio.py`,
+  `tests/test_plugin_outputs.py` and `tests/test_radioproc.py` give an
+  engine through its `plugins` parameter.
 - `tools/`: development tools, run from a checkout and never installed:
   the Debian package and pip take `src/radiolack` alone.
   `measure_pll.py` (coverage-and-precision.md, pull requests 13 and 14a)

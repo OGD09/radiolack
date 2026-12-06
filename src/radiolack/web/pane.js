@@ -26,8 +26,8 @@
 
 import {
   cellText, chips, columnName, columns, entityDetails, entityName, holdsText, inputText, isActive, isFrequency,
-  journalLine, journalStopText, keepResults, mapAircraft, resultsCount, saveButton, seenText, settingText,
-  settingValue, sortEntities, startChoices, stateText, takenInput,
+  journalLine, journalStopText, keepResults, mapAircraft, outputPort, outputText, resultsCount, saveButton, seenText,
+  settingText, settingValue, sortEntities, startChoices, stateText, takenInput, OUTPUT_HOST,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
@@ -779,7 +779,7 @@ export class PluginsPane {
     // The journal's size and file change in place: a head drawn again would
     // take the focus from its buttons every second.
     const key = JSON.stringify([entry.id, words, where, save && [save.pressed, save.label],
-      entry.settings.length, this.#settingsOpen]);
+      entry.settings.length + entry.outputs.length, this.#settingsOpen]);
     if (key === this.#keys.head) {
       if (save) this.#updateSave(save);
       return;
@@ -812,7 +812,7 @@ export class PluginsPane {
       nodes.push(button);
     }
     nodes.push(stop);
-    if (entry.settings.length) {
+    if (entry.settings.length || entry.outputs.length) {
       const settings = iconButton('settings', `${entry.name}'s settings`);
       settings.dataset.act = 'settings';
       settings.setAttribute('aria-expanded', String(this.#settingsOpen));
@@ -1220,12 +1220,15 @@ export class PluginsPane {
     const state = id === null ? undefined : this.#pluginState(id);
     const open = this.#settingsOpen && !!entry && !!state && !this.#pane.hidden;
     this.#paneScrim.hidden = !(open && ONE_VIEW.matches);      // a sheet: the results behind it take no press
-    const key = open && entry && state ? JSON.stringify([entry.id, state.settings, state.fromPlan]) : '';
+    const remote = this.#host.stream.remote;
+    const key = open && entry && state
+      ? JSON.stringify([entry.id, state.settings, state.fromPlan, state.outputs, remote]) : '';
     if (this.#panel.hidden === !open && key === this.#keys.settings) return;
     // A text field being typed in keeps its text while another interface changes a setting: it comes on
     // blur. A box or a list follows at once, and keeps the focus.
     const focused = /** @type {HTMLElement | null} */ (this.#panel.querySelector(':focus'));
-    const typing = focused instanceof HTMLInputElement && focused.type === 'text' && !!focused.dataset.setting;
+    const typing = focused instanceof HTMLInputElement && focused.type === 'text'
+      && (!!focused.dataset.setting || !!focused.dataset.port);
     if (open && !this.#panel.hidden && typing
       && entry?.id === this.#panel.querySelector('[data-plugin]')?.getAttribute('data-plugin')) return;
     this.#keys.settings = key;
@@ -1289,7 +1292,10 @@ export class PluginsPane {
       }
       form.append(field);
     }
-    form.append(el('p', 'note', 'Saved with this receiver; every interface follows a change at once.'));
+    if (entry.settings.length) {
+      form.append(el('p', 'note', 'Saved with this receiver; every interface follows a change at once.'));
+    }
+    if (entry.outputs.length) form.append(...this.#outputsPart(entry, state, remote));
     const note = el('p', 'note');
     note.id = 'pane-settings-note';
     note.setAttribute('role', 'status');
@@ -1300,9 +1306,56 @@ export class PluginsPane {
     if (again instanceof HTMLElement) again.focus();
   }
 
+  /**
+   * The settings' Local outputs part: each output's box and port, and what
+   * it serves; shown but not changed on a remote device.
+   * @param {PluginEntry} entry
+   * @param {PluginState} state
+   * @param {boolean} remote
+   * @returns {HTMLElement[]}
+   */
+  #outputsPart(entry, state, remote) {
+    const nodes = [el('h3', 'pane-settings-part', 'Local outputs')];
+    for (const output of entry.outputs) {
+      const current = state.outputs.find((one) => one.name === output.name);
+      const row = el('div', 'output-row');
+      const label = el('label', 'check');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.id = `po-${entry.id}-${output.name}`;
+      box.checked = current?.on === true;
+      box.disabled = remote;
+      box.dataset.output = output.name;
+      label.append(box, ` ${output.label}`);
+      const port = el('input');
+      port.type = 'text';
+      port.inputMode = 'numeric';
+      port.id = `po-${entry.id}-${output.name}-port`;
+      port.value = String(current?.port ?? output.port);
+      port.autocomplete = 'off';
+      port.disabled = remote;
+      port.dataset.port = output.name;
+      port.setAttribute('aria-label', `${output.label} output's port`);
+      port.title = `Port on ${OUTPUT_HOST}`;
+      row.append(label, port);
+      const status = el('p', 'note output-status', outputText(entry, current));
+      status.id = `${box.id}-status`;
+      box.setAttribute('aria-describedby', status.id);
+      nodes.push(row, status);
+    }
+    nodes.push(el('p', 'note', remote ? "Set on this computer: a remote device shows them only."
+      : `Served on ${OUTPUT_HOST} alone, while ${entry.name} runs, to this computer's programs, such as a `
+        + 'feeder; saved with this receiver.'));
+    return nodes;
+  }
+
   /** @param {Event} event */
   #onSettingChange(event) {
     const input = /** @type {HTMLInputElement | HTMLSelectElement} */ (event.target);
+    if (input instanceof HTMLInputElement && (input.dataset.output || input.dataset.port)) {
+      this.#onOutputChange(input);
+      return;
+    }
     const key = input.dataset.setting;
     const owner = /** @type {HTMLElement | null} */ (input.closest('[data-plugin]'));
     const id = owner?.dataset.plugin;
@@ -1318,6 +1371,32 @@ export class PluginsPane {
     if (note) note.hidden = true;
     input.blur();
     this.#host.stream.sendPlugin(id, { settings: { [setting.key]: checked.value } });
+  }
+
+  /**
+   * A local output's box or port changed: sent once checked, this
+   * computer's interfaces only.
+   * @param {HTMLInputElement} input
+   */
+  #onOutputChange(input) {
+    const owner = /** @type {HTMLElement | null} */ (input.closest('[data-plugin]'));
+    const id = owner?.dataset.plugin;
+    const name = input.dataset.output ?? input.dataset.port;
+    const declared = id ? this.#entry(id)?.outputs.some((one) => one.name === name) : false;
+    if (!id || !name || !declared || this.#host.stream.remote) return;
+    const note = /** @type {HTMLElement | null} */ (this.#panel.querySelector('#pane-settings-note'));
+    if (input.dataset.output) {
+      this.#host.stream.sendPlugin(id, { outputs: { [name]: { on: input.checked } } });
+      return;
+    }
+    const checked = outputPort(input.value);
+    if ('error' in checked) {
+      if (note) { note.textContent = checked.error; note.hidden = false; }
+      return;
+    }
+    if (note) note.hidden = true;
+    input.blur();
+    this.#host.stream.sendPlugin(id, { outputs: { [name]: { port: checked.value } } });
   }
 
   #drawHandle() {
