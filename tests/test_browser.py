@@ -3452,6 +3452,7 @@ class BrowserTest(unittest.TestCase):
             with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [first, second]:
                 for page in (first, second):
                     expect(page.locator("#pane-body .map canvas")).to_be_visible()
+                    expect(page.locator("#pane-body .map")).to_have_attribute("aria-label", re.compile(r"^Map of the aircraft\."))
                     expect(page.locator("#pane-body .map-note")).to_be_hidden()      # the map's files loaded
                     expect(page.get_by_role("button", name="Zoom in")).to_be_visible()
                     expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
@@ -3678,6 +3679,7 @@ class BrowserTest(unittest.TestCase):
                 expect(page.locator('#pane-tabs [role="tab"]')).to_contain_text("APRS")
                 expect(page.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
                 expect(page.locator("#pane-body .map canvas")).to_be_visible()
+                expect(page.locator("#pane-body .map")).to_have_attribute("aria-label", re.compile(r"^Map of the stations\."))
                 stations = page.get_by_role("button", name="Stations", exact=True)
                 journal = page.get_by_role("button", name="Journal", exact=True)
                 expect(stations).to_have_attribute("aria-pressed", "true")

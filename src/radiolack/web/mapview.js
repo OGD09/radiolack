@@ -201,8 +201,7 @@ export class MapView {
     this.element.tabIndex = 0;
     this.element.setAttribute('role', 'application');
     this.element.setAttribute('aria-roledescription', 'map');
-    this.element.setAttribute('aria-label',
-      'Map of the aircraft. The arrow keys move it, + and − zoom; the table selects an aircraft and centres on it.');
+    this.setNames('aircraft');
     this.#canvas.setAttribute('aria-hidden', 'true');
     this.#note.className = 'map-note note';
     this.#note.textContent = 'Loading the map…';
@@ -254,6 +253,17 @@ export class MapView {
     this.#rings = rings;
     this.#ringColour = colour;
     this.#redraw();
+  }
+
+  /**
+   * What the map draws, for its accessible name: the plugin shown's entities, such as
+   * "aircraft" or "stations"; the name is written only when it changes.
+   * @param {string} several
+   */
+  setNames(several) {
+    const label = `Map of the ${several}. The arrow keys move it, + and − zoom; `
+      + 'a press on one in the list selects it and centres the map on it.';
+    if (this.element.getAttribute('aria-label') !== label) this.element.setAttribute('aria-label', label);
   }
 
   /** @param {AntennaPosition | null} position */
