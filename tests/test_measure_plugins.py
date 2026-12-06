@@ -272,5 +272,101 @@ class MeasureTest(unittest.TestCase):
         self.assertEqual(plugins.build_parser().parse_args(["--rates", "3.2,2.4"]).rates, (2.4e6, 3.2e6))
 
 
+afsk_modulator = plugins.afsk_modulator
+
+
+class AprsTallyTest(unittest.TestCase):
+    """What a packet returned counts for, against the packets sent."""
+
+    def setUp(self):
+        frames = [afsk_modulator.frame("APRS", "QX0AA", b"one"), afsk_modulator.frame("APRS", "QX0AA", b"two"),
+                  afsk_modulator.frame("APRS", "QX1BB-3", b"one", ["QY2CC*", "WIDE2-1"])]
+        self.sent = [afsk_modulator.Transmission(frame, 1000 * index, level, 0.0, twist)
+                     for index, (frame, level, twist) in enumerate(zip(frames, (12.0, 12.0, 20.0), (0.0, 5.3, 0.0)))]
+        self.scene = afsk_modulator.Scene(48_000.0, self.sent, 1, 10_000)
+
+    def packet(self, frame):
+        return plugins.ax25.parse(frame[:-2])
+
+    def test_packets_found_twice_and_not_sent(self):
+        tally = plugins.PacketTally()
+        other = afsk_modulator.frame("APRS", "QX1BB-3", b"one", ["QY2CC", "WIDE2-1"])   # not repeated: another
+        tally.add(self.scene, [self.packet(self.sent[0].data), self.packet(self.sent[2].data),
+                               self.packet(self.sent[0].data), self.packet(other)])
+        self.assertEqual((tally.returned, tally.not_sent, tally.twice), (4, 1, 1))
+        self.assertEqual(tally.at(12.0), (1, 2))
+        self.assertEqual(tally.at(12.0, 0.0), (1, 1))
+        self.assertEqual(tally.at(12.0, 5.3), (0, 1))
+        self.assertEqual(tally.at(20.0), (1, 1))
+        self.assertEqual(tally.at(6.0), (0, 0))
+
+
+class AprsVerdictTest(unittest.TestCase):
+    """APRS's rules' arithmetic, on figures given."""
+
+    @staticmethod
+    def measure(vfo=1.0, channel=6.0, channel_12=(20, 20), vfo_12=(20, 20), not_sent=0):
+        result = plugins.AprsMeasure(runs=[plugins.AprsRun(vfo, channel, "0.00 0.00 0.00")], noise_s=3600.0)
+        for way, (found_flat, found_emphasised) in ((plugins.CHANNEL, channel_12), (plugins.VFO_AUTOMATIC, vfo_12)):
+            tally = result.near[way]
+            tally.sent[(12.0, 0.0)] = tally.sent[(12.0, 5.3)] = 20
+            tally.found[(12.0, 0.0)], tally.found[(12.0, 5.3)] = found_flat, found_emphasised
+        result.noise[plugins.CHANNEL] = plugins.PacketTally(not_sent=not_sent)
+        return result
+
+    def verdicts(self, **figures):
+        return "\n".join(plugins.aprs_verdicts(self.measure(**figures)))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertIn("within the rule's 5% and 10%", text)
+        self.assertIn("100.0% at least: passes", text)
+        self.assertIn("Packets not sent: 0 over the whole measure and 3600 s of noise alone: passes", text)
+        self.assertIn("100.0% of what its channel finds at 12 dB: passes", text)
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertIn("over the rule's", self.verdicts(vfo=5.0))
+        self.assertIn("over the rule's", self.verdicts(channel=10.0))
+        self.assertIn("95.0% at least: passes", self.verdicts(channel_12=(19, 20), vfo_12=(19, 20)))
+        self.assertIn("90.0% at least: fails", self.verdicts(vfo_12=(18, 20)))
+        self.assertIn("Packets not sent: 2 over the whole measure", self.verdicts(not_sent=2))
+        self.assertIn(": fails the rule, which allows none", self.verdicts(not_sent=2))
+        self.assertIn("85.0% of what its channel finds at 12 dB: fails",
+                      self.verdicts(vfo_12=(17, 17)))
+
+
+class AprsRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "aprs", "--runs", "1", "--packets", "12", "--noise-s", "2",
+                                   "--seconds", "0.5", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 5):
+            self.assertRegex(text, rf"\n{number}\. .*: (within|over|passes|fails) ")
+        tables = tables_of(text)
+        self.assertEqual(len(tables), 4)
+        self.assertEqual(tables[0][0], ["Run", "From the VFO's audio", "From its channel", "Load average"])
+        self.assertEqual(len(tables[1]) - 1, 2 * len(afsk_modulator.LEVELS_DB))
+        self.assertEqual([float(row[0]) for row in tables[2][1:]], list(afsk_modulator.LEVELS_DB))
+        returned = {(row[0], row[1]): row for row in tables[3][1:]}
+        self.assertEqual(len(returned), 2 * len(plugins.WAYS) + 3)
+        # No packet that was not sent, the short measure's noise included.
+        self.assertEqual({row[3] for row in returned.values()}, {"0"})
+
+    def test_options_of_another_plugin_are_refused(self):
+        for argv in (["--plugin", "aprs", "--rates", "2.4"], ["--plugin", "aprs", "--warmup-s", "1"],
+                     ["--packets", "10"], ["--plugin", "adsb", "--noise-s", "5"], ["--plugin", "x"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "aprs"])
+        self.assertEqual((options.packets, options.noise_s, options.rates), (plugins.PACKETS, plugins.NOISE_S, None))
+        self.assertEqual(plugins.parse_options([]).rates, plugins.RATES_HZ)
+
+
 if __name__ == "__main__":
     unittest.main()

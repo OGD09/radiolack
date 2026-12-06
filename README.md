@@ -845,12 +845,16 @@ processor time and whether the audio ran dry; `--radios` sets how many,
 one to four. Linux only.
 
 `tools/measure_plugins.py` measures the plugins' decoders
-([docs/design/plugins.md](docs/design/plugins.md)), so far the decoding
-core of ADS-B, the plugins' first: on a synthetic sky of 1,000 Mode S
-frames a second at 2, 2.4 and 3.2 MS/s, the processor time it takes, back
-to back and paced, the frames it finds at each level over the noise, and
-any frame it returns that was not sent. It needs no receiver and takes
-about four minutes.
+([docs/design/plugins.md](docs/design/plugins.md)). By default, the
+decoding core of ADS-B, the plugins' first: on a synthetic sky of 1,000
+Mode S frames a second at 2, 2.4 and 3.2 MS/s, the processor time it
+takes, back to back and paced, the frames it finds at each level over the
+noise, and any frame it returns that was not sent; about four minutes.
+With `--plugin aprs`, APRS's decoding, on fictitious stations' packets
+at C/N from 6 to 20 dB: the processor time, the packets found on its own
+channel and from the VFO's audio, with the squelch open and automatic,
+and any packet returned that was not sent, over an hour of noise alone
+too; about ten minutes. Neither needs a receiver.
 
 `tools/build_map.py` builds the map's files, `map-lines.bin` and
 `map-places.json` in the interface's folder, from four of Natural Earth's
