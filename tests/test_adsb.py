@@ -67,6 +67,27 @@ class CallsignTest(unittest.TestCase):
         self.assertIsNone(adsb.callsign(message(modulator.identification(""))))
 
 
+class CategoryTest(unittest.TestCase):
+    def test_the_categories_of_sets_a_b_and_c(self):
+        for (type_code, bits), kind in adsb.CATEGORIES.items():
+            self.assertEqual(adsb.category(message(modulator.identification("TEST", bits, type_code))), kind)
+        self.assertEqual(adsb.category(message(modulator.identification("TEST", 7, 4))), ("Rotorcraft", "rotorcraft"))
+        self.assertEqual(adsb.category(message(modulator.identification("TEST", 2, 3))), ("Lighter than air", "balloon"))
+
+    def test_no_information_and_the_reserved_categories(self):
+        # Each set's 0, set B's 5, set C's 6 and 7, and set D, type code 1, whole.
+        for type_code, bits in [(4, 0), (3, 0), (2, 0), (3, 5), (2, 6), (2, 7)] + [(1, bits) for bits in range(8)]:
+            self.assertIsNone(adsb.category(message(modulator.identification("TEST", bits, type_code))))
+
+    def test_an_identification_gives_the_call_sign_with_its_category(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        aircraft = adsb._Aircraft(last_s=0.0)
+        found = decoder._message(aircraft, message(modulator.identification("TEST7", 1, 3)), 0.0)
+        self.assertEqual(found, {"callsign": "TEST7", "category": "Glider", "shape": "glider"})
+        found = decoder._message(aircraft, message(modulator.identification("TEST7", 0, 4)), 0.0)
+        self.assertEqual(found, {"callsign": "TEST7"})
+
+
 class PositionTest(unittest.TestCase):
     def setUp(self):
         self.rng = np.random.default_rng(11)
@@ -122,7 +143,8 @@ class VelocityTest(unittest.TestCase):
 
 FLIGHTS = (Flight(0x3C6DD5, "TEST101", 50.2, -30.4, 34_000, 320, -180, 0, level_db=25.0),
            Flight(0x4B1A2C, "TEST202", 49.6, -29.2, 12_500, -150, 260, 1280, level_db=18.0),
-           Flight(0x8D0011, "TEST303", 50.9, -28.1, 2_000, 0, 120, -640, level_db=30.0, df18=True))
+           Flight(0x8D0011, "TEST303", 50.9, -28.1, 2_000, 0, 120, -640, level_db=30.0, df18=True,
+                  category=(4, 7)))
 
 
 def decode(frames: list[Frame], times: list[float], settings=None) -> dict:
@@ -160,6 +182,7 @@ class DecoderTest(unittest.TestCase):
                                if sent is flight and message(data[4:11]) >> 51 == 11)
                     latitude, longitude = flight.position(last)
                     self.assertEqual(fields["callsign"], flight.callsign)
+                    self.assertEqual((fields["category"], fields["shape"]), adsb.CATEGORIES[flight.category])
                     self.assertEqual(fields["address"], f"{flight.address:06X}")
                     self.assertEqual(fields["altitude_ft"], flight.altitude(last))
                     self.assertAlmostEqual(fields["latitude"], latitude, delta=1e-4)

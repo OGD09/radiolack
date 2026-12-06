@@ -1050,6 +1050,41 @@ speed included. The units leave the plugins for the interface:
 - Set aside: a unit per plugin, which ADS-B and APRS would set apart;
   the rings' step typed freely; units that a plugin's settings choose.
 
+### Where the aircraft's shapes stand (2026-12-06)
+
+Asked by the owner with the units: aircraft drawn differently by kind,
+small and large aircraft, helicopters, balloons. ADS-B carries no model;
+it carries the emitter category that the aircraft declares in its
+identification message, which this step reads. The aircraft's model
+would need a database of registrations, which Radiolack does not ship;
+a radiosonde sends no ADS-B, on 400 to 406 MHz, a plugin of its own.
+
+- **The category** (`adsb.py`): the identification's type code names
+  the set, 4 for A, 3 for B and 2 for C, and its three bits the
+  category, as DO-260B names them: Light, Small, Large, High vortex
+  large, Heavy, High performance, Rotorcraft; Glider, Lighter than air,
+  Parachutist, Ultralight, Drone, Space vehicle; Emergency vehicle,
+  Service vehicle, Point, Cluster and Line obstacle. "No information",
+  the reserved ones and set D give none. The entity's `category` field
+  holds the name, which the table and the details show, and its `shape`
+  field the map's shape.
+- **The shapes** (`shapes.js`): Radiolack's own drawings, filled and
+  outlined as the arrow was: a light aircraft with a straight wing,
+  which ultralights share; a swept-wing jet at three sizes, small,
+  large (high vortex large included) and heavy; a delta for high
+  performance; a helicopter with its rotor; a glider's long wings; a
+  balloon, a parachute, a quadcopter, a rocket, a vehicle and a warning
+  triangle for obstacles. The aircraft's shapes turn with its track or
+  heading, a dot without either; the balloon, the parachute, the drone
+  and the obstacle stand upright. An aircraft without a category keeps
+  the arrow.
+- **Shared with every plugin**: `shape` is a field for the map alone,
+  which the table leaves out; a plugin names one of `shapes.js`'s, and
+  an unknown name draws the arrow, so that APRS's stations' families
+  ([The map's stations](#the-maps-stations)) add their shapes there.
+- Set aside: the aircraft's model, by a database of registrations; a
+  colour per category, which the selection's colour would compete with.
+
 ## APRS, the second plugin
 
 Designed with the owner on 2026-12-06, one question at a time, after
@@ -1243,7 +1278,9 @@ APRS and taken up by ADS-B:
 - Each station a shape of Radiolack's own, one per family of symbols: a
   vehicle, a house, a weather station, a digipeater or gateway, a
   balloon, an aircraft, a boat, a person, an emergency; a point for the
-  others; an object's shape outlined. Its call sign beside it, its track
+  others; an object's shape outlined, the shapes added to those that the
+  aircraft use ([Where the aircraft's shapes stand](#where-the-aircrafts-shapes-stand-2026-12-06)),
+  named in the entity's `shape` field. Its call sign beside it, its track
   over the hour for those that move. The symbols' names are written for
   Radiolack from the APRS specification's table.
 - Selection, details, touch screens and the antenna's button as ADS-B's

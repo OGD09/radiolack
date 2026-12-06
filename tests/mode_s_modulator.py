@@ -216,7 +216,8 @@ class Flight:
     """A fictitious aircraft: its address, call sign, where it is at time
     0, its altitude, its velocity over the ground and its vertical rate,
     and its frames' level over the noise. It sends DF 17, or DF 18 with
-    ``df18`` (CF 0: an ICAO address)."""
+    ``df18`` (CF 0: an ICAO address). Its emitter category is the
+    identification's type code and category bits: A3, large, by default."""
 
     address: int
     callsign: str
@@ -228,6 +229,7 @@ class Flight:
     vertical_fpm: int = 0
     level_db: float = 25.0
     df18: bool = False
+    category: tuple[int, int] = (4, 3)
 
     def position(self, time_s: float) -> tuple[float, float]:
         """Where it is ``time_s`` from time 0, flying straight: a knot is
@@ -282,7 +284,8 @@ class Traffic:
         elif what == "velocity":
             message = ground_velocity(flight.east_kt, flight.north_kt, flight.vertical_fpm)
         else:
-            message = identification(flight.callsign)
+            type_code, category = flight.category
+            message = identification(flight.callsign, category, type_code)
         return extended_squitter(flight.address, message, downlink_format, capability)
 
     def scene(self, rate_hz: float, seconds: float, seed: int) -> Scene:

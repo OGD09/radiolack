@@ -1683,9 +1683,13 @@ Radiolack: by default it works offline and fetches nothing. Another
 background, chosen in Decode (below), online or from a file, draws its
 tiles over Natural Earth's lines, dimmed so that the aircraft stand out,
 with its attribution at the top right, and lets the map zoom three levels
-deeper. Each aircraft is an
-arrow along its track, with its call sign and its track over the latest
-two minutes. The mouse drags the map, the wheel zooms at the pointer and
+deeper. Each aircraft is drawn after the category that it declares: a
+light aircraft, a small, large or heavy jet, a fast jet, a helicopter, a
+glider, a balloon, a parachutist, a drone, a space vehicle, a vehicle on
+the ground or an obstacle; an aircraft that declares none is an arrow.
+It points along its track, or its heading, with its call sign and its
+track over the latest two minutes; a balloon, a parachutist, a drone and
+an obstacle stand upright. The mouse drags the map, the wheel zooms at the pointer and
 a double click zooms in; +, − and the antenna's button, at the right,
 zoom and centre the map on the antenna, + and − dimmed at the zoom's
 limits, and the arrow keys move the focused map, + and − zooming. A click on an aircraft, or on its call
@@ -1773,7 +1777,8 @@ and Release, rising from the bottom edge on a phone, and the chip pulses
 when a gesture is refused because of it.
 
 **ADS-B** shows the aircraft that a receiver at 1090 MHz hears: their
-address, call sign, barometric altitude, speed over the ground or
+address, call sign, category (such as Light, Heavy, Rotorcraft or
+Glider), barometric altitude, speed over the ground or
 through the air, track or heading, vertical rate, position, signal
 level and frames heard, each aircraft gone after a minute without a
 frame. It reads the extended squitters that aircraft and other

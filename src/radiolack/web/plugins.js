@@ -174,6 +174,8 @@ const NAMES = /** @type {Record<string, string>} */ ({ callsign: 'Call sign', le
 /** Columns first and last whatever order the fields come in. */
 const FIRST = ['callsign', 'name', 'address'];
 const LAST = ['level_dbfs', 'frames'];
+/** Fields for the map alone, which the table leaves out: the shape that draws an entity (shapes.js). */
+const MAP_ONLY = ['shape'];
 
 /**
  * A field's unit, from its key's end, and the key without it.
@@ -227,9 +229,9 @@ export function cellText(key, value, units = DEFAULT_UNITS) {
 }
 
 /**
- * The table's columns: every field that an entity has, the call sign or
- * name and the address first, the signal and the frames last, the others
- * in the order they come.
+ * The table's columns: every field that an entity has but the map's own,
+ * the call sign or name and the address first, the signal and the frames
+ * last, the others in the order they come.
  * @param {PluginEntity[]} entities
  * @returns {string[]}
  */
@@ -237,7 +239,7 @@ export function columns(entities) {
   /** @type {string[]} */
   const keys = [];
   for (const entity of entities) {
-    for (const key of Object.keys(entity.fields)) if (!keys.includes(key)) keys.push(key);
+    for (const key of Object.keys(entity.fields)) if (!keys.includes(key) && !MAP_ONLY.includes(key)) keys.push(key);
   }
   const rank = (/** @type {string} */ key) => {
     if (FIRST.includes(key)) return FIRST.indexOf(key) - FIRST.length;
@@ -386,8 +388,8 @@ export function entityDetails(entity, keys, nowS, units = DEFAULT_UNITS) {
 /**
  * The entities that the map draws, those with a position: each with its
  * direction, its track over the ground or else its heading, its call sign,
- * or its name or address, as its label, and its altitude for the selected
- * one's label, in the units chosen.
+ * or its name or address, as its label, its altitude for the selected
+ * one's label, in the units chosen, and the shape that its plugin names.
  * @param {PluginEntity[]} entities
  * @param {Units} [units]
  * @returns {import('./mapview.js').MapAircraft[]}
@@ -403,7 +405,8 @@ export function mapAircraft(entities, units = DEFAULT_UNITS) {
     const direction = number(fields.track_deg) ?? number(fields.heading_deg);
     const altitude = number(fields.altitude_ft);
     out.push({ key: entity.key, latitude, longitude, directionDeg: direction, label: entityName(entity),
-      detail: altitude === null ? '' : cellText('altitude_ft', altitude, units) });
+      detail: altitude === null ? '' : cellText('altitude_ft', altitude, units),
+      shape: typeof fields.shape === 'string' ? fields.shape : null });
   }
   return out;
 }

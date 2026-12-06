@@ -4,8 +4,9 @@
  * tools/build_map.py reduced into map-lines.bin and map-places.json, or,
  * over its lines, an online background's tiles, dimmed, which the server
  * fetches (tiles.py), only those in view, with its attribution; the
- * antenna with its range rings, and the aircraft with their heading, a short
- * track and their call sign. North stays up; the scale sits at the bottom
+ * antenna with its range rings, and the aircraft, each with the shape that
+ * its plugin names (shapes.js), its heading, a short track and its call
+ * sign. North stays up; the scale sits at the bottom
  * left; +, − and back to the antenna stay at the right, halfway up. The
  * mouse drags the map, the wheel zooms where it points, a double click zooms
  * in there; a finger drags it, a pinch zooms, a double tap zooms in (The map
@@ -24,6 +25,7 @@ import {
   unproject,
 } from './map.js';
 import { DEFAULT_UNITS, ringDistances } from './units.js';
+import { shapeOf } from './shapes.js';
 
 /** @typedef {import('./map.js').MapLayer} MapLayer */
 /** @typedef {import('./map.js').MapPlace} MapPlace */
@@ -40,6 +42,7 @@ import { DEFAULT_UNITS, ringDistances } from './units.js';
  * @property {number | null} directionDeg  its track over the ground, or its heading
  * @property {string} label                its call sign, or its address
  * @property {string} detail               its altitude, for the selected one
+ * @property {string | null} shape         the shape that its plugin names, shapes.js
  */
 
 /** @typedef {{layers: MapLayer[], places: MapPlace[], airports: MapPlace[]}} MapData */
@@ -163,6 +166,8 @@ export class MapView {
   #rings = 'auto';
   /** @type {MapAircraft[]} */
   #aircraft = [];
+  /** @type {Map<string, Path2D>} */
+  #paths = new Map();
   /** @type {Map<string, Track>} */
   #tracks = new Map();
   /** @type {string | null} */
@@ -798,16 +803,21 @@ export class MapView {
       ctx.fillStyle = selected ? COLOURS.selected : COLOURS.aircraft;
       ctx.strokeStyle = COLOURS.halo;
       ctx.lineWidth = 2;
-      ctx.beginPath();
-      if (one.directionDeg === null) {
+      const shape = shapeOf(one.shape);
+      if (shape.turns && one.directionDeg === null) {
+        // A shape that points somewhere, without a direction to point to: a dot.
+        ctx.beginPath();
         ctx.arc(0, 0, 4, 0, 2 * Math.PI);
+        ctx.stroke();
+        ctx.fill();
       } else {
-        ctx.rotate(one.directionDeg * Math.PI / 180);
-        ctx.moveTo(0, -8); ctx.lineTo(5.5, 6); ctx.lineTo(0, 3); ctx.lineTo(-5.5, 6);
-        ctx.closePath();
+        if (shape.turns && one.directionDeg !== null) ctx.rotate(one.directionDeg * Math.PI / 180);
+        ctx.scale(shape.scale, shape.scale);
+        ctx.lineWidth = 2 / shape.scale;
+        const path = this.#path(shape.path);
+        ctx.stroke(path);
+        ctx.fill(path);
       }
-      ctx.stroke();
-      ctx.fill();
       ctx.restore();
       if (!labelled.has(one.key)) continue;
       ctx.lineWidth = 3;
@@ -817,6 +827,19 @@ export class MapView {
       ctx.fillText(text, px + 10, py);
     }
     this.#drawn = drawn;
+  }
+
+  /**
+   * A shape's path, made once.
+   * @param {string} data  SVG path data
+   */
+  #path(data) {
+    let path = this.#paths.get(data);
+    if (!path) {
+      path = new Path2D(data);
+      this.#paths.set(data, path);
+    }
+    return path;
   }
 
   /**
