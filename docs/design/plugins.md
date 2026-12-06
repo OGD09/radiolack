@@ -299,7 +299,8 @@ Designed now, built last, with the satellite plugin.
 ### Local outputs
 
 Decided on 2026-12-06, on the owner's word, for ADS-B first and APRS's
-KISS next: a plugin serves the frames it decodes in a standard format,
+KISS next ([`outputs-and-transmit.md`](outputs-and-transmit.md), Part
+1): a plugin serves the frames it decodes in a standard format,
 on 127.0.0.1 alone, to the programs of this computer that read that
 format, such as the feeders of the sites that gather ADS-B (piaware,
 fr24feed, those of ADS-B Exchange, adsb.lol and airplanes.live) or a
@@ -326,9 +327,10 @@ account or key: the user installs, configures and runs the feeder.
   computer's interfaces alone, in the plugin's settings (Local
   outputs), or by `--output PLUGIN:FORMAT[:PORT]` at start, which saves
   them likewise; a remote device sees them and cannot change them.
-- **What comes in**: read and discarded. Radiolack receives only: a
-  format that carries commands, such as KISS's frames to transmit,
-  refuses them in its plugin's `inbound`.
+- **What comes in**: read and discarded, unless the output's `inbound`
+  takes it: KISS's frames to transmit go to `transmit.request`, which
+  refuses them while `radiolack.transmit.ENABLED` is False
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), The seam).
 - **ADS-B's** (`adsb.beast`, `adsb.avr`): Beast's binary format on port
   30005, readsb's and dump1090's, each frame with a 12 MHz count and a
   signal level, the byte that readsb squares into its power, the

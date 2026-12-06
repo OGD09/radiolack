@@ -19,10 +19,11 @@ are logged at most once a minute. A port that another program holds, or
 that the system refuses, leaves the output off with the reason
 (``why``), and the plugin goes on decoding.
 
-What clients send is read and handed to the output's ``inbound``, which
-discards it unless the plugin says otherwise: Radiolack receives only,
-and a format that carries commands, such as KISS's frames to transmit,
-refuses them there.
+What clients send is read and handed to the output's ``inbound``, or
+discarded where the output has none: a format that carries frames to
+transmit, such as KISS's, hands them there to ``transmit.request``,
+which refuses them while transmission is not enabled
+(docs/design/outputs-and-transmit.md, The seam).
 """
 
 from __future__ import annotations
