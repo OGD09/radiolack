@@ -314,10 +314,12 @@ account or key: the user installs, configures and runs the feeder.
   (`OutputConnection`: `receive` for each read, which returns False to
   have the client closed, `close` once as the client goes, however it
   goes), so that a frame cut across reads is read whole, client by
-  client; `Discard`, which takes everything, by default. The core keeps
-  none of what clients send, each read going straight to the
-  connection: the bound on a client's unread bytes is the connection's
-  own. The plugin hands the block's frames to the core in one batch
+  client; `Discard`, which takes everything, by default. The clients
+  closed for a refused read are logged at most once a minute, with
+  their count. The core keeps none of what clients send, each read
+  going straight to the connection: the design's 64 KiB bound on a
+  client's unread bytes is the connection's own, APRS's KISS connection
+  refusing a read past 64 KiB pending or a frame past 1 KiB. The plugin hands the block's frames to the core in one batch
   (`Output.frames`), which writes them only while a client listens, in
   the plugin's thread.
 - **Its listener** (`plugins/outputs.py`): a TCP listener per output

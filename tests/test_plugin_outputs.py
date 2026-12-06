@@ -169,19 +169,34 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
         listener.close()
         await eventually(lambda: all(connection.closes == 1 for connection in self.connections))
 
-    async def test_a_client_whose_bytes_its_connection_refuses_is_closed_alone(self):
-        listener = self.listener(connect=self.lines)
+    async def test_a_client_whose_bytes_its_connection_refuses_is_closed_alone_and_logged(self):
+        now = [0.0]
+        listener = self.listener(connect=self.lines, clock=lambda: now[0])
         reader, refused = await self.connected(listener)
         kept_reader, kept = await self.connected(listener, 2)
-        refused.write(b"refuse\n")
-        self.assertEqual(await asyncio.wait_for(reader.read(), WAIT_S), b"")
-        await eventually(lambda: listener.clients == 1)
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
+            refused.write(b"refuse\n")
+            self.assertEqual(await asyncio.wait_for(reader.read(), WAIT_S), b"")
+            await eventually(lambda: listener.clients == 1)
+        self.assertEqual(logged.output, ["WARNING:radiolack.plugins.outputs:probe's Text output closed 1 client "
+                                         "whose bytes it refused"])
         self.assertEqual(sorted(connection.closes for connection in self.connections), [0, 1])
         # The other client still sends and is still served.
         kept.write(b"fine\n")
         await eventually(lambda: self.received[-1:] == [b"fine"])
         listener.put(b"served\n")
         self.assertEqual(await read_lines(kept_reader, 1), ["served\n"])
+        # Two more within the minute: one line, with their count, once the minute is up.
+        for _ in range(2):
+            more_reader, more = await self.connected(listener, 2)
+            more.write(b"refuse\n")
+            self.assertEqual(await asyncio.wait_for(more_reader.read(), WAIT_S), b"")
+            await eventually(lambda: listener.clients == 1)
+        now[0] = 61.0
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
+            listener.close()
+        self.assertEqual(len(logged.records), 1)
+        self.assertIn("closed 2 clients whose bytes it refused", logged.output[0])
 
     def test_the_default_connection_takes_everything(self):
         self.assertIs(core.Discard().receive(b"anything"), True)

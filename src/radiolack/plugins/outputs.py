@@ -24,11 +24,13 @@ Each client that connects gets a connection of its own from the output's
 the client sends, a frame possibly cut across reads, and is closed once
 when the client goes, however it goes: by itself, closed for not keeping
 up, for a read that its connection refuses (``receive`` returning False)
-or fails on, or with the listener. The core keeps none of what clients
-send: each read goes straight to the connection, the kernel holding the
-rest, so the bound on a client's unread bytes that
-docs/design/outputs-and-transmit.md names is the connection's own, a
-KISS frame at most for APRS's. The default connection
+or fails on, or with the listener; the clients closed for a refused
+read are logged at most once a minute too. The core keeps none of what
+clients send: each read goes straight to the connection, the kernel
+holding the rest, so the 64 KiB bound on a client's unread bytes that
+docs/design/outputs-and-transmit.md names is enforced by the connection,
+APRS's KISS connection refusing a read past 64 KiB pending or a frame
+past 1 KiB, never here. The default connection
 discards (``core.Discard``); a format that carries frames to transmit,
 such as KISS's, hands them to ``transmit.request``, which refuses them
 while transmission is not enabled (docs/design/outputs-and-transmit.md,
@@ -74,7 +76,8 @@ class OutputListener:
         self._server: asyncio.AbstractServer | None = None
         self._starting: asyncio.Task[Any] | None = None
         self._closed = False
-        self._dropped = 0               # clients closed since the latest line
+        self._dropped = 0               # clients closed for not keeping up since the latest line
+        self._refused = 0               # clients closed for a refused read since the latest line
         self._logged = -math.inf
         self.wanted = False             # whether a client listens: read from the plugin's thread
         self.port: int | None = None
@@ -144,6 +147,8 @@ class OutputListener:
             return
         if taken is False:
             client.abort()
+            self._refused += 1
+            self._report()
 
     def _joined(self, client: _Client) -> None:
         if self._closed:        # accepted as the listener closed
@@ -167,12 +172,20 @@ class OutputListener:
                 self._on_change()
 
     def _report(self, flush: bool = False) -> None:
+        """Log the clients closed since the latest line, for not keeping up
+        and for a refused read, at most once every ``DROPS_REPORT_S``, or
+        at once when ``flush``."""
         now = self._clock()
-        if self._dropped and (flush or now - self._logged >= DROPS_REPORT_S):
+        if not (self._dropped or self._refused) or not (flush or now - self._logged >= DROPS_REPORT_S):
+            return
+        if self._dropped:
             log.warning("%s closed %d client%s that did not keep up", self.name, self._dropped,
                         "" if self._dropped == 1 else "s")
-            self._dropped = 0
-            self._logged = now
+        if self._refused:
+            log.warning("%s closed %d client%s whose bytes it refused", self.name, self._refused,
+                        "" if self._refused == 1 else "s")
+        self._dropped = self._refused = 0
+        self._logged = now
 
     def close(self) -> None:
         """Stop listening and close every client. Safe to repeat."""
