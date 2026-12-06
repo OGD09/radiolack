@@ -1075,6 +1075,7 @@ export class PluginsPane {
         input.dataset.setting = setting.key;
         input.value = String(value);
         input.autocomplete = 'off';
+        if (setting.planned) input.title = `${setting.default}: the band plan's`;
         field.append(input);
       }
       form.append(field);

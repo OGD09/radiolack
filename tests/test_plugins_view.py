@@ -1,6 +1,7 @@
 """Checks of the plugins as the interface shows them (plugins.js), and of the
 plugins' messages as stream.js decodes them: the hello's entries with their
-settings, the plugins state and a plugin's results, typed modules without a
+settings, the plugins state with the input its settings choose, and a
+plugin's results, typed modules without a
 browser. Node.js runs a script that imports them from the interface's
 folder and prints what they give, as JSON. Skipped where Node.js is not
 installed; GitHub's runners and the type check's job have it."""
@@ -10,17 +11,19 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb
+from radiolack.plugins import adsb, aprs
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
 
-# The hello's entry for ADS-B, as the engine describes it.
+# The hello's entries for ADS-B and APRS, as the engine describes them.
 ADSB_ENTRY = json.dumps(adsb.PLUGIN.describe())
+APRS_ENTRY = json.dumps(aprs.PLUGIN.describe())
 
 DECODE_SCRIPT = """
 const s = await import(process.argv[1]);
 const adsb = ADSB_ENTRY;
+const aprs = APRS_ENTRY;
 const setting = (fields) => ({ key: 'k', name: 'K', type: 'number', default: 1, options: [], range: [0, 10, 1],
   integer: true, ...fields });
 const state = (fields) => ({ type: 'plugins', holder: null, plugins: [{ id: 'adsb', state: 'running', why: null,
@@ -29,9 +32,13 @@ const results = (fields) => ({ type: 'plugin_results', id: 'adsb', reset: true,
   entities: [{ key: 'abc', first_s: 1, last_s: 2, news: 3, fields: { callsign: 'TEST1' } }],
   messages: [{ sequence: 1, time_s: 2, fields: { text: 'hi' } }], ...fields });
 console.log(JSON.stringify({
-  hello: s.decodePlugins([adsb, { ...adsb, id: 'more', family: 'private', input: 'later', views: [1, 'journal'],
+  hello: s.decodePlugins([adsb, { ...adsb, id: 'more', family: 'private', input: 'later', inputs: ['later', 2, 'x'],
+    views: [1, 'journal'],
     settings: [setting({}), setting({ type: 'number', range: [10, 0, 1] }), setting({ type: 'bool', default: 1 }),
       setting({ type: 'choice', default: 'b', options: [{ value: 'a', name: 'A' }] }), setting({ type: 'text' })] }]),
+  aprs: s.decodePlugins([aprs])[0],
+  taken: [state({ input: 'audio' }), state({ input: 3 })].map((message) => s.decodePluginsState(message)
+    ?.plugins[0].input),
   states: [state({}), state({ frequency_hz: undefined }), state({ state: 'gone' }), state({ lost_s: '1' }),
     state({ settings: { correct: [] } }), { type: 'plugins', plugins: [], holder: 3 }].map(s.decodePluginsState),
   antenna: [{ latitude: 48.85837, longitude: 2.29448 }, { latitude: null, longitude: null },
@@ -41,7 +48,7 @@ console.log(JSON.stringify({
   results: [results({}), results({ reset: 1 }), results({ entities: [{ key: 'abc', fields: {} }] }),
     results({ messages: [{ sequence: 1, time_s: 2, fields: [] }] })].map(s.decodePluginResults),
 }));
-""".replace("ADSB_ENTRY", ADSB_ENTRY)
+""".replace("ADSB_ENTRY", ADSB_ENTRY).replace("APRS_ENTRY", APRS_ENTRY)
 
 VIEW_SCRIPT = """
 const v = await import(process.argv[1]);
@@ -66,7 +73,9 @@ const sky = [entity('b', { address: 'B', frames: 3, altitude_ft: 32000, callsign
 console.log(JSON.stringify({
   inputs: [v.inputText(entry({}), state({})), v.inputText(entry({}), undefined),
     v.inputText(entry({ input: 'audio' }), state({ frequencyHz: null })),
-    v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 433920000 })), v.inputText(entry({ input: 'x' }))],
+    v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 433920000 })), v.inputText(entry({ input: 'x' })),
+    v.inputText(entry({ input: 'channel' }), state({ frequencyHz: null, input: 'audio' })),
+    v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 144800000, input: null }))],
   states: [v.stateText(undefined, null, false), v.stateText(state({}), 2, true), v.stateText(state({}), null, false),
     v.stateText(state({ state: 'waiting', why: '1090.000 MHz lies outside the span' }), null, false),
     v.stateText(state({ state: 'stopped', why: 'boom' }), 1, false)],
@@ -78,7 +87,9 @@ console.log(JSON.stringify({
       radio(2, { kind: 'synthetic', device: null }), radio(3, { plugins: ['adsb'] }), radio(4)], true, plugins, label),
     v.startChoices(plugins[1], state({ state: 'off', frequencyHz: null }), [], true, plugins, label),
     v.startChoices(entry({ input: 'channel', reserves: false }), state({ state: 'off', frequencyHz: 433920000 }), [],
-      true, plugins, label)],
+      true, plugins, label),
+    v.startChoices(entry({ input: 'channel', reserves: false }), state({ state: 'off', frequencyHz: null,
+      input: 'audio' }), [], true, plugins, label)],
   kept: [added.entities.map((e) => e.key), added.messages.map((m) => m.sequence), many.messages.length,
     many.messages[0].sequence],
   counts: [v.resultsCount(entry({}), added), v.resultsCount(entry({ views: ['journal'] }), added),
@@ -134,24 +145,36 @@ class PluginsViewTest(unittest.TestCase):
     def test_decodes_the_hello_s_plugins_with_their_settings(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")["hello"]
         self.assertEqual(out[0], {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver",
-                                  "reserves": True, "views": ["map", "table"], "settings": [
+                                  "inputs": ["receiver"], "reserves": True, "views": ["map", "table"], "settings": [
                                       {"key": "correct", "name": "Correct one bit", "type": "bool",
-                                       "default": True, "options": [], "range": None, "integer": False},
+                                       "default": True, "options": [], "range": None, "integer": False,
+                                       "planned": False},
                                       {"key": "rate", "name": "Sample rate when reserved", "type": "choice",
                                        "default": "2.4", "options": [
                                            {"value": "2.4", "name": "2.4 MS/s"},
                                            {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
-                                       "range": None, "integer": False}]})
+                                       "range": None, "integer": False, "planned": False}]})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
-        self.assertEqual((out[1]["family"], out[1]["input"], out[1]["views"]), ("private", "later", ["journal"]))
+        self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"]),
+                         ("private", "later", ["later", "x"], ["journal"]))
         self.assertEqual(out[1]["settings"], [{"key": "k", "name": "K", "type": "number", "default": 1,
-                                               "options": [], "range": [0, 10, 1], "integer": True}])
+                                               "options": [], "range": [0, 10, 1], "integer": True,
+                                               "planned": False}])
+
+    def test_decodes_a_plugin_that_a_setting_gives_its_input_and_the_plan_its_frequency(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")
+        self.assertEqual((out["aprs"]["input"], out["aprs"]["inputs"]), ("channel", ["channel", "audio"]))
+        frequency = next(setting for setting in out["aprs"]["settings"] if setting["key"] == "frequency_hz")
+        self.assertEqual((frequency["default"], frequency["planned"]), (0, True))
+        # The input that its settings choose; none from a malformed field.
+        self.assertEqual(out["taken"], ["audio", None])
 
     def test_decodes_the_plugins_state_and_the_results(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
         self.assertEqual(out["states"][0], {"plugins": [{"id": "adsb", "state": "running", "why": None,
                                                          "settings": {"correct": True, "rate": "2.4"},
-                                                         "lostS": 0.5, "frequencyHz": 1090000000}],
+                                                         "lostS": 0.5, "frequencyHz": 1090000000,
+                                                         "input": None}],
                                             "holder": None})
         # An engine older than frequency_hz; then the malformed states.
         self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
@@ -169,8 +192,10 @@ class PluginsViewTest(unittest.TestCase):
 
     def test_decode_s_lines(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        # The input that the state names before the hello's.
         self.assertEqual(out["inputs"], ["A whole receiver · 1090.000 MHz", "A whole receiver", "The VFO's audio",
-                                         "A channel of the span · 433.920 MHz", "Its own input"])
+                                         "A channel of the span · 433.920 MHz", "Its own input", "The VFO's audio",
+                                         "A channel of the span · 144.800 MHz"])
         self.assertEqual(out["states"], [
             {"text": "Off", "kind": "off"}, {"text": "Running on receiver 2, reserved", "kind": "ok"},
             {"text": "Running", "kind": "ok"},
@@ -178,7 +203,7 @@ class PluginsViewTest(unittest.TestCase):
             {"text": "Stopped by an error on receiver 1: boom", "kind": "error"}])
 
     def test_start_says_what_happens_to_each_receiver(self):
-        alone, fixed, running, several, audio, channel = self.run_script(VIEW_SCRIPT, "plugins.js")["choices"]
+        alone, fixed, running, several, audio, channel, chosen = self.run_script(VIEW_SCRIPT, "plugins.js")["choices"]
         self.assertEqual(alone, [{"radio": None, "label": "This receiver", "action": "reserve",
                                   "text": "Reserved and set to 1090.000 MHz."}])
         self.assertEqual(fixed[0]["action"], "run")
@@ -192,6 +217,8 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(audio[0]["text"], "Decodes its VFO's audio, wherever the VFO is.")
         self.assertEqual(channel[0]["text"],
                          "Decodes the channel at 433.920 MHz, waiting while it lies outside the span.")
+        # A channel's plugin set to the VFO's audio decodes it.
+        self.assertEqual(chosen[0]["text"], "Decodes its VFO's audio, wherever the VFO is.")
 
     def test_the_results_kept_and_counted(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")

@@ -1,0 +1,840 @@
+"""APRS, the second plugin (docs/design/plugins.md, APRS): the stations
+within reach, from the AX.25 frames that ``afsk.AfskDemodulator`` finds in
+a channel of the span or in the VFO's audio.
+
+It listens one of two ways, its Listen setting: "Its channel", the
+default, a channel of the span at its Frequency, 12.5 or 20 kHz wide
+(Width), whose FM it demodulates itself (``afsk.FmAudio``), whatever the
+VFO does; or "The VFO", the VFO's audio in NFM. Its Frequency is the band
+plan's until the user gives one: the lowest entry whose decoder names
+APRS (core.py, ``Setting.planned``), 0 standing for it.
+
+Each frame's information field is read after the APRS Protocol Reference
+1.0.1 and its 1.1 and 1.2 addenda:
+
+- positions: uncompressed (``!``, ``=``, ``/`` and ``@``, the last two after
+  a timestamp), with their ambiguity, the position at its box's centre,
+  and the DAO extension's extra digits; compressed, in base 91; and Mic-E
+  (`` ` ``, ``'``, 0x1c and 0x1d), whose latitude the destination carries,
+  with its standard or custom message; course and speed, and the
+  altitude (``/A=`` or Mic-E's), the rest of the comment kept as text;
+- objects (``;``) and items (``)``), each an entity of its own, keyed by
+  its name after an asterisk, which a kill removes at once;
+- messages (``:``), their acknowledgements and rejections, bulletins and
+  announcements, in the journal alone; and the telemetry's names, units,
+  equations and bits that a station sends to itself (``PARM.``,
+  ``UNIT.``, ``EQNS.``, ``BITS.``), kept with that station;
+- status (``>``);
+- weather, alone (``_``) or after a position with the weather symbol;
+- telemetry: ``T#`` reports, and the base-91 telemetry of a comment
+  (``|...|``);
+- anything else, raw NMEA, queries, user-defined formats, a third-party
+  packet's content, and what does not parse, kept as text: no packet
+  stops the plugin.
+
+Each station is an entity keyed by its call sign and SSID, whose fields
+change as its packets come: ``callsign``, ``symbol``, the symbol's name,
+``family``, the shape the map gives it (``FAMILIES``), ``latitude``,
+``longitude``, ``altitude_m``, ``speed_km_h``, ``course_deg``,
+``comment``, ``status``, ``mic_e``, the Mic-E message, the weather's
+fields, ``telemetry``, its values named and scaled as one line of text,
+``path``, the latest packet's digipeaters, and ``packets``, those heard
+since it was first. Objects and items have ``name``, ``kind``, "object"
+or "item", and ``by``, the station that sent them, rather than the call
+sign and the counts. Metric units throughout: APRS's knots, feet, miles
+an hour, degrees Fahrenheit and hundredths of an inch are converted. A
+station leaves after an hour without a packet.
+
+Each packet is a message, the journal's line: ``frame``, the packet as
+TNC2 writes it, and ``says``, what it says in a line. Every copy that
+digipeaters repeat is a line of its own.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+
+from . import ax25
+from .afsk import AUDIO_RATE_HZ, AfskDemodulator, FmAudio
+from .core import Block, ChannelInput, Output, Plugin, Setting, Value
+
+CHANNEL_RATE_HZ = 24_000.0      # its channel's samples, twice the AFSK demodulator's audio
+RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it: AFSK holds 1% easily
+WIDTHS_HZ = {"12.5": 12_500.0, "20": 20_000.0}     # 20 kHz for a satellite's Doppler
+HIGHEST_HZ = 10_500_000_000     # the band plan's end
+STATION_S = 3600.0              # a station leaves after this long without a packet
+KEPT_STATIONS = 5000            # the stations whose counts and telemetry's names it keeps, at most
+
+KNOT_KM_H = 1.852
+MPH_KM_H = 1.609344
+FOOT_M = 0.3048
+HUNDREDTH_INCH_MM = 0.254
+
+LISTEN = Setting("listen", "Listen", "choice", "channel", options=(("channel", "Its channel"), ("audio", "The VFO")))
+FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
+WIDTH = Setting("width", "Width", "choice", "12.5", options=(("12.5", "12.5 kHz"), ("20", "20 kHz")))
+
+# The shapes the map gives the symbols, about ten families (plugins.md, The map's stations).
+FAMILIES = ("vehicle", "house", "weather", "digipeater", "balloon", "aircraft", "boat", "person", "emergency",
+            "point")
+
+# The symbols' names, written for Radiolack from the APRS symbol tables:
+# the primary table's ("/") and the alternate's ("\\"), with each one's
+# family; a symbol missing here is a point named by its two characters.
+SYMBOLS: dict[str, tuple[str, str]] = {
+    "/!": ("Police station", "point"), "/#": ("Digipeater", "digipeater"), "/$": ("Phone", "point"),
+    "/%": ("DX cluster", "point"), "/&": ("HF gateway", "digipeater"), "/'": ("Small aircraft", "aircraft"),
+    "/(": ("Mobile satellite station", "point"), "/)": ("Wheelchair", "person"), "/*": ("Snowmobile", "vehicle"),
+    "/+": ("Red Cross", "point"), "/,": ("Scouts", "point"), "/-": ("House", "house"), "/.": ("Cross", "point"),
+    "//": ("Red dot", "point"), "/:": ("Fire", "point"), "/;": ("Campground", "point"),
+    "/<": ("Motorcycle", "vehicle"), "/=": ("Railway engine", "vehicle"), "/>": ("Car", "vehicle"),
+    "/?": ("File server", "point"), "/@": ("Hurricane forecast", "point"), "/A": ("Aid station", "point"),
+    "/B": ("Bulletin board", "point"), "/C": ("Canoe", "boat"), "/E": ("Eyeball", "point"),
+    "/F": ("Farm vehicle", "vehicle"), "/G": ("Grid square", "point"), "/H": ("Hotel", "point"),
+    "/I": ("Internet station", "digipeater"), "/K": ("School", "point"), "/L": ("Computer", "point"),
+    "/M": ("MacAPRS", "point"), "/N": ("NTS station", "point"), "/O": ("Balloon", "balloon"),
+    "/P": ("Police", "vehicle"), "/R": ("Recreational vehicle", "vehicle"), "/S": ("Space shuttle", "point"),
+    "/T": ("SSTV", "point"), "/U": ("Bus", "vehicle"), "/V": ("ATV", "point"),
+    "/W": ("Weather service site", "weather"), "/X": ("Helicopter", "aircraft"), "/Y": ("Sailing boat", "boat"),
+    "/Z": ("WinAPRS", "point"), "/[": ("Person", "person"), "/\\": ("Direction finding", "point"),
+    "/]": ("Post office", "point"), "/^": ("Large aircraft", "aircraft"), "/_": ("Weather station", "weather"),
+    "/`": ("Dish antenna", "point"), "/a": ("Ambulance", "vehicle"), "/b": ("Bicycle", "vehicle"),
+    "/c": ("Incident command post", "point"), "/d": ("Fire station", "point"), "/e": ("Horse", "person"),
+    "/f": ("Fire engine", "vehicle"), "/g": ("Glider", "aircraft"), "/h": ("Hospital", "point"),
+    "/i": ("Island", "point"), "/j": ("Jeep", "vehicle"), "/k": ("Truck", "vehicle"), "/l": ("Laptop", "point"),
+    "/m": ("Mic-E repeater", "digipeater"), "/n": ("Node", "digipeater"), "/o": ("Emergency operations centre", "point"),
+    "/p": ("Rover", "vehicle"), "/q": ("Grid square", "point"), "/r": ("Repeater", "digipeater"),
+    "/s": ("Motor boat", "boat"), "/t": ("Truck stop", "point"), "/u": ("Lorry", "vehicle"), "/v": ("Van", "vehicle"),
+    "/w": ("Water station", "point"), "/x": ("X-APRS", "point"), "/y": ("House with a Yagi", "house"),
+    "\\!": ("Emergency", "emergency"), "\\#": ("Digipeater", "digipeater"), "\\$": ("Bank", "point"),
+    "\\%": ("Power plant", "point"), "\\&": ("Gateway", "digipeater"), "\\'": ("Crash site", "emergency"),
+    "\\(": ("Cloudy", "point"), "\\+": ("Church", "point"), "\\,": ("Scouts", "point"),
+    "\\-": ("House, HF", "house"), "\\.": ("Unknown position", "point"), "\\/": ("Waypoint", "point"),
+    "\\0": ("Circle", "point"), "\\8": ("Network node", "digipeater"), "\\9": ("Fuel station", "point"),
+    "\\;": ("Park", "point"), "\\<": ("Weather advisory", "point"), "\\>": ("Vehicle", "vehicle"),
+    "\\?": ("Information kiosk", "point"), "\\@": ("Hurricane", "point"), "\\A": ("Box", "point"),
+    "\\C": ("Coastguard", "point"), "\\D": ("Depot", "point"), "\\E": ("Smoke", "point"), "\\H": ("Haze", "point"),
+    "\\I": ("Rain shower", "point"), "\\K": ("Handheld radio", "point"), "\\L": ("Lighthouse", "point"),
+    "\\M": ("MARS", "point"), "\\N": ("Buoy", "point"), "\\O": ("Rocket", "balloon"), "\\P": ("Parking", "point"),
+    "\\Q": ("Earthquake", "point"), "\\R": ("Restaurant", "point"), "\\S": ("Satellite", "point"),
+    "\\T": ("Thunderstorm", "point"), "\\U": ("Sunny", "point"), "\\V": ("VORTAC", "point"),
+    "\\W": ("Weather service site", "weather"), "\\X": ("Pharmacy", "point"), "\\Y": ("Radio", "point"),
+    "\\[": ("Wall cloud", "point"), "\\\\": ("GPS", "point"), "\\^": ("Aircraft", "aircraft"),
+    "\\_": ("Weather station", "weather"), "\\`": ("Rain", "point"), "\\a": ("Emergency network", "point"),
+    "\\c": ("Civil defence", "point"), "\\d": ("DX spot", "point"), "\\e": ("Sleet", "point"),
+    "\\f": ("Funnel cloud", "point"), "\\g": ("Gale", "point"), "\\h": ("Shop", "point"), "\\i": ("Point of interest", "point"),
+    "\\j": ("Work zone", "point"), "\\k": ("Special vehicle", "vehicle"), "\\l": ("Area", "point"),
+    "\\m": ("Value sign", "point"), "\\n": ("Triangle", "point"), "\\o": ("Small circle", "point"),
+    "\\r": ("Toilets", "point"), "\\s": ("Ship", "boat"), "\\t": ("Tornado", "point"), "\\u": ("Lorry", "vehicle"),
+    "\\v": ("Van", "vehicle"), "\\w": ("Flooding", "point"), "\\x": ("Obstruction", "point"),
+    "\\y": ("Skywarn", "point"), "\\z": ("Shelter", "point"),
+}
+WEATHER_SYMBOLS = frozenset({"/_", "\\_"})
+
+MIC_E_STANDARD = ("Emergency", "Priority", "Special", "Committed", "Returning", "In service", "En route", "Off duty")
+MIC_E_TYPES = frozenset("`'\x1c\x1d")
+COMPRESSED_TABLES = frozenset("/\\ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij")
+OVERLAYS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+# The weather's fields in a report: the letter, its width, and its field and conversion.
+WEATHER_FIELDS: dict[str, tuple[int, str | None, Any]] = {
+    "c": (3, "wind_direction_deg", lambda v: v % 360),
+    "s": (3, "wind_speed_km_h", lambda v: v * MPH_KM_H),
+    "g": (3, "wind_gust_km_h", lambda v: v * MPH_KM_H),
+    "t": (3, "temperature_c", lambda v: (v - 32) * 5 / 9),
+    "r": (3, "rain_1h_mm", lambda v: v * HUNDREDTH_INCH_MM),
+    "p": (3, "rain_24h_mm", lambda v: v * HUNDREDTH_INCH_MM),
+    "P": (3, "rain_midnight_mm", lambda v: v * HUNDREDTH_INCH_MM),
+    "h": (2, "humidity_pct", lambda v: 100 if v == 0 else v),
+    "b": (5, "pressure_hpa", lambda v: v / 10),
+    "L": (3, "luminosity_w_m2", lambda v: v),
+    "l": (3, "luminosity_w_m2", lambda v: v + 1000),
+    "#": (3, None, None),       # the raw rain counter, left out
+}
+
+ALTITUDE = re.compile(r"/A=(-\d{5}|\d{6})")
+DAO = re.compile(r"!([A-Za-z])(.)(.)!")
+BASE91_TELEMETRY = re.compile(r"\|((?:[!-{]{2}){2,7})\|")
+COURSE_SPEED = re.compile(r"(\d{3})/(\d{3})")
+TELEMETRY_VALUE = re.compile(r"-?(?:\d+\.?\d*|\.\d+)")
+
+
+class Unreadable(ValueError):
+    """An information field that does not read as its type says."""
+
+
+@dataclass
+class Report:
+    """What a packet says: the fields of the station that sent it, or of
+    the object or item it names (``key``), whether that object was killed,
+    and the journal's line."""
+
+    says: str
+    key: str | None = None              # an object's or item's, None for the station's own
+    fields: dict[str, Any] = field(default_factory=dict)
+    killed: bool = False
+    telemetry_names: tuple[str, str, list[str]] | None = None     # station, kind, values
+
+
+@dataclass
+class _Station:
+    """What it keeps of a station beyond the core's entity: its packets
+    and its telemetry's names, units, equations and bits."""
+
+    last_s: float
+    packets: int = 0
+    names: list[str] = field(default_factory=list)
+    units: list[str] = field(default_factory=list)
+    equations: list[float] = field(default_factory=list)
+    bits: str = ""
+
+
+# Reading.
+
+
+def text_of(value: str) -> str:
+    """A field's bytes, read as Latin-1, as text: UTF-8 where they hold it,
+    control characters left out, spaces trimmed."""
+    decoded = value.encode("latin-1").decode("utf-8", errors="replace")
+    return "".join(character for character in decoded if character >= " " and character != "\x7f").strip()
+
+
+def symbol(table: str, code: str) -> tuple[str, str]:
+    """A symbol's name and family: an overlay character in the table's
+    place stands on the alternate table."""
+    overlaid = table in OVERLAYS
+    found = SYMBOLS.get(("\\" if overlaid else table) + code)
+    if found is None:
+        return f"Symbol {table}{code}", "point"
+    name, family = found
+    return (f"{name} ({table})" if overlaid else name), family
+
+
+def base91(characters: str) -> int:
+    value = 0
+    for character in characters:
+        digit = ord(character) - 33
+        if not 0 <= digit <= 90:
+            raise Unreadable("not base 91")
+        value = value * 91 + digit
+    return value
+
+
+def _centred(minutes: float, ambiguity: int) -> float:
+    """Minutes at their box's centre for ``ambiguity`` digits left out."""
+    if ambiguity == 0:
+        return minutes
+    box = (0.0, 0.1, 1.0, 10.0, 60.0)[ambiguity]
+    return math.floor(minutes / box + 1e-9) * box + box / 2
+
+
+def uncompressed(text: str) -> tuple[float, float, str, str, int, str]:
+    """``DDMM.hhN`` + table + ``DDDMM.hhE`` + code: the latitude and
+    longitude, the symbol's table and code, the ambiguity and the rest."""
+    if len(text) < 19 or text[4] != "." or text[14] != ".":
+        raise Unreadable("not a position")
+    latitude, longitude = text[:8], text[9:18]
+    hemisphere, side = latitude[7], longitude[8]
+    if hemisphere not in "NSns" or side not in "EWew":
+        raise Unreadable("not a position")
+    ambiguity = sum(character == " " for character in latitude[2:7])
+    digits = latitude[:7].replace(" ", "0")
+    if not (digits[:4] + digits[5:]).isdigit():
+        raise Unreadable("not a position")
+    lon_digits = longitude[:8].replace(" ", "0")
+    if not (lon_digits[:5] + lon_digits[6:]).isdigit():
+        raise Unreadable("not a position")
+    lat = int(digits[:2]) + _centred(float(digits[2:]), ambiguity) / 60
+    lon = int(lon_digits[:3]) + _centred(float(lon_digits[3:]), ambiguity) / 60
+    lat, lon = (-lat if hemisphere in "Ss" else lat), (-lon if side in "Ww" else lon)
+    _check_position(lat, lon)
+    return lat, lon, text[8], text[18], ambiguity, text[19:]
+
+
+def _check_position(latitude: float, longitude: float) -> None:
+    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
+        raise Unreadable("a position off the Earth")
+
+
+def compressed(text: str) -> tuple[float, float, str, str, dict[str, float], str]:
+    """The 13 characters of a compressed position: the latitude and
+    longitude, the table and code, the course and speed, range or
+    altitude, and the rest."""
+    if len(text) < 13 or text[0] not in COMPRESSED_TABLES:
+        raise Unreadable("not a compressed position")
+    table = text[0]
+    if "a" <= table <= "j":
+        table = chr(ord(table) - ord("a") + ord("0"))      # a to j stand for the overlays 0 to 9
+    lat = 90 - base91(text[1:5]) / 380926
+    lon = -180 + base91(text[5:9]) / 190463
+    _check_position(lat, lon)
+    code, c, s, kind = text[9], text[10], text[11], text[12]
+    extra: dict[str, float] = {}
+    if c != " ":
+        c_value, s_value = ord(c) - 33, ord(s) - 33
+        if not (0 <= c_value <= 90 and 0 <= s_value <= 90):
+            raise Unreadable("not base 91")
+        if ((ord(kind) - 33) & 0x18) == 0x10:       # from a GGA sentence: the altitude
+            extra["altitude_ft"] = 1.002 ** (c_value * 91 + s_value)
+        elif c_value <= 89:
+            extra["course_deg"] = (c_value * 4) % 360
+            extra["speed_kt"] = 1.08 ** s_value - 1
+    return lat, lon, table, code, extra, text[13:]
+
+
+def with_dao(lat: float, lon: float, comment: str) -> tuple[float, float, str]:
+    """The DAO extension's extra digits added, and taken out of the comment."""
+    found = DAO.search(comment)
+    if found is None:
+        return lat, lon, comment
+    datum, a, o = found.groups()
+    comment = comment[:found.start()] + comment[found.end():]
+    if datum.isupper() and a.isdigit() and o.isdigit():
+        extra_lat, extra_lon = int(a) * 0.001, int(o) * 0.001         # thousandths of a minute
+    elif datum.islower() and a != " " and o != " ":
+        extra_lat, extra_lon = (base91(a) / 91 * 0.01), (base91(o) / 91 * 0.01)    # up to a hundredth
+    else:
+        return lat, lon, comment
+    lat += math.copysign(extra_lat / 60, lat)
+    lon += math.copysign(extra_lon / 60, lon)
+    return lat, lon, comment
+
+
+def altitude(comment: str) -> tuple[float | None, str]:
+    """``/A=`` in feet, in metres, and the comment without it."""
+    found = ALTITUDE.search(comment)
+    if found is None:
+        return None, comment
+    return int(found.group(1)) * FOOT_M, comment[:found.start()] + comment[found.end():]
+
+
+def weather(text: str, wind_given: bool) -> tuple[dict[str, float], str]:
+    """A weather report's fields, in metric units, read until a letter it
+    does not know, and the rest. After a position's wind, ``s`` is the
+    snowfall, which is left out."""
+    fields: dict[str, float] = {}
+    index = 0
+    while index < len(text):
+        letter = text[index]
+        if letter == "s" and wind_given:
+            width, key, convert = 3, None, None
+        elif letter in WEATHER_FIELDS:
+            width, key, convert = WEATHER_FIELDS[letter]
+        else:
+            break
+        value = text[index + 1:index + 1 + width]
+        if len(value) < width:
+            break
+        if key is not None and not set(value) <= {".", " "}:      # else unknown, or left out
+            try:
+                number = float(value)
+            except ValueError:
+                break
+            fields[key] = round(convert(number), 1)
+        index += 1 + width
+    return fields, text[index:]
+
+
+def comment_telemetry(comment: str) -> tuple[list[float], int | None, int | None, str]:
+    """The base-91 telemetry of a comment: its values, sequence and bits,
+    and the comment without it."""
+    found = BASE91_TELEMETRY.search(comment)
+    if found is None:
+        return [], None, None, comment
+    pairs = [base91(found.group(1)[index:index + 2]) for index in range(0, len(found.group(1)), 2)]
+    sequence, values = pairs[0], pairs[1:]
+    bits = None
+    if len(values) == 6:
+        values, bits = values[:5], values[5] & 0xFF
+    return [float(value) for value in values], sequence, bits, comment[:found.start()] + comment[found.end():]
+
+
+def mic_e(destination: str, information: str) -> tuple[dict[str, Any], str, str, str]:
+    """A Mic-E packet: its fields, the symbol's table and code, and its
+    comment, the radio's prefix and suffix taken out."""
+    if len(destination) != 6 or len(information) < 9:
+        raise Unreadable("not a Mic-E packet")
+    digits, bits, custom = "", [], False
+    north = west = offset = False
+    ambiguity = 0
+    for index, character in enumerate(destination):
+        if "0" <= character <= "9":
+            digit, bit = character, 0
+        elif "A" <= character <= "K" and index < 3:
+            digit, bit, custom = (" " if character == "K" else str(ord(character) - ord("A"))), 1, True
+        elif character == "L":
+            digit, bit = " ", 0
+        elif "P" <= character <= "Z":
+            digit, bit = (" " if character == "Z" else str(ord(character) - ord("P"))), 1
+        else:
+            raise Unreadable("not a Mic-E destination")
+        if digit == " ":
+            ambiguity += 1
+        elif ambiguity and index < 6:
+            raise Unreadable("an ambiguous digit before a known one")
+        digits += digit
+        if index < 3:
+            bits.append(bit)
+        upper = "P" <= character <= "Z"
+        if index == 3:
+            north = upper
+        elif index == 4:
+            offset = upper
+        elif index == 5:
+            west = upper
+    if ambiguity > 4:
+        raise Unreadable("too ambiguous")
+    padded = digits.replace(" ", "0")
+    lat = int(padded[:2]) + _centred(int(padded[2:4]) + int(padded[4:]) / 100, ambiguity) / 60
+    degrees = ord(information[1]) - 28 + (100 if offset else 0)
+    if 180 <= degrees <= 189:
+        degrees -= 80
+    elif 190 <= degrees <= 199:
+        degrees -= 190
+    minutes = ord(information[2]) - 28
+    if minutes >= 60:
+        minutes -= 60
+    hundredths = ord(information[3]) - 28
+    if not (0 <= degrees <= 179 and 0 <= minutes <= 59 and 0 <= hundredths <= 99):
+        raise Unreadable("not a Mic-E longitude")
+    lon = degrees + _centred(minutes + hundredths / 100, ambiguity) / 60
+    lat, lon = (lat if north else -lat), (-lon if west else lon)
+    _check_position(lat, lon)
+    speed = (ord(information[4]) - 28) * 10 + (ord(information[5]) - 28) // 10
+    course = ((ord(information[5]) - 28) % 10) * 100 + ord(information[6]) - 28
+    if speed >= 800:
+        speed -= 800
+    if course >= 400:
+        course -= 400
+    if not (0 <= speed < 800 and 0 <= course <= 360):
+        raise Unreadable("not a Mic-E speed and course")
+    fields: dict[str, Any] = {"latitude": round(lat, 7), "longitude": round(lon, 7),
+                              "speed_km_h": round(speed * KNOT_KM_H, 1)}
+    if course:
+        fields["course_deg"] = course % 360
+    index = 4 * bits[0] + 2 * bits[1] + bits[2]
+    if index == 0:
+        fields["mic_e"] = "Emergency"
+    elif custom and any(bit and "P" <= destination[position] <= "Z" for position, bit in enumerate(bits)):
+        fields["mic_e"] = "Unknown"
+    elif custom:
+        fields["mic_e"] = f"Custom-{7 - index}"
+    else:
+        fields["mic_e"] = MIC_E_STANDARD[index]
+    code, table = information[7], information[8]
+    comment = information[9:]
+    # The radio's type: a prefix, and for some a suffix at the end (APRS 1.2).
+    if comment[:1] in (">", "]", "`", "'"):
+        prefix, comment = comment[0], comment[1:]
+        if prefix == ">" and comment[-1:] in ("=", "^", "&"):
+            comment = comment[:-1]
+        elif prefix == "]" and comment[-1:] == "=":
+            comment = comment[:-1]
+        elif prefix in ("`", "'") and len(comment) >= 2 and comment[-2] in "_|":
+            comment = comment[:-2]
+    # The altitude, three base-91 characters and "}", first after the type.
+    if len(comment) >= 4 and comment[3] == "}":
+        try:
+            fields["altitude_m"] = round(base91(comment[:3]) - 10000.0)
+            comment = comment[4:]
+        except Unreadable:
+            pass
+    return fields, table, code, comment
+
+
+# Packets.
+
+
+def position_fields(lat: float, lon: float, table: str, code: str, comment: str, *,
+                    extra: Mapping[str, float] | None = None, precise: bool = True) -> tuple[dict[str, Any], str]:
+    """A position's fields: the place, the symbol, course and speed or the
+    weather, the altitude and telemetry; and the comment left."""
+    fields: dict[str, Any] = {}
+    name, family = symbol(table, code)
+    fields["symbol"], fields["family"] = name, family
+    is_weather = table + code in WEATHER_SYMBOLS
+    extra = dict(extra or {})
+    wind = False
+    if is_weather:
+        if "course_deg" in extra:
+            fields["wind_direction_deg"] = round(extra.pop("course_deg"))
+            fields["wind_speed_km_h"] = round(extra.pop("speed_kt") * KNOT_KM_H, 1)
+            wind = True
+        found = COURSE_SPEED.match(comment)
+        if found is not None:
+            direction, speed = int(found.group(1)), int(found.group(2))
+            fields["wind_direction_deg"] = direction % 360
+            fields["wind_speed_km_h"] = round(speed * MPH_KM_H, 1)
+            comment, wind = comment[7:], True
+        elif comment[:7] in ("   /   ", ".../..."):
+            comment, wind = comment[7:], True
+        read, comment = weather(comment, wind)
+        fields.update(read)
+    else:
+        if "course_deg" in extra:
+            fields["course_deg"] = round(extra.pop("course_deg")) % 360
+            fields["speed_km_h"] = round(extra.pop("speed_kt") * KNOT_KM_H, 1)
+        found = COURSE_SPEED.match(comment)
+        if found is not None:
+            course, speed = int(found.group(1)), int(found.group(2))
+            if 0 < course <= 360:
+                fields["course_deg"] = course % 360
+            fields["speed_km_h"] = round(speed * KNOT_KM_H, 1)
+            comment = comment[7:]
+    if "altitude_ft" in extra:
+        fields["altitude_m"] = round(extra["altitude_ft"] * FOOT_M)
+    feet_m, comment = altitude(comment)
+    if feet_m is not None:
+        fields["altitude_m"] = round(feet_m)
+    if precise:
+        lat, lon, comment = with_dao(lat, lon, comment)
+    else:
+        comment = DAO.sub("", comment, count=1)
+    fields["latitude"], fields["longitude"] = round(lat, 7), round(lon, 7)
+    return fields, comment
+
+
+def _place_says(fields: Mapping[str, Any]) -> str:
+    """A position's line in the journal."""
+    said = f"{fields['latitude']:.5f}, {fields['longitude']:.5f}"
+    if "speed_km_h" in fields:
+        said += f", {fields['speed_km_h']:g} km/h"
+    if "altitude_m" in fields:
+        said += f", {fields['altitude_m']:g} m"
+    if "temperature_c" in fields:
+        said += f", {fields['temperature_c']:g} °C"
+    return said
+
+
+def _weather_says(fields: Mapping[str, Any]) -> str:
+    """A weather report's line in the journal."""
+    said = []
+    if "temperature_c" in fields:
+        said.append(f"{fields['temperature_c']:g} °C")
+    if "wind_speed_km_h" in fields:
+        direction = fields.get("wind_direction_deg")
+        said.append(f"wind {fields['wind_speed_km_h']:g} km/h" + ("" if direction is None else f" from {direction:g}°"))
+    if "wind_gust_km_h" in fields:
+        said.append(f"gusts {fields['wind_gust_km_h']:g} km/h")
+    if "humidity_pct" in fields:
+        said.append(f"{fields['humidity_pct']:g}%")
+    if "pressure_hpa" in fields:
+        said.append(f"{fields['pressure_hpa']:g} hPa")
+    if "rain_1h_mm" in fields:
+        said.append(f"rain {fields['rain_1h_mm']:g} mm in the hour")
+    return ", ".join(said) or "without a value"
+
+
+def _skip_timestamp(text: str) -> str:
+    """A 7-character timestamp, DDHHMMz, DDHHMM/ or HHMMSSh, taken off."""
+    if len(text) < 7 or not text[:6].isdigit() or text[6] not in "zh/":
+        raise Unreadable("not a timestamp")
+    return text[7:]
+
+
+def _position(text: str) -> tuple[dict[str, Any], str]:
+    """An uncompressed or compressed position and its extensions."""
+    if text[:1].isdigit():
+        lat, lon, table, code, ambiguity, rest = uncompressed(text)
+        return position_fields(lat, lon, table, code, rest, precise=ambiguity == 0)
+    lat, lon, table, code, extra, rest = compressed(text)
+    return position_fields(lat, lon, table, code, rest, extra=extra, precise=False)
+
+
+def _finish(fields: dict[str, Any], comment: str) -> tuple[dict[str, Any], list[float], int | None, int | None]:
+    """The comment's base-91 telemetry taken out, and the comment kept."""
+    values, sequence, bits, comment = comment_telemetry(comment)
+    comment = text_of(comment)
+    if comment:
+        fields["comment"] = comment
+    return fields, values, sequence, bits
+
+
+def read(packet: ax25.Packet) -> Report:
+    """What ``packet`` says (module docstring). Raises Unreadable, or
+    another ValueError, for an information field that does not read as its
+    type says, which the caller keeps as text."""
+    information = packet.information.decode("latin-1")
+    if not information:
+        raise Unreadable("no information")
+    kind, body = information[0], information[1:]
+    if kind in "!=":
+        fields, comment = _position(body)
+        return _station_position(fields, comment)
+    if kind in "/@":
+        fields, comment = _position(_skip_timestamp(body))
+        return _station_position(fields, comment)
+    if kind in MIC_E_TYPES:
+        fields, table, code, comment = mic_e(packet.destination.call_sign, information)
+        name, family = symbol(table, code)
+        fields["symbol"], fields["family"] = name, family
+        feet_m, comment = altitude(comment)
+        if feet_m is not None:
+            fields["altitude_m"] = round(feet_m)
+        fields["latitude"], fields["longitude"], comment = with_dao(fields["latitude"], fields["longitude"], comment)
+        fields["latitude"], fields["longitude"] = round(fields["latitude"], 7), round(fields["longitude"], 7)
+        report = _station_position(fields, comment)
+        report.says = f"{report.says} · {fields['mic_e']}"
+        return report
+    if kind == ";":
+        return _object(body)
+    if kind == ")":
+        return _item(body)
+    if kind == ":":
+        return _message(body)
+    if kind == ">":
+        status = body
+        if len(status) >= 7 and status[:6].isdigit() and status[6] == "z":
+            status = status[7:]
+        status = text_of(status)
+        return Report(f"Status: {status}", fields={"status": status})
+    if kind == "_":
+        if len(body) < 8 or not body[:8].isdigit():
+            raise Unreadable("not a weather report")
+        fields, _ = weather(body[8:], False)
+        if not fields:
+            raise Unreadable("no weather")
+        return Report(f"Weather {_weather_says(fields)}", fields=fields)
+    if kind == "T" and body[:1] == "#":
+        return _telemetry(body[1:])
+    if kind == "}":
+        return Report(f"Third-party packet: {text_of(body)}")
+    raise Unreadable("kept as text")
+
+
+def _station_position(fields: dict[str, Any], comment: str) -> Report:
+    fields, values, _, bits = _finish(fields, comment)
+    if values:
+        fields["_telemetry"] = (values, bits)
+    return Report(f"Position {_place_says(fields)}", fields=fields)
+
+
+def _object(body: str) -> Report:
+    if len(body) < 10 + 7 or body[9] not in "*_":
+        raise Unreadable("not an object")
+    name = text_of(body[:9])
+    if not name:
+        raise Unreadable("an object without a name")
+    key = "*" + name
+    if body[9] == "_":
+        return Report(f"Object {name} killed", key=key, killed=True)
+    fields, comment = _position(_skip_timestamp(body[10:]))
+    fields, _, _, _ = _finish(fields, comment)
+    fields.update(name=name, kind="object")
+    return Report(f"Object {name} at {_place_says(fields)}", key=key, fields=fields)
+
+
+def _item(body: str) -> Report:
+    end = next((index for index in range(3, min(len(body), 10)) if body[index] in "!_"), None)
+    if end is None:
+        raise Unreadable("not an item")
+    name = text_of(body[:end])
+    if not name:
+        raise Unreadable("an item without a name")
+    key = "*" + name
+    if body[end] == "_":
+        return Report(f"Item {name} killed", key=key, killed=True)
+    fields, comment = _position(body[end + 1:])
+    fields, _, _, _ = _finish(fields, comment)
+    fields.update(name=name, kind="item")
+    return Report(f"Item {name} at {_place_says(fields)}", key=key, fields=fields)
+
+
+def _message(body: str) -> Report:
+    if len(body) < 10 or body[9] != ":":
+        raise Unreadable("not a message")
+    addressee, text = body[:9].strip(), body[10:]
+    if not addressee:
+        raise Unreadable("a message without an addressee")
+    for kind in ("PARM.", "UNIT.", "EQNS.", "BITS."):
+        if text.startswith(kind):
+            values = [text_of(value) for value in text[len(kind):].split(",")]
+            report = Report(f"Telemetry {kind[:-1].lower()} for {addressee}")
+            report.telemetry_names = (addressee, kind[:-1], values)
+            return report
+    number = None
+    if "{" in text:
+        text, number = text.split("{", 1)
+        number = text_of(number) or None
+    text = text_of(text)
+    for word, said in (("ack", "Acknowledgement"), ("rej", "Rejection")):
+        if text.startswith(word) and 1 <= len(text) - 3 <= 5 and text[3:].isalnum():
+            return Report(f"{said} to {addressee} of {text[3:]}")
+    if addressee.startswith("BLN") and len(addressee) >= 4:
+        which = addressee[3]
+        kind = "Bulletin" if which.isdigit() else "Announcement"
+        group = addressee[4:]
+        return Report(f"{kind} {which}{f' to {group}' if group else ''}: {text}")
+    return Report(f"Message to {addressee}: {text}" + (f" (number {number})" if number else ""))
+
+
+def _telemetry(body: str) -> Report:
+    """``T#``, then the sequence, up to five values and, after five, the
+    eight bits, the first bit B1."""
+    parts = body.split(",")
+    if parts[0].startswith("MIC"):         # "T#MIC199,...": the sequence's comma left out
+        sequence, rest = "MIC", ([parts[0][3:]] if parts[0][3:] else []) + parts[1:]
+    else:
+        sequence, rest = text_of(parts[0]), parts[1:]
+    values: list[float] = []
+    for part in rest[:5]:
+        if TELEMETRY_VALUE.fullmatch(part.strip()) is None:
+            break
+        values.append(float(part))
+    if not values:
+        raise Unreadable("telemetry without a value")
+    bits = None
+    if len(values) == 5 and len(rest) > 5 and len(rest[5]) >= 8 and set(rest[5][:8]) <= {"0", "1"}:
+        bits = int(rest[5][:8][::-1], 2)
+    return Report(f"Telemetry {sequence}", fields={"_telemetry": (values, bits)})
+
+
+# The plugin.
+
+
+def _finite(fields: dict[str, Any]) -> dict[str, Any]:
+    """The fields, those that are not finite numbers left out."""
+    return {key: value for key, value in fields.items()
+            if not (isinstance(value, float) and not math.isfinite(value))}
+
+
+class AprsDecoder:
+    """APRS's decoder (module docstring), for a channel at its rate or the
+    VFO's audio at 12 kHz, as its settings say."""
+
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        self._fm: FmAudio | None = None
+        if settings.get("listen", "channel") == "channel":
+            if abs(rate_hz - CHANNEL_RATE_HZ) > CHANNEL_RATE_HZ * RATE_TOLERANCE:
+                raise ValueError(f"its channel comes at {rate_hz:g} Hz, not {CHANNEL_RATE_HZ:g}")
+            self._fm = FmAudio(CHANNEL_RATE_HZ)
+        elif rate_hz != AUDIO_RATE_HZ:
+            raise ValueError(f"the VFO's audio comes at {rate_hz:g} Hz, not {AUDIO_RATE_HZ:g}")
+        self._demodulator = AfskDemodulator()
+        self._stations: dict[str, _Station] = {}
+
+    def process(self, block: Block) -> Output | None:
+        if self._fm is not None:
+            audio = self._fm.process(np.asarray(block.samples, np.complex64))
+        else:
+            audio = np.asarray(block.samples, np.float64)
+        packets = self._demodulator.process(audio)
+        if not packets:
+            return None
+        output = Output()
+        for packet in packets:
+            self._read(packet, block.time_s, output)
+        self._forget(block.time_s)
+        return output
+
+    def _read(self, packet: ax25.Packet, now_s: float, output: Output) -> None:
+        source = str(packet.source)
+        frame = packet.tnc2()
+        try:
+            report = read(packet)
+        except (ValueError, IndexError, KeyError, OverflowError, ZeroDivisionError):
+            report = Report(text_of(packet.information.decode("latin-1")) or "Empty")
+        station = self._station(source, now_s)
+        station.packets += 1
+        path = ",".join(frame.split(":", 1)[0].split(",")[1:])
+        heard: dict[str, Any] = {"callsign": source, "path": path, "packets": station.packets}
+        if report.telemetry_names is not None:
+            self._name_telemetry(*report.telemetry_names, now_s)
+        fields = dict(report.fields)
+        telemetry = fields.pop("_telemetry", None)
+        if telemetry is not None:
+            fields["telemetry"] = self._telemetry_text(station, *telemetry)
+        if report.key is None:
+            heard.update(fields)
+        elif report.killed:
+            output.entities.pop(report.key, None)
+            if report.key not in output.gone:
+                output.gone.append(report.key)
+        else:
+            if report.key in output.gone:
+                output.gone.remove(report.key)
+            output.entities.setdefault(report.key, {}).update(_finite({**fields, "by": source}))
+        output.entities.setdefault(source, {}).update(_finite(heard))
+        output.messages.append({"frame": frame, "says": report.says})
+
+    def _station(self, key: str, now_s: float) -> _Station:
+        station = self._stations.pop(key, None) or _Station(now_s)
+        station.last_s = now_s
+        self._stations[key] = station       # the latest heard last
+        return station
+
+    def _forget(self, now_s: float) -> None:
+        """The stations unheard for an hour, and the oldest beyond
+        KEPT_STATIONS, leave."""
+        for key in list(self._stations):
+            if now_s - self._stations[key].last_s < STATION_S and len(self._stations) <= KEPT_STATIONS:
+                break
+            del self._stations[key]
+
+    def _name_telemetry(self, addressee: str, kind: str, values: list[str], now_s: float) -> None:
+        station = self._station(addressee, now_s)
+        if kind == "PARM":
+            station.names = values[:13]
+        elif kind == "UNIT":
+            station.units = values[:13]
+        elif kind == "EQNS":
+            coefficients = []
+            for value in values[:15]:
+                try:
+                    number = float(value)
+                except ValueError:
+                    number = math.nan
+                coefficients.append(number if math.isfinite(number) else math.nan)
+            station.equations = coefficients
+        elif kind == "BITS":
+            station.bits = values[0][:8] if values and set(values[0][:8]) <= {"0", "1"} else ""
+
+    @staticmethod
+    def _telemetry_text(station: _Station, values: list[float], bits: int | None) -> str:
+        """The values named, scaled and in their units, as its station's
+        definitions say, and the bits that are on."""
+        said = []
+        for index, raw in enumerate(values[:5]):
+            name = station.names[index] if index < len(station.names) and station.names[index] else f"A{index + 1}"
+            unit = station.units[index] if index < len(station.units) else ""
+            value = raw
+            coefficients = station.equations[3 * index:3 * index + 3]
+            if len(coefficients) == 3 and all(math.isfinite(coefficient) for coefficient in coefficients):
+                a, b, c = coefficients
+                scaled = a * raw * raw + b * raw + c
+                if math.isfinite(scaled):
+                    value = scaled
+            said.append(f"{name} {value:.4g}{f' {unit}' if unit else ''}")
+        if bits is not None:
+            # A bit is on where it equals its sense, 1 unless BITS. says;
+            # where the station named some bits, those alone are told.
+            sense = station.bits or "11111111"
+            named = station.names[5:13]
+            on = []
+            for index in range(8):
+                name = named[index] if index < len(named) else ""
+                if ((bits >> index) & 1) == int(sense[index]) and (name or not any(named)):
+                    on.append(name or f"B{index + 1}")
+            said.append("on: " + (", ".join(on) if on else "none"))
+        return ", ".join(said)
+
+
+def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
+    frequency_hz = float(settings.get("frequency_hz", 0))
+    if frequency_hz <= 0:
+        return None
+    return ChannelInput(frequency_hz, WIDTHS_HZ.get(str(settings.get("width")), WIDTHS_HZ["12.5"]), CHANNEL_RATE_HZ)
+
+
+# The map joins its views once it draws stations rather than aircraft
+# (plugins.md, APRS's pull request 4).
+PLUGIN = Plugin(
+    id="aprs", name="APRS", family="open", input="channel", rates=(AUDIO_RATE_HZ, CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
+    make=AprsDecoder, settings=(LISTEN, FREQUENCY, WIDTH), views=("table", "journal"),
+    channel=_channel, entity_s=STATION_S, input_setting="listen", modes=("NFM",))

@@ -1,6 +1,6 @@
 """Tests for tools/watch_plugin.py: its table, then whole runs against a
-Radiolack whose ADS-B decodes the fake rtl_tcp's sky, over real sockets on
-ephemeral ports."""
+Radiolack whose ADS-B decodes the fake rtl_tcp's sky, and whose APRS its
+packets on 2 m, over real sockets on ephemeral ports."""
 
 import importlib.util
 import io
@@ -13,7 +13,7 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
-from tests.fake_rtl_tcp import ADSB_HZ, FLIGHTS
+from tests.fake_rtl_tcp import ADSB_HZ, APRS_HZ, FLIGHTS, aprs_beacons
 from tests.fakes import LOOPBACK, FakeRtlTcp
 from tests.mode_s_modulator import Traffic
 
@@ -81,7 +81,29 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
     async def test_an_unknown_plugin(self):
         code, out, err = await self.run_tool("nothing", "--seconds", "5")
         self.assertEqual((code, out), (1, ""))
-        self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' (it offers: adsb)\n")
+        self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' (it offers: adsb, aprs)\n")
+
+
+class AprsTest(unittest.IsolatedAsyncioTestCase):
+    async def test_prints_the_stations_heard(self):
+        fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004, sky=(APRS_HZ, aprs_beacons()))
+        await fake.__aenter__()
+        self.addAsyncCleanup(fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=145_000_000, sample_rate_hz=2_400_000, settle_s=0.1)
+        server = LocalServer(source=source)
+        server.start()
+        self.addCleanup(server.stop)
+        origin = f"http://{LOOPBACK}:{server.port}"
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            # On its channel, at the band plan's frequency: 144.800 MHz in Europe's.
+            await operator.send_json({"type": "plugin", "id": "aprs", "run": True})
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(server.port), "aprs", "--seconds", "12", "--no-clear"], out, err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("APRS: running", out.getvalue())
+        for callsign in ("QX0MOB-9", "QX0HOM", "QX0WX"):
+            self.assertRegex(out.getvalue(), rf"(?m)^{callsign} +{callsign} ")
 
 
 class NoRadiolackTest(unittest.IsolatedAsyncioTestCase):

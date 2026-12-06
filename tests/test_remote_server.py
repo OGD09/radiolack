@@ -21,7 +21,7 @@ from aiohttp.abc import AbstractResolver
 
 from radiolack import __version__
 from radiolack.radio import REMOTE_BINS
-from radiolack.plugins import adsb
+from radiolack.plugins import adsb, aprs
 from radiolack.fine import FRAME_KIND_FINE, REMOTE_FINE_BINS
 from radiolack.recordings import wav_header
 from radiolack.remote import REMOTE_FILE, SESSION_COOKIE
@@ -293,7 +293,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                           "radios": [{"id": 1, "kind": "test", "device": None, "tuner": None, "status": "streaming",
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
-                          "plugins": [adsb.PLUGIN.describe()]})
+                          "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe()]})
         kinds = [(await ws.receive_json(timeout=5))["type"] for _ in range(11)]
         self.assertEqual(kinds, ["source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner",
                                  "peaks", "preferences", "recording", "radios"])

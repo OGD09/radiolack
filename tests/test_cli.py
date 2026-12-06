@@ -355,7 +355,7 @@ class DecodeOptionTest(unittest.TestCase):
         self.assertEqual((code, err), (0, "radiolack: --decode adsb cannot start: ADS-B cannot reserve the "
                                           "receiver: it does not tune\n"
                                           "radiolack: --decode nothing cannot start: no plugin is named "
-                                          "'nothing' (Radiolack offers: adsb)\n"))
+                                          "'nothing' (Radiolack offers: adsb, aprs)\n"))
         self.assertRegex(out, URL_LINE)
 
     def test_reads_the_receiver_at_start_without_any_interface(self):

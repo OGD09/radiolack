@@ -14,6 +14,8 @@ from unittest import mock
 
 from radiolack import bandplan
 from radiolack.bandplan import BandPlan, plan_mode
+from radiolack.plugins import PLUGINS
+from radiolack.plugins.core import load_plugins
 from radiolack.demod import WFM_DEEMPHASIS_S
 from radiolack.server import WEB_DIR
 
@@ -25,7 +27,8 @@ REQUIRED_KEYS = {"from", "to", "name", "type"}
 BAND_KEYS = REQUIRED_KEYS | {"short", "mode", "step", "segments"}
 CHANNEL_SET_KEYS = {"name", "from", "to", "label", "spacing", "mode", "first", "count", "number", "list"}
 CHANNEL_KEYS = {"n", "f", "note"}
-SPOT_KEYS = {"f", "name", "type", "mode", "reference"}
+SPOT_KEYS = {"f", "name", "type", "mode", "reference", "decoder"}
+PLUGIN_IDS = set(load_plugins(PLUGINS))      # a spot's decoder names one of them
 LOWEST_HZ = 0
 HIGHEST_HZ = 10_500_000_000     # keeps the 3 cm amateur band whole
 ALLOCATION_TABLE_HZ = 8_300     # where the ITU allocation table starts: "Not allocated" below
@@ -237,6 +240,8 @@ class PlanFileChecks:
                 if "reference" in spot:
                     self.assertIs(spot["reference"], True)
                     self.assertEqual(spot["type"], "science")
+                if "decoder" in spot:
+                    self.assertIn(spot["decoder"], PLUGIN_IDS)
 
     def test_spots_do_not_repeat_a_channel(self):
         # The line under the frequency names a spot before a channel: a spot on
@@ -528,6 +533,25 @@ class EnginePlanTest(unittest.TestCase):
         self.assertEqual(plan.mode_at(156_800_000), "NFM")      # maritime VHF's channel 16
         self.assertEqual(plan.mode_at(98_100_000), "WFM")
         self.assertEqual(plan.mode_at(124_500_000), "AM")
+
+    def test_each_plan_names_a_frequency_for_aprs(self):
+        # The lowest entry that names the plugin: its channel's default (plugins.md, APRS).
+        expected = {"europe": 144_800_000, "france": 144_800_000, "americas": 144_390_000,
+                    "asia-pacific": 144_800_000}
+        for plan, frequency in expected.items():
+            with self.subTest(plan=plan):
+                self.assertEqual(bandplan.load_plan(plan).decoder_frequency("aprs"), frequency)
+                self.assertIsNone(bandplan.load_plan(plan).decoder_frequency("adsb"))
+        self.assertIsNone(BandPlan().decoder_frequency("aprs"))
+
+    def test_a_spot_s_decoder_is_a_plugin_s_id(self):
+        spot = {"f": 145_000_000, "name": "Packets", "type": "amateur-digital"}
+        for decoder, frequency in (("aprs", 145_000_000), (None, None)):
+            plan = BandPlan.parse({**SMALL_PLAN, "spots": [{**spot, **({} if decoder is None else {"decoder": decoder})}]})
+            self.assertEqual(plan.decoder_frequency("aprs"), frequency)
+        for decoder in ("", "9aprs", "a-b", 1, True, ["aprs"]):
+            with self.subTest(decoder=decoder), self.assertRaises(ValueError):
+                BandPlan.parse({**SMALL_PLAN, "spots": [{**spot, "decoder": decoder}]})
 
     def test_the_americas_plan_gives_wfm_its_75_us(self):
         plan = bandplan.load_plan("americas")

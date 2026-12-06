@@ -79,16 +79,17 @@ preferences apart from this computer's.
    sends no `listings`: it lists none. `radios` lists the engine's radios,
    as the radios message does (below); an engine older than several
    radios sends none: it has one. `plugins` lists the plugins that every
-   radio offers (docs/design/plugins.md), ADS-B so far, each as:
+   radio offers (docs/design/plugins.md), ADS-B and APRS so far, each as:
 
    ```json
-   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "reserves": true, "views": ["map", "table"],
+   {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"],
+    "reserves": true, "views": ["map", "table"],
     "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
-                  "options": [], "range": null, "integer": false},
+                  "options": [], "range": null, "integer": false, "planned": false},
                  {"key": "rate", "name": "Sample rate when reserved", "type": "choice", "default": "2.4",
                   "options": [{"value": "2.4", "name": "2.4 MS/s"},
                               {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
-                  "range": null, "integer": false}]}
+                  "range": null, "integer": false, "planned": false}]}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -96,7 +97,11 @@ preferences apart from this computer's.
    `private` for a plugin that decodes private correspondence. `input` is
    what it decodes: `audio`, the VFO's audio; `channel`, a channel of the
    span, which the plugin's settings place; `receiver`, the receiver's
-   samples. `reserves` is true for a `receiver` plugin that may reserve
+   samples. `inputs` lists every input that it may take: one, its
+   `input`, unless one of its settings, a `choice` whose options' values
+   are inputs, chooses among them (APRS's Listen: its channel or the
+   VFO's audio); the plugins state's `input` then says which it takes.
+   `reserves` is true for a `receiver` plugin that may reserve
    its receiver, tuning it where it decodes (the `plugin` message's
    `reserve`, below). `views` lists the shared views that show its results:
    `table`, its entities, `journal`, its messages, and `map`, its
@@ -107,8 +112,12 @@ preferences apart from this computer's.
    `plugin` message, its `name`, its `type`, `bool`, `choice` or
    `number`, its `default`, a choice's `options`, each a `value` and a
    `name`, a number's `range`, its lowest, its highest and its step, 0 for
-   none, and whether it is an `integer`. An engine older than the plugins
-   sends no `plugins`: it offers none.
+   none, and whether it is an `integer`. A `planned` number takes its
+   value from the band plan in use, the lowest frequency whose `decoder`
+   names the plugin, until the user gives it one, and follows the plan
+   when it changes; its `default`, 0 for APRS's Frequency, gives it back
+   to the plan, and is its value where the plan has none. An engine older
+   than the plugins sends no `plugins`: it offers none.
 
 2. Then the source state, a JSON text message, sent again whenever it
    changes, whichever interface changed it. It also carries `dc_removal`, a
@@ -736,19 +745,21 @@ preferences apart from this computer's.
     ```json
     {"type": "plugins", "plugins": [
       {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true, "rate": "2.4"}, "lost_s": 0.0,
-       "frequency_hz": 1090000000.0},
-      {"id": "sensors", "state": "waiting", "why": "its channel, 433.920000 MHz, lies outside the span",
-       "settings": {"frequency_hz": 433920000.0}, "lost_s": 0.0, "frequency_hz": 433920000.0}],
+       "frequency_hz": 1090000000.0, "input": "receiver"},
+      {"id": "aprs", "state": "waiting", "why": "its channel, 144.800000 MHz, lies outside the span",
+       "settings": {"listen": "channel", "frequency_hz": 144800000.0, "width": "12.5"}, "lost_s": 0.0,
+       "frequency_hz": 144800000.0, "input": "channel"}],
      "holder": "adsb"}
     ```
 
     | Field | Meaning |
     | --- | --- |
-    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"); `stopped`, its decoder failed, and `why` gives the error. |
+    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, its channel's frequency not set ("its channel's frequency is not set": APRS's, with a band plan that has none), the VFO in a mode that it does not decode, for an `audio` input ("it decodes NFM: the VFO is in USB"), or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"); `stopped`, its decoder failed, and `why` gives the error. |
     | `why` | Null when off or running. |
-    | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default. |
+    | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default; a `planned` setting that the user has not given, the band plan's, which is not saved. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
-    | `frequency_hz` | Where it decodes, for its settings: the centre frequency of the receiver it reserves, for a plugin that the hello says `reserves`, or its channel's centre, for a `channel` plugin; null for the others, which decode the receiver's span or the VFO's audio wherever they are. An engine older than the field does not send it. |
+    | `frequency_hz` | Where it decodes, for its settings: the centre frequency of the receiver it reserves, for a plugin that the hello says `reserves`, or its channel's centre, for a plugin that takes a `channel`; null for the others, which decode the receiver's span or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
+    | `input` | The input it takes, among the hello's `inputs`: the one its settings choose. An engine older than the field does not send it: the hello's `input`. |
     | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
     A plugin starts only when an interface asks (the `plugin` message,
@@ -762,7 +773,9 @@ preferences apart from this computer's.
     them, before the DC removal; a `channel` plugin, the channel that its
     settings place, shifted and resampled from them, wherever the VFO is;
     an `audio` plugin, the audio that the VFO plays, whether or not an
-    interface listens.
+    interface listens, in the modes it decodes. A plugin whose input a
+    setting chooses takes the one chosen, the blocks of the other that
+    its queue still holds left out.
 
 14. Then, to this computer's interfaces only, the storage state, a JSON text
     message, sent again whenever it changes:
@@ -1170,7 +1183,7 @@ preferences apart from this computer's.
     | --- | --- |
     | `id` | The plugin. |
     | `reset` | True when these results replace those the interface kept: in the first message after it follows the plugin, after the plugin starts again, and as the plugin stops, with no entity and no message. False when they add to them. |
-    | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another. |
+    | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another, or as soon as the plugin says it is gone (an APRS object killed): it is then missing from the next results. |
     | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own. |
 
     A plugin that the user stops takes its results away; one stopped by
@@ -2237,7 +2250,13 @@ and later.
   backgrounds stand), without a new version: the map tiles message, the
   `map_tiles` message and `GET /tiles/...`. An older interface ignores
   the first and draws Natural Earth alone; an older engine refuses the
-  second as one of an unknown type.
+  second as one of an unknown type. The same day, APRS (plugins.md, APRS,
+  pull request 3), without a new version: the hello's `inputs` and a
+  setting's `planned`, the plugins state's `input`, and an entity that
+  leaves as soon as its plugin says so. An older interface ignores the
+  fields, and shows APRS's input as the hello's `input` whatever its
+  Listen setting chooses; a newer one reads their absence as a plugin of
+  one input whose settings the plan does not give.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

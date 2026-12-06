@@ -217,7 +217,10 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         # The plugins Radiolack offers, none running.
         self.assertEqual(subscription.get_nowait(), {"type": "plugins", "plugins": [
             {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
-             "lost_s": 0.0, "frequency_hz": 1_090_000_000.0}], "holder": None})
+             "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver"},
+            {"id": "aprs", "state": "off", "why": None,
+             "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
+             "frequency_hz": 144_800_000.0, "input": "channel"}], "holder": None})
         # Without a store, nothing is saved.
         self.assertEqual(subscription.get_nowait(),
                          {"type": "storage", "directory": None, "saving": False, "problem": ""})
@@ -1495,6 +1498,10 @@ class UpdateTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(updates.checks, 1)
 
 
+def plugin_entry(state: dict, plugin_id: str) -> dict:
+    return next(entry for entry in state["plugins"] if entry["id"] == plugin_id)
+
+
 class BandPlanTest(unittest.IsolatedAsyncioTestCase):
     """The band plan in use: Europe's unless chosen otherwise, shared by every
     client and saved, with a second plan, ``test``, beside Europe's, whose
@@ -1537,10 +1544,14 @@ class BandPlanTest(unittest.IsolatedAsyncioTestCase):
         subscriptions = [engine.subscribe() for _ in range(2)]
         for subscription in subscriptions:
             waiting(subscription)
+        self.assertEqual(plugin_entry(engine.radios[0].plugins_state(), "aprs")["frequency_hz"], 144_800_000.0)
         engine.configure_band_plan({"plan": "test"})
         for subscription in subscriptions:
-            # The signals found show on the new plan's channels.
-            self.assertEqual([message["type"] for message in waiting(subscription)], ["band_plan", "peaks"])
+            # The signals found show on the new plan's channels, and APRS's
+            # channel, the plan's, follows it: this one names none.
+            self.assertEqual([message["type"] for message in waiting(subscription)],
+                             ["band_plan", "peaks", "plugins"])
+        self.assertIsNone(plugin_entry(engine.radios[0].plugins_state(), "aprs")["frequency_hz"])
         self.assertEqual(engine.band_plan_state(), {"type": "band_plan", "plan": "test"})
         self.assertEqual((engine.plan.name, engine.plan.wfm_deemphasis_s), ("Test plan", 75e-6))
         self.assertEqual(engine.plan.channel(145_013_000, 600), 145_013_000)     # 12 kHz off its channels

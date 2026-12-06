@@ -703,7 +703,7 @@
     {"f": 123100000, "name": "Search and rescue (auxiliary)", "type": "aeronautical", "mode": "AM"},
     {"f": 144200000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
     {"f": 144300000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
-    {"f": 144390000, "name": "APRS", "type": "amateur-digital", "mode": "NFM"},
+    {"f": 144390000, "name": "APRS", "type": "amateur-digital", "mode": "NFM", "decoder": "aprs"},
     {"f": 144490000, "name": "Space station FM uplink", "type": "satellite", "mode": "NFM"},
     {"f": 145010000, "name": "APRS (protected)", "type": "amateur-digital", "mode": "NFM"},
     {"f": 146520000, "name": "FM calling", "type": "amateur-fm", "mode": "NFM"},

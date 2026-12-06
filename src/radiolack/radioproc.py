@@ -362,6 +362,8 @@ class ChildEngine:
             self.bookmarks = TickedBookmarks(shared["bookmarks"])
         if "band_plan" in shared:
             self.plan = load_plan(str(shared["band_plan"]))
+            if self.radio is not None:
+                self.radio.plan_changed()
         if "receivers" in shared:
             dict.update(self.receivers, shared["receivers"])
         if "radios" in shared:

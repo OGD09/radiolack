@@ -317,7 +317,8 @@ class Radio:
         # The plugins (plugins/host.py), from the engine's.
         self._plugins = PluginHost(engine.plugins, saved_plugins, on_state=self._plugins_changed,
                                    on_settings=engine.settings_changed, reserve=self._reserve_receiver,
-                                   release=self._release_receiver)
+                                   release=self._release_receiver,
+                                   planned=lambda plugin_id: self._engine.plan.decoder_frequency(plugin_id))
         self._adopt()
         self.watch_bookmarks()
 
@@ -474,7 +475,8 @@ class Radio:
                 if self._audio is not None and pcm is not None and len(pcm):
                     self._record_audio(pcm)
                 if pcm is not None and len(pcm):
-                    self._plugins.feed_audio(pcm, self._demodulator.audio_rate_hz, self._demod.frequency_hz, read_s)
+                    self._plugins.feed_audio(pcm, self._demodulator.audio_rate_hz, self._demod.frequency_hz,
+                                             self._demod.mode, read_s)
                 # Detection turned off, or another source, meanwhile: these signals are not news.
                 if detections is not None and self._detection and source is self.source:
                     found = self._signals.update(detections, time.monotonic())
@@ -616,6 +618,11 @@ class Radio:
         results of those that ``subscription`` names (plugins/host.py);
         raises ValueError, saying why, before changing anything."""
         self._plugins.configure(changes, subscription)
+
+    def plan_changed(self) -> None:
+        """The band plan in use changed: the plugins' settings that it
+        gives follow it."""
+        self._plugins.plan_changed()
 
     def _plugins_changed(self) -> None:
         """The plugins state changed: the clients learn it, and the radios'

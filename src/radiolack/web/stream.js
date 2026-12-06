@@ -144,7 +144,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 /**
  * One of a plugin's settings, as the hello describes it: a `bool`, a
  * `choice` among its options or a `number` within its range, [lowest,
- * highest, step], the step 0 for none.
+ * highest, step], the step 0 for none; a `planned` number takes its value
+ * from the band plan in use until given one, its default standing for the
+ * plan's.
  * @typedef {object} PluginSetting
  * @property {string} key
  * @property {string} name
@@ -153,19 +155,22 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {{value: string, name: string}[]} options
  * @property {[number, number, number] | null} range
  * @property {boolean} integer
+ * @property {boolean} planned
  */
 
 /**
  * A plugin that the engine offers, as its hello lists it: its `id`, which
  * the radios and the plugin message name it by, its name, its family,
- * `open` or `private`, what it decodes, `audio`, `channel` or `receiver`
- * (or a newer engine's kind), whether it may reserve its receiver, the
- * views of its results, `table`, `journal` and `map`, and its settings.
+ * `open` or `private`, what it decodes by default, `audio`, `channel` or
+ * `receiver` (or a newer engine's kind), and every input a setting may
+ * choose, whether it may reserve its receiver, the views of its results,
+ * `table`, `journal` and `map`, and its settings.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
  * @property {'open' | 'private'} family
  * @property {string} input
+ * @property {string[]} inputs
  * @property {boolean} reserves
  * @property {string[]} views
  * @property {PluginSetting[]} settings
@@ -174,9 +179,10 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 /**
  * A plugin on the radio shown, as the plugins state gives it: `off`,
  * `running`, `waiting` or `stopped` (`why` says why for the last two),
- * its settings' values by key, the seconds of input it lost, and where it
+ * its settings' values by key, the seconds of input it lost, where it
  * decodes, for a plugin that reserves its receiver or takes a channel, or
- * null (and from an engine older than the field).
+ * null (and from an engine older than the field), and the input that its
+ * settings choose, or null from an engine older than the field.
  * @typedef {object} PluginState
  * @property {string} id
  * @property {'off' | 'running' | 'waiting' | 'stopped'} state
@@ -184,6 +190,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {Record<string, boolean | string | number>} settings
  * @property {number} lostS
  * @property {number | null} frequencyHz
+ * @property {string | null} input
  */
 
 /**
@@ -1166,14 +1173,19 @@ export function decodePlugins(list) {
   if (!Array.isArray(list)) return [];
   return list.filter((entry) => entry && typeof entry === 'object' && typeof entry.id === 'string' && entry.id
     && typeof entry.name === 'string' && entry.name)
-    .map((entry) => ({
-      id: entry.id, name: entry.name, family: entry.family === 'private' ? 'private' : 'open',
-      input: typeof entry.input === 'string' ? entry.input : '', reserves: entry.reserves === true,
-      views: Array.isArray(entry.views) ? entry.views.filter((/** @type {unknown} */ view) => typeof view === 'string')
-        : [],
-      settings: Array.isArray(entry.settings) ? entry.settings.map(decodePluginSetting)
-        .filter((/** @type {PluginSetting | null} */ setting) => setting !== null) : [],
-    }));
+    .map((entry) => {
+      const input = typeof entry.input === 'string' ? entry.input : '';
+      const inputs = Array.isArray(entry.inputs)
+        ? entry.inputs.filter((/** @type {unknown} */ one) => typeof one === 'string') : [];
+      return {
+        id: entry.id, name: entry.name, family: entry.family === 'private' ? 'private' : 'open',
+        input, inputs: inputs.length ? inputs : [input], reserves: entry.reserves === true,
+        views: Array.isArray(entry.views)
+          ? entry.views.filter((/** @type {unknown} */ view) => typeof view === 'string') : [],
+        settings: Array.isArray(entry.settings) ? entry.settings.map(decodePluginSetting)
+          .filter((/** @type {PluginSetting | null} */ setting) => setting !== null) : [],
+      };
+    });
 }
 
 /**
@@ -1192,21 +1204,23 @@ function decodePluginSetting(s) {
   if (!s || typeof s !== 'object' || typeof s.key !== 'string' || !s.key || typeof s.name !== 'string') return null;
   if (s.type === 'bool') {
     if (typeof s.default !== 'boolean') return null;
-    return { key: s.key, name: s.name, type: 'bool', default: s.default, options: [], range: null, integer: false };
+    return { key: s.key, name: s.name, type: 'bool', default: s.default, options: [], range: null, integer: false,
+      planned: false };
   }
   if (s.type === 'choice') {
     if (!Array.isArray(s.options)) return null;
     const options = s.options.filter((/** @type {any} */ o) => o && typeof o.value === 'string'
       && typeof o.name === 'string').map((/** @type {any} */ o) => ({ value: o.value, name: o.name }));
     if (!options.length || !options.some((/** @type {{value: string}} */ o) => o.value === s.default)) return null;
-    return { key: s.key, name: s.name, type: 'choice', default: s.default, options, range: null, integer: false };
+    return { key: s.key, name: s.name, type: 'choice', default: s.default, options, range: null, integer: false,
+      planned: false };
   }
   if (s.type === 'number') {
     const range = s.range;
     if (!isFiniteNumber(s.default) || !Array.isArray(range) || range.length !== 3 || !range.every(isFiniteNumber)
       || range[0] > range[1] || range[2] < 0) return null;
     return { key: s.key, name: s.name, type: 'number', default: s.default, options: [],
-      range: [range[0], range[1], range[2]], integer: s.integer === true };
+      range: [range[0], range[1], range[2]], integer: s.integer === true, planned: s.planned === true };
   }
   return null;
 }
@@ -1216,8 +1230,8 @@ const PLUGIN_STATES = ['off', 'running', 'waiting', 'stopped'];
 
 /**
  * Decode a plugins state message, or null when a field is missing or
- * malformed; an entry's `frequency_hz`, which an engine older than it does
- * not send, is null missing or malformed.
+ * malformed; an entry's `frequency_hz` and `input`, which an engine older
+ * than them does not send, are null missing or malformed.
  * @param {any} message  a parsed JSON message of type "plugins"
  * @returns {PluginsState | null}
  */
@@ -1237,7 +1251,8 @@ export function decodePluginsState(message) {
       else return null;
     }
     plugins.push({ id: p.id, state: p.state, why: p.why, settings, lostS: p.lost_s,
-      frequencyHz: isFiniteNumber(p.frequency_hz) ? p.frequency_hz : null });
+      frequencyHz: isFiniteNumber(p.frequency_hz) ? p.frequency_hz : null,
+      input: typeof p.input === 'string' && p.input ? p.input : null });
   }
   return { plugins, holder: m.holder };
 }

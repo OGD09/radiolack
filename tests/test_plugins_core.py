@@ -74,10 +74,16 @@ class SettingTest(unittest.TestCase):
     def test_describes_itself(self) -> None:
         number = Setting("gain", "Gain", "number", 2.0, low=0, high=10, step=0.5)
         self.assertEqual(number.describe(), {"key": "gain", "name": "Gain", "type": "number", "default": 2.0,
-                                             "options": [], "range": [0, 10, 0.5], "integer": False})
+                                             "options": [], "range": [0, 10, 0.5], "integer": False,
+                                             "planned": False})
         choice = Setting("mode", "Mode", "choice", "a", options=(("a", "A"),))
         self.assertEqual(choice.describe()["options"], [{"value": "a", "name": "A"}])
         self.assertIsNone(choice.describe()["range"])
+
+    def test_only_a_number_takes_the_band_plan_s(self) -> None:
+        self.assertTrue(Setting("f", "F", "number", 0, low=0, high=1e9, planned=True).describe()["planned"])
+        with self.assertRaisesRegex(ValueError, "only a number"):
+            Setting("f", "F", "choice", "a", options=(("a", "A"),), planned=True)
 
 
 class PluginTest(unittest.TestCase):
@@ -87,13 +93,19 @@ class PluginTest(unittest.TestCase):
 
         good = {"id": "x", "name": "X", "family": "open", "input": "receiver", "rates": (1.0, 2.0), "make": make}
         Plugin(**good)
+        choice = Setting("listen", "Listen", "choice", "a", options=(("a", "A"),))
+        listen = Setting("listen", "Listen", "choice", "audio", options=(("audio", "VFO"), ("receiver", "All")))
         for wrong, message in (({"id": "1x"}, "id"), ({"id": "a-b"}, "id"), ({"family": "secret"}, "family"),
                                ({"input": "recording"}, "input"), ({"rates": (2.0, 1.0)}, "rates"),
                                ({"rates": (0.0, 1.0)}, "rates"), ({"views": ("gallery",)}, "view"),
                                ({"input": "channel"}, "channel"), ({"messages": 0}, "limits"),
                                ({"settings": (Setting("a", "A", "bool", False),) * 2}, "share a key"),
                                ({"input": "audio", "reserve": lambda settings: Reservation(1e6, (1e6,))},
-                                "a receiver plugin alone reserves its receiver")):
+                                "a receiver plugin alone reserves its receiver"),
+                               ({"modes": ("NFM",)}, "names its modes"),
+                               ({"input_setting": "listen"}, "chosen among its settings"),
+                               ({"input_setting": "listen", "settings": (choice,)}, "chosen among its settings"),
+                               ({"input_setting": "listen", "settings": (listen,)}, "its input setting's default")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -114,8 +126,17 @@ class PluginTest(unittest.TestCase):
     def test_describes_itself_for_the_hello(self) -> None:
         described = probe_plugins.AUDIO.describe()
         self.assertEqual(described, {"id": "probe_audio", "name": "Audio probe", "family": "private",
-                                     "input": "audio", "reserves": False, "views": ["table"], "settings": []})
+                                     "input": "audio", "inputs": ["audio"], "reserves": False, "views": ["table"],
+                                     "settings": []})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
+
+    def test_its_settings_may_choose_its_input(self) -> None:
+        plugin = probe_plugins.LISTENING
+        self.assertEqual(plugin.inputs, ("channel", "audio"))
+        self.assertEqual(plugin.describe()["inputs"], ["channel", "audio"])
+        self.assertEqual(plugin.input_for(plugin.defaults()), "channel")
+        self.assertEqual(plugin.input_for({**plugin.defaults(), "listen": "audio"}), "audio")
+        self.assertEqual(probe_plugins.AUDIO.input_for({}), "audio")
 
     def test_a_reservation_names_a_frequency_rates_and_a_bandwidth(self) -> None:
         self.assertEqual(probe_plugins.RESERVING.reserve({"centre_hz": 2e6, "fail": False}),
@@ -146,9 +167,9 @@ class LoadTest(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 load_plugins(names)
 
-    def test_the_package_ships_ads_b(self) -> None:
-        from radiolack.plugins import PLUGINS, adsb
-        self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN})
+    def test_the_package_ships_ads_b_and_aprs(self) -> None:
+        from radiolack.plugins import PLUGINS, adsb, aprs
+        self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN, "aprs": aprs.PLUGIN})
 
 
 class ResultsTest(unittest.TestCase):
@@ -177,6 +198,16 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual([message["sequence"] for message in messages], [3, 4, 5])
         self.assertEqual(latest, 5)
         self.assertEqual([message["fields"]["n"] for message in results.since(4)[1]], [4])
+
+    def test_an_entity_leaves_at_once_when_gone(self) -> None:
+        results = Results()
+        results.add(Output(entities={"a": {"x": 1}, "b": {"x": 2}}), 1.0)
+        version = results.version
+        results.add(Output(gone=["a", "never"]), 2.0)
+        self.assertEqual([entity["key"] for entity in results.since(0)[0]], ["b"])
+        self.assertGreater(results.version, version)
+        results.add(Output(entities={"a": {"x": 3}}, gone=["a"]), 3.0)     # the changes first, then gone
+        self.assertEqual([entity["key"] for entity in results.since(0)[0]], ["b"])
 
     def test_an_empty_output_changes_nothing(self) -> None:
         results = Results()
@@ -273,6 +304,43 @@ class RunTest(unittest.TestCase):
         self.assertEqual(run.why, "its channel, 146.000000 MHz, lies outside the span")
         run.feed(tone(8192, 0.0), RATE_HZ, 146_000_000.0, 1.0)
         eventually(lambda: run.state == "running")
+
+    def test_its_settings_choose_its_input(self) -> None:
+        plugin = probe_plugins.LISTENING
+        run, _ = self.start(plugin, {"listen": "channel", "frequency_hz": 145_050_000})
+        run.feed(np.full(1200, 1000, np.int16), 12_000.0, CENTRE_HZ, 1.0, mode="NFM")     # not its input: left
+        run.feed(tone(8192, 52_000.0), RATE_HZ, CENTRE_HZ, 1.0)
+        fields = self.entity(run, "heard")["fields"]
+        self.assertEqual((fields["complex"], fields["mode"], fields["frequency_hz"]), (True, None, 145_050_000.0))
+        run.configure({"listen": "audio", "frequency_hz": 145_050_000})
+        run.feed(tone(8192, 52_000.0), RATE_HZ, CENTRE_HZ, 2.0)      # no longer its input: left
+        run.feed(np.full(1200, 1000, np.int16), 12_000.0, 145_500_000.0, 3.0, mode="NFM")
+        eventually(lambda: self.entity(run, "heard")["fields"]["complex"] is False)
+        fields = self.entity(run, "heard")["fields"]
+        self.assertEqual((fields["rate_hz"], fields["mode"], fields["frequency_hz"]), (12_000.0, "NFM", 145_500_000.0))
+        self.assertEqual(run.state, "running")
+
+    def test_the_audio_waits_for_a_mode_it_decodes(self) -> None:
+        run, _ = self.start(probe_plugins.LISTENING, {"listen": "audio", "frequency_hz": 0})
+        run.feed(np.full(1200, 1000, np.int16), 12_000.0, CENTRE_HZ, 1.0, mode="USB")
+        eventually(lambda: run.state == "waiting")
+        self.assertEqual(run.why, "it decodes NFM: the VFO is in USB")
+        run.feed(np.full(1200, 1000, np.int16), 12_000.0, CENTRE_HZ, 2.0, mode="NFM")
+        eventually(lambda: run.state == "running")
+
+    def test_a_channel_without_a_frequency_waits(self) -> None:
+        run, _ = self.start(probe_plugins.LISTENING, {"listen": "channel", "frequency_hz": 0})
+        run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: run.state == "waiting")
+        self.assertEqual(run.why, "its channel's frequency is not set")
+
+    def test_a_decoder_removes_an_entity(self) -> None:
+        run, _ = self.start(probe_plugins.LISTENING, {"listen": "channel", "frequency_hz": 145_050_000})
+        run.feed(tone(8192, 52_000.0), RATE_HZ, CENTRE_HZ, 1.0)
+        self.entity(run, "heard")
+        run.feed(tone(8192, 52_000.0), RATE_HZ, CENTRE_HZ, 0.0)
+        eventually(lambda: not run.results.since(0)[0])
+        self.assertEqual(run.results.since(0)[1][-1]["fields"], {"gone": True})
 
     def test_an_exception_stops_it_alone(self) -> None:
         run, changes = self.start(probe_plugins.PLUGIN, {"every": 1, "label": "one", "fail": True})

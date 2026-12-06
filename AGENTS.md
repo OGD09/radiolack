@@ -175,7 +175,8 @@ the history under the tag `v0.1.0`.
   History's Bookmark button gives a frequency, for the range scan, and
   the channel a signal shows on, for the lists, the standard-frequency
   stations, for the automatic calibration, and WFM's de-emphasis,
-  `wfm_deemphasis_us`; an unreadable plan gives
+  `wfm_deemphasis_us`, and the frequency that a plugin's planned setting
+  takes, the lowest entry whose `decoder` names it; an unreadable plan gives
   no mode and Europe's 50 µs, which the output says; `tests/test_bandplan.py` checks in Node
   that its modes agree with the interface's), `observations` (the channels
   where signals were found, for the History: how signals join a channel,
@@ -316,18 +317,23 @@ the history under the tag `v0.1.0`.
   GPU painting crashed WebKitGTK 2.50's web process; Radiolack's pages on
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
-  names the modules whose `PLUGIN` the engine offers, ADS-B's; `core`
-  declares a plugin, its settings, input and rates, and where it tunes a
+  names the modules whose `PLUGIN` the engine offers, ADS-B's and
+  APRS's; `core`
+  declares a plugin, its settings, input and rates, the inputs that a
+  setting chooses among, the VFO's modes that its audio input decodes,
+  the settings that the band plan gives (`planned`), and where it tunes a
   receiver it reserves, its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
   oldest, its losses logged at most once a minute, an exception stopping
   it alone, one that may reserve its receiver waiting while it does not
-  hold it and its frequency lies outside the span, a channel's filter in its thread, and keeps its results,
-  entities by key that leave after its time without news and its latest
+  hold it and its frequency lies outside the span, a channel's filter in its thread, the
+  blocks of an input no longer chosen left out, and keeps its results,
+  entities by key that leave after its time without news or when the
+  plugin says so (`Output.gone`), and its latest
   messages; `host` holds a radio's
-  plugins: their state, with where each decodes, the `plugin` command, the settings saved with
-  the radio, the radio reading while one runs or waits, the plugin that
+  plugins: their state, with where each decodes and the input it takes, the `plugin` command, the settings saved with
+  the radio, those that the band plan gives following it and saved only once given, the radio reading while one runs or waits, the plugin that
   holds the receiver, one at most, released when it stops, reserved
   again on the receiver's own settings once its source learns which it
   reads, and the
@@ -358,7 +364,15 @@ the history under the tag `v0.1.0`.
   tone's amplitude over 1.2 bits divided by its own highest over eight,
   whatever the twist, and a phase-locked bit clock, its loop in Python,
   and `FmAudio`, a channel's FM as that audio, band-passed, without
-  de-emphasis or squelch).
+  de-emphasis or squelch; `aprs`, the APRS plugin (plugins.md, Where
+  APRS's plugin stands): its channel at the band plan's frequency or the
+  VFO's audio in NFM, its Listen setting, and each packet's information
+  field read into one entity per station, object or item, kept an hour,
+  a kill removing an object at once, positions uncompressed, compressed
+  and Mic-E with ambiguity and DAO, weather, telemetry with the names a
+  station sends, status and messages, in metric units, and one message
+  per packet, its TNC2 line and what it says, a packet that does not
+  parse kept as text).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for, and the plugins' states and results, following every
@@ -405,7 +419,7 @@ the history under the tag `v0.1.0`.
   status line, the pointer's tip and the refusals say; the interface
   draws such a receiver as one that does not tune),
   `plugins.js` (what the Decode menu and the plugins' pane say: a
-  plugin's state, the choices of its Start, its results' columns, cells,
+  plugin's state, the input its settings choose, the choices of its Start, its results' columns, cells,
   order and journal, the chips, an entity's name and details) and `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
   beside the spectrum or the whole window, its tabs, head, results and
@@ -580,10 +594,16 @@ the history under the tag `v0.1.0`.
   bits, NRZI, AFSK with the space tone's twist, FM of 3 kHz' deviation
   at a carrier offset and a C/N in 12.5 kHz, over white noise
   (`Scene`, `traffic`); `tests/test_ax25.py` and `tests/test_afsk.py`
-  test the blocks against it. `tests/probe_plugins.py`
+  test the blocks against it. It also writes APRS's information fields
+  apart from the plugin, uncompressed, compressed, Mic-E and weather,
+  and a few stations' packets (`stations`), which `tests/test_aprs.py`
+  decodes and the fake rtl_tcp program's `aprs` device serves at
+  144.800 MHz, one every 0.8 s (`Beacons`, through `FakeRtlTcp`'s
+  `sky`). `tests/probe_plugins.py`
   declares plugins made for the tests, never shipped, one per input,
-  one that a test holds back to fill its queue and one that reserves its
-  receiver, which
+  one that a test holds back to fill its queue, one that reserves its
+  receiver, and `LISTENING`, outside `NAMES`, whose setting chooses its
+  channel or the VFO's audio in NFM, at a planned frequency, which
   `tests/test_plugins_core.py`, `tests/test_plugins_radio.py` and
   `tests/test_radioproc.py` give an engine through its `plugins`
   parameter.
@@ -653,10 +673,10 @@ the history under the tag `v0.1.0`.
   an hour of noise alone too; needing no receiver;
   `tests/test_measure_plugins.py` runs both briefly, never reading their
   figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
-  plugin's entities, such as ADS-B's aircraft, from a Radiolack that
+  plugin's entities, such as ADS-B's aircraft or APRS's stations, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
   and sets nothing; `tests/test_watch_plugin.py` runs it against a
-  Radiolack on the fake rtl_tcp's sky. `build_map.py` (plugins.md, Where
+  Radiolack on the fake rtl_tcp's sky and its APRS packets. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same

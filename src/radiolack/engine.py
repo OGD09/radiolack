@@ -808,6 +808,9 @@ class Engine:
             subscription.changed("band_plan")
             subscription.changed("peaks")       # on the new plan's channels
         self._share(band_plan=plan)
+        for radio in self.radios:
+            if not isinstance(radio, RadioProcess):
+                radio.plan_changed()        # its plugins' settings that the plan gives
         self.settings_changed()
 
     def antenna_position_state(self) -> dict[str, Any]:

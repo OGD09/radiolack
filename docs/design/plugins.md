@@ -1313,6 +1313,55 @@ satellite's entry; Asia-Pacific's 145.825 MHz keeps its `decoder`. Set
 aside: no ISS until the satellites' step, which brings their Doppler;
 and 20 kHz always, about 2 dB lost on every station on the ground.
 
+### Where APRS's plugin stands (2026-12-06)
+
+Its pull request 3, the plugin, with the core's changes:
+
+- **The core**: `Plugin.input_setting` names the `choice` setting whose
+  options' values are inputs, and `Plugin.inputs` lists them, the
+  hello's `inputs`; the plugins state gives each plugin the `input`
+  that its settings choose, the blocks of the other that its queue
+  still holds left out. `Plugin.modes` names the VFO's modes that an
+  `audio` input decodes, an audio block carrying the mode, and the
+  plugin waits, "it decodes NFM: the VFO is in USB", in any other. A
+  channel whose function gives none waits, "its channel's frequency is
+  not set". `Setting.planned`, for a number alone, takes its value from
+  the band plan in use (`BandPlan.decoder_frequency`), the lowest
+  frequency whose `decoder` names the plugin, until the user gives one,
+  even the plan's own; its default, 0, gives it back to the plan; the
+  host saves it only once given, and follows a change of plan in the
+  radios' processes too. `Output.gone` names the entities that leave at
+  once, after the block's updates.
+- **The band plan's `decoder`**, brought forward from pull request 6, as
+  Frequency's default needs it: `decoder: "aprs"` on the APRS entries
+  listed in [The band plan and the suggestion](#the-band-plan-and-the-suggestion),
+  checked by `tests/test_bandplan.py` against the shipped plugins.
+  ADS-B's `decoder` and the suggestion stay in pull request 6.
+- **`plugins/aprs.py`**, its settings Listen, Frequency and Width, its
+  stations, objects and items, and its journal, as
+  [Results](#results) says; the formats read again in the APRS 1.2
+  specification's working draft, which gathers 1.0.1 and its addenda.
+  A packet that does not parse is kept as text; the stations beyond
+  5,000 are forgotten oldest first. `tests/test_aprs.py` reads every
+  format on packets that the test modulator writes, the
+  specification's own examples, and 4,000 random packets that never
+  stop it.
+- **The fake rtl_tcp's `aprs` device** serves, at 144.800 MHz, the
+  packets of `afsk_modulator.stations()`, a mobile with Mic-E, a fixed
+  station, a weather station, telemetry with its names, an object then
+  killed and a message, one every 0.8 s, round and round
+  (`afsk_modulator.Beacons`); `tests/test_radioproc.py` decodes them in
+  a radio's process from its channel at the plan's frequency and from
+  the VFO's audio in NFM, and `tests/test_watch_plugin.py` prints them
+  with `tools/watch_plugin.py`.
+- **`--decode aprs`** starts it at start on the first radio, on its
+  channel at the plan's frequency.
+- **The interface** decodes the hello's `inputs` and `planned` and the
+  state's `input`, which Decode's line and Start's choices follow; the
+  pane's settings show Frequency as a number, 0 for the plan's. Its
+  views are the table and the journal: the map joins them with pull
+  request 4, which draws stations rather than aircraft.
+
 ### Its pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
@@ -1324,15 +1373,17 @@ and 20 kHz always, about 2 dB lost on every station on the ground.
    audio's mode, a default from the band plan, the keys that leave),
    `plugins/aprs.py`, its entities and messages, the fake rtl_tcp's
    `aprs` device, `--decode aprs`; `tools/watch_plugin.py` prints its
-   stations.
+   stations; and the band plan's `decoder` on APRS's entries, which
+   Frequency's default needs: done on 2026-12-06
+   ([Where APRS's plugin stands](#where-aprss-plugin-stands-2026-12-06)).
 4. Its tab and the map's stations: the views' names from the plugin, the
    units per plugin, the shapes, the journal's lines, Listen, Frequency
    and Width.
 5. Saved journals, for every plugin: the protocol's command and state,
    the files, the folder's list, the button; APRS's TNC2. ADS-B's raw
    frames follow in ADS-B's own work.
-6. The band plan's `decoder` field and the suggestion, for every plugin,
-   ADS-B's card included.
+6. The suggestion, for every plugin, ADS-B's card included, with
+   ADS-B's `decoder` (APRS's came with pull request 3).
 
 ### APRS's done when
 
