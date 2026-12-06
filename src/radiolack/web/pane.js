@@ -1354,8 +1354,27 @@ export class PluginsPane {
       b.append(el('span', '', chip.name));
       b.addEventListener('animationend', () => b.classList.remove('pulse'));
       return b;
-    }), ...suggested.map((suggestion) => {
-      // Outlined in blue with Decode's icon; nothing moves or blinks.
+    }));
+    // The suggestion's buttons, outlined in blue with Decode's icon, nothing moving or blinking, in a box of
+    // their own that never moves the readout's lines (style.css).
+    if (suggested.length) this.#chips.append(this.#suggestionButtons(suggested, open));
+    // A card whose chip or button is gone closes.
+    if (open !== null) {
+      const kept = this.#card.dataset.kind === 'lock' ? list.some((chip) => chip.lock && chip.id === open)
+        : suggested.some((suggestion) => suggestion.id === open && suggestion.press === 'card');
+      if (!kept) this.#closeCard();
+    }
+  }
+
+  /**
+   * The suggestion's buttons.
+   * @param {Suggestion[]} suggested
+   * @param {string | undefined | null} open  the plugin whose card is open
+   * @returns {HTMLElement}
+   */
+  #suggestionButtons(suggested, open) {
+    const buttons = el('span', 'plugin-suggestions');
+    buttons.append(...suggested.map((suggestion) => {
       const b = el('button', 'plugin-suggest');
       b.type = 'button';
       b.dataset.suggest = suggestion.id;
@@ -1368,12 +1387,7 @@ export class PluginsPane {
       b.append(paneIcon('decode'), el('span', '', suggestion.label));
       return b;
     }));
-    // A card whose chip or button is gone closes.
-    if (open !== null) {
-      const kept = this.#card.dataset.kind === 'lock' ? list.some((chip) => chip.lock && chip.id === open)
-        : suggested.some((suggestion) => suggestion.id === open && suggestion.press === 'card');
-      if (!kept) this.#closeCard();
-    }
+    return buttons;
   }
 
   /**

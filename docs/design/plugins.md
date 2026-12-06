@@ -1637,6 +1637,11 @@ with the owner's answers of 2026-12-06 on what the design left open:
   see the buttons and press them, as they start plugins from Decode.
 - After a press, the pane opens beside the spectrum on a computer; on
   one view the spectrum stays and the handle counts the results.
+- **Where the buttons sit**: never moving the readout's lines, which
+  the menu leaves clear at every width: at the end of the line under the
+  frequency, within its height; on one view, on a line of their own
+  under the S-meter, out of the readout's flow, which an open menu may
+  cover.
 - No protocol version: the press sends the `plugin` message's
   `settings` and `run`, or `reserve`, as Decode does.
 - Left for its own pull request: "Start by itself".

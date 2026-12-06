@@ -1801,7 +1801,7 @@ when a gesture is refused because of it.
 
 **The suggestion**: where the band plan names a decoder within reach of
 the receiver shown, a button outlined in blue follows the chips, such as
-"Decode APRS 144.800", on a line of its own on a phone. APRS's shows while one of
+"Decode APRS 144.800", on a line of its own under the S-meter on a phone. APRS's shows while one of
 the plan's APRS frequencies, such as 144.800 MHz in Europe, lies within
 the span, its channel 12.5 kHz from the span's edges; a press starts it
 there, on its own channel, without touching the VFO or the receiver,
