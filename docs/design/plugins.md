@@ -340,7 +340,7 @@ account or key: the user installs, configures and runs the feeder.
   `transmit.request`, which
   refuses them while `radiolack.transmit.ENABLED` is False
   ([`outputs-and-transmit.md`](outputs-and-transmit.md), The seam).
-- **ADS-B's** (`adsb.beast`, `adsb.avr`): Beast's binary format on port
+- **ADS-B's** (`adsb.beast`, `adsb.avr`, `adsb.sbs`): Beast's binary format on port
   30005, readsb's and dump1090's, each frame with a 12 MHz count and a
   signal level, the byte that readsb squares into its power, the
   frame's pulses' amplitude against full scale; and AVR's text format on
@@ -349,15 +349,28 @@ account or key: the user installs, configures and runs the feeder.
   12 MHz, true across a block's frames and between blocks, but tied to
   no clock and starting again with the plugin: it serves no
   multilateration (MLAT), which needs a receiver's clock the feeders
-  trust; a feeder must have MLAT off for Radiolack. SBS (BaseStation, port
-  30003) comes in a pull request of its own on this core; meanwhile
-  readsb reading Beast from Radiolack writes it.
+  trust; a feeder must have MLAT off for Radiolack. And BaseStation's
+  SBS lines on port 30003, as readsb writes them (`adsb.sbs_line`), a
+  line per message that the decoder reads, ended by a carriage return
+  and a line feed: `MSG,1` the identification's call sign, `MSG,3` the
+  airborne position's barometric altitude and, once placed, its
+  position, `MSG,4` the airborne velocity's speed and track over the
+  ground and vertical rate, an airspeed and a heading left out as readsb
+  leaves them, `MSG,8` DF 11's all-call reply; each with when it was
+  heard and when its block was read, in UTC, and `~` before an address
+  that is not ICAO's. The other types, surface positions (`MSG,2`) and
+  surveillance replies (`MSG,5` to `MSG,7`), which the decoder does not
+  read, are not written, nor are TIS-B's and ADS-R's frames, which the
+  table leaves out. A frame reaches the outputs as a `Heard`, its ticks,
+  its times and what the decoder read of it. readsb reading Beast from
+  Radiolack stays an alternative for SBS.
 - `tests/test_plugin_outputs.py` serves real sockets on port 0: every
   client served, a slow one closed and logged once a minute, what
   clients send handled or discarded, a taken port, the outputs of a
   plugin that runs alone, a remote device refused, the saved outputs.
-  `tests/test_adsb.py` reads Beast and AVR back apart from the plugin,
-  on the test modulator's sky; `tests/test_radioproc.py` reads Beast
+  `tests/test_adsb.py` reads Beast, AVR and SBS back apart from the
+  plugin, on the test modulator's sky, and each SBS transmission type
+  that it writes; `tests/test_radioproc.py` reads Beast
   from a radio's process on the fake rtl_tcp's sky.
 
 ### Private correspondence

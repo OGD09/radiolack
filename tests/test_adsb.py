@@ -1,8 +1,10 @@
 """ADS-B's plugin (radiolack.plugins.adsb), on the test modulator's messages
 and frames (tests/mode_s_modulator.py), written apart from it: the
 longitude zones, the altitudes, the call signs, CPR's positions, the
-velocities, the aircraft that a sky of fictitious flights shows, and its
-frames kept with their times and written as AVR lines."""
+velocities, the aircraft that a sky of fictitious flights shows, its
+frames kept with their times and written as AVR lines, and its local
+outputs: Beast, AVR and BaseStation's SBS lines, each SBS transmission
+type that it writes read back apart from the plugin."""
 
 from __future__ import annotations
 
@@ -153,7 +155,7 @@ def decode(frames: list[Frame], times: list[float], settings=None) -> dict:
     decoder = adsb.AdsbDecoder(2_400_000.0, settings or {})
     entities: dict[str, dict] = {}
     for frame, time_s in zip(frames, times):
-        for key, fields in decoder._read_frames([frame], time_s).items():
+        for key, fields in decoder._read_frames([frame], time_s)[0].items():
             entities.setdefault(key, {}).update(fields)
     return entities
 
@@ -265,7 +267,7 @@ class DecoderTest(unittest.TestCase):
                   for where, odd in (((50, -30), False), ((50, -30), True), ((50.5, -30), False), ((50.5, -30), True),
                                      ((50.5, -30), False))]
         decoder = adsb.AdsbDecoder(2_400_000.0, {})
-        placed = [decoder._read_frames([frame], time_s).get("0f0f0f", {}).get("latitude")
+        placed = [decoder._read_frames([frame], time_s)[0].get("0f0f0f", {}).get("latitude")
                   for frame, time_s in zip(frames, (0.0, 1.0, 2.0, 3.0, 4.0))]
         # 30 NM in a second: left out, then a new pair places it again.
         self.assertEqual([None if latitude is None else round(latitude, 3) for latitude in placed],
@@ -275,9 +277,11 @@ class DecoderTest(unittest.TestCase):
         decoder = adsb.AdsbDecoder(2_400_000.0, {})
         decoder._read_frames([self.frame(modulator.all_call_reply(0xABCDEF))], 0.0)
         decoder._read_frames([self.frame(modulator.all_call_reply(0xABCDEF))], 30.0)
-        self.assertEqual(decoder._read_frames([self.frame(modulator.all_call_reply(0xABCDEF))], 60.0)["abcdef"]["frames"], 3)
+        self.assertEqual(decoder._read_frames([self.frame(modulator.all_call_reply(0xABCDEF))], 60.0)[0]["abcdef"]["frames"],
+                         3)
         decoder._read_frames([], 120.0)
-        self.assertEqual(decoder._read_frames([self.frame(modulator.all_call_reply(0xABCDEF))], 121.0)["abcdef"]["frames"], 1)
+        self.assertEqual(decoder._read_frames([self.frame(modulator.all_call_reply(0xABCDEF))], 121.0)[0]["abcdef"]["frames"],
+                         1)
 
     def test_nothing_in_noise(self):
         rng = np.random.default_rng(3)
@@ -317,7 +321,7 @@ def beast_frames(data: bytes, partial: bool = False) -> list[tuple[int, int, byt
 
 
 class OutputsTest(unittest.TestCase):
-    """ADS-B's local outputs: Beast's binary frames and AVR's lines."""
+    """ADS-B's local outputs: Beast's binary frames, AVR's lines and SBS's."""
 
     def test_a_sky_s_frames_in_beast_and_avr(self):
         for rate_hz in (2_400_000.0, 3_200_000.0):
@@ -342,14 +346,15 @@ class OutputsTest(unittest.TestCase):
 
     def test_an_escape_byte_is_doubled_wherever_it_falls(self):
         frame = Frame(start=0.0, data=bytes.fromhex("1a") * 7, amplitude=0x1A / 255)
-        written = adsb.beast([(0x1A1A, frame)])
+        written = adsb.beast([adsb.Heard(0x1A1A, frame)])
         self.assertEqual(written[:2], b"\x1a2")
         self.assertEqual(written[2:], b"\x00" * 4 + b"\x1a" * 4 + b"\x1a\x1a" + b"\x1a" * 14)
         self.assertEqual(beast_frames(written), [(0x1A1A, 0x1A, frame.data)])
         long = Frame(start=0.0, data=bytes.fromhex("8D4840D6202CC371C32CE0576098"), amplitude=0.5)
-        self.assertEqual(adsb.beast([(5000, long)]), bytes.fromhex("1a33000000001388808d4840d6202cc371c32ce0576098"))
+        self.assertEqual(adsb.beast([adsb.Heard(5000, long)]),
+                         bytes.fromhex("1a33000000001388808d4840d6202cc371c32ce0576098"))
         with self.assertRaises(ValueError):
-            adsb.beast([(0, Frame(start=0.0, data=bytes(8)))])
+            adsb.beast([adsb.Heard(0, Frame(start=0.0, data=bytes(8)))])
 
     def test_the_signal_level_and_the_ticks(self):
         self.assertEqual([adsb.signal_level(amplitude) for amplitude in (0.0, -1.0, math.nan, 0.5, 1.0, 3.0)],
@@ -360,8 +365,147 @@ class OutputsTest(unittest.TestCase):
 
     def test_avr_s_lines(self):
         short = modulator.all_call_reply(0xABCDEF)
-        self.assertEqual(adsb.avr([(0, Frame(start=0.0, data=short))]), f"*{short.hex().upper()};\n".encode())
+        self.assertEqual(adsb.avr([adsb.Heard(0, Frame(start=0.0, data=short))]), f"*{short.hex().upper()};\n".encode())
         self.assertEqual(adsb.avr([]), b"")
+
+
+# 2026/12/06 14:30:05.125 UTC, and a quarter of a second later, exact in
+# binary: the milliseconds that SBS writes are no rounding's.
+HEARD_S = 1_796_567_405.125
+READ_S = HEARD_S + 0.25
+
+
+def sbs_row(kind: int, key: str, callsign: str = "", altitude: str = "", speed: str = "", track: str = "",
+            latitude: str = "", longitude: str = "", rate: str = "", ground: str = "") -> list[str]:
+    """An SBS line's 22 fields as readsb writes them, apart from the
+    plugin's writer: MSG, the transmission type, session, aircraft and
+    flight ids, the address, when heard and when read, then the fields;
+    the squawk and the alert, emergency and ident flags, which no message
+    read gives, empty."""
+    return ["MSG", str(kind), "1", "1", key, "1", "2026/12/06", "14:30:05.125", "2026/12/06", "14:30:05.375",
+            callsign, altitude, speed, track, latitude, longitude, rate, "", "", "", "", ground]
+
+
+def sbs_type(data: bytes) -> str | None:
+    """A frame's SBS transmission type, apart from the plugin: DF 11's
+    all-call reply 8; an extended squitter's identification 1, airborne
+    position with the barometric altitude 3, airborne velocity 4."""
+    if data[0] >> 3 == 11:
+        return "8"
+    type_code = data[4] >> 3
+    return "1" if 1 <= type_code <= 4 else "3" if 9 <= type_code <= 18 else "4" if type_code == 19 else None
+
+
+class SbsTest(unittest.TestCase):
+    """BaseStation's SBS lines, each transmission type that ADS-B writes."""
+
+    def heard(self, decoder: adsb.AdsbDecoder, data: bytes, at_s: float = HEARD_S) -> adsb.Heard:
+        """A frame as the decoder reads it and hands it to the outputs."""
+        frame = Frame(0.0, data, amplitude=0.1)
+        _, [read] = decoder._read_frames([frame], at_s)
+        return adsb.Heard(0, frame, at_s, at_s + 0.25, *read)
+
+    def line(self, heard: adsb.Heard) -> list[str] | None:
+        line = adsb.sbs_line(heard)
+        return None if line is None else line.split(",")
+
+    def test_msg_1_the_identification(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        heard = self.heard(decoder, modulator.extended_squitter(0x3C6DD5, modulator.identification("TEST101")))
+        self.assertEqual(self.line(heard), sbs_row(1, "3C6DD5", callsign="TEST101"))
+        # DF 18 with an address that is not ICAO's: ``~`` before it.
+        heard = self.heard(decoder, modulator.extended_squitter(0x123456, modulator.identification("ABC"), 18, 1))
+        self.assertEqual(self.line(heard), sbs_row(1, "~123456", callsign="ABC"))
+
+    def test_msg_3_the_airborne_position(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        even = self.heard(decoder, modulator.extended_squitter(0x4B1A2C, modulator.airborne_position(50, -30, 34_000,
+                                                                                                     False)))
+        odd = self.heard(decoder, modulator.extended_squitter(0x4B1A2C, modulator.airborne_position(50, -30, 34_000,
+                                                                                                    True)))
+        # The first frame alone: the altitude; the pair: the position too.
+        self.assertEqual(self.line(even), sbs_row(3, "4B1A2C", altitude="34000", ground="0"))
+        fields = self.line(odd)
+        self.assertEqual(fields[:14] + fields[16:], (sbs_row(3, "4B1A2C", altitude="34000", ground="0")[:14]
+                                                     + sbs_row(3, "4B1A2C", ground="0")[16:]))
+        self.assertRegex(fields[14], r"^-?\d+\.\d{5}$")
+        self.assertRegex(fields[15], r"^-?\d+\.\d{5}$")
+        self.assertAlmostEqual(float(fields[14]), 50.0, delta=1e-4)
+        self.assertAlmostEqual(float(fields[15]), -30.0, delta=2e-4)
+        # Gillham's code, an altitude in 100 ft steps.
+        heard = self.heard(decoder, modulator.extended_squitter(
+            0x4B1A2D, modulator.airborne_position(50, -30, 2_300, False, gillham=True)))
+        self.assertEqual(self.line(heard), sbs_row(3, "4B1A2D", altitude="2300", ground="0"))
+
+    def test_msg_4_the_airborne_velocity(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        heard = self.heard(decoder, modulator.extended_squitter(0x8D0011, modulator.ground_velocity(300, 400, -640)))
+        self.assertEqual(self.line(heard), sbs_row(4, "8D0011", speed="500", track="37", rate="-640", ground="0"))
+        # Through the air: no speed nor track over the ground, as readsb.
+        heard = self.heard(decoder, modulator.extended_squitter(0x8D0011, modulator.air_velocity(90.0, 250, 1280)))
+        self.assertEqual(self.line(heard), sbs_row(4, "8D0011", rate="1280", ground="0"))
+
+    def test_msg_8_the_all_call_reply(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        heard = self.heard(decoder, modulator.all_call_reply(0xABCDEF))
+        self.assertEqual(self.line(heard), sbs_row(8, "ABCDEF"))
+
+    def test_frames_of_no_sbs_type_write_nothing(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        identification = modulator.identification("ABC")
+        for data in (modulator.extended_squitter(0x111111, identification, 18, 2),         # TIS-B
+                     modulator.extended_squitter(0x111112, identification, 18, 6),         # of others
+                     modulator.extended_squitter(0x111113, modulator.airborne_position(50, -30, 0, False,
+                                                                                       type_code=6))):  # surface
+            with self.subTest(data=data.hex()):
+                heard = self.heard(decoder, data)
+                self.assertIsNone(adsb.sbs_line(heard))
+                self.assertEqual(adsb.sbs([heard]), b"")
+        # An identification whose call sign does not read.
+        frame = Frame(0.0, modulator.all_call_reply(0xABCDEF))
+        self.assertIsNone(adsb.sbs_line(adsb.Heard(0, frame, HEARD_S, READ_S, 1, "abcdef", {"frames": 1})))
+
+    def test_lines_end_with_a_carriage_return_and_a_line_feed(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        frames = [self.heard(decoder, modulator.all_call_reply(0xABCDEF)),
+                  self.heard(decoder, modulator.extended_squitter(0x111111, modulator.identification("ABC"), 18, 2)),
+                  self.heard(decoder, modulator.extended_squitter(0x3C6DD5, modulator.identification("TEST101")))]
+        self.assertEqual(adsb.sbs(frames).decode("ascii"),
+                         ",".join(sbs_row(8, "ABCDEF")) + "\r\n" + ",".join(sbs_row(1, "3C6DD5", callsign="TEST101"))
+                         + "\r\n")
+        self.assertEqual(adsb.sbs([]), b"")
+
+    def test_times_in_utc_to_the_millisecond(self):
+        frame = Frame(0.0, modulator.all_call_reply(0xABCDEF))
+        fields = adsb.sbs_line(adsb.Heard(0, frame, 0.9995, 86_400.0, 8, "abcdef", {})).split(",")
+        self.assertEqual(fields[6:10], ["1970/01/01", "00:00:00.999", "1970/01/02", "00:00:00.000"])
+
+    def test_a_sky_s_messages(self):
+        for rate_hz in (2_400_000.0, 3_200_000.0):
+            with self.subTest(rate_hz=rate_hz):
+                heard: list = []
+                _, _, journal = sky(rate_hz, heard=heard)
+                text = b"".join(adsb.sbs(frames) for frames in heard).decode("ascii")
+                self.assertTrue(text.endswith("\r\n"))
+                lines = [line.split(",") for line in text.split("\r\n")[:-1]]
+                # A line for each frame of the journal, of its type, in order.
+                self.assertEqual([(fields[1], fields[4]) for fields in lines],
+                                 [(sbs_type(data), data[1:4].hex().upper()) for _, data in journal])
+                for fields in lines:
+                    self.assertEqual(len(fields), 22)
+                    self.assertEqual(fields[0] + fields[2] + fields[3] + fields[5], "MSG111")
+                    self.assertLessEqual(fields[6:8], fields[8:10])
+                for flight in FLIGHTS:
+                    key = f"{flight.address:06X}"
+                    mine = [fields for fields in lines if fields[4] == key]
+                    self.assertEqual({fields[10] for fields in mine if fields[1] == "1"}, {flight.callsign})
+                    self.assertEqual({(fields[12], fields[13], fields[16]) for fields in mine if fields[1] == "4"},
+                                     {(f"{math.hypot(flight.east_kt, flight.north_kt):.0f}",
+                                       f"{math.degrees(math.atan2(flight.east_kt, flight.north_kt)) % 360:.0f}",
+                                       str(flight.vertical_fpm))})
+                    placed = [fields for fields in mine if fields[1] == "3" and fields[14]]
+                    self.assertGreater(len(placed), 10)
+                    self.assertTrue(all(fields[11] and fields[21] == "0" for fields in mine if fields[1] == "3"))
 
 
 class AvrTest(unittest.TestCase):
@@ -399,7 +543,8 @@ class DeclarationTest(unittest.TestCase):
         self.assertEqual((plugin.input, plugin.rates, plugin.entity_s), ("receiver", (2.4e6, 3.2e6), 60.0))
         self.assertTrue(plugin.describe()["reserves"])
         self.assertEqual(plugin.describe()["outputs"], [{"name": "beast", "label": "Beast", "port": 30005},
-                                                        {"name": "avr", "label": "AVR", "port": 30002}])
+                                                        {"name": "avr", "label": "AVR", "port": 30002},
+                                                        {"name": "sbs", "label": "SBS", "port": 30003}])
 
 
 if __name__ == "__main__":
