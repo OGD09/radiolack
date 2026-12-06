@@ -3,8 +3,9 @@
  * Where the aircraft's shapes stand): Radiolack's own drawings, as SVG
  * paths in a box from -12 to 12 pixels, its nose up, filled and outlined
  * with a halo. A plugin names an entity's shape in its `shape` field, such
- * as ADS-B's emitter categories; an entity without one, or with a shape
- * unknown here, is drawn with `DEFAULT_SHAPE`. A shape that `turns` is
+ * as ADS-B's emitter categories and APRS's families of symbols (The map's
+ * stations); an entity without one, or with a shape unknown here, is drawn
+ * with `DEFAULT_SHAPE`. A shape that `turns` is
  * rotated to the entity's direction, and drawn as a dot without one; the
  * others stand upright.
  */
@@ -82,6 +83,23 @@ export const SHAPES = {
   vehicle: { path: 'M-3.5 -7 L3.5 -7 L3.5 7 L-3.5 7 Z', turns: true, scale: 0.8 },
   // An obstacle: a warning triangle.
   obstacle: { path: 'M0 -8 L8 6 L-8 6 Z', turns: false, scale: 0.8 },
+  // APRS's families of symbols. A house: its roof and walls.
+  house: { path: 'M0 -8 L8 -1 L6 -1 L6 7 L-6 7 L-6 -1 L-8 -1 Z', turns: false, scale: 0.8 },
+  // A weather station: a cloud.
+  weather: { path: [circle(-3.5, 1, 4), circle(3.5, 1, 4), circle(0, -2.5, 4.5), 'M-3.5 1 L3.5 1 L3.5 5 L-3.5 5 Z']
+    .join(' '), turns: false, scale: 0.85 },
+  // A digipeater or a gateway: a lattice mast with its antenna on top.
+  digipeater: { path: [bar(0, -7, -5, 8, 1.6), bar(5, 8, 0, -7, 1.6), bar(-3.2, 3, 3.2, 3, 1.4), circle(0, -8, 2.2)]
+    .join(' '), turns: false, scale: 0.85 },
+  // A boat seen from above: a pointed bow, a square stern.
+  boat: { path: 'M0 -9 L3 -5 L4 0 L4 7 L-4 7 L-4 0 L-3 -5 Z', turns: true, scale: 0.85 },
+  // A person: a head over a body.
+  person: { path: [circle(0, -6, 2.6), 'M-4 -2 L4 -2 L3 8 L-3 8 Z'].join(' '), turns: false, scale: 0.8 },
+  // An emergency: a cross.
+  emergency: { path: 'M-2.2 -8 L2.2 -8 L2.2 -2.2 L8 -2.2 L8 2.2 L2.2 2.2 L2.2 8 L-2.2 8 L-2.2 2.2 L-8 2.2 L-8 -2.2 '
+    + 'L-2.2 -2.2 Z', turns: false, scale: 0.8 },
+  // Any other station: a point.
+  point: { path: circle(0, 0, 4), turns: false, scale: 1 },
 };
 
 export const DEFAULT_SHAPE = 'arrow';

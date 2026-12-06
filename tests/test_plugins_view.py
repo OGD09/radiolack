@@ -33,7 +33,7 @@ const results = (fields) => ({ type: 'plugin_results', id: 'adsb', reset: true,
   messages: [{ sequence: 1, time_s: 2, fields: { text: 'hi' } }], ...fields });
 console.log(JSON.stringify({
   hello: s.decodePlugins([adsb, { ...adsb, id: 'more', family: 'private', input: 'later', inputs: ['later', 2, 'x'],
-    views: [1, 'journal'],
+    views: [1, 'journal'], modes: ['NFM', 4], entity_names: ['one'], track_s: -1,
     settings: [setting({}), setting({ type: 'number', range: [10, 0, 1] }), setting({ type: 'bool', default: 1 }),
       setting({ type: 'choice', default: 'b', options: [{ value: 'a', name: 'A' }] }), setting({ type: 'text' })] }]),
   aprs: s.decodePlugins([aprs])[0],
@@ -41,6 +41,8 @@ console.log(JSON.stringify({
     ?.plugins[0].input),
   states: [state({}), state({ frequency_hz: undefined }), state({ state: 'gone' }), state({ lost_s: '1' }),
     state({ settings: { correct: [] } }), { type: 'plugins', plugins: [], holder: 3 }].map(s.decodePluginsState),
+  fromPlan: [state({ from_plan: ['frequency_hz', 3] }), state({ from_plan: 'x' })]
+    .map((message) => s.decodePluginsState(message)?.plugins[0].fromPlan),
   antenna: [{ latitude: 48.85837, longitude: 2.29448 }, { latitude: null, longitude: null },
     { latitude: 91, longitude: 0 }, { latitude: 0, longitude: -181 }, { latitude: null, longitude: 2 },
     { latitude: '1', longitude: 2 }, {}].map((fields) => s.decodeAntennaPosition({ type: 'antenna_position',
@@ -52,10 +54,13 @@ console.log(JSON.stringify({
 
 VIEW_SCRIPT = """
 const v = await import(process.argv[1]);
-const entry = (fields) => ({ id: 'adsb', name: 'ADS-B', family: 'open', input: 'receiver', reserves: true,
-  views: ['table'], settings: [], ...fields });
+const entry = (fields) => ({ id: 'adsb', name: 'ADS-B', family: 'open', input: 'receiver', inputs: ['receiver'],
+  modes: [], reserves: true, views: ['table'], entityNames: { one: 'aircraft', several: 'aircraft' }, trackS: 120,
+  settings: [], ...fields });
 const state = (fields) => ({ id: 'adsb', state: 'running', why: null, settings: {}, lostS: 0,
-  frequencyHz: 1090000000, ...fields });
+  frequencyHz: 1090000000, input: null, fromPlan: [], ...fields });
+const frequency = { key: 'frequency_hz', name: 'Frequency', type: 'number', default: 0, options: [],
+  range: [0, 3000000000, 1], integer: true, planned: true };
 const radio = (id, fields) => ({ id, kind: 'rtl_sdr', device: String(id), tuner: null, status: 'streaming',
   scan: null, recording: [], centreHz: null, plugins: [], reserved: null, ...fields });
 const label = (r) => `Receiver ${r.id}`;
@@ -76,7 +81,8 @@ console.log(JSON.stringify({
     v.inputText(entry({ input: 'audio' }), state({ frequencyHz: null })),
     v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 433920000 })), v.inputText(entry({ input: 'x' })),
     v.inputText(entry({ input: 'channel' }), state({ frequencyHz: null, input: 'audio' })),
-    v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 144800000, input: null }))],
+    v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 144800000, input: null })),
+    v.inputText(entry({ input: 'audio', modes: ['NFM'] }), undefined)],
   states: [v.stateText(undefined, null, false), v.stateText(state({}), 2, true), v.stateText(state({}), null, false),
     v.stateText(state({ state: 'waiting', why: '1090.000 MHz lies outside the span' }), null, false),
     v.stateText(state({ state: 'stopped', why: 'boom' }), 1, false)],
@@ -90,7 +96,9 @@ console.log(JSON.stringify({
     v.startChoices(entry({ input: 'channel', reserves: false }), state({ state: 'off', frequencyHz: 433920000 }), [],
       true, plugins, label),
     v.startChoices(entry({ input: 'channel', reserves: false }), state({ state: 'off', frequencyHz: null,
-      input: 'audio' }), [], true, plugins, label)],
+      input: 'audio' }), [], true, plugins, label),
+    v.startChoices(entry({ input: 'audio', reserves: false, modes: ['NFM', 'AM'] }), state({ state: 'off' }), [],
+      true, plugins, label)],
   kept: [added.entities.map((e) => e.key), added.messages.map((m) => m.sequence), many.messages.length,
     many.messages[0].sequence],
   counts: [v.resultsCount(entry({}), added), v.resultsCount(entry({ views: ['journal'] }), added),
@@ -106,6 +114,14 @@ console.log(JSON.stringify({
     .map((list) => list.map((e) => e.key)),
   seen: [v.seenText(100, 101), v.seenText(100, 130.4), v.seenText(100, 250), v.seenText(100, 99)],
   journal: v.journalLine({ sequence: 1, timeS: 0, fields: { altitude_ft: 100, text: 'hi' } }).text,
+  says: [{ says: 'QA1AA: Status', frame: 'QA1AA>APRS:>Status' }, { says: 7, frame: 'F' }, { text: 'hi', frame: 3 }]
+    .map((fields) => v.journalLine({ sequence: 1, timeS: 0, fields })).map((line) => [line.text, line.frame]),
+  frequencies: [v.isFrequency(frequency), v.isFrequency({ ...frequency, key: 'width' }),
+    v.isFrequency({ ...frequency, type: 'text' }),
+    v.settingText(frequency, 144800000, state({})), v.settingText(frequency, 0, state({ fromPlan: ['frequency_hz'] })),
+    v.settingText({ ...frequency, key: 'n' }, 5, state({})),
+    ...['144.8', ' 144.390 ', '', '5000', 'x'].map((text) => v.settingValue(frequency, text)),
+    v.settingValue({ ...frequency, planned: false }, '')],
   values: [
     v.settingValue({ key: 'c', name: 'Correct', type: 'bool', default: true, options: [], range: null,
       integer: false }, false),
@@ -125,7 +141,9 @@ console.log(JSON.stringify({
     entity('d', { latitude: 1, longitude: 2, callsign: '' }),
     entity('e', { latitude: 91, longitude: 2 }), entity('f', { latitude: 1, longitude: -181 }),
     entity('g', { latitude: '1', longitude: 2 }), entity('h', { latitude: NaN, longitude: 2 }),
-    entity('i', { altitude_ft: 100 })]),
+    entity('i', { altitude_ft: 100 }),
+    entity('j', { latitude: 1, longitude: 2, course_deg: 90, altitude_m: 1200, outlined: true, shape: 'house' }),
+    entity('k', { latitude: 1, longitude: 2, heading_deg: 10, course_deg: 90, altitude_m: 'x', outlined: 1 })]),
   names_of: [entity('a', { callsign: 'TWO', address: 'B' }), entity('b', { name: 'Ship', address: 'B' }),
     entity('c', { callsign: '', address: 'C' }), entity('d', { address: 7 })].map(v.entityName),
   details: v.entityDetails(sky[0], v.columns(sky), 130.4),
@@ -154,7 +172,9 @@ class PluginsViewTest(unittest.TestCase):
     def test_decodes_the_hello_s_plugins_with_their_settings(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")["hello"]
         self.assertEqual(out[0], {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver",
-                                  "inputs": ["receiver"], "reserves": True, "views": ["map", "table"], "settings": [
+                                  "inputs": ["receiver"], "modes": [], "reserves": True, "views": ["map", "table"],
+                                  "entityNames": {"one": "aircraft", "several": "aircraft"}, "trackS": 120,
+                                  "settings": [
                                       {"key": "correct", "name": "Correct one bit", "type": "bool",
                                        "default": True, "options": [], "range": None, "integer": False,
                                        "planned": False},
@@ -164,8 +184,10 @@ class PluginsViewTest(unittest.TestCase):
                                            {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
                                        "range": None, "integer": False, "planned": False}]})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
-        self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"]),
-                         ("private", "later", ["later", "x"], ["journal"]))
+        self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
+                         ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
+        # Names that are not one and several, and a length that is not above 0: the core's own.
+        self.assertEqual((out[1]["entityNames"], out[1]["trackS"]), ({"one": "entity", "several": "entities"}, 120))
         self.assertEqual(out[1]["settings"], [{"key": "k", "name": "K", "type": "number", "default": 1,
                                                "options": [], "range": [0, 10, 1], "integer": True,
                                                "planned": False}])
@@ -175,6 +197,8 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual((out["aprs"]["input"], out["aprs"]["inputs"]), ("channel", ["channel", "audio"]))
         frequency = next(setting for setting in out["aprs"]["settings"] if setting["key"] == "frequency_hz")
         self.assertEqual((frequency["default"], frequency["planned"]), (0, True))
+        self.assertEqual((out["aprs"]["modes"], out["aprs"]["entityNames"], out["aprs"]["trackS"]),
+                         (["NFM"], {"one": "station", "several": "stations"}, 3600))
         # The input that its settings choose; none from a malformed field.
         self.assertEqual(out["taken"], ["audio", None])
 
@@ -183,11 +207,13 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["states"][0], {"plugins": [{"id": "adsb", "state": "running", "why": None,
                                                          "settings": {"correct": True, "rate": "2.4"},
                                                          "lostS": 0.5, "frequencyHz": 1090000000,
-                                                         "input": None}],
+                                                         "input": None, "fromPlan": []}],
                                             "holder": None})
         # An engine older than frequency_hz; then the malformed states.
         self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
         self.assertEqual(out["states"][2:], [None, None, None, None])
+        # The keys that the band plan gives; none from a malformed field.
+        self.assertEqual(out["fromPlan"], [["frequency_hz"], []])
         self.assertEqual(out["results"][0], {"id": "adsb", "reset": True, "entities": [
             {"key": "abc", "firstS": 1, "lastS": 2, "news": 3, "fields": {"callsign": "TEST1"}}],
             "messages": [{"sequence": 1, "timeS": 2, "fields": {"text": "hi"}}]})
@@ -203,8 +229,8 @@ class PluginsViewTest(unittest.TestCase):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
         # The input that the state names before the hello's.
         self.assertEqual(out["inputs"], ["A whole receiver · 1090.000 MHz", "A whole receiver", "The VFO's audio",
-                                         "A channel of the span · 433.920 MHz", "Its own input", "The VFO's audio",
-                                         "A channel of the span · 144.800 MHz"])
+                                         "The 433.920 MHz channel of the span", "Its own input", "The VFO's audio",
+                                         "The 144.800 MHz channel of the span", "The VFO's audio in NFM"])
         self.assertEqual(out["states"], [
             {"text": "Off", "kind": "off"}, {"text": "Running on receiver 2, reserved", "kind": "ok"},
             {"text": "Running", "kind": "ok"},
@@ -212,7 +238,8 @@ class PluginsViewTest(unittest.TestCase):
             {"text": "Stopped by an error on receiver 1: boom", "kind": "error"}])
 
     def test_start_says_what_happens_to_each_receiver(self):
-        alone, fixed, running, several, audio, channel, chosen = self.run_script(VIEW_SCRIPT, "plugins.js")["choices"]
+        alone, fixed, running, several, audio, channel, chosen, modes = self.run_script(
+            VIEW_SCRIPT, "plugins.js")["choices"]
         self.assertEqual(alone, [{"radio": None, "label": "This receiver", "action": "reserve",
                                   "text": "Reserved and set to 1090.000 MHz."}])
         self.assertEqual(fixed[0]["action"], "run")
@@ -228,6 +255,8 @@ class PluginsViewTest(unittest.TestCase):
                          "Decodes the channel at 433.920 MHz, waiting while it lies outside the span.")
         # A channel's plugin set to the VFO's audio decodes it.
         self.assertEqual(chosen[0]["text"], "Decodes its VFO's audio, wherever the VFO is.")
+        # The VFO's modes that it decodes.
+        self.assertEqual(modes[0]["text"], "Decodes its VFO's audio in NFM or AM, wherever the VFO is.")
 
     def test_the_results_kept_and_counted(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
@@ -245,6 +274,10 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])
         self.assertEqual(out["seen"], ["now", "30 s", "2 min", "now"])
         self.assertEqual(out["journal"], "Altitude: 100 ft · Text: hi")
+        # A plugin's own line and its frame; a line that is not a text gives the fields, a frame that is not
+        # a text stays among them.
+        self.assertEqual(out["says"], [["QA1AA: Status", "QA1AA>APRS:>Status"], ["Says: 7", "F"],
+                                       ["Text: hi · Frame: 3", ""]])
 
     def test_the_units_chosen(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
@@ -261,6 +294,18 @@ class PluginsViewTest(unittest.TestCase):
             {"value": False}, {"error": "Rate: not one of its choices"}, {"value": 5},
             {"error": "Count: a whole number"}, {"error": "Count: from 0 to 10"}, {"error": "Count: not a number"},
             {"error": "Count: not a number"}])
+
+    def test_a_frequency_setting(self):
+        found = self.run_script(VIEW_SCRIPT, "plugins.js")["frequencies"]
+        # A number whose key ends with _hz alone.
+        self.assertEqual(found[:3], [True, False, False])
+        # In MHz; empty while the band plan gives it; another number as it is.
+        self.assertEqual(found[3:6], ["144.800", "", "5"])
+        # Typed in MHz; empty, the band plan's (its default) for a planned one alone; out of its range or not
+        # a frequency refused.
+        self.assertEqual(found[6:], [{"value": 144800000}, {"value": 144390000}, {"value": 0},
+                                     {"error": "Frequency: not a frequency"}, {"error": "Frequency: not a frequency"},
+                                     {"error": "Frequency: not a frequency"}])
 
     def test_the_chips_and_the_lock_s_card(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
@@ -281,13 +326,18 @@ class PluginsViewTest(unittest.TestCase):
         # address, then the key as the label; the altitude as the table writes it.
         self.assertEqual(self.run_script(VIEW_SCRIPT, "plugins.js")["aircraft"], [
             {"key": "a", "latitude": 50.2, "longitude": -30.4, "directionDeg": 119.4, "label": "TEST101",
-             "detail": "34,000 ft", "shape": "heavy"},
+             "detail": "34,000 ft", "shape": "heavy", "outlined": False},
             {"key": "b", "latitude": -33.86, "longitude": 151.2, "directionDeg": 270, "label": "Ship",
-             "detail": "", "shape": None},
+             "detail": "", "shape": None, "outlined": False},
             {"key": "c", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "C", "detail": "",
-             "shape": None},
+             "shape": None, "outlined": False},
             {"key": "d", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "d", "detail": "",
-             "shape": None}])
+             "shape": None, "outlined": False},
+            # The course after the heading, the altitude in metres, an object drawn hollow.
+            {"key": "j", "latitude": 1, "longitude": 2, "directionDeg": 90, "label": "j", "detail": "3,937 ft",
+             "shape": "house", "outlined": True},
+            {"key": "k", "latitude": 1, "longitude": 2, "directionDeg": 10, "label": "k", "detail": "",
+             "shape": None, "outlined": False}])
 
     def test_an_entity_s_name_and_details(self):
         found = self.run_script(VIEW_SCRIPT, "plugins.js")

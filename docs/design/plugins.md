@@ -1449,6 +1449,60 @@ Its pull request 3, the plugin, with the core's changes:
   views are the table and the journal: the map joins them with pull
   request 4, which draws stations rather than aircraft.
 
+### Where APRS's tab stands (2026-12-06)
+
+Its pull request 4, the tab and the map's stations:
+
+- **The core**: `Plugin.entity_names`, what its entities are called,
+  one and several, "entity" and "entities" unless it says, and
+  `Plugin.track_s`, how long the map's tracks of them last, two minutes
+  unless it says; the hello carries them, with `modes`, as
+  `entity_names`, `track_s` and `modes`. The plugins state's
+  `from_plan` lists the keys of the settings that the band plan gives.
+  ADS-B's entities are "aircraft"; APRS's "station" and "stations",
+  with tracks of an hour, `STATION_S`.
+- **The units per plugin** are those that every plugin shares
+  ([Where the units stand](#where-the-units-stand-2026-12-06)): APRS's
+  metric keys, `_m`, `_km_h` and the others, convert as ADS-B's do, and
+  no setting of its own was added; `plugins.js` names the weather's
+  `_mm`, `_hpa` and `_w_m2`.
+- **The shapes**: `shapes.js` adds the house, the weather station (a
+  cloud), the digipeater (a lattice mast), the boat, which turns, the
+  person, the emergency (a cross) and the point; the vehicle, the
+  balloon and the aircraft's shapes were there. APRS's `SHAPES` names
+  them by family of symbols, its light aircraft, helicopter, airliner,
+  glider, small aircraft and space station drawn with the aircraft's,
+  in the entity's `shape` field, and an object or an item is `outlined`:
+  the map draws its outline over a wider halo, unfilled.
+- **The map** takes the direction from `track_deg`, then `heading_deg`,
+  then `course_deg`, and the altitude from `altitude_ft` or `altitude_m`.
+  The tracks are kept for each plugin by the pane, while its results
+  come, whichever tab shows, as long as the plugin's `track_s`, with as
+  many more positions as it lasts beyond two minutes; `MapView` draws
+  those it is given. ADS-B's tracks no longer start again when another
+  tab showed meanwhile.
+- **The tab**: the map, then a switch of its views under it, Stations |
+  Journal, named after the plugin's entities, outside the whole window
+  and only for a plugin with both; with the whole window, the map at the
+  left and the two at the right. On one view, Map | Stations | Journal,
+  as ADS-B's Map | Aircraft. A row's press on one view brings the map
+  back, and the foot asks "Which station?". The tab's head says where it
+  decodes: "The 144.800 MHz channel of the span" or "The VFO's audio in
+  NFM", which Decode's line says too, and Start… says "Decodes its VFO's
+  audio in NFM, wherever the VFO is."
+- **The journal's lines**: a message's `says`, the plugin's own line,
+  when it sends one, else its fields; and its `frame`, the TNC2 line for
+  APRS, under it in a monospace font.
+- **Its settings**: Listen, Frequency (MHz) and Width. A number whose
+  key ends with `_hz` is shown and typed in MHz, as every frequency is;
+  a planned one that the band plan gives shows empty, "144.800, the
+  band plan's" in its place, and emptied it goes back to the plan.
+- `tests/test_browser.py` runs APRS on the fake rtl_tcp's `aprs`
+  device: the head, the map, Stations | Journal with its TNC2 frames,
+  and Frequency typed and given back to the plan.
+- The map does not fit its view again when another plugin's tab shows:
+  it keeps the view the user left.
+
 ### Its pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
@@ -1465,7 +1519,8 @@ Its pull request 3, the plugin, with the core's changes:
    ([Where APRS's plugin stands](#where-aprss-plugin-stands-2026-12-06)).
 4. Its tab and the map's stations: the views' names from the plugin, the
    units per plugin, the shapes, the journal's lines, Listen, Frequency
-   and Width.
+   and Width: done on 2026-12-06
+   ([Where APRS's tab stands](#where-aprss-tab-stands-2026-12-06)).
 5. Saved journals, for every plugin: the protocol's command and state,
    the files, the folder's list, the button; APRS's TNC2. ADS-B's raw
    frames follow in ADS-B's own work.

@@ -68,17 +68,17 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
     async def test_every_plugin_is_off_at_first_with_its_settings(self):
         self.assertEqual(self.radio.plugins_state(), {"type": "plugins", "plugins": [
             {"id": "probe", "state": "off", "why": None, "settings": PROBE_DEFAULTS, "lost_s": 0.0,
-             "frequency_hz": None, "input": "receiver"},
+             "frequency_hz": None, "input": "receiver", "from_plan": []},
             {"id": "probe_channel", "state": "off", "why": None,
              "settings": {"frequency_hz": 144_907_120.0, "width_hz": 10_000.0}, "lost_s": 0.0,
-             "frequency_hz": 144_907_120.0, "input": "channel"},
+             "frequency_hz": 144_907_120.0, "input": "channel", "from_plan": []},
             {"id": "probe_audio", "state": "off", "why": None, "settings": {}, "lost_s": 0.0, "frequency_hz": None,
-             "input": "audio"},
+             "input": "audio", "from_plan": []},
             {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0,
-             "frequency_hz": None, "input": "receiver"},
+             "frequency_hz": None, "input": "receiver", "from_plan": []},
             {"id": "probe_reserving", "state": "off", "why": None,
              "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
-             "frequency_hz": 1_090_000_000.0, "input": "receiver"}], "holder": None})
+             "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": []}], "holder": None})
         await asyncio.sleep(0.05)
         self.assertEqual(self.source.reads, 0)      # nothing runs, nobody listens
 
@@ -503,7 +503,7 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.state_of("probe_reserving"),
                                  {"id": "probe_reserving", "state": "off", "why": None,
                                   "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
-                                  "frequency_hz": 1_090_000_000.0, "input": "receiver"})
+                                  "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": []})
                 self.assertIsNone(self.radio.plugins_state()["holder"])
                 self.assert_home()
 
@@ -608,9 +608,11 @@ class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):
         engine.configure_band_plan({"plan": "europe"})
         self.assertEqual(frequency_hz(), 144_390_000)
         self.assertEqual(radio.plugin_settings()["aprs"]["frequency_hz"], 144_390_000)
+        self.assertEqual(plugin_entry(radio.plugins_state(), "aprs")["from_plan"], [])
         radio.configure_plugin({"id": "aprs", "settings": {"frequency_hz": 0}})
         self.assertEqual(frequency_hz(), 144_800_000)
         self.assertNotIn("frequency_hz", radio.plugin_settings()["aprs"])
+        self.assertEqual(plugin_entry(radio.plugins_state(), "aprs")["from_plan"], ["frequency_hz"])
 
     async def closed(self, engine: Engine) -> None:
         engine.close()

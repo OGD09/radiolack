@@ -152,7 +152,8 @@ class PluginHost:
             plugins.append({"id": plugin_id, "state": "off" if run is None else run.state,
                             "why": None if run is None else run.why, "settings": dict(self._settings[plugin_id]),
                             "lost_s": 0.0 if run is None else round(run.lost_s, 3),
-                            "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id)})
+                            "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id),
+                            "from_plan": sorted(self._from_plan[plugin_id])})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
         return {"type": "plugins", "plugins": plugins, "holder": None if self.holder is None else self.holder.id}

@@ -1641,12 +1641,12 @@ written in Python and shipped with it, which it calls plugins
 plugin runs beside its receiver, without any interface, until stopped,
 and none runs at start unless `--decode` starts it, or an interface's
 Decode menu. Its results show in a pane beside the spectrum, on every
-interface, remote devices included, ADS-B's on a map too.
+interface, remote devices included, ADS-B's and APRS's on a map too.
 
 **The Decode menu** (key 5) has a line per plugin: its state (Off;
 Running, and Reserved when it holds its receiver; Waiting, and why; or
 Stopped by an error, and why), what it takes, such as "A whole receiver ·
-1090.000 MHz", then Start…, or Show and Stop once it runs. Start… says
+1090.000 MHz" or "The 144.800 MHz channel of the span", then Start…, or Show and Stop once it runs. Start… says
 first, for each receiver, what will happen there, such as "Reserved and
 set to 1090.000 MHz.", or why it cannot start there, a receiver that
 another plugin holds for instance; a press on a receiver starts the
@@ -1671,13 +1671,20 @@ plugin's tab shows its state, its receiver and, while it holds it, the
 centre frequency and the sample rate, Stop, and the icon that opens its
 settings over the results, rising from the bottom edge on a phone, where
 a press above them closes them; a change there applies at once and shows
-on every interface, and the settings stay saved with the receiver. Its results show as a table, one
+on every interface, and the settings stay saved with the receiver. A
+frequency there is typed in MHz; one that the band plan gives shows
+empty, the plan's value in its place, and emptied it goes back to the
+plan. Its results show as a table, one
 row per entity, such as an aircraft, sorted by a press on a column's
 heading, with how long ago each was heard, or as a journal of messages,
-the latest first.
+the latest first, each with the frame as its standard format writes it
+under it, such as APRS's TNC2 line. A plugin with a map, a table and a
+journal shows one of the two under its map, chosen there, such as
+Stations | Journal, and both beside the map when the pane takes the
+whole window.
 
-**The map**, in ADS-B's tab above its table, or beside it when the pane
-takes the whole window, draws the coastlines, borders, places and
+**The map**, in ADS-B's and APRS's tabs above their results, or beside
+them when the pane takes the whole window, draws the coastlines, borders, places and
 airports of Natural Earth's public-domain data, which ship with
 Radiolack: by default it works offline and fetches nothing. Another
 background, chosen in Decode (below), online or from a file, draws its
@@ -1700,7 +1707,8 @@ map, a pinch zooms and a double tap zooms in; a tap chooses an aircraft
 within a finger's width, and when several lie under it, a list at the
 map's foot asks which, the nearest first, six at most. On a phone, and in
 a window narrower than 720 px, the map fills the results and Map |
-Aircraft, above it, shows its table instead: a call sign's press there
+Aircraft, above it, shows its table instead (Map | Stations | Journal
+for APRS): a call sign's press there
 brings the map back, centred on that aircraft, with its details at the
 map's foot, as a tap on an aircraft opens them; × or a tap elsewhere on
 the map closes them.
@@ -1853,8 +1861,8 @@ AFSK at 1200 bauds, and the objects and items they place: each one's
 call sign, symbol, position, altitude, speed and course, comment and
 status, a weather station's wind, temperature, rain, humidity, pressure
 and luminosity, a station's telemetry, named and scaled as it describes
-it, the digipeaters of its latest packet and the packets heard, in
-metric units. Its journal has a line per packet, the packet as TNC2
+it, the digipeaters of its latest packet and the packets heard, in the
+units that Decode's Units chooses. Its journal has a line per packet, the packet as TNC2
 writes it and what it says, such as a position or a message to another
 station, every copy that digipeaters repeat included. It reads
 positions, uncompressed, compressed and Mic-E, with their ambiguity and
@@ -1877,11 +1885,17 @@ Listen, its channel or the VFO's audio, which it decodes in NFM alone,
 waiting in any other mode, the automatic squelch losing no packet; Frequency, the
 band plan's APRS frequency until you give one, 144.800 MHz in Europe's
 and France's plans, 144.390 MHz in the Americas' and 144.800 MHz in
-Asia-Pacific's, following the plan when it changes, 0 giving it back to
-the plan; and Width, 12.5 kHz, or 20 kHz, which holds a satellite's
-Doppler, about 2 dB less sensitive near the centre. Its map comes with
-a later version; `python3 tools/watch_plugin.py 8080 aprs` prints its
-stations meanwhile.
+Asia-Pacific's, following the plan when it changes, typed in MHz, and empty
+while the plan gives it, which emptying it again brings back; and Width, 12.5 kHz, or 20 kHz, which holds a satellite's
+Doppler, about 2 dB less sensitive near the centre. Its tab's head says
+where it decodes, "The 144.800 MHz channel of the span" or "The VFO's
+audio in NFM". Its map draws each station after its symbol's family: a
+vehicle, a house, a weather station, a digipeater, a balloon, an
+aircraft, a boat, a person, an emergency, or a point for the others,
+an object or an item hollow, with its call sign and its track over the
+latest hour; Stations | Journal, under the map, shows its table or its
+journal. `python3 tools/watch_plugin.py 8080 aprs` prints its stations
+in a terminal.
 
 ## Recording
 

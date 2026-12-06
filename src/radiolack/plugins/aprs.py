@@ -34,7 +34,8 @@ Each frame's information field is read after the APRS Protocol Reference
 
 Each station is an entity keyed by its call sign and SSID, whose fields
 change as its packets come: ``callsign``, ``symbol``, the symbol's name,
-``family``, the shape the map gives it (``FAMILIES``), ``latitude``,
+``shape``, the shape the map draws it with (``SHAPES``, shapes.js's
+names, and ``outlined`` for an object or an item), ``latitude``,
 ``longitude``, ``altitude_m``, ``speed_km_h``, ``course_deg``,
 ``comment``, ``status``, ``mic_e``, the Mic-E message, the weather's
 fields, ``telemetry``, its values named and scaled as one line of text,
@@ -80,16 +81,17 @@ LISTEN = Setting("listen", "Listen", "choice", "channel", options=(("channel", "
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 WIDTH = Setting("width", "Width", "choice", "12.5", options=(("12.5", "12.5 kHz"), ("20", "20 kHz")))
 
-# The shapes the map gives the symbols, about ten families (plugins.md, The map's stations).
-FAMILIES = ("vehicle", "house", "weather", "digipeater", "balloon", "aircraft", "boat", "person", "emergency",
-            "point")
+# The shapes the map draws the symbols with, by families (plugins.md, The
+# map's stations): shapes.js's names, the aircraft's own among them.
+SHAPES = ("vehicle", "house", "weather", "digipeater", "balloon", "space", "light", "small", "large", "rotorcraft",
+          "glider", "boat", "person", "emergency", "point")
 
 # The symbols' names, written for Radiolack from the APRS symbol tables:
 # the primary table's ("/") and the alternate's ("\\"), with each one's
-# family; a symbol missing here is a point named by its two characters.
+# shape; a symbol missing here is a point named by its two characters.
 SYMBOLS: dict[str, tuple[str, str]] = {
     "/!": ("Police station", "point"), "/#": ("Digipeater", "digipeater"), "/$": ("Phone", "point"),
-    "/%": ("DX cluster", "point"), "/&": ("HF gateway", "digipeater"), "/'": ("Small aircraft", "aircraft"),
+    "/%": ("DX cluster", "point"), "/&": ("HF gateway", "digipeater"), "/'": ("Small aircraft", "light"),
     "/(": ("Mobile satellite station", "point"), "/)": ("Wheelchair", "person"), "/*": ("Snowmobile", "vehicle"),
     "/+": ("Red Cross", "point"), "/,": ("Scouts", "point"), "/-": ("House", "house"), "/.": ("Cross", "point"),
     "//": ("Red dot", "point"), "/:": ("Fire", "point"), "/;": ("Campground", "point"),
@@ -101,12 +103,12 @@ SYMBOLS: dict[str, tuple[str, str]] = {
     "/M": ("MacAPRS", "point"), "/N": ("NTS station", "point"), "/O": ("Balloon", "balloon"),
     "/P": ("Police", "vehicle"), "/R": ("Recreational vehicle", "vehicle"), "/S": ("Space shuttle", "point"),
     "/T": ("SSTV", "point"), "/U": ("Bus", "vehicle"), "/V": ("ATV", "point"),
-    "/W": ("Weather service site", "weather"), "/X": ("Helicopter", "aircraft"), "/Y": ("Sailing boat", "boat"),
+    "/W": ("Weather service site", "weather"), "/X": ("Helicopter", "rotorcraft"), "/Y": ("Sailing boat", "boat"),
     "/Z": ("WinAPRS", "point"), "/[": ("Person", "person"), "/\\": ("Direction finding", "point"),
-    "/]": ("Post office", "point"), "/^": ("Large aircraft", "aircraft"), "/_": ("Weather station", "weather"),
+    "/]": ("Post office", "point"), "/^": ("Large aircraft", "large"), "/_": ("Weather station", "weather"),
     "/`": ("Dish antenna", "point"), "/a": ("Ambulance", "vehicle"), "/b": ("Bicycle", "vehicle"),
     "/c": ("Incident command post", "point"), "/d": ("Fire station", "point"), "/e": ("Horse", "person"),
-    "/f": ("Fire engine", "vehicle"), "/g": ("Glider", "aircraft"), "/h": ("Hospital", "point"),
+    "/f": ("Fire engine", "vehicle"), "/g": ("Glider", "glider"), "/h": ("Hospital", "point"),
     "/i": ("Island", "point"), "/j": ("Jeep", "vehicle"), "/k": ("Truck", "vehicle"), "/l": ("Laptop", "point"),
     "/m": ("Mic-E repeater", "digipeater"), "/n": ("Node", "digipeater"), "/o": ("Emergency operations centre", "point"),
     "/p": ("Rover", "vehicle"), "/q": ("Grid square", "point"), "/r": ("Repeater", "digipeater"),
@@ -121,11 +123,11 @@ SYMBOLS: dict[str, tuple[str, str]] = {
     "\\?": ("Information kiosk", "point"), "\\@": ("Hurricane", "point"), "\\A": ("Box", "point"),
     "\\C": ("Coastguard", "point"), "\\D": ("Depot", "point"), "\\E": ("Smoke", "point"), "\\H": ("Haze", "point"),
     "\\I": ("Rain shower", "point"), "\\K": ("Handheld radio", "point"), "\\L": ("Lighthouse", "point"),
-    "\\M": ("MARS", "point"), "\\N": ("Buoy", "point"), "\\O": ("Rocket", "balloon"), "\\P": ("Parking", "point"),
+    "\\M": ("MARS", "point"), "\\N": ("Buoy", "point"), "\\O": ("Rocket", "space"), "\\P": ("Parking", "point"),
     "\\Q": ("Earthquake", "point"), "\\R": ("Restaurant", "point"), "\\S": ("Satellite", "point"),
     "\\T": ("Thunderstorm", "point"), "\\U": ("Sunny", "point"), "\\V": ("VORTAC", "point"),
     "\\W": ("Weather service site", "weather"), "\\X": ("Pharmacy", "point"), "\\Y": ("Radio", "point"),
-    "\\[": ("Wall cloud", "point"), "\\\\": ("GPS", "point"), "\\^": ("Aircraft", "aircraft"),
+    "\\[": ("Wall cloud", "point"), "\\\\": ("GPS", "point"), "\\^": ("Aircraft", "small"),
     "\\_": ("Weather station", "weather"), "\\`": ("Rain", "point"), "\\a": ("Emergency network", "point"),
     "\\c": ("Civil defence", "point"), "\\d": ("DX spot", "point"), "\\e": ("Sleet", "point"),
     "\\f": ("Funnel cloud", "point"), "\\g": ("Gale", "point"), "\\h": ("Shop", "point"), "\\i": ("Point of interest", "point"),
@@ -206,14 +208,14 @@ def text_of(value: str) -> str:
 
 
 def symbol(table: str, code: str) -> tuple[str, str]:
-    """A symbol's name and family: an overlay character in the table's
-    place stands on the alternate table."""
+    """A symbol's name and the shape the map draws it with: an overlay
+    character in the table's place stands on the alternate table."""
     overlaid = table in OVERLAYS
     found = SYMBOLS.get(("\\" if overlaid else table) + code)
     if found is None:
         return f"Symbol {table}{code}", "point"
-    name, family = found
-    return (f"{name} ({table})" if overlaid else name), family
+    name, shape = found
+    return (f"{name} ({table})" if overlaid else name), shape
 
 
 def base91(characters: str) -> int:
@@ -456,8 +458,8 @@ def position_fields(lat: float, lon: float, table: str, code: str, comment: str,
     """A position's fields: the place, the symbol, course and speed or the
     weather, the altitude and telemetry; and the comment left."""
     fields: dict[str, Any] = {}
-    name, family = symbol(table, code)
-    fields["symbol"], fields["family"] = name, family
+    name, shape = symbol(table, code)
+    fields["symbol"], fields["shape"] = name, shape
     is_weather = table + code in WEATHER_SYMBOLS
     extra = dict(extra or {})
     wind = False
@@ -572,8 +574,8 @@ def read(packet: ax25.Packet) -> Report:
         return _station_position(fields, comment)
     if kind in MIC_E_TYPES:
         fields, table, code, comment = mic_e(packet.destination.call_sign, information)
-        name, family = symbol(table, code)
-        fields["symbol"], fields["family"] = name, family
+        name, shape = symbol(table, code)
+        fields["symbol"], fields["shape"] = name, shape
         feet_m, comment = altitude(comment)
         if feet_m is not None:
             fields["altitude_m"] = round(feet_m)
@@ -626,7 +628,7 @@ def _object(body: str) -> Report:
         return Report(f"Object {name} killed", key=key, killed=True)
     fields, comment = _position(_skip_timestamp(body[10:]))
     fields, _, _, _ = _finish(fields, comment)
-    fields.update(name=name, kind="object")
+    fields.update(name=name, kind="object", outlined=True)
     return Report(f"Object {name} at {_place_says(fields)}", key=key, fields=fields)
 
 
@@ -642,7 +644,7 @@ def _item(body: str) -> Report:
         return Report(f"Item {name} killed", key=key, killed=True)
     fields, comment = _position(body[end + 1:])
     fields, _, _, _ = _finish(fields, comment)
-    fields.update(name=name, kind="item")
+    fields.update(name=name, kind="item", outlined=True)
     return Report(f"Item {name} at {_place_says(fields)}", key=key, fields=fields)
 
 
@@ -832,9 +834,9 @@ def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
     return ChannelInput(frequency_hz, WIDTHS_HZ.get(str(settings.get("width")), WIDTHS_HZ["12.5"]), CHANNEL_RATE_HZ)
 
 
-# The map joins its views once it draws stations rather than aircraft
-# (plugins.md, APRS's pull request 4).
 PLUGIN = Plugin(
-    id="aprs", name="APRS", family="open", input="channel", rates=(AUDIO_RATE_HZ, CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
-    make=AprsDecoder, settings=(LISTEN, FREQUENCY, WIDTH), views=("table", "journal"),
-    channel=_channel, entity_s=STATION_S, input_setting="listen", modes=("NFM",))
+    id="aprs", name="APRS", family="open", input="channel",
+    rates=(AUDIO_RATE_HZ, CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
+    make=AprsDecoder, settings=(LISTEN, FREQUENCY, WIDTH), views=("map", "table", "journal"),
+    channel=_channel, entity_s=STATION_S, input_setting="listen", modes=("NFM",),
+    entity_names=("station", "stations"), track_s=STATION_S)

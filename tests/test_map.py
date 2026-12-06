@@ -44,6 +44,8 @@ m.keepTracks(tracks, [{ key: 'a', latitude: 50, longitude: -30 }, { key: 'b', la
 m.keepTracks(tracks, [{ key: 'a', latitude: 50.1, longitude: -30 }], 200);
 const long = new Map();
 for (let s = 0; s < 150; s++) m.keepTracks(long, [{ key: 'a', latitude: 0, longitude: s / 100 }], s * 0.5);
+const hour = new Map();
+for (let s = 0; s < 400; s++) m.keepTracks(hour, [{ key: 'a', latitude: 0, longitude: s / 100 }], s * 10, 3600);
 const ring = m.ringPoints({ latitude: 50, longitude: -30 }, 100 * 1852, 8);
 const nearPole = m.ringPoints({ latitude: 89.5, longitude: 179.9 }, 250 * 1852, 8);
 const p = m.project(48.85837, 2.29448);
@@ -93,6 +95,7 @@ console.log(JSON.stringify({
   otherScales: ['km', 'mi'].map((unit) => { const s = m.scaleBar(50, 7, unit); return [unit, s.distance, round(s.px, 3), s.text]; }),
   tracks: [...tracks].map(([k, t]) => [k, t.length, t.map((q) => q.s)]),
   long: [long.get('a').length, long.get('a')[0].s],
+  hour: [hour.get('a').length, hour.get('a')[0].s],
   labels: [...m.labelsShown([{ key: 'a', px: 0, py: 0, widthPx: 40 }, { key: 'b', px: 10, py: 5, widthPx: 40 },
     { key: 'c', px: 0, py: 20, widthPx: 40 }], null)],
   labelsSelected: [...m.labelsShown([{ key: 'a', px: 0, py: 0, widthPx: 40 }, { key: 'b', px: 10, py: 5, widthPx: 40 },
@@ -261,6 +264,9 @@ class MapTest(unittest.TestCase):
         self.assertEqual(self.found["tracks"], [["a", 1, [200]]])
         # 150 positions half a second apart: the latest 120, within two minutes.
         self.assertEqual(self.found["long"], [120, 15])
+        # A plugin's longer tracks: the latest hour of 400 positions ten seconds apart, past the 120 positions
+        # of two minutes.
+        self.assertEqual(self.found["hour"], [361, 390])
 
     def test_labels(self) -> None:
         # b's label overlaps a's; c's lies below both.

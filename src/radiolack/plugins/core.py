@@ -75,6 +75,8 @@ QUEUE_S = 1.0                   # a plugin's queue holds this much of its input 
 LOSSES_REPORT_S = 60.0          # a plugin's losses are logged at most this often
 DEFAULT_ENTITY_S = 60.0         # an entity leaves after this long without news, unless the plugin says
 DEFAULT_MESSAGES = 1000         # the messages kept, unless the plugin says
+DEFAULT_TRACK_S = 120.0         # the map's tracks: the positions of the latest two minutes, unless the plugin says
+DEFAULT_ENTITY_NAMES = ("entity", "entities")       # what its entities are called, one and several
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
 STATES = ("running", "waiting", "stopped")
@@ -225,7 +227,10 @@ class Plugin:
     give it no frequency; one that takes the audio may name the VFO's
     ``modes`` it decodes, any mode when none; a "receiver" plugin's
     ``reserve`` gives where it tunes a receiver reserved for it, if it may
-    reserve one. ``entity_s`` and ``messages`` bound its results."""
+    reserve one. ``entity_s`` and ``messages`` bound its results.
+    ``entity_names`` says what its entities are called, one and several,
+    "station" and "stations", for the interface's words; ``track_s``, how
+    long the map's tracks of its entities last."""
 
     id: str
     name: str
@@ -241,6 +246,8 @@ class Plugin:
     messages: int = DEFAULT_MESSAGES
     input_setting: str | None = None
     modes: tuple[str, ...] = ()
+    entity_names: tuple[str, str] = DEFAULT_ENTITY_NAMES
+    track_s: float = DEFAULT_TRACK_S
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -271,6 +278,11 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: two settings share a key")
         if not (self.entity_s > 0 and self.messages > 0):
             raise ValueError(f"plugin {self.id}: its results need limits above 0")
+        if (len(self.entity_names) != 2
+                or not all(isinstance(name, str) and name.strip() == name and name for name in self.entity_names)):
+            raise ValueError(f"plugin {self.id}: its entities' names are one and several, neither empty")
+        if not 0 < self.track_s < math.inf:
+            raise ValueError(f"plugin {self.id}: its tracks need a length above 0")
 
     @property
     def inputs(self) -> tuple[str, ...]:
@@ -290,7 +302,8 @@ class Plugin:
     def describe(self) -> dict[str, Any]:
         """What the hello says of the plugin."""
         return {"id": self.id, "name": self.name, "family": self.family, "input": self.input,
-                "inputs": list(self.inputs), "reserves": self.reserve is not None, "views": list(self.views),
+                "inputs": list(self.inputs), "modes": list(self.modes), "reserves": self.reserve is not None,
+                "views": list(self.views), "entity_names": list(self.entity_names), "track_s": self.track_s,
                 "settings": [setting.describe() for setting in self.settings]}
 
     def defaults(self) -> dict[str, Value]:

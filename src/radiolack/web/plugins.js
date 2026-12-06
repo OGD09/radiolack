@@ -2,11 +2,12 @@
  * The plugins as the interface shows them (docs/design/plugins.md,
  * Interface): what Decode's lines say of each plugin and the receivers
  * that Start… offers, the results kept for the pane, the table's columns
- * and cells, the journal's lines, a setting's value as typed, the chip
- * under the frequency and its card. No DOM: pane.js draws them.
+ * and cells, the journal's lines, a setting's value as shown and as typed,
+ * a frequency in MHz, the chip under the frequency and its card, and the
+ * entities that a map draws. No DOM: pane.js draws them.
  */
 
-import { formatFrequency } from './frequency.js';
+import { formatFrequency, parseFrequency } from './frequency.js';
 import { DEFAULT_UNITS, fieldUnit, quantityText } from './units.js';
 
 /** @typedef {import('./stream.js').PluginEntry} PluginEntry */
@@ -39,18 +40,27 @@ export const isActive = (state) => state !== undefined && state.state !== 'off';
 export const takenInput = (entry, state) => state?.input ?? entry.input;
 
 /**
- * What a plugin decodes, for Decode's line: the whole receiver, the VFO's
- * audio or a channel of the span, and where, when the plugins state says.
+ * The VFO's modes that a plugin decodes, in words: " in NFM", or nothing
+ * for any mode.
+ * @param {PluginEntry} entry
+ * @returns {string}
+ */
+const inModes = (entry) => (entry.modes.length ? ` in ${entry.modes.join(' or ')}` : '');
+
+/**
+ * What a plugin decodes, for Decode's line and its tab's head: the whole
+ * receiver, the VFO's audio, in the modes it decodes, or its channel of
+ * the span, and where, when the plugins state says.
  * @param {PluginEntry} entry
  * @param {PluginState | undefined} state
  * @returns {string}
  */
 export function inputText(entry, state) {
-  const where = state && state.frequencyHz !== null ? ` · ${formatFrequency(state.frequencyHz)} MHz` : '';
+  const at = state && state.frequencyHz !== null ? formatFrequency(state.frequencyHz) : null;
   const input = takenInput(entry, state);
-  if (input === 'receiver') return `A whole receiver${where}`;
-  if (input === 'audio') return "The VFO's audio";
-  if (input === 'channel') return `A channel of the span${where}`;
+  if (input === 'receiver') return `A whole receiver${at === null ? '' : ` · ${at} MHz`}`;
+  if (input === 'audio') return `The VFO's audio${inModes(entry)}`;
+  if (input === 'channel') return at === null ? 'A channel of the span' : `The ${at} MHz channel of the span`;
   return 'Its own input';
 }
 
@@ -110,7 +120,9 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
       return { action: 'run', text: `Decodes its span, waiting while ${at} lies outside.` };
     }
     if (input === 'receiver') return { action: 'run', text: 'Decodes its span as it is.' };
-    if (input === 'audio') return { action: 'run', text: "Decodes its VFO's audio, wherever the VFO is." };
+    if (input === 'audio') {
+      return { action: 'run', text: `Decodes its VFO's audio${inModes(entry)}, wherever the VFO is.` };
+    }
     if (input === 'channel') {
       return { action: 'run', text: `Decodes the channel at ${at}, waiting while it lies outside the span.` };
     }
@@ -166,16 +178,22 @@ export function resultsCount(entry, kept) {
  */
 const UNITS = [
   ['_deg', '°'], ['_dbfs', ' dBFS'], ['_db', ' dB'], ['_hz', ' MHz'], ['_c', ' °C'], ['_pct', '%'], ['_s', ' s'],
+  ['_mm', ' mm'], ['_hpa', ' hPa'], ['_w_m2', ' W/m²'],
 ];
 
 /** Names that the words of a key do not give. */
-const NAMES = /** @type {Record<string, string>} */ ({ callsign: 'Call sign', level: 'Signal' });
+const NAMES = /** @type {Record<string, string>} */ ({
+  callsign: 'Call sign', level: 'Signal', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight',
+});
 
 /** Columns first and last whatever order the fields come in. */
 const FIRST = ['callsign', 'name', 'address'];
-const LAST = ['level_dbfs', 'frames'];
-/** Fields for the map alone, which the table leaves out: the shape that draws an entity (shapes.js). */
-const MAP_ONLY = ['shape'];
+const LAST = ['level_dbfs', 'frames', 'packets'];
+/**
+ * Fields for the map alone, which the table leaves out: the shape that
+ * draws an entity (shapes.js), and whether it is drawn hollow.
+ */
+const MAP_ONLY = ['shape', 'outlined'];
 
 /**
  * A field's unit, from its key's end, and the key without it.
@@ -287,19 +305,46 @@ export function seenText(lastS, nowS) {
 }
 
 /**
- * A journal's line: its time, as this computer's clock reads it, and its
- * fields, in the units chosen.
+ * A journal's line: its time, as this computer's clock reads it, and what
+ * it says: its `says` field, a plugin's own line of text, or else its
+ * fields, in the units chosen; and its `frame`, the frame as its standard
+ * format writes it, such as APRS's TNC2 line, or an empty text.
  * @param {PluginMessage} message
  * @param {Units} [units]
- * @returns {{time: string, text: string}}
+ * @returns {{time: string, text: string, frame: string}}
  */
 export function journalLine(message, units = DEFAULT_UNITS) {
   const date = new Date(message.timeS * 1000);
   const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
   const time = `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
-  const text = Object.entries(message.fields)
+  const { says, frame } = message.fields;
+  const raw = typeof frame === 'string' ? frame : '';
+  const text = typeof says === 'string' ? says : Object.entries(message.fields)
+    .filter(([key]) => !(key === 'frame' && raw))
     .map(([key, value]) => `${columnName(key)}: ${cellText(key, value, units)}`).join(' · ');
-  return { time, text };
+  return { time, text, frame: raw };
+}
+
+/**
+ * Whether a setting is a frequency, which the interface shows and reads in
+ * MHz: a number whose key ends with `_hz`.
+ * @param {PluginSetting} setting
+ * @returns {boolean}
+ */
+export const isFrequency = (setting) => setting.type === 'number' && setting.key.endsWith('_hz');
+
+/**
+ * A number setting's value as its field shows it: a frequency in MHz, and
+ * empty while the band plan gives it.
+ * @param {PluginSetting} setting
+ * @param {boolean | string | number} value
+ * @param {PluginState} state
+ * @returns {string}
+ */
+export function settingText(setting, value, state) {
+  if (state.fromPlan.includes(setting.key)) return '';
+  if (!isFrequency(setting) || typeof value !== 'number') return String(value);
+  return formatFrequency(value);
 }
 
 /**
@@ -316,6 +361,14 @@ export function settingValue(setting, input) {
       : { error: `${setting.name}: not one of its choices` };
   }
   const text = String(input).trim();
+  if (isFrequency(setting)) {
+    // A frequency typed as every frequency is; empty, the band plan's for a planned one.
+    if (text === '' && setting.planned) return { value: setting.default };
+    const hz = parseFrequency(text);
+    const [lowest, highest] = setting.range ?? [-Infinity, Infinity];
+    if (hz === null || hz < lowest || hz > highest) return { error: `${setting.name}: not a frequency` };
+    return { value: hz };
+  }
   const number = text === '' ? NaN : Number(text);
   const [lowest, highest] = setting.range ?? [-Infinity, Infinity];
   if (!Number.isFinite(number)) return { error: `${setting.name}: not a number` };
@@ -385,11 +438,15 @@ export function entityDetails(entity, keys, nowS, units = DEFAULT_UNITS) {
   ];
 }
 
+/** The fields that give an entity's altitude, in the units that their key's end names. */
+const ALTITUDES = ['altitude_ft', 'altitude_m'];
+
 /**
  * The entities that the map draws, those with a position: each with its
- * direction, its track over the ground or else its heading, its call sign,
- * or its name or address, as its label, its altitude for the selected
- * one's label, in the units chosen, and the shape that its plugin names.
+ * direction, its track over the ground, its heading or its course, its
+ * call sign, or its name or address, as its label, its altitude for the
+ * selected one's label, in the units chosen, the shape that its plugin
+ * names, and whether it is drawn hollow, as an APRS object is.
  * @param {PluginEntity[]} entities
  * @param {Units} [units]
  * @returns {import('./mapview.js').MapAircraft[]}
@@ -402,11 +459,11 @@ export function mapAircraft(entities, units = DEFAULT_UNITS) {
     const latitude = number(fields.latitude);
     const longitude = number(fields.longitude);
     if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) continue;
-    const direction = number(fields.track_deg) ?? number(fields.heading_deg);
-    const altitude = number(fields.altitude_ft);
+    const direction = number(fields.track_deg) ?? number(fields.heading_deg) ?? number(fields.course_deg);
+    const altitudeKey = ALTITUDES.find((key) => number(fields[key]) !== null);
     out.push({ key: entity.key, latitude, longitude, directionDeg: direction, label: entityName(entity),
-      detail: altitude === null ? '' : cellText('altitude_ft', altitude, units),
-      shape: typeof fields.shape === 'string' ? fields.shape : null });
+      detail: altitudeKey === undefined ? '' : cellText(altitudeKey, fields[altitudeKey], units),
+      shape: typeof fields.shape === 'string' ? fields.shape : null, outlined: fields.outlined === true });
   }
   return out;
 }

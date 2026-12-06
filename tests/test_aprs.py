@@ -6,12 +6,14 @@ from a channel, with fictitious stations far out at sea."""
 
 from __future__ import annotations
 
+import re
 import unittest
 
 import numpy as np
 
 from radiolack.plugins import aprs, ax25
 from radiolack.plugins.core import Block, ChannelInput, Output, _Channel
+from radiolack.server import WEB_DIR
 from tests import afsk_modulator as modulator
 
 DELTA = 1e-5        # degrees: a hundredth of a minute is 1.7e-4
@@ -41,7 +43,7 @@ class PositionTest(unittest.TestCase):
                     report = read(f"{kind}{modulator.uncompressed(latitude, longitude, '/>')}")
                     self.assertAlmostEqual(report.fields["latitude"], latitude, delta=1e-4)
                     self.assertAlmostEqual(report.fields["longitude"], longitude, delta=1e-4)
-                    self.assertEqual((report.fields["symbol"], report.fields["family"]), ("Car", "vehicle"))
+                    self.assertEqual((report.fields["symbol"], report.fields["shape"]), ("Car", "vehicle"))
                     self.assertTrue(report.says.startswith("Position "))
 
     def test_the_specification_s_examples(self) -> None:
@@ -85,7 +87,7 @@ class PositionTest(unittest.TestCase):
         self.assertAlmostEqual(moving["speed_km_h"], 36.2 * 1.852, delta=1.5)       # 8% steps
         high = read(f"!{modulator.compressed(-30.0, -120.0, '/O', altitude_ft=10_000)}").fields
         self.assertAlmostEqual(high["altitude_m"], 3048, delta=7)
-        self.assertEqual(high["family"], "balloon")
+        self.assertEqual(high["shape"], "balloon")
         # The specification's examples: a car at 49.5 N 72.75 W, 36.2 kt, 88 degrees.
         example = read("=/5L!!<*e7>7P[").fields
         self.assertAlmostEqual(example["latitude"], 49.5, delta=DELTA)
@@ -153,7 +155,11 @@ class PositionTest(unittest.TestCase):
         self.assertEqual(aprs.symbol("\\", "#"), ("Digipeater", "digipeater"))
         self.assertEqual(aprs.symbol("R", "#"), ("Digipeater (R)", "digipeater"))
         self.assertEqual(aprs.symbol("/", "~"), ("Symbol /~", "point"))
-        self.assertTrue(all(family in aprs.FAMILIES for _, family in aprs.SYMBOLS.values()))
+        self.assertEqual({shape for _, shape in aprs.SYMBOLS.values()}, set(aprs.SHAPES))
+        # Every shape is one that the interface draws (shapes.js).
+        drawn = set(re.findall(r"^  (\w+): \{ path", (WEB_DIR / "shapes.js").read_text(encoding="utf-8"), re.M))
+        self.assertLessEqual(set(aprs.SHAPES), drawn)
+        self.assertEqual(aprs.symbol("/", "X"), ("Helicopter", "rotorcraft"))
         # A compressed position's overlay digits are a to j.
         self.assertEqual(read(f"!{modulator.compressed(-30.0, -120.0, 'c#')}").fields["symbol"], "Digipeater (2)")
 
@@ -164,11 +170,14 @@ class ObjectTest(unittest.TestCase):
         self.assertEqual((live.key, live.killed), ("*BUOY 1", False))
         self.assertEqual((live.fields["name"], live.fields["kind"], live.fields["symbol"], live.fields["comment"]),
                          ("BUOY 1", "object", "Buoy", "Drifting"))
+        # The map outlines an object's shape, and an item's.
+        self.assertEqual((live.fields["shape"], live.fields["outlined"]), ("point", True))
         self.assertAlmostEqual(live.fields["latitude"], -30.5, delta=DELTA)
         killed = read(f";BUOY 1   _010000z{modulator.uncompressed(-30.5, -120.0, BUOY)}")
         self.assertEqual((killed.key, killed.killed, killed.says), ("*BUOY 1", True, "Object BUOY 1 killed"))
         item = read(f")AID 2!{modulator.uncompressed(-31.0, -121.0, '/A')}")
-        self.assertEqual((item.key, item.fields["kind"], item.fields["name"]), ("*AID 2", "item", "AID 2"))
+        self.assertEqual((item.key, item.fields["kind"], item.fields["name"], item.fields["outlined"]),
+                         ("*AID 2", "item", "AID 2", True))
         self.assertEqual(read(f")AID 2_{modulator.uncompressed(-31.0, -121.0, '/A')}").killed, True)
         compressed = read(f";BALLOON  *010000h{modulator.compressed(-30.0, -120.0, '/O', altitude_ft=30000)}")
         self.assertAlmostEqual(compressed.fields["altitude_m"], 9144, delta=20)
@@ -197,7 +206,7 @@ class WeatherTest(unittest.TestCase):
     def test_a_weather_station_s_position(self) -> None:
         text = f"!{modulator.uncompressed(-30.75, -119.75, '/_')}{modulator.weather(180, 10, 15, 68, 2, 100, 10132)}"
         fields = read(text + "wRSW").fields
-        self.assertEqual(fields["family"], "weather")
+        self.assertEqual(fields["shape"], "weather")
         self.assertEqual(fields["wind_direction_deg"], 180)
         self.assertEqual(fields["wind_speed_km_h"], round(10 * 1.609344, 1))
         self.assertEqual(fields["wind_gust_km_h"], round(15 * 1.609344, 1))
@@ -381,7 +390,8 @@ class PluginTest(unittest.TestCase):
     def test_its_declaration(self) -> None:
         plugin = aprs.PLUGIN
         self.assertEqual((plugin.id, plugin.inputs, plugin.modes, plugin.views, plugin.entity_s),
-                         ("aprs", ("channel", "audio"), ("NFM",), ("table", "journal"), 3600.0))
+                         ("aprs", ("channel", "audio"), ("NFM",), ("map", "table", "journal"), 3600.0))
+        self.assertEqual((plugin.entity_names, plugin.track_s), (("station", "stations"), 3600.0))
         self.assertEqual(plugin.defaults(), {"listen": "channel", "frequency_hz": 0, "width": "12.5"})
         self.assertIsNone(plugin.channel(plugin.defaults()))
         self.assertEqual(plugin.channel({"listen": "channel", "frequency_hz": 144_800_000, "width": "20"}),

@@ -593,7 +593,8 @@ html.pane-full:not(.one-view) #pane-body.with-map .results-area { flex: 1 1 38%;
   top: 6px; bottom: auto; max-width: calc(100% - 24px); padding: 1px 6px; border-radius: 4px; text-align: right;
   color: var(--text); background: rgba(10, 12, 15, 0.72);
 }
-/* On one view, Map | Aircraft above the map or its table, which takes the rest. */
+/* On one view, Map | Aircraft or Map | Stations | Journal above the one shown, which takes the rest; under a map,
+   Stations | Journal above the one shown. */
 .map-switch { flex: none; margin: 6px 8px; }
 html.one-view #pane-body.with-map .map { flex: 1 1 auto; border-bottom: 0; }
 #pane-body.with-map > [hidden] { display: none; }
@@ -624,6 +625,9 @@ table.results tr.picked .pick { color: var(--accent); }
 ol.journal { list-style: none; margin: 0; padding: 4px 0; font-variant-numeric: tabular-nums; }
 ol.journal li { display: flex; gap: 10px; padding: 3px 12px; border-bottom: 1px solid var(--line); }
 ol.journal time { color: var(--muted); flex: none; }
+ol.journal span { min-width: 0; }
+/* The frame as its standard format writes it, such as APRS's TNC2 line, under what it says. */
+ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 11px/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 #pane-settings {
   position: absolute; top: 8px; right: 8px; z-index: 2; width: 300px; max-width: calc(100% - 16px); max-height: calc(100% - 16px);
   overflow-y: auto; padding: 4px 14px 10px; background: var(--sheet); border: 1px solid var(--line); border-radius: 10px;
