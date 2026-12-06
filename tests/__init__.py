@@ -4,7 +4,8 @@ its own for the settings, through XDG_CONFIG_HOME (store.py), the
 recordings, through XDG_DATA_HOME (recordings.py), and the map tiles'
 cache, through XDG_CACHE_HOME (tiles.py), and an empty GnuPG home in it through
 GNUPGHOME, which the programs it starts inherit. The run removes the folder
-when it ends.
+when it ends. Playwright's browsers stay where they were installed, as
+XDG_CACHE_HOME named them before (PLAYWRIGHT_BROWSERS_PATH, unless set).
 
 No test may reach a real receiver through SoapySDR either: within the run,
 ``import SoapySDR`` finds only the stand-in (tests/soapysdr/SoapySDR.py,
@@ -31,6 +32,9 @@ if os.environ.get(_RUN_FOLDER):
     os.environ.setdefault("XDG_CACHE_HOME", os.environ[_RUN_FOLDER])
 else:
     _CONFIG_HOME = tempfile.mkdtemp(prefix="radiolack-tests-")
+    # Playwright finds its browsers in XDG_CACHE_HOME, which the run moves.
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"), "ms-playwright"))
     os.environ["XDG_CONFIG_HOME"] = os.environ["XDG_DATA_HOME"] = os.environ["XDG_CACHE_HOME"] = _CONFIG_HOME
     os.environ[_RUN_FOLDER] = _CONFIG_HOME
     atexit.register(shutil.rmtree, _CONFIG_HOME, ignore_errors=True)
