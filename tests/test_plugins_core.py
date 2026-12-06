@@ -10,7 +10,7 @@ import unittest
 
 import numpy as np
 
-from radiolack.plugins import core
+from radiolack.plugins import adsb, aprs, core
 from radiolack.plugins.core import (ChannelInput, Output, Plugin, PluginRun, Reservation, Results, Setting,
                                     channel_waits, load_plugins)
 from tests import probe_plugins
@@ -131,7 +131,12 @@ class PluginTest(unittest.TestCase):
                                ({"entity_names": (" station", "stations")}, "entities' names"),
                                ({"track_s": 0.0}, "tracks"), ({"track_s": float("inf")}, "tracks"),
                                ({"journal": ""}, "journal's format"), ({"journal": " "}, "journal's format"),
-                               ({"journal": 3}, "journal's format")):
+                               ({"journal": 3}, "journal's format"),
+                               ({"suggested": {"": {"colour": "red"}}}, "suggested settings for 'any type'"),
+                               ({"suggested": {"satellite": {"listen": "x"}}, "settings": (choice,)},
+                                "suggested settings for 'satellite'"),
+                               ({"suggested": {"": ["listen"]}}, "suggested settings"),
+                               ({"suggested": {3: {}}}, "suggested settings go by the band plan's types")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -154,8 +159,14 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(described, {"id": "probe_audio", "name": "Audio probe", "family": "private",
                                      "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
-                                     "journal": None, "settings": []})
+                                     "journal": None, "settings": [], "suggested": {}})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
+
+    def test_declares_what_its_suggestion_sets_by_the_plan_s_types(self) -> None:
+        # APRS's channel, wider on a satellite's entry (plugins.md, The band plan and the suggestion).
+        self.assertEqual(aprs.PLUGIN.describe()["suggested"],
+                         {"": {"listen": "channel", "width": "12.5"}, "satellite": {"listen": "channel", "width": "20"}})
+        self.assertEqual(adsb.PLUGIN.describe()["suggested"], {})       # its suggestion opens a card
 
     def test_its_settings_may_choose_its_input(self) -> None:
         plugin = probe_plugins.LISTENING

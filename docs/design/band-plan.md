@@ -792,6 +792,7 @@ Each band, and each segment inside a band:
 | `mode` | Optional: `NFM`, `AM`, `USB`, `LSB`, `CW` or `WFM`, the demodulator selected when tuning into the range. Without it, the mode stays as it is. |
 | `step` | Optional, where the range has channels: their spacing in Hz. The Automatic step takes it while the view shows two channels or more; elsewhere, and in a range without it, the Automatic step follows the view's width ([`coverage-and-precision.md`](coverage-and-precision.md), pull request 3). |
 | `segments` | Bands only, optional: segments in frequency order inside the band. The gaps between segments show the band itself. |
+| `decoder` | Optional: the id of the plugin that decodes the range's signals, `adsb` on the ADS-B segment; the interface's suggestion offers it while the span overlaps the range (plugins.md, The suggestion). |
 
 Each channel set:
 
@@ -818,7 +819,7 @@ Each known frequency (spot):
 | `type` | One of `types`. |
 | `mode` | Optional: the demodulator a click on the spot selects. |
 | `reference` | Optional, `true`: a standard-frequency carrier. |
-| `decoder` | Optional: the id of the plugin that decodes it, `aprs` on the APRS frequencies; the lowest that names a plugin is that plugin's default frequency (plugins.md, APRS). |
+| `decoder` | Optional: the id of the plugin that decodes it, `aprs` on the APRS frequencies; the lowest that names a plugin is that plugin's default frequency (plugins.md, APRS), and the interface's suggestion offers it while the span holds it (plugins.md, The suggestion). |
 
 `bandplan.js` throws on a malformed file: it ships with Radiolack and its
 tests check it, so an error there is a bug to show. It ignores fields it

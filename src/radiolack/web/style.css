@@ -678,6 +678,26 @@ ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 
 #plugin-card h3 { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--warn); }
 #plugin-card p { margin: 0 0 10px; color: var(--muted); }
 #plugin-card .actions { display: flex; gap: 6px; justify-content: flex-end; }
+#plugin-card[data-kind="suggest"] h3 { color: var(--accent); }
+#plugin-card .choice { display: flex; align-items: baseline; gap: 10px; margin: 8px 0; }
+#plugin-card .choice .btn { flex: none; }
+#plugin-card .choice .note { margin: 0; }
+/* The suggestion: outlined in blue with Decode's icon, after the chips; nothing moves or blinks. Its margins keep it
+   within the line's height, as the meta buttons do, so that the readout's lines stay where they were. On one view
+   its buttons take a line of their own under the S-meter, out of the readout's flow, which the menu may cover. */
+.plugin-suggestions { display: inline; }
+.plugin-suggest {
+  display: inline-flex; align-items: center; gap: 5px; margin: -2px 0 -2px 6px; padding: 1px 8px; vertical-align: middle;
+  line-height: 14px;
+  border: 1px solid rgba(89, 167, 255, 0.7); border-radius: 999px; background: transparent; color: var(--accent);
+  font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; pointer-events: auto; touch-action: manipulation;
+}
+.plugin-suggest .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.plugin-suggest[aria-expanded="true"] { background: rgba(89, 167, 255, 0.16); }
+html.one-view .plugin-suggestions {
+  position: absolute; top: 100%; left: 0; right: 0; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 6px; justify-content: center;
+}
+html.one-view .plugin-suggest { margin: 0; }
 /* One view at a time, on a phone or in a narrow window: the pane takes the whole window with its way back to the
    spectrum first, and its settings and the lock's card rise from the bottom edge over a scrim, as the Mode and
    filter panel does; a press on the scrim closes them. */
@@ -758,7 +778,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
     left: calc(54px + env(safe-area-inset-left)); transform: none; text-align: left;
     max-width: calc(100% - 64px - env(safe-area-inset-left) - env(safe-area-inset-right));
   }
-  #smeter { justify-content: flex-start; }
+  #smeter, html.one-view .plugin-suggestions { justify-content: flex-start; }
 }
 /* There, with a mouse, the speaker leaves the readout its width: under the menu's icon, its gauge under it. */
 @media (max-width: 420px) and (pointer: fine) {
@@ -778,7 +798,9 @@ html.one-view #pane-settings, html.one-view #plugin-card {
   .segmented button { min-height: 36px; }
   .list .item { min-height: 40px; }
   .btn, .link, .add-receiver { min-height: 36px; }
-  #radio-chip, .plugin-chip { min-height: 28px; }
+  #radio-chip, .plugin-chip, .plugin-suggest { min-height: 28px; }
+  .plugin-suggest { margin-block: -7px; }      /* a finger's height, within the line's */
+  html.one-view .plugin-suggest { margin: 0; }
   .pane-tab, .pane-back { min-height: 40px; }
   .pane-icon { width: 40px; height: 40px; }
   table.results th .sort { padding: 10px; }
@@ -824,7 +846,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
     left: calc(14px + env(safe-area-inset-left)); transform: none; text-align: left;
     max-width: calc(100% - 80px - env(safe-area-inset-left) - env(safe-area-inset-right));
   }
-  #smeter { justify-content: flex-start; }
+  #smeter, html.one-view .plugin-suggestions { justify-content: flex-start; }
   #menu {
     top: calc(92px + var(--antenna-room) + env(safe-area-inset-top)); left: 0; right: 0; bottom: 0; width: auto; max-width: none;
     border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0;

@@ -5,7 +5,9 @@
  * waits or stopped on the receiver shown, with its results as a table or a
  * journal and its own settings over them; the handle that folds it under
  * the speaker; and the chips under the frequency, the plugin that holds
- * the receiver with a lock whose card says what it holds. A plugin whose
+ * the receiver with a lock whose card says what it holds, and after them
+ * the suggestion's buttons, one per plugin that the band plan names within
+ * reach (suggestions.js), whose press starts it or opens its card. A plugin whose
  * results go on a map, ADS-B's and APRS's, shows it above its table, or
  * its table or its journal, Stations | Journal, beside them both when the
  * pane takes the whole window (mapview.js), with each entity's track, kept
@@ -29,6 +31,7 @@ import {
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
+import { cardChoices, suggestions } from './suggestions.js';
 import { MapView } from './mapview.js';
 import { DEFAULT_UNITS } from './units.js';
 
@@ -44,6 +47,9 @@ import { DEFAULT_UNITS } from './units.js';
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 /** @typedef {import('./units.js').Units} Units */
 /** @typedef {import('./units.js').RingChoice} RingChoice */
+/** @typedef {import('./suggestions.js').Decoded} Decoded */
+/** @typedef {import('./suggestions.js').Reach} Reach */
+/** @typedef {import('./suggestions.js').Suggestion} Suggestion */
 /** @typedef {import('./map.js').Track} Track */
 /** @typedef {'map' | 'table' | 'journal'} View */
 
@@ -226,6 +232,13 @@ export class PluginsPane {
   #units = DEFAULT_UNITS;   // this interface's, for the results and the maps
   /** @type {RingChoice} */
   #rings = 'auto';
+  /** @type {Decoded[]} */
+  #decoded = [];            // the band plan's entries that name a plugin
+  /** @type {Reach | null} */
+  #reach = null;            // where the receiver shown listens
+  #suggesting = true;       // this interface's Suggestions switch
+  /** @type {Suggestion[]} */
+  #suggested = [];          // the buttons drawn
 
   #list = /** @type {HTMLElement} */ (document.getElementById('decode-list'));
   #note = /** @type {HTMLElement} */ (document.getElementById('decode-note'));
@@ -403,6 +416,34 @@ export class PluginsPane {
     this.#rings = rings;
     this.#map?.setDistances(units.distance, rings);
     this.#drawBody();
+  }
+
+  /**
+   * The band plan in use's entries that name a plugin, for the suggestion.
+   * @param {Decoded[]} decoded
+   */
+  setPlan(decoded) {
+    this.#decoded = decoded;
+    this.#drawChips();
+  }
+
+  /**
+   * Where the receiver shown listens, as the line under the frequency
+   * follows it: the suggestion's buttons follow.
+   * @param {Reach | null} reach
+   */
+  setReach(reach) {
+    this.#reach = reach;
+    this.#drawChips();
+  }
+
+  /**
+   * This interface's Suggestions switch.
+   * @param {boolean} on
+   */
+  setSuggesting(on) {
+    this.#suggesting = on;
+    this.#drawChips();
   }
 
   /** A gesture that the reservation refused: the lock's chip pulses. */
@@ -1293,9 +1334,12 @@ export class PluginsPane {
 
   #drawChips() {
     const list = chips(this.#entries, this.#state);
-    const key = JSON.stringify(list);
+    const suggested = this.#suggesting ? suggestions(this.#decoded, this.#entries, this.#state, this.#reach) : [];
+    const key = JSON.stringify([list, suggested]);
     if (key === this.#keys.chips) return;
     this.#keys.chips = key;
+    this.#suggested = suggested;
+    const open = this.#card.hidden ? null : this.#card.dataset.plugin;
     this.#chips.replaceChildren(...list.map((chip) => {
       const b = el('button', chip.lock ? 'plugin-chip lock' : 'plugin-chip');
       b.type = 'button';
@@ -1304,19 +1348,101 @@ export class PluginsPane {
       b.setAttribute('aria-label', chip.title);
       if (chip.lock) {
         b.setAttribute('aria-haspopup', 'dialog');
-        b.setAttribute('aria-expanded', String(!this.#card.hidden));
+        b.setAttribute('aria-expanded', String(open === chip.id && this.#card.dataset.kind === 'lock'));
         b.append(paneIcon('lock'));
       } else b.append(el('span', 'dot'));
       b.append(el('span', '', chip.name));
       b.addEventListener('animationend', () => b.classList.remove('pulse'));
       return b;
     }));
-    if (!list.some((chip) => chip.lock)) this.#closeCard();
+    // The suggestion's buttons, outlined in blue with Decode's icon, nothing moving or blinking, in a box of
+    // their own that never moves the readout's lines (style.css).
+    if (suggested.length) this.#chips.append(this.#suggestionButtons(suggested, open));
+    // A card whose chip or button is gone closes.
+    if (open !== null) {
+      const kept = this.#card.dataset.kind === 'lock' ? list.some((chip) => chip.lock && chip.id === open)
+        : suggested.some((suggestion) => suggestion.id === open && suggestion.press === 'card');
+      if (!kept) this.#closeCard();
+    }
+  }
+
+  /**
+   * The suggestion's buttons.
+   * @param {Suggestion[]} suggested
+   * @param {string | undefined | null} open  the plugin whose card is open
+   * @returns {HTMLElement}
+   */
+  #suggestionButtons(suggested, open) {
+    const buttons = el('span', 'plugin-suggestions');
+    buttons.append(...suggested.map((suggestion) => {
+      const b = el('button', 'plugin-suggest');
+      b.type = 'button';
+      b.dataset.suggest = suggestion.id;
+      b.title = suggestion.title;
+      b.setAttribute('aria-label', suggestion.title);
+      if (suggestion.press === 'card') {
+        b.setAttribute('aria-haspopup', 'dialog');
+        b.setAttribute('aria-expanded', String(open === suggestion.id && this.#card.dataset.kind === 'suggest'));
+      }
+      b.append(paneIcon('decode'), el('span', '', suggestion.label));
+      return b;
+    }));
+    return buttons;
+  }
+
+  /**
+   * A press on a suggestion: it starts its plugin, the pane opening beside
+   * the spectrum on a computer and the spectrum staying on one view, or
+   * opens its card.
+   * @param {string} id
+   * @param {HTMLElement} button
+   */
+  #onSuggest(id, button) {
+    const suggestion = this.#suggested.find((one) => one.id === id);
+    const entry = this.#entry(id);
+    if (!suggestion || !entry) return;
+    if (suggestion.press === 'start') {
+      this.#start(id, { settings: suggestion.settings, run: true });
+      return;
+    }
+    if (!this.#card.hidden && this.#card.dataset.plugin === id) { this.#closeCard(); return; }
+    const holder = this.#state?.holder ?? null;
+    const holderName = holder === null ? null : (this.#entry(holder)?.name ?? holder);
+    const choices = cardChoices(entry, this.#pluginState(id)?.frequencyHz ?? null, this.#host.sourceTunes(),
+      holderName);
+    const card = el('div', 'plugin-card-body');
+    card.append(el('h3', '', `Decode ${entry.name}`));
+    const actions = el('div', 'choices');
+    for (const choice of choices) {
+      const b = el('button', choice.how === 'reserve' ? 'btn primary' : 'btn', choice.label);
+      b.type = 'button';
+      b.dataset.act = choice.how;
+      b.disabled = !choice.enabled;
+      const line = el('div', 'choice');
+      line.append(b, el('p', 'note', choice.text));
+      actions.append(line);
+    }
+    card.append(actions);
+    this.#openCard(button, id, 'suggest', card);
+  }
+
+  /**
+   * Start a plugin from here: its tab opens once it runs, beside the
+   * spectrum; on one view the spectrum stays, and the handle counts its
+   * results.
+   * @param {string} id
+   * @param {object} changes  the plugin message's
+   */
+  #start(id, changes) {
+    if (this.#host.stream.sendPlugin(id, changes) && !ONE_VIEW.matches) this.#pending = id;
   }
 
   /** @param {Event} event */
   #onChipClick(event) {
-    const chip = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-plugin]'));
+    const target = /** @type {Element} */ (event.target);
+    const suggest = /** @type {HTMLElement | null} */ (target.closest('[data-suggest]'));
+    if (suggest?.dataset.suggest) { this.#onSuggest(suggest.dataset.suggest, suggest); return; }
+    const chip = /** @type {HTMLElement | null} */ (target.closest('[data-plugin]'));
     const id = chip?.dataset.plugin;
     if (!chip || !id) return;
     if (!chip.classList.contains('lock')) {
@@ -1340,10 +1466,23 @@ export class PluginsPane {
     release.title = `${entry.name} runs on, waiting while the span leaves its frequency`;
     actions.append(show, release);
     card.append(actions);
+    this.#openCard(chip, id, 'lock', card);
+    release.focus();
+  }
+
+  /**
+   * Show a card under its chip or button; on one view, a sheet that rises
+   * from the bottom edge over a scrim.
+   * @param {HTMLElement} chip
+   * @param {string} id
+   * @param {'lock' | 'suggest'} kind
+   * @param {HTMLElement} body
+   */
+  #openCard(chip, id, kind, body) {
     this.#card.dataset.plugin = id;
-    this.#card.replaceChildren(card);
+    this.#card.dataset.kind = kind;
+    this.#card.replaceChildren(body);
     this.#card.hidden = false;
-    // Under its chip; on one view, a sheet that rises from the bottom edge over a scrim.
     const oneView = ONE_VIEW.matches;
     this.#cardScrim.hidden = !oneView;
     const r = chip.getBoundingClientRect();
@@ -1351,7 +1490,7 @@ export class PluginsPane {
     this.#card.style.left = oneView ? ''
       : `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - 150, window.innerWidth - 308)))}px`;
     chip.setAttribute('aria-expanded', 'true');
-    release.focus();
+    /** @type {HTMLButtonElement | null} */ (body.querySelector('button:not(:disabled)'))?.focus();
   }
 
   /** @param {Event} event */
@@ -1362,6 +1501,10 @@ export class PluginsPane {
     if (!id) return;
     if (act === 'show') { this.#closeCard(); this.#showPlugin(id); }
     else if (act === 'release') { this.#closeCard(); this.#host.stream.sendPlugin(id, { reserve: false }); }
+    else if (act === 'run' || act === 'reserve') {
+      this.#closeCard();
+      this.#start(id, act === 'reserve' ? { reserve: true } : { run: true });
+    }
   }
 
   #closeCard() {
@@ -1369,6 +1512,6 @@ export class PluginsPane {
     this.#card.hidden = true;
     this.#cardScrim.hidden = true;
     this.#card.replaceChildren();
-    for (const chip of this.#chips.querySelectorAll('.lock')) chip.setAttribute('aria-expanded', 'false');
+    for (const chip of this.#chips.querySelectorAll('[aria-haspopup]')) chip.setAttribute('aria-expanded', 'false');
   }
 }

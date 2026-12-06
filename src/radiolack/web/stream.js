@@ -167,8 +167,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * whether it may reserve its receiver, the views of its results, `table`,
  * `journal` and `map`, what its entities are called, one and several, and
  * how long the map's tracks of them last, the standard format of the
- * journal it may save, such as "TNC2", or null for one that saves none, and
- * its settings.
+ * journal it may save, such as "TNC2", or null for one that saves none, its
+ * settings, and those that a press on its suggestion sets, by the band
+ * plan's type of the entry, "" for any other type.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
@@ -182,6 +183,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {number} trackS
  * @property {string | null} journal
  * @property {PluginSetting[]} settings
+ * @property {Record<string, Record<string, boolean | string | number>>} suggested
  */
 
 /**
@@ -1241,8 +1243,32 @@ export function decodePlugins(list) {
         journal: typeof entry.journal === 'string' && entry.journal ? entry.journal : null,
         settings: Array.isArray(entry.settings) ? entry.settings.map(decodePluginSetting)
           .filter((/** @type {PluginSetting | null} */ setting) => setting !== null) : [],
+        // An engine older than the suggestion: none.
+        suggested: decodeSuggested(entry.suggested),
       };
     });
+}
+
+/**
+ * The settings of a plugin's suggestion by the band plan's types, each a
+ * setting's value by its key; what is not one left out.
+ * @param {unknown} value
+ * @returns {Record<string, Record<string, boolean | string | number>>}
+ */
+function decodeSuggested(value) {
+  /** @type {Record<string, Record<string, boolean | string | number>>} */
+  const out = {};
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return out;
+  for (const [kind, settings] of Object.entries(value)) {
+    if (!settings || typeof settings !== 'object' || Array.isArray(settings)) continue;
+    /** @type {Record<string, boolean | string | number>} */
+    const kept = {};
+    for (const [key, one] of Object.entries(settings)) {
+      if (typeof one === 'boolean' || typeof one === 'string' || isFiniteNumber(one)) kept[key] = one;
+    }
+    out[kind] = kept;
+  }
+  return out;
 }
 
 /**

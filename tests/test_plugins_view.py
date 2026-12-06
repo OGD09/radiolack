@@ -37,6 +37,8 @@ console.log(JSON.stringify({
     settings: [setting({}), setting({ type: 'number', range: [10, 0, 1] }), setting({ type: 'bool', default: 1 }),
       setting({ type: 'choice', default: 'b', options: [{ value: 'a', name: 'A' }] }), setting({ type: 'text' })] }]),
   aprs: s.decodePlugins([aprs])[0],
+  suggested: [{ '': { listen: 'channel', n: 2, on: true, bad: [], none: null }, x: 3, y: [], z: {} }, undefined, []]
+    .map((suggested) => s.decodePlugins([{ ...aprs, suggested }])[0].suggested),
   taken: [state({ input: 'audio' }), state({ input: 3 })].map((message) => s.decodePluginsState(message)
     ?.plugins[0].input),
   states: [state({}), state({ frequency_hz: undefined }), state({ state: 'gone' }), state({ lost_s: '1' }),
@@ -209,7 +211,8 @@ class PluginsViewTest(unittest.TestCase):
                                        "default": "2.4", "options": [
                                            {"value": "2.4", "name": "2.4 MS/s"},
                                            {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
-                                       "range": None, "integer": False, "planned": False}]})
+                                       "range": None, "integer": False, "planned": False}],
+                                  "suggested": {}})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
@@ -228,6 +231,11 @@ class PluginsViewTest(unittest.TestCase):
                          (["NFM"], {"one": "station", "several": "stations"}, 3600))
         # The input that its settings choose; none from a malformed field.
         self.assertEqual(out["taken"], ["audio", None])
+        # What its suggestion sets by the plan's types; what is not a setting's value left out, and none from an
+        # engine older than the field.
+        self.assertEqual(out["aprs"]["suggested"], {"": {"listen": "channel", "width": "12.5"},
+                                                    "satellite": {"listen": "channel", "width": "20"}})
+        self.assertEqual(out["suggested"], [{"": {"listen": "channel", "n": 2, "on": True}, "z": {}}, {}, {}])
 
     def test_decodes_the_plugins_state_and_the_results(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")

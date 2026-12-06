@@ -1,0 +1,137 @@
+"""Checks of the suggestion (suggestions.js, docs/design/plugins.md, The
+suggestion) on the shipped band plans and the shipped plugins' hello: which
+plugins it offers for a span and a VFO, on which entry, what a press sets,
+and the card of a plugin that takes the whole receiver; and the band plan's
+`decoder` as bandplan.js reads it. Node.js runs a script that imports the
+interface's modules and prints what they give, as JSON. Skipped where
+Node.js is not installed; GitHub's runners and the type check's job have
+it."""
+
+import json
+import shutil
+import subprocess
+import unittest
+
+from radiolack.plugins import adsb, aprs
+from radiolack.server import WEB_DIR
+
+NODE = shutil.which("node")
+
+SCRIPT = """
+const { readFileSync } = await import('node:fs');
+const web = process.argv[1];
+const { parseBandPlan } = await import(new URL('bandplan.js', web));
+const { decodePlugins } = await import(new URL('stream.js', web));
+const g = await import(new URL('suggestions.js', web));
+const MODES = ['NFM', 'AM', 'SAM', 'USB', 'LSB', 'CW', 'WFM'];
+const plan = (id) => parseBandPlan(JSON.parse(readFileSync(new URL(`bandplan-${id}.json`, web), 'utf8')), MODES);
+const plugins = decodePlugins([ADSB_ENTRY, APRS_ENTRY]);
+const one = (id, fields = {}) => ({ id, state: 'off', why: null, settings: {}, lostS: 0, frequencyHz: null,
+  input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
+const state = (fields = {}, holder = null) => ({ holder, plugins: [one('adsb', fields.adsb),
+  one('aprs', { settings: { listen: 'channel', frequency_hz: 144800000, width: '12.5' }, ...fields.aprs })] });
+const reach = (centreHz, vfoHz = centreHz, rateHz = 2400000) => ({ centreHz, rateHz, vfoHz });
+const europe = g.decodedEntries(plan('europe'));
+const asia = g.decodedEntries(plan('asia-pacific'));
+const ids = (list) => list.map((s) => [s.id, s.press, s.frequencyHz]);
+const throws = (decoder) => {
+  try {
+    parseBandPlan({ format: 2, name: 'T', types: { a: '#123456' },
+      bands: [{ from: 1, to: 10, name: 'B', type: 'a', decoder }], channels: [], spots: [] }, MODES);
+    return false;
+  } catch { return true; }
+};
+// A plugin of the VFO's audio, the first: a test's own, on entries of its own.
+const audio = { ...plugins[1], id: 'audio', name: 'Audio', input: 'audio', inputs: ['audio'], suggested: {},
+  settings: [] };
+const decodedAudio = [...europe, { decoder: 'audio', from: 144850000, to: 144850000, f: 144850000, type: '' }];
+console.log(JSON.stringify({
+  entries: europe.map((d) => [d.decoder, d.from, d.to, d.f, d.type]),
+  wrongDecoders: ['', '9a', 'a-b', 3].map(throws).concat([throws(undefined), throws('aprs')]),
+  within: g.suggestions(europe, plugins, state(), reach(145000000, 145500000)),
+  edges: [144800000 + 1200000 - 12500, 144800000 + 1200000 - 12499, 144800000 - 1200000 + 12500]
+    .map((centre) => ids(g.suggestions(europe, plugins, state(), reach(centre)))),
+  running: ['running', 'waiting', 'stopped'].map((s) => ids(g.suggestions(europe, plugins,
+    state({ aprs: { state: s } }), reach(145000000)))),
+  audioListen: ids(g.suggestions(europe, plugins, state({ aprs: { settings: { listen: 'audio' } } }),
+    reach(145000000))),
+  private: ids(g.suggestions(europe, [{ ...plugins[1], family: 'private' }], state(), reach(145000000))),
+  none: [ids(g.suggestions(europe, plugins, null, reach(145000000))),
+    ids(g.suggestions(europe, plugins, state(), null)), ids(g.suggestions(europe, plugins, state(), reach(1, 1, 0)))],
+  satellite: [145000000, 145700000].map((vfo) => g.suggestions(asia, plugins, state(), reach(145300000, vfo))
+    .map((s) => [s.frequencyHz, s.settings.width])),
+  adsb: [1090000000, 1086500001, 1086500000, 1093499999, 1093500000].map((centre) => g.suggestions(europe, plugins,
+    state(), reach(centre)).map((s) => [s.id, s.press, s.frequencyHz, s.settings, s.label, s.title])),
+  audio: [144850000, 144850050, 144850051].map((vfo) => ids(g.suggestions(decodedAudio, [...plugins, audio],
+    { ...state(), plugins: [...state().plugins, one('audio')] }, reach(145000000, vfo)))),
+  cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
+    .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
+}));
+""".replace("ADSB_ENTRY", json.dumps(adsb.PLUGIN.describe())).replace("APRS_ENTRY", json.dumps(aprs.PLUGIN.describe()))
+
+
+@unittest.skipUnless(NODE, "Node.js runs the interface's modules")
+class SuggestionsTest(unittest.TestCase):
+    """suggestions.js on the shipped plans and plugins, run in Node.js."""
+
+    @classmethod
+    def setUpClass(cls):
+        done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, WEB_DIR.as_uri() + "/"],
+                              capture_output=True, text=True, timeout=60, check=True)
+        cls.out = json.loads(done.stdout)
+
+    def test_the_plan_s_entries_that_name_a_plugin(self):
+        self.assertEqual(self.out["entries"], [["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
+                                               ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
+                                               ["adsb", 1_087_700_000, 1_092_300_000, None, ""]])
+        # bandplan.js refuses what the engine refuses (bandplan.py).
+        self.assertEqual(self.out["wrongDecoders"], [True, True, True, True, False, False])
+
+    def test_a_press_starts_aprs_on_its_channel_of_the_span(self):
+        self.assertEqual(self.out["within"], [{
+            "id": "aprs", "name": "APRS", "press": "start", "frequencyHz": 144_800_000,
+            "settings": {"listen": "channel", "width": "12.5", "frequency_hz": 144_800_000},
+            "label": "Decode APRS 144.800", "title": "Start APRS on its channel at 144.800 MHz"}])
+
+    def test_aprs_shows_while_its_channel_fits_in_the_span(self):
+        # 12.5 kHz within the span's edges, as the engine's channel_waits asks of the widest channel.
+        self.assertEqual(self.out["edges"], [[["aprs", "start", 144_800_000]], [], [["aprs", "start", 144_800_000]]])
+
+    def test_a_plugin_that_runs_waits_or_stopped_shows_its_chip_instead(self):
+        self.assertEqual(self.out["running"], [[], [], []])
+
+    def test_listening_to_the_vfo_still_suggests_its_channel(self):
+        # The press gives Listen its channel back (plugins.md, APRS: the suggestion starts its channel).
+        self.assertEqual(self.out["audioListen"], [["aprs", "start", 144_800_000]])
+
+    def test_never_private_correspondence_nor_before_the_receiver_is_known(self):
+        self.assertEqual(self.out["private"], [])
+        self.assertEqual(self.out["none"], [[], [], []])
+
+    def test_the_entry_nearest_the_vfo_and_a_satellite_s_wider_channel(self):
+        # Asia-Pacific's 144.800 and 145.825 MHz within one span: one button, on the entry nearest the VFO.
+        self.assertEqual(self.out["satellite"], [[[144_800_000, "12.5"]], [[145_825_000, "20"]]])
+
+    def test_ads_b_opens_its_card_while_the_span_overlaps_its_segment(self):
+        card = ["adsb", "card", None, {}, "Decode ADS-B", "Decode ADS-B: while listening, or reserving the receiver"]
+        self.assertEqual(self.out["adsb"], [[card], [card], [], [card], []])
+
+    def test_a_plugin_of_the_vfo_s_audio_shows_first_while_the_vfo_is_on_its_entry(self):
+        aprs_ = ["aprs", "start", 144_800_000]
+        self.assertEqual(self.out["audio"], [[["audio", "start", 144_850_000], aprs_],
+                                             [["audio", "start", 144_850_000], aprs_], [aprs_]])
+
+    def test_the_card_offers_what_start_offers_on_the_receiver_shown(self):
+        listening = {"how": "run", "label": "Decode while listening", "enabled": True,
+                     "text": "Takes nothing, waiting while 1090.000 MHz lies outside the span."}
+        reserve = {"how": "reserve", "label": "Reserve the receiver", "enabled": True,
+                   "text": "Sets it to 1090.000 MHz; nobody moves it until Release."}
+        self.assertEqual(self.out["cards"][0], [listening, reserve])
+        self.assertEqual(self.out["cards"][1][0]["text"], "Takes nothing, waiting while its frequency lies outside the span.")
+        self.assertEqual(self.out["cards"][2][1], {"how": "reserve", "label": "Reserve the receiver", "enabled": False,
+                                                   "text": "Reserved for APRS: release it first."})
+        self.assertEqual(self.out["cards"][3], [listening])     # a receiver that does not tune
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,229 @@
+/*
+ * The suggestion (docs/design/plugins.md, The suggestion): the plugins
+ * that the band plan names within reach of the receiver shown, one button
+ * each at the end of the line under the frequency, and what a press does.
+ * A plugin of a channel of the span, APRS, shows while its channel fits in
+ * the span, a press starting it there with the settings it declares for
+ * the entry; a plugin of the whole receiver, ADS-B, while the span
+ * overlaps its range, a press opening a card that offers to decode while
+ * listening or to reserve the receiver; a plugin of the VFO's audio, while
+ * the VFO is on its entry. A plugin that runs, waits or stopped on the
+ * receiver shown shows its chip instead, and one of private correspondence
+ * is never suggested. No DOM: pane.js draws them.
+ */
+
+import { formatFrequency } from './frequency.js';
+import { SPOT_TOLERANCE_HZ } from './channels.js';
+import { isActive } from './plugins.js';
+
+/** @typedef {import('./stream.js').PluginEntry} PluginEntry */
+/** @typedef {import('./stream.js').PluginsState} PluginsState */
+/** @typedef {import('./bandplan.js').BandPlan} BandPlan */
+
+/**
+ * Half the widest channel that a plugin of the span takes: the channel's
+ * centre lies this far within the span's edges, so that a press never
+ * starts a plugin that waits (the engine's channel_waits, plugins/core.py).
+ */
+export const CHANNEL_MARGIN_HZ = 12_500;
+
+/**
+ * Where the receiver shown listens.
+ * @typedef {object} Reach
+ * @property {number} centreHz
+ * @property {number} rateHz
+ * @property {number} vfoHz
+ */
+
+/**
+ * A plugin suggested, and what a press on it does: `start` sends
+ * `settings` and starts it; `card` opens its card (`cardChoices`).
+ * @typedef {object} Suggestion
+ * @property {string} id
+ * @property {string} name
+ * @property {'start' | 'card'} press
+ * @property {number | null} frequencyHz  the entry's frequency, null for a range's
+ * @property {Record<string, boolean | string | number>} settings  what a start sets
+ * @property {string} label   the button's text, with the frequency that a start takes
+ * @property {string} title   what a press does
+ */
+
+/**
+ * An entry of the band plan that names a plugin: a known frequency, `from`
+ * and `to` both its frequency, or a range.
+ * @typedef {object} Decoded
+ * @property {string} decoder
+ * @property {number} from
+ * @property {number} to
+ * @property {number | null} f
+ * @property {string} type
+ */
+
+/**
+ * The plan's entries that name a plugin, known frequencies first.
+ * @param {BandPlan} plan
+ * @returns {Decoded[]}
+ */
+export function decodedEntries(plan) {
+  /** @type {Decoded[]} */
+  const out = [];
+  for (const spot of plan.spots) {
+    if (spot.decoder) out.push({ decoder: spot.decoder, from: spot.f, to: spot.f, f: spot.f, type: spot.type });
+  }
+  for (const range of plan.ranges) {
+    if (range.decoder) out.push({ decoder: range.decoder, from: range.from, to: range.to, f: null, type: '' });
+  }
+  return out;
+}
+
+/**
+ * The choice among a plugin's settings that chooses its input, as the
+ * engine declares it: a choice whose options' values are all inputs.
+ * @param {PluginEntry} entry
+ * @returns {string | null}
+ */
+function inputSetting(entry) {
+  if (entry.inputs.length < 2) return null;
+  const setting = entry.settings.find((one) => one.type === 'choice' && one.options.length > 0
+    && one.options.every((option) => entry.inputs.includes(option.value)));
+  return setting ? setting.key : null;
+}
+
+/**
+ * The settings that a press on a plugin's suggestion on `decoded` sets:
+ * those it declares for the entry's type, or for any type, and its planned
+ * frequency, the entry's.
+ * @param {PluginEntry} entry
+ * @param {Decoded} decoded
+ * @returns {Record<string, boolean | string | number>}
+ */
+export function suggestedSettings(entry, decoded) {
+  const settings = { ...(entry.suggested[decoded.type] ?? entry.suggested[''] ?? {}) };
+  const planned = entry.settings.find((setting) => setting.planned);
+  if (planned && decoded.f !== null) settings[planned.key] = decoded.f;
+  return settings;
+}
+
+/**
+ * The input that a plugin takes once a press sets `settings` over its own.
+ * @param {PluginEntry} entry
+ * @param {Record<string, boolean | string | number>} current  its settings on the receiver shown
+ * @param {Record<string, boolean | string | number>} settings
+ * @returns {string}
+ */
+function inputAfter(entry, current, settings) {
+  const key = inputSetting(entry);
+  if (key === null) return entry.input;
+  const value = settings[key] ?? current[key];
+  return typeof value === 'string' && entry.inputs.includes(value) ? value : entry.input;
+}
+
+/**
+ * Whether `decoded` is within reach of a plugin that takes `input`: the
+ * VFO on it for the audio, its channel within the span for a channel, the
+ * span over it for the whole receiver.
+ * @param {string} input
+ * @param {Decoded} decoded
+ * @param {Reach} reach
+ * @returns {boolean}
+ */
+function withinReach(input, decoded, reach) {
+  const low = reach.centreHz - reach.rateHz / 2, high = reach.centreHz + reach.rateHz / 2;
+  if (input === 'audio') {
+    return decoded.f !== null ? Math.abs(reach.vfoHz - decoded.f) <= SPOT_TOLERANCE_HZ
+      : reach.vfoHz >= decoded.from && reach.vfoHz < decoded.to;
+  }
+  if (input === 'channel') {
+    return decoded.f !== null && decoded.f - CHANNEL_MARGIN_HZ >= low && decoded.f + CHANNEL_MARGIN_HZ <= high;
+  }
+  if (input === 'receiver') return decoded.from < high && decoded.to > low;
+  return false;
+}
+
+/**
+ * The distance from the VFO to an entry, 0 within a range.
+ * @param {Decoded} decoded
+ * @param {number} vfoHz
+ * @returns {number}
+ */
+const distance = (decoded, vfoHz) => Math.max(decoded.from - vfoHz, vfoHz - decoded.to, 0);
+
+/**
+ * The plugins suggested on the receiver shown, the VFO's first, then the
+ * nearest to the VFO: one per plugin, on its entry nearest the VFO.
+ * @param {Decoded[]} decoded       the plan's entries that name a plugin
+ * @param {PluginEntry[]} plugins   the hello's
+ * @param {PluginsState | null} state  the plugins on the receiver shown
+ * @param {Reach | null} reach      null before the source and the VFO are known
+ * @returns {Suggestion[]}
+ */
+export function suggestions(decoded, plugins, state, reach) {
+  if (!state || !reach || !(reach.rateHz > 0)) return [];
+  /** @type {{suggestion: Suggestion, audio: boolean, distance: number}[]} */
+  const found = [];
+  for (const entry of plugins) {
+    if (entry.family === 'private') continue;
+    const current = state.plugins.find((one) => one.id === entry.id);
+    if (!current || isActive(current)) continue;
+    let best = null, bestDistance = Infinity;
+    for (const one of decoded) {
+      if (one.decoder !== entry.id) continue;
+      const input = inputAfter(entry, current.settings, suggestedSettings(entry, one));
+      if (!withinReach(input, one, reach)) continue;
+      const away = distance(one, reach.vfoHz);
+      if (away < bestDistance) { best = one; bestDistance = away; }
+    }
+    if (!best) continue;
+    const settings = suggestedSettings(entry, best);
+    const input = inputAfter(entry, current.settings, settings);
+    const card = input === 'receiver' && entry.reserves;
+    const at = best.f !== null ? ` at ${formatFrequency(best.f)} MHz` : '';
+    const where = input === 'audio' ? ' from the VFO' : input === 'channel' ? ` on its channel${at}` : '';
+    found.push({
+      audio: input === 'audio', distance: bestDistance,
+      // A start names the frequency it takes, as it replaces a frequency typed or the VFO chosen.
+      suggestion: { id: entry.id, name: entry.name, press: card ? 'card' : 'start', frequencyHz: best.f,
+        settings: card ? {} : settings,
+        label: !card && best.f !== null ? `Decode ${entry.name} ${formatFrequency(best.f)}` : `Decode ${entry.name}`,
+        title: card ? `Decode ${entry.name}: while listening, or reserving the receiver`
+          : `Start ${entry.name}${where}` },
+    });
+  }
+  found.sort((a, b) => Number(b.audio) - Number(a.audio) || a.distance - b.distance);
+  return found.map((one) => one.suggestion);
+}
+
+/**
+ * A choice of a plugin's card: decode while listening, or reserve the
+ * receiver; `enabled` false says why it cannot, in `text`.
+ * @typedef {object} CardChoice
+ * @property {'run' | 'reserve'} how
+ * @property {string} label
+ * @property {string} text
+ * @property {boolean} enabled
+ */
+
+/**
+ * The card of a plugin of the whole receiver, as Decode's Start… offers
+ * it on the receiver shown (plugins.js, startChoices): decoding while
+ * listening, which takes nothing and waits while its frequency lies
+ * outside the span; reserving the receiver, where it tunes, but for
+ * another plugin's, and absent on a receiver that does not tune.
+ * @param {PluginEntry} entry
+ * @param {number | null} frequencyHz  where it decodes, as the plugins state says
+ * @param {boolean} tunes             the receiver shown tunes
+ * @param {string | null} holderName  the plugin that holds the receiver shown
+ * @returns {CardChoice[]}
+ */
+export function cardChoices(entry, frequencyHz, tunes, holderName) {
+  const at = frequencyHz !== null ? `${formatFrequency(frequencyHz)} MHz` : 'its frequency';
+  /** @type {CardChoice[]} */
+  const choices = [{ how: 'run', label: 'Decode while listening', enabled: true,
+    text: `Takes nothing, waiting while ${at} lies outside the span.` }];
+  if (tunes) {
+    choices.push(holderName === null
+      ? { how: 'reserve', label: 'Reserve the receiver', enabled: true, text: `Sets it to ${at}; nobody moves it until Release.` }
+      : { how: 'reserve', label: 'Reserve the receiver', enabled: false, text: `Reserved for ${holderName}: release it first.` });
+  }
+  return choices;
+}

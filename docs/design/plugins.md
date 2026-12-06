@@ -1596,6 +1596,56 @@ APRS's pull request 5, the rule for every plugin
   decoder's `Output.journal` and its plugin's `journal`, nothing more
   ([Where ADS-B's journal stands](#where-ads-bs-journal-stands-2026-12-06)).
 
+### Where the suggestion stands (2026-12-06)
+
+APRS's pull request 6, the suggestion for every plugin
+([The suggestion](#the-suggestion),
+[The band plan and the suggestion](#the-band-plan-and-the-suggestion)),
+with the owner's answers of 2026-12-06 on what the design left open:
+
+- **The band plan**: `decoder: "adsb"` on the ADS-B segment of the four
+  plans, 1087.7 to 1092.3 MHz (footnote 5.328AA), a band's or a
+  segment's `decoder` checked by `bandplan.py` and read by `bandplan.js`
+  for the suggestion alone; `tests/test_bandplan.py` checks that each
+  names a shipped plugin.
+- **What a press sets**: `Plugin.suggested`, the hello's `suggested`,
+  gives the settings that a press sets by the band plan's type of the
+  entry, `""` for any other; its `planned` setting takes the entry's
+  frequency besides. APRS's: Listen on its channel, 12.5 kHz, or 20 kHz
+  on a `satellite` entry, Asia-Pacific's 145.825 MHz. A press therefore
+  gives back "Its channel" to an APRS set to "The VFO", and the
+  frequency it gives stays, as one typed would: APRS's button names that
+  frequency, "Decode APRS 144.800", and its accessible name says where it
+  starts (the owner's addition).
+- **When a button shows**, on the receiver shown (`suggestions.js`): a
+  plugin of a channel of the span while its channel's centre lies
+  `CHANNEL_MARGIN_HZ`, 12.5 kHz, within the span's edges, so that a press
+  never starts a plugin that waits; one of the whole receiver while the
+  span overlaps its range; one of the VFO's audio while the VFO is on its
+  entry, first. One button per plugin, on its entry nearest the VFO;
+  none for a plugin that runs, waits or stopped there, whose chip shows
+  instead, nor for private correspondence.
+- **ADS-B's card**, under its button, or a sheet on a phone: "Decode
+  while listening" and "Reserve the receiver", as Start… offers them on
+  the receiver shown: Reserve greyed, "Reserved for APRS: release it
+  first.", while another plugin holds the receiver, and absent on one
+  that does not tune. Another plugin's reservation leaves the other
+  buttons as they are: a reserved span never moves.
+- **Nothing else remembered**: no "not now" per frequency; the
+  Suggestions switch in Decode, on by default, a preference of each
+  interface, this computer's and each paired device's. Remote devices
+  see the buttons and press them, as they start plugins from Decode.
+- After a press, the pane opens beside the spectrum on a computer; on
+  one view the spectrum stays and the handle counts the results.
+- **Where the buttons sit**: never moving the readout's lines, which
+  the menu leaves clear at every width: at the end of the line under the
+  frequency, within its height; on one view, on a line of their own
+  under the S-meter, out of the readout's flow, which an open menu may
+  cover.
+- No protocol version: the press sends the `plugin` message's
+  `settings` and `run`, or `reserve`, as Decode does.
+- Left for its own pull request: "Start by itself".
+
 ### Its pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
@@ -1620,7 +1670,8 @@ APRS's pull request 5, the rule for every plugin
    ([Where ADS-B's journal stands](#where-ads-bs-journal-stands-2026-12-06)): done on 2026-12-06
    ([Where the saved journals stand](#where-the-saved-journals-stand-2026-12-06)).
 6. The suggestion, for every plugin, ADS-B's card included, with
-   ADS-B's `decoder` (APRS's came with pull request 3).
+   ADS-B's `decoder` (APRS's came with pull request 3): done on
+   2026-12-06 ([Where the suggestion stands](#where-the-suggestion-stands-2026-12-06)).
 
 ### APRS's done when
 
