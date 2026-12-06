@@ -168,8 +168,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * `journal` and `map`, what its entities are called, one and several, and
  * how long the map's tracks of them last, the standard format of the
  * journal it may save, such as "TNC2", or null for one that saves none, its
- * settings, and those that a press on its suggestion sets, by the band
- * plan's type of the entry, "" for any other type.
+ * settings, those that a press on its suggestion sets, by the band plan's
+ * type of the entry, "" for any other type, and its local outputs, none
+ * from an engine older than them.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
@@ -184,6 +185,31 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {string | null} journal
  * @property {PluginSetting[]} settings
  * @property {Record<string, Record<string, boolean | string | number>>} suggested
+ * @property {LocalOutput[]} outputs
+ */
+
+/**
+ * One of a plugin's local outputs, as the hello lists it: its name, that of
+ * its format, such as "beast", its label, such as "Beast", and its default
+ * port.
+ * @typedef {object} LocalOutput
+ * @property {string} name
+ * @property {string} label
+ * @property {number} port
+ */
+
+/**
+ * A local output's state, in the plugins state: whether it is on, its
+ * port, 0 for any free one, the port it listens on, or null while it does
+ * not (an output off, its plugin off, or its port refused), the programs
+ * connected to it, and why it does not listen, or null.
+ * @typedef {object} OutputState
+ * @property {string} name
+ * @property {boolean} on
+ * @property {number} port
+ * @property {number | null} listening
+ * @property {number} clients
+ * @property {string | null} why
  */
 
 /**
@@ -194,8 +220,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * null (and from an engine older than the field), the input that its
  * settings choose, or null from an engine older than the field, the keys
  * of its settings that the band plan gives, none from such an engine, the
- * journal it saves, if any, and why the latest stopped by itself, if one
- * did since the plugin's journal last started.
+ * journal it saves, if any, why the latest stopped by itself, if one did
+ * since the plugin's journal last started, and its local outputs' states,
+ * none from an engine older than them.
  * @typedef {object} PluginState
  * @property {string} id
  * @property {'off' | 'running' | 'waiting' | 'stopped'} state
@@ -207,6 +234,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {string[]} fromPlan
  * @property {SavedJournal | null} journal
  * @property {JournalStop | null} journalStopped
+ * @property {OutputState[]} outputs
  */
 
 /**
@@ -1245,6 +1273,10 @@ export function decodePlugins(list) {
           .filter((/** @type {PluginSetting | null} */ setting) => setting !== null) : [],
         // An engine older than the suggestion: none.
         suggested: decodeSuggested(entry.suggested),
+        // An engine older than the local outputs: none.
+        outputs: Array.isArray(entry.outputs) ? entry.outputs.filter((/** @type {any} */ o) => o
+          && typeof o.name === 'string' && o.name && typeof o.label === 'string' && o.label && isPort(o.port))
+          .map((/** @type {any} */ o) => ({ name: o.name, label: o.label, port: o.port })) : [],
       };
     });
 }
@@ -1276,6 +1308,13 @@ function decodeSuggested(value) {
  * @returns {value is number}
  */
 const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * @param {unknown} value
+ * @returns {value is number}
+ */
+const isPort = (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 0
+  && /** @type {number} */ (value) <= 65535;
 
 /**
  * One of the hello's settings of a plugin, or null when malformed: an
@@ -1338,9 +1377,24 @@ export function decodePluginsState(message) {
       input: typeof p.input === 'string' && p.input ? p.input : null,
       fromPlan: Array.isArray(p.from_plan) ? p.from_plan.filter((/** @type {unknown} */ key) => typeof key === 'string')
         : [],
-      journal: decodeSavedJournal(p.journal), journalStopped: decodeJournalStop(p.journal_stopped) });
+      journal: decodeSavedJournal(p.journal), journalStopped: decodeJournalStop(p.journal_stopped),
+      outputs: decodeOutputs(p.outputs) });
   }
   return { plugins, holder: m.holder };
+}
+
+/**
+ * A plugin's local outputs' states, from the plugins state: none from an
+ * engine older than them, a malformed one left out.
+ * @param {unknown} outputs
+ * @returns {OutputState[]}
+ */
+function decodeOutputs(outputs) {
+  if (!Array.isArray(outputs)) return [];
+  return outputs.filter((o) => o && typeof o === 'object' && typeof o.name === 'string' && o.name
+    && typeof o.on === 'boolean' && isPort(o.port) && (o.listening === null || isPort(o.listening))
+    && Number.isInteger(o.clients) && o.clients >= 0 && (o.why === null || typeof o.why === 'string'))
+    .map((o) => ({ name: o.name, on: o.on, port: o.port, listening: o.listening, clients: o.clients, why: o.why }));
 }
 
 /**
@@ -2686,13 +2740,15 @@ export class EngineStream {
 
   /**
    * Start or stop a plugin of the radio shown, reserve its receiver for it
-   * or let it go, change its settings, or start or stop saving its journal,
-   * as the plugin message takes them: every interface receives the plugins
-   * state again, or this one an error. Sends nothing to an engine without
-   * plugins.
+   * or let it go, change its settings, start or stop saving its journal, or
+   * turn its local outputs on or off or move them, this computer's
+   * interfaces only, as the plugin message takes them: every interface
+   * receives the plugins state again, or this one an error. Sends nothing
+   * to an engine without plugins.
    * @param {string} id
    * @param {{run?: boolean, reserve?: boolean, journal?: boolean,
-   *   settings?: Record<string, boolean | string | number>}} changes
+   *   settings?: Record<string, boolean | string | number>,
+   *   outputs?: Record<string, {on?: boolean, port?: number}>}} changes
    * @returns {boolean}
    */
   sendPlugin(id, changes) {

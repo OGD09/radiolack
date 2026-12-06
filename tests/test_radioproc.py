@@ -32,6 +32,7 @@ from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
 from tests import fake_rtl_tcp, probe_plugins
+from tests.test_adsb import beast_frames
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
 
 WAIT_S = 20.0       # for a radio's process to start and answer, on a busy computer
@@ -254,6 +255,35 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             self.assertLess(abs(fields["latitude"] - flight.latitude), 0.05)
             self.assertLess(abs(fields["longitude"] - flight.longitude), 0.05)
         self.assertEqual(set(seen), {f"{flight.address:06x}" for flight in fake_rtl_tcp.FLIGHTS})
+
+    async def test_ads_b_serves_its_frames_in_beast_from_its_process(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "adsb"})
+        radio.configure_plugin({"id": "adsb", "reserve": True,
+                                "outputs": {"beast": {"on": True, "port": 0}}}, subscription)
+
+        def beast_listening(message: object) -> bool:
+            return state("plugins")(message) and any(
+                output["name"] == "beast" and output["listening"] is not None
+                for entry in message["plugins"] if entry["id"] == "adsb"     # type: ignore[index]
+                for output in entry["outputs"])
+        plugins = await message_where(subscription, beast_listening)
+        adsb_state = next(entry for entry in plugins["plugins"] if entry["id"] == "adsb")   # type: ignore[index]
+        port = next(output["listening"] for output in adsb_state["outputs"] if output["name"] == "beast")
+        reader, writer = await asyncio.open_connection("127.0.0.1", port)
+        try:
+            received = b""
+            wanted = {flight.address for flight in fake_rtl_tcp.FLIGHTS}
+            deadline = time.monotonic() + 60
+            while not wanted <= {int.from_bytes(data[1:4], "big")
+                                 for _, _, data in beast_frames(received, partial=True)}:
+                self.assertLess(time.monotonic(), deadline, "not every aircraft in time")
+                received += await asyncio.wait_for(reader.read(65536), WAIT_S)
+        finally:
+            writer.close()
+        # Every frame a Mode S frame, a short one or a long one.
+        self.assertTrue(all(len(data) in (7, 14) for _, _, data in beast_frames(received, partial=True)))
 
     async def aprs_stations(self, radio: RadioProcess, subscription: Subscription) -> dict[str, dict]:
         """The stations that APRS finds on the "aprs" device, once each

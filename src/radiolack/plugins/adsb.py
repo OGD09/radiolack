@@ -49,16 +49,26 @@ included, corrected ones with their bit corrected: a block's frames in
 its output's ``journal``, each placed in time from the block's own and
 its start among the samples, and written as AVR does (``avr_line``),
 which Mode S decoders read.
+
+Its local outputs (plugins.md, Local outputs) serve the same frames on
+127.0.0.1 to the programs that read them there, such as the feeders of
+the sites that gather ADS-B: Beast's binary frames, by default on port
+30005, with each frame's time and signal level, and AVR's lines, by
+default on 30002, as dump1090 and readsb serve them. A block's frames
+reach them in its output's ``frames``, each with its time in Beast's
+ticks: a 12 MHz count of the samples that the decoder took (``ticks``),
+steady from frame to frame but tied to no clock, which multilateration
+(MLAT) cannot use.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
-from .core import Block, Output, Plugin, Reservation, Setting, Value
+from .core import Block, LocalOutput, Output, Plugin, Reservation, Setting, Value
 from .mode_s import ALL_CALL_REPLY, LONG_BITS, SHORT_BITS, Frame, FrameFinder
 
 FREQUENCY_HZ = 1_090_000_000.0
@@ -77,6 +87,11 @@ MARGIN_NM = 2.0
 CPR_ZONES = 15                  # NZ
 CPR_SCALE = 1 << 17
 EARTH_NM = 3440.065             # the Earth's mean radius, in nautical miles
+BEAST_PORT = 30005              # where dump1090 and readsb serve Beast, and the feeders read it
+AVR_PORT = 30002                # where they serve AVR's lines
+BEAST_HZ = 12_000_000           # Beast's ticks, those of its 12 MHz clock
+BEAST_ESCAPE = 0x1A             # starts a Beast frame, doubled within one
+BEAST_TYPES = {7: b"2", 14: b"3"}   # a short and a long Mode S frame's type
 
 CHARACTERS = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ##### ###############0123456789######"     # ICAO's six-bit code
 
@@ -252,8 +267,9 @@ class AdsbDecoder:
         # sample ends: each frame is that many samples before it.
         journal = [(block.time_s - (self._samples - frame.start) / self._rate_hz, avr_line(frame.data))
                    for frame in found]
+        frames = [(ticks(frame.start, self._rate_hz), frame) for frame in found]
         changed = self._read_frames(found, block.time_s)
-        return Output(entities=changed, journal=journal) if changed or journal else None
+        return Output(entities=changed, journal=journal, frames=frames) if changed or journal else None
 
     def _read_frames(self, frames: list[Frame], now_s: float) -> dict[str, dict[str, Any]]:
         """The fields that ``frames``, read at ``now_s``, change, by
@@ -356,6 +372,41 @@ def avr_line(data: bytes) -> str:
     return f"*{data.hex().upper()};"
 
 
+def ticks(start: float, rate_hz: float) -> int:
+    """A frame's time in Beast's ticks, from its start among the samples
+    that the decoder took, within Beast's six bytes."""
+    return round(start * BEAST_HZ / rate_hz) % (1 << 48)
+
+
+def signal_level(amplitude: float) -> int:
+    """A frame's signal level as Beast's byte gives it: its pulses'
+    amplitude, 255 at the receiver's full scale, as readsb reads it back
+    (its square, the power)."""
+    if not math.isfinite(amplitude) or amplitude <= 0:
+        return 0
+    return min(255, round(amplitude * 255))
+
+
+def beast(frames: Sequence[tuple[int, Frame]]) -> bytes:
+    """Frames as Beast's binary output gives them, each its escape, its
+    type, its six bytes of ticks, its signal level and its bytes, every
+    escape byte after the type doubled."""
+    written = bytearray()
+    for frame_ticks, frame in frames:
+        kind = BEAST_TYPES.get(len(frame.data))
+        if kind is None:
+            raise ValueError(f"a Mode S frame has 7 or 14 bytes, not {len(frame.data)}")
+        body = frame_ticks.to_bytes(6, "big") + bytes((signal_level(frame.amplitude),)) + frame.data
+        written += bytes((BEAST_ESCAPE,)) + kind + body.replace(b"\x1a", b"\x1a\x1a")
+    return bytes(written)
+
+
+def avr(frames: Sequence[tuple[int, Frame]]) -> bytes:
+    """Frames as AVR's lines, each ended by a line feed, as dump1090 and
+    readsb serve them."""
+    return "".join(avr_line(frame.data) + "\n" for _, frame in frames).encode("ascii")
+
+
 def _velocity(message: int) -> dict[str, Any]:
     """Type code 19: the speed, its direction and the vertical rate."""
     subtype = (message >> 48) & 0x7
@@ -392,6 +443,7 @@ PLUGIN = Plugin(
     id="adsb", name="ADS-B", family="open", input="receiver", rates=(LOWEST_RATE_HZ, HIGHEST_RATE_HZ),
     make=AdsbDecoder, views=("map", "table"), entity_s=AIRCRAFT_S, reserve=_reservation,
     entity_names=("aircraft", "aircraft"), journal="AVR",
+    outputs=(LocalOutput("beast", "Beast", BEAST_PORT, beast), LocalOutput("avr", "AVR", AVR_PORT, avr)),
     settings=(Setting("correct", "Correct one bit", "bool", True),
               Setting("rate", "Sample rate when reserved", "choice", "2.4",
                       options=(("2.4", "2.4 MS/s"), ("3.2", "3.2 MS/s, or 2.4 MS/s where refused")))))

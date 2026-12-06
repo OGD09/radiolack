@@ -90,7 +90,8 @@ preferences apart from this computer's.
                   "options": [{"value": "2.4", "name": "2.4 MS/s"},
                               {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
                   "range": null, "integer": false, "planned": false}],
-    "suggested": {}}
+    "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
+                                 {"name": "avr", "label": "AVR", "port": 30002}]}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -137,8 +138,13 @@ preferences apart from this computer's.
    "12.5"}, "satellite": {"listen": "channel", "width": "20"}}`, its
    `planned` setting taking the entry's frequency besides; none for a
    plugin whose suggestion opens a card, ADS-B's, nor from an engine older
-   than the field (docs/design/plugins.md, The suggestion). An engine
-   older than the plugins sends no `plugins`: it offers none.
+   than the field (docs/design/plugins.md, The suggestion). `outputs`
+   lists its local outputs (docs/design/plugins.md, Local outputs), each
+   its `name`, that of its format, which the plugins state and the
+   `plugin` message name it by, its `label` and its default `port`:
+   ADS-B's Beast and AVR, none for APRS so far, nor from an engine older
+   than the field. An engine older than the plugins sends no `plugins`:
+   it offers none.
 
 2. Then the source state, a JSON text message, sent again whenever it
    changes, whichever interface changed it. It also carries `dc_removal`, a
@@ -776,12 +782,14 @@ preferences apart from this computer's.
     {"type": "plugins", "plugins": [
       {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true, "rate": "2.4"}, "lost_s": 0.0,
        "frequency_hz": 1090000000.0, "input": "receiver", "from_plan": [], "journal": null,
-       "journal_stopped": null},
+       "journal_stopped": null, "outputs": [
+         {"name": "beast", "on": true, "port": 30005, "listening": 30005, "clients": 1, "why": null},
+         {"name": "avr", "on": false, "port": 30002, "listening": null, "clients": 0, "why": null}]},
       {"id": "aprs", "state": "running", "why": null,
        "settings": {"listen": "channel", "frequency_hz": 144800000.0, "width": "12.5"}, "lost_s": 0.0,
        "frequency_hz": 144800000.0, "input": "channel", "from_plan": ["frequency_hz"],
        "journal": {"file": "2026-12-06_14-30-00Z_aprs.txt", "started": 1796567400, "bytes": 5120},
-       "journal_stopped": null}],
+       "journal_stopped": null, "outputs": []}],
      "holder": "adsb"}
     ```
 
@@ -796,6 +804,7 @@ preferences apart from this computer's.
     | `from_plan` | The keys of its `planned` settings that the band plan gives, those that the user has not given, or gave their default: an interface shows them as the plan's rather than as typed. An engine older than the field does not send it: none. |
     | `journal` | The journal it saves (the `plugin` message's `journal`, below): its `file` in the recordings folder, null until its first frame, its start (`started`, in Unix time) and its size in `bytes`; null when it saves none. An engine older than the field does not send it: none. |
     | `journal_stopped` | Why its latest journal stopped by itself, until another starts: `reason`, `plugin` (it stopped after an error), `source` (the simulated band was chosen), `space` (less than 2 GiB free) or `disk` (a disk error, or a disk that did not keep up), and `detail`, a sentence for the user with `disk`, otherwise empty. Null when an interface stopped it, its plugin was stopped, or none stopped by itself since the radio started. |
+    | `outputs` | Each of its local outputs that the hello lists, in the hello's order: its `name`; `on`, true when it is turned on; its `port` on 127.0.0.1, saved with the radio; `listening`, the port it listens on, which only `port` 0 makes differ, or null when it does not listen: turned off, its plugin neither running nor waiting, or its port refused; `clients`, the programs connected to it; and `why`, null, or why it does not listen although on and its plugin running, such as "port 30005 is in use by another program: decoding goes on without this output". It is sent again as clients come and go. An engine older than the field does not send it: none. |
     | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
     A plugin starts only when an interface asks (the `plugin` message,
@@ -1645,6 +1654,8 @@ above):
 {"type": "plugin", "id": "adsb", "reserve": false}
 {"type": "plugin", "id": "aprs", "journal": true}
 {"type": "plugin", "id": "aprs", "run": true, "journal": true}
+{"type": "plugin", "id": "adsb", "outputs": {"beast": {"on": true}}}
+{"type": "plugin", "id": "adsb", "outputs": {"avr": {"on": true, "port": 40002}}}
 {"type": "plugin", "results": ["adsb"]}
 ```
 
@@ -1700,11 +1711,20 @@ after an error, when its radio goes or the engine closes, and by itself
 on the simulated band and as a recording does on the disk (the plugins
 state's `journal_stopped`). While one is saved, the recordings folder
 may not change, as while a recording runs, and the radios message's
-`recording` says `journal`. `results`, alone in its message, lists the plugins
+`recording` says `journal`. `outputs` turns on or off, or moves, the
+local outputs that it names, each by the hello's `name`, with `on`, true
+or false, and `port`, a whole number from 1 to 65535, or 0 for any free
+port, and saves them with the radio: an output that is on listens on
+127.0.0.1 alone while its plugin runs or waits, whatever started it, and
+a port that another program holds leaves the output off, with its
+`why`, the plugin decoding on. Only this computer's interfaces may send
+it: the engine refuses it from a remote device ("a plugin's local
+outputs are changed on this computer alone"), changing nothing.
+`results`, alone in its message, lists the plugins
 whose results the interface follows from now on, on that radio: the
 others no longer, and an empty list none. The engine refuses other
 fields and values, an unknown setting and a value outside its setting's,
-changing nothing. Remote clients may send it all. An engine older than
+changing nothing. Remote clients may send it all but `outputs`. An engine older than
 the plugins refuses the message as one of an unknown type: an interface
 sends it only when the hello lists plugins.
 
@@ -2042,7 +2062,11 @@ and later.
   message's `recording` `journal`, the recordings list's `kind`
   `journal`, whose `frequency_hz` is null, and a journal's download as
   text. A new version, as an older interface's recordings list would
-  refuse a journal's null frequency, and show no recording at all.
+  refuse a journal's null frequency, and show no recording at all. On
+  2026-12-06 also, without a new version: the plugins' local outputs,
+  the hello's `outputs`, the plugins state's `outputs` and the `plugin`
+  message's `outputs`, which an older interface ignores and never sends,
+  and which an interface reads as none from an older engine.
 - 6 (2026-11-11): remote access: the hello's `remote`, remote access's
   state, the `remote` message, the HTTPS server, remote clients and their
   close codes 4001 and 4002. The storage and update states go to this

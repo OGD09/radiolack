@@ -27,6 +27,13 @@ receiver.
   ``lines`` journal lines a block, "line N", a millisecond apart from the
   block's time, as ADS-B's busy sky would, and no other result; with
   ``bad``, a malformed line. ``NAMES`` leaves it out too.
+- ``OUTPUTTING`` ("probe_outputs") takes the receiver and gives one frame
+  a block, its number, and no other result; its local outputs write them,
+  "text" as "block N" lines, on port 30101 unless chosen, and "upper" as
+  "BLOCK N" lines, on 30102, whose clients' bytes go to ``INBOUND``.
+  ``BAD_OUTPUT`` ("probe_bad_output") writes a text rather than bytes.
+  ``NAMES`` leaves both out too. Tests choose port 0 for every output,
+  never the declared ports.
 """
 
 from __future__ import annotations
@@ -36,9 +43,21 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from radiolack.plugins.core import Block, ChannelInput, Output, Plugin, Reservation, Setting, Value
+from radiolack.plugins.core import Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting, Value
 
 RELEASE = threading.Event()
+INBOUND: list[bytes] = []       # what "probe_outputs"'s "upper" clients sent
+
+
+class _Collect:
+    """A client's connection that keeps what it sends in ``INBOUND``."""
+
+    def receive(self, data: bytes) -> bool:
+        INBOUND.append(data)
+        return True
+
+    def close(self) -> None:
+        pass
 MADE: list[tuple[float, dict[str, Value]]] = []     # each "probe_held" decoder's rate and settings
 
 
@@ -161,6 +180,31 @@ JOURNALING = Plugin(
     make=_Journaling, views=("journal",), journal="lines",
     settings=(Setting("lines", "Lines a block", "number", 1, low=0, high=10_000, step=1, integer=True),
               Setting("bad", "Malformed", "bool", False)))
+
+class _Outputting:
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        self._blocks = 0
+
+    def process(self, block: Block) -> Output:
+        self._blocks += 1
+        return Output(frames=[self._blocks])
+
+
+def _text(frames) -> bytes:
+    return "".join(f"block {frame}\n" for frame in frames).encode()
+
+
+OUTPUTTING = Plugin(
+    id="probe_outputs", name="Outputting probe", family="open", input="receiver", rates=(1e3, 1e8),
+    make=_Outputting, views=("table",),
+    outputs=(LocalOutput("text", "Text", 30101, _text),
+             LocalOutput("upper", "Upper", 30102, lambda frames: _text(frames).upper(), _Collect)))
+
+BAD_OUTPUT = Plugin(
+    id="probe_bad_output", name="Bad output probe", family="open", input="receiver", rates=(1e3, 1e8),
+    make=_Outputting, views=("table",),
+    outputs=(LocalOutput("text", "Text", 30103,
+                         lambda frames: "not bytes"),))     # type: ignore[arg-type, return-value]
 
 NAMES = ("tests.probe_plugins", "tests.probe_plugins:CHANNEL", "tests.probe_plugins:AUDIO",
          "tests.probe_plugins:HELD", "tests.probe_plugins:RESERVING")

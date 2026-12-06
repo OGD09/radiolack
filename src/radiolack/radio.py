@@ -378,8 +378,8 @@ class Radio:
                 "sweep_passes": self._sweep_passes, "ignored_hz": self._signals.ignored}
 
     def plugin_settings(self) -> dict[str, Any]:
-        """Each plugin's settings as the engine saves them."""
-        return self._plugins.settings()
+        """Each plugin's settings as the engine saves them, its outputs among them."""
+        return self._plugins.saved()
 
     def close(self) -> None:
         """Stop for good: the source is closed and the recordings that run
@@ -857,12 +857,33 @@ class Radio:
         as an interface would, reserving the receiver for a plugin that
         may reserve it: it goes on without any interface. Raises
         ValueError, saying why, when it cannot start."""
+        plugin = self._given_plugin(plugin_id)
+        self.configure_plugin({"id": plugin.id, "reserve": True} if plugin.reserve is not None
+                              else {"id": plugin.id, "run": True})
+
+    def turn_on_given_output(self, plugin_id: str, name: str, port: int | None) -> None:
+        """Turn on the local output ``name`` of the plugin ``plugin_id``,
+        given at start (cli's --output), on ``port``, or the one saved,
+        as this computer's interface would: saved, it listens whenever the
+        plugin runs. Raises ValueError, saying why, when it cannot."""
+        plugin = self._given_plugin(plugin_id)
+        names = [output.name for output in plugin.outputs]
+        if name not in names:
+            raise ValueError(f"{plugin.name} has no output named {name[:40]!r} "
+                             f"({plugin.name} offers: {', '.join(names) or 'none'})")
+        values: dict[str, object] = {"on": True}
+        if port is not None:
+            values["port"] = port
+        self.configure_plugin({"id": plugin.id, "outputs": {name: values}})
+
+    def _given_plugin(self, plugin_id: str) -> Plugin:
+        """The plugin ``plugin_id`` given at start; raises ValueError,
+        naming those offered, when no plugin has that id."""
         plugin = self._engine.plugins.get(plugin_id)
         if plugin is None:
             offered = ", ".join(self._engine.plugins) or "none"
             raise ValueError(f"no plugin is named {plugin_id[:40]!r} (Radiolack offers: {offered})")
-        self.configure_plugin({"id": plugin.id, "reserve": True} if plugin.reserve is not None
-                              else {"id": plugin.id, "run": True})
+        return plugin
 
     def power_antenna(self) -> None:
         """Turn the antenna power on for the receiver in use at start (cli's

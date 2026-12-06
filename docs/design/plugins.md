@@ -273,8 +273,9 @@ Designed now, built last, with the satellite plugin.
   ([A plugin in its own window](#a-plugin-in-its-own-window)).
 - A remote device starts, stops, reserves and releases plugins, changes
   their settings and sees their results, as it starts scans and
-  recordings; the network options and the antenna's position stay with
-  this computer's interfaces, as the recordings folder does.
+  recordings; the network options, the antenna's position and the
+  local outputs ([Local outputs](#local-outputs)) stay with this
+  computer's interfaces, as the recordings folder does.
 - [`protocol.md`](protocol.md) changes with each of these.
 
 ### Network options
@@ -291,7 +292,73 @@ Designed now, built last, with the satellite plugin.
   satellites that the plugins name ([Scheduling](#scheduling)).
 - Both are settings of this computer's interfaces alone, and the problem
   report says whether each is on. No plugin sends anything else: no
-  feeding, no lookups.
+  feeding, no lookups. The local outputs serve this computer's programs
+  on 127.0.0.1 alone ([Local outputs](#local-outputs)): a feeder that
+  the user runs may send what it reads there, Radiolack never.
+
+### Local outputs
+
+Decided on 2026-12-06, on the owner's word, for ADS-B first and APRS's
+KISS next ([`outputs-and-transmit.md`](outputs-and-transmit.md), Part
+1): a plugin serves the frames it decodes in a standard format,
+on 127.0.0.1 alone, to the programs of this computer that read that
+format, such as the feeders of the sites that gather ADS-B (piaware,
+fr24feed, those of ADS-B Exchange, adsb.lol and airplanes.live) or a
+readsb that relays them. Radiolack itself reaches no site and keeps no
+account or key: the user installs, configures and runs the feeder.
+
+- **Declared by the plugin** (`core.LocalOutput`): each output's name,
+  that of its format, its label, its default port, the function that
+  writes a block's frames in the format, and `connect`, which gives each
+  client that connects a connection of its own for the bytes it sends
+  (`OutputConnection`: `receive` for each read, which returns False to
+  have the client closed, `close` once as the client goes, however it
+  goes), so that a frame cut across reads is read whole, client by
+  client; `Discard`, which takes everything, by default. The clients
+  closed for a refused read are logged at most once a minute, with
+  their count. The core keeps none of what clients send, each read
+  going straight to the connection: the design's 64 KiB bound on a
+  client's unread bytes is the connection's own, APRS's KISS connection
+  refusing a read past 64 KiB pending or a frame past 1 KiB. The plugin hands the block's frames to the core in one batch
+  (`Output.frames`), which writes them only while a client listens, in
+  the plugin's thread.
+- **Its listener** (`plugins/outputs.py`): a TCP listener per output
+  turned on, on 127.0.0.1 and the port chosen, on the radio's event
+  loop, so in a radio's own process too, while its plugin runs or
+  waits, however it started. Each client may let 256 KiB wait at most:
+  one that does not keep up is closed, never the decoder slowed, and the
+  clients closed so are logged at most once a minute. A port that
+  another program holds, or that the system refuses, leaves the output
+  off with the reason in its state, and the plugin decodes on.
+- **Its settings**: off by default; on or off and the port, per output,
+  saved with the radio under the plugin's settings; changed from this
+  computer's interfaces alone, in the plugin's settings (Local
+  outputs), or by `--output PLUGIN:FORMAT[:PORT]` at start, which saves
+  them likewise; a remote device sees them and cannot change them.
+- **What comes in**: read and discarded, unless the output's
+  connection takes it: KISS's frames to transmit go to
+  `transmit.request`, which
+  refuses them while `radiolack.transmit.ENABLED` is False
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), The seam).
+- **ADS-B's** (`adsb.beast`, `adsb.avr`): Beast's binary format on port
+  30005, readsb's and dump1090's, each frame with a 12 MHz count and a
+  signal level, the byte that readsb squares into its power, the
+  frame's pulses' amplitude against full scale; and AVR's text format on
+  port 30002, `*8D4840D6202CC371C32CE0576098;` a line, without a time.
+  Beast's count is the decoder's samples since the plugin started, at
+  12 MHz, true across a block's frames and between blocks, but tied to
+  no clock and starting again with the plugin: it serves no
+  multilateration (MLAT), which needs a receiver's clock the feeders
+  trust; a feeder must have MLAT off for Radiolack. SBS (BaseStation, port
+  30003) comes in a pull request of its own on this core; meanwhile
+  readsb reading Beast from Radiolack writes it.
+- `tests/test_plugin_outputs.py` serves real sockets on port 0: every
+  client served, a slow one closed and logged once a minute, what
+  clients send handled or discarded, a taken port, the outputs of a
+  plugin that runs alone, a remote device refused, the saved outputs.
+  `tests/test_adsb.py` reads Beast and AVR back apart from the plugin,
+  on the test modulator's sky; `tests/test_radioproc.py` reads Beast
+  from a radio's process on the fake rtl_tcp's sky.
 
 ### Private correspondence
 
@@ -1789,7 +1856,8 @@ gets its own "done when", written when its turn comes: APRS's is in
   its own code decodes, fewer ISM sensors than rtl_433 knows, for one.
 - No plugin from outside the repository.
 - Nothing encrypted is decrypted.
-- No feeding of community sites, for now.
+- Radiolack feeds no community site: its local outputs serve a feeder
+  that the user runs, and Beast's timestamps serve no MLAT.
 - A reserved receiver serves nothing else, and ADS-B takes one whole.
 - APRS decodes one channel per radio, at 1200 bauds only, and never
   answers: no digipeating, no gateway, no acknowledgement, which are
@@ -1802,7 +1870,6 @@ gets its own "done when", written when its turn comes: APRS's is in
 
 ## Open questions
 
-- Feeding community sites: whether, which ones and how, decided apart.
 - What a scheduled pass does to a receiver in use. Proposed: the
   interfaces that show it are told a minute before and may skip the
   pass; otherwise the pass takes the receiver. Decided with the

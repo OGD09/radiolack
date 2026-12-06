@@ -235,6 +235,7 @@ stops Radiolack.
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
 | `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, or `aprs`, which decodes its channel at the band plan's APRS frequency: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, or `adsb:avr`, AVR on port 30002, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -1912,6 +1913,49 @@ and dump1090's raw input, on port 30001, or readsb's, on the port its
 `--net-ri-port` gives, takes them, as `nc localhost 30001 < frames.txt`
 sends them, as frames heard at that moment.
 
+**Local outputs** serve ADS-B's frames as they come to the programs of
+this computer that read them, such as the feeder of a site that gathers
+ADS-B: ADS-B's settings, the sliders button in its tab's head, list them
+under Local outputs, each with its box and its port, off by default:
+
+- **Beast**, on port 30005: readsb's and dump1090's binary format, each
+  frame with its signal level, which piaware, fr24feed, the feeders of
+  ADS-B Exchange, adsb.lol and airplanes.live, and readsb read;
+- **AVR**, on port 30002: a line of text per frame,
+  `*8D4840D6202CC371C32CE0576098;`.
+
+An output turned on listens on 127.0.0.1 alone, never on the network,
+while ADS-B runs, however it started; the line under it says where,
+"Serves 127.0.0.1:30005 · 1 program connected", or why it does not, such
+as a port that another program, a readsb or a dump1090 already running,
+holds: choose another port, ADS-B decoding on meanwhile. The outputs are
+saved with the receiver, and set on this computer alone: a remote device
+shows them and cannot change them. `--output adsb:beast` turns one on at
+start, and saves it, `--output adsb:beast:40005` on another port; it
+starts no decoder, which `--decode adsb` does.
+
+Radiolack itself sends nothing to any site and keeps no account: the
+feeder, which you install and configure as its site says, connects to
+Radiolack as it would to a readsb on the same computer. For instance:
+
+- **piaware**: `sudo piaware-config receiver-type other`,
+  `sudo piaware-config receiver-host 127.0.0.1` and
+  `sudo piaware-config receiver-port 30005`, then
+  `sudo service piaware restart`;
+- **readsb**, to relay Radiolack's frames to other feeders or to its own
+  map: `readsb --net-only --net-connector 127.0.0.1,30005,beast_in`;
+- **the other feeders**, such as those of Flightradar24, ADS-B Exchange,
+  adsb.lol and airplanes.live: where their setup asks for a receiver or
+  decoder that serves Beast over TCP, give `127.0.0.1` and port `30005`,
+  as for a readsb on the same computer.
+
+Beast's timestamps count Radiolack's samples at 12 MHz, which tells the
+frames' order and spacing but no time that a site can trust: they serve
+no multilateration (MLAT), so turn MLAT off in the feeder, or leave it
+off. SBS (BaseStation, port 30003) is not served yet: it comes in a
+later version, and meanwhile readsb reading Beast from Radiolack writes
+it, with `--net-sbs-port 30003`.
+
 **APRS** shows the stations that send APRS packets within reach, as
 AFSK at 1200 bauds, and the objects and items they place: each one's
 call sign, symbol, position, altitude, speed and course, comment and
@@ -2330,7 +2374,8 @@ ticked bookmark lies within that range, and when a scan stops because the
 receiver refused a window. Without `--scan`, no scan runs at start.
 
 `--decode adsb` likewise decodes ADS-B from each start, its receiver
-reserved at 1090 MHz ([Decoding](#decoding)).
+reserved at 1090 MHz, and `--output adsb:beast` serves its frames to a
+feeder on the same computer ([Decoding](#decoding)).
 
 ### As a service
 
@@ -2372,7 +2417,7 @@ ExecStart=/usr/bin/radiolack --ui none --rtl-sdr --remote --port 8080 --scan mem
 The service's command leaves out `--bias-tee`: for an active antenna that
 needs the receiver's power, add it there; and `--decode adsb`, which
 would keep the receiver at 1090 MHz: add it for a receiver given to
-ADS-B.
+ADS-B, with `--output adsb:beast` for a feeder on that computer.
 
 With several receivers ([Several receivers](#several-receivers)), give
 each in the service's command, an RTL-SDR by its serial number, which the

@@ -60,6 +60,16 @@ console.log(JSON.stringify({
     { latitude: 91, longitude: 0 }, { latitude: 0, longitude: -181 }, { latitude: null, longitude: 2 },
     { latitude: '1', longitude: 2 }, {}].map((fields) => s.decodeAntennaPosition({ type: 'antenna_position',
     ...fields }) ?? 'malformed'),
+  outputs: [state({ outputs: [{ name: 'beast', on: true, port: 30005, listening: 30005, clients: 2, why: null },
+    { name: 'avr', on: true, port: 0, listening: null, clients: 0, why: 'port 0 is refused' },
+    { name: 'x', on: 'yes', port: 1, listening: null, clients: 0, why: null },
+    { name: 'y', on: true, port: 70000, listening: null, clients: 0, why: null },
+    { name: 'z', on: true, port: 1, listening: 1.5, clients: 0, why: null },
+    { name: 'w', on: true, port: 1, listening: null, clients: -1, why: null }, 'v'] }),
+  state({ outputs: 'x' }), state({})].map((message) => s.decodePluginsState(message)?.plugins[0].outputs),
+  declared: [[{ name: 'beast', label: 'Beast', port: 30005 }, { name: '', label: 'X', port: 1 },
+    { name: 'x', label: 'X', port: 65536 }, { name: 'y', label: 3, port: 1 }, null], 'x', undefined]
+    .map((outputs) => s.decodePlugins([{ ...adsb, outputs }])[0].outputs),
   results: [results({}), results({ reset: 1 }), results({ entities: [{ key: 'abc', fields: {} }] }),
     results({ messages: [{ sequence: 1, time_s: 2, fields: [] }] })].map(s.decodePluginResults),
 }));
@@ -69,9 +79,11 @@ VIEW_SCRIPT = """
 const v = await import(process.argv[1]);
 const entry = (fields) => ({ id: 'adsb', name: 'ADS-B', family: 'open', input: 'receiver', inputs: ['receiver'],
   modes: [], reserves: true, views: ['table'], entityNames: { one: 'aircraft', several: 'aircraft' }, trackS: 120,
-  journal: null, settings: [], ...fields });
+  journal: null, settings: [], outputs: [], ...fields });
 const state = (fields) => ({ id: 'adsb', state: 'running', why: null, settings: {}, lostS: 0,
-  frequencyHz: 1090000000, input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
+  frequencyHz: 1090000000, input: null, fromPlan: [], journal: null, journalStopped: null, outputs: [], ...fields });
+const output = (fields) => ({ name: 'beast', on: true, port: 30005, listening: null, clients: 0, why: null,
+  ...fields });
 const frequency = { key: 'frequency_hz', name: 'Frequency', type: 'number', default: 0, options: [],
   range: [0, 3000000000, 1], integer: true, planned: true };
 const radio = (id, fields) => ({ id, kind: 'rtl_sdr', device: String(id), tuner: null, status: 'streaming',
@@ -184,6 +196,11 @@ console.log(JSON.stringify({
     v.journalStopText(state({ journal: { file: null, startedS: 1, bytes: 0 },
       journalStopped: { reason: 'disk', detail: '' } }))],
   bytes: [0, 1023, 1024, 1536, 10 * 1024, 5 * 1024 ** 2, 3.5 * 1024 ** 3, 2 * 1024 ** 5].map(v.bytesText),
+  outputTexts: [undefined, output({ on: false, listening: 30005 }), output({ listening: 30005 }),
+    output({ listening: 40005, clients: 1 }), output({ listening: 30005, clients: 3 }),
+    output({ why: 'port 30005 is in use by another program: decoding goes on without this output' }), output({})]
+    .map((one) => v.outputText(entry({}), one)),
+  ports: ['30005', ' 40002 ', '1', '65535', '0', '65536', '', '3e4', '30005.5', '-1', 'x'].map(v.outputPort),
 }));
 """
 
@@ -212,7 +229,8 @@ class PluginsViewTest(unittest.TestCase):
                                            {"value": "2.4", "name": "2.4 MS/s"},
                                            {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
                                        "range": None, "integer": False, "planned": False}],
-                                  "suggested": {}})
+                                  "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
+                                                               {"name": "avr", "label": "AVR", "port": 30002}]})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
@@ -243,7 +261,7 @@ class PluginsViewTest(unittest.TestCase):
                                                          "settings": {"correct": True, "rate": "2.4"},
                                                          "lostS": 0.5, "frequencyHz": 1090000000,
                                                          "input": None, "fromPlan": [], "journal": None,
-                                                         "journalStopped": None}],
+                                                         "journalStopped": None, "outputs": []}],
                                             "holder": None})
         # An engine older than frequency_hz; then the malformed states.
         self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
@@ -269,6 +287,16 @@ class PluginsViewTest(unittest.TestCase):
             {"files": [{"name": "n.txt", "kind": "journal", "startedS": 5, "frequencyHz": None, "mode": "aprs",
                         "rateHz": None, "meta": None, "bytes": 27, "seconds": None, "running": True}],
              "more": 0, "freeBytes": None, "problem": ""}, None])
+
+    def test_decodes_a_plugin_s_local_outputs(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")
+        # Each output's state, a malformed one left out; none from a malformed field or an older engine.
+        self.assertEqual(out["outputs"], [
+            [{"name": "beast", "on": True, "port": 30005, "listening": 30005, "clients": 2, "why": None},
+             {"name": "avr", "on": True, "port": 0, "listening": None, "clients": 0, "why": "port 0 is refused"}],
+            [], []])
+        # The hello's outputs, the same.
+        self.assertEqual(out["declared"], [[{"name": "beast", "label": "Beast", "port": 30005}], [], []])
 
     def test_decodes_the_antenna_position(self):
         # A position, then none set, then the malformed messages, which are dropped.
@@ -406,6 +434,17 @@ class PluginsViewTest(unittest.TestCase):
             "Saving stopped: a disk error (No space)", "Saving stopped: an unknown reason", ""])
         self.assertEqual(out["bytes"], ["0 B", "1023 B", "1.0 KiB", "1.5 KiB", "10 KiB", "5.0 MiB", "3.5 GiB",
                                         "2048 TiB"])
+
+    def test_a_local_output_s_status_and_port(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        self.assertEqual(out["outputTexts"], [
+            "Off", "Off", "Serves 127.0.0.1:30005 · no program connected",
+            "Serves 127.0.0.1:40005 · 1 program connected", "Serves 127.0.0.1:30005 · 3 programs connected",
+            "Port 30005 is in use by another program: decoding goes on without this output",
+            "Listens while ADS-B runs"])
+        refused = {"error": "Port: a whole number from 1 to 65535"}
+        self.assertEqual(out["ports"], [{"value": 30005}, {"value": 40002}, {"value": 1}, {"value": 65535},
+                                        refused, refused, refused, refused, refused, refused, refused])
 
     def test_an_entity_s_name_and_details(self):
         found = self.run_script(VIEW_SCRIPT, "plugins.js")

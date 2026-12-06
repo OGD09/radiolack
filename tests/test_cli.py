@@ -383,6 +383,75 @@ class DecodeOptionTest(unittest.TestCase):
         self.assertRegex(out, URL_LINE)
 
 
+class OutputOptionTest(unittest.TestCase):
+    """--output: each plugin's output given is turned on, and saved,
+    before any plugin starts; one that cannot be is reported while
+    Radiolack runs on."""
+
+    def test_repeated(self):
+        parse = cli.build_parser().parse_args
+        self.assertEqual(parse([]).output, [])
+        self.assertEqual(parse(["--output", "adsb:beast", "--output", "adsb:avr:40002"]).output,
+                         ["adsb:beast", "adsb:avr:40002"])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
+            parse(["--output"])
+        self.assertEqual(raised.exception.code, 2)
+
+    def test_reads_plugin_format_and_port(self):
+        self.assertEqual(cli._output_option("adsb:beast"), ("adsb", "beast", None))
+        self.assertEqual(cli._output_option("adsb:avr:40002"), ("adsb", "avr", 40002))
+        for wrong in ("adsb", "adsb:", ":beast", "adsb:beast:", "adsb:beast:0", "adsb:beast:65536",
+                      "adsb:beast:port", "adsb:beast:1:2"):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                cli._output_option(wrong)
+
+    def test_says_why_a_malformed_value_is_not_turned_on_and_runs_on(self):
+        with own_settings():
+            code, out, err = run_main("--ui", "none", "--output", "adsb:beast:0", "--output", "adsb")
+        self.assertEqual((code, err), (0, "radiolack: --output adsb:beast:0 is not turned on: '0' is not a port "
+                                          "from 1 to 65535\n"
+                                          "radiolack: --output adsb is not turned on: not PLUGIN:FORMAT[:PORT], "
+                                          "such as adsb:beast:30005\n"))
+        self.assertRegex(out, URL_LINE)
+
+    def test_turns_the_output_on_saved_and_says_why_another_is_not(self):
+        with own_settings() as settings_file:
+            code, out, err = run_main("--ui", "none", "--output", "adsb:beast:40005", "--output", "adsb:sbs",
+                                      "--output", "nothing:beast")
+            self.assertEqual((code, err), (0, "radiolack: --output adsb:sbs is not turned on: ADS-B has no "
+                                              "output named 'sbs' (ADS-B offers: beast, avr)\n"
+                                              "radiolack: --output nothing:beast is not turned on: no plugin "
+                                              "is named 'nothing' (Radiolack offers: adsb, aprs)\n"))
+            self.assertRegex(out, URL_LINE)
+            saved = json.loads(settings_file.read_text())
+        self.assertEqual(saved["plugins"]["adsb"]["outputs"], {"beast": {"on": True, "port": 40005},
+                                                               "avr": {"on": False, "port": 30002}})
+
+    def test_turns_the_outputs_on_before_the_plugins_start(self):
+        events = []
+        with mock.patch.object(cli.LocalServer, "turn_on_output", autospec=True,
+                               side_effect=lambda server, *given: events.append(f"output {given}")), \
+                mock.patch.object(cli.LocalServer, "start_plugin", autospec=True,
+                                  side_effect=lambda server, plugin: events.append(f"plugin {plugin}")), \
+                mock.patch.object(cli.window, "unavailable_reason", return_value=None), \
+                mock.patch.object(cli.window, "show", side_effect=lambda url: events.append("window")):
+            code, out, err = run_main("--decode", "adsb", "--output", "adsb:beast")
+        self.assertEqual((code, out, err), (0, "", ""))
+        self.assertEqual(events, ["output ('adsb', 'beast', None)", "plugin adsb", "window"])
+
+    def test_does_not_start_the_plugin(self):
+        with own_settings(), mock.patch.object(cli.LocalServer, "start_plugin", autospec=True) as start_plugin:
+            code, out, err = run_main("--ui", "none", "--output", "adsb:beast")
+        self.assertEqual((code, err), (0, ""))
+        start_plugin.assert_not_called()
+
+    def test_says_when_an_output_was_not_turned_on_in_time(self):
+        with mock.patch.object(cli.LocalServer, "turn_on_output", side_effect=TimeoutError()):
+            code, out, err = run_main("--ui", "none", "--output", "adsb:avr:40002")
+        self.assertEqual((code, err), (0, "radiolack: --output adsb:avr:40002 was not turned on in time\n"))
+        self.assertRegex(out, URL_LINE)
+
+
 class BiasTeeOptionTest(unittest.TestCase):
     """--bias-tee: the antenna power of the receiver given or reopened at
     start, ignored with a warning by a source without it."""

@@ -4,9 +4,11 @@
  * that Start… offers, the results kept for the pane, the table's columns
  * and cells, the journal's lines, a setting's value as shown and as typed,
  * a frequency in MHz, the chip under the frequency and its card, the
- * entities that a map draws, and the Save button of a plugin's journal
+ * entities that a map draws, the Save button of a plugin's journal
  * (docs/design/plugins.md, Saved journals), with its size and why it
- * stopped. No DOM: pane.js draws them.
+ * stopped, and what the settings say of its local outputs and the port
+ * typed for one (docs/design/plugins.md, Local outputs). No DOM: pane.js
+ * draws them.
  */
 
 import { formatFrequency, parseFrequency } from './frequency.js';
@@ -20,6 +22,8 @@ import { DEFAULT_UNITS, fieldUnit, quantityText } from './units.js';
 /** @typedef {import('./stream.js').PluginMessage} PluginMessage */
 /** @typedef {import('./stream.js').PluginResults} PluginResults */
 /** @typedef {import('./stream.js').Radio} Radio */
+/** @typedef {import('./stream.js').LocalOutput} LocalOutput */
+/** @typedef {import('./stream.js').OutputState} OutputState */
 /** @typedef {import('./units.js').Units} Units */
 
 /** The messages a journal keeps, the engine's own limit unless a plugin sets another. */
@@ -455,6 +459,40 @@ export function journalStopText(state) {
   if (!stop || stop.reason === 'plugin' || state?.journal) return '';
   const reason = JOURNAL_STOPS[stop.reason] ?? 'an unknown reason';
   return `Saving stopped: ${stop.detail ? `${reason} (${stop.detail})` : reason}`;
+}
+
+/** Where the local outputs listen: this computer alone. */
+export const OUTPUT_HOST = '127.0.0.1';
+
+/**
+ * What a plugin's settings say of one of its local outputs: off, where it
+ * listens and the programs connected, why it does not, or that it listens
+ * while its plugin runs.
+ * @param {PluginEntry} entry
+ * @param {OutputState | undefined} output
+ * @returns {string}
+ */
+export function outputText(entry, output) {
+  if (!output || !output.on) return 'Off';
+  if (output.listening !== null) {
+    const clients = output.clients === 0 ? 'no program connected'
+      : `${output.clients} program${output.clients === 1 ? '' : 's'} connected`;
+    return `Serves ${OUTPUT_HOST}:${output.listening} · ${clients}`;
+  }
+  if (output.why) return output.why.charAt(0).toUpperCase() + output.why.slice(1);
+  return `Listens while ${entry.name} runs`;
+}
+
+/**
+ * The port typed for a local output, or why it is not one.
+ * @param {string} typed
+ * @returns {{value: number} | {error: string}}
+ */
+export function outputPort(typed) {
+  const text = typed.trim();
+  const port = /^[0-9]+$/.test(text) ? Number(text) : NaN;
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return { error: 'Port: a whole number from 1 to 65535' };
+  return { value: port };
 }
 
 /**

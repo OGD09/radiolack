@@ -10,6 +10,7 @@ radiolack \- receive\-only SDR receiver with band plans
 [\fB\-\-remote\fR [\fIPORT\fR]]
 [\fB\-\-scan\fR \fImemory\fR|\fIsweep\fR|\fIsignals\fR]
 [\fB\-\-decode\fR \fIPLUGIN\fR]...
+[\fB\-\-output\fR \fIPLUGIN\fR:\fIFORMAT\fR[:\fIPORT\fR]]...
 [\fB\-\-bias\-tee\fR]
 [\fB\-\-rtl\-sdr\fR [\fIDEVICE\fR]]...
 [\fB\-\-rtl\-tcp\fR [\fIADDRESS\fR]]
@@ -148,6 +149,21 @@ start. Given several times, it starts each plugin given. When a plugin
 cannot start, for instance with a receiver that does not tune or does
 not reach 1090 MHz, Radiolack says why in its output and runs on without
 it. Without this option, no plugin runs at start.
+.TP
+\fB\-\-output\fR \fIPLUGIN\fR:\fIFORMAT\fR[:\fIPORT\fR]
+Turn on a plugin's local output at start, on the first radio, and save
+it, as the interface's Local outputs do: \fIadsb:beast\fR, the frames
+that ADS-B decodes in Beast's binary format, with their signal level, on
+port 30005, or \fIadsb:avr\fR, in AVR's text format, on port 30002,
+unless \fIPORT\fR or a port saved before says otherwise. The output
+listens on 127.0.0.1 alone, while its plugin runs, for programs on this
+computer such as a feeder of a site that gathers ADS-B; Radiolack itself
+reaches no site. Beast's timestamps count the decoder's samples at
+12 MHz, which suits no multilateration (MLAT). Given several times, it
+turns on each output given. It does not start the plugin: \fB\-\-decode\fR
+does. When a value is not one, or an output cannot be turned on,
+Radiolack says why in its output and runs on without it; a port that
+another program holds leaves the output off, the plugin decoding on.
 .TP
 \fB\-\-bias\-tee\fR
 Turn the antenna power on at start, for the first receiver given or

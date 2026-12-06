@@ -133,6 +133,14 @@ def build_parser() -> argparse.ArgumentParser:
              "say why and run on without it",
     )
     parser.add_argument(
+        "--output", action="append", default=[], metavar="PLUGIN:FORMAT[:PORT]",
+        help="turn on a plugin's local output at start, on the first radio, saved as the interface saves "
+             "it: adsb:beast, ADS-B's frames in Beast's binary format, on port 30005 unless given or "
+             "saved, or adsb:avr, in AVR's text format, on 30002; served on 127.0.0.1 alone, while the "
+             "plugin runs, to feeders and other programs, without starting it; repeat it for several; "
+             "when one is not valid or cannot be turned on, say why and run on without it",
+    )
+    parser.add_argument(
         "--bias-tee", action="store_true",
         help="turn the antenna power (bias tee: 4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, "
              "or a SoapySDR device's own) on at start, for the first receiver given or reopened; off otherwise, "
@@ -197,6 +205,8 @@ def main(argv: list[str] | None = None) -> int:
             _power_antenna(server)
         if args.scan is not None:
             _start_scan(server, args.scan)
+        for given in args.output:
+            _turn_on_output(server, given)
         for plugin_id in args.decode:
             _start_plugin(server, plugin_id)
         if args.ui == "window":
@@ -287,6 +297,34 @@ def _start_plugin(server: LocalServer, plugin_id: str) -> None:
         print(f"radiolack: --decode {plugin_id} cannot start: {error}", file=sys.stderr)
     except TimeoutError:
         print(f"radiolack: --decode {plugin_id} did not start in time", file=sys.stderr)
+
+
+def _output_option(value: str) -> tuple[str, str, int | None]:
+    """--output's PLUGIN:FORMAT[:PORT]: the plugin, the output and the
+    port, None where not given; raises ValueError, saying why, for a
+    value that is not one."""
+    parts = value.split(":")
+    if len(parts) not in (2, 3) or not all(parts):
+        raise ValueError("not PLUGIN:FORMAT[:PORT], such as adsb:beast:30005")
+    port = None
+    if len(parts) == 3:
+        if not parts[2].isdigit() or not 1 <= int(parts[2]) <= 65535:
+            raise ValueError(f"{parts[2][:40]!r} is not a port from 1 to 65535")
+        port = int(parts[2])
+    return parts[0], parts[1], port
+
+
+def _turn_on_output(server: LocalServer, given: str) -> None:
+    """Turn on an output given to --output, before any plugin starts; when
+    the value is not one, or the output cannot be turned on, the error
+    output says why, and Radiolack runs on without it."""
+    try:
+        plugin_id, name, port = _output_option(given)
+        server.turn_on_output(plugin_id, name, port)
+    except ValueError as error:
+        print(f"radiolack: --output {given} is not turned on: {error}", file=sys.stderr)
+    except TimeoutError:
+        print(f"radiolack: --output {given} was not turned on in time", file=sys.stderr)
 
 
 @contextlib.contextmanager
