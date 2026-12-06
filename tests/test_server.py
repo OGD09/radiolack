@@ -30,12 +30,13 @@ from radiolack.fine import FINE_SIZE, FINE_VERSION, FRAME_KIND_FINE
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import BOOKMARKS_FILE, SETTINGS_FILE, Store
 from radiolack.updates import UpdateResult
+from tests.test_tiles import PNG as TILE_PNG, StandInTileServer
 from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRuns, FakeSource, FakeUpdates,
                          plug_usb_device)
 
 # The states a stream of this computer's interface starts with, after hello, in this order.
-STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "scanner", "peaks", "preferences", "recording", "radios",
-          "scans",
+STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
+          "preferences", "recording", "radios", "scans",
           "calibration", "plugins", "storage", "update", "remote")
 RECORDING_NAME = "2026-11-06_21-20-00Z_145.500000MHz_NFM.wav"
 IQ_RECORDING_NAME = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-data"
@@ -293,6 +294,9 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "antenna_position", "latitude": None, "longitude": None})
             self.assertEqual(await ws.receive_json(timeout=5),
+                             {"type": "map_tiles", "source": "none", "key": None, "attribution": None,
+                              "custom_url": None, "custom_attribution": None})
+            self.assertEqual(await ws.receive_json(timeout=5),
                              SCANNER_STATE)
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "peaks", "peaks": []})
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "preferences", "values": {}})
@@ -449,7 +453,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                 "type": "error", "command": "preferences", "message": "the preferences must be a JSON object"})
             await self.assert_no_text(other)
         async with self.connect(self.origin) as later:
-            for kind in ("hello", "source", "demod", "bookmarks", "band_plan", "antenna_position", "scanner", "peaks"):
+            for kind in ("hello", "source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks"):
                 self.assertEqual((await later.receive_json(timeout=5))["type"], kind)
             self.assertEqual(await later.receive_json(timeout=5), {"type": "preferences", "values": values})
 
@@ -749,6 +753,67 @@ class StartScanTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(str(raised.exception), "a range wider than the current window needs a receiver that tunes, such as an RTL-SDR")
         state = await self.scanner_state(server)
         self.assertEqual((state["scan"], state["stopped"], state["stopped_scan"]), (None, "start", "sweep"))
+
+
+class MapTilesTest(unittest.IsolatedAsyncioTestCase):
+    """This computer's interface chooses the maps' background; the server
+    then serves its tiles, which it fetches through its cache, here from a
+    stand-in tile server on 127.0.0.1."""
+
+    async def asyncSetUp(self):
+        self.folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "tiles"
+        self.tiles = StandInTileServer()
+        await self.tiles.start()
+        self.addAsyncCleanup(self.tiles.stop)
+        self.server = LocalServer(source=FakeSource(), tiles=self.folder)
+        self.server.start()
+        self.addCleanup(self.server.stop)
+        self.session = aiohttp.ClientSession()
+        self.addAsyncCleanup(self.session.close)
+
+    async def choose(self, **changes) -> dict:
+        async with self.session.ws_connect(f"{self.server.url}stream",
+                                           origin=f"http://{LOOPBACK_HOST}:{self.server.port}") as ws:
+            await read_start(self, ws)
+            await ws.send_json({"type": "map_tiles", **changes})
+            while (message := await next_text(ws))["type"] not in ("map_tiles", "error"):
+                continue
+            return message
+
+    async def tile(self, path: str):
+        async with self.session.get(f"{self.server.url}{path}") as response:
+            return response.status, response.headers, await response.read()
+
+    async def test_serves_the_tiles_of_the_background_in_use_alone(self):
+        state = await self.choose(source="custom", custom_url=self.tiles.template, custom_attribution="Stand-in")
+        key = state["key"]
+        status, headers, body = await self.tile(f"tiles/{key}/3/1/2")
+        self.assertEqual((status, headers["Content-Type"], headers["Cache-Control"], body),
+                         (200, "image/png", "no-store", TILE_PNG))
+        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
+        self.assertEqual([request.path for request in self.tiles.requests], ["/3/1/2.png"])
+        # Another key, a tile outside the world or past the deepest zoom: none.
+        for path in (f"tiles/{'0' * 16}/3/1/2", f"tiles/{key}/3/8/2", f"tiles/{key}/3/1/8", f"tiles/{key}/20/0/0",
+                     f"tiles/{key}/3/1", f"tiles/{key.upper()}/3/1/2", f"tiles/{key}/3/-1/2"):
+            with self.subTest(path=path):
+                self.assertEqual((await self.tile(path))[0], 404)
+        self.assertEqual(len(self.tiles.requests), 1)
+        # A server that refuses: the interface hears that the tile is unavailable.
+        self.tiles.status = 503
+        with self.assertLogs("radiolack", "WARNING"):
+            self.assertEqual((await self.tile(f"tiles/{key}/3/0/0"))[0], 502)
+        # Offline, the tiles are no longer served.
+        await self.choose(source="none")
+        self.assertEqual((await self.tile(f"tiles/{key}/3/1/2"))[0], 404)
+
+    async def test_refusals(self):
+        for changes, message in (({"source": "satellite"}, "unknown map background: satellite"),
+                                 ({"source": "custom"}, "a custom tile server needs its address and its attribution"),
+                                 ({"source": "custom", "custom_url": "https://t.example/{z}/{x}",
+                                   "custom_attribution": "T"}, "the tile server's address must hold {y}")):
+            with self.subTest(changes=changes):
+                self.assertEqual(await self.choose(**changes),
+                                 {"type": "error", "command": "map_tiles", "message": message})
 
 
 class RecordingStreamTest(unittest.IsolatedAsyncioTestCase):

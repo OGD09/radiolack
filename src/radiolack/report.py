@@ -5,8 +5,9 @@ engine for a report, shows it, and offers to copy it or to open GitHub's
 page for a new issue with it, where the user describes the problem and
 submits it themselves. A report gives Radiolack's version, Python's and the
 libraries', the system, the window's toolkit, what the interface tells of
-itself, the receiver's kind and state, how long Radiolack has run and its
-latest warnings and errors, which this module keeps in memory from the
+itself, the receiver's kind and state, whether the maps' background
+reaches the network, without a tile server's address, how long Radiolack
+has run and its latest warnings and errors, which this module keeps in memory from the
 start, with the home folder written "~".
 """
 
@@ -44,6 +45,7 @@ _ISSUE_START = ("**What happened**\n\n"
 _started = time.monotonic()
 _recent: RecentMessages | None = None
 _window: str | None = None
+_map_background: str | None = None
 
 
 class RecentMessages(logging.Handler):
@@ -110,6 +112,13 @@ def set_window(toolkit: str) -> None:
     _window = toolkit
 
 
+def set_map_background(line: str) -> None:
+    """Give the reports' line on the maps' background, which the engine
+    words (tiles.MapTiles.report_line)."""
+    global _map_background
+    _map_background = line
+
+
 @dataclass(frozen=True)
 class Report:
     """A problem report: lines of facts, then the latest warnings and
@@ -130,7 +139,10 @@ class Report:
             facts.append(f"Window: {_window}")
         if page:
             facts.append(f"Interface: {page}")
-        facts += [f"Receiver: {receiver}", f"Running for {_duration(time.monotonic() - _started)}"]
+        facts.append(f"Receiver: {receiver}")
+        if _map_background is not None:
+            facts.append(_map_background)
+        facts.append(f"Running for {_duration(time.monotonic() - _started)}")
         messages = tuple(_recent.lines()) if _recent is not None else None
         return cls(tuple(_home_hidden(fact) for fact in facts),
                    None if messages is None else tuple(_home_hidden(line) for line in messages))

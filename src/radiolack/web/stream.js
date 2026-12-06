@@ -774,6 +774,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  *   the band plan in use, one of `bandPlans`: sent next, then at every change
  * @property {(position: AntennaPosition | null) => void} [onAntennaPosition]
  *   the antenna's position, or null when none is set: sent next, then at every change
+ * @property {(tiles: MapTiles) => void} [onMapTiles]
+ *   the maps' background: sent next, then at every change
  * @property {(scanner: ScannerState) => void} onScanner    sent next, then at every change
  * @property {(peaks: Peak[]) => void} onPeaks
  *   sent next, then when the list changes, at most about once a second: active signals first, strongest first
@@ -1093,6 +1095,44 @@ export function decodeAntennaPosition(message) {
   if (typeof latitude !== 'number' || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return undefined;
   if (typeof longitude !== 'number' || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return undefined;
   return { latitude, longitude };
+}
+
+/**
+ * The maps' background: Natural Earth offline (`none`), OpenStreetMap
+ * (`osm`) or a custom tile server (`custom`); the key of the tiles that the
+ * server serves under `tiles/KEY/Z/X/Y`, and what the maps credit, both
+ * null offline; and, on this computer's interfaces alone, the custom
+ * server's address and attribution, kept while another background is in
+ * use, null without one, undefined on a remote device.
+ * @typedef {object} MapTiles
+ * @property {'none' | 'osm' | 'custom'} source
+ * @property {string | null} key
+ * @property {string | null} attribution
+ * @property {string | null | undefined} customUrl
+ * @property {string | null | undefined} customAttribution
+ */
+
+const MAP_SOURCES = ['none', 'osm', 'custom'];
+
+/**
+ * Decode a map tiles message, or null for a malformed one.
+ * @param {any} message  a parsed JSON message of type "map_tiles"
+ * @returns {MapTiles | null}
+ */
+export function decodeMapTiles(message) {
+  const { source, key, attribution } = message;
+  if (!MAP_SOURCES.includes(source)) return null;
+  const offline = source === 'none';
+  if (offline ? key !== null || attribution !== null
+    : typeof key !== 'string' || !/^[0-9a-f]{16}$/.test(key) || typeof attribution !== 'string' || !attribution) {
+    return null;
+  }
+  /** @param {unknown} value */
+  const optional = (value) => (value === undefined || value === null || typeof value === 'string' ? value : false);
+  const customUrl = optional(message.custom_url);
+  const customAttribution = optional(message.custom_attribution);
+  if (customUrl === false || customAttribution === false) return null;
+  return { source, key, attribution, customUrl, customAttribution };
 }
 
 /**
@@ -2007,6 +2047,22 @@ export class EngineStream {
   }
 
   /**
+   * Ask the engine to choose the maps' background, for every interface
+   * (`onMapTiles`): `none`, `osm` or `custom`, with a custom server's
+   * address and attribution, which replace those kept, or without them to
+   * use those kept. Only this computer's interfaces may: the engine refuses
+   * a remote device's. Returns false, sending nothing, when the stream is
+   * not open.
+   * @param {'none' | 'osm' | 'custom'} source
+   * @param {{url: string, attribution: string}} [custom]
+   * @returns {boolean}
+   */
+  setMapTiles(source, custom) {
+    return this.#send(custom ? { type: 'map_tiles', source, custom_url: custom.url,
+      custom_attribution: custom.attribution } : { type: 'map_tiles', source });
+  }
+
+  /**
    * Ask the engine to add a bookmark. Every interface then receives the
    * bookmarks, or this one an error. Returns false, sending nothing, when
    * the stream is not open.
@@ -2642,6 +2698,9 @@ export class EngineStream {
     } else if (message.type === 'antenna_position') {
       const position = decodeAntennaPosition(message);
       if (position !== undefined && this.#handlers.onAntennaPosition) this.#handlers.onAntennaPosition(position);
+    } else if (message.type === 'map_tiles') {
+      const tiles = decodeMapTiles(message);
+      if (tiles && this.#handlers.onMapTiles) this.#handlers.onMapTiles(tiles);
     } else if (message.type === 'scanner') {
       const scanner = decodeScanner(message);
       if (scanner) this.#handlers.onScanner(scanner);

@@ -4,8 +4,8 @@
  * lines file that tools/build_map.py writes from Natural Earth, the antenna's
  * position typed in Decode, the range rings and the scale, which places get
  * a label at each zoom, the aircraft's short tracks, which aircraft lie
- * under a press, the view during a pinch and the double tap. mapview.js
- * draws the map from these.
+ * under a press, the view during a pinch and the double tap, and the online
+ * tiles that a view shows. mapview.js draws the map from these.
  */
 
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
@@ -13,6 +13,7 @@
 export const TILE_PX = 256;             // the world's width in pixels at zoom 0
 export const MIN_ZOOM = 2;
 export const MAX_ZOOM = 14;
+export const TILES_MAX_ZOOM = 17;       // the deepest view, and tiles, over an online background
 export const COARSE_BELOW_DEG = 30;     // tools/build_map.py: the coarse lines beyond this span of longitude
 export const RING_NM = [50, 100, 150, 200, 250];
 export const TRACK_S = 120;             // an aircraft's track: its positions of the latest two minutes
@@ -375,11 +376,12 @@ export function aircraftUnder(shown, px, py, reachPx) {
  * @param {{x: number, y: number, d: number}} to       now
  * @param {number} widthPx
  * @param {number} heightPx
+ * @param {number} [maxZoom]  the deepest zoom
  * @returns {{x: number, y: number, zoom: number}}
  */
-export function pinchView(start, from, to, widthPx, heightPx) {
+export function pinchView(start, from, to, widthPx, heightPx, maxZoom = MAX_ZOOM) {
   const ratio = from.d > 0 && to.d > 0 ? to.d / from.d : 1;
-  const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, start.zoom + Math.log2(ratio)));
+  const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, start.zoom + Math.log2(ratio)));
   const before = TILE_PX * 2 ** start.zoom;
   const after = TILE_PX * 2 ** zoom;
   const wx = start.x + (from.x - widthPx / 2) / before;
@@ -424,4 +426,57 @@ export function fitView(points, widthPx, heightPx, maxZoom = 9) {
   const zoom = Math.log2(Math.min((widthPx * 0.8) / (spanX * TILE_PX), (heightPx * 0.8) / (spanY * TILE_PX)));
   return { x: (minX + maxX) / 2, y: (minY + maxY) / 2,
     zoom: Math.max(MIN_ZOOM, Math.min(maxZoom, Math.floor(zoom))) };
+}
+
+/**
+ * A tile of an online background: its zoom, column and row.
+ * @typedef {{z: number, x: number, y: number}} Tile
+ */
+
+/**
+ * The zoom of the tiles that a view at ``zoom`` draws: the nearest whole
+ * level, which a tile then draws from 0.7 to 1.4 times its size.
+ * @param {number} zoom
+ */
+export function tileZoom(zoom) {
+  return Math.max(0, Math.min(TILES_MAX_ZOOM, Math.round(zoom)));
+}
+
+/**
+ * The tiles of zoom ``z`` that a view's box covers, in world coordinates,
+ * the nearest to its centre first, as they are fetched: never a tile beyond
+ * the world's edges.
+ * @param {number} left @param {number} top @param {number} right @param {number} bottom
+ * @param {number} z
+ * @returns {Tile[]}
+ */
+export function tilesInView(left, top, right, bottom, z) {
+  const n = 2 ** z;
+  const x0 = Math.max(0, Math.floor(left * n));
+  const x1 = Math.min(n - 1, Math.floor(right * n));
+  const y0 = Math.max(0, Math.floor(top * n));
+  const y1 = Math.min(n - 1, Math.floor(bottom * n));
+  const cx = (left + right) / 2 * n - 0.5;
+  const cy = (top + bottom) / 2 * n - 0.5;
+  /** @type {Tile[]} */
+  const tiles = [];
+  for (let y = y0; y <= y1; y++) {
+    for (let x = x0; x <= x1; x++) tiles.push({ z, x, y });
+  }
+  return tiles.sort((a, b) => Math.hypot(a.x - cx, a.y - cy) - Math.hypot(b.x - cx, b.y - cy));
+}
+
+/**
+ * The tile ``levels`` zooms above ``tile`` that holds it, and the part of
+ * it that ``tile`` covers, from 0 to 1 across: what a view shows, enlarged,
+ * while ``tile`` loads.
+ * @param {Tile} tile
+ * @param {number} levels
+ * @returns {{tile: Tile, part: {x: number, y: number, size: number}}}
+ */
+export function ancestorTile(tile, levels) {
+  const f = 2 ** levels;
+  const x = Math.floor(tile.x / f);
+  const y = Math.floor(tile.y / f);
+  return { tile: { z: tile.z - levels, x, y }, part: { x: tile.x / f - x, y: tile.y / f - y, size: 1 / f } };
 }

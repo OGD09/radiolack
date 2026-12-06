@@ -58,8 +58,9 @@ A device installs the certificate of Radiolack's local authority, whose
 SHA\-256 fingerprint Settings shows, and enters the access code that
 Settings shows, once: \fB\-\-remote\fR prints both.
 A paired device shares the receiver, but cannot change remote access, the
-update check, the recordings folder or the rtl_tcp server's address, nor
-search for SoapySDR devices or give their device arguments.
+update check, the recordings folder, the rtl_tcp server's address or the
+maps' background, nor search for SoapySDR devices or give their device
+arguments.
 Never make remote access's port reachable from the Internet.
 .PP
 Any interface, a paired device's included, records the audio that
@@ -195,8 +196,9 @@ Print a summary of the options and exit.
 .TP
 \fI$XDG_CONFIG_HOME/radiolack/settings.json\fR
 The settings of each receiver, the scanners' settings, the preferences of
-this computer's interfaces, whether to check for updates at start and the
-recordings folder chosen in Settings.
+this computer's interfaces, whether to check for updates at start, the
+recordings folder chosen in Settings, the antenna's position and the maps'
+background, with a custom tile server's address.
 .TP
 \fI$XDG_CONFIG_HOME/radiolack/bookmarks.json\fR
 The bookmarks.
@@ -219,6 +221,11 @@ Each is named after its start in UTC, its frequency and its mode, or
 its sample rate for the raw I/Q's \fI.sigmf\-data\fR and
 \fI.sigmf\-meta\fR files.
 .TP
+\fI$XDG_CACHE_HOME/radiolack/tiles\fR
+The maps' online tiles, once Decode chooses OpenStreetMap or a custom
+tile server, 200\ MiB at most, the tiles used longest ago leaving first;
+nothing is fetched while the maps stay on Natural Earth, offline.
+.TP
 \fI/etc/apt/sources.list.d/radiolack.sources\fR
 Radiolack's APT source, which the package adds with the repository's key,
 \fI/etc/apt/keyrings/radiolack\-archive\-keyring.gpg\fR.
@@ -231,12 +238,15 @@ The service, which the package never enables or starts.
 \fI/var/lib/radiolack\fR
 The service's settings folder, in place of \fI$XDG_CONFIG_HOME/radiolack\fR,
 with its recordings in \fI/var/lib/radiolack/recordings\fR, which only the
-service and root read, and which purging the package removes.
+service and root read, and which purging the package removes, as it
+removes the service's tiles in \fI/var/cache/radiolack\fR.
 .PP
 Without \fBXDG_CONFIG_HOME\fR, or when it is not an absolute path, the
 folder is \fI~/.config/radiolack\fR; without \fBXDG_DATA_HOME\fR, or
 when it is not an absolute path, the recordings go to
-\fI~/.local/share/radiolack/recordings\fR.
+\fI~/.local/share/radiolack/recordings\fR; without \fBXDG_CACHE_HOME\fR, or
+when it is not an absolute path, the tiles go to
+\fI~/.cache/radiolack/tiles\fR.
 A file that Radiolack cannot read is renamed aside, never overwritten, and
 Radiolack starts from its defaults.
 .SH EXIT STATUS

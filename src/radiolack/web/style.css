@@ -588,6 +588,11 @@ html.pane-full:not(.one-view) #pane-body.with-map .results-area { flex: 1 1 38%;
 .map-note { position: absolute; left: 12px; top: 8px; margin: 0; }
 .map-note[hidden] { display: none; }
 .map-credit { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 10.5px; color: var(--faint); pointer-events: none; }
+/* An online background's attribution, legible over its tiles and clear of the map's foot: at the top right. */
+.map-credit.over-tiles {
+  top: 6px; bottom: auto; max-width: calc(100% - 24px); padding: 1px 6px; border-radius: 4px; text-align: right;
+  color: var(--text); background: rgba(10, 12, 15, 0.72);
+}
 /* On one view, Map | Aircraft above the map or its table, which takes the rest. */
 .map-switch { flex: none; margin: 6px 8px; }
 html.one-view #pane-body.with-map .map { flex: 1 1 auto; border-bottom: 0; }

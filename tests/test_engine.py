@@ -37,8 +37,8 @@ from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, LOOPBACK, 
 DC_BIN = 4096       # the centre frequency, with 8192-point FFTs
 FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - DC_BIN) * FAKE_RATE_HZ / 8192
 # What a new client gets first; a remote client, without the last two.
-STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "scanner", "peaks", "preferences", "recording", "radios",
-          "scans",
+STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
+          "preferences", "recording", "radios", "scans",
           "calibration", "plugins", "storage", "update")
 
 # The calibration state before any calibration ran.
@@ -198,6 +198,9 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(subscription.get_nowait(), {"type": "bookmarks", "bookmarks": [], "categories": []})
         self.assertEqual(subscription.get_nowait(), {"type": "band_plan", "plan": "europe"})
         self.assertEqual(subscription.get_nowait(), {"type": "antenna_position", "latitude": None, "longitude": None})
+        self.assertEqual(subscription.get_nowait(), {"type": "map_tiles", "source": "none", "key": None,
+                                                     "attribution": None, "custom_url": None,
+                                                     "custom_attribution": None})
         self.assertEqual(subscription.get_nowait(), scanner_state())
         self.assertEqual(subscription.get_nowait(), {"type": "peaks", "peaks": []})
         self.assertEqual(subscription.get_nowait(), {"type": "preferences", "values": {}})
@@ -1655,6 +1658,96 @@ class AntennaPositionTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertLogs("radiolack", "WARNING"):
                     engine = self.engine()
                 self.assertIsNone(engine.antenna_position_state()["latitude"])
+
+
+class MapTilesTest(unittest.IsolatedAsyncioTestCase):
+    """The maps' background: offline until chosen, shared by every client,
+    a remote device without the custom server's address, and saved."""
+
+    CUSTOM = {"custom_url": "https://tiles.example/{z}/{y}/{x}?key=secret", "custom_attribution": "Example maps"}
+
+    async def asyncSetUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.store = Store(Path(temporary.name) / "radiolack")
+
+    def engine(self) -> Engine:
+        engine = Engine(FakeSource(), store=self.store, save_delay_s=0.01)
+        self.addAsyncCleanup(BandPlanTest.stop, engine)
+        return engine
+
+    async def test_a_background_reaches_every_client_and_is_saved(self):
+        engine = self.engine()
+        local, remote = engine.subscribe(), engine.subscribe(device="phone")
+        self.assertEqual(of_type(waiting(local), "map_tiles"),
+                         [{"type": "map_tiles", "source": "none", "key": None, "attribution": None,
+                           "custom_url": None, "custom_attribution": None}])
+        self.assertEqual(of_type(waiting(remote), "map_tiles"),
+                         [{"type": "map_tiles", "source": "none", "key": None, "attribution": None}])
+        engine.configure_map_tiles({"source": "custom", **self.CUSTOM})
+        [state] = of_type(waiting(local), "map_tiles")
+        self.assertEqual((state["source"], state["attribution"], state["custom_url"], state["custom_attribution"]),
+                         ("custom", "Example maps", self.CUSTOM["custom_url"], "Example maps"))
+        self.assertRegex(state["key"], "^[0-9a-f]{16}$")
+        # The remote device never learns the address, which may hold a key.
+        [seen] = of_type(waiting(remote), "map_tiles")
+        self.assertEqual(seen, {"type": "map_tiles", "source": "custom", "key": state["key"],
+                                "attribution": "Example maps"})
+        engine.configure_map_tiles({"source": "custom"})     # the same
+        self.assertEqual(waiting(local), [])
+        # OpenStreetMap keeps the custom server for later, under another key.
+        engine.configure_map_tiles({"source": "osm"})
+        [osm] = of_type(waiting(local), "map_tiles")
+        self.assertEqual((osm["attribution"], osm["custom_url"]), ("\u00a9 OpenStreetMap contributors",
+                                                                  self.CUSTOM["custom_url"]))
+        self.assertNotEqual(osm["key"], state["key"])
+        self.assertEqual(engine.map_tiles.template(), "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        deadline = time.monotonic() + 5
+        while self.store.load(SETTINGS_FILE).get("map_tiles", {}).get("source") != "osm":
+            self.assertLess(time.monotonic(), deadline, "the background was not saved")
+            await asyncio.sleep(0.01)
+        self.assertEqual(self.store.load(SETTINGS_FILE)["map_tiles"],
+                         {"source": "osm", "url": self.CUSTOM["custom_url"], "attribution": "Example maps"})
+        self.assertEqual(self.engine().map_tiles.describe(False), osm)
+
+    async def test_the_problem_report_says_whether_the_maps_reach_the_network_without_the_address(self):
+        engine = self.engine()
+        subscription = engine.subscribe()
+        waiting(subscription)
+        engine.configure_map_tiles({"source": "custom", **self.CUSTOM})
+        engine.radios[0].report({}, subscription)
+        [made] = of_type(waiting(subscription), "report")
+        self.assertIn("Map background: a custom tile server, online\n", made["text"])
+        self.assertNotIn("tiles.example", made["text"])
+        engine.configure_map_tiles({"source": "none"})
+        engine.radios[0].report({}, subscription)
+        [made] = of_type(waiting(subscription), "report")
+        self.assertIn("Map background: Natural Earth, offline\n", made["text"])
+
+    async def test_refused_changes_change_nothing(self):
+        engine = self.engine()
+        subscription = engine.subscribe()
+        waiting(subscription)
+        for changes in ({}, {"source": "satellite"}, {"source": "custom"},
+                        {"source": "custom", "custom_url": "https://tiles.example/{z}/{x}/{y}.png"},
+                        {"source": "custom", "custom_url": "https://tiles.example/{z}/{x}.png",
+                         "custom_attribution": "Example"},
+                        {"source": "custom", "custom_url": "https://tiles.example/{z}/{x}/{y}.png",
+                         "custom_attribution": " "},
+                        {"source": "none", "zoom": 3}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                engine.configure_map_tiles(changes)
+        self.assertEqual((engine.map_tiles.source, waiting(subscription)), ("none", []))
+
+    async def test_a_saved_background_that_is_not_one_gives_the_offline_map(self):
+        for saved in ("osm", {"source": "satellite"}, {"source": "custom"},
+                      {"source": "custom", "url": "ftp://tiles.example/{z}/{x}/{y}", "attribution": "Example"}):
+            with self.subTest(saved=saved):
+                self.store.save(SETTINGS_FILE, {"map_tiles": saved})
+                with self.assertLogs("radiolack", "WARNING") as logs:
+                    engine = self.engine()
+                self.assertEqual(engine.map_tiles.source, "none")
+                self.assertNotIn("tiles.example", "\n".join(logs.output))
 
 
 class RemoteClientTest(unittest.IsolatedAsyncioTestCase):

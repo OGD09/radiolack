@@ -1,7 +1,9 @@
 /*
- * The offline map in a plugin's tab (docs/design/plugins.md, The map): the
+ * The map in a plugin's tab (docs/design/plugins.md, The map): the
  * coastlines, borders, places and airports of Natural Earth that
- * tools/build_map.py reduced into map-lines.bin and map-places.json, the
+ * tools/build_map.py reduced into map-lines.bin and map-places.json, or,
+ * over its lines, an online background's tiles, dimmed, which the server
+ * fetches (tiles.py), only those in view, with its attribution; the
  * antenna with its range rings, and the aircraft with their heading, a short
  * track and their call sign. North stays up; the scale sits at the bottom
  * left; +, − and back to the antenna stay at the right, halfway up. The
@@ -16,14 +18,15 @@
  */
 
 import {
-  CHOICES_MAX, COARSE_BELOW_DEG, KIND_BORDER, KIND_COAST, MAX_ZOOM, MIN_ZOOM, RING_NM, TILE_PX, airportShownAt,
-  aircraftUnder, decodeLines, decodePlaces, fitView, isDoubleTap, keepTracks, labelsShown, pinchView, placeRankAt,
-  project, ringPoints, scaleBar, unproject,
+  CHOICES_MAX, COARSE_BELOW_DEG, KIND_BORDER, KIND_COAST, MAX_ZOOM, MIN_ZOOM, RING_NM, TILES_MAX_ZOOM, TILE_PX,
+  airportShownAt, aircraftUnder, ancestorTile, decodeLines, decodePlaces, fitView, isDoubleTap, keepTracks,
+  labelsShown, pinchView, placeRankAt, project, ringPoints, scaleBar, tileZoom, tilesInView, unproject,
 } from './map.js';
 
 /** @typedef {import('./map.js').MapLayer} MapLayer */
 /** @typedef {import('./map.js').MapPlace} MapPlace */
 /** @typedef {import('./map.js').Track} Track */
+/** @typedef {import('./map.js').Tile} Tile */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 
 /**
@@ -39,11 +42,22 @@ import {
 
 /** @typedef {{layers: MapLayer[], places: MapPlace[], airports: MapPlace[]}} MapData */
 
+/**
+ * An online background as the map draws it: its tiles' key and its attribution.
+ * @typedef {{key: string, attribution: string}} MapBackground
+ */
+
+/** @typedef {{image: HTMLImageElement, ready: boolean, loading: boolean, failedAt: number}} TileImage */
+
 const ANTENNA_ZOOM = 7;
 const PICK_MOUSE_PX = 12;
 const PICK_TOUCH_PX = 24;
 const DRAG_PX = 4;
 const RING_LABEL_PX = 14;     // a range ring's label shows that far at least from the one inside it
+const TILES_LOADING = 6;      // the tiles asked for at once, as a browser asks a server
+const TILES_KEPT = 400;       // the tiles kept in memory, those drawn longest ago leaving first
+const TILE_RETRY_MS = 30000;  // a tile that failed is asked for again after this, once drawn
+const ANCESTOR_LEVELS = 5;    // a tile that loads shows its ancestor's part, at most this many zooms up
 const COLOURS = {
   coast: 'rgba(215, 221, 229, 0.42)',
   border: 'rgba(215, 221, 229, 0.22)',
@@ -58,6 +72,7 @@ const COLOURS = {
   label: '#d7dde5',
   halo: 'rgba(10, 12, 15, 0.85)',
   scale: '#d7dde5',
+  dim: 'rgba(10, 12, 15, 0.45)',   // over the tiles, so that the aircraft stand out
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICON_PATHS = {
@@ -128,6 +143,12 @@ export class MapView {
   #antennaButton = iconButton('antenna', 'Centre on the antenna');
   #zoomIn = iconButton('plus', 'Zoom in');
   #zoomOut = iconButton('minus', 'Zoom out');
+  #credit = document.createElement('p');
+  /** @type {MapBackground | null} */
+  #background = null;
+  /** @type {Map<string, TileImage>} */
+  #tileImages = new Map();
+  #tilesLoading = 0;
   /** @type {MapData | null} */
   #data = null;
   /** @type {AntennaPosition | null} */
@@ -170,12 +191,11 @@ export class MapView {
     this.#zoomOut.addEventListener('click', () => this.#zoomBy(-1));
     this.#antennaButton.addEventListener('click', () => this.#centreOnAntenna());
     controls.append(this.#zoomIn, this.#zoomOut, this.#antennaButton);
-    const credit = document.createElement('p');
-    credit.className = 'map-credit';
-    credit.textContent = 'Natural Earth';
+    this.#credit.className = 'map-credit';
+    this.#credit.textContent = 'Natural Earth';
     this.foot.className = 'map-foot';
     this.foot.hidden = true;
-    this.element.append(this.#canvas, controls, this.#note, credit, this.foot);
+    this.element.append(this.#canvas, controls, this.#note, this.#credit, this.foot);
 
     this.#canvas.addEventListener('pointerdown', (event) => this.#pointerDown(event));
     this.#canvas.addEventListener('pointermove', (event) => this.#pointerMove(event));
@@ -211,6 +231,26 @@ export class MapView {
       if (!this.#placed || !before) this.#centreOnAntenna();
     }
     this.#redraw();
+  }
+
+  /**
+   * The background: an online one's tiles over Natural Earth's lines, or
+   * those lines alone with null.
+   * @param {MapBackground | null} background
+   */
+  setBackground(background) {
+    const before = this.#background;
+    if (before?.key === background?.key && before?.attribution === background?.attribution) return;
+    if (before?.key !== background?.key) this.#tileImages.clear();
+    this.#background = background;
+    this.#credit.textContent = background ? background.attribution : 'Natural Earth';
+    this.#credit.classList.toggle('over-tiles', Boolean(background));
+    this.#redraw();
+  }
+
+  /** The deepest zoom: deeper over an online background, whose tiles show more. */
+  #maxZoom() {
+    return this.#background ? TILES_MAX_ZOOM : MAX_ZOOM;
   }
 
   /** @param {MapAircraft[]} aircraft  those with a position */
@@ -278,7 +318,7 @@ export class MapView {
   #zoomBy(steps, px, py) {
     const width = this.element.clientWidth;
     const height = this.element.clientHeight;
-    const zoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, this.#view.zoom + steps));
+    const zoom = Math.max(MIN_ZOOM, Math.min(this.#maxZoom(), this.#view.zoom + steps));
     if (zoom === this.#view.zoom) return;
     const ax = px ?? width / 2;
     const ay = py ?? height / 2;
@@ -346,7 +386,7 @@ export class MapView {
     this.#pointers.set(event.pointerId, { x, y });
     if (this.#pinch) {
       this.#view = pinchView(this.#pinch.view, this.#pinch.from, this.#span(),
-        this.element.clientWidth, this.element.clientHeight);
+        this.element.clientWidth, this.element.clientHeight, this.#maxZoom());
       this.#placed = true;
       this.#redraw();
       return;
@@ -445,10 +485,13 @@ export class MapView {
     const ctx = /** @type {CanvasRenderingContext2D} */ (canvas.getContext('2d'));
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     ctx.clearRect(0, 0, width, height);
+    const maxZoom = this.#maxZoom();
+    // Deeper than the offline map goes, once an online background left.
+    if (this.#view.zoom > maxZoom) this.#view = { ...this.#view, zoom: maxZoom };
     const { x: cx, y: cy, zoom } = this.#view;
     // + and − dim at the zoom's limits, through aria-disabled, which leaves a focused button its focus.
     for (const [button, limit] of /** @type {[HTMLButtonElement, boolean][]} */ ([
-      [this.#zoomIn, zoom >= MAX_ZOOM], [this.#zoomOut, zoom <= MIN_ZOOM]])) {
+      [this.#zoomIn, zoom >= maxZoom], [this.#zoomOut, zoom <= MIN_ZOOM]])) {
       if ((button.getAttribute('aria-disabled') === 'true') !== limit) button.setAttribute('aria-disabled', String(limit));
     }
     const scale = TILE_PX * 2 ** zoom;
@@ -485,11 +528,100 @@ export class MapView {
         ctx.stroke();
       }
       ctx.setLineDash([]);
-      this.#drawPlaces(ctx, at, left, top, right, bottom, zoom, width, height);
+      // An online background's tiles name their own places.
+      if (!this.#background) this.#drawPlaces(ctx, at, left, top, right, bottom, zoom, width, height);
     }
+    if (this.#background) this.#drawTiles(ctx, this.#background.key, left, top, right, bottom, scale);
     if (this.#antenna) this.#drawAntenna(ctx, at);
     this.#drawAircraft(ctx, at);
     this.#drawScale(ctx, height);
+  }
+
+  /**
+   * The tiles in view, dimmed, over Natural Earth's lines, which show where
+   * a tile is missing; a tile that loads shows its ancestor's part
+   * meanwhile. Then the tiles in view that are missing are asked for.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {string} key
+   * @param {number} left @param {number} top @param {number} right @param {number} bottom
+   * @param {number} scale  the world's width in px
+   */
+  #drawTiles(ctx, key, left, top, right, bottom, scale) {
+    const z = tileZoom(this.#view.zoom);
+    const n = 2 ** z;
+    const wanted = tilesInView(left, top, right, bottom, z);
+    ctx.fillStyle = COLOURS.dim;
+    for (const tile of wanted) {
+      const px = Math.round((tile.x / n - left) * scale);
+      const py = Math.round((tile.y / n - top) * scale);
+      const size = [Math.round(((tile.x + 1) / n - left) * scale) - px, Math.round(((tile.y + 1) / n - top) * scale) - py];
+      const image = this.#tileImage(key, tile);
+      if (image) {
+        ctx.drawImage(image, px, py, size[0], size[1]);
+        ctx.fillRect(px, py, size[0], size[1]);
+        continue;
+      }
+      for (let levels = 1; levels <= Math.min(z, ANCESTOR_LEVELS); levels++) {
+        const { tile: above, part } = ancestorTile(tile, levels);
+        const enlarged = this.#tileImage(key, above);
+        if (!enlarged) continue;
+        const w = enlarged.naturalWidth;
+        const h = enlarged.naturalHeight;
+        ctx.drawImage(enlarged, part.x * w, part.y * h, part.size * w, part.size * h, px, py, size[0], size[1]);
+        ctx.fillRect(px, py, size[0], size[1]);
+        break;
+      }
+    }
+    this.#askTiles(key, wanted);
+  }
+
+  /**
+   * A tile's image once it loaded, which counts as drawn now, or null.
+   * @param {string} key @param {Tile} tile
+   */
+  #tileImage(key, tile) {
+    const name = `${key}/${tile.z}/${tile.x}/${tile.y}`;
+    const entry = this.#tileImages.get(name);
+    if (!entry?.ready) return null;
+    this.#tileImages.delete(name);
+    this.#tileImages.set(name, entry);
+    return entry.image;
+  }
+
+  /**
+   * Ask for the tiles in view that are missing, the nearest to the
+   * centre first, a few at a time; a tile that failed, again after
+   * TILE_RETRY_MS. Those drawn longest ago leave beyond TILES_KEPT.
+   * @param {string} key @param {Tile[]} wanted
+   */
+  #askTiles(key, wanted) {
+    const now = performance.now();
+    for (const tile of wanted) {
+      if (this.#tilesLoading >= TILES_LOADING) break;
+      const name = `${key}/${tile.z}/${tile.x}/${tile.y}`;
+      const kept = this.#tileImages.get(name);
+      if (kept && (kept.ready || kept.loading || now - kept.failedAt < TILE_RETRY_MS)) continue;
+      const image = new Image();
+      /** @type {TileImage} */
+      const entry = { image, ready: false, loading: true, failedAt: 0 };
+      const settle = (/** @type {boolean} */ ready) => {
+        entry.loading = false;
+        entry.ready = ready;
+        if (!ready) entry.failedAt = performance.now();
+        this.#tilesLoading -= 1;
+        this.#redraw();
+      };
+      image.addEventListener('load', () => settle(true), { once: true });
+      image.addEventListener('error', () => settle(false), { once: true });
+      this.#tilesLoading += 1;
+      image.src = `tiles/${name}`;
+      this.#tileImages.delete(name);
+      this.#tileImages.set(name, entry);
+    }
+    for (const [name, entry] of this.#tileImages) {
+      if (this.#tileImages.size <= TILES_KEPT) break;
+      if (!entry.loading) this.#tileImages.delete(name);
+    }
   }
 
   /**

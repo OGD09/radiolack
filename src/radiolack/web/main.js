@@ -597,6 +597,10 @@ const stream = new EngineStream({
     mapPart.set(position);
     pane.setAntennaPosition(position);
   },
+  onMapTiles: (tiles) => {
+    mapPart.setTiles(tiles);
+    pane.setMapBackground(tiles.key && tiles.attribution ? { key: tiles.key, attribution: tiles.attribution } : null);
+  },
   onPluginResults: (results) => pane.setResults(results),
   onReport: (report) => {
     $('#ab-report-msg').textContent = '';
@@ -697,6 +701,10 @@ const stream = new EngineStream({
       mapPart.refused(message);
       return;
     }
+    if (command === 'map_tiles') {
+      mapPart.tilesRefused(message);
+      return;
+    }
     if (command === 'plugin') {
       if (!isReservationRefusal(message)) showStatusNote(`Refused: ${message}`);
       pane.refused(message);
@@ -785,7 +793,7 @@ const pane = new PluginsPane({
   openMenu: (name) => { if (name) showMenu(name); else closeMenu(); },
   onLayout: () => { layoutPending = true; },
 });
-// Decode's Map part: the antenna's position, for every map.
+// Decode's Map part: the antenna's position and the background, for every map.
 const mapPart = new MapPart(stream);
 // A gesture that the reservation refuses: the status line says why, and the lock's chip pulses.
 function refuseReserved(text) {

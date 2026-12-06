@@ -29,7 +29,10 @@ radios find, apart from the simulated band's, as observations
 and each range scan under a name with the channels it found (keptscans.py),
 which every client receives, and may rename or delete. It keeps the
 antenna's position (position.py), which every client receives for its maps
-and only this computer's interfaces change (server.py refuses the others).
+and only this computer's interfaces change (server.py refuses the others),
+and the maps' background (tiles.py), offline or a tile server's, which
+every client receives, a remote device without the custom server's
+address, and only this computer's interfaces change too.
 With an update
 check (updates.py), it checks for a newer Radiolack when it starts, unless
 turned off, and when a client asks, and tells every client what the check
@@ -77,7 +80,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from . import __version__
+from . import __version__, report
 from .bandplan import DEFAULT_PLAN, checked_plan, load_plan
 from .bookmarks import Bookmarks
 from .keptscans import KeptScans
@@ -97,6 +100,7 @@ from .soapysearch import DeviceSearch
 from .scanners import checked_frequency
 from .spectrum import SpectrumAnalyzer
 from .devicenames import checked_name, device_key, renamed, saved_names
+from .tiles import MapTiles, changed_tiles, saved_tiles
 from .store import BOOKMARKS_FILE, OBSERVATIONS_FILE, SCANS_FILE, SETTINGS_FILE, Store
 from .updates import UpdateResult
 
@@ -485,6 +489,7 @@ class Engine:
             "bookmarks": lambda _: self.bookmarks_state(),
             "band_plan": lambda _: self.band_plan_state(),
             "antenna_position": lambda _: self.antenna_position_state(),
+            "map_tiles": lambda subscription: self.map_tiles.describe(subscription.remote),
             "scanner": lambda subscription: subscription.radio.scanner_state(),
             "peaks": lambda subscription: subscription.radio.peaks_state(),
             "preferences": lambda subscription: self.preferences_state(subscription.device),
@@ -559,6 +564,9 @@ class Engine:
         self.plan = load_plan(self._band_plan)
         # Where the antenna stands, for the maps, or None.
         self._antenna_position = saved_position(settings.get("antenna_position"))
+        # The maps' background: offline, or the tile server that the interfaces fetch through.
+        self.map_tiles: MapTiles = saved_tiles(settings.get("map_tiles"))
+        report.set_map_background(self.map_tiles.report_line())
         # Recording: the default folder and the one chosen, if any; the
         # recordings whose thread may still write, and the clients'
         # requests that wait for the disk.
@@ -822,6 +830,20 @@ class Engine:
         self._antenna_position = position
         for subscription in self._clients:
             subscription.changed("antenna_position")
+        self.settings_changed()
+
+    def configure_map_tiles(self, changes: Mapping[str, object]) -> None:
+        """Choose the maps' background, for every client: ``source``,
+        ``none``, ``osm`` or ``custom``, and the custom server's
+        ``custom_url`` and ``custom_attribution`` together (tiles.py).
+        Raises ValueError, changing nothing, for another field or value."""
+        tiles = changed_tiles(self.map_tiles, changes)
+        if tiles == self.map_tiles:
+            return
+        self.map_tiles = tiles
+        report.set_map_background(tiles.report_line())
+        for subscription in self._clients:
+            subscription.changed("map_tiles")
         self.settings_changed()
 
     def observations_state(self) -> dict[str, Any]:
@@ -1409,6 +1431,7 @@ class Engine:
                                   for other in self.radios[1:]]
         settings["band_plan"] = self._band_plan
         settings["antenna_position"] = stored_position(self._antenna_position)
+        settings["map_tiles"] = self.map_tiles.stored()
         settings["device_names"] = dict(self.device_names)
         settings["interface"] = dict(self._preferences)
         settings["updates"] = {"check_at_start": self._check_at_start}

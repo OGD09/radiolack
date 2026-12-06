@@ -35,8 +35,9 @@ the history under the tag `v0.1.0`.
   counts the page faults of a program of its own),
   `server` (aiohttp on 127.0.0.1,
   own event loop in a background thread; interface files, read once at
-  start, the `/stream` WebSocket and the recordings' downloads
-  (`/recordings/<file>`); starts the scan given at start;
+  start, the `/stream` WebSocket, the recordings' downloads
+  (`/recordings/<file>`) and the maps' tiles (`/tiles/<key>/<z>/<x>/<y>`),
+  on both listeners; starts the scan given at start;
   remote access's HTTPS listener, a second application with a runner of
   its own, in the same loop, which follows the computer's addresses while
   on), `remote` (remote access: the
@@ -186,7 +187,15 @@ the history under the tag `v0.1.0`.
   interrupted, one running on each radio at most),
   `preferences` (the interfaces' preferences and their checks),
   `position` (the antenna's position: its checks, rounded to five
-  decimals, and its saved form; never in a problem report), `spectrum`
+  decimals, and its saved form; never in a problem report), `tiles` (the
+  maps' online backgrounds, plugins.md, Where the online backgrounds
+  stand: Natural Earth offline, OpenStreetMap or a custom tile server,
+  whose address, which may hold a key, never reaches a remote device, the
+  log or a problem report, chosen from this computer alone; the tiles
+  fetched under OpenStreetMap's tile usage policy for every server, only
+  those that a map asks for, honouring their caching headers, and kept in
+  `$XDG_CACHE_HOME/radiolack/tiles`, 200 MiB at most, served stale when
+  the server cannot be reached; PNG, JPEG and WebP alone), `spectrum`
   (display FFT with NumPy, in double precision, noise estimate around the
   VFO, or beyond a WFM channel), `dsp` (FIR design and overlap-save FFT
   filters that shift and resample, their segments gathered from the
@@ -413,12 +422,16 @@ the history under the tag `v0.1.0`.
   the places and airports labelled at each zoom, the antenna's position
   typed, the range rings, the scale, the aircraft's tracks and labels,
   the aircraft under a press and the view fitted to them, the view
-  during a pinch and the double tap), `mapview.js`
+  during a pinch and the double tap, the online tiles in view and a
+  tile's ancestor), `mapview.js`
   (the map drawn on a canvas, only when something changed, its mouse,
   fingers, keys and buttons, the foot that its owner fills,
-  `map-lines.bin` and `map-places.json` loaded once),
+  `map-lines.bin` and `map-places.json` loaded once, and an online
+  background's tiles, dimmed, asked from the server a few at a time,
+  with their attribution),
   `mappart.js` (Decode's Map part: the antenna's position typed or
-  pasted, read-only on a remote device),
+  pasted, and the background, Natural Earth, OpenStreetMap or a custom
+  tile server, read-only on a remote device),
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),
@@ -460,7 +473,7 @@ the history under the tag `v0.1.0`.
   `tests/test_wfscale.py` `wfscale.js` and `history.js`'s lines and rescale,
   `tests/test_overview.py` `overview.js`,
   `tests/test_map.py` `map.js`, on lines that `tools/build_map.py`
-  encodes and on the shipped ones,
+  encodes and on the shipped ones, and the online tiles in view,
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,
   the antenna power's warning and the device's fields' decoding, and
@@ -532,8 +545,9 @@ the history under the tag `v0.1.0`.
   version for any incompatible change.
 - `tests/`: unittest tests without hardware; pytest runs them too.
   `test_browser.py` drives the interface in headless browsers, on request.
-  `tests/__init__.py` points `XDG_CONFIG_HOME` and `XDG_DATA_HOME` (the
-  recordings) at a temporary folder for the whole run, and `GNUPGHOME` at
+  `tests/__init__.py` points `XDG_CONFIG_HOME`, `XDG_DATA_HOME` (the
+  recordings) and `XDG_CACHE_HOME` (the map tiles) at a temporary folder
+  for the whole run, and `GNUPGHOME` at
   an empty GnuPG home in it, which the
   programs the tests start inherit; those that import the package too keep
   it rather than make their own, and the run removes it at its end. It

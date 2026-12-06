@@ -84,6 +84,7 @@ class ReportTest(unittest.TestCase):
         self.recent = report.RecentMessages()
         self.enterContext(mock.patch.object(report, "_recent", self.recent))
         self.enterContext(mock.patch.object(report, "_window", None))
+        self.enterContext(mock.patch.object(report, "_map_background", None))
         self.enterContext(mock.patch.object(report.Path, "home", return_value=Path("/home/someone")))
 
     def warn(self, message: str) -> None:
@@ -93,17 +94,18 @@ class ReportTest(unittest.TestCase):
 
     def test_gives_what_radiolack_runs_on_and_its_latest_messages(self):
         report.set_window("GTK 3.24.38, WebKitGTK 2.50.6")
+        report.set_map_background("Map background: OpenStreetMap, online")
         self.warn("/home/someone/.config/radiolack/settings.json could not be read: kept aside")
         lines = report.Report.now(self.RECEIVER, "a browser; WebGL2 views").text().splitlines()
         self.assertTrue(lines[0].startswith(f"Radiolack {__version__}"), lines[0])
         self.assertTrue(lines[1].startswith("Python "), lines[1])
         self.assertIn("aiohttp ", lines[1])
         self.assertTrue(lines[2].startswith("System: "), lines[2])
-        self.assertEqual(lines[3:6], ["Window: GTK 3.24.38, WebKitGTK 2.50.6", "Interface: a browser; WebGL2 views",
-                                      f"Receiver: {self.RECEIVER}"])
-        self.assertTrue(lines[6].startswith("Running for "), lines[6])
+        self.assertEqual(lines[3:7], ["Window: GTK 3.24.38, WebKitGTK 2.50.6", "Interface: a browser; WebGL2 views",
+                                      f"Receiver: {self.RECEIVER}", "Map background: OpenStreetMap, online"])
+        self.assertTrue(lines[7].startswith("Running for "), lines[7])
         # The home folder is "~".
-        self.assertEqual(lines[7:], ["", "Latest warnings and errors (UTC):",
+        self.assertEqual(lines[8:], ["", "Latest warnings and errors (UTC):",
                                      "1970-01-01 00:00:00Z WARNING radiolack.store: "
                                      "~/.config/radiolack/settings.json could not be read: kept aside"])
 
@@ -111,6 +113,7 @@ class ReportTest(unittest.TestCase):
         text = report.Report.now(self.RECEIVER).text()
         self.assertNotIn("Window:", text)
         self.assertNotIn("Interface:", text)
+        self.assertNotIn("Map background:", text)
         self.assertTrue(text.endswith("\n\nNo warnings or errors since Radiolack started."), text)
         with mock.patch.object(report, "_recent", None):
             self.assertTrue(report.Report.now(self.RECEIVER).text().endswith("\n\nWarnings and errors: not kept."))

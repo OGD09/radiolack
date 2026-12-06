@@ -11,7 +11,7 @@ import threading
 import webbrowser
 from collections.abc import Iterator
 
-from . import __version__, allocator, report, window
+from . import __version__, allocator, report, tiles, window
 from .recordings import default_folder
 from .remote import DEFAULT_PORT, MIN_PORT, private_addresses
 from .rtltcp import DEFAULT_ADDRESS, RTL_TCP_PROGRAM, RtlSdrSource, RtlTcpSource, parse_address
@@ -94,7 +94,9 @@ def build_parser() -> argparse.ArgumentParser:
                     "the first time; the Receiver menu switches between them and adds radios. Settings, bookmarks and history are saved in "
                     "$XDG_CONFIG_HOME/radiolack (by default ~/.config/radiolack), and recordings, "
                     "made only from the interface, in $XDG_DATA_HOME/radiolack/recordings (by default "
-                    "~/.local/share/radiolack/recordings) unless Settings chooses another folder. "
+                    "~/.local/share/radiolack/recordings) unless Settings chooses another folder; the maps' "
+                    "online tiles, fetched only once Decode chooses an online background, are kept in "
+                    "$XDG_CACHE_HOME/radiolack/tiles (by default ~/.cache/radiolack/tiles). "
                     "Remote access, for phones and tablets on the local network, is off at each "
                     "start: Settings or --remote turns it on.",
     )
@@ -179,7 +181,7 @@ def main(argv: list[str] | None = None) -> int:
         server = LocalServer(args.port, source=given[0] if given else None, more_sources=given[1:],
                              sources=Sources(), store=Store(settings_dir()),
                              updates=UpdateCheck(), remote_addresses=private_addresses,
-                             recordings=default_folder())
+                             recordings=default_folder(), tiles=tiles.default_folder())
     except InterfaceUnreadable as error:
         print(f"radiolack: {error}", file=sys.stderr)
         return 1
