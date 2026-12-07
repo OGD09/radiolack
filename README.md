@@ -1721,7 +1721,7 @@ head says why.
 them when the pane takes the whole window, draws the coastlines, borders, places and
 airports of Natural Earth's public-domain data, which ship with
 Radiolack: by default it works offline and fetches nothing. Another
-background, chosen in Decode (below), online or from a file, draws its
+background, chosen under Map settings (below), online or from a file, draws its
 tiles over Natural Earth's lines, dimmed so that the aircraft stand out,
 with its attribution at the top right, and lets the map zoom three levels
 deeper. Each aircraft is drawn after the category that it declares: a
@@ -1731,9 +1731,10 @@ the ground or an obstacle; an aircraft that declares none is an arrow.
 It points along its track, or its heading, with its call sign and its
 track over the latest two minutes; a balloon, a parachutist, a drone and
 an obstacle stand upright. The mouse drags the map, the wheel zooms at the pointer and
-a double click zooms in; + and −, joined, and the antenna's button, at
-the right, zoom and centre the map on the antenna, + and − dimmed at the
-zoom's limits, and the arrow keys move the focused map, + and − zooming.
+a double click zooms in; + and −, joined, the antenna's button and Map
+settings, at the right, zoom, centre the map on the antenna and open the
+map's settings, + and − dimmed at the zoom's limits, and the arrow keys
+move the focused map, + and − zooming.
 The zoom, the recentring and the arrow keys' moves glide in a fraction of
 a second, quick presses adding up, and none of them glides when the
 system asks to reduce motion. A click on an aircraft, or on its call
@@ -1752,9 +1753,24 @@ brings the map back, centred on that aircraft, with its details at the
 map's foot, as a tap on an aircraft opens them; × or a tap elsewhere on
 the map closes them.
 
-**The antenna's position**, at the foot of the Decode menu, under Map,
-centres the maps and draws five range rings around the antenna, as Units
-chooses. Type its latitude and longitude in decimal degrees, north
+**Map settings**, the map's last button, opens its settings in a card
+beside the buttons, or rising from the bottom edge on a phone; ×,
+Escape or the button again closes it. Its first part is the map shown's
+own, such as ADS-B's map: Range rings spaces its five rings, Automatic,
+at first, to a round step that follows the zoom, None, or every 10, 25,
+50 or 100 of the distance unit, and Ring colour draws them and their
+distances in Blue, at first, White, Yellow, Orange, Red, Green or Black.
+Each plugin's map keeps its own, and each interface its own, a remote
+device's included, kept with its other preferences; a map whose rings
+were never chosen takes those chosen before each map had its own. Over
+an online background or a tile file, each ring and its distance take a
+dark outline, or a light one under Black, which sets them apart from
+light and dark tiles alike; over Natural Earth's dark background they
+stay faint, Black alone outlined. Its second part, Every map, holds the
+antenna's position and the background, below, which serve every map.
+
+**The antenna's position**, under Map settings, centres the maps and
+draws five range rings around the antenna. Type its latitude and longitude in decimal degrees, north
 and east positive (a comma counts as a decimal point, and a trailing N,
 S, E or W gives the sign), or paste "latitude, longitude" into either
 field to fill both; Escape brings back the position in use, and Forget
@@ -1802,7 +1818,7 @@ alone. A file of vector tiles (`pbf`) is refused, as drawing it would
 need a renderer of its own. Radiolack keeps the path while another
 background is chosen, and reads the file again at each start: if it
 cannot, after the file moved or a disk was unplugged, the maps show
-Natural Earth and Decode says why, until Use this file reads it again. A
+Natural Earth and Map settings says why, until Use this file reads it again. A
 file replaced under the same path shows once chosen again. The path
 stays on this computer, as a custom server's address does.
 
@@ -1812,14 +1828,8 @@ miles, kilometres or miles), Altitude (feet or metres), Speed (knots,
 km/h or mph) and Vertical rate (feet a minute or metres a second),
 aviation's units at first. The decoders' tables, journals and details,
 and the maps' labels and scale, show their values in them, converted and
-rounded; a table still sorts by the values themselves. Range rings
-spaces the maps' five rings: Automatic, at first, to a round step that
-follows the zoom, None, or every 10, 25, 50 or 100 of the distance unit.
-Ring colour draws them and their distances in Blue, at first, White,
-Yellow, Orange, Red, Green or Black. Over an online background or a tile
-file, each ring and its distance take a dark outline, or a light one
-under Black, which sets them apart from light and dark tiles alike; over
-Natural Earth's dark background they stay faint, Black alone outlined.
+rounded; a table still sorts by the values themselves. The range rings
+follow the distance unit.
 
 **The chips** under the frequency, after the receiver's, name each plugin
 that runs on the receiver shown, a green dot before its name; a press

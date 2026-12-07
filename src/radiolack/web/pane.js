@@ -35,7 +35,7 @@ import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
 import { cardChoices, suggestions } from './suggestions.js';
 import { MapView } from './mapview.js';
-import { DEFAULT_RING_COLOUR, DEFAULT_UNITS } from './units.js';
+import { DEFAULT_UNITS } from './units.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').EngineStream} Stream */
@@ -48,8 +48,7 @@ import { DEFAULT_RING_COLOUR, DEFAULT_UNITS } from './units.js';
 /** @typedef {import('./plugins.js').KeptResults} KeptResults */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 /** @typedef {import('./units.js').Units} Units */
-/** @typedef {import('./units.js').RingChoice} RingChoice */
-/** @typedef {import('./units.js').RingColourName} RingColourName */
+/** @typedef {import('./mapsettings.js').MapSettings} MapSettings */
 /** @typedef {import('./suggestions.js').Decoded} Decoded */
 /** @typedef {import('./suggestions.js').Reach} Reach */
 /** @typedef {import('./suggestions.js').Suggestion} Suggestion */
@@ -70,6 +69,7 @@ import { DEFAULT_RING_COLOUR, DEFAULT_UNITS } from './units.js';
  * @property {(radio: Radio) => string} radioLabel  "Receiver 2 · RTL-SDR"
  * @property {(menu: string | null) => void} openMenu  opens a menu by name, or closes the menu
  * @property {() => void} onLayout             the spectrum's width changed
+ * @property {MapSettings} mapSettings        the card that the map's Map settings opens, and the maps' preferences
  */
 
 const PANE_MIN_PX = 320;          // the pane's narrowest, and the spectrum's
@@ -240,10 +240,6 @@ export class PluginsPane {
   #background = null;
   /** @type {Units} */
   #units = DEFAULT_UNITS;   // this interface's, for the results and the maps
-  /** @type {RingChoice} */
-  #rings = 'auto';
-  /** @type {RingColourName} */
-  #ringColour = DEFAULT_RING_COLOUR;
   /** @type {Decoded[]} */
   #decoded = [];            // the band plan's entries that name a plugin
   /** @type {Reach | null} */
@@ -422,16 +418,12 @@ export class PluginsPane {
   }
 
   /**
-   * The units that the results and the maps show, and the maps' range rings and their colour.
+   * The units that the results and the maps show; the maps' range rings and their colour, each plugin's, changed
+   * with them or alone.
    * @param {Units} units
-   * @param {RingChoice} rings
-   * @param {RingColourName} ringColour
    */
-  setUnits(units, rings, ringColour) {
+  setUnits(units) {
     this.#units = units;
-    this.#rings = rings;
-    this.#ringColour = ringColour;
-    this.#map?.setDistances(units.distance, rings, ringColour);
     this.#drawBody();
   }
 
@@ -1001,6 +993,10 @@ export class PluginsPane {
     if (withMap) {
       const map = this.#mapView();
       map.setNames(entry.entityNames.several);
+      const { mapSettings } = this.#host;
+      mapSettings.setPlugin(entry.id, entry.name);
+      const { rings, colour } = mapSettings.preferences(entry.id);
+      map.setDistances(this.#units.distance, rings, colour);
       const aircraft = mapAircraft(entities, this.#units);
       const tracks = this.#tracksOf(entry.id);
       keepTracks(tracks, aircraft, now, entry.trackS);
@@ -1058,7 +1054,7 @@ export class PluginsPane {
       const map = new MapView();
       map.setAntenna(this.#antenna);
       map.setBackground(this.#background);
-      map.setDistances(this.#units.distance, this.#rings, this.#ringColour);
+      map.setSettings(this.#host.mapSettings.element);
       map.onPick = (keys) => {
         if (keys.length > 1) {
           // Several under the finger: the foot asks which, and none is selected meanwhile.

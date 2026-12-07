@@ -335,3 +335,34 @@ into the map (pull request 3). The browser tests check the sizes, the
 finger's targets and quick taps gathering; the glides' arithmetic, the
 flick and when a recentring jumps are tested in Node, and reduce motion,
 one check of a media query, is not driven by a test.
+
+### The settings in the map (2026-12-07)
+
+Pull request 3, as designed, with these choices:
+
+- The page holds one map, which each tab with a map shows in turn, and
+  so one card: `mapsettings.js` builds it once, `main.js` hands it the
+  stream's antenna, background and refusals, as it did Decode's Map
+  part, and `pane.js` hands it the plugin of the tab shown, whose name
+  heads its first part, and hands the map the rings that it reads.
+- Ring colour's swatches are a radio group of native radio buttons, the
+  arrow keys moving among them, each named by its colour; 22 px with a
+  mouse, 32 px on a touch screen.
+- A plugin's `map.ID` keeps the fields that this interface does not
+  know, after its own, as long as the text fits a preference (100
+  characters); the three settings of pull request 6 will add theirs. The
+  interface's `rings` and `ringColour` stay in its preferences, unchanged,
+  for the maps without their own and for an older interface.
+- Without a position, the antenna's button stays disabled, its name and
+  tooltip saying "set its position in Map settings first".
+- The card opens over the map's attribution at the top right while it
+  shows; the background's notes, its custom server's and its file's, are
+  Decode's of 2026-12-06, word for word, but for where they say the
+  background is chosen.
+
+The browser tests check the card's opening and closing and the focus
+going back to the button, the antenna's position typed in it reaching
+another interface, the background chosen there, two maps' rings apart
+and saved as each map's text, and a remote device's fields read-only;
+`map.ID`'s reading and writing is tested in Node
+(`tests/test_mapsettings.py`).

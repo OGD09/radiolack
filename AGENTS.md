@@ -521,14 +521,19 @@ the history under the tag `v0.1.0`.
   The buttons, the online tiles in view and a tile's ancestor),
   `mapview.js`
   (the map drawn on a canvas, only when something changed or while it
-  glides, its mouse, fingers, keys and buttons, + and − joined, the
-  foot that its owner fills,
+  glides, its mouse, fingers, keys and buttons, + and − joined, Map
+  settings, which opens the card that its owner gives, a sheet on one
+  view, the foot that its owner fills,
   `map-lines.bin` and `map-places.json` loaded once, and an online
   background's tiles, dimmed, asked from the server a few at a time,
   with their attribution, within a tile file's zooms),
-  `mappart.js` (Decode's Map part: the antenna's position typed or
-  pasted, and the background, Natural Earth, OpenStreetMap, a custom
-  tile server or a tile file, read-only on a remote device),
+  `mapsettings.js` (map-settings.md, The settings in the map: the card
+  that the map's Map settings opens, the map shown's range rings and
+  their colour, each plugin's own and each interface's, kept with its
+  preferences as `map.ID`, its text read and written, and every map's
+  antenna's position typed or pasted and background, Natural Earth,
+  OpenStreetMap, a custom tile server or a tile file, read-only on a
+  remote device),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
   APRS's tab stands: the maps' shapes, the aircraft's and APRS's
   stations', which an entity's `shape` field names, the arrow by
@@ -591,6 +596,7 @@ the history under the tag `v0.1.0`.
   stream.js's decoding of the map tiles message,
   `tests/test_units.py` `units.js`, Decode's Units part's choices and
   the rings' colours' contrast against their casing,
+  `tests/test_mapsettings.py` `mapsettings.js`'s `map.ID` texts,
   `tests/test_shapes.py` `shapes.js` and the shapes that ADS-B names,
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,

@@ -109,6 +109,7 @@ BOOKMARK_FREQUENCY_NOTE = "Not a frequency: type it in MHz, or with Hz, kHz, MHz
 # The Radio menu's tuning steps, in their order (index.html).
 STEPS = ["Automatic", "1 Hz", "10 Hz", "50 Hz", "100 Hz", "500 Hz", "1 kHz", "5 kHz", "6.25 kHz", "8.33 kHz",
          "9 kHz", "10 kHz", "12.5 kHz", "25 kHz", "50 kHz", "100 kHz"]
+MAP_SETTINGS = re.compile("^Map settings$")      # the map's button, apart from "… in Map settings first"
 PHONE = {"viewport": {"width": 390, "height": 844}, "has_touch": True}     # a phone in portrait, with touch input
 PHONE_ON_ITS_SIDE = {"viewport": {"width": 844, "height": 390}, "has_touch": True}    # the same, in landscape
 NARROW = {"viewport": {"width": 500, "height": 800}}       # a narrow window, with a mouse: the menu in one column
@@ -3583,9 +3584,10 @@ class BrowserTest(unittest.TestCase):
                 expect(cards).to_have_count(1)
                 server.start_plugin("aprs")      # for the next browser
 
-    def test_the_map_follows_the_antenna_set_in_decode_and_the_table_selects_an_aircraft(self):
-        # ADS-B's tab holds the map beside its table. The antenna's position typed in Decode on one
-        # interface reaches the other; a row's press selects its aircraft; Forget takes the position away.
+    def test_the_map_follows_the_antenna_set_in_map_settings_and_the_table_selects_an_aircraft(self):
+        # ADS-B's tab holds the map beside its table. The antenna's position typed in the map's Map settings
+        # on one interface reaches the other; a row's press selects its aircraft; Forget takes the position
+        # away. Map settings opens and closes as a card in the map, the focus back on its button.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
         server.start()
@@ -3600,35 +3602,55 @@ class BrowserTest(unittest.TestCase):
                     expect(page.get_by_role("button", name="Zoom in")).to_be_visible()
                     expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
                 # With a mouse, the map's buttons are 28 px, + and − joined (map-settings.md, The buttons).
-                for name in ("Zoom in", "Zoom out", re.compile("^Centre on the antenna")):
+                for name in ("Zoom in", "Zoom out", re.compile("^Centre on the antenna"), MAP_SETTINGS):
                     button = first.get_by_role("button", name=name).bounding_box()
                     self.assertEqual((button["width"], button["height"]), (28, 28))
                 zoom_in = first.get_by_role("button", name="Zoom in").bounding_box()
                 zoom_out = first.get_by_role("button", name="Zoom out").bounding_box()
                 self.assertEqual(zoom_out["y"], zoom_in["y"] + 28)
+                # Decode keeps its Units alone.
                 first.keyboard.press("5")
                 expect(first.locator("#menu-title")).to_have_text("Decode")
-                first.get_by_label("Antenna latitude (°)").fill("48.858374")
-                first.get_by_label("Antenna longitude (°)").fill("2.294481")
-                first.get_by_label("Antenna longitude (°)").press("Enter")
-                # Once the engine has it, the field shows the position in use, rounded, and Escape closes the menu.
-                expect(first.get_by_label("Antenna longitude (°)")).to_have_value("2.29448")
+                expect(first.locator('#menu section[data-menu="decode"]').get_by_label("Antenna latitude (°)")
+                       ).to_have_count(0)
                 first.keyboard.press("Escape")
-                expect(first.locator("#menu")).to_be_hidden()
+                settings = first.get_by_role("button", name=MAP_SETTINGS)
+                expect(settings).to_have_attribute("aria-expanded", "false")
+                settings.click()
+                card = first.get_by_role("dialog", name="Map settings")
+                expect(card).to_be_visible()
+                expect(settings).to_have_attribute("aria-expanded", "true")
+                expect(card.locator(".map-settings-part").first).to_have_text("ADS-B's mapthis map only")
+                card.get_by_label("Antenna latitude (°)").fill("48.858374")
+                card.get_by_label("Antenna longitude (°)").fill("2.294481")
+                card.get_by_label("Antenna longitude (°)").press("Enter")
+                # Once the engine has it, the field shows the position in use, rounded, and Escape closes the card,
+                # the focus back on Map settings.
+                expect(card.get_by_label("Antenna longitude (°)")).to_have_value("2.29448")
+                first.keyboard.press("Escape")
+                expect(card).to_be_hidden()
+                expect(settings).to_be_focused()
+                expect(settings).to_have_attribute("aria-expanded", "false")
                 for page in (first, second):
                     expect(page.get_by_role("button", name="Centre on the antenna")).to_be_enabled()
-                second.keyboard.press("5")
-                expect(second.get_by_label("Antenna latitude (°)")).to_have_value("48.85837")
-                expect(second.get_by_label("Antenna longitude (°)")).to_have_value("2.29448")
+                second.get_by_role("button", name=MAP_SETTINGS).click()
+                card = second.get_by_role("dialog", name="Map settings")
+                expect(card.get_by_label("Antenna latitude (°)")).to_have_value("48.85837")
+                expect(card.get_by_label("Antenna longitude (°)")).to_have_value("2.29448")
                 # A wrong value says why and sends nothing.
-                second.get_by_label("Antenna latitude (°)").fill("91")
-                second.get_by_label("Antenna latitude (°)").press("Enter")
+                card.get_by_label("Antenna latitude (°)").fill("91")
+                card.get_by_label("Antenna latitude (°)").press("Enter")
                 expect(second.locator("#map-msg")).to_have_text("The latitude is a number of degrees from -90 to 90.")
-                second.get_by_label("Antenna latitude (°)").press("Escape")
-                expect(second.get_by_label("Antenna latitude (°)")).to_have_value("48.85837")
-                expect(second.locator("#menu")).to_be_visible()      # that Escape restored the field alone
-                second.keyboard.press("Escape")
-                expect(second.locator("#menu")).to_be_hidden()
+                card.get_by_label("Antenna latitude (°)").press("Escape")
+                expect(card.get_by_label("Antenna latitude (°)")).to_have_value("48.85837")
+                expect(card).to_be_visible()      # that Escape restored the field alone
+                # ×, or Map settings again, closes the card too.
+                card.get_by_role("button", name="Close the map settings").click()
+                expect(card).to_be_hidden()
+                second.get_by_role("button", name=MAP_SETTINGS).click()
+                expect(card).to_be_visible()
+                second.get_by_role("button", name=MAP_SETTINGS).click()
+                expect(card).to_be_hidden()
                 # A row's press selects its aircraft, in this interface alone.
                 flight = FLIGHTS[0]
                 pick = first.get_by_role("button", name=f"{flight.callsign}: select and centre the map on it")
@@ -3637,16 +3659,120 @@ class BrowserTest(unittest.TestCase):
                 expect(pick).to_have_attribute("aria-pressed", "true")
                 expect(second.get_by_role("button", name=f"{flight.callsign}: select and centre the map on it")
                        ).to_have_attribute("aria-pressed", "false")
-                # Forget, from Decode, leaves every map without an antenna.
-                first.keyboard.press("5")
+                # Forget, from Map settings, leaves every map without an antenna.
+                first.get_by_role("button", name=MAP_SETTINGS).click()
                 first.get_by_role("button", name="Forget").click()
                 expect(first.get_by_label("Antenna latitude (°)")).to_have_value("")
                 for page in (first, second):
                     expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
 
+    def test_each_plugin_s_map_keeps_its_own_range_rings(self):
+        # APRS on receiver 1 and ADS-B on a receiver added, each with its map: the ring colour chosen in
+        # ADS-B's Map settings is ADS-B's alone, APRS's keeping the interface's, and it is kept with this
+        # interface's preferences as ADS-B's map's own text.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program and the radio's process import from
+        for browser in BROWSERS:
+            # A Radiolack of its own for each browser: this computer's interfaces share their preferences.
+            directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            usb = directory / "usb"
+            plug_usb_device(usb, "1-1", manufacturer="Realtek", product="RTL2838UHIDIR", serial="RTLSDR1")
+            server = LocalServer(sources=Sources(rtl_tcp_program=FAKE_RTL_TCP, usb_devices=usb),
+                                 store=Store(directory / "radiolack"))
+            server.start()
+            self.addCleanup(server.stop)
+            server.start_plugin("aprs")
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                cards = page.locator("#radio-cards > li")
+                page.locator("#radio-add").click()
+                page.locator("#radio-add-list button", has_text="RTLSDR1").click()
+                expect(cards).to_have_count(2)
+                added = page.locator("#radio-cards > li.shown").get_attribute("aria-label").removeprefix("Receiver ")
+                page.keyboard.press("Escape")
+                page.keyboard.press("5")
+                line = page.locator('#decode-list li[data-plugin="adsb"]')
+                line.get_by_role("button", name="Start ADS-B").click()
+                line.locator(f'button[data-action="start"][data-radio="{added}"]').click()
+                page.keyboard.press("Escape")
+                tabs = page.locator('#pane-tabs [role="tab"]')
+                expect(tabs.nth(1)).to_have_attribute("aria-selected", "true")
+                page.get_by_role("button", name=MAP_SETTINGS).click()
+                card = page.get_by_role("dialog", name="Map settings")
+                part = card.locator(".map-settings-part").first
+                expect(part).to_have_text("ADS-B's mapthis map only")
+                colours = card.get_by_role("radiogroup", name="Ring colour")
+                expect(colours.get_by_role("radio", name="Blue")).to_be_checked()
+                colours.get_by_role("radio", name="Red").click()
+                expect(colours.get_by_role("radio", name="Red")).to_be_checked()
+                card.get_by_label("Range rings").select_option("50")
+                # APRS's map, its tab shown, keeps the interface's rings, the card following the tab.
+                tabs.nth(0).click()
+                expect(part).to_have_text("APRS's mapthis map only")
+                expect(colours.get_by_role("radio", name="Blue")).to_be_checked()
+                expect(card.get_by_label("Range rings")).to_have_value("auto")
+                tabs.nth(1).click()
+                expect(part).to_have_text("ADS-B's mapthis map only")
+                expect(colours.get_by_role("radio", name="Red")).to_be_checked()
+                expect(card.get_by_label("Range rings")).to_have_value("50")
+                deadline = time.monotonic() + TIMEOUT_MS / 1000
+                while True:
+                    saved = [m["values"] for m in map(json.loads, self.sent[page]) if m.get("type") == "preferences"]
+                    if saved and saved[-1].get("map.adsb") == "rings=50;colour=red":
+                        break
+                    self.assertLess(time.monotonic(), deadline, saved[-1:] if saved else "no preferences sent")
+                    page.wait_for_timeout(100)
+                self.assertNotIn("map.aprs", saved[-1])
+                self.assertEqual((saved[-1]["rings"], saved[-1]["ringColour"]), ("auto", "blue"))
+            server.stop()
+
+    def test_a_remote_device_s_map_settings_show_the_computer_s_antenna_and_background(self):
+        # The antenna's position and the background are set on this computer alone: a paired device's Map
+        # settings show them read-only and say where they are set, without the custom server or the file;
+        # its range rings stay its own to choose.
+        server = LocalServer(remote_addresses=lambda: [LOOPBACK])
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("aprs")
+        for browser in BROWSERS:
+            port = free_port()
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [computer]:
+                computer.get_by_role("button", name=MAP_SETTINGS).click()
+                card = computer.get_by_role("dialog", name="Map settings")
+                card.get_by_label("Antenna latitude (°)").fill("48.85837")
+                card.get_by_label("Antenna longitude (°)").fill("2.29448")
+                card.get_by_label("Antenna longitude (°)").press("Enter")
+                expect(computer.get_by_role("button", name="Centre on the antenna")).to_be_enabled()
+                computer.keyboard.press("Escape")
+                self.open_menu(computer, "settings")
+                computer.locator("#st-remote-port").fill(str(port))
+                computer.locator("#st-remote-port").blur()
+                computer.locator("#st-remote").click()
+                expect(computer.locator("#st-remote-code")).to_have_text(re.compile(r"^[2-9A-Z]{4}-[2-9A-Z]{4}$"))
+                code = computer.locator("#st-remote-code").inner_text()
+                with self.remote_device(browser) as device:
+                    device.goto(f"https://{LOOPBACK}:{port}/")
+                    device.locator("#pair-code").fill(code)
+                    device.locator("#pair-submit").click()
+                    device.get_by_role("button", name=MAP_SETTINGS).click()
+                    card = device.get_by_role("dialog", name="Map settings")
+                    for name, value in (("Antenna latitude (°)", "48.85837"), ("Antenna longitude (°)", "2.29448")):
+                        expect(card.get_by_label(name)).to_have_value(value)
+                        expect(card.get_by_label(name)).not_to_be_editable()
+                    expect(card.locator("#map-where")).to_have_text(
+                        "Set under Map settings on the computer that runs Radiolack: this device's maps follow it.")
+                    expect(card.get_by_role("button", name="Forget")).to_be_hidden()
+                    expect(card.get_by_label("Background")).to_be_disabled()
+                    expect(card.locator("#map-source-note")).to_have_text("Chosen on the computer that runs Radiolack.")
+                    expect(card.get_by_label("Tile address")).to_be_hidden()
+                    expect(card.get_by_label("Tile file")).to_be_hidden()
+                    colours = card.get_by_role("radiogroup", name="Ring colour")
+                    colours.get_by_role("radio", name="Green").click()
+                    expect(colours.get_by_role("radio", name="Green")).to_be_checked()
+                computer.locator("#st-remote").click()
+                expect(computer.locator("#st-remote-info")).to_be_hidden()
+
     def test_the_units_chosen_in_decode_are_this_interface_s_own(self):
         # Aviation's units at first; metres chosen on one interface convert its table alone, and the
-        # range rings' choices follow its distance unit.
+        # range rings' choices, in the map's Map settings, follow its distance unit.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
         server.start()
@@ -3663,6 +3789,8 @@ class BrowserTest(unittest.TestCase):
                 expect(first.locator("#unit-altitude")).to_have_value("ft")
                 first.locator("#unit-altitude").select_option("m")
                 first.locator("#unit-distance").select_option("km")
+                first.keyboard.press("Escape")
+                first.get_by_role("button", name=MAP_SETTINGS).click()
                 expect(first.locator('#map-rings option[value="10"]')).to_have_text("Every 10 km")
                 first.keyboard.press("Escape")
                 expect(first.locator("#pane-body td").filter(has_text=in_metres).first).to_be_visible()
@@ -3670,8 +3798,8 @@ class BrowserTest(unittest.TestCase):
                 expect(second.locator("#pane-body td").filter(has_text=in_feet).first).to_be_visible()
                 expect(second.locator("#pane-body td").filter(has_text=in_metres)).to_have_count(0)
 
-    def test_a_background_chosen_in_decode_shows_under_every_map(self):
-        # Decode's Background on one interface: a custom tile server, here a stand-in on 127.0.0.1, whose
+    def test_a_background_chosen_in_map_settings_shows_under_every_map(self):
+        # Map settings' Background on one interface: a custom tile server, here a stand-in on 127.0.0.1, whose
         # tiles every map then draws through Radiolack with its attribution; Natural Earth takes them away;
         # then a tile file, whose own attribution shows.
         tiles = StandInTiles()
@@ -3691,7 +3819,7 @@ class BrowserTest(unittest.TestCase):
             with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [first, second]:
                 for page in (first, second):
                     expect(page.locator("#pane-body .map-credit")).to_have_text("Natural Earth")
-                first.keyboard.press("5")
+                first.get_by_role("button", name=MAP_SETTINGS).click()
                 background = first.get_by_label("Background")
                 expect(background).to_have_value("none")
                 expect(first.locator("#map-custom")).to_be_hidden()
@@ -3712,7 +3840,7 @@ class BrowserTest(unittest.TestCase):
                     self.assertLess(time.monotonic(), deadline, "no tile was asked for")
                     time.sleep(0.05)
                 self.assertTrue(all(re.fullmatch(r"/\d+/\d+/\d+\.png", path) for path in tiles.paths), tiles.paths)
-                second.keyboard.press("5")
+                second.get_by_role("button", name=MAP_SETTINGS).click()
                 expect(second.get_by_label("Background")).to_have_value("custom")
                 expect(second.get_by_label("Tile address")).to_have_value(tiles.template)
                 second.get_by_label("Background").select_option("none")
@@ -3930,7 +4058,8 @@ class BrowserTest(unittest.TestCase):
                 self.assertAlmostEqual(controls["x"] + controls["width"], box["x"] + box["width"] - 10, delta=0.5)
                 self.assertAlmostEqual(controls["y"] + controls["height"] / 2, box["y"] + box["height"] / 2,
                                        delta=0.5)
-                for name in ("Zoom in", "Zoom out", "Centre on the antenna: set its position in Decode first"):
+                for name in ("Zoom in", "Zoom out", "Centre on the antenna: set its position in Map settings first",
+                             MAP_SETTINGS):
                     button = page.get_by_role("button", name=name).bounding_box()
                     self.assertEqual((button["width"], button["height"]), (36, 36))
                 zoom_in_box = page.get_by_role("button", name="Zoom in").bounding_box()
