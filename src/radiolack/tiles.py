@@ -4,13 +4,16 @@ and serves to its own interfaces, remote devices included, which never
 reach the tile server themselves; or raster tiles that it reads from a file
 on this computer, without the network.
 
-The maps' background is one of ``SOURCES``: Natural Earth's lines alone,
-offline, by default; OpenStreetMap's standard tiles; a tile server that
-the user names, by an address holding ``{z}``, ``{x}`` and ``{y}``, with the
-attribution that its terms ask for; or an MBTiles file of PNG, JPEG or
-WebP tiles that the user names by its path, read when chosen and at
-start, whose own metadata gives the attribution. Only this computer's
-interfaces choose it (server.py refuses the others). The custom server's
+Each plugin's map has a background of its own (docs/design/map-settings.md,
+Where each setting is kept), one of ``SOURCES``: Natural Earth's lines
+alone, offline, by default; OpenStreetMap's standard tiles; a tile server
+that the user names, by an address holding ``{z}``, ``{x}`` and ``{y}``,
+with the attribution that its terms ask for; or an MBTiles file of PNG,
+JPEG or WebP tiles that the user names by its path, read when chosen and
+at start, whose own metadata gives the attribution. The custom server and
+the file are kept once, for every map, each map choosing only which
+background it shows. Only this computer's interfaces choose them
+(server.py refuses the others). The custom server's
 address may hold a key, and the file's path names this computer's
 folders: both stay on this computer, never in a remote device's state, the
 log or a problem report, which name the server's host at most.
@@ -52,7 +55,7 @@ import tempfile
 import threading
 import time
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -105,88 +108,123 @@ class TileFile:
     stamp: str                  # its size and modification time, which change the tiles' key
 
 
+# What the problem report says of each source, without the custom server's address or the file's path.
+_REPORT_WORDS = {"none": "Natural Earth, offline", "osm": "OpenStreetMap, online",
+                 "custom": "a custom tile server, online", "file": "a file of tiles, offline"}
+
+
 @dataclass(frozen=True)
 class MapTiles:
-    """The maps' background: its ``source``; the custom server's ``url``
-    and ``attribution``, and the tile ``file``'s path, each kept while
-    another source is in use; what the file says of itself, ``file_info``,
-    once read, or why it cannot be, ``file_problem``."""
+    """The maps' backgrounds: ``maps``, each plugin's map by its id and the
+    source it shows, in the plugins' order; the custom server's ``url`` and
+    ``attribution``, and the tile ``file``'s path, kept for every map, each
+    kept while no map shows it; what the file says of itself,
+    ``file_info``, once read, or why it cannot be, ``file_problem``."""
 
-    source: str = "none"
+    maps: tuple[tuple[str, str], ...] = ()
     url: str = ""
     attribution: str = ""
     file: str = ""
     file_info: TileFile | None = None
     file_problem: str | None = None
 
-    def template(self) -> str | None:
-        """The address of the tiles in use, or None offline, a file's
+    @classmethod
+    def offline(cls, plugins: Sequence[str]) -> MapTiles:
+        """Natural Earth under every map of ``plugins``, the ids of the
+        plugins that have a map, in their order."""
+        return cls(tuple((plugin, "none") for plugin in plugins))
+
+    @property
+    def source(self) -> str:
+        """The first map's source, which the state's own fields describe
+        for an older interface, and an older Radiolack reads; Natural
+        Earth without a map."""
+        return self.maps[0][1] if self.maps else "none"
+
+    def source_of(self, plugin: str) -> str:
+        """The source that ``plugin``'s map shows: Natural Earth for a
+        plugin without a map."""
+        return dict(self.maps).get(plugin, "none")
+
+    def sources(self) -> set[str]:
+        """The sources that the maps show."""
+        return {source for _, source in self.maps}
+
+    def template(self, source: str) -> str | None:
+        """The address of ``source``'s tiles, or None offline, a file's
         included."""
-        if self.source == "osm":
+        if source == "osm":
             return OSM_TEMPLATE
-        if self.source == "custom":
+        if source == "custom":
             return self.url
         return None
 
-    def attribution_in_use(self) -> str | None:
-        """What the maps credit for the tiles in use, or None offline."""
-        if self.source == "osm":
+    def attribution_of(self, source: str) -> str | None:
+        """What a map that shows ``source`` credits, or None offline."""
+        if source == "osm":
             return OSM_ATTRIBUTION
-        if self.source == "custom":
+        if source == "custom":
             return self.attribution
-        if self.source == "file" and self.file_info is not None:
+        if source == "file" and self.file_info is not None:
             return self.file_info.attribution
         return None
 
-    def tile_file(self) -> TileFile | None:
-        """The file in use, once read, or None."""
-        return self.file_info if self.source == "file" else None
+    def tile_file(self, source: str) -> TileFile | None:
+        """The file that ``source`` names, once read, or None."""
+        return self.file_info if source == "file" else None
 
-    def key(self) -> str | None:
-        """The tiles' name in the interfaces' addresses and the cache,
-        which changes with the server's address, or the file's path and
-        stamp, and stands for them without telling them; None without
-        tiles."""
-        template = self.template()
+    def key(self, source: str) -> str | None:
+        """The name of ``source``'s tiles in the interfaces' addresses and
+        the cache, which changes with the server's address, or the file's
+        path and stamp, and stands for them without telling them; None
+        without tiles."""
+        template = self.template(source)
         if template is not None:
             name = template
-        elif self.source == "file" and self.file_info is not None:
+        elif source == "file" and self.file_info is not None:
             name = f"file\n{self.file}\n{self.file_info.stamp}"
         else:
             return None
         return hashlib.sha256(name.encode("utf-8")).hexdigest()[:KEY_LENGTH]
 
+    def served(self, key: str) -> str | None:
+        """The source, among those that the maps show, whose tiles ``key``
+        names, or None: another source's tiles are not served."""
+        return next((source for source in sorted(self.sources()) if self.key(source) == key), None)
+
+    def _background(self, source: str) -> dict[str, Any]:
+        info = self.tile_file(source)
+        return {"source": source, "key": self.key(source), "attribution": self.attribution_of(source),
+                "min_zoom": info.min_zoom if info else None, "max_zoom": info.max_zoom if info else None}
+
     def describe(self, remote: bool) -> dict[str, Any]:
-        """The map tiles message (docs/design/protocol.md): a remote device
-        gets neither the custom server's address nor its attribution
-        unless in use, nor the file's path or problem."""
-        info = self.tile_file()
-        state: dict[str, Any] = {"type": "map_tiles", "source": self.source, "key": self.key(),
-                                 "attribution": self.attribution_in_use(),
-                                 "min_zoom": info.min_zoom if info else None,
-                                 "max_zoom": info.max_zoom if info else None}
+        """The map tiles message (docs/design/protocol.md): each plugin's
+        map's background under ``maps``, the first's beside it; a remote
+        device gets neither the custom server's address nor its
+        attribution unless a map shows it, nor the file's path or
+        problem."""
+        state: dict[str, Any] = {"type": "map_tiles", **self._background(self.source),
+                                 "maps": {plugin: self._background(source) for plugin, source in self.maps}}
         if not remote:
             state["custom_url"] = self.url or None
             state["custom_attribution"] = self.attribution or None
             state["file"] = self.file or None
-            state["file_problem"] = self.file_problem if self.source == "file" else None
+            state["file_problem"] = self.file_problem if "file" in self.sources() else None
         return state
 
     def stored(self) -> dict[str, Any]:
-        """What the settings file keeps."""
-        return {"source": self.source, "url": self.url or None, "attribution": self.attribution or None,
-                "file": self.file or None}
+        """What the settings file keeps: each map's source, and the first's
+        as ``source``, which an older Radiolack reads."""
+        return {"source": self.source, "maps": dict(self.maps), "url": self.url or None,
+                "attribution": self.attribution or None, "file": self.file or None}
 
-    def report_line(self) -> str:
-        """The problem report's line: whether the maps reach the network,
-        without the custom server's address."""
-        if self.source == "osm":
-            return "Map background: OpenStreetMap, online"
-        if self.source == "custom":
-            return "Map background: a custom tile server, online"
-        if self.source == "file":
-            return "Map background: a file of tiles, offline"
-        return "Map background: Natural Earth, offline"
+    def report_line(self, names: Mapping[str, str]) -> str:
+        """The problem report's line: whether each map reaches the network,
+        by the plugins' ``names``, without the custom server's address."""
+        if not self.maps:
+            return "Map backgrounds: no map"
+        return "Map backgrounds: " + "; ".join(f"{names.get(plugin, plugin)}, {_REPORT_WORDS[source]}"
+                                               for plugin, source in self.maps)
 
 
 def checked_template(url: object) -> str:
@@ -251,17 +289,32 @@ def checked_file(path: object) -> str:
     return os.path.normpath(path)
 
 
+def _chosen(current: MapTiles, changes: Mapping[str, object]) -> list[str]:
+    """The maps whose background ``changes`` sets: its ``plugin``'s, or
+    every map's without one. Raises ValueError for a plugin without a map."""
+    if "plugin" not in changes:
+        return [plugin for plugin, _ in current.maps]
+    plugin = changes["plugin"]
+    if not isinstance(plugin, str) or plugin not in dict(current.maps):
+        raise ValueError(f"no map of the plugin {str(plugin)[:40]}")
+    return [plugin]
+
+
 def changed_tiles(current: MapTiles, changes: Mapping[str, object]) -> MapTiles:
-    """The background that ``changes`` asks for: ``source``, required, the
-    custom server's ``custom_url`` and ``custom_attribution``, given
-    together, and the tile ``file``'s path. Raises ValueError, changing
-    nothing, for another field or value, for a custom source without a
-    server and a file source without a file. A file given anew, or chosen
-    again, is still to read (``needs_reading``): its ``file_info`` is that
-    of the file kept, if the same, until then."""
+    """The backgrounds that ``changes`` asks for: ``source``, required,
+    which the map of ``plugin`` shows, or every map without it, as an older
+    interface asks; the custom server's ``custom_url`` and
+    ``custom_attribution``, given together, and the tile ``file``'s path,
+    which replace those kept, whichever map shows them. Raises ValueError,
+    changing nothing, for another field or value, for a plugin without a
+    map, for a custom source without a server and a file source without a
+    file. A file given anew, or chosen again, is still to read
+    (``needs_reading``): its ``file_info`` is that of the file kept, if the
+    same, until then."""
     for name in changes:
-        if name not in ("source", "custom_url", "custom_attribution", "file"):
+        if name not in ("plugin", "source", "custom_url", "custom_attribution", "file"):
             raise ValueError(f"unknown map tiles field: {str(name)[:40]}")
+    chosen = _chosen(current, changes)
     source = changes.get("source")
     if source not in SOURCES:
         raise ValueError(f"unknown map background: {str(source)[:40]}")
@@ -280,14 +333,19 @@ def changed_tiles(current: MapTiles, changes: Mapping[str, object]) -> MapTiles:
             info, problem = None, None
     if source == "file" and not file:
         raise ValueError("a file of tiles needs its path")
-    return MapTiles(str(source), url, attribution, file, info, problem)
+    maps = tuple((plugin, str(source) if plugin in chosen else shown) for plugin, shown in current.maps)
+    return MapTiles(maps, url, attribution, file, info, problem)
 
 
 def needs_reading(current: MapTiles, changes: Mapping[str, object], wanted: MapTiles) -> bool:
     """Whether the file of ``wanted``, which ``changes`` asks for, is to be
-    read before it serves: given, or chosen again, or not read yet."""
-    return wanted.source == "file" and ("file" in changes or current.source != "file"
-                                        or wanted.file_info is None)
+    read before it serves: shown by a map and given, or chosen again for a
+    map that did not show it, or not read yet."""
+    if "file" not in wanted.sources():
+        return False
+    chosen_again = changes.get("source") == "file" and any(
+        current.source_of(plugin) != "file" for plugin in _chosen(current, changes))
+    return "file" in changes or chosen_again or wanted.file_info is None
 
 
 def with_file(tiles: MapTiles, info: TileFile | None, problem: str | None = None) -> MapTiles:
@@ -295,28 +353,42 @@ def with_file(tiles: MapTiles, info: TileFile | None, problem: str | None = None
     return replace(tiles, file_info=info, file_problem=problem)
 
 
-def saved_tiles(saved: object, read: Callable[[str], TileFile] | None = None) -> MapTiles:
-    """The background as the settings file kept it: offline when it kept
-    none or something else, which the log says without the address. Its
-    file, in use, is read through ``read`` (``read_tile_file``); a file
-    that cannot be read stays chosen, its problem said, for the user to
-    choose it again once back."""
+def saved_tiles(saved: object, plugins: Sequence[str], read: Callable[[str], TileFile] | None = None) -> MapTiles:
+    """The backgrounds as the settings file kept them, for the maps of
+    ``plugins``, the ids of the plugins that have one, in their order: each
+    map's under ``maps``, Natural Earth for a map it does not name, as one
+    added later; a file saved before each map had its own keeps one
+    ``source``, which every map then shows. Offline when it kept none or
+    something else, which the log says without the address. Its file, shown
+    by a map, is read through ``read`` (``read_tile_file``); a file that
+    cannot be read stays chosen, its problem said, for the user to choose
+    it again once back."""
+    offline = MapTiles.offline(plugins)
     if saved is None:
-        return MapTiles()
+        return offline
     try:
         if not isinstance(saved, dict):
             raise ValueError("not an object")
         url, attribution, file = saved.get("url"), saved.get("attribution"), saved.get("file")
-        changes: dict[str, object] = {"source": saved.get("source")}
+        changes: dict[str, object] = {"source": "none"}
         if url is not None or attribution is not None:
             changes.update(custom_url=url, custom_attribution=attribution)
         if file is not None:
             changes["file"] = file
-        tiles = changed_tiles(MapTiles(), changes)
+        tiles = changed_tiles(offline, changes)
+        maps = saved.get("maps")
+        if maps is None:
+            tiles = changed_tiles(tiles, {"source": saved.get("source")})
+        elif not isinstance(maps, dict):
+            raise ValueError("its maps are not an object")
+        else:
+            for plugin in plugins:
+                if plugin in maps:
+                    tiles = changed_tiles(tiles, {"plugin": plugin, "source": maps[plugin]})
     except ValueError as error:
         log.warning("the saved map background is not used: %s", error)
-        return MapTiles()
-    if tiles.source != "file":
+        return offline
+    if "file" not in tiles.sources():
         return tiles
     try:
         return with_file(tiles, (read or read_tile_file)(tiles.file))

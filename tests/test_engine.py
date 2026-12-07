@@ -141,6 +141,11 @@ async def next_demod(subscription: Subscription) -> dict:
     return message
 
 
+# A map that shows Natural Earth, as the map tiles state describes it, and each shipped plugin's map so.
+OFFLINE_MAP = {"source": "none", "key": None, "attribution": None, "min_zoom": None, "max_zoom": None}
+OFFLINE_MAPS = {"adsb": OFFLINE_MAP, "aprs": OFFLINE_MAP}
+
+
 def waiting(subscription: Subscription) -> list:
     """Every message ready now, without waiting for more."""
     messages = []
@@ -205,8 +210,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(subscription.get_nowait(), {"type": "bookmarks", "bookmarks": [], "categories": []})
         self.assertEqual(subscription.get_nowait(), {"type": "band_plan", "plan": "europe"})
         self.assertEqual(subscription.get_nowait(), {"type": "antenna_position", "latitude": None, "longitude": None})
-        self.assertEqual(subscription.get_nowait(), {"type": "map_tiles", "source": "none", "key": None,
-                                                     "attribution": None, "min_zoom": None, "max_zoom": None,
+        self.assertEqual(subscription.get_nowait(), {"type": "map_tiles", **OFFLINE_MAP, "maps": OFFLINE_MAPS,
                                                      "custom_url": None, "custom_attribution": None,
                                                      "file": None, "file_problem": None})
         self.assertEqual(subscription.get_nowait(), scanner_state())
@@ -1682,8 +1686,9 @@ class AntennaPositionTest(unittest.IsolatedAsyncioTestCase):
 
 
 class MapTilesTest(unittest.IsolatedAsyncioTestCase):
-    """The maps' background: offline until chosen, shared by every client,
-    a remote device without the custom server's address, and saved."""
+    """Each plugin's map's background: offline until chosen, shared by
+    every client, a remote device without the custom server's address, and
+    saved."""
 
     CUSTOM = {"custom_url": "https://tiles.example/{z}/{y}/{x}?key=secret", "custom_attribution": "Example maps"}
 
@@ -1701,12 +1706,10 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         engine = self.engine()
         local, remote = engine.subscribe(), engine.subscribe(device="phone")
         self.assertEqual(of_type(waiting(local), "map_tiles"),
-                         [{"type": "map_tiles", "source": "none", "key": None, "attribution": None,
-                           "min_zoom": None, "max_zoom": None, "custom_url": None, "custom_attribution": None,
-                           "file": None, "file_problem": None}])
+                         [{"type": "map_tiles", **OFFLINE_MAP, "maps": OFFLINE_MAPS, "custom_url": None,
+                           "custom_attribution": None, "file": None, "file_problem": None}])
         self.assertEqual(of_type(waiting(remote), "map_tiles"),
-                         [{"type": "map_tiles", "source": "none", "key": None, "attribution": None,
-                           "min_zoom": None, "max_zoom": None}])
+                         [{"type": "map_tiles", **OFFLINE_MAP, "maps": OFFLINE_MAPS}])
         engine.configure_map_tiles({"source": "custom", **self.CUSTOM})
         [state] = of_type(waiting(local), "map_tiles")
         self.assertEqual((state["source"], state["attribution"], state["custom_url"], state["custom_attribution"]),
@@ -1714,8 +1717,9 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(state["key"], "^[0-9a-f]{16}$")
         # The remote device never learns the address, which may hold a key.
         [seen] = of_type(waiting(remote), "map_tiles")
-        self.assertEqual(seen, {"type": "map_tiles", "source": "custom", "key": state["key"],
-                                "attribution": "Example maps", "min_zoom": None, "max_zoom": None})
+        custom = {"source": "custom", "key": state["key"], "attribution": "Example maps", "min_zoom": None,
+                  "max_zoom": None}
+        self.assertEqual(seen, {"type": "map_tiles", **custom, "maps": {"adsb": custom, "aprs": custom}})
         engine.configure_map_tiles({"source": "custom"})     # the same
         self.assertEqual(waiting(local), [])
         # OpenStreetMap keeps the custom server for later, under another key.
@@ -1724,15 +1728,29 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((osm["attribution"], osm["custom_url"]), ("\u00a9 OpenStreetMap contributors",
                                                                   self.CUSTOM["custom_url"]))
         self.assertNotEqual(osm["key"], state["key"])
-        self.assertEqual(engine.map_tiles.template(), "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        self.assertEqual(engine.map_tiles.template("osm"), "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        # One plugin's map alone, the other keeping its own.
+        engine.configure_map_tiles({"plugin": "aprs", "source": "custom"})
+        [mixed] = of_type(waiting(local), "map_tiles")
+        self.assertEqual(({name: shown["source"] for name, shown in mixed["maps"].items()}, mixed["source"]),
+                         ({"adsb": "osm", "aprs": "custom"}, "osm"))
+        self.assertEqual(mixed["maps"]["aprs"]["key"], state["key"])
+        self.assertEqual(of_type(waiting(remote), "map_tiles")[0]["maps"]["aprs"]["attribution"], "Example maps")
         deadline = time.monotonic() + 5
-        while self.store.load(SETTINGS_FILE).get("map_tiles", {}).get("source") != "osm":
+        while self.store.load(SETTINGS_FILE).get("map_tiles", {}).get("maps", {}).get("aprs") != "custom":
             self.assertLess(time.monotonic(), deadline, "the background was not saved")
             await asyncio.sleep(0.01)
         self.assertEqual(self.store.load(SETTINGS_FILE)["map_tiles"],
-                         {"source": "osm", "url": self.CUSTOM["custom_url"], "attribution": "Example maps",
-                          "file": None})
-        self.assertEqual(self.engine().map_tiles.describe(False), osm)
+                         {"source": "osm", "maps": {"adsb": "osm", "aprs": "custom"},
+                          "url": self.CUSTOM["custom_url"], "attribution": "Example maps", "file": None})
+        self.assertEqual(self.engine().map_tiles.describe(False), mixed)
+
+    async def test_a_background_saved_before_each_map_had_its_own_shows_under_every_map(self):
+        self.store.save(SETTINGS_FILE, {"map_tiles": {"source": "osm", "url": None, "attribution": None,
+                                                      "file": None}})
+        state = self.engine().map_tiles.describe(True)
+        self.assertEqual(({name: shown["source"] for name, shown in state["maps"].items()}, state["source"]),
+                         ({"adsb": "osm", "aprs": "osm"}, "osm"))
 
     async def test_the_problem_report_says_whether_the_maps_reach_the_network_without_the_address(self):
         engine = self.engine()
@@ -1741,12 +1759,14 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         engine.configure_map_tiles({"source": "custom", **self.CUSTOM})
         engine.radios[0].report({}, subscription)
         [made] = of_type(waiting(subscription), "report")
-        self.assertIn("Map background: a custom tile server, online\n", made["text"])
+        self.assertIn("Map backgrounds: ADS-B, a custom tile server, online; APRS, a custom tile server, online\n",
+                      made["text"])
         self.assertNotIn("tiles.example", made["text"])
-        engine.configure_map_tiles({"source": "none"})
+        engine.configure_map_tiles({"plugin": "adsb", "source": "none"})
         engine.radios[0].report({}, subscription)
         [made] = of_type(waiting(subscription), "report")
-        self.assertIn("Map background: Natural Earth, offline\n", made["text"])
+        self.assertIn("Map backgrounds: ADS-B, Natural Earth, offline; APRS, a custom tile server, online\n",
+                      made["text"])
 
     async def test_refused_changes_change_nothing(self):
         engine = self.engine()
@@ -1758,7 +1778,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
                          "custom_attribution": "Example"},
                         {"source": "custom", "custom_url": "https://tiles.example/{z}/{x}/{y}.png",
                          "custom_attribution": " "},
-                        {"source": "none", "zoom": 3}):
+                        {"source": "none", "zoom": 3}, {"plugin": "fm", "source": "osm"}):
             with self.subTest(changes=changes), self.assertRaises(ValueError):
                 engine.configure_map_tiles(changes)
         self.assertEqual((engine.map_tiles.source, waiting(subscription)), ("none", []))
@@ -1796,11 +1816,12 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((state["source"], state["attribution"], state["min_zoom"], state["max_zoom"], state["file"],
                           state["file_problem"]), ("file", "Test map", 4, 9, path, None))
         seen = await self.next_map_tiles(remote)
-        self.assertEqual(seen, {"type": "map_tiles", "source": "file", "key": state["key"], "attribution": "Test map",
-                                "min_zoom": 4, "max_zoom": 9})
+        shown = {"source": "file", "key": state["key"], "attribution": "Test map", "min_zoom": 4, "max_zoom": 9}
+        self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown}})
         engine.radios[0].report({}, local)
         [made] = of_type(waiting(local), "report")
-        self.assertIn("Map background: a file of tiles, offline\n", made["text"])
+        self.assertIn("Map backgrounds: ADS-B, a file of tiles, offline; APRS, a file of tiles, offline\n",
+                      made["text"])
         self.assertNotIn(str(folder), made["text"])
         deadline = time.monotonic() + 5
         while self.store.load(SETTINGS_FILE).get("map_tiles", {}).get("file") != path:

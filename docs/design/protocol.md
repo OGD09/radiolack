@@ -281,18 +281,25 @@ preferences apart from this computer's.
    The engine saves it with the other settings; it never goes into a
    problem report (plugins.md, Results).
 
-   Then the maps' background, a JSON text message, sent again whenever it
-   changes, to every interface, remote ones included (plugins.md, Where
-   the online backgrounds stand):
+   Then the maps' backgrounds, a JSON text message, sent again whenever
+   one changes, to every interface, remote ones included (plugins.md,
+   Where the online backgrounds stand, and map-settings.md, Where each
+   setting is kept):
 
    ```json
    {"type": "map_tiles", "source": "custom", "key": "3f9a0c1d2e4b5a6f", "attribution": "Tiles from Example",
     "min_zoom": null, "max_zoom": null,
+    "maps": {"adsb": {"source": "custom", "key": "3f9a0c1d2e4b5a6f", "attribution": "Tiles from Example",
+                      "min_zoom": null, "max_zoom": null},
+             "aprs": {"source": "none", "key": null, "attribution": null, "min_zoom": null, "max_zoom": null}},
     "custom_url": "https://tiles.example/{z}/{y}/{x}?key=...", "custom_attribution": "Tiles from Example",
     "file": "/home/user/Maps/region.mbtiles", "file_problem": null}
    ```
 
-   `source` is `none`, Natural Earth's lines alone, offline, `osm`,
+   `maps` gives each plugin's map's background, by the id of each plugin
+   whose `views` hold `map`, with the five fields below; the message's
+   own five are the first such plugin's, for an older interface, and
+   Natural Earth's without one. `source` is `none`, Natural Earth's lines alone, offline, `osm`,
    OpenStreetMap's tiles, `custom`, a custom tile server's, or `file`, an
    MBTiles file's, offline. `key`, sixteen lower-case hexadecimal
    digits, names the tiles that the server then serves (`GET
@@ -303,12 +310,12 @@ preferences apart from this computer's.
    zooms, null otherwise: the interface draws no tiles in a wider view
    than the first, and enlarges those of the second in a deeper one.
    `custom_url` and `custom_attribution` give the custom server kept, and
-   `file` the tile file's path, even while another background is in use,
-   null without one; `file_problem` says why the file in use cannot be
-   read, null otherwise. A remote device's message leaves out these four,
-   as the address may hold a key and the path names this computer's
-   folders. The engine saves the background with the other settings; a
-   problem report says only whether the maps are online.
+   `file` the tile file's path, for every map, even while no map shows
+   them, null without one; `file_problem` says why the file that a map
+   shows cannot be read, null otherwise. A remote device's message leaves
+   out these four, as the address may hold a key and the path names this
+   computer's folders. The engine saves the backgrounds with the other
+   settings; a problem report says only whether each map is online.
 
 5. Then the scanner state, a JSON text message, sent again whenever it
    changes, whichever interface or scan changed it. The engine saves its
@@ -1390,14 +1397,16 @@ device's message, changing nothing; otherwise it rounds them to five
 decimals, saves them and every interface receives the antenna position
 message. Setting the position in use changes nothing.
 
-A `map_tiles` message chooses the maps' background, for every interface:
+A `map_tiles` message chooses a map's background, for every interface:
 
 ```json
-{"type": "map_tiles", "source": "custom", "custom_url": "https://tiles.example/{z}/{y}/{x}",
+{"type": "map_tiles", "plugin": "aprs", "source": "custom", "custom_url": "https://tiles.example/{z}/{y}/{x}",
  "custom_attribution": "Tiles from Example"}
 ```
 
-`source`, required, is `none`, `osm`, `custom` or `file`. `custom_url` and
+`source`, required, is `none`, `osm`, `custom` or `file`, which the map
+of `plugin` then shows, the id of a plugin whose `views` hold `map`; or
+every map without `plugin`, as an older interface asks. `custom_url` and
 `custom_attribution`, together or not at all, replace the custom server
 kept, whatever the source: the address an `http` or `https` one naming a
 host, 2048 characters at most, holding `{z}`, `{x}` and `{y}`, outside
@@ -1409,7 +1418,8 @@ most; `file` as the source without it takes the file kept, and needs
 one. The engine refuses another field or value, and a remote device's
 message, changing nothing; otherwise it saves the background and every
 interface receives the map tiles message. Choosing the background in
-use changes nothing. A file given, or chosen again, is read first, in a
+use changes nothing. A file given, or chosen again for a map that did
+not show it, while a map shows it, is read first, in a
 worker thread: an MBTiles file whose `metadata` and `tiles` tables can
 be read, holding PNG, JPEG or WebP tiles within zooms 0 to 19, a
 `format` of `pbf` refused as vector tiles. The interface that asked then
@@ -1418,15 +1428,16 @@ or every interface the map tiles message, that interface even when
 nothing changed; a choice made meanwhile wins over the file read.
 
 The map tiles are fetched by HTTP, on the loopback server and on remote
-access's: `GET /tiles/<key>/<z>/<x>/<y>` answers the tile of the
-background in use, `key` its key, `z` a zoom from 0 to 19, `x` and `y`
+access's: `GET /tiles/<key>/<z>/<x>/<y>` answers the tile of a
+background that a map shows, `key` its key, `z` a zoom from 0 to 19, `x` and `y`
 its column and row from 0 to 2^z - 1, as a PNG, JPEG or WebP image of
 that type, with `Cache-Control: no-store`; the engine fetches it from its
 server through its cache, or reads it from the tile file, its row
 counted from the south there as MBTiles does (tiles.py). It answers 404
 offline, for another key, a tile outside the world, outside a file's
 zooms or that the file lacks, 502 when neither the server nor the cache
-gives the tile, or the file cannot be read, and 405 for `HEAD`. Remote access answers paired
+gives the tile, or the file cannot be read, and 405 for `HEAD`. One
+map's choice keeps the tiles of the others' backgrounds served. Remote access answers paired
 devices alone: 403 for the others.
 
 A `scanner` message changes the signal detection, the memory scan or the
@@ -2373,6 +2384,12 @@ and later.
   journal. An older interface ignores them; a newer one reads their
   absence as a plugin of any mode, whose entities are called entities,
   with tracks of two minutes, none of whose settings the plan gives.
+  On 2026-12-07, each plugin's map's background (map-settings.md, pull
+  request 4), without a new version: the map tiles message's `maps`, the
+  `map_tiles` message's `plugin`, and the tiles of every background that
+  a map shows. An older interface ignores `maps` and draws the first
+  map's background under every map; an older engine refuses `plugin` as
+  an unknown field, which a newer interface shows as any refusal.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`

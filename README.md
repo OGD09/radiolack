@@ -1756,7 +1756,8 @@ the map closes them.
 **Map settings**, the map's last button, opens its settings in a card
 beside the buttons, or rising from the bottom edge on a phone; ×,
 Escape or the button again closes it. Its first part is the map shown's
-own, such as ADS-B's map: Range rings spaces its five rings, Automatic,
+own, such as ADS-B's map: Background, below, chooses what the map draws
+under the aircraft, Range rings spaces its five rings, Automatic,
 at first, to a round step that follows the zoom, None, or every 10, 25,
 50 or 100 of the distance unit, and Ring colour draws them and their
 distances in Blue, at first, White, Yellow, Orange, Red, Green or Black.
@@ -1767,7 +1768,8 @@ an online background or a tile file, each ring and its distance take a
 dark outline, or a light one under Black, which sets them apart from
 light and dark tiles alike; over Natural Earth's dark background they
 stay faint, Black alone outlined. Its second part, Every map, holds the
-antenna's position and the background, below, which serve every map.
+antenna's position, and the custom tile server and the tile file that
+any map may show, below.
 
 **The antenna's position**, under Map settings, centres the maps and
 draws five range rings around the antenna. Type its latitude and longitude in decimal degrees, north
@@ -1779,17 +1781,20 @@ computer, and sends it only to its own interfaces, never in a problem
 report: it is set from this computer alone, and a remote device shows it
 read-only.
 
-**The background**, under the antenna's position, is Natural Earth
+**The background**, each plugin's map's own, is Natural Earth
 (offline), by default, OpenStreetMap (online), a custom tile server
-(online), or a tile file (offline). For a custom server, give its tile address, with `{z}`, `{x}`
+(online), or a tile file (offline): ADS-B's map may show OpenStreetMap
+while APRS's shows Natural Earth, and a background chosen before each
+map had its own shows under every map until another is chosen. For a
+custom server, choose Custom tile server, then, under Every map, give its tile address, with `{z}`, `{x}`
 and `{y}` for the zoom, the column and the row in the order the server
 takes them, such as `https://server/tile/{z}/{y}/{x}`, and the
 attribution that its terms ask for, then Use this server; a server on
 the local network, such as one of your own for a computer without the
-Internet, may be `http://`. Radiolack keeps the custom server while
-another background is chosen. The address may hold a key: it stays on
+Internet, may be `http://`. Radiolack keeps one custom server for every
+map, while no map shows it. The address may hold a key: it stays on
 this computer, never on a remote device nor in the log or a problem
-report, which says only whether the maps are online. Radiolack fetches
+report, which says only whether each map is online. Radiolack fetches
 the tiles itself, only those that a map shows, never ahead, with its name
 and version as its user agent, and serves them to its interfaces, remote
 devices included, which never reach the tile server: the server then
@@ -1799,8 +1804,8 @@ them in `~/.cache/radiolack/tiles` (`$XDG_CACHE_HOME/radiolack/tiles`),
 as its server's caching headers say, a week without them; a tile that
 the server cannot give comes from the cache however old, so that the
 places seen before still show offline, and Natural Earth's lines show
-where no tile does. The background is chosen from this computer alone; a
-remote device shows it. OpenStreetMap's tiles are run by volunteers and
+where no tile does. The backgrounds are chosen from this computer alone; a
+remote device shows them. OpenStreetMap's tiles are run by volunteers and
 donations, under a usage policy that Radiolack follows; using those of
 another service, such as satellite imagery, is up to its terms and to
 you.
@@ -1815,8 +1820,8 @@ show the attribution that the file gives, else its name. The file's
 zooms are its own: past its deepest, the map enlarges its tiles, and in
 a view wider than its widest, Natural Earth's lines and places show
 alone. A file of vector tiles (`pbf`) is refused, as drawing it would
-need a renderer of its own. Radiolack keeps the path while another
-background is chosen, and reads the file again at each start: if it
+need a renderer of its own. Radiolack keeps one file for every map,
+while no map shows it, and reads it again at each start: if it
 cannot, after the file moved or a disk was unplugged, the maps show
 Natural Earth and Map settings says why, until Use this file reads it again. A
 file replaced under the same path shows once chosen again. The path
@@ -2183,9 +2188,9 @@ Radiolack keeps its settings and bookmarks in `~/.config/radiolack`
   overlay settings, the volume, the tuning step, the band plan's choice of
   mode and whether the spectrum marks the signals found. Last, it records whether Radiolack checks for updates at start
   ([Updates](#updates)), the recordings folder chosen in Settings
-  ([Recording](#recording)), the antenna's position and the maps'
-  background, with a custom tile server's address and attribution and a
-  tile file's path ([Decoding](#decoding)).
+  ([Recording](#recording)), the antenna's position and each plugin's
+  map's background, with a custom tile server's address and attribution
+  and a tile file's path ([Decoding](#decoding)).
 - `bookmarks.json` holds the bookmarks and, once one is made, their
   categories, listed beside the bookmarks: an older Radiolack reads the
   same bookmarks, and loses only the categories when it saves them.
@@ -2342,7 +2347,7 @@ everyone, and it may clear the History. A memory scan or a sweep started
 from a phone goes on with the phone locked ([Scanners](#scanners)). It
 cannot change what belongs to this computer, remote access itself, the update
 check, the rtl_tcp server's address, the antenna's position and the maps'
-background, and does not see where the settings are saved nor a custom tile
+backgrounds, and does not see where the settings are saved nor a custom tile
 server's address or a tile file's path.
 
 A paired device keeps interface settings of its own, such as the display,

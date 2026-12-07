@@ -28,11 +28,11 @@ that entered the access code, and turning it off stops it without stopping
 the first. Remote devices may not change remote access, the update check,
 the rtl_tcp server's address or the recordings folder, nor search for
 SoapySDR devices or open one by its device arguments, a radio's
-included, nor choose the maps' background, and the preferences they give
+included, nor choose the maps' backgrounds, and the preferences they give
 are their own.
 
 Both applications serve the maps' tiles (``/tiles/KEY/Z/X/Y``) of the
-background in use, which a fetcher (tiles.py) takes from its tile server
+backgrounds that the maps show, which a fetcher (tiles.py) takes from its tile server
 through its cache, so that no interface reaches the tile server itself, or
 reads from the tile file.
 """
@@ -442,16 +442,17 @@ async def _download(request: web.Request, engine: Engine) -> web.StreamResponse:
 
 
 async def _tile(request: web.Request, engine: Engine, tiles: TileFetcher | None) -> web.Response:
-    """The map tile that the request names, of the background in use:
-    HTTPNotFound for another background's, a tile outside the world or
-    the tile file's zooms, a tile that the file lacks, or without a
+    """The map tile that the request names, of a background that a map
+    shows: HTTPNotFound for another background's, a tile outside the world
+    or the tile file's zooms, a tile that the file lacks, or without a
     fetcher; HTTPBadGateway when neither its server nor the cache gives
     it, or the file cannot."""
     key = request.match_info["key"]
     background = engine.map_tiles
-    template, info = background.template(), background.tile_file()
-    if tiles is None or (template is None and info is None) or key != background.key():
+    source = background.served(key)
+    if tiles is None or source is None:
         raise web.HTTPNotFound()
+    template, info = background.template(source), background.tile_file(source)
     z, x, y = (int(request.match_info[name]) for name in ("z", "x", "y"))
     if z > MAX_ZOOM or x >= 2 ** z or y >= 2 ** z:
         raise web.HTTPNotFound()

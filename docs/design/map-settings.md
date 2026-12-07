@@ -366,3 +366,31 @@ another interface, the background chosen there, two maps' rings apart
 and saved as each map's text, and a remote device's fields read-only;
 `map.ID`'s reading and writing is tested in Node
 (`tests/test_mapsettings.py`).
+
+### The background, each plugin's (2026-12-07)
+
+Pull request 4, as designed, with these choices:
+
+- The plugins with a map are those whose `views` hold `map`, in the
+  engine's order of its plugins: ADS-B's first, whose background the
+  state's own fields and the saved `source` describe. A saved `maps`
+  that names a plugin no longer shipped is left out; one whose source
+  cannot be used, a custom one without a server for instance, sets the
+  saved backgrounds aside as a whole, as an unreadable saved background
+  did, which the log says without the address.
+- A file is read again when a map that did not show it chooses it, as
+  choosing it again did; a file given while no map shows it is kept
+  unread until one does.
+- In the card, Background heads the map's own part, with its note; the
+  custom server's and the tile file's fields show under Every map while
+  the map shown chooses them, as they showed under Decode's Background;
+  the message of Use this server and Use this file stays beside them.
+- The map draws the background of the plugin whose tab shows, and asks
+  for its tiles again when another tab shows another background.
+
+The engine's tests check each map's source, the file saved before read
+as every map's, a plugin without a map refused, a remote device's
+refusal, the report's line and the saved form; the server's, the tiles
+of two backgrounds served together and the former one's refused once no
+map shows it; the browser's, two maps, two backgrounds, the custom
+server kept for both; the decoding of `maps` in Node.

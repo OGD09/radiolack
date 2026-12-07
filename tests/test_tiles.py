@@ -45,32 +45,66 @@ def write_mbtiles(path: Path, tiles_: dict[tuple[int, int, int], bytes],
     return path
 
 
+MAPS = ("adsb", "aprs")      # the plugins that have a map, in their order
+NAMES = {"adsb": "ADS-B", "aprs": "APRS"}
+
+
+def shown(source: str, url: str = "", attribution: str = "", file: str = "", other: str = "none") -> MapTiles:
+    """ADS-B's map showing ``source`` and APRS's ``other``."""
+    return MapTiles((("adsb", source), ("aprs", other)), url, attribution, file)
+
+
 class ChoiceTest(unittest.TestCase):
     def test_offline_by_default(self):
-        tiles_ = MapTiles()
-        self.assertEqual((tiles_.template(), tiles_.key(), tiles_.attribution_in_use()), (None, None, None))
-        self.assertEqual(tiles_.report_line(), "Map background: Natural Earth, offline")
+        tiles_ = MapTiles.offline(MAPS)
+        self.assertEqual((tiles_.source, tiles_.sources(), tiles_.source_of("aprs")), ("none", {"none"}, "none"))
+        self.assertEqual((tiles_.template("none"), tiles_.key("none"), tiles_.attribution_of("none")),
+                         (None, None, None))
+        self.assertEqual(tiles_.report_line(NAMES),
+                         "Map backgrounds: ADS-B, Natural Earth, offline; APRS, Natural Earth, offline")
+        self.assertEqual(MapTiles().report_line(NAMES), "Map backgrounds: no map")
 
     def test_openstreetmap_s_address_and_attribution(self):
-        osm = MapTiles("osm")
-        self.assertEqual(osm.template(), "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
-        self.assertEqual(osm.attribution_in_use(), "© OpenStreetMap contributors")
-        self.assertRegex(osm.key(), "^[0-9a-f]{16}$")
+        osm = shown("osm")
+        self.assertEqual(osm.template("osm"), "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
+        self.assertEqual(osm.attribution_of("osm"), "© OpenStreetMap contributors")
+        self.assertRegex(osm.key("osm"), "^[0-9a-f]{16}$")
 
     def test_the_key_changes_with_the_address_and_does_not_tell_it(self):
-        one = MapTiles("custom", "https://a.example/{z}/{x}/{y}.png?key=one", "A")
-        other = MapTiles("custom", "https://a.example/{z}/{x}/{y}.png?key=two", "A")
-        self.assertNotEqual(one.key(), other.key())
-        self.assertEqual(one.key(), MapTiles("custom", one.url, "B").key())
-        self.assertNotIn("one", one.key())
+        one = shown("custom", "https://a.example/{z}/{x}/{y}.png?key=one", "A")
+        other = shown("custom", "https://a.example/{z}/{x}/{y}.png?key=two", "A")
+        self.assertNotEqual(one.key("custom"), other.key("custom"))
+        self.assertEqual(one.key("custom"), shown("custom", one.url, "B").key("custom"))
+        self.assertNotIn("one", one.key("custom"))
+
+    def test_only_the_backgrounds_that_a_map_shows_are_served(self):
+        both = shown("osm", "https://a.example/{z}/{x}/{y}.png", "A", other="custom")
+        self.assertEqual((both.served(both.key("osm")), both.served(both.key("custom"))), ("osm", "custom"))
+        osm_alone = shown("osm", "https://a.example/{z}/{x}/{y}.png", "A")
+        self.assertIsNone(osm_alone.served(both.key("custom")))
+        self.assertIsNone(osm_alone.served("0123456789abcdef"))
+
+    def test_each_map_s_background_is_described(self):
+        both = shown("osm", "https://a.example/{z}/{x}/{y}.png?key=secret", "A", other="custom")
+        state = both.describe(True)
+        self.assertEqual(state, {"type": "map_tiles", "source": "osm", "key": both.key("osm"),
+                                 "attribution": OSM_ATTRIBUTION, "min_zoom": None, "max_zoom": None,
+                                 "maps": {"adsb": {"source": "osm", "key": both.key("osm"),
+                                                   "attribution": OSM_ATTRIBUTION, "min_zoom": None,
+                                                   "max_zoom": None},
+                                          "aprs": {"source": "custom", "key": both.key("custom"),
+                                                   "attribution": "A", "min_zoom": None, "max_zoom": None}}})
+        self.assertNotIn("secret", str(state))
+        self.assertEqual(both.report_line(NAMES),
+                         "Map backgrounds: ADS-B, OpenStreetMap, online; APRS, a custom tile server, online")
+        self.assertNotIn("secret", both.report_line(NAMES))
 
     def test_a_remote_device_never_gets_the_custom_server(self):
-        kept = MapTiles("osm", "https://a.example/{z}/{x}/{y}.png?key=secret", "A")
-        self.assertEqual(kept.describe(True), {"type": "map_tiles", "source": "osm", "key": kept.key(),
-                                               "attribution": OSM_ATTRIBUTION, "min_zoom": None,
-                                               "max_zoom": None})
+        kept = shown("osm", "https://a.example/{z}/{x}/{y}.png?key=secret", "A")
+        self.assertNotIn("custom_url", kept.describe(True))
+        self.assertNotIn("secret", str(kept.describe(True)))
         self.assertEqual(kept.describe(False)["custom_url"], kept.url)
-        self.assertNotIn("secret", kept.report_line())
+        self.assertNotIn("secret", kept.report_line(NAMES))
 
     def test_addresses(self):
         for url in ("https://tiles.example/{z}/{x}/{y}.png", "http://192.168.1.20:8080/osm/{z}/{x}/{y}.png",
@@ -103,32 +137,53 @@ class ChoiceTest(unittest.TestCase):
                 checked_attribution(text)
 
     def test_changes(self):
-        custom = changed_tiles(MapTiles(), {"source": "custom", "custom_url": "https://t.example/{z}/{x}/{y}",
-                                            "custom_attribution": "T"})
-        self.assertEqual(custom, MapTiles("custom", "https://t.example/{z}/{x}/{y}", "T"))
+        offline = MapTiles.offline(MAPS)
+        custom = changed_tiles(offline, {"source": "custom", "custom_url": "https://t.example/{z}/{x}/{y}",
+                                         "custom_attribution": "T"})
+        # Without a plugin, as an older interface asks, every map.
+        self.assertEqual(custom, shown("custom", "https://t.example/{z}/{x}/{y}", "T", other="custom"))
         # Another source keeps the custom server, and custom takes it back.
-        self.assertEqual(changed_tiles(custom, {"source": "none"}), MapTiles("none", custom.url, "T"))
-        self.assertEqual(changed_tiles(MapTiles("none", custom.url, "T"), {"source": "custom"}), custom)
-        # The custom server may change while another source is in use.
-        self.assertEqual(changed_tiles(custom, {"source": "osm", "custom_url": "https://u.example/{z}/{x}/{y}",
+        self.assertEqual(changed_tiles(custom, {"source": "none"}), shown("none", custom.url, "T"))
+        self.assertEqual(changed_tiles(shown("none", custom.url, "T", other="none"), {"source": "custom"}), custom)
+        # A plugin's map alone.
+        self.assertEqual(changed_tiles(custom, {"plugin": "aprs", "source": "osm"}),
+                         shown("custom", custom.url, "T", other="osm"))
+        # The custom server may change while another source is in use, for every map that shows it.
+        self.assertEqual(changed_tiles(custom, {"plugin": "adsb", "source": "osm",
+                                                "custom_url": "https://u.example/{z}/{x}/{y}",
                                                 "custom_attribution": "U"}),
-                         MapTiles("osm", "https://u.example/{z}/{x}/{y}", "U"))
+                         shown("osm", "https://u.example/{z}/{x}/{y}", "U", other="custom"))
         for changes, why in (({}, "unknown map background: None"), ({"source": "satellite"}, "unknown map background"),
                              ({"source": "custom"}, "needs its address and its attribution"),
                              ({"source": "osm", "custom_url": "https://t.example/{z}/{x}/{y}"}, "together"),
-                             ({"source": "osm", "zoom": 3}, "unknown map tiles field: zoom")):
+                             ({"source": "osm", "zoom": 3}, "unknown map tiles field: zoom"),
+                             ({"plugin": "fm", "source": "osm"}, "no map of the plugin fm"),
+                             ({"plugin": ["adsb"], "source": "osm"}, "no map of the plugin")):
             with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, why):
-                changed_tiles(MapTiles(), changes)
+                changed_tiles(offline, changes)
 
     def test_saved_backgrounds(self):
-        self.assertEqual(saved_tiles(None), MapTiles())
-        kept = MapTiles("osm", "https://t.example/{z}/{x}/{y}", "T")
-        self.assertEqual(saved_tiles(kept.stored()), kept)
-        self.assertEqual(saved_tiles(MapTiles("osm").stored()), MapTiles("osm"))
+        self.assertEqual(saved_tiles(None, MAPS), MapTiles.offline(MAPS))
+        kept = shown("osm", "https://t.example/{z}/{x}/{y}", "T", other="custom")
+        self.assertEqual(kept.stored(), {"source": "osm", "maps": {"adsb": "osm", "aprs": "custom"},
+                                         "url": "https://t.example/{z}/{x}/{y}", "attribution": "T", "file": None})
+        self.assertEqual(saved_tiles(kept.stored(), MAPS), kept)
+        self.assertEqual(saved_tiles(shown("osm").stored(), MAPS), shown("osm"))
+        # A file saved before each map had its own: every map shows its source.
+        self.assertEqual(saved_tiles({"source": "osm", "url": None, "attribution": None, "file": None}, MAPS),
+                         shown("osm", other="osm"))
+        # A map that the file does not name, as a plugin added later, shows Natural Earth; one that it names
+        # and that is gone is left out.
+        self.assertEqual(saved_tiles({"source": "osm", "maps": {"adsb": "osm", "gone": "osm"}}, MAPS),
+                         shown("osm"))
+        self.assertEqual(saved_tiles({"source": "osm", "maps": {"adsb": "osm"}}, ("adsb", "aprs", "later")),
+                         MapTiles((("adsb", "osm"), ("aprs", "none"), ("later", "none"))))
         for saved in ("osm", {"source": "custom", "url": None, "attribution": None},
-                      {"source": "osm", "url": "https://t.example/{z}/{x}", "attribution": "T"}):
+                      {"source": "osm", "url": "https://t.example/{z}/{x}", "attribution": "T"},
+                      {"source": "osm", "maps": ["adsb"]}, {"maps": {"adsb": "satellite"}},
+                      {"maps": {"adsb": "custom"}}):
             with self.subTest(saved=saved), self.assertLogs("radiolack", "WARNING"):
-                self.assertEqual(saved_tiles(saved), MapTiles())
+                self.assertEqual(saved_tiles(saved, MAPS), MapTiles.offline(MAPS))
 
     def test_the_cache_folder(self):
         self.assertEqual(tiles.default_folder({"XDG_CACHE_HOME": "/somewhere/cache"}),
@@ -231,35 +286,51 @@ class TileFileTest(unittest.TestCase):
     def test_a_file_chosen(self):
         path = str(self.file())
         info = read_tile_file(path)
-        chosen = changed_tiles(MapTiles(), {"source": "file", "file": path})
-        self.assertEqual(chosen, MapTiles("file", file=path))
-        self.assertTrue(needs_reading(MapTiles(), {"source": "file", "file": path}, chosen))
+        offline = MapTiles.offline(MAPS)
+        chosen = changed_tiles(offline, {"plugin": "adsb", "source": "file", "file": path})
+        self.assertEqual(chosen, shown("file", file=path))
+        self.assertTrue(needs_reading(offline, {"plugin": "adsb", "source": "file", "file": path}, chosen))
         used = with_file(chosen, info)
-        self.assertEqual((used.attribution_in_use(), used.template(), used.tile_file()), ("Test map", None, info))
-        self.assertRegex(used.key(), "^[0-9a-f]{16}$")
-        self.assertEqual(used.report_line(), "Map background: a file of tiles, offline")
-        # Another source keeps the file, read, which choosing it again reads anew.
-        osm = changed_tiles(used, {"source": "osm"})
-        self.assertEqual((osm.file, osm.file_info, osm.tile_file(), osm.attribution_in_use()),
+        self.assertEqual((used.attribution_of("file"), used.template("file"), used.tile_file("file")),
+                         ("Test map", None, info))
+        self.assertRegex(used.key("file"), "^[0-9a-f]{16}$")
+        self.assertEqual(used.served(used.key("file")), "file")
+        self.assertEqual(used.report_line(NAMES),
+                         "Map backgrounds: ADS-B, a file of tiles, offline; APRS, Natural Earth, offline")
+        # Another source keeps the file, read, which choosing it again reads anew, for any map that did not show
+        # it; a map that showed it already does not read it again.
+        osm = changed_tiles(used, {"plugin": "adsb", "source": "osm"})
+        self.assertEqual((osm.file, osm.file_info, osm.tile_file("osm"), osm.attribution_of("osm")),
                          (path, info, None, OSM_ATTRIBUTION))
+        self.assertIsNone(osm.served(used.key("file")))
         self.assertTrue(needs_reading(osm, {"source": "file"}, changed_tiles(osm, {"source": "file"})))
-        self.assertFalse(needs_reading(used, {"source": "file"}, changed_tiles(used, {"source": "file"})))
+        again = {"plugin": "adsb", "source": "file"}
+        self.assertFalse(needs_reading(used, again, changed_tiles(used, again)))
+        aprs = {"plugin": "aprs", "source": "file"}
+        self.assertTrue(needs_reading(used, aprs, changed_tiles(used, aprs)))
+        # No map that shows it: nothing to read.
+        aside = {"plugin": "adsb", "source": "osm", "file": path}
+        self.assertFalse(needs_reading(offline, aside, changed_tiles(offline, aside)))
         # The key follows the file's path and stamp.
-        self.assertNotEqual(used.key(), with_file(chosen, TileFile("Test map", "image/png", 2, 4, "other")).key())
+        self.assertNotEqual(used.key("file"),
+                            with_file(chosen, TileFile("Test map", "image/png", 2, 4, "other")).key("file"))
         # The path and the problem stay on this computer.
-        self.assertEqual(used.describe(True), {"type": "map_tiles", "source": "file", "key": used.key(),
-                                               "attribution": "Test map", "min_zoom": 2, "max_zoom": 4})
+        self.assertEqual(used.describe(True)["maps"]["adsb"], {"source": "file", "key": used.key("file"),
+                                                               "attribution": "Test map", "min_zoom": 2,
+                                                               "max_zoom": 4})
+        self.assertNotIn(path, str(used.describe(True)))
         here = used.describe(False)
         self.assertEqual((here["file"], here["file_problem"]), (path, None))
-        self.assertEqual(saved_tiles(used.stored()), used)
+        self.assertEqual(saved_tiles(used.stored(), MAPS), used)
         with self.assertRaisesRegex(ValueError, "needs its path"):
-            changed_tiles(MapTiles(), {"source": "file"})
+            changed_tiles(offline, {"source": "file"})
 
     def test_a_saved_file_that_cannot_be_read_stays_chosen_with_its_problem(self):
         path = str(self.folder / "gone.mbtiles")
         with self.assertLogs("radiolack", "WARNING") as logs:
-            kept = saved_tiles({"source": "file", "file": path})
-        self.assertEqual((kept.source, kept.file, kept.key(), kept.attribution_in_use()), ("file", path, None, None))
+            kept = saved_tiles({"source": "file", "file": path}, MAPS)
+        self.assertEqual((kept.source_of("aprs"), kept.file, kept.key("file"), kept.attribution_of("file")),
+                         ("file", path, None, None))
         self.assertEqual(kept.describe(False)["file_problem"], "the file does not exist")
         self.assertNotIn("file_problem", kept.describe(True))
         self.assertNotIn(str(self.folder), "\n".join(logs.output))

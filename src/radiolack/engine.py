@@ -30,7 +30,7 @@ and each range scan under a name with the channels it found (keptscans.py),
 which every client receives, and may rename or delete. It keeps the
 antenna's position (position.py), which every client receives for its maps
 and only this computer's interfaces change (server.py refuses the others),
-and the maps' background (tiles.py), offline, a tile server's or a tile
+and each plugin's map's background (tiles.py), offline, a tile server's or a tile
 file's, which every client receives, a remote device without the custom
 server's address or the file's path, and only this computer's interfaces
 change too.
@@ -565,12 +565,13 @@ class Engine:
         self.plan = load_plan(self._band_plan)
         # Where the antenna stands, for the maps, or None.
         self._antenna_position = saved_position(settings.get("antenna_position"))
-        # The maps' background: offline, the tile server that the interfaces
-        # fetch through, or the tile file, read now; the latest choice's
-        # number, which a file read meanwhile must still be.
-        self.map_tiles: MapTiles = saved_tiles(settings.get("map_tiles"))
+        # Each plugin's map's background: offline, the tile server that the
+        # interfaces fetch through, or the tile file, read now; the latest
+        # choice's number, which a file read meanwhile must still be.
+        self.map_tiles: MapTiles = saved_tiles(settings.get("map_tiles"),
+                                               [plugin.id for plugin in self.plugins.values() if "map" in plugin.views])
         self._map_tiles_choice = 0
-        report.set_map_background(self.map_tiles.report_line())
+        report.set_map_background(self._map_report_line())
         # Recording: the default folder and the one chosen, if any; the
         # recordings whose thread may still write, and the clients'
         # requests that wait for the disk.
@@ -840,10 +841,11 @@ class Engine:
         self.settings_changed()
 
     def configure_map_tiles(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
-        """Choose the maps' background, for every client: ``source``,
-        ``none``, ``osm``, ``custom`` or ``file``, the custom server's
+        """Choose a map's background, for every client: ``source``,
+        ``none``, ``osm``, ``custom`` or ``file``, which the map of
+        ``plugin`` shows, or every map without it, the custom server's
         ``custom_url`` and ``custom_attribution`` together, and the tile
-        ``file``'s path (tiles.py). A file given, or chosen again, is read
+        ``file``'s path, kept for every map (tiles.py). A file given, or chosen again, is read
         first, in a worker thread, as the disk may be slow: then it applies,
         unless another choice came meanwhile, or ``subscription`` learns why
         not. Raises ValueError, changing nothing, for another field or
@@ -873,10 +875,13 @@ class Engine:
         if tiles == self.map_tiles:
             return
         self.map_tiles = tiles
-        report.set_map_background(tiles.report_line())
+        report.set_map_background(self._map_report_line())
         for subscription in self._clients:
             subscription.changed("map_tiles")
         self.settings_changed()
+
+    def _map_report_line(self) -> str:
+        return self.map_tiles.report_line({plugin.id: plugin.name for plugin in self.plugins.values()})
 
     def observations_state(self) -> dict[str, Any]:
         """The observations message: the channels where detection found
