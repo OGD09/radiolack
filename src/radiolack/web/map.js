@@ -5,8 +5,10 @@
  * position typed in Decode, the range rings and the scale, in the distance
  * unit chosen (units.js), which places get
  * a label at each zoom, the aircraft's short tracks, which aircraft lie
- * under a press, the view during a pinch and the double tap, and the online
- * tiles that a view shows. mapview.js draws the map from these.
+ * under a press, the view during a pinch and the double tap, the glides of
+ * the zoom, the recentring and the arrow keys, a finger's flick
+ * (docs/design/map-settings.md, The buttons), and the online tiles that a
+ * view shows. mapview.js draws the map from these.
  */
 
 import { UNIT_CHOICES } from './units.js';
@@ -410,6 +412,127 @@ export function pinchView(start, from, to, widthPx, heightPx, maxZoom = MAX_ZOOM
 export function isDoubleTap(before, tap, maxMs = DOUBLE_TAP_MS, maxPx = DOUBLE_TAP_PX) {
   return before !== null && tap.t - before.t >= 0 && tap.t - before.t <= maxMs
     && Math.hypot(tap.x - before.x, tap.y - before.y) <= maxPx;
+}
+
+/**
+ * A map's view: its centre in world coordinates, from 0 to 1, and its zoom.
+ * @typedef {{x: number, y: number, zoom: number}} View
+ */
+
+/**
+ * How far an eased glide has gone at ``t``, the share of its time gone, from
+ * 0 to 1: fast at first, slowing to its end.
+ * @param {number} t
+ */
+export function easeOut(t) {
+  const u = Math.max(0, Math.min(1, t));
+  return 1 - (1 - u) ** 3;
+}
+
+/**
+ * The view ``share`` of the way from one view to another, its centre and
+ * zoom each moving evenly: a glide that pans, or recentres, eased by its
+ * caller.
+ * @param {View} from @param {View} to
+ * @param {number} share
+ * @returns {View}
+ */
+export function viewBetween(from, to, share) {
+  return { x: from.x + (to.x - from.x) * share, y: from.y + (to.y - from.y) * share,
+    zoom: from.zoom + (to.zoom - from.zoom) * share };
+}
+
+/**
+ * The world point under (px, py) of a view ``widthPx`` by ``heightPx``.
+ * @param {View} view
+ * @param {number} px @param {number} py
+ * @param {number} widthPx @param {number} heightPx
+ * @returns {{x: number, y: number}}
+ */
+export function worldAt(view, px, py, widthPx, heightPx) {
+  const scale = TILE_PX * 2 ** view.zoom;
+  return { x: view.x + (px - widthPx / 2) / scale, y: view.y + (py - heightPx / 2) / scale };
+}
+
+/**
+ * The view at ``zoom`` that keeps the world point ``world`` under (px, py),
+ * held within the world: a zoom about the pointer, or about the centre.
+ * @param {{x: number, y: number}} world
+ * @param {number} px @param {number} py
+ * @param {number} zoom
+ * @param {number} widthPx @param {number} heightPx
+ * @returns {View}
+ */
+export function anchoredView(world, px, py, zoom, widthPx, heightPx) {
+  const scale = TILE_PX * 2 ** zoom;
+  const clamp = (/** @type {number} */ v) => Math.max(0, Math.min(1, v));
+  return { x: clamp(world.x - (px - widthPx / 2) / scale), y: clamp(world.y - (py - heightPx / 2) / scale), zoom };
+}
+
+/**
+ * The zoom that a press or a wheel's notch aims at: ``steps`` more than the
+ * zoom aimed at already, so that quick presses gather, within the zooms.
+ * @param {number} aimed  the glide's target, or the view's zoom without a glide
+ * @param {number} steps  whole levels from the buttons, fractions from the wheel
+ * @param {number} minZoom @param {number} maxZoom
+ */
+export function gatheredZoom(aimed, steps, minZoom, maxZoom) {
+  return Math.max(minZoom, Math.min(maxZoom, aimed + steps));
+}
+
+export const ZOOM_GLIDE_MS = 200;      // +, −, a double click or tap, the keyboard's + and −
+export const WHEEL_GLIDE_MS = 120;     // the wheel's notches, gathered into one movement
+export const CENTRE_GLIDE_MS = 300;    // back to the antenna, or onto an entity
+export const PAN_GLIDE_MS = 150;       // the arrow keys' quarter
+export const GLIDE_WIDTHS = 4;         // a recentring farther than so many of the map's widths moves at once
+export const FLICK_MIN_PX_MS = 0.3;    // a drag lifted faster than this carries on
+export const FLICK_SAMPLE_MS = 100;    // over the drag's latest so many ms
+export const FLICK_TAU_MS = 325;       // the time in which a flick's speed falls to 1/e, as phones do
+export const FLICK_STOP_PX_MS = 0.02;  // the speed at which a flick stops
+
+/**
+ * Whether a recentring from one view to another glides: when the target
+ * lies within GLIDE_WIDTHS of the map's widths at the first view's zoom; a
+ * glide across the world would show nothing.
+ * @param {View} from @param {View} to
+ * @param {number} widthPx
+ */
+export function recentringGlides(from, to, widthPx) {
+  const scale = TILE_PX * 2 ** from.zoom;
+  return Math.hypot(to.x - from.x, to.y - from.y) * scale <= GLIDE_WIDTHS * widthPx;
+}
+
+/**
+ * The speed at which a finger's drag was lifted, in px a ms, from its
+ * points of the latest FLICK_SAMPLE_MS, the oldest first; null when it was
+ * slower than FLICK_MIN_PX_MS, or had stopped before its lift.
+ * @param {{t: number, x: number, y: number}[]} trail  the drag's latest points, t in ms
+ * @param {number} liftMs  when the finger lifted
+ * @returns {{vx: number, vy: number} | null}
+ */
+export function flickSpeed(trail, liftMs) {
+  const recent = trail.filter((point) => liftMs - point.t <= FLICK_SAMPLE_MS && point.t <= liftMs);
+  if (recent.length < 2) return null;
+  const first = recent[0];
+  const last = recent[recent.length - 1];
+  const ms = last.t - first.t;
+  if (!(ms > 0)) return null;
+  const vx = (last.x - first.x) / ms;
+  const vy = (last.y - first.y) / ms;
+  return Math.hypot(vx, vy) >= FLICK_MIN_PX_MS ? { vx, vy } : null;
+}
+
+/**
+ * A flick ``ms`` later: how far it carried the map, in px, and its speed
+ * then, decaying with a time constant of FLICK_TAU_MS.
+ * @param {{vx: number, vy: number}} speed  in px a ms
+ * @param {number} ms
+ * @returns {{dx: number, dy: number, vx: number, vy: number}}
+ */
+export function flickStep(speed, ms) {
+  const kept = Math.exp(-Math.max(0, ms) / FLICK_TAU_MS);
+  const carried = FLICK_TAU_MS * (1 - kept);
+  return { dx: speed.vx * carried, dy: speed.vy * carried, vx: speed.vx * kept, vy: speed.vy * kept };
 }
 
 /**

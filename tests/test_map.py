@@ -131,6 +131,38 @@ console.log(JSON.stringify({
     m.isDoubleTap({ t: 0, x: 0, y: 0 }, { t: 301, x: 0, y: 0 }),
     m.isDoubleTap({ t: 0, x: 0, y: 0 }, { t: 100, x: 30, y: 1 }),
     m.isDoubleTap({ t: 100, x: 0, y: 0 }, { t: 50, x: 0, y: 0 })],
+  glides: (() => {
+    const view = { x: 0.5, y: 0.5, zoom: 5 };
+    const world = m.worldAt(view, 600, 150, 800, 600);
+    return {
+      constants: [m.ZOOM_GLIDE_MS, m.WHEEL_GLIDE_MS, m.CENTRE_GLIDE_MS, m.PAN_GLIDE_MS, m.GLIDE_WIDTHS,
+        m.FLICK_MIN_PX_MS, m.FLICK_SAMPLE_MS, m.FLICK_TAU_MS, m.FLICK_STOP_PX_MS],
+      ease: [-1, 0, 0.5, 1, 2].map((t) => round(m.easeOut(t), 9)),
+      between: [m.viewBetween({ x: 0.2, y: 0.4, zoom: 3 }, { x: 0.6, y: 0.2, zoom: 7 }, 0.25)].map(
+        (v) => [round(v.x, 9), round(v.y, 9), round(v.zoom, 9)]),
+      anchored: [6, 5.5, 2].map((zoom) => {
+        const v = m.anchoredView(world, 600, 150, zoom, 800, 600);
+        const back = m.worldAt(v, 600, 150, 800, 600);
+        return [round(back.x - world.x, 12), round(back.y - world.y, 12), v.zoom];
+      }),
+      edge: [m.anchoredView({ x: 0.001, y: 0.999 }, 800, 0, 2, 800, 600)].map((v) => [v.x, v.y]),
+      gathered: [m.gatheredZoom(5, 1, 2, 14), m.gatheredZoom(6, 1, 2, 14), m.gatheredZoom(13.5, 1, 2, 14),
+        m.gatheredZoom(2.2, -1, 2, 14), m.gatheredZoom(5, 0.25, 2, 17)],
+      // A recentring 3 and 5 widths away at zoom 5 (8192 px across the world).
+      recentres: [m.recentringGlides(view, { x: 0.5 + 3 * 800 / 8192, y: 0.5, zoom: 7 }, 800),
+        m.recentringGlides(view, { x: 0.5 + 5 * 800 / 8192, y: 0.5, zoom: 7 }, 800)],
+      flicks: [
+        m.flickSpeed([{ t: 0, x: 0, y: 0 }, { t: 50, x: 40, y: -30 }, { t: 100, x: 80, y: -60 }], 100),
+        m.flickSpeed([{ t: 0, x: 0, y: 0 }, { t: 100, x: 20, y: 0 }], 100),
+        m.flickSpeed([{ t: 0, x: 0, y: 0 }, { t: 50, x: 80, y: 0 }], 300),
+        m.flickSpeed([{ t: 0, x: 0, y: 0 }, { t: 50, x: 50, y: 0 }, { t: 150, x: 100, y: 0 }], 150),
+        m.flickSpeed([{ t: 10, x: 0, y: 0 }], 10),
+        m.flickSpeed([{ t: 10, x: 0, y: 0 }, { t: 10, x: 30, y: 0 }], 10),
+      ],
+      steps: [m.flickStep({ vx: 1, vy: -0.5 }, 0), m.flickStep({ vx: 1, vy: -0.5 }, 325),
+        m.flickStep({ vx: 1, vy: -0.5 }, 1e6)].map((st) => [st.dx, st.dy, st.vx, st.vy].map((v) => round(v, 6))),
+    };
+  })(),
 }));
 """
 
@@ -330,6 +362,39 @@ class MapTest(unittest.TestCase):
 
     def test_taps(self) -> None:
         self.assertEqual(self.found["taps"], [6, 300, 30, False, True, False, False, False])
+
+    def test_glides(self) -> None:
+        glides = self.found["glides"]
+        self.assertEqual(glides["constants"], [200, 120, 300, 150, 4, 0.3, 100, 325, 0.02])
+        # Eased out: fast at first, held within its ends.
+        self.assertEqual(glides["ease"], [0, 0, 0.875, 1, 1])
+        # Between two views, the centre and the zoom move evenly.
+        self.assertEqual(glides["between"], [[0.3, 0.35, 4]])
+        # A zoom keeps the world point under its anchor, at whole and fractional zooms, held within the world.
+        self.assertEqual(glides["anchored"], [[0, 0, 6], [0, 0, 5.5], [0, 0, 2]])
+        self.assertEqual(glides["edge"], [[0, 1]])
+        # Presses gather from the zoom aimed at, within the zooms.
+        self.assertEqual(glides["gathered"], [6, 7, 14, 2, 5.25])
+        # Within four widths a recentring glides; farther, it moves at once.
+        self.assertEqual(glides["recentres"], [True, False])
+        fast, slow, stopped, latest, alone, same_time = glides["flicks"]
+        # 0.8 px/ms right and 0.6 up over the latest 100 ms: a flick of 1 px/ms.
+        self.assertAlmostEqual(fast["vx"], 0.8)
+        self.assertAlmostEqual(fast["vy"], -0.6)
+        # Slower than 0.3 px/ms, or still for 200 ms before the lift: none.
+        self.assertIsNone(slow)
+        self.assertIsNone(stopped)
+        # Only the latest 100 ms count: 50 px in 100 ms.
+        self.assertAlmostEqual(latest["vx"], 0.5)
+        self.assertIsNone(alone)
+        self.assertIsNone(same_time)
+        # The speed falls to 1/e in 325 ms, having carried 325 * (1 - 1/e) px a px/ms; 325 in all.
+        start, tau, end = glides["steps"]
+        self.assertEqual(start, [0, 0, 1, -0.5])
+        kept = math.exp(-1)
+        self.assertEqual(tau, [round(325 * (1 - kept), 6), round(-0.5 * 325 * (1 - kept), 6), round(kept, 6),
+                               round(-0.5 * kept, 6)])
+        self.assertEqual(end, [325, -162.5, 0, 0])
 
 
 # What stream.js decodes of map tiles messages, valid or not.

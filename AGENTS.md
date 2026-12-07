@@ -515,10 +515,13 @@ the history under the tag `v0.1.0`.
   typed, the range rings, the scale, the entities' tracks, as long as
   their plugin keeps them, and labels,
   the aircraft under a press and the view fitted to them, the view
-  during a pinch and the double tap, the online tiles in view and a
-  tile's ancestor), `mapview.js`
-  (the map drawn on a canvas, only when something changed, its mouse,
-  fingers, keys and buttons, the foot that its owner fills,
+  during a pinch and the double tap, the glides of the zoom, the
+  recentring and the arrow keys and a finger's flick, map-settings.md,
+  The buttons, the online tiles in view and a tile's ancestor),
+  `mapview.js`
+  (the map drawn on a canvas, only when something changed or while it
+  glides, its mouse, fingers, keys and buttons, + and − joined, the
+  foot that its owner fills,
   `map-lines.bin` and `map-places.json` loaded once, and an online
   background's tiles, dimmed, asked from the server a few at a time,
   with their attribution, within a tile file's zooms),
