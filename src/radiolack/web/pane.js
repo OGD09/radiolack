@@ -28,7 +28,8 @@ import {
   cellText, chips, columnName, columns, elsewhereTabs, entityDetails, entityName, holdsText, inputText, isActive, isFrequency,
   journalLine, journalStopText, keepResults, mapAircraft, outputPort, outputText, refusedText, resultsCount, saveButton,
   seenText,
-  settingText, settingValue, sortEntities, startChoices, stateText, takenInput, OUTPUT_HOST,
+  settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
+  OUTPUT_HOST,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
@@ -54,6 +55,11 @@ import { DEFAULT_RING_COLOUR, DEFAULT_UNITS } from './units.js';
 /** @typedef {import('./suggestions.js').Suggestion} Suggestion */
 /** @typedef {import('./map.js').Track} Track */
 /** @typedef {'map' | 'table' | 'journal'} View */
+/**
+ * A tab as drawn: the receiver shown's plugin's, or another receiver's.
+ * @typedef {{key: string, tab: {id: string, name: string, count: number, shown: boolean} | null,
+ *   other: import('./plugins.js').ElsewhereTab | null}} PaneTab
+ */
 
 /**
  * What the pane needs from the rest of the interface.
@@ -198,6 +204,8 @@ export class PluginsPane {
   #results = new Map();
   /** @type {string | null} */
   #tab = null;              // the tab shown
+  /** @type {string[]} */
+  #order = [];              // the tabs' keys, in the order they keep (tabOrder)
   /** @type {string | null} */
   #choosing = null;         // the plugin whose Start… asks where
   /** @type {string | null} */
@@ -318,6 +326,7 @@ export class PluginsPane {
     this.#state = null;
     this.#results.clear();
     this.#tracks.clear();
+    this.#order = [];
     this.#choosing = null;
     this.#note.hidden = true;
     this.#redraw();
@@ -331,6 +340,7 @@ export class PluginsPane {
       this.#closeCard();
     }
     this.#radios = radios;
+    this.#keepOrder();
     this.#redraw();
   }
 
@@ -350,6 +360,7 @@ export class PluginsPane {
     }
     if (this.#tab === null || !active.includes(this.#tab)) this.#tab = active[0] ?? null;
     if (this.#tab === null) this.#settingsOpen = false;
+    this.#keepOrder();
     this.#redraw();
   }
 
@@ -606,7 +617,7 @@ export class PluginsPane {
       this.#choosing = this.#choosing === id ? null : id;
       this.#drawDecode();
     } else if (action === 'stop') {
-      this.#host.stream.sendPlugin(id, { run: false });
+      this.#stop(id);
     } else if (action === 'show') {
       this.#showPlugin(id);
     } else if (action === 'start') {
@@ -620,6 +631,27 @@ export class PluginsPane {
         this.#pending = id;
         this.#host.openMenu(null);
       }
+    }
+  }
+
+  /**
+   * Stop a plugin on the receiver shown, that one alone. Its tab, the one
+   * shown, gives way to the next as a browser's does (nextTab), shown at
+   * once, its receiver with it should another run it; with none left, the
+   * pane closes as the plugin stops.
+   * @param {string} id
+   */
+  #stop(id) {
+    const tabs = id === this.#tab && this.#shown() ? this.#tabList() : [];
+    const key = nextTab(tabs.map((tab) => tab.key), tabKey(this.#shownRadio(), id));
+    const next = tabs.find((tab) => tab.key === key);
+    if (!this.#host.stream.sendPlugin(id, { run: false }) || !next) return;
+    if (next.tab) {
+      this.#tab = next.tab.id;
+      this.#redraw();
+    } else if (next.other) {
+      // The engine takes the messages in order: the plugin stops on the radio it ran on.
+      this.#showPlugin(next.other.id, next.other.radio);
     }
   }
 
@@ -698,17 +730,39 @@ export class PluginsPane {
     this.#host.onLayout();
   }
 
-  #drawTabs() {
-    const active = this.#activeIds();
-    const tabs = active.map((id) => {
+  /** The tabs that run, the order kept for them. */
+  #keepOrder() {
+    this.#order = tabOrder(this.#order,
+      runningTabs(this.#radios ? this.#radios.radios : null, this.#activeIds(), this.#entries));
+  }
+
+  /**
+   * The tabs as drawn: the receiver shown's plugins and the other receivers',
+   * whose results this interface does not follow, in the order kept, a tab
+   * that the order does not have yet at the end.
+   * @returns {PaneTab[]}
+   */
+  #tabList() {
+    const shown = this.#shownRadio();
+    /** @type {PaneTab[]} */
+    const own = this.#activeIds().map((id) => {
       const entry = /** @type {PluginEntry} */ (this.#entry(id));
-      return { id, name: entry.name, count: resultsCount(entry, this.#results.get(id)), shown: id === this.#tab };
+      return { key: tabKey(shown, id), tab: { id, name: entry.name, count: resultsCount(entry, this.#results.get(id)),
+        shown: id === this.#tab }, other: null };
     });
-    // The other receivers' plugins, whose results this interface does not follow: a press shows that receiver.
-    const others = elsewhereTabs(this.#radios ? this.#radios.radios : [], this.#shownRadio(), this.#entries,
-      this.#host.radioLabel);
+    const others = elsewhereTabs(this.#radios ? this.#radios.radios : [], shown, this.#entries,
+      this.#host.radioLabel).map((other) => ({ key: tabKey(other.radio, other.id), tab: null, other }));
+    const place = (/** @type {string} */ key) => {
+      const at = this.#order.indexOf(key);
+      return at < 0 ? this.#order.length : at;
+    };
+    return own.concat(others).sort((a, b) => place(a.key) - place(b.key));
+  }
+
+  #drawTabs() {
+    const all = this.#tabList();
     const oneView = ONE_VIEW.matches;
-    const key = JSON.stringify([tabs, others, this.#full, oneView]);
+    const key = JSON.stringify([all, this.#full, oneView]);
     if (key === this.#keys.tabs) return;
     this.#keys.tabs = key;
     /** @type {HTMLElement[]} */
@@ -723,17 +777,20 @@ export class PluginsPane {
     const list = el('div', 'pane-tablist');
     list.setAttribute('role', 'tablist');
     list.setAttribute('aria-label', 'Decoders');
-    for (const tab of tabs) {
-      const b = el('button', 'pane-tab');
-      b.type = 'button';
-      b.setAttribute('role', 'tab');
-      b.setAttribute('aria-selected', String(tab.shown));
-      b.setAttribute('aria-controls', 'pane-body');
-      b.dataset.tab = tab.id;
-      b.append(el('span', '', tab.name), el('span', 'count', String(tab.count)));
-      list.append(b);
-    }
-    for (const other of others) {
+    for (const { tab, other } of all) {
+      if (tab) {
+        const b = el('button', 'pane-tab');
+        b.type = 'button';
+        b.setAttribute('role', 'tab');
+        b.setAttribute('aria-selected', String(tab.shown));
+        b.setAttribute('aria-controls', 'pane-body');
+        b.dataset.tab = tab.id;
+        b.append(el('span', '', tab.name), el('span', 'count', String(tab.count)));
+        list.append(b);
+        continue;
+      }
+      if (!other) continue;
+      // Another receiver's plugin: a press shows that receiver.
       const b = el('button', 'pane-tab elsewhere');
       b.type = 'button';
       b.setAttribute('role', 'tab');
@@ -868,7 +925,7 @@ export class PluginsPane {
     const act = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-act]'))
       ?.dataset.act;
     if (this.#tab === null) return;
-    if (act === 'stop') this.#host.stream.sendPlugin(this.#tab, { run: false });
+    if (act === 'stop') this.#stop(this.#tab);
     else if (act === 'journal') {
       this.#host.stream.sendPlugin(this.#tab, { journal: !this.#pluginState(this.#tab)?.journal });
     }

@@ -1765,6 +1765,32 @@ owner's word, the lighter of two fixes:
   the design gave and which would send each plugin's results to every
   client, remote ones included, whichever receiver it shows.
 
+### Where the tabs' order stands (2026-12-07)
+
+The owner found two things wrong with the tabs above. A press on another
+receiver's tab showed that receiver, whose tabs came first: the tab
+pressed jumped to the front. And Stop seemed to stop every plugin: it
+stopped the plugin shown alone, as the `plugin` message names one, but
+with the receiver shown left without a plugin the pane went, though
+another receiver's plugin ran on. On the owner's word, as a browser's
+tabs:
+
+- **The tabs keep the order they opened in**, the receiver shown's and
+  the others' together, whichever receiver is shown (`plugins.js`'s
+  `tabOrder`, over `runningTabs`, by receiver and plugin): a plugin that
+  starts adds its tab at the end, one that stops takes its tab away, and
+  one started again comes at the end. A page that loads, or connects
+  again, starts from the receivers' order and then the hello's. The
+  order is this interface's own, never sent or saved.
+- **Stop stops the plugin shown alone** and shows the next tab, or the
+  one before for the last (`nextTab`), whichever receiver runs it: on
+  another receiver, the interface shows that receiver, as a press on its
+  tab does. With no tab left, the pane goes. Decode's Stop does the same
+  for the plugin whose tab shows, and stops another without moving the
+  pane. A plugin that another interface stops leaves this one on its
+  receiver, its tab giving way to that receiver's first, as before.
+- No "stop all": Decode's lines stop each plugin.
+
 ### Where the suggestion stands (2026-12-06)
 
 APRS's pull request 6, the suggestion for every plugin

@@ -216,6 +216,21 @@ console.log(JSON.stringify({
     v.elsewhereTabs([radio(1, { plugins: ['adsb'] })], 1, plugins, label),
     v.elsewhereTabs([radio(1, { plugins: ['aprs'] }), radio(2, { plugins: ['aprs', 'adsb', 'gone'] }),
       radio(3, {}), radio(4, { plugins: ['adsb'] })], 1, plugins, label)],
+  tabs: (() => {
+    const two = [radio(1, { plugins: ['adsb'] }), radio(2, { plugins: ['aprs'] })];
+    const opened = v.tabOrder([], v.runningTabs(two, ['adsb'], plugins));
+    // Receiver 2 shown: the radios' list says the same, and the order stays.
+    const switched = v.tabOrder(opened, v.runningTabs(two, ['aprs'], plugins));
+    const started = v.tabOrder(switched, v.runningTabs([radio(1, { plugins: ['adsb', 'aprs'] }), two[1]],
+      ['adsb', 'aprs'], plugins));
+    const stopped = v.tabOrder(started, v.runningTabs([radio(1, { plugins: ['aprs'] }), two[1]], ['aprs'], plugins));
+    const again = v.tabOrder(stopped, v.runningTabs([radio(1, { plugins: ['aprs', 'adsb'] }), two[1]],
+      ['adsb', 'aprs'], plugins));
+    return { keys: [v.tabKey(null, 'adsb'), v.tabKey(3, 'aprs')],
+      alone: v.runningTabs(null, ['adsb', 'aprs'], plugins), opened, switched, started, stopped, again,
+      next: [v.nextTab(['1:adsb', '2:aprs', '1:aprs'], '2:aprs'), v.nextTab(['1:adsb', '2:aprs'], '2:aprs'),
+        v.nextTab(['1:adsb'], '1:adsb'), v.nextTab(['1:adsb'], '2:aprs'), v.nextTab([], '1:adsb')] };
+  })(),
 }));
 """
 
@@ -469,6 +484,20 @@ class PluginsViewTest(unittest.TestCase):
             {"id": "adsb", "radio": 2, "name": "ADS-B", "where": "Receiver 2"},
             {"id": "aprs", "radio": 2, "name": "APRS", "where": "Receiver 2"},
             {"id": "adsb", "radio": 4, "name": "ADS-B", "where": "Receiver 4"}])
+
+    def test_the_tabs_keep_their_place(self):
+        # As a browser's: a tab keeps its place whichever receiver is shown, a stopped one goes, a started one
+        # comes at the end, a restarted one too (plugins.md, Where the tabs' order stands).
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")["tabs"]
+        self.assertEqual(out["keys"], [":adsb", "3:aprs"])
+        self.assertEqual(out["alone"], [":adsb", ":aprs"])
+        self.assertEqual(out["opened"], ["1:adsb", "2:aprs"])
+        self.assertEqual(out["switched"], ["1:adsb", "2:aprs"])
+        self.assertEqual(out["started"], ["1:adsb", "2:aprs", "1:aprs"])
+        self.assertEqual(out["stopped"], ["2:aprs", "1:aprs"])
+        self.assertEqual(out["again"], ["2:aprs", "1:aprs", "1:adsb"])
+        # Stop shows the next tab, or the one before for the last, or none.
+        self.assertEqual(out["next"], ["1:aprs", "1:adsb", None, None, None])
 
     def test_a_local_output_s_status_and_port(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
