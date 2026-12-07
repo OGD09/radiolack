@@ -280,7 +280,8 @@ table.peaks tr.apart td { color: var(--muted); }
 #tune-down { left: calc(12px + env(safe-area-inset-left)); }
 #tune-up { right: calc(12px + env(safe-area-inset-right)); }
 /* In the top right corner, mirroring the menu's icon: whether this interface plays sound, a switch for it
-   and the volume at hand, a drag or the wheel (main.js), its gauge under it while it changes. For touch
+   and the volume at hand, a drag or the wheel (main.js), its gauge under it while it changes, or while a
+   mouse is over either, the gauge then taking presses, drags and the wheel itself. For touch
    input a round button: the browser may hold the audio until a tap, and a tap on it is one. */
 #sound {
   position: absolute; z-index: 6; top: calc(8px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
@@ -295,13 +296,16 @@ table.peaks tr.apart td { color: var(--muted); }
 #sound[aria-pressed="true"] .on { display: block; }
 #volume-gauge {
   position: absolute; z-index: 6; top: calc(48px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
-  width: 34px; padding: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
+  width: 34px; padding: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  cursor: ns-resize; touch-action: none; -webkit-user-select: none; user-select: none;
   background: rgba(12, 15, 19, 0.9); border: 1px solid var(--line); border-radius: 8px; transition: opacity 0.3s;
 }
-#volume-gauge.gone { opacity: 0; }
+#volume-gauge.gone { opacity: 0; pointer-events: none; }
+/* Bridges the room between the speaker and the gauge, so that a pointer on its way down keeps it. */
+#volume-gauge::before { content: ''; position: absolute; left: -1px; right: -1px; bottom: 100%; height: 9px; }
 #volume-gauge .track { position: relative; width: 6px; height: 160px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 #volume-gauge .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); }
-#volume-gauge output { font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; }
+#volume-gauge output { font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; cursor: default; }
 
 body.idle #menu-button, body.idle #sound, body.idle #status, body.idle #tunepad, body.idle #span-fit, body.idle #antenna, body.idle #wf-scale { opacity: 0.2; }
 body.idle #hoverinfo { opacity: 0; }

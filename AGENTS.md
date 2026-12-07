@@ -548,7 +548,7 @@ the history under the tag `v0.1.0`.
   `modepanel.js` (the Mode and filter panel's Narrow, Normal and Wide widths),
   `veil.js` (the readout's backdrop: the shapes under its lines, dark and
   blurred over the spectrum blurred, scoping.md, 2026-12-07),
-  `volume.js` (the volume at hand: the speaker's drag, wheel and arrow keys, and its gauge's text),
+  `volume.js` (the volume at hand: the speaker's drag, wheel and arrow keys, a press on its gauge, and its gauge's text),
   `memorytour.js` (what the Bookmarks menu says of the memory scan's tour
   across several windows), `signalrows.js` (the Signals list's rows, one
   per channel),

@@ -1,6 +1,6 @@
 /*
  * The volume at hand: what a drag on the speaker, a notch of the wheel over
- * it or an arrow key gives, and what its gauge says.
+ * it, an arrow key or a press on its gauge gives, and what its gauge says.
  */
 
 /** Percent per notch of the wheel and per arrow key, on a grid of that step. */
@@ -45,4 +45,17 @@ export function steppedVolume(volume, steps) {
  */
 export function volumeText(volume) {
   return volume > 0 ? `${volume}%` : 'Muted';
+}
+
+/**
+ * The volume at a point of the gauge's track, ``fromBottomPx`` CSS pixels
+ * above its foot on a track ``heightPx`` tall, within the range; null on a
+ * track that has no height.
+ * @param {number} fromBottomPx
+ * @param {number} heightPx
+ * @returns {number | null}
+ */
+export function pointedVolume(fromBottomPx, heightPx) {
+  if (!(heightPx > 0) || !Number.isFinite(fromBottomPx)) return null;
+  return clampVolume((fromBottomPx / heightPx) * 100);
 }

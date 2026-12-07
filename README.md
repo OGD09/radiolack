@@ -1304,7 +1304,11 @@ plays. A click or a tap on it starts held audio, mutes playing audio by
 setting the volume to 0, or brings the volume back. It sets the volume at
 hand too, with a gauge under it while the volume changes: a press dragged up
 or down follows the gauge, the whole range in 160 pixels, and a notch of the
-wheel over it, or its Up and Down arrow keys, move the volume 5%. Brought
+wheel over it, or its Up and Down arrow keys, move the volume 5%. With a
+mouse, the gauge also shows while the pointer is over the speaker or the
+gauge, and stays as long as it is: a click on the gauge's track sets the
+volume there, a drag along it follows the pointer, and the wheel over it
+moves the volume 5% a notch. Brought
 down to 0 that way, a click or a tap brings back the volume the gesture began
 from. The Radio menu's Volume slider stays. On an iPhone, Safari keeps playing the audio
 with the screen locked and with the ringer switch on silent. The Record
@@ -1380,7 +1384,8 @@ the time its height shows. A handle on its right edge sets that time
 without the menu: drag it down to show more time, or up for less, or
 turn the wheel over it, 15% a notch; its Up and Down arrow keys do the
 same, and a double click brings back the default, 25 lines a second.
-Display's Time shown sets it too, from 10 seconds to 20 minutes. While
+With a mouse, the time shown stays written beside the handle as long as
+the pointer is over it. Display's Time shown sets it too, from 10 seconds to 20 minutes. While
 the time changes, the waterfall stretches the lines it holds; once it
 stops, it draws them again at the new speed, each new line taking the
 highest level of the lines it replaces, so that brief signals stay, and

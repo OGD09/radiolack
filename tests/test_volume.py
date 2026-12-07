@@ -22,6 +22,8 @@ console.log(JSON.stringify({
             t.steppedVolume(70, 2), t.steppedVolume(3, -1), t.steppedVolume(98, 1), t.steppedVolume(100, 3),
             t.steppedVolume(0, -2), t.steppedVolume(72, 0)],
   text: [t.volumeText(0), t.volumeText(5), t.volumeText(100)],
+  pointed: [t.pointedVolume(0, 160), t.pointedVolume(80, 160), t.pointedVolume(120.9, 160), t.pointedVolume(160, 160),
+            t.pointedVolume(-12, 160), t.pointedVolume(500, 160), t.pointedVolume(40, 0), t.pointedVolume(NaN, 160)],
 }));
 """
 
@@ -41,6 +43,11 @@ class VolumeAtHandTest(unittest.TestCase):
 
     def test_a_step_lands_on_the_grid_and_stays_within_the_range(self):
         self.assertEqual(self.found["stepped"], [75, 70, 75, 65, 80, 0, 100, 100, 0, 72])
+
+    def test_a_press_on_the_gauge_sets_the_volume_where_it_lands(self):
+        # From the track's foot, 0, to its top, 100, whole percent within the
+        # range; a track without height gives nothing.
+        self.assertEqual(self.found["pointed"], [0, 50, 76, 100, 0, 100, None, None])
 
     def test_the_gauge_says_muted_at_zero(self):
         self.assertEqual(self.found["text"], ["Muted", "5%", "100%"])

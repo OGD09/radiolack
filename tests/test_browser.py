@@ -1707,8 +1707,10 @@ class BrowserTest(unittest.TestCase):
     def test_with_a_mouse_the_speaker_mutes_on_a_click_and_sets_the_volume(self):
         # A click mutes and unmutes; the wheel over it moves the volume a
         # step of 5 a notch, a drag up or down 1 per 1.6 px, and its arrow
-        # keys a step, its gauge showing it while it changes. Brought down
-        # to 0 by a drag, a click brings back the volume the drag began from.
+        # keys a step, its gauge showing it while it changes and while the
+        # mouse is over the speaker or the gauge, which sets the volume
+        # where it is pressed. Brought down to 0 by a drag, a click brings
+        # back the volume the drag began from.
         for browser in BROWSERS:
             url = self.serve()
             with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
@@ -1724,18 +1726,32 @@ class BrowserTest(unittest.TestCase):
                 box = speaker.bounding_box()
                 x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
                 page.mouse.move(x, y)
+                expect(gauge).not_to_have_class(re.compile(r"\bgone\b"))     # the mouse is over the speaker
+                expect(gauge.locator("output")).to_have_text("70%")
                 page.mouse.wheel(0, -100)
                 expect(volume).to_have_value("75")
-                expect(gauge).not_to_have_class(re.compile(r"\bgone\b"))
                 expect(gauge.locator("output")).to_have_text("75%")
                 page.mouse.wheel(0, 100)
                 expect(volume).to_have_value("70")
+                track = gauge.locator(".track").bounding_box()
+                page.mouse.move(x, box["y"] + box["height"] + 4, steps=2)        # between the speaker and the gauge
+                page.mouse.move(x, track["y"] + track["height"] / 2, steps=4)
+                page.wait_for_timeout(1500)     # longer than the gauge stays once the volume changed
+                expect(gauge).not_to_have_class(re.compile(r"\bgone\b"))
+                page.mouse.click(x, track["y"] + track["height"] * 0.25)          # a quarter down its track
+                expect(volume).to_have_value("75")
+                page.mouse.wheel(0, 100)
+                expect(volume).to_have_value("70")
+                page.mouse.move(x - 300, y + 300)
+                expect(gauge).to_have_class(re.compile(r"\bgone\b"))
+                page.mouse.move(x, y)       # back on the speaker
                 page.mouse.down()
                 page.mouse.move(x, y + 16, steps=4)
                 page.mouse.move(x, y + 32, steps=4)
                 page.mouse.up()
                 expect(volume).to_have_value("50")
                 expect(speaker).to_have_attribute("aria-pressed", "true")      # the drag's end did not mute
+                page.mouse.move(x - 300, y + 300)
                 expect(gauge).to_have_class(re.compile(r"\bgone\b"))
                 page.mouse.move(x, y)       # back on the speaker
                 page.mouse.down()
@@ -1761,7 +1777,8 @@ class BrowserTest(unittest.TestCase):
 
     def test_the_waterfalls_handle_sets_the_time_it_shows(self):
         # The handle on the waterfall's right edge: the wheel over it lengthens
-        # the time shown 15% a notch, down, and Display's Time shown follows;
+        # the time shown 15% a notch, down, and Display's Time shown follows,
+        # the time shown written while the mouse is over it;
         # its arrow keys move it a notch, a double click brings back 25 lines
         # a second, and the waterfall under it neither tunes nor zooms. On a
         # phone it stops above the step button. A server for each browser:
@@ -1778,7 +1795,10 @@ class BrowserTest(unittest.TestCase):
                 frequency = page.locator("#freq").text_content()
                 box = handle.bounding_box()
                 self.assertAlmostEqual(box["x"] + box["width"], page.viewport_size["width"], delta=0.5)
+                tip = page.locator("#wf-scale-tip")
+                expect(tip).not_to_have_class(re.compile(r"\bshown\b"))
                 page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                expect(tip).to_have_class(re.compile(r"\bshown\b"))
                 for _ in range(4):
                     page.mouse.wheel(0, 100)
                     page.wait_for_timeout(50)
@@ -1787,6 +1807,10 @@ class BrowserTest(unittest.TestCase):
                                        arg=default * 1.15 ** 3.5)
                 longer = float(handle.get_attribute("aria-valuenow"))
                 self.assertAlmostEqual(longer, default * 1.15 ** 4, delta=1.5)
+                page.wait_for_timeout(1500)     # longer than the time shown stays once it changed
+                expect(tip).to_have_class(re.compile(r"\bshown\b"))
+                page.mouse.move(box["x"] - 200, box["y"] + box["height"] / 2)
+                expect(tip).not_to_have_class(re.compile(r"\bshown\b"))
                 self.assertEqual(page.locator("#freq").text_content(), frequency)
                 handle.focus()
                 page.keyboard.press("ArrowUp")

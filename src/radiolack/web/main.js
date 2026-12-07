@@ -22,7 +22,7 @@ import { PLAN_LIST_MAX, planRows } from './planlist.js';
 import { modeAt, nameAt, snapToChannel, spotName, stepChannels, stepSetAt, stripHit, stripLayout } from './channels.js';
 import { modeRateNote } from './rates.js';
 import { presetAt, widthPresets } from './modepanel.js';
-import { VOLUME_DRAG_START_PX, draggedVolume, steppedVolume, volumeText } from './volume.js';
+import { VOLUME_DRAG_START_PX, draggedVolume, pointedVolume, steppedVolume, volumeText } from './volume.js';
 import { tourNote } from './memorytour.js';
 import { signalRows } from './signalrows.js';
 import { clampSpeed, draggedSpan, sliderSpan, sliderValue, spanOf, spanText, speedFor, stampStep, stampText, wheeledSpan,
@@ -858,13 +858,17 @@ function syncAudio() {
 // audio.js) or the volume is 0. A press mutes by setting the volume to 0, as the Radio menu's
 // slider would, so that the engine stops sending audio, and unmutes by bringing it back. A drag up
 // or down from it, the wheel over it and its arrow keys set the volume (volume.js), which its gauge
-// shows while it changes.
+// shows while it changes. With a mouse, the gauge also shows while the pointer is over the speaker
+// or the gauge, which then sets the volume too: a press or a drag along its track, the wheel.
 const soundEl = $('#sound');
 const gaugeEl = $('#volume-gauge');
+const gaugeTrack = gaugeEl.querySelector('.track');
 const gaugeFill = gaugeEl.querySelector('.fill');
 const gaugeText = gaugeEl.querySelector('output');
 const DEFAULT_VOLUME = S.volume;    // brought back when the speaker did not mute
 const GAUGE_MS = 900;               // how long the gauge stays after the volume last changed
+const HOVER_LEAVE_MS = 400;         // how long the gauge, or the handle's time, stays after the pointer left it
+const GAUGE_GRAB_PX = 4;            // how far above or below its track a press on the gauge still sets the volume
 let volumeBeforeMute = 0;
 let soundAtPress = null;            // whether sound played as the latest press on the speaker began
 let soundDrag = null;               // the press on the speaker: its pointer, where and at what volume it began
@@ -873,18 +877,30 @@ let soundWheelAcc = 0;
 let gaugeTimer = 0;
 let gaugeFrom = null;               // the volume as the gauge appeared
 let gaugeShown = null;
+let soundHover = false;             // whether a hovering pointer is over the speaker
+let gaugeHover = false;             // over the gauge
+let gaugeDrag = null;               // the pointer that presses on the gauge
+const hovering = (e) => e.pointerType !== 'touch';     // a finger enters only as it touches
+const gaugeHeld = () => soundHover || gaugeHover || gaugeDrag !== null || Boolean(soundDrag?.moved);
 function syncSound() {
   soundEl.setAttribute('aria-pressed', String(audioWanted));
   soundEl.hidden = audioState === 'failed';
+  if (soundEl.hidden && soundHover) {     // hidden under the pointer, which then leaves nothing
+    soundHover = false;
+    releaseGauge(HOVER_LEAVE_MS);
+  }
 }
 function setVolume(volume) {
   const input = rangeInputs.get('volume');
   input.value = String(volume);
   input.dispatchEvent(new Event('input'));    // as the slider would: the setting, its label, the audio
 }
-function hideGaugeLater() {
+function hideGaugeLater(ms = GAUGE_MS) {
   clearTimeout(gaugeTimer);
-  gaugeTimer = setTimeout(() => { gaugeEl.classList.add('gone'); gaugeFrom = null; }, GAUGE_MS);
+  gaugeTimer = setTimeout(() => { gaugeEl.classList.add('gone'); gaugeFrom = null; }, ms);
+}
+function releaseGauge(ms) {
+  if (!gaugeHeld()) hideGaugeLater(ms);
 }
 function showGauge() {
   if (gaugeShown !== S.volume) {
@@ -893,7 +909,7 @@ function showGauge() {
     gaugeText.textContent = volumeText(S.volume);
   }
   gaugeEl.classList.remove('gone');
-  if (soundDrag?.moved) clearTimeout(gaugeTimer);    // it stays while the finger does
+  if (gaugeHeld()) clearTimeout(gaugeTimer);    // it stays while the pointer or the finger does
   else hideGaugeLater();
 }
 // A drag, the wheel or a key: brought down to 0, the volume that the gesture began from is the
@@ -908,12 +924,13 @@ function changeVolume(volume) {
 }
 function endSoundDrag(e) {
   if (!soundDrag || e.pointerId !== soundDrag.id) return;
-  if (soundDrag.moved) {
+  const moved = soundDrag.moved;
+  soundDrag = null;
+  if (moved) {
     soundDragEnd = performance.now();
     soundAtPress = null;    // a drag on a touch screen ends without a click
-    hideGaugeLater();
+    releaseGauge();
   }
-  soundDrag = null;
 }
 // The press itself may start the audio, before the click: the click acts on what played before.
 soundEl.addEventListener('pointerdown', (e) => {
@@ -931,7 +948,8 @@ soundEl.addEventListener('pointermove', (e) => {
 });
 soundEl.addEventListener('pointerup', endSoundDrag);
 soundEl.addEventListener('pointercancel', (e) => { soundAtPress = null; endSoundDrag(e); });    // no click follows
-soundEl.addEventListener('wheel', (e) => {
+// The wheel over the speaker or its gauge.
+function wheelVolume(e) {
   e.preventDefault();
   poke();
   if (e.ctrlKey || e.metaKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;    // a pinch or a sideways swipe
@@ -943,7 +961,53 @@ soundEl.addEventListener('wheel', (e) => {
     changeVolume(steppedVolume(S.volume, soundWheelAcc < 0 ? 1 : -1));
     soundWheelAcc = 0;
   }
-}, { passive: false });
+}
+soundEl.addEventListener('wheel', wheelVolume, { passive: false });
+soundEl.addEventListener('pointerenter', (e) => {
+  if (!hovering(e)) return;
+  soundHover = true;
+  showGauge();
+});
+soundEl.addEventListener('pointerleave', (e) => {
+  if (!hovering(e)) return;
+  soundHover = false;
+  releaseGauge(HOVER_LEAVE_MS);
+});
+// The gauge, while it shows (its CSS lets no pointer through otherwise): a press on its track, or
+// a drag along it, sets the volume at the pointer; the wheel over it steps it, as over the speaker.
+function pointGauge(e) {
+  const track = gaugeTrack.getBoundingClientRect();
+  const volume = pointedVolume(track.bottom - e.clientY, track.height);
+  if (volume !== null) changeVolume(volume);
+}
+gaugeEl.addEventListener('pointerenter', (e) => {
+  if (!hovering(e)) return;
+  gaugeHover = true;
+  showGauge();
+});
+gaugeEl.addEventListener('pointerleave', (e) => {
+  if (!hovering(e)) return;
+  gaugeHover = false;
+  releaseGauge(HOVER_LEAVE_MS);
+});
+gaugeEl.addEventListener('pointerdown', (e) => {
+  if (e.button !== 0 || gaugeDrag !== null) return;
+  const track = gaugeTrack.getBoundingClientRect();
+  if (e.clientY < track.top - GAUGE_GRAB_PX || e.clientY > track.bottom + GAUGE_GRAB_PX) return;   // its text
+  e.preventDefault();
+  gaugeDrag = e.pointerId;
+  gaugeEl.setPointerCapture(e.pointerId);
+  pointGauge(e);
+});
+gaugeEl.addEventListener('pointermove', (e) => { if (e.pointerId === gaugeDrag) pointGauge(e); });
+function endGaugeDrag(e) {
+  if (e.pointerId !== gaugeDrag) return;
+  gaugeDrag = null;
+  releaseGauge();
+}
+gaugeEl.addEventListener('pointerup', endGaugeDrag);
+gaugeEl.addEventListener('pointercancel', endGaugeDrag);
+gaugeEl.addEventListener('wheel', wheelVolume, { passive: false });
 soundEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' || e.key === ' ') soundAtPress = audioWanted;
   else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.ctrlKey && !e.metaKey && !e.altKey) {
@@ -1123,7 +1187,8 @@ function commitLine(h, layer, now, nowMs, repeatMs, periodMs) {
 // While it changes, the lines keep coming at the speed before and the
 // waterfall stretches them over its height; once it stops, each spectrum's
 // history is drawn again at the new speed (history.js), its lines keeping
-// the highest level of those they take, and the timestamps follow.
+// the highest level of those they take, and the timestamps follow. The time
+// shown stays written while it changes and while a mouse is over the handle.
 const wfScaleEl = $('#wf-scale');
 const wfScaleTip = $('#wf-scale-tip');
 const DEFAULT_WF_SPEED = S.wfSpeed;     // which a double click brings back
@@ -1133,6 +1198,7 @@ let scaleFrom = null;                   // the speed of the lines kept, while th
 let scaleDrag = null;                   // the press on the handle: its pointer, where and at what time shown it began
 let scaleSettle = 0;
 let scaleTipTimer = 0;
+let scaleHover = false;                 // whether a hovering pointer is over the handle
 let scaleText = '';
 const shownSpan = () => spanOf(wfH, S.wfSpeed);
 const lineSpeed = () => scaleFrom ?? S.wfSpeed;
@@ -1146,10 +1212,14 @@ function syncSpan() {
   wfSpanEl.value = String(sliderValue(span));
   wfSpanOut.textContent = text;
 }
+function hideScaleTipLater(ms) {
+  clearTimeout(scaleTipTimer);
+  scaleTipTimer = setTimeout(() => wfScaleTip.classList.remove('shown'), ms);
+}
 function showScaleTip() {
   wfScaleTip.classList.add('shown');
-  clearTimeout(scaleTipTimer);
-  scaleTipTimer = setTimeout(() => wfScaleTip.classList.remove('shown'), SCALE_TIP_MS);
+  if (scaleHover || scaleDrag) clearTimeout(scaleTipTimer);
+  else hideScaleTipLater(SCALE_TIP_MS);
 }
 function previewSpan(spanS) {
   if (scaleFrom === null) {
@@ -1201,7 +1271,18 @@ function endScaleDrag(e) {
   if (!scaleDrag || e.pointerId !== scaleDrag.id) return;
   scaleDrag = null;
   commitSpan();
+  if (!scaleHover) hideScaleTipLater(SCALE_TIP_MS);
 }
+wfScaleEl.addEventListener('pointerenter', (e) => {
+  if (!hovering(e)) return;
+  scaleHover = true;
+  showScaleTip();
+});
+wfScaleEl.addEventListener('pointerleave', (e) => {
+  if (!hovering(e)) return;
+  scaleHover = false;
+  if (!scaleDrag) hideScaleTipLater(HOVER_LEAVE_MS);
+});
 wfScaleEl.addEventListener('pointerup', endScaleDrag);
 wfScaleEl.addEventListener('pointercancel', endScaleDrag);
 wfScaleEl.addEventListener('wheel', (e) => {
