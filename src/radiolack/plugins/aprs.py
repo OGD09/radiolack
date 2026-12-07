@@ -534,13 +534,17 @@ def _place_says(fields: Mapping[str, Any]) -> str:
         said += f", {_shown('speed_km_h')}"
     if "altitude_m" in fields:
         said += f", {_shown('altitude_m')}"
-    if "temperature_c" in fields:
-        said += f", {fields['temperature_c']:g} °C"
-    return said
+    return ", ".join([said, *_weather_said(fields)])
 
 
 def _weather_says(fields: Mapping[str, Any]) -> str:
     """A weather report's line in the journal."""
+    return ", ".join(_weather_said(fields)) or "without a value"
+
+
+def _weather_said(fields: Mapping[str, Any]) -> list[str]:
+    """What a journal's line says of the weather, a weather report's or
+    a weather station's position's, object's or item's."""
     said = []
     if "temperature_c" in fields:
         said.append(f"{fields['temperature_c']:g} °C")
@@ -555,7 +559,7 @@ def _weather_says(fields: Mapping[str, Any]) -> str:
         said.append(f"{fields['pressure_hpa']:g} hPa")
     if "rain_1h_mm" in fields:
         said.append(f"rain {fields['rain_1h_mm']:g} mm in the hour")
-    return ", ".join(said) or "without a value"
+    return said
 
 
 def _journal_values(report: Report) -> dict[str, float]:

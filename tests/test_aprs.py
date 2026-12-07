@@ -277,6 +277,30 @@ class JournalTest(unittest.TestCase):
         report = read(f"!{modulator.uncompressed(-30.5, -120.0)}Fixed")
         self.assertEqual((report.says, aprs._journal_values(report)), ("Position -30.50000, -120.00000", {}))
 
+    def test_a_weather_station_s_position_says_its_weather(self) -> None:
+        report = read(f"!{modulator.uncompressed(-30.75, -119.75, '/_')}"
+                      f"{modulator.weather(180, 10, 15, 68, 2, 80, 10132)}")
+        self.assertEqual(report.says, "Position -30.75000, -119.75000, 20 °C, wind {wind_speed_km_h} from 180°, "
+                                      "gusts {wind_gust_km_h}, 80%, 1013.2 hPa, rain 0.5 mm in the hour")
+        self.assertEqual(aprs._journal_values(report), {"wind_speed_km_h": round(10 * 1.609344, 1),
+                                                         "wind_gust_km_h": round(15 * 1.609344, 1)})
+
+    def test_a_compressed_one_s_wind_from_its_course_and_speed(self) -> None:
+        report = read(f"!{modulator.compressed(-30.75, -119.75, '/_', course_deg=220, speed_kt=10)}g015t068")
+        self.assertEqual(report.says, "Position -30.75000, -119.75000, 20 °C, wind {wind_speed_km_h} from 220°, "
+                                      "gusts {wind_gust_km_h}")
+        values = aprs._journal_values(report)
+        self.assertEqual(set(values), {"wind_speed_km_h", "wind_gust_km_h"})
+        self.assertAlmostEqual(values["wind_speed_km_h"], 10 * 1.852, delta=1.852)    # the speed's log steps
+
+    def test_a_weather_object_s_too(self) -> None:
+        report = read(f";WX 1     *010000z{modulator.uncompressed(-30.5, -120.0, '/_')}"
+                      f"{modulator.weather(90, 5, 8, 50, 0, 60, 10100)}")
+        self.assertEqual(report.says, "Object WX 1 at -30.50000, -120.00000, 10 °C, wind {wind_speed_km_h} from 90°, "
+                                      "gusts {wind_gust_km_h}, 60%, 1010 hPa, rain 0 mm in the hour")
+        self.assertEqual(aprs._journal_values(report), {"wind_speed_km_h": round(5 * 1.609344, 1),
+                                                         "wind_gust_km_h": round(8 * 1.609344, 1)})
+
     def test_a_station_s_own_braces_carry_nothing(self) -> None:
         for information in (">{speed_km_h} is not a speed", "{altitude_m} kept as text"):
             with self.subTest(information=information):
@@ -394,6 +418,11 @@ class DecoderTest(unittest.TestCase):
                          ("Position -31.50000, -121.25000, {speed_km_h} · En route", round(42 * 1.852, 1)))
         self.assertEqual(messages[1], {"frame": "QX0HOM>APRS:!3015.00S/12030.00W-Fixed station",
                                        "says": "Position -30.25000, -120.50000"})
+        # The weather station's wind too, by its keys.
+        weather = next(message for message in messages if message["frame"].startswith("QX0WX>"))
+        self.assertIn(", wind {wind_speed_km_h} from 180°, gusts {wind_gust_km_h}, ", weather["says"])
+        self.assertEqual((weather["wind_speed_km_h"], weather["wind_gust_km_h"]),
+                         (round(10 * 1.609344, 1), round(15 * 1.609344, 1)))
 
     def test_from_the_vfo_s_audio(self) -> None:
         decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
