@@ -3964,8 +3964,18 @@ class BrowserTest(unittest.TestCase):
                 expect(zoom_out).to_have_attribute("aria-disabled", "true")
                 page.wait_for_timeout(400)      # the glide ends: a press would stop it where it is
                 cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+                under = page.evaluate(
+                    "([x, y]) => { const e = document.elementFromPoint(x, y); return e ? e.outerHTML.slice(0, 120) : null }",
+                    [cx, cy])
+                now_box = canvas.bounding_box()
+                import base64, sys
+                shot = base64.b64encode(canvas.screenshot()).decode()
                 page.touchscreen.tap(cx, cy)
-                expect(foot.locator("h3")).to_have_text("Which aircraft?")
+                try:
+                    expect(foot.locator("h3")).to_have_text("Which aircraft?")
+                except AssertionError:
+                    print(f"\nDIAG {browser} under={under!r} box={box} now={now_box}\nDIAGSHOT {shot}", file=sys.stderr)
+                    raise
                 choices = foot.locator(".map-choices button")
                 expect(choices).to_have_count(len(FLIGHTS))
                 other = FLIGHTS[1].callsign
