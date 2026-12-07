@@ -1330,6 +1330,14 @@ again, as the 0 key does. Settings lists every gesture and shortcut. The
 readout at the window's bottom right gives the frequency and the level under
 the pointer.
 
+The bookmarks in view show their names along the bottom of the spectrum,
+each with a short line down to its frequency on the scale: a click on one
+tunes there in its mode, and Display > Bookmarks hides them. A name that
+would cover the one on its left, or the button that shows the whole span,
+is left out. At the top, the frequency, the line under it and the S-meter
+stand on a dark, softly blurred backdrop that follows each of their lines,
+so that the signals passing behind them do not get in the way.
+
 The view also goes past the span, whatever the receiver, the simulated band
 included: zooming out holds at the span's width, then goes on out to the
 whole band plan, from 0 Hz to its end, or to the end of the receiver's

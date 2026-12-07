@@ -38,6 +38,7 @@ import { PluginsPane } from './pane.js';
 import { decodedEntries } from './suggestions.js';
 import { bytesText } from './plugins.js';
 import { MapPart } from './mappart.js';
+import { VEIL_BLUR, VEIL_DARKNESS, VEIL_FEATHER, VEIL_RADIUS, veilBounds, veilKey, veilLines, veilShapes } from './veil.js';
 import { checkedUnits, ringChoiceText } from './units.js';
 import { advancedView, nearestIndex, renderAdvanced } from './advanced.js';
 import { CATEGORY_NAME_MAX, UNCATEGORIZED, bookmarkSections, checkedCategoryName, moveRequest, removeQuestion, sectionName,
@@ -144,6 +145,11 @@ const hoverEl = $('#hoverinfo');
 const hintEl = $('#hint');
 const noticeEl = $('#notice');
 const readoutEl = $('#readout');
+const metaEl = $('#meta');
+const sTextEl = $('#s-text');
+const veilEl = $('#readout-veil');
+const veilBlurEl = $('#veil-blur');
+const veilDarkEl = $('#veil-dark');
 const antennaEl = $('#antenna');
 const antennaDialog = $('#antenna-dialog');
 const calibrateDialog = $('#calibrate-dialog');
@@ -1535,9 +1541,12 @@ function renderMarks() {
     .filter((b) => b.f >= view.f0 && b.f <= view.f1)
     .map((b) => ({ b, x: fToX(b.f), w: b.name.length * (coarse ? 7.2 : 6.4) + (coarse ? 22 : 14) }))
     .sort((p, q) => p.x - q.x);
+  // Along the bottom of the spectrum, where the button that shows the whole span may stand at the right.
+  const fit = spanFitEl.hidden ? null : spanFitEl.getBoundingClientRect();
+  const fitLeft = fit ? fit.left - appEl.getBoundingClientRect().left - 4 : Infinity;
   let right = -Infinity;
   for (const it of items) {
-    if (it.x - it.w / 2 < right + 4) continue;
+    if (it.x - it.w / 2 < right + 4 || it.x + it.w / 2 > fitLeft) continue;
     right = it.x + it.w / 2;
     const el = document.createElement('button');
     el.type = 'button';
@@ -1712,6 +1721,56 @@ function syncSpanFit() {
 }
 spanFitEl.addEventListener('click', () => setView(fStart(), fEnd()));
 
+// The readout's backdrop (veil.js): under each of the readout's lines, a piece of the spectrum blurred, its edges
+// faded in, and over them the lines' shapes, dark and blurred together into one soft silhouette. It follows the
+// lines: measured again when the readout changes size, its line under the frequency changes, or the window does,
+// and written only when a shape moves.
+veilEl.style.setProperty('--veil-blur', `${VEIL_BLUR}px`);
+veilEl.style.setProperty('--veil-fade', `${2 * VEIL_FEATHER}px`);     // the blurred edge's fade, centred on the shape's edge
+veilEl.style.setProperty('--veil-radius', `${VEIL_RADIUS}px`);
+veilEl.style.setProperty('--veil-darkness', String(VEIL_DARKNESS));
+let veilShown = null, veilPending = false;
+function syncVeil() {
+  veilPending = false;
+  const base = appEl.getBoundingClientRect(), boxes = [];
+  const add = (r) => boxes.push({ x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height });
+  add(freqEl.getBoundingClientRect());
+  const antennaIcon = antennaEl.querySelector('svg');      // the icon, not its touch target, which reaches past it
+  if (antennaIcon) add(antennaIcon.getBoundingClientRect());
+  const range = document.createRange();
+  range.selectNodeContents(metaEl);                         // its content, not its box, which takes the readout's width
+  for (const r of range.getClientRects()) add(r);
+  // Its buttons whole, the plugins' chips and suggestions included, which a narrow window puts on a line of their own.
+  for (const b of metaEl.querySelectorAll('button')) add(b.getBoundingClientRect());
+  add(meterBar.getBoundingClientRect());
+  add(sTextEl.getBoundingClientRect());
+  const shapes = veilShapes(veilLines(boxes)), key = veilKey(shapes);
+  if (key === veilShown) return;
+  veilShown = key;
+  const bounds = veilBounds(shapes);
+  veilEl.hidden = !bounds;
+  if (!bounds) return;
+  while (veilBlurEl.children.length < shapes.length) veilBlurEl.appendChild(document.createElement('div'));
+  while (veilDarkEl.children.length < shapes.length) veilDarkEl.appendChild(document.createElement('div'));
+  while (veilBlurEl.children.length > shapes.length) veilBlurEl.lastChild.remove();
+  while (veilDarkEl.children.length > shapes.length) veilDarkEl.lastChild.remove();
+  const place = (el, x, y, w, h) => Object.assign(el.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
+  place(veilDarkEl, bounds.x, bounds.y, bounds.w, bounds.h);
+  shapes.forEach((sh, i) => {
+    place(veilBlurEl.children[i], sh.x - VEIL_FEATHER, sh.y - VEIL_FEATHER, sh.w + 2 * VEIL_FEATHER, sh.h + 2 * VEIL_FEATHER);
+    place(veilDarkEl.children[i], sh.x - bounds.x, sh.y - bounds.y, sh.w, sh.h);
+  });
+}
+function scheduleVeil() {
+  if (veilPending) return;
+  veilPending = true;
+  requestAnimationFrame(syncVeil);
+}
+const veilSizes = new ResizeObserver(scheduleVeil);
+for (const el of [readoutEl, freqEl, sTextEl]) veilSizes.observe(el);
+new MutationObserver(scheduleVeil).observe(metaEl, { subtree: true, childList: true, characterData: true, attributes: true,
+  attributeFilter: ['hidden', 'class'] });
+
 // Before a click outside the span, an outline shows where the span would go
 // and a tip by the pointer says what the click does; beyond the receiver's
 // reach, the tip says that it tunes nothing. A mouse only: a finger has no
@@ -1880,6 +1939,7 @@ function layout() {
   labelTopCss = Math.max(40, ro.left < DB_LABEL_COL ? Math.ceil(ro.bottom) + 8 : 0,
     icon.left < DB_LABEL_COL && icon.top < specH ? Math.ceil(icon.bottom) + 16 : 0);
   rebuildStamps();
+  scheduleVeil();                                // the readout moves with the window, its size unchanged
   viewChanged();
 }
 

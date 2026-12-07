@@ -399,6 +399,17 @@ def launch_options(name: str, environment: Mapping[str, str]) -> dict:
     return {}
 
 
+# Whether every part of the readout that shows lies within one of its
+# backdrop's shapes (veil.js), as main.js places them.
+VEIL_COVERS_READOUT = """() => {
+  const shapes = [...document.querySelectorAll('#veil-dark > div')].map((s) => s.getBoundingClientRect());
+  const parts = [...document.querySelectorAll('#freq, #meta button, #smeter .bar, #s-text')]
+    .map((p) => p.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+  return shapes.length > 0 && parts.every((p) => shapes.some((s) =>
+    s.left <= p.left && p.right <= s.right && s.top <= p.top && p.bottom <= s.bottom));
+}"""
+
+
 def overlap(first: dict, second: dict) -> bool:
     """Whether two boxes, as Playwright gives them, cover a common area."""
     return (first["x"] < second["x"] + second["width"] and second["x"] < first["x"] + first["width"]
@@ -801,6 +812,41 @@ class BrowserTest(unittest.TestCase):
                     if not options:
                         self.assertEqual(page.evaluate(ICONS_PROBE),
                                          {"favicon.svg": "loaded", "apple-touch-icon.png": [180, 180]})
+
+    def test_the_bookmarks_stand_on_the_scale_and_the_readout_on_its_backdrop(self):
+        # The bookmarks' names stand along the bottom of the spectrum, each
+        # line reaching down to the frequency scale, clear of the readout;
+        # every line of the readout lies within its backdrop's shapes
+        # (scoping.md, 2026-12-07), on a computer and on a phone, where the
+        # plugins' suggestion takes a line of its own.
+        for browser in BROWSERS:
+            directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / "radiolack"
+            Store(directory).save(BOOKMARKS_FILE, {"bookmarks": [
+                {"frequency_hz": 144_300_000, "name": "SSB calling", "mode": "USB", "scan": False},
+                {"frequency_hz": 145_600_000, "name": "Repeater", "mode": "NFM", "scan": False}]})
+            url = self.serve(store=Store(directory))    # the simulated band, from 143.8 to 146.2 MHz
+            for options in ({}, PHONE):
+                with (self.subTest(browser=browser, viewport=options.get("viewport")),
+                      self.interfaces(browser, url, 1, **options) as [page]):
+                    page.keyboard.press("Escape")       # the Receivers menu lies over the views
+                    expect(page.locator("#menu")).to_be_hidden()
+                    marks = page.locator("#marks .mark")
+                    expect(marks).to_have_text(["SSB calling", "Repeater"])
+                    spectrum = page.locator("#specwrap").bounding_box()
+                    scale = spectrum["y"] + spectrum["height"] - 18      # the frequency scale's top (AXIS_H)
+                    readout = [box for part in ("#freq", "#meta button", "#smeter .bar", "#s-text")
+                               for box in self.boxes(page.locator(part)) if box is not None]
+                    for mark in self.boxes(marks):
+                        self.assertAlmostEqual(mark["y"] + mark["height"] + 7, scale, delta=1)    # its line, 7 px
+                        self.assertFalse(any(overlap(mark, part) for part in readout), mark)
+                    # The backdrop follows the readout a frame after it changes: waited for.
+                    page.wait_for_function(VEIL_COVERS_READOUT)
+                    self.assertFalse(page.locator("#readout-veil").evaluate("(veil) => veil.hidden"))
+
+    @staticmethod
+    def boxes(locator) -> list:
+        """The bounding boxes of every element a locator finds, None for a hidden one."""
+        return [locator.nth(index).bounding_box() for index in range(locator.count())]
 
     def test_a_newer_version_shows_until_closed_and_about_checks_again(self):
         updates = FakeUpdates(UpdateResult("available", latest="9.9.9"))
