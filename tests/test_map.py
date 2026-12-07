@@ -405,8 +405,14 @@ const none = { type: 'map_tiles', source: 'none', key: null, attribution: null, 
   custom_url: null, custom_attribution: null, file: null, file_problem: null };
 const file = { ...none, source: 'file', key, attribution: 'Region', min_zoom: 3, max_zoom: 12, file: '/maps/r.mbtiles' };
 const remote = { type: 'map_tiles', source: 'custom', key, attribution: 'Stand-in', min_zoom: null, max_zoom: null };
+const offline = { source: 'none', key: null, attribution: null, min_zoom: null, max_zoom: null };
+const custom = { source: 'custom', key, attribution: 'Stand-in', min_zoom: null, max_zoom: null };
+const both = s.decodeMapTiles({ ...remote, maps: { adsb: custom, aprs: offline } });
 console.log(JSON.stringify({
   file: s.decodeMapTiles(file),
+  both,
+  shown: ['adsb', 'aprs', 'later'].map((plugin) => s.mapBackgroundOf(both, plugin).source),
+  older: ['adsb', 'aprs'].map((plugin) => s.mapBackgroundOf(s.decodeMapTiles(remote), plugin).source),
   unread: s.decodeMapTiles({ ...file, key: null, attribution: null, min_zoom: null, max_zoom: null,
     file_problem: 'the file does not exist' }),
   remote: s.decodeMapTiles(remote),
@@ -414,6 +420,8 @@ console.log(JSON.stringify({
     { ...file, min_zoom: null }, { ...file, max_zoom: 20 }, { ...file, min_zoom: 5, max_zoom: 4 },
     { ...file, min_zoom: 2.5 }, { ...file, key: null }, { ...file, file: 3 }, { ...file, file_problem: false },
     { ...remote, min_zoom: 0 }, { ...none, source: 'mbtiles' }, { ...remote, key: null },
+    { ...remote, maps: [custom] }, { ...remote, maps: null }, { ...remote, maps: { adsb: 'custom' } },
+    { ...remote, maps: { adsb: { ...custom, key: null } } },
   ].map(s.decodeMapTiles),
 }));
 """
@@ -429,12 +437,20 @@ class MapTilesDecodingTest(unittest.TestCase):
         found = json.loads(done.stdout)
         self.assertEqual(found["file"], {
             "source": "file", "key": "0123456789abcdef", "attribution": "Region", "minZoom": 3, "maxZoom": 12,
-            "customUrl": None, "customAttribution": None, "file": "/maps/r.mbtiles", "fileProblem": None})
+            "maps": {}, "customUrl": None, "customAttribution": None, "file": "/maps/r.mbtiles", "fileProblem": None})
+        # Each plugin's map: its own background, the first's for a map that the message does not name, as an
+        # older engine's.
+        self.assertEqual(found["both"]["maps"], {
+            "adsb": {"source": "custom", "key": "0123456789abcdef", "attribution": "Stand-in", "minZoom": None,
+                     "maxZoom": None},
+            "aprs": {"source": "none", "key": None, "attribution": None, "minZoom": None, "maxZoom": None}})
+        self.assertEqual(found["shown"], ["custom", "none", "custom"])
+        self.assertEqual(found["older"], ["custom", "custom"])
         self.assertEqual((found["unread"]["key"], found["unread"]["fileProblem"]), (None, "the file does not exist"))
         # A remote device's: neither the custom server nor the file.
         self.assertEqual(found["remote"], {"source": "custom", "key": "0123456789abcdef", "attribution": "Stand-in",
-                                           "minZoom": None, "maxZoom": None})
-        self.assertEqual(found["refused"], [None] * 10)
+                                           "minZoom": None, "maxZoom": None, "maps": {}})
+        self.assertEqual(found["refused"], [None] * 14)
 
 
 if __name__ == "__main__":

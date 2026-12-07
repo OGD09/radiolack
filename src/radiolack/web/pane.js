@@ -35,9 +35,11 @@ import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
 import { cardChoices, suggestions } from './suggestions.js';
 import { MapView } from './mapview.js';
+import { mapBackgroundOf } from './stream.js';
 import { DEFAULT_UNITS } from './units.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
+/** @typedef {import('./stream.js').MapTiles} MapTiles */
 /** @typedef {import('./stream.js').EngineStream} Stream */
 /** @typedef {import('./stream.js').PluginEntry} PluginEntry */
 /** @typedef {import('./stream.js').PluginState} PluginState */
@@ -236,8 +238,8 @@ export class PluginsPane {
   #tracks = new Map();      // each plugin's entities' tracks, by its id
   /** @type {AntennaPosition | null} */
   #antenna = null;
-  /** @type {MapBackground | null} */
-  #background = null;
+  /** @type {MapTiles | null} */
+  #tiles = null;            // each plugin's map's background
   /** @type {Units} */
   #units = DEFAULT_UNITS;   // this interface's, for the results and the maps
   /** @type {Decoded[]} */
@@ -411,10 +413,21 @@ export class PluginsPane {
     this.#map?.setAntenna(position);
   }
 
-  /** @param {MapBackground | null} background  the maps' tiles, or null for the offline map */
-  setMapBackground(background) {
-    this.#background = background;
-    this.#map?.setBackground(background);
+  /** @param {MapTiles} tiles  each plugin's map's background */
+  setMapTiles(tiles) {
+    this.#tiles = tiles;
+    this.#drawBody();
+  }
+
+  /**
+   * The tiles of ``plugin``'s map, or null for the offline map.
+   * @param {string} plugin
+   * @returns {MapBackground | null}
+   */
+  #backgroundOf(plugin) {
+    if (!this.#tiles) return null;
+    const { key, attribution, minZoom, maxZoom } = mapBackgroundOf(this.#tiles, plugin);
+    return key && attribution ? { key, attribution, minZoom, maxZoom } : null;
   }
 
   /**
@@ -997,6 +1010,7 @@ export class PluginsPane {
       mapSettings.setPlugin(entry.id, entry.name);
       const { rings, colour } = mapSettings.preferences(entry.id);
       map.setDistances(this.#units.distance, rings, colour);
+      map.setBackground(this.#backgroundOf(entry.id));
       const aircraft = mapAircraft(entities, this.#units);
       const tracks = this.#tracksOf(entry.id);
       keepTracks(tracks, aircraft, now, entry.trackS);
@@ -1053,7 +1067,6 @@ export class PluginsPane {
     if (!this.#map) {
       const map = new MapView();
       map.setAntenna(this.#antenna);
-      map.setBackground(this.#background);
       map.setSettings(this.#host.mapSettings.element);
       map.onPick = (keys) => {
         if (keys.length > 1) {

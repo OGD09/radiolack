@@ -5,7 +5,7 @@ engine for a report, shows it, and offers to copy it or to open GitHub's
 page for a new issue with it, where the user describes the problem and
 submits it themselves. A report gives Radiolack's version, Python's and the
 libraries', the system, the window's toolkit, what the interface tells of
-itself, the receiver's kind and state, whether the maps' background
+itself, the receiver's kind and state, whether each map's background
 reaches the network, without a tile server's address, how long Radiolack
 has run and its latest warnings and errors, which this module keeps in memory from the
 start, with the home folder written "~".
@@ -113,7 +113,7 @@ def set_window(toolkit: str) -> None:
 
 
 def set_map_background(line: str) -> None:
-    """Give the reports' line on the maps' background, which the engine
+    """Give the reports' line on the maps' backgrounds, which the engine
     words (tiles.MapTiles.report_line)."""
     global _map_background
     _map_background = line

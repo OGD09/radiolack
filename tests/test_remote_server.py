@@ -378,7 +378,8 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                         {"type": "devices", "args": "driver=rtlsdr"},
                         {"type": "radio", "add": {"kind": "soapy", "args": "driver=rtlsdr"}},
                         {"type": "antenna_position", "latitude": 1, "longitude": 2},
-                        {"type": "map_tiles", "source": "osm"}):
+                        {"type": "map_tiles", "source": "osm"},
+                        {"type": "map_tiles", "plugin": "aprs", "source": "osm"}):
             with self.subTest(command=command):
                 await ws.send_json(command)
                 self.assertEqual(await self.next_error(ws),
@@ -416,8 +417,9 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
         ws = await self.remote_stream(device)
         while (seen := await next_text(ws))["type"] != "map_tiles":
             continue
-        self.assertEqual(seen, {"type": "map_tiles", "source": "custom", "key": state["key"],
-                                "attribution": "Stand-in", "min_zoom": None, "max_zoom": None})
+        shown = {"source": "custom", "key": state["key"], "attribution": "Stand-in", "min_zoom": None,
+                 "max_zoom": None}
+        self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown}})
 
     async def test_a_paired_device_records_and_downloads_but_does_not_choose_the_folder(self):
         await self.turn_on()

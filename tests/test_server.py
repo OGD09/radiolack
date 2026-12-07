@@ -298,10 +298,10 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "band_plan", "plan": "europe"})
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "antenna_position", "latitude": None, "longitude": None})
+            offline = {"source": "none", "key": None, "attribution": None, "min_zoom": None, "max_zoom": None}
             self.assertEqual(await ws.receive_json(timeout=5),
-                             {"type": "map_tiles", "source": "none", "key": None, "attribution": None,
-                              "min_zoom": None, "max_zoom": None, "custom_url": None,
-                              "custom_attribution": None, "file": None, "file_problem": None})
+                             {"type": "map_tiles", **offline, "maps": {"adsb": offline, "aprs": offline},
+                              "custom_url": None, "custom_attribution": None, "file": None, "file_problem": None})
             self.assertEqual(await ws.receive_json(timeout=5),
                              SCANNER_STATE)
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "peaks", "peaks": []})
@@ -838,8 +838,26 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refused, {"type": "error", "command": "map_tiles", "message": "the file does not exist"})
         self.assertEqual((await self.tile(f"tiles/{key}/3/1/2"))[0], 200)
 
+    async def test_serves_the_tiles_of_every_background_that_a_map_shows(self):
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = write_mbtiles(folder / "region.mbtiles", {(3, 1, 2): TILE_JPEG})
+        custom = (await self.choose(plugin="aprs", source="custom", custom_url=self.tiles.template,
+                                    custom_attribution="Stand-in"))["maps"]["aprs"]["key"]
+        state = await self.choose(plugin="adsb", source="file", file=str(path))
+        self.assertEqual({name: shown["source"] for name, shown in state["maps"].items()},
+                         {"adsb": "file", "aprs": "custom"})
+        file = state["maps"]["adsb"]["key"]
+        self.assertEqual((await self.tile(f"tiles/{file}/3/1/2"))[1]["Content-Type"], "image/jpeg")
+        self.assertEqual((await self.tile(f"tiles/{custom}/3/1/2"))[1]["Content-Type"], "image/png")
+        # One map's choice keeps the other's tiles served, and no longer serves its former background's.
+        await self.choose(plugin="adsb", source="none")
+        self.assertEqual((await self.tile(f"tiles/{file}/3/1/2"))[0], 404)
+        self.assertEqual((await self.tile(f"tiles/{custom}/3/1/2"))[0], 200)
+        self.assertEqual([request.path for request in self.tiles.requests], ["/3/1/2.png"])     # then the cache's
+
     async def test_refusals(self):
         for changes, message in (({"source": "satellite"}, "unknown map background: satellite"),
+                                 ({"plugin": "fm", "source": "none"}, "no map of the plugin fm"),
                                  ({"source": "custom"}, "a custom tile server needs its address and its attribution"),
                                  ({"source": "custom", "custom_url": "https://t.example/{z}/{x}",
                                    "custom_attribution": "T"}, "the tile server's address must hold {y}")):

@@ -847,7 +847,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {(position: AntennaPosition | null) => void} [onAntennaPosition]
  *   the antenna's position, or null when none is set: sent next, then at every change
  * @property {(tiles: MapTiles) => void} [onMapTiles]
- *   the maps' background: sent next, then at every change
+ *   the maps' backgrounds: sent next, then at every change
  * @property {(scanner: ScannerState) => void} onScanner    sent next, then at every change
  * @property {(peaks: Peak[]) => void} onPeaks
  *   sent next, then when the list changes, at most about once a second: active signals first, strongest first
@@ -1170,33 +1170,52 @@ export function decodeAntennaPosition(message) {
 }
 
 /**
- * The maps' background: Natural Earth offline (`none`), OpenStreetMap
- * (`osm`) or a custom tile server (`custom`); the key of the tiles that the
- * server serves under `tiles/KEY/Z/X/Y`, and what the maps credit, both
- * null offline; and, on this computer's interfaces alone, the custom
- * server's address and attribution, kept while another background is in
- * use, null without one, undefined on a remote device.
- * @typedef {object} MapTiles
+ * A map's background: Natural Earth offline (`none`), OpenStreetMap
+ * (`osm`), a custom tile server (`custom`) or a tile file (`file`); the key
+ * of the tiles that the server serves under `tiles/KEY/Z/X/Y`, and what the
+ * map credits, both null offline.
+ * @typedef {object} MapBackgroundState
  * @property {'none' | 'osm' | 'custom' | 'file'} source
  * @property {string | null} key  null without tiles: offline, or a tile file that cannot be read
  * @property {string | null} attribution
  * @property {number | null} minZoom  a tile file's zooms, null for a tile server's
  * @property {number | null} maxZoom
- * @property {string | null | undefined} customUrl
- * @property {string | null | undefined} customAttribution
- * @property {string | null | undefined} file  the tile file's path, this computer's interfaces alone
- * @property {string | null | undefined} fileProblem  why the tile file in use cannot be read
  */
+
+/**
+ * The maps' backgrounds: the first map's, for an older engine's every map,
+ * and each plugin's map's by its id, none from an older engine; and, on
+ * this computer's interfaces alone, the custom server's address and
+ * attribution and the tile file's path, kept for every map while none
+ * shows them, null without one, undefined on a remote device.
+ * @typedef {MapBackgroundState & {
+ *   maps: Record<string, MapBackgroundState>,
+ *   customUrl: string | null | undefined,
+ *   customAttribution: string | null | undefined,
+ *   file: string | null | undefined,
+ *   fileProblem: string | null | undefined}} MapTiles  fileProblem: why the tile file that a map shows cannot be read
+ */
+
+/**
+ * The background that ``plugin``'s map shows: its own, or, from an older engine, every map's.
+ * @param {MapTiles} tiles
+ * @param {string} plugin
+ * @returns {MapBackgroundState}
+ */
+export function mapBackgroundOf(tiles, plugin) {
+  return Object.hasOwn(tiles.maps, plugin) ? tiles.maps[plugin] : tiles;
+}
 
 const MAP_SOURCES = ['none', 'osm', 'custom', 'file'];
 const MAP_MAX_ZOOM = 19;
 
 /**
- * Decode a map tiles message, or null for a malformed one.
- * @param {any} message  a parsed JSON message of type "map_tiles"
- * @returns {MapTiles | null}
+ * Decode one map's background, or null for a malformed one.
+ * @param {any} message  the map tiles message, or one of its `maps`
+ * @returns {MapBackgroundState | null}
  */
-export function decodeMapTiles(message) {
+function decodeBackground(message) {
+  if (typeof message !== 'object' || message === null) return null;
   const { source, key, attribution } = message;
   if (!MAP_SOURCES.includes(source)) return null;
   // A tile file that cannot be read shows no tiles, as offline.
@@ -1212,6 +1231,27 @@ export function decodeMapTiles(message) {
   } else if (minZoom !== null || maxZoom !== null) {
     return null;
   }
+  return { source, key, attribution, minZoom, maxZoom };
+}
+
+/**
+ * Decode a map tiles message, or null for a malformed one.
+ * @param {any} message  a parsed JSON message of type "map_tiles"
+ * @returns {MapTiles | null}
+ */
+export function decodeMapTiles(message) {
+  const first = decodeBackground(message);
+  if (!first) return null;
+  /** @type {Record<string, MapBackgroundState>} */
+  const maps = {};
+  if (message.maps !== undefined) {
+    if (typeof message.maps !== 'object' || message.maps === null || Array.isArray(message.maps)) return null;
+    for (const [plugin, shown] of Object.entries(message.maps)) {
+      const background = decodeBackground(shown);
+      if (!background) return null;
+      maps[plugin] = background;
+    }
+  }
   /** @param {unknown} value */
   const optional = (value) => (value === undefined || value === null || typeof value === 'string' ? value : false);
   const customUrl = optional(message.custom_url);
@@ -1219,7 +1259,7 @@ export function decodeMapTiles(message) {
   const file = optional(message.file);
   const fileProblem = optional(message.file_problem);
   if (customUrl === false || customAttribution === false || file === false || fileProblem === false) return null;
-  return { source, key, attribution, minZoom, maxZoom, customUrl, customAttribution, file, fileProblem };
+  return { ...first, maps, customUrl, customAttribution, file, fileProblem };
 }
 
 /**
@@ -2231,20 +2271,22 @@ export class EngineStream {
   }
 
   /**
-   * Ask the engine to choose the maps' background, for every interface
-   * (`onMapTiles`): `none`, `osm`, `custom`, with a custom server's
-   * address and attribution, or `file`, with a tile file's path, which
-   * replace those kept, or without them to use those kept. The engine reads
-   * a tile file first: this interface then gets the state, or an error.
-   * Only this computer's interfaces may: the engine refuses a remote
-   * device's. Returns false, sending nothing, when the stream is not open.
+   * Ask the engine to choose the background of ``plugin``'s map, for every
+   * interface (`onMapTiles`): `none`, `osm`, `custom`, with a custom
+   * server's address and attribution, or `file`, with a tile file's path,
+   * which replace those kept for every map, or without them to use those
+   * kept. The engine reads a tile file first: this interface then gets the
+   * state, or an error. Only this computer's interfaces may: the engine
+   * refuses a remote device's. Returns false, sending nothing, when the
+   * stream is not open.
+   * @param {string} plugin
    * @param {'none' | 'osm' | 'custom' | 'file'} source
    * @param {{url?: string, attribution?: string, file?: string}} [given]
    * @returns {boolean}
    */
-  setMapTiles(source, given = {}) {
+  setMapTiles(plugin, source, given = {}) {
     /** @type {Record<string, string>} */
-    const command = { type: 'map_tiles', source };
+    const command = { type: 'map_tiles', plugin, source };
     if (given.url !== undefined && given.attribution !== undefined) {
       command.custom_url = given.url;
       command.custom_attribution = given.attribution;

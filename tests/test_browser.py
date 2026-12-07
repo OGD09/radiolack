@@ -3666,10 +3666,13 @@ class BrowserTest(unittest.TestCase):
                 for page in (first, second):
                     expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
 
-    def test_each_plugin_s_map_keeps_its_own_range_rings(self):
-        # APRS on receiver 1 and ADS-B on a receiver added, each with its map: the ring colour chosen in
-        # ADS-B's Map settings is ADS-B's alone, APRS's keeping the interface's, and it is kept with this
+    def test_each_plugin_s_map_keeps_its_own_background_and_range_rings(self):
+        # APRS on receiver 1 and ADS-B on a receiver added, each with its map: the background chosen in
+        # ADS-B's Map settings, a stand-in tile server on 127.0.0.1, is ADS-B's alone, as is the ring
+        # colour, APRS's keeping Natural Earth and the interface's rings; the rings are kept with this
         # interface's preferences as ADS-B's map's own text.
+        tiles = StandInTiles()
+        self.addCleanup(tiles.stop)
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program and the radio's process import from
         for browser in BROWSERS:
             # A Radiolack of its own for each browser: this computer's interfaces share their preferences.
@@ -3677,7 +3680,7 @@ class BrowserTest(unittest.TestCase):
             usb = directory / "usb"
             plug_usb_device(usb, "1-1", manufacturer="Realtek", product="RTL2838UHIDIR", serial="RTLSDR1")
             server = LocalServer(sources=Sources(rtl_tcp_program=FAKE_RTL_TCP, usb_devices=usb),
-                                 store=Store(directory / "radiolack"))
+                                 store=Store(directory / "radiolack"), tiles=directory / "tiles")
             server.start()
             self.addCleanup(server.stop)
             server.start_plugin("aprs")
@@ -3699,18 +3702,36 @@ class BrowserTest(unittest.TestCase):
                 card = page.get_by_role("dialog", name="Map settings")
                 part = card.locator(".map-settings-part").first
                 expect(part).to_have_text("ADS-B's mapthis map only")
+                credit = page.locator("#pane-body .map-credit")
+                background = card.get_by_label("Background")
+                background.select_option("custom")
+                card.get_by_label("Tile address").fill(tiles.template)
+                card.get_by_label("Attribution").fill("Stand-in tiles")
+                card.get_by_role("button", name="Use this server").click()
+                expect(credit).to_have_text("Stand-in tiles")
                 colours = card.get_by_role("radiogroup", name="Ring colour")
                 expect(colours.get_by_role("radio", name="Blue")).to_be_checked()
                 colours.get_by_role("radio", name="Red").click()
                 expect(colours.get_by_role("radio", name="Red")).to_be_checked()
                 card.get_by_label("Range rings").select_option("50")
-                # APRS's map, its tab shown, keeps the interface's rings, the card following the tab.
+                # APRS's map, its tab shown, keeps Natural Earth and the interface's rings, the card following
+                # the tab; the custom server, every map's, stays kept.
                 tabs.nth(0).click()
                 expect(part).to_have_text("APRS's mapthis map only")
+                expect(credit).to_have_text("Natural Earth")
+                expect(background).to_have_value("none")
+                expect(card.get_by_label("Tile address")).to_be_hidden()
                 expect(colours.get_by_role("radio", name="Blue")).to_be_checked()
                 expect(card.get_by_label("Range rings")).to_have_value("auto")
+                background.select_option("custom")
+                expect(card.get_by_label("Tile address")).to_have_value(tiles.template)
+                expect(credit).to_have_text("Stand-in tiles")
+                background.select_option("none")
+                expect(credit).to_have_text("Natural Earth")
                 tabs.nth(1).click()
                 expect(part).to_have_text("ADS-B's mapthis map only")
+                expect(credit).to_have_text("Stand-in tiles")
+                expect(background).to_have_value("custom")
                 expect(colours.get_by_role("radio", name="Red")).to_be_checked()
                 expect(card.get_by_label("Range rings")).to_have_value("50")
                 deadline = time.monotonic() + TIMEOUT_MS / 1000
@@ -3798,10 +3819,10 @@ class BrowserTest(unittest.TestCase):
                 expect(second.locator("#pane-body td").filter(has_text=in_feet).first).to_be_visible()
                 expect(second.locator("#pane-body td").filter(has_text=in_metres)).to_have_count(0)
 
-    def test_a_background_chosen_in_map_settings_shows_under_every_map(self):
+    def test_a_background_chosen_in_map_settings_shows_on_every_interface(self):
         # Map settings' Background on one interface: a custom tile server, here a stand-in on 127.0.0.1, whose
-        # tiles every map then draws through Radiolack with its attribution; Natural Earth takes them away;
-        # then a tile file, whose own attribution shows.
+        # tiles ADS-B's map then draws through Radiolack with its attribution, on every interface; Natural
+        # Earth takes them away; then a tile file, whose own attribution shows.
         tiles = StandInTiles()
         self.addCleanup(tiles.stop)
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -3847,7 +3868,7 @@ class BrowserTest(unittest.TestCase):
                 for page in (first, second):
                     expect(page.locator("#pane-body .map-credit")).to_have_text("Natural Earth")
                 expect(first.get_by_label("Background")).to_have_value("none")
-                # A tile file: its path first, a missing file refused, then its tiles under every map.
+                # A tile file: its path first, a missing file refused, then its tiles on every interface.
                 background.select_option("file")
                 expect(first.locator("#map-file")).to_be_visible()
                 first.get_by_role("button", name="Use this file").click()

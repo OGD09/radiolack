@@ -2,25 +2,30 @@
  * The map's settings, set from the map itself (docs/design/map-settings.md,
  * The settings in the map): a card that the map's Map settings button
  * opens, a sheet from the bottom edge on one view. Its first part is the
- * map of the plugin shown, its range rings and their colour, each
- * plugin's own and this interface's own, kept with its preferences as one
- * text per plugin, `map.ID`; its second, every map's: the antenna's
- * position and the background, which belong to no plugin. Both are set on
- * this computer's interfaces alone; a remote device's shows them and says
- * where they are set. The position is typed in decimal degrees, a pasted
- * "latitude, longitude" filling both fields, which map.js reads. The
- * background is Natural Earth, offline, OpenStreetMap, a custom tile
- * server, whose address and attribution the engine checks (tiles.py), or
- * a tile file on this computer, which the engine reads first; each kept
- * while another is chosen. The page holds one card, as it holds one map.
+ * map of the plugin shown: its background, which the engine keeps for
+ * each plugin, and its range rings and their colour, each plugin's own
+ * and this interface's own, kept with its preferences as one text per
+ * plugin, `map.ID`. Its second is every map's: the antenna's position, and
+ * the custom tile server and the tile file, which any map may show. The
+ * background, the position, the server and the file are set on this
+ * computer's interfaces alone; a remote device's shows the background
+ * and the position and says where they are set. The position is typed in
+ * decimal degrees, a pasted "latitude, longitude" filling both fields,
+ * which map.js reads. A background is Natural Earth, offline,
+ * OpenStreetMap, the custom tile server, whose address and attribution
+ * the engine checks (tiles.py), or the tile file on this computer, which
+ * the engine reads first; the server and the file kept while no map
+ * shows them. The page holds one card, as it holds one map.
  */
 
 import { degreesText, parseDegrees, readPosition, splitPair } from './map.js';
+import { mapBackgroundOf } from './stream.js';
 import { DEFAULT_RING_COLOUR, RING_CHOICES, RING_COLOURS, ringChoiceText } from './units.js';
 
 /** @typedef {import('./stream.js').EngineStream} Stream */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 /** @typedef {import('./stream.js').MapTiles} MapTiles */
+/** @typedef {import('./stream.js').MapBackgroundState} MapBackgroundState */
 /** @typedef {import('./units.js').DistanceUnit} DistanceUnit */
 /** @typedef {import('./units.js').RingChoice} RingChoice */
 /** @typedef {import('./units.js').RingColourName} RingColourName */
@@ -211,7 +216,7 @@ export class MapSettings {
   /** @type {MapTiles | null} */
   #tiles = null;
   /** @type {'custom' | 'file' | null} */
-  #asked = null;              // Custom or File chosen without one kept: its fields wait for one
+  #asked = null;              // Custom or File chosen for this map without one kept: its fields wait for one
 
   #mapTitle = el('span');
   #rings = el('select');
@@ -352,10 +357,10 @@ export class MapSettings {
       el('p', 'note', 'The full path of an MBTiles file of raster tiles, PNG, JPEG or WebP, on this computer; its own '
         + 'attribution shows on the maps.'));
 
-    card.append(head, part(this.#mapTitle, 'this map only'), field('map-rings', 'Range rings', this.#rings), colours,
-      el('p', 'note', RINGS_NOTE), part(el('span', '', 'Every map'), 'shared'), position, forget, this.#where,
-      field('map-source', 'Background', this.#source), this.#custom, this.#fileBox, this.#sourceMessage,
-      this.#sourceNote);
+    card.append(head, part(this.#mapTitle, 'this map only'), field('map-source', 'Background', this.#source),
+      this.#sourceNote, field('map-rings', 'Range rings', this.#rings), colours, el('p', 'note', RINGS_NOTE),
+      part(el('span', '', 'Every map'), 'shared'), position, forget, this.#where, this.#custom, this.#fileBox,
+      this.#sourceMessage);
   }
 
   /**
@@ -364,9 +369,15 @@ export class MapSettings {
    * @param {string} name    its name, as its tab shows it
    */
   setPlugin(plugin, name) {
-    this.#plugin = plugin;
     const title = `${name}'s map`;
     if (this.#mapTitle.textContent !== title) this.#mapTitle.textContent = title;
+    if (plugin !== this.#plugin) {
+      // Another map: what was asked for the former one goes.
+      this.#plugin = plugin;
+      this.#asked = null;
+      this.#say('');
+      this.#syncTiles();
+    }
     this.#syncMap();
   }
 
@@ -425,9 +436,17 @@ export class MapSettings {
   /** @param {MapTiles} tiles */
   setTiles(tiles) {
     this.#tiles = tiles;
-    if (tiles.source === this.#asked) this.#asked = null;
+    if (this.#shown()?.source === this.#asked) this.#asked = null;
     this.#say('');
     this.#syncTiles();
+  }
+
+  /**
+   * The background of the map shown, or null before the engine's state.
+   * @returns {MapBackgroundState | null}
+   */
+  #shown() {
+    return this.#tiles && this.#plugin !== null ? mapBackgroundOf(this.#tiles, this.#plugin) : null;
   }
 
   /** @param {string} message  the engine's refusal */
@@ -453,23 +472,26 @@ export class MapSettings {
       return;
     }
     this.#asked = null;
-    this.#say(this.#stream.setMapTiles(source) ? '' : 'Not connected to Radiolack.');
+    if (this.#plugin !== null) {
+      this.#say(this.#stream.setMapTiles(this.#plugin, source) ? '' : 'Not connected to Radiolack.');
+    }
     this.#syncTiles();
   }
 
   #chooseFile() {
-    if (this.#stream.remote) return;
+    if (this.#stream.remote || this.#plugin === null) return;
     const file = this.#file.value.trim();
     if (!file) {
       this.#say("Give the tile file's full path.");
       this.#file.focus();
       return;
     }
-    this.#say(this.#stream.setMapTiles('file', { file }) ? 'Reading the file…' : 'Not connected to Radiolack.');
+    this.#say(this.#stream.setMapTiles(this.#plugin, 'file', { file })
+      ? 'Reading the file…' : 'Not connected to Radiolack.');
   }
 
   #useCustom() {
-    if (this.#stream.remote) return;
+    if (this.#stream.remote || this.#plugin === null) return;
     const url = this.#url.value.trim();
     const attribution = this.#attribution.value.trim();
     if (!url || !attribution) {
@@ -477,7 +499,8 @@ export class MapSettings {
       (url ? this.#attribution : this.#url).focus();
       return;
     }
-    this.#say(this.#stream.setMapTiles('custom', { url, attribution }) ? '' : 'Not connected to Radiolack.');
+    this.#say(this.#stream.setMapTiles(this.#plugin, 'custom', { url, attribution })
+      ? '' : 'Not connected to Radiolack.');
   }
 
   /**
@@ -486,16 +509,17 @@ export class MapSettings {
   #syncTiles(force = false) {
     const remote = this.#stream.remote;
     const tiles = this.#tiles;
-    const source = this.#asked ?? tiles?.source ?? 'none';
+    const shown = this.#shown();
+    const source = this.#asked ?? shown?.source ?? 'none';
     if (this.#source.value !== source) this.#source.value = source;
-    this.#source.disabled = remote || !tiles;
+    this.#source.disabled = remote || !shown;
     this.#custom.hidden = remote || source !== 'custom';
     this.#fileBox.hidden = remote || source !== 'file';
     for (const [input, kept] of /** @type {[HTMLInputElement, string | null | undefined][]} */ ([
       [this.#url, tiles?.customUrl], [this.#attribution, tiles?.customAttribution], [this.#file, tiles?.file]])) {
       if (force || document.activeElement !== input) input.value = kept ?? '';
     }
-    const problem = tiles?.source === 'file' && tiles.fileProblem
+    const problem = shown?.source === 'file' && tiles?.fileProblem
       ? `The file cannot be read: ${tiles.fileProblem}. Use this file again once it can.` : '';
     if (this.#fileProblem.textContent !== problem) this.#fileProblem.textContent = problem;
     this.#fileProblem.hidden = !problem;
