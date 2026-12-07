@@ -3913,8 +3913,6 @@ class BrowserTest(unittest.TestCase):
         server.start_plugin("adsb")
         for browser in BROWSERS:
             with self.subTest(browser=browser), self.interfaces(browser, server.url, 1, **PHONE) as [page]:
-                diag_lines = []
-                page.on("console", lambda m: m.text.startswith("MAPDIAG") and diag_lines.append(m.text))
                 page.keyboard.press("Escape")       # the Receivers menu lies over the readout
                 page.locator("#pane-handle").tap()
                 body = page.locator("#pane-body")
@@ -3966,27 +3964,8 @@ class BrowserTest(unittest.TestCase):
                 expect(zoom_out).to_have_attribute("aria-disabled", "true")
                 page.wait_for_timeout(400)      # the glide ends: a press would stop it where it is
                 cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
-                under = page.evaluate(
-                    "([x, y]) => { const e = document.elementFromPoint(x, y); return e ? e.outerHTML.slice(0, 120) : null }",
-                    [cx, cy])
-                now_box = canvas.bounding_box()
-                import base64, sys
-                shot = base64.b64encode(canvas.screenshot()).decode()
-                page.evaluate("""() => { window.diagEvents = []; const c = document.querySelector('.map canvas');
-                    for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'click'])
-                      c.addEventListener(t, (e) => window.diagEvents.push(
-                        [t, e.pointerType, Math.round(e.clientX), Math.round(e.clientY), Math.round(e.timeStamp)])); }""")
                 page.touchscreen.tap(cx, cy)
-                try:
-                    expect(foot.locator("h3")).to_have_text("Which aircraft?")
-                except AssertionError:
-                    events = page.evaluate("() => window.diagEvents")
-                    print(f"\nDIAG {browser} under={under!r} box={box} now={now_box} events={events}", file=sys.stderr)
-                    for line in diag_lines:
-                        print(f"DIAGLOG {line}", file=sys.stderr)
-                    for i in range(0, len(shot), 2000):
-                        print(f"DIAGSHOT {i // 2000:04d} {shot[i:i + 2000]}", file=sys.stderr)
-                    raise
+                expect(foot.locator("h3")).to_have_text("Which aircraft?")
                 choices = foot.locator(".map-choices button")
                 expect(choices).to_have_count(len(FLIGHTS))
                 other = FLIGHTS[1].callsign
