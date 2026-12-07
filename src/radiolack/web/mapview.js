@@ -64,6 +64,8 @@ import { shapeOf } from './shapes.js';
 
 /** @typedef {{image: HTMLImageElement, ready: boolean, loading: boolean, failedAt: number}} TileImage */
 
+/** @param {...unknown} a */
+const mapdiag = (...a) => console.log('MAPDIAG', performance.now().toFixed(0), ...a.map((v) => typeof v === 'string' ? v : JSON.stringify(v)));
 const ANTENNA_ZOOM = 7;
 const DOT_PATH = 'M0 -4 A4 4 0 0 1 0 4 A4 4 0 0 1 0 -4 Z';     // a shape that turns, without a direction
 const PICK_MOUSE_PX = 12;
@@ -396,6 +398,7 @@ export class MapView {
   #recentre(to, ms) {
     this.#placed = true;
     const near = recentringGlides(this.#view, to, this.element.clientWidth);
+    mapdiag('recentre', near, this.#view, to, this.element.clientWidth, this.element.clientHeight);
     this.#glideTo({ ...to, zoom: Math.min(to.zoom, this.#maxZoom()) }, near ? ms : 0);
   }
 
@@ -464,6 +467,7 @@ export class MapView {
   #fit() {
     const width = this.element.clientWidth;
     const height = this.element.clientHeight;
+    mapdiag('fit', this.#view, width, height);
     if (!width || !height) return;
     const view = fitView(this.#aircraft.map((one) => project(one.latitude, one.longitude)), width, height);
     if (!view) return;
@@ -490,6 +494,7 @@ export class MapView {
     const ay = py ?? height / 2;
     // The world point under (ax, ay) stays there.
     const world = worldAt(this.#view, ax, ay, width, height);
+    mapdiag('zoom', this.#view, this.#glide && this.#glide.to, zoom, ax, ay, width, height);
     this.#placed = true;
     this.#glideTo(anchoredView(world, ax, ay, zoom, width, height), ms, { world, ax, ay });
   }
@@ -532,6 +537,7 @@ export class MapView {
     this.#canvas.setPointerCapture(event.pointerId);
     this.#stopMotion();
     const point = this.#local(event);
+    mapdiag('down', event.pointerType, point, this.#view, this.#placed);
     this.#pointers.set(event.pointerId, point);
     this.#trail = [];
     if (this.#pointers.size === 2) {

@@ -3913,6 +3913,8 @@ class BrowserTest(unittest.TestCase):
         server.start_plugin("adsb")
         for browser in BROWSERS:
             with self.subTest(browser=browser), self.interfaces(browser, server.url, 1, **PHONE) as [page]:
+                diag_lines = []
+                page.on("console", lambda m: m.text.startswith("MAPDIAG") and diag_lines.append(m.text))
                 page.keyboard.press("Escape")       # the Receivers menu lies over the readout
                 page.locator("#pane-handle").tap()
                 body = page.locator("#pane-body")
@@ -3980,6 +3982,8 @@ class BrowserTest(unittest.TestCase):
                 except AssertionError:
                     events = page.evaluate("() => window.diagEvents")
                     print(f"\nDIAG {browser} under={under!r} box={box} now={now_box} events={events}", file=sys.stderr)
+                    for line in diag_lines:
+                        print(f"DIAGLOG {line}", file=sys.stderr)
                     for i in range(0, len(shot), 2000):
                         print(f"DIAGSHOT {i // 2000:04d} {shot[i:i + 2000]}", file=sys.stderr)
                     raise
