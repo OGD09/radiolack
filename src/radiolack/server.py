@@ -444,7 +444,7 @@ async def _download(request: web.Request, engine: Engine) -> web.StreamResponse:
 async def _tile(request: web.Request, engine: Engine, tiles: TileFetcher | None) -> web.Response:
     """The map tile that the request names, of a background that a map
     shows: HTTPNotFound for another background's, a tile outside the world
-    or the tile file's zooms, a tile that the file lacks, or without a
+    or the zooms of the tile file or the satellite, a tile that the file lacks, or without a
     fetcher; HTTPBadGateway when neither its server nor the cache gives
     it, or the file cannot."""
     key = request.match_info["key"]
@@ -454,12 +454,12 @@ async def _tile(request: web.Request, engine: Engine, tiles: TileFetcher | None)
         raise web.HTTPNotFound()
     template, info = background.template(source), background.tile_file(source)
     z, x, y = (int(request.match_info[name]) for name in ("z", "x", "y"))
-    if z > MAX_ZOOM or x >= 2 ** z or y >= 2 ** z:
+    low, high = background.zooms(source) or (0, MAX_ZOOM)
+    if not low <= z <= high or x >= 2 ** z or y >= 2 ** z:
         raise web.HTTPNotFound()
     try:
         if info is not None:
-            found = (await tiles.file_tile(background.file, info.stamp, z, x, y)
-                     if info.min_zoom <= z <= info.max_zoom else None)
+            found = await tiles.file_tile(background.file, info.stamp, z, x, y)
             if found is None:
                 raise web.HTTPNotFound()
             kind, body = found

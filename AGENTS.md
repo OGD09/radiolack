@@ -211,7 +211,9 @@ the history under the tag `v0.1.0`.
   maps' backgrounds, plugins.md, Where the online backgrounds
   stand, each plugin's map's own, map-settings.md, Where each setting
   is kept, a file saved before read as every map's: Natural Earth
-  offline, OpenStreetMap, a custom tile server,
+  offline, OpenStreetMap, EOX's Sentinel-2 cloudless of 2016, by
+  HTTPS, its tiles to zoom 14 alone, map-settings.md, The satellite
+  background, a custom tile server,
   whose address, which may hold a key, never reaches a remote device, the
   log or a problem report, or an MBTiles file of raster tiles, by a path
   that stays on this computer too, read through SQLite, read only, when
@@ -532,7 +534,8 @@ the history under the tag `v0.1.0`.
   with their attribution, within a tile file's zooms),
   `mapsettings.js` (map-settings.md, The settings in the map: the card
   that the map's Map settings opens, the map shown's background,
-  Natural Earth, OpenStreetMap, the custom tile server or the tile file,
+  Natural Earth, OpenStreetMap, Satellite, the custom tile server or the
+  tile file,
   each plugin's own, read-only on a remote device, and its range rings
   and their colour, each plugin's own and each interface's, kept with
   its preferences as `map.ID`, its text read and written, and every

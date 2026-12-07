@@ -394,3 +394,33 @@ refusal, the report's line and the saved form; the server's, the tiles
 of two backgrounds served together and the former one's refused once no
 map shows it; the browser's, two maps, two backgrounds, the custom
 server kept for both; the decoding of `maps` in Node.
+
+### The satellite background (2026-12-07)
+
+Pull request 5, as designed, with these findings and choices:
+
+- Checked with the owner, on the owner's computer, on 2026-12-07: EOX's
+  WMTS capabilities list `s2cloudless_3857`, "Sentinel-2 cloudless layer
+  for 2016 by EOX - 3857", in JPEG, in the tile matrix sets `g` and
+  `GoogleMapsCompatible`, its row before its column; the tile 0/0/0 of
+  `https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg`
+  came by HTTPS, a 256-pixel JPEG. The capabilities name an `http://`
+  template, which Radiolack does not keep.
+- The attribution is the layer's own words in those capabilities,
+  "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH
+  (Contains modified Copernicus Sentinel data 2016)", which name 2016
+  alone, where this design quoted "2016 & 2017".
+- The map tiles state gives the satellite's zooms, 0 and 14, as it gives
+  a tile file's: the interface enlarges its tiles past 14, as a file's
+  past its deepest, and the tiles' route answers 404 past 14, so that
+  no request leaves for a zoom that would show nothing finer.
+- An older interface refuses a map tiles message that names
+  `satellite`, keeping the background it drew; as the server serves the
+  interface it read at start, only a page loaded before an upgrade meets
+  it.
+
+The tests check the template, its attribution and zooms, the report's
+words and the saved form (`tests/test_tiles.py`), the tiles' route
+through a stand-in server that replaces EOX's address, never EOX's
+(`tests/test_server.py`), and the zooms' decoding in Node
+(`tests/test_map.py`).

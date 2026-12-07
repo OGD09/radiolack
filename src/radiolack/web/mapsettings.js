@@ -12,10 +12,11 @@
  * and the position and says where they are set. The position is typed in
  * decimal degrees, a pasted "latitude, longitude" filling both fields,
  * which map.js reads. A background is Natural Earth, offline,
- * OpenStreetMap, the custom tile server, whose address and attribution
- * the engine checks (tiles.py), or the tile file on this computer, which
- * the engine reads first; the server and the file kept while no map
- * shows them. The page holds one card, as it holds one map.
+ * OpenStreetMap, EOX's Sentinel-2 satellite imagery, the custom tile
+ * server, whose address and attribution the engine checks (tiles.py), or
+ * the tile file on this computer, which the engine reads first; the
+ * server and the file kept while no map shows them. The page holds one
+ * card, as it holds one map.
  */
 
 import { degreesText, parseDegrees, readPosition, splitPair } from './map.js';
@@ -123,7 +124,7 @@ const RINGS_NOTE = "This device's own. Automatic spaces the five rings to the ma
   + 'distance unit, keep their step.';
 /** @type {[string, string][]} */
 const SOURCES = [['none', 'Natural Earth (offline)'], ['osm', 'OpenStreetMap (online)'],
-  ['custom', 'Custom tile server (online)'], ['file', 'Tile file (offline)']];
+  ['satellite', 'Satellite (online)'], ['custom', 'Custom tile server (online)'], ['file', 'Tile file (offline)']];
 
 /**
  * @template {keyof HTMLElementTagNameMap} K
@@ -462,7 +463,7 @@ export class MapSettings {
   }
 
   #chooseSource() {
-    const source = /** @type {'none' | 'osm' | 'custom' | 'file'} */ (this.#source.value);
+    const source = /** @type {'none' | 'osm' | 'satellite' | 'custom' | 'file'} */ (this.#source.value);
     if ((source === 'custom' && !this.#tiles?.customUrl) || (source === 'file' && !this.#tiles?.file)) {
       // None kept yet: its fields first.
       this.#asked = source;

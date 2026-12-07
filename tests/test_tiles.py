@@ -70,6 +70,32 @@ class ChoiceTest(unittest.TestCase):
         self.assertEqual(osm.attribution_of("osm"), "© OpenStreetMap contributors")
         self.assertRegex(osm.key("osm"), "^[0-9a-f]{16}$")
 
+    def test_the_satellite_s_address_attribution_and_zooms(self):
+        satellite = shown("satellite", other="osm")
+        template = satellite.template("satellite")
+        # EOX's Sentinel-2 cloudless of 2016 alone, under CC BY 4.0, by HTTPS, rows before columns.
+        self.assertEqual(template, tiles.SATELLITE_TEMPLATE)
+        self.assertTrue(template.startswith("https://tiles.maps.eox.at/"), template)
+        self.assertIn("/s2cloudless_3857/", template)
+        self.assertTrue(template.endswith("/{z}/{y}/{x}.jpg"), template)
+        self.assertEqual(checked_template(template), template)
+        self.assertEqual(satellite.attribution_of("satellite"),
+                         "EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH "
+                         "(Contains modified Copernicus Sentinel data 2016)")
+        self.assertLessEqual(len(satellite.attribution_of("satellite")), tiles.ATTRIBUTION_MAX)
+        self.assertEqual((satellite.zooms("satellite"), satellite.zooms("osm"), satellite.zooms("none")),
+                         ((0, 14), None, None))
+        self.assertNotEqual(satellite.key("satellite"), satellite.key("osm"))
+        self.assertEqual(satellite.served(satellite.key("satellite")), "satellite")
+        self.assertEqual(satellite.describe(True)["maps"]["adsb"],
+                         {"source": "satellite", "key": satellite.key("satellite"),
+                          "attribution": satellite.attribution_of("satellite"), "min_zoom": 0, "max_zoom": 14})
+        self.assertEqual(satellite.report_line(NAMES),
+                         "Map backgrounds: ADS-B, Sentinel-2 satellite, online; APRS, OpenStreetMap, online")
+        self.assertEqual(changed_tiles(MapTiles.offline(MAPS), {"plugin": "adsb", "source": "satellite"}),
+                         shown("satellite"))
+        self.assertEqual(saved_tiles(satellite.stored(), MAPS), satellite)
+
     def test_the_key_changes_with_the_address_and_does_not_tell_it(self):
         one = shown("custom", "https://a.example/{z}/{x}/{y}.png?key=one", "A")
         other = shown("custom", "https://a.example/{z}/{x}/{y}.png?key=two", "A")
@@ -153,7 +179,7 @@ class ChoiceTest(unittest.TestCase):
                                                 "custom_url": "https://u.example/{z}/{x}/{y}",
                                                 "custom_attribution": "U"}),
                          shown("osm", "https://u.example/{z}/{x}/{y}", "U", other="custom"))
-        for changes, why in (({}, "unknown map background: None"), ({"source": "satellite"}, "unknown map background"),
+        for changes, why in (({}, "unknown map background: None"), ({"source": "aerial"}, "unknown map background"),
                              ({"source": "custom"}, "needs its address and its attribution"),
                              ({"source": "osm", "custom_url": "https://t.example/{z}/{x}/{y}"}, "together"),
                              ({"source": "osm", "zoom": 3}, "unknown map tiles field: zoom"),
@@ -180,7 +206,7 @@ class ChoiceTest(unittest.TestCase):
                          MapTiles((("adsb", "osm"), ("aprs", "none"), ("later", "none"))))
         for saved in ("osm", {"source": "custom", "url": None, "attribution": None},
                       {"source": "osm", "url": "https://t.example/{z}/{x}", "attribution": "T"},
-                      {"source": "osm", "maps": ["adsb"]}, {"maps": {"adsb": "satellite"}},
+                      {"source": "osm", "maps": ["adsb"]}, {"maps": {"adsb": "aerial"}},
                       {"maps": {"adsb": "custom"}}):
             with self.subTest(saved=saved), self.assertLogs("radiolack", "WARNING"):
                 self.assertEqual(saved_tiles(saved, MAPS), MapTiles.offline(MAPS))

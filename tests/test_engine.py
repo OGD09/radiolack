@@ -1772,7 +1772,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         engine = self.engine()
         subscription = engine.subscribe()
         waiting(subscription)
-        for changes in ({}, {"source": "satellite"}, {"source": "custom"},
+        for changes in ({}, {"source": "aerial"}, {"source": "custom"},
                         {"source": "custom", "custom_url": "https://tiles.example/{z}/{x}/{y}.png"},
                         {"source": "custom", "custom_url": "https://tiles.example/{z}/{x}.png",
                          "custom_attribution": "Example"},
@@ -1784,7 +1784,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((engine.map_tiles.source, waiting(subscription)), ("none", []))
 
     async def test_a_saved_background_that_is_not_one_gives_the_offline_map(self):
-        for saved in ("osm", {"source": "satellite"}, {"source": "custom"},
+        for saved in ("osm", {"source": "aerial"}, {"source": "custom"},
                       {"source": "custom", "url": "ftp://tiles.example/{z}/{x}/{y}", "attribution": "Example"}):
             with self.subTest(saved=saved):
                 self.store.save(SETTINGS_FILE, {"map_tiles": saved})

@@ -1782,8 +1782,8 @@ report: it is set from this computer alone, and a remote device shows it
 read-only.
 
 **The background**, each plugin's map's own, is Natural Earth
-(offline), by default, OpenStreetMap (online), a custom tile server
-(online), or a tile file (offline): ADS-B's map may show OpenStreetMap
+(offline), by default, OpenStreetMap (online), Satellite (online), a
+custom tile server (online), or a tile file (offline): ADS-B's map may show OpenStreetMap
 while APRS's shows Natural Earth, and a background chosen before each
 map had its own shows under every map until another is chosen. For a
 custom server, choose Custom tile server, then, under Every map, give its tile address, with `{z}`, `{x}`
@@ -1807,8 +1807,18 @@ places seen before still show offline, and Natural Earth's lines show
 where no tile does. The backgrounds are chosen from this computer alone; a
 remote device shows them. OpenStreetMap's tiles are run by volunteers and
 donations, under a usage policy that Radiolack follows; using those of
-another service, such as satellite imagery, is up to its terms and to
-you.
+another service is up to its terms and to you.
+
+**Satellite** shows EOX's Sentinel-2 cloudless imagery of 2016, made
+from the Copernicus programme's Sentinel-2 data, under the Creative
+Commons Attribution 4.0 licence, which the map credits at its top right.
+Its pixels are about 10 m wide, and it shows the ground as it was in
+2016: its tiles reach zoom 14, and past it the map enlarges
+them, asking EOX's service for nothing finer. Radiolack fetches them
+from EOX by HTTPS, as it fetches OpenStreetMap's, and keeps them in the
+same cache. A sharper or newer imagery, such as EOX's later years, under
+a non-commercial licence, is yours to give as a custom tile server,
+under its own terms.
 
 **A tile file** brings a detailed map to a computer without the
 Internet: an MBTiles file of raster tiles, PNG, JPEG or WebP, such as
@@ -3230,7 +3240,7 @@ a private network that you control, such as your own VPN.
 **Privacy.** Radiolack has no telemetry and no account. It connects only to
 your receiver, to the devices you let in, for its update check, which you
 can turn off, to its APT repository and, for the maps' online backgrounds,
-if you choose one, to OpenStreetMap's or another tile server, which then
+if you choose one, to OpenStreetMap's, EOX's or another tile server, which then
 learns this computer's address and the places the maps show, under its own
 terms. Links to GitHub open in your web browser, where GitHub's terms and
 privacy statement apply. A problem report leaves only if you send it
@@ -3240,8 +3250,9 @@ the computer that runs Radiolack, unless you download them.
 **Third parties.** Radiolack is not affiliated with, or endorsed by, the
 makers of the receivers and software it works with, radio authorities,
 amateur radio organisations, map and data providers such as OpenStreetMap,
-or GitHub. Names such as RTL-SDR, SoapySDR, Debian, Ubuntu, OpenStreetMap
-and GitHub belong to their owners.
+EOX or the Copernicus programme, or GitHub. Names such as RTL-SDR,
+SoapySDR, Debian, Ubuntu, OpenStreetMap, EOX, Copernicus and GitHub
+belong to their owners.
 
 **Your rights.** Some countries do not allow some of the exclusions and
 limitations above, or give rights that cannot be waived, to consumers in

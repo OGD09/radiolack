@@ -410,6 +410,7 @@ const custom = { source: 'custom', key, attribution: 'Stand-in', min_zoom: null,
 const both = s.decodeMapTiles({ ...remote, maps: { adsb: custom, aprs: offline } });
 console.log(JSON.stringify({
   file: s.decodeMapTiles(file),
+  satellite: s.decodeMapTiles({ ...remote, source: 'satellite', min_zoom: 0, max_zoom: 14 }),
   both,
   shown: ['adsb', 'aprs', 'later'].map((plugin) => s.mapBackgroundOf(both, plugin).source),
   older: ['adsb', 'aprs'].map((plugin) => s.mapBackgroundOf(s.decodeMapTiles(remote), plugin).source),
@@ -422,6 +423,7 @@ console.log(JSON.stringify({
     { ...remote, min_zoom: 0 }, { ...none, source: 'mbtiles' }, { ...remote, key: null },
     { ...remote, maps: [custom] }, { ...remote, maps: null }, { ...remote, maps: { adsb: 'custom' } },
     { ...remote, maps: { adsb: { ...custom, key: null } } },
+    { ...remote, source: 'satellite' }, { ...remote, source: 'satellite', min_zoom: 0, max_zoom: 20 },
   ].map(s.decodeMapTiles),
 }));
 """
@@ -450,7 +452,10 @@ class MapTilesDecodingTest(unittest.TestCase):
         # A remote device's: neither the custom server nor the file.
         self.assertEqual(found["remote"], {"source": "custom", "key": "0123456789abcdef", "attribution": "Stand-in",
                                            "minZoom": None, "maxZoom": None, "maps": {}})
-        self.assertEqual(found["refused"], [None] * 14)
+        self.assertEqual(found["refused"], [None] * 16)
+        # The satellite's zooms, which the map enlarges past the deepest.
+        self.assertEqual((found["satellite"]["source"], found["satellite"]["minZoom"], found["satellite"]["maxZoom"]),
+                         ("satellite", 0, 14))
 
 
 if __name__ == "__main__":
