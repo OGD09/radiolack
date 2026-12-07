@@ -170,6 +170,59 @@ export function elsewhereTabs(radios, shown, plugins, label) {
 }
 
 /**
+ * A pane's tab's key: the receiver that runs the plugin, or none with an
+ * engine of one receiver, and the plugin.
+ * @param {number | null} radio
+ * @param {string} id
+ * @returns {string}
+ */
+export function tabKey(radio, id) {
+  return `${radio === null ? '' : radio}:${id}`;
+}
+
+/**
+ * The tabs that run, by key, from the radios' list, in the receivers' order
+ * and then the hello's, or the plugins that run on the one receiver.
+ * @param {Radio[] | null} radios  null with an engine of one receiver
+ * @param {string[]} active        the plugins that run on the receiver shown, in the hello's order
+ * @param {PluginEntry[]} plugins  the hello's
+ * @returns {string[]}
+ */
+export function runningTabs(radios, active, plugins) {
+  if (!radios) return active.map((id) => tabKey(null, id));
+  return radios.flatMap((radio) => plugins.filter((entry) => radio.plugins.includes(entry.id))
+    .map((entry) => tabKey(radio.id, entry.id)));
+}
+
+/**
+ * The tabs' order, kept as a browser keeps its own (plugins.md, Where the
+ * tabs' order stands): the tabs that still run in their place, whichever is
+ * shown, those that stopped gone and those that started at the end, in
+ * `running`'s order.
+ * @param {string[]} kept     the order so far
+ * @param {string[]} running  the tabs that run now
+ * @returns {string[]}
+ */
+export function tabOrder(kept, running) {
+  const now = new Set(running);
+  const old = new Set(kept);
+  return kept.filter((key) => now.has(key)).concat(running.filter((key) => !old.has(key)));
+}
+
+/**
+ * The tab that a Stop shows in place of the one it stops: the next, or the
+ * one before for the last, or none for the only one.
+ * @param {string[]} tabs  the tabs as drawn
+ * @param {string} key     the tab stopped
+ * @returns {string | null}
+ */
+export function nextTab(tabs, key) {
+  const at = tabs.indexOf(key);
+  if (at < 0) return null;
+  return tabs[at + 1] ?? tabs[at - 1] ?? null;
+}
+
+/**
  * The results the interface keeps of each plugin, by its id.
  * @typedef {object} KeptResults
  * @property {PluginEntity[]} entities
