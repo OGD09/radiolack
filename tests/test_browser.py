@@ -3843,6 +3843,10 @@ class BrowserTest(unittest.TestCase):
                 first.get_by_role("button", name=MAP_SETTINGS).click()
                 background = first.get_by_label("Background")
                 expect(background).to_have_value("none")
+                # Satellite is offered, never chosen here: its tiles would come from EOX.
+                expect(background.locator("option")).to_have_text(
+                    ["Natural Earth (offline)", "OpenStreetMap (online)", "Satellite (online)",
+                     "Custom tile server (online)", "Tile file (offline)"])
                 expect(first.locator("#map-custom")).to_be_hidden()
                 # Custom without a server kept: its fields first, nothing sent.
                 background.select_option("custom")

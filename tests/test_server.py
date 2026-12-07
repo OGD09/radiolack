@@ -838,6 +838,21 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refused, {"type": "error", "command": "map_tiles", "message": "the file does not exist"})
         self.assertEqual((await self.tile(f"tiles/{key}/3/1/2"))[0], 200)
 
+    async def test_serves_the_satellite_s_tiles_within_its_zooms(self):
+        # EOX's address replaced by the stand-in's: no test reaches EOX.
+        self.tiles.body = TILE_JPEG
+        with mock.patch("radiolack.tiles.SATELLITE_TEMPLATE", self.tiles.template):
+            state = await self.choose(plugin="adsb", source="satellite")
+            shown = state["maps"]["adsb"]
+            self.assertEqual((shown["source"], shown["min_zoom"], shown["max_zoom"]), ("satellite", 0, 14))
+            self.assertTrue(shown["attribution"].startswith("EOxCloudless "), shown["attribution"])
+            key = shown["key"]
+            status, headers, body = await self.tile(f"tiles/{key}/14/8000/5000")
+            self.assertEqual((status, headers["Content-Type"], body), (200, "image/jpeg", TILE_JPEG))
+            # Past its deepest zoom, the map enlarges the tiles of zoom 14: none is asked for.
+            self.assertEqual((await self.tile(f"tiles/{key}/15/16000/10000"))[0], 404)
+            self.assertEqual([request.path for request in self.tiles.requests], ["/14/8000/5000.png"])
+
     async def test_serves_the_tiles_of_every_background_that_a_map_shows(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
         path = write_mbtiles(folder / "region.mbtiles", {(3, 1, 2): TILE_JPEG})
@@ -856,7 +871,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([request.path for request in self.tiles.requests], ["/3/1/2.png"])     # then the cache's
 
     async def test_refusals(self):
-        for changes, message in (({"source": "satellite"}, "unknown map background: satellite"),
+        for changes, message in (({"source": "aerial"}, "unknown map background: aerial"),
                                  ({"plugin": "fm", "source": "none"}, "no map of the plugin fm"),
                                  ({"source": "custom"}, "a custom tile server needs its address and its attribution"),
                                  ({"source": "custom", "custom_url": "https://t.example/{z}/{x}",

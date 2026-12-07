@@ -300,14 +300,15 @@ preferences apart from this computer's.
    whose `views` hold `map`, with the five fields below; the message's
    own five are the first such plugin's, for an older interface, and
    Natural Earth's without one. `source` is `none`, Natural Earth's lines alone, offline, `osm`,
-   OpenStreetMap's tiles, `custom`, a custom tile server's, or `file`, an
-   MBTiles file's, offline. `key`, sixteen lower-case hexadecimal
+   OpenStreetMap's tiles, `satellite`, EOX's Sentinel-2 cloudless imagery
+   of 2016 (map-settings.md, The satellite background), `custom`, a custom
+   tile server's, or `file`, an MBTiles file's, offline. `key`, sixteen lower-case hexadecimal
    digits, names the tiles that the server then serves (`GET
    /tiles/<key>/<z>/<x>/<y>`, below), and changes with the server, or
    with the file's path, size and modification time; `attribution` is
    what the maps credit for them; both null offline, and for a file that
    cannot be read. `min_zoom` and `max_zoom`, from 0 to 19, are a file's
-   zooms, null otherwise: the interface draws no tiles in a wider view
+   zooms, or the satellite's, 0 and 14, null otherwise: the interface draws no tiles in a wider view
    than the first, and enlarges those of the second in a deeper one.
    `custom_url` and `custom_attribution` give the custom server kept, and
    `file` the tile file's path, for every map, even while no map shows
@@ -1404,7 +1405,7 @@ A `map_tiles` message chooses a map's background, for every interface:
  "custom_attribution": "Tiles from Example"}
 ```
 
-`source`, required, is `none`, `osm`, `custom` or `file`, which the map
+`source`, required, is `none`, `osm`, `satellite`, `custom` or `file`, which the map
 of `plugin` then shows, the id of a plugin whose `views` hold `map`; or
 every map without `plugin`, as an older interface asks. `custom_url` and
 `custom_attribution`, together or not at all, replace the custom server
@@ -1435,7 +1436,7 @@ that type, with `Cache-Control: no-store`; the engine fetches it from its
 server through its cache, or reads it from the tile file, its row
 counted from the south there as MBTiles does (tiles.py). It answers 404
 offline, for another key, a tile outside the world, outside a file's
-zooms or that the file lacks, 502 when neither the server nor the cache
+or the satellite's zooms, or that the file lacks, 502 when neither the server nor the cache
 gives the tile, or the file cannot be read, and 405 for `HEAD`. One
 map's choice keeps the tiles of the others' backgrounds served. Remote access answers paired
 devices alone: 403 for the others.
@@ -2086,6 +2087,10 @@ and later.
   a map shows. An older interface ignores `maps` and draws the first
   map's background under every map; an older engine refuses `plugin` as
   an unknown field, which a newer interface shows as any refusal.
+  The same day, the `satellite` source (map-settings.md, pull request
+  5), without a new version: an older interface refuses a map tiles
+  message that names it, and keeps the background it drew; an older
+  engine refuses it as an unknown background.
 - 7 (2026-12-06): the plugins' saved journals (plugins.md, APRS, pull
   request 5): the hello's `journal`, the `plugin` message's `journal`,
   the plugins state's `journal` and `journal_stopped`, the radios

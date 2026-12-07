@@ -1171,14 +1171,15 @@ export function decodeAntennaPosition(message) {
 
 /**
  * A map's background: Natural Earth offline (`none`), OpenStreetMap
- * (`osm`), a custom tile server (`custom`) or a tile file (`file`); the key
+ * (`osm`), EOX's Sentinel-2 imagery (`satellite`), a custom tile server
+ * (`custom`) or a tile file (`file`); the key
  * of the tiles that the server serves under `tiles/KEY/Z/X/Y`, and what the
  * map credits, both null offline.
  * @typedef {object} MapBackgroundState
- * @property {'none' | 'osm' | 'custom' | 'file'} source
+ * @property {'none' | 'osm' | 'satellite' | 'custom' | 'file'} source
  * @property {string | null} key  null without tiles: offline, or a tile file that cannot be read
  * @property {string | null} attribution
- * @property {number | null} minZoom  a tile file's zooms, null for a tile server's
+ * @property {number | null} minZoom  a tile file's or the satellite's zooms, null for a tile server's
  * @property {number | null} maxZoom
  */
 
@@ -1206,7 +1207,7 @@ export function mapBackgroundOf(tiles, plugin) {
   return Object.hasOwn(tiles.maps, plugin) ? tiles.maps[plugin] : tiles;
 }
 
-const MAP_SOURCES = ['none', 'osm', 'custom', 'file'];
+const MAP_SOURCES = ['none', 'osm', 'satellite', 'custom', 'file'];
 const MAP_MAX_ZOOM = 19;
 
 /**
@@ -1225,7 +1226,7 @@ function decodeBackground(message) {
   if (tiles === null || (!tiles && (key !== null || attribution !== null))) return null;
   const minZoom = message.min_zoom ?? null;
   const maxZoom = message.max_zoom ?? null;
-  if (source === 'file' && tiles) {
+  if ((source === 'file' || source === 'satellite') && tiles) {
     if (![minZoom, maxZoom].every((zoom) => Number.isInteger(zoom) && zoom >= 0 && zoom <= MAP_MAX_ZOOM)
       || minZoom > maxZoom) return null;
   } else if (minZoom !== null || maxZoom !== null) {
@@ -2280,7 +2281,7 @@ export class EngineStream {
    * refuses a remote device's. Returns false, sending nothing, when the
    * stream is not open.
    * @param {string} plugin
-   * @param {'none' | 'osm' | 'custom' | 'file'} source
+   * @param {'none' | 'osm' | 'satellite' | 'custom' | 'file'} source
    * @param {{url?: string, attribution?: string, file?: string}} [given]
    * @returns {boolean}
    */

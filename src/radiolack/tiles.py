@@ -6,7 +6,10 @@ on this computer, without the network.
 
 Each plugin's map has a background of its own (docs/design/map-settings.md,
 Where each setting is kept), one of ``SOURCES``: Natural Earth's lines
-alone, offline, by default; OpenStreetMap's standard tiles; a tile server
+alone, offline, by default; OpenStreetMap's standard tiles; EOX's
+Sentinel-2 cloudless imagery of 2016 (map-settings.md, The satellite
+background), whose tiles reach zoom ``SATELLITE_MAX_ZOOM`` and which the
+map enlarges past it; a tile server
 that the user names, by an address holding ``{z}``, ``{x}`` and ``{y}``,
 with the attribution that its terms ask for; or an MBTiles file of PNG,
 JPEG or WebP tiles that the user names by its path, read when chosen and
@@ -69,9 +72,14 @@ from . import PROJECT_URL, __version__
 
 log = logging.getLogger("radiolack")
 
-SOURCES = ("none", "osm", "custom", "file")
+SOURCES = ("none", "osm", "satellite", "custom", "file")
 OSM_TEMPLATE = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 OSM_ATTRIBUTION = "© OpenStreetMap contributors"
+# EOX's Sentinel-2 cloudless of 2016, under CC BY 4.0, by HTTPS alone: its later years are non-commercial.
+SATELLITE_TEMPLATE = "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg"
+SATELLITE_ATTRIBUTION = ("EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH "
+                         "(Contains modified Copernicus Sentinel data 2016)")
+SATELLITE_MAX_ZOOM = 14         # about 10 m a pixel at mid latitudes: the imagery holds nothing finer
 USER_AGENT = f"Radiolack/{__version__} (+{PROJECT_URL})"
 PLACEHOLDERS = ("{z}", "{x}", "{y}")
 URL_MAX = 2048
@@ -110,6 +118,7 @@ class TileFile:
 
 # What the problem report says of each source, without the custom server's address or the file's path.
 _REPORT_WORDS = {"none": "Natural Earth, offline", "osm": "OpenStreetMap, online",
+                 "satellite": "Sentinel-2 satellite, online",
                  "custom": "a custom tile server, online", "file": "a file of tiles, offline"}
 
 
@@ -155,6 +164,8 @@ class MapTiles:
         included."""
         if source == "osm":
             return OSM_TEMPLATE
+        if source == "satellite":
+            return SATELLITE_TEMPLATE
         if source == "custom":
             return self.url
         return None
@@ -163,6 +174,8 @@ class MapTiles:
         """What a map that shows ``source`` credits, or None offline."""
         if source == "osm":
             return OSM_ATTRIBUTION
+        if source == "satellite":
+            return SATELLITE_ATTRIBUTION
         if source == "custom":
             return self.attribution
         if source == "file" and self.file_info is not None:
@@ -172,6 +185,15 @@ class MapTiles:
     def tile_file(self, source: str) -> TileFile | None:
         """The file that ``source`` names, once read, or None."""
         return self.file_info if source == "file" else None
+
+    def zooms(self, source: str) -> tuple[int, int] | None:
+        """The lowest and the deepest zoom of ``source``'s tiles, or None
+        for a tile server's, which serves every zoom: a tile file's, once
+        read, or the satellite's."""
+        info = self.tile_file(source)
+        if info is not None:
+            return info.min_zoom, info.max_zoom
+        return (0, SATELLITE_MAX_ZOOM) if source == "satellite" else None
 
     def key(self, source: str) -> str | None:
         """The name of ``source``'s tiles in the interfaces' addresses and
@@ -193,9 +215,9 @@ class MapTiles:
         return next((source for source in sorted(self.sources()) if self.key(source) == key), None)
 
     def _background(self, source: str) -> dict[str, Any]:
-        info = self.tile_file(source)
+        low, high = self.zooms(source) or (None, None)
         return {"source": source, "key": self.key(source), "attribution": self.attribution_of(source),
-                "min_zoom": info.min_zoom if info else None, "max_zoom": info.max_zoom if info else None}
+                "min_zoom": low, "max_zoom": high}
 
     def describe(self, remote: bool) -> dict[str, Any]:
         """The map tiles message (docs/design/protocol.md): each plugin's

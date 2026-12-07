@@ -59,8 +59,8 @@ import { shapeOf } from './shapes.js';
 
 /**
  * An online background as the map draws it: its tiles' key and its attribution.
- * The tiles drawn under the map: a tile file's zooms, null for a tile
- * server's, from 0 to TILES_MAX_ZOOM.
+ * The tiles drawn under the map: a tile file's or the satellite's zooms,
+ * null for a tile server's, from 0 to TILES_MAX_ZOOM.
  * @typedef {{key: string, attribution: string, minZoom: number | null, maxZoom: number | null}} MapBackground
  */
 
@@ -337,8 +337,9 @@ export class MapView {
   }
 
   /**
-   * The tiles' zoom for the view's, a tile file's deepest past it; null
-   * without tiles, or in a view wider than a tile file's widest zoom,
+   * The tiles' zoom for the view's, a tile file's or the satellite's
+   * deepest past it; null without tiles, or in a view wider than a tile
+   * file's widest zoom,
    * where Natural Earth's lines and places show alone.
    * @param {number} zoom
    */
@@ -351,7 +352,7 @@ export class MapView {
 
   /**
    * The deepest zoom: deeper over tiles, which show more; past a tile
-   * file's deepest, its tiles are enlarged.
+   * file's or the satellite's deepest, their tiles are enlarged.
    */
   #maxZoom() {
     return this.#background ? TILES_MAX_ZOOM : MAX_ZOOM;
