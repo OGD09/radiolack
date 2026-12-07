@@ -37,9 +37,10 @@ import { REMOVE_CONFIRM_MS, addOptions, addRow, deviceOf, learnNames, radioKey, 
 import { PluginsPane } from './pane.js';
 import { decodedEntries } from './suggestions.js';
 import { bytesText } from './plugins.js';
-import { MapPart } from './mappart.js';
+import { MapSettings, mapPreferenceName, mapPreferencePlugin, readMapPreferences, writeMapPreferences,
+} from './mapsettings.js';
 import { VEIL_BLUR, VEIL_DARKNESS, VEIL_FEATHER, VEIL_RADIUS, veilBounds, veilKey, veilLines, veilShapes } from './veil.js';
-import { checkedUnits, ringChoiceText } from './units.js';
+import { RING_CHOICES, RING_COLOURS, checkedUnits } from './units.js';
 import { advancedView, nearestIndex, renderAdvanced } from './advanced.js';
 import { CATEGORY_NAME_MAX, UNCATEGORIZED, bookmarkSections, checkedCategoryName, moveRequest, removeQuestion, sectionName,
   sectionScanChange } from './categories.js';
@@ -170,8 +171,11 @@ const S = {
   peakMarks: true,
   autoHide: true,
   radio: '',      // the receiver of the radio this device chose last (radios.js radioKey), shown again at each connection
-  // The units of the decoders' results and maps, and the maps' range rings and their colour (units.js).
+  // The units of the decoders' results and maps (units.js); the maps' range rings and their colour before each
+  // plugin's map had its own, which a map without its own takes (mapsettings.js).
   unitDistance: 'nm', unitAltitude: 'ft', unitSpeed: 'kt', unitVerticalRate: 'ft_min', rings: 'auto', ringColour: 'blue',
+  /** @type {Record<string, string>} */
+  maps: {},     // each plugin's map, its preference's text by the plugin's id (mapsettings.js)
   suggestions: true,      // the decoders that the band plan names within reach, under the frequency (suggestions.js)
 };
 const view = { f0: 0, f1: 0 };
@@ -612,11 +616,11 @@ const stream = new EngineStream({
     if (recordShown() && recordingKeyNow() !== recordingsKey) askRecordings();
   },
   onAntennaPosition: (position) => {
-    mapPart.set(position);
+    mapSettings.set(position);
     pane.setAntennaPosition(position);
   },
   onMapTiles: (tiles) => {
-    mapPart.setTiles(tiles);
+    mapSettings.setTiles(tiles);
     pane.setMapBackground(tiles.key && tiles.attribution ? { key: tiles.key, attribution: tiles.attribution,
       minZoom: tiles.minZoom, maxZoom: tiles.maxZoom } : null);
   },
@@ -717,11 +721,11 @@ const stream = new EngineStream({
       return;
     }
     if (command === 'antenna_position') {
-      mapPart.refused(message);
+      mapSettings.refused(message);
       return;
     }
     if (command === 'map_tiles') {
-      mapPart.tilesRefused(message);
+      mapSettings.tilesRefused(message);
       return;
     }
     if (command === 'plugin') {
@@ -757,7 +761,7 @@ const stream = new EngineStream({
     if (state === 'unpaired' && streamOpened) { location.reload(); return; }
     if (state === 'open') streamOpened = true;
     if (state === 'open') pane.reset();       // the hello's plugins, nothing kept from the engine before
-    if (state === 'open') mapPart.reset();    // a remote device shows the antenna's position, set on the computer
+    if (state === 'open') mapSettings.reset();    // a remote device shows the antenna's position, set on the computer
     if (state === 'open') firstSearchAsked = false;     // asked again if the engine has still not searched
     if (state !== 'open') rtlListed = null;     // the engine may be another once the stream opens again
     if (state !== 'open') {
@@ -803,6 +807,15 @@ const stream = new EngineStream({
   },
 });
 function syncStream() { if (document.hidden && !audioWanted) stream.stop(); else stream.start(); }
+// The maps' settings, set from each map: its own range rings and their colour, the antenna's position and the
+// background, for every map.
+const mapSettings = new MapSettings(stream, {
+  preferencesOf: (plugin) => readMapPreferences(S.maps[plugin], { rings: S.rings, colour: S.ringColour }),
+  setPreferences: (plugin, preferences) => {
+    S.maps[plugin] = writeMapPreferences(S.maps[plugin], preferences);
+    syncUnits();
+  },
+});
 // The decoders: Decode's lines, their pane beside the spectrum and their chips under the frequency.
 const pane = new PluginsPane({
   stream,
@@ -811,12 +824,11 @@ const pane = new PluginsPane({
   radioLabel: (radio) => `Receiver ${radio.id} · ${deviceOf(radio, radios ? radios.names : {}, deviceNames).name}`,
   openMenu: (name) => { if (name) showMenu(name); else closeMenu(); },
   onLayout: () => { layoutPending = true; },
+  mapSettings,
 });
-// Decode's Map part: the antenna's position and the background, for every map.
-const mapPart = new MapPart(stream);
-// Decode's Units part: this interface's units, range rings and ring colour, for the pane's results and maps.
+// Decode's Units part: this interface's units, for the pane's results and maps.
 const UNIT_SELECTS = { unitDistance: '#unit-distance', unitAltitude: '#unit-altitude', unitSpeed: '#unit-speed',
-  unitVerticalRate: '#unit-vertical-rate', rings: '#map-rings', ringColour: '#map-ring-colour' };
+  unitVerticalRate: '#unit-vertical-rate' };
 function syncUnits() {
   const units = checkedUnits({ distance: S.unitDistance, altitude: S.unitAltitude, speed: S.unitSpeed,
     verticalRate: S.unitVerticalRate });
@@ -824,11 +836,9 @@ function syncUnits() {
     const select = $(selector);
     if (select.value !== S[key]) select.value = S[key];
   }
-  for (const option of $('#map-rings').options) {
-    const text = ringChoiceText(option.value, units.distance);
-    if (option.textContent !== text) option.textContent = text;
-  }
-  pane.setUnits(units, S.rings, S.ringColour);
+  mapSettings.setDistanceUnit(units.distance);
+  mapSettings.syncPreferences();
+  pane.setUnits(units);
 }
 for (const [key, selector] of Object.entries(UNIT_SELECTS)) {
   $(selector).addEventListener('change', (e) => { S[key] = e.target.value; syncUnits(); });
@@ -5005,7 +5015,15 @@ const PREFERENCES_SAVE_MS = 1000;
 let preferencesLoaded = false;      // the engine's applied: nothing is saved before
 let savedPreferences = '';          // as last sent, in JSON
 
-function preferencesNow() { return Object.fromEntries(PREFERENCES.map((key) => [key, S[key]])); }
+// Each plugin's map is a text of its own, `map.ID`, beside the others (mapsettings.js).
+function preferencesNow() {
+  const values = Object.fromEntries(PREFERENCES.map((key) => [key, S[key]]));
+  for (const [plugin, text] of Object.entries(S.maps)) {
+    const name = mapPreferenceName(plugin);
+    if (name) values[name] = text;
+  }
+  return values;
+}
 // A saved value replaces the default when it has the same type and its control takes it.
 function preferenceValue(key, value) {
   if (typeof value !== typeof S[key]) return undefined;
@@ -5015,6 +5033,8 @@ function preferenceValue(key, value) {
     return el && Number.isFinite(value) ? clamp(value, Number(el.min), Number(el.max)) : undefined;
   }
   if (key === 'radio') return value.length <= 100 ? value : undefined;     // a receiver, which the radios tell
+  if (key === 'rings') return RING_CHOICES.includes(value) ? value : undefined;
+  if (key === 'ringColour') return Object.hasOwn(RING_COLOURS, value) ? value : undefined;
   if (typeof value === 'string') {
     const el = PREFERENCE_SELECTS[key] && $(PREFERENCE_SELECTS[key]);
     return el && Array.from(el.options).some((o) => o.value === value) ? value : undefined;
@@ -5029,6 +5049,10 @@ function applyPreferences(values) {
   for (const key of PREFERENCES) {
     const value = Object.hasOwn(values, key) ? preferenceValue(key, values[key]) : undefined;
     if (value !== undefined) S[key] = value;
+  }
+  for (const [name, value] of Object.entries(values)) {
+    const plugin = mapPreferencePlugin(name);
+    if (plugin !== null && typeof value === 'string') S.maps[plugin] = value;
   }
   S.wfMin = Math.min(S.wfMin, S.wfMax - 5);     // as the waterfall controls keep them
   savedPreferences = JSON.stringify(preferencesNow());

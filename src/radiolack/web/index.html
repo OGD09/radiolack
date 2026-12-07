@@ -272,35 +272,6 @@
           <p class="note">A decoder goes on without any interface, and its results reach every interface, remote devices included.</p>
           <label class="check"><input id="decode-suggest" type="checkbox" aria-describedby="decode-suggest-note"> Suggestions</label>
           <p class="note" id="decode-suggest-note">Where the band plan names a decoder within reach, a button at the end of the line under the frequency starts it. Kept for this device.</p>
-          <div id="decode-map">
-            <h3>Map</h3>
-            <div class="grid2">
-              <div class="field"><label for="map-lat">Antenna latitude (°)</label><input id="map-lat" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="North positive"></div>
-              <div class="field"><label for="map-lon">Antenna longitude (°)</label><input id="map-lon" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="East positive"></div>
-            </div>
-            <div class="row"><button type="button" class="btn" id="map-clear">Forget</button><span class="note" id="map-msg" role="status"></span></div>
-            <p class="note" id="map-where">Where the maps centre and draw their range rings, in decimal degrees; a pasted "latitude, longitude" fills both. Kept on this computer and sent nowhere else than to Radiolack's own interfaces.</p>
-            <div class="field"><label for="map-source">Background</label><select id="map-source">
-              <option value="none">Natural Earth (offline)</option>
-              <option value="osm">OpenStreetMap (online)</option>
-              <option value="custom">Custom tile server (online)</option>
-              <option value="file">Tile file (offline)</option>
-            </select></div>
-            <div id="map-custom" hidden>
-              <div class="field"><label for="map-url">Tile address</label><input id="map-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://server/{z}/{x}/{y}.png"></div>
-              <div class="field"><label for="map-attribution">Attribution</label><input id="map-attribution" type="text" autocomplete="off" spellcheck="false" placeholder="As the server's terms ask"></div>
-              <div class="row"><button type="button" class="btn" id="map-custom-use">Use this server</button></div>
-              <p class="note">{z}, {x} and {y} stand for the zoom, the column and the row, in the order the server takes them. The address may hold a key: it stays on this computer.</p>
-            </div>
-            <div id="map-file" hidden>
-              <div class="field"><label for="map-file-path">Tile file</label><input id="map-file-path" type="text" autocomplete="off" spellcheck="false" placeholder="~/Maps/region.mbtiles"></div>
-              <div class="row"><button type="button" class="btn" id="map-file-use">Use this file</button></div>
-              <p class="note" id="map-file-problem" role="status" hidden></p>
-              <p class="note">The full path of an MBTiles file of raster tiles, PNG, JPEG or WebP, on this computer; its own attribution shows on the maps.</p>
-            </div>
-            <p class="note" id="map-source-msg" role="status" hidden></p>
-            <p class="note" id="map-source-note">An online background comes from its tile server through Radiolack, only the tiles in view, which it keeps in its cache: the server then learns this computer's address and the places the maps show.</p>
-          </div>
           <div id="decode-units">
             <h3>Units</h3>
             <div class="grid2">
@@ -323,26 +294,7 @@
                 <option value="m_s">Metres a second (m/s)</option>
               </select></div>
             </div>
-            <div class="grid2">
-              <div class="field"><label for="map-rings">Range rings</label><select id="map-rings">
-                <option value="auto">Automatic</option>
-                <option value="none">None</option>
-                <option value="10">Every 10 NM</option>
-                <option value="25">Every 25 NM</option>
-                <option value="50">Every 50 NM</option>
-                <option value="100">Every 100 NM</option>
-              </select></div>
-              <div class="field"><label for="map-ring-colour">Ring colour</label><select id="map-ring-colour">
-                <option value="blue">Blue</option>
-                <option value="white">White</option>
-                <option value="yellow">Yellow</option>
-                <option value="orange">Orange</option>
-                <option value="red">Red</option>
-                <option value="green">Green</option>
-                <option value="black">Black</option>
-              </select></div>
-            </div>
-            <p class="note">This interface's own, for the decoders' results and the maps: aviation's units at first. Automatic spaces the five rings to the map's zoom; the other choices, in the distance unit, keep their step. Over an online background or a tile file, the rings and their distances take an outline that sets them apart from the tiles.</p>
+            <p class="note">This interface's own, for the decoders' results, their journals and the maps: aviation's units at first. Each map's background, range rings and the antenna's position are set from the map itself, under Map settings.</p>
           </div>
         </div>
       </section>

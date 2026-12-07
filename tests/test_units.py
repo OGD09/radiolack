@@ -131,8 +131,8 @@ class UnitsTest(unittest.TestCase):
         self.assertEqual(options("unit-altitude"), choices["altitude"])
         self.assertEqual(options("unit-speed"), choices["speed"])
         self.assertEqual(options("unit-vertical-rate"), choices["verticalRate"])
-        self.assertEqual(options("map-rings"), self.found["rings"][0])
-        self.assertEqual(options("map-ring-colour"), self.found["ringColours"][0])
+        # The rings and their colour are each map's, in its Map settings (mapsettings.js), which the module fills.
+        self.assertNotIn('id="map-rings"', page)
 
     def test_the_rings_colours_blue_first_and_by_default(self):
         names, default = self.found["ringColours"]

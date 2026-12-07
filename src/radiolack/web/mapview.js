@@ -9,8 +9,10 @@
  * with the shape that its plugin names (shapes.js), hollow for an APRS
  * object, its heading, its track, as long as its plugin keeps it, and
  * its call sign. North stays up; the scale sits at the bottom left; +
- * and − joined, then back to the antenna, stay at the right, halfway up
- * (docs/design/map-settings.md, The buttons). The mouse drags the map, the
+ * and − joined, then back to the antenna, then Map settings, stay at the
+ * right, halfway up (docs/design/map-settings.md, The buttons); Map
+ * settings opens the card that its owner gives, beside them, or a sheet
+ * from the bottom edge on one view (The settings in the map). The mouse drags the map, the
  * wheel zooms where it points, a double click zooms in there; a finger
  * drags it, and a flick carries on, a pinch zooms, a double tap zooms in
  * (The map on a touch screen); the arrow keys move the map and + and − zoom
@@ -97,6 +99,7 @@ const ICON_PATHS = {
   plus: ['M12 5v14', 'M5 12h14'],
   minus: ['M5 12h14'],
   antenna: ['M12 12v9', 'M12 12l-4 9', 'M12 12l4 9', 'M7.5 7.5a6.4 6.4 0 0 1 9 0', 'M4.6 4.6a10.5 10.5 0 0 1 14.8 0'],
+  sliders: ['M4 8h16', 'M4 16h16', 'M9 5.5v5', 'M15 13.5v5'],
 };
 
 /** @type {Promise<MapData> | null} */
@@ -161,6 +164,10 @@ export class MapView {
   #antennaButton = iconButton('antenna', 'Centre on the antenna');
   #zoomIn = iconButton('plus', 'Zoom in');
   #zoomOut = iconButton('minus', 'Zoom out');
+  #settingsButton = iconButton('sliders', 'Map settings');
+  /** @type {HTMLElement | null} */
+  #settings = null;         // the card that Map settings opens, which the owner gives
+  #scrim = document.createElement('div');     // under the card, on one view, where it is a sheet
   #credit = document.createElement('p');
   /** @type {MapBackground | null} */
   #background = null;
@@ -235,7 +242,17 @@ export class MapView {
     const antenna = document.createElement('div');
     antenna.className = 'map-group';
     antenna.append(this.#antennaButton);
-    controls.append(zoom, antenna);
+    const settings = document.createElement('div');
+    settings.className = 'map-group';
+    settings.append(this.#settingsButton);
+    this.#settingsButton.setAttribute('aria-expanded', 'false');
+    this.#settingsButton.addEventListener('click', () => this.#showSettings(!this.#settingsShown()));
+    controls.append(zoom, antenna, settings);
+    this.#scrim.className = 'sheet-scrim map-scrim';
+    this.#scrim.hidden = true;
+    // The scrim takes the press that closes the sheet, on its click, as the pane's scrims do (pane.js).
+    this.#scrim.addEventListener('pointerdown', (event) => event.preventDefault());
+    this.#scrim.addEventListener('click', () => this.#showSettings(false));
     this.#credit.className = 'map-credit';
     this.#credit.textContent = 'Natural Earth';
     this.foot.className = 'map-foot';
@@ -374,8 +391,54 @@ export class MapView {
     this.#recentre({ x, y: Math.max(0, Math.min(1, y + covered / 2 / (TILE_PX * 2 ** zoom))), zoom }, CENTRE_GLIDE_MS);
   }
 
+  /**
+   * The card that Map settings opens, placed in the map, hidden until then: × in it, marked ``data-close``, Escape, a
+   * press on Map settings again or on the scrim close it, and the focus goes back to the button.
+   * @param {HTMLElement} card
+   */
+  setSettings(card) {
+    if (this.#settings === card) return;
+    this.#settings?.remove();
+    this.#settings = card;
+    card.hidden = true;
+    this.#settingsButton.setAttribute('aria-controls', card.id);
+    card.addEventListener('click', (event) => {
+      if (/** @type {Element} */ (event.target).closest('[data-close]')) this.#showSettings(false);
+    });
+    card.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();        // the menu, if open, stays
+      this.#showSettings(false);
+    });
+    this.element.append(this.#scrim, card);
+  }
+
+  #settingsShown() {
+    return !!this.#settings && !this.#settings.hidden;
+  }
+
+  /**
+   * @param {boolean} show
+   */
+  #showSettings(show) {
+    const card = this.#settings;
+    if (!card || show === this.#settingsShown()) return;
+    card.hidden = !show;
+    this.#scrim.hidden = !show;
+    this.#settingsButton.setAttribute('aria-expanded', String(show));
+    if (show) {
+      // On a touch screen a field would bring the keyboard up over the sheet: the focus goes to its close button.
+      const first = /** @type {HTMLElement | null} */ (card.querySelector(window.matchMedia('(pointer: coarse)').matches
+        ? '[data-close]' : 'select:not(:disabled), input:not([readonly])'));
+      first?.focus();
+    } else if (card.contains(document.activeElement) || document.activeElement === document.body) {
+      this.#settingsButton.focus();
+    }
+  }
+
   #syncAntennaButton() {
-    const label = this.#antenna ? 'Centre on the antenna' : 'Centre on the antenna: set its position in Decode first';
+    const label = this.#antenna ? 'Centre on the antenna'
+      : 'Centre on the antenna: set its position in Map settings first';
     this.#antennaButton.disabled = !this.#antenna;
     this.#antennaButton.setAttribute('aria-label', label);
     this.#antennaButton.title = label;
