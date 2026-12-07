@@ -8,23 +8,27 @@
  * and a plugin's entities, ADS-B's aircraft or APRS's stations, each
  * with the shape that its plugin names (shapes.js), hollow for an APRS
  * object, its heading, its track, as long as its plugin keeps it, and
- * its call sign. North stays up; the scale sits at the bottom left; +,
- * − and back to the antenna stay at the right, halfway up. The
- * mouse drags the map, the wheel zooms where it points, a double click zooms
- * in there; a finger drags it, a pinch zooms, a double tap zooms in (The map
- * on a touch screen); the arrow keys move the map and + and − zoom while it
- * has the focus. A click on an aircraft picks it, a tap any of the six
- * nearest within a finger's width, and a press elsewhere none: its owner
+ * its call sign. North stays up; the scale sits at the bottom left; +
+ * and − joined, then back to the antenna, stay at the right, halfway up
+ * (docs/design/map-settings.md, The buttons). The mouse drags the map, the
+ * wheel zooms where it points, a double click zooms in there; a finger
+ * drags it, and a flick carries on, a pinch zooms, a double tap zooms in
+ * (The map on a touch screen); the arrow keys move the map and + and − zoom
+ * while it has the focus. The zoom, the recentring and the arrow keys glide,
+ * quick presses gathering, except under "reduce motion". A click on an
+ * aircraft picks it, a tap any of the six nearest within a finger's width,
+ * and a press elsewhere none: its owner
  * selects or asks which, in the foot that it fills. It draws only when
  * something changed, as WebKitGTK paints on the processor. map.js holds its
  * geometry.
  */
 
 import {
-  CHOICES_MAX, COARSE_BELOW_DEG, KIND_BORDER, KIND_COAST, MAX_ZOOM, MIN_ZOOM, TILES_MAX_ZOOM, TILE_PX,
-  airportShownAt, aircraftUnder, ancestorTile, decodeLines, decodePlaces, fitView, isDoubleTap,
-  labelsShown, metresPerPixel, pinchView, placeRankAt, project, ringPoints, scaleBar, tileZoom, tilesInView,
-  unproject,
+  CENTRE_GLIDE_MS, CHOICES_MAX, COARSE_BELOW_DEG, FLICK_SAMPLE_MS, FLICK_STOP_PX_MS, KIND_BORDER, KIND_COAST, MAX_ZOOM,
+  MIN_ZOOM, PAN_GLIDE_MS, TILES_MAX_ZOOM, TILE_PX, WHEEL_GLIDE_MS, ZOOM_GLIDE_MS,
+  airportShownAt, aircraftUnder, anchoredView, ancestorTile, decodeLines, decodePlaces, easeOut, fitView, flickSpeed,
+  flickStep, gatheredZoom, isDoubleTap, labelsShown, metresPerPixel, pinchView, placeRankAt, project, recentringGlides,
+  ringPoints, scaleBar, tileZoom, tilesInView, unproject, viewBetween, worldAt,
 } from './map.js';
 import { DEFAULT_RING_COLOUR, DEFAULT_UNITS, ringColour, ringDistances } from './units.js';
 import { shapeOf } from './shapes.js';
@@ -33,6 +37,7 @@ import { shapeOf } from './shapes.js';
 /** @typedef {import('./map.js').MapPlace} MapPlace */
 /** @typedef {import('./map.js').Track} Track */
 /** @typedef {import('./map.js').Tile} Tile */
+/** @typedef {import('./map.js').View} View */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 
 /**
@@ -195,6 +200,18 @@ export class MapView {
   /** @type {{t: number, x: number, y: number} | null} */
   #lastTap = null;          // where the latest tap was, and when its finger lifted
   #lastPointerType = 'mouse';
+  /**
+   * The view's glide to ``to``, eased over ``ms``: a zoom keeps ``world`` under (ax, ay); a pan or a recentring,
+   * without ``world``, moves evenly between the views.
+   * @type {{from: View, to: View, start: number, ms: number, world: {x: number, y: number} | null,
+   *   ax: number, ay: number} | null}
+   */
+  #glide = null;
+  /** @type {{vx: number, vy: number, t: number} | null} */
+  #flick = null;            // a finger's flick carrying the map on, in px a ms
+  /** @type {{t: number, x: number, y: number}[]} */
+  #trail = [];              // a finger's drag's latest points, for its flick
+  #reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
   constructor() {
     this.element.className = 'map';
@@ -209,8 +226,16 @@ export class MapView {
     controls.className = 'map-controls';
     this.#zoomIn.addEventListener('click', () => this.#zoomBy(1));
     this.#zoomOut.addEventListener('click', () => this.#zoomBy(-1));
-    this.#antennaButton.addEventListener('click', () => this.#centreOnAntenna());
-    controls.append(this.#zoomIn, this.#zoomOut, this.#antennaButton);
+    this.#antennaButton.addEventListener('click', () => this.#centreOnAntenna(CENTRE_GLIDE_MS));
+    const zoom = document.createElement('div');
+    zoom.className = 'map-group';
+    zoom.setAttribute('role', 'group');
+    zoom.setAttribute('aria-label', 'Zoom');
+    zoom.append(this.#zoomIn, this.#zoomOut);
+    const antenna = document.createElement('div');
+    antenna.className = 'map-group';
+    antenna.append(this.#antennaButton);
+    controls.append(zoom, antenna);
     this.#credit.className = 'map-credit';
     this.#credit.textContent = 'Natural Earth';
     this.foot.className = 'map-foot';
@@ -273,7 +298,7 @@ export class MapView {
     this.#syncAntennaButton();
     // A position set for the first time, or moved, brings the view there unless the user placed it.
     if (position && (!before || before.latitude !== position.latitude || before.longitude !== position.longitude)) {
-      if (!this.#placed || !before) this.#centreOnAntenna();
+      if (!this.#placed || !before) this.#centreOnAntenna(0);
     }
     this.#redraw();
   }
@@ -346,9 +371,7 @@ export class MapView {
     const { x, y } = project(one.latitude, one.longitude);
     const zoom = Math.max(this.#view.zoom, ANTENNA_ZOOM);
     const covered = this.foot.hidden ? 0 : Math.max(0, this.element.clientHeight - this.foot.offsetTop);
-    this.#view = { x, y: Math.max(0, Math.min(1, y + covered / 2 / (TILE_PX * 2 ** zoom))), zoom };
-    this.#placed = true;
-    this.#redraw();
+    this.#recentre({ x, y: Math.max(0, Math.min(1, y + covered / 2 / (TILE_PX * 2 ** zoom))), zoom }, CENTRE_GLIDE_MS);
   }
 
   #syncAntennaButton() {
@@ -358,12 +381,83 @@ export class MapView {
     this.#antennaButton.title = label;
   }
 
-  #centreOnAntenna() {
+  /** @param {number} ms  the glide's length, 0 to move at once */
+  #centreOnAntenna(ms) {
     if (!this.#antenna) return;
     const { x, y } = project(this.#antenna.latitude, this.#antenna.longitude);
-    this.#view = { x, y, zoom: ANTENNA_ZOOM };
+    this.#recentre({ x, y, zoom: ANTENNA_ZOOM }, ms);
+  }
+
+  /**
+   * Bring the view to ``to``: gliding for ``ms`` when it lies near enough, at once otherwise.
+   * @param {View} to
+   * @param {number} ms
+   */
+  #recentre(to, ms) {
     this.#placed = true;
+    const near = recentringGlides(this.#view, to, this.element.clientWidth);
+    this.#glideTo({ ...to, zoom: Math.min(to.zoom, this.#maxZoom()) }, near ? ms : 0);
+  }
+
+  /**
+   * Glide the view to ``to`` over ``ms``, or move it at once with 0 or
+   * under "reduce motion"; a flick stops.
+   * @param {View} to
+   * @param {number} ms
+   * @param {{world: {x: number, y: number}, ax: number, ay: number}} [anchor]  a zoom's point that stays put
+   */
+  #glideTo(to, ms, anchor) {
+    this.#advance(performance.now());       // from where the view is now, which a slow frame may not have drawn
+    this.#flick = null;
+    if (ms <= 0 || this.#reduceMotion.matches) {
+      this.#glide = null;
+      this.#view = to;
+    } else {
+      this.#glide = { from: { ...this.#view }, to, start: performance.now(), ms, world: anchor?.world ?? null,
+        ax: anchor?.ax ?? 0, ay: anchor?.ay ?? 0 };
+    }
     this.#redraw();
+  }
+
+  /** A press stops the view where it is now, which a slow frame may not have drawn yet. */
+  #stopMotion() {
+    this.#advance(performance.now());
+    this.#glide = null;
+    this.#flick = null;
+  }
+
+  /**
+   * Move the view along its glide or its flick to ``now``.
+   * @param {number} now  in ms
+   * @returns {boolean} whether it still moves
+   */
+  #advance(now) {
+    const glide = this.#glide;
+    if (glide) {
+      const share = easeOut((now - glide.start) / glide.ms);
+      if (share >= 1) {
+        this.#view = glide.to;
+        this.#glide = null;
+      } else if (glide.world) {
+        const zoom = glide.from.zoom + (glide.to.zoom - glide.from.zoom) * share;
+        this.#view = anchoredView(glide.world, glide.ax, glide.ay, zoom, this.element.clientWidth,
+          this.element.clientHeight);
+      } else {
+        this.#view = viewBetween(glide.from, glide.to, share);
+      }
+    }
+    const flick = this.#flick;
+    if (flick) {
+      const step = flickStep(flick, now - flick.t);
+      const scale = TILE_PX * 2 ** this.#view.zoom;
+      const before = this.#view;
+      this.#view = { ...before, x: this.#clampX(before.x - step.dx / scale),
+        y: Math.max(0, Math.min(1, before.y - step.dy / scale)) };
+      // It stops once slow, or held at the world's edges.
+      const held = this.#view.x === before.x && this.#view.y === before.y && (step.dx !== 0 || step.dy !== 0);
+      this.#flick = Math.hypot(step.vx, step.vy) < FLICK_STOP_PX_MS || held ? null : { vx: step.vx, vy: step.vy, t: now };
+    }
+    return this.#glide !== null || this.#flick !== null;
   }
 
   /** The view that shows every aircraft, before the user moved it. */
@@ -378,37 +472,43 @@ export class MapView {
   }
 
   /**
+   * Zoom by ``steps`` from the zoom aimed at, so that quick presses gather,
+   * gliding there over ``ms``.
    * @param {number} steps   whole zoom levels, or fractions from the wheel
    * @param {number} [px]    the point that stays put, by default the centre
    * @param {number} [py]
+   * @param {number} [ms]
    */
-  #zoomBy(steps, px, py) {
+  #zoomBy(steps, px, py, ms = ZOOM_GLIDE_MS) {
     const width = this.element.clientWidth;
     const height = this.element.clientHeight;
-    const zoom = Math.max(MIN_ZOOM, Math.min(this.#maxZoom(), this.#view.zoom + steps));
-    if (zoom === this.#view.zoom) return;
+    this.#advance(performance.now());
+    const glide = this.#glide;
+    const aimed = glide ? glide.to : this.#view;
+    const zoom = gatheredZoom(aimed.zoom, steps, MIN_ZOOM, this.#maxZoom());
+    if (zoom === aimed.zoom) return;
     const ax = px ?? width / 2;
     const ay = py ?? height / 2;
-    const before = TILE_PX * 2 ** this.#view.zoom;
-    const after = TILE_PX * 2 ** zoom;
-    // The world point under (ax, ay) stays there.
-    const wx = this.#view.x + (ax - width / 2) / before;
-    const wy = this.#view.y + (ay - height / 2) / before;
-    this.#view = { x: wx - (ax - width / 2) / after, y: wy - (ay - height / 2) / after, zoom };
+    // The world point under (ax, ay) in the view aimed at stays there, so that a recentring under way still ends
+    // where it was going. The glide keeps it under (ax, ay) all along when the view shown holds it there already: no
+    // glide, or a zoom's about the same point; otherwise it moves evenly to the zoom aimed at.
+    const world = worldAt(aimed, ax, ay, width, height);
+    const anchored = !glide || (glide.world !== null && glide.ax === ax && glide.ay === ay);
     this.#placed = true;
-    this.#redraw();
+    this.#glideTo(anchoredView(world, ax, ay, zoom, width, height), ms, anchored ? { world, ax, ay } : undefined);
   }
 
   /**
+   * Move by (dx, dy) from the view aimed at, gliding: a key held adds a move each time it repeats.
    * @param {number} dx  pixels
    * @param {number} dy
    */
   #panBy(dx, dy) {
-    const scale = TILE_PX * 2 ** this.#view.zoom;
-    this.#view = { ...this.#view, x: this.#clampX(this.#view.x + dx / scale),
-      y: Math.max(0, Math.min(1, this.#view.y + dy / scale)) };
+    const aimed = this.#glide ? this.#glide.to : this.#view;
+    const scale = TILE_PX * 2 ** aimed.zoom;
     this.#placed = true;
-    this.#redraw();
+    this.#glideTo({ ...aimed, x: this.#clampX(aimed.x + dx / scale), y: Math.max(0, Math.min(1, aimed.y + dy / scale)) },
+      PAN_GLIDE_MS);
   }
 
   /** @param {number} x */
@@ -434,8 +534,10 @@ export class MapView {
     if (event.button !== 0 || this.#pointers.has(event.pointerId) || this.#pointers.size >= 2) return;
     this.#lastPointerType = event.pointerType;
     this.#canvas.setPointerCapture(event.pointerId);
+    this.#stopMotion();
     const point = this.#local(event);
     this.#pointers.set(event.pointerId, point);
+    this.#trail = [];
     if (this.#pointers.size === 2) {
       // A pinch: neither finger's lift picks.
       this.#press = null;
@@ -462,6 +564,10 @@ export class MapView {
     if (!press || press.id !== event.pointerId) return;
     if (!press.moved && Math.hypot(x - press.x, y - press.y) < DRAG_PX) return;
     press.moved = true;
+    if (event.pointerType !== 'mouse') {
+      this.#trail.push({ t: event.timeStamp, x, y });
+      while (this.#trail.length > 2 && event.timeStamp - this.#trail[0].t > FLICK_SAMPLE_MS) this.#trail.shift();
+    }
     const scale = TILE_PX * 2 ** this.#view.zoom;
     this.#view = { ...this.#view, x: this.#clampX(press.view.x - (x - press.x) / scale),
       y: Math.max(0, Math.min(1, press.view.y - (y - press.y) / scale)) };
@@ -479,13 +585,24 @@ export class MapView {
       if (left) {
         const [id, { x, y }] = left;
         this.#press = { id, t: event.timeStamp, x, y, moved: true, view: { x: this.#view.x, y: this.#view.y } };
+        this.#trail = [];
       }
       return;
     }
     const press = this.#press;
     if (!press || press.id !== event.pointerId) return;
     this.#press = null;
-    if (press.moved) return;
+    if (press.moved) {
+      // A finger lifted while moving carries the map on.
+      const speed = event.pointerType === 'mouse' || this.#reduceMotion.matches ? null
+        : flickSpeed(this.#trail, event.timeStamp);
+      this.#trail = [];
+      if (speed) {
+        this.#flick = { ...speed, t: performance.now() };
+        this.#redraw();
+      }
+      return;
+    }
     const finger = event.pointerType !== 'mouse';
     if (finger) {
       if (isDoubleTap(this.#lastTap, { t: press.t, x: press.x, y: press.y })) {
@@ -504,6 +621,7 @@ export class MapView {
     this.#pointers.delete(event.pointerId);
     this.#press = null;
     this.#pinch = null;
+    this.#trail = [];
   }
 
   /** @param {WheelEvent} event */
@@ -511,7 +629,7 @@ export class MapView {
     event.preventDefault();
     const lines = event.deltaMode === 1 ? event.deltaY * 33 : event.deltaMode === 2 ? event.deltaY * 400 : event.deltaY;
     const { x, y } = this.#local(event);
-    this.#zoomBy(Math.max(-1, Math.min(1, -lines / 240)), x, y);
+    this.#zoomBy(Math.max(-1, Math.min(1, -lines / 240)), x, y, WHEEL_GLIDE_MS);
   }
 
   /** @param {KeyboardEvent} event */
@@ -541,7 +659,12 @@ export class MapView {
   #draw() {
     const width = this.element.clientWidth;
     const height = this.element.clientHeight;
-    if (!width || !height) return;          // hidden: drawn again once shown
+    if (!width || !height) {                // hidden: drawn again once shown, where its glide ended
+      if (this.#glide) this.#view = this.#glide.to;
+      this.#stopMotion();
+      return;
+    }
+    const moving = this.#advance(performance.now());
     if (!this.#placed && this.#aircraft.length) this.#fit();      // the size it needs is known now
     const ratio = window.devicePixelRatio || 1;
     const canvas = this.#canvas;
@@ -556,9 +679,11 @@ export class MapView {
     // Deeper than the offline map goes, once an online background left.
     if (this.#view.zoom > maxZoom) this.#view = { ...this.#view, zoom: maxZoom };
     const { x: cx, y: cy, zoom } = this.#view;
-    // + and − dim at the zoom's limits, through aria-disabled, which leaves a focused button its focus.
+    // + and − dim at the zoom's limits, the zoom aimed at, through aria-disabled, which leaves a focused button its
+    // focus.
+    const aimed = this.#glide ? this.#glide.to.zoom : zoom;
     for (const [button, limit] of /** @type {[HTMLButtonElement, boolean][]} */ ([
-      [this.#zoomIn, zoom >= maxZoom], [this.#zoomOut, zoom <= MIN_ZOOM]])) {
+      [this.#zoomIn, aimed >= maxZoom], [this.#zoomOut, aimed <= MIN_ZOOM]])) {
       if ((button.getAttribute('aria-disabled') === 'true') !== limit) button.setAttribute('aria-disabled', String(limit));
     }
     const scale = TILE_PX * 2 ** zoom;
@@ -601,7 +726,7 @@ export class MapView {
     }
     const overTiles = tileZ !== null && this.#background !== null;
     if (tileZ !== null && this.#background) {
-      this.#drawTiles(ctx, this.#background.key, tileZ, left, top, right, bottom, scale);
+      this.#drawTiles(ctx, this.#background.key, tileZ, left, top, right, bottom, scale, !moving);
     }
     if (this.#antenna) {
       const radiusM = metresPerPixel(unproject(cx, cy).latitude, zoom) * Math.max(width, height) / 2;
@@ -609,19 +734,22 @@ export class MapView {
     }
     this.#drawAircraft(ctx, at);
     this.#drawScale(ctx, height);
+    if (moving) this.#redraw();       // the glide's or the flick's next frame
   }
 
   /**
    * The tiles in view, dimmed, over Natural Earth's lines, which show where
    * a tile is missing; a tile that loads shows its ancestor's part
-   * meanwhile. Then the tiles in view that are missing are asked for.
+   * meanwhile. Then the tiles in view that are missing are asked for,
+   * unless the view glides: only those where it ends are.
    * @param {CanvasRenderingContext2D} ctx
    * @param {string} key
    * @param {number} z  the tiles' zoom
    * @param {number} left @param {number} top @param {number} right @param {number} bottom
    * @param {number} scale  the world's width in px
+   * @param {boolean} ask    whether to ask for the tiles missing
    */
-  #drawTiles(ctx, key, z, left, top, right, bottom, scale) {
+  #drawTiles(ctx, key, z, left, top, right, bottom, scale, ask) {
     const n = 2 ** z;
     const wanted = tilesInView(left, top, right, bottom, z);
     ctx.fillStyle = COLOURS.dim;
@@ -646,7 +774,7 @@ export class MapView {
         break;
       }
     }
-    this.#askTiles(key, wanted);
+    if (ask) this.#askTiles(key, wanted);
   }
 
   /**

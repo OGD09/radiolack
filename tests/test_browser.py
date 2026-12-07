@@ -3599,6 +3599,13 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#pane-body .map-note")).to_be_hidden()      # the map's files loaded
                     expect(page.get_by_role("button", name="Zoom in")).to_be_visible()
                     expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
+                # With a mouse, the map's buttons are 28 px, + and − joined (map-settings.md, The buttons).
+                for name in ("Zoom in", "Zoom out", re.compile("^Centre on the antenna")):
+                    button = first.get_by_role("button", name=name).bounding_box()
+                    self.assertEqual((button["width"], button["height"]), (28, 28))
+                zoom_in = first.get_by_role("button", name="Zoom in").bounding_box()
+                zoom_out = first.get_by_role("button", name="Zoom out").bounding_box()
+                self.assertEqual(zoom_out["y"], zoom_in["y"] + 28)
                 first.keyboard.press("5")
                 expect(first.locator("#menu-title")).to_have_text("Decode")
                 first.get_by_label("Antenna latitude (°)").fill("48.858374")
@@ -3916,7 +3923,8 @@ class BrowserTest(unittest.TestCase):
                 shows_map = page.get_by_role("button", name="Map", exact=True)
                 shows_table = page.get_by_role("button", name="Aircraft", exact=True)
                 expect(shows_map).to_have_attribute("aria-pressed", "true")
-                # The map's buttons, a finger's size, stay at the right, halfway up.
+                # The map's buttons stay at the right, halfway up, 36 px drawn and wider to a finger: 4 px beyond
+                # their outer edges, + and − sharing the line between them (map-settings.md, The buttons).
                 box = canvas.bounding_box()
                 controls = body.locator(".map-controls").bounding_box()
                 self.assertAlmostEqual(controls["x"] + controls["width"], box["x"] + box["width"] - 10, delta=0.5)
@@ -3924,7 +3932,16 @@ class BrowserTest(unittest.TestCase):
                                        delta=0.5)
                 for name in ("Zoom in", "Zoom out", "Centre on the antenna: set its position in Decode first"):
                     button = page.get_by_role("button", name=name).bounding_box()
-                    self.assertEqual((button["width"], button["height"]), (44, 44))
+                    self.assertEqual((button["width"], button["height"]), (36, 36))
+                zoom_in_box = page.get_by_role("button", name="Zoom in").bounding_box()
+                hit = page.evaluate(
+                    "([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ?? null",
+                    [zoom_in_box["x"] - 3, zoom_in_box["y"] - 3])
+                self.assertEqual(hit, "Zoom in")
+                hit = page.evaluate(
+                    "([x, y]) => document.elementFromPoint(x, y)?.closest('button')?.getAttribute('aria-label') ?? null",
+                    [zoom_in_box["x"] + 18, zoom_in_box["y"] + 35])
+                self.assertEqual(hit, "Zoom in")
                 shows_table.tap()
                 expect(shows_table).to_have_attribute("aria-pressed", "true")
                 expect(canvas).to_be_hidden()
@@ -3945,6 +3962,7 @@ class BrowserTest(unittest.TestCase):
                 for _ in range(12):
                     zoom_out.tap(force=True)
                 expect(zoom_out).to_have_attribute("aria-disabled", "true")
+                page.wait_for_timeout(400)      # the glide ends: a press would stop it where it is
                 cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
                 page.touchscreen.tap(cx, cy)
                 expect(foot.locator("h3")).to_have_text("Which aircraft?")
@@ -3955,11 +3973,16 @@ class BrowserTest(unittest.TestCase):
                 expect(foot.locator("h3")).to_have_text(other)
                 foot.get_by_role("button", name="Close the details").tap()
                 expect(foot).to_be_hidden()
-                # + dims at the highest zoom. One level below it, where the world's lines are few (drawing them
-                # all may hold a slow runner's taps further apart than a double tap's), a double tap zooms in.
+                # Quick taps gather while the zoom glides: eleven from the widest zoom, 2, reach 13, one level
+                # short of the highest, and a twelfth dims + there. One level below it, where the world's lines are
+                # few (drawing them all may hold a slow runner's taps further apart than a double tap's), a double
+                # tap zooms in.
                 zoom_in = page.get_by_role("button", name="Zoom in")
-                for _ in range(12):
-                    zoom_in.tap(force=True)
+                for _ in range(11):
+                    zoom_in.tap()
+                page.wait_for_timeout(400)      # the glide ends
+                expect(zoom_in).not_to_have_attribute("aria-disabled", "true")
+                zoom_in.tap()
                 expect(zoom_in).to_have_attribute("aria-disabled", "true")
                 zoom_out.tap()
                 expect(zoom_in).to_have_attribute("aria-disabled", "false")

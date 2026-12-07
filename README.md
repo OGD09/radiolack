@@ -1731,13 +1731,18 @@ the ground or an obstacle; an aircraft that declares none is an arrow.
 It points along its track, or its heading, with its call sign and its
 track over the latest two minutes; a balloon, a parachutist, a drone and
 an obstacle stand upright. The mouse drags the map, the wheel zooms at the pointer and
-a double click zooms in; +, − and the antenna's button, at the right,
-zoom and centre the map on the antenna, + and − dimmed at the zoom's
-limits, and the arrow keys move the focused map, + and − zooming. A click on an aircraft, or on its call
+a double click zooms in; + and −, joined, and the antenna's button, at
+the right, zoom and centre the map on the antenna, + and − dimmed at the
+zoom's limits, and the arrow keys move the focused map, + and − zooming.
+The zoom, the recentring and the arrow keys' moves glide in a fraction of
+a second, quick presses adding up, and none of them glides when the
+system asks to reduce motion. A click on an aircraft, or on its call
 sign in the table, selects it, its altitude beside its call sign and its
 row lit; the call sign in the table also centres the map on it. The
 selection is this window's own. On a touch screen, a finger drags the
-map, a pinch zooms and a double tap zooms in; a tap chooses an aircraft
+map, and carries on a little when lifted while moving, a pinch zooms
+and a double tap zooms in; the map's buttons grow to a finger's size; a
+tap chooses an aircraft
 within a finger's width, and when several lie under it, a list at the
 map's foot asks which, the nearest first, six at most. On a phone, and in
 a window narrower than 720 px, the map fills the results and Map |

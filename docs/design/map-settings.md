@@ -321,4 +321,17 @@ the other.
 
 ## Where it stands
 
-Designed; nothing built yet.
+### The buttons (2026-12-07)
+
+Pull request 2, as designed, with one change: + and −, joined, share the
+line between them, so that their targets reach 4 px beyond their outer
+edges alone, 44 px wide and 40 px tall each to a finger, the antenna's
+44 px square; a target reaching into its neighbour would take the
+neighbour's taps. The map's foot keeps 48 px clear at the right with a
+mouse, 56 px on a touch screen. The zoom's limits dim + and − by the zoom
+aimed at, so that they dim as soon as a press aims at the limit. The
+button to set the antenna still sends to Decode, until the settings move
+into the map (pull request 3). The browser tests check the sizes, the
+finger's targets and quick taps gathering; the glides' arithmetic, the
+flick and when a recentring jumps are tested in Node, and reduce motion,
+one check of a media query, is not driven by a test.
