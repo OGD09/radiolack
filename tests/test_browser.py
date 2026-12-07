@@ -3970,11 +3970,18 @@ class BrowserTest(unittest.TestCase):
                 now_box = canvas.bounding_box()
                 import base64, sys
                 shot = base64.b64encode(canvas.screenshot()).decode()
+                page.evaluate("""() => { window.diagEvents = []; const c = document.querySelector('.map canvas');
+                    for (const t of ['pointerdown', 'pointerup', 'pointercancel', 'click'])
+                      c.addEventListener(t, (e) => window.diagEvents.push(
+                        [t, e.pointerType, Math.round(e.clientX), Math.round(e.clientY), Math.round(e.timeStamp)])); }""")
                 page.touchscreen.tap(cx, cy)
                 try:
                     expect(foot.locator("h3")).to_have_text("Which aircraft?")
                 except AssertionError:
-                    print(f"\nDIAG {browser} under={under!r} box={box} now={now_box}\nDIAGSHOT {shot}", file=sys.stderr)
+                    events = page.evaluate("() => window.diagEvents")
+                    print(f"\nDIAG {browser} under={under!r} box={box} now={now_box} events={events}", file=sys.stderr)
+                    for i in range(0, len(shot), 2000):
+                        print(f"DIAGSHOT {i // 2000:04d} {shot[i:i + 2000]}", file=sys.stderr)
                     raise
                 choices = foot.locator(".map-choices button")
                 expect(choices).to_have_count(len(FLIGHTS))
