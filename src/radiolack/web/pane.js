@@ -36,6 +36,7 @@ import { keepTracks } from './map.js';
 import { cardChoices, suggestions } from './suggestions.js';
 import { MapView } from './mapview.js';
 import { mapBackgroundOf } from './stream.js';
+import { DIMMING, trackSeconds } from './mapsettings.js';
 import { DEFAULT_UNITS } from './units.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
@@ -1007,9 +1008,10 @@ export class PluginsPane {
       const map = this.#mapView();
       map.setNames(entry.entityNames.several);
       const { mapSettings } = this.#host;
-      mapSettings.setPlugin(entry.id, entry.name);
-      const { rings, colour } = mapSettings.preferences(entry.id);
+      mapSettings.setPlugin(entry.id, entry.name, entry.trackS);
+      const { rings, colour, dim, labels, tracks: trackLength } = mapSettings.preferences(entry.id);
       map.setDistances(this.#units.distance, rings, colour);
+      map.setDisplay(DIMMING[dim], labels, trackSeconds(trackLength, entry.trackS));
       map.setBackground(this.#backgroundOf(entry.id));
       const aircraft = mapAircraft(entities, this.#units);
       const tracks = this.#tracksOf(entry.id);

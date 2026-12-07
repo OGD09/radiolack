@@ -31,9 +31,15 @@ import { DEFAULT_RING_COLOUR, RING_CHOICES, RING_COLOURS, ringChoiceText } from 
 /** @typedef {import('./units.js').RingChoice} RingChoice */
 /** @typedef {import('./units.js').RingColourName} RingColourName */
 /**
- * A plugin's map as this interface draws it.
- * @typedef {{rings: RingChoice, colour: RingColourName}} MapPreferences
+ * A plugin's map as this interface draws it: its range rings and their colour; how much its background's tiles are
+ * dimmed under its drawing; whose labels show, the names, the names with their altitudes, or the selected entity's
+ * alone; and how long its tracks are, the plugin's whole, a quarter of it, or none (map-settings.md, Three more
+ * settings).
+ * @typedef {{rings: RingChoice, colour: RingColourName, dim: Dimming, labels: Labels, tracks: Tracks}} MapPreferences
  */
+/** @typedef {'strong' | 'light' | 'none'} Dimming */
+/** @typedef {'name' | 'altitude' | 'none'} Labels */
+/** @typedef {'full' | 'quarter' | 'none'} Tracks */
 
 /** The preferences' name of a plugin's map is this, then the plugin's id. */
 export const MAP_PREFERENCE = 'map.';
@@ -41,10 +47,36 @@ export const MAP_PREFERENCE = 'map.';
 const PLUGIN_ID = /^[a-z][a-z0-9_]{0,35}$/;
 // The longest text that a preference holds (preferences.py, MAX_TEXT).
 const MAX_TEXT = 100;
-/** @type {MapPreferences} */
-export const DEFAULT_MAP_PREFERENCES = Object.freeze({ rings: 'auto', colour: DEFAULT_RING_COLOUR });
-// Each field of a map's text, and the values it takes.
-const FIELDS = /** @type {const} */ ({ rings: RING_CHOICES, colour: Object.keys(RING_COLOURS) });
+/** @type {Readonly<MapPreferences>} */
+export const DEFAULT_MAP_PREFERENCES = Object.freeze({
+  rings: 'auto', colour: DEFAULT_RING_COLOUR, dim: 'strong', labels: 'name', tracks: 'full' });
+// Each field of a map's text, in its order, and the values it takes, its default among them.
+const FIELDS = /** @type {const} */ ({
+  rings: RING_CHOICES, colour: Object.keys(RING_COLOURS), dim: ['strong', 'light', 'none'],
+  labels: ['name', 'altitude', 'none'], tracks: ['full', 'quarter', 'none'] });
+/** How much each dimming darkens the tiles. */
+export const DIMMING = Object.freeze({ strong: 0.45, light: 0.2, none: 0 });
+
+/**
+ * A track's length as the Tracks setting names it: "2 min", "30 s", "1 h".
+ * @param {number} seconds
+ * @returns {string}
+ */
+export function durationText(seconds) {
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  if (seconds < 3600) return `${Math.round(seconds / 60)} min`;
+  return `${Math.round(seconds / 360) / 10} h`;
+}
+
+/**
+ * How long a map's tracks last, in seconds, for its plugin's ``trackS``: never longer than the plugin keeps them.
+ * @param {Tracks} tracks
+ * @param {number} trackS
+ * @returns {number}
+ */
+export function trackSeconds(tracks, trackS) {
+  return tracks === 'full' ? trackS : tracks === 'quarter' ? trackS / 4 : 0;
+}
 
 /**
  * The preferences' name of ``plugin``'s map, or null for an id that it cannot name.
@@ -81,7 +113,7 @@ function fieldsOf(text) {
 /**
  * A plugin's map as this interface's preferences keep it: each field of its text, or its default when the text
  * leaves it out or holds a value it does not take; without a text, ``fallback``, the interface's own rings and colour
- * from before each map had its own.
+ * from before each map had its own, and the other fields' defaults.
  * @param {unknown} text
  * @param {{rings: unknown, colour: unknown}} fallback
  * @returns {MapPreferences}
@@ -95,7 +127,8 @@ export function readMapPreferences(text, fallback) {
     return typeof value === 'string' && /** @type {readonly string[]} */ (FIELDS[key]).includes(value)
       ? value : DEFAULT_MAP_PREFERENCES[key];
   };
-  return /** @type {MapPreferences} */ ({ rings: pick('rings'), colour: pick('colour') });
+  return /** @type {MapPreferences} */ (Object.fromEntries(Object.keys(FIELDS).map((key) => [key,
+    pick(/** @type {keyof typeof FIELDS} */ (key))])));
 }
 
 /**
@@ -106,7 +139,8 @@ export function readMapPreferences(text, fallback) {
  * @returns {string}
  */
 export function writeMapPreferences(text, preferences) {
-  const own = `rings=${preferences.rings};colour=${preferences.colour}`;
+  const own = Object.keys(FIELDS).map((key) => `${key}=${preferences[/** @type {keyof MapPreferences} */ (key)]}`)
+    .join(';');
   const others = typeof text === 'string'
     ? fieldsOf(text).filter(([key]) => !Object.hasOwn(FIELDS, key)).map(([key, value]) => `${key}=${value}`) : [];
   const whole = [own, ...others].join(';');
@@ -122,6 +156,10 @@ const SOURCE_FILE = 'A tile file is read on this computer, without the network, 
 const SOURCE_REMOTE = 'Chosen on the computer that runs Radiolack.';
 const RINGS_NOTE = "This device's own. Automatic spaces the five rings to the map's zoom; the other choices, in the "
   + 'distance unit, keep their step.';
+/** @type {[Dimming, string][]} */
+const DIMMINGS = [['strong', 'Strong'], ['light', 'Light'], ['none', 'None']];
+/** @type {[Labels, string][]} */
+const LABELS = [['name', 'Names'], ['altitude', 'Names and altitudes'], ['none', 'None']];
 /** @type {[string, string][]} */
 const SOURCES = [['none', 'Natural Earth (offline)'], ['osm', 'OpenStreetMap (online)'],
   ['satellite', 'Satellite (online)'], ['custom', 'Custom tile server (online)'], ['file', 'Tile file (offline)']];
@@ -210,6 +248,7 @@ export class MapSettings {
   #setPreferences;
   /** @type {string | null} */
   #plugin = null;           // the map's plugin
+  #trackS = 120;            // how long its plugin keeps its tracks
   /** @type {DistanceUnit} */
   #unit = 'nm';
   /** @type {AntennaPosition | null} */
@@ -222,6 +261,9 @@ export class MapSettings {
   #mapTitle = el('span');
   #rings = el('select');
   #colours = el('div', 'swatches');
+  #dim = el('select');
+  #labels = el('select');
+  #tracks = el('select');
   #latitude = textInput('North positive', 'decimal');
   #longitude = textInput('East positive', 'decimal');
   #forget = button('Forget', 'map-clear');
@@ -276,6 +318,9 @@ export class MapSettings {
     this.#rings.addEventListener('change', () => {
       this.#change({ rings: /** @type {RingChoice} */ (this.#rings.value) });
     });
+    this.#dim.addEventListener('change', () => this.#change({ dim: /** @type {Dimming} */ (this.#dim.value) }));
+    this.#labels.addEventListener('change', () => this.#change({ labels: /** @type {Labels} */ (this.#labels.value) }));
+    this.#tracks.addEventListener('change', () => this.#change({ tracks: /** @type {Tracks} */ (this.#tracks.value) }));
     this.#colours.addEventListener('change', (event) => {
       const input = /** @type {HTMLInputElement} */ (event.target);
       this.#change({ colour: /** @type {RingColourName} */ (input.value) });
@@ -331,6 +376,16 @@ export class MapSettings {
     const colours = el('div', 'field');
     colours.append(coloursName, this.#colours);
 
+    for (const [select, choices] of /** @type {[HTMLSelectElement, [string, string][]][]} */ ([
+      [this.#dim, DIMMINGS], [this.#labels, LABELS],
+      [this.#tracks, [['full', ''], ['quarter', ''], ['none', 'None']]]])) {  // the tracks' lengths named by #syncMap
+      for (const [value, text] of choices) {
+        const option = el('option', '', text);
+        option.value = value;
+        select.append(option);
+      }
+    }
+
     const position = el('div', 'grid2');
     position.append(field('map-lat', 'Antenna latitude (°)', this.#latitude),
       field('map-lon', 'Antenna longitude (°)', this.#longitude));
@@ -360,16 +415,20 @@ export class MapSettings {
 
     card.append(head, part(this.#mapTitle, 'this map only'), field('map-source', 'Background', this.#source),
       this.#sourceNote, field('map-rings', 'Range rings', this.#rings), colours, el('p', 'note', RINGS_NOTE),
+      field('map-dim', 'Dimming', this.#dim), field('map-labels', 'Labels', this.#labels),
+      field('map-tracks', 'Tracks', this.#tracks),
       part(el('span', '', 'Every map'), 'shared'), position, forget, this.#where, this.#custom, this.#fileBox,
       this.#sourceMessage);
   }
 
   /**
-   * The map's plugin, whose rings the first part sets.
+   * The map's plugin, whose background, rings, dimming, labels and tracks the first part sets.
    * @param {string} plugin  its id
    * @param {string} name    its name, as its tab shows it
+   * @param {number} trackS  how long it keeps its tracks, which Tracks names
    */
-  setPlugin(plugin, name) {
+  setPlugin(plugin, name, trackS) {
+    this.#trackS = trackS;
     const title = `${name}'s map`;
     if (this.#mapTitle.textContent !== title) this.#mapTitle.textContent = title;
     if (plugin !== this.#plugin) {
@@ -419,6 +478,15 @@ export class MapSettings {
       if (option.textContent !== text) option.textContent = text;
     }
     if (this.#rings.value !== preferences.rings) this.#rings.value = preferences.rings;
+    const [full, quarter] = this.#tracks.options;
+    for (const [option, text] of /** @type {[HTMLOptionElement, string][]} */ ([
+      [full, durationText(this.#trackS)], [quarter, durationText(this.#trackS / 4)]])) {
+      if (option.textContent !== text) option.textContent = text;
+    }
+    for (const [select, value] of /** @type {[HTMLSelectElement, string][]} */ ([[this.#dim, preferences.dim],
+      [this.#labels, preferences.labels], [this.#tracks, preferences.tracks]])) {
+      if (select.value !== value) select.value = value;
+    }
     for (const swatch of /** @type {NodeListOf<HTMLInputElement>} */ (this.#colours.querySelectorAll('input'))) {
       const checked = swatch.value === preferences.colour;
       if (swatch.checked !== checked) swatch.checked = checked;
@@ -514,6 +582,7 @@ export class MapSettings {
     const source = this.#asked ?? shown?.source ?? 'none';
     if (this.#source.value !== source) this.#source.value = source;
     this.#source.disabled = remote || !shown;
+    this.#dim.disabled = !shown?.key;        // greyed without tiles to dim
     this.#custom.hidden = remote || source !== 'custom';
     this.#fileBox.hidden = remote || source !== 'file';
     for (const [input, kept] of /** @type {[HTMLInputElement, string | null | undefined][]} */ ([

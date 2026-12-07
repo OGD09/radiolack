@@ -3666,11 +3666,11 @@ class BrowserTest(unittest.TestCase):
                 for page in (first, second):
                     expect(page.get_by_role("button", name=re.compile("^Centre on the antenna"))).to_be_disabled()
 
-    def test_each_plugin_s_map_keeps_its_own_background_and_range_rings(self):
+    def test_each_plugin_s_map_keeps_its_own_background_rings_and_display(self):
         # APRS on receiver 1 and ADS-B on a receiver added, each with its map: the background chosen in
-        # ADS-B's Map settings, a stand-in tile server on 127.0.0.1, is ADS-B's alone, as is the ring
-        # colour, APRS's keeping Natural Earth and the interface's rings; the rings are kept with this
-        # interface's preferences as ADS-B's map's own text.
+        # ADS-B's Map settings, a stand-in tile server on 127.0.0.1, is ADS-B's alone, as are the ring
+        # colour, the dimming, the labels and the tracks, APRS's keeping Natural Earth, the interface's
+        # rings and the defaults; they are kept with this interface's preferences as ADS-B's map's own text.
         tiles = StandInTiles()
         self.addCleanup(tiles.stop)
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program and the radio's process import from
@@ -3714,6 +3714,14 @@ class BrowserTest(unittest.TestCase):
                 colours.get_by_role("radio", name="Red").click()
                 expect(colours.get_by_role("radio", name="Red")).to_be_checked()
                 card.get_by_label("Range rings").select_option("50")
+                # The three settings: the tracks named by ADS-B's length, the dimming over its tiles.
+                tracks, dimming, labels = (card.get_by_label(name) for name in ("Tracks", "Dimming", "Labels"))
+                expect(tracks.locator("option")).to_have_text(["2 min", "30 s", "None"])
+                expect(labels.locator("option")).to_have_text(["Names", "Names and altitudes", "None"])
+                expect(dimming).to_be_enabled()
+                for select, value in ((dimming, "light"), (labels, "altitude"), (tracks, "quarter")):
+                    expect(select).not_to_have_value(value)
+                    select.select_option(value)
                 # APRS's map, its tab shown, keeps Natural Earth and the interface's rings, the card following
                 # the tab; the custom server, every map's, stays kept.
                 tabs.nth(0).click()
@@ -3723,6 +3731,11 @@ class BrowserTest(unittest.TestCase):
                 expect(card.get_by_label("Tile address")).to_be_hidden()
                 expect(colours.get_by_role("radio", name="Blue")).to_be_checked()
                 expect(card.get_by_label("Range rings")).to_have_value("auto")
+                # Natural Earth has no tiles to dim; APRS's tracks are named by its own length.
+                expect(dimming).to_be_disabled()
+                expect(tracks.locator("option")).to_have_text(["1 h", "15 min", "None"])
+                for select, value in ((dimming, "strong"), (labels, "name"), (tracks, "full")):
+                    expect(select).to_have_value(value)
                 background.select_option("custom")
                 expect(card.get_by_label("Tile address")).to_have_value(tiles.template)
                 expect(credit).to_have_text("Stand-in tiles")
@@ -3734,10 +3747,13 @@ class BrowserTest(unittest.TestCase):
                 expect(background).to_have_value("custom")
                 expect(colours.get_by_role("radio", name="Red")).to_be_checked()
                 expect(card.get_by_label("Range rings")).to_have_value("50")
+                for select, value in ((dimming, "light"), (labels, "altitude"), (tracks, "quarter")):
+                    expect(select).to_have_value(value)
                 deadline = time.monotonic() + TIMEOUT_MS / 1000
                 while True:
                     saved = [m["values"] for m in map(json.loads, self.sent[page]) if m.get("type") == "preferences"]
-                    if saved and saved[-1].get("map.adsb") == "rings=50;colour=red":
+                    if saved and saved[-1].get("map.adsb") == ("rings=50;colour=red;dim=light;labels=altitude;"
+                                                                "tracks=quarter"):
                         break
                     self.assertLess(time.monotonic(), deadline, saved[-1:] if saved else "no preferences sent")
                     page.wait_for_timeout(100)

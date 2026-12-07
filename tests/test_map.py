@@ -96,10 +96,14 @@ console.log(JSON.stringify({
   tracks: [...tracks].map(([k, t]) => [k, t.length, t.map((q) => q.s)]),
   long: [long.get('a').length, long.get('a')[0].s],
   hour: [hour.get('a').length, hour.get('a')[0].s],
-  labels: [...m.labelsShown([{ key: 'a', px: 0, py: 0, widthPx: 40 }, { key: 'b', px: 10, py: 5, widthPx: 40 },
-    { key: 'c', px: 0, py: 20, widthPx: 40 }], null)],
-  labelsSelected: [...m.labelsShown([{ key: 'a', px: 0, py: 0, widthPx: 40 }, { key: 'b', px: 10, py: 5, widthPx: 40 },
-    { key: 'c', px: 0, py: 20, widthPx: 40 }], 'b')],
+  labels: [...m.labelsPlaced([{ key: 'a', px: 0, py: 0, widthsPx: [40] }, { key: 'b', px: 10, py: 5, widthsPx: [40] },
+    { key: 'c', px: 0, py: 20, widthsPx: [40] }], null)],
+  labelsSelected: [...m.labelsPlaced([{ key: 'a', px: 0, py: 0, widthsPx: [40] },
+    { key: 'b', px: 10, py: 5, widthsPx: [40] }, { key: 'c', px: 0, py: 20, widthsPx: [40] }], 'b')],
+  // Names and altitudes: a's long text would cover b's, so a's name alone; b and c keep their long ones; d none.
+  labelsLonger: [...m.labelsPlaced([{ key: 'b', px: 100, py: 0, widthsPx: [60, 30] },
+    { key: 'a', px: 0, py: 0, widthsPx: [120, 40] }, { key: 'c', px: 0, py: 40, widthsPx: [60, 30] },
+    { key: 'd', px: 0, py: 4, widthsPx: [60, 30] }, { key: 'e', px: 0, py: 80, widthsPx: [] }], null)],
   under: [m.aircraftUnder([{ key: 'b', px: 10, py: 0 }, { key: 'a', px: 0, py: 10 }, { key: 'c', px: 50, py: 50 }],
     0, 0, 12), m.aircraftUnder([{ key: 'c', px: 50, py: 50 }], 0, 0, 24)],
   fit: [m.fitView([], 800, 600), m.fitView([m.project(50, -30)], 800, 600),
@@ -302,8 +306,10 @@ class MapTest(unittest.TestCase):
 
     def test_labels(self) -> None:
         # b's label overlaps a's; c's lies below both.
-        self.assertEqual(self.found["labels"], ["a", "c"])
-        self.assertEqual(self.found["labelsSelected"], ["b", "c"])
+        self.assertEqual(self.found["labels"], [["a", 0], ["c", 0]])
+        self.assertEqual(self.found["labelsSelected"], [["b", 0], ["c", 0]])
+        # The first text that covers no label placed before: a longer one, else a shorter one, else none.
+        self.assertEqual(self.found["labelsLonger"], [["b", 0], ["a", 1], ["c", 0]])
 
     def test_aircraft_under_a_press(self) -> None:
         self.assertEqual(self.found["under"], [["a", "b"], []])

@@ -29,7 +29,7 @@ import {
   CENTRE_GLIDE_MS, CHOICES_MAX, COARSE_BELOW_DEG, FLICK_SAMPLE_MS, FLICK_STOP_PX_MS, KIND_BORDER, KIND_COAST, MAX_ZOOM,
   MIN_ZOOM, PAN_GLIDE_MS, TILES_MAX_ZOOM, TILE_PX, WHEEL_GLIDE_MS, ZOOM_GLIDE_MS,
   airportShownAt, aircraftUnder, anchoredView, ancestorTile, decodeLines, decodePlaces, easeOut, fitView, flickSpeed,
-  flickStep, gatheredZoom, isDoubleTap, labelsShown, metresPerPixel, pinchView, placeRankAt, project, recentringGlides,
+  flickStep, gatheredZoom, isDoubleTap, labelsPlaced, metresPerPixel, pinchView, placeRankAt, project, recentringGlides,
   ringPoints, scaleBar, tileZoom, tilesInView, unproject, viewBetween, worldAt,
 } from './map.js';
 import { DEFAULT_RING_COLOUR, DEFAULT_UNITS, ringColour, ringDistances } from './units.js';
@@ -92,7 +92,6 @@ const COLOURS = {
   halo: 'rgba(10, 12, 15, 0.85)',
   lightHalo: 'rgba(215, 221, 229, 0.85)',    // a dark ring colour's casing (units.js ringColour)
   scale: '#d7dde5',
-  dim: 'rgba(10, 12, 15, 0.45)',   // over the tiles, so that the aircraft stand out
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICON_PATHS = {
@@ -184,6 +183,10 @@ export class MapView {
   #rings = 'auto';
   /** @type {import('./units.js').RingColourName} */
   #ringColour = DEFAULT_RING_COLOUR;
+  #dim = 0.45;              // how much the tiles darken under the drawing, from 0 to 1
+  /** @type {'name' | 'altitude' | 'none'} */
+  #labels = 'name';         // the names, the names with their altitude, or the selected entity's alone
+  #trackS = Infinity;       // how long the tracks drawn last, in seconds
   /** @type {MapAircraft[]} */
   #aircraft = [];
   /** @type {Map<string, Path2D>} */
@@ -294,6 +297,21 @@ export class MapView {
     this.#distanceUnit = unit;
     this.#rings = rings;
     this.#ringColour = colour;
+    this.#redraw();
+  }
+
+  /**
+   * How the map draws its background and its entities (map-settings.md, Three more settings).
+   * @param {number} dim  how much the tiles darken, from 0 to 1
+   * @param {'name' | 'altitude' | 'none'} labels  the names, each with its altitude where it covers no other label,
+   *   or the selected entity's alone
+   * @param {number} trackS  how long the tracks drawn last, in seconds, 0 for none
+   */
+  setDisplay(dim, labels, trackS) {
+    if (dim === this.#dim && labels === this.#labels && trackS === this.#trackS) return;
+    this.#dim = dim;
+    this.#labels = labels;
+    this.#trackS = trackS;
     this.#redraw();
   }
 
@@ -816,7 +834,7 @@ export class MapView {
   #drawTiles(ctx, key, z, left, top, right, bottom, scale, ask) {
     const n = 2 ** z;
     const wanted = tilesInView(left, top, right, bottom, z);
-    ctx.fillStyle = COLOURS.dim;
+    ctx.fillStyle = `rgba(10, 12, 15, ${this.#dim})`;
     for (const tile of wanted) {
       const px = Math.round((tile.x / n - left) * scale);
       const py = Math.round((tile.y / n - top) * scale);
@@ -1008,7 +1026,9 @@ export class MapView {
   #drawAircraft(ctx, at) {
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = COLOURS.track;
-    for (const [, track] of this.#tracks) {
+    const since = Date.now() / 1000 - this.#trackS;
+    for (const [, kept] of this.#tracks) {
+      const track = this.#trackS > 0 ? kept.filter((point) => point.s >= since) : [];
       if (track.length < 2) continue;
       ctx.beginPath();
       track.forEach((point, index) => {
@@ -1026,12 +1046,17 @@ export class MapView {
     const placed = order.map((one) => {
       const { x, y } = project(one.latitude, one.longitude);
       const [px, py] = at(x, y);
-      const text = one.key === this.#selected && one.detail ? `${one.label} \u00b7 ${one.detail}` : one.label;
-      return { one, px, py, text, widthPx: ctx.measureText(text).width };
+      const selected = one.key === this.#selected;
+      const long = one.detail ? `${one.label} \u00b7 ${one.detail}` : one.label;
+      // The texts its label may show, preferred first: the selected entity's with its altitude whatever the
+      // setting; with Names and altitudes, each one's, else its name alone where that covers another label.
+      const texts = selected ? [long] : this.#labels === 'none' ? [] : this.#labels === 'altitude' && one.detail
+        ? [long, one.label] : [one.label];
+      return { one, px, py, texts, widthsPx: texts.map((text) => ctx.measureText(text).width) };
     });
-    const labelled = labelsShown(placed.map(({ one, px, py, widthPx }) => ({ key: one.key, px, py, widthPx })),
+    const labelled = labelsPlaced(placed.map(({ one, px, py, widthsPx }) => ({ key: one.key, px, py, widthsPx })),
       this.#selected);
-    for (const { one, px, py, text } of placed) {
+    for (const { one, px, py, texts } of placed) {
       drawn.push({ key: one.key, px, py });
       const selected = one.key === this.#selected;
       ctx.save();
@@ -1066,7 +1091,9 @@ export class MapView {
         ctx.fill(path);
       }
       ctx.restore();
-      if (!labelled.has(one.key)) continue;
+      const index = labelled.get(one.key);
+      if (index === undefined) continue;
+      const text = texts[index];
       ctx.lineWidth = 3;
       ctx.strokeStyle = COLOURS.halo;
       ctx.strokeText(text, px + 10, py);

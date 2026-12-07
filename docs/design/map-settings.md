@@ -424,3 +424,29 @@ words and the saved form (`tests/test_tiles.py`), the tiles' route
 through a stand-in server that replaces EOX's address, never EOX's
 (`tests/test_server.py`), and the zooms' decoding in Node
 (`tests/test_map.py`).
+
+### Three more settings (2026-12-07)
+
+Pull request 6, as designed, in the interface alone, with these choices:
+
+- `map.ID` writes its five fields in order,
+  `rings=auto;colour=blue;dim=strong;labels=name;tracks=full`, then the
+  fields that this interface does not know; a map without its own text
+  takes the interface's rings and colour of 2026-12-06 and the three
+  settings' defaults.
+- Labels' Names and altitudes offers each label two texts, the name
+  with its altitude first, then the name alone: each label shows the
+  first that covers no label placed before it, the selected entity's
+  placed first (`map.js`, `labelsPlaced`). An entity without an altitude
+  offers its name alone.
+- Tracks keeps the plugin's whole tracks, as `keepTracks` did, and draws
+  only the points of the length chosen, so that a longer choice shows
+  them again at once.
+- Dimming is greyed while the map shown has no tiles, Natural Earth's
+  or a tile file that cannot be read.
+
+The tests check the five fields' reading and writing, the tracks'
+lengths and names (`tests/test_mapsettings.py`) and the labels' placing
+(`tests/test_map.py`) in Node; the browser's, each map's three settings
+apart and saved in its text, Dimming greyed over Natural Earth, and the
+tracks named by each plugin's length.
