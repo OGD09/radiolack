@@ -2074,6 +2074,18 @@ and later.
 
 ## Versions
 
+- 8 (2026-12-06): a field's key between braces in a plugin's message's
+  `says`, such as `{speed_km_h}`, which the message carries as a number
+  beside it and which the interface shows in the units it chooses, as
+  the table converts it (APRS's journal, its speeds, altitude and wind).
+  A new version, as an older interface would show the braces as they
+  are.
+  On 2026-12-07, each plugin's map's background (map-settings.md, pull
+  request 4), without a new version: the map tiles message's `maps`, the
+  `map_tiles` message's `plugin`, and the tiles of every background that
+  a map shows. An older interface ignores `maps` and draws the first
+  map's background under every map; an older engine refuses `plugin` as
+  an unknown field, which a newer interface shows as any refusal.
 - 7 (2026-12-06): the plugins' saved journals (plugins.md, APRS, pull
   request 5): the hello's `journal`, the `plugin` message's `journal`,
   the plugins state's `journal` and `journal_stopped`, the radios
@@ -2384,12 +2396,6 @@ and later.
   journal. An older interface ignores them; a newer one reads their
   absence as a plugin of any mode, whose entities are called entities,
   with tracks of two minutes, none of whose settings the plan gives.
-  On 2026-12-07, each plugin's map's background (map-settings.md, pull
-  request 4), without a new version: the map tiles message's `maps`, the
-  `map_tiles` message's `plugin`, and the tiles of every background that
-  a map shows. An older interface ignores `maps` and draws the first
-  map's background under every map; an older engine refuses `plugin` as
-  an unknown field, which a newer interface shows as any refusal.
 - 5 (2026-11-10): the update state and the `update` message.
 - 4 (2026-11-09): the bookmarks, the preferences and the storage state, and
   the `bookmark` and `preferences` messages. The same day, an `rtl_tcp`
