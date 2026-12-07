@@ -1774,6 +1774,12 @@ class BrowserTest(unittest.TestCase):
                 page.keyboard.press("ArrowDown")
                 page.keyboard.press("ArrowDown")
                 expect(volume).to_have_value("45")
+                # Under the decoders' handle, which a folded pane shows under the speaker.
+                page.evaluate("() => { document.querySelector('#pane-handle').hidden = false; }")
+                page.mouse.move(x, y)
+                expect(gauge).not_to_have_class(re.compile(r"\bgone\b"))
+                handle = page.locator("#pane-handle").bounding_box()
+                self.assertGreater(gauge.bounding_box()["y"], handle["y"] + handle["height"])
 
     def test_the_waterfalls_handle_sets_the_time_it_shows(self):
         # The handle on the waterfall's right edge: the wheel over it lengthens

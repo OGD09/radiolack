@@ -1308,7 +1308,8 @@ wheel over it, or its Up and Down arrow keys, move the volume 5%. With a
 mouse, the gauge also shows while the pointer is over the speaker or the
 gauge, and stays as long as it is: a click on the gauge's track sets the
 volume there, a drag along it follows the pointer, and the wheel over it
-moves the volume 5% a notch. Brought
+moves the volume 5% a notch. While the decoders' pane is folded, the gauge
+opens under its handle, which stays within reach. Brought
 down to 0 that way, a click or a tap brings back the volume the gesture began
 from. The Radio menu's Volume slider stays. On an iPhone, Safari keeps playing the audio
 with the screen locked and with the ringer switch on silent. The Record
