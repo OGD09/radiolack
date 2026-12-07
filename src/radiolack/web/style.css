@@ -280,7 +280,8 @@ table.peaks tr.apart td { color: var(--muted); }
 #tune-down { left: calc(12px + env(safe-area-inset-left)); }
 #tune-up { right: calc(12px + env(safe-area-inset-right)); }
 /* In the top right corner, mirroring the menu's icon: whether this interface plays sound, a switch for it
-   and the volume at hand, a drag or the wheel (main.js), its gauge under it while it changes. For touch
+   and the volume at hand, a drag or the wheel (main.js), its gauge under it while it changes, or while a
+   mouse is over either, the gauge then taking presses, drags and the wheel itself. For touch
    input a round button: the browser may hold the audio until a tap, and a tap on it is one. */
 #sound {
   position: absolute; z-index: 6; top: calc(8px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
@@ -295,13 +296,18 @@ table.peaks tr.apart td { color: var(--muted); }
 #sound[aria-pressed="true"] .on { display: block; }
 #volume-gauge {
   position: absolute; z-index: 6; top: calc(48px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
-  width: 34px; padding: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none;
+  width: 34px; padding: 6px 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
+  cursor: ns-resize; touch-action: none; -webkit-user-select: none; user-select: none;
   background: rgba(12, 15, 19, 0.9); border: 1px solid var(--line); border-radius: 8px; transition: opacity 0.3s;
 }
-#volume-gauge.gone { opacity: 0; }
+#volume-gauge.gone { opacity: 0; pointer-events: none; }
+/* Bridges the room above the gauge, so that a pointer on its way down keeps it. */
+#volume-gauge::before { content: ''; position: absolute; left: -1px; right: -1px; bottom: 100%; height: 9px; }
+/* Under the decoders' handle while the pane is folded, which would otherwise lie under the gauge. */
+#pane-handle:not([hidden]) ~ #volume-gauge { top: calc(84px + env(safe-area-inset-top)); }
 #volume-gauge .track { position: relative; width: 6px; height: 160px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
 #volume-gauge .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); }
-#volume-gauge output { font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; }
+#volume-gauge output { font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; cursor: default; }
 
 body.idle #menu-button, body.idle #sound, body.idle #status, body.idle #tunepad, body.idle #span-fit, body.idle #antenna, body.idle #wf-scale { opacity: 0.2; }
 body.idle #hoverinfo { opacity: 0; }
@@ -802,7 +808,9 @@ html.one-view #pane-settings, html.one-view #plugin-card {
 /* There, with a mouse, the speaker leaves the readout its width: under the menu's icon, its gauge under it. */
 @media (max-width: 420px) and (pointer: fine) {
   #sound { top: calc(48px + env(safe-area-inset-top)); right: auto; left: calc(10px + env(safe-area-inset-left)); }
-  #volume-gauge { top: calc(88px + env(safe-area-inset-top)); right: auto; left: calc(10px + env(safe-area-inset-left)); }
+  #volume-gauge, #pane-handle:not([hidden]) ~ #volume-gauge {
+    top: calc(88px + env(safe-area-inset-top)); right: auto; left: calc(10px + env(safe-area-inset-left));
+  }
 }
 
 /* Touch: larger targets, no hover-only readouts, step buttons shown, and the menu's icon between them. */
@@ -842,6 +850,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
   }
   #sound svg { width: 22px; height: 22px; }
   #volume-gauge { top: calc(62px + env(safe-area-inset-top)); right: calc(16px + env(safe-area-inset-right)); width: 36px; }
+  #pane-handle:not([hidden]) ~ #volume-gauge { top: calc(110px + env(safe-area-inset-top)); }
   #menu-button {
     top: auto; left: 50%; bottom: calc(14px + env(safe-area-inset-bottom)); width: 52px; height: 52px; border-radius: 50%;
     transform: translateX(-50%); color: var(--text);
