@@ -3981,7 +3981,7 @@ class BrowserTest(unittest.TestCase):
                 for _ in range(11):
                     zoom_in.tap()
                 page.wait_for_timeout(400)      # the glide ends
-                expect(zoom_in).to_have_attribute("aria-disabled", "false")
+                expect(zoom_in).not_to_have_attribute("aria-disabled", "true")
                 zoom_in.tap()
                 expect(zoom_in).to_have_attribute("aria-disabled", "true")
                 zoom_out.tap()

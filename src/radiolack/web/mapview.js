@@ -407,6 +407,7 @@ export class MapView {
    * @param {{world: {x: number, y: number}, ax: number, ay: number}} [anchor]  a zoom's point that stays put
    */
   #glideTo(to, ms, anchor) {
+    this.#advance(performance.now());       // from where the view is now, which a slow frame may not have drawn
     this.#flick = null;
     if (ms <= 0 || this.#reduceMotion.matches) {
       this.#glide = null;
@@ -418,8 +419,9 @@ export class MapView {
     this.#redraw();
   }
 
-  /** A press stops the view where it is. */
+  /** A press stops the view where it is now, which a slow frame may not have drawn yet. */
   #stopMotion() {
+    this.#advance(performance.now());
     this.#glide = null;
     this.#flick = null;
   }
@@ -480,6 +482,7 @@ export class MapView {
   #zoomBy(steps, px, py, ms = ZOOM_GLIDE_MS) {
     const width = this.element.clientWidth;
     const height = this.element.clientHeight;
+    this.#advance(performance.now());
     const aimed = this.#glide ? this.#glide.to.zoom : this.#view.zoom;
     const zoom = gatheredZoom(aimed, steps, MIN_ZOOM, this.#maxZoom());
     if (zoom === aimed) return;
