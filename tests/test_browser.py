@@ -31,6 +31,7 @@ import zlib
 from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlsplit
 
 import radiolack
 from radiolack import PROJECT_URL, __version__, r82xx
@@ -131,6 +132,11 @@ WEBKIT_SELECT_REFUSAL = "Refused to apply a stylesheet because its hash, its non
 # Chromium and WebKit report a refused request in the console, such as the
 # answer to a wrong access code.
 WRONG_CODE_REFUSAL = "Failed to load resource: the server responded with a status of 403 (Forbidden)"
+# A map tile asked for with the key of the background in use until another
+# took its place, which the page learns a moment later: Radiolack answers it
+# 404, and the map asks for the new background's tiles. Chromium and WebKit
+# report that answer in the console.
+STALE_TILE = "Failed to load resource: the server responded with a status of 404 (Not Found)"
 # Without a GPU, as on a CI runner, Firefox refuses WebGL2 on Mesa's software
 # renderer: this preference lifts that refusal. Firefox then also needs a
 # display, which xvfb-run gives where there is none.
@@ -626,18 +632,23 @@ class BrowserTest(unittest.TestCase):
             yield self.watched_page(context, browser, errors)
         finally:
             context.close()
-        self.assertEqual([error for error in errors if error not in allowed], [], "errors in the remote device's pages")
+        unexpected = [error for error in errors if not error.startswith(tuple(allowed))]      # each, with its address
+        self.assertEqual(unexpected, [], "errors in the remote device's pages")
 
     @staticmethod
     def watched_page(context, browser: str, errors: list[str]) -> Page:
-        """A new page whose console errors and uncaught exceptions go to ``errors``."""
+        """A new page whose console errors, with the address they name, and
+        uncaught exceptions go to ``errors``."""
 
         def console(message) -> None:
             if message.type != "error":
                 return
             if browser == "webkit" and message.text.startswith(WEBKIT_SELECT_REFUSAL):
                 return
-            errors.append(message.text)
+            url = message.location.get("url", "")
+            if message.text == STALE_TILE and urlsplit(url).path.startswith("/tiles/"):
+                return
+            errors.append(f"{message.text} ({url})" if url else message.text)
 
         page = context.new_page()
         page.set_default_timeout(TIMEOUT_MS)
