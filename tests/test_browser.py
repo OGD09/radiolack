@@ -3962,6 +3962,7 @@ class BrowserTest(unittest.TestCase):
                 for _ in range(12):
                     zoom_out.tap(force=True)
                 expect(zoom_out).to_have_attribute("aria-disabled", "true")
+                page.wait_for_timeout(400)      # the glide ends: a press would stop it where it is
                 cx, cy = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
                 page.touchscreen.tap(cx, cy)
                 expect(foot.locator("h3")).to_have_text("Which aircraft?")
