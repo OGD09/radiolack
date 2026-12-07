@@ -335,27 +335,30 @@ export function keepTracks(tracks, positions, nowS, trackS = TRACK_S) {
 }
 
 /**
- * The aircraft whose label shows: each label sits right of its aircraft,
- * ``heightPx`` high, and shows only where it overlaps no label placed
- * before it, the selected aircraft's placed first, the others in the order
- * given.
- * @param {{key: string, px: number, py: number, widthPx: number}[]} labels
+ * The text that each aircraft's label shows, by its index among the texts
+ * that the aircraft offers, the one it prefers first: each label sits right
+ * of its aircraft, ``heightPx`` high, and shows the first of its texts that
+ * overlaps no label placed before it, or none; the selected aircraft's is
+ * placed first, the others in the order given.
+ * @param {{key: string, px: number, py: number, widthsPx: number[]}[]} labels  each text's width, preferred first
  * @param {string | null} selected
  * @param {number} [heightPx]
- * @returns {Set<string>}
+ * @returns {Map<string, number>}
  */
-export function labelsShown(labels, selected, heightPx = 14) {
+export function labelsPlaced(labels, selected, heightPx = 14) {
   const order = [...labels].sort((a, b) => Number(b.key === selected) - Number(a.key === selected));
   /** @type {number[][]} */
   const taken = [];
-  const shown = new Set();
-  for (const { key, px, py, widthPx } of order) {
-    const box = [px + 8, py - heightPx / 2, px + 12 + widthPx, py + heightPx / 2];
-    if (taken.some((other) => box[0] < other[2] && box[2] > other[0] && box[1] < other[3] && box[3] > other[1])) {
-      continue;
-    }
-    taken.push(box);
-    shown.add(key);
+  /** @type {Map<string, number>} */
+  const shown = new Map();
+  for (const { key, px, py, widthsPx } of order) {
+    const index = widthsPx.findIndex((widthPx) => {
+      const box = [px + 8, py - heightPx / 2, px + 12 + widthPx, py + heightPx / 2];
+      return !taken.some((other) => box[0] < other[2] && box[2] > other[0] && box[1] < other[3] && box[3] > other[1]);
+    });
+    if (index < 0) continue;
+    taken.push([px + 8, py - heightPx / 2, px + 12 + widthsPx[index], py + heightPx / 2]);
+    shown.set(key, index);
   }
   return shown;
 }

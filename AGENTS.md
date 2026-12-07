@@ -519,7 +519,8 @@ the history under the tag `v0.1.0`.
   map stands: Web Mercator, the lines file's decoding, the places file,
   the places and airports labelled at each zoom, the antenna's position
   typed, the range rings, the scale, the entities' tracks, as long as
-  their plugin keeps them, and labels,
+  their plugin keeps them, and labels, each the first of its texts,
+  with or without the altitude, that covers no other,
   the aircraft under a press and the view fitted to them, the view
   during a pinch and the double tap, the glides of the zoom, the
   recentring and the arrow keys and a finger's flick, map-settings.md,
@@ -537,8 +538,10 @@ the history under the tag `v0.1.0`.
   Natural Earth, OpenStreetMap, Satellite, the custom tile server or the
   tile file,
   each plugin's own, read-only on a remote device, and its range rings
-  and their colour, each plugin's own and each interface's, kept with
-  its preferences as `map.ID`, its text read and written, and every
+  and their colour, Dimming, Labels and Tracks, map-settings.md, Three
+  more settings, each plugin's own and each interface's, kept with its
+  preferences as `map.ID`, its text read and written, the tracks'
+  lengths named, and every
   map's antenna's position typed or pasted, read-only on a remote
   device, and custom tile server and tile file, this computer's alone),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where

@@ -1722,7 +1722,8 @@ them when the pane takes the whole window, draws the coastlines, borders, places
 airports of Natural Earth's public-domain data, which ship with
 Radiolack: by default it works offline and fetches nothing. Another
 background, chosen under Map settings (below), online or from a file, draws its
-tiles over Natural Earth's lines, dimmed so that the aircraft stand out,
+tiles over Natural Earth's lines, dimmed so that the aircraft stand out
+(Dimming, below),
 with its attribution at the top right, and lets the map zoom three levels
 deeper. Each aircraft is drawn after the category that it declares: a
 light aircraft, a small, large or heavy jet, a fast jet, a helicopter, a
@@ -1761,8 +1762,17 @@ under the aircraft, Range rings spaces its five rings, Automatic,
 at first, to a round step that follows the zoom, None, or every 10, 25,
 50 or 100 of the distance unit, and Ring colour draws them and their
 distances in Blue, at first, White, Yellow, Orange, Red, Green or Black.
+Dimming darkens an online background's or a tile file's tiles under the
+map's drawing, Strong, at first, Light or None, greyed over Natural
+Earth, which has no tiles. Labels shows each aircraft's name, at first,
+the selected one's altitude beside it; Names and altitudes, each one's
+altitude too, wherever it covers no other label, the name alone
+elsewhere; or None, the selected aircraft's label alone. Tracks draws
+each track as long as its plugin keeps it, named by that length, 2 min
+for ADS-B and 1 h for APRS, a quarter of it, 30 s or 15 min, or None.
 Each plugin's map keeps its own, and each interface its own, a remote
-device's included, kept with its other preferences; a map whose rings
+device's included, kept with its other preferences, the background
+excepted, which this computer chooses for every interface; a map whose rings
 were never chosen takes those chosen before each map had its own. Over
 an online background or a tile file, each ring and its distance take a
 dark outline, or a light one under Black, which sets them apart from
