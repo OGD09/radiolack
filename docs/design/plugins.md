@@ -416,6 +416,9 @@ decodes is the user's responsibility.
   when the position is known, each aircraft with its heading and a short
   track; the online tiles go beneath when their option is on. Its
   controls are in [The map on a touch screen](#the-map-on-a-touch-screen).
+- Its settings, set from the map itself since 2026-12-07, some shared
+  by every map and some each plugin's, its buttons and its satellite
+  background: [`map-settings.md`](map-settings.md).
 
 ### Tests
 
