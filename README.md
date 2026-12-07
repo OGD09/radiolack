@@ -1672,9 +1672,11 @@ this window does not show says where, and Show goes there.
 **The pane** comes at the right of the spectrum and waterfall with the
 first plugin that runs on the receiver this window shows, and goes with
 the last one stopped. It has a tab per plugin, with the count of its
-results, then a tab for each plugin that runs on another receiver, with
+results, and a tab for each plugin that runs on another receiver, with
 that receiver's number and no count: a press on it shows that receiver
-and the plugin's tab, as Show does; + opens Decode. The divider between the spectrum and the pane
+and the plugin's tab, as Show does; + opens Decode. The tabs keep the
+order they opened in, as a browser's do, whichever receiver is shown. Stop
+stops the plugin shown alone and shows the next tab, on its receiver. The divider between the spectrum and the pane
 drags to share the width, or takes the arrow keys. In the pane's head,
 the next button gives the whole window to the pane, or shares it again,
 and the arrow folds the pane under the speaker into a handle that counts

@@ -3527,6 +3527,62 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#plugin-chips .plugin-chip")).to_have_count(0)
                     expect(page.locator("#status")).not_to_contain_text("reserved for ADS-B")
 
+    def test_the_tabs_keep_their_place_and_stop_stops_the_tab_shown_alone(self):
+        # APRS on receiver 1, then ADS-B on a receiver added: the tabs keep the order they opened in,
+        # whichever receiver is shown, as a browser's do. Stop stops the plugin shown alone and shows
+        # the next tab, on its receiver; the pane closes with the last.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program and the radio's process import from
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        usb = directory / "usb"
+        plug_usb_device(usb, "1-1", manufacturer="Realtek", product="RTL2838UHIDIR", serial="RTLSDR1")
+        server = LocalServer(sources=Sources(rtl_tcp_program=FAKE_RTL_TCP, usb_devices=usb),
+                             store=Store(directory / "radiolack"))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("aprs")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                cards = page.locator("#radio-cards > li")
+                page.locator("#radio-add").click()
+                page.locator("#radio-add-list button", has_text="RTLSDR1").click()
+                expect(cards).to_have_count(2)
+                expect(page.locator("#radio-cards > li.shown")).not_to_have_attribute("aria-label", "Receiver 1")
+                added = page.locator("#radio-cards > li.shown").get_attribute("aria-label").removeprefix("Receiver ")
+                page.keyboard.press("Escape")
+                page.keyboard.press("5")
+                line = page.locator('#decode-list li[data-plugin="adsb"]')
+                line.get_by_role("button", name="Start ADS-B").click()
+                line.locator(f'button[data-action="start"][data-radio="{added}"]').click()
+                tabs = page.locator('#pane-tabs [role="tab"]')
+                # The receiver added shown: its ADS-B after receiver 1's APRS, which opened first.
+                expect(tabs).to_have_count(2)
+                expect(tabs.nth(0)).to_contain_text("APRSReceiver 1")
+                expect(tabs.nth(1)).to_contain_text("ADS-B")
+                expect(tabs.nth(1)).to_have_attribute("aria-selected", "true")
+                tabs.nth(0).click()
+                expect(page.locator("#radio-chip")).to_have_text(re.compile(r"^1 "))
+                expect(tabs.nth(0)).to_have_attribute("aria-selected", "true")
+                expect(tabs.nth(0)).not_to_contain_text("Receiver")
+                expect(tabs.nth(1)).to_contain_text(f"ADS-BReceiver {added}")
+                # Stop stops APRS alone, and shows ADS-B on its receiver.
+                page.get_by_role("button", name="Stop APRS").click()
+                expect(page.locator("#radio-chip")).to_have_text(re.compile(f"^{added} "))
+                expect(tabs).to_have_count(1)
+                expect(tabs.first).to_have_attribute("aria-selected", "true")
+                expect(page.locator("#pane-head")).to_contain_text("ADS-B")
+                page.locator("#radio-chip").click()
+                expect(cards.nth(0).locator(".tag", has_text="APRS")).to_have_count(0)
+                expect(cards.nth(1).locator(".tag", has_text="ADS-B")).to_have_count(1)
+                page.keyboard.press("Escape")
+                # With the last tab stopped, the pane closes.
+                page.get_by_role("button", name="Stop ADS-B").click()
+                expect(page.locator("#pane")).to_be_hidden()
+                page.locator("#radio-chip").click()
+                expect(cards.nth(1).locator(".tag", has_text="ADS-B")).to_have_count(0)
+                page.locator("#radio-remove").click()
+                expect(cards).to_have_count(1)
+                server.start_plugin("aprs")      # for the next browser
+
     def test_the_map_follows_the_antenna_set_in_decode_and_the_table_selects_an_aircraft(self):
         # ADS-B's tab holds the map beside its table. The antenna's position typed in Decode on one
         # interface reaches the other; a row's press selects its aircraft; Forget takes the position away.

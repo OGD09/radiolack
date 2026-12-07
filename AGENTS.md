@@ -487,7 +487,8 @@ the history under the tag `v0.1.0`.
   draws such a receiver as one that does not tune),
   `plugins.js` (what the Decode menu and the plugins' pane say: a
   plugin's state, the input its settings choose, the choices of its Start, the tabs of the
-  plugins that run on other receivers, its results' columns, cells,
+  plugins that run on other receivers, the order that the tabs keep
+  and the tab that a Stop shows, its results' columns, cells,
   order and journal, a line's own text, its values between braces in
   the units chosen, and frame, a frequency setting
   shown and typed in MHz, empty while the band plan gives it, a local
