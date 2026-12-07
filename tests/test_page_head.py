@@ -45,11 +45,15 @@ class PageHeadTest(unittest.TestCase):
         self.assertEqual(meta(self.page, "mobile-web-app-capable"), "yes")
 
     def test_the_bookmarks_marks_keep_clear_of_the_status_bar(self):
-        style = (WEB / "style.css").read_text(encoding="utf-8")
-        tops = re.findall(r"#marks \{[^}]*?\btop: ([^;]+);", style)
-        self.assertEqual(len(tops), 2, tops)     # the usual one and the short viewport's
-        for top in tops:
-            self.assertIn("env(safe-area-inset-top)", top)
+        # They stand on the frequency scale, at the spectrum's foot
+        # (scoping.md, 2026-12-07), never placed from the page's top, where
+        # the status bar lies.
+        marks = [declarations for selectors, declarations in rules((WEB / "style.css").read_text(encoding="utf-8"))
+                 if "#marks" in selectors]
+        self.assertTrue(marks)
+        self.assertEqual(marks[0].get("bottom"), "18px")    # the scale's height
+        for declarations in marks:
+            self.assertNotIn("top", declarations)
 
     def test_the_dialogs_keep_clear_of_the_status_bar_and_the_home_indicator(self):
         # Centred within the safe area and smaller than it: centred on the

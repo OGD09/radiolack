@@ -15,7 +15,7 @@
   --ok: #3ccf9a;
   --warn: #f2b33d;
   --rec: #ff5f57;     /* a recording runs */
-  /* How far the readout, the bookmarks' marks and the menu move down, so that the antenna icon's touch
+  /* How far the readout and the menu move down, so that the antenna icon's touch
      target stays on the screen: see the touch rules at the end. */
   --antenna-room: 0px;
 }
@@ -105,6 +105,20 @@ html, body {
   font-size: 11px; padding: 2px 7px; color: var(--text); background: rgba(10, 12, 15, 0.85);
   border: 1px solid var(--line); border-radius: 5px;
 }
+
+/* The readout's backdrop (veil.js, which sets its sizes): under each line of the readout, a piece of the spectrum
+   blurred, its edges faded in; over them the lines' shapes, dark and blurred together into one soft silhouette.
+   Nothing between them and #app may set an opacity or a filter, which would leave the blur nothing to blur. */
+#readout-veil { position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; }
+#readout-veil[hidden] { display: none; }
+#veil-blur > div {
+  position: absolute; -webkit-backdrop-filter: blur(var(--veil-blur)); backdrop-filter: blur(var(--veil-blur));
+  mask-image: linear-gradient(to right, transparent, #000 var(--veil-fade), #000 calc(100% - var(--veil-fade)), transparent),
+    linear-gradient(to bottom, transparent, #000 var(--veil-fade), #000 calc(100% - var(--veil-fade)), transparent);
+  mask-composite: intersect;
+}
+#veil-dark { position: absolute; filter: blur(var(--veil-blur)); opacity: var(--veil-darkness); }
+#veil-dark > div { position: absolute; background: #040608; border-radius: var(--veil-radius); }
 
 /* Centred on the first line, clear of the menu's icon on its left and the speaker on its right. */
 #readout {
@@ -223,9 +237,10 @@ table.peaks tr.apart td { color: var(--muted); }
 #menu-button.recording .badge, #menu-button.scanning .badge { display: block; }
 #menu-button.scanning:not(.recording) .badge { background: var(--ok); }
 
-#marks { position: absolute; left: 0; right: 0; top: calc(70px + var(--antenna-room) + env(safe-area-inset-top)); height: 0; z-index: 3; }
+/* The bookmarks' names along the bottom of the spectrum, each with a line down to the frequency scale (18 px, AXIS_H). */
+#marks { position: absolute; left: 0; right: 0; bottom: 18px; height: 0; z-index: 3; }
 .mark {
-  position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; cursor: pointer;
+  position: absolute; bottom: 7px; transform: translateX(-50%); white-space: nowrap; cursor: pointer;
   font: 11px/1.5 system-ui, sans-serif; color: var(--text); background: rgba(14, 17, 22, 0.78);
   border: 1px solid var(--line); border-radius: 4px; padding: 0 6px;
 }
@@ -749,7 +764,6 @@ html.one-view #pane-settings, html.one-view #plugin-card {
   #freq { font-size: 20px; }
   #meta { font-size: 11px; }
   #smeter { margin-top: 2px; }
-  #marks { top: calc(62px + var(--antenna-room) + env(safe-area-inset-top)); }
   #menu { top: calc(66px + var(--antenna-room) + env(safe-area-inset-top)); }
 }
 
@@ -864,8 +878,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
 /* The antenna icon's touch target, 40 px tall, is centred on the digits' line (1.15 times their size):
    with 24 px digits 6 px from the top, it would reach 0.2 px past the screen's top edge, and with the
    compact readout 4 px from the top, 4.4 px with 20 px digits, or 2.2 px with 24 px ones. The readout,
-   and the bookmarks' marks and the menu under it, move down 1 px in a narrow window and 5 px in a short
-   one. */
+   and the menu under it, move down 1 px in a narrow window and 5 px in a short one. */
 @media (pointer: coarse) and (max-width: 760px) {
   :root { --antenna-room: 1px; }
 }

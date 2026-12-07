@@ -546,6 +546,8 @@ the history under the tag `v0.1.0`.
   on), `planlist.js` (the Bookmarks menu's band plan list: the view, or the
   filter across the plan, at most 200 rows), `rates.js` (what a mode needs of the sample rate),
   `modepanel.js` (the Mode and filter panel's Narrow, Normal and Wide widths),
+  `veil.js` (the readout's backdrop: the shapes under its lines, dark and
+  blurred over the spectrum blurred, scoping.md, 2026-12-07),
   `volume.js` (the volume at hand: the speaker's drag, wheel and arrow keys, and its gauge's text),
   `memorytour.js` (what the Bookmarks menu says of the memory scan's tour
   across several windows), `signalrows.js` (the Signals list's rows, one
@@ -575,7 +577,7 @@ the history under the tag `v0.1.0`.
   shipped band plans and plugins,
   `tests/test_categories.py` `categories.js`
   and the bookmarks message's decoding, `tests/test_memorytour.py` `memorytour.js`, `tests/test_signalrows.py` `signalrows.js`,
-  `tests/test_modepanel.py` `modepanel.js`, `tests/test_volume.py` `volume.js`,
+  `tests/test_modepanel.py` `modepanel.js`, `tests/test_veil.py` `veil.js`, `tests/test_volume.py` `volume.js`,
   `tests/test_wfscale.py` `wfscale.js` and `history.js`'s lines and rescale,
   `tests/test_overview.py` `overview.js`,
   `tests/test_map.py` `map.js`, on lines that `tools/build_map.py`
