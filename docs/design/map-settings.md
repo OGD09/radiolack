@@ -146,8 +146,11 @@ one view, a sheet from the bottom edge over a scrim, as the plugin's
 settings are ([`plugins.md`](plugins.md), Where the iPhone's pane
 stands). ×, Escape, a press on Map settings again, or on the scrim,
 closes it, and the focus goes back to the button; a press on its text
-keeps the focus in it, so that Escape still closes it. It shows the map
-of the plugin shown; a tab changed shows the other plugin's.
+keeps the focus in it, so that Escape still closes it, and no key
+pressed in it, on its text or its buttons, reaches the window's
+shortcuts behind it: the arrows tune nothing, + and − zoom nothing.
+It shows the map of the plugin shown; a tab changed shows the other
+plugin's.
 
 Its head is "Map settings", then two parts:
 
@@ -362,7 +365,8 @@ Pull request 3, as designed, with these choices:
   background is chosen.
 
 The browser tests check the card's opening and closing, Escape after a
-press on its text included, and the focus going back to the button, the
+press on its text included, the window's shortcuts deaf to the keys
+pressed in it, and the focus going back to the button, the
 antenna's position typed in it reaching another interface, the
 background chosen there, two maps' rings apart
 and saved as each map's text, and a remote device's fields read-only;
