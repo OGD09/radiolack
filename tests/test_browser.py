@@ -3631,6 +3631,13 @@ class BrowserTest(unittest.TestCase):
                 expect(card).to_be_hidden()
                 expect(settings).to_be_focused()
                 expect(settings).to_have_attribute("aria-expanded", "false")
+                # A click on the card's text keeps the focus in it, away from the map behind: Escape still closes it.
+                settings.click()
+                card.locator(".map-settings-part").first.click()
+                expect(card).to_be_focused()
+                first.keyboard.press("Escape")
+                expect(card).to_be_hidden()
+                expect(settings).to_be_focused()
                 for page in (first, second):
                     expect(page.get_by_role("button", name="Centre on the antenna")).to_be_enabled()
                 second.get_by_role("button", name=MAP_SETTINGS).click()
@@ -4159,6 +4166,17 @@ class BrowserTest(unittest.TestCase):
                 page.touchscreen.tap(cx, cy - 150)
                 page.touchscreen.tap(cx, cy - 150)
                 expect(zoom_in).to_have_attribute("aria-disabled", "true")
+                # Map settings rises as a sheet; a tap on its text keeps the focus in it, and a keyboard's Escape
+                # closes it, the focus back on Map settings.
+                settings = page.get_by_role("button", name=MAP_SETTINGS)
+                settings.tap()
+                sheet = page.get_by_role("dialog", name="Map settings")
+                expect(sheet).to_be_visible()
+                sheet.locator(".map-settings-part").first.tap()
+                expect(sheet).to_be_focused()
+                page.keyboard.press("Escape")
+                expect(sheet).to_be_hidden()
+                expect(settings).to_be_focused()
 
     @staticmethod
     def readout_at(page: Page, fraction: float) -> tuple[float, str]:

@@ -412,7 +412,8 @@ export class MapView {
 
   /**
    * The card that Map settings opens, placed in the map, hidden until then: × in it, marked ``data-close``, Escape, a
-   * press on Map settings again or on the scrim close it, and the focus goes back to the button.
+   * press on Map settings again or on the scrim close it, and the focus goes back to the button. A press on its text
+   * keeps the focus in it, which would otherwise go to the map behind, deaf to Escape for the card.
    * @param {HTMLElement} card
    */
   setSettings(card) {
@@ -420,6 +421,7 @@ export class MapView {
     this.#settings?.remove();
     this.#settings = card;
     card.hidden = true;
+    card.tabIndex = -1;
     this.#settingsButton.setAttribute('aria-controls', card.id);
     card.addEventListener('click', (event) => {
       if (/** @type {Element} */ (event.target).closest('[data-close]')) this.#showSettings(false);
