@@ -1756,7 +1756,8 @@ the map closes them.
 
 **Map settings**, the map's last button, opens its settings in a card
 beside the buttons, or rising from the bottom edge on a phone; ×,
-Escape or the button again closes it. Its first part is the map shown's
+Escape or the button again closes it, and the keys pressed in it never
+tune, zoom or change the mode behind it. Its first part is the map shown's
 own, such as ADS-B's map: Background, below, chooses what the map draws
 under the aircraft, Range rings spaces its five rings, Automatic,
 at first, to a round step that follows the zoom, None, or every 10, 25,
