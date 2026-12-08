@@ -2063,6 +2063,51 @@ pass before this plugin exists:
 - **Every client** starts and stops it, remote devices included, as they
   tune; the readout's chip shows on each interface that shows the radio.
 
+### The satellites' interface
+
+Chosen by the owner on clickable mock-ups on 2026-12-08: layout A on
+the computer, Passes | Map on the iPhone.
+
+- **The tab, in the pane beside the spectrum**: from the top, the sky
+  plot or the map, which a switch, Sky | Map, chooses, then the
+  timeline, then the table. In the whole window, the sky plot and the
+  map side by side, without the switch, the timeline and the table
+  under them.
+- **The sky plot**: the selected satellite's pass seen from below,
+  rings at 0°, 30° and 60° of elevation, the minimum elevation dashed,
+  the rise's and the set's times written at their ends, and where the
+  satellite stands now while it is up.
+- **The timeline**: the next 24 hours, a row per satellite, a block per
+  pass whose height follows its highest elevation, a line at the
+  current time; a press on a pass selects its satellite, as a press on
+  its row does.
+- **The map**: the plugin's own, its settings as every plugin's map's,
+  with the selected satellite's track over the ground for one orbit and
+  the circle within which it is seen.
+- **The table**: a row per satellite, its name, its next pass (its rise
+  and in how long, or "up, sets" and the set's time), its highest
+  elevation, its azimuth and elevation while up, its downlink and mode,
+  its Doppler while up, and Follow, enabled while the satellite is up
+  or within the notice's five minutes, "Following" while it follows.
+  Above it, the number of satellites, how many are up and the
+  elements' age.
+- **Follow's chip**, in the readout beside the frequency: "Doppler" and
+  its value in kHz, the offset after it once the user adds one with
+  the wheel or a drag over the spectrum, and Stop. The status line says
+  which satellite is followed until it sets.
+- **The notice**, in the status line and the tab: the satellite, when
+  it rises and from where, its highest elevation, and Follow.
+- **On the iPhone, one view at a time**: Passes | Map. Passes holds the
+  sky plot, the timeline and the table one under the other, so that
+  where to look, when, and Follow fit on one screen; the table leaves
+  out the azimuth and elevation and the downlink to fit 390 points.
+  "‹ Spectrum" shows the spectrum with Follow's chip, and the pane's
+  handle, named after the plugin, brings the tab back.
+- **Its settings**, in the tab's settings as every plugin's: the
+  minimum elevation, the user's satellites, the elements' import and
+  CelesTrak's option, this computer's alone for the last two; the
+  greyed APRS uplink below them.
+
 ### The uplinks, greyed
 
 - APRS's functions, frames from KISS programs, the position beacon and
@@ -2110,7 +2155,9 @@ toolbox:
 1. This design, with its decisions in [`scoping.md`](scoping.md).
 2. The interface's design: clickable mock-ups of the tab, the timeline,
    the sky plot, the table, Follow's chip and the iPhone's one view at
-   a time, the owner's choice written here. No interface code before it.
+   a time, the owner's choice written here
+   ([The satellites' interface](#the-satellites-interface)). No interface code
+   before it.
 3. The data and the predictions: `web/satellites.json` and its sources,
    the user's satellites in the store, the elements' import and
    CelesTrak's option, the passes, the package's Recommends.
