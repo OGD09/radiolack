@@ -3,7 +3,9 @@
 Designed with the owner on 2026-12-03, one question at a time, after
 0.29.6, and its interface the same day, on mock-ups
 ([Interface](#interface)); APRS, its second plugin, on 2026-12-06
-([APRS, the second plugin](#aprs-the-second-plugin)).
+([APRS, the second plugin](#aprs-the-second-plugin)); the satellites,
+its third, on 2026-12-08
+([Satellites, the third plugin](#satellites-the-third-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
 
@@ -227,7 +229,9 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
 
 ### Scheduling
 
-Designed now, built last, with the satellite plugin.
+Designed now, built with Meteor-M, on the satellites plugin's passes
+([Satellites, the third plugin](#satellites-the-third-plugin)), which
+come first without it.
 
 - A schedule is a reservation with a start and an end: the plugin takes
   the receiver at the start, sets it and does its work (the satellite
@@ -236,11 +240,14 @@ Designed now, built last, with the satellite plugin.
 - A satellite's passes come from its orbital elements, a propagator
   (SGP4) and the antenna's position. The elements come from a file that
   the user imports or, as an option of this computer, from CelesTrak, at
-  most once a day while a schedule needs them.
+  most once a day while the satellites plugin runs or a schedule needs
+  them.
+- Follow by itself, the VFO following a ticked satellite's Doppler from
+  its rise without the user's press, comes with the scheduling.
 - Schedules are saved and kept until the user removes them; they run
   whether or not an interface is open.
-- What a pass does to a receiver in use is decided with the satellite
-  plugin ([Open questions](#open-questions)).
+- What a pass does to a receiver in use is decided with Meteor-M's
+  scheduling ([Open questions](#open-questions)).
 
 ### Start without an interface
 
@@ -289,7 +296,8 @@ Designed now, built last, with the satellite plugin.
   Content-Security-Policy stays as it is. The map then shows the tiles'
   attribution ([Where the online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)).
 - **The orbital elements**: off by default; CelesTrak's, for the
-  satellites that the plugins name ([Scheduling](#scheduling)).
+  satellites listed, the shipped file's and the user's
+  ([Satellites, the third plugin](#satellites-the-third-plugin)).
 - Both are settings of this computer's interfaces alone, and the problem
   report says whether each is on. No plugin sends anything else: no
   feeding, no lookups. The local outputs serve this computer's programs
@@ -678,27 +686,42 @@ with its own pull requests, and a spike first where a cost is unknown:
    and the suggestion's button; the journal and its saving; the
    stations on the map. Designed on 2026-12-06
    ([APRS, the second plugin](#aprs-the-second-plugin)).
-2. **ISM sensors** at 433.92 and 868 MHz, and 315 and 915 MHz in the
+2. **The map's online tiles**, as an option: brought forward on the
+   owner's choice, OpenStreetMap's, a custom server's and a tile file's
+   done on 2026-12-06 ([Where the online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)).
+3. **The satellites**: the propagator, the orbital elements from a file
+   or, as an option, from CelesTrak, the passes and the VFO following
+   the Doppler, the ISS first, and the APRS uplink greyed; brought
+   forward on 2026-12-08, from the owner's wish to listen to the ISS
+   ([Satellites, the third plugin](#satellites-the-third-plugin)).
+4. **SSTV**, right after the satellites, on the owner's word
+   (2026-12-08): the ISS's events, shortwave and 2 m, and the gallery of
+   images.
+5. **ISM sensors** at 433.92 and 868 MHz, and 315 and 915 MHz in the
    Americas' plan: a channel of the span as input; on-off keying and FSK;
    a first set of sensors, written or ported from rtl_433 file by file;
    the table.
-3. **AIS**: two channels of the span; GMSK at 9600 bauds; the ships on
+6. **AIS**: two channels of the span; GMSK at 9600 bauds; the ships on
    the map.
-4. **POCSAG**: the first plugin of private correspondence, with its
+7. **POCSAG**: the first plugin of private correspondence, with its
    defaults.
-5. **The map's online tiles**, as an option: brought forward on the
-   owner's choice, OpenStreetMap's, a custom server's and a tile file's
-   done on 2026-12-06 ([Where the online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)).
-6. **Scheduling and Meteor-M**: the propagator, the orbital elements from
-   a file or, as an option, from CelesTrak, the schedules, each pass's
-   I/Q recorded and then decoded into images (QPSK, Viterbi,
-   Reed-Solomon, the image's decompression). Python may not decode as
-   the pass goes; decoding after it is enough. The NOAA satellites, whose
-   APT ended in August 2025, are not in it.
+8. **Scheduling and Meteor-M**: the schedules and Follow by itself, on
+   the satellites' passes, each pass's I/Q recorded and then decoded
+   into images (QPSK, Viterbi, Reed-Solomon, the image's
+   decompression). Python may not decode as the pass goes; decoding
+   after it is enough. The NOAA satellites, whose APT ended in August
+   2025, are not in it.
 
-Candidates after them, each decided when its turn comes: SSTV, weather
-fax and NAVTEX on shortwave, FT8 and WSPR, ACARS, and digital voice in
-the clear, whose vocoders' patents are checked first.
+The VFO's voice transmission follows SSTV, on the owner's word
+(2026-12-08): a design step that amends
+[`outputs-and-transmit.md`](outputs-and-transmit.md), behind
+`transmit.ENABLED` and greyed as its safeguards require; the
+satellites' voice uplinks wait for it
+([`outputs-and-transmit.md`](outputs-and-transmit.md)).
+
+Candidates after them, each decided when its turn comes: weather fax
+and NAVTEX on shortwave, FT8 and WSPR, ACARS, and digital voice in the
+clear, whose vocoders' patents are checked first.
 
 ## Spike, first pull request
 
@@ -1886,6 +1909,227 @@ journal and on the map, on the desktop and the iPhone, at the positions
 a public APRS site gives them, and saves a journal whose lines an APRS
 program reads; or when the spike's report closes the step and says why.
 
+## Satellites, the third plugin
+
+Designed with the owner on 2026-12-08, one question at a time, after
+0.37.1, from the owner's wish to listen to the International Space
+Station. It brings forward the first half of the satellites' step
+([After ADS-B](#after-ads-b)): the passes and the Doppler, for every
+satellite, the ISS first; the scheduling stays with Meteor-M. It brings
+what the plugins did not have: a plugin that reads no samples, the
+orbital elements and their propagator, the VFO moved by a plugin, a
+satellites' file beside the band plans, and two views of its own.
+
+### Decisions (2026-12-08)
+
+Taken with the owner, in this order:
+
+- **One plugin for every satellite, not one for the ISS**: the ISS
+  brings no decoder of its own, its voice being NFM and its digipeater
+  APRS, which Radiolack already reads; what it lacks, the passes and
+  the Doppler, every satellite needs, Meteor-M included, which then adds
+  its images alone. Set aside: an ISS plugin.
+- **Passes and Doppler first**: the next passes over the antenna, and
+  the VFO following a satellite's Doppler while the user listens.
+  Scheduling, a receiver taken at a pass's time without an interface,
+  comes with Meteor-M, which sets its needs
+  ([Scheduling](#scheduling)).
+- **Views of its own**, the owner's choice over the table and the map
+  alone: a timeline of the passes and a sky plot, both chosen on
+  clickable mock-ups before their code, beside the table, which carries
+  Follow and the figures, and the map, which costs almost nothing.
+- **Follow keeps the nominal frequency**: the VFO's marker moves with
+  the signal on the spectrum, while the readout shows the satellite's
+  frequency, 145.800.000, with a chip beside it, "Doppler +2.1 kHz";
+  the wheel or a drag during Follow adds an offset, kept until the pass
+  ends, which corrects stale elements or a receiver's crystal, and the
+  chip says it, "Doppler +2.1 kHz, offset −0.3 kHz". The pass's end or
+  Stop brings the VFO back to the nominal frequency. APRS's channel,
+  when its Frequency is one of the followed satellite's, follows too.
+  Set aside: the received frequency in the readout, any tuning by hand
+  ending Follow.
+- **A satellites' file that ships, and the user's own**: the plugins
+  know no frequency, and a satellite's change (the ISS's APRS, long on
+  145.825 MHz, is on 437.825 MHz in ARISS's status of 2026-11-24): `web/satellites.json` ships the
+  satellites and their frequencies, updated with Radiolack's versions;
+  the user adds satellites of their own, saved as the bookmarks are.
+- **The propagator is `python3-sgp4`**, Vallado's reference code under
+  the MIT licence, compatible with GPL-3.0-or-later, in Debian 12
+  (2.15) and 13 (2.22) and in Ubuntu 24.04 and 26.04 (2.22, universe),
+  read in their indexes on 2026-12-08. The package recommends it, which
+  apt installs by default, rather than depending on it: without it, the
+  plugin waits and names it, as a SoapySDR source names its module.
+  Set aside: a port of SGP4, a thousand lines of orbital mechanics to
+  validate for the same result. It is no decoder: the homemade
+  decoders' rule (Q1) does not reach it.
+- **A notice before a pass, no Follow by itself**: five minutes before a
+  pass rises above the minimum elevation, the status line and the tab
+  say "ISS rises in 5 min, NW, max 18°", with Follow; the VFO never
+  moves without the user. Follow by itself, for the satellites ticked,
+  comes with the scheduling.
+- **SSTV is a plugin of its own**, right after this step: it serves the
+  ISS's SSTV events, shortwave's 14.230 MHz and 2 m alike, and brings
+  the gallery of images that Meteor-M takes up; it decodes the VFO's
+  audio, which Follow keeps on the satellite.
+- **The uplinks in this step, APRS's alone**, built behind the gate and
+  shown greyed ([`outputs-and-transmit.md`](outputs-and-transmit.md)):
+  APRS's transmit functions toward a satellite's APRS uplink, its
+  frequency corrected for the Doppler. The voice uplink to a
+  satellite's FM repeater needs the VFO's voice transmitted, a
+  microphone, a push to talk and an FM modulator, which the transmit
+  design left for a design of its own: it comes with that design, which
+  the owner wants soon after this step, and which serves the repeaters
+  on the ground and shortwave too.
+
+### Listening to the ISS without it
+
+What the owner was told on 2026-12-08, from ARISS's pages (its
+stations' status of 2026-11-24, its contacts and SSTV events), for a
+pass before this plugin exists:
+
+- The voice downlink is 145.800 MHz in NFM, worldwide, during school
+  contacts and the crew's own contacts; the repeater's downlink
+  437.800 MHz (uplink 145.990 MHz with a 67 Hz tone); APRS on
+  437.825 MHz from the Service Module's radio, no longer 145.825 MHz; SSTV during its events, on 437.550 MHz in
+  Robot 36 for the latest.
+- The Doppler reaches about ±3.5 kHz at 145.800 MHz and ±10 kHz at
+  437.825 MHz, from the rise to the set. At 145.800 MHz, NFM's Wide
+  filter, 15 kHz, holds it without retuning; the VFO moved by 3 kHz
+  steps at the pass's ends otherwise.
+- APRS's plugin decodes the ISS at 437.825 MHz with its Frequency typed
+  and a Width of 20 kHz, around the pass's middle only, where the
+  Doppler lies within the channel; or from the VFO's audio, the VFO
+  tuned by hand.
+- Europe's plan already names 145.794 to 145.806 MHz "Space
+  communication", in NFM.
+
+### What it is
+
+- **A plugin, `satellites`**, started from Decode as the others are, on
+  a radio: its predictions need no samples, a new kind of input, none,
+  which the core gains; Follow acts on its radio's VFO, through the
+  radio, which checks it as it checks a client's tuning.
+- **Its satellites**: the shipped file's and the user's, each with its
+  NORAD catalogue number, its name and its frequencies, each one a
+  downlink or an uplink, its mode (NFM, USB, LSB, CW), its use (voice,
+  APRS, repeater, beacon, telemetry, SSTV) and an uplink's tone. A
+  user's satellite that carries a shipped one's number replaces it, so
+  that a frequency that changed is fixed before a release brings it.
+  The shipped file follows the band plans' rules: generic, every
+  frequency from a primary document read (ARISS, AMSAT and the
+  satellites' operators), named in [`band-plan.md`](band-plan.md)'s
+  fashion, checked by its own test.
+- **The user's satellites**, kept in the settings folder by the store,
+  with its rules and limits (a few dozen satellites, a few frequencies
+  each), added, changed and removed from any client, as bookmarks are.
+- **The orbital elements**: a file that this computer's interfaces
+  import, in OMM, CelesTrak's JSON and XML, or as two-line elements,
+  since catalogue numbers now pass 99,999, which two-line elements
+  cannot write; or, as the option of this computer that Q6 designed,
+  off by default, CelesTrak's, at most once a day while the plugin runs,
+  for the listed satellites' numbers alone, with Radiolack's user agent.
+  Kept with the settings, each with its age, which the table shows and
+  which warns past a week; a problem report says whether the option is
+  on, never which satellites.
+- **The passes** over the next 24 hours, from the antenna's position,
+  which Decode already holds, above the minimum elevation, a setting of
+  the plugin, 5° by default: each one's rise, highest point and set,
+  their times, azimuths and elevation. Without the antenna's position
+  or the elements, the plugin waits and says which it needs.
+- **A satellite per entity**, keyed by its number, with its latest
+  figures: azimuth, elevation, range, its Doppler at each of its
+  frequencies, its next pass, its position under it; on the map, its
+  shape, its track over the ground and the circle within which it is
+  seen.
+
+### Follow
+
+- **On a satellite's row**, while it is above the horizon or during the
+  notice's five minutes, for one of its downlinks, the one nearest the
+  VFO by default: the VFO takes the downlink's mode and frequency plus
+  its Doppler, computed again ten times a second, steps of 20 Hz at
+  most at 70 cm, and the offset that the user adds.
+- **The receiver stays**: the Doppler lies within the span. Where the
+  frequency lies outside it, Follow tunes the receiver once, as a
+  bookmark does, which a reserved receiver or a receiver that does not
+  tune refuses, saying why.
+- **One Follow per radio**; Stop in the chip and in the tab ends it, and
+  so does the pass's set, the VFO brought back to the nominal frequency;
+  starting a scan ends it, and starting Follow stops a scan, as tuning
+  by hand does.
+- **Every client** starts and stops it, remote devices included, as they
+  tune; the readout's chip shows on each interface that shows the radio.
+
+### The uplinks, greyed
+
+- APRS's functions, frames from KISS programs, the position beacon and
+  messages, toward a satellite's APRS uplink, with the path that its
+  operators give (`ARISS` for the ISS), at the uplink's frequency
+  corrected for the Doppler so that it reaches the satellite on its
+  own: through `transmit.request`, which refuses them while `ENABLED` is
+  False ([`outputs-and-transmit.md`](outputs-and-transmit.md),
+  Inventory), shown greyed in the plugin's settings, without personal
+  defaults: the station's call sign empty, no band, the lowest power,
+  each function off.
+- Their tests read the frames back with Radiolack's own decoders, into
+  a collecting sink, never through the seam nor a device, as APRS's
+  are.
+
+### Not in it
+
+Each left for a later step, the owner's goal being a complete SDR
+toolbox:
+
+- Scheduling and Follow by itself: with Meteor-M.
+- SSTV: its own plugin, right after this step.
+- The voice uplink to an FM repeater: with the VFO's voice transmission,
+  designed apart, soon after.
+- A rotator's control, the antenna pointed at the satellite: later, its
+  own design.
+- The satellites' telemetry and the ISS's Ham TV at 2.395 GHz: later,
+  each a plugin of its own.
+
+### The satellites' tests
+
+- The predictions against `python3-sgp4`'s own test vectors and fixed
+  elements, the passes for a fictitious position at sea, the Doppler
+  against its formula; no network: the CelesTrak option against a
+  stand-in server on 127.0.0.1, as the map's tiles are.
+- A device of the fake rtl_tcp program that serves a satellite's NFM
+  carrier, its Doppler following fictitious elements, on which Follow
+  keeps the VFO; the satellites' file and the user's checked as the band
+  plans are.
+- pip takes `sgp4` as an optional extra, `satellites`, which CI
+  installs; the package's tests pin its Recommends.
+
+### The satellites' pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md).
+2. The interface's design: clickable mock-ups of the tab, the timeline,
+   the sky plot, the table, Follow's chip and the iPhone's one view at
+   a time, the owner's choice written here. No interface code before it.
+3. The data and the predictions: `web/satellites.json` and its sources,
+   the user's satellites in the store, the elements' import and
+   CelesTrak's option, the passes, the package's Recommends.
+4. The plugin: the core's input without samples, its entities, the
+   notice, Follow and APRS's channel following it, the protocol,
+   `--decode satellites`, the fake rtl_tcp's device and
+   `tools/watch_plugin.py`.
+5. Its views: the timeline, the sky plot, the satellites on the map.
+6. The APRS uplink, greyed.
+
+No spike: SGP4's cost is a few microseconds a position, and its
+accuracy is the library's, which the tests check.
+
+### The satellites' done when
+
+The satellites' step is done when the owner, on the laptop with a 2 m
+dipole, sees the ISS's next passes in the table, the timeline and the
+sky plot at the times a public tracker gives within a minute, gets the
+notice before one, presses Follow and hears its voice, or sees its
+packets decoded by APRS, through the pass without touching the VFO, on
+the desktop and the iPhone; and sees the APRS uplink greyed.
+
 ## Adding a plugin
 
 What ADS-B's and APRS's pull requests took, as a checklist for the next
@@ -2003,7 +2247,8 @@ its ADS-B antenna in a table and on the offline map, on the owner's
 desktop and iPhone, at the positions a public tracker gives them; or when
 the spike's report closes the step and says why. Each plugin after it
 gets its own "done when", written when its turn comes: APRS's is in
-[its section](#aprss-done-when).
+[its section](#aprss-done-when), the satellites' in
+[theirs](#the-satellites-done-when).
 
 ## Limits
 
@@ -2020,6 +2265,9 @@ gets its own "done when", written when its turn comes: APRS's is in
 - The offline map is coarse: coastlines, borders, places and airports;
   an online background or a tile file, chosen by the user, shows more.
 - A satellite's images decode after its pass, not as it goes.
+- The satellites' plugin moves the VFO alone, and the receiver once at
+  most; it points no antenna, and sends nothing to a satellite while
+  the gate is closed, its voice uplinks waiting for the voice's design.
 - On an iPhone, the results and the spectrum show one at a time, and no
   plugin gets a window of its own.
 - With the Orca screen reader on, WebKitGTK 2.54.3's page process
@@ -2033,8 +2281,8 @@ gets its own "done when", written when its turn comes: APRS's is in
 
 - What a scheduled pass does to a receiver in use. Proposed: the
   interfaces that show it are told a minute before and may skip the
-  pass; otherwise the pass takes the receiver. Decided with the
-  satellite plugin.
+  pass; otherwise the pass takes the receiver. Decided with Meteor-M's
+  scheduling.
 - A database of aircraft registrations and types: its source, licence
   and size.
 - A plugin's own window on Windows and macOS, whose window shells are
