@@ -1094,6 +1094,11 @@ Decided by the owner on 2026-12-08 (scoping.md):
   sessions off each other's files, and forwards the acceptance tests to the
   session "Acceptance plan", which alone edits the acceptance plan. It
   relays no message between the owner and another session.
+- Acceptance tests (the owner, 2026-12-08): none is skipped or lost. The
+  orchestrator lists each merged pull request's tests as they arrive, and
+  sends them to "Acceptance plan" only once their version is released,
+  published on GitHub and in the APT repository, and installed on roamer,
+  so that every test runs on the components it checks.
 - Every other session works in a worktree of its own, on a
   `<type>/<slug>` branch from main. Before its first commit, it tells the
   orchestrator its branch and the files it will change; the orchestrator
@@ -1103,8 +1108,9 @@ Decided by the owner on 2026-12-08 (scoping.md):
   `gh pr merge N --merge --match-head-commit SHA`, then reads main's push
   runs found by their head SHA. It removes its worktree and branch, and
   sends the orchestrator the merge and, for a user-facing change, its
-  acceptance tests: in French, each as what to do and what to expect, with
-  the interface's labels and the machine. It tags no release.
+  acceptance tests, at the merge: in French, each as what to do and what
+  to expect, with the interface's labels and the machine, never straight
+  to "Acceptance plan". It tags no release.
 - New work, a plugin or a design, is discussed with the owner one
   question at a time before any code (docs/design/plugins.md, Adding a
   plugin).
