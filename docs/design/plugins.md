@@ -712,8 +712,10 @@ with its own pull requests, and a spike first where a cost is unknown:
    after it is enough. The NOAA satellites, whose APT ended in August
    2025, are not in it.
 
-The VFO's voice transmission, designed apart, behind the gate and
-greyed, follows soon after SSTV, on the owner's word (2026-12-08): the
+The VFO's voice transmission follows SSTV, on the owner's word
+(2026-12-08): a design step that amends
+[`outputs-and-transmit.md`](outputs-and-transmit.md), behind
+`transmit.ENABLED` and greyed as its safeguards require; the
 satellites' voice uplinks wait for it
 ([`outputs-and-transmit.md`](outputs-and-transmit.md)).
 
@@ -2066,7 +2068,9 @@ pass before this plugin exists:
   corrected for the Doppler so that it reaches the satellite on its
   own: through `transmit.request`, which refuses them while `ENABLED` is
   False ([`outputs-and-transmit.md`](outputs-and-transmit.md),
-  Inventory), shown greyed in the plugin's settings.
+  Inventory), shown greyed in the plugin's settings, without personal
+  defaults: the station's call sign empty, no band, the lowest power,
+  each function off.
 - Their tests read the frames back with Radiolack's own decoders, into
   a collecting sink, never through the seam nor a device, as APRS's
   are.
