@@ -149,6 +149,7 @@ radio program, only on receiver drivers.
 | 2026-12-06 | DRM, on the owner's word: no DRM code, pull request or change to its design until the owner has discussed the spike's findings; until then a DRM session decodes and reports only. |
 | 2026-12-08 | The waterfall across receivers, on the owner's word ([`plugins.md`](plugins.md), Where the tabs' order stands): a tab of a plugin on another receiver shows that receiver, whose waterfall starts again, while every plugin keeps decoding on its own receiver; kept so, as keeping each receiver's waterfall would send every receiver's spectrum frames to every interface, remote ones included. |
 | 2026-12-08 | The crash of WebKitGTK 2.54.3's page process with the Orca screen reader on, as the focus reaches ADS-B's map ([`plugins.md`](plugins.md), Limits), left for later on the owner's word, for a session of its own. |
+| 2026-12-08 | Several sessions at once, on the owner's word (AGENTS.md, Several sessions at once): one orchestrator session alone tags releases, keeps the milestones' state, keeps git coherent and parallel sessions off each other's files, and forwards the acceptance tests; every other session merges its own pull request once its checks are green. Set aside: the orchestrator merging every pull request, which made it a bottleneck before. |
 | 2026-12-08 | Release 0.37.1 in place of 0.37.0: the tag `v0.37.0` was pushed on 2026-12-07 during an outage of GitHub Actions, which lost its push, so that no release ran; as a published tag never moves, the same content was tagged again as 0.37.1, on the owner's yes. `v0.37.0` stays a tag without a release (AGENTS.md, Commands, Release). |
 
 ## Scope
@@ -536,9 +537,12 @@ SoapySDR devices, for the owner's HackRF One, in reception only.
 All six built on 2026-11-18 (later-milestones.md, section 1, Where the
 milestone stands). Checked on a receiver the same day: the owner's V3
 through `driver=rtlsdr` opens, takes its gain and sample rates, plays WFM,
-is released when idle and stops. Not yet: the correction, the gains and
-settings of pull request 4, an I/Q recording, the service with `--soapy`,
-the RSPdx-R2 and the HackRF One.
+is released when idle and stops. Checked since: the correction through
+SoapySDR within a few hertz (2026-11-24), the gains and settings of pull
+request 4 and an I/Q recording on the V3 (2026-11-23 and 11-30), and the
+RSPdx-R2 from 2026-12-04: search, antenna sockets, gains, settings, I/Q,
+correction and 8 MS/s. Not yet: the service with `--soapy` and the HackRF
+One.
 
 Done when the V3 opened through SoapySDR works as through rtl_tcp, and the
 HackRF One, back with the owner, is listed, tunes from 1 MHz to 6 GHz,
@@ -558,6 +562,10 @@ frequency, runs as the service, and never transmits.
 Done when, on shortwave, synchronous AM holds a fading station, the notch
 removes a whistle, the blanker thins a crackle, and the zoom goes on to
 less than 100 Hz across.
+
+Built on 2026-11-18. Checked by the owner the same day: SAM on a fading
+station, the notch on a whistle and the deep zoom. Left: the blanker on a
+crackle, kept for when the YouLoop is back on the V3.
 
 ### Range scan
 
@@ -596,6 +604,12 @@ Done when a run on the owner's V3 finds at least two stations, when
 propagation allows, and a second run after applying its proposal proposes
 a change under 0.1 ppm.
 
+Built on 2026-11-21. The dialog's checks passed (2026-11-21 to 12-02). The
+criterion was met to the letter on 2026-11-24, but not in substance: the
+two "stations" were the harmonics of a local oscillator, 38 ppm off, while
+the 49 m broadcasters put the V3 at -4.3 to -4.8 ppm. A run on real
+standard-frequency stations is still to see.
+
 ### Band plans for other regions
 
 1. The choice of plan, the engine's setting, with the FM de-emphasis from
@@ -607,6 +621,9 @@ a change under 0.1 ppm.
 Done when the Bookmarks menu changes the plan on every interface at once,
 WFM's de-emphasis follows it, and each file carries the record of its
 second reading.
+
+Done: the four plans built by 2026-11-22; the choice of plan and France
+checked on 2026-11-21, the Americas and Asia-Pacific on 2026-11-22.
 
 ### Several receivers at once
 
@@ -621,6 +638,9 @@ Done when, with the Nooelec and the V3 on the owner's laptop, a second
 interface listens on the V3 while the Nooelec's memory scan stops on a
 bookmark and the History records it, two interfaces show both, and a
 restart brings both back; the iPhone is the owner's to check.
+
+Done: checked on the owner's laptop with the Nooelec and the V3 on
+2026-11-22, and on the iPhone on 2026-12-02.
 
 ### DRM
 
@@ -643,7 +663,8 @@ frames the band that a click picks.
 Done when one click on the bar frames the 40 m band, and another the 3 cm
 band.
 
-Built on 2026-11-23, one pull request, waiting for the owner's check
+Built on 2026-11-23, one pull request, checked on the computer the same
+day and on the owner's iPhone on 2026-12-02
 ([`later-milestones.md`](later-milestones.md), section 7, Where the
 milestone stands).
 
@@ -685,6 +706,8 @@ journal that an APRS program reads.
 
 - v4, public release: Windows and macOS builds and installers, code signing,
   updates on every system, user documentation, accessibility review.
+  Before it, the owner runs the whole acceptance plan (the owner,
+  2026-11-23).
 
 ## Spikes and risks
 

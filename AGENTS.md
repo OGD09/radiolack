@@ -1078,3 +1078,33 @@ the history under the tag `v0.1.0`.
   --exit-status`), then read their outcome. Ask the owner only for what needs
   them: a decision, their approval of the `release` environment, sudo, their
   key (decided 2026-11-15).
+- The interface's intuitiveness comes first, across the whole project
+  (the owner, 2026-11-13).
+- Security as infallible as it can be, and CI as complete as it can be
+  (the owner, 2026-11-10).
+
+## Several sessions at once
+
+Decided by the owner on 2026-12-08 (scoping.md):
+
+- One session, the orchestrator ("Orchestration et synchronisation des
+  sessions"), alone tags releases, on the owner's request, and keeps the
+  milestones' state in scoping.md and docs/design up to date. It keeps git
+  coherent: main, the worktrees and the branches. It keeps parallel
+  sessions off each other's files, and forwards the acceptance tests to the
+  session "Acceptance plan", which alone edits the acceptance plan. It
+  relays no message between the owner and another session.
+- Every other session works in a worktree of its own, on a
+  `<type>/<slug>` branch from main. Before its first commit, it tells the
+  orchestrator its branch and the files it will change; the orchestrator
+  answers when another session holds some of them.
+- It opens its pull request and waits until every check is green. Once
+  the branch holds the latest main, it merges the PR itself with
+  `gh pr merge N --merge --match-head-commit SHA`, then reads main's push
+  runs found by their head SHA. It removes its worktree and branch, and
+  sends the orchestrator the merge and, for a user-facing change, its
+  acceptance tests: in French, each as what to do and what to expect, with
+  the interface's labels and the machine. It tags no release.
+- New work, a plugin or a design, is discussed with the owner one
+  question at a time before any code (docs/design/plugins.md, Adding a
+  plugin).

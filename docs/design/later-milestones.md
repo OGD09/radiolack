@@ -1502,8 +1502,9 @@ of Article 5 and the IARU Region 3 band plan (R3-004 Rev. 2, November
 2024), Region 3's time signals and standard frequencies for the automatic
 calibration, maritime VHF as its one channel set, national channel plans
 left out, and WFM's de-emphasis 50 µs, a choice that band-plan.md states
-(Asia-Pacific). The milestone's four plans are built; the owner's check of
-the French plan remains.
+(Asia-Pacific). The milestone's four plans are built. The choice of plan
+and France were checked on 2026-11-21, the Americas and Asia-Pacific on
+2026-11-22.
 
 ## 5. Several receivers at once
 
