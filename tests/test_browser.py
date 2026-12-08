@@ -3640,9 +3640,19 @@ class BrowserTest(unittest.TestCase):
                 expect(settings).to_be_focused()
                 # No key pressed in the card, on its text or on one of its buttons, reaches the window's shortcuts
                 # behind it: the arrows would tune, + zoom, m change the mode and 1 open a menu.
+                def edges() -> tuple[str, str]:
+                    # The readout at a tenth and nine tenths of the spectrum, low enough to miss what lies over it.
+                    box = first.locator("#specwrap").bounding_box()
+                    found = []
+                    for fraction in (0.1, 0.9):
+                        first.mouse.move(box["x"] + box["width"] * fraction, box["y"] + box["height"] * 0.7)
+                        expect(first.locator("#hoverinfo")).to_have_text(re.compile(r"^\d+\.\d+ MHz"))
+                        found.append(first.locator("#hoverinfo").text_content().split(" ", 1)[0])
+                    return found[0], found[1]
+
                 vfo = first.locator("#freq").get_attribute("aria-valuenow")
-                mode = first.locator("#m-mode").inner_text()
-                edges = self.view_edges(first)
+                mode = first.locator("#m-mode").text_content()
+                view = edges()
                 settings.click()
                 for focus in (lambda: card.locator(".map-settings-part").first.click(),
                               lambda: card.get_by_role("button", name="Forget").focus()):
@@ -3657,7 +3667,7 @@ class BrowserTest(unittest.TestCase):
                 first.keyboard.press("Escape")      # from Forget too
                 expect(card).to_be_hidden()
                 expect(settings).to_be_focused()
-                self.assertEqual(self.view_edges(first), edges)
+                self.assertEqual(edges(), view)
                 first.keyboard.press("ArrowLeft")   # outside the card, the window's shortcuts work
                 expect(first.locator("#freq")).not_to_have_attribute("aria-valuenow", vfo)
                 first.keyboard.press("ArrowRight")
@@ -4200,7 +4210,7 @@ class BrowserTest(unittest.TestCase):
                 expect(sheet).to_be_focused()
                 # A keyboard's keys there stay in the sheet: nothing tunes or changes the mode behind it.
                 vfo = page.locator("#freq").get_attribute("aria-valuenow")
-                mode = page.locator("#m-mode").inner_text()
+                mode = page.locator("#m-mode").text_content()
                 for key in ("ArrowLeft", "ArrowRight", "+", "m"):
                     page.keyboard.press(key)
                 page.wait_for_timeout(500)          # the interface shows a change within its 400 ms refresh
