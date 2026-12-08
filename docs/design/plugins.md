@@ -1407,7 +1407,10 @@ Taken with the owner, in this order:
   - status (`>`);
   - weather, alone (`_`) or after a position with the weather symbol:
     wind's direction, speed and gust, temperature, rain over the hour,
-    the day and since midnight, humidity, pressure and luminosity;
+    the day and since midnight, humidity, `h00` being 100 %, pressure
+    and luminosity; a pressure outside 1 to 1,100 hPa, such as the
+    `b00000` of a station without a barometer, which the specification
+    does not name as unknown (dots or spaces do), is left out;
   - telemetry: `T#` reports, and the `PARM.`, `UNIT.`, `EQNS.` and
     `BITS.` messages that a station sends itself to name, scale and
     label them, kept with the station; the base-91 telemetry of a

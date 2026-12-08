@@ -2028,7 +2028,8 @@ those who already run it.
 AFSK at 1200 bauds, and the objects and items they place: each one's
 call sign, symbol, position, altitude, speed and course, comment and
 status, a weather station's wind, temperature, rain, humidity, pressure
-and luminosity, a station's telemetry, named and scaled as it describes
+(left out when no weather has it, such as the zeros of a station without
+a barometer) and luminosity, a station's telemetry, named and scaled as it describes
 it, the digipeaters of its latest packet and the packets heard, in the
 units that Decode's Units chooses. Its journal has a line per packet, the packet as TNC2
 writes it and what it says, such as a position or a message to another
