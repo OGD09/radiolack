@@ -145,8 +145,9 @@ browser, a card inside the map, at its top right beside the buttons,
 one view, a sheet from the bottom edge over a scrim, as the plugin's
 settings are ([`plugins.md`](plugins.md), Where the iPhone's pane
 stands). ×, Escape, a press on Map settings again, or on the scrim,
-closes it, and the focus goes back to the button. It shows the map of
-the plugin shown; a tab changed shows the other plugin's.
+closes it, and the focus goes back to the button; a press on its text
+keeps the focus in it, so that Escape still closes it. It shows the map
+of the plugin shown; a tab changed shows the other plugin's.
 
 Its head is "Map settings", then two parts:
 
@@ -360,9 +361,10 @@ Pull request 3, as designed, with these choices:
   Decode's of 2026-12-06, word for word, but for where they say the
   background is chosen.
 
-The browser tests check the card's opening and closing and the focus
-going back to the button, the antenna's position typed in it reaching
-another interface, the background chosen there, two maps' rings apart
+The browser tests check the card's opening and closing, Escape after a
+press on its text included, and the focus going back to the button, the
+antenna's position typed in it reaching another interface, the
+background chosen there, two maps' rings apart
 and saved as each map's text, and a remote device's fields read-only;
 `map.ID`'s reading and writing is tested in Node
 (`tests/test_mapsettings.py`).
