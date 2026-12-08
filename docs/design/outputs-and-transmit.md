@@ -106,7 +106,8 @@ APRS's now and the others with their plugins (question 2):
 | APRS | Messages | Sends a message, or replies to one from the journal. |
 | APRS | Digipeating | Repeats the frames whose path asks for it: `WIDE1-1` (fill-in) and the station's call sign. |
 | POCSAG (with its plugin) | Amateur paging | Sends pages on the amateur paging frequencies, as DAPNET's transmitters do. |
-| Satellites (with their plugin) | Uplinks | Transmits to amateur satellites' FM repeaters and APRS digipeaters. |
+| Satellites (with their plugin, [`plugins.md`](plugins.md), Satellites) | APRS uplinks | Transmits APRS's frames, beacon and messages to amateur satellites' APRS digipeaters, the ISS's included, on the uplink corrected for the Doppler. |
+| Satellites (with the VFO's voice, designed apart) | Voice uplinks | Transmits the voice to amateur satellites' FM repeaters, with their tone and the Doppler's correction. |
 
 **Not a plugin's**, each for a design of its own, not built: the VFO's
 voice and CW, the digital modes' beacons (FT8, WSPR).

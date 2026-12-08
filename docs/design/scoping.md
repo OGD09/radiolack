@@ -152,6 +152,7 @@ radio program, only on receiver drivers.
 | 2026-12-08 | Several sessions at once, on the owner's word (AGENTS.md, Several sessions at once): one orchestrator session alone tags releases, keeps the milestones' state, keeps git coherent and parallel sessions off each other's files, and forwards the acceptance tests; every other session merges its own pull request once its checks are green. Set aside: the orchestrator merging every pull request, which made it a bottleneck before. |
 | 2026-12-08 | Acceptance tests after their release, on the owner's word (AGENTS.md, Several sessions at once): a merged pull request's tests are listed at once, so that none is lost, and reach the acceptance plan only once their version is released, published and installed on the owner's laptop, so that each test runs on the components it checks. |
 | 2026-12-08 | Release 0.37.1 in place of 0.37.0: the tag `v0.37.0` was pushed on 2026-12-07 during an outage of GitHub Actions, which lost its push, so that no release ran; as a published tag never moves, the same content was tagged again as 0.37.1, on the owner's yes. `v0.37.0` stays a tag without a release (AGENTS.md, Commands, Release). |
+| 2026-12-08 | The satellites, the third plugin, designed with the owner one question at a time ([`plugins.md`](plugins.md), Satellites, the third plugin), from the owner's wish to listen to the ISS: one plugin for every satellite, the ISS first, rather than one for the ISS, which brings no decoder of its own, and brought forward from the scheduling's step, which stays with Meteor-M. It predicts the passes over the antenna from orbital elements, a file imported or CelesTrak's as the option of this computer designed on 2026-12-03, through `python3-sgp4`, which the package recommends (in Debian 12 and 13 and Ubuntu 24.04 and 26.04), and announces a pass five minutes before it rises above a minimum elevation, 5° by default. Follow moves the VFO with a satellite's Doppler, the readout keeping the nominal frequency with a chip that gives the Doppler and the offset that the wheel adds, APRS's channel following too; the VFO never moves without the user's press. Its satellites come from a file that ships, `web/satellites.json`, and from the user's own, saved as bookmarks are. Its views: a timeline of the passes and a sky plot, chosen on clickable mock-ups, the table and the map. Its uplinks are built behind the gate and greyed, APRS's alone, through `transmit.request`, which refuses them, without personal defaults: the voice uplink waits for the VFO's voice transmission. On the owner's word the same day, SSTV is a plugin of its own, right after this step, and the VFO's voice transmission follows it, a design step that amends [`outputs-and-transmit.md`](outputs-and-transmit.md), behind `transmit.ENABLED` and greyed, which serves the satellites' FM repeaters, the repeaters on the ground and shortwave. Set aside: a plugin for the ISS; scheduling and Follow by itself now (with Meteor-M); the table and the map alone; the received frequency in the readout; the shipped satellites alone; a port of SGP4; the voice uplink now; a rotator's control, the satellites' telemetry and Ham TV, later. |
 
 ## Scope
 
@@ -690,9 +691,15 @@ receivers hear into data.
 4. Then one plugin per step: APRS, designed on 2026-12-06 (see
    Decisions), with the plugins' local outputs and the transmit
    functions built and greyed, designed the same day
-   ([`outputs-and-transmit.md`](outputs-and-transmit.md)), ISM sensors,
-   AIS, POCSAG, the map's online tiles, and
-   scheduling with Meteor-M.
+   ([`outputs-and-transmit.md`](outputs-and-transmit.md)); the
+   satellites, designed on 2026-12-08 (see Decisions), the ISS first,
+   with their APRS uplink built and greyed; SSTV right after them; then
+   the VFO's voice transmission, a design step that amends
+   [`outputs-and-transmit.md`](outputs-and-transmit.md), behind
+   `transmit.ENABLED` and greyed as its safeguards require; ISM
+   sensors, AIS, POCSAG, and scheduling with Meteor-M. The map's online
+   tiles, brought forward, are done (0.33.0, and the satellite
+   background in 0.37.1).
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
 receivers, Radiolack shows the aircraft within reach in a table and on
@@ -701,7 +708,11 @@ spike's report closes the step and says why. For APRS's: the owner,
 with the 2 m dipole on the RSPdx-R2, starts APRS from the suggestion at
 144.800 MHz and sees the stations within reach in the table, the
 journal and on the map, on the desktop and the iPhone, and saves a
-journal that an APRS program reads.
+journal that an APRS program reads. For the satellites': the owner sees
+the ISS's next passes at the times a public tracker gives, gets the
+notice before one, and with Follow hears its voice, or sees its packets
+decoded, through the pass without touching the VFO, on the desktop and
+the iPhone ([`plugins.md`](plugins.md), The satellites' done when).
 
 ### Later milestones
 
