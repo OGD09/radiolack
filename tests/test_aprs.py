@@ -251,6 +251,25 @@ class WeatherTest(unittest.TestCase):
         self.assertEqual(aprs._journal_values(report), {"wind_speed_km_h": 6.4, "wind_gust_km_h": 8.0})
         self.assertEqual(read("_10090556c...s...g...t...l045").fields, {"luminosity_w_m2": 1045})
 
+    def test_a_pressure_that_no_weather_has_is_left_out(self) -> None:
+        # A station without a barometer may fill the field with zeros, which the
+        # specification does not name as unknown: such a pressure is left out.
+        for pressure in ("b00000", "b00009", "b11001", "b99999"):
+            with self.subTest(pressure=pressure):
+                report = read(f"_10090556c178s000g000t042r000p000P000h90{pressure}WX")
+                self.assertNotIn("pressure_hpa", report.fields)
+                self.assertNotIn("hPa", report.says)
+                self.assertEqual(report.fields["humidity_pct"], 90)
+                self.assertEqual(report.fields["rain_1h_mm"], 0)
+        # The bounds themselves, and a balloon's pressure, are kept.
+        for pressure, hpa in (("b00010", 1.0), ("b00123", 12.3), ("b11000", 1100.0)):
+            with self.subTest(pressure=pressure):
+                self.assertEqual(read(f"_10090556c...s...g...t...{pressure}").fields["pressure_hpa"], hpa)
+
+    def test_a_humidity_of_00_is_100_percent(self) -> None:
+        self.assertEqual(read("_10090556c...s...g...t...h00").fields["humidity_pct"], 100)
+        self.assertEqual(read("_10090556c...s...g...t...h01").fields["humidity_pct"], 1)
+
     def test_a_comment_after_a_weather_symbol_is_not_weather(self) -> None:
         fields = read(f"!{modulator.uncompressed(-30.0, -120.0, '/_')}temporary site").fields
         self.assertEqual(fields["comment"], "temporary site")

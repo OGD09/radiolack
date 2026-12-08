@@ -90,6 +90,10 @@ KNOT_KM_H = 1.852
 MPH_KM_H = 1.609344
 FOOT_M = 0.3048
 HUNDREDTH_INCH_MM = 0.254
+# A pressure outside these bounds, such as the b00000 of a station without a barometer, is left out:
+# 1,083.8 hPa is the highest on record at sea level, and Ham::APRS::FAP, aprs.fi's parser, leaves
+# out a Peet Bros pressure under 1 hPa; a balloon's station pressure stays within them.
+PRESSURE_HPA = (1.0, 1100.0)
 # The fields that a journal's line shows in the units an interface chooses, by their key between braces.
 JOURNAL_UNITS = ("speed_km_h", "altitude_m", "wind_speed_km_h", "wind_gust_km_h")
 KISS_PORT = 8001                # where Direwolf serves KISS over TCP, and APRS's programs look for it
@@ -162,7 +166,8 @@ MIC_E_TYPES = frozenset("`'\x1c\x1d")
 COMPRESSED_TABLES = frozenset("/\\ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij")
 OVERLAYS = frozenset("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
 
-# The weather's fields in a report: the letter, its width, and its field and conversion.
+# The weather's fields in a report: the letter, its width, and its field and conversion,
+# which gives None for a value that no weather has.
 WEATHER_FIELDS: dict[str, tuple[int, str | None, Any]] = {
     "c": (3, "wind_direction_deg", lambda v: v % 360),
     "s": (3, "wind_speed_km_h", lambda v: v * MPH_KM_H),
@@ -172,7 +177,7 @@ WEATHER_FIELDS: dict[str, tuple[int, str | None, Any]] = {
     "p": (3, "rain_24h_mm", lambda v: v * HUNDREDTH_INCH_MM),
     "P": (3, "rain_midnight_mm", lambda v: v * HUNDREDTH_INCH_MM),
     "h": (2, "humidity_pct", lambda v: 100 if v == 0 else v),
-    "b": (5, "pressure_hpa", lambda v: v / 10),
+    "b": (5, "pressure_hpa", lambda v: v / 10 if PRESSURE_HPA[0] <= v / 10 <= PRESSURE_HPA[1] else None),
     "L": (3, "luminosity_w_m2", lambda v: v),
     "l": (3, "luminosity_w_m2", lambda v: v + 1000),
     "#": (3, None, None),       # the raw rain counter, left out
@@ -356,7 +361,9 @@ def weather(text: str, wind_given: bool) -> tuple[dict[str, float], str]:
                 number = float(value)
             except ValueError:
                 break
-            fields[key] = round(convert(number), 1)
+            converted = convert(number)
+            if converted is not None:
+                fields[key] = round(converted, 1)
         index += 1 + width
     return fields, text[index:]
 
