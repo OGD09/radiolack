@@ -1094,6 +1094,12 @@ Decided by the owner on 2026-12-08 (scoping.md):
   sessions off each other's files, and forwards the acceptance tests to the
   session "Acceptance plan", which alone edits the acceptance plan. It
   relays no message between the owner and another session.
+- Finished sessions (the owner, 2026-12-08): the orchestrator archives,
+  without asking, each session that it started once that session's task
+  is done and its results handed over (its pull requests merged, its
+  acceptance tests sent to the orchestrator, its findings in files). It
+  archives no other session, nor one still waiting on the owner or on
+  work to come.
 - Acceptance tests (the owner, 2026-12-08): none is skipped or lost. The
   orchestrator lists each merged pull request's tests as they arrive, and
   sends them to "Acceptance plan" only once their version is released,
