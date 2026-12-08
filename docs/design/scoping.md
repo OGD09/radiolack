@@ -696,8 +696,9 @@ receivers hear into data.
    the VFO's voice transmission, a design step that amends
    [`outputs-and-transmit.md`](outputs-and-transmit.md), behind
    `transmit.ENABLED` and greyed as its safeguards require; ISM
-   sensors, AIS, POCSAG, the map's online tiles, and scheduling with
-   Meteor-M.
+   sensors, AIS, POCSAG, and scheduling with Meteor-M. The map's online
+   tiles, brought forward, are done (0.33.0, and the satellite
+   background in 0.37.1).
 
 Done when, for ADS-B's step: started with `--decode adsb` next to the
 receivers, Radiolack shows the aircraft within reach in a table and on

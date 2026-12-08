@@ -686,25 +686,25 @@ with its own pull requests, and a spike first where a cost is unknown:
    and the suggestion's button; the journal and its saving; the
    stations on the map. Designed on 2026-12-06
    ([APRS, the second plugin](#aprs-the-second-plugin)).
-2. **The satellites**: the propagator, the orbital elements from a file
+2. **The map's online tiles**, as an option: brought forward on the
+   owner's choice, OpenStreetMap's, a custom server's and a tile file's
+   done on 2026-12-06 ([Where the online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)).
+3. **The satellites**: the propagator, the orbital elements from a file
    or, as an option, from CelesTrak, the passes and the VFO following
    the Doppler, the ISS first, and the APRS uplink greyed; brought
    forward on 2026-12-08, from the owner's wish to listen to the ISS
    ([Satellites, the third plugin](#satellites-the-third-plugin)).
-3. **SSTV**, right after the satellites, on the owner's word
+4. **SSTV**, right after the satellites, on the owner's word
    (2026-12-08): the ISS's events, shortwave and 2 m, and the gallery of
    images.
-4. **ISM sensors** at 433.92 and 868 MHz, and 315 and 915 MHz in the
+5. **ISM sensors** at 433.92 and 868 MHz, and 315 and 915 MHz in the
    Americas' plan: a channel of the span as input; on-off keying and FSK;
    a first set of sensors, written or ported from rtl_433 file by file;
    the table.
-5. **AIS**: two channels of the span; GMSK at 9600 bauds; the ships on
+6. **AIS**: two channels of the span; GMSK at 9600 bauds; the ships on
    the map.
-6. **POCSAG**: the first plugin of private correspondence, with its
+7. **POCSAG**: the first plugin of private correspondence, with its
    defaults.
-7. **The map's online tiles**, as an option: brought forward on the
-   owner's choice, OpenStreetMap's, a custom server's and a tile file's
-   done on 2026-12-06 ([Where the online backgrounds stand](#where-the-online-backgrounds-stand-2026-12-06)).
 8. **Scheduling and Meteor-M**: the schedules and Follow by itself, on
    the satellites' passes, each pass's I/Q recorded and then decoded
    into images (QPSK, Viterbi, Reed-Solomon, the image's
