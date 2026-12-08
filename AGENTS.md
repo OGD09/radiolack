@@ -13,7 +13,7 @@ and those that follow, up to v4); docs/design/range-scan.md designs the
 range scan that replaces the sweep and the signals scan,
 docs/design/bookmark-categories.md the bookmarks' categories,
 docs/design/plugins.md the plugins, the decoders that Radiolack ships,
-and their interface, docs/design/map-settings.md the maps' settings,
+and their interface, with what adding one takes (Adding a plugin), docs/design/map-settings.md the maps' settings,
 set from each map, their buttons and the satellite background, and
 docs/design/outputs-and-transmit.md the transmit functions built behind
 one gate and shown greyed.
@@ -874,7 +874,10 @@ the history under the tag `v0.1.0`.
   nothing. `tests/test_release.py` runs it in temporary repositories.
   Pushing a `vX.Y.Z` tag publishes a release on GitHub
   (`.github/workflows/release.yml`): never push one unless the owner asks
-  for that push.
+  for that push. That workflow runs on the tag's push alone: if no run
+  appears, check GitHub's status, and if the push was lost, never delete
+  or push the tag again, but release the next patch version, on the
+  owner's yes (scoping.md, 2026-12-08: `v0.37.0` has no release).
 - APT repository: `python3 packaging/apt_repository.py --key FINGERPRINT
   REPOSITORY [PACKAGE.deb ...]` signs with the owner's key, so only the
   owner runs it on the real repository. `tests/test_apt_repository.py`

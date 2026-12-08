@@ -1793,6 +1793,12 @@ tabs:
   pane. A plugin that another interface stops leaves this one on its
   receiver, its tab giving way to that receiver's first, as before.
 - No "stop all": Decode's lines stop each plugin.
+- The spectrum and the waterfall are the receiver shown's: a tab of a
+  plugin on another receiver shows that receiver, whose waterfall starts
+  again, as at any change of centre or rate, while every plugin keeps
+  decoding on its own receiver. Kept so on the owner's word
+  (2026-12-08): keeping each receiver's waterfall would send every
+  receiver's spectrum frames to every interface, remote ones included.
 
 ### Where the suggestion stands (2026-12-06)
 
@@ -1880,6 +1886,67 @@ journal and on the map, on the desktop and the iPhone, at the positions
 a public APRS site gives them, and saves a journal whose lines an APRS
 program reads; or when the spike's report closes the step and says why.
 
+## Adding a plugin
+
+What ADS-B's and APRS's pull requests took, as a checklist for the next
+plugin, written on 2026-12-08 for a session that starts from this file
+alone. The design comes first: each plugin is designed with the owner
+one question at a time, its decisions written in a section of its own
+here and a line in [`scoping.md`](scoping.md)'s table, and a spike
+measures its decoding before any plugin code where the cost is unknown
+(`tools/measure_plugins.py --plugin ID`, rules set before the measure).
+Then one pull request per step, as APRS's were
+([Its pull requests](#its-pull-requests)):
+
+1. **The decoding blocks**, in `src/radiolack/plugins/`, apart from the
+   plugin and tested alone, as `mode_s`, `afsk` and `ax25` are; a
+   block taken from another project only under a licence compatible
+   with GPL-3.0-or-later, named in its docstring and in
+   `packaging/copyright`.
+2. **The test modulator**, in `tests/` as `mode_s_modulator.py` and
+   `afsk_modulator.py` are, importing NumPy alone: the signal from
+   known content with noise, fictitious identifiers only, its checksums
+   computed apart from the decoder's tables; and a device of the fake rtl_tcp program
+   (`tests/fake_rtl_tcp.py`, `FakeRtlTcp`'s `sky` in `tests/fakes.py`)
+   that serves it at the plugin's frequency.
+3. **The plugin**, `src/radiolack/plugins/ID.py`, whose `PLUGIN` (the
+   `core.Plugin` declaration: input, rates, settings, some of them
+   `planned` by the band plan, `entity_names`, `track_s`, `journal`,
+   `suggested`, local outputs and, for one that reserves its receiver,
+   where it tunes it) is named in
+   `PLUGINS` (`plugins/__init__.py`); `--decode ID` in `cli.py`, the
+   manual page (`packaging/radiolack.1`) and `tests/test_cli.py`;
+   `tests/test_ID.py` end to end on the modulator's samples, and
+   `tests/test_radioproc.py` for a radio in its own process.
+4. **The band plan**: the `decoder` field on the entries that the
+   plugin decodes, in every `bandplan-*.json` from the primary
+   documents ([`band-plan.md`](band-plan.md)), which gives its planned
+   frequency and the suggestion's button (`suggestions.js`,
+   `tests/test_suggestions.py`, `tests/test_bandplan.py`).
+5. **The views**: the table's columns and the journal in `plugins.js`,
+   the entities on the map with their shapes in `shapes.js` (the arrow
+   by default), units through a field's key between braces in `says`
+   (protocol version 8); `tests/test_plugins_view.py` in Node and
+   `tests/test_browser.py` in the three browsers. A map's settings,
+   background, rings, dimming, labels and tracks, are each plugin's own
+   with nothing to add ([`map-settings.md`](map-settings.md)).
+6. **The saved journal and the local outputs**, if the plugin has
+   them: the journal's format beside the format's own programs, each
+   output on 127.0.0.1 alone, and anything that would transmit through
+   `transmit.request`, which refuses it
+   ([`outputs-and-transmit.md`](outputs-and-transmit.md)).
+7. **In every pull request**: [`protocol.md`](protocol.md) with any
+   message or field, its version raised for an incompatible change;
+   README.md for anything the user sees; AGENTS.md's layout for each new
+   module, test and tool; a "Where … stands" section here; and
+   `tools/watch_plugin.py PORT ID` to read the entities from a
+   Radiolack running on the fake rtl_tcp.
+
+The safety rules of AGENTS.md hold throughout: no real receiver, no
+rtl_tcp and no SoapySDR search unless the owner asks in the
+conversation, tests on ephemeral ports without the network, and never
+a transmission that no amateur licence allows, even greyed.
+
 ## Pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
@@ -1955,6 +2022,12 @@ gets its own "done when", written when its turn comes: APRS's is in
 - A satellite's images decode after its pass, not as it goes.
 - On an iPhone, the results and the spectrum show one at a time, and no
   plugin gets a window of its own.
+- With the Orca screen reader on, WebKitGTK 2.54.3's page process
+  crashes as soon as the focus reaches ADS-B's map, in Radiolack's
+  window and in a bare WebKit view of the same page alike, not with the
+  map's markup alone nor without ADS-B: a fault of WebKit's that the
+  page's content sets off, which ARIA change is still to find. Left for
+  later on the owner's word (2026-12-08).
 
 ## Open questions
 
