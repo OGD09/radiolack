@@ -20,7 +20,7 @@ import aiohttp
 
 from radiolack import __version__, report
 from radiolack.bandplan import PLANS
-from radiolack.plugins import adsb, aprs
+from radiolack.plugins import adsb, aprs, satellites as satellites_plugin
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
 from radiolack.server import LOOPBACK_HOST, PROTOCOL_VERSION, WEB_DIR, InterfaceUnreadable, LocalServer
@@ -37,7 +37,7 @@ from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRun
 # The states a stream of this computer's interface starts with, after hello, in this order.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
-          "calibration", "plugins", "storage", "update", "satellites", "remote")
+          "calibration", "plugins", "follow", "storage", "update", "satellites", "remote")
 # ADS-B's local outputs in the plugins state, all off on their own ports.
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
@@ -287,7 +287,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                           "radios": [{"id": 1, "kind": "test", "device": None, "tuner": None, "status": "streaming",
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
-                          "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe()]})
+                          "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
+                                      satellites_plugin.PLUGIN.describe()]})
             self.assertEqual(PROTOCOL_VERSION, 8)
             self.assertEqual(ws.compress, 0)    # deflate, which browsers offer, is not worth it on the loopback
             state = await ws.receive_json(timeout=5)
@@ -321,7 +322,12 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                 {"id": "aprs", "state": "off", "why": None,
                  "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
                  "frequency_hz": 144_800_000.0, "input": "channel", "from_plan": ["frequency_hz"],
-                 "journal": None, "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0}], "holder": None})
+                 "journal": None, "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0},
+                {"id": "satellites", "state": "off", "why": None, "settings": {"min_elevation_deg": 5},
+                 "lost_s": 0.0, "frequency_hz": None, "input": "none", "from_plan": [], "journal": None,
+                 "journal_stopped": None, "outputs": [], "refused": 0}], "holder": None})
+            # No satellite followed, none ever.
+            self.assertEqual(await ws.receive_json(timeout=5), {"type": "follow", "number": None, "ended": None})
             # Without a settings folder, nothing is saved.
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "storage", "directory": None, "saving": False, "problem": ""})

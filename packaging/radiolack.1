@@ -143,7 +143,11 @@ reserves the receiver, tuned to 1090 MHz at the sample rate its settings
 choose, 2.4 MS/s unless set, and shows the aircraft within reach; or
 \fIaprs\fR, APRS, which decodes a channel of the span at the band plan's
 APRS frequency, 144.800 MHz in Europe's, without tuning the receiver,
-and shows the stations within reach. The
+and shows the stations within reach; or \fIsatellites\fR, the
+satellites, which reads no samples and predicts, from their orbital
+elements and the antenna's position, where each listed satellite stands,
+its Doppler and its passes over the next 24 hours, with the python3\-sgp4
+package. The
 plugin goes on without any interface, and the receiver then opens at
 start. Given several times, it starts each plugin given. When a plugin
 cannot start, for instance with a receiver that does not tune or does

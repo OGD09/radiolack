@@ -2167,7 +2167,10 @@ toolbox:
 4. The plugin: the core's input without samples, its entities, the
    notice, Follow and APRS's channel following it, the protocol,
    `--decode satellites`, the fake rtl_tcp's device and
-   `tools/watch_plugin.py`.
+   `tools/watch_plugin.py`. Split by the owner on 2026-12-09 into 4a,
+   the engine, and 4b, the interface: the table with Follow, Follow's
+   chip, the notice in the status line and the plugin's settings
+   ([Where the satellites' plugin stands](#where-the-satellites-plugin-stands-2026-12-09)).
 5. Its views: the timeline, the sky plot, the satellites on the map.
 6. The APRS uplink, greyed.
 
@@ -2223,6 +2226,71 @@ and 5.
 - **The protocol**: the `satellites` message, to every client, and the
   `satellite` and `satellite_elements` commands, added without raising
   its version.
+
+### Where the satellites' plugin stands (2026-12-09)
+
+Their pull request 4a, the plugin in the engine, the owner's split: the
+interface, pull request 4b, shows the plugin meanwhile with the table
+that every plugin gets, without Follow, its chip or the notice in the
+status line.
+
+- **The core's input without samples**, `none` (`core.py`): the plugin's
+  thread calls its decoder once a second, at its first rate, with an
+  empty block that carries the time and the engine's sky, and a plugin
+  that takes it takes no other. A decoder that raises `Waiting` puts
+  its plugin in the `waiting` state with the reason it gives.
+- **The sky** (`sky.py`): the satellites listed, their kept elements and
+  the antenna's position, one snapshot that the engine replaces whole
+  at each change and sends to the radios' processes; each radio keeps
+  its own SGP4 propagators.
+- **The plugin** (`plugins/satellites.py`): one entity per listed
+  satellite with elements, keyed by its catalogue number, kept 30 s:
+  its name, `up` above the minimum elevation, its azimuth, elevation,
+  range and range rate, the point under it and its height, each
+  downlink with its Doppler, the current or next pass's rise, highest
+  point and set, with their times and azimuths, the next 24 hours'
+  passes, `notice` during the five minutes before a rise, `followable`
+  while up or noticed, and the elements' epoch. Its setting, Minimum
+  elevation, 0 to 60°, 5° by default. It waits, saying why, without the
+  antenna's position, without any listed satellite's elements, or
+  without `python3-sgp4`. The passes are computed again each hour, at
+  each change of the sky or the setting, and once the first has set.
+- **Follow** (`radio.py`, the protocol's `follow` message and state): on
+  a radio where the plugin runs, for a satellite up or noticed, on one
+  of its downlinks, the one nearest the VFO by default. The VFO takes
+  the downlink's mode and stands on its frequency plus its Doppler and
+  the user's offset, ten times a second, which the clients learn
+  without a save at each step. The receiver tunes once, as the design
+  says. **Tuning the VFO another way ends Follow**, the owner's choice
+  on 2026-12-09: a typed frequency, a bookmark or the band plan, and an
+  older interface's tuning, which knows no offset; the wheel and a drag
+  will send an offset in 4b, and the mode and the filter leave Follow
+  running. A scan, a reserved, calibrated, checked or replaced
+  receiver, the plugin's stop, the satellite unlisted or without
+  elements and the pass's set end it too; all but a tuning and a scan
+  bring the VFO back to the downlink's frequency.
+- **APRS's channel follows**: a channel that a plugin takes on one of the
+  followed satellite's downlinks moves by that downlink's own Doppler
+  and the offset scaled to it, its filter shifted without being built
+  again.
+- **CelesTrak's option fetches** (`engine.py`): while it is on and the
+  plugin runs or waits on a radio, once a day at most, checked each
+  hour, the start of the latest fetch saved with the settings and sent
+  with the satellites message, with the reason a fetch stopped short.
+  The legal notice names CelesTrak.
+- **`--decode satellites`** starts it at start, on a receiver that
+  tunes or not.
+- **Tests**: `tests/satellite_sky.py` places a fictitious satellite's
+  circular orbit so that its pass is highest over a fictitious position
+  at sea at a given time, writes its elements as CelesTrak's JSON and
+  makes its NFM downlink, off by its Doppler; the fake rtl_tcp program's
+  `satellite` device serves it at 145.880 MHz.
+  `tests/test_satellites_plugin.py` checks the core's input, the sky,
+  the decoder, Follow on the fake rtl_tcp, the VFO within 25 Hz of the
+  carrier, the channel's shift and CelesTrak's fetches against a
+  stand-in; `tests/test_radioproc.py` follows from a radio's process,
+  and `tools/watch_plugin.py` prints the satellites and the one
+  followed.
 
 ## SSTV, the fourth plugin
 

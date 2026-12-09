@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Watch a plugin's results in a terminal: the table of its entities, such
-as ADS-B's aircraft or APRS's stations, from a Radiolack already running,
-before the interface's pane shows them (docs/design/plugins.md, pull
-requests 6 and 7, and APRS's pull request 3).
+as ADS-B's aircraft, APRS's stations or the satellites, from a Radiolack
+already running, before the interface's pane shows them
+(docs/design/plugins.md, pull requests 6 and 7, APRS's pull request 3 and
+the satellites' pull request 4).
 
 It connects to that Radiolack's stream on 127.0.0.1, as an interface does,
 shows the radio given (the first unless told), follows the plugin's
 results and prints its entities each time they come, at most once a
-second: one line per entity, its key and its fields, sorted by key, with
-the plugin's state above them. It reads only: it starts, stops and sets
-nothing, so the plugin runs because an interface or ``--decode`` started
-it, and the tool says so while it is off.
+second: one line per entity, its key and its fields, sorted by key, a
+list or an object as the number of its items between brackets or braces,
+with the plugin's state above them, and the satellite that the radio
+follows, if any (the satellites' plugin, pull request 4a). It reads only:
+it starts, stops and sets nothing, so the plugin runs because an
+interface or ``--decode`` started it, and the tool says so while it is
+off.
 
 It stops after ``--seconds``, its exit status 0, or on Ctrl-C, 130; 1
 when no Radiolack answers, the plugin is unknown or the stream closes. It runs
@@ -41,9 +45,23 @@ class Failed(Exception):
 
 
 def cell(value: Any) -> str:
+    """A field's value as a table's cell: a list or an object, such as a
+    satellite's downlinks or passes, as the number of its items."""
     if isinstance(value, float):
         return f"{value:g}"
+    if isinstance(value, list):
+        return f"[{len(value)}]"
+    if isinstance(value, dict):
+        return f"{{{len(value)}}}"
     return "" if value is None else str(value)
+
+
+def followed(follow: dict[str, Any]) -> str | None:
+    """The follow state in words while the radio follows a satellite."""
+    if follow.get("number") is None:
+        return None
+    return (f"following {follow['name']} ({follow['number']}) on {follow['frequency_hz'] / 1e6:.6f} MHz,"
+            f" Doppler {follow['doppler_hz']:+g} Hz, offset {follow['offset_hz']:+g} Hz")
 
 
 def table(entities: list[dict[str, Any]]) -> list[str]:
@@ -70,10 +88,13 @@ class Watch:
         self.name = options.plugin
         self.state = "unknown"
         self.entities: list[dict[str, Any]] = []
+        self.following: str | None = None
         self.clear = options.clear if options.clear is not None else out.isatty()
 
     def show(self) -> None:
         lines = [f"{time.strftime('%H:%M:%S')}  {self.name}: {self.state}, {len(self.entities)} entities"]
+        if self.following:
+            lines.append(self.following)
         if self.entities:
             lines += table(self.entities)
         text = "\n".join(lines) + "\n"
@@ -105,6 +126,8 @@ class Watch:
             elif kind == "plugin_results" and data.get("id") == self.options.plugin:
                 self.entities = data["entities"]        # every entity the plugin keeps
                 self.show()
+            elif kind == "follow":
+                self.following = followed(data)        # shown with the next table
             elif kind == "error":
                 raise Failed(f"Radiolack refused a message: {data.get('message')}")
         raise Failed("the stream closed")
@@ -152,13 +175,13 @@ def positive(kind: type):
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="watch_plugin.py",
-        description="Print a plugin's entities, such as ADS-B's aircraft or APRS's stations, from a Radiolack already running, "
-                    "each time they come. It reads only: start the plugin with --decode or from an interface.",
+        description="Print a plugin's entities, such as ADS-B's aircraft, APRS's stations or the satellites, "
+                    "from a Radiolack already running, each time they come. It reads only: start the plugin with --decode or from an interface.",
         epilog="It connects to 127.0.0.1 only. Exit status: 0 after --seconds, 130 after Ctrl-C, 1 when no "
                "Radiolack answers, the plugin is unknown or the stream closes.")
     parser.add_argument("port", type=port_number,
                         help="the port of that Radiolack on 127.0.0.1 (its address http://127.0.0.1:PORT/)")
-    parser.add_argument("plugin", help="the plugin's id, such as adsb or aprs")
+    parser.add_argument("plugin", help="the plugin's id, such as adsb, aprs or satellites")
     parser.add_argument("--radio", type=positive(int), metavar="ID",
                         help="the radio whose plugin to watch, by its number (default: the first)")
     parser.add_argument("--seconds", type=positive(float), metavar="S", help="stop after S seconds")

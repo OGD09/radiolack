@@ -31,8 +31,9 @@ from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests import afsk_modulator, fake_rtl_tcp, probe_plugins
+from tests import afsk_modulator, fake_rtl_tcp, probe_plugins, satellite_sky
 from tests.test_adsb import beast_frames
+from tests.test_satellites_plugin import needs_sgp4
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
 
 WAIT_S = 20.0       # for a radio's process to start and answer, on a busy computer
@@ -321,6 +322,41 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
         self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["aprs"],
                          {"listen": "channel", "width": "12.5"})
+
+    @needs_sgp4
+    async def test_the_satellites_follow_the_fake_satellite_from_its_process(self):
+        highest_s = time.time() + 90
+        self.enterContext(mock.patch.dict(os.environ, {"FAKE_RTL_TCP_SATELLITE_S": repr(highest_s)}))
+        elements = satellite_sky.overhead(highest_s)       # those the fake's downlink follows
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        # The sky that the radio's process gets: the satellite, its elements and the antenna's position.
+        self.engine.edit_satellites({"action": "add", **satellite_sky.satellite_entry()})
+        path = self.root / "elements.json"
+        path.write_bytes(satellite_sky.omm(elements))
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "satellite"})
+        self.engine.configure_satellite_elements({"path": str(path)}, subscription)
+        self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
+                                                "longitude": satellite_sky.POSITION[1]})
+        radio.configure({"centre_hz": 145_500_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_500_000))
+        radio.configure_plugin({"id": "satellites", "run": True}, subscription)
+        radio.configure_plugin({"results": ["satellites"]}, subscription)
+        key = str(satellite_sky.NUMBER)
+        results = await message_where(subscription, state("plugin_results", lambda message: any(
+            entity["key"] == key for entity in message["entities"])))
+        fields = next(entity["fields"] for entity in results["entities"] if entity["key"] == key)
+        self.assertEqual(fields["name"], satellite_sky.NAME)
+        self.assertTrue(fields["followable"])
+        radio.configure_follow({"number": satellite_sky.NUMBER})
+        follow = await message_where(subscription, state("follow", lambda message: message["number"] is not None))
+        self.assertEqual((follow["frequency_hz"], follow["mode"]), (satellite_sky.DOWNLINK_HZ, "NFM"))
+        downlink = satellite_sky.Downlink(elements)
+        demod = await message_where(subscription, state("demod"))
+        self.assertAlmostEqual(demod["frequency_hz"], satellite_sky.DOWNLINK_HZ + downlink.doppler_hz(time.time()),
+                               delta=50.0)
+        radio.configure_follow({"number": None})
+        await message_where(subscription, state("follow", lambda message: message["ended"] == "stopped"))
 
     async def test_aprs_serves_kiss_and_refuses_what_its_clients_send_from_its_process(self):
         self.engine.close()

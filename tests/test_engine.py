@@ -42,7 +42,7 @@ FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - DC_BIN) * FAKE_RATE_HZ / 8192
 # What a new client gets first; a remote client, without the last two.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
-          "calibration", "plugins", "storage", "update", "satellites")
+          "calibration", "plugins", "follow", "storage", "update", "satellites")
 
 # The calibration state before any calibration ran.
 # ADS-B's local outputs in the plugins state, all off on their own ports.
@@ -235,7 +235,12 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
             {"id": "aprs", "state": "off", "why": None,
              "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
              "frequency_hz": 144_800_000.0, "input": "channel", "from_plan": ["frequency_hz"], "journal": None,
-             "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0}], "holder": None})
+             "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0},
+            {"id": "satellites", "state": "off", "why": None, "settings": {"min_elevation_deg": 5}, "lost_s": 0.0,
+             "frequency_hz": None, "input": "none", "from_plan": [], "journal": None, "journal_stopped": None,
+             "outputs": [], "refused": 0}], "holder": None})
+        # No satellite followed, none ever.
+        self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})
         # Without a store, nothing is saved.
         self.assertEqual(subscription.get_nowait(),
                          {"type": "storage", "directory": None, "saving": False, "problem": ""})
@@ -245,7 +250,8 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
             "detail": "This Radiolack does not check for updates.", "check_at_start": True})
         # The shipped satellites, without elements, CelesTrak's off.
         satellites = subscription.get_nowait()
-        self.assertEqual((satellites["type"], satellites["celestrak"]), ("satellites", False))
+        self.assertEqual((satellites["type"], satellites["celestrak"], satellites["celestrak_s"],
+                          satellites["celestrak_problem"]), ("satellites", False, None, None))
         self.assertEqual({(each["number"], each["own"], each["elements"]) for each in satellites["satellites"]},
                          {(number, False, None) for number in (25544, 27607, 61781, 67291, 101101)})
         self.assertIsInstance(await next_message(subscription), bytes)
@@ -1813,7 +1819,7 @@ class SatellitesTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(of_type(waiting(subscription), "satellites")[0]["celestrak"])
         engine.configure_satellite_elements({"celestrak": True}, subscription)     # the same
         self.assertEqual(waiting(subscription), [])
-        await self.saved(SETTINGS_FILE, lambda content: content.get("satellites") == {"celestrak": True})
+        await self.saved(SETTINGS_FILE, lambda content: content.get("satellites") == {"celestrak": True, "celestrak_s": None})
         engine.radios[0].report({}, subscription)
         [made] = of_type(waiting(subscription), "report")
         self.assertIn("Satellites' elements from CelesTrak: on\n", made["text"])

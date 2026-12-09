@@ -87,6 +87,23 @@ Released, the receiver, its bandwidth included, and the VFO come back
 where they were, as after a scan; meanwhile the settings saved are those
 of the reservation's start.
 
+Any client may have the VFO follow a satellite (docs/design/plugins.md,
+Follow; sky.py) while the satellites' plugin runs on the radio, the
+satellite up or rising within its notice's five minutes: the VFO takes one
+of its downlinks' mode and that downlink's frequency plus its Doppler,
+computed again ten times a second, and the offset that a client adds,
+saving none of these steps; a channel at another of its downlinks, such as
+APRS's, follows its own Doppler (plugins/core.py). Where the downlink lies
+outside the span, the receiver tunes once, a quarter of the span below it,
+unless a plugin holds it or it does not tune. Starting Follow is tuning by
+hand: it stops a scan, a calibration and the driver's check. Follow ends,
+the VFO back on the downlink's frequency, when the pass sets, a client
+stops it, the satellites' plugin stops, the satellite can no longer be
+predicted, the receiver changes for another or tunes for a calibration or
+a reserving plugin; and, the VFO left where it went, when a client tunes
+the VFO elsewhere or a scan starts. One Follow per radio; every client
+learns its state.
+
 This computer's interfaces may ask for a problem report (report.py), which
 the radio sends to the one that asked, for its user to share or not. Any
 interface may ask for the measure of the carrier at the VFO (carrier.py),
@@ -136,7 +153,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from . import calibration
+from . import calibration, sky
 from .bandplan import plan_mode
 from .bookmarks import Bookmark
 from .carrier import SILENT, UNSTABLE, Carrier, CarrierMeasure
@@ -145,6 +162,7 @@ from .demod import (AUDIO_MODES, MODE_BANDWIDTHS_HZ, MODES, SQUELCH_MARGIN_DB, D
                     WFM_DEEMPHASIS_S, has_channel, noise_clearance_hz, passband_hz, vfo_position_hz)
 from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
+from .orbits import SPEED_OF_LIGHT_KM_S, PredictionError
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
 from .plugins.core import Plugin, Value
 from .plugins.host import PluginHost
@@ -186,6 +204,9 @@ CALIBRATION_KEEPS = ("gain_db", "stage_gains_db", "rtl_agc", "bias_tee", "antenn
 # the correction, never where it tunes nor at what rate.
 RESERVATION_KEEPS = (*CALIBRATION_KEEPS, "ppm", "device_settings")
 RECORDING_PROGRESS_S = 1.0      # a recording's length and size go to the clients this often
+SATELLITES = "satellites"       # the plugin whose predictions Follow takes
+FOLLOW_FIELDS = ("number", "frequency_hz", "offset_hz")
+MAX_RANGE_RATE_KM_S = 8.0       # a satellite in low orbit moves away or nears no faster: its greatest Doppler
 LOCAL_SETTINGS = ("address",)   # source settings only this computer's interfaces may change
 # Source settings that start at their default at each start, never saved:
 # the antenna power, off, and the tuner's grid, on.
@@ -314,12 +335,24 @@ class Radio:
         # Where the receiver and the VFO were when a plugin reserved the
         # receiver: its centre frequency and sample rate, and the VFO's settings.
         self._reserved_home: tuple[float, float, DemodSettings] | None = None
+        # Follow (sky.py): the satellite followed, its range rate at the
+        # latest step, the next step, why the latest ended, the Doppler of
+        # its downlinks for the channels (read from the plugins' threads,
+        # replaced whole) and SGP4's propagators.
+        self._followed: sky.Followed | None = None
+        self._followed_rate = 0.0
+        self._follow_timer: asyncio.TimerHandle | None = None
+        self._follow_ended: str | None = None
+        self._follow_shifts: dict[int, float] = {}
+        self._tracker = sky.Tracker()
         # The plugins (plugins/host.py), from the engine's.
         self._plugins = PluginHost(engine.plugins, saved_plugins, on_state=self._plugins_changed,
                                    on_settings=engine.settings_changed, reserve=self._reserve_receiver,
                                    release=self._release_receiver,
                                    planned=lambda plugin_id: self._engine.plan.decoder_frequency(plugin_id),
-                                   open_journal=self._open_journal, radio=self.id)
+                                   open_journal=self._open_journal, radio=self.id,
+                                   context=lambda: self._engine.sky,
+                                   shift=lambda frequency_hz: self._follow_shifts.get(round(frequency_hz), 0.0))
         self._adopt()
         self.watch_bookmarks()
 
@@ -389,6 +422,10 @@ class Radio:
         self._end_driver_check(STOPPED)
         self._end_calibration("closed")
         self._closed = True
+        self._followed = None
+        if self._follow_timer is not None:
+            self._follow_timer.cancel()
+            self._follow_timer = None
         self._plugins.close()
         self.clients.clear()
         self._wanted.set()
@@ -596,6 +633,7 @@ class Radio:
                 self._end_calibration("tuned")
                 demod = self._demod.changed(changes)
         if demod.frequency_hz != self._demod.frequency_hz:
+            self._end_follow("tuned")
             self._stop_scan("tuned")
             self._vfo_set_in = self._span()
         self._demod = demod
@@ -632,11 +670,149 @@ class Radio:
         radio reads while a plugin runs or waits."""
         for subscription in self.clients:
             subscription.changed("plugins")
+        if self._followed is not None and SATELLITES not in self._plugins.running_ids():
+            self._end_follow("plugin")
         self._engine.radios_changed()
         if self._plugins.running:
             self._wanted.set()
         elif self._idle():
             self._wanted.clear()
+
+    # Follow (module docstring, sky.py).
+
+    def follow_state(self) -> dict[str, Any]:
+        """The follow message (docs/design/protocol.md): the satellite
+        followed, or null and why the latest Follow ended."""
+        followed = self._followed
+        if followed is None:
+            return {"type": "follow", "number": None, "ended": self._follow_ended}
+        return {"type": "follow", **followed.describe(self._followed_rate), "ended": None}
+
+    def configure_follow(self, changes: Mapping[str, object]) -> None:
+        """Follow a satellite, ``number``, on its downlink ``frequency_hz``,
+        the one nearest the VFO without it, with ``offset_hz``; stop
+        following, ``number`` null; or change the offset alone. Raises
+        ValueError, saying why, changing nothing, when refused."""
+        for name in changes:
+            if name not in FOLLOW_FIELDS:
+                raise ValueError(f"unknown follow field: {str(name)[:40]}")
+        if "number" not in changes:
+            if "offset_hz" not in changes or "frequency_hz" in changes:
+                raise ValueError("a follow command names a satellite, or null to stop, or changes the offset alone")
+            followed = self._followed
+            if followed is None:
+                raise ValueError("no satellite is followed")
+            followed.offset_hz = sky.checked_offset(changes["offset_hz"])
+            self._step_follow(reschedule=False)
+            return
+        if changes["number"] is None:
+            if len(changes) > 1:
+                raise ValueError("stopping Follow takes no other field")
+            self._end_follow("stopped")
+            return
+        offset_hz = sky.checked_offset(changes.get("offset_hz", 0))
+        plugin = self._engine.plugins.get(SATELLITES)
+        if plugin is None:
+            raise ValueError("this Radiolack offers no satellites' plugin")
+        if SATELLITES not in self._plugins.running_ids():
+            raise ValueError(f"{plugin.name} does not run on this receiver: start it to follow a satellite")
+        now_s = time.time()
+        min_elevation_deg = float(self._plugins.values(SATELLITES)["min_elevation_deg"])
+        followed = sky.start(self._engine.sky, self._tracker, changes["number"], changes.get("frequency_hz"),
+                             self._demod.frequency_hz, min_elevation_deg, now_s)
+        followed.offset_hz = offset_hz
+        name = followed.satellite.name
+        try:
+            rate = followed.range_rate(now_s)
+        except PredictionError as error:
+            raise ValueError(f"{name} cannot be followed: {error}") from None
+        target_hz = followed.target_hz(rate)
+        centre_hz, rate_hz = self._span()
+        reach_hz = followed.frequency_hz * MAX_RANGE_RATE_KM_S / SPEED_OF_LIGHT_KM_S + abs(offset_hz)
+        if abs(followed.frequency_hz - centre_hz) + reach_hz > rate_hz / 2:
+            # Tuned once, as a bookmark does, its Doppler within the span.
+            if "centre_hz" not in self.source.describe()["settable"]:
+                raise ValueError(f"{name} cannot be followed: its downlink lies outside the span, "
+                                 "and this receiver does not tune")
+            holder = self._plugins.holder
+            if holder is not None:
+                raise ValueError(f"{name} cannot be followed: its downlink lies outside the span, "
+                                 f"and the receiver is reserved for {holder.name}")
+            self.configure({"centre_hz": float(round(followed.frequency_hz - rate_hz / 4))})
+        self._end_follow(None)      # another satellite, or another downlink, in its place
+        self.configure_demod({"frequency_hz": target_hz, "mode": followed.downlink.mode})
+        self._followed, self._followed_rate, self._follow_ended = followed, rate, None
+        self._follow_shifts = followed.shifts(rate)
+        self._follow_changed()
+        self._follow_timer = asyncio.get_running_loop().call_later(sky.FOLLOW_STEP_S, self._step_follow)
+
+    def _step_follow(self, reschedule: bool = True) -> None:
+        """Bring the VFO onto the satellite followed, for every client, its
+        elements, the antenna's position and the satellite as the engine's
+        sky gives them now; end Follow when the pass sets or the satellite
+        can no longer be predicted."""
+        if reschedule:
+            self._follow_timer = None
+        followed = self._followed
+        if followed is None or self._closed:
+            return
+        now_s = time.time()
+        if followed.set_s is not None and now_s >= followed.set_s:
+            self._end_follow("set")
+            return
+        current = self._engine.sky
+        number = followed.satellite.number
+        satellite, elements = current.satellite(number), current.elements.get(number)
+        if (satellite is None or elements is None or current.observer is None
+                or followed.downlink not in sky.downlinks(satellite)):
+            self._end_follow("satellite")
+            return
+        try:
+            if (elements, current.observer) != (followed.elements, followed.observer):
+                followed.propagator = self._tracker.propagator(elements)
+                followed.elements, followed.observer = elements, current.observer
+                self._tracker.keep([elements])
+            followed.satellite = satellite
+            rate = followed.range_rate(now_s)
+        except PredictionError:
+            self._end_follow("satellite")
+            return
+        self._followed_rate = rate
+        self._follow_shifts = followed.shifts(rate)
+        target_hz = followed.target_hz(rate)
+        if target_hz != self._demod.frequency_hz:
+            # Ten times a second: the clients learn it, nothing is saved (the end saves).
+            self._demod = dataclasses.replace(self._demod, frequency_hz=target_hz)
+            for subscription in self.clients:
+                subscription.changed("demod")
+        self._follow_changed()
+        if reschedule:
+            self._follow_timer = asyncio.get_running_loop().call_later(sky.FOLLOW_STEP_S, self._step_follow)
+
+    def _end_follow(self, reason: str | None) -> None:
+        """End Follow, if it runs, for ``reason``: "stopped", "set",
+        "plugin", "satellite" or "receiver", the VFO back on the downlink's
+        frequency; "tuned" or "scan", the VFO left where it goes; None, for
+        another Follow that starts at once."""
+        followed = self._followed
+        if followed is None:
+            return
+        self._followed = None
+        if self._follow_timer is not None:
+            self._follow_timer.cancel()
+            self._follow_timer = None
+        self._follow_shifts = {}
+        if reason is None:
+            return
+        self._follow_ended = reason
+        if reason not in ("tuned", "scan"):
+            self._demod = dataclasses.replace(self._demod, frequency_hz=followed.frequency_hz)
+        self._demod_changed()       # saved as it ends
+        self._follow_changed()
+
+    def _follow_changed(self) -> None:
+        for subscription in self.clients:
+            subscription.changed("follow")
 
     def _check_unreserved(self) -> None:
         """Raise ValueError, naming the plugin, while one holds the receiver."""
@@ -688,6 +864,7 @@ class Radio:
                 self._reserved_home = None
             raise ValueError(f"{refused}: {refusal}")
         self.source.widen_bandwidth(reservation.min_bandwidth_hz)
+        self._end_follow("receiver")
         centre_hz, rate_hz = self._span()
         if abs(self._demod.frequency_hz - centre_hz) > rate_hz / 2:
             # Clear of the DC spike, as a receiver's first VFO.
@@ -1169,6 +1346,7 @@ class Radio:
             subscription.reply(_driver_answer(request_id, None, described["driver_pll"], reason))
             return
         centre_hz = described["centre_hz"]
+        self._end_follow("receiver")
         self._driver_check = _DriverCheck(
             {subscription: request_id}, rate_hz, (Point(centre_hz, request_hz), *points),
             (centre_hz, described["tuner_grid"]), described["driver_pll"],
@@ -1516,6 +1694,7 @@ class Radio:
             raise ValueError("no standard-frequency station of the band plan lies within the receiver's reach")
         self._end_driver_check(STOPPED)     # which brings the receiver back
         self._stop_scan(None)       # likewise, unless on a signal or a bookmark
+        self._end_follow("receiver")
         run = _CalibrationRun(stations, (self._span()[0], self._demod), described["ppm"])
         self._calibration = run
         log.info("calibrating on %s Hz", ", ".join(str(station.frequency_hz) for station in stations))
@@ -1894,6 +2073,7 @@ class Radio:
                 self._start_sweep(here=True)
         else:
             raise ValueError('a scan is "memory", "sweep" or "signals", or null to stop it')
+        self._end_follow("scan")
 
     def _start_memory(self) -> None:
         if not self._memory_ids:    # from the span a sweep brings the receiver back to
@@ -2257,6 +2437,7 @@ class Radio:
         self._engine.receivers[self._settings_key] = self.receiver_settings()
         self._forget_calibration(back=False)
         self._stop_scan("source")
+        self._end_follow("receiver")
         self._stop_recording("iq", "receiver")      # while the source in use still holds its tap
         if new.kind in UNRECORDED_KINDS:
             self._stop_recording("audio", "source")

@@ -2,11 +2,13 @@
 they share (docs/design/plugins.md). ``core`` declares a plugin and runs
 it beside its radio, ``host`` keeps a radio's plugins; ``mode_s`` finds
 Mode S frames, ADS-B's decoding core, which ``adsb`` reads; ``afsk`` and
-``ax25`` find AX.25's frames in 1200 bauds' AFSK, which ``aprs`` reads.
+``ax25`` find AX.25's frames in 1200 bauds' AFSK, which ``aprs`` reads;
+``satellites`` predicts the satellites' passes and Doppler, without
+samples.
 
 ``PLUGINS`` names the plugins that the engine offers, each a module whose
 ``PLUGIN`` declares it (``core.load_plugins``): ADS-B (``adsb``), the
-first, and APRS (``aprs``).
+first, APRS (``aprs``) and the satellites (``satellites``).
 """
 
-PLUGINS: tuple[str, ...] = ("radiolack.plugins.adsb", "radiolack.plugins.aprs")
+PLUGINS: tuple[str, ...] = ("radiolack.plugins.adsb", "radiolack.plugins.aprs", "radiolack.plugins.satellites")

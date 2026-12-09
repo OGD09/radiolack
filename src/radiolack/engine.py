@@ -74,6 +74,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import math
 import time
 from collections import deque
 from collections.abc import Callable, Coroutine, Mapping, Sequence
@@ -82,7 +83,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
-from . import __version__, report
+from . import __version__, celestrak, report
 from .bandplan import DEFAULT_PLAN, checked_plan, load_plan
 from .bookmarks import Bookmarks
 from .elements import MAX_FILE_BYTES as ELEMENTS_MAX_BYTES, Kept, Parsed, parse
@@ -98,6 +99,7 @@ from .recordings import check_folder, chosen_folder, delete_recording, is_record
     list_recordings
 from .remote import REMOTE_FILE, RemoteAccess
 from .satellites import Satellites, load_shipped
+from .sky import Sky
 from .rtldevices import RtlDevice
 from .soapy import same_rtl_receiver
 from .soapysearch import DeviceSearch
@@ -121,7 +123,8 @@ RECORDING_CLOSE_S = 10.0        # a stopping engine waits this long for each rec
 MAX_RADIOS = 4          # radios at once, each reading a receiver of its own
 AnyRadio = Radio | RadioProcess     # the first radio, in Radiolack's process, or another in its own
 # A radio's own states, which a client receives again when it shows another radio.
-RADIO_STATES = ("source", "demod", "scanner", "peaks", "recording", "devices", "calibration", "plugins")
+RADIO_STATES = ("source", "demod", "scanner", "peaks", "recording", "devices", "calibration", "plugins", "follow")
+CELESTRAK_CHECK_S = 3600.0      # while CelesTrak's option is on and the satellites' plugin runs, a fetch is checked this often
 LOCAL_STATES = ("storage", "update", "remote")    # states only this computer's interfaces receive
 LOCAL_DEVICE_FIELDS = ("search", "args")    # SoapySDR device requests only this computer's interfaces may make
 LOCAL_RECORDING_SETTINGS = ("folder",)      # recording settings only this computer's interfaces may change
@@ -463,7 +466,7 @@ class Engine:
                  frame_rate: float = FRAME_RATE, analyzer: SpectrumAnalyzer | None = None,
                  queue_size: int = CLIENT_QUEUE, save_delay_s: float = SAVE_DELAY_S,
                  observations_save_s: float = OBSERVATIONS_SAVE_S, radio_processes: bool = False,
-                 plugins: Sequence[str] = PLUGINS) -> None:
+                 plugins: Sequence[str] = PLUGINS, celestrak_url: str = celestrak.GP_URL) -> None:
         if frame_rate <= 0:
             raise ValueError(f"the frame rate must be positive, not {frame_rate}")
         self.sources = sources
@@ -515,6 +518,7 @@ class Engine:
         self._states["scans"] = lambda _: self.scans_state()
         self._states["calibration"] = lambda subscription: subscription.radio.calibration_state()
         self._states["plugins"] = lambda subscription: subscription.radio.plugins_state()
+        self._states["follow"] = lambda subscription: subscription.radio.follow_state()
         self._states["storage"] = lambda _: self.storage_state()
         self._states["update"] = lambda _: self.update_state()
         self._states["satellites"] = lambda _: self.satellites_state()
@@ -585,6 +589,16 @@ class Engine:
         self.elements.keep_only(self.satellites.numbers())
         self._celestrak = _saved_celestrak(settings.get("satellites"))
         report.set_celestrak(self._celestrak)
+        # CelesTrak's fetches: when the latest began, why it stopped short,
+        # if it did, the fetch that runs and the next check's timer.
+        self._celestrak_url = celestrak_url
+        self._celestrak_s = _saved_celestrak_s(settings.get("satellites"))
+        self._celestrak_problem: str | None = None
+        self._fetching = False
+        self._celestrak_timer: asyncio.TimerHandle | None = None
+        # What the radios share of the satellites, replaced as a whole at
+        # each change (sky.py).
+        self.sky = self._new_sky()
         # Recording: the default folder and the one chosen, if any; the
         # recordings whose thread may still write, and the clients'
         # requests that wait for the disk.
@@ -672,6 +686,7 @@ class Engine:
         self._radios_sent = radios
         for subscription in self._clients:
             subscription.changed("radios")
+        self._check_celestrak()
         # The radios' processes learn the others' receivers, which the
         # centre frequency's moves, in the summaries, leave as they are.
         receivers = self.others(None)
@@ -851,6 +866,7 @@ class Engine:
         self._antenna_position = position
         for subscription in self._clients:
             subscription.changed("antenna_position")
+        self._sky_changed()
         self.settings_changed()
 
     def configure_map_tiles(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
@@ -898,10 +914,11 @@ class Engine:
 
     def satellites_state(self) -> dict[str, Any]:
         """The satellites message (docs/design/protocol.md): the satellites
-        listed, each with its kept elements, and whether CelesTrak's are
-        fetched."""
+        listed, each with its kept elements, whether CelesTrak's are
+        fetched, when the latest fetch began and why it stopped short."""
         return {"type": "satellites", "satellites": self.satellites.describe(self.elements),
-                "celestrak": self._celestrak}
+                "celestrak": self._celestrak, "celestrak_s": self._celestrak_s,
+                "celestrak_problem": self._celestrak_problem}
 
     def edit_satellites(self, command: Mapping[str, object]) -> None:
         """Add, change or remove one of the user's satellites (satellites.py),
@@ -929,6 +946,7 @@ class Engine:
                 self._celestrak = on
                 report.set_celestrak(on)
                 self._satellites_changed()
+                self._check_celestrak()
             return
         path = changes["path"]
         if not isinstance(path, str) or not path or len(path) > FILE_PATH_MAX:
@@ -955,7 +973,61 @@ class Engine:
     def _satellites_changed(self) -> None:
         for subscription in self._clients:
             subscription.changed("satellites")
+        self._sky_changed()
         self.settings_changed()
+
+    def _new_sky(self) -> Sky:
+        satellites = [self.satellites.get(number) for number in sorted(self.satellites.numbers())]
+        elements = {number: kept.elements for number in self.elements.numbers()
+                    if (kept := self.elements.get(number)) is not None}
+        return Sky([satellite for satellite in satellites if satellite is not None], elements,
+                   self._antenna_position)
+
+    def _sky_changed(self) -> None:
+        """The satellites, their elements or the antenna's position changed:
+        the radios take the new sky, those in a process of their own a copy,
+        when it differs."""
+        sky = self._new_sky()
+        if sky.copy() == self.sky.copy():
+            return
+        self.sky = sky
+        self._share(sky=sky.copy())
+
+    def _check_celestrak(self) -> None:
+        """Fetch the listed satellites' elements from CelesTrak when its
+        option is on, the satellites' plugin runs or waits on a radio and
+        the latest fetch began a day ago or more (celestrak.py); checked
+        again every CELESTRAK_CHECK_S while both hold."""
+        if self._celestrak_timer is not None:
+            self._celestrak_timer.cancel()
+            self._celestrak_timer = None
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            return      # while the engine is made: its radios run nothing yet
+        if (self._closed or not self._celestrak
+                or not any("satellites" in radio.summary().get("plugins", ()) for radio in self.radios)):
+            return
+        self._celestrak_timer = loop.call_later(CELESTRAK_CHECK_S, self._check_celestrak)
+        numbers = self.satellites.numbers()
+        if self._fetching or not numbers or not celestrak.due(self._celestrak_s, time.time()):
+            return
+        self._fetching = True
+        self._celestrak_s = time.time()     # once a day at most, whatever the fetch brings
+        self.request(self._fetch_celestrak(numbers))
+
+    async def _fetch_celestrak(self, numbers: set[int]) -> None:
+        try:
+            fetched = await celestrak.fetch(numbers, self._celestrak_url)
+        finally:
+            self._fetching = False
+        if self._closed:
+            return      # its settings were saved as it closed
+        self.elements.take(fetched.elements, "celestrak", self.satellites.numbers())
+        self._celestrak_problem = fetched.problem
+        if fetched.problem is None and fetched.missing:
+            self._celestrak_problem = f"CelesTrak gave no elements for {fetched.missing} of the satellites listed"
+        self._satellites_changed()
 
     def observations_state(self) -> dict[str, Any]:
         """The observations message: the channels where detection found
@@ -1159,6 +1231,9 @@ class Engine:
         if self._scans_timer is not None:
             self._scans_timer.cancel()
             self._scans_timer = None
+        if self._celestrak_timer is not None:
+            self._celestrak_timer.cancel()
+            self._celestrak_timer = None
 
     async def wait_closed(self) -> None:
         """Return once the radios' sources, after ``close``, have released
@@ -1296,6 +1371,7 @@ class Engine:
         starts."""
         return {"sources": self.sources.recipe(),   # type: ignore[union-attr]
                 "receivers": self.receivers, "reopen": self.reopen, "band_plan": self._band_plan,
+                "sky": self.sky.copy(),
                 "bookmarks": self.ticked_copy(),
                 "radios": self.others(radio), "search": self.search_copy(), "recordings": self._recordings_copy()}
 
@@ -1543,7 +1619,7 @@ class Engine:
         settings["band_plan"] = self._band_plan
         settings["antenna_position"] = stored_position(self._antenna_position)
         settings["map_tiles"] = self.map_tiles.stored()
-        settings["satellites"] = {"celestrak": self._celestrak}
+        settings["satellites"] = {"celestrak": self._celestrak, "celestrak_s": self._celestrak_s}
         settings["device_names"] = dict(self.device_names)
         settings["interface"] = dict(self._preferences)
         settings["updates"] = {"check_at_start": self._check_at_start}
@@ -1631,6 +1707,15 @@ def _saved_recordings_folder(saved: object) -> Path | None:
     except ValueError:
         log.warning("the saved recordings folder is not used")
         return None
+
+
+def _saved_celestrak_s(saved: object) -> float | None:
+    """When CelesTrak's latest fetch began, as the settings file kept it, or
+    None."""
+    value = saved.get("celestrak_s") if isinstance(saved, dict) else None
+    if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0:
+        return float(value)
+    return None
 
 
 def _saved_celestrak(saved: object) -> bool:
