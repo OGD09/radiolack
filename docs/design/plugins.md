@@ -840,7 +840,13 @@ stays Python. So read, the spike passes its three rules.
 - A position comes from an even and an odd frame within 10 s, then from
   each frame near the aircraft's latest position, within a minute; one
   farther than 1,000 kt and 2 NM allow is left out, and a pair starts
-  again. A single frame near the antenna waits: Decode's Map part sets
+  again. A position placed a minute ago or longer is stale, as readsb
+  and tar1090 hold it (2026-12-09, after an aircraft at the edge of
+  reach stayed minutes where its positions stopped coming): the entity
+  loses `latitude` and `longitude` through `Output.cleared`, keeping its
+  other fields, so that the map no longer draws it, its track ends, and
+  the table shows no position; a jump left out keeps the latest position
+  until then. A single frame near the antenna waits: Decode's Map part sets
   the antenna's position since 8a, but a pair comes within a second or
   two from an aircraft heard well, and a single frame decoded near the
   antenna is wrong for an aircraft beyond 180 NM, a reach that a good
@@ -1631,7 +1637,9 @@ Its pull request 3, the plugin, with the core's changes:
   even the plan's own; its default, 0, gives it back to the plan; the
   host saves it only once given, and follows a change of plan in the
   radios' processes too. `Output.gone` names the entities that leave at
-  once, after the block's updates.
+  once, after the block's updates, and `Output.cleared` the fields that
+  an entity loses then, without news of it (2026-12-09, ADS-B's stale
+  positions).
 - **The band plan's `decoder`**, brought forward from pull request 6, as
   Frequency's default needs it: `decoder: "aprs"` on the APRS entries
   listed in [The band plan and the suggestion](#the-band-plan-and-the-suggestion),

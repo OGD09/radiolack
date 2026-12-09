@@ -14,7 +14,7 @@ import unittest
 import numpy as np
 
 from radiolack.plugins import adsb
-from radiolack.plugins.core import Block, Reservation
+from radiolack.plugins.core import Block, Reservation, Results
 from radiolack.plugins.mode_s import Frame, syndrome
 from tests import mode_s_modulator as modulator
 from tests.mode_s_modulator import Flight, Traffic
@@ -272,6 +272,62 @@ class DecoderTest(unittest.TestCase):
         # 30 NM in a second: left out, then a new pair places it again.
         self.assertEqual([None if latitude is None else round(latitude, 3) for latitude in placed],
                          [None, 50.0, None, 50.5, 50.5])
+
+    def test_a_stale_position_is_cleared(self):
+        # Its positions stop at 20 s, its velocity and identification go on:
+        # the position stays a minute, then the aircraft loses it alone.
+        flight = Flight(0x347454, "TEST01", 40.0, -40.0, 30000, 400, 0)
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        results = Results(adsb.AIRCRAFT_S)
+        cleared_at = []
+        sent = Traffic([flight]).frames(0.0, 150.0)
+        placed = [at for at, _, data in sent if message(data[4:11]) >> 51 == 11]
+        first, last = placed[1], max(at for at in placed if at <= 20)      # a pair places it, then each frame
+        sent = [(at, flight, data) for at, flight, data in sent if at <= 20 or at not in placed]
+        for at, _, data in sent:
+            cleared = decoder._stale(at)
+            if cleared:
+                cleared_at.append(at)
+            results.add(adsb.Output(entities=decoder._read_frames([self.frame(data)], at)[0], cleared=cleared), at)
+            [entity] = results.since(0)[0]
+            fields = entity["fields"]
+            self.assertEqual("latitude" in fields, first <= at < last + adsb.LOCAL_S, at)
+            self.assertEqual("longitude" in fields, "latitude" in fields)
+        self.assertEqual(fields["callsign"], "TEST01")      # the rest stays
+        self.assertIn("speed_kt", fields)
+        self.assertEqual(cleared_at, [min(at for at, _, _ in sent if at >= last + adsb.LOCAL_S)])
+        # Its positions again: placed anew by a pair, at once.
+        for at, _, data in Traffic([flight]).frames(150.0, 152.0):
+            decoder._read_frames([self.frame(data)], at)
+        changed = decoder._read_frames([self.frame(data) for _, _, data in Traffic([flight]).frames(152.0, 153.0)],
+                                       153.0)[0]["347454"]
+        self.assertAlmostEqual(changed["longitude"], flight.position(152.5)[1], delta=2e-3)
+        self.assertEqual(decoder._stale(153.0), {})
+
+    def test_a_block_without_frames_clears_a_stale_position(self):
+        address = 0x0F0F0F
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        for odd, time_s in ((False, 0.0), (True, 1.0)):
+            decoder._read_frames([self.frame(modulator.extended_squitter(
+                address, modulator.airborne_position(50, -30, 1000, odd)))], time_s)
+        decoder._read_frames([self.frame(modulator.all_call_reply(address))], 30.0)     # still heard
+        quiet = np.zeros(80_000, dtype=np.complex64)
+        self.assertIsNone(decoder.process(Block(quiet, 2_400_000.0, adsb.FREQUENCY_HZ, 1.0 + adsb.LOCAL_S - 0.1)))
+        output = decoder.process(Block(quiet, 2_400_000.0, adsb.FREQUENCY_HZ, 1.0 + adsb.LOCAL_S))
+        self.assertEqual(output.cleared, {"0f0f0f": ["latitude", "longitude"]})
+        self.assertEqual((output.entities, output.journal, output.frames), ({}, [], []))
+        self.assertIsNone(decoder.process(Block(quiet, 2_400_000.0, adsb.FREQUENCY_HZ, 2.0 + adsb.LOCAL_S)))
+
+    def test_a_position_left_out_keeps_the_latest_until_stale(self):
+        # A jump left out starts again from a pair: the entity keeps the
+        # latest position meanwhile, cleared a minute after it was placed.
+        address = 0x0F0F0F
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        for where, odd, time_s in (((50, -30), False, 0.0), ((50, -30), True, 1.0), ((50.5, -30), False, 2.0)):
+            decoder._read_frames([self.frame(modulator.extended_squitter(
+                address, modulator.airborne_position(*where, 1000, odd)))], time_s)
+        self.assertEqual(decoder._stale(1.0 + adsb.LOCAL_S - 0.1), {})
+        self.assertEqual(decoder._stale(1.0 + adsb.LOCAL_S), {"0f0f0f": ["latitude", "longitude"]})
 
     def test_an_aircraft_is_forgotten_after_a_minute(self):
         decoder = adsb.AdsbDecoder(2_400_000.0, {})

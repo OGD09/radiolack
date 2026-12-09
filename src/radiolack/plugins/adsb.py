@@ -23,7 +23,11 @@ extended squitter carries after its address:
   each frame alone, near its latest position, within a minute (local
   decoding). A position farther from the latest than the aircraft could
   fly meanwhile, at 1,000 kt and two nautical miles more, is left out,
-  and global decoding starts again.
+  and global decoding starts again. A position placed a minute ago
+  (``LOCAL_S``) or longer is stale, as readsb and tar1090 hold it: the
+  aircraft loses its ``latitude`` and ``longitude`` (``Output.cleared``),
+  leaving the map, until a frame places it again, and keeps its other
+  fields.
 - 19, the airborne velocity: over the ground, east and north (subtypes
   1 and 2), giving the speed and the track, or through the air, the
   heading and the indicated or true airspeed (3 and 4); supersonic
@@ -95,7 +99,8 @@ HIGHEST_RATE_HZ = 3_200_000.0
 BANDWIDTH_HZ = 2_000_000.0
 AIRCRAFT_S = 60.0               # an aircraft leaves after this long without a frame
 PAIR_S = 10.0                   # an even and an odd frame this close place an aircraft
-LOCAL_S = 60.0                  # a position this recent places the next frame alone
+LOCAL_S = 60.0                  # a position this recent places the next frame alone; older, it is stale
+POSITION_FIELDS = ("latitude", "longitude")
 FASTEST_KT = 1000.0             # a position farther than this allows is left out
 MARGIN_NM = 2.0
 CPR_ZONES = 15                  # NZ
@@ -263,7 +268,8 @@ class _Aircraft:
     frames: int = 0
     cpr: dict[bool, tuple[tuple[int, int], float]] = field(default_factory=dict)   # odd: CPR and time
     position: tuple[float, float] | None = None
-    position_s: float = 0.0
+    position_s: float = 0.0     # when the latest position was placed
+    shown: bool = False         # whether its entity carries that position
 
 
 class Heard(NamedTuple):
@@ -299,9 +305,22 @@ class AdsbDecoder:
         times = [block.time_s - (self._samples - frame.start) / self._rate_hz for frame in found]
         journal = [(time_s, avr_line(frame.data)) for time_s, frame in zip(times, found)]
         changed, reads = self._read_frames(found, block.time_s)
+        cleared = self._stale(block.time_s)
         frames = [Heard(ticks(frame.start, self._rate_hz), frame, time_s, block.time_s, *read)
                   for frame, time_s, read in zip(found, times, reads)]
-        return Output(entities=changed, journal=journal, frames=frames) if changed or journal else None
+        if not (changed or journal or cleared):
+            return None
+        return Output(entities=changed, cleared=cleared, journal=journal, frames=frames)
+
+    def _stale(self, now_s: float) -> dict[str, list[str]]:
+        """The aircraft whose entity shows a position placed ``LOCAL_S``
+        or longer before ``now_s``, which loses it, by key."""
+        cleared = {}
+        for key, aircraft in self._aircraft.items():
+            if aircraft.shown and now_s - aircraft.position_s >= LOCAL_S:
+                aircraft.shown = False
+                cleared[key] = list(POSITION_FIELDS)
+        return cleared
 
     def _read_frames(self, frames: list[Frame], now_s: float) -> tuple[dict[str, dict[str, Any]],
                                                                          list[tuple[int, str, dict[str, Any]]]]:
@@ -375,6 +394,7 @@ class AdsbDecoder:
             position = self._place(aircraft, cpr, odd, now_s)
             if position is not None:
                 values["latitude"], values["longitude"] = round(position[0], 5), round(position[1], 5)
+                aircraft.shown = True
             return values
         if type_code == 19:
             return _velocity(message)
@@ -398,7 +418,8 @@ class AdsbDecoder:
         if aircraft.position is not None:
             allowed = MARGIN_NM + FASTEST_KT * max(now_s - aircraft.position_s, 0.0) / 3600
             if distance_nm(aircraft.position, position) > allowed:
-                # One of the two is wrong: start again from a pair.
+                # One of the two is wrong: start again from a pair. The
+                # entity keeps the latest until it is stale (``_stale``).
                 aircraft.position = None
                 aircraft.cpr = {odd: (cpr, now_s)}
                 return None

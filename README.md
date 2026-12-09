@@ -1900,7 +1900,9 @@ address), and the acquisition squitters (DF 11) for the addresses heard,
 and corrects one wrong bit of an extended squitter from an aircraft
 heard in the last minute. A position needs two frames, an even and an
 odd one, within ten seconds; then each frame places the aircraft on its
-own. Surface positions, a position from a single frame near the antenna
+own. A position a minute old is no longer shown: the aircraft leaves the
+map, its table row shows no position, and it comes back once frames
+place it again. Surface positions, a position from a single frame near the antenna
 and the other messages come later. Radiolack keeps no database of
 registrations or types, and sends nothing anywhere: the aircraft stay in
 memory.
