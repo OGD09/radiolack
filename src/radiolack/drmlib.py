@@ -28,8 +28,8 @@ from pathlib import Path
 PACKAGE = "radiolack-drm"                   # the Debian package that brings the library
 LIBRARY = "libradiolack-drm.so"
 ENVIRONMENT = "RADIOLACK_DRM_LIBRARY"       # another library's path, which replaces the package's
-ABI = 1     # the interface's version that this Radiolack calls, drm/radiolack_drm.c's RADIOLACK_DRM_ABI
-CHECK_VALUES = (0.5, -1.25, 3.0, 1e300, -0.0)
+ABI = 2     # the interface's version that this Radiolack calls, drm/radiolack_drm.c's RADIOLACK_DRM_ABI
+GENERATORS = (0o133, 0o171, 0o145, 0o133)   # DRM's mother code, the current bit the highest of seven
 
 
 class Unavailable(Exception):
@@ -68,7 +68,7 @@ def load(environ: Mapping[str, str] = os.environ) -> Component:
     try:
         library = ctypes.CDLL(str(path))
         abi = library.radiolack_drm_abi
-        check = library.radiolack_drm_check
+        viterbi = library.radiolack_drm_viterbi
     except (OSError, AttributeError) as error:
         raise Unavailable(f"{path} is not a library of {PACKAGE}: {error}") from None
     abi.argtypes, abi.restype = [], ctypes.c_int
@@ -76,15 +76,38 @@ def load(environ: Mapping[str, str] = os.environ) -> Component:
     if found != ABI:
         raise Unavailable(f"{path} has interface {found}, but this Radiolack needs {ABI}: "
                           f"install the {PACKAGE} of the same version as Radiolack")
-    Array = ctypes.c_double * len(CHECK_VALUES)
-    check.argtypes = [ctypes.POINTER(ctypes.c_double), ctypes.POINTER(ctypes.c_double), ctypes.c_int]
-    check.restype = ctypes.c_int
-    output = Array()
-    status = check(Array(*CHECK_VALUES), output, len(CHECK_VALUES))
-    expected = [2.0 * value for value in reversed(CHECK_VALUES)]
-    if status != 0 or list(output) != expected or check(None, None, -1) != -1:
+    if not self_test(viterbi):
         raise Unavailable(f"{path} failed its self-test")
     return Component(path, library)
+
+
+def _parity(value: int) -> int:
+    return bin(value).count("1") & 1
+
+
+def self_test(viterbi) -> bool:
+    """Whether the library's Viterbi decoder reads back a block that this
+    module encodes, punctured at rate 3/5 as DRM's FAC, with weak errors,
+    and refuses metrics that its masks do not take."""
+    viterbi.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p]
+    viterbi.restype = ctypes.c_int
+    message = [(index * 7 + index // 3) % 5 % 2 for index in range(42)] + [0] * 6
+    masks = [(0b0011, 0b0001, 0b0011)[index % 3] for index in range(len(message))]
+    metrics, state = [], 0
+    for bit, mask in zip(message, masks):
+        register = (bit << 6) | state
+        for output, generator in enumerate(GENERATORS):
+            if (mask >> output) & 1:
+                metrics.append(1.0 - 2.0 * _parity(register & generator))
+        state = register >> 1
+    for index in range(3, len(metrics), 17):
+        metrics[index] *= -0.25
+    Metrics = ctypes.c_float * len(metrics)
+    Masks = ctypes.c_ubyte * len(masks)
+    bits = (ctypes.c_ubyte * len(masks))()
+    status = viterbi(Metrics(*metrics), len(metrics), Masks(*masks), len(masks), bits)
+    refused = viterbi(Metrics(*metrics), len(metrics) - 1, Masks(*masks), len(masks), bits)
+    return status == 0 and list(bits) == message and refused == -1
 
 
 def main(environ: Mapping[str, str] = os.environ) -> int:

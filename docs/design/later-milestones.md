@@ -1864,6 +1864,37 @@ gains the indexes of amd64 and arm64, empty until a release fills them,
 and the APT source names `all amd64 arm64`: an installation finds
 `radiolack-drm` once it runs the release that brings that source.
 
+Pull request 3 brings the channel decoder, `radiolack.drm`, which no mode
+uses yet: robustness mode B at 10 kHz, the MSC in 16-QAM and 64-QAM with
+equal and unequal protection, the SDC in 4-QAM and 16-QAM, one service,
+the other modes and occupancies refused by name. The library's interface
+rises to version 2 with its Viterbi decoder, called once per block, each
+step's puncturing given as a mask. The channel's estimate is Wiener's in
+time then in frequency, as Dream's; the symbols' timing and the clocks'
+difference follow the delay that it measures, and the frequency the slope
+of the common phase, a jump after samples lost found again by the guard's
+correlation. Without DRM, a carrier 30 dB above the channel with two
+sidebands of matching power is named AM; on shortwave, the sidebands'
+spectra do not mirror each other, the channel fading differently on
+either side. The test transmitter, `tests/drm_modulator.py`, written apart
+from the decoder, makes every case that the decoder reads, through noise,
+frequency and clock offsets, an echo and samples lost.
+
+`tools/measure_drm.py` set the decoding iterations on the owner's
+recordings on 2026-12-09, the AAC frames counted by `libfaad_drm`'s own
+check, on one core of the owner's laptop:
+
+| Iterations | Second broadcaster, 150 s: AAC frames | First, 16 s | Processor, second |
+| --- | --- | --- | --- |
+| 0 | 1,462 of 1,715 | 207 of 230 | 3.8% |
+| 1 | 1,568 | 219 | 5.3% |
+| 2 | 1,593 | 219 | 7.0% |
+| 3 | 1,593 | 219 | 8.1% |
+
+Two iterations it is. The first broadcaster's other recordings, at 6 to
+12 dB, give multiplex frames but no audio frame at any number of
+iterations, as the spike found: they sit below 64-QAM's threshold.
+
 ## 7. Logarithmic overview
 
 Goal: see the whole band plan at once. On the linear axis, from 0 Hz to

@@ -188,7 +188,21 @@ the history under the tag `v0.1.0`.
   `RADIOLACK_DRM_LIBRARY` names, loaded through ctypes, its interface's
   version, `ABI`, compared with `drm/radiolack_drm.c`'s and its self-test
   run, or `Unavailable` saying why; `python3 -m radiolack.drmlib` says
-  which), `updates` (update check: apt run
+  which), `drm` (DRM's channel decoder, later-milestones.md, section 6,
+  pull request 3: robustness mode B at 10 kHz alone, other modes and
+  occupancies refused by name; `tables`, ETSI ES 201 980's, Dream
+  consulted for the conventions, none of its code; `layout`, a frame's
+  pilots and cells; `coding`, the convolutional code, its puncturing and
+  tails, the interleavers, the energy dispersal, the CRCs and `Viterbi`,
+  the compiled decoder called once per block; `mlc`, the multilevel
+  decoding with its iterations; `fac`, `sdc` and `msc`, the three
+  channels, part A's streams before part B's; `ofdm`, DRM told from noise
+  against a control lag, the robustness modes' timings, an AM broadcast
+  named, the time pilots choosing the integer offset and the frame, and
+  the symbols followed by the channel's delay and common phase, a jump
+  after samples lost found by the guard; `channel`, the 2D Wiener
+  estimate, in time then in frequency, as Dream's; `receiver`, the VFO's
+  channel at 48 kHz in, the multiplex frames and `Status` out), `updates` (update check: apt run
   as the user, with Radiolack's APT source alone and none of the system's
   apt configuration, in a temporary folder; only for the Debian package's
   Radiolack), `store` (settings, bookmarks, observations, kept scans and
@@ -766,7 +780,8 @@ the history under the tag `v0.1.0`.
   `tests/test_legal_notice.py` checks (scoping.md, 2026-11-16).
 - `drm/`: `radiolack_drm.c`, the C source of radiolack-drm's library, the
   DRM decoder's compiled component (later-milestones.md, section 6), the
-  Viterbi decoder alone once pull request 3 brings it; its
+  Viterbi decoder alone (`radiolack_drm_viterbi`, a block's metrics and
+  each step's puncturing mask in, its bits out); its
   `RADIOLACK_DRM_ABI` rises with every change that an older Radiolack would
   call wrongly, with `drmlib.ABI`.
 - `packaging/`: `build_deb.py` (Debian package, built with dpkg-deb from the
@@ -885,7 +900,13 @@ the history under the tag `v0.1.0`.
   (`Downlink`), which `tests/test_satellites_plugin.py` follows and the
   fake rtl_tcp program's `satellite` device serves at 145.880 MHz, its
   pass highest when `FAKE_RTL_TCP_SATELLITE_S` says, two minutes after
-  its start otherwise. `tests/probe_plugins.py`
+  its start otherwise. `tests/drm_modulator.py` is DRM's test
+  transmitter, written apart from the decoder: mode B at 10 kHz, one
+  audio service, random streams, the FAC, SDC and MSC coded bit after
+  bit, and a channel with noise, frequency and clock offsets, an echo and
+  samples lost (`Channel`), plus AM and another mode's OFDM;
+  `tests/test_drm.py` decodes it with `drm/radiolack_drm.c` compiled for
+  the run, skipped without a C compiler. `tests/probe_plugins.py`
   declares plugins made for the tests, never shipped, one per input,
   one that a test holds back to fill its queue, one that reserves its
   receiver, and `LISTENING`, outside `NAMES`, whose setting chooses its
@@ -972,7 +993,14 @@ the history under the tag `v0.1.0`.
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same
   layers giving the same files; `tests/test_build_map.py` builds small
-  files of its own and checks the shipped ones.
+  files of its own and checks the shipped ones. `measure_drm.py`
+  (later-milestones.md, section 6) runs DRM's channel decoder on the
+  owner's SigMF recordings for each number of iterations: the multiplex
+  frames, the AAC frames that `libfaad_drm` accepts, and the processor
+  time, which set `receiver.ITERATIONS`; `tests/test_measure_drm.py` runs
+  it on the test transmitter's signal written as a recording, never
+  reading its figures. Broadcasts are other people's works: never commit
+  a recording or the labels it prints.
 
 ## Commands
 
@@ -1054,6 +1082,10 @@ the history under the tag `v0.1.0`.
   tools/measure_plugins.py --plugin aprs [--runs N] [--packets P]
   [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
   ten minutes with its defaults.
+- DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
+  [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
+  with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay
+  out of the repository.
 - The map's files: `python3 tools/build_map.py FOLDER [--output DIR]`, with
   the four Natural Earth GeoJSON files that its docstring names in
   `FOLDER`, downloaded only on the owner's yes; it writes into
