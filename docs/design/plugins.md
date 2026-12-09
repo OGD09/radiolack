@@ -5,7 +5,8 @@ Designed with the owner on 2026-12-03, one question at a time, after
 ([Interface](#interface)); APRS, its second plugin, on 2026-12-06
 ([APRS, the second plugin](#aprs-the-second-plugin)); the satellites,
 its third, on 2026-12-08
-([Satellites, the third plugin](#satellites-the-third-plugin)).
+([Satellites, the third plugin](#satellites-the-third-plugin)); SSTV,
+its fourth, the same day ([SSTV, the fourth plugin](#sstv-the-fourth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
 
@@ -166,7 +167,7 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
   entities, kept by a key with their latest fields (an aircraft by its
   address, a sensor by its model and number), with a position when they
   have one; messages, one per frame decoded, in time order (APRS's
-  packets, pages); images (a satellite's pass); and, on the map, the
+  packets, pages); images (SSTV's, a satellite's pass); and, on the map, the
   entities that have a position.
 - **Views that every plugin shares** show them: a table of the
   entities, a journal of the messages, a gallery of the images, the map.
@@ -696,7 +697,8 @@ with its own pull requests, and a spike first where a cost is unknown:
    ([Satellites, the third plugin](#satellites-the-third-plugin)).
 4. **SSTV**, right after the satellites, on the owner's word
    (2026-12-08): the ISS's events, shortwave and 2 m, and the gallery of
-   images.
+   images; designed the same day
+   ([SSTV, the fourth plugin](#sstv-the-fourth-plugin)).
 5. **ISM sensors** at 433.92 and 868 MHz, and 315 and 915 MHz in the
    Americas' plan: a channel of the span as input; on-off keying and FSK;
    a first set of sensors, written or ported from rtl_433 file by file;
@@ -2129,7 +2131,8 @@ Each left for a later step, the owner's goal being a complete SDR
 toolbox:
 
 - Scheduling and Follow by itself: with Meteor-M.
-- SSTV: its own plugin, right after this step.
+- SSTV: its own plugin, right after this step
+  ([SSTV, the fourth plugin](#sstv-the-fourth-plugin)).
 - The voice uplink to an FM repeater: with the VFO's voice transmission,
   designed apart, soon after.
 - A rotator's control, the antenna pointed at the satellite: later, its
@@ -2179,6 +2182,238 @@ sky plot at the times a public tracker gives within a minute, gets the
 notice before one, presses Follow and hears its voice, or sees its
 packets decoded by APRS, through the pass without touching the VFO, on
 the desktop and the iPhone; and sees the APRS uplink greyed.
+
+## SSTV, the fourth plugin
+
+Designed with the owner on 2026-12-08, one question at a time, right
+after the satellites, as their design decided: SSTV is a plugin of its
+own, which serves the ISS's SSTV events, shortwave's image centres and
+2 m alike, and brings the images, the kind of result that no plugin
+gave yet, with the gallery that Meteor-M takes up. It decodes the VFO's audio, which Follow
+keeps on a satellite ([Satellites, the third plugin](#satellites-the-third-plugin)).
+
+### SSTV's decisions (2026-12-08)
+
+Taken with the owner, in this order:
+
+- **Every known mode**, the owner's choice over the common modes alone
+  and over the ISS's first: Robot (12, 24, 36 and 72), Martin (1 to 4),
+  Scottie (1 to 4 and DX), PD (50, 90, 120, 160, 180, 240 and 290),
+  Wraase SC2 (30 to 180), Pasokon (P3, P5 and P7), MMSSTV's narrow
+  modes (MR, MP and ML) and the black-and-white modes, each from its
+  published timing, read again for its pull request. Set aside: the
+  common modes alone; the ISS's (PD120, PD180 and Robot 36) first.
+- **The images kept in the gallery, a button and a setting**: the
+  gallery keeps the latest images in memory, each with Save, which
+  writes it into the recordings folder; a setting, Save every image,
+  off by default and saved with the radio, writes each image as it
+  ends, for an ISS event followed without watching. Set aside: every
+  image written while the plugin runs, which fills the folder with
+  noisy and cut images; Save alone, which loses what came while the
+  user was away.
+- **Sending an image built behind the gate and greyed**: the encoder,
+  an image into SSTV's audio, is written in this step, read back by the
+  plugin's own decoder, and asked through `transmit.request`, which
+  refuses it; the audio's way to a transmitter, an SSB or FM modulator,
+  comes with the VFO's voice transmission, designed right after this
+  step ([`outputs-and-transmit.md`](outputs-and-transmit.md),
+  Inventory). Set aside: the inventory's line alone, the encoder
+  written with the voice; no transmission shown, which the owner's rule
+  of 2026-12-06 excludes for a function that an amateur licence allows.
+- **Suggested on the band plan and on the satellites' SSTV downlinks**:
+  `decoder: "sstv"` on the four plans' "Image modes centre" entries,
+  and the button during Follow of a satellite's downlink whose use is
+  SSTV, an ISS event's. Set aside: the band plan alone; no suggestion.
+- **Automatic, with a forced mode**: the mode from the VIS code, else
+  from the period of the sync pulses; the slant corrected from the
+  sync pulses; the tuning's error, in SSB, measured on the 1200 Hz sync
+  tone and corrected; a setting, Mode, Automatic or one mode imposed.
+  An image cut short is kept, marked incomplete. Set aside: the audio
+  of the latest images kept to decode them again with another mode or
+  a slant set by hand, as MMSSTV does, a few megabytes an image; the
+  VIS alone without corrections, which loses the images whose start
+  was missed, many of an ISS pass.
+- **A spike first**, its rules set before the measure
+  ([SSTV's spike](#sstvs-spike)): the cost is small, the audio at
+  12 kHz, but the quality against the noise is unknown.
+- **Its tab, layout A**, chosen on a clickable mock-up
+  ([SSTV's tab](#sstvs-tab)).
+
+### What SSTV is
+
+- **A plugin, `sstv`**, of the VFO's audio, in every mode of the VFO
+  that carries it: USB and LSB on shortwave, as the plans' image
+  centres give, NFM for the ISS and on 2 m. Its tab's head says where
+  it decodes, "the VFO's audio, USB".
+- **Decoding** (`plugins/sstv.py`'s blocks, apart from the plugin and
+  tested alone): the audio's instantaneous frequency, from its analytic
+  signal; the VIS code, its leader, start bit, seven bits and parity;
+  the sync pulses, whose period names a mode without its VIS; each
+  family's line, its colours in their order (Martin's and Scottie's
+  green, blue and red; Robot's and PD's luminance and chrominance;
+  Wraase's, Pasokon's and MMSSTV's), the pixels placed by the line's
+  time from the sync pulses; the slant, the line's period fitted to the
+  sync pulses as they come; the tuning's error from the sync tone's
+  frequency; and the FSK ID, the call sign that a station sends after
+  its image, when it does.
+- **What it never does**: it touches neither the VFO nor the squelch.
+  In NFM, the info line says when the VFO's squelch cuts the audio
+  during an image.
+
+### SSTV's images
+
+- **A new kind of result**, which the core gains with SSTV and Meteor-M
+  takes up: an image, its time, mode, size, frequency, FSK ID, and
+  whether it is complete. The image being received goes to the clients
+  that follow the plugin, its new lines a few times a second; an image
+  that ended goes on demand, as a PNG, as a recording's download does.
+- **The gallery keeps the latest 50**, in memory, as a journal keeps
+  its messages; stopping the plugin empties it.
+- **Save**, on each image, writes it into the recordings folder as a
+  PNG, named after its time, the plugin and its mode
+  (`2026-12-08_14-30-00Z_sstv_pd120.png`), which the folder's list,
+  downloads and deletions take as they take the recordings, with their
+  checks of free space; the button then says Saved. **Save every
+  image** writes each image as it ends, complete or not, the setting
+  saved with the radio, off by default; never at start without it.
+  Remote devices press Save as they start recordings; the folder stays
+  this computer's choice.
+- **Download**, on each image, gives it to the device that looks at
+  it, an iPhone included, without writing it on the computer.
+- **A message per image**, the journal's line: its time, mode,
+  frequency and FSK ID. No saved journal: the images are the files.
+- What the user saved belongs to the user: the files never go to the
+  network, and a problem report says neither their names nor their
+  content.
+
+### SSTV's tab
+
+Chosen by the owner on a clickable mock-up on 2026-12-08: layout A,
+in the pane, the whole window and on the iPhone.
+
+- **The image being received**, large, at the top, its lines drawn as
+  they come, with Live; once it ends, the latest image stays there with
+  Save and Download. A press on an image of the gallery shows it there
+  instead, with Save, Download and Live, which brings the image being
+  received back.
+- **The info line** under it: the mode and how it was found (VIS or
+  sync), the line and the lines in all, the time left, the tuning's
+  error corrected, the slant corrected; while none comes, "Waiting for
+  an image: VIS or sync" and the Mode setting.
+- **The tuning indicator** under the info line: the audio's spectrum
+  from 1000 to 2500 Hz, the sync's 1200 Hz marked, black's 1500 Hz and
+  white's 2300 Hz dashed, so that a tuning by hand in SSB lands the
+  sync on its mark.
+- **The gallery**, a strip at the tab's foot, newest first, the image
+  being received first with its progress; each thumbnail with its time
+  and mode, and "incomplete" or "Saved" when they apply.
+- **In the whole window**, the image, the info line and the indicator
+  at the left, the gallery a grid at the right.
+- **On the iPhone, one view at a time**, as every plugin: the tab holds
+  the same stack, the image, the info line, the indicator and the
+  gallery's strip, which fit 390 points; "‹ Spectrum" goes back.
+- **Its settings**, in the tab's settings as every plugin's: Mode
+  (Automatic or one mode), Save every image, and below them the greyed
+  Send an image.
+- Set aside: Live | Gallery, one view at a time, which hides the images
+  received during a reception; the gallery's grid first, the image
+  being received a thumbnail that fills.
+
+### Sending an image, greyed
+
+- **Send an image**, in the plugin's settings, greyed with Why?'s card
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), The
+  interface): an image chosen, its mode, the station's call sign in its
+  FSK ID and over the image, without personal defaults (no call sign,
+  no band, the lowest power, the function off).
+- **The encoder** (`plugins/sstv.py`'s writer, apart from the tests'
+  modulator): an image into SSTV's audio, its VIS, sync pulses and
+  lines, continuous in phase, for every mode the decoder reads, and the
+  FSK ID; its tests read it back with the plugin's own decoder, into a
+  collecting sink, never through the seam nor a device.
+- **Through `transmit.request`**, which refuses it while `ENABLED` is
+  False; the audio's way to a transmitter waits for the VFO's voice
+  transmission, which brings the SSB and FM modulators.
+
+### SSTV's band plan and suggestion
+
+- `decoder: "sstv"` on the "Image modes centre" entries that the plans
+  already hold, from their primary documents: 3.735, 7.165, 14.230,
+  21.340 and 28.680 MHz in every plan, 3.845 MHz in the Americas' and
+  Asia-Pacific's, 144.500 and 1296.500 MHz in Europe's and France's.
+  `tests/test_bandplan.py` checks that each names a plugin that exists.
+- The suggestion as designed for a plugin of the VFO's audio
+  ([The suggestion](#the-suggestion)): the button on the VFO's
+  frequency, whose press starts SSTV at once, as it takes neither the
+  receiver nor the VFO.
+- **During Follow** of a satellite's downlink whose use is SSTV, in
+  `web/satellites.json` or the user's satellites, the same button shows
+  under the frequency, an ISS event's.
+
+### SSTV's limits
+
+- Re-decoding an image with another mode or slant: no audio is kept.
+- Fax on shortwave (HF fax): its own plugin, among the candidates.
+- The ISS's Ham TV at 2.395 GHz: later, a plugin of its own.
+- Sending, until the gate opens and the VFO's voice transmission brings
+  its modulators.
+
+### SSTV's spike
+
+`tools/measure_plugins.py --plugin sstv`, on the tests' modulator, its
+rules set with the owner on 2026-12-08 before the measure:
+
+1. **Cost**: 5% of one core at most, back to back, as spike 7's rule
+   reads the work.
+2. **Modes found**: 95% of the images of each family at least, by VIS
+   or by sync, at 10 dB of S/N in 3 kHz as SSB's audio, and at 10 dB
+   of C/N in 12.5 kHz through the NFM demodulator with the squelch
+   automatic.
+3. **Nothing started** over an hour of noise alone.
+4. **Corrections**: with the transmitter's clock off by 0.1% either way
+   and the tuning off by 100 Hz either way, the image straight within a
+   pixel over its height, and its colours' mean error under 5% of the
+   full scale at 20 dB.
+
+The spike decodes the three main families, Martin and Scottie, Robot
+and PD, with the VIS and the sync; its report says whether the decoder
+stays Python, as APRS's did.
+
+### SSTV's tests
+
+- `tests/sstv_modulator.py`, importing NumPy alone, as the measure loads
+  it from its file: images of its own drawing, fictitious call signs
+  under the Q prefix, into SSTV's audio for every mode, written from the
+  modes' timing apart from the decoder and from the encoder; at a clock
+  error, a tuning error and a S/N, as SSB's audio or through FM.
+- A device of the fake rtl_tcp program that serves an SSTV image in FM
+  at 145.800 MHz, through `FakeRtlTcp`'s `sky`, which the plugin decodes
+  from the VFO's audio in NFM; `tests/test_sstv.py` end to end, and
+  `tests/test_radioproc.py` for a radio in its own process.
+- The images' saving, its name and its checks of free space, as the
+  journals' are; the gallery's views in Node and in the three browsers.
+
+### SSTV's pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md) and the
+   inventory's line in [`outputs-and-transmit.md`](outputs-and-transmit.md).
+2. The spike: the decoding blocks of the three main families, the VIS
+   and the sync, the tests' modulator, the measure and its decisions.
+3. The other modes and the FSK ID.
+4. The plugin: the core's images, the protocol, Save and Save every
+   image, Download, `--decode sstv`, the fake rtl_tcp's device and
+   `tools/watch_plugin.py`.
+5. Its tab: layout A, the tuning indicator, the gallery, the iPhone.
+6. The band plan's `decoder` and the suggestion, the satellites' SSTV
+   downlinks included.
+7. Sending an image, greyed: the encoder and its read-back.
+
+### SSTV's done when
+
+SSTV's step is done when the owner sees, saves and downloads, on the
+desktop and on the iPhone, an image received on 14.230 MHz in USB,
+started from the suggestion, and an image of an ISS event received
+with Follow on the 2 m dipole; and sees Send an image greyed.
 
 ## Adding a plugin
 
@@ -2298,7 +2533,8 @@ desktop and iPhone, at the positions a public tracker gives them; or when
 the spike's report closes the step and says why. Each plugin after it
 gets its own "done when", written when its turn comes: APRS's is in
 [its section](#aprss-done-when), the satellites' in
-[theirs](#the-satellites-done-when).
+[theirs](#the-satellites-done-when), SSTV's in
+[its own](#sstvs-done-when).
 
 ## Limits
 
@@ -2315,6 +2551,9 @@ gets its own "done when", written when its turn comes: APRS's is in
 - The offline map is coarse: coastlines, borders, places and airports;
   an online background or a tile file, chosen by the user, shows more.
 - A satellite's images decode after its pass, not as it goes.
+- SSTV decodes the VFO's audio alone, one image at a time per radio,
+  and keeps no audio to decode an image again; its gallery holds the
+  latest 50 images until the plugin stops.
 - The satellites' plugin moves the VFO alone, and the receiver once at
   most; it points no antenna, and sends nothing to a satellite while
   the gate is closed, its voice uplinks waiting for the voice's design.
