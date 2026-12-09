@@ -1563,6 +1563,20 @@ another field, a satellite that it cannot follow, saying why, and a
 start whose downlink lies outside the span of a receiver that does not
 tune or that a plugin holds, changing nothing.
 
+A `transmit` message would change the station's settings (call sign,
+bands, power) or a plugin's transmit functions' settings
+(docs/design/outputs-and-transmit.md, Settings):
+
+```json
+{"type": "transmit", "station": {"call_sign": "QX0ST"}}
+```
+
+Radiolack does not transmit: the engine refuses every one, whatever
+its fields, with "Radiolack does not transmit" from this computer's
+interfaces and as any local command from a remote device, changing
+nothing. The settings keep their defaults, empty, none and the lowest,
+and the store neither reads nor writes them.
+
 A `map_tiles` message chooses a map's background, for every interface:
 
 ```json

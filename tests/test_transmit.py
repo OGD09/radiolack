@@ -120,5 +120,17 @@ class RequestTest(unittest.TestCase):
             "Radiolack does not transmit, in the last 60 s"])
 
 
+class ConfigureTest(unittest.TestCase):
+    def test_a_settings_command_is_refused_first_and_counts_nothing(self):
+        tree = ast.parse(Path(transmit.__file__).read_text(encoding="utf-8"))
+        (configure,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "configure"]
+        first = configure.body[1] if isinstance(configure.body[0].value, ast.Constant) else configure.body[0]
+        self.assertEqual(ast.unparse(first), "if not ENABLED:\n    return REFUSED")
+        with mock.patch.dict(transmit._refused, clear=True):
+            self.assertEqual(transmit.configure({"station": {"call_sign": "QX0ST"}}), transmit.REFUSED)
+            self.assertEqual(transmit._refused, {})
+        self.assertEqual(transmit.STATION, transmit.Station())
+
+
 if __name__ == "__main__":
     unittest.main()
