@@ -761,7 +761,12 @@ the history under the tag `v0.1.0`.
   release in the APT repository on the `gh-pages` branch, which GitHub Pages
   serves: it rebuilds the release from its tag and compares it with
   GitHub's, signs through `apt_repository.py`, checks the signatures with
-  the package's key and pushes once the owner agrees), `radiolack.sources`
+  the package's key and pushes once the owner agrees), `throwaway_key.py`
+  (package.yml's key for its test APT repository, Ed25519 like the
+  owner's: a key whose self-signature has an MPI with a leading zero
+  byte, which Ubuntu 24.04's GnuPG writes about once in 128 keys and
+  Debian 13's sqv refuses, deleted and made again; `tests/test_throwaway_key.py`),
+  `radiolack.sources`
   and `radiolack-archive-keyring.gpg` (the APT source and the owner's public
   key, which the package installs as conffiles in /etc/apt; README.md gives
   the key's fingerprint, which the tests check), `radiolack.service` (the
@@ -1029,7 +1034,7 @@ the history under the tag `v0.1.0`.
   `interface.yml` runs the type check and the browser tests, one job per
   browser, with the `satellites` extra, when the package, the tests or pyproject.toml change; `package.yml`
   builds the Debian package twice and compares the builds, puts it in an APT
-  repository signed with a key made for the run, then installs it from
+  repository signed with a key made for the run (`throwaway_key.py`), then installs it from
   there, checks that apt reads its APT source, runs it (`smoke_test.py
   --window --check-updates --remote` under Xvfb: its update check reads the
   published APT repository, and remote access listens on the container's
