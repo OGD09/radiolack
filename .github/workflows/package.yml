@@ -168,18 +168,16 @@ jobs:
           path: ${{ runner.temp }}/drm
 
       # Signed as the published repository is, with a key made for this run:
-      # its secret part stays on the runner, which forgets it.
+      # its secret part stays on the runner, which forgets it. The runner's
+      # GnuPG writes about one key in 128 that Debian 13's sqv refuses:
+      # throwaway_key.py makes such a key again.
       - name: Put the packages in a test APT repository
         timeout-minutes: 2
         run: |
           export GNUPGHOME="$RUNNER_TEMP/gnupg"
           mkdir -m 700 "$GNUPGHOME"
-          gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
-            --quick-generate-key 'Radiolack test repository' ed25519 cert 1d
-          key=$(gpg --batch --with-colons --list-keys | awk -F: '/^fpr:/ { print $10; exit }')
-          gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-add-key "$key" ed25519 sign 1d
           mkdir "$RUNNER_TEMP/apt"
-          gpg --batch --export "$key" > "$RUNNER_TEMP/apt/keyring.gpg"
+          key=$(python3 packaging/throwaway_key.py "$RUNNER_TEMP/apt/keyring.gpg")
           python3 packaging/apt_repository.py --key "$key" "$RUNNER_TEMP/apt/repository" \
             "$RUNNER_TEMP"/dist/*.deb "$RUNNER_TEMP"/drm/*.deb
           gpgconf --kill all

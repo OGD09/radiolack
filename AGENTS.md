@@ -802,7 +802,12 @@ the history under the tag `v0.1.0`.
   lists, from its tag, radiolack-drm in its container through Podman
   (`CONTAINER`, which the tests set to `none`), and compares them with
   GitHub's, signs through `apt_repository.py`, checks the signatures with
-  the package's key and pushes once the owner agrees), `radiolack.sources`
+  the package's key and pushes once the owner agrees), `throwaway_key.py`
+  (package.yml's key for its test APT repository, Ed25519 like the
+  owner's: a key whose self-signature has an MPI with a leading zero
+  byte, which Ubuntu 24.04's GnuPG writes about once in 128 keys and
+  Debian 13's sqv refuses, deleted and made again; `tests/test_throwaway_key.py`),
+  `radiolack.sources`
   and `radiolack-archive-keyring.gpg` (the APT source and the owner's public
   key, which the package installs as conffiles in /etc/apt; README.md gives
   the key's fingerprint, which the tests check; the source names
@@ -1079,7 +1084,7 @@ the history under the tag `v0.1.0`.
   builds the Debian package twice and compares the builds, builds
   radiolack-drm for amd64 and arm64 twice in its container with Docker and
   compares those, puts the three in an APT
-  repository signed with a key made for the run, then installs radiolack
+  repository signed with a key made for the run (`throwaway_key.py`), then installs radiolack
   and radiolack-drm from
   there, checks that apt reads its APT source, runs it (`smoke_test.py
   --window --check-updates --remote` under Xvfb: its update check reads the
