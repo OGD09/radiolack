@@ -189,6 +189,22 @@ export function satelliteNote(satellite, nowS) {
 }
 
 /**
+ * What the Remove button of a satellite of the user's says, Restore over a
+ * shipped one, before and at its second press.
+ * @param {Satellite} satellite
+ * @param {boolean} confirming whether it was pressed once
+ * @returns {{text: string, label: string}}
+ */
+export function removeWords(satellite, confirming) {
+  if (satellite.shipped) {
+    return confirming ? { text: 'Restore it', label: `Press again to restore the shipped ${satellite.name}` }
+      : { text: 'Restore', label: `Restore the shipped ${satellite.name}` };
+  }
+  return confirming ? { text: 'Remove it', label: `Press again to remove ${satellite.name}` }
+    : { text: 'Remove', label: `Remove ${satellite.name}` };
+}
+
+/**
  * What CelesTrak's option says under its box.
  * @param {SatellitesState} state
  * @param {number} nowS
@@ -421,9 +437,9 @@ export class SatelliteSettings {
         actions.append(change);
         if (one.own) {
           const confirming = this.#removing === one.number;
-          const remove = button(confirming ? 'Remove it' : one.shipped ? 'Restore' : 'Remove', 'remove');
-          remove.setAttribute('aria-label', confirming ? `Press again to remove ${one.name}`
-            : one.shipped ? `Restore the shipped ${one.name}` : `Remove ${one.name}`);
+          const words = removeWords(one, confirming);
+          const remove = button(words.text, 'remove');
+          remove.setAttribute('aria-label', words.label);
           if (confirming) remove.classList.add('danger');
           actions.append(remove);
         }
