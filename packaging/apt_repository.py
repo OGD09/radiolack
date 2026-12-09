@@ -2,11 +2,14 @@
 """Build and sign Radiolack's APT repository.
 
 The repository holds Radiolack's Debian packages in the layout that apt
-reads, for the suite "stable" and the component "main", with
-architecture-independent packages only:
+reads, for the suite "stable" and the component "main": radiolack, which
+is architecture-independent, and radiolack-drm, DRM's compiled component,
+for amd64 and arm64 (build_drm_deb.py):
 
     pool/main/r/radiolack/radiolack_VERSION_all.deb
-    dists/stable/main/binary-all/Packages, Packages.gz and by-hash/SHA256/
+    pool/main/r/radiolack-drm/radiolack-drm_VERSION_ARCHITECTURE.deb
+    dists/stable/main/binary-ARCHITECTURE/Packages, Packages.gz and by-hash/SHA256/,
+        for all, amd64 and arm64, an index empty when it lists nothing
     dists/stable/Release, InRelease and Release.gpg
 
     python3 packaging/apt_repository.py --key FINGERPRINT REPOSITORY [PACKAGE.deb ...]
@@ -45,9 +48,12 @@ from pathlib import Path
 PACKAGE = "radiolack"
 SUITE = "stable"
 COMPONENT = "main"
-ARCHITECTURE = "all"
+# The packages that the repository holds, with the architectures of each.
+PACKAGES = {PACKAGE: ("all",), "radiolack-drm": ("amd64", "arm64")}
+ARCHITECTURES = ("all", "amd64", "arm64")     # every index, as the Release file lists them
 DISTRIBUTION = Path("dists") / SUITE
-INDEX = Path(COMPONENT) / f"binary-{ARCHITECTURE}" / "Packages"     # below DISTRIBUTION
+# Each architecture's index, below DISTRIBUTION.
+INDEXES = {architecture: Path(COMPONENT) / f"binary-{architecture}" / "Packages" for architecture in ARCHITECTURES}
 FINGERPRINT = re.compile(r"[0-9A-F]{40}|[0-9A-F]{64}", re.IGNORECASE)
 SHA256 = re.compile(r"[0-9a-f]{64}")
 # Fields that only the index may give: apt would take them from a package too.
@@ -56,12 +62,14 @@ INDEX_FIELDS = frozenset({"filename", "size", "md5sum", "sha1", "sha256", "sha51
 
 @dataclass(frozen=True)
 class Package:
-    """A Debian package of Radiolack: its control file, its bytes and their
-    checksum."""
+    """A Debian package of Radiolack: its name, version and architecture,
+    its control file, its bytes and their checksum."""
     version: str
     control: str
     data: bytes = field(repr=False)
     sha256: str
+    name: str = PACKAGE
+    architecture: str = "all"
 
     @property
     def listing(self) -> tuple[int, str]:
@@ -73,7 +81,7 @@ class Package:
         """Where the package lives in the repository, as Debian lays out its
         pools; the file name leaves out the version's epoch."""
         upstream = self.version.split(":", 1)[-1]
-        return f"pool/{COMPONENT}/{PACKAGE[0]}/{PACKAGE}/{PACKAGE}_{upstream}_{ARCHITECTURE}.deb"
+        return f"pool/{COMPONENT}/{self.name[0]}/{self.name}/{self.name}_{upstream}_{self.architecture}.deb"
 
 
 def control_fields(paragraph: str) -> dict[str, str]:
@@ -97,8 +105,9 @@ def control_fields(paragraph: str) -> dict[str, str]:
 
 def read_package(path: Path) -> Package:
     """Radiolack's package in this file. Raises ValueError for a file that
-    is not an architecture-independent Debian package of Radiolack that the
-    index can describe, and RuntimeError when dpkg-deb is missing."""
+    is not one of Radiolack's Debian packages, for an architecture that the
+    repository holds, that the index can describe, and RuntimeError when
+    dpkg-deb is missing."""
     data = path.read_bytes()
     result = subprocess.run([_program("dpkg-deb", "run on Debian or Ubuntu"), "--info", str(path), "control"],
                             capture_output=True, encoding="utf-8", errors="replace", timeout=60)
@@ -106,17 +115,19 @@ def read_package(path: Path) -> Package:
         raise ValueError(f"{path} is not a Debian package: {result.stderr.strip()}")
     control = result.stdout.rstrip("\n") + "\n"
     fields = control_fields(control)
-    if fields.get("package") != PACKAGE:
-        raise ValueError(f"{path} holds {fields.get('package', 'no package')!r}, not {PACKAGE}")
+    name = fields.get("package", "")
+    if name not in PACKAGES:
+        raise ValueError(f"{path} holds {name or 'no package'!r}, not {' or '.join(PACKAGES)}")
     version = fields.get("version", "")
     if not re.fullmatch(r"([0-9]+:)?[0-9][0-9A-Za-z.+~-]*", version):
         raise ValueError(f"{path} has no valid version: {version[:80]!r}")
-    if fields.get("architecture") != ARCHITECTURE:
-        raise ValueError(f"{path} is for {fields.get('architecture')!r}: the repository holds "
-                         f"{ARCHITECTURE!r} packages only")
+    architecture = fields.get("architecture", "")
+    if architecture not in PACKAGES[name]:
+        raise ValueError(f"{path} is for {architecture!r}: the repository holds {name} for "
+                         f"{', '.join(map(repr, PACKAGES[name]))} only")
     if INDEX_FIELDS & fields.keys():
         raise ValueError(f"{path} has fields that only the index may give: {sorted(INDEX_FIELDS & fields.keys())}")
-    return Package(version, control, data, hashlib.sha256(data).hexdigest())
+    return Package(version, control, data, hashlib.sha256(data).hexdigest(), name, architecture)
 
 
 def read_pool(repository: Path) -> dict[str, Package]:
@@ -183,9 +194,10 @@ def verified(signature: bytes, keyring: bytes, data: bytes | None = None) -> byt
 
 def signed_index(repository: Path, keyring: bytes) -> dict[str, tuple[int, str]]:
     """The size and checksum of each package that the repository's signed
-    index lists, by its path in the repository, once its InRelease checks
-    out with the keyring and the index with InRelease; nothing for a
-    repository without InRelease. Raises ValueError otherwise."""
+    indexes list, by its path in the repository, once its InRelease checks
+    out with the keyring and each index with InRelease; nothing for a
+    repository without InRelease. A repository signed before radiolack-drm
+    lists the index of "all" alone. Raises ValueError otherwise."""
     in_release = repository / DISTRIBUTION / "InRelease"
     if not in_release.exists():
         return {}
@@ -198,29 +210,35 @@ def signed_index(repository: Path, keyring: bytes) -> dict[str, tuple[int, str]]
         parts = line.split()
         if len(parts) == 3:
             listed[parts[2]] = (parts[0], parts[1])
-    digest, size = listed.get(INDEX.as_posix(), ("", ""))
-    if not SHA256.fullmatch(digest) or not size.isdigit():
-        raise ValueError(f"{in_release} lists no checksum for {INDEX}")
-    path = repository / DISTRIBUTION / INDEX.parent / "by-hash" / "SHA256" / digest
-    index = path.read_bytes() if path.is_file() else b""
-    if len(index) != int(size) or hashlib.sha256(index).hexdigest() != digest:
-        raise ValueError(f"{path} is missing, or is not the index that {in_release} lists")
+    indexes = [name for name in listed if re.fullmatch(rf"{COMPONENT}/binary-[^/]+/Packages", name)]
+    if INDEXES["all"].as_posix() not in indexes:
+        raise ValueError(f"{in_release} lists no checksum for {INDEXES['all']}")
     packages = {}
-    for paragraph in index.decode("utf-8").split("\n\n"):
-        if paragraph.strip():
-            fields = control_fields(paragraph)
-            if not fields.get("size", "").isdigit() or not SHA256.fullmatch(fields.get("sha256", "")):
-                raise ValueError(f"{path} lists {fields.get('filename')} without its size or checksum")
-            packages[fields.get("filename", "")] = (int(fields["size"]), fields["sha256"])
+    for name in indexes:
+        if name not in {index.as_posix() for index in INDEXES.values()}:
+            raise ValueError(f"{in_release} lists {name}, an architecture that the repository does not hold")
+        digest, size = listed[name]
+        if not SHA256.fullmatch(digest) or not size.isdigit():
+            raise ValueError(f"{in_release} lists no valid checksum for {name}")
+        path = repository / DISTRIBUTION / Path(name).parent / "by-hash" / "SHA256" / digest
+        index = path.read_bytes() if path.is_file() else b""
+        if len(index) != int(size) or hashlib.sha256(index).hexdigest() != digest:
+            raise ValueError(f"{path} is missing, or is not the index that {in_release} lists")
+        for paragraph in index.decode("utf-8").split("\n\n"):
+            if paragraph.strip():
+                fields = control_fields(paragraph)
+                if not fields.get("size", "").isdigit() or not SHA256.fullmatch(fields.get("sha256", "")):
+                    raise ValueError(f"{path} lists {fields.get('filename')} without its size or checksum")
+                packages[fields.get("filename", "")] = (int(fields["size"]), fields["sha256"])
     return packages
 
 
-def packages_index(packages: dict[str, Package]) -> str:
-    """The Packages index: each package's control file, followed by its
-    place in the pool, its size and its checksum, in the order of the
-    pool."""
+def packages_index(packages: dict[str, Package], architecture: str) -> str:
+    """An architecture's Packages index: the control file of each package
+    for that architecture, followed by its place in the pool, its size and
+    its checksum, in the order of the pool; empty without one."""
     return "\n".join(f"{package.control}Filename: {name}\nSize: {len(package.data)}\nSHA256: {package.sha256}\n"
-                     for name, package in sorted(packages.items()))
+                     for name, package in sorted(packages.items()) if package.architecture == architecture)
 
 
 def release_file(indexes: dict[Path, bytes], date: datetime) -> str:
@@ -232,7 +250,7 @@ def release_file(indexes: dict[Path, bytes], date: datetime) -> str:
         f"Suite: {SUITE}",
         f"Codename: {SUITE}",
         f"Date: {email.utils.format_datetime(date.astimezone(timezone.utc))}",
-        f"Architectures: {ARCHITECTURE}",
+        f"Architectures: {' '.join(ARCHITECTURES)}",
         f"Components: {COMPONENT}",
         "Description: Radiolack, a receive-only SDR receiver",
         "Acquire-By-Hash: yes",
@@ -284,8 +302,8 @@ def update(repository: Path, key: str, additions: list[Path], date: datetime) ->
         name = package.pool_path
         known = published.get(name) or (given[name].listing if name in given else None)
         if known is not None and known != package.listing:
-            raise ValueError(f"{path} differs from {PACKAGE} {package.version} in the repository: "
-                             "a published version never changes")
+            raise ValueError(f"{path} differs from {package.name} {package.version} {package.architecture} in the "
+                             "repository: a published version never changes")
         given[name] = package
     pool = read_pool(repository)
     missing = published.keys() - pool.keys()
@@ -300,8 +318,11 @@ def update(repository: Path, key: str, additions: list[Path], date: datetime) ->
     packages = {**pool, **given}
     if not packages:
         raise ValueError("the repository has no package yet: give the packages to add")
-    text = packages_index(packages).encode("utf-8")
-    indexes = {INDEX: text, INDEX.with_name("Packages.gz"): gzip.compress(text, compresslevel=9, mtime=0)}
+    indexes = {}
+    for architecture, index in INDEXES.items():
+        text = packages_index(packages, architecture).encode("utf-8")
+        indexes[index] = text
+        indexes[index.with_name("Packages.gz")] = gzip.compress(text, compresslevel=9, mtime=0)
     release = release_file(indexes, date).encode("utf-8")
     in_release, detached = sign(release, key)
     # What gpg wrote: signatures by the key, of this Release file.
@@ -352,7 +373,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"apt_repository: {error}", file=sys.stderr)
         return 1
     for name, package in sorted(packages.items()):
-        print(f"{'added' if name in added else 'kept'} {PACKAGE} {package.version}: {name}")
+        print(f"{'added' if name in added else 'kept'} {package.name} {package.version} {package.architecture}: "
+              f"{name}")
     print(f"signed {args.repository / DISTRIBUTION / 'InRelease'} with {args.key}")
     return 0
 

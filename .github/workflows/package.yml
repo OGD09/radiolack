@@ -1,13 +1,16 @@
-# Debian package, on every push to main and pull request that changes the
-# package or its packaging, and for each release (release.yml): builds the
-# package twice and compares the builds, byte for byte, and puts it in an APT
-# repository signed with a throwaway key (packaging/apt_repository.py); then,
-# on each supported release of Debian and Ubuntu, installs it with apt from
-# that repository, checks the APT source that it adds, runs it
+# Debian packages, on every push to main and pull request that changes the
+# packages or their packaging, and for each release (release.yml): builds
+# radiolack twice, and radiolack-drm for amd64 and arm64 twice in its pinned
+# container (packaging/build_drm_deb.py), compares the builds, byte for byte,
+# and puts them in an APT repository signed with a throwaway key
+# (packaging/apt_repository.py); then, on each supported release of Debian
+# and Ubuntu, on amd64 and on arm64, installs both with apt from that
+# repository, checks the APT source that radiolack adds, runs it
 # (packaging/smoke_test.py), with its update check against the published APT
-# repository and remote access on the container's own network, checks that it
-# installs its service without enabling it, removes and purges it, and on
-# Debian 13 checks it with lintian.
+# repository and remote access on the container's own network, checks that
+# Radiolack loads radiolack-drm's library and that it installs its service
+# without enabling it, removes and purges both, and on Debian 13 checks them
+# with lintian.
 # No secrets, services or radio hardware.
 name: Package
 
@@ -16,11 +19,13 @@ on:
     branches: [main]
     paths:
       - "src/radiolack/**"
+      - "drm/**"
       - "packaging/**"
       - ".github/workflows/package.yml"
   pull_request:
     paths:
       - "src/radiolack/**"
+      - "drm/**"
       - "packaging/**"
       - ".github/workflows/package.yml"
   workflow_call:
@@ -31,6 +36,9 @@ on:
       dpkg:
         description: Version of the dpkg-deb that built the package
         value: ${{ jobs.build.outputs.dpkg }}
+      drm-sums:
+        description: SHA-256 of the SHA256SUMS file in the debian-package-drm artifact, as the build computed it
+        value: ${{ jobs.drm.outputs.sums }}
 
 permissions:
   contents: read
@@ -89,9 +97,79 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  drm:
+    name: Build radiolack-drm
+    # The packages' bytes come from the pinned container alone; Docker runs it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      sums: ${{ steps.build.outputs.sums }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Each build in a container of its own, which fetches its tools again.
+      - name: Build the packages twice in their container and compare the builds
+        id: build
+        timeout-minutes: 15
+        env:
+          DEB_MAINTAINER: ${{ vars.DEB_MAINTAINER || format('{0} <{1}+{0}@users.noreply.github.com>', github.repository_owner, github.repository_owner_id) }}
+        run: |
+          for build in first second; do
+            python3 packaging/build_drm_deb.py --container docker --maintainer "$DEB_MAINTAINER" \
+              --output "$RUNNER_TEMP/$build" > "$RUNNER_TEMP/$build.txt"
+          done
+          mapfile -t first < "$RUNNER_TEMP/first.txt"
+          mapfile -t second < "$RUNNER_TEMP/second.txt"
+          if [ "${#first[@]}" -ne 2 ] || [ "${#second[@]}" -ne 2 ]; then
+            echo "::error::the builds made ${#first[@]} and ${#second[@]} packages, not two each"
+            exit 1
+          fi
+          mkdir "$RUNNER_TEMP/dist"
+          for index in 0 1; do
+            cmp "${first[$index]}" "${second[$index]}"
+            cp "${first[$index]}" "$RUNNER_TEMP/dist/"
+          done
+          cd "$RUNNER_TEMP/dist"
+          sha256sum -- *.deb > SHA256SUMS
+          for package in *.deb; do
+            dpkg-deb --info "$package"
+            dpkg-deb --contents "$package"
+          done
+          cat SHA256SUMS
+          echo "sums=$(sha256sum < SHA256SUMS | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debian-package-drm
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 14
+
+  repository:
+    name: Test APT repository
+    needs: [build, drm]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debian-package
+          path: ${{ runner.temp }}/dist
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debian-package-drm
+          path: ${{ runner.temp }}/drm
+
       # Signed as the published repository is, with a key made for this run:
       # its secret part stays on the runner, which forgets it.
-      - name: Put the package in a test APT repository
+      - name: Put the packages in a test APT repository
         timeout-minutes: 2
         run: |
           export GNUPGHOME="$RUNNER_TEMP/gnupg"
@@ -102,7 +180,8 @@ jobs:
           gpg --batch --quiet --pinentry-mode loopback --passphrase '' --quick-add-key "$key" ed25519 sign 1d
           mkdir "$RUNNER_TEMP/apt"
           gpg --batch --export "$key" > "$RUNNER_TEMP/apt/keyring.gpg"
-          python3 packaging/apt_repository.py --key "$key" "$RUNNER_TEMP/apt/repository" "$RUNNER_TEMP"/dist/*.deb
+          python3 packaging/apt_repository.py --key "$key" "$RUNNER_TEMP/apt/repository" \
+            "$RUNNER_TEMP"/dist/*.deb "$RUNNER_TEMP"/drm/*.deb
           gpgconf --kill all
           find "$RUNNER_TEMP/apt" -type f | sort
 
@@ -114,9 +193,9 @@ jobs:
           retention-days: 14
 
   install:
-    name: Install on ${{ matrix.image }}
-    needs: build
-    runs-on: ubuntu-24.04
+    name: Install on ${{ matrix.image }}, ${{ matrix.architecture }}
+    needs: repository
+    runs-on: ${{ matrix.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 25
     container:
       image: ${{ matrix.image }}
@@ -125,8 +204,10 @@ jobs:
       fail-fast: false
       matrix:
         image: ["debian:12", "debian:13", "ubuntu:24.04", "ubuntu:26.04"]
+        architecture: [amd64, arm64]
         include:
           - image: "debian:13"
+            architecture: amd64
             lintian: true
     env:
       DEBIAN_FRONTEND: noninteractive
@@ -141,15 +222,22 @@ jobs:
           name: debian-package
           path: dist
 
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debian-package-drm
+          path: drm
+
       # Where apt's _apt user can read it.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: test-apt-repository
           path: /srv/radiolack-apt
 
-      - name: Check the package's checksum
+      - name: Check the packages' checksums
         timeout-minutes: 1
-        run: cd dist && sha256sum --check --strict SHA256SUMS
+        run: |
+          (cd dist && sha256sum --check --strict SHA256SUMS)
+          (cd drm && sha256sum --check --strict SHA256SUMS)
 
       # The images delete what apt downloads: keep it for the cache, one per
       # image and week. apt checks a cached package against the release's
@@ -165,27 +253,36 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: /var/cache/apt/archives/*.deb
-          key: apt-${{ matrix.image }}-${{ steps.apt.outputs.week }}
-          restore-keys: apt-${{ matrix.image }}-
+          key: apt-${{ matrix.image }}-${{ matrix.architecture }}-${{ steps.apt.outputs.week }}
+          restore-keys: apt-${{ matrix.image }}-${{ matrix.architecture }}-
 
       # As from the published repository: apt checks the signature, and the
-      # index must list the package that the build made. Its dependencies
-      # only: what the package needs must be in Depends.
-      - name: Install the package from the test APT repository, and Xvfb for the window's check
+      # index must list the packages that the builds made. Their dependencies
+      # only: what the packages need must be in Depends.
+      - name: Install the packages from the test APT repository, and Xvfb for the window's check
         timeout-minutes: 10
+        env:
+          ARCHITECTURE: ${{ matrix.architecture }}
         run: |
           printf '%s\n' 'Types: deb' 'URIs: file:/srv/radiolack-apt/repository/' 'Suites: stable' \
             'Components: main' 'Signed-By: /srv/radiolack-apt/keyring.gpg' \
             > /etc/apt/sources.list.d/radiolack-test.sources
           apt-get -o Acquire::Retries=3 update
-          apt-cache policy radiolack
-          listed=$(apt-cache show radiolack | sed -n 's/^SHA256: //p')
-          built=$(cut -d ' ' -f 1 dist/SHA256SUMS)
-          if [ "$listed" != "$built" ]; then
-            echo "::error::the test repository lists $listed, not the package that the build made, $built"
+          if [ "$(dpkg --print-architecture)" != "$ARCHITECTURE" ]; then
+            echo "::error::the container runs $(dpkg --print-architecture), not $ARCHITECTURE"
             exit 1
           fi
-          apt-get -o Acquire::Retries=3 install -y --no-install-recommends radiolack xvfb xauth
+          apt-cache policy radiolack radiolack-drm
+          for package in radiolack radiolack-drm; do
+            listed=$(apt-cache show "$package" | sed -n 's/^SHA256: //p')
+            built=$(cat dist/SHA256SUMS drm/SHA256SUMS | awk -v name="${package}_" -v arch="_${ARCHITECTURE}.deb" \
+              'index($2, name) == 1 && (index($2, "_all.deb") || index($2, arch)) { print $1 }')
+            if [ -z "$built" ] || [ "$listed" != "$built" ]; then
+              echo "::error::the test repository lists $package ${listed:-nowhere}, not the package that the build made, ${built:-none}"
+              exit 1
+            fi
+          done
+          apt-get -o Acquire::Retries=3 install -y --no-install-recommends radiolack radiolack-drm xvfb xauth
           apt-get autoclean
 
       # Read, not fetched: the published repository is not this run's.
@@ -209,6 +306,12 @@ jobs:
             exit 1
           fi
           xvfb-run -a python3 packaging/smoke_test.py --window --check-updates --remote
+
+      - name: Check that Radiolack loads radiolack-drm's library
+        timeout-minutes: 2
+        run: |
+          dpkg --status radiolack-drm | grep -E '^(Version|Architecture):'
+          (cd / && python3 -m radiolack.drmlib)
 
       # The package installs the service and never enables it. The container
       # runs no systemd: the link that `systemctl enable radiolack` makes and
@@ -234,15 +337,20 @@ jobs:
           echo '{}' > /var/lib/private/radiolack/settings.json
           ln -s private/radiolack /var/lib/radiolack
 
-      # Removing it keeps its configuration files, the APT source and the key
-      # that the source needs, and the service's enabling and state; purging
-      # it removes them.
-      - name: Remove the package, then purge it
+      # Removing radiolack takes radiolack-drm, which depends on it, and keeps
+      # its configuration files, the APT source and the key that the source
+      # needs, and the service's enabling and state; purging it removes them.
+      - name: Remove the packages, then purge them
         timeout-minutes: 5
         run: |
+          library=$(dpkg --listfiles radiolack-drm | grep '/libradiolack-drm\.so$')
           apt-get remove -y radiolack
+          if dpkg --status radiolack-drm 2> /dev/null | grep -q '^Status: install ok installed'; then
+            echo "::error::radiolack-drm stays installed without radiolack"
+            exit 1
+          fi
           for path in /usr/bin/radiolack /usr/lib/python3/dist-packages/radiolack \
-              /usr/lib/systemd/system/radiolack.service; do
+              /usr/lib/systemd/system/radiolack.service "$library"; do
             if [ -e "$path" ]; then
               echo "::error::$path is left after the package's removal"
               exit 1
@@ -259,12 +367,15 @@ jobs:
             echo "::error::the package's removal took the service's enabling or its state"
             exit 1
           fi
-          apt-get purge -y radiolack
-          if dpkg --status radiolack > /dev/null 2>&1; then
-            echo "::error::dpkg still knows radiolack after its purge"
-            exit 1
-          fi
+          apt-get purge -y radiolack radiolack-drm
+          for package in radiolack radiolack-drm; do
+            if dpkg --status "$package" > /dev/null 2>&1; then
+              echo "::error::dpkg still knows $package after its purge"
+              exit 1
+            fi
+          done
           for path in /usr/bin/radiolack /usr/lib/python3/dist-packages/radiolack /usr/share/doc/radiolack \
+              /usr/share/doc/radiolack-drm "$(dirname "$library")" \
               /etc/apt/sources.list.d/radiolack.sources /etc/apt/keyrings/radiolack-archive-keyring.gpg \
               /etc/systemd/system/multi-user.target.wants/radiolack.service \
               /var/lib/systemd/deb-systemd-helper-enabled/radiolack.service.dsh-also \
@@ -282,4 +393,4 @@ jobs:
         run: |
           apt-get -o Acquire::Retries=3 install -y --no-install-recommends lintian
           lintian --version
-          lintian --allow-root --fail-on error,warning --display-info --info dist/*.deb
+          lintian --allow-root --fail-on error,warning --display-info --info dist/*.deb drm/*.deb

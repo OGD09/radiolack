@@ -90,11 +90,17 @@ WebKitGTK, and the certificates that apt needs to read its APT repository
 over HTTPS) and the packages it recommends: rtl-sdr, and python3-sgp4 for
 the satellites' predictions ([Decoding](#decoding)). SoapySDR's packages, for
 other receivers, are only suggested: apt installs none of them unless asked
-([SoapySDR, for other receivers](#soapysdr-for-other-receivers)).
+([SoapySDR, for other receivers](#soapysdr-for-other-receivers)). So is
+`radiolack-drm`, the compiled component that the DRM decoding under way
+will need (docs/design/later-milestones.md, section 6), built for amd64 and
+arm64: for now it holds only a self-test, which `python3 -m
+radiolack.drmlib` runs, and it installs with `sudo apt install
+radiolack-drm` once the APT repository carries it.
 
 Each release on the repository's Releases page carries its package,
-`radiolack_VERSION_all.deb`, and the package's checksum, `SHA256SUMS`, which
-GitHub Actions built and checked
+`radiolack_VERSION_all.deb`, `radiolack-drm_VERSION_amd64.deb` and
+`radiolack-drm_VERSION_arm64.deb` from the release that brings them, and the
+packages' checksums, `SHA256SUMS`, which GitHub Actions built and checked
 ([Versions and releases](#versions-and-releases)). Download both into one
 folder, check the package, then install it:
 
@@ -134,6 +140,28 @@ it makes the same package, byte for byte, whatever dpkg-deb's own settings
 in the environment, such as DPKG_DEB_COMPRESSOR_LEVEL, so that anyone can
 rebuild a release's package and compare. Its files carry the commit's date,
 or SOURCE_DATE_EPOCH when that is set: leave it unset to rebuild a release.
+
+`radiolack-drm` builds the same way, with this computer's C compiler, for
+its own architecture:
+
+```bash
+python3 packaging/build_drm_deb.py --maintainer "Your Name <you@example.org>"
+```
+
+A release builds it in a container instead, Debian 12's image named by its
+digest, with the compilers of Debian's archive on one date, which it
+fetches from snapshot.debian.org, arm64 cross-compiled there too, so that
+the same commit gives the same packages, byte for byte, on any computer
+with Podman (or Docker, `--container docker`):
+
+```bash
+python3 packaging/build_drm_deb.py --container podman --maintainer "Your Name <you@example.org>"
+```
+
+`radiolack-drm` depends on the `radiolack` of the same version, and
+Radiolack checks the library's interface before it uses it. From a
+checkout, `RADIOLACK_DRM_LIBRARY` names a library built there instead of
+the package's, `/usr/lib/TRIPLET/radiolack/libradiolack-drm.so`.
 
 ### From the repository
 
@@ -3001,17 +3029,20 @@ services or radio hardware:
 - Interface: the type check and the browser tests, one job per browser,
   under Xvfb, with that silent output and Mesa's EGL, when the package, the
   tests or `pyproject.toml` change.
-- Package: builds the Debian package twice and compares the builds, and
-  puts it in an APT repository signed with a key made for the run; installs
-  it with apt from that repository on Debian 12 and 13 and Ubuntu 24.04 and
-  26.04, checks that apt reads the source that it adds, runs it there with
+- Package: builds the Debian package twice and compares the builds, builds
+  `radiolack-drm` for amd64 and arm64 twice in its container and compares
+  those, and puts the three in an APT repository signed with a key made for
+  the run; installs both with apt from that repository on Debian 12 and 13
+  and Ubuntu 24.04 and 26.04, on amd64 and on arm64, checks that apt reads
+  the source that `radiolack` adds, runs it there with
   `packaging/smoke_test.py`, whose update check reads the published APT
   repository with the source and key that the package adds, and which pairs
-  a device with remote access on the container's network, checks that it
+  a device with remote access on the container's network, checks that
+  Radiolack loads `radiolack-drm`'s library and that it
   installs its service without enabling it, removes it, which keeps the
   source and its key and the service's enabling and state,
-  then purges it, which removes them, and checks it with lintian; when the
-  package or its packaging change.
+  then purges it, which removes them, and checks both with lintian; when the
+  packages, the DRM component or the packaging change.
 - Workflows: actionlint and zizmor check the workflows themselves when they
   change.
 - Release: publishes each release (see
@@ -3051,9 +3082,10 @@ On GitHub, the tag starts the Release workflow. It checks that the tag is
 annotated, is on `main` and names the version its commit holds, then runs
 the Tests, Interface and Package workflows on that commit, without any
 cache. Once they pass, its last job, in the repository's `release`
-environment, publishes the package that the Package workflow built and
-checked, with its checksum, on the tag's release page, and, while the
-repository is public, an attestation of its build. It never replaces a
+environment, publishes the packages that the Package workflow built and
+checked, `radiolack` and `radiolack-drm` for amd64 and arm64, with their
+checksums, on the tag's release page, and, while the repository is public,
+an attestation of their builds. It never replaces a
 release that exists. The package's Maintainer field is the repository's
 `DEB_MAINTAINER` variable when set, else the owner's GitHub no-reply
 address.
@@ -3068,10 +3100,13 @@ so that apt installs each new one with the system's other updates. The
 package adds it, as two configuration files: its source,
 `/etc/apt/sources.list.d/radiolack.sources`, and its key,
 `/etc/apt/keyrings/radiolack-archive-keyring.gpg`, against which apt checks
-every index and package. The source names the repository's only
-architecture, `all`, as the package is architecture-independent: without
-it, as in the source of Radiolack 0.3.0 and 0.4.0, `apt update` notes each
-time that the repository has no index for the computer's architectures.
+every index and package. The source names the repository's architectures,
+`all` for `radiolack`, amd64 and arm64 for `radiolack-drm`: without them, as
+in the source of Radiolack 0.3.0 and 0.4.0, `apt update` notes each time
+that the repository has no index for the computer's architecture, on any
+other architecture. Until the release that brought `radiolack-drm`, the
+source named `all` alone: apt finds `radiolack-drm` once that release, whose
+source names the three, is installed.
 An upgrade replaces that source, unless you changed it: dpkg then asks
 which one to keep. To stop using the repository, change `Enabled: yes`
 to `Enabled: no` in the source: Radiolack then stops checking for updates
@@ -3099,17 +3134,20 @@ python3 packaging/publish_apt.py 0.3.0
 ```
 
 The command fetches the repository from the `gh-pages` branch and checks its
-signature with the package's key; downloads the release's package and
-`SHA256SUMS`, and checks one against the other; builds the package again
-from the release's tag and checks that both are identical, byte for byte,
-so that the key signs only what the tagged source makes; adds the package
-to the repository, GnuPG asking for the key's passphrase; and checks the new
+signature with the package's key; downloads the release's packages, those
+that its `SHA256SUMS` lists, and checks them against it; builds the packages
+again from the release's tag, `radiolack-drm` in its container through
+Podman, and checks that both builds are identical, byte for byte, so that
+the key signs only what the tagged source makes; adds the packages to the
+repository, GnuPG asking for the key's passphrase; and checks the new
 signatures with the package's key. It then shows the commit it made on
 `gh-pages` and pushes it once the owner agrees: nothing reaches GitHub
 before. GitHub Pages publishes the branch as it is (Settings > Pages: deploy
 from the `gh-pages` branch, at its root). The command needs Python, git,
 dpkg-deb and GnuPG, and a dpkg-deb that builds the same package as the
-Release workflow's, as Debian 12's does.
+Release workflow's, as Debian 12's does; for a release with `radiolack-drm`,
+Podman (`sudo apt install podman`), which runs the container without root
+and fetches its image and Debian's tools.
 
 `packaging/apt_repository.py` builds the repository. It adds the packages
 it is given to the repository's pool, writes the index of every package
@@ -3121,7 +3159,8 @@ python3 packaging/apt_repository.py --key FINGERPRINT REPOSITORY radiolack_0.2.1
 ```
 
 The repository has one suite, `stable`, and one component, `main`, with
-architecture-independent packages only. Before it signs, the tool checks
+an index for each architecture, `all` for `radiolack` and amd64 and arm64
+for `radiolack-drm`, empty while it lists nothing. Before it signs, the tool checks
 that the repository's index carries the key's signature and lists exactly
 the packages in the pool: the key signs only what it signed before, and the
 packages it is given. A published version never changes. Without packages,
@@ -3245,6 +3284,8 @@ src/radiolack/
   spectrum.py   display FFT, and the noise level around the VFO
   synthetic.py  simulated 2 m band
   updates.py    update check: asks the APT repository for a newer version
+  drmlib.py     DRM's compiled component, radiolack-drm's library: found,
+                loaded and checked
   satellites.py the satellites: the shipped file's and yours, their
                 checks and limits
   elements.py   the satellites' orbital elements: OMM in JSON and XML and
@@ -3267,6 +3308,8 @@ src/radiolack/
                 AX.25 frames in AFSK, aprs.py reads APRS's stations
                 from them, satellites.py predicts the satellites' passes
   web/          interface: ES modules served as they are, no build step
+drm/            the C source of radiolack-drm's library, DRM's compiled
+                component
 tests/          tests without hardware
 tools/          measure_pll.py: measures how well Radiolack labels an
                 R820T's samples; measure_listening.py: the cost of each
@@ -3281,7 +3324,8 @@ tools/          measure_pll.py: measures how well Radiolack labels an
                 run from a checkout
 docs/design/    design documents
 docs/identity/  the logo for this README and the social preview
-packaging/      Debian package (build script, manual page, menu entry,
+packaging/      Debian packages (build scripts, radiolack-drm's in its
+                pinned container, manual page, menu entry,
                 icon, systemd service, licence notice, APT source and
                 key), its smoke test, the release script, the APT
                 repository's tools and the logo's generator

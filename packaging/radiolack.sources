@@ -5,6 +5,6 @@ Types: deb
 URIs: https://ogd09.github.io/radiolack/
 Suites: stable
 Components: main
-Architectures: all
+Architectures: all amd64 arm64
 Signed-By: /etc/apt/keyrings/radiolack-archive-keyring.gpg
 Enabled: yes
