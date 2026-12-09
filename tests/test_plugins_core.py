@@ -12,7 +12,7 @@ import numpy as np
 
 from radiolack.plugins import adsb, aprs, core
 from radiolack.plugins.core import (ChannelInput, Output, Plugin, PluginRun, Reservation, Results, Setting,
-                                    channel_waits, load_plugins)
+                                    TransmitFunction, channel_waits, load_plugins)
 from tests import probe_plugins
 
 RATE_HZ = 245_760.0
@@ -136,7 +136,9 @@ class PluginTest(unittest.TestCase):
                                ({"suggested": {"satellite": {"listen": "x"}}, "settings": (choice,)},
                                 "suggested settings for 'satellite'"),
                                ({"suggested": {"": ["listen"]}}, "suggested settings"),
-                               ({"suggested": {3: {}}}, "suggested settings go by the band plan's types")):
+                               ({"suggested": {3: {}}}, "suggested settings go by the band plan's types"),
+                               ({"transmit": (TransmitFunction("beacon", "Beacon", "Beacons"),) * 2},
+                                "two transmit functions share an id")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -159,8 +161,22 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(described, {"id": "probe_audio", "name": "Audio probe", "family": "private",
                                      "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
-                                     "journal": None, "settings": [], "suggested": {}, "outputs": []})
+                                     "journal": None, "settings": [], "suggested": {}, "outputs": [],
+                                     "transmit": []})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
+
+    def test_declares_its_transmit_functions_for_the_hello(self) -> None:
+        # APRS's five, shown greyed (outputs-and-transmit.md, Inventory and The interface); ADS-B has none.
+        self.assertEqual([function["id"] for function in aprs.PLUGIN.describe()["transmit"]],
+                         ["beacon", "acks", "messages", "digipeating", "kiss"])
+        self.assertEqual(aprs.PLUGIN.describe()["transmit"][0],
+                         {"id": "beacon", "name": "Position beacon", "line": "Your position every 30 min"})
+        self.assertEqual(adsb.PLUGIN.describe()["transmit"], [])
+        for wrong, message in ((("Beacon", "Beacon", "Beacons"), "id"), (("a-b", "Beacon", "Beacons"), "id"),
+                               (("1a", "Beacon", "Beacons"), "id"), (("beacon", " ", "Beacons"), "a name and a line"),
+                               (("beacon", "Beacon", ""), "a name and a line")):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
+                TransmitFunction(*wrong)
 
     def test_declares_what_its_suggestion_sets_by_the_plan_s_types(self) -> None:
         # APRS's channel, wider on a satellite's entry (plugins.md, The band plan and the suggestion).

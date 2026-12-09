@@ -83,7 +83,7 @@ class ReservationModuleTest(unittest.TestCase):
         adsb = {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"],
                 "modes": [], "reserves": True, "views": ["table"],
                 "entityNames": {"one": "entity", "several": "entities"}, "trackS": 120, "journal": None,
-                "settings": [], "suggested": {}, "outputs": []}
+                "settings": [], "suggested": {}, "outputs": [], "transmit": []}
         self.assertEqual(out, [[adsb, {**adsb, "id": "probe", "reserves": False}], [], []])
 
 

@@ -352,6 +352,25 @@ the iPhone; a beacon that YAAC sends to the KISS output is counted as
 refused, nothing transmitted; every safeguard's test passes; and
 `ENABLED` is the literal False.
 
+## Where transmission stands (2026-12-09)
+
+- Pull request 1, this design, merged as #182.
+- Pull request 2: the gate, the seam and the KISS output's refusal
+  merged with the local outputs (#184 to #186); its interface in a
+  pull request of its own: `Plugin.transmit` (`TransmitFunction`), the
+  hello's `transmit` and each plugin's, APRS's five functions, the
+  settings' Transmit part greyed with Why?'s card, and safeguard 3's
+  static test, which finds no `SOAPY_SDR_TX`, `writeStream` or PTT in
+  the package, `soapytx` imported nowhere and `transmit.Key` made
+  nowhere, as none exists yet. Why?'s card says nothing of the device
+  until pull request 5 brings `TRANSMIT_DRIVERS`; the Settings menu's
+  Transmit part, Call sign, Bands and Power, comes with pull request 4,
+  with the station's settings it shows, and the journal's Reply with
+  APRS's messages.
+- Pull requests 3 to 5: not built. The satellites' APRS uplink
+  ([`plugins.md`](plugins.md), The uplinks, greyed) follows pull
+  request 4, the owner's choice on 2026-12-09.
+
 ## Open questions
 
 None left for this design: the enabling's are in

@@ -294,7 +294,8 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
-                                      satellites.PLUGIN.describe()]})
+                                      satellites.PLUGIN.describe()],
+                          "transmit": False})
         kinds = [(await ws.receive_json(timeout=5))["type"] for _ in range(11)]
         self.assertEqual(kinds, ["source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner",
                                  "peaks", "preferences", "recording", "radios"])

@@ -91,6 +91,13 @@ sends goes to the connection that the output's ``connect`` made for it,
 one per client, which discards it by default (``Discard``): the KISS
 output's hands frames to transmit to ``transmit.request``, the one place
 that refuses them while transmission is not enabled.
+
+A plugin may declare transmit functions (``TransmitFunction``;
+docs/design/outputs-and-transmit.md, The interface), those of the design's
+inventory that an amateur licence allows, such as APRS's position beacon:
+the hello lists them and the interface shows each greyed in the plugin's
+settings, off, as Radiolack does not transmit. A declaration is a name
+and a line of text alone: it neither builds nor transmits anything.
 """
 
 from __future__ import annotations
@@ -335,6 +342,27 @@ class LocalOutput:
         return {"name": self.name, "label": self.label, "port": self.port}
 
 
+@dataclass(frozen=True)
+class TransmitFunction:
+    """One of a plugin's transmit functions (module docstring): ``id``,
+    lower-case letters, digits and underscores, ``name`` and ``line``, what
+    it does, as the interface shows them."""
+
+    id: str
+    name: str
+    line: str
+
+    def __post_init__(self) -> None:
+        if not (self.id.isascii() and self.id.replace("_", "").isalnum() and self.id.islower()
+                and self.id[:1].isalpha()):
+            raise ValueError(f"a transmit function's id is lower-case letters, digits and underscores: {self.id!r}")
+        if not (self.name.strip() and self.line.strip()):
+            raise ValueError(f"transmit function {self.id}: it needs a name and a line")
+
+    def describe(self) -> dict[str, Any]:
+        return {"id": self.id, "name": self.name, "line": self.line}
+
+
 class OutputSink(Protocol):
     """Where a run hands an output's bytes: outputs.OutputListener, which
     says whether a client listens (``wanted``), read from the run's thread,
@@ -377,8 +405,9 @@ class Plugin:
     standard format of its output's journal lines, "TNC2" for APRS, for a
     plugin that may save its journal; None for one that may not.
     ``outputs`` are its local outputs, each a format of its frames.
-    ``suggested`` gives the settings that a press on its suggestion sets,
-    by the band plan's type of the entry, "" for any other type."""
+    ``transmit`` are its transmit functions, shown greyed. ``suggested``
+    gives the settings that a press on its suggestion sets, by the band
+    plan's type of the entry, "" for any other type."""
 
     id: str
     name: str
@@ -399,6 +428,7 @@ class Plugin:
     journal: str | None = None
     suggested: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
     outputs: tuple[LocalOutput, ...] = ()
+    transmit: tuple[TransmitFunction, ...] = ()
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -434,6 +464,9 @@ class Plugin:
         names = [output.name for output in self.outputs]
         if len(set(names)) != len(names):
             raise ValueError(f"plugin {self.id}: two outputs share a name")
+        functions = [function.id for function in self.transmit]
+        if len(set(functions)) != len(functions):
+            raise ValueError(f"plugin {self.id}: two transmit functions share an id")
         if not (self.entity_s > 0 and self.messages > 0):
             raise ValueError(f"plugin {self.id}: its results need limits above 0")
         if (len(self.entity_names) != 2
@@ -473,7 +506,8 @@ class Plugin:
                 "views": list(self.views), "entity_names": list(self.entity_names), "track_s": self.track_s,
                 "journal": self.journal, "settings": [setting.describe() for setting in self.settings],
                 "suggested": {kind: dict(settings) for kind, settings in self.suggested.items()},
-                "outputs": [output.describe() for output in self.outputs]}
+                "outputs": [output.describe() for output in self.outputs],
+                "transmit": [function.describe() for function in self.transmit]}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}
