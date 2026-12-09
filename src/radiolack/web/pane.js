@@ -38,6 +38,9 @@ import { MapView } from './mapview.js';
 import { mapBackgroundOf } from './stream.js';
 import { DIMMING, trackSeconds } from './mapsettings.js';
 import { DEFAULT_UNITS } from './units.js';
+import { NO_FOLLOW } from './stream.js';
+import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab.js';
+import { SatelliteSettings } from './satelliteform.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').MapTiles} MapTiles */
@@ -56,6 +59,10 @@ import { DEFAULT_UNITS } from './units.js';
 /** @typedef {import('./suggestions.js').Reach} Reach */
 /** @typedef {import('./suggestions.js').Suggestion} Suggestion */
 /** @typedef {import('./map.js').Track} Track */
+/** @typedef {import('./stream.js').FollowState} FollowState */
+/** @typedef {import('./stream.js').SatellitesState} SatellitesState */
+/** @typedef {import('./stream.js').ElementsImport} ElementsImport */
+/** @typedef {import('./satellitetab.js').SatelliteRow} SatelliteRow */
 /** @typedef {'map' | 'table' | 'journal'} View */
 /**
  * A tab as drawn: the receiver shown's plugin's, or another receiver's.
@@ -76,6 +83,7 @@ import { DEFAULT_UNITS } from './units.js';
  */
 
 const PANE_MIN_PX = 320;          // the pane's narrowest, and the spectrum's
+const SATELLITES_WIDE_PX = 520;   // the satellites' table shows the look and the downlink from this width
 // Where the results and the spectrum show one at a time: a window narrower than 720 px, or a phone on its side.
 const ONE_VIEW = window.matchMedia('(max-width: 719.98px), (pointer: coarse) and (max-height: 500px)');
 const COARSE = window.matchMedia('(pointer: coarse)');
@@ -89,6 +97,15 @@ const ICONS = {
   decode: 'M3 8.5c1.5-3.6 3-3.6 4.5 0s3 3.6 4.5 0 3-3.6 4.5 0 3 3.6 4.5 0',
   lock: 'M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7',
 };
+
+/**
+ * A name's possessive: "APRS's", "Satellites'".
+ * @param {string} name
+ * @returns {string}
+ */
+function possessive(name) {
+  return name.endsWith('s') ? `${name}'` : `${name}'s`;
+}
 
 /**
  * An element with its class and text.
@@ -250,6 +267,14 @@ export class PluginsPane {
   #suggesting = true;       // this interface's Suggestions switch
   /** @type {Suggestion[]} */
   #suggested = [];          // the buttons drawn
+  /** @type {SatellitesState | null} */
+  #satellites = null;       // the satellites message's
+  /** @type {FollowState} */
+  #follow = NO_FOLLOW;      // the radio shown's Follow
+  #followNote = '';         // why the engine refused a Follow, above the satellites' table
+  #followNoteTimer = 0;
+  /** @type {SatelliteSettings} */
+  #satSettings;
 
   #list = /** @type {HTMLElement} */ (document.getElementById('decode-list'));
   #note = /** @type {HTMLElement} */ (document.getElementById('decode-note'));
@@ -268,6 +293,7 @@ export class PluginsPane {
   /** @param {PaneHost} host */
   constructor(host) {
     this.#host = host;
+    this.#satSettings = new SatelliteSettings(host.stream);
     this.#list.addEventListener('click', (event) => this.#onDecodeClick(event));
     this.#tabs.addEventListener('click', (event) => this.#onTabsClick(event));
     this.#head.addEventListener('click', (event) => this.#onHeadClick(event));
@@ -323,6 +349,7 @@ export class PluginsPane {
   reset() {
     this.#entries = this.#host.stream.plugins;
     this.#state = null;
+    this.#follow = NO_FOLLOW;
     this.#results.clear();
     this.#tracks.clear();
     this.#order = [];
@@ -412,6 +439,12 @@ export class PluginsPane {
   setAntennaPosition(position) {
     this.#antenna = position;
     this.#map?.setAntenna(position);
+    this.#satSettings.setPosition(position);
+  }
+
+  /** @param {string} message  the engine's refusal of the antenna's position */
+  antennaRefused(message) {
+    this.#satSettings.positionRefused(message);
   }
 
   /** @param {MapTiles} tiles  each plugin's map's background */
@@ -476,6 +509,69 @@ export class PluginsPane {
     chip.classList.remove('pulse');
     void /** @type {HTMLElement} */ (chip).offsetWidth;      // starts the animation again
     chip.classList.add('pulse');
+  }
+
+  /**
+   * The satellites listed, for the satellites' tab and settings.
+   * @param {SatellitesState} state
+   */
+  setSatellites(state) {
+    this.#satellites = state;
+    this.#satSettings.setState(state);
+    if (this.#tab === SATELLITES_ID) { this.#drawHead(); this.#drawBody(); }
+  }
+
+  /**
+   * The radio shown's Follow: the satellites' table says which it follows.
+   * @param {FollowState} follow
+   */
+  setFollow(follow) {
+    const changed = follow.number !== this.#follow.number || follow.frequencyHz !== this.#follow.frequencyHz;
+    this.#follow = follow;
+    if (changed && this.#tab === SATELLITES_ID) this.#drawBody();
+  }
+
+  /**
+   * The engine refused a Follow: why, above the satellites' table, for a while.
+   * @param {string} message
+   */
+  followRefused(message) {
+    this.#followNote = `Refused: ${message}.`;
+    clearTimeout(this.#followNoteTimer);
+    this.#followNoteTimer = window.setTimeout(() => { this.#followNote = ''; this.#drawBody(); }, 8000);
+    this.#drawBody();
+  }
+
+  /**
+   * The notice of a satellite's rise within five minutes, while none is
+   * followed and the satellites' plugin runs on the receiver shown, for the
+   * status line: what it says, and the downlink that its Follow takes.
+   * @returns {{number: number, name: string, text: string, downlinkHz: number | null} | null}
+   */
+  satelliteNotice() {
+    if (this.#pluginState(SATELLITES_ID)?.state !== 'running') return null;
+    const kept = this.#results.get(SATELLITES_ID);
+    const entities = kept ? kept.entities : [];
+    const now = Date.now() / 1000;
+    const notice = noticeOf(entities, this.#follow, now);
+    if (!notice) return null;
+    const row = satelliteRows(entities, this.#reach ? this.#reach.vfoHz : null, this.#follow, now)
+      .find((one) => one.number === notice.number);
+    return row && row.follow === 'follow' ? { ...notice, downlinkHz: row.downlinkHz } : null;
+  }
+
+  /** @param {ElementsImport} outcome  an import of orbital elements that this interface asked for */
+  elementsImported(outcome) {
+    this.#satSettings.imported(outcome);
+  }
+
+  /**
+   * The engine refused a satellite or satellite_elements message.
+   * @param {'satellite' | 'satellite_elements'} command
+   * @param {string} message
+   */
+  satelliteRefused(command, message) {
+    this.#satSettings.refused(command, message);
   }
 
   /** The shown tab's plugin, if the pane shows. */
@@ -857,7 +953,9 @@ export class PluginsPane {
     const capture = holds ? this.#host.capture() : null;
     const shown = this.#shownRadio();
     const where = [shown === null ? null : `Receiver ${shown}`,
-      takenInput(entry, state) === 'receiver' ? null : inputText(entry, state),
+      entry.id === SATELLITES_ID ? headText(this.#satellites?.satellites ?? null,
+        this.#results.get(entry.id)?.entities ?? [], Date.now() / 1000)
+        : takenInput(entry, state) === 'receiver' ? null : inputText(entry, state),
       capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
       journalStopText(state) || null].filter(Boolean).join(' · ');
@@ -899,7 +997,7 @@ export class PluginsPane {
     }
     nodes.push(stop);
     if (entry.settings.length || entry.outputs.length) {
-      const settings = iconButton('settings', `${entry.name}'s settings`);
+      const settings = iconButton('settings', `${possessive(entry.name)} settings`);
       settings.dataset.act = 'settings';
       settings.setAttribute('aria-expanded', String(this.#settingsOpen));
       settings.setAttribute('aria-controls', 'pane-settings');
@@ -991,7 +1089,17 @@ export class PluginsPane {
     const nodes = [];
     /** @type {unknown[]} */
     const keyParts = [entry.id, withMap, this.#selected, shows];
-    if (showsTable) {
+    if (entry.id === SATELLITES_ID) {
+      const running = this.#pluginState(entry.id)?.state === 'running';
+      const rows = satelliteRows(entities, this.#reach ? this.#reach.vfoHz : null, this.#follow, now, running);
+      const notice = noticeOf(entities, this.#follow, now);
+      // The look and the downlink only where the pane is wide enough for them, as on one view.
+      const narrow = oneView || this.#body.clientWidth < SATELLITES_WIDE_PX;
+      keyParts.push(rows, notice, this.#followNote, narrow);
+      if (this.#followNote) nodes.push(el('p', 'note sat-refused', this.#followNote));
+      if (notice) nodes.push(this.#noticeBanner(notice, rows));
+      nodes.push(this.#satelliteTable(rows, narrow));
+    } else if (showsTable) {
       const keys = columns(entities);
       const rows = sortEntities(entities, this.#sort.column, this.#sort.ascending).map((entity) => [entity.key,
         ...keys.map((k) => cellText(k, entity.fields[k], this.#units)), seenText(entity.lastS, now)]);
@@ -1045,9 +1153,91 @@ export class PluginsPane {
     this.#keys.body = key;
     const scroller = withMap ? this.#resultsArea : this.#body;
     const scroll = scroller.scrollTop;
+    // A Follow button pressed keeps the focus as the table is drawn again, every second.
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && scroller.contains(active) ? active.dataset.follow : undefined;
     if (withMap) this.#resultsArea.replaceChildren(...nodes);
     else this.#body.replaceChildren(...nodes);
     scroller.scrollTop = scroll;
+    if (focused !== undefined) {
+      /** @type {HTMLElement | null} */ (scroller.querySelector(`[data-follow="${CSS.escape(focused)}"]`))?.focus();
+    }
+  }
+
+  /**
+   * The notice of a rise within five minutes, with its Follow.
+   * @param {{number: number, name: string, text: string}} notice
+   * @param {SatelliteRow[]} rows
+   * @returns {HTMLElement}
+   */
+  #noticeBanner(notice, rows) {
+    const banner = el('div', 'sat-notice');
+    banner.setAttribute('role', 'status');
+    banner.append(el('span', '', notice.text));
+    const row = rows.find((one) => one.number === notice.number);
+    if (row && row.follow === 'follow') banner.append(this.#followButton(row, 'notice'));
+    return banner;
+  }
+
+  /**
+   * A satellite's Follow button: Follow, or Following, whose press stops it.
+   * @param {SatelliteRow} row
+   * @param {string} where  the table's or the notice's, which keep their focus apart
+   * @returns {HTMLButtonElement}
+   */
+  #followButton(row, where) {
+    const following = row.follow === 'following';
+    const b = el('button', following ? 'btn sat-follow on' : 'btn sat-follow', following ? 'Following' : 'Follow');
+    b.type = 'button';
+    b.dataset.follow = `${where}:${row.number}`;
+    b.disabled = row.follow === 'off';
+    b.setAttribute('aria-label', following ? `Stop following ${row.name}` : `Follow ${row.name}`
+      + (row.downlink ? ` on ${row.downlink}` : ''));
+    if (b.disabled) b.title = 'While the satellite is up, or within five minutes of its rise';
+    return b;
+  }
+
+  /**
+   * The satellites' table: a row per satellite, its next pass, its look and Doppler while up, the downlink
+   * that Follow takes, and Follow; on one view, without the look and the downlink.
+   * @param {SatelliteRow[]} rows
+   * @param {boolean} narrow
+   * @returns {HTMLElement}
+   */
+  #satelliteTable(rows, narrow) {
+    const table = el('table', 'results sat-table');
+    const head = el('tr');
+    const names = narrow ? ['Satellite', 'Next pass', 'Max', 'Doppler', '']
+      : ['Satellite', 'Next pass', 'Max', 'Az El', 'Downlink', 'Doppler', ''];
+    for (const name of names) {
+      const th = el('th', ['Max', 'Az El', 'Doppler'].includes(name) ? 'num' : '', name);
+      th.scope = 'col';
+      if (!name) th.setAttribute('aria-label', 'Follow');
+      head.append(th);
+    }
+    const thead = el('thead');
+    thead.append(head);
+    const body = el('tbody');
+    for (const row of rows) {
+      const tr = el('tr');
+      tr.classList.toggle('picked', row.follow === 'following');
+      const when = el('td', row.up ? 'up' : '', row.when);
+      if (row.until) when.append(' ', el('span', 'in', row.until));
+      tr.append(el('td', '', row.name), when, el('td', 'num', row.highest));
+      if (!narrow) tr.append(el('td', 'num', row.look), el('td', '', row.downlink));
+      tr.append(el('td', 'num', row.doppler));
+      const cell = el('td');
+      cell.append(this.#followButton(row, 'table'));
+      tr.append(cell);
+      body.append(tr);
+    }
+    table.append(thead, body);
+    if (!rows.length) {
+      const wrap = el('div', 'results-wrap');
+      wrap.append(table, el('p', 'note empty', 'No satellite with orbital elements yet.'));
+      return wrap;
+    }
+    return table;
   }
 
   /**
@@ -1260,6 +1450,18 @@ export class PluginsPane {
   /** @param {Event} event */
   #onBodyClick(event) {
     const target = /** @type {Element} */ (event.target);
+    const follow = /** @type {HTMLButtonElement | null} */ (target.closest('[data-follow]'));
+    if (follow) {
+      const number = Number(follow.dataset.follow?.split(':')[1]);
+      const kept = this.#results.get(SATELLITES_ID);
+      const rows = satelliteRows(kept ? kept.entities : [], this.#reach ? this.#reach.vfoHz : null, this.#follow,
+        Date.now() / 1000);
+      const row = rows.find((one) => one.number === number);
+      if (!row) return;
+      if (row.follow === 'following') this.#host.stream.stopFollow();
+      else this.#host.stream.follow(number, row.downlinkHz);
+      return;
+    }
     const shows = /** @type {HTMLElement | null} */ (target.closest('[data-shows]'))?.dataset.shows;
     if (shows === 'map' || shows === 'table' || shows === 'journal') {
       this.#shows = shows;
@@ -1320,14 +1522,14 @@ export class PluginsPane {
     // blur. A box or a list follows at once, and keeps the focus.
     const focused = /** @type {HTMLElement | null} */ (this.#panel.querySelector(':focus'));
     const typing = focused instanceof HTMLInputElement && focused.type === 'text'
-      && (!!focused.dataset.setting || !!focused.dataset.port);
+      && (!!focused.dataset.setting || !!focused.dataset.port || !!focused.closest('.sat-settings'));
     if (open && !this.#panel.hidden && typing
       && entry?.id === this.#panel.querySelector('[data-plugin]')?.getAttribute('data-plugin')) return;
     this.#keys.settings = key;
     this.#panel.hidden = !open;
     if (!open || !entry || !state) { this.#panel.replaceChildren(); return; }
     const head = el('div', 'pane-settings-head');
-    head.append(el('h3', '', `${entry.name}'s settings`));
+    head.append(el('h3', '', `${possessive(entry.name)} settings`));
     const close = el('button', 'close', '×');
     close.type = 'button';
     close.dataset.close = '';
@@ -1388,6 +1590,10 @@ export class PluginsPane {
       form.append(el('p', 'note', 'Saved with this receiver; every interface follows a change at once.'));
     }
     if (entry.outputs.length) form.append(...this.#outputsPart(entry, state, remote));
+    if (entry.id === SATELLITES_ID) {
+      this.#satSettings.draw();
+      form.append(this.#satSettings.element);
+    }
     const note = el('p', 'note');
     note.id = 'pane-settings-note';
     note.setAttribute('role', 'status');

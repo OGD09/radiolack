@@ -45,7 +45,7 @@ const DRIVER_PLLS = ['unknown', 'truncating', 'rounding'];
 const CONVERTERS = ['none', 'up', 'down', 'down_inverted'];
 const COMMANDS = ['source', 'demod', 'audio', 'fine', 'bookmark', 'scanner', 'observations', 'scans', 'preferences',
   'recording', 'recordings', 'update', 'remote', 'report', 'carrier', 'devices', 'calibration', 'rtl_devices',
-  'radio', 'plugin', 'antenna_position', 'map_tiles'];
+  'radio', 'plugin', 'antenna_position', 'map_tiles', 'follow', 'satellite', 'satellite_elements'];
 const DEVICE_SEARCHES = ['never', 'searching', 'done', 'failed', 'unavailable'];
 const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed', 'failed', 'unavailable'];
 
@@ -714,7 +714,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 /**
  * @typedef {'source' | 'demod' | 'audio' | 'fine' | 'bookmark' | 'scanner' | 'observations' | 'scans'
  *   | 'preferences' | 'recording' | 'recordings' | 'update' | 'remote' | 'report' | 'carrier' | 'devices'
- *   | 'calibration' | 'rtl_devices' | 'radio' | 'plugin' | 'antenna_position' | 'map_tiles'} Command
+ *   | 'calibration' | 'rtl_devices' | 'radio' | 'plugin' | 'antenna_position' | 'map_tiles' | 'follow'
+ *   | 'satellite' | 'satellite_elements'} Command
  */
 
 /**
@@ -881,6 +882,13 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {(check: DriverCheck) => void} onDriverCheck   sent when this interface asks for one
  * @property {(calibration: CalibrationState) => void} [onCalibration]
  *   sent after the kept scans by an engine that lists `calibration` among its measures, then at every change
+ * @property {(follow: FollowState) => void} [onFollow]
+ *   the radio shown's Follow, from an engine with the satellites' plugin: sent with its states, then at every
+ *   change, ten times a second while it runs
+ * @property {(satellites: SatellitesState) => void} [onSatellites]
+ *   the satellites listed, from an engine that knows them: sent next, then at every change
+ * @property {(outcome: ElementsImport) => void} [onElementsImport]
+ *   the outcome of an import of orbital elements that this interface asked for
  * @property {(message: string, command: Command | null) => void} onError
  *   why the engine refused a command from this interface, and which kind of command
  * @property {(state: StreamState) => void} onState
@@ -1167,6 +1175,136 @@ export function decodeAntennaPosition(message) {
   if (typeof latitude !== 'number' || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return undefined;
   if (typeof longitude !== 'number' || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return undefined;
   return { latitude, longitude };
+}
+
+/**
+ * The satellite that the radio shown follows (docs/design/protocol.md, the
+ * follow state), or none, with why the latest Follow ended.
+ * @typedef {object} FollowState
+ * @property {number | null} number    the satellite's catalogue number; null: none followed
+ * @property {string} name
+ * @property {number} frequencyHz      the downlink followed: the VFO stands on it plus the Doppler and the offset
+ * @property {string} mode
+ * @property {number} dopplerHz
+ * @property {number} offsetHz         the user's, within ±50 kHz
+ * @property {number | null} setS      when the pass sets, in seconds since 1970
+ * @property {'stopped' | 'set' | 'plugin' | 'satellite' | 'receiver' | 'tuned' | 'scan' | null} ended
+ *   why the latest Follow ended, while none runs; null otherwise
+ */
+
+const FOLLOW_ENDINGS = ['stopped', 'set', 'plugin', 'satellite', 'receiver', 'tuned', 'scan'];
+
+/** No Follow: what an engine without it, or a radio that follows nothing, gives. */
+export const NO_FOLLOW = Object.freeze({ number: null, name: '', frequencyHz: 0, mode: '', dopplerHz: 0, offsetHz: 0,
+  setS: null, ended: null });
+
+/**
+ * Decode a follow state message, or null when malformed.
+ * @param {any} message  a parsed JSON message of type "follow"
+ * @returns {FollowState | null}
+ */
+export function decodeFollow(message) {
+  const ended = FOLLOW_ENDINGS.includes(message.ended) ? message.ended : null;
+  if (message.number === null) return { ...NO_FOLLOW, ended };
+  const { number, name, frequency_hz: frequencyHz, mode, doppler_hz: dopplerHz, offset_hz: offsetHz } = message;
+  if (!Number.isInteger(number) || number < 1 || typeof name !== 'string' || typeof mode !== 'string'
+    || !isFiniteNumber(frequencyHz) || frequencyHz <= 0 || !isFiniteNumber(dopplerHz) || !isFiniteNumber(offsetHz)) {
+    return null;
+  }
+  const setS = isFiniteNumber(message.set_s) ? message.set_s : null;
+  return { number, name, frequencyHz, mode, dopplerHz, offsetHz, setS, ended: null };
+}
+
+/**
+ * One of a satellite's frequencies (docs/design/protocol.md, the satellites message).
+ * @typedef {object} SatelliteFrequency
+ * @property {number} frequencyHz
+ * @property {'downlink' | 'uplink'} direction
+ * @property {string} mode     NFM, USB, LSB or CW
+ * @property {string} use      voice, aprs, repeater, beacon, telemetry or sstv
+ * @property {number | null} toneHz   an uplink's CTCSS tone
+ * @property {string | null} path     APRS's uplink's path, such as ARISS
+ */
+
+/**
+ * A satellite listed: the shipped file's or the user's.
+ * @typedef {object} Satellite
+ * @property {number} number      its NORAD catalogue number
+ * @property {string} name
+ * @property {boolean} own        one of the user's, which the satellite message changes and removes
+ * @property {boolean} shipped    the shipped file lists its number
+ * @property {SatelliteFrequency[]} frequencies
+ * @property {{epochS: number, source: 'file' | 'celestrak'} | null} elements  its latest orbital elements' epoch
+ */
+
+/**
+ * The satellites listed and where their orbital elements come from.
+ * @typedef {object} SatellitesState
+ * @property {boolean} celestrak               the elements come from CelesTrak, this computer's option
+ * @property {number | null} celestrakS        when the latest fetch began, in seconds since 1970
+ * @property {string | null} celestrakProblem  why the latest fetch stopped short
+ * @property {Satellite[]} satellites
+ */
+
+/**
+ * The outcome of an import of orbital elements: how many satellites got
+ * newer elements, how many sets named none listed, were no newer, or
+ * were not valid.
+ * @typedef {object} ElementsImport
+ * @property {number} imported
+ * @property {number} unlisted
+ * @property {number} older
+ * @property {number} invalid
+ */
+
+/**
+ * @param {any} entry
+ * @returns {SatelliteFrequency | null}
+ */
+function decodeSatelliteFrequency(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  const { frequency_hz: frequencyHz, direction, mode, use } = entry;
+  if (!Number.isInteger(frequencyHz) || frequencyHz <= 0 || (direction !== 'downlink' && direction !== 'uplink')
+    || typeof mode !== 'string' || typeof use !== 'string') return null;
+  return { frequencyHz, direction, mode, use, toneHz: isFiniteNumber(entry.tone_hz) ? entry.tone_hz : null,
+    path: typeof entry.path === 'string' ? entry.path : null };
+}
+
+/**
+ * Decode the satellites message, or null when malformed; a malformed
+ * satellite or frequency is left out.
+ * @param {any} message  a parsed JSON message of type "satellites"
+ * @returns {SatellitesState | null}
+ */
+export function decodeSatellites(message) {
+  if (!Array.isArray(message.satellites) || typeof message.celestrak !== 'boolean') return null;
+  /** @type {Satellite[]} */
+  const satellites = [];
+  for (const entry of message.satellites) {
+    if (!entry || typeof entry !== 'object' || !Number.isInteger(entry.number) || entry.number < 1
+      || typeof entry.name !== 'string' || !entry.name || !Array.isArray(entry.frequencies)) continue;
+    const frequencies = entry.frequencies.map(decodeSatelliteFrequency)
+      .filter((/** @type {SatelliteFrequency | null} */ one) => one !== null);
+    const given = entry.elements, epochS = given && typeof given.epoch === 'string' ? Date.parse(given.epoch) / 1000 : NaN;
+    satellites.push({ number: entry.number, name: entry.name, own: entry.own === true, shipped: entry.shipped === true,
+      frequencies, elements: Number.isFinite(epochS) ? { epochS, source: given.source === 'celestrak' ? 'celestrak' : 'file' }
+        : null });
+  }
+  return { celestrak: message.celestrak, celestrakS: isFiniteNumber(message.celestrak_s) ? message.celestrak_s : null,
+    celestrakProblem: typeof message.celestrak_problem === 'string' && message.celestrak_problem
+      ? message.celestrak_problem : null, satellites };
+}
+
+/**
+ * Decode the outcome of an import of orbital elements, or null when malformed.
+ * @param {any} message  a parsed JSON message of type "satellite_elements"
+ * @returns {ElementsImport | null}
+ */
+export function decodeElementsImport(message) {
+  const counts = [message.imported, message.unlisted, message.older, message.invalid];
+  if (!counts.every((count) => Number.isInteger(count) && count >= 0)) return null;
+  const [imported, unlisted, older, invalid] = counts;
+  return { imported, unlisted, older, invalid };
 }
 
 /**
@@ -2272,6 +2410,76 @@ export class EngineStream {
   }
 
   /**
+   * Ask the engine to follow a satellite on the radio shown, on one of its
+   * downlinks, the one nearest the VFO when null, with an offset; every
+   * interface then gets the follow state, or this one an error saying why
+   * not. Returns false, sending nothing, when the stream is not open.
+   * @param {number} number
+   * @param {number | null} frequencyHz
+   * @param {number} [offsetHz]
+   * @returns {boolean}
+   */
+  follow(number, frequencyHz, offsetHz = 0) {
+    /** @type {Record<string, number>} */
+    const command = { number, offset_hz: Math.round(offsetHz) };
+    if (frequencyHz !== null) command.frequency_hz = frequencyHz;
+    return this.#send({ type: 'follow', ...command });
+  }
+
+  /**
+   * Change the offset of the Follow under way, within ±50 kHz.
+   * @param {number} offsetHz
+   * @returns {boolean}
+   */
+  followOffset(offsetHz) {
+    return this.#send({ type: 'follow', offset_hz: Math.round(offsetHz) });
+  }
+
+  /**
+   * Stop the Follow under way on the radio shown.
+   * @returns {boolean}
+   */
+  stopFollow() {
+    return this.#send({ type: 'follow', number: null });
+  }
+
+  /**
+   * Add, change or remove one of the user's satellites, for every
+   * interface (the satellites message), as the satellite message takes
+   * them: `add` with the number, the name and the frequencies, `change`
+   * with the number and what changes, `remove` with the number alone.
+   * Returns false, sending nothing, when the stream is not open.
+   * @param {{action: 'add' | 'change' | 'remove', number: number, name?: string,
+   *   frequencies?: Record<string, unknown>[]}} command
+   * @returns {boolean}
+   */
+  sendSatellite(command) {
+    return this.#send({ type: 'satellite', ...command });
+  }
+
+  /**
+   * Ask the engine to import the satellites' orbital elements from a file
+   * of this computer, its full path, `~` standing for the home folder:
+   * this interface then gets the outcome, or an error. This computer's
+   * interfaces only.
+   * @param {string} path
+   * @returns {boolean}
+   */
+  importElements(path) {
+    return this.#send({ type: 'satellite_elements', path });
+  }
+
+  /**
+   * Turn CelesTrak's option on or off, for every interface (the
+   * satellites message). This computer's interfaces only.
+   * @param {boolean} on
+   * @returns {boolean}
+   */
+  setCelestrak(on) {
+    return this.#send({ type: 'satellite_elements', celestrak: on });
+  }
+
+  /**
    * Ask the engine to choose the background of ``plugin``'s map, for every
    * interface (`onMapTiles`): `none`, `osm`, `custom`, with a custom
    * server's address and attribution, or `file`, with a tile file's path,
@@ -2936,6 +3144,15 @@ export class EngineStream {
     } else if (message.type === 'antenna_position') {
       const position = decodeAntennaPosition(message);
       if (position !== undefined && this.#handlers.onAntennaPosition) this.#handlers.onAntennaPosition(position);
+    } else if (message.type === 'follow') {
+      const follow = decodeFollow(message);
+      if (follow && this.#handlers.onFollow) this.#handlers.onFollow(follow);
+    } else if (message.type === 'satellites') {
+      const satellites = decodeSatellites(message);
+      if (satellites && this.#handlers.onSatellites) this.#handlers.onSatellites(satellites);
+    } else if (message.type === 'satellite_elements') {
+      const outcome = decodeElementsImport(message);
+      if (outcome && this.#handlers.onElementsImport) this.#handlers.onElementsImport(outcome);
     } else if (message.type === 'map_tiles') {
       const tiles = decodeMapTiles(message);
       if (tiles && this.#handlers.onMapTiles) this.#handlers.onMapTiles(tiles);

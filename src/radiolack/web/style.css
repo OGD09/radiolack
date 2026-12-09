@@ -250,7 +250,10 @@ table.peaks tr.apart td { color: var(--muted); }
   position: absolute; bottom: 6px; z-index: 4; pointer-events: none; font-size: 11px; padding: 2px 7px;
   background: rgba(10, 12, 15, 0.72); border-radius: 5px; font-variant-numeric: tabular-nums; transition: opacity 0.4s;
 }
-#status { left: 6px; color: var(--faint); }
+#status { left: 6px; color: var(--faint); display: flex; align-items: center; gap: 8px; }
+#status.notice { color: var(--warn); }
+#status-follow { pointer-events: auto; min-height: 0; padding: 1px 10px; font-size: 11px; }
+#status-follow[hidden] { display: none; }
 #hoverinfo { right: 6px; color: var(--text); opacity: 0.9; }
 #hoverinfo:empty { display: none; }
 #hint {
@@ -725,6 +728,45 @@ ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 
 .plugin-chip.lock { color: var(--warn); border-color: rgba(242, 179, 61, 0.45); background: rgba(242, 179, 61, 0.1); }
 .plugin-chip.lock .ico { width: 12px; height: 12px; stroke-width: 2; }
 .plugin-chip.pulse { animation: chip-pulse 0.6s ease-out 2; }
+/* Follow's chip: the Doppler and the offset, in figures that keep their width, and Stop. */
+.follow-chip { cursor: default; font-variant-numeric: tabular-nums; }
+.follow-chip[hidden] { display: none; }
+#follow-stop {
+  padding: 0 0 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; cursor: pointer;
+}
+#follow-stop:hover { color: var(--text); }
+/* The satellites' tab (pane.js) and their settings (satelliteform.js). */
+.sat-notice {
+  display: flex; align-items: center; gap: 10px; margin: 6px 8px; padding: 4px 10px;
+  border: 1px solid rgba(242, 179, 61, 0.45); border-radius: 6px; background: rgba(242, 179, 61, 0.1); color: var(--warn);
+}
+.sat-notice span { flex: 1; }
+.sat-refused { margin: 6px 12px; }
+table.results.sat-table td { padding: 4px 6px; }
+table.results.sat-table th { padding: 6px; color: var(--muted); font-size: 11.5px; }
+table.results.sat-table .num { text-align: right; }
+.sat-table td.up { color: var(--ok); }
+.sat-table .in { color: var(--muted); }
+.sat-follow { min-height: 0; padding: 1px 9px; font-size: 11.5px; }
+.sat-follow.on { background: var(--ok); border-color: var(--ok); color: #04140d; }
+.sat-list { list-style: none; margin: 0 0 8px; padding: 0; }
+.sat-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line); }
+.sat-words { flex: 1; display: flex; flex-direction: column; }
+.sat-words .note { margin: 0; }
+.sat-actions { display: flex; gap: 6px; }
+.sat-actions .btn { min-height: 0; padding: 2px 9px; font-size: 11.5px; }
+.sat-actions .btn.danger { color: var(--warn); border-color: rgba(242, 179, 61, 0.45); }
+.sat-form { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; }
+.sat-form h4 { margin: 0 0 6px; font-size: 13px; }
+.sat-freq {
+  position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 8px 0;
+  padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
+}
+.sat-freq legend { padding: 0 4px; color: var(--muted); font-size: 11.5px; }
+.sat-freq .close { position: absolute; top: -14px; right: 6px; }
+.sat-freq input:disabled { opacity: 0.45; }
+.sat-import { display: flex; gap: 6px; }
+.sat-import input { flex: 1; }
 @keyframes chip-pulse { 0% { box-shadow: 0 0 0 0 rgba(242, 179, 61, 0.7); } 100% { box-shadow: 0 0 0 8px rgba(242, 179, 61, 0); } }
 @media (prefers-reduced-motion: reduce) { .plugin-chip.pulse { animation: none; outline: 2px solid var(--warn); } }
 #plugin-card {

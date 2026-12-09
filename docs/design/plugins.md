@@ -2237,10 +2237,10 @@ and 5.
 
 ### Where the satellites' plugin stands (2026-12-09)
 
-Their pull request 4a, the plugin in the engine, the owner's split: the
-interface, pull request 4b, shows the plugin meanwhile with the table
-that every plugin gets, without Follow, its chip or the notice in the
-status line.
+Their pull request 4a, the plugin in the engine, then 4b, its interface,
+the owner's split. 4b holds the whole interface, the editor of the
+user's satellites included, the owner's choice of 2026-12-09. The
+timeline, the sky plot and the map wait for pull request 5.
 
 - **The core's input without samples**, `none` (`core.py`): the plugin's
   thread calls its decoder once a second, at its first rate, with an
@@ -2272,7 +2272,7 @@ status line.
   says. **Tuning the VFO another way ends Follow**, the owner's choice
   on 2026-12-09: a typed frequency, a bookmark or the band plan, and an
   older interface's tuning, which knows no offset; the wheel and a drag
-  will send an offset in 4b, and the mode and the filter leave Follow
+  send an offset (4b, below), and the mode and the filter leave Follow
   running. A scan, a reserved, calibrated, checked or replaced
   receiver, the plugin's stop, the satellite unlisted or without
   elements and the pass's set end it too; all but a tuning and a scan
@@ -2299,6 +2299,38 @@ status line.
   stand-in; `tests/test_radioproc.py` follows from a radio's process,
   and `tools/watch_plugin.py` prints the satellites and the one
   followed.
+- **The tab** (4b, `satellitetab.js`, `pane.js`): the table, a row per
+  satellite with elements, those up first by their set, then by their
+  rise, those without a pass last: the pass's time or "up, sets", the
+  time to its rise, its highest elevation, the azimuth and elevation
+  while up, the downlink followed or the one nearest the VFO with its
+  Doppler, and Follow, greyed while the satellite is neither up nor
+  noticed or the plugin does not run, Following while it follows, whose
+  press stops it. A pane narrower than 520 px, and one view at a time,
+  leave out the azimuth, elevation and downlink. The line above the
+  table counts the satellites, those up and those without elements,
+  and says the oldest elements' age, worth replacing past a week. The
+  notice, while none is followed, shows above the table and at the
+  start of the status line, each with Follow.
+- **Follow's chip and the offset** (4b, `main.js`): under the frequency,
+  the Doppler and the offset with Stop; the status line says the
+  satellite followed and its set, and why Follow ended. The wheel, a
+  drag of the spectrum and the arrow keys, the owner's choice of
+  2026-12-09 for the last, send an offset rather than end Follow, by
+  the fixed tuning step, or with Automatic 100 Hz in NFM and 10 Hz
+  otherwise, within ±50 kHz, the notches that come before the engine
+  answers added up.
+- **The settings** (4b, `satelliteform.js`): beside Minimum elevation,
+  the satellites listed, each with Change, the user's with Remove, or
+  Restore over a shipped one, at a second press; Add a satellite and
+  Change open a form, its checks the engine's, a satellite of the
+  user's keeping its catalogue number; the elements' file imported by
+  its path and CelesTrak's option, this computer's alone; and the
+  antenna's position, the maps' own fields (`AntennaFields`), since the
+  satellites' tab has no map before pull request 5, the owner's choice
+  of 2026-12-09.
+- **CI**: the interface's workflow installs the `satellites` extra, so
+  that the browser tests follow the fake receiver's satellite.
 
 ## SSTV, the fourth plugin
 

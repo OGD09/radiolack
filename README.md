@@ -2102,22 +2102,31 @@ plugin): the next passes over the antenna and the VFO following a
 satellite's Doppler, the ISS first. So far its plugin runs in the
 engine, started from Decode as the others are, or at start with
 `--decode satellites`, on a receiver that tunes or not: it reads no
-samples, and shows a row per listed satellite whose orbital elements
-Radiolack keeps, with its azimuth and elevation from the antenna, its
-range, each downlink's Doppler, its current or next pass and the next
-24 hours' passes above its Minimum elevation, 5° by default, and says
-when a pass rises within five minutes. It waits, saying why, without
-the antenna's position (a map's settings), without any satellite's
-elements, or without SGP4. The pane shows these figures in the table
-that every plugin gets until the satellites' own tab, with Follow,
-which moves the VFO with a satellite's Doppler, Follow's chip and the
-notice in the status line, comes in the next step; meanwhile Follow
-is the stream's `follow` message
-([docs/design/protocol.md](docs/design/protocol.md)), and
-`python3 tools/watch_plugin.py 8080 satellites` prints the satellites
-and the one followed. During Follow the VFO takes the downlink's mode
-and stands on its frequency plus the Doppler, and a channel that APRS
-takes on one of the satellite's downlinks follows that downlink's
+samples. Its tab lists each listed satellite: those up first, with their
+azimuth and elevation from the antenna, then the others by their next
+rise, each with its pass's time and highest elevation, the downlink
+nearest the VFO and its Doppler, and a Follow button; the line above
+the table counts the satellites, those up and those without elements,
+and says how old the oldest elements are, worth replacing past a week.
+A narrow pane leaves out the azimuth, elevation and downlink. When a
+pass rises within five minutes, its notice shows above the table and at
+the start of the status line, each with a Follow button. The plugin
+waits, saying why, without the antenna's position, without any
+satellite's elements, or without SGP4. Its settings hold the Minimum
+elevation of the passes, 5° by default, the satellites and their
+orbital elements, and the antenna's position, which every map shares.
+
+**Follow** moves the VFO with a satellite's Doppler: it takes the
+downlink's mode and stands on its frequency plus the Doppler, ten
+times a second. The chip under the frequency says the Doppler and the
+offset, with Stop, the row's button reads Following, and the status
+line says until when the pass lasts. While it follows, the mouse wheel,
+a drag of the spectrum and the arrow keys add an offset to the Doppler,
+by the tuning step, or 100 Hz in NFM and 10 Hz otherwise with the
+Automatic step, up to 50 kHz either way, to correct a transmitter that
+is off. `python3 tools/watch_plugin.py 8080 satellites` prints the
+satellites and the one followed. A channel that APRS takes on one of
+the satellite's downlinks follows that downlink's
 Doppler; tuning the VFO another way, by a typed frequency, a bookmark
 or the band plan, ends it, and so do a scan and the pass's set. It
 ships the ISS's frequencies, as
@@ -2128,14 +2137,20 @@ that AMSAT reported heard in the week before the release
 file); your own satellites, added from any interface, remote devices
 included, are saved beside them, and one that carries a shipped
 satellite's catalogue number replaces it, so that a frequency that
-changed is fixed before a release brings it. Their orbital elements come
-from a file that this computer's interfaces import by its path: OMM in
+changed is fixed before a release brings it: the settings' Add a
+satellite, and each satellite's Change, open a form with its catalogue
+number, name and frequencies, each with its direction, mode, use, an
+uplink's CTCSS tone and APRS's uplink's path, checked as you save;
+Remove takes one of yours away, and Restore brings a shipped one back,
+each at a second press. Their orbital elements come from a file that
+this computer's interfaces import by its path, under the settings' File
+of elements: OMM in
 JSON or XML, as CelesTrak writes them (`FORMAT=json` or `FORMAT=xml`),
 or two-line elements, which cannot write the catalogue numbers above
 339999; Radiolack keeps the latest elements of each satellite it lists,
 with their age. Fetching them from CelesTrak, once a day at most and for
 the listed satellites alone, is an option of this computer, off by
-default, which a problem report mentions without the satellites:
+default (the settings' Fetch them from CelesTrak once a day), which a problem report mentions without the satellites:
 while it is on and the satellites' plugin runs, Radiolack asks CelesTrak
 for the listed satellites' elements, at most once a day, and the
 satellites message says when the latest fetch began and why it stopped

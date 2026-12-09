@@ -858,7 +858,7 @@ preferences apart from this computer's.
     | `frequency_hz` | The downlink followed, as the satellite's frequencies give it: the VFO stands on it plus `doppler_hz` plus `offset_hz`. |
     | `mode` | The downlink's mode, which the VFO took as Follow started. |
     | `doppler_hz` | The downlink's Doppler shift now, as the antenna receives it, a whole number of Hz. |
-    | `offset_hz` | What the user added to it, by the wheel or a drag, within ±50 kHz, scaled to each other downlink by its frequency. |
+    | `offset_hz` | What the user added to it, by the wheel, a drag or the arrow keys, within ±50 kHz, scaled to each other downlink by its frequency. |
     | `set_s` | When the pass sets below the satellites' plugin's minimum elevation, in seconds since 1970, which ends Follow. |
     | `ended` | Why the latest Follow ended, while none runs: `stopped` (a `follow` message), `set` (the pass set), `plugin` (the satellites' plugin stopped), `satellite` (it is no longer listed, or lost its elements or the antenna's position), `receiver` (the receiver moved for another reason: a plugin reserved it, a calibration, a driver's check, another receiver), `tuned` (the VFO tuned by hand: a typed frequency, a bookmark, the band plan) or `scan` (a scan started); null when none ended since the radio started, or while one runs. All but `tuned` and `scan` bring the VFO back to the downlink's frequency; those two leave it where it went. |
 

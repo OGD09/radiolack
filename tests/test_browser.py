@@ -47,12 +47,18 @@ from radiolack.sources import Sources
 from radiolack.store import BOOKMARKS_FILE, OBSERVATIONS_FILE, SCANS_FILE, SETTINGS_FILE, Store, shown_path
 from radiolack.synthetic import Emitter, Schedule, SyntheticBand
 from radiolack.updates import UpdateResult
+from tests import satellite_sky
 from tests.fake_rtl_tcp import FLIGHTS
 from tests.fakes import (FAKE_RTL_TCP, LOOPBACK, FakeRtlTcpRuns, FakeUpdates, free_port, plug_usb_device,
                          stand_in_soapysdr)
 from tests.test_tiles import write_mbtiles
 
 ENABLED = os.environ.get("RADIOLACK_BROWSER_TESTS") == "1"
+try:
+    import sgp4  # noqa: F401  (the satellites' plugin needs it: pip's satellites extra)
+    HAVE_SGP4 = True
+except ImportError:
+    HAVE_SGP4 = False
 DRIVEN = ("chromium", "firefox", "webkit")      # the browsers that the tests drive
 
 
@@ -3583,6 +3589,66 @@ class BrowserTest(unittest.TestCase):
                 page.locator("#radio-remove").click()
                 expect(cards).to_have_count(1)
                 server.start_plugin("aprs")      # for the next browser
+
+    @unittest.skipUnless(HAVE_SGP4, "the sgp4 module is missing (pip's satellites extra)")
+    def test_the_satellites_tab_lists_a_satellite_added_in_its_settings_and_follows_it(self):
+        # The satellites' plugin waits for what it needs: a satellite added with the settings' form, its
+        # elements imported from a file and the antenna's position typed there too. Its table then lists the
+        # fake receiver's satellite, whose pass comes within minutes; Follow tunes the VFO to it, which the
+        # chip under the frequency, the row and the status line say, and the chip's Stop ends it.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), tempfile.TemporaryDirectory() as directory:
+                highest_s = time.time() + 300
+                elements = Path(directory) / "elements.json"
+                elements.write_bytes(satellite_sky.omm(satellite_sky.overhead(highest_s)))
+                # The fake rtl_tcp program starts once an interface opens: it reads when the pass comes.
+                environment = mock.patch.dict(os.environ, {"FAKE_RTL_TCP_SATELLITE_S": str(highest_s)})
+                environment.start()
+                server = LocalServer(source=RtlSdrSource("satellite", program=FAKE_RTL_TCP),
+                                     store=Store(Path(directory) / "config"))
+                server.start()
+                try:
+                    server.start_plugin("satellites")
+                    with self.interfaces(browser, server.url, 1) as [page]:
+                        page.keyboard.press("Escape")
+                        expect(page.locator('#pane-tabs [role="tab"]')).to_contain_text("Satellites")
+                        expect(page.locator("#pane-head")).to_contain_text("Waiting")
+                        page.get_by_role("button", name="Satellites' settings").click()
+                        settings = page.locator("#pane-settings .sat-settings")
+                        settings.get_by_role("button", name="Add a satellite").click()
+                        form = settings.locator(".sat-form")
+                        form.get_by_label("Catalogue number").fill(str(satellite_sky.NUMBER))
+                        form.get_by_label("Name").fill(satellite_sky.NAME)
+                        form.get_by_label("Frequency 1, MHz").fill(mhz(satellite_sky.DOWNLINK_HZ))
+                        form.get_by_role("button", name="Save").click()
+                        expect(form).to_be_hidden()         # closed once the engine has it
+                        expect(settings.locator(f'.sat-list li[data-number="{satellite_sky.NUMBER}"]')
+                               ).to_contain_text("yours")
+                        settings.get_by_label("File of elements").fill(str(elements))
+                        settings.get_by_role("button", name="Import").click()
+                        expect(settings.locator(".sat-elements > p.note").first).to_have_text(
+                            "1 satellite got newer elements.")
+                        latitude, longitude = satellite_sky.POSITION
+                        page.locator("#sat-lat").fill(str(latitude))
+                        page.locator("#sat-lon").fill(str(longitude))
+                        page.locator("#sat-lon").press("Enter")
+                        expect(page.locator("#pane-head")).to_contain_text("Running")
+                        page.keyboard.press("Escape")
+                        row = page.locator("#pane-body tbody tr", has_text=satellite_sky.NAME)
+                        follow = row.locator("button[data-follow]")
+                        expect(follow).to_have_text("Follow")
+                        follow.click()
+                        expect(page.locator("#follow-chip")).to_be_visible()
+                        expect(page.locator("#follow-text")).to_contain_text("Doppler")
+                        expect(follow).to_have_text("Following")
+                        expect(page.locator("#status-text")).to_contain_text(f"Following {satellite_sky.NAME}")
+                        page.get_by_role("button", name="Stop following").click()
+                        expect(page.locator("#follow-chip")).to_be_hidden()
+                        expect(follow).to_have_text("Follow")
+                finally:
+                    server.stop()
+                    environment.stop()
 
     def test_the_map_follows_the_antenna_set_in_map_settings_and_the_table_selects_an_aircraft(self):
         # ADS-B's tab holds the map beside its table. The antenna's position typed in the map's Map settings
