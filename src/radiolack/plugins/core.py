@@ -49,7 +49,8 @@ satellite's entry.
 
 Its results (``Results``) are of two kinds so far: entities, kept by a key
 with their latest fields, which leave after a time without news, or at
-once when the decoder says they are gone; and messages, in time order,
+once when the decoder says they are gone, and whose fields leave when the
+decoder clears them; and messages, in time order,
 the latest kept within a limit.
 
 A plugin that names its journal's format (``Plugin.journal``), APRS's
@@ -232,7 +233,10 @@ class Output:
     """What a decoder returns for a block: ``entities``, the fields that
     changed of each entity by its key, ``messages``, each one's fields,
     in time order, and ``gone``, the keys of the entities that leave at
-    once, after those changes, as an APRS object killed. Fields are JSON
+    once, after those changes, as an APRS object killed. ``cleared`` names
+    the fields that an entity kept loses, by its key, after the changes,
+    as an aircraft's position once too old: no news of the entity, which
+    leaves at its time all the same. Fields are JSON
     values, finite numbers alone: anything else stops the plugin, as an
     exception does. ``journal`` holds the lines of its saved journal, each
     its frame's time, a finite Unix time, and the line in the plugin's
@@ -242,6 +246,7 @@ class Output:
     entities: dict[str, dict[str, Any]] = field(default_factory=dict)
     messages: list[dict[str, Any]] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)
+    cleared: dict[str, list[str]] = field(default_factory=dict)
     journal: list[tuple[float, str]] = field(default_factory=list)
     frames: list[Any] = field(default_factory=list)
 
@@ -508,7 +513,7 @@ class Results:
         self.version = 0
 
     def add(self, output: Output, now_s: float) -> None:
-        if not (output.entities or output.messages or output.gone):
+        if not (output.entities or output.messages or output.gone or output.cleared):
             return
         with self._lock:
             for key, fields in output.entities.items():
@@ -519,6 +524,10 @@ class Results:
                 entity["last_s"] = now_s
                 entity["news"] += 1
                 entity["fields"].update(fields)
+            for key, names in output.cleared.items():
+                entity = self._entities.get(key)
+                for name in names if entity is not None else ():
+                    entity["fields"].pop(name, None)
             for key in output.gone:
                 self._entities.pop(key, None)
             for fields in output.messages:
@@ -785,7 +794,7 @@ class PluginRun:
                     output = decoder.process(Block(samples, rate_hz, frequency_hz, queued.time_s, queued.mode))
                     if output is not None:
                         # Checked here, where an error stops this plugin alone, not the interfaces' streams.
-                        json.dumps([output.entities, output.messages, output.gone], allow_nan=False)
+                        json.dumps([output.entities, output.messages, output.gone, output.cleared], allow_nan=False)
                         _check_journal(output.journal)
                         if not isinstance(output.frames, list):
                             raise TypeError("an output's frames are a list")

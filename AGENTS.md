@@ -396,7 +396,8 @@ the history under the tag `v0.1.0`.
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
   blocks of an input no longer chosen left out, and keeps its results,
   entities by key that leave after its time without news or when the
-  plugin says so (`Output.gone`), and its latest
+  plugin says so (`Output.gone`), their fields that it clears
+  (`Output.cleared`), and its latest
   messages, handing each block's journal lines (`Output.journal`),
   never kept nor sent to clients, to its journal's writer in one batch
   while it holds one, which it lets go when it can take no more, and
@@ -437,7 +438,7 @@ the history under the tag `v0.1.0`.
   and the map's shape for it, the altitude in 25 ft steps or
   Gillham's code, the airborne position by CPR from an even and an odd
   frame within 10 s, then near the latest within a minute, a jump beyond
-  1,000 kt starting a pair again, the longitude zones from a table of
+  1,000 kt starting a pair again, cleared once a minute old, the longitude zones from a table of
   their edges, the velocity and vertical rate, in aviation's units; its
   settings, the correction and the rate when reserved at 1090 MHz, where
   it asks for 2 MHz of analogue bandwidth at least; its saved journal,
