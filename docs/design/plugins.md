@@ -2183,6 +2183,47 @@ notice before one, presses Follow and hears its voice, or sees its
 packets decoded by APRS, through the pass without touching the VFO, on
 the desktop and the iPhone; and sees the APRS uplink greyed.
 
+### Where the satellites' data stands (2026-12-09)
+
+Their pull request 3, the data and the predictions, the engine and the
+protocol alone, the owner's choice: no interface before pull requests 4
+and 5.
+
+- **`web/satellites.json`** (`satellites.py`): the ISS, its voice, its
+  repeater, APRS and SSTV, and the FM satellites that AMSAT reported
+  heard in the week before, SO-50, AO-123, RS95S and SO-131, each line
+  sourced in [`band-plan.md`](band-plan.md), The satellites' file. The
+  user's satellites, 50 at most, are saved as `satellites.json`, one
+  that carries a shipped satellite's catalogue number replacing it; the
+  `satellite` command adds, changes and removes them from any client.
+- **The orbital elements** (`elements.py`): OMM in JSON and in XML, a
+  document type refused, and two-line elements with their checksums and
+  Alpha-5 numbers, 16 MiB at most, imported from a file by its full
+  path from this computer's interfaces alone (`satellite_elements`), as
+  the map's tile file is, read in a worker thread; the latest set of
+  each listed satellite kept with its source in `elements.json`, the
+  others forgotten.
+- **CelesTrak's option** (`celestrak.py`): off by default, saved with
+  the settings and named in a problem report without the satellites;
+  the client asks the GP service for the listed numbers alone, once a
+  day at most, and stops at the first answer other than 200. Nothing
+  calls it before pull request 4, the owner's choice; it is tested
+  against a stand-in on 127.0.0.1.
+- **The predictions** (`orbits.py`): SGP4 through `python3-sgp4`,
+  imported when first used, propagated in minutes from the epoch kept
+  to the microsecond; TEME to Earth-fixed by IAU 1982's sidereal time;
+  the look from the antenna, the Doppler of a downlink and an uplink's
+  correction, and the passes above 5° over 24 hours, a pass under way
+  searched back an hour. `tests/test_orbits.py` checks SGP4 against
+  its published test vectors (within 4 mm), the frame against
+  Vallado's example and the looks and passes against Skyfield's,
+  computed apart (passes within 0.15 s).
+- **The package** recommends `python3-sgp4`; the `satellites` extra
+  installs `sgp4` for pip and CI.
+- **The protocol**: the `satellites` message, to every client, and the
+  `satellite` and `satellite_elements` commands, added without raising
+  its version.
+
 ## SSTV, the fourth plugin
 
 Designed with the owner on 2026-12-08, one question at a time, right

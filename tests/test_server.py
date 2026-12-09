@@ -37,7 +37,7 @@ from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRun
 # The states a stream of this computer's interface starts with, after hello, in this order.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
-          "calibration", "plugins", "storage", "update", "remote")
+          "calibration", "plugins", "storage", "update", "satellites", "remote")
 # ADS-B's local outputs in the plugins state, all off on their own ports.
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
@@ -329,6 +329,9 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await ws.receive_json(timeout=5), {
                 "type": "update", "status": "unavailable", "version": __version__, "latest": None,
                 "detail": "This Radiolack does not check for updates.", "check_at_start": True})
+            # The shipped satellites, CelesTrak's option off.
+            satellites = await ws.receive_json(timeout=5)
+            self.assertEqual((satellites["type"], satellites["celestrak"]), ("satellites", False))
             # Remote access is off, as at each start, and has never been on.
             self.assertEqual(await ws.receive_json(timeout=5), {
                 "type": "remote", "on": False, "port": 8443, "urls": [], "code": None, "blocked": False,
@@ -381,6 +384,18 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             for ws in (sender, other):
                 self.assertEqual(await next_text(ws),
                                  {"type": "antenna_position", "latitude": None, "longitude": None})
+
+    async def test_a_satellite_reaches_every_client(self):
+        async with self.connect(self.origin) as sender, self.connect(self.origin) as other:
+            for ws in (sender, other):
+                await self.start(ws)
+            await sender.send_json({"type": "satellite", "action": "add", "number": 90001, "name": "Test sat",
+                                    "frequencies": [{"frequency_hz": 436_500_000, "direction": "downlink",
+                                                     "mode": "NFM", "use": "repeater"}]})
+            for ws in (sender, other):
+                state = await next_text(ws)
+                self.assertEqual(state["type"], "satellites")
+                self.assertIn((90001, "Test sat"), [(each["number"], each["name"]) for each in state["satellites"]])
 
     async def test_a_bookmark_change_reaches_every_client(self):
         async with self.connect(self.origin) as sender, self.connect(self.origin) as other:
@@ -594,6 +609,10 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                 "antenna_position", "the antenna's latitude must lie from -90 to 90 degrees"),
             '{"type": "calibration", "action": "start"}': (
                 "calibration", "this receiver has no frequency correction to calibrate"),
+            '{"type": "satellite", "action": "remove", "number": 25544}': (
+                "satellite", "satellite 25544 is not one of yours"),
+            '{"type": "satellite_elements", "path": "elements.tle"}': (
+                "satellite_elements", "the elements' file needs a full path"),
         }
         async with self.connect(self.origin) as ws:
             await self.start(ws)

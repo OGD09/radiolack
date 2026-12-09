@@ -865,6 +865,30 @@ preferences apart from this computer's.
     | `detail` | Why, with `failed` and `unavailable`, in a sentence for the user; otherwise empty. |
     | `check_at_start` | Whether the engine checks when it starts. |
 
+    Then, to every interface, remote ones included, the satellites, a
+    JSON text message, sent again whenever they or their orbital elements
+    change, whichever interface changed them (plugins.md, Satellites, the
+    third plugin; their predictions come with its plugin):
+
+    ```json
+    {"type": "satellites", "celestrak": false, "satellites": [
+      {"number": 25544, "name": "ISS", "own": false, "shipped": true,
+       "frequencies": [{"frequency_hz": 145800000, "direction": "downlink", "mode": "NFM", "use": "voice",
+                        "tone_hz": null, "path": null}],
+       "elements": {"epoch": "2026-12-08T11:56:35.123456Z", "source": "file"}}]}
+    ```
+
+    | Field | Meaning |
+    | --- | --- |
+    | `celestrak` | Whether the satellites' elements come from CelesTrak, an option of this computer's interfaces, off by default (plugins.md, Network options). |
+    | `satellites` | The satellites listed, by name, ignoring case, then by number: those of `web/satellites.json`, which ships with Radiolack, and the user's, at most 50, one of which replaces a shipped one that carries its number. |
+    | `number` | Its NORAD catalogue number, from 1 to 999999999, which names it in `satellite` messages. |
+    | `name` | 1 to 40 characters on one line. |
+    | `own` | Whether it is one of the user's satellites, which the `satellite` message changes and removes. |
+    | `shipped` | Whether `web/satellites.json` lists its number: a user's satellite that is also shipped replaces the shipped one, which comes back once the user's is removed. |
+    | `frequencies` | 1 to 16, each a whole number of Hz from 1 Hz to 100 GHz, `frequency_hz`; its `direction`, `downlink` or `uplink`; its `mode`, `NFM`, `USB`, `LSB` or `CW`; its `use`, `voice`, `aprs`, `repeater`, `beacon`, `telemetry` or `sstv`; an uplink's CTCSS tone `tone_hz`, from 67 to 254.1 Hz, or null; and APRS's uplink's `path`, the call signs or aliases that the satellite's operators give, separated by commas, such as `ARISS`, or null. |
+    | `elements` | Its latest orbital elements: their `epoch`, in UTC to the microsecond, which tells their age, and their `source`, `file`, imported by a `satellite_elements` message, or `celestrak`; null when the engine has none. Elements older than a week are worth replacing. |
+
 16. Then, to this computer's interfaces only, remote access's state, a JSON
     text message, sent again whenever it changes:
 
@@ -1252,6 +1276,22 @@ preferences apart from this computer's.
     an error keeps them until it starts again. An interface that shows
     another radio follows nothing until it asks again.
 
+    The outcome of an import of orbital elements, a JSON text message, to
+    the interface of this computer that sent the `satellite_elements`
+    message, once the file is read:
+
+    ```json
+    {"type": "satellite_elements", "imported": 3, "unlisted": 120, "older": 0, "invalid": 1}
+    ```
+
+    `imported` is how many satellites got newer elements, which every
+    interface then receives with the satellites message; `unlisted`, how
+    many of the file's element sets named no satellite listed, which the
+    engine does not keep; `older`, how many were no newer than those kept
+    or than another of the file's for the same satellite; `invalid`, how
+    many the file held that were not valid elements. A file that cannot
+    be read, or holds no valid elements, gets an error instead.
+
 28. An error, to one interface only, when the engine refuses a message from
     it. `command` is the message's type, or null when it is not a JSON
     object of a known type:
@@ -1263,11 +1303,11 @@ preferences apart from this computer's.
 What is waiting for an interface goes out in this order: the source state,
 the demodulation settings, the bookmarks, the scanner state, the signals
 found, the recording state, the kept scans, the SoapySDR devices, the
-calibration state, the plugins state, the storage state, the update state
-and remote access's state, each when it changed (and the preferences
+calibration state, the plugins state, the storage state, the update state,
+the satellites and remote access's state, each when it changed (and the preferences
 at the start), then the observations, the kept scans' channels, the
 recordings, the reports, the carrier's
-measures, the driver's checks, the plugins' results and errors, in the
+measures, the driver's checks, the plugins' results, the imports' outcomes and errors, in the
 order they came, then audio frames, then fine frames,
 then spectrum frames. A client that reads too slowly loses its oldest
 frames: the engine keeps the latest four spectrum frames, fifteen audio
@@ -1397,6 +1437,60 @@ position. The engine refuses another field or value, and a remote
 device's message, changing nothing; otherwise it rounds them to five
 decimals, saves them and every interface receives the antenna position
 message. Setting the position in use changes nothing.
+
+A `satellite` message adds, changes or removes one of the user's
+satellites, for every interface:
+
+```json
+{"type": "satellite", "action": "add", "number": 90001, "name": "Test sat", "frequencies": [
+  {"frequency_hz": 436500000, "direction": "downlink", "mode": "NFM", "use": "repeater"},
+  {"frequency_hz": 145850000, "direction": "uplink", "mode": "NFM", "use": "repeater", "tone_hz": 67}]}
+{"type": "satellite", "action": "change", "number": 90001, "name": "Renamed"}
+{"type": "satellite", "action": "remove", "number": 90001}
+```
+
+`add` needs `number`, `name` and `frequencies`, with the values listed
+under the satellites message, `tone_hz` and `path` being optional; a
+number that a shipped satellite carries makes the user's replace it.
+`change` names one of the user's satellites by its `number` and sets its
+`name`, its `frequencies` or both. `remove` takes the `number` alone, and
+brings back the shipped satellite that it replaced, if any. A name loses
+its spaces at both ends and keeps single spaces between words; a tone is
+rounded to the tenth of a Hz. The engine refuses the whole message,
+changing nothing, when a field is missing, unknown or invalid, when the
+number is already one of the user's (`add`) or is not (`change`,
+`remove`), when a frequency appears twice, a tone is given to a
+downlink or a path to anything but APRS's uplink, or when the user
+already has 50 satellites. Otherwise it saves them, forgets the elements
+of a satellite no longer listed, and every interface receives the
+satellites message. Remote clients may send it.
+
+A `satellite_elements` message imports the satellites' orbital elements
+from a file, or turns CelesTrak's option on or off, for every interface:
+
+```json
+{"type": "satellite_elements", "path": "~/Downloads/amateur.json"}
+{"type": "satellite_elements", "celestrak": true}
+```
+
+It takes one field. `path` is the file's full path, `~` standing for the
+home folder, 4096 characters at most, which the engine reads in a worker
+thread, 16 MiB at most: OMM in JSON, as CelesTrak's `FORMAT=json` writes
+it, an array of objects or one object, their values numbers or numbers
+written as text; OMM in XML, CCSDS's NDM/XML, as CelesTrak's
+`FORMAT=xml` writes it, a document type refused; or two-line elements,
+each pair with its checksums, a name line before it or not. The engine
+keeps the latest of each listed satellite's sets, unless it already has
+newer elements, saves them, and the interface that sent the message gets
+the import's outcome (above), every interface the satellites message when
+any satellite got newer elements; a file that cannot be read, or holds
+no valid elements, gets an error naming why. `celestrak`, `true` or
+`false`, sets the option, which the engine saves and every interface
+learns with the satellites message; setting the option in use changes
+nothing. The engine fetches nothing yet: the satellites' plugin, which
+comes next, fetches the listed satellites' elements at most once a day
+while it runs. The engine refuses another field, value or a relative
+path, changing nothing, and a remote device's message.
 
 A `map_tiles` message chooses a map's background, for every interface:
 
@@ -2091,6 +2185,12 @@ and later.
   5), without a new version: an older interface refuses a map tiles
   message that names it, and keeps the background it drew; an older
   engine refuses it as an unknown background.
+  On 2026-12-09, the satellites (plugins.md, Satellites, the third
+  plugin, pull request 3), without a new version: the satellites
+  message, the import's outcome, and the `satellite` and
+  `satellite_elements` messages. An older interface ignores the
+  messages it does not know; an older engine refuses the commands as
+  of an unknown type.
 - 7 (2026-12-06): the plugins' saved journals (plugins.md, APRS, pull
   request 5): the hello's `journal`, the `plugin` message's `journal`,
   the plugins state's `journal` and `journal_stopped`, the radios

@@ -182,7 +182,7 @@ class PackageTest(unittest.TestCase):
         for needed in ("python3 (>= 3.11)", "python3-aiohttp", "python3-cryptography", "python3-numpy", "python3-gi",
                        "gir1.2-gtk-3.0", "gir1.2-webkit2-4.1", "ca-certificates"):
             self.assertIn(needed, depends)
-        self.assertEqual(self.field("Recommends"), "rtl-sdr")
+        self.assertEqual(self.field("Recommends"), "rtl-sdr, python3-sgp4")
         # SoapySDR's packages are suggested, never recommended: libsoapysdr0.8 recommends every SoapySDR module.
         # The names are those that Debian 12 and 13 and Ubuntu 24.04 and 26.04 all have, as read in their package
         # indexes on 2026-11-18; change them only after reading the four systems' indexes again.

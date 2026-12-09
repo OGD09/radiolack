@@ -6,7 +6,8 @@ page for a new issue with it, where the user describes the problem and
 submits it themselves. A report gives Radiolack's version, Python's and the
 libraries', the system, the window's toolkit, what the interface tells of
 itself, the receiver's kind and state, whether each map's background
-reaches the network, without a tile server's address, how long Radiolack
+reaches the network, without a tile server's address, whether the
+satellites' elements come from CelesTrak, without the satellites, how long Radiolack
 has run and its latest warnings and errors, which this module keeps in memory from the
 start, with the home folder written "~".
 """
@@ -46,6 +47,7 @@ _started = time.monotonic()
 _recent: RecentMessages | None = None
 _window: str | None = None
 _map_background: str | None = None
+_celestrak: bool | None = None      # whether the satellites' elements come from CelesTrak
 
 
 class RecentMessages(logging.Handler):
@@ -119,6 +121,13 @@ def set_map_background(line: str) -> None:
     _map_background = line
 
 
+def set_celestrak(on: bool) -> None:
+    """Say in the reports whether the satellites' elements come from
+    CelesTrak, never which satellites (plugins.md, Network options)."""
+    global _celestrak
+    _celestrak = on
+
+
 @dataclass(frozen=True)
 class Report:
     """A problem report: lines of facts, then the latest warnings and
@@ -142,6 +151,8 @@ class Report:
         facts.append(f"Receiver: {receiver}")
         if _map_background is not None:
             facts.append(_map_background)
+        if _celestrak is not None:
+            facts.append(f"Satellites' elements from CelesTrak: {'on' if _celestrak else 'off'}")
         facts.append(f"Running for {_duration(time.monotonic() - _started)}")
         messages = tuple(_recent.lines()) if _recent is not None else None
         return cls(tuple(_home_hidden(fact) for fact in facts),

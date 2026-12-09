@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "satellites": [
+    {"number": 25544, "name": "ISS", "frequencies": [
+      {"frequency_hz": 145800000, "direction": "downlink", "mode": "NFM", "use": "voice"},
+      {"frequency_hz": 437800000, "direction": "downlink", "mode": "NFM", "use": "repeater"},
+      {"frequency_hz": 145990000, "direction": "uplink", "mode": "NFM", "use": "repeater", "tone_hz": 67.0},
+      {"frequency_hz": 437825000, "direction": "downlink", "mode": "NFM", "use": "aprs"},
+      {"frequency_hz": 437825000, "direction": "uplink", "mode": "NFM", "use": "aprs", "path": "ARISS"},
+      {"frequency_hz": 437550000, "direction": "downlink", "mode": "NFM", "use": "sstv"}
+    ]},
+    {"number": 27607, "name": "SO-50 (SaudiSat-1C)", "frequencies": [
+      {"frequency_hz": 436795000, "direction": "downlink", "mode": "NFM", "use": "repeater"},
+      {"frequency_hz": 145850000, "direction": "uplink", "mode": "NFM", "use": "repeater", "tone_hz": 67.0}
+    ]},
+    {"number": 61781, "name": "AO-123 (ASRTU-1)", "frequencies": [
+      {"frequency_hz": 435400000, "direction": "downlink", "mode": "NFM", "use": "repeater"},
+      {"frequency_hz": 145850000, "direction": "uplink", "mode": "NFM", "use": "repeater", "tone_hz": 67.0}
+    ]},
+    {"number": 67291, "name": "RS95S (QMR-KWT-2)", "frequencies": [
+      {"frequency_hz": 436950000, "direction": "downlink", "mode": "NFM", "use": "repeater"},
+      {"frequency_hz": 145920000, "direction": "uplink", "mode": "NFM", "use": "repeater", "tone_hz": 67.0}
+    ]},
+    {"number": 101101, "name": "SO-131 (UNNE-1B)", "frequencies": [
+      {"frequency_hz": 436888000, "direction": "downlink", "mode": "NFM", "use": "repeater"},
+      {"frequency_hz": 145925000, "direction": "uplink", "mode": "NFM", "use": "repeater"}
+    ]}
+  ]
+}

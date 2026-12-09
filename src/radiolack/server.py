@@ -28,7 +28,8 @@ that entered the access code, and turning it off stops it without stopping
 the first. Remote devices may not change remote access, the update check,
 the rtl_tcp server's address or the recordings folder, nor search for
 SoapySDR devices or open one by its device arguments, a radio's
-included, nor choose the maps' backgrounds, and the preferences they give
+included, nor choose the maps' backgrounds, nor import the satellites' orbital
+elements or fetch them from CelesTrak, and the preferences they give
 are their own.
 
 Both applications serve the maps' tiles (``/tiles/KEY/Z/X/Y``) of the
@@ -83,8 +84,10 @@ _CLIENT_MESSAGE_LIMIT = 64 * 1024
 _MAX_CHANGE_ID = 2 ** 53 - 1         # the largest whole number JavaScript counts exactly
 _COMMANDS = ("source", "demod", "audio", "fine", "bookmark", "band_plan", "scanner", "observations", "scans",
              "preferences", "recording", "recordings", "update", "remote", "report", "carrier", "calibration",
-             "devices", "rtl_devices", "radio", "plugin", "antenna_position", "map_tiles")
-_LOCAL_COMMANDS = ("update", "remote", "report", "antenna_position", "map_tiles")     # refused to remote devices
+             "devices", "rtl_devices", "radio", "plugin", "antenna_position", "map_tiles", "satellite",
+             "satellite_elements")
+_LOCAL_COMMANDS = ("update", "remote", "report", "antenna_position", "map_tiles",
+                   "satellite_elements")     # refused to remote devices
 # The fields of other commands refused to remote devices.
 _LOCAL_FIELDS = {"source": LOCAL_SETTINGS, "recording": LOCAL_RECORDING_SETTINGS, "devices": LOCAL_DEVICE_FIELDS}
 RECORDING_KINDS = ("audio", "iq")  # what the engine records, as the hello tells
@@ -353,6 +356,10 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
             engine.configure_antenna_position(changes)
         elif kind == "map_tiles":
             engine.configure_map_tiles(changes, subscription)
+        elif kind == "satellite":
+            engine.edit_satellites(changes)
+        elif kind == "satellite_elements":
+            engine.configure_satellite_elements(changes, subscription)
         elif kind == "scanner":
             radio.configure_scanner(changes)
         elif kind == "observations":

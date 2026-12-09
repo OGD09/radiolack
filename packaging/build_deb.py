@@ -83,7 +83,12 @@ DEPENDS = (
     "gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0",
     "ca-certificates",      # for the APT repository that the package adds, served over HTTPS
 )
-RECOMMENDS = ("rtl-sdr",)      # rtl_tcp, for an RTL-SDR receiver plugged into this computer
+# rtl_tcp, for an RTL-SDR receiver plugged into this computer; SGP4, for the
+# satellites' predictions (plugins.md, Satellites, the third plugin), in
+# Debian 12 (2.15) and 13 and Ubuntu 24.04 and 26.04 (2.22), read in their
+# package indexes on 2026-12-09: recommended, which apt installs by default,
+# and without it the satellites wait and name it.
+RECOMMENDS = ("rtl-sdr", "python3-sgp4")
 # For a receiver read through SoapySDR (--soapy), optional: SoapySDR's Python
 # module and the drivers' modules, under the names that Debian 12 and 13 and
 # Ubuntu 24.04 and 26.04 all give them, as read in their package indexes on
