@@ -64,6 +64,8 @@ console.log(JSON.stringify({
   celestrak: [f.celestrakText({ celestrak: true, celestrakS: null, celestrakProblem: null, satellites: [] }, NOW),
     f.celestrakText({ celestrak: true, celestrakS: NOW - 7200, celestrakProblem: 'CelesTrak answered 403.',
       satellites: [] }, NOW)],
+  removeWords: [false, true].flatMap((confirming) => [{ ...iss, own: true }, { ...iss, own: true, shipped: false }]
+    .map((one) => f.removeWords(one, confirming))),
   imports: [{ imported: 1, unlisted: 0, older: 0, invalid: 0 }, { imported: 3, unlisted: 120, older: 2, invalid: 1 }]
     .map(f.importText),
 }));
@@ -134,6 +136,13 @@ class SatelliteFormTest(unittest.TestCase):
         self.assertEqual(self.found["imports"], [
             "1 satellite got newer elements.",
             "3 satellites got newer elements, 2 no newer than those kept, 120 for satellites not listed, 1 not valid."])
+
+    def test_remove_and_restore_say_what_their_second_press_does(self):
+        self.assertEqual(self.found["removeWords"], [
+            {"text": "Restore", "label": "Restore the shipped ISS"},
+            {"text": "Remove", "label": "Remove ISS"},
+            {"text": "Restore it", "label": "Press again to restore the shipped ISS"},
+            {"text": "Remove it", "label": "Press again to remove ISS"}])
 
     def test_the_form_s_limits_are_the_engine_s(self):
         script = ("const f = await import(process.argv[1]); console.log(JSON.stringify([f.MAX_OWN, f.MAX_FREQUENCIES,"
