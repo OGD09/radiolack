@@ -110,6 +110,9 @@ class RadioProcess:
     def plugins_state(self) -> dict[str, Any] | None:
         return self._state("plugins")
 
+    def follow_state(self) -> dict[str, Any] | None:
+        return self._state("follow")
+
     def summary(self) -> dict[str, Any]:
         return dict(self._summary)
 
@@ -177,6 +180,9 @@ class RadioProcess:
 
     def configure_plugin(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         self._call("configure_plugin", "plugin", changes, subscription=subscription)
+
+    def configure_follow(self, changes: Mapping[str, object]) -> None:
+        self._call("configure_follow", "follow", changes)
 
     def configure_devices(self, changes: Mapping[str, object]) -> None:
         if changes == {"search": True}:

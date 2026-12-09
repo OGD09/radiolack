@@ -84,14 +84,21 @@ class PluginHost:
     ``release`` brings the receiver back. ``planned`` gives the lowest
     frequency, in hertz, among the band plan's entries whose decoder names
     a plugin, by its id, or None. ``open_journal`` opens and starts a
-    plugin's journal, by its id, or raises ValueError, saying why."""
+    plugin's journal, by its id, or raises ValueError, saying why.
+    ``context`` gives the blocks' context, and ``shift`` a channel's
+    Doppler shift for its frequency while the radio follows a satellite
+    (core.py), both read from the plugins' threads."""
 
     def __init__(self, catalogue: Mapping[str, Plugin], saved: object, *, on_state: Callable[[], None],
                  on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
                  release: Callable[[], None],
                  planned: Callable[[str], float | None] = lambda plugin_id: None,
-                 open_journal: Callable[[str], Any] | None = None, radio: int = 1) -> None:
+                 open_journal: Callable[[str], Any] | None = None, radio: int = 1,
+                 context: Callable[[], Any] = lambda: None,
+                 shift: Callable[[float], float] = lambda frequency_hz: 0.0) -> None:
         self._catalogue = dict(catalogue)
+        self._context = context
+        self._shift = shift
         self._radio = radio
         self._planned = planned
         saved_plugins = saved if isinstance(saved, dict) else {}
@@ -133,8 +140,9 @@ class PluginHost:
 
     @property
     def running(self) -> bool:
-        """Whether a plugin runs or waits, which keeps the radio reading."""
-        return any(run.active for run in self._runs.values())
+        """Whether a plugin that takes samples runs or waits, which keeps
+        the radio reading: one without input (core.py) does not."""
+        return any(run.active and self._input(plugin_id) != "none" for plugin_id, run in self._runs.items())
 
     def running_ids(self) -> list[str]:
         """The plugins that run or wait, in the catalogue's order."""
@@ -154,6 +162,11 @@ class PluginHost:
     def journal_files(self) -> set[str]:
         """The files of the journals saved, which their threads write."""
         return {journal.file for journal in self._journals.values() if journal.file is not None}
+
+    def values(self, plugin_id: str) -> dict[str, Value]:
+        """A plugin's settings in use, those that the band plan gives
+        included."""
+        return dict(self._settings[plugin_id])
 
     def settings(self) -> dict[str, dict[str, Value]]:
         """Each plugin's settings, as the radio saves them: those that the
@@ -387,7 +400,7 @@ class PluginHost:
         """A block of the receiver's samples, as read, for the plugins that
         take the receiver or a channel."""
         for plugin_id, run in self._runs.items():
-            if run.active and self._input(plugin_id) != "audio":
+            if run.active and self._input(plugin_id) in ("receiver", "channel"):
                 run.feed(samples, rate_hz, centre_hz, time_s, rate_scale)
 
     def feed_audio(self, pcm: np.ndarray, rate_hz: float, vfo_hz: float, mode: str, time_s: float) -> None:
@@ -465,7 +478,8 @@ class PluginHost:
             with contextlib.suppress(RuntimeError):     # the event loop closed: nobody to tell
                 loop.call_soon_threadsafe(self._run_changed, plugin.id)
 
-        self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed)
+        self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
+                                          shift=self._shift)
         self._lost_sent[plugin.id] = 0.0
         self._refused_before[plugin.id] = transmit.refused(plugin.id, self._radio)
         self._refused_sent[plugin.id] = 0

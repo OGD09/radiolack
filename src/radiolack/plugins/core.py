@@ -7,7 +7,7 @@ settings with their limits, the views that show its results, and how to
 make its decoder. A decoder receives blocks and returns results; it never
 touches the radio, the source, the files or the network.
 
-Three inputs so far, one per plugin, or one among several that a choice
+Four inputs so far, one per plugin, or one among several that a choice
 among its settings names (``Plugin.input_setting``), as APRS's Listen:
 
 - "audio": the VFO's audio, 16-bit samples given as floats from -1 to 1,
@@ -22,7 +22,23 @@ among its settings names (``Plugin.input_setting``), as APRS's Listen:
   Such a plugin may take the receiver as it is, passive, or reserve it,
   when it declares where it tunes the receiver (``Reservation``); one that
   may reserve it waits, passive, while that frequency lies outside the
-  span.
+  span;
+- "none": no samples, for a plugin that computes rather than decodes, as
+  the satellites' predictions: its decoder is called at the lowest of its
+  rates, once a second at 1 Hz, with a block that holds no samples, the
+  time it is called at, and the radio's context (``Block.context``). Such a
+  plugin takes no other input.
+
+A decoder that cannot work for want of something outside its input, such
+as the satellites' plugin without the antenna's position, raises
+``Waiting``, saying what it needs: the plugin waits, and says why, until a
+block's results come again.
+
+A channel follows a satellite's Doppler while the radio's Follow keeps the
+VFO on one of that satellite's frequencies (docs/design/plugins.md, Follow):
+the radio gives each run its ``shift``, which names, for the channel's
+frequency, how far from it the signal arrives, 0 Hz for any other; the
+channel's filter moves by it, block after block, without being made again.
 
 ``PluginRun`` runs one plugin in a thread of its own, fed through a queue
 that holds a second of the blocks the radio hands it at most: the oldest
@@ -97,7 +113,7 @@ from ..rtltcp import Losses, finite_number
 
 log = logging.getLogger(__name__)
 
-INPUTS = ("audio", "channel", "receiver")
+INPUTS = ("audio", "channel", "receiver", "none")
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
 VIEWS = ("table", "journal", "map")     # the shared views: entities, messages, and entities with a position
 SETTING_KINDS = ("bool", "choice", "number")
@@ -177,6 +193,11 @@ class Setting:
                 "integer": self.integer, "planned": self.planned}
 
 
+class Waiting(Exception):
+    """Raised by a decoder that waits for something outside its input: its
+    text says what, as the plugins state gives it."""
+
+
 @dataclass(frozen=True)
 class ChannelInput:
     """The channel of the span that a "channel" plugin takes: its centre
@@ -219,13 +240,17 @@ class Block:
     channel, floats from -1 to 1 for the audio, at ``rate_hz``;
     ``frequency_hz``, the receiver's centre in use, the channel's centre or
     the VFO's frequency; ``time_s``, when the radio read them, as
-    ``time.time()``; ``mode``, the VFO's, for the audio alone."""
+    ``time.time()``; ``mode``, the VFO's, for the audio alone; ``context``,
+    what the radio gives the plugins that need more than their input, the
+    satellites' sky for the satellites' plugin (plugins/satellites.py), or
+    None."""
 
     samples: np.ndarray
     rate_hz: float
     frequency_hz: float
     time_s: float
     mode: str | None = None
+    context: Any = None
 
 
 @dataclass
@@ -382,6 +407,8 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: unknown family {self.family}")
         if self.input not in INPUTS:
             raise ValueError(f"plugin {self.id}: unknown input {self.input}")
+        if "none" in self.inputs and self.inputs != ("none",):
+            raise ValueError(f"plugin {self.id}: a plugin without input takes no other")
         if self.input_setting is not None:
             chooser = next((setting for setting in self.settings if setting.key == self.input_setting), None)
             if chooser is None or chooser.kind != "choice" or any(value not in INPUTS for value, _ in chooser.options):
@@ -555,7 +582,7 @@ class Results:
 
 class _Channel:
     """A channel plugin's filter, made again when the receiver's centre or
-    rate, or the channel, change."""
+    rate, or the channel, change; ``follow`` moves it by a Doppler shift."""
 
     def __init__(self, channel: ChannelInput, centre_hz: float, rate_hz: float, rate_scale: float) -> None:
         self.key = (channel, centre_hz, rate_hz, rate_scale)
@@ -563,9 +590,14 @@ class _Channel:
         taps = lowpass(channel.width_hz / 2, (channel.rate_hz - channel.width_hz) / 2, rate_hz,
                        CHANNEL_ATTENUATION_DB)
         self.filter = FftFilter(taps, rate_hz, up=up, down=down)
-        # The samples show the channel nearer the centre by the rate's scale, as the VFO's (radio.py).
-        self.filter.set_shift((channel.frequency_hz - centre_hz) / rate_scale)
         self.rate_hz = self.filter.output_rate_hz
+        self.follow(0.0)
+
+    def follow(self, shift_hz: float) -> None:
+        """Take the channel ``shift_hz`` away from its frequency."""
+        channel, centre_hz, _, rate_scale = self.key
+        # The samples show the channel nearer the centre by the rate's scale, as the VFO's (radio.py).
+        self.filter.set_shift((channel.frequency_hz + shift_hz - centre_hz) / rate_scale)
 
 
 def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> str | None:
@@ -605,8 +637,18 @@ class PluginRun:
     ``why`` for the last two."""
 
     def __init__(self, plugin: Plugin, settings: Mapping[str, Value], on_change: Callable[[], None],
-                 *, clock: Callable[[], float] = time.monotonic, queue_s: float = QUEUE_S) -> None:
+                 *, clock: Callable[[], float] = time.monotonic, queue_s: float = QUEUE_S,
+                 context: Callable[[], Any] = lambda: None,
+                 shift: Callable[[float], float] = lambda frequency_hz: 0.0,
+                 wall: Callable[[], float] = time.time) -> None:
+        """``context`` gives a block's context, read from the plugin's
+        thread at each block; ``shift``, a channel's Doppler shift for its
+        frequency, read there too (module docstring); ``wall``, the time a
+        block without samples is called at."""
         self.plugin = plugin
+        self._context = context
+        self._shift = shift
+        self._wall = wall
         self._settings = dict(settings)
         self._on_change = on_change
         self._queue_s = queue_s
@@ -619,6 +661,7 @@ class PluginRun:
         self._queued_s = 0.0
         self._stopping = False
         self._settings_changed = False
+        self._ticks = 0         # the blocks without samples given so far
         self._journal: JournalWriter | None = None
         self.journal_behind = False     # its journal's writer let go, as it could not take more
         self._sinks: dict[str, OutputSink] = {}     # by output's name
@@ -694,6 +737,16 @@ class PluginRun:
 
     def _take(self) -> tuple[_Queued, Mapping[str, Value], bool] | None:
         with self._condition:
+            if self.plugin.input == "none":
+                # Called at its rate, without samples, at once as it starts or its settings change.
+                self._condition.wait_for(lambda: self._stopping or self._settings_changed,
+                                         0.0 if self._ticks == 0 else 1.0 / self.plugin.rates[0])
+                self._ticks += 1
+                if self._stopping:
+                    return None
+                changed, self._settings_changed = self._settings_changed, False
+                return (_Queued(np.empty(0, dtype=np.float32), self.plugin.rates[0], 0.0, 1.0, self._wall(), None),
+                        self._settings, changed)
             while not self._queue and not self._stopping:
                 self._condition.wait()
             if self._stopping:
@@ -751,7 +804,7 @@ class PluginRun:
                     decoder = None      # made again for the new settings
                 samples, rate_hz, frequency_hz = queued.samples, queued.rate_hz, queued.frequency_hz
                 taken_input = plugin.input_for(settings)
-                if (taken_input == "audio") == np.iscomplexobj(samples):
+                if taken_input != "none" and (taken_input == "audio") == np.iscomplexobj(samples):
                     continue        # queued before its input changed
                 if taken_input == "channel":
                     assert plugin.channel is not None
@@ -765,6 +818,7 @@ class PluginRun:
                     assert wanted is not None
                     if channel is None or channel.key != (wanted, frequency_hz, rate_hz, queued.rate_scale):
                         channel = _Channel(wanted, frequency_hz, rate_hz, queued.rate_scale)
+                    channel.follow(self._shift(wanted.frequency_hz))
                     samples = channel.filter.process(samples)
                     rate_hz, frequency_hz = channel.rate_hz, wanted.frequency_hz
                 elif taken_input == "audio":
@@ -782,25 +836,32 @@ class PluginRun:
                         self._set_state("waiting", why)
                         continue
                 low, high = plugin.rates
-                if not low <= rate_hz <= high:
+                if taken_input != "none" and not low <= rate_hz <= high:
                     decoder = None
                     self._set_state("waiting", f"it takes {_rate(low)} to {_rate(high)}: "
                                                f"its input comes at {_rate(rate_hz)}")
                     continue
                 if decoder is None or rate_hz != decoder_rate:
                     decoder, decoder_rate = plugin.make(rate_hz, settings), rate_hz
+                if not len(samples) and taken_input != "none":
+                    self._set_state("running", None)        # nothing to decode in this block
+                    continue
+                try:
+                    output = decoder.process(Block(samples, rate_hz, frequency_hz, queued.time_s, queued.mode,
+                                                   self._context()))
+                except Waiting as waiting:
+                    self._set_state("waiting", str(waiting)[:MAX_WHY])
+                    continue
                 self._set_state("running", None)
-                if len(samples):
-                    output = decoder.process(Block(samples, rate_hz, frequency_hz, queued.time_s, queued.mode))
-                    if output is not None:
-                        # Checked here, where an error stops this plugin alone, not the interfaces' streams.
-                        json.dumps([output.entities, output.messages, output.gone, output.cleared], allow_nan=False)
-                        _check_journal(output.journal)
-                        if not isinstance(output.frames, list):
-                            raise TypeError("an output's frames are a list")
-                        self.results.add(output, queued.time_s)
-                        self._save(output)
-                        self._publish(output)
+                if output is not None:
+                    # Checked here, where an error stops this plugin alone, not the interfaces' streams.
+                    json.dumps([output.entities, output.messages, output.gone, output.cleared], allow_nan=False)
+                    _check_journal(output.journal)
+                    if not isinstance(output.frames, list):
+                        raise TypeError("an output's frames are a list")
+                    self.results.add(output, queued.time_s)
+                    self._save(output)
+                    self._publish(output)
         except Exception as error:
             log.exception("plugin %s stopped", plugin.id)
             text = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__

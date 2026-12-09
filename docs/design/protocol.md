@@ -100,7 +100,10 @@ preferences apart from this computer's.
    `private` for a plugin that decodes private correspondence. `input` is
    what it decodes: `audio`, the VFO's audio; `channel`, a channel of the
    span, which the plugin's settings place; `receiver`, the receiver's
-   samples. `inputs` lists every input that it may take: one, its
+   samples; `none`, nothing of the radio, the plugin computing from what
+   Radiolack keeps, once a second (the satellites' plugin, which predicts
+   from the satellites listed, their orbital elements, the antenna's
+   position and the clock). `inputs` lists every input that it may take: one, its
    `input`, unless one of its settings, a `choice` whose options' values
    are inputs, chooses among them (APRS's Listen: its channel or the
    VFO's audio); the plugins state's `input` then says which it takes.
@@ -809,7 +812,7 @@ preferences apart from this computer's.
 
     | Field | Meaning |
     | --- | --- |
-    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, its channel's frequency not set ("its channel's frequency is not set": APRS's, with a band plan that has none), the VFO in a mode that it does not decode, for an `audio` input ("it decodes NFM: the VFO is in USB"), or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"); `stopped`, its decoder failed, and `why` gives the error. |
+    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, its channel's frequency not set ("its channel's frequency is not set": APRS's, with a band plan that has none), the VFO in a mode that it does not decode, for an `audio` input ("it decodes NFM: the VFO is in USB"), or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"), or, for a plugin without input, what it lacks (the satellites' plugin: the antenna's position, or every listed satellite's orbital elements); `stopped`, its decoder failed, and `why` gives the error. |
     | `why` | Null when off or running. |
     | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default; a `planned` setting that the user has not given, the band plan's, which is not saved. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
@@ -824,7 +827,7 @@ preferences apart from this computer's.
 
     A plugin starts only when an interface asks (the `plugin` message,
     below), never at start, and goes on without any client: the radio
-    reads while one of its plugins runs or waits, and computes the VFO's
+    reads while one of its plugins that takes samples runs or waits, and computes the VFO's
     audio while one takes it. Each runs in a thread of its own, fed
     through a queue that holds a second of its input at most: the oldest
     blocks go when it falls behind, never slowing the radio, and the
@@ -836,6 +839,28 @@ preferences apart from this computer's.
     interface listens, in the modes it decodes. A plugin whose input a
     setting chooses takes the one chosen, the blocks of the other that
     its queue still holds left out.
+
+    Then the follow state, a JSON text message, sent again whenever it
+    changes: as Follow starts and ends, and at each of its steps, ten a
+    second, as the Doppler moves (plugins.md, Where the satellites'
+    plugin stands):
+
+    ```json
+    {"type": "follow", "number": 25544, "name": "ISS", "frequency_hz": 145800000, "mode": "NFM",
+     "doppler_hz": -2150, "offset_hz": 0, "set_s": 1796567890.5, "ended": null}
+    {"type": "follow", "number": null, "ended": "set"}
+    ```
+
+    | Field | Meaning |
+    | --- | --- |
+    | `number` | The satellite that the radio follows, by its catalogue number, or null when it follows none; the other fields but `ended` then go. |
+    | `name` | Its name, as the satellites message gives it. |
+    | `frequency_hz` | The downlink followed, as the satellite's frequencies give it: the VFO stands on it plus `doppler_hz` plus `offset_hz`. |
+    | `mode` | The downlink's mode, which the VFO took as Follow started. |
+    | `doppler_hz` | The downlink's Doppler shift now, as the antenna receives it, a whole number of Hz. |
+    | `offset_hz` | What the user added to it, by the wheel or a drag, within ±50 kHz, scaled to each other downlink by its frequency. |
+    | `set_s` | When the pass sets below the satellites' plugin's minimum elevation, in seconds since 1970, which ends Follow. |
+    | `ended` | Why the latest Follow ended, while none runs: `stopped` (a `follow` message), `set` (the pass set), `plugin` (the satellites' plugin stopped), `satellite` (it is no longer listed, or lost its elements or the antenna's position), `receiver` (the receiver moved for another reason: a plugin reserved it, a calibration, a driver's check, another receiver), `tuned` (the VFO tuned by hand: a typed frequency, a bookmark, the band plan) or `scan` (a scan started); null when none ended since the radio started, or while one runs. All but `tuned` and `scan` bring the VFO back to the downlink's frequency; those two leave it where it went. |
 
 14. Then, to this computer's interfaces only, the storage state, a JSON text
     message, sent again whenever it changes:
@@ -871,7 +896,7 @@ preferences apart from this computer's.
     third plugin; their predictions come with its plugin):
 
     ```json
-    {"type": "satellites", "celestrak": false, "satellites": [
+    {"type": "satellites", "celestrak": false, "celestrak_s": null, "celestrak_problem": null, "satellites": [
       {"number": 25544, "name": "ISS", "own": false, "shipped": true,
        "frequencies": [{"frequency_hz": 145800000, "direction": "downlink", "mode": "NFM", "use": "voice",
                         "tone_hz": null, "path": null}],
@@ -881,6 +906,8 @@ preferences apart from this computer's.
     | Field | Meaning |
     | --- | --- |
     | `celestrak` | Whether the satellites' elements come from CelesTrak, an option of this computer's interfaces, off by default (plugins.md, Network options). |
+    | `celestrak_s` | When the latest fetch from CelesTrak began, in seconds since 1970, saved with the settings, or null before the first. The engine fetches while the option is on and the satellites' plugin runs or waits on a radio, a day after the latest fetch at the soonest, whatever it brought. An engine older than the field does not send it. |
+    | `celestrak_problem` | Why the latest fetch stopped short, in a sentence for the user, such as CelesTrak's answer other than 200 or a satellite without elements there; null when it brought every satellite's, or before the first. An engine older than the field does not send it. |
     | `satellites` | The satellites listed, by name, ignoring case, then by number: those of `web/satellites.json`, which ships with Radiolack, and the user's, at most 50, one of which replaces a shipped one that carries its number. |
     | `number` | Its NORAD catalogue number, from 1 to 999999999, which names it in `satellite` messages. |
     | `name` | 1 to 40 characters on one line. |
@@ -1303,7 +1330,7 @@ preferences apart from this computer's.
 What is waiting for an interface goes out in this order: the source state,
 the demodulation settings, the bookmarks, the scanner state, the signals
 found, the recording state, the kept scans, the SoapySDR devices, the
-calibration state, the plugins state, the storage state, the update state,
+calibration state, the plugins state, the follow state, the storage state, the update state,
 the satellites and remote access's state, each when it changed (and the preferences
 at the start), then the observations, the kept scans' channels, the
 recordings, the reports, the carrier's
@@ -1487,10 +1514,43 @@ any satellite got newer elements; a file that cannot be read, or holds
 no valid elements, gets an error naming why. `celestrak`, `true` or
 `false`, sets the option, which the engine saves and every interface
 learns with the satellites message; setting the option in use changes
-nothing. The engine fetches nothing yet: the satellites' plugin, which
-comes next, fetches the listed satellites' elements at most once a day
-while it runs. The engine refuses another field, value or a relative
+nothing. While the option is on and the satellites' plugin runs or waits
+on a radio, the engine fetches the listed satellites' elements from
+CelesTrak at most once a day (the satellites message's `celestrak_s`),
+one request per satellite, and keeps the latest of each with the source
+`celestrak`. The engine refuses another field, value or a relative
 path, changing nothing, and a remote device's message.
+
+A `follow` message starts or stops Follow on the radio that the
+interface shows, or changes its offset (plugins.md, Where the
+satellites' plugin stands), for every interface, remote ones included:
+
+```json
+{"type": "follow", "number": 25544, "frequency_hz": 145800000, "offset_hz": 0}
+{"type": "follow", "offset_hz": 600}
+{"type": "follow", "number": null}
+```
+
+`number` names a listed satellite, which the satellites' plugin must
+run on that radio to follow; `frequency_hz`, optional, one of its
+downlinks, the one nearest the VFO by default; `offset_hz`, optional,
+within ±50 kHz, 0 by default. The satellite must be up, or rise within
+five minutes, above the plugin's minimum elevation, with its orbital
+elements and the antenna's position known. The VFO then takes the
+downlink's mode and stands on it plus its Doppler and the offset, moved
+ten times a second until the pass sets; the receiver tunes once, the
+downlink a quarter of the sample rate above its centre, when the
+downlink and its greatest Doppler would not lie within the span, unless
+it does not tune or a plugin holds it. `offset_hz` alone changes the
+offset of the Follow under way, `number` null stops it. Every channel
+that a plugin takes on one of the satellite's downlinks, such as APRS's
+on 145.825 MHz, follows that downlink's own Doppler. Tuning the VFO
+another way, a typed frequency, a bookmark or the band plan, a scan,
+or a receiver that moves for another reason ends Follow (the follow
+state's `ended`); the mode and the filter do not. The engine refuses
+another field, a satellite that it cannot follow, saying why, and a
+start whose downlink lies outside the span of a receiver that does not
+tune or that a plugin holds, changing nothing.
 
 A `map_tiles` message chooses a map's background, for every interface:
 
@@ -2190,6 +2250,13 @@ and later.
   message, the import's outcome, and the `satellite` and
   `satellite_elements` messages. An older interface ignores the
   messages it does not know; an older engine refuses the commands as
+  of an unknown type.
+  The same day, the satellites' plugin (plugins.md, pull request 4a),
+  without a new version: the hello's `none` input, the follow state,
+  the `follow` message, and the satellites message's `celestrak_s` and
+  `celestrak_problem`. An older interface shows the plugin with its
+  table as it shows any plugin's, ignores the follow state and the new
+  fields, and sends no `follow` message; an older engine refuses one as
   of an unknown type.
 - 7 (2026-12-06): the plugins' saved journals (plugins.md, APRS, pull
   request 5): the hello's `journal`, the `plugin` message's `journal`,

@@ -205,9 +205,10 @@ class LoadTest(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 load_plugins(names)
 
-    def test_the_package_ships_ads_b_and_aprs(self) -> None:
-        from radiolack.plugins import PLUGINS, adsb, aprs
-        self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN, "aprs": aprs.PLUGIN})
+    def test_the_package_ships_ads_b_aprs_and_the_satellites(self) -> None:
+        from radiolack.plugins import PLUGINS, adsb, aprs, satellites
+        self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN, "aprs": aprs.PLUGIN,
+                                                 "satellites": satellites.PLUGIN})
 
 
 class ResultsTest(unittest.TestCase):

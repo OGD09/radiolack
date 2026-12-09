@@ -126,7 +126,7 @@ the history under the tag `v0.1.0`.
   refuses from every client, naming the plugin, whatever would move it,
   but the plugin's own settings, which move it in place, and brings the receiver and the VFO back at the release, the settings
   saved meanwhile those of the reservation's start; idle without
-  clients unless a scan, a recording or a plugin runs; remote clients get neither
+  clients unless a scan, a recording or a plugin that takes samples runs; remote clients get neither
   the storage, update nor remote access states, nor the recordings
   folder, which they may not change, nor the SoapySDR device arguments,
   which they may not give, may not search for SoapySDR devices, and get
@@ -237,9 +237,18 @@ the history under the tag `v0.1.0`.
   GP service, plugins.md, Network options: the listed numbers alone,
   one request each in OMM's JSON, at most once a day (`due`), with
   `tiles.USER_AGENT`, stopping at the first answer other than 200 as
-  CelesTrak asks, the log naming no satellite; nothing calls it before
-  the satellites' plugin, pull request 4; `tests/test_celestrak.py`
-  against a stand-in of the service on 127.0.0.1), `tiles` (the
+  CelesTrak asks, the log naming no satellite; the engine calls it while
+  the option is on and the satellites' plugin runs or waits on a radio,
+  checked each hour, the latest fetch's start saved with the settings
+  (`celestrak_s`) and why it stopped short sent with the satellites;
+  `tests/test_celestrak.py` against a stand-in of the service on
+  127.0.0.1), `sky` (what the radios share of the satellites, plugins.md,
+  Where the satellites' plugin stands: `Sky`, the satellites listed,
+  their elements and the antenna's position, replaced whole at each
+  change and sent to the radios' processes; `Tracker`, a radio's SGP4
+  propagators; Follow's checks, refusals and Doppler, `Followed`, a
+  downlink followed with the user's offset, scaled to each other
+  downlink), `tiles` (the
   maps' backgrounds, plugins.md, Where the online backgrounds
   stand, each plugin's map's own, map-settings.md, Where each setting
   is kept, a file saved before read as every map's: Natural Earth
@@ -377,8 +386,8 @@ the history under the tag `v0.1.0`.
   GPU painting crashed WebKitGTK 2.50's web process; Radiolack's pages on
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
-  names the modules whose `PLUGIN` the engine offers, ADS-B's and
-  APRS's; `core`
+  names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's
+  and the satellites'; `core`
   declares a plugin, its settings, input and rates, the inputs that a
   setting chooses among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
@@ -394,7 +403,11 @@ the history under the tag `v0.1.0`.
   oldest, its losses logged at most once a minute, an exception stopping
   it alone, one that may reserve its receiver waiting while it does not
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
-  blocks of an input no longer chosen left out, and keeps its results,
+  blocks of an input no longer chosen left out, a plugin without input
+  (`none`) called once a second with an empty block that carries the
+  engine's sky, `Waiting` raised by its decoder its waiting state, a
+  channel moved by the Doppler that its radio's Follow gives its
+  frequency, and keeps its results,
   entities by key that leave after its time without news or when the
   plugin says so (`Output.gone`), their fields that it clears
   (`Output.cleared`), and its latest
@@ -477,7 +490,19 @@ the history under the tag `v0.1.0`.
   frame heard as received, each client's frames, data and the TNC's
   parameters, handed to `transmit.request`, which refuses them, a client
   that keeps to KISS kept connected, one that sends a frame beyond 1 KiB
-  or 64 KiB without an FEND closed (`KissClient`)).
+  or 64 KiB without an FEND closed (`KissClient`)); `satellites`, the
+  satellites' plugin (plugins.md, Where the satellites' plugin stands):
+  no input, one entity per listed satellite with elements, its look
+  from the antenna, each downlink's Doppler, its current or next pass and
+  the next 24 hours' passes above its Minimum elevation, the notice
+  five minutes before a rise and whether it may be followed, waiting
+  without the antenna's position, the elements or SGP4; Follow itself
+  is the radio's (`radio`: the `follow` command and state, the VFO on
+  the downlink plus its Doppler and the offset ten times a second, the
+  clients told without a save, the receiver tuned once when the
+  downlink would leave the span, ended by another tuning of the VFO, a
+  scan, the receiver moved, the plugin's stop, the satellite lost or the
+  pass's set)).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for, and the plugins' states and results, following every
@@ -752,7 +777,15 @@ the history under the tag `v0.1.0`.
   and a few stations' packets (`stations`), which `tests/test_aprs.py`
   decodes and the fake rtl_tcp program's `aprs` device serves at
   144.800 MHz, one every 0.8 s (`Beacons`, through `FakeRtlTcp`'s
-  `sky`). `tests/probe_plugins.py`
+  `sky`). `tests/satellite_sky.py` places a fictitious satellite's
+  circular orbit, found by Newton's method through SGP4, so that its
+  pass is highest over a fictitious position at sea at a given time
+  (`overhead`), writes its elements as CelesTrak's JSON (`omm`) and
+  makes its NFM downlink, off by its Doppler at the wall clock's time
+  (`Downlink`), which `tests/test_satellites_plugin.py` follows and the
+  fake rtl_tcp program's `satellite` device serves at 145.880 MHz, its
+  pass highest when `FAKE_RTL_TCP_SATELLITE_S` says, two minutes after
+  its start otherwise. `tests/probe_plugins.py`
   declares plugins made for the tests, never shipped, one per input,
   one that a test holds back to fill its queue, one that reserves its
   receiver, and `LISTENING`, outside `NAMES`, whose setting chooses its
@@ -831,8 +864,10 @@ the history under the tag `v0.1.0`.
   figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft or APRS's stations, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
-  and sets nothing; `tests/test_watch_plugin.py` runs it against a
-  Radiolack on the fake rtl_tcp's sky and its APRS packets. `build_map.py` (plugins.md, Where
+  and sets nothing, a list or an object as the number of its items, and
+  the satellite that the radio follows; `tests/test_watch_plugin.py`
+  runs it against a Radiolack on the fake rtl_tcp's sky, its APRS
+  packets and the fictitious satellite. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same

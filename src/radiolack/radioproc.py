@@ -9,9 +9,9 @@ unchanged, against ``ChildEngine``, which stands in for the engine: it
 holds copies of what the radios share, which Radiolack's process sends
 whenever they change (the bookmarks, the band plan, the receivers' saved
 settings, the other radios' receivers, the search for SoapySDR devices,
-the recordings folder), and sends back what the radio changes there (the
-signals it found, its kept scan, its receiver's settings and its
-plugins'). The radio's process loads the plugins that Radiolack's offers,
+the recordings folder, the satellites' sky), and sends back what the
+radio changes there (the signals it found, its kept scan, its receiver's
+settings and its plugins'). The radio's process loads the plugins that Radiolack's offers,
 which run there. ``ClientProxy``
 stands in for each interface that shows the radio: what the radio sends an
 interface crosses once, whatever the number of interfaces, with the ids of
@@ -53,6 +53,7 @@ from .bookmarks import Bookmark
 from .keptscans import KeptScans
 from .plugins.core import load_plugins
 from .scanners import Signal
+from .sky import Sky
 from .soapy import same_rtl_receiver
 from .soapysearch import Device, DeviceSearch
 
@@ -70,7 +71,7 @@ STUCK_EXIT = 3                      # its exit status when its receiver did not 
 CALLS = {"configure": False, "configure_demod": True, "configure_scanner": False,
          "configure_recording": True, "measure_carrier": True, "calibrate": False,
          "configure_devices": False, "configure_rtl_devices": True, "end_kept_scan": False,
-         "configure_plugin": True}
+         "configure_plugin": True, "configure_follow": False}
 # The states whose message differs for a remote client.
 REMOTE_VARIANTS = ("source", "recording", "devices")
 
@@ -343,6 +344,7 @@ class ChildEngine:
         self.observations = FollowedObservations(channel)
         self.bookmarks = TickedBookmarks([])
         self.plan = load_plan(str(start.get("band_plan")))
+        self.sky = Sky()
         self.plugins = load_plugins([str(name) for name in start.get("plugins", ())])
         self.device_search: FollowedSearch | None = None
         self.default_recordings: Path | None = None
@@ -362,6 +364,11 @@ class ChildEngine:
             self.bookmarks = TickedBookmarks(shared["bookmarks"])
         if "band_plan" in shared:
             self.plan = load_plan(str(shared["band_plan"]))
+        if "sky" in shared:
+            try:
+                self.sky = Sky.from_copy(shared["sky"])
+            except ValueError as error:
+                log.warning("the satellites' sky could not be read: %s", error)
             if self.radio is not None:
                 self.radio.plan_changed()
         if "receivers" in shared:
@@ -493,6 +500,7 @@ def _states(radio: Any, engine: ChildEngine, outlet: Outlet) -> None:
         "recording": lambda remote: radio.recording_state(remote),
         "calibration": lambda remote: radio.calibration_state(),
         "plugins": lambda remote: radio.plugins_state(),
+        "follow": lambda remote: radio.follow_state(),
         "devices": lambda remote: (None if engine.device_search is None else radio.devices_state(remote)),
     }
 

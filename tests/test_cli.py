@@ -355,7 +355,14 @@ class DecodeOptionTest(unittest.TestCase):
         self.assertEqual((code, err), (0, "radiolack: --decode adsb cannot start: ADS-B cannot reserve the "
                                           "receiver: it does not tune\n"
                                           "radiolack: --decode nothing cannot start: no plugin is named "
-                                          "'nothing' (Radiolack offers: adsb, aprs)\n"))
+                                          "'nothing' (Radiolack offers: adsb, aprs, satellites)\n"))
+        self.assertRegex(out, URL_LINE)
+
+    def test_the_satellites_start_on_a_receiver_that_does_not_tune(self):
+        # They read no samples: the simulated band serves.
+        with own_settings():
+            code, out, err = run_main("--ui", "none", "--decode", "satellites")
+        self.assertEqual((code, err), (0, ""))
         self.assertRegex(out, URL_LINE)
 
     def test_reads_the_receiver_at_start_without_any_interface(self):
@@ -421,7 +428,7 @@ class OutputOptionTest(unittest.TestCase):
             self.assertEqual((code, err), (0, "radiolack: --output adsb:mlat is not turned on: ADS-B has no "
                                               "output named 'mlat' (ADS-B offers: beast, avr, sbs)\n"
                                               "radiolack: --output nothing:beast is not turned on: no plugin "
-                                              "is named 'nothing' (Radiolack offers: adsb, aprs)\n"))
+                                              "is named 'nothing' (Radiolack offers: adsb, aprs, satellites)\n"))
             self.assertRegex(out, URL_LINE)
             saved = json.loads(settings_file.read_text())
         self.assertEqual(saved["plugins"]["adsb"]["outputs"], {"beast": {"on": True, "port": 40005},

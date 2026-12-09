@@ -1,11 +1,15 @@
 """Tests for tools/watch_plugin.py: its table, then whole runs against a
-Radiolack whose ADS-B decodes the fake rtl_tcp's sky, and whose APRS its
-packets on 2 m, over real sockets on ephemeral ports."""
+Radiolack whose ADS-B decodes the fake rtl_tcp's sky, whose APRS its
+packets on 2 m, and whose satellites' plugin follows the fictitious
+satellite, over real sockets on ephemeral ports."""
 
 import importlib.util
 import io
+import json
 import socket
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -13,9 +17,11 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
+from tests import satellite_sky
 from tests.fake_rtl_tcp import ADSB_HZ, APRS_HZ, FLIGHTS, aprs_beacons
 from tests.fakes import LOOPBACK, FakeRtlTcp
 from tests.mode_s_modulator import Traffic
+from tests.test_satellites_plugin import needs_sgp4
 
 TOOL_PATH = Path(__file__).resolve().parents[1] / "tools" / "watch_plugin.py"
 
@@ -38,6 +44,17 @@ class TableTest(unittest.TestCase):
         self.assertEqual(lines, ["key  callsign  altitude_ft  speed_kt",
                                  "a    ONE                    250.5",
                                  "b    TWO       1000"])
+
+    def test_lists_and_objects_as_their_number_of_items(self):
+        lines = tool.table([{"key": "1", "fields": {"downlinks": [{}, {}], "pass": {"rise_s": 1.0}, "up": True}}])
+        self.assertEqual(lines, ["key  downlinks  pass  up", "1    [2]        {1}   True"])
+
+    def test_the_satellite_followed_in_words(self):
+        self.assertIsNone(tool.followed({"type": "follow", "number": None, "ended": "set"}))
+        self.assertEqual(tool.followed({"type": "follow", "number": 900000001, "name": "Test satellite",
+                                        "frequency_hz": 145_880_000, "mode": "NFM", "doppler_hz": -2150,
+                                        "offset_hz": 0, "set_s": 0.0, "ended": None}),
+                         "following Test satellite (900000001) on 145.880000 MHz, Doppler -2150 Hz, offset +0 Hz")
 
     def test_states_in_words(self):
         self.assertEqual(tool.described({"state": "off", "why": None, "lost_s": 0.0}, False),
@@ -81,7 +98,7 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
     async def test_an_unknown_plugin(self):
         code, out, err = await self.run_tool("nothing", "--seconds", "5")
         self.assertEqual((code, out), (1, ""))
-        self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' (it offers: adsb, aprs)\n")
+        self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' (it offers: adsb, aprs, satellites)\n")
 
 
 class AprsTest(unittest.IsolatedAsyncioTestCase):
@@ -104,6 +121,44 @@ class AprsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("APRS: running", out.getvalue())
         for callsign in ("QX0MOB-9", "QX0HOM", "QX0WX"):
             self.assertRegex(out.getvalue(), rf"(?m)^{callsign} +{callsign} ")
+
+
+@needs_sgp4
+class SatellitesTest(unittest.IsolatedAsyncioTestCase):
+    async def test_prints_the_satellites_and_the_one_followed(self):
+        elements = satellite_sky.overhead(time.time() + 60)
+        fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004,
+                          sky=(satellite_sky.DOWNLINK_HZ, satellite_sky.Downlink(elements)))
+        await fake.__aenter__()
+        self.addAsyncCleanup(fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=145_500_000, sample_rate_hz=1_024_000, settle_s=0.1)
+        server = LocalServer(source=source)
+        server.start()
+        self.addCleanup(server.stop)
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "elements.json"
+        path.write_bytes(satellite_sky.omm(elements))
+        origin = f"http://{LOOPBACK}:{server.port}"
+        key = str(satellite_sky.NUMBER)
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            await operator.send_json({"type": "satellite", "action": "add", **satellite_sky.satellite_entry()})
+            await operator.send_json({"type": "satellite_elements", "path": str(path)})
+            latitude, longitude = satellite_sky.POSITION
+            await operator.send_json({"type": "antenna_position", "latitude": latitude, "longitude": longitude})
+            await operator.send_json({"type": "plugin", "id": "satellites", "run": True})
+            await operator.send_json({"type": "plugin", "results": ["satellites"]})
+            async for message in operator:      # Follow once the plugin shows the satellite
+                data = json.loads(message.data) if message.type == aiohttp.WSMsgType.TEXT else {}
+                self.assertNotEqual(data.get("type"), "error", data)
+                if data.get("type") == "plugin_results" and any(entity["key"] == key for entity in data["entities"]):
+                    break
+            await operator.send_json({"type": "follow", "number": satellite_sky.NUMBER})
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(server.port), "satellites", "--seconds", "4", "--no-clear"], out, err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("Satellites: running, 1 entities", out.getvalue())
+        self.assertRegex(out.getvalue(), rf"(?m)^{key} +{satellite_sky.NAME} +True ")
+        self.assertRegex(out.getvalue(), r"following Test satellite \(900000001\) on 145\.880000 MHz, Doppler [-+]\d+ Hz")
 
 
 class NoRadiolackTest(unittest.IsolatedAsyncioTestCase):

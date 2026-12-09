@@ -33,9 +33,10 @@ ticked bookmarks, outside the span too with a receiver that tunes, and
 scans a range, stopping to listen to each signal it finds if asked, across
 windows with such a receiver ([Scanners](#scanners)), from an interface
 or, with `--scan`, at each start. It decodes ADS-B, the aircraft within
-reach of a receiver tuned to 1090 MHz, with `--decode adsb`, and APRS,
+reach of a receiver tuned to 1090 MHz, with `--decode adsb`, APRS,
 the stations heard on its frequency, 144.800 MHz in Europe, with
-`--decode aprs` ([Decoding](#decoding)). Any interface records the
+`--decode aprs`, and predicts the satellites' passes with `--decode
+satellites` ([Decoding](#decoding)). Any interface records the
 audio into WAV files and the receiver's raw I/Q into SigMF files, and lists
 the recordings, which it downloads or deletes ([Recording](#recording)).
 Levels are in
@@ -238,7 +239,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, or `aprs`, which decodes its channel at the band plan's APRS frequency: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, or `satellites`, which predicts the satellites' passes: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, or `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -2098,9 +2099,28 @@ it on at start, and saves it.
 **Satellites**, the third plugin, comes in steps
 ([docs/design/plugins.md](docs/design/plugins.md), Satellites, the third
 plugin): the next passes over the antenna and the VFO following a
-satellite's Doppler, the ISS first. So far Radiolack keeps the
-satellites and their orbital elements, and computes their passes, which
-its interface does not show yet. It ships the ISS's frequencies, as
+satellite's Doppler, the ISS first. So far its plugin runs in the
+engine, started from Decode as the others are, or at start with
+`--decode satellites`, on a receiver that tunes or not: it reads no
+samples, and shows a row per listed satellite whose orbital elements
+Radiolack keeps, with its azimuth and elevation from the antenna, its
+range, each downlink's Doppler, its current or next pass and the next
+24 hours' passes above its Minimum elevation, 5° by default, and says
+when a pass rises within five minutes. It waits, saying why, without
+the antenna's position (a map's settings), without any satellite's
+elements, or without SGP4. The pane shows these figures in the table
+that every plugin gets until the satellites' own tab, with Follow,
+which moves the VFO with a satellite's Doppler, Follow's chip and the
+notice in the status line, comes in the next step; meanwhile Follow
+is the stream's `follow` message
+([docs/design/protocol.md](docs/design/protocol.md)), and
+`python3 tools/watch_plugin.py 8080 satellites` prints the satellites
+and the one followed. During Follow the VFO takes the downlink's mode
+and stands on its frequency plus the Doppler, and a channel that APRS
+takes on one of the satellite's downlinks follows that downlink's
+Doppler; tuning the VFO another way, by a typed frequency, a bookmark
+or the band plan, ends it, and so do a scan and the pass's set. It
+ships the ISS's frequencies, as
 ARISS gives them (voice on 145.800 MHz, the repeater, APRS on
 437.825 MHz and SSTV on 437.550 MHz), and those of the FM satellites
 that AMSAT reported heard in the week before the release
@@ -2115,8 +2135,11 @@ or two-line elements, which cannot write the catalogue numbers above
 339999; Radiolack keeps the latest elements of each satellite it lists,
 with their age. Fetching them from CelesTrak, once a day at most and for
 the listed satellites alone, is an option of this computer, off by
-default, which a problem report mentions without the satellites; the
-plugin that comes next does the fetching. SGP4 (`python3-sgp4`, which
+default, which a problem report mentions without the satellites:
+while it is on and the satellites' plugin runs, Radiolack asks CelesTrak
+for the listed satellites' elements, at most once a day, and the
+satellites message says when the latest fetch began and why it stopped
+short, if it did. SGP4 (`python3-sgp4`, which
 the Debian package recommends) computes the passes; without it, none
 is computed, and the error names the package to install.
 
@@ -3181,6 +3204,8 @@ src/radiolack/
   orbits.py     SGP4 through python3-sgp4, a satellite seen from the
                 antenna, its Doppler and its passes
   celestrak.py  the orbital elements from CelesTrak, an option
+  sky.py        what the radios share of the satellites, and Follow's
+                Doppler
   tiles.py      the maps' backgrounds: their choice and checks, the tiles
                 fetched from their server and kept in a cache on disk, and
                 those read from an MBTiles file
@@ -3192,7 +3217,7 @@ src/radiolack/
                 a radio's, mode_s.py finds Mode S frames, adsb.py reads
                 ADS-B's aircraft from them, afsk.py and ax25.py find
                 AX.25 frames in AFSK, aprs.py reads APRS's stations
-                from them
+                from them, satellites.py predicts the satellites' passes
   web/          interface: ES modules served as they are, no build step
 tests/          tests without hardware
 tools/          measure_pll.py: measures how well Radiolack labels an
@@ -3304,17 +3329,19 @@ your receiver, to the devices you let in, for its update check, which you
 can turn off, to its APT repository and, for the maps' online backgrounds,
 if you choose one, to OpenStreetMap's, EOX's or another tile server, which then
 learns this computer's address and the places the maps show, under its own
-terms. Links to GitHub open in your web browser, where GitHub's terms and
-privacy statement apply. A problem report leaves only if you send it
+terms. If you turn on CelesTrak's orbital elements, it also connects to
+CelesTrak, at most once a day while the satellites' plugin runs, which then
+learns this computer's address and the satellites you list. Links to GitHub
+open in your web browser, where GitHub's terms and privacy statement apply. A problem report leaves only if you send it
 yourself. Your settings, bookmarks, History, recordings and journals stay on
 the computer that runs Radiolack, unless you download them.
 
 **Third parties.** Radiolack is not affiliated with, or endorsed by, the
 makers of the receivers and software it works with, radio authorities,
 amateur radio organisations, map and data providers such as OpenStreetMap,
-EOX or the Copernicus programme, or GitHub. Names such as RTL-SDR,
-SoapySDR, Debian, Ubuntu, OpenStreetMap, EOX, Copernicus and GitHub
-belong to their owners.
+EOX, the Copernicus programme or CelesTrak, or GitHub. Names such as
+RTL-SDR, SoapySDR, Debian, Ubuntu, OpenStreetMap, EOX, Copernicus, CelesTrak
+and GitHub belong to their owners.
 
 **Your rights.** Some countries do not allow some of the exclusions and
 limitations above, or give rights that cannot be waived, to consumers in
