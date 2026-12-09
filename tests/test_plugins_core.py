@@ -169,9 +169,19 @@ class PluginTest(unittest.TestCase):
         # APRS's five, shown greyed (outputs-and-transmit.md, Inventory and The interface); ADS-B has none.
         self.assertEqual([function["id"] for function in aprs.PLUGIN.describe()["transmit"]],
                          ["beacon", "acks", "messages", "digipeating", "kiss"])
-        self.assertEqual(aprs.PLUGIN.describe()["transmit"][0],
-                         {"id": "beacon", "name": "Position beacon", "line": "Your position every 30 min"})
+        transmit = aprs.PLUGIN.describe()["transmit"]
+        # The settings' defaults, nothing personal, as the interface shows them greyed.
+        self.assertEqual(transmit[0], {"id": "beacon", "name": "Position beacon", "line": "Your position every 30 min",
+                                       "settings": [{"label": "Interval", "value": "30 min"},
+                                                    {"label": "Symbol", "value": "House"},
+                                                    {"label": "Comment", "value": ""},
+                                                    {"label": "Path", "value": "WIDE1-1"}]})
+        self.assertEqual([(function["id"], function["settings"]) for function in transmit[1:]],
+                         [("acks", []), ("messages", [{"label": "Path", "value": "WIDE1-1"}]), ("digipeating", []),
+                          ("kiss", [])])
         self.assertEqual(adsb.PLUGIN.describe()["transmit"], [])
+        with self.assertRaisesRegex(ValueError, "each setting needs a label"):
+            TransmitFunction("beacon", "Beacon", "Beacons", settings=((" ", "30 min"),))
         for wrong, message in ((("Beacon", "Beacon", "Beacons"), "id"), (("a-b", "Beacon", "Beacons"), "id"),
                                (("1a", "Beacon", "Beacons"), "id"), (("beacon", " ", "Beacons"), "a name and a line"),
                                (("beacon", "Beacon", ""), "a name and a line")):

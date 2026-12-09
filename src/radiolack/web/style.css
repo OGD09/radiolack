@@ -687,6 +687,20 @@ ol.journal { list-style: none; margin: 0; padding: 4px 0; font-variant-numeric: 
 ol.journal li { display: flex; gap: 10px; padding: 3px 12px; border-bottom: 1px solid var(--line); }
 ol.journal time { color: var(--muted); flex: none; }
 ol.journal span { min-width: 0; }
+/* The Settings menu's Transmit part, greyed (transmitsettings.js). */
+.transmit-part .transmit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.transmit-part input[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.transmit-part .transmit-bands { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 2px; }
+.transmit-part .transmit-bands .check { color: var(--muted); cursor: default; white-space: nowrap; }
+.transmit-part .transmit-card { margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--control); }
+.transmit-part .transmit-card h4 { margin: 0 0 4px; color: var(--text); }
+.transmit-part .transmit-card p { margin: 0 0 6px; color: var(--muted); }
+/* A message's Reply, greyed as the transmit switches: it opens Why?'s card. */
+ol.journal .reply {
+  flex: none; align-self: flex-start; margin-left: auto; padding: 1px 8px; border-radius: 6px; font: inherit; font-size: 12px;
+  color: var(--muted); background: transparent; border: 1px solid var(--line); opacity: 0.6; cursor: pointer;
+}
+ol.journal .reply[aria-expanded="true"] { border-color: rgba(89, 167, 255, 0.55); opacity: 1; }
 /* The frame as its standard format writes it, such as APRS's TNC2 line, under what it says. */
 ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 11px/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 #pane-settings {
@@ -709,6 +723,9 @@ ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 
 #pane-settings .transmit-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 4px; }
 #pane-settings .transmit-row .check { color: var(--muted); cursor: default; white-space: nowrap; }
 #pane-settings .transmit-row .note { margin: 0; text-align: right; }
+#pane-settings .transmit-settings { margin: 2px 0 6px 18px; padding-left: 10px; border-left: 1px solid var(--line); }
+#pane-settings .transmit-setting { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 3px; color: var(--muted); }
+#pane-settings .transmit-setting input { width: 150px; }
 #pane-settings input[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 .why {
   flex: none; padding: 2px 6px; background: transparent; border: 1px solid transparent; border-radius: 6px;

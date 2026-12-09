@@ -150,11 +150,17 @@ preferences apart from this computer's.
    ADS-B's Beast, AVR and SBS, APRS's KISS, none from an engine older
    than the field. `transmit` lists its transmit functions
    (docs/design/outputs-and-transmit.md, The interface), each its `id`,
-   its `name` and its `line`, what it does: APRS's `{"id": "beacon",
-   "name": "Position beacon", "line": "Your position every 30 min"}`, its
-   acknowledgements, messages, digipeating and frames from KISS; none for
-   ADS-B, nor from an engine older than the field. An interface shows them
-   greyed in the plugin's settings, off, and sends nothing for them.
+   its `name`, its `line`, what it does, and its `settings`, each a
+   `label` and its `value` as text, the defaults: APRS's `{"id": "beacon",
+   "name": "Position beacon", "line": "Your position every 30 min",
+   "settings": [{"label": "Interval", "value": "30 min"}, {"label":
+   "Symbol", "value": "House"}, {"label": "Comment", "value": ""},
+   {"label": "Path", "value": "WIDE1-1"}]}`, its acknowledgements,
+   messages, with their Path, digipeating and frames from KISS; none for
+   ADS-B, nor from an engine older than the field, nor settings from one
+   older than them. An interface shows them greyed in the plugin's
+   settings, off, each function's settings under it, and sends nothing
+   for them.
    An engine older than the plugins sends no `plugins`: it offers none.
 
    `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:
@@ -1308,7 +1314,7 @@ preferences apart from this computer's.
     | `id` | The plugin. |
     | `reset` | True when these results replace those the interface kept: in the first message after it follows the plugin, after the plugin starts again, and as the plugin stops, with no entity and no message. False when they add to them. |
     | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own; a field may leave, as an aircraft's position once stale, and is then missing from the next results. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another, or as soon as the plugin says it is gone (an APRS object killed): it is then missing from the next results. |
-    | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, where a field's key between braces that the message carries as a number, such as `{speed_km_h}` beside `"speed_km_h": 77.8`, shows that value in the units the interface chooses, as the table converts it (protocol 8; other braces show as they are), and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. |
+    | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, where a field's key between braces that the message carries as a number, such as `{speed_km_h}` beside `"speed_km_h": 77.8`, shows that value in the units the interface chooses, as the table converts it (protocol 8; other braces show as they are), and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. APRS's message from one station to another carries `reply`, its sender, such as `"QX0AA-9"`, the station that the journal's Reply, greyed, would answer; no other line does. |
 
     A plugin that the user stops takes its results away; one stopped by
     an error keeps them until it starts again. An interface that shows

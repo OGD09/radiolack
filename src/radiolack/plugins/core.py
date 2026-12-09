@@ -346,11 +346,13 @@ class LocalOutput:
 class TransmitFunction:
     """One of a plugin's transmit functions (module docstring): ``id``,
     lower-case letters, digits and underscores, ``name`` and ``line``, what
-    it does, as the interface shows them."""
+    it does, and ``settings``, its settings' labels and values as text,
+    as the interface shows them, greyed."""
 
     id: str
     name: str
     line: str
+    settings: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if not (self.id.isascii() and self.id.replace("_", "").isalnum() and self.id.islower()
@@ -358,9 +360,12 @@ class TransmitFunction:
             raise ValueError(f"a transmit function's id is lower-case letters, digits and underscores: {self.id!r}")
         if not (self.name.strip() and self.line.strip()):
             raise ValueError(f"transmit function {self.id}: it needs a name and a line")
+        if not all(label.strip() for label, _ in self.settings):
+            raise ValueError(f"transmit function {self.id}: each setting needs a label")
 
     def describe(self) -> dict[str, Any]:
-        return {"id": self.id, "name": self.name, "line": self.line}
+        return {"id": self.id, "name": self.name, "line": self.line,
+                "settings": [{"label": label, "value": value} for label, value in self.settings]}
 
 
 class OutputSink(Protocol):

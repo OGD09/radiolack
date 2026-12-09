@@ -411,25 +411,37 @@ function saysText(says, fields, units) {
 }
 
 /**
+ * A journal's line as the pane draws it (`journalLine`).
+ * @typedef {object} JournalLine
+ * @property {string} time
+ * @property {string} text
+ * @property {string} frame
+ * @property {number} sequence
+ * @property {string} reply
+ */
+
+/**
  * A journal's line: its time, as this computer's clock reads it, and what
  * it says: its `says` field, a plugin's own line of text, its values in
  * the units chosen, or else its fields, in the units chosen; and its
  * `frame`, the frame as its standard format writes it, such as APRS's
- * TNC2 line, or an empty text.
+ * TNC2 line, or an empty text; its sequence, and the station that its
+ * Reply would answer, a message's sender, or an empty text.
  * @param {PluginMessage} message
  * @param {Units} [units]
- * @returns {{time: string, text: string, frame: string}}
+ * @returns {JournalLine}
  */
 export function journalLine(message, units = DEFAULT_UNITS) {
   const date = new Date(message.timeS * 1000);
   const two = (/** @type {number} */ n) => String(n).padStart(2, '0');
   const time = `${two(date.getHours())}:${two(date.getMinutes())}:${two(date.getSeconds())}`;
-  const { says, frame } = message.fields;
+  const { says, frame, reply } = message.fields;
   const raw = typeof frame === 'string' ? frame : '';
+  const to = typeof reply === 'string' ? reply : '';
   const text = typeof says === 'string' ? saysText(says, message.fields, units) : Object.entries(message.fields)
-    .filter(([key]) => !(key === 'frame' && raw))
+    .filter(([key]) => !(key === 'frame' && raw) && !(key === 'reply' && to))
     .map(([key, value]) => `${columnName(key)}: ${cellText(key, value, units)}`).join(' · ');
-  return { time, text, frame: raw };
+  return { time, text, frame: raw, sequence: message.sequence, reply: to };
 }
 
 /**

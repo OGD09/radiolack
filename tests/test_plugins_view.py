@@ -75,6 +75,10 @@ console.log(JSON.stringify({
   transmit: [[{ id: 'beacon', name: 'Position beacon', line: 'Your position' }, { id: '', name: 'X', line: 'x' },
     { id: 'x', name: 3, line: 'x' }, { id: 'y', name: 'Y', line: '' }, null], 'x', undefined]
     .map((transmit) => s.decodePlugins([{ ...aprs, transmit }])[0].transmit),
+  transmitSettings: [[{ label: 'Interval', value: '30 min' }, { label: 'Comment', value: '' }, { label: '', value: 'x' },
+    { label: 'Path', value: 3 }, null], 'x', undefined]
+    .map((settings) => s.decodePlugins([{ ...aprs, transmit: [{ id: 'beacon', name: 'B', line: 'b', settings }] }])[0]
+      .transmit[0].settings),
   results: [results({}), results({ reset: 1 }), results({ entities: [{ key: 'abc', fields: {} }] }),
     results({ messages: [{ sequence: 1, time_s: 2, fields: [] }] })].map(s.decodePluginResults),
 }));
@@ -147,6 +151,9 @@ console.log(JSON.stringify({
   journal: v.journalLine({ sequence: 1, timeS: 0, fields: { altitude_ft: 100, text: 'hi' } }).text,
   says: [{ says: 'QA1AA: Status', frame: 'QA1AA>APRS:>Status' }, { says: 7, frame: 'F' }, { text: 'hi', frame: 3 }]
     .map((fields) => v.journalLine({ sequence: 1, timeS: 0, fields })).map((line) => [line.text, line.frame]),
+  replies: [{ says: 'Message to QA1BB: Hi', reply: 'QA1AA-9' }, { says: 'Status' }, { text: 'hi', reply: 'QA1AA' },
+    { says: 'x', reply: 3 }].map((fields, sequence) => v.journalLine({ sequence, timeS: 0, fields }))
+    .map((line) => [line.sequence, line.reply, line.text]),
   frequencies: [v.isFrequency(frequency), v.isFrequency({ ...frequency, key: 'width' }),
     v.isFrequency({ ...frequency, type: 'text' }),
     v.settingText(frequency, 144800000, state({})), v.settingText(frequency, 0, state({ fromPlan: ['frequency_hz'] })),
@@ -342,8 +349,13 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual([function["name"] for function in out["aprs"]["transmit"]],
                          ["Position beacon", "Acknowledgements", "Messages", "Digipeating", "Frames from KISS"])
         # A malformed function left out; none from a malformed field or an engine older than them.
-        self.assertEqual(out["transmit"], [[{"id": "beacon", "name": "Position beacon", "line": "Your position"}],
-                                           [], []])
+        self.assertEqual(out["transmit"], [[{"id": "beacon", "name": "Position beacon", "line": "Your position",
+                                             "settings": []}], [], []])
+        # The beacon's and the messages' settings, greyed under them; a malformed one left out.
+        self.assertEqual([[one["label"] for one in function["settings"]] for function in out["aprs"]["transmit"]],
+                         [["Interval", "Symbol", "Comment", "Path"], [], ["Path"], [], []])
+        self.assertEqual(out["transmitSettings"], [[{"label": "Interval", "value": "30 min"},
+                                                    {"label": "Comment", "value": ""}], [], []])
 
     def test_decodes_the_antenna_position(self):
         # A position, then none set, then the malformed messages, which are dropped.
@@ -404,6 +416,9 @@ class PluginsViewTest(unittest.TestCase):
         # a text stays among them.
         self.assertEqual(out["says"], [["QA1AA: Status", "QA1AA>APRS:>Status"], ["Says: 7", "F"],
                                        ["Text: hi · Frame: 3", ""]])
+        # A message's sender, whom its Reply, greyed, would answer; the field left out of a line without says.
+        self.assertEqual(out["replies"], [[0, "QA1AA-9", "Message to QA1BB: Hi"], [1, "", "Status"],
+                                          [2, "QA1AA", "Text: hi"], [3, "", "x"]])
 
     def test_the_units_chosen(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")

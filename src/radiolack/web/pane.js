@@ -232,6 +232,8 @@ export class PluginsPane {
   #results = new Map();
   /** @type {string | null} */
   #tab = null;              // the tab shown
+  /** @type {HTMLElement | null} */
+  #whyOpener = null;        // the button whose Why?'s card is open: the settings' Why? or a journal's Reply
   /** @type {string[]} */
   #order = [];              // the tabs' keys, in the order they keep (tabOrder)
   /** @type {string | null} */
@@ -336,9 +338,9 @@ export class PluginsPane {
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       if (!this.#card.hidden) {
-        const why = this.#card.dataset.kind === 'why';
+        const opener = this.#card.dataset.kind === 'why' ? this.#whyOpener : null;
         this.#closeCard();
-        if (why) /** @type {HTMLElement | null} */ (this.#panel.querySelector('[data-why]'))?.focus();
+        opener?.focus();
         event.stopPropagation();
       } else if (this.#settingsOpen) { this.#toggleSettings(false); event.stopPropagation(); }
     }, true);
@@ -1143,7 +1145,7 @@ export class PluginsPane {
       const lines = (kept ? kept.messages : []).slice(-200).reverse()
         .map((message) => journalLine(message, this.#units));
       keyParts.push(lines);
-      nodes.push(this.#journal(lines));
+      nodes.push(this.#journal(lines, entry.id));
     }
     if (withMap) {
       const map = this.#mapView();
@@ -1192,11 +1194,22 @@ export class PluginsPane {
     // A Follow button pressed keeps the focus as the table is drawn again, every second.
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && scroller.contains(active) ? active.dataset.follow : undefined;
+    // So does a Reply, and the one whose card is open.
+    const replying = active instanceof HTMLElement && scroller.contains(active) ? active.dataset.reply : undefined;
+    const opened = this.#whyOpener?.dataset.reply;
     if (withMap) this.#resultsArea.replaceChildren(...nodes);
     else this.#body.replaceChildren(...nodes);
     scroller.scrollTop = scroll;
     if (focused !== undefined) {
       /** @type {HTMLElement | null} */ (scroller.querySelector(`[data-follow="${CSS.escape(focused)}"]`))?.focus();
+    }
+    if (opened !== undefined) {
+      const again = /** @type {HTMLElement | null} */ (scroller.querySelector(`[data-reply="${CSS.escape(opened)}"]`));
+      if (again) { this.#whyOpener = again; again.setAttribute('aria-expanded', 'true'); }
+      else this.#closeCard();
+    }
+    if (replying !== undefined) {
+      /** @type {HTMLElement | null} */ (scroller.querySelector(`[data-reply="${CSS.escape(replying)}"]`))?.focus();
     }
   }
 
@@ -1665,10 +1678,11 @@ export class PluginsPane {
   }
 
   /**
-   * @param {{time: string, text: string, frame: string}[]} lines  the latest first
+   * @param {import('./plugins.js').JournalLine[]} lines  the latest first
+   * @param {string} id  the plugin's
    * @returns {HTMLElement}
    */
-  #journal(lines) {
+  #journal(lines, id) {
     const list = el('ol', 'journal');
     list.setAttribute('aria-label', 'Messages, the latest first');
     for (const line of lines) {
@@ -1677,6 +1691,19 @@ export class PluginsPane {
       // The frame as its standard format writes it, under what it says.
       if (line.frame) says.append(el('code', 'frame', line.frame));
       item.append(el('time', '', line.time), says);
+      // A message's Reply, greyed: Radiolack does not transmit, and Why?'s card says so.
+      if (line.reply) {
+        const reply = el('button', 'reply', 'Reply');
+        reply.type = 'button';
+        reply.dataset.reply = String(line.sequence);
+        reply.dataset.why = '';
+        reply.dataset.plugin = id;
+        reply.setAttribute('aria-label', `Reply to ${line.reply}`);
+        reply.setAttribute('aria-haspopup', 'dialog');
+        reply.setAttribute('aria-expanded', 'false');
+        reply.title = 'Why transmission is off';
+        item.append(reply);
+      }
       list.append(item);
     }
     if (!lines.length) list.append(el('li', 'note empty', 'No message yet.'));
@@ -1686,6 +1713,8 @@ export class PluginsPane {
   /** @param {Event} event */
   #onBodyClick(event) {
     const target = /** @type {Element} */ (event.target);
+    const reply = /** @type {HTMLElement | null} */ (target.closest('[data-reply]'));
+    if (reply) { this.#toggleWhy(reply); return; }
     const follow = /** @type {HTMLButtonElement | null} */ (target.closest('[data-follow]'));
     if (follow) {
       const number = Number(follow.dataset.follow?.split(':')[1]);
@@ -1790,7 +1819,8 @@ export class PluginsPane {
     this.#keys.settings = key;
     this.#panel.hidden = !open;
     // Why?'s card goes with the settings it explains.
-    if (this.#card.dataset.kind === 'why' && (!open || this.#card.dataset.plugin !== entry?.id)) this.#closeCard();
+    if (this.#card.dataset.kind === 'why' && this.#whyOpener?.dataset.reply === undefined
+      && (!open || this.#card.dataset.plugin !== entry?.id)) this.#closeCard();
     if (!open || !entry || !state) { this.#panel.replaceChildren(); return; }
     const head = el('div', 'pane-settings-head');
     head.append(el('h3', '', `${possessive(entry.name)} settings`));
@@ -1865,8 +1895,9 @@ export class PluginsPane {
     note.hidden = true;
     form.append(note);
     this.#panel.replaceChildren(head, form);
-    if (!this.#card.hidden && this.#card.dataset.kind === 'why') {
-      this.#panel.querySelector('[data-why]')?.setAttribute('aria-expanded', 'true');
+    if (!this.#card.hidden && this.#card.dataset.kind === 'why' && this.#whyOpener?.dataset.reply === undefined) {
+      this.#whyOpener = this.#panel.querySelector('[data-why]');
+      this.#whyOpener?.setAttribute('aria-expanded', 'true');
     }
     const again = focused?.id ? this.#panel.querySelector(`#${CSS.escape(focused.id)}`) : null;
     if (again instanceof HTMLElement) again.focus();
@@ -1951,8 +1982,25 @@ export class PluginsPane {
       box.setAttribute('aria-describedby', `${line.id} ${note.id}`);
       label.append(box, ` ${fn.name}`);
       row.append(label, line);
-      return row;
-    });
+      if (!fn.settings.length) return [row];
+      // Its settings under it, their defaults, greyed as its switch.
+      const fields = el('div', 'transmit-settings');
+      fn.settings.forEach((setting, index) => {
+        const field = el('div', 'transmit-setting');
+        const input = el('input');
+        input.type = 'text';
+        input.id = `${box.id}-${index}`;
+        input.value = setting.value;
+        input.readOnly = true;
+        input.setAttribute('aria-disabled', 'true');
+        input.setAttribute('aria-describedby', note.id);
+        const name = el('label', '', setting.label);
+        name.htmlFor = input.id;
+        field.append(name, input);
+        fields.append(field);
+      });
+      return [row, fields];
+    }).flat();
     return [head, ...rows, note];
   }
 
@@ -1963,7 +2011,11 @@ export class PluginsPane {
   #toggleWhy(button) {
     const id = /** @type {HTMLElement | null} */ (button.closest('[data-plugin]'))?.dataset.plugin;
     if (!id) return;
-    if (!this.#card.hidden && this.#card.dataset.kind === 'why') { this.#closeCard(); return; }
+    if (!this.#card.hidden && this.#card.dataset.kind === 'why') {
+      const same = this.#whyOpener === button;
+      this.#closeCard();
+      if (same) return;
+    }
     const card = el('div', 'plugin-card-body');
     card.append(el('h3', '', WHY_CARD.heading), ...WHY_CARD.paragraphs.map((text) => el('p', '', text)));
     const actions = el('div', 'actions');
@@ -1973,6 +2025,7 @@ export class PluginsPane {
     actions.append(close);
     card.append(actions);
     this.#openCard(button, id, 'why', card);
+    this.#whyOpener = button;
   }
 
   /** @param {Event} event */
@@ -2214,8 +2267,9 @@ export class PluginsPane {
     if (!id) return;
     if (act === 'show') { this.#closeCard(); this.#showPlugin(id); }
     else if (act === 'close') {
+      const opener = this.#whyOpener;
       this.#closeCard();
-      /** @type {HTMLElement | null} */ (this.#panel.querySelector('[data-why]'))?.focus();
+      opener?.focus();
     }
     else if (act === 'release') { this.#closeCard(); this.#host.stream.sendPlugin(id, { reserve: false }); }
     else if (act === 'run' || act === 'reserve') {
@@ -2232,5 +2286,7 @@ export class PluginsPane {
     for (const opener of [...this.#chips.querySelectorAll('[aria-haspopup]'), ...this.#panel.querySelectorAll('[data-why]')]) {
       opener.setAttribute('aria-expanded', 'false');
     }
+    this.#whyOpener?.setAttribute('aria-expanded', 'false');
+    this.#whyOpener = null;
   }
 }

@@ -21,7 +21,9 @@ Each frame's information field is read after the APRS Protocol Reference
 - objects (``;``) and items (``)``), each an entity of its own, keyed by
   its name after an asterisk, which a kill removes at once;
 - messages (``:``), their acknowledgements and rejections, bulletins and
-  announcements, in the journal alone; and the telemetry's names, units,
+  announcements, in the journal alone, a message from one station to
+  another carrying its sender as ``reply``, the station that the
+  journal's Reply, greyed, would answer; and the telemetry's names, units,
   equations and bits that a station sends to itself (``PARM.``,
   ``UNIT.``, ``EQNS.``, ``BITS.``), kept with that station;
 - status (``>``);
@@ -214,6 +216,7 @@ class Report:
     fields: dict[str, Any] = field(default_factory=dict)
     killed: bool = False
     telemetry_names: tuple[str, str, list[str]] | None = None     # station, kind, values
+    reply: bool = False                 # a message from one station to another, which a station may answer
 
 
 @dataclass
@@ -728,7 +731,7 @@ def _message(body: str) -> Report:
         kind = "Bulletin" if which.isdigit() else "Announcement"
         group = addressee[4:]
         return Report(f"{kind} {which}{f' to {group}' if group else ''}: {text}")
-    return Report(f"Message to {addressee}: {text}" + (f" (number {number})" if number else ""))
+    return Report(f"Message to {addressee}: {text}" + (f" (number {number})" if number else ""), reply=True)
 
 
 def _telemetry(body: str) -> Report:
@@ -753,6 +756,32 @@ def _telemetry(body: str) -> Report:
 
 
 # The writers (module docstring).
+
+BEACON_S = 30 * 60.0            # the position beacon's interval by default,
+BEACON_LEAST_S = 10 * 60.0      # and at least
+
+
+@dataclass(frozen=True)
+class Settings:
+    """The transmit functions' settings (aprsfunctions.py), their defaults
+    without anything personal: the beacon's interval, symbol (its table and
+    code), comment and path, and the path of the station's messages and
+    acknowledgements. Shown greyed under their functions; no setting, file
+    or client changes them while transmission is off."""
+
+    interval_s: float = BEACON_S
+    table: str = "/"
+    code: str = "-"
+    comment: str = ""
+    path: tuple[str, ...] = ("WIDE1-1",)
+    message_path: tuple[str, ...] = ("WIDE1-1",)
+
+    def __post_init__(self) -> None:
+        if not self.interval_s >= BEACON_LEAST_S:
+            raise ValueError(f"a beacon's interval is {BEACON_LEAST_S / 60:g} minutes at least")
+
+
+SETTINGS = Settings()
 
 COMMENT_LENGTH = 43             # a position's comment, at most, without a timestamp
 MESSAGE_LENGTH = 67             # a message's text, at most
@@ -888,7 +917,8 @@ class AprsDecoder:
                 output.gone.remove(report.key)
             output.entities.setdefault(report.key, {}).update(_finite({**fields, "by": source}))
         output.entities.setdefault(source, {}).update(_finite(heard))
-        output.messages.append({"frame": frame, "says": report.says, **_journal_values(report)})
+        output.messages.append({"frame": frame, "says": report.says, **_journal_values(report),
+                                **({"reply": source} if report.reply else {})})
         output.journal.append((now_s, packet.tnc2(raw=True)))
         output.frames.append(packet.frame)
 
@@ -1010,9 +1040,13 @@ PLUGIN = Plugin(
     entity_names=("station", "stations"), track_s=STATION_S, journal="TNC2",
     outputs=(LocalOutput("kiss", "KISS", KISS_PORT, kiss, KissClient),),
     # Shown greyed: Radiolack does not transmit (outputs-and-transmit.md, Inventory and The interface).
-    transmit=(TransmitFunction("beacon", "Position beacon", "Your position every 30 min"),
+    transmit=(TransmitFunction("beacon", "Position beacon", f"Your position every {SETTINGS.interval_s / 60:g} min",
+                               settings=(("Interval", f"{SETTINGS.interval_s / 60:g} min"),
+                                         ("Symbol", symbol(SETTINGS.table, SETTINGS.code)[0]),
+                                         ("Comment", SETTINGS.comment), ("Path", ",".join(SETTINGS.path)))),
               TransmitFunction("acks", "Acknowledgements", "Answer messages sent to you"),
-              TransmitFunction("messages", "Messages", "Send and reply from the journal"),
+              TransmitFunction("messages", "Messages", "Send and reply from the journal",
+                               settings=(("Path", ",".join(SETTINGS.message_path)),)),
               TransmitFunction("digipeating", "Digipeating", "Repeat frames that ask for it"),
               TransmitFunction("kiss", "Frames from KISS", "Transmit what KISS programs send")),
     # The suggestion starts its channel, wider on a satellite's entry for its Doppler (plugins.md, APRS).

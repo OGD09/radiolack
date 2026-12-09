@@ -193,12 +193,14 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 /**
  * One of a plugin's transmit functions, as the hello lists it
  * (docs/design/outputs-and-transmit.md, The interface): its id, its name,
- * such as "Position beacon", and a line of what it does. Radiolack does not
- * transmit: the interface shows them greyed.
+ * such as "Position beacon", a line of what it does, and its settings,
+ * each a label and its value as text. Radiolack does not transmit: the
+ * interface shows them greyed.
  * @typedef {object} TransmitFunction
  * @property {string} id
  * @property {string} name
  * @property {string} line
+ * @property {{label: string, value: string}[]} settings
  */
 
 /**
@@ -1475,7 +1477,13 @@ export function decodePlugins(list) {
         transmit: Array.isArray(entry.transmit) ? entry.transmit.filter((/** @type {any} */ f) => f
           && typeof f.id === 'string' && f.id && typeof f.name === 'string' && f.name
           && typeof f.line === 'string' && f.line)
-          .map((/** @type {any} */ f) => ({ id: f.id, name: f.name, line: f.line })) : [],
+          .map((/** @type {any} */ f) => ({
+            id: f.id, name: f.name, line: f.line,
+            // An engine older than the functions' settings: none.
+            settings: Array.isArray(f.settings) ? f.settings.filter((/** @type {any} */ one) => one
+              && typeof one.label === 'string' && one.label && typeof one.value === 'string')
+              .map((/** @type {any} */ one) => ({ label: one.label, value: one.value })) : [],
+          })) : [],
       };
     });
 }

@@ -4219,6 +4219,21 @@ class BrowserTest(unittest.TestCase):
                 expect(journal).to_have_attribute("aria-pressed", "true")
                 expect(page.locator("#pane-body tbody")).to_have_count(0)
                 expect(page.locator("#pane-body ol.journal .frame").first).to_contain_text(">")
+                # A station's message gets Reply, greyed, which opens Why?'s card; no other line does.
+                reply = page.get_by_role("button", name="Reply to QX0MOB-9").first
+                expect(reply).to_be_visible(timeout=CALLSIGN_WAIT_MS)
+                self.assertEqual(page.locator("#pane-body ol.journal .reply").count(),
+                                 page.locator("#pane-body ol.journal li", has_text="Message to").count())
+                card = page.get_by_role("dialog", name="Transmission is off")
+                reply.click()
+                expect(card).to_be_visible()
+                expect(page.locator("#pane-body ol.journal .reply[aria-expanded=true]")).to_have_count(1)
+                page.wait_for_timeout(1500)     # new packets draw the journal again: the card stays
+                expect(card).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(card).to_be_hidden()
+                expect(page.locator("#pane-body ol.journal .reply").first).to_be_attached()
+                expect(page.locator("#pane-body ol.journal .reply[aria-expanded=true]")).to_have_count(0)
                 stations.click()
                 expect(page.locator("#pane-body tbody")).to_be_visible()
                 page.get_by_role("button", name="APRS's settings").click()
@@ -4264,6 +4279,15 @@ class BrowserTest(unittest.TestCase):
                     beacon.focus()
                     page.keyboard.press("Space")
                     expect(beacon).not_to_be_checked()
+                    # The beacon's settings under it, and the messages' path, at their defaults, greyed.
+                    interval = sheet.get_by_role("textbox", name="Interval")
+                    expect(interval).to_have_value("30 min")
+                    expect(interval).to_have_attribute("aria-disabled", "true")
+                    expect(interval).not_to_be_editable()
+                    expect(sheet.get_by_role("textbox", name="Symbol")).to_have_value("House")
+                    expect(sheet.get_by_role("textbox", name="Comment")).to_have_value("")
+                    expect(sheet.get_by_role("textbox", name="Path")).to_have_count(2)
+                    expect(sheet.locator(".transmit-settings")).to_have_count(2)
                     why = sheet.get_by_role("button", name="Why?")
                     card = page.get_by_role("dialog", name="Transmission is off")
                     why.click()
@@ -4288,6 +4312,54 @@ class BrowserTest(unittest.TestCase):
                         expect(card).to_be_visible()
                         sheet.locator(".pane-settings-head h3").click()      # a press outside the card
                         expect(card).to_be_hidden()
+
+    def test_settings_show_the_station_s_transmit_part_greyed(self):
+        # Settings' Transmit part (outputs-and-transmit.md, Settings): Call sign, the band plan's amateur
+        # bands and Power, greyed at their defaults, which presses and keys leave; Why? opens its card
+        # under the part, which Close or Escape closes, the menu staying open; on a phone too.
+        server = LocalServer()
+        server.start()
+        self.addCleanup(server.stop)
+        for browser in BROWSERS:
+            for options in ({}, PHONE):
+                with (self.subTest(browser=browser, phone=bool(options)),
+                      self.interfaces(browser, server.url, 1, **options) as [page]):
+                    page.keyboard.press("Escape")       # the Receivers menu
+                    self.open_menu(page, "settings")
+                    part = page.locator("#st-transmit-section")
+                    expect(part).to_contain_text("Off: Radiolack does not transmit.")
+                    call = part.get_by_role("textbox", name="Call sign")
+                    expect(call).to_have_value("")
+                    expect(call).not_to_be_editable()
+                    bands = part.get_by_role("group", name="Bands your licence allows").get_by_role("checkbox")
+                    expect(bands).to_have_count(21)         # Europe's plan, the default
+                    expect(bands.first).to_have_accessible_name("2200 m")
+                    expect(bands.last).to_have_accessible_name("3 cm")
+                    two = part.get_by_role("checkbox", name="2 m", exact=True)
+                    two.click(force=True)
+                    expect(two).not_to_be_checked()
+                    two.focus()
+                    page.keyboard.press("Space")
+                    expect(two).not_to_be_checked()
+                    power = part.get_by_role("slider", name="Power: lowest")
+                    expect(power).to_have_value("0")
+                    power.focus()
+                    page.keyboard.press("ArrowRight")
+                    page.keyboard.press("End")
+                    expect(power).to_have_value("0")
+                    why = part.get_by_role("button", name="Why?")
+                    card = part.get_by_role("region", name="Transmission is off")
+                    why.click()
+                    expect(card).to_be_visible()
+                    expect(why).to_have_attribute("aria-expanded", "true")
+                    card.get_by_role("button", name="Close").click()
+                    expect(card).to_be_hidden()
+                    expect(why).to_be_focused()
+                    why.click()
+                    page.keyboard.press("Escape")
+                    expect(card).to_be_hidden()
+                    expect(page.locator("#menu")).to_be_visible()       # Escape closes the card alone
+                    expect(why).to_have_attribute("aria-expanded", "false")
 
     def test_the_suggestion_starts_aprs_on_its_channel_and_opens_ads_b_s_card(self):
         # Where the band plan names a decoder within the span, a button follows the chips: APRS's starts it at

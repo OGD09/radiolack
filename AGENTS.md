@@ -414,7 +414,8 @@ the history under the tag `v0.1.0`.
   entry (`suggested`), its local outputs (`LocalOutput`: a format's
   name, label, default port, writer of a block's frames and maker of
   each client's connection, `connect`, given the radio's id), its transmit
-  functions (`TransmitFunction`), which the hello lists and the
+  functions (`TransmitFunction`), with their settings' defaults as
+  text, which the hello lists and the
   interface shows greyed, and where it tunes a
   receiver it reserves, its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
@@ -509,7 +510,8 @@ the history under the tag `v0.1.0`.
   and Mic-E with ambiguity and DAO, weather, telemetry with the names a
   station sends, status and messages, in metric units, each with the
   map's shape of its symbol's family, an object or item `outlined`, and
-  one message per packet, its TNC2 line and what it says, its speeds
+  one message per packet, its TNC2 line and what it says, a message
+  from one station to another its sender (`reply`), its speeds
   and altitude by their keys between braces with their values beside,
   which the interface converts, a packet that does not parse kept as
   text; its entities are stations, its tracks an
@@ -529,7 +531,7 @@ the history under the tag `v0.1.0`.
   messages, sent again until acknowledged, and the digipeating, each
   frame once within 30 s, would send, with their function's id, for a
   station's call sign, which none has, and their settings' defaults,
-  never changed nor saved; `satellites`, the
+  `aprs`'s `SETTINGS`, never changed nor saved; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -567,7 +569,10 @@ the history under the tag `v0.1.0`.
   section 2: when to ask for the fine frames, which spectrum shows, the
   cover, the narrowest view and where a frequency lies among a frame's
   bins), `bandplan.js`
-  (band plan loader, and the mode the plan gives, SAM counting as AM), `antenna.js` (antenna lengths for the VFO's
+  (band plan loader, each band with its type, and the mode the plan gives, SAM counting as AM),
+  `transmitsettings.js` (the Settings menu's Transmit part, greyed: Call
+  sign, the plan's amateur bands, a box each, Power at its lowest, the
+  note and Why?'s card under it; it sends nothing), `antenna.js` (antenna lengths for the VFO's
   frequency), `frequency.js` (the one formatter and the one reader of
   exact frequencies), `shortwave.js` (the Receivers menu's shortwave
   input), `power.js` (the antenna power's second press), `converter.js`
@@ -595,7 +600,7 @@ the history under the tag `v0.1.0`.
   plugins that run on other receivers, the order that the tabs keep
   and the tab that a Stop shows, its results' columns, cells,
   order and journal, a line's own text, its values between braces in
-  the units chosen, and frame, a frequency setting
+  the units chosen, and frame, and the station its Reply would answer, a frequency setting
   shown and typed in MHz, empty while the band plan gives it, a local
   output's status and the port typed for it, the frames to transmit
   refused, the Transmit part's note and Why?'s card, the chips,
@@ -604,8 +609,9 @@ the history under the tag `v0.1.0`.
   `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
   beside the spectrum or the whole window, its tabs, head, results and
-  settings, their Transmit part, each function's switch greyed and Why?'s
-  card, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
+  settings, their Transmit part, each function's switch and settings
+  greyed and Why?'s card, which a message's Reply in the journal opens
+  too, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one
   view at a time, `ONE_VIEW`, "‹ Spectrum" and the settings and the
   card rising from the bottom edge over a scrim, Where the iPhone's pane
@@ -717,6 +723,7 @@ the history under the tag `v0.1.0`.
   `tests/test_plugins_view.py` `plugins.js` and the plugins state's and
   results' decoding, `tests/test_suggestions.py` `suggestions.js` on the
   shipped band plans and plugins,
+  `tests/test_transmitsettings.py` `transmitsettings.js`'s bands against the engine's,
   `tests/test_categories.py` `categories.js`
   and the bookmarks message's decoding, `tests/test_memorytour.py` `memorytour.js`, `tests/test_signalrows.py` `signalrows.js`,
   `tests/test_modepanel.py` `modepanel.js`, `tests/test_veil.py` `veil.js`, `tests/test_volume.py` `volume.js`,

@@ -2132,8 +2132,20 @@ beside the part's name opens a card that says why: transmitting on the
 amateur bands needs a licence and a call sign, and this version of
 Radiolack does not transmit, whatever the settings say; Close, Escape or
 a press outside closes it, and on a phone it rises from the bottom edge.
+Under Position beacon, its settings show at their defaults, greyed:
+Interval, 30 min, Symbol, House, Comment, empty, and Path, `WIDE1-1`;
+under Messages, its Path, `WIDE1-1`. In its journal, a message from one
+station to another has **Reply**, greyed, which opens the same card;
+acknowledgements, bulletins and the other lines have none.
 The same part shows on remote devices, and on every plugin that has
 transmit functions ([docs/design/outputs-and-transmit.md](docs/design/outputs-and-transmit.md)).
+
+Settings, after Remote access, has a **Transmit** part too, greyed on
+every device, with the same note and Why?, whose card opens under it:
+the station's Call sign, empty, the Bands your licence allows, a box per
+amateur band of the band plan in use, none ticked, and Power, at its
+lowest. Nothing personal ships, nothing there can change while
+Radiolack does not transmit, and Radiolack saves none of it.
 
 **Satellites**, the third plugin, comes in steps
 ([docs/design/plugins.md](docs/design/plugins.md), Satellites, the third
