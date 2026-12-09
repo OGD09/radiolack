@@ -22,6 +22,10 @@ the satellite along one orbit, from half an orbit before to half an orbit
 after, ``ground_track``, for the map. A satellite whose elements SGP4 cannot propagate now,
 a decayed one for instance, or that leaves the list, leaves the results.
 
+Its transmit function, the APRS uplink, shows greyed below its settings:
+APRS's functions through the satellite followed (aprsfunctions.py),
+built behind the gate and never reached while it is shut.
+
 Its one setting is the minimum elevation, 5° by default, above which a
 satellite is up and its passes are counted. The passes of a satellite are
 computed again when its elements, the antenna's position or that setting
@@ -40,7 +44,7 @@ import numpy as np
 from ..elements import Elements
 from ..orbits import Observer, Pass, PredictionError, doppler_hz, geodetic, teme_to_ecef
 from ..sky import NOTICE_S, Sky, Tracker, current_pass, downlinks, noticed
-from .core import Block, Output, Plugin, Setting, Value, Waiting
+from .core import Block, Output, Plugin, Setting, TransmitFunction, Value, Waiting
 
 PASSES_HOURS = 24.0
 PASSES_REFRESH_S = 3600.0
@@ -209,4 +213,11 @@ def _tenth(value: float | None) -> float | None:
 PLUGIN = Plugin(
     id="satellites", name="Satellites", family="open", input="none", rates=(1.0, 1.0),
     make=SatellitesDecoder, settings=(MIN_ELEVATION,), views=("table", "map"), entity_s=ENTITY_S,
-    entity_names=("satellite", "satellites"))
+    entity_names=("satellite", "satellites"),
+    # Shown greyed, below its settings: Radiolack does not transmit (plugins.md, The uplinks, greyed;
+    # aprsfunctions.py, the satellites' APRS uplink).
+    transmit=(TransmitFunction("aprs_uplink", "APRS uplink",
+                               "APRS's beacon, messages and KISS frames through the satellite followed",
+                               settings=(("Satellite", "The one followed"),
+                                         ("Uplink", "Its APRS uplink, corrected for the Doppler"),
+                                         ("Path", "Its operators' (ARISS for the ISS)"))),))

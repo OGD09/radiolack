@@ -545,7 +545,10 @@ the history under the tag `v0.1.0`.
   messages, sent again until acknowledged, and the digipeating, each
   frame once within 30 s, would send, with their function's id, for a
   station's call sign, which none has, and their settings' defaults,
-  `aprs`'s `SETTINGS`, never changed nor saved; `satellites`, the
+  `aprs`'s `SETTINGS`, never changed nor saved, and the satellites'
+  APRS uplink: a satellite's APRS uplink and path (`uplink`) and the
+  frames re-addressed to it at its frequency corrected for the Doppler,
+  digipeated ones left out (`through`); `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -553,7 +556,8 @@ the history under the tag `v0.1.0`.
   across the sky of its current or next pass and its ground track for
   one orbit, each computed again only at a new pass or a new step of
   90 s, the notice
-  five minutes before a rise and whether it may be followed, waiting
+  five minutes before a rise and whether it may be followed, its APRS
+  uplink, a transmit function shown greyed, waiting
   without the antenna's position, the elements or SGP4; Follow itself
   is the radio's (`radio`: the `follow` command and state, the VFO on
   the downlink plus its Doppler and the offset ten times a second, the

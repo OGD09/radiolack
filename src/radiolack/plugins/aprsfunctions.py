@@ -28,6 +28,15 @@ them; they lie in plugins/aprs.py, whose declaration shows them greyed.
   once within 30 s, a copy heard again then left alone, as Direwolf does.
 - Frames from KISS programs go to the seam as they are (aprs.KissClient).
 
+The satellites' APRS uplink (docs/design/plugins.md, The uplinks, greyed),
+one function, ``aprs_uplink``, which the satellites' plugin declares: the
+beacon's, the messages', the acknowledgements' and KISS programs' frames
+sent through the satellite followed (``through``), each re-addressed to
+the path that its operators give (``ARISS`` for the ISS), at its APRS
+uplink's frequency corrected for the Doppler so that it reaches the
+satellite there (``uplink``, the satellites' list's uplink whose use is
+``aprs``); digipeated frames stay on the ground.
+
 Every frame's source is the station's call sign, its destination
 ``TOCALL``, APRS's experimental prefix ``APZ`` until a software's own is
 registered.
@@ -35,9 +44,11 @@ registered.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
+from ..orbits import uplink_correction_hz
+from ..satellites import Satellite
 from . import ax25
 from .aprs import SETTINGS, Settings, ack_field, message_field, position_field
 
@@ -152,3 +163,41 @@ def _addressed(information: bytes) -> tuple[str, str] | None:
     except UnicodeDecodeError:
         return None
     return text[1:10].strip(), text[11:]
+
+
+# The satellites' APRS uplink (module docstring).
+
+GROUNDED = {"digipeating"}      # the functions whose frames never go through a satellite
+
+
+@dataclass(frozen=True)
+class Uplink:
+    """A satellite's APRS uplink: its frequency on the satellite, in Hz,
+    and the path that its operators give."""
+
+    frequency_hz: int
+    path: tuple[str, ...]
+
+
+def uplink(satellite: Satellite) -> Uplink | None:
+    """``satellite``'s first APRS uplink with a path, or None where it has
+    none."""
+    for frequency in satellite.frequencies:
+        if frequency.direction == "uplink" and frequency.use == "aprs" and frequency.path:
+            return Uplink(frequency.frequency_hz, tuple(frequency.path.split(",")))
+    return None
+
+
+def through(link: Uplink, frames: Sequence[Frame], range_rate_km_s: float) -> tuple[float, list[Frame]]:
+    """The frequency to send at, the uplink's corrected for the Doppler,
+    the satellite moving away at ``range_rate_km_s``, and ``frames``, each
+    re-addressed to the uplink's path, its function's id kept; those of
+    GROUNDED functions and those that are not AX.25 frames left out."""
+    sent: list[Frame] = []
+    for function, frame in frames:
+        packet = ax25.parse(frame)
+        if function in GROUNDED or packet is None:
+            continue
+        sent.append((function, ax25.ui_frame(str(packet.destination), str(packet.source), link.path,
+                                             packet.information)))
+    return link.frequency_hz + uplink_correction_hz(link.frequency_hz, range_rate_km_s), sent
