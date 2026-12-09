@@ -703,6 +703,18 @@ ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 
 #pane-settings .output-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
 #pane-settings .output-row input[type="text"] { width: 7em; font-variant-numeric: tabular-nums; }
 #pane-settings .output-status { margin: 2px 0 0; }
+/* The Transmit part: each function's switch off and greyed, at the disabled controls' opacity, yet focusable
+   (aria-disabled), its line beside it; Why? a text button in the part's head (outputs-and-transmit.md). */
+#pane-settings .transmit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+#pane-settings .transmit-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-top: 4px; }
+#pane-settings .transmit-row .check { color: var(--muted); cursor: default; white-space: nowrap; }
+#pane-settings .transmit-row .note { margin: 0; text-align: right; }
+#pane-settings input[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+.why {
+  flex: none; padding: 2px 6px; background: transparent; border: 1px solid transparent; border-radius: 6px;
+  color: var(--accent); font: inherit; font-size: 12px; cursor: pointer;
+}
+.why[aria-expanded="true"] { border-color: rgba(89, 167, 255, 0.55); }
 #pane-handle {
   position: absolute; z-index: 6; top: calc(48px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right));
   height: 28px; padding: 0 8px; display: flex; align-items: center; gap: 5px; border-radius: 8px;
@@ -792,6 +804,7 @@ table.results.sat-table .num { text-align: right; }
 #plugin-card p { margin: 0 0 10px; color: var(--muted); }
 #plugin-card .actions { display: flex; gap: 6px; justify-content: flex-end; }
 #plugin-card[data-kind="suggest"] h3 { color: var(--accent); }
+#plugin-card[data-kind="why"] h3 { color: var(--text); }
 #plugin-card .choice { display: flex; align-items: baseline; gap: 10px; margin: 8px 0; }
 #plugin-card .choice .btn { flex: none; }
 #plugin-card .choice .note { margin: 0; }

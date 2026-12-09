@@ -288,7 +288,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
-                                      satellites_plugin.PLUGIN.describe()]})
+                                      satellites_plugin.PLUGIN.describe()],
+                          "transmit": False})
             self.assertEqual(PROTOCOL_VERSION, 8)
             self.assertEqual(ws.compress, 0)    # deflate, which browsers offer, is not worth it on the loopback
             state = await ws.receive_json(timeout=5)

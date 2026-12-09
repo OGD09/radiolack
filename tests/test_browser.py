@@ -4234,6 +4234,61 @@ class BrowserTest(unittest.TestCase):
                 expect(frequency).to_have_attribute("placeholder", "144.800, the band plan's")
                 expect(page.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
 
+    def test_aprs_s_settings_show_its_transmit_functions_greyed_and_why(self):
+        # Radiolack does not transmit (outputs-and-transmit.md, The interface): APRS's settings list its five
+        # transmit functions, each switch off and greyed yet focusable, which a press leaves off; Why? opens a
+        # card named by its heading, which Close, Escape or a press outside closes; on a phone, a sheet.
+        server = LocalServer()
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("aprs")
+        for browser in BROWSERS:
+            for options in ({}, PHONE):
+                with (self.subTest(browser=browser, phone=bool(options)),
+                      self.interfaces(browser, server.url, 1, **options) as [page]):
+                    page.keyboard.press("Escape")       # the Receivers menu lies over the readout on a phone
+                    if options:
+                        page.locator("#pane-handle").tap()
+                    expect(page.locator('#pane-tabs [role="tab"]')).to_contain_text("APRS")
+                    page.get_by_role("button", name="APRS's settings").click()
+                    sheet = page.locator("#pane-settings")
+                    expect(sheet).to_contain_text("Off: Radiolack does not transmit.")
+                    boxes = sheet.locator("input[data-transmit]")
+                    expect(boxes).to_have_count(5)
+                    beacon = sheet.get_by_role("checkbox", name="Position beacon")
+                    expect(beacon).to_have_attribute("aria-disabled", "true")
+                    expect(beacon).to_have_accessible_description(
+                        "Your position every 30 min Off: Radiolack does not transmit.")
+                    beacon.click(force=True)       # Playwright waits for an aria-disabled box otherwise
+                    expect(beacon).not_to_be_checked()
+                    beacon.focus()
+                    page.keyboard.press("Space")
+                    expect(beacon).not_to_be_checked()
+                    why = sheet.get_by_role("button", name="Why?")
+                    card = page.get_by_role("dialog", name="Transmission is off")
+                    why.click()
+                    expect(card).to_be_visible()
+                    expect(card).to_contain_text("needs an amateur radio licence and a call sign")
+                    expect(why).to_have_attribute("aria-expanded", "true")
+                    if options:     # a sheet risen from the bottom edge
+                        box = card.bounding_box()
+                        self.assertAlmostEqual(box["y"] + box["height"], options["viewport"]["height"], delta=0.5)
+                    card.get_by_role("button", name="Close").click()
+                    expect(card).to_be_hidden()
+                    expect(why).to_be_focused()
+                    expect(why).to_have_attribute("aria-expanded", "false")
+                    why.click()
+                    expect(card).to_be_visible()
+                    page.keyboard.press("Escape")
+                    expect(card).to_be_hidden()
+                    expect(sheet).to_be_visible()       # Escape closes the card alone
+                    expect(why).to_be_focused()
+                    if not options:
+                        why.click()
+                        expect(card).to_be_visible()
+                        sheet.locator(".pane-settings-head h3").click()      # a press outside the card
+                        expect(card).to_be_hidden()
+
     def test_the_suggestion_starts_aprs_on_its_channel_and_opens_ads_b_s_card(self):
         # Where the band plan names a decoder within the span, a button follows the chips: APRS's starts it at
         # once on its channel, for every interface, and comes back after Stop; Decode's Suggestions switch

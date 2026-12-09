@@ -72,6 +72,9 @@ console.log(JSON.stringify({
   declared: [[{ name: 'beast', label: 'Beast', port: 30005 }, { name: '', label: 'X', port: 1 },
     { name: 'x', label: 'X', port: 65536 }, { name: 'y', label: 3, port: 1 }, null], 'x', undefined]
     .map((outputs) => s.decodePlugins([{ ...adsb, outputs }])[0].outputs),
+  transmit: [[{ id: 'beacon', name: 'Position beacon', line: 'Your position' }, { id: '', name: 'X', line: 'x' },
+    { id: 'x', name: 3, line: 'x' }, { id: 'y', name: 'Y', line: '' }, null], 'x', undefined]
+    .map((transmit) => s.decodePlugins([{ ...aprs, transmit }])[0].transmit),
   results: [results({}), results({ reset: 1 }), results({ entities: [{ key: 'abc', fields: {} }] }),
     results({ messages: [{ sequence: 1, time_s: 2, fields: [] }] })].map(s.decodePluginResults),
 }));
@@ -261,7 +264,8 @@ class PluginsViewTest(unittest.TestCase):
                                        "range": None, "integer": False, "planned": False}],
                                   "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                                                {"name": "avr", "label": "AVR", "port": 30002},
-                                                               {"name": "sbs", "label": "SBS", "port": 30003}]})
+                                                               {"name": "sbs", "label": "SBS", "port": 30003}],
+                                  "transmit": []})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
@@ -331,6 +335,15 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["declared"], [[{"name": "beast", "label": "Beast", "port": 30005}], [], []])
         # The frames to transmit refused since it started; 0 from a malformed field or an older engine.
         self.assertEqual(out["refused"], [3, 0, 0, 0, 0])
+
+    def test_decodes_a_plugin_s_transmit_functions(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")
+        # APRS's five, in the engine's order (outputs-and-transmit.md, The interface).
+        self.assertEqual([function["name"] for function in out["aprs"]["transmit"]],
+                         ["Position beacon", "Acknowledgements", "Messages", "Digipeating", "Frames from KISS"])
+        # A malformed function left out; none from a malformed field or an engine older than them.
+        self.assertEqual(out["transmit"], [[{"id": "beacon", "name": "Position beacon", "line": "Your position"}],
+                                           [], []])
 
     def test_decodes_the_antenna_position(self):
         # A position, then none set, then the malformed messages, which are dropped.

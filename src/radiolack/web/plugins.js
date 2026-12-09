@@ -596,6 +596,22 @@ export function refusedText(state) {
   return `Frames to transmit refused: ${state.refused} · Radiolack does not transmit`;
 }
 
+/** The note under a plugin's Transmit section (docs/design/outputs-and-transmit.md, The interface). */
+export const TRANSMIT_NOTE = 'Off: Radiolack does not transmit.';
+
+/**
+ * What Why?'s card says, its heading and its paragraphs: the device's line
+ * comes with the keying point (outputs-and-transmit.md, Pull requests, 5).
+ */
+export const WHY_CARD = {
+  heading: 'Transmission is off',
+  paragraphs: [
+    'Transmitting on the amateur bands needs an amateur radio licence and a call sign. This version of Radiolack '
+      + 'does not transmit, and no setting can change that: a later version will turn these functions on, once its '
+      + 'owner holds a licence and has decided so.',
+  ],
+};
+
 /**
  * The port typed for a local output, or why it is not one.
  * @param {string} typed

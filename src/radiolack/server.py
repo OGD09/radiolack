@@ -55,7 +55,7 @@ from typing import Any
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
-from . import __version__
+from . import __version__, transmit
 from .bandplan import plan_choices
 from .engine import (LOCAL_DEVICE_FIELDS, LOCAL_RECORDING_SETTINGS, Engine, Source, SourceOpener,
                      Subscription, UpdateChecker)
@@ -274,7 +274,8 @@ async def _serve_stream(ws: web.WebSocketResponse, engine: Engine, remote: Remot
                             "spectra": list(SPECTRA), "band_plans": plan_choices(),
                             "listings": ["rtl_sdr"] if engine.lists_rtl_devices else [],
                             "radios": engine.radios_state()["radios"],
-                            "plugins": [plugin.describe() for plugin in engine.plugins.values()]})
+                            "plugins": [plugin.describe() for plugin in engine.plugins.values()],
+                            "transmit": transmit.ENABLED})
     except ConnectionResetError:
         return
     subscription = engine.subscribe(device=device)
