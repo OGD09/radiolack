@@ -1169,6 +1169,13 @@ Decided by the owner on 2026-12-08 (scoping.md):
   acceptance tests sent to the orchestrator, its findings in files). It
   archives no other session, nor one still waiting on the owner or on
   work to come.
+- Fixes found during acceptance (the owner, 2026-12-09): the session that
+  runs the acceptance tests with the owner starts a session of its own
+  for each fix, follows it until it ends, and checks the result itself:
+  the pull request merged and main's runs on its commit green. It then
+  archives that session without asking, records the outcome on the
+  acceptance page, and sends the orchestrator the merge and what remains,
+  so that it keeps the fix in step with the other work.
 - Acceptance tests (the owner, 2026-12-08): none is skipped or lost. The
   orchestrator lists each merged pull request's tests as they arrive, and
   sends them to "Acceptance plan" only once their version is released,
