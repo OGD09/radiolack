@@ -41,7 +41,7 @@ NOTICE_S = 300.0                # the notice comes five minutes before a pass ri
 FOLLOW_STEP_S = 0.1             # Follow computes the Doppler ten times a second
 MAX_OFFSET_HZ = 50_000.0        # what the wheel or a drag adds during Follow, at most
 SET_SEARCH_HOURS = 2.0          # a pass's set is searched this far ahead as Follow starts
-NO_POSITION = "it needs the antenna's position: set it in a map's settings"
+NO_POSITION = "it needs the antenna's position: set it in the satellites' settings or a map's"
 NO_ELEMENTS = "it needs the satellites' orbital elements: import a file of them, or turn on CelesTrak's"
 
 

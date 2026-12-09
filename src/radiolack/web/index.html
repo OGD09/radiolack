@@ -47,7 +47,7 @@
     <div class="freq-line"><div id="freq" tabindex="0" role="spinbutton" aria-label="VFO frequency" title="Drag or wheel over a digit: change it · double-click: type a frequency"></div><button type="button" id="antenna" aria-label="Antenna length" aria-haspopup="dialog" aria-controls="antenna-dialog" title="Antenna length for this frequency">
       <svg viewBox="0 0 15 15" aria-hidden="true"><path d="M3 1.5c1.7 0 2.7.8 3.4 2.4l5.1 9.6M7.5 6 3 13.5"/></svg>
     </button></div>
-    <div id="meta"><button type="button" id="mode-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><b id="m-mode"></b><svg class="ico chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5 6 7.5 8.5 5"/></svg></button><span id="m-lock" hidden></span><span class="dot">·</span><button type="button" id="bw-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><span id="m-bw"></span></button><span class="dot">·</span><span id="m-seg"></span><button type="button" id="radio-chip" aria-haspopup="dialog" aria-controls="menu" hidden></button><span id="plugin-chips"></span></div>
+    <div id="meta"><button type="button" id="mode-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><b id="m-mode"></b><svg class="ico chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5 6 7.5 8.5 5"/></svg></button><span id="m-lock" hidden></span><span class="dot">·</span><button type="button" id="bw-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><span id="m-bw"></span></button><span class="dot">·</span><span id="m-seg"></span><button type="button" id="radio-chip" aria-haspopup="dialog" aria-controls="menu" hidden></button><span id="plugin-chips"></span><span id="follow-chip" class="plugin-chip follow-chip" role="group" aria-label="Follow" hidden><span class="dot"></span><span id="follow-text"></span><button type="button" id="follow-stop" aria-label="Stop following">Stop</button></span></div>
     <!-- The wheel over the S-meter, or a click or a tap on its bar, sets the squelch; the Radio menu sets it too. -->
     <div id="smeter" aria-hidden="true" title="Squelch: wheel or click"><div class="bar"><div class="fill"></div><div class="sql"></div></div><span id="s-text"></span></div>
   </div>
@@ -550,7 +550,7 @@
   <div id="plugin-card" role="dialog" aria-label="Reserved receiver" hidden></div>
   <div id="volume-gauge" class="gone" aria-hidden="true"><div class="track"><div class="fill"></div></div><output></output></div>
 
-  <div id="status"></div>
+  <div id="status-line"><span id="status"></span><button type="button" id="status-follow" class="btn" hidden>Follow</button></div>
   <div id="hoverinfo"></div>
   <div id="hint"></div>
   <div id="notice" hidden><span id="notice-text" role="status"></span><button type="button" class="close" id="notice-close" aria-label="Dismiss the update notice">×</button></div>

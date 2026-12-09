@@ -238,6 +238,154 @@ function part(title, scope) {
   return h;
 }
 
+/**
+ * The antenna's position's two fields, Forget and their notes, shared by
+ * every map's Map settings and the satellites' settings: typed or pasted
+ * on this computer, read-only on a remote device.
+ */
+export class AntennaFields {
+  /** @type {Stream} */
+  #stream;
+  /** @type {AntennaPosition | null} */
+  #position = null;
+  #whereLocal;
+  #whereRemote;
+  latitude = textInput('North positive', 'decimal');
+  longitude = textInput('East positive', 'decimal');
+  forget;
+  message = el('span', 'note');
+  where;
+
+  /**
+   * @param {Stream} stream
+   * @param {string} prefix  the fields' ids' start: PREFIX-lat, PREFIX-lon, PREFIX-clear, PREFIX-msg, PREFIX-where
+   * @param {string} whereLocal  the note under the fields on this computer
+   * @param {string} whereRemote  and on a remote device
+   */
+  constructor(stream, prefix, whereLocal, whereRemote) {
+    this.#stream = stream;
+    this.#whereLocal = whereLocal;
+    this.#whereRemote = whereRemote;
+    this.latitude.id = `${prefix}-lat`;
+    this.longitude.id = `${prefix}-lon`;
+    this.forget = button('Forget', `${prefix}-clear`);
+    this.message.id = `${prefix}-msg`;
+    this.message.setAttribute('role', 'status');
+    this.where = note(`${prefix}-where`);
+    for (const input of [this.latitude, this.longitude]) {
+      input.addEventListener('change', () => this.#submit());
+      input.addEventListener('keydown', (event) => {
+        // Enter brings the change event, which submits.
+        if (event.key === 'Escape' && input.value !== this.#text(input)) {
+          input.value = this.#text(input);      // back to the position in use, the card staying open
+          this.message.textContent = '';
+          event.stopPropagation();
+        }
+      });
+      input.addEventListener('paste', (event) => {
+        const pair = splitPair(event.clipboardData?.getData('text') ?? '');
+        if (!pair) return;
+        event.preventDefault();
+        [this.latitude.value, this.longitude.value] = pair;
+        this.#submit();
+      });
+    }
+    this.forget.addEventListener('click', () => {
+      this.latitude.value = '';
+      this.longitude.value = '';
+      this.#submit();
+    });
+  }
+
+  /**
+   * The two fields side by side, then Forget and the message, then the note.
+   * @returns {HTMLElement[]}
+   */
+  parts() {
+    const position = el('div', 'grid2');
+    position.append(field(this.latitude.id, 'Antenna latitude (°)', this.latitude),
+      field(this.longitude.id, 'Antenna longitude (°)', this.longitude));
+    const forget = el('div', 'row');
+    forget.append(this.forget, this.message);
+    return [position, forget, this.where];
+  }
+
+  /** @param {AntennaPosition | null} position */
+  set(position) {
+    this.#position = position;
+    this.message.textContent = '';
+    this.sync();
+  }
+
+  /** @param {string} message  the engine's refusal */
+  refused(message) {
+    this.message.textContent = `Refused: ${message}.`;
+    this.sync(true);
+  }
+
+  /** A new connection. */
+  reset() {
+    this.message.textContent = '';
+    this.sync();
+  }
+
+  /** @param {HTMLInputElement} input */
+  #text(input) {
+    if (!this.#position) return '';
+    return degreesText(input === this.latitude ? this.#position.latitude : this.#position.longitude);
+  }
+
+  /**
+   * Whether a field holds the position in use, as typed: "2.294481" once
+   * the engine rounded it to 2.29448, for instance.
+   * @param {HTMLInputElement} input
+   */
+  #holdsPosition(input) {
+    if (!this.#position) return false;
+    const typed = Math.round(parseDegrees(input.value) * 1e5) / 1e5;
+    return typed === (input === this.latitude ? this.#position.latitude : this.#position.longitude);
+  }
+
+  /**
+   * @param {boolean} [force]  the fields go back to the position in use, even one being typed in; without it, a
+   *   field being typed in is written only when it holds that position, so that Escape then closes the card
+   */
+  sync(force = false) {
+    const remote = this.#stream.remote;
+    for (const input of [this.latitude, this.longitude]) {
+      input.readOnly = remote;
+      if (force || document.activeElement !== input || this.#holdsPosition(input)) input.value = this.#text(input);
+    }
+    this.forget.hidden = remote;
+    this.forget.disabled = !this.#position;
+    const where = remote ? this.#whereRemote : this.#whereLocal;
+    if (this.where.textContent !== where) this.where.textContent = where;
+  }
+
+  #submit() {
+    if (this.#stream.remote) return;
+    const latitudeText = this.latitude.value;
+    const longitudeText = this.longitude.value;
+    // One field filled: the other is still to type.
+    if (!latitudeText.trim() !== !longitudeText.trim()) {
+      this.message.textContent = '';
+      return;
+    }
+    const { position, error } = readPosition(latitudeText, longitudeText);
+    if (error) {
+      this.message.textContent = error;
+      return;
+    }
+    const same = position === null ? this.#position === null : this.#position !== null
+      && position.latitude === this.#position.latitude && position.longitude === this.#position.longitude;
+    if (same) {
+      this.sync(true);
+      return;
+    }
+    this.message.textContent = this.#stream.setAntennaPosition(position) ? '' : 'Not connected to Radiolack.';
+  }
+}
+
 export class MapSettings {
   element = el('div', 'map-settings');
   /** @type {Stream} */
@@ -251,8 +399,8 @@ export class MapSettings {
   #trackS = 120;            // how long its plugin keeps its tracks
   /** @type {DistanceUnit} */
   #unit = 'nm';
-  /** @type {AntennaPosition | null} */
-  #position = null;
+  /** @type {AntennaFields} */
+  #antenna;
   /** @type {MapTiles | null} */
   #tiles = null;
   /** @type {'custom' | 'file' | null} */
@@ -264,11 +412,6 @@ export class MapSettings {
   #dim = el('select');
   #labels = el('select');
   #tracks = el('select');
-  #latitude = textInput('North positive', 'decimal');
-  #longitude = textInput('East positive', 'decimal');
-  #forget = button('Forget', 'map-clear');
-  #message = el('span', 'note');
-  #where = note('map-where');
   #source = el('select');
   #custom = el('div');
   #url = textInput('https://server/{z}/{x}/{y}.png', 'url');
@@ -291,30 +434,8 @@ export class MapSettings {
     this.#stream = stream;
     this.#preferencesOf = preferences.preferencesOf;
     this.#setPreferences = preferences.setPreferences;
+    this.#antenna = new AntennaFields(stream, 'map', WHERE_LOCAL, WHERE_REMOTE);
     this.#build();
-    for (const input of [this.#latitude, this.#longitude]) {
-      input.addEventListener('change', () => this.#submit());
-      input.addEventListener('keydown', (event) => {
-        // Enter brings the change event, which submits.
-        if (event.key === 'Escape' && input.value !== this.#text(input)) {
-          input.value = this.#text(input);      // back to the position in use, the card staying open
-          this.#message.textContent = '';
-          event.stopPropagation();
-        }
-      });
-      input.addEventListener('paste', (event) => {
-        const pair = splitPair(event.clipboardData?.getData('text') ?? '');
-        if (!pair) return;
-        event.preventDefault();
-        [this.#latitude.value, this.#longitude.value] = pair;
-        this.#submit();
-      });
-    }
-    this.#forget.addEventListener('click', () => {
-      this.#latitude.value = '';
-      this.#longitude.value = '';
-      this.#submit();
-    });
     this.#rings.addEventListener('change', () => {
       this.#change({ rings: /** @type {RingChoice} */ (this.#rings.value) });
     });
@@ -336,7 +457,7 @@ export class MapSettings {
     this.#file.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') this.#chooseFile();
     });
-    this.#sync();
+    this.#antenna.sync();
     this.#syncTiles();
     this.#syncMap();
   }
@@ -386,14 +507,6 @@ export class MapSettings {
       }
     }
 
-    const position = el('div', 'grid2');
-    position.append(field('map-lat', 'Antenna latitude (°)', this.#latitude),
-      field('map-lon', 'Antenna longitude (°)', this.#longitude));
-    const forget = el('div', 'row');
-    this.#message.id = 'map-msg';
-    this.#message.setAttribute('role', 'status');
-    forget.append(this.#forget, this.#message);
-
     for (const [value, text] of SOURCES) {
       const option = el('option', '', text);
       option.value = value;
@@ -417,7 +530,7 @@ export class MapSettings {
       this.#sourceNote, field('map-rings', 'Range rings', this.#rings), colours, el('p', 'note', RINGS_NOTE),
       field('map-dim', 'Dimming', this.#dim), field('map-labels', 'Labels', this.#labels),
       field('map-tracks', 'Tracks', this.#tracks),
-      part(el('span', '', 'Every map'), 'shared'), position, forget, this.#where, this.#custom, this.#fileBox,
+      part(el('span', '', 'Every map'), 'shared'), ...this.#antenna.parts(), this.#custom, this.#fileBox,
       this.#sourceMessage);
   }
 
@@ -495,10 +608,9 @@ export class MapSettings {
 
   /** A new connection: a remote device only shows the position and the background. */
   reset() {
-    this.#message.textContent = '';
+    this.#antenna.reset();
     this.#asked = null;
     this.#say('');
-    this.#sync();
     this.#syncTiles(true);
   }
 
@@ -598,69 +710,11 @@ export class MapSettings {
 
   /** @param {AntennaPosition | null} position */
   set(position) {
-    this.#position = position;
-    this.#message.textContent = '';
-    this.#sync();
+    this.#antenna.set(position);
   }
 
   /** @param {string} message  the engine's refusal */
   refused(message) {
-    this.#message.textContent = `Refused: ${message}.`;
-    this.#sync(true);
-  }
-
-  /** @param {HTMLInputElement} input */
-  #text(input) {
-    if (!this.#position) return '';
-    return degreesText(input === this.#latitude ? this.#position.latitude : this.#position.longitude);
-  }
-
-  /**
-   * Whether a field holds the position in use, as typed: "2.294481" once
-   * the engine rounded it to 2.29448, for instance.
-   * @param {HTMLInputElement} input
-   */
-  #holdsPosition(input) {
-    if (!this.#position) return false;
-    const typed = Math.round(parseDegrees(input.value) * 1e5) / 1e5;
-    return typed === (input === this.#latitude ? this.#position.latitude : this.#position.longitude);
-  }
-
-  /**
-   * @param {boolean} [force]  the fields go back to the position in use, even one being typed in; without it, a
-   *   field being typed in is written only when it holds that position, so that Escape then closes the card
-   */
-  #sync(force = false) {
-    const remote = this.#stream.remote;
-    for (const input of [this.#latitude, this.#longitude]) {
-      input.readOnly = remote;
-      if (force || document.activeElement !== input || this.#holdsPosition(input)) input.value = this.#text(input);
-    }
-    this.#forget.hidden = remote;
-    this.#forget.disabled = !this.#position;
-    this.#where.textContent = remote ? WHERE_REMOTE : WHERE_LOCAL;
-  }
-
-  #submit() {
-    if (this.#stream.remote) return;
-    const latitudeText = this.#latitude.value;
-    const longitudeText = this.#longitude.value;
-    // One field filled: the other is still to type.
-    if (!latitudeText.trim() !== !longitudeText.trim()) {
-      this.#message.textContent = '';
-      return;
-    }
-    const { position, error } = readPosition(latitudeText, longitudeText);
-    if (error) {
-      this.#message.textContent = error;
-      return;
-    }
-    const same = position === null ? this.#position === null : this.#position !== null
-      && position.latitude === this.#position.latitude && position.longitude === this.#position.longitude;
-    if (same) {
-      this.#sync(true);
-      return;
-    }
-    this.#message.textContent = this.#stream.setAntennaPosition(position) ? '' : 'Not connected to Radiolack.';
+    this.#antenna.refused(message);
   }
 }

@@ -4,7 +4,8 @@
  * drawn with WebGL2, the VFO's audio, the menu, and the interactions around
  * them.
  */
-import { EngineStream, FINE_COVER } from './stream.js';
+import { EngineStream, FINE_COVER, NO_FOLLOW } from './stream.js';
+import { chipText, clampOffset, endedText, followStatus, offsetStep } from './satellitetab.js';
 import { AudioOutput } from './audio.js';
 import { SpectrumView, MAX_MARKERS } from './spectrum-gl.js';
 import { WaterfallView } from './waterfall-gl.js';
@@ -346,6 +347,13 @@ function syncResolution() {
 // The stream closes while the page is hidden, unless the audio plays, and
 // the engine idles without clients.
 let streamState = 'connecting', frameRate = 0, rateFrames = 0, rateSince = 0;
+// The satellite followed on the radio shown, and what the status line and Follow's chip show of it (Follow, below).
+const statusEl = $('#status-line'), statusTextEl = $('#status'), statusFollowEl = $('#status-follow');
+const followChipEl = $('#follow-chip'), followTextEl = $('#follow-text');
+let follow = NO_FOLLOW;
+let statusNotice = null;        // the notice the status line shows: {number, name, text, downlinkHz}
+let offsetAsked = null;         // the offset sent, {hz, at}, until the follow state brings it
+const OFFSET_ASKED_MS = 1000;   // after this, the follow state's offset is the one to add to
 let streamOpened = false;   // the stream opened at least once on this page
 let source = null;          // the engine's source state (stream.js SourceState), once received
 let sourceError = '';       // why the engine refused this interface's last change
@@ -623,7 +631,25 @@ const stream = new EngineStream({
     mapSettings.setTiles(tiles);
     pane.setMapTiles(tiles);
   },
-  onPluginResults: (results) => pane.setResults(results),
+  onPluginResults: (results) => {
+    pane.setResults(results);
+    if (results.id === 'satellites') updateStatus();     // the notice's countdown
+  },
+  onFollow: (state) => {
+    const before = follow;
+    follow = state;
+    if (state.number === null) offsetAsked = null;
+    else if (offsetAsked && offsetAsked.hz === state.offsetHz) offsetAsked = null;
+    if (before.number !== null && state.number === null) {
+      const why = endedText(state.ended);
+      if (why) showStatusNote(why);
+    }
+    syncFollowChip();
+    pane.setFollow(state);
+    updateStatus();
+  },
+  onSatellites: (state) => pane.setSatellites(state),
+  onElementsImport: (outcome) => pane.elementsImported(outcome),
   onReport: (report) => {
     $('#ab-report-msg').textContent = '';
     $('#report-msg').textContent = '';
@@ -721,10 +747,21 @@ const stream = new EngineStream({
     }
     if (command === 'antenna_position') {
       mapSettings.refused(message);
+      pane.antennaRefused(message);
       return;
     }
     if (command === 'map_tiles') {
       mapSettings.tilesRefused(message);
+      return;
+    }
+    if (command === 'follow') {
+      offsetAsked = null;
+      showStatusNote(`Refused: ${message}`);
+      pane.followRefused(message);
+      return;
+    }
+    if (command === 'satellite' || command === 'satellite_elements') {
+      pane.satelliteRefused(command, message);
       return;
     }
     if (command === 'plugin') {
@@ -780,7 +817,10 @@ const stream = new EngineStream({
       // The engine's state after the next connection tells what became of a retune on its way.
       if (pendingTune) pendingTune.before = [];
       namingBookmark = null;    // a bookmark added before comes back as any other
+      follow = NO_FOLLOW;       // the engine sends the radio's follow state again with its states
+      offsetAsked = null;
     }
+    syncFollowChip();
     if (state === 'open') {
       refitView();              // the engine's hello may list the fine spectrum, or no longer
       $('#st-remote-client').hidden = !stream.remote;
@@ -1973,8 +2013,53 @@ function updateStatus() {
   if (statusNote) text = `${statusNote} · ${text}`;
   if (gpuError) text = `${gpuError} · ${text}`;
   if (storage && storage.directory !== null && !storage.saving) text += ' · changes not saved';
-  $('#status').textContent = `${text}${remoteState?.on ? ' · remote access on' : ''}`;
+  // Follow under way, or the notice of a satellite's rise, with its Follow, heads the line.
+  statusNotice = streamState === 'open' && follow.number === null ? pane.satelliteNotice() : null;
+  if (streamState === 'open' && follow.number !== null) text = `${followStatus(follow)} · ${text}`;
+  else if (statusNotice) text = `${statusNotice.text} · ${text}`;
+  const shown = `${text}${remoteState?.on ? ' · remote access on' : ''}`;
+  if (statusTextEl.textContent !== shown) statusTextEl.textContent = shown;
+  if (statusEl.classList.contains('notice') !== !!statusNotice) statusEl.classList.toggle('notice', !!statusNotice);
+  if (statusFollowEl.hidden !== !statusNotice) statusFollowEl.hidden = !statusNotice;
+  if (statusNotice) {
+    const label = `Follow ${statusNotice.name}`;
+    if (statusFollowEl.getAttribute('aria-label') !== label) statusFollowEl.setAttribute('aria-label', label);
+  }
 }
+
+// ------------------------------------------------------------------ Follow
+// A satellite followed (docs/design/plugins.md, The satellites' interface): the chip beside the frequency says
+// its Doppler and the offset, with Stop; the wheel, the arrow keys and a drag of the VFO over the spectrum add an
+// offset rather than tune, which would end Follow; the status line says which is followed, or the notice of a
+// rise within five minutes with its Follow.
+const following = () => streamState === 'open' && follow.number !== null;
+function syncFollowChip() {
+  const text = following() ? chipText(follow) : '';
+  if (followChipEl.hidden !== !text) followChipEl.hidden = !text;
+  if (followTextEl.textContent !== text) followTextEl.textContent = text;
+  const title = text ? `Following ${follow.name} on ${formatFrequency(follow.frequencyHz)} MHz ${follow.mode}` : '';
+  if (followChipEl.title !== title) followChipEl.title = title;
+}
+// The offset that the next step adds to: the one just sent, until the engine's state brings it.
+function followOffset() {
+  return offsetAsked && performance.now() - offsetAsked.at < OFFSET_ASKED_MS ? offsetAsked.hz : follow.offsetHz;
+}
+function askOffset(hz) {
+  const offset = clampOffset(hz);
+  if (offset === followOffset()) return;
+  offsetAsked = { hz: offset, at: performance.now() };
+  stream.followOffset(offset);
+}
+// The offset's step: the tuning step when fixed, the mode's otherwise.
+const followStep = () => offsetStep(S.mode, S.step === 'auto' ? null : Number(S.step));
+// The wheel's notches and the arrow keys' presses while a satellite is followed.
+function stepOffset(steps) {
+  askOffset(followOffset() + steps * followStep());
+}
+$('#follow-stop').addEventListener('click', () => stream.stopFollow());
+statusFollowEl.addEventListener('click', () => {
+  if (statusNotice) stream.follow(statusNotice.number, statusNotice.downlinkHz);
+});
 
 // ------------------------------------------------------------------ layout and view
 const bandHeight = () => (coarseQuery.matches ? 26 : 18);   // the band strip doubles as a touch handle
@@ -2172,6 +2257,7 @@ function tune(f, opts = {}) {
 // click outside it would. One move at a time: while the span settles, steps
 // add up within the span on its way.
 function stepTune(dir, mult = 1) {
+  if (following()) { stepOffset(dir * mult); return; }
   const from = shownVfo(), set = stepSet(from);
   const f = set ? stepChannels(set, from, dir * mult) : snapAt(from) + dir * stepAt(from) * mult;
   if (streamState === 'open' && sourceTunes()) {
@@ -5201,7 +5287,8 @@ function onDown(e) {
     if (touchX.size > 2) return;
   }
   const x = e.clientX;
-  drag = { hit: hitTest(x, touch), x0: x, y0: e.clientY, f0: xToF(x), vfo0: S.vfo, view0: view.f0, moved: false, touch };
+  drag = { hit: hitTest(x, touch), x0: x, y0: e.clientY, f0: xToF(x), vfo0: S.vfo, view0: view.f0, moved: false, touch,
+    offset0: following() ? followOffset() : null };
   if (touch && drag.hit === 'free') {
     longPress = setTimeout(() => {
       longPress = 0;
@@ -5235,7 +5322,12 @@ function onMove(e, area) {
     else if (S.mode === 'LSB') { if (drag.hit === 'lo') setBandwidth(S.vfo - f); }
     else setBandwidth(2 * Math.abs(f - S.vfo));
   } else if (drag.hit === 'move') {
-    if (drag.moved) tune(snapAt(drag.vfo0 + dx * hzPerPx), { keepView: true });
+    if (!drag.moved) return;
+    // Followed, the VFO's drag adds an offset, in the step that the wheel takes.
+    if (drag.offset0 !== null && following()) {
+      const step = followStep();
+      askOffset(Math.round((drag.offset0 + dx * hzPerPx) / step) * step);
+    } else if (drag.offset0 === null) tune(snapAt(drag.vfo0 + dx * hzPerPx), { keepView: true });
   } else if (drag.moved) {
     const span = view.f1 - view.f0, a = drag.view0 - dx * hzPerPx;
     setView(a, a + span);

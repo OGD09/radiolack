@@ -68,6 +68,7 @@ export function inputText(entry, state) {
   if (input === 'receiver') return `A whole receiver${at === null ? '' : ` · ${at} MHz`}`;
   if (input === 'audio') return `The VFO's audio${inModes(entry)}`;
   if (input === 'channel') return at === null ? 'A channel of the span' : `The ${at} MHz channel of the span`;
+  if (input === 'none') return 'Predictions, no samples';
   return 'Its own input';
 }
 

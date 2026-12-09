@@ -80,10 +80,11 @@ jobs:
           cache-dependency-path: pyproject.toml
 
       # pyproject.toml pins Playwright's version (the "browser" extra), and
-      # with it the browsers' builds.
+      # with it the browsers' builds; the "satellites" extra brings SGP4,
+      # which the satellites' tab needs.
       - name: Install the package and Playwright
         timeout-minutes: 5
-        run: python -m pip install --disable-pip-version-check --no-input ".[browser]"
+        run: python -m pip install --disable-pip-version-check --no-input ".[browser,satellites]"
 
       # Not cached, as Playwright advises: restoring the browser takes about
       # as long as downloading it, and a cache could outlive the runner's

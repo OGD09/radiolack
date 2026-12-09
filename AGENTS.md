@@ -601,7 +601,17 @@ the history under the tag `v0.1.0`.
   preferences as `map.ID`, its text read and written, the tracks'
   lengths named, and every
   map's antenna's position typed or pasted, read-only on a remote
-  device, and custom tile server and tile file, this computer's alone),
+  device, and custom tile server and tile file, this computer's alone,
+  the position's fields, `AntennaFields`, which the satellites'
+  settings show too),
+  `satellitetab.js` (plugins.md, Where the satellites' plugin stands:
+  the satellites' table, its rows' order and texts, the downlink that
+  Follow takes, the line above it, the notice, Follow's chip and status,
+  why Follow ended, and the offset's step and bounds) and
+  `satelliteform.js` (the satellites' settings: the satellites listed,
+  the form that adds or changes one, its checks the engine's, Remove's
+  second press, the elements' file, CelesTrak's option and the
+  antenna's position),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
   APRS's tab stands: the maps' shapes, the aircraft's and APRS's
   stations', which an entity's `shape` field names, the arrow by
@@ -665,6 +675,10 @@ the history under the tag `v0.1.0`.
   `tests/test_units.py` `units.js`, Decode's Units part's choices and
   the rings' colours' contrast against their casing,
   `tests/test_mapsettings.py` `mapsettings.js`'s `map.ID` texts,
+  `tests/test_satellitetab.py` `satellitetab.js` and the follow state's,
+  satellites message's and import's decoding, in UTC,
+  `tests/test_satelliteform.py` `satelliteform.js`'s checks against the
+  engine's,
   `tests/test_shapes.py` `shapes.js` and the shapes that ADS-B names,
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,
@@ -961,7 +975,7 @@ the history under the tag `v0.1.0`.
   command against the package installed with pip, with its `satellites`
   extra (SGP4), on Python 3.11 and 3.15;
   `interface.yml` runs the type check and the browser tests, one job per
-  browser, when the package, the tests or pyproject.toml change; `package.yml`
+  browser, with the `satellites` extra, when the package, the tests or pyproject.toml change; `package.yml`
   builds the Debian package twice and compares the builds, puts it in an APT
   repository signed with a key made for the run, then installs it from
   there, checks that apt reads its APT source, runs it (`smoke_test.py
