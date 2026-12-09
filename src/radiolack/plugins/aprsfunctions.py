@@ -10,7 +10,7 @@ licence's bands) and queues it (transmit.Channel), which the tests drive
 into a collecting sink. Its settings (``Settings``) keep their defaults,
 which ship without anything personal: no setting, file or client changes
 them while transmission is off, and the store neither reads nor writes
-them.
+them; they lie in plugins/aprs.py, whose declaration shows them greyed.
 
 - The position beacon (``beacon``): the station's position, the
   antenna's, every ``interval_s``, 30 minutes by default and 10 at least,
@@ -39,38 +39,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import ax25
-from .aprs import ack_field, message_field, position_field
+from .aprs import SETTINGS, Settings, ack_field, message_field, position_field
 
 TOCALL = "APZRLK"               # APZ: experimental, in the APRS reference's destinations
-BEACON_S = 30 * 60.0
-BEACON_LEAST_S = 10 * 60.0
 RETRY_S = 30.0                  # a message's first retry; each next twice as long
 SENDS = 5                       # a message's sends, at most
 DUPLICATE_S = 30.0              # a frame digipeated is left alone this long after
 NUMBERS = 100_000               # messages are numbered 1 to 99999, round and round
 
 Frame = tuple[str, bytes]       # a function's id, as plugins/aprs.py's PLUGIN declares it, and its frame
-
-
-@dataclass(frozen=True)
-class Settings:
-    """The functions' settings, their defaults (module docstring): the
-    beacon's interval, symbol (its table and code), comment and path, and
-    the path of the station's messages and acknowledgements."""
-
-    interval_s: float = BEACON_S
-    table: str = "/"
-    code: str = "-"
-    comment: str = ""
-    path: tuple[str, ...] = ("WIDE1-1",)
-    message_path: tuple[str, ...] = ("WIDE1-1",)
-
-    def __post_init__(self) -> None:
-        if not self.interval_s >= BEACON_LEAST_S:
-            raise ValueError(f"a beacon's interval is {BEACON_LEAST_S / 60:g} minutes at least")
-
-
-SETTINGS = Settings()
 
 
 @dataclass

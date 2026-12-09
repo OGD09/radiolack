@@ -398,8 +398,17 @@ refused, nothing transmitted; every safeguard's test passes; and
   protocol's `transmit` command, refused first by `transmit.configure`,
   this computer's alone. Nothing runs them: no plugin builds its
   functions, which need a call sign, until the enabling; the tests drive them into a list, read
-  back through APRS's decoder. 4b: the Settings menu's Transmit part, the
-  functions' settings and the journal's Reply, greyed, on mock-ups.
+  back through APRS's decoder. 4a merged as #225. 4b, chosen by the owner
+  on mock-ups on 2026-12-09: each function's settings under its switch,
+  greyed at their defaults, which the hello carries
+  (`TransmitFunction.settings`: the beacon's Interval, Symbol, Comment and
+  Path, the messages' Path); the journal's Reply, greyed, on a message from
+  one station to another alone (the message's `reply`), always shown, as a
+  touch screen has no hover, opening Why?'s card; and the Settings menu's
+  Transmit part after Remote access, Call sign, Bands, a small box per
+  amateur band of the plan in use, and Power, a slider at its lowest, all
+  greyed, with the note and Why?, whose card opens under the part
+  (`web/transmitsettings.js`). None of them sends anything to the engine.
 - Pull request 5: not built. The satellites' APRS uplink
   ([`plugins.md`](plugins.md), The uplinks, greyed) follows pull
   request 4, the owner's choice on 2026-12-09.

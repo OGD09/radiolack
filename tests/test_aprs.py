@@ -220,6 +220,9 @@ class MessageTest(unittest.TestCase):
             with self.subTest(information=information):
                 report = read(information)
                 self.assertEqual((report.says, report.fields, report.key), (says, {}, None))
+                # A station may answer a message alone, not an acknowledgement, a rejection or a bulletin.
+                self.assertEqual(report.reply, says.startswith("Message"))
+        self.assertFalse(read(":QX0AB    :PARM.Battery").reply)
 
     def test_status(self) -> None:
         self.assertEqual(read(">Net tonight").fields, {"status": "Net tonight"})
@@ -431,7 +434,7 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(entities["QX0TLM"]["telemetry"], "Battery 13.2 V, Temp 22 C, A3 0, A4 0, A5 0, on: none")
         self.assertEqual(entities["QX0HOM"]["packets"], 3)
         self.assertEqual(messages[-1], {"frame": "QX0MOB-9>APRS,WIDE1-1::QX0HOM   :Hello{7",
-                                        "says": "Message to QX0HOM: Hello (number 7)"})
+                                        "says": "Message to QX0HOM: Hello (number 7)", "reply": "QX0MOB-9"})
         # The mobile's 42 kt, in the units of its fields, for the interface to convert.
         self.assertEqual((messages[0]["says"], messages[0]["speed_km_h"]),
                          ("Position -31.50000, -121.25000, {speed_km_h} · En route", round(42 * 1.852, 1)))

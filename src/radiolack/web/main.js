@@ -13,6 +13,7 @@ import { HIST_DB_MIN, HIST_DB_STEP, SpectrumHistory } from './history.js';
 import { FINE_BINS, KEPT_SHARE, REMOTE_FINE_BINS, binPosition, coverBins, coveredShare, deepZoomed, fineCover, fineFrameFor,
   fineNarrowest, fineReceived, fitDeepView, readoutDecimals, resolutionNote, wideNarrowest } from './deepzoom.js';
 import { loadBandPlan, planMode, rangeAt } from './bandplan.js';
+import { TransmitSettings, amateurBands } from './transmitsettings.js';
 import { antennaLengths, formatLength } from './antenna.js';
 import { DIRECT_GAIN_NOTE, shortwaveView } from './shortwave.js';
 import { POWER_CONFIRM_MS, powerPress, powerView } from './power.js';
@@ -856,6 +857,8 @@ const mapSettings = new MapSettings(stream, {
   },
 });
 // The decoders: Decode's lines, their pane beside the spectrum and their chips under the frequency.
+// The Settings menu's Transmit part, greyed: Radiolack does not transmit.
+const transmitSettings = new TransmitSettings($('#st-transmit-section'));
 const pane = new PluginsPane({
   stream,
   sourceTunes: () => source !== null && source.settable.includes('centre_hz'),
@@ -4023,6 +4026,7 @@ function loadPlan(id) {
     if (!current) return;
     renderPlanList();
     pane.setPlan(decodedEntries(plan));
+    transmitSettings.setBands(amateurBands(plan));
     layoutPending = true;               // the overview bar shows the plan, or hides without one
     lastSeg = segmentAt(S.vfo);         // the VFO's range gives its step now
     setView(view.f0, view.f1);          // the view reaches the plan's end now, and redraws the overlays

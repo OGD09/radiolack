@@ -36,6 +36,7 @@ const COLOUR = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
  * @property {number} to            upper edge, Hz, excluded
  * @property {string} name
  * @property {string | null} short  shorter name for where the name does not fit, if the file gives one
+ * @property {string} type          one of the plan's types, such as "amateur"
  * @property {string} rgb           colour of its type, as "r,g,b"
  * @property {number} first
  * @property {number} count
@@ -90,6 +91,7 @@ const COLOUR = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
  * @property {number} to
  * @property {string} name
  * @property {string | null} short
+ * @property {string} type
  * @property {string} rgb
  * @property {string | null} mode
  * @property {number | null} step
@@ -153,7 +155,7 @@ export function parseBandPlan(data, modes) {
       cursor = segment.to;
     }
     if (band.segments.length && cursor < band.to) ranges.push(toRange({ ...band, from: cursor, to: band.to }, band.name, 'gap'));
-    bands.push({ from: band.from, to: band.to, name: band.name, short: band.short, rgb: band.rgb, first, count: ranges.length - first });
+    bands.push({ from: band.from, to: band.to, name: band.name, short: band.short, type: band.type, rgb: band.rgb, first, count: ranges.length - first });
   }
   if (!Array.isArray(data.channels)) fail('channels must be a list');
   if (!Array.isArray(data.spots)) fail('spots must be a list');
@@ -206,7 +208,7 @@ function readEntry(item, colours, modes) {
   }
   const segments = item.segments ?? [];
   if (!Array.isArray(segments)) fail(`${name}: segments must be a list`);
-  return { from, to, name, short, rgb, mode, step, decoder: readDecoder(item.decoder, name), segments };
+  return { from, to, name, short, type: String(item.type), rgb, mode, step, decoder: readDecoder(item.decoder, name), segments };
 }
 
 /**
