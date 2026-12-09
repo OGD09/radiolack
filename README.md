@@ -2116,6 +2116,28 @@ satellite's elements, or without SGP4. Its settings hold the Minimum
 elevation of the passes, 5° by default, the satellites and their
 orbital elements, and the antenna's position, which every map shares.
 
+Above the table stand its views. The **sky plot** shows the selected
+satellite's pass under way or its next one as seen from below, north
+up and east at the right: rings at 0°, 30° and 60°, the Minimum
+elevation dashed, the rise and set times at the ends of its way, and
+where each satellite up stands now. The **timeline** shows the next
+24 hours, a row per satellite by name and a block per pass, taller the
+higher the pass, with a line at the current time and the hours every
+three. The **map** is the plugin's own world map, with every map's
+settings (Map settings, its buttons and keys): each satellite where it
+stands, the selected one's ground track for one orbit and the circle
+within which it is seen above the horizon; Map settings' Tracks keeps
+its usual meaning, the way each satellite came. The selected satellite
+is the one you chose, by a press on its name in the table, its pass on
+the timeline, its dot in the sky plot or on the map; else the one
+followed, else the table's first. Beside the spectrum, **Sky | Map**
+switches the view above the timeline; in the whole window the sky plot
+and the map stand side by side. On a phone, **Passes | Map** shows one
+at a time: Passes holds the sky plot, the timeline and the table, and
+Map the map with the selected satellite's details at its foot. Each
+satellite's way across the sky and its ground track come with its
+results, about 1.6 KB a second for each satellite with elements.
+
 **Follow** moves the VFO with a satellite's Doppler: it takes the
 downlink's mode and stands on its frequency plus the Doppler, ten
 times a second. The chip under the frequency says the Doppler and the

@@ -19,7 +19,13 @@
  * results over the whole window, "‹ Spectrum" goes back, the settings
  * and the lock's card rise from the bottom edge, and Map | Aircraft, or
  * Map | Stations | Journal, shows one of them, the selected entity's
- * details at the map's foot. The views' names come from the plugin.
+ * details at the map's foot. The views' names come from the plugin. The
+ * satellites' tab has views of its own (satelliteviews.js): Sky | Map
+ * above the timeline and the table, the sky plot and the map side by side
+ * in the whole window, and Passes | Map on one view, Passes holding the
+ * sky plot, the timeline and the table; a press on a pass, a satellite's
+ * dot, its row or its place on the map selects it, the one followed or
+ * the table's first by default.
  * plugins.js says what they show; this module draws them and sends the
  * plugin messages.
  */
@@ -41,6 +47,8 @@ import { DEFAULT_UNITS } from './units.js';
 import { NO_FOLLOW } from './stream.js';
 import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab.js';
 import { SatelliteSettings } from './satelliteform.js';
+import { PassTimeline, SkyPlot, groundTrack, seenCircle, selectedSatellite, skyScene, timelineRows }
+  from './satelliteviews.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').MapTiles} MapTiles */
@@ -275,6 +283,21 @@ export class PluginsPane {
   #followNoteTimer = 0;
   /** @type {SatelliteSettings} */
   #satSettings;
+  /** @type {string | null} */
+  #satChosen = null;        // the satellite that the user selected, if any
+  /** @type {'sky' | 'map'} */
+  #satTop = 'sky';          // what the pane beside the spectrum shows above the timeline
+  /** @type {'passes' | 'map'} */
+  #satShows = 'passes';     // what one view shows
+  #satFootClosed = false;   // the selected satellite's details closed at the map's foot, until another is selected
+  /** @type {SkyPlot | null} */
+  #sky = null;
+  /** @type {PassTimeline | null} */
+  #timeline = null;
+  #satArea = el('div', 'results-area sat-area');      // the notice and the table
+  #satRow = el('div', 'sat-top');                     // the sky plot and the map side by side
+  /** @type {{key: string, element: HTMLElement} | null} */
+  #satSwitch = null;
 
   #list = /** @type {HTMLElement} */ (document.getElementById('decode-list'));
   #note = /** @type {HTMLElement} */ (document.getElementById('decode-note'));
@@ -1062,6 +1085,15 @@ export class PluginsPane {
     }
     const kept = this.#results.get(entry.id);
     const now = Date.now() / 1000;
+    if (entry.id === SATELLITES_ID) {
+      this.#drawSatellites(entry, kept ? kept.entities : [], now);
+      return;
+    }
+    if (this.#body.classList.contains('sat-views')) {
+      this.#body.classList.remove('sat-views');
+      this.#body.replaceChildren();
+      this.#keys.body = '';
+    }
     const withMap = entry.views.includes('map');
     const hasTable = withMap || entry.views.includes('table') || !entry.views.includes('journal');
     const hasJournal = entry.views.includes('journal');
@@ -1089,17 +1121,7 @@ export class PluginsPane {
     const nodes = [];
     /** @type {unknown[]} */
     const keyParts = [entry.id, withMap, this.#selected, shows];
-    if (entry.id === SATELLITES_ID) {
-      const running = this.#pluginState(entry.id)?.state === 'running';
-      const rows = satelliteRows(entities, this.#reach ? this.#reach.vfoHz : null, this.#follow, now, running);
-      const notice = noticeOf(entities, this.#follow, now);
-      // The look and the downlink only where the pane is wide enough for them, as on one view.
-      const narrow = oneView || this.#body.clientWidth < SATELLITES_WIDE_PX;
-      keyParts.push(rows, notice, this.#followNote, narrow);
-      if (this.#followNote) nodes.push(el('p', 'note sat-refused', this.#followNote));
-      if (notice) nodes.push(this.#noticeBanner(notice, rows));
-      nodes.push(this.#satelliteTable(rows, narrow));
-    } else if (showsTable) {
+    if (showsTable) {
       const keys = columns(entities);
       const rows = sortEntities(entities, this.#sort.column, this.#sort.ascending).map((entity) => [entity.key,
         ...keys.map((k) => cellText(k, entity.fields[k], this.#units)), seenText(entity.lastS, now)]);
@@ -1114,6 +1136,8 @@ export class PluginsPane {
     }
     if (withMap) {
       const map = this.#mapView();
+      map.setWorld(false);
+      map.setOrbit([], []);
       map.setNames(entry.entityNames.several);
       const { mapSettings } = this.#host;
       mapSettings.setPlugin(entry.id, entry.name, entry.trackS);
@@ -1126,6 +1150,7 @@ export class PluginsPane {
       keepTracks(tracks, aircraft, now, entry.trackS);
       map.setAircraft(aircraft, tracks);
       map.select(this.#selected);
+      map.onPick = (keys) => this.#mapPicked(keys);
       const views = this.#viewSwitch(entry, choices);
       const children = !views ? [map.element, this.#resultsArea]
         : oneView ? [views, map.element, this.#resultsArea] : [map.element, views, this.#resultsArea];
@@ -1202,9 +1227,10 @@ export class PluginsPane {
    * that Follow takes, and Follow; on one view, without the look and the downlink.
    * @param {SatelliteRow[]} rows
    * @param {boolean} narrow
+   * @param {string | null} selected  the satellite selected, whose row stands out; a press on a row selects its own
    * @returns {HTMLElement}
    */
-  #satelliteTable(rows, narrow) {
+  #satelliteTable(rows, narrow, selected) {
     const table = el('table', 'results sat-table');
     const head = el('tr');
     const names = narrow ? ['Satellite', 'Next pass', 'Max', 'Doppler', '']
@@ -1220,10 +1246,19 @@ export class PluginsPane {
     const body = el('tbody');
     for (const row of rows) {
       const tr = el('tr');
-      tr.classList.toggle('picked', row.follow === 'following');
+      tr.dataset.satRow = row.key;
+      tr.classList.toggle('picked', row.key === selected);
       const when = el('td', row.up ? 'up' : '', row.when);
       if (row.until) when.append(' ', el('span', 'in', row.until));
-      tr.append(el('td', '', row.name), when, el('td', 'num', row.highest));
+      // The name's button selects the satellite: a press anywhere on the row does it too.
+      const name = el('td');
+      const pick = el('button', 'pick', row.name);
+      pick.type = 'button';
+      pick.dataset.sat = row.key;
+      pick.setAttribute('aria-pressed', String(row.key === selected));
+      pick.setAttribute('aria-label', `${row.name}: select it in the sky plot, the timeline and the map`);
+      name.append(pick);
+      tr.append(name, when, el('td', 'num', row.highest));
       if (!narrow) tr.append(el('td', 'num', row.look), el('td', '', row.downlink));
       tr.append(el('td', 'num', row.doppler));
       const cell = el('td');
@@ -1260,19 +1295,209 @@ export class PluginsPane {
       const map = new MapView();
       map.setAntenna(this.#antenna);
       map.setSettings(this.#host.mapSettings.element);
-      map.onPick = (keys) => {
-        if (keys.length > 1) {
-          // Several under the finger: the foot asks which, and none is selected meanwhile.
-          this.#choices = keys;
-          this.#selected = null;
-          this.#drawBody();
-          return;
-        }
-        this.#pick(keys[0] ?? null);
-      };
       this.#map = map;
     }
     return this.#map;
+  }
+
+  /**
+   * A press on the aircraft's or the stations' map picked these entities.
+   * @param {string[]} keys
+   */
+  #mapPicked(keys) {
+    if (keys.length > 1) {
+      // Several under the finger: the foot asks which, and none is selected meanwhile.
+      this.#choices = keys;
+      this.#selected = null;
+      this.#drawBody();
+      return;
+    }
+    this.#pick(keys[0] ?? null);
+  }
+
+  /**
+   * The satellites' tab: the notice and the table, under the sky plot or
+   * the map, Sky | Map, and the timeline; the sky plot and the map side by
+   * side in the whole window; on one view, Passes | Map.
+   * @param {PluginEntry} entry
+   * @param {import('./stream.js').PluginEntity[]} entities
+   * @param {number} now
+   */
+  #drawSatellites(entry, entities, now) {
+    const oneView = ONE_VIEW.matches;
+    const state = this.#pluginState(entry.id);
+    const running = state?.state === 'running';
+    const rows = satelliteRows(entities, this.#reach ? this.#reach.vfoHz : null, this.#follow, now, running);
+    const selected = selectedSatellite(rows, this.#satChosen, this.#follow);
+    if (this.#satChosen !== null && selected !== this.#satChosen) this.#satChosen = null;    // it left the list
+    const minElevation = Number(state?.settings.min_elevation_deg ?? 0);
+    const sky = this.#skyPlot();
+    sky.show(skyScene(entities, selected, Number.isFinite(minElevation) ? minElevation : 0));
+    const timeline = this.#passTimeline();
+    timeline.show(timelineRows(entities, now), selected, now);
+    const map = this.#mapView();
+    map.setWorld(true);
+    map.setNames(entry.entityNames.several);
+    const { mapSettings } = this.#host;
+    mapSettings.setPlugin(entry.id, entry.name, entry.trackS);
+    const { rings, colour, dim, labels, tracks: trackLength } = mapSettings.preferences(entry.id);
+    map.setDistances(this.#units.distance, rings, colour);
+    map.setDisplay(DIMMING[dim], labels, trackSeconds(trackLength, entry.trackS));
+    map.setBackground(this.#backgroundOf(entry.id));
+    const aircraft = mapAircraft(entities, this.#units);
+    const tracks = this.#tracksOf(entry.id);
+    keepTracks(tracks, aircraft, now, entry.trackS);
+    map.setAircraft(aircraft, tracks);
+    map.select(selected);
+    const chosen = entities.find((entity) => entity.key === selected);
+    map.setOrbit(groundTrack(chosen), seenCircle(chosen));
+    // A press on the map selects the satellite nearest it, and elsewhere leaves the selection.
+    map.onPick = (keys) => { if (keys.length) this.#satPick(keys[0]); };
+    // What shows: on one view, Passes or Map; beside the spectrum, the sky plot or the map above the timeline;
+    // in the whole window, both side by side.
+    const full = this.#full && !oneView;
+    const views = oneView ? this.#satViewSwitch([['passes', 'Passes'], ['map', 'Map']], this.#satShows)
+      : full ? null : this.#satViewSwitch([['sky', 'Sky'], ['map', 'Map']], this.#satTop);
+    /** @type {HTMLElement[]} */
+    let children;
+    if (oneView) {
+      children = this.#satShows === 'map' ? [/** @type {HTMLElement} */ (views), map.element]
+        : [/** @type {HTMLElement} */ (views), sky.element, timeline.element, this.#satArea];
+    } else if (full) {
+      if (this.#satRow.children.length !== 2 || this.#satRow.firstElementChild !== sky.element
+        || this.#satRow.lastElementChild !== map.element) this.#satRow.replaceChildren(sky.element, map.element);
+      children = [this.#satRow, timeline.element, this.#satArea];
+    } else {
+      children = [/** @type {HTMLElement} */ (views), this.#satTop === 'map' ? map.element : sky.element,
+        timeline.element, this.#satArea];
+    }
+    if (map.element.hidden) map.element.hidden = false;
+    this.#body.classList.remove('with-map');
+    this.#body.classList.add('sat-views');
+    const current = this.#body.children;
+    if (current.length !== children.length || children.some((child, index) => current[index] !== child)) {
+      this.#body.replaceChildren(...children);
+    }
+    this.#drawSatelliteFoot(map, rows, selected, oneView && this.#satShows === 'map');
+    const notice = noticeOf(entities, this.#follow, now);
+    // The look and the downlink only where the pane is wide enough for them, as on one view.
+    const narrow = oneView || this.#body.clientWidth < SATELLITES_WIDE_PX;
+    const key = JSON.stringify([entry.id, rows, notice, this.#followNote, narrow, selected]);
+    if (key === this.#keys.body) return;
+    this.#keys.body = key;
+    const nodes = [];
+    if (this.#followNote) nodes.push(el('p', 'note sat-refused', this.#followNote));
+    if (notice) nodes.push(this.#noticeBanner(notice, rows));
+    nodes.push(this.#satelliteTable(rows, narrow, selected));
+    const scroll = this.#satArea.scrollTop;
+    // A Follow button or a satellite's name pressed keeps the focus as the table is drawn again, every second.
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.#satArea.contains(active)
+      ? (active.dataset.follow ? `[data-follow="${CSS.escape(active.dataset.follow)}"]`
+        : active.dataset.sat ? `button[data-sat="${CSS.escape(active.dataset.sat)}"]` : null) : null;
+    this.#satArea.replaceChildren(...nodes);
+    this.#satArea.scrollTop = scroll;
+    if (focused) /** @type {HTMLElement | null} */ (this.#satArea.querySelector(focused))?.focus();
+  }
+
+  /** The sky plot, made once and kept. */
+  #skyPlot() {
+    if (!this.#sky) {
+      this.#sky = new SkyPlot();
+      this.#sky.onPick = (key) => this.#satPick(key);
+    }
+    return this.#sky;
+  }
+
+  /** The timeline, made once and kept. */
+  #passTimeline() {
+    if (!this.#timeline) {
+      this.#timeline = new PassTimeline();
+      this.#timeline.onPick = (key) => this.#satPick(key);
+    }
+    return this.#timeline;
+  }
+
+  /**
+   * Select a satellite, in every view of the tab.
+   * @param {string} key
+   */
+  #satPick(key) {
+    this.#satChosen = key;
+    this.#satFootClosed = false;
+    this.#drawBody();
+  }
+
+  /**
+   * The satellites' switch between two views, kept while they stay the same.
+   * @param {[string, string][]} views  each view's value and name
+   * @param {string} shown
+   * @returns {HTMLElement}
+   */
+  #satViewSwitch(views, shown) {
+    const key = JSON.stringify(views);
+    if (this.#satSwitch?.key !== key) {
+      const group = el('div', 'segmented map-switch');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', 'Show');
+      for (const [value, name] of views) {
+        const b = el('button', '', name);
+        b.type = 'button';
+        b.dataset.satView = value;
+        group.append(b);
+      }
+      this.#satSwitch = { key, element: group };
+    }
+    for (const b of this.#satSwitch.element.querySelectorAll('button')) {
+      const pressed = String(b.dataset.satView === shown);
+      if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+    }
+    return this.#satSwitch.element;
+  }
+
+  /**
+   * On one view while the map shows, the selected satellite's figures at
+   * the map's foot, which × closes until another is selected.
+   * @param {MapView} map
+   * @param {SatelliteRow[]} rows
+   * @param {string | null} selected
+   * @param {boolean} shows
+   */
+  #drawSatelliteFoot(map, rows, selected, shows) {
+    const row = shows && !this.#satFootClosed ? rows.find((one) => one.key === selected) : undefined;
+    const details = row ? [['Next pass', [row.when, row.until].filter(Boolean).join(' ')], ['Max', row.highest],
+      ['Az El', row.look], ['Downlink', row.downlink], ['Doppler', row.doppler]].filter(([, value]) => value) : null;
+    const text = JSON.stringify(row ? [row.name, details] : null);
+    if (text === this.#keys.foot) return;
+    const before = this.#keys.foot;
+    this.#keys.foot = text;
+    const foot = map.foot;
+    if (!row || !details) {
+      foot.hidden = true;
+      foot.replaceChildren();
+      return;
+    }
+    if (!before || JSON.parse(before)?.[0] !== row.name) {
+      const head = el('div', 'map-foot-head');
+      const close = el('button', 'close', '×');
+      close.type = 'button';
+      close.dataset.satFootClose = '';
+      close.setAttribute('aria-label', 'Close the details');
+      head.append(el('h3', '', row.name), close);
+      foot.replaceChildren(head);
+      foot.setAttribute('role', 'group');
+      foot.setAttribute('aria-label', `${row.name}'s details`);
+    }
+    const list = el('dl', 'map-details');
+    for (const [name, value] of details) {
+      const item = el('div');
+      item.append(el('dt', '', name), el('dd', '', value));
+      list.append(item);
+    }
+    const head = /** @type {HTMLElement} */ (foot.firstElementChild);
+    head.nextElementSibling?.remove();
+    head.after(list);
+    foot.hidden = false;
   }
 
   /**
@@ -1460,6 +1685,32 @@ export class PluginsPane {
       if (!row) return;
       if (row.follow === 'following') this.#host.stream.stopFollow();
       else this.#host.stream.follow(number, row.downlinkHz);
+      return;
+    }
+    const satView = /** @type {HTMLElement | null} */ (target.closest('[data-sat-view]'))?.dataset.satView;
+    if (satView === 'sky' || satView === 'map' && !ONE_VIEW.matches) {
+      this.#satTop = satView;
+      this.#drawBody();
+      return;
+    }
+    if (satView === 'passes' || satView === 'map') {
+      this.#satShows = satView;
+      this.#drawBody();
+      return;
+    }
+    if (target.closest('[data-sat-foot-close]')) {
+      this.#satFootClosed = true;
+      this.#drawBody();
+      this.#map?.element.focus();
+      return;
+    }
+    const satRow = /** @type {HTMLElement | null} */ (target.closest('tr[data-sat-row]'));
+    if (satRow && satRow.dataset.satRow) {
+      this.#satPick(satRow.dataset.satRow);
+      if (target.closest('.pick')) {
+        /** @type {HTMLElement | null} */ (this.#satArea.querySelector(
+          `button[data-sat="${CSS.escape(satRow.dataset.satRow)}"]`))?.focus();
+      }
       return;
     }
     const shows = /** @type {HTMLElement | null} */ (target.closest('[data-shows]'))?.dataset.shows;

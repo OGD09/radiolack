@@ -286,7 +286,11 @@ Each plugin's map, each interface's own, in `map.ID`:
   the selected one's first; None, the selected one's alone.
 - **Tracks**: the plugin's, today's and the default, named by its
   length (2 min for ADS-B, 1 h for APRS); a quarter of it (30 s, 15
-  min); None. Never longer than the plugin keeps (`track_s`).
+  min); None. Never longer than the plugin keeps (`track_s`). On the
+  satellites' map, the selected satellite's ground track for one orbit
+  is drawn whatever Tracks says, which keeps its meaning for the way
+  each satellite came, the owner's choice of 2026-12-09
+  ([`plugins.md`](plugins.md), Where the satellites' views stand).
 
 ## Pull requests
 

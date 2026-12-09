@@ -15,6 +15,7 @@ some of the browsers, as CI runs one job per browser.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import http.server
 import json
 import math
@@ -3646,6 +3647,110 @@ class BrowserTest(unittest.TestCase):
                         page.locator("#follow-stop").click()
                         expect(page.locator("#follow-chip")).to_be_hidden()
                         expect(follow).to_have_text("Follow")
+                finally:
+                    server.stop()
+                    environment.stop()
+
+    @unittest.skipUnless(HAVE_SGP4, "the sgp4 module is missing (pip's satellites extra)")
+    def test_the_satellites_views_the_sky_plot_the_timeline_and_the_map(self):
+        # Two satellites listed through the settings, their elements imported and the antenna's position typed:
+        # beside the spectrum, Sky | Map switches the view above the timeline and the table, and a press on a
+        # pass in the timeline selects its satellite; in the whole window the sky plot and the map stand side by
+        # side; on a phone, Passes | Map, the map's foot giving the selected satellite's details.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        second = satellite_sky.NUMBER + 1
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), tempfile.TemporaryDirectory() as directory:
+                highest_s = time.time() + 300
+                later_s = highest_s + 3 * 3600
+                elements = Path(directory) / "elements.json"
+                elements.write_text(json.dumps(
+                    json.loads(satellite_sky.omm(satellite_sky.overhead(highest_s)))
+                    + json.loads(satellite_sky.omm(dataclasses.replace(satellite_sky.overhead(later_s),
+                                                                       number=second)))))
+                environment = mock.patch.dict(os.environ, {"FAKE_RTL_TCP_SATELLITE_S": str(highest_s)})
+                environment.start()
+                server = LocalServer(source=RtlSdrSource("satellite", program=FAKE_RTL_TCP),
+                                     store=Store(Path(directory) / "config"))
+                server.start()
+                try:
+                    server.start_plugin("satellites")
+                    with self.interfaces(browser, server.url, 1) as [page]:
+                        page.keyboard.press("Escape")
+                        page.get_by_role("button", name="Satellites' settings").click()
+                        settings = page.locator("#pane-settings .sat-settings")
+                        for number, name in ((satellite_sky.NUMBER, satellite_sky.NAME), (second, "Second test")):
+                            settings.get_by_role("button", name="Add a satellite").click()
+                            form = settings.locator(".sat-form")
+                            form.get_by_label("Catalogue number").fill(str(number))
+                            form.get_by_label("Name").fill(name)
+                            form.get_by_label("Frequency 1, MHz").fill(mhz(satellite_sky.DOWNLINK_HZ))
+                            form.get_by_role("button", name="Save").click()
+                            expect(form).to_be_hidden()
+                        settings.get_by_label("File of elements").fill(str(elements))
+                        settings.get_by_role("button", name="Import").click()
+                        expect(settings.locator(".sat-elements > p.note").first).to_have_text(
+                            "2 satellites got newer elements.")
+                        latitude, longitude = satellite_sky.POSITION
+                        page.locator("#sat-lat").fill(str(latitude))
+                        page.locator("#sat-lon").fill(str(longitude))
+                        page.locator("#sat-lon").press("Enter")
+                        expect(page.locator("#pane-head")).to_contain_text("Running")
+                        page.keyboard.press("Escape")
+                        body = page.locator("#pane-body")
+                        sky = body.locator(".sat-sky")
+                        timeline = body.locator(".sat-timeline canvas")
+                        # The satellite up first in the table, selected; Sky shown above the timeline.
+                        expect(body.locator("tbody tr").first).to_contain_text(satellite_sky.NAME)
+                        expect(body.get_by_role("button", name="Sky", exact=True)).to_have_attribute("aria-pressed", "true")
+                        expect(sky).to_have_attribute("aria-label", re.compile(
+                            f"^Sky plot of {satellite_sky.NAME}'s pass: "))
+                        expect(timeline).to_have_attribute("aria-label", re.compile(
+                            r"^Timeline of the next 24 hours: \d+ passes of 2 satellites\."))
+                        self.assertLess(sky.bounding_box()["y"], timeline.bounding_box()["y"])
+                        expect(body.locator(".map")).to_have_count(0)
+                        # A press on the second satellite's pass, on the timeline's first row (by name).
+                        box = timeline.bounding_box()
+                        x = 64 + (later_s - time.time()) / 86_400 * (box["width"] - 72)
+                        timeline.click(position={"x": x, "y": 11})
+                        expect(sky).to_have_attribute("aria-label", re.compile("^Sky plot of Second test's pass: "))
+                        expect(body.locator("tbody tr.picked")).to_contain_text("Second test")
+                        # Map in place of the sky, the timeline and the table kept.
+                        body.get_by_role("button", name="Map", exact=True).click()
+                        expect(body.get_by_role("button", name="Map", exact=True)).to_have_attribute("aria-pressed", "true")
+                        expect(body.locator(".map canvas")).to_be_visible()
+                        expect(body.locator(".map")).to_have_attribute("aria-label", re.compile(
+                            r"^Map of the satellites\."))
+                        expect(sky).to_have_count(0)
+                        expect(timeline).to_be_visible()
+                        # The whole window: the sky plot and the map side by side, without the switch.
+                        page.get_by_role("button", name="The whole window for the decoders").click()
+                        expect(body.get_by_role("button", name="Sky", exact=True)).to_have_count(0)
+                        expect(sky).to_be_visible()
+                        expect(body.locator(".map canvas")).to_be_visible()
+                        left, right = sky.bounding_box(), body.locator(".map").bounding_box()
+                        self.assertAlmostEqual(left["y"], right["y"], delta=1)
+                        self.assertLess(left["x"] + left["width"], right["x"] + 1)
+                        self.assertLess(right["y"] + right["height"], timeline.bounding_box()["y"] + 1)
+                    with self.interfaces(browser, server.url, 1, **PHONE) as [phone]:
+                        phone.keyboard.press("Escape")
+                        phone.locator("#pane-handle").tap()
+                        body = phone.locator("#pane-body")
+                        passes = body.get_by_role("button", name="Passes", exact=True)
+                        expect(passes).to_have_attribute("aria-pressed", "true")
+                        expect(body.locator(".sat-sky")).to_be_visible()
+                        expect(body.locator(".sat-timeline canvas")).to_be_visible()
+                        expect(body.locator(".map")).to_have_count(0)
+                        body.get_by_role("button", name="Map", exact=True).tap()
+                        expect(body.locator(".map canvas")).to_be_visible()
+                        expect(body.locator(".sat-sky")).to_have_count(0)
+                        expect(body.locator("tbody")).to_have_count(0)
+                        foot = body.get_by_role("group", name=f"{satellite_sky.NAME}'s details")
+                        expect(foot).to_contain_text("Next pass")
+                        foot.get_by_role("button", name="Close the details").tap()
+                        expect(foot).to_be_hidden()
+                        passes.tap()
+                        expect(body.locator(".sat-sky")).to_be_visible()
                 finally:
                     server.stop()
                     environment.stop()

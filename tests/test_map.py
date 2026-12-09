@@ -119,6 +119,8 @@ console.log(JSON.stringify({
     m.pinchView({ x: 0.001, y: 0.5, zoom: 2 }, { x: 400, y: 300, d: 100 }, { x: 790, y: 300, d: 100 }, 800, 600),
     m.pinchView({ x: 0.5, y: 0.5, zoom: 13 }, { x: 400, y: 300, d: 10 }, { x: 400, y: 300, d: 1000 }, 800, 600,
       m.TILES_MAX_ZOOM),
+    m.pinchView({ x: 0.5, y: 0.5, zoom: 3 }, { x: 400, y: 300, d: 1000 }, { x: 400, y: 300, d: 10 }, 800, 600,
+      m.MAX_ZOOM, 0),
   ].map((v) => [round(v.x, 9), round(v.y, 9), round(v.zoom, 9)]),
   tiles: {
     max: m.TILES_MAX_ZOOM,
@@ -330,7 +332,7 @@ class MapTest(unittest.TestCase):
             # The world point under (px, py) of an 800 x 600 view.
             scale = 256 * 2 ** zoom
             return view_x + (px - 400) / scale, view_y + (py - 300) / scale
-        centred, aside, moved, highest, lowest, from_zero, edge, over_tiles = self.found["pinch"]
+        centred, aside, moved, highest, lowest, from_zero, edge, over_tiles, world = self.found["pinch"]
         # The fingers twice as far apart: one zoom level in, about their midpoint.
         self.assertEqual(centred, [0.5, 0.5, 6])
         wx, wy = at(0.5, 0.5, 5, 600, 150)
@@ -347,6 +349,8 @@ class MapTest(unittest.TestCase):
         self.assertEqual(edge[0], 0)
         # Over an online background, deeper.
         self.assertEqual(over_tiles[2], 17)
+        # The satellites' world map goes out to the whole world.
+        self.assertEqual(world[2], 0)
 
     def test_online_tiles(self) -> None:
         tiles = self.found["tiles"]

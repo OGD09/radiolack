@@ -2179,7 +2179,8 @@ toolbox:
    the engine, and 4b, the interface: the table with Follow, Follow's
    chip, the notice in the status line and the plugin's settings
    ([Where the satellites' plugin stands](#where-the-satellites-plugin-stands-2026-12-09)).
-5. Its views: the timeline, the sky plot, the satellites on the map.
+5. Its views: the timeline, the sky plot, the satellites on the map
+   ([Where the satellites' views stand](#where-the-satellites-views-stand-2026-12-09)).
 6. The APRS uplink, greyed.
 
 No spike: SGP4's cost is a few microseconds a position, and its
@@ -2331,6 +2332,55 @@ timeline, the sky plot and the map wait for pull request 5.
   of 2026-12-09.
 - **CI**: the interface's workflow installs the `satellites` extra, so
   that the browser tests follow the fake receiver's satellite.
+
+### Where the satellites' views stand (2026-12-09)
+
+Their pull request 5, as [The satellites' interface](#the-satellites-interface)
+lays them out. Where it was silent:
+
+- **The data** (`satellites.py`): each entity carries `path`, the way
+  across the sky of its pass under way or its next one, [azimuth,
+  elevation] in tenths of a degree from its rise to its set, 40 points
+  at most, at least 10 s apart, and `ground_track`, one orbit's
+  [latitude, longitude] in hundredths, centred on now, at most 120
+  points, at least 90 s apart, on a grid of whole steps. Each is
+  computed again only at a new pass or a new step, about 10 ms for a
+  track; both come with the results each second, about 1.6 KB for each
+  satellite with elements. The plugin declares the views `table` and
+  `map`.
+- **The selection** (`satelliteviews.js`): the satellite the user chose,
+  by a press on its name in the table, a pass on the timeline, its dot
+  in the sky plot or on the map, while it is listed; else the one
+  followed; else the table's first. Each interface keeps its own.
+- **The sky plot**: a canvas drawn again only when what it shows
+  changes, north up and east at the right, the selected pass's way,
+  its rise and set times, every satellite up where it stands, named,
+  the selected one brighter; its label says the pass in words.
+- **The timeline**: the satellites by name, eight rows shown and the
+  rest scrolled, each pass from its rise to its set, at least 3 px
+  wide, the selected satellite's row brighter and its next pass
+  outlined, the hours every three on the clock, local, and a line at
+  now, drawn again each minute. A press within 4 px of a pass on its
+  row selects its satellite.
+- **The map**: the plugin's map, one `MapView` with the other plugins'
+  (`setWorld`), which keeps each kind's view apart. It opens on the
+  whole world's width, its zoom going out to the whole world, and the
+  antenna's button keeps that zoom while deeper. Every satellite where
+  it stands, as the other maps draw their entities, the selected one's
+  ground track and its circle at 0° of elevation, cut at the
+  antimeridian. Map settings' Tracks keeps its meaning, the way each
+  satellite came, beside the ground track that is always drawn, the
+  owner's choice of 2026-12-09. The range rings, drawn wider than ever
+  on the world map, are cut at the antimeridian too.
+- **One view at a time**: Passes | Map; the map's foot gives the
+  selected satellite's next pass, highest elevation, azimuth and
+  elevation, downlink and Doppler, with × to close it; Follow stays in
+  Passes' table.
+- **Tests**: `tests/test_satelliteviews.py` runs the geometry in Node;
+  `tests/test_satellites_plugin.py` checks the way and the track
+  against the orbit; the browser tests switch the views, select by the
+  timeline, check the whole window's side by side and the phone's
+  Passes | Map.
 
 ## SSTV, the fourth plugin
 

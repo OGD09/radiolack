@@ -494,7 +494,10 @@ the history under the tag `v0.1.0`.
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
-  the next 24 hours' passes above its Minimum elevation, the notice
+  the next 24 hours' passes above its Minimum elevation, the way
+  across the sky of its current or next pass and its ground track for
+  one orbit, each computed again only at a new pass or a new step of
+  90 s, the notice
   five minutes before a rise and whether it may be followed, waiting
   without the antenna's position, the elements or SGP4; Follow itself
   is the radio's (`radio`: the `follow` command and state, the VFO on
@@ -572,7 +575,10 @@ the history under the tag `v0.1.0`.
   under APRS's map, the map's foot that asks which entity a finger
   meant, and on one view Map | Aircraft, or Map | Stations | Journal,
   and the selected entity's details at the map's foot, Where the map's
-  touch screens stand and Where APRS's tab stands),
+  touch screens stand and Where APRS's tab stands; the satellites' tab,
+  Where the satellites' views stand: Sky | Map above the timeline and
+  the table, the sky plot and the map side by side in the whole window,
+  Passes | Map on one view, and the satellite they all select),
   `map.js` (the offline map's geometry and data, plugins.md, Where the
   map stands: Web Mercator, the lines file's decoding, the places file,
   the places and airports labelled at each zoom, the antenna's position
@@ -587,7 +593,9 @@ the history under the tag `v0.1.0`.
   (the map drawn on a canvas, only when something changed or while it
   glides, its mouse, fingers, keys and buttons, + and − joined, Map
   settings, which opens the card that its owner gives, a sheet on one
-  view, the foot that its owner fills,
+  view, the foot that its owner fills, the satellites' world map
+  (`setWorld`), whose view it keeps apart, out to the whole world, and
+  the ground track and circle that its owner gives (`setOrbit`),
   `map-lines.bin` and `map-places.json` loaded once, and an online
   background's tiles, dimmed, asked from the server a few at a time,
   with their attribution, within a tile file's zooms),
@@ -607,7 +615,12 @@ the history under the tag `v0.1.0`.
   `satellitetab.js` (plugins.md, Where the satellites' plugin stands:
   the satellites' table, its rows' order and texts, the downlink that
   Follow takes, the line above it, the notice, Follow's chip and status,
-  why Follow ended, and the offset's step and bounds) and
+  why Follow ended, and the offset's step and bounds),
+  `satelliteviews.js` (plugins.md, Where the satellites' views stand:
+  the sky plot and the timeline drawn on canvases, again only when what
+  they show changes, the selection, the timeline's rows, blocks, presses
+  and hours, and the ground track and the circle within which a
+  satellite is seen, cut at the antimeridian, for the map) and
   `satelliteform.js` (the satellites' settings: the satellites listed,
   the form that adds or changes one, its checks the engine's, Remove's
   second press, the elements' file, CelesTrak's option and the
@@ -677,6 +690,7 @@ the history under the tag `v0.1.0`.
   `tests/test_mapsettings.py` `mapsettings.js`'s `map.ID` texts,
   `tests/test_satellitetab.py` `satellitetab.js` and the follow state's,
   satellites message's and import's decoding, in UTC,
+  `tests/test_satelliteviews.py` `satelliteviews.js`, in UTC,
   `tests/test_satelliteform.py` `satelliteform.js`'s checks against the
   engine's,
   `tests/test_shapes.py` `shapes.js` and the shapes that ADS-B names,
