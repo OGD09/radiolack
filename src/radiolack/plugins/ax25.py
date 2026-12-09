@@ -35,11 +35,28 @@ TFESC (0xDB 0xDD); the frame's bytes as received, without the FCS, which
 the TNC checks and leaves out. ``kiss_frame`` writes a frame on port 0;
 ``KissDecoder`` reads the frames that a program sends, from its bytes as
 they come.
+
+The writers go the other way, for the transmit path
+(docs/design/outputs-and-transmit.md, The path, step 4), which Radiolack
+builds without transmitting: ``address`` reads ``CALL`` or ``CALL-SSID``;
+``ui_frame`` lays out a UI frame of APRS's kind, the destination's
+command bit set and the source's clear, as AX.25 2.0 writes a command;
+``hdlc_bits`` puts frames on the air as bits, flags before, between and
+after, each frame's FCS after it and a zero stuffed after five ones;
+``nrzi`` writes them as tones; ``digipeated`` gives the frame that a
+digipeater sends again: the station's call sign, next in the path, marked
+repeated, or ``WIDE1-1``, the fill-in digipeaters' alias, used up as the
+New-N paradigm traces it, ``CALL*,WIDE1*``, or ``CALL*`` alone where the
+path holds eight digipeaters already. None of them reaches a device: their
+output goes to the modulator (afsk.py), and to tests that read it back.
 """
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+
+import numpy as np
 
 FLAG = 0x7E
 UI_CONTROL = 0x03
@@ -52,6 +69,9 @@ MAX_INFORMATION = 256
 MIN_FRAME = MIN_ADDRESSES * ADDRESS_BYTES + 2 + 2      # addresses, control and protocol, FCS
 MAX_FRAME = MAX_ADDRESSES * ADDRESS_BYTES + 2 + MAX_INFORMATION + 2
 CALL_SIGN_CHARACTERS = frozenset(b"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789")
+MAX_DIGIPEATERS = MAX_ADDRESSES - MIN_ADDRESSES
+FLAG_BITS = (0, 1, 1, 1, 1, 1, 1, 0)    # 0x7E, least significant bit first
+FILL_IN = ("WIDE1", 1)                  # the fill-in digipeaters' alias, WIDE1-1
 
 
 def _table() -> tuple[int, ...]:
@@ -167,6 +187,98 @@ def parse(frame: bytes, end: int = 0) -> Packet | None:
     if len(information) > MAX_INFORMATION:
         return None
     return Packet(addresses[0], addresses[1], tuple(addresses[2:]), bytes(information), end, bytes(frame))
+
+
+def address(text: str, high: bool = False) -> Address:
+    """``CALL`` or ``CALL-SSID`` as an address: one to six capitals and
+    digits, an SSID from 0 to 15; ValueError otherwise."""
+    call_sign, dash, ssid = text.partition("-")
+    if (not 1 <= len(call_sign) <= 6 or not call_sign.isascii()
+            or any(character not in CALL_SIGN_CHARACTERS for character in call_sign.encode("ascii"))):
+        raise ValueError(f"not a call sign: {text!r}")
+    if dash and not (ssid.isascii() and ssid.isdigit() and str(int(ssid)) == ssid and 0 <= int(ssid) <= 15):
+        raise ValueError(f"not an SSID from 0 to 15: {text!r}")
+    return Address(call_sign, int(ssid) if dash else 0, high)
+
+
+def _field(address: Address, last: bool) -> bytes:
+    """An address's seven bytes: the call sign padded with spaces, each
+    character shifted left by a bit, then its SSID's byte, the reserved
+    bits set, the high bit as ``address.high`` says, the extension bit on
+    the last address."""
+    characters = bytes(character << 1 for character in address.call_sign.ljust(6).encode("ascii"))
+    return characters + bytes([(0x80 if address.high else 0) | 0x60 | address.ssid << 1 | (1 if last else 0)])
+
+
+def _frame(addresses: Sequence[Address], information: bytes) -> bytes:
+    if not MIN_ADDRESSES <= len(addresses) <= MAX_ADDRESSES:
+        raise ValueError(f"a frame has {MIN_ADDRESSES} to {MAX_ADDRESSES} addresses, not {len(addresses)}")
+    if len(information) > MAX_INFORMATION:
+        raise ValueError(f"an information field holds {MAX_INFORMATION} bytes at most, not {len(information)}")
+    fields = b"".join(_field(one, index == len(addresses) - 1) for index, one in enumerate(addresses))
+    return fields + bytes([UI_CONTROL, NO_LAYER_3]) + information
+
+
+def ui_frame(destination: str, source: str, path: Sequence[str], information: bytes) -> bytes:
+    """A UI frame of APRS's kind, its FCS left out (module docstring): the
+    destination, the source and the digipeaters, none repeated it yet,
+    each ``CALL`` or ``CALL-SSID``; ValueError for a frame AX.25 would not
+    carry."""
+    return _frame([address(destination, high=True), address(source), *(address(one) for one in path)],
+                  bytes(information))
+
+
+def digipeated(packet: Packet, station: str) -> bytes | None:
+    """The frame that ``station``, a digipeater, sends again for ``packet``
+    (module docstring), its FCS left out; None where its path does not ask
+    the station: no digipeater left to repeat it, the next being another,
+    or the station its source."""
+    me = address(station, high=True)
+    if (packet.source.call_sign, packet.source.ssid) == (me.call_sign, me.ssid):
+        return None
+    path = list(packet.path)
+    index = next((index for index, one in enumerate(path) if not one.high), None)
+    if index is None:
+        return None
+    following = path[index]
+    if (following.call_sign, following.ssid) == (me.call_sign, me.ssid):
+        path[index] = me
+    elif (following.call_sign, following.ssid) == FILL_IN:
+        path[index:index + 1] = [me, Address(FILL_IN[0], 0, True)] if len(path) < MAX_DIGIPEATERS else [me]
+    else:
+        return None
+    return _frame([packet.destination, packet.source, *path], packet.information)
+
+
+def hdlc_bits(frames: Sequence[bytes], before: int, after: int) -> np.ndarray:
+    """``frames``, each without its FCS, as HDLC sends them (module
+    docstring): ``before`` flags, then each frame and its FCS, least
+    significant bit first, a zero stuffed after five ones, a flag between
+    two frames, then ``after`` flags; one bit a byte, 0 or 1."""
+    if before < 1 or after < 1:
+        raise ValueError("a frame needs a flag before and after it")
+    bits: list[int] = list(FLAG_BITS) * before
+    for index, frame in enumerate(frames):
+        if index:
+            bits += FLAG_BITS
+        ones = 0
+        for byte in frame + fcs(frame):
+            for shift in range(8):
+                bit = (byte >> shift) & 1
+                bits.append(bit)
+                ones = ones + 1 if bit else 0
+                if ones == 5:
+                    bits.append(0)
+                    ones = 0
+    bits += list(FLAG_BITS) * after
+    return np.asarray(bits, np.uint8)
+
+
+def nrzi(bits: np.ndarray, tone: bool = True) -> np.ndarray:
+    """``bits`` as tones after ``tone``, True for mark: a zero changes the
+    tone, a one keeps it."""
+    changes = np.cumsum(np.asarray(bits) == 0)
+    return (changes % 2 == 0) == tone
 
 
 class HdlcDecoder:

@@ -471,11 +471,20 @@ the history under the tag `v0.1.0`.
   TNC2 line and its frame's bytes as received, and KISS's framing: a
   frame written on port 0 (`kiss_frame`), and the frames that a program
   sends read back (`KissDecoder`), a frame beyond 1 KiB escaped dropped
-  and said; `afsk`, 1200 bauds' AFSK from audio at 12 kHz, each
+  and said, and the transmit path's writers (outputs-and-transmit.md,
+  The path, step 4), which reach no device: an address read
+  (`address`), a UI frame laid out (`ui_frame`), HDLC's bits with flags
+  and FCS (`hdlc_bits`), NRZI (`nrzi`) and the frame that a digipeater
+  sends again, its call sign marked or `WIDE1-1` traced (`digipeated`);
+  `afsk`, 1200 bauds' AFSK from audio at 12 kHz, each
   tone's amplitude over 1.2 bits divided by its own highest over eight,
   whatever the twist, and a phase-locked bit clock, its loop in Python,
   and `FmAudio`, a channel's FM as that audio, band-passed, without
-  de-emphasis or squelch; `aprs`, the APRS plugin (plugins.md, Where
+  de-emphasis or squelch, and the transmit path's modulator (step 5),
+  pure, its output read back by the tests alone: AFSK's audio of frames
+  with TXDELAY's and TXTAIL's flags, the phase continuous (`modulate`),
+  and FM's I/Q of 3 kHz' deviation at an offset (`fm`); `aprs`, the APRS
+  plugin (plugins.md, Where
   APRS's plugin stands): its channel at the band plan's frequency or the
   VFO's audio in NFM, its Listen setting, and each packet's information
   field read into one entity per station, object or item, kept an hour,
@@ -492,7 +501,12 @@ the history under the tag `v0.1.0`.
   frame heard as received, each client's frames, data and the TNC's
   parameters, handed to `transmit.request`, which refuses them, a client
   that keeps to KISS kept connected, one that sends a frame beyond 1 KiB
-  or 64 KiB without an FEND closed (`KissClient`)); `satellites`, the
+  or 64 KiB without an FEND closed (`KissClient`), and the transmit
+  path's information fields, an uncompressed position, a message and
+  an acknowledgement, checked as APRS allows (`position_field`,
+  `message_field`, `ack_field`); `tests/test_transmit_path.py` reads
+  the writers and the modulator back through the decoders, the plugin's
+  channel included, never through `transmit`); `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and

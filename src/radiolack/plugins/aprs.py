@@ -62,6 +62,15 @@ programs such as YAAC, Xastir and aprx (``kiss``, from each block's
 ``frames``, the frames as received); and hands whatever they send it to
 ``transmit.request``, which refuses it (``KissClient``, one per
 connection): Radiolack does not transmit.
+
+Its writers go the other way, for the transmit path
+(docs/design/outputs-and-transmit.md, The path, step 4), built without
+transmitting: ``position_field``, an uncompressed position, with or
+without messaging, its symbol and comment; ``message_field``, a message
+to an addressee, numbered when it asks for an acknowledgement; and
+``ack_field``, the acknowledgement of a message's number. Each checks what
+the APRS Protocol Reference allows and gives the information field's
+bytes, which the readers above read back.
 """
 
 from __future__ import annotations
@@ -741,6 +750,76 @@ def _telemetry(body: str) -> Report:
     if len(values) == 5 and len(rest) > 5 and len(rest[5]) >= 8 and set(rest[5][:8]) <= {"0", "1"}:
         bits = int(rest[5][:8][::-1], 2)
     return Report(f"Telemetry {sequence}", fields={"_telemetry": (values, bits)})
+
+
+# The writers (module docstring).
+
+COMMENT_LENGTH = 43             # a position's comment, at most, without a timestamp
+MESSAGE_LENGTH = 67             # a message's text, at most
+ADDRESSEE_LENGTH = 9
+MESSAGE_NUMBER_LENGTH = 5
+UNSENT = frozenset("|~")        # reserved in any field APRS sends
+UNSENT_IN_MESSAGES = UNSENT | {"{"}
+
+
+def _sendable(text: str, limit: int, unsent: frozenset[str], what: str) -> str:
+    if len(text) > limit:
+        raise ValueError(f"{what} holds {limit} characters at most, not {len(text)}")
+    if not text.isascii() or any(character < " " or character == "\x7f" or character in unsent
+                                 for character in text):
+        raise ValueError(f"{what} holds printable ASCII alone, without {' '.join(sorted(unsent))}")
+    return text
+
+
+def _hundredths(value: float, degree_digits: int) -> str:
+    """``DDMM.hh`` or ``DDDMM.hh``, the minutes to the hundredth, rounded."""
+    hundredths = round(abs(value) * 6000)
+    degrees, hundredths = divmod(hundredths, 6000)
+    return f"{degrees:0{degree_digits}d}{hundredths // 100:02d}.{hundredths % 100:02d}"
+
+
+def position_field(latitude: float, longitude: float, table: str, code: str, comment: str = "",
+                   messaging: bool = True) -> bytes:
+    """An uncompressed position, ``=`` for a station that takes messages,
+    ``!`` for one that does not, at the hundredth of a minute, about 18 m,
+    with its symbol, ``table`` the primary (``/``), the alternate (``\\``)
+    or an overlay on it, and ``comment``."""
+    if not (math.isfinite(latitude) and math.isfinite(longitude) and -90 <= latitude <= 90
+            and -180 <= longitude <= 180):
+        raise ValueError("a position's latitude is within ±90° and its longitude within ±180°")
+    if not (len(table) == 1 and (table in "/\\" or table in OVERLAYS)):
+        raise ValueError(f"a symbol's table is /, \\ or an overlay, not {table!r}")
+    if not (len(code) == 1 and "!" <= code <= "~"):
+        raise ValueError(f"a symbol's code is a printable character, not {code!r}")
+    _sendable(comment, COMMENT_LENGTH, UNSENT, "A position's comment")
+    lat = _hundredths(latitude, 2) + ("N" if latitude >= 0 else "S")
+    lon = _hundredths(longitude, 3) + ("E" if longitude >= 0 else "W")
+    return f"{'=' if messaging else '!'}{lat}{table}{lon}{code}{comment}".encode("ascii")
+
+
+def _addressee(addressee: str) -> str:
+    if not addressee.strip() or addressee != addressee.strip():
+        raise ValueError("a message's addressee is named, without spaces around it")
+    return _sendable(addressee, ADDRESSEE_LENGTH, UNSENT | {":"}, "An addressee").ljust(ADDRESSEE_LENGTH)
+
+
+def _number(number: str) -> str:
+    if not (1 <= len(number) <= MESSAGE_NUMBER_LENGTH and number.isascii() and number.isalnum()):
+        raise ValueError(f"a message's number is 1 to {MESSAGE_NUMBER_LENGTH} letters and digits, not {number!r}")
+    return number
+
+
+def message_field(addressee: str, text: str, number: str | None = None) -> bytes:
+    """A message to ``addressee``, a call sign or a group, up to nine
+    characters; ``number``, when given, asks for its acknowledgement."""
+    body = _sendable(text, MESSAGE_LENGTH, UNSENT_IN_MESSAGES, "A message's text")
+    suffix = "" if number is None else "{" + _number(number)
+    return f":{_addressee(addressee)}:{body}{suffix}".encode("ascii")
+
+
+def ack_field(addressee: str, number: str) -> bytes:
+    """The acknowledgement to ``addressee`` of its message ``number``."""
+    return f":{_addressee(addressee)}:ack{_number(number)}".encode("ascii")
 
 
 # The plugin.
