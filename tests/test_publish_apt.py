@@ -31,11 +31,19 @@ apt_repository = publish_apt.apt_repository
 VERSION = "9.8.7"
 NAME = f"radiolack_{VERSION}_all.deb"
 MAINTAINER = "Test <test@example.invalid>"
+# radiolack-drm, built here for this computer's architecture with its own compilers, as publish_apt.py rebuilds it
+# when CONTAINER is "none".
+ARCHITECTURE = {"x86_64-linux-gnu": "amd64", "aarch64-linux-gnu": "arm64"}.get(
+    getattr(sys.implementation, "_multiarch", ""))
+DRM_NAME = f"radiolack-drm_{VERSION}_{ARCHITECTURE}.deb"
+COMPILERS = ARCHITECTURE is not None and all(
+    shutil.which(f"{sys.implementation._multiarch}-{tool}") for tool in ("gcc", "strip"))
 
 
-def checksums(data, name=NAME):
-    """SHA256SUMS, as the release's workflow writes it, for one package."""
-    return f"{hashlib.sha256(data).hexdigest()}  {name}\n".encode()
+def checksums(data, name=NAME, **others):
+    """SHA256SUMS, as the release's workflow writes it, for these packages."""
+    return "".join(f"{hashlib.sha256(content).hexdigest()}  {file}\n"
+                   for file, content in {name: data, **others}.items()).encode()
 
 
 @unittest.skipUnless(shutil.which("gpg"), "gpg")
@@ -88,6 +96,7 @@ class PublishTest(unittest.TestCase):
         ignore = shutil.ignore_patterns("__pycache__", "*.py[cod]")
         shutil.copytree(ROOT / "src" / "radiolack", cls.source / "src" / "radiolack", ignore=ignore)
         shutil.copytree(PACKAGING, cls.source / "packaging", ignore=ignore)
+        shutil.copytree(ROOT / "drm", cls.source / "drm", ignore=ignore)
         init = cls.source / "src" / "radiolack" / "__init__.py"
         init.write_text(re.sub(r'(?m)^__version__ = ".*"$', f'__version__ = "{VERSION}"', init.read_text()))
         run("git", "init", "--quiet", "--initial-branch", "main", str(cls.source))
@@ -100,14 +109,21 @@ class PublishTest(unittest.TestCase):
         extra.write_text("# Not in the release.\n")
         cls.other_package = cls.build("other")
         extra.unlink()
+        if COMPILERS:
+            cls.drm_package = cls.build("release-drm", "build_drm_deb.py")
+            component = cls.source / "drm" / "radiolack_drm.c"
+            original = component.read_text()
+            component.write_text(original.replace("#define RADIOLACK_DRM_ABI 1", "#define RADIOLACK_DRM_ABI 2"))
+            cls.other_drm_package = cls.build("other-drm", "build_drm_deb.py")
+            component.write_text(original)
 
     @classmethod
-    def build(cls, folder):
+    def build(cls, folder, script="build_deb.py"):
         # As the release's workflow builds it: without SOURCE_DATE_EPOCH, so
         # that the package carries the last commit's date, whatever the
         # environment of the test run.
         environment = {name: value for name, value in os.environ.items() if name != "SOURCE_DATE_EPOCH"}
-        output = run(sys.executable, str(cls.source / "packaging" / "build_deb.py"), "--maintainer", MAINTAINER,
+        output = run(sys.executable, str(cls.source / "packaging" / script), "--maintainer", MAINTAINER,
                      "--output", str(cls.folder / folder), env=environment).stdout
         return Path(output.strip())
 
@@ -124,6 +140,7 @@ class PublishTest(unittest.TestCase):
         for patch in (mock.patch.object(publish_apt, "ROOT", self.source),
                       mock.patch.object(publish_apt, "KEYRING", self.keyring),
                       mock.patch.object(publish_apt, "download", self.download),
+                      mock.patch.object(publish_apt, "CONTAINER", "none"),
                       mock.patch("builtins.input", self.ask)):
             patch.start()
             self.addCleanup(patch.stop)
@@ -195,7 +212,7 @@ class PublishTest(unittest.TestCase):
         asked = self.pinentry_log.read_text().count("asked") if self.pinentry_log.exists() else 0
         status, output, errors = self.publish()
         self.assertEqual(status, 1, output + errors)
-        self.assertIn(f"the release's package is not the one that v{VERSION} builds here", errors)
+        self.assertIn(f"the release's {NAME} is not the one that v{VERSION} builds here", errors)
         self.assertIn("Nothing was signed", errors)
         self.assertEqual((self.head(), self.questions), (None, []))
         self.assertEqual(self.pinentry_log.read_text().count("asked") if self.pinentry_log.exists() else 0, asked)
@@ -212,7 +229,9 @@ class PublishTest(unittest.TestCase):
     def test_refuses_a_package_that_its_checksums_do_not_list(self):
         data = self.package.read_bytes()
         for sums, message in ((checksums(b"other"), f"SHA256SUMS gives {NAME} the checksum"),
-                              (checksums(data, "other.deb"), f"SHA256SUMS does not list {NAME}")):
+                              (checksums(data, "other.deb"), "SHA256SUMS lists something else than radiolack"),
+                              (checksums(data, f"radiolack-drm_{VERSION}_all.deb"), "lists something else"),
+                              (b"", f"SHA256SUMS does not list {NAME}")):
             with self.subTest(message=message):
                 self.assets["SHA256SUMS"] = sums
                 status, output, errors = self.publish()
@@ -225,6 +244,10 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(status, 1, output + errors)
         self.assertIn("there is no tag v9.9.9 here", errors)
         self.assets = {}
+        status, output, errors = self.publish()
+        self.assertEqual(status, 1, output + errors)
+        self.assertIn(f"could not download {publish_apt.RELEASES}/v{VERSION}/SHA256SUMS", errors)
+        self.assets = {"SHA256SUMS": checksums(self.package.read_bytes())}
         status, output, errors = self.publish()
         self.assertEqual(status, 1, output + errors)
         self.assertIn(f"could not download {publish_apt.RELEASES}/v{VERSION}/{NAME}", errors)
@@ -242,6 +265,28 @@ class PublishTest(unittest.TestCase):
         self.assertEqual(status, 1, output + errors)
         self.assertIn("the signature does not check out", errors)
         self.assertEqual((self.downloads, self.head()), ([], head))
+
+    @unittest.skipUnless(COMPILERS, "a C compiler for amd64 or arm64, as on Debian and Ubuntu")
+    def test_publishes_the_compiled_package_that_its_tag_builds(self):
+        data, drm = self.package.read_bytes(), self.drm_package.read_bytes()
+        self.assets = {NAME: data, DRM_NAME: drm, "SHA256SUMS": checksums(data, **{DRM_NAME: drm})}
+        status, output, errors = self.publish()
+        self.assertEqual(status, 0, output + errors)
+        self.assertIn(f"{DRM_NAME}: the package that v{VERSION} builds here", output)
+        content = self.pages()
+        self.assertEqual(content[f"pool/main/r/radiolack-drm/{DRM_NAME}"], drm)
+        self.assertIn(f"Filename: pool/main/r/radiolack-drm/{DRM_NAME}\n",
+                      content[f"dists/stable/main/binary-{ARCHITECTURE}/Packages"].decode())
+
+    @unittest.skipUnless(COMPILERS, "a C compiler for amd64 or arm64, as on Debian and Ubuntu")
+    def test_refuses_a_compiled_package_that_its_tag_does_not_build(self):
+        data, drm = self.package.read_bytes(), self.other_drm_package.read_bytes()
+        self.assets = {NAME: data, DRM_NAME: drm, "SHA256SUMS": checksums(data, **{DRM_NAME: drm})}
+        status, output, errors = self.publish()
+        self.assertEqual(status, 1, output + errors)
+        self.assertIn(f"the release's {DRM_NAME} is not the one that v{VERSION} builds here", errors)
+        self.assertIn("Nothing was signed", errors)
+        self.assertEqual((self.head(), self.questions), (None, []))
 
     def test_publishes_releases_only(self):
         for version in ("0.3", "0.3.0.dev0", "latest"):

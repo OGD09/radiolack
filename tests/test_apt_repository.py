@@ -30,6 +30,7 @@ spec.loader.exec_module(apt_repository)
 DATE = datetime(2026, 11, 10, 12, 0, tzinfo=timezone.utc)
 PASSPHRASE = "throwaway passphrase"
 POOL = "pool/main/r/radiolack"
+DRM_POOL = "pool/main/r/radiolack-drm"
 INDEXES = "dists/stable/main/binary-all"
 # Answers gpg-agent as a pinentry does, with the passphrase, and notes each request.
 PINENTRY = """#!{python}
@@ -123,6 +124,8 @@ class RepositoryTest(unittest.TestCase):
         cls.first = cls.make_package("1.0.0")
         cls.second = cls.make_package("1.1.0")
         cls.second_rebuilt = cls.make_package("1.1.0", note="rebuilt")
+        cls.drm = {architecture: cls.make_package("1.0.0", name="radiolack-drm", architecture=architecture)
+                   for architecture in ("amd64", "arm64")}
 
     @classmethod
     def make_package(cls, version, name="radiolack", architecture="all", note="", fields=""):
@@ -194,9 +197,15 @@ class RepositoryTest(unittest.TestCase):
         fields = apt_repository.control_fields(release.decode())
         self.assertEqual(fields["date"], "Tue, 10 Nov 2026 12:00:00 +0000")
         self.assertEqual((fields["suite"], fields["codename"], fields["architectures"], fields["components"]),
-                         ("stable", "stable", "all", "main"))
+                         ("stable", "stable", "all amd64 arm64", "main"))
         self.assertEqual(fields["acquire-by-hash"], "yes")
         self.assertIn(f" {sha256(index)} {len(index)} main/binary-all/Packages\n", release.decode())
+        # The compiled architectures' indexes, empty until radiolack-drm comes.
+        for architecture in ("amd64", "arm64"):
+            folder = f"dists/stable/main/binary-{architecture}"
+            self.assertEqual(content[f"{folder}/Packages"], b"")
+            self.assertEqual(gzip.decompress(content[f"{folder}/Packages.gz"]), b"")
+            self.assertIn(f" {sha256(b'')} 0 main/binary-{architecture}/Packages\n", release.decode())
         keyring = self.keyring.read_bytes()
         self.assertEqual(apt_repository.verified(content["dists/stable/InRelease"], keyring), release)
         self.assertEqual(apt_repository.verified(content["dists/stable/Release.gpg"], keyring, release), release)
@@ -240,10 +249,15 @@ class RepositoryTest(unittest.TestCase):
     def test_refuses_packages_it_does_not_publish(self):
         other = self.make_package("1.0.0", name="radiolack-extra")
         binary = self.make_package("1.0.0", architecture="amd64")
+        independent = self.make_package("1.0.0", name="radiolack-drm")
+        foreign = self.make_package("1.0.0", name="radiolack-drm", architecture="armhf")
         indexed = self.make_package("1.0.0", fields="SHA256: 0000\n")
         text = self.folder / "notes.deb"
         text.write_text("not a package\n")
-        for package, message in ((other, "not radiolack"), (binary, "packages only"),
+        for package, message in ((other, "not radiolack or radiolack-drm"),
+                                 (binary, "holds radiolack for 'all' only"),
+                                 (independent, "holds radiolack-drm for 'amd64', 'arm64' only"),
+                                 (foreign, "is for 'armhf'"),
                                  (indexed, "only the index may give"), (text, "not a Debian package")):
             with self.subTest(package=package.name):
                 self.assertIn(message, self.assertRefused(ValueError, package))
@@ -313,6 +327,43 @@ class RepositoryTest(unittest.TestCase):
                 self.assertIn("whole fingerprint", self.assertRefused(ValueError, self.first, key=key))
         self.assertIn("GnuPG has no key", self.assertRefused(RuntimeError, self.first, key="0" * 40))
 
+    def test_holds_the_compiled_package_for_each_architecture(self):
+        packages, added = self.update(self.first, self.drm["amd64"], self.drm["arm64"])
+        names = {f"{POOL}/radiolack_1.0.0_all.deb", f"{DRM_POOL}/radiolack-drm_1.0.0_amd64.deb",
+                 f"{DRM_POOL}/radiolack-drm_1.0.0_arm64.deb"}
+        self.assertEqual((set(packages), added), (names, names))
+        content = files(self.repository)
+        for architecture, listed in (("all", "radiolack_1.0.0_all.deb"), ("amd64", "radiolack-drm_1.0.0_amd64.deb"),
+                                     ("arm64", "radiolack-drm_1.0.0_arm64.deb")):
+            with self.subTest(architecture=architecture):
+                index = content[f"dists/stable/main/binary-{architecture}/Packages"].decode()
+                self.assertEqual([line for line in index.splitlines() if line.startswith("Filename:")],
+                                 [f"Filename: {POOL if architecture == 'all' else DRM_POOL}/{listed}"])
+                self.assertIn(f"Architecture: {architecture}\n", index)
+        self.assertEqual(content[f"{DRM_POOL}/radiolack-drm_1.0.0_arm64.deb"], self.drm["arm64"].read_bytes())
+        rebuilt = self.make_package("1.0.0", name="radiolack-drm", architecture="arm64", note="rebuilt")
+        self.assertIn("differs from radiolack-drm 1.0.0 arm64", self.assertRefused(ValueError, rebuilt))
+
+    def test_adds_to_a_repository_signed_before_the_compiled_packages(self):
+        # As apt_repository.py signed it until radiolack-drm: the index of "all" alone.
+        with mock.patch.object(apt_repository, "ARCHITECTURES", ("all",)), \
+                mock.patch.dict(apt_repository.INDEXES, clear=True, all=apt_repository.INDEXES["all"]):
+            self.update(self.first)
+        self.assertNotIn("amd64", (self.repository / "dists/stable/Release").read_text())
+        packages, added = self.update(self.second, self.drm["amd64"])
+        self.assertEqual(len(packages), 3)
+        self.assertEqual(added, {f"{POOL}/radiolack_1.1.0_all.deb", f"{DRM_POOL}/radiolack-drm_1.0.0_amd64.deb"})
+        self.assertIn("Architectures: all amd64 arm64\n", (self.repository / "dists/stable/Release").read_text())
+
+    def test_refuses_an_index_of_another_architecture(self):
+        indexes = {**apt_repository.INDEXES, "armhf": apt_repository.INDEXES["all"].parent.with_name("binary-armhf")
+                   / "Packages"}
+        with mock.patch.object(apt_repository, "ARCHITECTURES", (*apt_repository.ARCHITECTURES, "armhf")), \
+                mock.patch.dict(apt_repository.INDEXES, indexes):
+            self.update(self.first)
+        self.assertIn("main/binary-armhf/Packages, an architecture that the repository does not hold",
+                      self.assertRefused(ValueError, self.second))
+
     def test_the_pool_leaves_out_the_epoch(self):
         package = apt_repository.Package("1:2.0.0~dev0", "", b"", "")
         self.assertEqual(package.pool_path, f"{POOL}/radiolack_2.0.0~dev0_all.deb")
@@ -330,7 +381,7 @@ class RepositoryTest(unittest.TestCase):
                    str(self.repository), str(self.first)]
         result = run(*command)
         self.assertEqual(result.stdout.splitlines(), [
-            f"added radiolack 1.0.0: {POOL}/radiolack_1.0.0_all.deb",
+            f"added radiolack 1.0.0 all: {POOL}/radiolack_1.0.0_all.deb",
             f"signed {self.repository}/dists/stable/InRelease with {self.key}",
         ])
         result = run(*command[:3], "0" * 40, *command[4:], check=False)
@@ -401,9 +452,17 @@ class RepositoryTest(unittest.TestCase):
         environment = self.apt(source=local)
         # quiet=0: apt leaves its notes out when its output is not a terminal.
         result = run("apt-get", "-o", "quiet=0", "update", env=environment)
-        # The source names the repository's only architecture, so apt asks for no other index.
+        # The source names the repository's architectures, so apt asks for no other index.
         self.assertNotIn("doesn't support architecture", result.stdout + result.stderr)
         self.assertIn("Candidate: 1.0.0", run("apt-cache", "policy", "radiolack", env=environment).stdout)
+        # The source names the compiled architectures too, whose packages apt then finds.
+        self.assertEqual(fields["Architectures"], "all amd64 arm64")
+        self.update(self.drm["amd64"], self.drm["arm64"])
+        run("apt-get", "update", env=environment)
+        for architecture in ("amd64", "arm64"):
+            with self.subTest(architecture=architecture):
+                policy = run("apt-cache", "policy", f"radiolack-drm:{architecture}", env=environment).stdout
+                self.assertIn("Candidate: 1.0.0", policy)
         # Turned off, the source gives apt nothing to fetch.
         environment = self.apt(source=local.replace("\nEnabled: yes\n", "\nEnabled: no\n"))
         self.assertEqual(run("apt-get", "update", "--print-uris", env=environment).stdout, "")

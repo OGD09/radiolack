@@ -1847,6 +1847,23 @@ pull requests 6 and 7 decodes the test modulator's signals.
 - xHE-AAC plays only where FFmpeg is 7.1 or later.
 - A second package to build and sign for each architecture.
 
+### Where the milestone stands
+
+Pull request 2 builds the second package, as the owner chose on
+2026-12-09: for amd64 and arm64, both built on amd64 in Debian 12's image
+named by its digest, with the compilers of Debian's archive on that
+image's date (snapshot.debian.org), arm64 cross-compiled, and installed and
+run on GitHub's amd64 and arm64 machines; `publish_apt.py` builds them again
+in that container through Podman, without root, which the owner installs
+before the first release that carries `radiolack-drm`, and signs them only
+when they are identical. The library, `/usr/lib/TRIPLET/radiolack/libradiolack-drm.so`,
+holds its interface's version, which Radiolack compares with its own
+(`radiolack.drmlib`), and a self-test; `radiolack-drm` depends on the
+`radiolack` of the same version, which suggests it. The APT repository
+gains the indexes of amd64 and arm64, empty until a release fills them,
+and the APT source names `all amd64 arm64`: an installation finds
+`radiolack-drm` once it runs the release that brings that source.
+
 ## 7. Logarithmic overview
 
 Goal: see the whole band plan at once. On the linear axis, from 0 Hz to
