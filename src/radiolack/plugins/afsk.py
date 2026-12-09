@@ -28,17 +28,29 @@ the tones and takes away the offset that a carrier off the channel's
 centre leaves, as the Doppler of a satellite; no de-emphasis and no
 squelch. NumPy does steps 1 and 2 and the discriminator; Python
 runs the loop of step 3, 12,000 turns a second, and the decisions' 1,200.
+
+The modulator goes the other way, for the transmit path
+(docs/design/outputs-and-transmit.md, The path, step 5), which Radiolack
+builds without transmitting: ``modulate`` gives the audio of frames, a
+preamble of flags (TXDELAY), the frames and a tail of flags (TXTAIL), the
+tones at equal levels and the phase continuous across bits, at any rate;
+``fm`` gives that audio as FM's I/Q, 3 kHz of peak deviation, at an
+offset from the centre, at the rate the audio has. Both are pure: their
+output reaches no device, only the tests that read it back through
+``AfskDemodulator`` and APRS's channel. The tests' own modulator
+(tests/afsk_modulator.py) stays apart, to check this one.
 """
 
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
 from ..dsp import FftFilter, shaped
-from .ax25 import HdlcDecoder, Packet
+from .ax25 import HdlcDecoder, Packet, hdlc_bits, nrzi
 
 MARK_HZ = 1200.0
 SPACE_HZ = 2200.0
@@ -50,6 +62,10 @@ LOOP_GAIN = 0.25            # the share of a sign change's error that the bit cl
 AUDIO_BAND_HZ = (600.0, 3_000.0)    # FmAudio's filter: the tones kept, the offset taken away,
 AUDIO_TRANSITION_HZ = 400.0         # each edge spread over this
 AUDIO_ATTENUATION_DB = 50.0
+DEVIATION_HZ = 3_000.0              # FM's peak deviation, for APRS's 12.5 kHz channels
+TXDELAY_S = 0.3                     # the flags before the frames, while the receivers open their squelch
+TXTAIL_S = 0.1                      # the flags after them
+FLAG_S = 8 / BAUD                   # a flag's time on the air
 
 
 class AfskDemodulator:
@@ -147,3 +163,33 @@ class FmAudio:
         self._latest = channel[-1]
         steps = np.angle(channel * np.conj(previous)).astype(np.float32)
         return self._filter.process(steps).real.astype(np.float64)
+
+
+def modulate(frames: Sequence[bytes], rate_hz: float, txdelay_s: float = TXDELAY_S,
+             txtail_s: float = TXTAIL_S) -> np.ndarray:
+    """The AFSK audio of ``frames``, each without its FCS, at ``rate_hz``
+    (module docstring): from -1 to 1, the preamble and the tail at least a
+    flag each, the first bit from the first sample."""
+    if not frames:
+        raise ValueError("nothing to modulate")
+    if rate_hz < 2 * SPACE_HZ:
+        raise ValueError(f"AFSK's space tone needs more than {2 * SPACE_HZ:g} Hz, not {rate_hz:g}")
+    before = max(1, math.ceil(txdelay_s / FLAG_S))
+    after = max(1, math.ceil(txtail_s / FLAG_S))
+    tones = nrzi(hdlc_bits(frames, before, after))
+    count = math.ceil(len(tones) * rate_hz / BAUD)
+    bit = np.minimum((np.arange(count) * BAUD / rate_hz).astype(np.int64), len(tones) - 1)
+    frequency = np.where(tones[bit], MARK_HZ, SPACE_HZ)
+    phase = 2 * math.pi * (np.cumsum(frequency) - frequency[0]) / rate_hz
+    return np.sin(phase)
+
+
+def fm(audio: np.ndarray, rate_hz: float, offset_hz: float = 0.0,
+       deviation_hz: float = DEVIATION_HZ) -> np.ndarray:
+    """``audio``, from -1 to 1, as FM's complex samples at ``rate_hz``,
+    ``offset_hz`` from the centre, its peak ``deviation_hz``; unit
+    amplitude, the transmitter's level being its gain's."""
+    if abs(offset_hz) + deviation_hz + SPACE_HZ >= rate_hz / 2:
+        raise ValueError(f"FM at {offset_hz:g} Hz does not fit within {rate_hz:g} Hz")
+    steps = 2 * math.pi * (offset_hz + deviation_hz * np.asarray(audio, np.float64)) / rate_hz
+    return np.exp(1j * np.cumsum(steps)).astype(np.complex64)

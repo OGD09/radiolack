@@ -367,7 +367,20 @@ refused, nothing transmitted; every safeguard's test passes; and
   Transmit part, Call sign, Bands and Power, comes with pull request 4,
   with the station's settings it shows, and the journal's Reply with
   APRS's messages.
-- Pull requests 3 to 5: not built. The satellites' APRS uplink
+- Pull request 2's interface merged as #221.
+- Pull request 3: AX.25's writers in `plugins/ax25.py` (`ui_frame`,
+  `hdlc_bits`, `nrzi`, `digipeated`), APRS's in `plugins/aprs.py`
+  (`position_field`, uncompressed, `message_field`, `ack_field`), the
+  modulator in `plugins/afsk.py` (`modulate`, TXDELAY 300 ms and TXTAIL
+  100 ms by default, the tones at equal levels; `fm`, 3 kHz of
+  deviation at an offset, unit amplitude, the level left to the gain),
+  read back in `tests/test_transmit_path.py` through `AfskDemodulator`
+  and APRS's channel and decoder, field for field, and the FM's 99% of
+  power within 12.5 kHz. A digipeater traces `WIDE1-1` as the New-N
+  paradigm does, `CALL*,WIDE1*`; the destination's command bit is set,
+  as AX.25 2.0 writes a command. Which frames a digipeater repeats, and
+  how often, is channel access's, pull request 4.
+- Pull requests 4 and 5: not built. The satellites' APRS uplink
   ([`plugins.md`](plugins.md), The uplinks, greyed) follows pull
   request 4, the owner's choice on 2026-12-09.
 
