@@ -1636,7 +1636,8 @@ radio.
 ## 6. DRM
 
 Goal: play the digital broadcasts of long, medium and short wave (DRM
-below 30 MHz): the audio and the station's label.
+below 30 MHz): the audio, the station's label and its text message, and
+in the end its data services and slideshow.
 
 ### Decisions
 
@@ -1647,6 +1648,28 @@ below 30 MHz): the audio and the station's label.
   main package stays independent of the architecture, built as it is and
   reproducible. Without the second package, the DRM mode is greyed and says
   which package brings it.
+- **The compiled component is the Viterbi decoder alone**, as the owner
+  chose on 2026-12-04 after the spike measured it: a C library that the
+  main package loads through `ctypes`, called once per frame, one build
+  per architecture serving every supported Python (the owner, 2026-12-09).
+  Everything else stays in NumPy.
+- **All of DRM below 30 MHz**, as the owner chose on 2026-12-08: the
+  robustness modes A to D, the spectrum occupancies from 4.5 to 20 kHz,
+  every protection level, equal and unequal, hierarchical modulation,
+  several services, the data services and the slideshow. The milestone
+  builds first what the spike checked on real broadcasts (Pull requests,
+  3 to 5), then each other case in a pull request of its own, checked on
+  the test modulator's signals and against Dream's reading of them where
+  that is possible; README.md says which cases have never been received
+  on the air. A user who receives one may attach an I/Q recording to an
+  issue.
+- **The best reception from the first decoder**, as the owner chose on
+  2026-12-08: a channel estimate in time and frequency together, as
+  Dream's, and decoding iterations, their number set by measuring the
+  frames decoded against the processor time on the owner's recordings.
+- **A mode of the VFO, not a plugin** (the owner, 2026-12-08). The data
+  services and the slideshow, at their own pull requests, may show in a
+  pane like the plugins'; their display is designed then.
 
 ### Spike, first pull request
 
@@ -1662,17 +1685,133 @@ The spike also says whether the channel decoder is written for Radiolack
 or taken from a program whose licence fits, and records the state of the
 patents on these codings for the public release.
 
-### Design, if the spike passes
+### Where the spike stands
+
+Answered on 2026-12-09 with a throwaway prototype kept out of the
+repository, on the owner's recordings, made with an RSPdx-R2 and a loop
+antenna, 150 s each, and on public KiwiSDRs' I/Q for cases that did not
+reach the owner. Broadcasts are other people's works: none is committed.
+
+**AAC passes.** Debian's `libfaad2` ships `libfaad_drm.so.2` on the four
+supported systems (GPL-2.0-or-later, `main`). Through `ctypes`, it decoded
+the audio frames whose bits came through, its own check rejecting the
+others: AAC with SBR and parametric stereo at 24 kHz, and AAC mono at
+12 kHz without SBR.
+
+**xHE-AAC: only where FFmpeg is 7.1 or later.** FFmpeg's own decoder reads
+USAC from 7.1, which Debian 13 and Ubuntu 26.04 ship and Debian 12 and
+Ubuntu 24.04 do not; libxaac is not packaged and FDK is not free. No
+xHE-AAC broadcast was recorded. Elsewhere, such a station shows "audio
+coding not supported" and the rest goes on, as planned.
+
+**Real time passes.** Two broadcasters recorded by the owner decoded to
+audio, all in robustness mode B at 10 kHz: the first from two
+transmitter sites, once in 64-QAM with a 16-QAM SDC and once in 16-QAM,
+the second in 64-QAM with AAC mono at 12 kHz in the first of two streams,
+a data stream beside it. A public KiwiSDR's recording of a third
+broadcaster added unequal protection and a 4-QAM SDC. Processor time on
+the owner's laptop (Intel Core i7-7500U), per second of signal, for the
+first broadcaster's 64-QAM:
+
+| Stage | NumPy | With the Viterbi compiled |
+| --- | --- | --- |
+| Channel at 48 kHz | the radio's own front filter | same |
+| OFDM, channel estimate, common phase | 0.4% | 0.4% |
+| FAC | 0.5% | under 0.1% |
+| SDC | 0.75% | under 0.1% |
+| MSC, one iteration | 53% (27% without) | 2.75% |
+| AAC (libfaad_drm) | 0.75% | 0.75% |
+| Total | about 55% (about 30% without the iteration) | about 5% |
+
+The Viterbi is the only loop that needs compiling: 2 ms per 400 ms frame
+for the three levels of 64-QAM, against 106 ms in NumPy. In NumPy, the
+chain's many small calls would also hold the GIL against the radio's own
+processing, in a process whose receiver already takes about half a core.
+The second broadcaster's 64-QAM took 20 ms per frame and its AAC 1.2 ms,
+about 5% of a core too; 16-QAM, 15 ms per frame; unequal protection, 30 to
+60 ms, its metrics not yet optimised.
+
+**Signal.** At the owner's place, the modulation error ratio on the FAC
+cells reached 12-13 dB at best and fell to 2-7 dB in fades; 64-QAM at
+protection level 1 decoded only above about 13 dB. One decoding
+iteration recovered frames at that threshold: 75 audio frames of 100
+with it, 62 without, on the same 16 seconds. On the second broadcaster,
+a fifth of the superframes came through whole, the channel changing
+fast. A whole broadcast will play with dropouts at such levels, hence
+the decisions above: the best reception from the first decoder, and a
+state that says why the audio drops.
+
+**The channel decoder is written for Radiolack**: synchronisation,
+equalisation, metrics and deinterleavers in NumPy, the Viterbi compiled.
+Dream (GPL-2.0-or-later) served as the reference for the tables and the
+standard's conventions; the tables come from ETSI ES 201 980.
+
+**Patents.** AAC, HE-AAC and xHE-AAC are in Via LA's patent pool, whose
+royalties bear on selling encoders and decoders. Debian distributes faad2
+in `main`, and Radiolack is not sold. This is no legal advice: the owner
+judges it before the public release.
+
+### What the recordings taught
+
+The owner chose on 2026-12-09 to build these in from pull requests 3 to 5:
+
+- **Every setting comes from the FAC and the SDC, none is assumed**: the
+  audio's rate, SBR and channels, the streams and which one carries the
+  audio, the protection, the SDC's 4-QAM or 16-QAM.
+- **The decoder resynchronises by itself** after samples lost or
+  repeated, as a KiwiSDR's stream does every few seconds and the radio's
+  when the engine falls behind: it follows the symbol timing symbol by
+  symbol, detects a jump and resynchronises frame, superframe and cell
+  deinterleaver, losing at most the deinterleaver's five frames.
+- **Acquisition tolerates a carrier about 100 Hz off and sample clocks
+  tens of ppm off**, then tracks them.
+- **"DRM present?" is decided against a control**: the guard interval's
+  correlation tells DRM from noise in a tenth of a second, but only
+  against the same measure at a wrong lag, never a fixed threshold, as
+  filtered noise correlates too.
+- **The state names AM**: a centre carrier with two matching sidebands is
+  an AM broadcast, which the state says instead of staying silent.
+- **The mode sets the filter to the signal's width and says when the
+  channel arrives incomplete**: a good FAC does not prove that the whole
+  channel arrives, its cells sitting on a quarter of the carriers. Two
+  KiwiSDR recordings held a third of the channel, with a perfect FAC and
+  no SDC.
+- **The state shows the signal-to-noise ratio and the frames lost.**
+
+And for pull request 3's tests:
+
+- A 4-QAM SDC is one level at rate 1/2, interleaved over 2N like the FAC.
+  Under unequal protection, part A's cells come first, then part B's,
+  each punctured and bit-interleaved on its own, part A's bytes first in
+  the multiplex, and the AAC superframe puts each frame's protected bytes
+  and CRC before its less protected part.
+- The frequency correction's phase accumulates from symbol to symbol;
+  restarting it at each symbol breaks the channel's interpolation in
+  time.
+- The integer frequency offset is chosen together with the frame start,
+  on the time pilots' score; the frequency pilots alone choose wrong on a
+  fading signal.
+- A common phase per symbol, from the frequency pilots smoothed over
+  about 25 symbols, is needed on a skywave signal.
+- The QAM points are indexed 2 y0 + y1 (16-QAM) and 4 y0 + 2 y1 + y2
+  (64-QAM): the level 0 bit separates neighbouring points, not the sign.
+- The MSC's multiplex frames do not align with the transmission frames:
+  a superframe's MSC cells are cut into three frames of N_MUX cells, the
+  remainder being dummy cells.
+
+### Design
 
 - **A mode, DRM**: its filter takes the signal's width, its audio plays at
   32 kHz as WFM's does, and it is silent until it locks.
-- **State**: lock, signal-to-noise ratio, the station's label, the audio
-  coding, or why nothing plays.
-- **The compiled part** holds only the loops that Python cannot run in
-  time; synchronisation and equalisation stay in NumPy.
+- **State**: lock, signal-to-noise ratio, frames lost, the station's
+  label, its text message, the audio coding, or why nothing plays: no
+  DRM, AM rather than DRM, a channel incomplete, an audio coding not
+  supported, the second package missing.
+- **The compiled part** holds only the Viterbi decoder; synchronisation,
+  equalisation and the rest stay in NumPy.
 - **Tests**: broadcasts are other people's works and cannot be committed,
   so a modulator written for the tests makes the signals, with silent
-  audio.
+  audio, for every case the milestone builds.
 - **Packaging**: the APT repository and its tools gain architectures
   beside `all`; the release builds `radiolack-drm` reproducibly in a pinned
   container; the source's `Architectures` line, a configuration file,
@@ -1683,19 +1822,29 @@ patents on these codings for the public release.
 1. The spike and its decisions.
 2. The second package, with an empty component that tests itself: CI, the
    APT repository's tools, the release.
-3. The channel decoder and the test modulator.
+3. The channel decoder in robustness mode B at 10 kHz, MSC in 16-QAM and
+   64-QAM with equal and unequal protection, SDC in 4-QAM and 16-QAM, one
+   service, with the channel estimate and the iterations, and the test
+   modulator.
 4. The audio decoding.
 5. The mode, its state, the interface and README.md.
+6. Then a pull request for each case, in this order: robustness mode A;
+   modes C and D; the other occupancies, 4.5 to 20 kHz; hierarchical
+   modulation; several services.
+7. Last, a pull request each: the data services, then the slideshow.
 
 ### Done when
 
 A DRM broadcast on shortwave plays on the owner's computer with its label,
-from the two packages installed from the APT repository; or the spike's
-report closes the milestone and says why.
+from the two packages installed from the APT repository; each case of
+pull requests 6 and 7 decodes the test modulator's signals.
 
 ### Limits
 
-- No DRM on VHF, no data services, no pictures.
+- No DRM on VHF (DRM+).
+- The cases that no broadcast received here uses are checked on the test
+  modulator alone, and README.md says so.
+- xHE-AAC plays only where FFmpeg is 7.1 or later.
 - A second package to build and sign for each architecture.
 
 ## 7. Logarithmic overview

@@ -158,6 +158,7 @@ radio program, only on receiver drivers.
 | 2026-12-09 | The satellites' plugin ([`plugins.md`](plugins.md), Where the satellites' plugin stands), decided with the owner one question at a time: its pull request 4 split into 4a, the engine (the core's input without samples, the entities, the notice, Follow and APRS's channel following it, the protocol, `--decode satellites`, CelesTrak's fetches, the fake rtl_tcp's device and `tools/watch_plugin.py`), and 4b, the interface (the table with Follow, Follow's chip, the notice in the status line and the plugin's settings). During Follow, tuning the VFO another way, a typed frequency, a bookmark, the band plan or an older interface's tuning, ends Follow; the wheel and a drag, which the interface sends as an offset, keep it, and so do the mode and the filter. Set aside: one pull request for both; any tuning becoming the offset. |
 | 2026-12-09 | The satellites' interface, pull request 4b ([`plugins.md`](plugins.md), Where the satellites' plugin stands), decided with the owner one question at a time: everything in 4b, the user's satellites' editor included; the arrow keys, like the wheel, add an offset during Follow, by the fixed tuning step, or with Automatic 100 Hz in NFM and 10 Hz otherwise; the antenna's position also in the satellites' settings, the maps' own fields, since their tab has no map before pull request 5; the interface's workflow installs the `satellites` extra so that the browser tests follow the fake satellite. Set aside: the editor in a pull request of its own; the arrows ending Follow; the position typed in a map's settings alone. |
 | 2026-12-09 | The satellites' views, pull request 5 ([`plugins.md`](plugins.md), Where the satellites' views stand), decided with the owner: on the satellites' map, the selected satellite's ground track for one orbit is always drawn, and Map settings' Tracks keeps its meaning, the way each satellite came, the plugin's length, a quarter or none. Set aside: Tracks choosing the ground track; the ground track alone, without the satellites' tracks. |
+| 2026-12-09 | DRM after its spike, decided with the owner one question at a time ([`later-milestones.md`](later-milestones.md), section 6), which lifts the rule of 2026-12-06 for this milestone: all of DRM below 30 MHz, the robustness modes A to D, the occupancies from 4.5 to 20 kHz, every protection, hierarchical modulation, several services, then the data services and the slideshow, built first as the spike checked them on real broadcasts, robustness mode B at 10 kHz, and then a case per pull request on the test modulator's signals; the best reception from the first decoder, a channel estimate in time and frequency and decoding iterations set by measure; the Viterbi decoder alone compiled, a C library loaded through `ctypes` from the second package; a mode of the VFO, not a plugin; and the seven lessons of the owner's recordings in the design. |
 
 ## Scope
 
@@ -652,14 +653,19 @@ Done: checked on the owner's laptop with the Nooelec and the V3 on
 ### DRM
 
 1. Spike: the audio codings' libraries and licences, and real-time
-   decoding of the owner's recordings.
+   decoding of the owner's recordings. Done: [Spike 10 result](#spike-10-result-2026-12-09).
 2. The second package, `radiolack-drm`, with an empty component.
-3. The channel decoder and a modulator for the tests.
+3. The channel decoder, robustness mode B at 10 kHz, and a modulator for
+   the tests.
 4. The audio decoding.
 5. The mode and its state.
+6. A pull request per case: robustness mode A; modes C and D; the other
+   occupancies; hierarchical modulation; several services.
+7. The data services, then the slideshow.
 
 Done when a DRM broadcast on shortwave plays with its label on the owner's
-computer, or the spike's report closes the milestone and says why.
+computer, and each case of steps 6 and 7 decodes the test modulator's
+signals.
 
 ### Logarithmic overview
 
@@ -744,7 +750,7 @@ desktop and the iPhone ([`plugins.md`](plugins.md), SSTV's done when).
 | 7 | Which sample rates above 3.2 MS/s does the engine hold under 50% of one core? Does a SoapySDR search by driver stay off the network? Does a Python thread read 2.4 MS/s without losing samples? | They set the rates offered, the drivers listed and where the reader runs. | Answered on 2026-11-18 on the owner's laptop: the engine and the samples' intake hold 4 to 8 MS/s under 50% of one core back to back, 33 to 38% at 8 MS/s in two measures, and 10 MS/s, 48 to 54%, on the limit, is not offered; the searches of `hackrf`, `airspy`, `lime` and `bladerf` make no socket, `airspyhf` stays by its code and `sdrplay` waits for its module; and a thread read the owner's V3 at 2.4 MS/s for 60 s without losing a sample, so the reader stays a thread. Paced as a receiver delivers its blocks, the engine takes a third to 45% of one core at every rate on that laptop, whose processor slows down between blocks, and a few blocks take longer than their 33 ms, most at 8 and 10 MS/s: 8 MS/s is to confirm on the RSPdx-R2 ([Spike 7 result](#spike-7-result-2026-11-18)). On 2026-12-04, on the owner's RSPdx-R2, the `sdrplay` search made no socket, and a thread read it at 8 MS/s for 60 s without losing a sample, the engine's processing at 32% of one core: `sdrplay` joins the drivers listed, and 8 MS/s is confirmed. |
 | 8 | What do synchronous AM, the notch, the blanker and the fine spectrum cost? | 6% of one core together. | Answered on 2026-11-17: 3.2 to 3.3% of one core together on the owner's laptop, against 12.5% for the engine itself, once synchronous AM and the blanker, over their 1.5% each, were reworked once; the blanker stays at its share, 1.40 and 1.54% in two measures, and is kept with that cost, by the owner's decision of 2026-11-16 ([Spike 8 result](#spike-8-result-2026-11-17)). |
 | 9 | Do two radios run in one Radiolack under 60% of two cores without the audio running dry? | Otherwise each radio gets a process of its own. | Measured on 2026-11-22: yes on the computer next to the receivers, 29% of two cores, the audio never short; on the owner's laptop, busy with its desktop, not quite: in two ten-minute measures of three, one listener ran dry once, and one 10 s window reached 64% of two cores. Two radios in a process each ran there as one radio alone does ([Spike 9 result](#spike-9-result-2026-11-22)). Decided the same day: a process per radio (see Decisions). |
-| 10 | Which libraries decode DRM's audio codings under a licence that fits, and does a real broadcast decode in real time? | The DRM milestone goes on, or closes on the report. | DRM, first pull request. |
+| 10 | Which libraries decode DRM's audio codings under a licence that fits, and does a real broadcast decode in real time? | The DRM milestone goes on, or closes on the report. | Answered on 2026-12-09: AAC through Debian's `libfaad2`; xHE-AAC only where FFmpeg is 7.1 or later; two broadcasters recorded by the owner decode in about 5% of one core with the Viterbi compiled. The milestone goes on. |
 | 11 | Does a Python decoder hold ADS-B at 2.4 MS/s, finding its frames and nothing that was not sent? | ADS-B is the first plugin, on a receiver of its own; otherwise a compiled part, or APRS first. | Measured on 2026-12-03 on the owner's laptop and the computer next to the receivers, its rules settled on 2026-12-04: nothing decoded that was not sent; at 2.4 MS/s, 69% of the frames 12 dB over the noise found, 83% with one bit corrected, against 95%, and 98.7% from 15 dB, where 3.2 MS/s finds 98.3% at 12 dB; 8.2 and 6.0% of one core back to back, but 34.6% paced on the laptop, whose processor slows down between blocks; read back to back, at 15 dB, the decoder passes, and ADS-B stays Python ([Spike 11 result](#spike-11-result-2026-12-03)). |
 | 12 | Does a Python decoder hold APRS's AFSK, from the VFO's audio and from a channel of its own, finding its packets, nothing that was not sent, and nothing lost to the squelch? | APRS, the second plugin, in Python. | Measured on 2026-12-06 on the owner's laptop, its four rules passing at the first measure: 0.82% of one core from the VFO's audio, 6.19% from its channel at 2.4 MS/s; 100% of the packets at 12 dB of C/N, both ways, the automatic squelch losing none; nothing returned that was not sent, over an hour of noise alone too. The ISS's Doppler needs a channel 20 kHz wide, a setting of its own ([`plugins.md`](plugins.md), Its spike's result). |
 
@@ -1418,6 +1424,23 @@ Not measured: the radios once split (the measure runs engines), the native
 window's own work on the laptop, another listener than the tool's model of
 the AudioWorklet, three radios, and a process per radio on the computer
 next to the receivers.
+
+### Spike 10 result (2026-12-09)
+
+Answered with a throwaway prototype, kept out of the repository, on the
+owner's recordings and on public KiwiSDRs' I/Q
+([`later-milestones.md`](later-milestones.md), section 6, Where the spike
+stands). AAC decodes through Debian's `libfaad2`, in `main` on the four
+supported systems; xHE-AAC only through FFmpeg 7.1 or later, which Debian
+12 and Ubuntu 24.04 lack, and no xHE-AAC broadcast was recorded. Two
+broadcasters that the owner recorded, robustness mode B at 10 kHz, in
+16-QAM and 64-QAM, decode to audio in about 5% of one core on the owner's
+laptop, the Viterbi decoder compiled, the only loop that needs it; in
+NumPy alone the chain takes about 55%. At the owner's place, 64-QAM sits
+at its threshold, about 13 dB, and plays with dropouts. The channel
+decoder is written for Radiolack, with Dream as the reference for the
+standard's conventions. The milestone goes on; the owner's decisions are
+in the decisions above, on 2026-12-09.
 
 ### Spike 11 result (2026-12-03)
 
