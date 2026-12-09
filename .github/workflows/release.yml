@@ -1,7 +1,8 @@
 # Release, on each tag vX.Y.Z (packaging/release.py makes them): checks the
 # tag, runs the Tests, Interface and Package workflows on its commit, then
-# publishes the Debian package and its checksum on the tag's release page,
-# with an attestation of its build when the repository is public. The
+# publishes the Debian packages, radiolack and radiolack-drm for amd64 and
+# arm64, and their checksums on the tag's release page, with an attestation
+# of their build when the repository is public. The
 # publish job runs in the "release" environment, whose protection rules the
 # repository's settings hold.
 name: Release
@@ -102,12 +103,18 @@ jobs:
           name: debian-package
           path: dist
 
-      # The package that the build job checked, and no other: any job of
-      # this run could have uploaded an artifact.
-      - name: Check the package against its build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debian-package-drm
+          path: drm
+
+      # The packages that the build jobs checked, and no other: any job of
+      # this run could have uploaded an artifact. Then one SHA256SUMS for all.
+      - name: Check the packages against their builds
         timeout-minutes: 1
         env:
           BUILT: ${{ needs.package.outputs.sha256 }}
+          DRM_SUMS: ${{ needs.package.outputs.drm-sums }}
         run: |
           cd dist
           packages=(*.deb)
@@ -120,6 +127,18 @@ jobs:
             echo "::error::${packages[0]} is not the package that the build job made"
             exit 1
           fi
+          cd ../drm
+          compiled=(*.deb)
+          if [ "${#compiled[@]}" -ne 2 ] || [ "$(wc -l < SHA256SUMS)" -ne 2 ] \
+              || [ "$(sha256sum < SHA256SUMS | cut -d ' ' -f 1)" != "$DRM_SUMS" ]; then
+            echo "::error::the radiolack-drm artifact does not hold the packages that its build job made"
+            exit 1
+          fi
+          sha256sum --check --strict SHA256SUMS
+          mv -- "${compiled[@]}" ../dist/
+          cat SHA256SUMS >> ../dist/SHA256SUMS
+          cd ../dist
+          sha256sum --check --strict SHA256SUMS
 
       # A SLSA build provenance attestation, signed through Sigstore's public
       # instance; on GitHub Free, attestations need a public repository.
@@ -142,7 +161,7 @@ jobs:
           SERVER: ${{ github.server_url }}
         run: |
           version="${TAG#v}"
-          package=$(cd dist && echo *.deb)
+          package="radiolack_${version}_all.deb"
           maintainer=$(dpkg-deb --field "dist/$package" Maintainer)
           releases=$(gh release list --limit 1000 --json tagName --jq '.[].tagName')
           if grep -Fxq -- "$TAG" <<< "$releases"; then
@@ -160,26 +179,29 @@ jobs:
               sha256sum --check --ignore-missing SHA256SUMS
               sudo apt install ./$package
 
+          radiolack-drm_${version}_amd64.deb and radiolack-drm_${version}_arm64.deb hold the DRM decoder's compiled component, for each architecture: install the one of this computer, from the same folder, beside $package.
+
           ## Origin
 
           GitHub Actions built and checked this package from tag $TAG, commit $COMMIT.
           EOF
           if [ "$ATTESTED" = true ]; then
             cat >> "$notes" <<EOF
-          GitHub attests this build. To check its attestation, with GitHub's command-line tool:
+          GitHub attests these builds. To check a package's attestation, with GitHub's command-line tool:
 
               gh attestation verify $package --repo $GH_REPO --signer-workflow $GH_REPO/.github/workflows/release.yml --source-ref refs/tags/$TAG --deny-self-hosted-runners
           EOF
           fi
           cat >> "$notes" <<EOF
 
-          The build is reproducible: dpkg-deb $DPKG, as on Ubuntu 24.04, builds the same package, byte for byte, from the tag:
+          The builds are reproducible: dpkg-deb $DPKG, as on Ubuntu 24.04, builds the same $package, byte for byte, from the tag, and Podman or Docker the same radiolack-drm packages, in their pinned container:
 
               git clone $SERVER/$GH_REPO.git && cd ${GH_REPO#*/}
               git switch --detach $TAG
               python3 packaging/build_deb.py --maintainer "$maintainer"
+              python3 packaging/build_drm_deb.py --container podman --maintainer "$maintainer"
           EOF
           gh release create "$TAG" --verify-tag --draft --title "Radiolack $version" --notes-file "$notes" \
-            "dist/$package" dist/SHA256SUMS
+            dist/*.deb dist/SHA256SUMS
           gh release edit "$TAG" --draft=false
           echo "Published $TAG: $SERVER/$GH_REPO/releases/tag/$TAG"

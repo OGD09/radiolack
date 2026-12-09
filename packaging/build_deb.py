@@ -6,7 +6,8 @@ The package installs Radiolack for the system's Python 3 and its packaged
 libraries (aiohttp, cryptography, NumPy, PyGObject, GTK 3 and WebKitGTK),
 with the ``radiolack`` command, its manual page, a menu entry, an icon, and
 the changelog and licence notice that Debian keeps in /usr/share/doc/radiolack.
-It recommends rtl-sdr and only suggests SoapySDR's packages, which apt
+It recommends rtl-sdr and only suggests SoapySDR's packages and
+radiolack-drm, DRM's compiled component (build_drm_deb.py), which apt
 installs only when asked.
 It also adds Radiolack's APT repository, its source and its key, so that apt
 keeps Radiolack up to date, and a systemd service, radiolack.service, which
@@ -97,6 +98,7 @@ RECOMMENDS = ("rtl-sdr", "python3-sgp4")
 # module, which apt's default would then install with Radiolack, about 33
 # packages and 50 MB on Debian 12 (later-milestones.md, section 1).
 SUGGESTS = (
+    "radiolack-drm",        # DRM's compiled component (later-milestones.md, section 6), for this architecture
     "python3-soapysdr",
     "soapysdr-module-hackrf",
     "soapysdr-module-airspy",
@@ -252,12 +254,12 @@ def source_date_epoch(environ=os.environ, root: Path = ROOT) -> int:
     return commit[0] if commit is not None else int(time.time())
 
 
-def changelog(version: str, maintainer: str, epoch: int) -> str:
+def changelog(version: str, maintainer: str, epoch: int, package: str = PACKAGE) -> str:
     """The package's Debian changelog: one entry, for this version, dated
     ``epoch``. Debian keeps it as /usr/share/doc/PACKAGE/changelog.gz for a
     package without a separate Debian revision, such as this one."""
     moment = email.utils.format_datetime(datetime.fromtimestamp(epoch, timezone.utc))
-    return (f"{PACKAGE} ({version}) unstable; urgency=medium\n\n"
+    return (f"{package} ({version}) unstable; urgency=medium\n\n"
             f"  * Radiolack {version}.\n\n"
             f" -- {maintainer_field(maintainer)}  {moment}\n")
 

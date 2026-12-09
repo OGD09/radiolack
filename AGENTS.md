@@ -182,7 +182,13 @@ the history under the tag `v0.1.0`.
   channel, one transmission at a time within a time-out;
   `tests/test_transmit.py` reads its syntax tree and the package's, never
   changes the gate, and `tests/test_transmit_functions.py` drives the
-  stages), `updates` (update check: apt run
+  stages), `drmlib` (DRM's compiled component,
+  later-milestones.md, section 6: radiolack-drm's library,
+  `/usr/lib/TRIPLET/radiolack/libradiolack-drm.so`, or the file that
+  `RADIOLACK_DRM_LIBRARY` names, loaded through ctypes, its interface's
+  version, `ABI`, compared with `drm/radiolack_drm.c`'s and its self-test
+  run, or `Unavailable` saying why; `python3 -m radiolack.drmlib` says
+  which), `updates` (update check: apt run
   as the user, with Radiolack's APT source alone and none of the system's
   apt configuration, in a temporary folder; only for the Debian package's
   Radiolack), `store` (settings, bookmarks, observations, kept scans and
@@ -751,15 +757,28 @@ the history under the tag `v0.1.0`.
   that runs, the updates, the links to GitHub and the legal notice:
   README.md repeats the notice word for word, which
   `tests/test_legal_notice.py` checks (scoping.md, 2026-11-16).
+- `drm/`: `radiolack_drm.c`, the C source of radiolack-drm's library, the
+  DRM decoder's compiled component (later-milestones.md, section 6), the
+  Viterbi decoder alone once pull request 3 brings it; its
+  `RADIOLACK_DRM_ABI` rises with every change that an older Radiolack would
+  call wrongly, with `drmlib.ABI`.
 - `packaging/`: `build_deb.py` (Debian package, built with dpkg-deb from the
   Python package as it is; it recommends rtl-sdr alone and suggests
-  SoapySDR's Python module and the drivers' modules under the names the
+  radiolack-drm, and SoapySDR's Python module and the drivers' modules under the names the
   four supported systems all give them, `SUGGESTS`, which the tests pin:
   read the four systems' indexes again before changing them, and never
   recommend them, as libsoapysdr recommends every SoapySDR module
   (scoping.md, 2026-11-18); reproducible: every file carries the last
   commit's date, or SOURCE_DATE_EPOCH, and dpkg-deb's own settings in the
-  environment change nothing), `radiolack.1` (manual page, whose
+  environment change nothing), `build_drm_deb.py` (radiolack-drm, for
+  amd64 and arm64: the library, depending on the radiolack of the same
+  version; a release's build runs in Debian 12's image named by its digest,
+  `IMAGE`, with Debian's archive on that image's date, `SNAPSHOT`, from
+  snapshot.debian.org, arm64 cross-compiled there, through Podman or
+  Docker (`--container`); change both together; without a container, this
+  computer's compilers build its own architecture, whose bytes differ from a
+  release's; the tests run no container: a stand-in for Podman),
+  `radiolack.1` (manual page, whose
   version and date the build fills in; the tests check that it documents
   every option of `cli.build_parser()` and no other), `smoke_test.py`
   (checks a Radiolack from the outside: listening on 127.0.0.1 only, Host
@@ -774,14 +793,21 @@ the history under the tag `v0.1.0`.
   `release.py` (tags a release on `main` and starts the next development
   version), `apt_repository.py` (builds and signs the APT repository: it
   checks the repository's signature with gpgv, then signs only what the key
-  signed before and the packages it is given), `publish_apt.py` (publishes a
+  signed before and the packages it is given; radiolack for `all` and
+  radiolack-drm for amd64 and arm64, an index for each, empty while it
+  lists nothing, a repository signed before radiolack-drm, with the index
+  of `all` alone, read too), `publish_apt.py` (publishes a
   release in the APT repository on the `gh-pages` branch, which GitHub Pages
-  serves: it rebuilds the release from its tag and compares it with
+  serves: it rebuilds the release's packages, those that its SHA256SUMS
+  lists, from its tag, radiolack-drm in its container through Podman
+  (`CONTAINER`, which the tests set to `none`), and compares them with
   GitHub's, signs through `apt_repository.py`, checks the signatures with
   the package's key and pushes once the owner agrees), `radiolack.sources`
   and `radiolack-archive-keyring.gpg` (the APT source and the owner's public
   key, which the package installs as conffiles in /etc/apt; README.md gives
-  the key's fingerprint, which the tests check), `radiolack.service` (the
+  the key's fingerprint, which the tests check; the source names
+  `all amd64 arm64`, which a release of its own brought: an installation
+  finds radiolack-drm once it runs it), `radiolack.service` (the
   systemd service, under a dynamic user in systemd's sandbox, which the
   package installs in /usr/lib/systemd/system and never enables or starts;
   `build_deb.py` writes the maintainer scripts that debhelper would, and
@@ -952,7 +978,12 @@ the history under the tag `v0.1.0`.
   writes `dist/radiolack_VERSION_all.deb` (needs dpkg-deb);
   `tests/test_packaging.py` builds one twice in a temporary folder, compares
   them and runs `packaging/smoke_test.py` on the package's files. On an
-  installed package: `python3 packaging/smoke_test.py`.
+  installed package: `python3 packaging/smoke_test.py`. radiolack-drm:
+  `python3 packaging/build_drm_deb.py --maintainer "Name <address>"` for this
+  computer's architecture with its compilers (`tests/test_drm_package.py`),
+  or `--container podman` as a release builds both architectures, which
+  fetches Debian's image and tools: only when the owner asks; on an
+  installed package, `python3 -m radiolack.drmlib`.
 - Local checks that mirror CI, run before pushing when the change calls for
   them, where the tool is installed (none of them is required):
   - `.github/` changed: `actionlint` and `zizmor --offline .github/`, at the
@@ -1045,21 +1076,27 @@ the history under the tag `v0.1.0`.
   extra (SGP4), on Python 3.11 and 3.15;
   `interface.yml` runs the type check and the browser tests, one job per
   browser, with the `satellites` extra, when the package, the tests or pyproject.toml change; `package.yml`
-  builds the Debian package twice and compares the builds, puts it in an APT
-  repository signed with a key made for the run, then installs it from
+  builds the Debian package twice and compares the builds, builds
+  radiolack-drm for amd64 and arm64 twice in its container with Docker and
+  compares those, puts the three in an APT
+  repository signed with a key made for the run, then installs radiolack
+  and radiolack-drm from
   there, checks that apt reads its APT source, runs it (`smoke_test.py
   --window --check-updates --remote` under Xvfb: its update check reads the
   published APT repository, and remote access listens on the container's
-  network), checks that it installs its service without enabling it,
+  network), checks that Radiolack loads radiolack-drm's library and that it
+  installs its service without enabling it,
   removes it (its source and key, and the service's enabling and state,
   stay) and purges it
   on Debian 12 and 13
-  and Ubuntu 24.04 and 26.04, with lintian on Debian 13, when the package or
+  and Ubuntu 24.04 and 26.04, on amd64 and on arm64 (`ubuntu-24.04-arm`),
+  with lintian on both packages on Debian 13, when the package, `drm/` or
   packaging change; `workflows.yml` runs actionlint
   (`.github/actionlint.yaml`) and zizmor when `.github/` changes;
   `release.yml`, on a `vX.Y.Z` tag, checks the tag, calls tests.yml,
-  interface.yml and package.yml (`workflow_call`) and publishes the package,
-  its SHA256SUMS and, for a public repository, an attestation, from the
+  interface.yml and package.yml (`workflow_call`) and publishes the
+  packages, radiolack and radiolack-drm for amd64 and arm64, their
+  SHA256SUMS and, for a public repository, an attestation, from the
   `release` environment. Dependabot (`.github/dependabot.yml`) updates the
   actions and Playwright weekly, after a seven-day cooldown. Keep: every
   action pinned to a full commit with its version in a comment, and this

@@ -186,7 +186,9 @@ class PackageTest(unittest.TestCase):
         # SoapySDR's packages are suggested, never recommended: libsoapysdr0.8 recommends every SoapySDR module.
         # The names are those that Debian 12 and 13 and Ubuntu 24.04 and 26.04 all have, as read in their package
         # indexes on 2026-11-18; change them only after reading the four systems' indexes again.
-        self.assertEqual(self.field("Suggests"), "python3-soapysdr, soapysdr-module-hackrf, soapysdr-module-airspy, "
+        # radiolack-drm, DRM's compiled component, is Radiolack's own (packaging/build_drm_deb.py).
+        self.assertEqual(self.field("Suggests"), "radiolack-drm, python3-soapysdr, soapysdr-module-hackrf, "
+                                                 "soapysdr-module-airspy, "
                                                  "soapysdr-module-lms7, soapysdr-module-bladerf, soapysdr-module-rtlsdr")
         self.assertNotIn("soapy", depends.lower())
 
