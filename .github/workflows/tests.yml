@@ -39,9 +39,10 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
 
+      # With the satellites' extra, SGP4, which their tests propagate with.
       - name: Install the package
         timeout-minutes: 5
-        run: python -m pip install --disable-pip-version-check --no-input .
+        run: python -m pip install --disable-pip-version-check --no-input ".[satellites]"
 
       # No PYTHONPATH: the tests import the installed package, which also
       # checks that the interface files ship with it.

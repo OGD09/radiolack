@@ -12,6 +12,9 @@ dependencies = ["aiohttp>=3.8", "cryptography>=38", "numpy>=1.24"]
 
 [project.optional-dependencies]
 test = ["pytest>=7"]
+# The satellites' predictions (SGP4), which the Debian package recommends as
+# python3-sgp4: Debian 12 has 2.15.
+satellites = ["sgp4>=2.15"]
 # Browser tests (tests/test_browser.py). Pinned: each Playwright version comes
 # with its own builds of the browsers.
 browser = ["playwright==1.65.2"]

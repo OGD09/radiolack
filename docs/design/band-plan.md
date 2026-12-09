@@ -843,3 +843,63 @@ below that. The shortwave broadcast bands have no short name: theirs would
 read like the amateur bands' (`15 m`).
 
 Plans for other regions are other files in the same format.
+
+## The satellites' file
+
+`src/radiolack/web/satellites.json` lists the satellites that Radiolack
+ships and their frequencies (plugins.md, Satellites, the third plugin),
+under the band plans' rules: generic, every frequency from a primary
+document read, the names written for Radiolack, one frequency per line,
+in ASCII, and checked by `tests/test_satellites.py`, which also keeps
+every frequency within the amateur-satellite service's bands. The user's
+own satellites, saved in the settings folder, add to it and may replace
+one of its satellites by its catalogue number.
+
+### Its format (version 1)
+
+A JSON object, `format` 1 and `satellites`, a list; each satellite:
+
+| Field | Meaning |
+| --- | --- |
+| `number` | Its NORAD catalogue number, which no other satellite of the file carries. |
+| `name` | 1 to 40 characters: the satellite's AMSAT designation, and the satellite's own name in brackets where they differ. |
+| `frequencies` | 1 to 16, each `frequency_hz`, a whole number of Hz; `direction`, `downlink` or `uplink`; `mode`, `NFM`, `USB`, `LSB` or `CW`; `use`, `voice`, `aprs`, `repeater`, `beacon`, `telemetry` or `sstv`; and, optional, an uplink's CTCSS tone `tone_hz`, and APRS's uplink's `path`, as its operators give it. |
+
+### Its sources
+
+Read on 2026-12-09:
+
+| Source | Edition | Used for |
+| --- | --- | --- |
+| ARISS, "Current status of ISS stations" (ariss.org) | Status as of 24 November 2026 | The ISS's systems in use: the repeater's 437.800 MHz downlink and 145.990 MHz uplink with a 67 Hz tone, and APRS active on 437.825 MHz |
+| ARISS, "Contact the ISS" (ariss.org), its frequencies in use | Undated, read 2026-12-09 | The voice downlink, 145.80 MHz worldwide; packet's uplink and downlink on 437.825 MHz; the digipeater's alias, `ARISS` |
+| ARISS, "Upcoming SSTV events" (ariss.org) | Latest entry 5 November 2026, for the event of 9 to 16 November 2026 | SSTV's downlink, 437.550 MHz, in Robot 36 for the latest event |
+| AMSAT, "FM Satellite Frequency Summary" (amsat.org) | Updated 15 November 2026 | The FM satellites' uplinks, downlinks and tones |
+| AMSAT's satellite status, its 7-day summary (status.amsat.org, API 1.5) | Reports to 9 December 2026 | Which FM satellites were heard: the file keeps those with at least one "Heard" report in the week, and leaves out those only "Not Heard" or "Telemetry Only" |
+| CelesTrak's GP data (celestrak.org), the amateur group and searches by name | Epochs of 7 and 8 December 2026 | The catalogue numbers, under the names CelesTrak gives them |
+
+What the file holds, and why:
+
+- The ISS (25544): voice downlink 145.800 MHz; the repeater, down
+  437.800 MHz, up 145.990 MHz with 67 Hz; APRS on 437.825 MHz, down and
+  up, path `ARISS`; SSTV down on 437.550 MHz, during its events alone.
+  Left out: 145.825 MHz, which ARISS's contact page still lists for
+  packet, as its status page says APRS is on 437.825 MHz; and the voice
+  uplinks, 145.20 MHz in Region 1 and 144.49 MHz in Regions 2 and 3,
+  used by scheduled contacts alone and differing by region, which the
+  format does not tell apart.
+- SO-50 (27607): down 436.795 MHz, up 145.850 MHz with 67 Hz. AMSAT's
+  summary adds that its timer is armed by a 2 s carrier at 74.4 Hz,
+  which the format, one tone per uplink, leaves out.
+- AO-123 (61781): down 435.400 MHz, up 145.850 MHz with 67 Hz.
+- RS95S (67291): down 436.950 MHz, up 145.920 MHz with 67 Hz; on while
+  under test, says AMSAT's summary.
+- SO-131 (101101): down 436.888 MHz, up 145.925 MHz, no tone. Its
+  catalogue number has six digits, which two-line elements cannot write:
+  its elements come in OMM.
+
+Left out, for no "Heard" report in AMSAT's week to 9 December 2026: AO-91
+and PO-101, only "Not Heard", SO-132, only "Telemetry Only", whose
+catalogue number AMSAT does not give either; and CAS-3H, IO-86 and the
+TEVEL2 satellites, without reports. A later release brings them back
+once heard, from the same sources read again.
