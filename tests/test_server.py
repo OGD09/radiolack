@@ -569,6 +569,9 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             '{"type": "preferences"}': ("preferences", "the preferences must be a JSON object"),
             '{"type": "plugin", "id": "nothing", "run": true}': ("plugin", "unknown plugin: nothing"),
             '{"type": "plugin", "results": "all"}': ("plugin", "the results followed are a list of plugins' ids"),
+            '{"type": "transmit", "station": {"call_sign": "QX0ST"}}': ("transmit", "Radiolack does not transmit"),
+            '{"type": "transmit", "plugin": "aprs", "functions": {"beacon": true}}': (
+                "transmit", "Radiolack does not transmit"),
             '{"type": "preferences", "values": {}, "theme": "dark"}': (
                 "preferences", "unknown preferences field: theme"),
             '{"type": "preferences", "values": {"palette": [1]}}': (

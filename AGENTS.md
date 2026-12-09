@@ -170,9 +170,19 @@ the history under the tag `v0.1.0`.
   which refuses first, counts the refusals by radio and plugin for the
   plugins state's `refused`, logs them at most once a minute by
   `Losses`, never a frame's content, and refuses again past the gate
-  until the design's pull requests 3 and 4; nothing else:
+  until the enabling; `configure`, the protocol's `transmit` command,
+  refused first likewise, counting nothing; and behind the gate, never
+  run while it is shut, each stage driven by the tests into a list of
+  their own: `Station` and `STATION`, the station's settings, their
+  defaults empty, none and the lowest, never read from a file; `check`,
+  pure, the call sign, the function's switch, identification, the band
+  among the licence's (the band plan's `amateur` bands) and the rate
+  (`Rate`); `Channel`, a radio's channel access, a queue of a few
+  frames, CSMA with p-persistence and slot time on a detector of a busy
+  channel, one transmission at a time within a time-out;
   `tests/test_transmit.py` reads its syntax tree and the package's, never
-  changes the gate), `drmlib` (DRM's compiled component,
+  changes the gate, and `tests/test_transmit_functions.py` drives the
+  stages), `drmlib` (DRM's compiled component,
   later-milestones.md, section 6: radiolack-drm's library,
   `/usr/lib/TRIPLET/radiolack/libradiolack-drm.so`, or the file that
   `RADIOLACK_DRM_LIBRARY` names, loaded through ctypes, its interface's
@@ -219,7 +229,8 @@ the history under the tag `v0.1.0`.
   `wfm_deemphasis_us`, and the frequency that a plugin's planned setting
   takes, the lowest entry whose `decoder` names it, a band's or a
   segment's `decoder`, ADS-B's, being checked for the interface's
-  suggestion alone; an unreadable plan gives
+  suggestion alone, and its amateur bands by short name (`amateur`), for
+  the transmit path's band check; an unreadable plan gives
   no mode and Europe's 50 µs, which the output says; `tests/test_bandplan.py` checks in Node
   that its modes agree with the interface's), `observations` (the channels
   where signals were found, for the History: how signals join a channel,
@@ -503,7 +514,7 @@ the history under the tag `v0.1.0`.
   de-emphasis or squelch, and the transmit path's modulator (step 5),
   pure, its output read back by the tests alone: AFSK's audio of frames
   with TXDELAY's and TXTAIL's flags, the phase continuous (`modulate`),
-  and FM's I/Q of 3 kHz' deviation at an offset (`fm`); `aprs`, the APRS
+  and how long they take on the air (`airtime`), and FM's I/Q of 3 kHz' deviation at an offset (`fm`); `aprs`, the APRS
   plugin (plugins.md, Where
   APRS's plugin stands): its channel at the band plan's frequency or the
   VFO's audio in NFM, its Listen setting, and each packet's information
@@ -526,7 +537,13 @@ the history under the tag `v0.1.0`.
   an acknowledgement, checked as APRS allows (`position_field`,
   `message_field`, `ack_field`); `tests/test_transmit_path.py` reads
   the writers and the modulator back through the decoders, the plugin's
-  channel included, never through `transmit`); `satellites`, the
+  channel included, never through `transmit`); `aprsfunctions`, APRS's
+  transmit functions behind the gate (outputs-and-transmit.md, The path,
+  step 1): the frames that the beacon, the acknowledgements, the
+  messages, sent again until acknowledged, and the digipeating, each
+  frame once within 30 s, would send, with their function's id, for a
+  station's call sign, which none has, and their settings' defaults,
+  never changed nor saved; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -800,7 +817,12 @@ the history under the tag `v0.1.0`.
   lists, from its tag, radiolack-drm in its container through Podman
   (`CONTAINER`, which the tests set to `none`), and compares them with
   GitHub's, signs through `apt_repository.py`, checks the signatures with
-  the package's key and pushes once the owner agrees), `radiolack.sources`
+  the package's key and pushes once the owner agrees), `throwaway_key.py`
+  (package.yml's key for its test APT repository, Ed25519 like the
+  owner's: a key whose self-signature has an MPI with a leading zero
+  byte, which Ubuntu 24.04's GnuPG writes about once in 128 keys and
+  Debian 13's sqv refuses, deleted and made again; `tests/test_throwaway_key.py`),
+  `radiolack.sources`
   and `radiolack-archive-keyring.gpg` (the APT source and the owner's public
   key, which the package installs as conffiles in /etc/apt; README.md gives
   the key's fingerprint, which the tests check; the source names
@@ -1094,7 +1116,7 @@ the history under the tag `v0.1.0`.
   builds the Debian package twice and compares the builds, builds
   radiolack-drm for amd64 and arm64 twice in its container with Docker and
   compares those, puts the three in an APT
-  repository signed with a key made for the run, then installs radiolack
+  repository signed with a key made for the run (`throwaway_key.py`), then installs radiolack
   and radiolack-drm from
   there, checks that apt reads its APT source, runs it (`smoke_test.py
   --window --check-updates --remote` under Xvfb: its update check reads the

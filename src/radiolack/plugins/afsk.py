@@ -165,6 +165,18 @@ class FmAudio:
         return self._filter.process(steps).real.astype(np.float64)
 
 
+def _bits(frames: Sequence[bytes], txdelay_s: float, txtail_s: float) -> np.ndarray:
+    """The HDLC bits of ``frames`` with a preamble of ``txdelay_s`` and a
+    tail of ``txtail_s``, a flag each at least."""
+    return hdlc_bits(frames, max(1, math.ceil(txdelay_s / FLAG_S)), max(1, math.ceil(txtail_s / FLAG_S)))
+
+
+def airtime(frames: Sequence[bytes], txdelay_s: float = TXDELAY_S, txtail_s: float = TXTAIL_S) -> float:
+    """How long ``modulate`` keeps ``frames`` on the air, in seconds: the
+    channel access's measure of a transmission (transmit.Channel)."""
+    return len(_bits(frames, txdelay_s, txtail_s)) / BAUD
+
+
 def modulate(frames: Sequence[bytes], rate_hz: float, txdelay_s: float = TXDELAY_S,
              txtail_s: float = TXTAIL_S) -> np.ndarray:
     """The AFSK audio of ``frames``, each without its FCS, at ``rate_hz``
@@ -174,9 +186,7 @@ def modulate(frames: Sequence[bytes], rate_hz: float, txdelay_s: float = TXDELAY
         raise ValueError("nothing to modulate")
     if rate_hz < 2 * SPACE_HZ:
         raise ValueError(f"AFSK's space tone needs more than {2 * SPACE_HZ:g} Hz, not {rate_hz:g}")
-    before = max(1, math.ceil(txdelay_s / FLAG_S))
-    after = max(1, math.ceil(txtail_s / FLAG_S))
-    tones = nrzi(hdlc_bits(frames, before, after))
+    tones = nrzi(_bits(frames, txdelay_s, txtail_s))
     count = math.ceil(len(tones) * rate_hz / BAUD)
     bit = np.minimum((np.arange(count) * BAUD / rate_hz).astype(np.int64), len(tones) - 1)
     frequency = np.where(tones[bit], MARK_HZ, SPACE_HZ)

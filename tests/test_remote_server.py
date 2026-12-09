@@ -383,7 +383,8 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                         {"type": "map_tiles", "source": "osm"},
                         {"type": "map_tiles", "plugin": "aprs", "source": "osm"},
                         {"type": "satellite_elements", "path": "/tmp/elements.tle"},
-                        {"type": "satellite_elements", "celestrak": True}):
+                        {"type": "satellite_elements", "celestrak": True},
+                        {"type": "transmit", "station": {"call_sign": "QX0ST"}}):
             with self.subTest(command=command):
                 await ws.send_json(command)
                 self.assertEqual(await self.next_error(ws),
