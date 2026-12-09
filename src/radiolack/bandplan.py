@@ -25,6 +25,12 @@ channel of the step, for a signal WIDE_HZ wide or more, or within REACH_HZ
 of it; elsewhere, its frequency to SHOWN_HZ. A plan that cannot be read
 gives no mode and shows every signal to SHOWN_HZ, its WFM de-emphasis
 being WFM_DEEMPHASIS_S, and the output says why.
+
+``BandPlan.amateur`` lists its amateur bands, those of type ``amateur``,
+each by its short name, such as "2 m", or its name without one, and its
+edges: the bands that a
+station's licence may allow, for the transmit path's band check
+(transmit.py, ``check``), which Radiolack builds without transmitting.
 """
 
 from __future__ import annotations
@@ -70,6 +76,16 @@ class PlanRange:
 
 
 @dataclasses.dataclass(frozen=True)
+class AmateurBand:
+    """An amateur band of the plan: its short name, such as "2 m", and its
+    edges in Hz, ``to_hz`` excluded."""
+
+    short: str
+    from_hz: int
+    to_hz: int
+
+
+@dataclasses.dataclass(frozen=True)
 class ChannelSet:
     """The channels of a channel set, lowest first, where it applies, from
     ``from_hz`` to ``to_hz`` excluded."""
@@ -92,8 +108,9 @@ class BandPlan:
     def __init__(self, ranges: Iterable[PlanRange] = (), sets: Iterable[ChannelSet] = (),
                  spots: Iterable[tuple[int, str | None]] = (), references: Iterable[int] = (),
                  name: str = "", wfm_deemphasis_s: float = WFM_DEEMPHASIS_S,
-                 decoded: Iterable[tuple[int, str]] = ()) -> None:
+                 decoded: Iterable[tuple[int, str]] = (), amateur: Iterable[AmateurBand] = ()) -> None:
         self.name = name
+        self.amateur = tuple(amateur)
         self.wfm_deemphasis_s = wfm_deemphasis_s
         self.references = tuple(sorted(set(references)))
         self._decoded = tuple(sorted(decoded))
@@ -116,9 +133,12 @@ class BandPlan:
             raise ValueError("wfm_deemphasis_us must be " + " or ".join(map(str, DEEMPHASIS_US)))
         bands, sets, spots = (_list(data.get(key), key) for key in ("bands", "channels", "spots"))
         ranges: list[PlanRange] = []
+        amateur: list[AmateurBand] = []
         edge = -math.inf
         for band in bands:
             name, low, high, mode, step = _entry(band, modes)
+            if band.get("type") == "amateur":
+                amateur.append(AmateurBand(_text(band.get("short", name), f"{name}: short"), low, high))
             if low < edge:
                 raise ValueError(f"{name}: bands overlap or are out of order")
             edge = high
@@ -143,7 +163,11 @@ class BandPlan:
         known = [_spot(entry, modes) for entry in spots]
         return cls(ranges, channel_sets, (spot for spot, _, _ in known),
                    (spot[0] for spot, reference, _ in known if reference), title, deemphasis / 1e6,
-                   ((spot[0], decoder) for spot, _, decoder in known if decoder is not None))
+                   ((spot[0], decoder) for spot, _, decoder in known if decoder is not None), amateur)
+
+    def amateur_band(self, short: str) -> AmateurBand | None:
+        """The amateur band named ``short``, or None where the plan has none."""
+        return next((band for band in self.amateur if band.short == short), None)
 
     def decoder_frequency(self, plugin_id: str) -> int | None:
         """The lowest known frequency whose decoder is the plugin

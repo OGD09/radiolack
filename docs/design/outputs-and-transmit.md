@@ -380,7 +380,27 @@ refused, nothing transmitted; every safeguard's test passes; and
   paradigm does, `CALL*,WIDE1*`; the destination's command bit is set,
   as AX.25 2.0 writes a command. Which frames a digipeater repeats, and
   how often, is channel access's, pull request 4.
-- Pull requests 4 and 5: not built. The satellites' APRS uplink
+- Pull request 4, split by the owner on 2026-12-09 into the engine (4a)
+  and the interface (4b). 4a: `transmit.check` (an empty call sign
+  refuses first, then the function's switch, the frame's source against
+  the call sign, the frequency against the band plan's amateur bands that
+  the licence names, `BandPlan.amateur`, and 20 frames a minute at most);
+  `transmit.Channel` (a queue of 8 frames, KISS's default p-persistence
+  63/256 and slot time 100 ms, one transmission at a time grouping the
+  frames that fit within 10 s, `afsk.airtime` measuring them);
+  `plugins/aprsfunctions.py`, the five functions' frames (the beacon
+  every 30 minutes, 10 at least, a house symbol by default, path
+  `WIDE1-1`; an acknowledgement to every copy of a numbered message to
+  the call sign, SSID 0; a message sent again 30 s after, then twice as
+  long each time, five sends in all, until acknowledged; a digipeated
+  frame once within 30 s, as Direwolf does; KISS's frames as they come),
+  their destination `APZRLK`, APRS's experimental prefix; and the
+  protocol's `transmit` command, refused first by `transmit.configure`,
+  this computer's alone. Nothing runs them: no plugin builds its
+  functions, which need a call sign, until the enabling; the tests drive them into a list, read
+  back through APRS's decoder. 4b: the Settings menu's Transmit part, the
+  functions' settings and the journal's Reply, greyed, on mock-ups.
+- Pull request 5: not built. The satellites' APRS uplink
   ([`plugins.md`](plugins.md), The uplinks, greyed) follows pull
   request 4, the owner's choice on 2026-12-09.
 
