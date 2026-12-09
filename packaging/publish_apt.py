@@ -10,12 +10,14 @@ GitHub, on a computer that holds the repository's signing subkey. It:
 1. fetches the gh-pages branch, checks its repository's signature with the
    key that the package installs, radiolack-archive-keyring.gpg, and stops
    there when the repository already has the release;
-2. downloads the release's package and SHA256SUMS, and checks one against the
-   other;
-3. builds the package again from the release's tag, here, and checks that
-   both packages are identical, byte for byte: the key signs only what the
+2. downloads the release's packages, those that its SHA256SUMS lists:
+   radiolack, and radiolack-drm for amd64 and arm64 from the release that
+   brought it, and checks them against SHA256SUMS;
+3. builds the packages again from the release's tag, here, radiolack-drm in
+   its pinned container through Podman (build_drm_deb.py), and checks that
+   both builds are identical, byte for byte: the key signs only what the
    tagged source makes;
-4. adds the package to the repository with apt_repository.py, which signs
+4. adds the packages to the repository with apt_repository.py, which signs
    it (GnuPG asks for the key's passphrase), and checks the new signatures
    with radiolack-archive-keyring.gpg, as apt will;
 5. commits the change to gh-pages, shows it, and pushes it once the owner
@@ -25,7 +27,8 @@ apt refuses a signature by an expired key: the command warns once the
 signing subkey has less than a year left. Extend its expiry, put the new
 public key in packaging/ and publish a release with it, which installations
 receive while the old expiry still holds (README.md, APT repository). Needs
-Python, git, dpkg-deb, gpg and gpgv.
+Python, git, dpkg-deb, gpg and gpgv, and Podman for a release with
+radiolack-drm, whose container fetches its image and Debian's tools.
 """
 
 import argparse
@@ -50,6 +53,8 @@ BRANCH = "gh-pages"
 RELEASES = "https://github.com/OGD09/radiolack/releases/download"
 NOTICE = timedelta(days=365)     # how long before the signing subkey expires the command warns
 DOWNLOAD_LIMIT = 64 * 2**20
+DRM_PACKAGE = "radiolack-drm"
+CONTAINER = "podman"     # runs radiolack-drm's build (build_drm_deb.py --container)
 
 
 def git(*args: str, folder: Path | None = None) -> str:
@@ -123,21 +128,48 @@ def checksum(sums: str, name: str, data: bytes) -> str:
     raise ValueError(f"SHA256SUMS does not list {name}")
 
 
-def rebuild(tag: str, maintainer: str, folder: Path) -> Path:
-    """The package that the tag builds here, as the release's workflow
-    builds it: from a clean checkout of the tag, with the tag's own
-    build_deb.py and the release's maintainer. Raises RuntimeError when the
-    build fails."""
+def release_packages(sums: str, version: str) -> list[str]:
+    """The names of the packages that the release's SHA256SUMS lists:
+    radiolack's, then radiolack-drm's for each architecture, when the
+    release has them. Raises ValueError for any other file, or without
+    radiolack's."""
+    known = {f"{PACKAGE}_{version}_all.deb"} | {
+        f"{DRM_PACKAGE}_{version}_{architecture}.deb" for architecture in apt_repository.PACKAGES[DRM_PACKAGE]}
+    names = []
+    for line in sums.splitlines():
+        match = re.fullmatch(r"[0-9a-f]{64} [ *](.+)", line)
+        if match is None or match.group(1) not in known or match.group(1) in names:
+            raise ValueError(f"SHA256SUMS lists something else than {PACKAGE} {version}'s packages: {line[:120]!r}")
+        names.append(match.group(1))
+    if f"{PACKAGE}_{version}_all.deb" not in names:
+        raise ValueError(f"SHA256SUMS does not list {PACKAGE}_{version}_all.deb")
+    return sorted(names)
+
+
+def rebuild(tag: str, maintainer: str, folder: Path, architectures: list[str]) -> list[Path]:
+    """The packages that the tag builds here, as the release's workflow
+    builds them: from a clean checkout of the tag, with the tag's own
+    build_deb.py and the release's maintainer, then radiolack-drm for these
+    architectures, if any, with the tag's build_drm_deb.py in its
+    container. Raises RuntimeError when a build fails."""
     source = folder / "source"
     git("-c", "advice.detachedHead=false", "clone", "--quiet", "--branch", tag, str(ROOT), str(source))
     # The workflow sets no SOURCE_DATE_EPOCH: the date is the tagged commit's.
     environment = {name: value for name, value in os.environ.items() if name != "SOURCE_DATE_EPOCH"}
-    result = subprocess.run([sys.executable, str(source / "packaging" / "build_deb.py"), "--maintainer", maintainer,
-                             "--output", str(folder / "dist")],
-                            stdin=subprocess.DEVNULL, capture_output=True, text=True, env=environment, timeout=600)
-    if result.returncode != 0 or not result.stdout.strip():
-        raise RuntimeError(f"the build of {tag} failed: {result.stderr.strip() or result.returncode}")
-    return Path(result.stdout.strip().splitlines()[-1])
+    commands = [["build_deb.py"]]
+    if architectures:
+        commands.append(["build_drm_deb.py", "--container", CONTAINER,
+                         *(argument for architecture in architectures for argument in ("--architecture", architecture))])
+    packages = []
+    for script, *options in commands:
+        result = subprocess.run([sys.executable, str(source / "packaging" / script), *options,
+                                 "--maintainer", maintainer, "--output", str(folder / "dist")],
+                                stdin=subprocess.DEVNULL, capture_output=True, text=True, env=environment,
+                                timeout=1800)
+        if result.returncode != 0 or not result.stdout.strip():
+            raise RuntimeError(f"the build of {tag} failed: {result.stderr.strip() or result.returncode}")
+        packages += [Path(line) for line in result.stdout.strip().splitlines()]
+    return packages
 
 
 def confirm(question: str) -> bool:
@@ -173,31 +205,37 @@ def publish(version: str, workspace: Path) -> int:
         print(f"publish_apt: origin has no {BRANCH} branch yet: this publication starts it")
         git("init", "--quiet", "--initial-branch", BRANCH, str(pages))
     keyring = KEYRING.read_bytes()
-    name = f"{PACKAGE}_{version}_all.deb"
-    if any(Path(path).name == name for path in apt_repository.signed_index(pages, keyring)):
+    main_name = f"{PACKAGE}_{version}_all.deb"
+    if any(Path(path).name == main_name for path in apt_repository.signed_index(pages, keyring)):
         print(f"{PACKAGE} {version} is already in the APT repository: nothing to do")
         return 0
 
-    # The release's package, which must be the one that its tag builds here.
+    # The release's packages, which must be those that its tag builds here.
     release = workspace / "release"
     release.mkdir()
-    download(f"{RELEASES}/{tag}/{name}", release / name)
     download(f"{RELEASES}/{tag}/SHA256SUMS", release / "SHA256SUMS")
-    digest = checksum((release / "SHA256SUMS").read_text(encoding="utf-8", errors="replace"), name,
-                      (release / name).read_bytes())
-    package = apt_repository.read_package(release / name)
-    if package.version != version:
-        raise ValueError(f"the release's {name} holds version {package.version}, not {version}")
-    maintainer = apt_repository.control_fields(package.control).get("maintainer", "")
-    rebuilt = rebuild(tag, maintainer, workspace / "build").read_bytes()
-    if rebuilt != package.data:
-        dpkg = subprocess.run(["dpkg-deb", "--version"], capture_output=True, text=True, timeout=60).stdout
-        raise ValueError(f"the release's package is not the one that {tag} builds here: SHA-256 {digest} on GitHub, "
-                         f"{hashlib.sha256(rebuilt).hexdigest()} here, built by {(dpkg.splitlines() or ['?'])[0]} "
-                         "Nothing was signed")
-    print(f"{name}: the package that {tag} builds here, SHA-256 {digest}; signing it with {fingerprint}")
+    sums = (release / "SHA256SUMS").read_text(encoding="utf-8", errors="replace")
+    names = release_packages(sums, version)
+    packages = {}
+    for name in names:
+        download(f"{RELEASES}/{tag}/{name}", release / name)
+        checksum(sums, name, (release / name).read_bytes())
+        packages[name] = apt_repository.read_package(release / name)
+        if packages[name].version != version:
+            raise ValueError(f"the release's {name} holds version {packages[name].version}, not {version}")
+    maintainer = apt_repository.control_fields(packages[main_name].control).get("maintainer", "")
+    architectures = [package.architecture for package in packages.values() if package.name == DRM_PACKAGE]
+    rebuilt = {path.name: path.read_bytes() for path in rebuild(tag, maintainer, workspace / "build", architectures)}
+    for name, package in packages.items():
+        if rebuilt.get(name) != package.data:
+            dpkg = subprocess.run(["dpkg-deb", "--version"], capture_output=True, text=True, timeout=60).stdout
+            here = hashlib.sha256(rebuilt[name]).hexdigest() if name in rebuilt else "nothing"
+            raise ValueError(f"the release's {name} is not the one that {tag} builds here: SHA-256 {package.sha256} "
+                             f"on GitHub, {here} here, built by {(dpkg.splitlines() or ['?'])[0]} Nothing was signed")
+        print(f"{name}: the package that {tag} builds here, SHA-256 {package.sha256}")
+    print(f"signing {len(packages)} packages with {fingerprint}")
 
-    apt_repository.update(pages, fingerprint, [release / name], now)
+    apt_repository.update(pages, fingerprint, [release / name for name in names], now)
     distribution = pages / apt_repository.DISTRIBUTION
     signed = (distribution / "Release").read_bytes()
     try:
