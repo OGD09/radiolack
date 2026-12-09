@@ -44,6 +44,54 @@ class GateTest(unittest.TestCase):
                         self.assertNotEqual(node.value, "ENABLED")
 
 
+def identifiers(tree: ast.AST) -> set[str]:
+    """Every name that a syntax tree uses or defines: names, attributes,
+    functions, classes, arguments and imports."""
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            names.add(node.id)
+        elif isinstance(node, ast.Attribute):
+            names.add(node.attr)
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            names.add(node.name)
+        elif isinstance(node, ast.arg):
+            names.add(node.arg)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            names.update(part for alias in node.names for part in (alias.name.split(".") + [alias.asname or ""]))
+            if isinstance(node, ast.ImportFrom) and node.module:
+                names.update(node.module.split("."))
+    return names
+
+
+class NoOtherPathTest(unittest.TestCase):
+    """Safeguard 3: what reaches a device in transmission lives in
+    ``soapytx.py`` alone, which ``transmit.py`` alone imports, and only
+    ``transmit.py`` makes the keying point, ``Key``; none of them exists
+    yet (outputs-and-transmit.md, Pull requests, 5)."""
+
+    DEVICE_NAMES = {"SOAPY_SDR_TX", "writeStream", "ptt", "PTT"}
+
+    def test_only_soapytx_reaches_a_device_to_transmit(self):
+        for path in sorted(PACKAGE.rglob("*.py")):
+            names = identifiers(ast.parse(path.read_text(encoding="utf-8")))
+            with self.subTest(path=path.name):
+                if path.name != "soapytx.py":
+                    self.assertFalse(names & self.DEVICE_NAMES)
+                if path.name != "transmit.py":
+                    self.assertNotIn("soapytx", names)
+                    self.assertFalse(any(isinstance(node, ast.Call) and (
+                        isinstance(node.func, ast.Attribute) and node.func.attr == "Key"
+                        and isinstance(node.func.value, ast.Name) and node.func.value.id == "transmit")
+                        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))))
+
+    def test_finds_what_it_looks_for(self):
+        # The test above would pass on a package it cannot read: it finds these names where they are written.
+        tree = ast.parse("import radiolack.soapytx as tx\nfrom SoapySDR import SOAPY_SDR_TX\n"
+                         "def key(ptt): device.writeStream(stream)\nk = transmit.Key()\n")
+        self.assertLessEqual(self.DEVICE_NAMES - {"PTT"} | {"soapytx", "Key"}, identifiers(tree))
+
+
 class RequestTest(unittest.TestCase):
     def setUp(self):
         self.now = 50.0

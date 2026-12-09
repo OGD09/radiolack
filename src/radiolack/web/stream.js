@@ -169,8 +169,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * how long the map's tracks of them last, the standard format of the
  * journal it may save, such as "TNC2", or null for one that saves none, its
  * settings, those that a press on its suggestion sets, by the band plan's
- * type of the entry, "" for any other type, and its local outputs, none
- * from an engine older than them.
+ * type of the entry, "" for any other type, its local outputs, none
+ * from an engine older than them, and its transmit functions, shown greyed,
+ * none from an engine older than them.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
@@ -186,6 +187,18 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {PluginSetting[]} settings
  * @property {Record<string, Record<string, boolean | string | number>>} suggested
  * @property {LocalOutput[]} outputs
+ * @property {TransmitFunction[]} transmit
+ */
+
+/**
+ * One of a plugin's transmit functions, as the hello lists it
+ * (docs/design/outputs-and-transmit.md, The interface): its id, its name,
+ * such as "Position beacon", and a line of what it does. Radiolack does not
+ * transmit: the interface shows them greyed.
+ * @typedef {object} TransmitFunction
+ * @property {string} id
+ * @property {string} name
+ * @property {string} line
  */
 
 /**
@@ -1458,6 +1471,11 @@ export function decodePlugins(list) {
         outputs: Array.isArray(entry.outputs) ? entry.outputs.filter((/** @type {any} */ o) => o
           && typeof o.name === 'string' && o.name && typeof o.label === 'string' && o.label && isPort(o.port))
           .map((/** @type {any} */ o) => ({ name: o.name, label: o.label, port: o.port })) : [],
+        // An engine older than the transmit functions: none.
+        transmit: Array.isArray(entry.transmit) ? entry.transmit.filter((/** @type {any} */ f) => f
+          && typeof f.id === 'string' && f.id && typeof f.name === 'string' && f.name
+          && typeof f.line === 'string' && f.line)
+          .map((/** @type {any} */ f) => ({ id: f.id, name: f.name, line: f.line })) : [],
       };
     });
 }

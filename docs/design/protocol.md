@@ -30,7 +30,7 @@ preferences apart from this computer's.
     "listings": ["rtl_sdr"],
     "radios": [{"id": 1, "kind": "rtl_sdr", "device": "0", "tuner": "Rafael Micro R820T", "status": "idle",
                 "centre_hz": 145000000, "scan": null, "recording": [], "plugins": [], "reserved": null}],
-    "plugins": []}
+    "plugins": [], "transmit": false}
    ```
 
    `version` is the version of the Radiolack that runs, which About shows on
@@ -92,7 +92,8 @@ preferences apart from this computer's.
                   "range": null, "integer": false, "planned": false}],
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                  {"name": "avr", "label": "AVR", "port": 30002},
-                                 {"name": "sbs", "label": "SBS", "port": 30003}]}
+                                 {"name": "sbs", "label": "SBS", "port": 30003}],
+    "transmit": []}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -146,9 +147,19 @@ preferences apart from this computer's.
    lists its local outputs (docs/design/plugins.md, Local outputs), each
    its `name`, that of its format, which the plugins state and the
    `plugin` message name it by, its `label` and its default `port`:
-   ADS-B's Beast and AVR, none for APRS so far, nor from an engine older
-   than the field. An engine older than the plugins sends no `plugins`:
-   it offers none.
+   ADS-B's Beast, AVR and SBS, APRS's KISS, none from an engine older
+   than the field. `transmit` lists its transmit functions
+   (docs/design/outputs-and-transmit.md, The interface), each its `id`,
+   its `name` and its `line`, what it does: APRS's `{"id": "beacon",
+   "name": "Position beacon", "line": "Your position every 30 min"}`, its
+   acknowledgements, messages, digipeating and frames from KISS; none for
+   ADS-B, nor from an engine older than the field. An interface shows them
+   greyed in the plugin's settings, off, and sends nothing for them.
+   An engine older than the plugins sends no `plugins`: it offers none.
+
+   `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:
+   Radiolack does not transmit, and no message changes it. An engine
+   older than the field does not send it: it does not transmit either.
 
 2. Then the source state, a JSON text message, sent again whenever it
    changes, whichever interface changed it. It also carries `dc_removal`, a

@@ -77,7 +77,7 @@ import numpy as np
 from .. import transmit
 from . import ax25
 from .afsk import AUDIO_RATE_HZ, AfskDemodulator, FmAudio
-from .core import Block, ChannelInput, LocalOutput, Output, Plugin, Setting, Value
+from .core import Block, ChannelInput, LocalOutput, Output, Plugin, Setting, TransmitFunction, Value
 
 CHANNEL_RATE_HZ = 24_000.0      # its channel's samples, twice the AFSK demodulator's audio
 RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it: AFSK holds 1% easily
@@ -930,5 +930,11 @@ PLUGIN = Plugin(
     channel=_channel, entity_s=STATION_S, input_setting="listen", modes=("NFM",),
     entity_names=("station", "stations"), track_s=STATION_S, journal="TNC2",
     outputs=(LocalOutput("kiss", "KISS", KISS_PORT, kiss, KissClient),),
+    # Shown greyed: Radiolack does not transmit (outputs-and-transmit.md, Inventory and The interface).
+    transmit=(TransmitFunction("beacon", "Position beacon", "Your position every 30 min"),
+              TransmitFunction("acks", "Acknowledgements", "Answer messages sent to you"),
+              TransmitFunction("messages", "Messages", "Send and reply from the journal"),
+              TransmitFunction("digipeating", "Digipeating", "Repeat frames that ask for it"),
+              TransmitFunction("kiss", "Frames from KISS", "Transmit what KISS programs send")),
     # The suggestion starts its channel, wider on a satellite's entry for its Doppler (plugins.md, APRS).
     suggested={"": {"listen": "channel", "width": "12.5"}, "satellite": {"listen": "channel", "width": "20"}})

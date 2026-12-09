@@ -396,7 +396,9 @@ the history under the tag `v0.1.0`.
   that a press on its suggestion sets by the band plan's type of the
   entry (`suggested`), its local outputs (`LocalOutput`: a format's
   name, label, default port, writer of a block's frames and maker of
-  each client's connection, `connect`, given the radio's id), and where it tunes a
+  each client's connection, `connect`, given the radio's id), its transmit
+  functions (`TransmitFunction`), which the hello lists and the
+  interface shows greyed, and where it tunes a
   receiver it reserves, its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
@@ -559,13 +561,14 @@ the history under the tag `v0.1.0`.
   the units chosen, and frame, a frequency setting
   shown and typed in MHz, empty while the band plan gives it, a local
   output's status and the port typed for it, the frames to transmit
-  refused, the chips,
+  refused, the Transmit part's note and Why?'s card, the chips,
   an entity's name and details, the entities that a map draws, and the
   Save button of a plugin's journal, its size and why it stopped) and
   `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
   beside the spectrum or the whole window, its tabs, head, results and
-  settings, the handle that folds it, the chips and the lock's card that
+  settings, their Transmit part, each function's switch greyed and Why?'s
+  card, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one
   view at a time, `ONE_VIEW`, "‹ Spectrum" and the settings and the
   card rising from the bottom edge over a scrim, Where the iPhone's pane

@@ -545,9 +545,6 @@
   </button>
   <!-- The decoders' pane, folded: its results counted under the speaker. -->
   <button type="button" id="pane-handle" hidden></button>
-  <!-- What the plugin that holds the receiver shown holds, under its chip, or over a scrim on one view. -->
-  <div id="plugin-scrim" class="sheet-scrim" hidden></div>
-  <div id="plugin-card" role="dialog" aria-label="Reserved receiver" hidden></div>
   <div id="volume-gauge" class="gone" aria-hidden="true"><div class="track"><div class="fill"></div></div><output></output></div>
 
   <div id="status-line"><span id="status"></span><button type="button" id="status-follow" class="btn" hidden>Follow</button></div>
@@ -665,5 +662,10 @@
   <div id="pane-head"></div>
   <div id="pane-main"><div id="pane-body" role="tabpanel"></div><div id="pane-scrim" class="sheet-scrim" hidden></div><div id="pane-settings" role="dialog" aria-label="Decoder settings" hidden></div></div>
 </aside>
+<!-- A plugin's card: what the plugin that holds the receiver shown holds, under its chip, its suggestion's
+     choices, or why transmission is off, under the settings' Why?; over a scrim on one view. Outside #app, which
+     a full pane hides, and above the pane. -->
+<div id="plugin-scrim" class="sheet-scrim" hidden></div>
+<div id="plugin-card" role="dialog" aria-labelledby="plugin-card-heading" hidden></div>
 </body>
 </html>

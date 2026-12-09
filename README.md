@@ -2096,6 +2096,17 @@ output says so at most once a minute. Turn off the beacons and the
 transmission in the program to keep them out. `--output aprs:kiss` turns
 it on at start, and saves it.
 
+Under its outputs, APRS's settings list its **Transmit** functions:
+Position beacon, Acknowledgements, Messages, Digipeating and Frames from
+KISS, each with a line of what it would do, its switch off and greyed,
+which no press turns on: "Off: Radiolack does not transmit." **Why?**
+beside the part's name opens a card that says why: transmitting on the
+amateur bands needs a licence and a call sign, and this version of
+Radiolack does not transmit, whatever the settings say; Close, Escape or
+a press outside closes it, and on a phone it rises from the bottom edge.
+The same part shows on remote devices, and on every plugin that has
+transmit functions ([docs/design/outputs-and-transmit.md](docs/design/outputs-and-transmit.md)).
+
 **Satellites**, the third plugin, comes in steps
 ([docs/design/plugins.md](docs/design/plugins.md), Satellites, the third
 plugin): the next passes over the antenna and the VFO following a

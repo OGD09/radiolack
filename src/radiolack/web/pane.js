@@ -35,7 +35,7 @@ import {
   journalLine, journalStopText, keepResults, mapAircraft, outputPort, outputText, refusedText, resultsCount, saveButton,
   seenText,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
-  OUTPUT_HOST,
+  OUTPUT_HOST, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
@@ -323,19 +323,30 @@ export class PluginsPane {
     this.#body.addEventListener('click', (event) => this.#onBodyClick(event));
     this.#panel.addEventListener('change', (event) => this.#onSettingChange(event));
     this.#panel.addEventListener('click', (event) => {
-      if (/** @type {Element} */ (event.target).closest('[data-close]')) this.#toggleSettings(false);
+      const target = /** @type {Element} */ (event.target);
+      // A transmit function's switch stays off: greyed, yet focusable so that a screen reader reads it.
+      if (target instanceof HTMLInputElement && target.dataset.transmit) { event.preventDefault(); return; }
+      const why = /** @type {HTMLElement | null} */ (target.closest('[data-why]'));
+      if (why) this.#toggleWhy(why);
+      else if (target.closest('[data-close]')) this.#toggleSettings(false);
     });
     this.#handle.addEventListener('click', () => this.#fold(false));
     this.#chips.addEventListener('click', (event) => this.#onChipClick(event));
     this.#card.addEventListener('click', (event) => this.#onCardClick(event));
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
-      if (!this.#card.hidden) { this.#closeCard(); event.stopPropagation(); }
-      else if (this.#settingsOpen) { this.#toggleSettings(false); event.stopPropagation(); }
+      if (!this.#card.hidden) {
+        const why = this.#card.dataset.kind === 'why';
+        this.#closeCard();
+        if (why) /** @type {HTMLElement | null} */ (this.#panel.querySelector('[data-why]'))?.focus();
+        event.stopPropagation();
+      } else if (this.#settingsOpen) { this.#toggleSettings(false); event.stopPropagation(); }
     }, true);
     document.addEventListener('pointerdown', (event) => {
       const target = /** @type {Element} */ (event.target);
-      if (!this.#card.hidden && !target.closest('#plugin-card, #plugin-chips, #plugin-scrim')) this.#closeCard();
+      if (!this.#card.hidden && !target.closest('#plugin-card, #plugin-chips, #plugin-scrim, [data-why]')) {
+        this.#closeCard();
+      }
     });
     this.#divider.addEventListener('pointerdown', (event) => this.#dragStart(event));
     this.#divider.addEventListener('pointermove', (event) => this.#dragMove(event));
@@ -1778,6 +1789,8 @@ export class PluginsPane {
       && entry?.id === this.#panel.querySelector('[data-plugin]')?.getAttribute('data-plugin')) return;
     this.#keys.settings = key;
     this.#panel.hidden = !open;
+    // Why?'s card goes with the settings it explains.
+    if (this.#card.dataset.kind === 'why' && (!open || this.#card.dataset.plugin !== entry?.id)) this.#closeCard();
     if (!open || !entry || !state) { this.#panel.replaceChildren(); return; }
     const head = el('div', 'pane-settings-head');
     head.append(el('h3', '', `${possessive(entry.name)} settings`));
@@ -1845,12 +1858,16 @@ export class PluginsPane {
       this.#satSettings.draw();
       form.append(this.#satSettings.element);
     }
+    if (entry.transmit.length) form.append(...this.#transmitPart(entry));
     const note = el('p', 'note');
     note.id = 'pane-settings-note';
     note.setAttribute('role', 'status');
     note.hidden = true;
     form.append(note);
     this.#panel.replaceChildren(head, form);
+    if (!this.#card.hidden && this.#card.dataset.kind === 'why') {
+      this.#panel.querySelector('[data-why]')?.setAttribute('aria-expanded', 'true');
+    }
     const again = focused?.id ? this.#panel.querySelector(`#${CSS.escape(focused.id)}`) : null;
     if (again instanceof HTMLElement) again.focus();
   }
@@ -1898,6 +1915,64 @@ export class PluginsPane {
       : `Served on ${OUTPUT_HOST} alone, while ${entry.name} runs, to this computer's programs, such as a `
         + 'feeder; saved with this receiver.'));
     return nodes;
+  }
+
+  /**
+   * The settings' Transmit part (docs/design/outputs-and-transmit.md, The
+   * interface): each of the plugin's transmit functions, its switch off and
+   * greyed, and what it does, under a head whose Why? opens a card; the same
+   * on every interface. Radiolack does not transmit: nothing here sends a
+   * command.
+   * @param {PluginEntry} entry
+   * @returns {HTMLElement[]}
+   */
+  #transmitPart(entry) {
+    const head = el('div', 'transmit-head');
+    const why = el('button', 'why', 'Why?');
+    why.type = 'button';
+    why.dataset.why = '';
+    why.setAttribute('aria-haspopup', 'dialog');
+    why.setAttribute('aria-expanded', 'false');
+    why.title = 'Why transmission is off';
+    head.append(el('h3', 'pane-settings-part', 'Transmit'), why);
+    const note = el('p', 'note transmit-note', TRANSMIT_NOTE);
+    note.id = `pt-${entry.id}-note`;
+    const rows = entry.transmit.map((fn) => {
+      const row = el('div', 'transmit-row');
+      const label = el('label', 'check');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.id = `pt-${entry.id}-${fn.id}`;
+      box.checked = false;
+      box.dataset.transmit = fn.id;
+      box.setAttribute('aria-disabled', 'true');
+      const line = el('span', 'note', fn.line);
+      line.id = `${box.id}-line`;
+      box.setAttribute('aria-describedby', `${line.id} ${note.id}`);
+      label.append(box, ` ${fn.name}`);
+      row.append(label, line);
+      return row;
+    });
+    return [head, ...rows, note];
+  }
+
+  /**
+   * Open Why?'s card under its button, or close it when open.
+   * @param {HTMLElement} button
+   */
+  #toggleWhy(button) {
+    const id = /** @type {HTMLElement | null} */ (button.closest('[data-plugin]'))?.dataset.plugin;
+    if (!id) return;
+    if (!this.#card.hidden && this.#card.dataset.kind === 'why') { this.#closeCard(); return; }
+    const card = el('div', 'plugin-card-body');
+    card.append(el('h3', '', WHY_CARD.heading), ...WHY_CARD.paragraphs.map((text) => el('p', '', text)));
+    const actions = el('div', 'actions');
+    const close = el('button', 'btn', 'Close');
+    close.type = 'button';
+    close.dataset.act = 'close';
+    actions.append(close);
+    card.append(actions);
+    this.#openCard(button, id, 'why', card);
   }
 
   /** @param {Event} event */
@@ -1994,7 +2069,7 @@ export class PluginsPane {
     // their own that never moves the readout's lines (style.css).
     if (suggested.length) this.#chips.append(this.#suggestionButtons(suggested, open));
     // A card whose chip or button is gone closes.
-    if (open !== null) {
+    if (open !== null && this.#card.dataset.kind !== 'why') {      // Why?'s goes with the settings
       const kept = this.#card.dataset.kind === 'lock' ? list.some((chip) => chip.lock && chip.id === open)
         : suggested.some((suggestion) => suggestion.id === open && suggestion.press === 'card');
       if (!kept) this.#closeCard();
@@ -2107,15 +2182,18 @@ export class PluginsPane {
 
   /**
    * Show a card under its chip or button; on one view, a sheet that rises
-   * from the bottom edge over a scrim.
+   * from the bottom edge over a scrim. The card, a non-modal dialog, is
+   * named by its heading.
    * @param {HTMLElement} chip
    * @param {string} id
-   * @param {'lock' | 'suggest'} kind
+   * @param {'lock' | 'suggest' | 'why'} kind
    * @param {HTMLElement} body
    */
   #openCard(chip, id, kind, body) {
     this.#card.dataset.plugin = id;
     this.#card.dataset.kind = kind;
+    const heading = body.querySelector('h3');
+    if (heading) heading.id = 'plugin-card-heading';
     this.#card.replaceChildren(body);
     this.#card.hidden = false;
     const oneView = ONE_VIEW.matches;
@@ -2135,6 +2213,10 @@ export class PluginsPane {
     const id = this.#card.dataset.plugin;
     if (!id) return;
     if (act === 'show') { this.#closeCard(); this.#showPlugin(id); }
+    else if (act === 'close') {
+      this.#closeCard();
+      /** @type {HTMLElement | null} */ (this.#panel.querySelector('[data-why]'))?.focus();
+    }
     else if (act === 'release') { this.#closeCard(); this.#host.stream.sendPlugin(id, { reserve: false }); }
     else if (act === 'run' || act === 'reserve') {
       this.#closeCard();
@@ -2147,6 +2229,8 @@ export class PluginsPane {
     this.#card.hidden = true;
     this.#cardScrim.hidden = true;
     this.#card.replaceChildren();
-    for (const chip of this.#chips.querySelectorAll('[aria-haspopup]')) chip.setAttribute('aria-expanded', 'false');
+    for (const opener of [...this.#chips.querySelectorAll('[aria-haspopup]'), ...this.#panel.querySelectorAll('[data-why]')]) {
+      opener.setAttribute('aria-expanded', 'false');
+    }
   }
 }
