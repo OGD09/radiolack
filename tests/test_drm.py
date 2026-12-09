@@ -1,0 +1,291 @@
+"""Tests for DRM's channel decoder (radiolack.drm) against the test
+transmitter (tests/drm_modulator.py), with the Viterbi decoder of
+drm/radiolack_drm.c compiled here. They need a C compiler, as on Debian
+and Ubuntu."""
+
+import ctypes
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+
+from radiolack.drmlib import LIBRARY
+from radiolack.drm import coding, fac, layout, mlc, msc, sdc
+from radiolack.drm.receiver import Receiver
+from tests import drm_modulator as modulator
+
+ROOT = Path(__file__).resolve().parents[1]
+COMPILER = shutil.which("cc")
+_FOLDER: tempfile.TemporaryDirectory | None = None
+_VITERBI = None
+
+
+def library_path() -> Path:
+    """drm/radiolack_drm.c's library, compiled once for the run, in a
+    folder that the run removes at its end."""
+    global _FOLDER
+    if _FOLDER is None:
+        _FOLDER = tempfile.TemporaryDirectory(prefix="radiolack-drm-")
+        subprocess.run([COMPILER, "-shared", "-fPIC", "-O2", "-Wall", "-Werror",
+                        str(ROOT / "drm" / "radiolack_drm.c"), "-o", str(Path(_FOLDER.name) / LIBRARY)],
+                       check=True, capture_output=True, timeout=120)
+    return Path(_FOLDER.name) / LIBRARY
+
+
+def viterbi() -> coding.Viterbi:
+    """The Viterbi decoder of that library."""
+    global _VITERBI
+    if _VITERBI is None:
+        _VITERBI = coding.Viterbi(ctypes.CDLL(str(library_path())))
+    return _VITERBI
+
+
+class CodingTest(unittest.TestCase):
+    def test_the_interleavers_are_permutations(self):
+        for size, t0 in ((130, 21), (644, 13), (4674, 21), (2337, 5)):
+            self.assertEqual(sorted(coding.interleaver(size, t0)), list(range(size)))
+
+    def test_the_energy_dispersal_is_the_transmitters(self):
+        np.testing.assert_array_equal(coding.prbs(1000), modulator.prbs(1000))
+
+    def test_the_crcs_agree_with_the_transmitter(self):
+        rng = np.random.default_rng(5)
+        for degree, polynomial, taps in ((8, 0x1D, [0, 2, 3, 4]), (16, 0x1021, [0, 5, 12])):
+            for length in (1, 64, 300):
+                bits = rng.integers(0, 2, length)
+                self.assertEqual(coding.crc(bits, degree, polynomial),
+                                 coding.bits_value(modulator.crc_bits(list(bits), degree, taps)))
+
+    def test_each_code_rate_punctures_as_the_transmitter(self):
+        rng = np.random.default_rng(6)
+        names = list(modulator.PUNCTURING)
+        for index, name in enumerate(names):
+            rx, ry = modulator.rate_size(name)
+            sent_b = 2 * 300
+            code = coding.punctured(index, 0, index, sent_b)
+            info = rng.integers(0, 2, code.info).astype(np.uint8)
+            expected = modulator.punctured_code([(name, list(info))], name, sent_b)
+            self.assertEqual(list(code.encode(info)), expected, name)
+            self.assertEqual(code.sent, sent_b, name)
+
+    @unittest.skipUnless(COMPILER, "a C compiler")
+    def test_the_viterbi_decoder_corrects_errors(self):
+        rng = np.random.default_rng(7)
+        code = coding.punctured(7, 0, 7, 1200)
+        info = rng.integers(0, 2, code.info).astype(np.uint8)
+        sent = code.encode(info)
+        soft = (1 - 2 * sent.astype(float)) + rng.normal(0, 0.6, len(sent))
+        self.assertGreater(np.sum((soft < 0) != (sent == 1)), 10)
+        np.testing.assert_array_equal(viterbi()(soft, code), info)
+
+    @unittest.skipUnless(COMPILER, "a C compiler")
+    def test_the_viterbi_decoder_refuses_metrics_that_its_masks_do_not_take(self):
+        code = coding.punctured(4, 0, 4, 100)
+        with self.assertRaises(ValueError):
+            viterbi()(np.zeros(code.sent - 1), code)
+
+
+class LayoutTest(unittest.TestCase):
+    def test_the_cells_are_the_transmitters(self):
+        cells = layout.layout("B", 3)
+        self.assertEqual(cells.n_mux, modulator.N_MUX)
+        self.assertEqual(len(cells.sdc[0]), len(modulator.SDC_CELLS))
+        for s in range(15):
+            expected = modulator.PILOTS[s]
+            found = {k + cells.kmin: cells.pilots[s, k] for k in np.nonzero(cells.is_pilot[s])[0]}
+            self.assertEqual(sorted(found), sorted(expected))
+            for k, value in expected.items():
+                self.assertAlmostEqual(found[k], value)
+        msc_cells = [(int(f), int(s), int(c) + cells.kmin) for f, s, c in zip(*cells.msc)]
+        self.assertEqual(msc_cells, modulator.MSC_CELLS[:3 * modulator.N_MUX])
+
+    def test_other_modes_and_occupancies_are_refused_by_name(self):
+        with self.assertRaisesRegex(layout.Unsupported, "robustness mode A"):
+            layout.layout("A", 3)
+        with self.assertRaisesRegex(layout.Unsupported, "spectrum occupancy 5"):
+            layout.layout("B", 5)
+
+
+@unittest.skipUnless(COMPILER, "a C compiler")
+class MultilevelTest(unittest.TestCase):
+    """The transmitter's cells, without noise, read back."""
+
+    def check(self, code: modulator.Multilevel, scheme: mlc.Scheme, iterations: int = 0):
+        rng = np.random.default_rng(8)
+        self.assertEqual(scheme.bits, code.bits)
+        self.assertEqual((scheme.n1, scheme.n2), (code.n1, code.n2))
+        data = rng.integers(0, 2, code.bits).astype(np.uint8)
+        cells = code.cells(data)
+        bits, sent = scheme.decode(cells, np.ones(len(cells)), viterbi(), iterations)
+        np.testing.assert_array_equal(bits, data)
+        np.testing.assert_allclose(scheme.remodulate(sent), cells)
+
+    def test_the_fac(self):
+        self.check(modulator.Multilevel(4, ["3/5"], ["3/5"], 0, 65, cyclic_tail=True), mlc.fac_scheme(65))
+
+    def test_the_sdc_in_4_qam_and_16_qam(self):
+        n = len(modulator.SDC_CELLS)
+        self.check(modulator.Multilevel(4, ["1/2"], ["1/2"], 0, n), mlc.sdc_scheme(4, n))
+        self.check(modulator.Multilevel(16, ["1/3", "2/3"], ["1/3", "2/3"], 0, n), mlc.sdc_scheme(16, n), 1)
+
+    def test_the_msc_with_equal_and_unequal_protection(self):
+        n = modulator.N_MUX
+        for qam, protection_a, protection_b, bytes_a in ((16, 0, 1, 0), (16, 0, 1, 100), (64, 0, 1, 0),
+                                                         (64, 1, 3, 0), (64, 0, 2, 120), (64, 2, 3, 37)):
+            with self.subTest(qam=qam, a=protection_a, b=protection_b, bytes_a=bytes_a):
+                self.check(modulator.msc_code(qam, protection_a, protection_b, bytes_a, n),
+                           mlc.msc_scheme(qam, protection_a, protection_b, bytes_a, n), 1)
+
+    def test_the_iterations_correct_a_frame_near_the_threshold(self):
+        rng = np.random.default_rng(9)
+        n = modulator.N_MUX
+        code = modulator.msc_code(64, 0, 1, 0, n)
+        scheme = mlc.msc_scheme(64, 0, 1, 0, n)
+        data = rng.integers(0, 2, code.bits).astype(np.uint8)
+        cells = code.cells(data)
+        errors = {0: 0, 2: 0}
+        for draw in range(4):
+            noise = np.random.default_rng(100 + draw)
+            noisy = cells + (noise.normal(size=n) + 1j * noise.normal(size=n)) * np.sqrt(10 ** (-15 / 10) / 2)
+            for iterations in errors:
+                bits, _ = scheme.decode(noisy, np.ones(n), viterbi(), iterations)
+                errors[iterations] += int(np.sum(bits != data))
+        self.assertGreater(errors[0], 100)
+        self.assertEqual(errors[2], 0)
+
+    def test_lengths_that_no_frame_holds_are_refused(self):
+        with self.assertRaises(mlc.Unprotectable):
+            mlc.msc_scheme(16, 0, 1, 5000, modulator.N_MUX)
+        with self.assertRaises(mlc.Unprotectable):
+            mlc.msc_scheme(16, 2, 1, 0, modulator.N_MUX)
+
+
+class ParseTest(unittest.TestCase):
+    def test_the_fac_reads_what_the_transmitter_sends(self):
+        transmitter = modulator.Transmitter(modulator.Service(msc_qam=16, sdc_qam=4, long_interleaving=False,
+                                                              streams=[(0, 600)]))
+        found = fac.parse(np.array(transmitter.fac_bits(2), np.uint8))
+        self.assertEqual((found.identity, found.frame, found.occupancy), (2, 2, 3))
+        self.assertEqual((found.msc_mode, found.sdc_qam, found.long_interleaving), (3, 4, False))
+        self.assertEqual((found.services, found.service_id, found.data_service), ((1, 0), 0xE0F001, False))
+        bits = np.array(transmitter.fac_bits(0), np.uint8)
+        bits[30] ^= 1
+        self.assertIsNone(fac.parse(bits))
+
+    def test_the_sdc_reads_what_the_transmitter_sends(self):
+        service = modulator.Service(protection_a=1, protection_b=3, streams=[(90, 700), (10, 130)], label="Test 2")
+        bits = modulator.Transmitter(service).sdc_bits()
+        useful = 20 + 8 * ((len(bits) - 20) // 8)
+        found = sdc.parse(bits[:useful])
+        self.assertEqual(found.multiplex, sdc.Multiplex(1, 3, (sdc.Stream(90, 700), sdc.Stream(10, 130))))
+        self.assertEqual(found.labels, {0: "Test 2"})
+        audio = found.audio[0]
+        self.assertEqual((audio.stream, audio.coding, audio.sbr, audio.mode, audio.rate, audio.text),
+                         (0, 0, True, 1, 3, True))
+        broken = bits[:useful].copy()
+        broken[40] ^= 1
+        self.assertIsNone(sdc.parse(broken))
+
+    def test_streams_take_part_a_then_part_b(self):
+        multiplex = sdc.Multiplex(0, 1, (sdc.Stream(2, 3), sdc.Stream(1, 2)))
+        data = bytes([10, 11, 20, 12, 13, 14, 21, 22])
+        bits = np.unpackbits(np.frombuffer(data + bytes(4), np.uint8))
+        self.assertEqual(msc.streams(bits, multiplex), [bytes([10, 11, 12, 13, 14]), bytes([20, 21, 22])])
+        self.assertIsNone(msc.streams(bits[:60], multiplex))
+
+
+@unittest.skipUnless(COMPILER, "a C compiler")
+class ReceiverTest(unittest.TestCase):
+    """The transmitter's signal through a channel, fed in blocks as the
+    radio would."""
+
+    def receive(self, samples: np.ndarray, iterations: int = 1) -> tuple[Receiver, list]:
+        receiver = Receiver(viterbi(), iterations=iterations)
+        frames = []
+        for start in range(0, len(samples), 4096):
+            frames.extend(receiver.feed(samples[start:start + 4096]))
+        return receiver, frames
+
+    def check(self, service: modulator.Service, channel: modulator.Channel, superframes: int = 7,
+              lost: int = 4):
+        transmitter = modulator.Transmitter(service)
+        receiver, frames = self.receive(channel.apply(transmitter.samples(superframes)))
+        self.assertEqual(receiver.status.state, "synchronised")
+        self.assertEqual(receiver.status.labels, {0: service.label})
+        self.assertGreater(len(frames), 0)
+        sent = transmitter.sent
+        first = sent.index(frames[0].streams)
+        self.assertEqual([frame.streams for frame in frames], sent[first:first + len(frames)])
+        self.assertLessEqual(receiver.status.frames_lost, lost)
+        return receiver, frames
+
+    def test_64_qam_with_a_frequency_offset_and_noise(self):
+        receiver, _ = self.check(modulator.Service(), modulator.Channel(snr_db=20, frequency_hz=97.3))
+        self.assertAlmostEqual(receiver.status.frequency_hz, 97.3, delta=0.5)
+        self.assertAlmostEqual(receiver.status.snr_db, 20, delta=3)
+
+    def test_a_sample_clock_off_by_50_ppm(self):
+        self.check(modulator.Service(), modulator.Channel(snr_db=20, frequency_hz=-131.0, clock_ppm=50), 8)
+
+    def test_an_echo_that_moves(self):
+        self.check(modulator.Service(), modulator.Channel(snr_db=18, echo=(60, 0.5, 0.7)))
+
+    def test_16_qam_with_a_4_qam_sdc_and_short_interleaving(self):
+        self.check(modulator.Service(msc_qam=16, sdc_qam=4, long_interleaving=False, streams=[(0, 600)]),
+                   modulator.Channel(snr_db=12), 6, lost=0)
+
+    def test_unequal_protection_over_two_streams(self):
+        _, frames = self.check(modulator.Service(protection_a=0, protection_b=2, streams=[(90, 700), (10, 130)]),
+                               modulator.Channel(snr_db=20))
+        self.assertEqual([len(stream) for stream in frames[0].streams], [790, 140])
+
+    def test_samples_lost_are_a_jump_that_it_follows(self):
+        for count in (640, 7777):
+            with self.subTest(lost=count):
+                receiver, frames = self.check(modulator.Service(), modulator.Channel(snr_db=20, lost=(150000, count)),
+                                              10, lost=12)
+                self.assertGreater(len(frames), 10)
+
+    def test_noise_is_no_drm(self):
+        rng = np.random.default_rng(10)
+        receiver, frames = self.receive(rng.normal(size=4 * 48000) + 1j * rng.normal(size=4 * 48000))
+        self.assertEqual((receiver.status.state, frames), ("no signal", []))
+
+    def test_an_am_broadcast_is_named(self):
+        rng = np.random.default_rng(11)
+        noise = rng.normal(size=4 * 48000) + 1j * rng.normal(size=4 * 48000)
+        receiver, frames = self.receive(modulator.am_carrier(4.0, offset_hz=40.0) + 0.05 * noise)
+        self.assertEqual((receiver.status.state, frames), ("am", []))
+
+    def test_drm_beside_a_carrier_off_centre_is_still_drm(self):
+        transmitter = modulator.Transmitter(modulator.Service())
+        samples = modulator.Channel(snr_db=20).apply(transmitter.samples(6))
+        tone = 0.1 * np.exp(2j * np.pi * 1000.0 / modulator.FS * np.arange(len(samples)))
+        receiver, frames = self.receive(samples + tone)
+        self.assertEqual(receiver.status.state, "synchronised")
+        self.assertGreater(len(frames), 0)
+
+    def test_another_robustness_mode_is_named(self):
+        receiver, frames = self.receive(modulator.ofdm_noise(1152, 128, 120))
+        self.assertEqual((receiver.status.state, receiver.status.unsupported, frames),
+                         ("unsupported", "robustness mode A", []))
+
+    def test_a_channel_cut_at_one_edge_is_incomplete(self):
+        transmitter = modulator.Transmitter(modulator.Service())
+        samples = modulator.Channel(snr_db=25).apply(transmitter.samples(4))
+        spectrum = np.fft.fft(samples)
+        frequencies = np.fft.fftfreq(len(samples), 1 / modulator.FS)
+        spectrum[frequencies < -1700] = 0
+        receiver, _ = self.receive(np.fft.ifft(spectrum))
+        self.assertEqual(receiver.status.state, "synchronised")
+        self.assertIsNotNone(receiver.status.fac)
+        self.assertTrue(receiver.status.incomplete)
+        whole, _ = self.receive(samples)
+        self.assertFalse(whole.status.incomplete)
+
+
+if __name__ == "__main__":
+    unittest.main()

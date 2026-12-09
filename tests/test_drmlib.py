@@ -31,9 +31,9 @@ class LoadTest(unittest.TestCase):
         cls.folder = Path(temporary.name)
         source = SOURCE.read_text()
         cls.library = cls.compile("library", source)
-        cls.other_abi = cls.compile("other-abi", source.replace("#define RADIOLACK_DRM_ABI 1",
-                                                                "#define RADIOLACK_DRM_ABI 2"))
-        cls.wrong = cls.compile("wrong", source.replace("2.0 * input", "3.0 * input"))
+        abi = f"#define RADIOLACK_DRM_ABI {drmlib.ABI}"
+        cls.other_abi = cls.compile("other-abi", source.replace(abi, f"#define RADIOLACK_DRM_ABI {drmlib.ABI + 1}"))
+        cls.wrong = cls.compile("wrong", source.replace("{0133, 0171, 0145, 0133}", "{0133, 0173, 0145, 0133}"))
         cls.empty = cls.compile("empty", "int radiolack_other(void) { return 0; }\n")
 
     @classmethod
@@ -62,7 +62,7 @@ class LoadTest(unittest.TestCase):
     def test_refuses_a_library_of_another_interface(self):
         with self.assertRaises(drmlib.Unavailable) as caught:
             drmlib.load(self.environ(self.other_abi))
-        self.assertIn("has interface 2, but this Radiolack needs 1", str(caught.exception))
+        self.assertIn(f"has interface {drmlib.ABI + 1}, but this Radiolack needs {drmlib.ABI}", str(caught.exception))
         self.assertIn("radiolack-drm of the same version", str(caught.exception))
 
     def test_refuses_a_library_that_fails_its_self_test(self):
@@ -92,7 +92,7 @@ class LoadTest(unittest.TestCase):
         with redirect_stdout(output), redirect_stderr(errors):
             self.assertEqual(drmlib.main(self.environ(self.library)), 0)
             self.assertEqual(drmlib.main(self.environ(self.wrong)), 1)
-        self.assertEqual(output.getvalue(), f"radiolack-drm: {self.library}, interface 1, self-test passed\n")
+        self.assertEqual(output.getvalue(), f"radiolack-drm: {self.library}, interface {drmlib.ABI}, self-test passed\n")
         self.assertEqual(errors.getvalue(), f"DRM unavailable: {self.wrong} failed its self-test\n")
 
 

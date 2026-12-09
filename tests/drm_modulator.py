@@ -1,0 +1,502 @@
+"""A DRM transmitter for the tests (docs/design/later-milestones.md, section 6):
+broadcasts are other people's works, so the tests make their signals.
+
+It writes, from ETSI ES 201 980 and apart from the decoder's code and
+tables (src/radiolack/drm/), DRM30 in robustness mode B at spectrum
+occupancy 3: the FAC, an SDC in 4-QAM or 16-QAM and an MSC in 16-QAM or
+64-QAM with equal or unequal protection, long or short interleaving, the
+streams' bytes given, at 48 kHz around 0 Hz. The convolutional encoder
+runs bit after bit through its shift register; the tables are typed again
+in the standard's own notation. `Channel` then adds what a receiver meets:
+a frequency offset, a sample clock off by some ppm, an echo, noise, and
+samples lost.
+
+It imports NumPy alone.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+FS = 48000
+TU, TG, SYMBOLS = 1024, 256, 15
+KMIN, KMAX = -103, 103
+
+# Table 87: frequency references, carrier and phase index (in 1/1024 turns).
+FREQUENCY_REFERENCES = [(16, 331), (48, 651), (64, 555)]
+# Table 89: time references of mode B.
+TIME_REFERENCES = [(14, 304), (16, 331), (18, 108), (20, 620), (24, 192), (26, 704), (32, 44), (36, 432),
+                   (42, 588), (44, 844), (48, 651), (49, 651), (50, 651), (54, 460), (56, 460), (62, 944),
+                   (64, 555), (66, 940), (68, 428)]
+# 8.4.4.3: gain references of mode B: x, y, k0 and the W, Z, Q matrices.
+GAIN_X, GAIN_Y, GAIN_K0 = 2, 3, 1
+GAIN_W = [[512, 0, 512, 0, 512], [0, 512, 0, 512, 0], [512, 0, 512, 0, 512]]
+GAIN_Z = [[0, 57, 164, 64, 12], [168, 255, 161, 106, 118], [25, 232, 132, 233, 38]]
+GAIN_Q = 12
+BOOSTED = [-103, -101, 101, 103]
+# Table 93: the FAC cells of mode B, by symbol.
+FAC_CELLS = {
+    2: [13, 25, 43, 55, 67], 3: [15, 27, 45, 57, 69], 4: [17, 29, 47, 59, 71], 5: [19, 31, 49, 61, 73],
+    6: [9, 21, 33, 51, 63, 75], 7: [11, 23, 35, 53, 65, 77], 8: [13, 25, 37, 55, 67, 79],
+    9: [15, 27, 39, 57, 69, 81], 10: [17, 29, 41, 59, 71, 83], 11: [19, 31, 43, 61, 73],
+    12: [21, 33, 45, 63, 75], 13: [23, 35, 47, 65, 77],
+}
+
+# Table 67: puncturing patterns, by code rate, each row B0 to B3.
+PUNCTURING = {
+    "1/4": ["1", "1", "1", "1"], "3/10": ["111", "111", "111", "100"], "1/3": ["1", "1", "1", "0"],
+    "4/11": ["1111", "1111", "1110", "0000"], "1/2": ["1", "1", "0", "0"],
+    "4/7": ["1111", "1010", "0100", "0000"], "3/5": ["111", "101", "000", "000"],
+    "2/3": ["11", "10", "00", "00"], "8/11": ["11111111", "10010010", "00000000", "00000000"],
+    "3/4": ["111", "100", "000", "000"], "4/5": ["1111", "1000", "0000", "0000"],
+    "7/8": ["1111111", "1000000", "0000000", "0000000"], "8/9": ["11111111", "10000000", "00000000", "00000000"],
+}
+# Table 68: the tail's puncturing by r_p, each row B0 to B3 over the six tail bits.
+TAIL_PUNCTURING = [
+    ["111111", "111111", "000000", "000000"], ["111111", "111111", "100000", "000000"],
+    ["111111", "111111", "100100", "000000"], ["111111", "111111", "110100", "000000"],
+    ["111111", "111111", "110110", "000000"], ["111111", "111111", "111110", "000000"],
+    ["111111", "111111", "111111", "000000"], ["111111", "111111", "111111", "100000"],
+    ["111111", "111111", "111111", "100100"], ["111111", "111111", "111111", "110100"],
+    ["111111", "111111", "111111", "110101"], ["111111", "111111", "111111", "111101"],
+]
+# Tables 69 and 70: the MSC's code rates by protection level, then RY_lcm.
+MSC_RATES = {
+    16: [(["1/3", "2/3"], 3), (["1/2", "3/4"], 4)],
+    64: [(["1/4", "1/2", "3/4"], 4), (["1/3", "2/3", "4/5"], 15), (["1/2", "3/4", "7/8"], 8),
+         (["2/3", "4/5", "8/9"], 45)],
+}
+SDC_RATES = {16: ["1/3", "2/3"], 4: ["1/2"]}
+
+
+def prbs(count: int) -> np.ndarray:
+    """7.2.2: x^9 + x^5 + 1, the register all ones at the start."""
+    register = [1] * 9
+    out = np.empty(count, np.uint8)
+    for i in range(count):
+        bit = register[4] ^ register[8]
+        out[i] = bit
+        register = [bit] + register[:8]
+    return out
+
+
+def crc_bits(bits, degree: int, taps: list[int]) -> list[int]:
+    """Annex D: the register of ones, the polynomial's terms below its
+    degree, the result inverted, highest bit first."""
+    register = [1] * degree
+    for bit in bits:
+        feedback = register[degree - 1] ^ int(bit)
+        register = [0] + register[:-1]
+        if feedback:
+            for tap in taps:
+                register[tap] ^= 1
+    return [1 - bit for bit in reversed(register)]
+
+
+def to_bits(value: int, count: int) -> list[int]:
+    return [(value >> (count - 1 - i)) & 1 for i in range(count)]
+
+
+def convolve(bits: list[int]) -> list[list[int]]:
+    """7.3.3: the mother code's four outputs b0 to b3 for each bit, from a
+    zeroed register, the tail of six zeros included in `bits`."""
+    register = [0] * 6        # a(i-1) ... a(i-6)
+    out = []
+    for a in bits:
+        r = [a] + register    # r[d] = a(i-d)
+        out.append([
+            r[0] ^ r[2] ^ r[3] ^ r[5] ^ r[6],
+            r[0] ^ r[1] ^ r[2] ^ r[3] ^ r[6],
+            r[0] ^ r[1] ^ r[4] ^ r[6],
+            r[0] ^ r[2] ^ r[3] ^ r[5] ^ r[6],
+        ])
+        register = r[:6]
+    return out
+
+
+def rate_size(rate: str) -> tuple[int, int]:
+    """(RX, RY): a pattern's information bits and the bits it sends."""
+    rows = PUNCTURING[rate]
+    return len(rows[0]), sum(row.count("1") for row in rows)
+
+
+def punctured_code(parts: list[tuple[str, int]], tail_rate: str, sent_b: int | None,
+                   cyclic_tail: bool = False) -> list[int]:
+    """Encodes a level: `parts` are (code rate, information bits) in order,
+    the last being part B, then the tail, punctured by table 68 from
+    part B's sent bits, or cyclically when the tail follows part B's
+    pattern, as the FAC's does."""
+    bits = [bit for _, data in parts for bit in data] + [0] * 6
+    coded = convolve(bits)
+    out = []
+    position = 0
+    for rate, data in parts:
+        rows = PUNCTURING[rate]
+        for i in range(len(data)):
+            column = i % len(rows[0])
+            out.extend(coded[position][j] for j in range(4) if rows[j][column] == "1")
+            position += 1
+    if cyclic_tail:
+        rate, data = parts[-1]
+        rows = PUNCTURING[rate]
+        for i in range(len(data), len(data) + 6):
+            column = i % len(rows[0])
+            out.extend(coded[position][j] for j in range(4) if rows[j][column] == "1")
+            position += 1
+        return out
+    rx, ry = rate_size(tail_rate)
+    r = (sent_b - 12) - ry * ((sent_b - 12) // ry)
+    rows = TAIL_PUNCTURING[r]
+    for column in range(6):
+        out.extend(coded[position][j] for j in range(4) if rows[j][column] == "1")
+        position += 1
+    return out
+
+
+def interleave(bits: list, t0: int) -> list:
+    """7.3.4: position i sends the bit that the permutation names."""
+    size = len(bits)
+    s = 1
+    while s < size:
+        s *= 2
+    q = s // 4 - 1
+    pi = [0]
+    while len(pi) < size:
+        value = (t0 * pi[-1] + q) % s
+        while value >= size:
+            value = (t0 * value + q) % s
+        pi.append(value)
+    return [bits[p] for p in pi]
+
+
+def axis(qam: int, levels: list[int]) -> float:
+    """7.4: one axis's value from its levels' bits, y0 first."""
+    levels = [int(bit) for bit in levels]
+    if qam == 4:
+        return (1 - 2 * levels[0]) / np.sqrt(2)
+    if qam == 16:
+        y0, y1 = levels
+        return {(0, 0): 3, (0, 1): -1, (1, 0): 1, (1, 1): -3}[(y0, y1)] / np.sqrt(10)
+    y0, y1, y2 = levels
+    return {(0, 0, 0): 7, (0, 0, 1): -1, (0, 1, 0): 3, (0, 1, 1): -5, (1, 0, 0): 5, (1, 0, 1): -3,
+            (1, 1, 0): 1, (1, 1, 1): -7}[(y0, y1, y2)] / np.sqrt(42)
+
+
+@dataclass
+class Multilevel:
+    """One channel's multilevel code over n1 + n2 cells (7.3.1)."""
+    qam: int
+    rates_a: list[str]
+    rates_b: list[str]
+    n1: int
+    n2: int
+    cyclic_tail: bool = False
+
+    def sizes(self) -> list[tuple[int, int]]:
+        """Each level's information bits in parts A and B."""
+        out = []
+        for rate_a, rate_b in zip(self.rates_a, self.rates_b):
+            rx_a, ry_a = rate_size(rate_a)
+            rx_b, ry_b = rate_size(rate_b)
+            m1 = 2 * self.n1 * rx_a // ry_a
+            if self.cyclic_tail:
+                m2 = 2 * self.n2 * rx_b // ry_b - 6
+            else:
+                m2 = rx_b * ((2 * self.n2 - 12) // ry_b)
+            out.append((m1, m2))
+        return out
+
+    @property
+    def bits_a(self) -> int:
+        return sum(m1 for m1, _ in self.sizes())
+
+    @property
+    def bits(self) -> int:
+        return sum(m1 + m2 for m1, m2 in self.sizes())
+
+    def cells(self, data: np.ndarray) -> np.ndarray:
+        """The cells of the information bits, energy dispersal included."""
+        data = np.asarray(data, np.uint8) ^ prbs(self.bits)
+        sizes = self.sizes()
+        position, level_a = 0, []
+        for m1, _ in sizes:
+            level_a.append(list(data[position:position + m1]))
+            position += m1
+        level_b = []
+        for _, m2 in sizes:
+            level_b.append(list(data[position:position + m2]))
+            position += m2
+        interleavers = {4: [21], 16: [13, 21], 64: [None, 13, 21]}[self.qam]
+        streams = []
+        for level, (rate_a, rate_b) in enumerate(zip(self.rates_a, self.rates_b)):
+            parts = ([(rate_a, level_a[level])] if self.n1 else []) + [(rate_b, level_b[level])]
+            coded = punctured_code(parts, rate_b, 2 * self.n2, self.cyclic_tail)
+            assert len(coded) == 2 * (self.n1 + self.n2), (len(coded), self.n1, self.n2)
+            t0 = interleavers[level]
+            if t0 is not None:
+                coded = (interleave(coded[:2 * self.n1], t0) if self.n1 else []) + \
+                    interleave(coded[2 * self.n1:], t0)
+            streams.append(coded)
+        values = [axis(self.qam, [stream[i] for stream in streams]) for i in range(2 * (self.n1 + self.n2))]
+        return np.array(values[0::2]) + 1j * np.array(values[1::2])
+
+
+def msc_code(qam: int, protection_a: int, protection_b: int, bytes_a: int, cells: int) -> Multilevel:
+    """The MSC's code: part A's cells from its bytes (7.3.1.1)."""
+    rates_a, lcm = MSC_RATES[qam][protection_a]
+    rates_b, _ = MSC_RATES[qam][protection_b]
+    total = sum(rx / ry for rx, ry in map(rate_size, rates_a))
+    n1 = int(np.ceil(8 * bytes_a / (2 * lcm * total))) * lcm if bytes_a else 0
+    return Multilevel(qam, rates_a, rates_b, n1, cells - n1)
+
+
+def scattered(symbol: int) -> dict[int, complex]:
+    """8.4.4: the gain references of one symbol of a frame."""
+    n, m = symbol % GAIN_Y, symbol // GAIN_Y
+    out = {}
+    for k in range(KMIN, KMAX + 1):
+        p = (k - GAIN_K0 - GAIN_X * n) / (GAIN_X * GAIN_Y)
+        if p == int(p):
+            p = int(p)
+            phase = (4 * GAIN_Z[n][m] + p * GAIN_W[n][m] + p * p * (1 + symbol) * GAIN_Q) % 1024
+            amplitude = 2.0 if k in BOOSTED else np.sqrt(2)
+            out[k] = amplitude * np.exp(2j * np.pi * phase / 1024)
+    return out
+
+
+def frame_map() -> list[dict[int, complex]]:
+    """Each symbol's pilots, scattered first, then time, then frequency
+    references, a later one's value taking a shared cell."""
+    symbols = []
+    for s in range(SYMBOLS):
+        pilots = scattered(s)
+        if s == 0:
+            pilots.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in TIME_REFERENCES})
+        pilots.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in FREQUENCY_REFERENCES})
+        symbols.append(pilots)
+    return symbols
+
+
+PILOTS = frame_map()
+
+
+def data_cells(frame: int) -> list[tuple[int, int]]:
+    """A superframe's frame's cells that are neither pilots, FAC nor DC, in
+    order: symbol, then carrier."""
+    cells = []
+    for s in range(SYMBOLS):
+        for k in range(KMIN, KMAX + 1):
+            if k == 0 or k in PILOTS[s] or k in FAC_CELLS.get(s, []):
+                continue
+            cells.append((s, k))
+    return cells
+
+
+SDC_CELLS = [(s, k) for s, k in data_cells(0) if s < 2]
+MSC_CELLS = [(f, s, k) for f in range(3) for s, k in data_cells(f) if f > 0 or s >= 2]
+N_MUX = len(MSC_CELLS) // 3
+
+
+@dataclass
+class Service:
+    """What the transmitter sends: one audio service in one stream, or
+    more streams beside it."""
+    msc_qam: int = 64
+    sdc_qam: int = 16
+    protection_a: int = 0
+    protection_b: int = 1
+    streams: list[tuple[int, int]] = field(default_factory=lambda: [(0, 1048)])
+    """Each stream's bytes in parts A and B."""
+    long_interleaving: bool = True
+    label: str = "Test"
+    service_id: int = 0xE0F001
+    seed: int = 1
+
+
+def sdc_entities(service: Service) -> list[int]:
+    """6.4: the SDC's data entities: the multiplex, the label, the audio."""
+    bits: list[int] = []
+
+    def entity(kind: int, body: list[int], length: int):
+        bits.extend(to_bits(length, 7) + [0] + to_bits(kind, 4) + body)
+
+    body = to_bits(service.protection_a, 2) + to_bits(service.protection_b, 2)
+    for bytes_a, bytes_b in service.streams:
+        body += to_bits(bytes_a, 12) + to_bits(bytes_b, 12)
+    entity(0, body, len(service.streams) * 3)
+    label = service.label.encode()
+    entity(1, [0, 0, 0, 0] + [bit for byte in label for bit in to_bits(byte, 8)], len(label))
+    # Short id 0, stream 0, AAC, SBR, parametric stereo, 24 kHz, text.
+    entity(9, to_bits(0, 2) + to_bits(0, 2) + to_bits(0, 2) + [1] + to_bits(1, 2) + to_bits(3, 3) + [1, 0]
+           + to_bits(0, 5) + [0], 2)
+    return bits
+
+
+class Transmitter:
+    """DRM30 in robustness mode B at 10 kHz, frame after frame."""
+
+    def __init__(self, service: Service):
+        self.service = service
+        sdc_rates = SDC_RATES[service.sdc_qam]
+        self.sdc_code = Multilevel(service.sdc_qam, sdc_rates, sdc_rates, 0, len(SDC_CELLS))
+        self.msc_code = msc_code(service.msc_qam, service.protection_a, service.protection_b,
+                                 sum(a for a, _ in service.streams), N_MUX)
+        self.fac_code = Multilevel(4, ["3/5"], ["3/5"], 0, 65, cyclic_tail=True)
+        self.depth = 5 if service.long_interleaving else 1
+        self.rng = np.random.default_rng(service.seed)
+        self.sent: list[list[bytes]] = []
+        """Each multiplex frame's streams, in the order sent."""
+        self._interleaved: list[np.ndarray] = []
+        self.frame_count = 0
+
+    def fac_bits(self, identity: int) -> list[int]:
+        service = self.service
+        bits = [0] + to_bits(identity, 2) + to_bits(3, 4) + [0 if service.long_interleaving else 1]
+        bits += to_bits(0 if service.msc_qam == 64 else 3, 2) + [0 if service.sdc_qam == 16 else 1]
+        bits += to_bits(4, 4) + to_bits(0, 3) + [0, 0]
+        bits += to_bits(service.service_id, 24) + to_bits(0, 2) + [0] + to_bits(0, 4) + [0] + to_bits(0, 5)
+        bits += [0] * 7
+        return bits + crc_bits(bits, 8, [2, 3, 4, 0])
+
+    def sdc_bits(self) -> np.ndarray:
+        total = self.sdc_code.bits
+        useful = (total - 20) // 8
+        entities = sdc_entities(self.service)
+        data = [0, 0, 0, 0] + entities
+        data += [0] * (4 + 8 * useful - len(data))
+        crc = crc_bits([0, 0, 0, 0] + data, 16, [5, 12, 0])
+        return np.array(data + crc + [0] * (total - len(data) - 16), np.uint8)
+
+    def multiplex_frame(self) -> np.ndarray:
+        """The next multiplex frame's bits from fresh streams."""
+        streams = [bytes(self.rng.integers(0, 256, a + b, dtype=np.uint8)) for a, b in self.service.streams]
+        self.sent.append(streams)
+        high = [s[:a] for s, (a, _) in zip(streams, self.service.streams)]
+        low = [s[a:] for s, (a, _) in zip(streams, self.service.streams)]
+        data = b"".join(high) + b"".join(low)
+        bits = np.unpackbits(np.frombuffer(data, np.uint8))
+        return np.concatenate([bits, np.zeros(self.msc_code.bits - len(bits), np.uint8)])
+
+    def _cell_interleaved(self) -> np.ndarray:
+        """7.6: the next multiplex frame's cells after the cell interleaver."""
+        cells = self.msc_code.cells(self.multiplex_frame())
+        self._interleaved.append(cells)
+        if len(self._interleaved) > self.depth:
+            self._interleaved.pop(0)
+        permutation = interleave(list(range(N_MUX)), 5)
+        out = np.empty(N_MUX, complex)
+        for i in range(N_MUX):
+            age = i % self.depth
+            frames = self._interleaved
+            source = frames[-1 - age] if age < len(frames) else np.zeros(N_MUX)
+            out[i] = source[permutation[i]]
+        return out
+
+    def superframe(self) -> list[np.ndarray]:
+        """Three frames, each (symbols, carriers KMIN..KMAX)."""
+        msc = np.concatenate([self._cell_interleaved() for _ in range(3)])
+        dummy = len(MSC_CELLS) - 3 * N_MUX
+        scale = np.sqrt(42) if self.service.msc_qam == 64 else np.sqrt(10)
+        msc = np.concatenate([msc, np.array([(1 + 1j) if i % 2 == 0 else (1 - 1j) for i in range(dummy)]) / scale])
+        sdc = self.sdc_code.cells(self.sdc_bits())
+        frames = []
+        msc_position = 0
+        for f in range(3):
+            grid = np.zeros((SYMBOLS, KMAX - KMIN + 1), complex)
+            for s in range(SYMBOLS):
+                for k, value in PILOTS[s].items():
+                    grid[s, k - KMIN] = value
+            fac = self.fac_code.cells(np.array(self.fac_bits(f), np.uint8)[:self.fac_code.bits])
+            fac_cells = [(s, k) for s in sorted(FAC_CELLS) for k in FAC_CELLS[s]]
+            for (s, k), value in zip(fac_cells, fac):
+                grid[s, k - KMIN] = value
+            if f == 0:
+                for (s, k), value in zip(SDC_CELLS, sdc):
+                    grid[s, k - KMIN] = value
+            for frame, s, k in MSC_CELLS:
+                if frame == f:
+                    grid[s, k - KMIN] = msc[msc_position]
+                    msc_position += 1
+            frames.append(grid)
+            self.frame_count += 1
+        return frames
+
+    def samples(self, superframes: int) -> np.ndarray:
+        """The signal of whole superframes at 48 kHz, its power near 1."""
+        out = []
+        for _ in range(superframes):
+            for grid in self.superframe():
+                for row in grid:
+                    spectrum = np.zeros(TU, complex)
+                    spectrum[np.arange(KMIN, KMAX + 1) % TU] = row
+                    symbol = np.fft.ifft(spectrum) * TU / np.sqrt(KMAX - KMIN)
+                    out.append(np.concatenate([symbol[-TG:], symbol]))
+        return np.concatenate(out)
+
+
+@dataclass
+class Channel:
+    """What lies between the transmitter and the receiver's channel."""
+    snr_db: float | None = None
+    """Over the signal's band; None for none."""
+    frequency_hz: float = 0.0
+    clock_ppm: float = 0.0
+    echo: tuple[float, float, float] | None = None
+    """(delay in samples, relative amplitude, Doppler in Hz)."""
+    lost: tuple[int, int] | None = None
+    """(sample, count): samples removed."""
+    seed: int = 2
+
+    def apply(self, samples: np.ndarray) -> np.ndarray:
+        rng = np.random.default_rng(self.seed)
+        out = samples.astype(complex)
+        if self.echo is not None:
+            delay, amplitude, doppler = self.echo
+            whole = int(delay)
+            delayed = np.concatenate([np.zeros(whole, complex), out[:len(out) - whole]])
+            n = np.arange(len(out))
+            out = out + amplitude * delayed * np.exp(2j * np.pi * doppler * n / FS)
+        if self.clock_ppm:
+            # The receiver's clock runs faster by clock_ppm: it reads the
+            # signal at times n (1 - ppm) in the transmitter's samples.
+            t = np.arange(int(len(out) / (1 + self.clock_ppm * 1e-6)) - 2) * (1 + self.clock_ppm * 1e-6)
+            out = np.interp(t, np.arange(len(out)), out.real) + 1j * np.interp(t, np.arange(len(out)), out.imag)
+        if self.frequency_hz:
+            out = out * np.exp(2j * np.pi * self.frequency_hz * np.arange(len(out)) / FS)
+        if self.lost is not None:
+            at, count = self.lost
+            out = np.concatenate([out[:at], out[at + count:]])
+        if self.snr_db is not None:
+            # The signal's power lies within its 10 kHz of the 48 kHz.
+            band = (KMAX - KMIN + 1) / TU
+            noise_power = np.mean(np.abs(out) ** 2) / band * 10 ** (-self.snr_db / 10)
+            noise = rng.normal(size=len(out)) + 1j * rng.normal(size=len(out))
+            out = out + noise * np.sqrt(noise_power / 2)
+        return out
+
+
+def ofdm_noise(tu: int, tg: int, symbols: int, seed: int = 3) -> np.ndarray:
+    """Random OFDM symbols of another robustness mode's timing, which only
+    the guard interval's structure makes recognisable."""
+    rng = np.random.default_rng(seed)
+    out = []
+    width = int(10000 / FS * tu)
+    for _ in range(symbols):
+        spectrum = np.zeros(tu, complex)
+        carriers = np.arange(-width // 2, width // 2 + 1) % tu
+        spectrum[carriers] = (rng.choice([-1, 1], len(carriers)) + 1j * rng.choice([-1, 1], len(carriers)))
+        symbol = np.fft.ifft(spectrum) * tu / np.sqrt(len(carriers) * 2)
+        out.append(np.concatenate([symbol[-tg:], symbol]))
+    return np.concatenate(out)
+
+
+def am_carrier(seconds: float, offset_hz: float = 0.0, seed: int = 4) -> np.ndarray:
+    """An AM broadcast: a carrier ``offset_hz`` from the centre, modulated
+    at 50% by low-passed noise, whose two sidebands match."""
+    n = np.arange(int(seconds * FS))
+    rng = np.random.default_rng(seed)
+    audio = np.convolve(rng.normal(size=len(n)), np.ones(12) / 12, "same")
+    envelope = 1 + 0.5 * audio / np.max(np.abs(audio))
+    return envelope * np.exp(2j * np.pi * offset_hz / FS * n)

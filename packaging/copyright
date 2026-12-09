@@ -30,6 +30,15 @@ Comment: Holds rtl-sdr's table of the USB IDs of RTL2832U devices
  GNU General Public License, version 2 or later; the copy is under version
  3 or later, as the "or later" allows.
 
+Files: src/radiolack/drm/*
+Copyright: 2026 OGD09
+License: GPL-3+
+Comment: DRM's channel decoder, written for Radiolack. Its tables are
+ ETSI ES 201 980's (Digital Radio Mondiale, system specification). Dream
+ (https://sourceforge.net/projects/drm/), under the GNU General Public
+ License, version 2 or later, served as a reference for the standard's
+ conventions; none of its code is copied.
+
 Files: src/radiolack/web/map-lines.bin src/radiolack/web/map-places.json
 Copyright: none
 License: public-domain

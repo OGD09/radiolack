@@ -92,10 +92,11 @@ the satellites' predictions ([Decoding](#decoding)). SoapySDR's packages, for
 other receivers, are only suggested: apt installs none of them unless asked
 ([SoapySDR, for other receivers](#soapysdr-for-other-receivers)). So is
 `radiolack-drm`, the compiled component that the DRM decoding under way
-will need (docs/design/later-milestones.md, section 6), built for amd64 and
-arm64: for now it holds only a self-test, which `python3 -m
-radiolack.drmlib` runs, and it installs with `sudo apt install
-radiolack-drm` once the APT repository carries it.
+needs (docs/design/later-milestones.md, section 6), built for amd64 and
+arm64: the Viterbi decoder of DRM's channel decoder, which no mode uses
+yet, and a self-test, which `python3 -m radiolack.drmlib` runs; it
+installs with `sudo apt install radiolack-drm` once the APT repository
+carries it.
 
 Each release on the repository's Releases page carries its package,
 `radiolack_VERSION_all.deb`, `radiolack-drm_VERSION_amd64.deb` and
@@ -890,6 +891,17 @@ at C/N from 6 to 20 dB: the processor time, the packets found on its own
 channel and from the VFO's audio, with the squelch open and automatic,
 and any packet returned that was not sent, over an hour of noise alone
 too; about ten minutes. Neither needs a receiver.
+
+`tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
+that Radiolack made of DRM broadcasts
+([docs/design/later-milestones.md](docs/design/later-milestones.md),
+section 6): for each number of decoding iterations, the multiplex frames
+decoded, the audio frames that Debian's `libfaad_drm` accepts where its
+package, `libfaad2`, is installed, and the decoder's processor time. It
+needs radiolack-drm's library, or one that `RADIOLACK_DRM_LIBRARY` names,
+and `--frequency`, the station's frequency in hertz, when the recording's
+centre lies elsewhere. Broadcasts are other people's works: keep such
+recordings to yourself.
 
 `tools/build_map.py` builds the map's files, `map-lines.bin` and
 `map-places.json` in the interface's folder, from four of Natural Earth's
@@ -2928,6 +2940,11 @@ that the package carries: the one that [APT repository](#apt-repository)
 gives, whose signing subkey has more than a year left, so that they fail a
 year before it expires.
 
+DRM's channel decoder is tested on a test transmitter's signals, written
+for the tests, as broadcasts are other people's works: its Viterbi decoder,
+radiolack-drm's C source, is compiled for the run where a C compiler is
+installed, and those tests are skipped without one.
+
 The satellites' predictions are tested with SGP4's Python module, against
 its published test vectors and known positions; without the module those
 tests are skipped. In a virtual environment: `.venv/bin/pip install -e
@@ -3286,6 +3303,9 @@ src/radiolack/
   updates.py    update check: asks the APT repository for a newer version
   drmlib.py     DRM's compiled component, radiolack-drm's library: found,
                 loaded and checked
+  drm/          DRM's channel decoder: the OFDM symbols found and
+                followed, the channel's estimate, the FAC, SDC and MSC
+                decoded, the Viterbi decoder compiled in radiolack-drm
   satellites.py the satellites: the shipped file's and yours, their
                 checks and limits
   elements.py   the satellites' orbital elements: OMM in JSON and XML and
@@ -3319,6 +3339,7 @@ tools/          measure_pll.py: measures how well Radiolack labels an
                 Python thread reads a SoapySDR receiver without losing
                 samples; measure_radios.py: several radios in one
                 Radiolack; measure_plugins.py: the plugins' decoders;
+                measure_drm.py: DRM's channel decoder on recordings;
                 watch_plugin.py: a plugin's results in a terminal;
                 build_map.py: the map's files from Natural Earth;
                 run from a checkout

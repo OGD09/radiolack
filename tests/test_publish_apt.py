@@ -113,7 +113,7 @@ class PublishTest(unittest.TestCase):
             cls.drm_package = cls.build("release-drm", "build_drm_deb.py")
             component = cls.source / "drm" / "radiolack_drm.c"
             original = component.read_text()
-            component.write_text(original.replace("#define RADIOLACK_DRM_ABI 1", "#define RADIOLACK_DRM_ABI 2"))
+            component.write_text(original.replace("return RADIOLACK_DRM_ABI;", "return RADIOLACK_DRM_ABI + 1;"))
             cls.other_drm_package = cls.build("other-drm", "build_drm_deb.py")
             component.write_text(original)
 
