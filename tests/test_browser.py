@@ -3642,8 +3642,8 @@ class BrowserTest(unittest.TestCase):
                         expect(page.locator("#follow-chip")).to_be_visible()
                         expect(page.locator("#follow-text")).to_contain_text("Doppler")
                         expect(follow).to_have_text("Following")
-                        expect(page.locator("#status-text")).to_contain_text(f"Following {satellite_sky.NAME}")
-                        page.get_by_role("button", name="Stop following").click()
+                        expect(page.locator("#status")).to_contain_text(f"Following {satellite_sky.NAME}")
+                        page.locator("#follow-stop").click()
                         expect(page.locator("#follow-chip")).to_be_hidden()
                         expect(follow).to_have_text("Follow")
                 finally:

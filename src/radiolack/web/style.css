@@ -246,12 +246,12 @@ table.peaks tr.apart td { color: var(--muted); }
 }
 .mark::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 7px; background: rgba(255, 255, 255, 0.3); }
 
-#status, #hoverinfo {
+#status-line, #hoverinfo {
   position: absolute; bottom: 6px; z-index: 4; pointer-events: none; font-size: 11px; padding: 2px 7px;
   background: rgba(10, 12, 15, 0.72); border-radius: 5px; font-variant-numeric: tabular-nums; transition: opacity 0.4s;
 }
-#status { left: 6px; color: var(--faint); display: flex; align-items: center; gap: 8px; }
-#status.notice { color: var(--warn); }
+#status-line { left: 6px; color: var(--faint); display: flex; align-items: center; gap: 8px; }
+#status-line.notice { color: var(--warn); }
 #status-follow { pointer-events: auto; min-height: 0; padding: 1px 10px; font-size: 11px; }
 #status-follow[hidden] { display: none; }
 #hoverinfo { right: 6px; color: var(--text); opacity: 0.9; }
@@ -312,7 +312,7 @@ table.peaks tr.apart td { color: var(--muted); }
 #volume-gauge .fill { position: absolute; left: 0; right: 0; bottom: 0; background: var(--accent); }
 #volume-gauge output { font-size: 11px; color: var(--text); font-variant-numeric: tabular-nums; cursor: default; }
 
-body.idle #menu-button, body.idle #sound, body.idle #status, body.idle #tunepad, body.idle #span-fit, body.idle #antenna, body.idle #wf-scale { opacity: 0.2; }
+body.idle #menu-button, body.idle #sound, body.idle #status-line, body.idle #tunepad, body.idle #span-fit, body.idle #antenna, body.idle #wf-scale { opacity: 0.2; }
 body.idle #hoverinfo { opacity: 0; }
 
 /* The menu: a card under the readout, the list of menus beside the chosen one, which scrolls; a menu's
@@ -932,7 +932,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
   #span-fit { width: 40px; height: 40px; border-radius: 8px; }
   #antenna { width: 40px; height: 40px; margin-left: 0; justify-content: flex-start; padding-left: 7px; }   /* the target grows away from the digits */
   #smeter .bar::after { inset: -12px -6px; }
-  #status, #hoverinfo { display: none; }
+  #status-line, #hoverinfo { display: none; }
   #tunepad { display: block; }
   #sound {
     top: calc(10px + env(safe-area-inset-top)); right: calc(12px + env(safe-area-inset-right));

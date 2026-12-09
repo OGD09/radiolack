@@ -348,7 +348,7 @@ function syncResolution() {
 // the engine idles without clients.
 let streamState = 'connecting', frameRate = 0, rateFrames = 0, rateSince = 0;
 // The satellite followed on the radio shown, and what the status line and Follow's chip show of it (Follow, below).
-const statusEl = $('#status'), statusTextEl = $('#status-text'), statusFollowEl = $('#status-follow');
+const statusEl = $('#status-line'), statusTextEl = $('#status'), statusFollowEl = $('#status-follow');
 const followChipEl = $('#follow-chip'), followTextEl = $('#follow-text');
 let follow = NO_FOLLOW;
 let statusNotice = null;        // the notice the status line shows: {number, name, text, downlinkHz}
