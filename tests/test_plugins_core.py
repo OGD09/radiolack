@@ -248,6 +248,21 @@ class ResultsTest(unittest.TestCase):
         results.add(Output(entities={"a": {"x": 3}}, gone=["a"]), 3.0)     # the changes first, then gone
         self.assertEqual([entity["key"] for entity in results.since(0)[0]], ["b"])
 
+    def test_an_entity_s_fields_cleared(self) -> None:
+        results = Results(entity_s=60.0)
+        results.add(Output(entities={"a": {"x": 1, "y": 2, "z": 3}}), 1.0)
+        version = results.version
+        # No news: its time and count stay, and a key unknown changes nothing.
+        results.add(Output(cleared={"a": ["x", "never"], "b": ["x"]}), 30.0)
+        [entity] = results.since(0)[0]
+        self.assertEqual(entity["fields"], {"y": 2, "z": 3})
+        self.assertEqual((entity["last_s"], entity["news"]), (1.0, 1))
+        self.assertGreater(results.version, version)
+        results.expire(61.0)
+        self.assertEqual(results.since(0)[0], [])
+        results.add(Output(entities={"a": {"x": 1, "y": 2}}, cleared={"a": ["y"]}), 70.0)    # the changes first
+        self.assertEqual(results.since(0)[0][0]["fields"], {"x": 1})
+
     def test_an_empty_output_changes_nothing(self) -> None:
         results = Results()
         results.add(Output(), 1.0)
