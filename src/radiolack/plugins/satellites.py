@@ -15,7 +15,11 @@ rate, the point under it, each downlink with its mode, use and Doppler, the
 pass under way or the next one, with its rise, highest point and set, each
 with its azimuth, every pass of the next 24 hours, whether its notice is
 on, from NOTICE_S before it rises, and whether Follow may start, while it
-is up or noticed. A satellite whose elements SGP4 cannot propagate now,
+is up or noticed. For the tab's views (docs/design/plugins.md, Where the
+satellites' views stand), the pass under way or the next one is seen from
+the antenna along its way, ``path``, for the sky plot, and the point under
+the satellite along one orbit, from half an orbit before to half an orbit
+after, ``ground_track``, for the map. A satellite whose elements SGP4 cannot propagate now,
 a decayed one for instance, or that leaves the list, leaves the results.
 
 Its one setting is the minimum elevation, 5° by default, above which a
@@ -27,16 +31,23 @@ the 24 hours move on.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from typing import Any
 
+import numpy as np
+
 from ..elements import Elements
-from ..orbits import Observer, Pass, PredictionError, doppler_hz
+from ..orbits import Observer, Pass, PredictionError, doppler_hz, geodetic, teme_to_ecef
 from ..sky import NOTICE_S, Sky, Tracker, current_pass, downlinks, noticed
 from .core import Block, Output, Plugin, Setting, Value, Waiting
 
 PASSES_HOURS = 24.0
 PASSES_REFRESH_S = 3600.0
+PATH_POINTS = 40        # a pass's way across the sky: at most this many steps from its rise to its set
+PATH_STEP_S = 10.0      # and steps of this long at least
+TRACK_POINTS = 120      # one orbit's ground track: at most this many steps
+TRACK_STEP_S = 90.0     # and steps this long at least, on a grid of whole steps, so that it changes once a step
 ENTITY_S = 30.0         # a satellite left without news, its decoder waiting, leaves the table after this
 MIN_ELEVATION = Setting("min_elevation_deg", "Minimum elevation", "number", 5, low=0, high=60, step=1,
                         integer=True)
@@ -54,6 +65,30 @@ def pass_fields(each: Pass | None) -> dict[str, Any]:
             "set_azimuth_deg": _tenth(each.set_azimuth_deg)}
 
 
+def path_times(each: Pass, now_s: float) -> np.ndarray:
+    """The times at which a pass's way across the sky is seen: from its rise,
+    or from now for a pass under way since before the search, to its set, or
+    to as long after its highest point as it rose before, in PATH_POINTS
+    steps of PATH_STEP_S at least, its ends included."""
+    start_s = each.rise_s if each.rise_s is not None else min(now_s, each.highest_s)
+    end_s = each.set_s if each.set_s is not None else each.highest_s + (each.highest_s - start_s)
+    if end_s <= start_s:
+        return np.array([start_s])
+    steps = max(1, min(PATH_POINTS, math.ceil((end_s - start_s) / PATH_STEP_S)))
+    return np.linspace(start_s, end_s, steps + 1)
+
+
+def track_times(period_s: float, now_s: float) -> np.ndarray:
+    """The times of one orbit's ground track, from half an orbit before
+    ``now_s`` to half an orbit after, on a grid of whole steps of
+    TRACK_STEP_S at least and TRACK_POINTS steps at most, so that the track
+    stays the same within a step."""
+    step_s = max(TRACK_STEP_S, period_s / TRACK_POINTS)
+    first = math.floor((now_s - period_s / 2) / step_s)
+    last = math.ceil((now_s + period_s / 2) / step_s)
+    return np.arange(first, last + 1) * step_s
+
+
 class SatellitesDecoder:
     """The plugin's decoder (module docstring), one per run and per
     setting."""
@@ -64,6 +99,9 @@ class SatellitesDecoder:
         # Each satellite's passes: what they were computed for, when, and the passes.
         self._passes: dict[int, tuple[tuple[Elements, Observer], float, list[Pass]]] = {}
         self._shown: set[str] = set()      # the entities that the latest block gave
+        # Each satellite's pass's way and ground track, with what they were computed for.
+        self._paths: dict[int, tuple[tuple[Elements, Observer, float | None, float], list[list[float]]]] = {}
+        self._tracks: dict[int, tuple[tuple[Elements, float], list[list[float]]]] = {}
 
     def process(self, block: Block) -> Output:
         sky = block.context
@@ -83,11 +121,13 @@ class SatellitesDecoder:
                 found = self._tracker.propagator(elements)
                 look = found.looks(sky.observer, [now_s])[0]
                 passes = self._passes_of(satellite.number, elements, sky.observer, now_s)
+                if look is None:
+                    continue        # SGP4 cannot place it now: no figures to give
+                under_way = current_pass(passes, now_s)
+                path = self._path_of(satellite.number, elements, sky.observer, under_way, now_s)
+                ground_track = self._track_of(satellite.number, elements, now_s)
             except PredictionError as error:
                 raise Waiting(str(error)) from None
-            if look is None:
-                continue        # SGP4 cannot place it now: no figures to give
-            under_way = current_pass(passes, now_s)
             up = look.elevation_deg > self._min_elevation_deg
             notice = noticed(under_way, now_s)
             entities[str(satellite.number)] = {
@@ -101,10 +141,12 @@ class SatellitesDecoder:
                               for each in downlinks(satellite)],
                 **pass_fields(under_way),
                 "passes": [pass_fields(each) for each in passes if each.set_s is None or each.set_s > now_s],
-                "notice": notice, "followable": up or notice, "elements_s": elements.epoch_s}
+                "notice": notice, "followable": up or notice, "elements_s": elements.epoch_s,
+                "path": path, "ground_track": ground_track}
         self._tracker.keep(sky.elements.values())
-        for number in [number for number in self._passes if str(number) not in entities]:
-            del self._passes[number]
+        for kept in (self._passes, self._paths, self._tracks):
+            for number in [number for number in kept if str(number) not in entities]:
+                del kept[number]
         gone = sorted(self._shown - set(entities))
         self._shown = set(entities)
         return Output(entities=entities, gone=gone)
@@ -126,11 +168,45 @@ class SatellitesDecoder:
         return passes
 
 
+    def _path_of(self, number: int, elements: Elements, observer: Observer, each: Pass | None,
+                 now_s: float) -> list[list[float]]:
+        """The way of the pass under way or the next one across the sky, as
+        azimuth and elevation in degrees, to a tenth, computed once a pass;
+        empty without a pass."""
+        if each is None:
+            self._paths.pop(number, None)
+            return []
+        key = (elements, observer, each.rise_s, each.highest_s)
+        kept = self._paths.get(number)
+        if kept is not None and kept[0] == key:
+            return kept[1]
+        looks = self._tracker.propagator(elements).looks(observer, path_times(each, now_s))
+        path = [[round(look.azimuth_deg, 1), round(look.elevation_deg, 1)] for look in looks if look is not None]
+        self._paths[number] = (key, path)
+        return path
+
+    def _track_of(self, number: int, elements: Elements, now_s: float) -> list[list[float]]:
+        """The point under the satellite along one orbit around now, as
+        latitude and longitude in degrees, to a hundredth (track_times),
+        computed again once a step."""
+        times = track_times(86_400.0 / elements.mean_motion, now_s)
+        key = (elements, float(times[0]))
+        kept = self._tracks.get(number)
+        if kept is not None and kept[0] == key:
+            return kept[1]
+        r, _, errors = self._tracker.propagator(elements).teme(times)
+        latitude, longitude, _ = geodetic(teme_to_ecef(times, r, np.zeros_like(r))[0])
+        track = [[round(float(latitude[i]), 2), round(float(longitude[i]), 2)]
+                 for i in range(len(times)) if not errors[i]]
+        self._tracks[number] = (key, track)
+        return track
+
+
 def _tenth(value: float | None) -> float | None:
     return None if value is None else round(value, 1)
 
 
 PLUGIN = Plugin(
     id="satellites", name="Satellites", family="open", input="none", rates=(1.0, 1.0),
-    make=SatellitesDecoder, settings=(MIN_ELEVATION,), views=("table",), entity_s=ENTITY_S,
+    make=SatellitesDecoder, settings=(MIN_ELEVATION,), views=("table", "map"), entity_s=ENTITY_S,
     entity_names=("satellite", "satellites"))

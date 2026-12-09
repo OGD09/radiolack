@@ -20,7 +20,10 @@
  * quick presses gathering, except under "reduce motion". A click on an
  * aircraft picks it, a tap any of the six nearest within a finger's width,
  * and a press elsewhere none: its owner
- * selects or asks which, in the foot that it fills. It draws only when
+ * selects or asks which, in the foot that it fills. The satellites' map
+ * (``world``) zooms out to the whole world, which it opens on and the
+ * antenna's button keeps, and draws the selected satellite's ground track
+ * and the circle within which it is seen, which its owner gives. It draws only when
  * something changed, as WebKitGTK paints on the processor. map.js holds its
  * geometry.
  */
@@ -92,6 +95,9 @@ const COLOURS = {
   halo: 'rgba(10, 12, 15, 0.85)',
   lightHalo: 'rgba(215, 221, 229, 0.85)',    // a dark ring colour's casing (units.js ringColour)
   scale: '#d7dde5',
+  orbitTrack: 'rgba(89, 167, 255, 0.75)',     // the selected satellite's ground track, in the selection's colour
+  orbitCircle: 'rgba(89, 167, 255, 0.6)',
+  orbitFill: 'rgba(89, 167, 255, 0.07)',
 };
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICON_PATHS = {
@@ -189,6 +195,14 @@ export class MapView {
   #trackS = Infinity;       // how long the tracks drawn last, in seconds
   /** @type {MapAircraft[]} */
   #aircraft = [];
+  /** @type {number[][][]} */
+  #orbitTrack = [];         // the selected satellite's ground track, its parts between the antimeridian's crossings
+  /** @type {number[][][]} */
+  #orbitCircle = [];        // the circle within which it is seen, in parts too
+  #world = false;           // the satellites' map: the whole world at the widest and from the antenna
+  #minZoom = MIN_ZOOM;
+  /** @type {{x: number, y: number, zoom: number, placed: boolean} | null} */
+  #otherView = null;        // the view that the other kind of map left, which it finds again
   /** @type {Map<string, Path2D>} */
   #paths = new Map();
   /** @type {Map<string, Track>} */
@@ -389,6 +403,51 @@ export class MapView {
     this.#redraw();
   }
 
+  /**
+   * Whether the map is the satellites', which zooms out to the whole world,
+   * opens on it and keeps its zoom when it centres the antenna, or the
+   * aircraft's and the stations', each finding its view again as it comes
+   * back; the satellites' orbit goes with the change.
+   * @param {boolean} world
+   */
+  setWorld(world) {
+    if (world === this.#world) return;
+    this.#stopMotion();
+    const left = { ...this.#view, placed: this.#placed };
+    this.#world = world;
+    this.#minZoom = world ? 0 : MIN_ZOOM;
+    if (this.#otherView) {
+      const { placed, ...view } = this.#otherView;
+      this.#view = view;
+      this.#placed = placed;
+    } else {
+      this.#view = { x: 0.5, y: 0.5, zoom: this.#minZoom };
+      this.#placed = false;
+    }
+    this.#otherView = left;
+    // The aircraft's map, never shown yet, opens on the antenna as it would have.
+    if (!world && !this.#placed && this.#antenna) this.#centreOnAntenna(0);
+    this.#orbitTrack = [];
+    this.#orbitCircle = [];
+    this.#syncAntennaButton();
+    this.#redraw();
+  }
+
+  /**
+   * The selected satellite's ground track and the circle within which it is
+   * seen, each in parts of [latitude, longitude] points between the
+   * antimeridian's crossings (satelliteviews.js), drawn under the entities;
+   * empty for none.
+   * @param {number[][][]} track
+   * @param {number[][][]} circle
+   */
+  setOrbit(track, circle) {
+    if (JSON.stringify([track, circle]) === JSON.stringify([this.#orbitTrack, this.#orbitCircle])) return;
+    this.#orbitTrack = track;
+    this.#orbitCircle = circle;
+    this.#redraw();
+  }
+
   /** @param {string | null} key */
   select(key) {
     if (key === this.#selected) return;
@@ -397,7 +456,7 @@ export class MapView {
   }
 
   /**
-   * Centre the view on an aircraft, zooming in to ANTENNA_ZOOM at least: in
+   * Centre the view on an aircraft, zooming in to the antenna's zoom at least: in
    * the part of the map that its foot, if shown, leaves clear.
    * @param {string} key
    */
@@ -405,7 +464,7 @@ export class MapView {
     const one = this.#aircraft.find((aircraft) => aircraft.key === key);
     if (!one) return;
     const { x, y } = project(one.latitude, one.longitude);
-    const zoom = Math.max(this.#view.zoom, ANTENNA_ZOOM);
+    const zoom = Math.max(this.#view.zoom, this.#antennaZoom());
     const covered = this.foot.hidden ? 0 : Math.max(0, this.element.clientHeight - this.foot.offsetTop);
     this.#recentre({ x, y: Math.max(0, Math.min(1, y + covered / 2 / (TILE_PX * 2 ** zoom))), zoom }, CENTRE_GLIDE_MS);
   }
@@ -470,8 +529,21 @@ export class MapView {
   /** @param {number} ms  the glide's length, 0 to move at once */
   #centreOnAntenna(ms) {
     if (!this.#antenna) return;
+    if (this.#world && !this.element.clientWidth) return;     // placed at its first drawing, once its width is known
     const { x, y } = project(this.#antenna.latitude, this.#antenna.longitude);
-    this.#recentre({ x, y, zoom: ANTENNA_ZOOM }, ms);
+    this.#recentre({ x, y, zoom: this.#antennaZoom() }, ms);
+  }
+
+  /**
+   * The zoom that the antenna's button brings: ANTENNA_ZOOM, or on the
+   * satellites' map the one where the world's width fills the map's, which
+   * the button keeps when the user zoomed in further.
+   */
+  #antennaZoom() {
+    if (!this.#world) return ANTENNA_ZOOM;
+    const widthPx = this.element.clientWidth;
+    const whole = widthPx > 0 ? Math.max(this.#minZoom, Math.log2(widthPx / TILE_PX)) : this.#minZoom;
+    return this.#placed ? Math.max(whole, this.#view.zoom) : whole;
   }
 
   /**
@@ -551,9 +623,20 @@ export class MapView {
     const width = this.element.clientWidth;
     const height = this.element.clientHeight;
     if (!width || !height) return;
+    if (this.#world) {
+      this.#placeWorld();
+      return;
+    }
     const view = fitView(this.#aircraft.map((one) => project(one.latitude, one.longitude)), width, height);
     if (!view) return;
     this.#view = view;
+    this.#placed = true;
+  }
+
+  /** The satellites' map's first view: the world's width, centred on the antenna, or on the equator without it. */
+  #placeWorld() {
+    const at = this.#antenna ? project(this.#antenna.latitude, this.#antenna.longitude) : { x: 0.5, y: 0.5 };
+    this.#view = { ...at, zoom: this.#antennaZoom() };
     this.#placed = true;
   }
 
@@ -571,7 +654,7 @@ export class MapView {
     this.#advance(performance.now());
     const glide = this.#glide;
     const aimed = glide ? glide.to : this.#view;
-    const zoom = gatheredZoom(aimed.zoom, steps, MIN_ZOOM, this.#maxZoom());
+    const zoom = gatheredZoom(aimed.zoom, steps, this.#minZoom, this.#maxZoom());
     if (zoom === aimed.zoom) return;
     const ax = px ?? width / 2;
     const ay = py ?? height / 2;
@@ -641,7 +724,7 @@ export class MapView {
     this.#pointers.set(event.pointerId, { x, y });
     if (this.#pinch) {
       this.#view = pinchView(this.#pinch.view, this.#pinch.from, this.#span(),
-        this.element.clientWidth, this.element.clientHeight, this.#maxZoom());
+        this.element.clientWidth, this.element.clientHeight, this.#maxZoom(), this.#minZoom);
       this.#placed = true;
       this.#redraw();
       return;
@@ -751,6 +834,7 @@ export class MapView {
       return;
     }
     const moving = this.#advance(performance.now());
+    if (this.#world && !this.#placed) this.#placeWorld();
     if (!this.#placed && this.#aircraft.length) this.#fit();      // the size it needs is known now
     const ratio = window.devicePixelRatio || 1;
     const canvas = this.#canvas;
@@ -769,7 +853,7 @@ export class MapView {
     // focus.
     const aimed = this.#glide ? this.#glide.to.zoom : zoom;
     for (const [button, limit] of /** @type {[HTMLButtonElement, boolean][]} */ ([
-      [this.#zoomIn, aimed >= maxZoom], [this.#zoomOut, aimed <= MIN_ZOOM]])) {
+      [this.#zoomIn, aimed >= maxZoom], [this.#zoomOut, aimed <= this.#minZoom]])) {
       if ((button.getAttribute('aria-disabled') === 'true') !== limit) button.setAttribute('aria-disabled', String(limit));
     }
     const scale = TILE_PX * 2 ** zoom;
@@ -818,6 +902,7 @@ export class MapView {
       const radiusM = metresPerPixel(unproject(cx, cy).latitude, zoom) * Math.max(width, height) / 2;
       this.#drawAntenna(ctx, at, radiusM, overTiles);
     }
+    this.#drawOrbit(ctx, at);
     this.#drawAircraft(ctx, at);
     this.#drawScale(ctx, height);
     if (moving) this.#redraw();       // the glide's or the flick's next frame
@@ -987,7 +1072,9 @@ export class MapView {
       points.forEach((point, index) => {
         const { x, y } = project(point.latitude, point.longitude);
         const [px, py] = at(x, y);
-        if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        // A wide ring, on the satellites' map, crosses the antimeridian: it goes on from the other edge.
+        const across = index > 0 && Math.abs(point.longitude - points[index - 1].longitude) > 180;
+        if (index && !across) ctx.lineTo(px, py); else ctx.moveTo(px, py);
       });
       if (cased) {
         ctx.strokeStyle = casing;
@@ -1105,6 +1192,42 @@ export class MapView {
       ctx.fillText(text, px + 10, py);
     }
     this.#drawn = drawn;
+  }
+
+  /**
+   * The selected satellite's ground track, and the circle within which it is
+   * seen, faintly filled while it does not cross the antimeridian.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {(wx: number, wy: number) => number[]} at
+   */
+  #drawOrbit(ctx, at) {
+    /** @param {number[][]} part */
+    const trace = (part) => {
+      part.forEach(([latitude, longitude], index) => {
+        const { x, y } = project(latitude, longitude);
+        const [px, py] = at(x, y);
+        if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+      });
+    };
+    if (this.#orbitCircle.length) {
+      ctx.beginPath();
+      for (const part of this.#orbitCircle) trace(part);
+      if (this.#orbitCircle.length === 1) {
+        ctx.closePath();
+        ctx.fillStyle = COLOURS.orbitFill;
+        ctx.fill();
+      }
+      ctx.strokeStyle = COLOURS.orbitCircle;
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    if (this.#orbitTrack.length) {
+      ctx.beginPath();
+      for (const part of this.#orbitTrack) trace(part);
+      ctx.strokeStyle = COLOURS.orbitTrack;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+    }
   }
 
   /**

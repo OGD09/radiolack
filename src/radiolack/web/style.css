@@ -747,6 +747,19 @@ table.results.sat-table th { padding: 6px; color: var(--muted); font-size: 11.5p
 table.results.sat-table .num { text-align: right; }
 .sat-table td.up { color: var(--ok); }
 .sat-table .in { color: var(--muted); }
+/* The satellites' views (satelliteviews.js): Sky | Map above the timeline and the table, the sky plot and the map side
+   by side in the whole window, Passes | Map on one view. The views above keep 190 px; a long table scrolls. */
+#pane-body.sat-views { display: flex; flex-direction: column; overflow: hidden; }
+#pane-body.sat-views > .sat-sky, #pane-body.sat-views > .map, #pane-body.sat-views > .sat-top { flex: 1 1 0; min-height: 190px; }
+#pane-body.sat-views .map { border-bottom: 0; border-right: 0; }
+.sat-top { display: flex; min-height: 0; }
+#pane-body.sat-views .sat-top > .sat-sky, #pane-body.sat-views .sat-top > .map { flex: 1 1 0; min-width: 0; min-height: 0; }
+#pane-body.sat-views .sat-top > .map { border-left: 1px solid var(--line); }
+.sat-sky { position: relative; overflow: hidden; }
+.sat-sky canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sat-timeline { flex: none; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.sat-timeline canvas { display: block; width: 100%; cursor: pointer; }
+#pane-body.sat-views .sat-area { flex: 0 1 auto; min-height: 96px; overflow: auto; overscroll-behavior: contain; }
 .sat-follow { min-height: 0; padding: 1px 9px; font-size: 11.5px; }
 .sat-follow.on { background: var(--ok); border-color: var(--ok); color: #04140d; }
 .sat-list { list-style: none; margin: 0 0 8px; padding: 0; }

@@ -23,6 +23,7 @@ from radiolack import sky as sky_module
 from radiolack.engine import Engine
 from radiolack.plugins import PLUGINS
 from radiolack.plugins.core import Block, Output, Plugin, PluginRun, Setting, Waiting
+from radiolack.plugins import satellites as satellites_plugin
 from radiolack.plugins.satellites import PLUGIN, SatellitesDecoder
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.satellites import checked_satellite
@@ -227,6 +228,50 @@ class DecoderTest(unittest.TestCase):
         self.assertAlmostEqual(fields["elements_s"], now_s + 60 - satellite_sky.LEAD_S, delta=1.0)
         json.dumps(output.entities, allow_nan=False)
 
+    def test_the_pass_s_way_across_the_sky_and_one_orbit_s_ground_track(self):
+        now_s = time.time()
+        decoder = SatellitesDecoder(1.0, {"min_elevation_deg": 5})
+        fields = self.decoded(sky_at(now_s + 60), now_s, decoder).entities[str(satellite_sky.NUMBER)]
+        path = fields["path"]
+        self.assertLessEqual(len(path), satellites_plugin.PATH_POINTS + 1)
+        self.assertGreater(len(path), 10)
+        # From the rise to the set, over the minimum elevation, through the highest point overhead.
+        self.assertAlmostEqual(path[0][1], 5, delta=0.2)
+        self.assertAlmostEqual(path[-1][1], 5, delta=0.2)
+        self.assertGreater(max(point[1] for point in path), 85)
+        self.assertTrue(all(0 <= azimuth < 360 for azimuth, _ in path))
+        track = fields["ground_track"]
+        period_s = 86_400.0 / satellite_sky.overhead(now_s + 60).mean_motion
+        step_s = satellites_plugin.TRACK_STEP_S
+        self.assertAlmostEqual(len(track), period_s / step_s, delta=3)
+        self.assertTrue(all(abs(latitude) <= satellite_sky.INCLINATION_DEG + 0.5 for latitude, _ in track))
+        self.assertTrue(all(-180 <= longitude <= 180 for _, longitude in track))
+        # The point under it now lies on the track, within a step's way.
+        times = satellites_plugin.track_times(period_s, now_s)
+        middle = int(np.argmin(np.abs(times - now_s)))
+        self.assertAlmostEqual(track[middle][0], fields["latitude"], delta=4)
+        self.assertAlmostEqual(track[middle][1], fields["longitude"], delta=5)
+        # The same within a step and a pass: the very lists kept, computed once.
+        again = self.decoded(sky_at(now_s + 60), now_s + 0.5, decoder).entities[str(satellite_sky.NUMBER)]
+        self.assertEqual(again["path"], path)
+        self.assertEqual(again["ground_track"], track)
+        json.dumps(fields, allow_nan=False)
+
+    def test_the_way_and_the_track_s_times(self):
+        times = satellites_plugin.track_times(5400.0, 10_000.0)
+        self.assertTrue(np.all(np.mod(times, satellites_plugin.TRACK_STEP_S) == 0))
+        self.assertLessEqual(times[0], 10_000.0 - 2700.0)
+        self.assertGreaterEqual(times[-1], 10_000.0 + 2700.0)
+        self.assertLessEqual(len(satellites_plugin.track_times(86_164.0, 0.3)), satellites_plugin.TRACK_POINTS + 2)
+        from radiolack.orbits import Pass
+        whole = Pass(100.0, 10.0, 400.0, 90.0, 60.0, 700.0, 170.0)
+        times = satellites_plugin.path_times(whole, 50.0)
+        self.assertEqual((times[0], times[-1]), (100.0, 700.0))
+        self.assertLessEqual(len(times), satellites_plugin.PATH_POINTS + 1)
+        # A pass under way since before the search: from now, as long after its highest point.
+        under_way = Pass(None, None, 400.0, 90.0, 60.0, None, None)
+        self.assertEqual(list(satellites_plugin.path_times(under_way, 300.0)[[0, -1]]), [300.0, 500.0])
+
     def test_the_notice_five_minutes_before_it_rises(self):
         now_s = time.time()
         # Highest 7 minutes from now: it rises above 5° about 3 minutes from now.
@@ -261,6 +306,7 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual((PLUGIN.id, PLUGIN.input, PLUGIN.inputs), ("satellites", "none", ("none",)))
         self.assertEqual(PLUGIN.defaults(), {"min_elevation_deg": 5})
         self.assertEqual(PLUGIN.entity_names, ("satellite", "satellites"))
+        self.assertEqual(PLUGIN.views, ("table", "map"))
 
 
 class FollowCase(unittest.IsolatedAsyncioTestCase):

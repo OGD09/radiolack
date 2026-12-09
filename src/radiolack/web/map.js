@@ -389,11 +389,12 @@ export function aircraftUnder(shown, px, py, reachPx) {
  * @param {number} widthPx
  * @param {number} heightPx
  * @param {number} [maxZoom]  the deepest zoom
+ * @param {number} [minZoom]  the widest
  * @returns {{x: number, y: number, zoom: number}}
  */
-export function pinchView(start, from, to, widthPx, heightPx, maxZoom = MAX_ZOOM) {
+export function pinchView(start, from, to, widthPx, heightPx, maxZoom = MAX_ZOOM, minZoom = MIN_ZOOM) {
   const ratio = from.d > 0 && to.d > 0 ? to.d / from.d : 1;
-  const zoom = Math.max(MIN_ZOOM, Math.min(maxZoom, start.zoom + Math.log2(ratio)));
+  const zoom = Math.max(minZoom, Math.min(maxZoom, start.zoom + Math.log2(ratio)));
   const before = TILE_PX * 2 ** start.zoom;
   const after = TILE_PX * 2 ** zoom;
   const wx = start.x + (from.x - widthPx / 2) / before;
