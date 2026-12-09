@@ -66,6 +66,9 @@ English, with no translations.
   the spectrum and the waterfall stay empty.
 - For an RTL-SDR receiver: rtl_tcp, which comes with librtlsdr. Debian and
   Ubuntu: `sudo apt install rtl-sdr`.
+- For the satellites' predictions, optional: SGP4's Python module, `sgp4`
+  2.15 or later. Debian and Ubuntu: `python3-sgp4`, which the Debian package
+  recommends; pip: the `satellites` extra.
 - For a receiver through SoapySDR (`--soapy`), optional: SoapySDR's Python
   module and the driver's module. Debian and Ubuntu: `python3-soapysdr` and,
   for instance, `soapysdr-module-hackrf`, which the Debian package suggests
@@ -83,7 +86,8 @@ Debian package for the system's Python, with the `radiolack` command, its
 manual page (`man radiolack`), a menu entry and an icon. apt also installs
 what Radiolack needs (aiohttp, cryptography, NumPy, PyGObject, GTK 3,
 WebKitGTK, and the certificates that apt needs to read its APT repository
-over HTTPS) and the rtl-sdr package it recommends. SoapySDR's packages, for
+over HTTPS) and the packages it recommends: rtl-sdr, and python3-sgp4 for
+the satellites' predictions ([Decoding](#decoding)). SoapySDR's packages, for
 other receivers, are only suggested: apt installs none of them unless asked
 ([SoapySDR, for other receivers](#soapysdr-for-other-receivers)).
 
@@ -2089,6 +2093,31 @@ output says so at most once a minute. Turn off the beacons and the
 transmission in the program to keep them out. `--output aprs:kiss` turns
 it on at start, and saves it.
 
+**Satellites**, the third plugin, comes in steps
+([docs/design/plugins.md](docs/design/plugins.md), Satellites, the third
+plugin): the next passes over the antenna and the VFO following a
+satellite's Doppler, the ISS first. So far Radiolack keeps the
+satellites and their orbital elements, and computes their passes, which
+its interface does not show yet. It ships the ISS's frequencies, as
+ARISS gives them (voice on 145.800 MHz, the repeater, APRS on
+437.825 MHz and SSTV on 437.550 MHz), and those of the FM satellites
+that AMSAT reported heard in the week before the release
+([docs/design/band-plan.md](docs/design/band-plan.md), The satellites'
+file); your own satellites, added from any interface, remote devices
+included, are saved beside them, and one that carries a shipped
+satellite's catalogue number replaces it, so that a frequency that
+changed is fixed before a release brings it. Their orbital elements come
+from a file that this computer's interfaces import by its path: OMM in
+JSON or XML, as CelesTrak writes them (`FORMAT=json` or `FORMAT=xml`),
+or two-line elements, which cannot write the catalogue numbers above
+339999; Radiolack keeps the latest elements of each satellite it lists,
+with their age. Fetching them from CelesTrak, once a day at most and for
+the listed satellites alone, is an option of this computer, off by
+default, which a problem report mentions without the satellites; the
+plugin that comes next does the fetching. SGP4 (`python3-sgp4`, which
+the Debian package recommends) computes the passes; without it, none
+is computed, and the error names the package to install.
+
 ## Recording
 
 The Record menu records the audio that the VFO plays, and the receiver's
@@ -2212,10 +2241,14 @@ Radiolack keeps its settings and bookmarks in `~/.config/radiolack`
   ([Updates](#updates)), the recordings folder chosen in Settings
   ([Recording](#recording)), the antenna's position and each plugin's
   map's background, with a custom tile server's address and attribution
-  and a tile file's path ([Decoding](#decoding)).
+  and a tile file's path, and whether the satellites' orbital elements
+  come from CelesTrak ([Decoding](#decoding)).
 - `bookmarks.json` holds the bookmarks and, once one is made, their
   categories, listed beside the bookmarks: an older Radiolack reads the
   same bookmarks, and loses only the categories when it saves them.
+- `satellites.json` holds your satellites, and `elements.json` the
+  latest orbital elements of each satellite listed, with where they came
+  from ([Decoding](#decoding)).
 - `observations.json` holds the channels of the History
   ([Scanners](#scanners)). It reaches the disk at most every 10 minutes, a
   few seconds after a Clear, and when Radiolack stops.
@@ -2651,7 +2684,9 @@ them, the seconds that the engine dropped for it, the computer or the
 network behind, and the seconds it skipped, the device behind); the
 receiver's kind and state, with its
 tuner, its shortwave input and sample rate but neither its address nor its
-frequency; how long
+frequency; whether each map's background and the satellites' orbital
+elements reach the network, without a tile server's address or the
+satellites; how long
 Radiolack has run; and its latest 50 warnings and errors, in UTC, with your
 home folder written `~`. Radiolack sends nothing by itself. Read the report
 first, as its warnings may name files, folders, frequencies or addresses.
@@ -2792,6 +2827,12 @@ that the package carries: the one that [APT repository](#apt-repository)
 gives, whose signing subkey has more than a year left, so that they fail a
 year before it expires.
 
+The satellites' predictions are tested with SGP4's Python module, against
+its published test vectors and known positions; without the module those
+tests are skipped. In a virtual environment: `.venv/bin/pip install -e
+'.[satellites]'`. CelesTrak's option is tested against a stand-in of its
+service on 127.0.0.1.
+
 The interface's JavaScript carries JSDoc types, which TypeScript checks
 without producing any file. The check needs Node.js and downloads TypeScript
 on its first run:
@@ -2882,8 +2923,8 @@ code printed pairs a device.
 GitHub Actions runs these workflows (`.github/workflows/`), without secrets,
 services or radio hardware:
 
-- Tests: the tests above, against Radiolack installed with pip, on Python
-  3.11 and 3.15, for every push to `main` and every pull request.
+- Tests: the tests above, against Radiolack installed with pip with its
+  `satellites` extra, on Python 3.11 and 3.15, for every push to `main` and every pull request.
 - Interface: the type check and the browser tests, one job per browser,
   under Xvfb, with that silent output and Mesa's EGL, when the package, the
   tests or `pyproject.toml` change.
@@ -3131,6 +3172,13 @@ src/radiolack/
   spectrum.py   display FFT, and the noise level around the VFO
   synthetic.py  simulated 2 m band
   updates.py    update check: asks the APT repository for a newer version
+  satellites.py the satellites: the shipped file's and yours, their
+                checks and limits
+  elements.py   the satellites' orbital elements: OMM in JSON and XML and
+                two-line elements read, and the latest of each kept
+  orbits.py     SGP4 through python3-sgp4, a satellite seen from the
+                antenna, its Doppler and its passes
+  celestrak.py  the orbital elements from CelesTrak, an option
   tiles.py      the maps' backgrounds: their choice and checks, the tiles
                 fetched from their server and kept in a cache on disk, and
                 those read from an MBTiles file

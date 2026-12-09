@@ -61,7 +61,8 @@ folder, while no recording runs, which is saved.
 With a store (store.py), it starts from what was saved: the source used
 last and the settings saved for each receiver (each receiver, by its
 ``settings_key``, has its own), the scanner settings, the bookmarks, the
-preferences, the antenna's position, whether to check for updates at
+preferences, the antenna's position, the user's satellites, their orbital
+elements and whether CelesTrak's are fetched, whether to check for updates at
 start, what remote access keeps, the recordings folder chosen, the observations and the kept scans.
 It saves them a moment after they change, as changes come in bursts, and
 when it stops; the observations, which change with every signal found, at
@@ -84,6 +85,7 @@ import numpy as np
 from . import __version__, report
 from .bandplan import DEFAULT_PLAN, checked_plan, load_plan
 from .bookmarks import Bookmarks
+from .elements import MAX_FILE_BYTES as ELEMENTS_MAX_BYTES, Kept, Parsed, parse
 from .keptscans import KeptScans
 from .observations import Observations
 from .plugins import PLUGINS
@@ -95,14 +97,15 @@ from .radioproxy import RadioProcess
 from .recordings import check_folder, chosen_folder, delete_recording, is_recording_file, is_recording_name, \
     list_recordings
 from .remote import REMOTE_FILE, RemoteAccess
+from .satellites import Satellites, load_shipped
 from .rtldevices import RtlDevice
 from .soapy import same_rtl_receiver
 from .soapysearch import DeviceSearch
 from .scanners import checked_frequency
 from .spectrum import SpectrumAnalyzer
 from .devicenames import checked_name, device_key, renamed, saved_names
-from .tiles import MapTiles, changed_tiles, needs_reading, read_tile_file, saved_tiles, with_file
-from .store import BOOKMARKS_FILE, OBSERVATIONS_FILE, SCANS_FILE, SETTINGS_FILE, Store
+from .tiles import FILE_PATH_MAX, MapTiles, changed_tiles, needs_reading, read_tile_file, saved_tiles, with_file
+from .store import BOOKMARKS_FILE, ELEMENTS_FILE, OBSERVATIONS_FILE, SATELLITES_FILE, SCANS_FILE, SETTINGS_FILE, Store
 from .updates import UpdateResult
 
 CLIENT_QUEUE = 4        # frames kept for a client that falls behind
@@ -514,6 +517,7 @@ class Engine:
         self._states["plugins"] = lambda subscription: subscription.radio.plugins_state()
         self._states["storage"] = lambda _: self.storage_state()
         self._states["update"] = lambda _: self.update_state()
+        self._states["satellites"] = lambda _: self.satellites_state()
         self._remote = remote
         if remote is not None:
             if store is not None:
@@ -572,6 +576,15 @@ class Engine:
                                                [plugin.id for plugin in self.plugins.values() if "map" in plugin.views])
         self._map_tiles_choice = 0
         report.set_map_background(self._map_report_line())
+        # The satellites, the shipped file's and the user's, their latest
+        # orbital elements, theirs alone, and whether CelesTrak's are
+        # fetched (satellites.py, elements.py, celestrak.py).
+        self.satellites = Satellites(load_shipped(), (store.load(SATELLITES_FILE) if store is not None else {})
+                                     .get("satellites"))
+        self.elements = Kept((store.load(ELEMENTS_FILE) if store is not None else {}).get("elements"))
+        self.elements.keep_only(self.satellites.numbers())
+        self._celestrak = _saved_celestrak(settings.get("satellites"))
+        report.set_celestrak(self._celestrak)
         # Recording: the default folder and the one chosen, if any; the
         # recordings whose thread may still write, and the clients'
         # requests that wait for the disk.
@@ -882,6 +895,67 @@ class Engine:
 
     def _map_report_line(self) -> str:
         return self.map_tiles.report_line({plugin.id: plugin.name for plugin in self.plugins.values()})
+
+    def satellites_state(self) -> dict[str, Any]:
+        """The satellites message (docs/design/protocol.md): the satellites
+        listed, each with its kept elements, and whether CelesTrak's are
+        fetched."""
+        return {"type": "satellites", "satellites": self.satellites.describe(self.elements),
+                "celestrak": self._celestrak}
+
+    def edit_satellites(self, command: Mapping[str, object]) -> None:
+        """Add, change or remove one of the user's satellites (satellites.py),
+        for every client; the elements of a satellite no longer listed are
+        forgotten. Raises ValueError, changing nothing, when refused."""
+        self.satellites.apply(command)
+        self.elements.keep_only(self.satellites.numbers())
+        self._satellites_changed()
+
+    def configure_satellite_elements(self, changes: Mapping[str, object],
+                                     subscription: Subscription | None = None) -> None:
+        """Import the orbital elements of the file at ``path``, a full path,
+        ``~`` standing for the home folder, read in a worker thread, or turn
+        ``celestrak``'s option on or off, which this computer's interfaces
+        alone do. ``subscription`` learns what the import kept, or why it
+        failed. Raises ValueError, changing nothing, for another field or
+        value."""
+        if len(changes) != 1 or next(iter(changes)) not in ("path", "celestrak"):
+            raise ValueError("satellite_elements takes a path or celestrak, alone")
+        if "celestrak" in changes:
+            on = changes["celestrak"]
+            if not isinstance(on, bool):
+                raise ValueError("celestrak must be true or false")
+            if on != self._celestrak:
+                self._celestrak = on
+                report.set_celestrak(on)
+                self._satellites_changed()
+            return
+        path = changes["path"]
+        if not isinstance(path, str) or not path or len(path) > FILE_PATH_MAX:
+            raise ValueError(f"the elements' file is a full path of 1 to {FILE_PATH_MAX} characters")
+        file = Path(path).expanduser()
+        if not file.is_absolute():
+            raise ValueError("the elements' file needs a full path")
+        self.request(self._import_elements(file, subscription))
+
+    async def _import_elements(self, file: Path, subscription: Subscription | None) -> None:
+        try:
+            parsed = await asyncio.to_thread(_read_elements, file)
+        except ValueError as error:
+            if subscription is not None:
+                subscription.reply({"type": "error", "command": "satellite_elements", "message": str(error)})
+            return
+        taken, unlisted, older = self.elements.take(parsed.elements, "file", self.satellites.numbers())
+        if subscription is not None:
+            subscription.reply({"type": "satellite_elements", "imported": taken, "unlisted": unlisted,
+                                "older": older, "invalid": parsed.invalid})
+        if taken:
+            self._satellites_changed()
+
+    def _satellites_changed(self) -> None:
+        for subscription in self._clients:
+            subscription.changed("satellites")
+        self.settings_changed()
 
     def observations_state(self) -> dict[str, Any]:
         """The observations message: the channels where detection found
@@ -1469,12 +1543,15 @@ class Engine:
         settings["band_plan"] = self._band_plan
         settings["antenna_position"] = stored_position(self._antenna_position)
         settings["map_tiles"] = self.map_tiles.stored()
+        settings["satellites"] = {"celestrak": self._celestrak}
         settings["device_names"] = dict(self.device_names)
         settings["interface"] = dict(self._preferences)
         settings["updates"] = {"check_at_start": self._check_at_start}
         chosen = self._chosen_recordings
         settings["recordings"] = {"folder": None if chosen is None else str(chosen)}
-        contents = {SETTINGS_FILE: settings, BOOKMARKS_FILE: self.bookmarks.stored()}
+        contents = {SETTINGS_FILE: settings, BOOKMARKS_FILE: self.bookmarks.stored(),
+                    SATELLITES_FILE: {"satellites": self.satellites.stored()},
+                    ELEMENTS_FILE: {"elements": self.elements.stored()}}
         if self._remote is not None:
             contents[REMOTE_FILE] = self._remote.stored()
         if observations:
@@ -1554,6 +1631,32 @@ def _saved_recordings_folder(saved: object) -> Path | None:
     except ValueError:
         log.warning("the saved recordings folder is not used")
         return None
+
+
+def _saved_celestrak(saved: object) -> bool:
+    """Whether CelesTrak's elements are fetched, as the settings file kept
+    it: off unless it kept true."""
+    if saved is None:
+        return False
+    if isinstance(saved, dict) and isinstance(saved.get("celestrak", False), bool):
+        return saved.get("celestrak", False)
+    log.warning("the saved satellites' settings are not used")
+    return False
+
+
+def _read_elements(file: Path) -> Parsed:
+    """The element sets of ``file``, read whole (elements.parse). Raises
+    ValueError when it cannot be read or holds none."""
+    try:
+        with file.open("rb") as handle:
+            data = handle.read(ELEMENTS_MAX_BYTES + 1)
+    except FileNotFoundError:
+        raise ValueError("the file does not exist") from None
+    except IsADirectoryError:
+        raise ValueError("the path is a folder, not a file") from None
+    except OSError as error:
+        raise ValueError(f"the file cannot be read: {error.strerror or type(error).__name__}") from None
+    return parse(data)
 
 
 def _saved_band_plan(saved: object) -> str:

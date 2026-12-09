@@ -85,6 +85,7 @@ class ReportTest(unittest.TestCase):
         self.enterContext(mock.patch.object(report, "_recent", self.recent))
         self.enterContext(mock.patch.object(report, "_window", None))
         self.enterContext(mock.patch.object(report, "_map_background", None))
+        self.enterContext(mock.patch.object(report, "_celestrak", None))
         self.enterContext(mock.patch.object(report.Path, "home", return_value=Path("/home/someone")))
 
     def warn(self, message: str) -> None:
@@ -95,17 +96,19 @@ class ReportTest(unittest.TestCase):
     def test_gives_what_radiolack_runs_on_and_its_latest_messages(self):
         report.set_window("GTK 3.24.38, WebKitGTK 2.50.6")
         report.set_map_background("Map background: OpenStreetMap, online")
+        report.set_celestrak(True)
         self.warn("/home/someone/.config/radiolack/settings.json could not be read: kept aside")
         lines = report.Report.now(self.RECEIVER, "a browser; WebGL2 views").text().splitlines()
         self.assertTrue(lines[0].startswith(f"Radiolack {__version__}"), lines[0])
         self.assertTrue(lines[1].startswith("Python "), lines[1])
         self.assertIn("aiohttp ", lines[1])
         self.assertTrue(lines[2].startswith("System: "), lines[2])
-        self.assertEqual(lines[3:7], ["Window: GTK 3.24.38, WebKitGTK 2.50.6", "Interface: a browser; WebGL2 views",
-                                      f"Receiver: {self.RECEIVER}", "Map background: OpenStreetMap, online"])
-        self.assertTrue(lines[7].startswith("Running for "), lines[7])
+        self.assertEqual(lines[3:8], ["Window: GTK 3.24.38, WebKitGTK 2.50.6", "Interface: a browser; WebGL2 views",
+                                      f"Receiver: {self.RECEIVER}", "Map background: OpenStreetMap, online",
+                                      "Satellites' elements from CelesTrak: on"])
+        self.assertTrue(lines[8].startswith("Running for "), lines[8])
         # The home folder is "~".
-        self.assertEqual(lines[8:], ["", "Latest warnings and errors (UTC):",
+        self.assertEqual(lines[9:], ["", "Latest warnings and errors (UTC):",
                                      "1970-01-01 00:00:00Z WARNING radiolack.store: "
                                      "~/.config/radiolack/settings.json could not be read: kept aside"])
 

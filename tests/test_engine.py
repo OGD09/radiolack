@@ -30,10 +30,11 @@ from radiolack.remote import REMOTE_FILE, RemoteAccess
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.scanners import VISIT_S, Placement, memory_windows, sweep_windows
 from radiolack.spectrum import FLAG_SQUELCH_OPEN, FRAME_HEADER, FRAME_KIND_SPECTRUM
-from radiolack.store import BOOKMARKS_FILE, OBSERVATIONS_FILE, SETTINGS_FILE, Store
+from radiolack.store import BOOKMARKS_FILE, ELEMENTS_FILE, OBSERVATIONS_FILE, SATELLITES_FILE, SETTINGS_FILE, Store
 from radiolack.updates import UpdateResult
 from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, LOOPBACK, FakeRtlTcp, FakeSource, FakeUpdates,
                          fake_codes, free_port, wide_signal)
+from tests.test_elements import ISS_LINE1, ISS_LINE2, ISS_OMM
 from tests.test_tiles import PNG as TILE_PNG, write_mbtiles
 
 DC_BIN = 4096       # the centre frequency, with 8192-point FFTs
@@ -41,7 +42,7 @@ FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - DC_BIN) * FAKE_RATE_HZ / 8192
 # What a new client gets first; a remote client, without the last two.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
-          "calibration", "plugins", "storage", "update")
+          "calibration", "plugins", "storage", "update", "satellites")
 
 # The calibration state before any calibration ran.
 # ADS-B's local outputs in the plugins state, all off on their own ports.
@@ -242,6 +243,11 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(subscription.get_nowait(), {
             "type": "update", "status": "unavailable", "version": __version__, "latest": None,
             "detail": "This Radiolack does not check for updates.", "check_at_start": True})
+        # The shipped satellites, without elements, CelesTrak's off.
+        satellites = subscription.get_nowait()
+        self.assertEqual((satellites["type"], satellites["celestrak"]), ("satellites", False))
+        self.assertEqual({(each["number"], each["own"], each["elements"]) for each in satellites["satellites"]},
+                         {(number, False, None) for number in (25544, 27607, 61781, 67291, 101101)})
         self.assertIsInstance(await next_message(subscription), bytes)
 
     async def test_every_client_gets_the_frames(self):
@@ -1685,6 +1691,148 @@ class AntennaPositionTest(unittest.IsolatedAsyncioTestCase):
                 self.assertIsNone(engine.antenna_position_state()["latitude"])
 
 
+class SatellitesTest(unittest.IsolatedAsyncioTestCase):
+    """The satellites: the shipped ones and the user's, changed by any
+    client; their orbital elements imported from a file by this computer's
+    interfaces; CelesTrak's option; all saved."""
+
+    MINE = {"number": 90001, "name": "Test sat", "frequencies": [
+        {"frequency_hz": 436_500_000, "direction": "downlink", "mode": "NFM", "use": "repeater"}]}
+
+    async def asyncSetUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.folder = Path(temporary.name)
+        self.store = Store(self.folder / "radiolack")
+
+    def engine(self) -> Engine:
+        engine = Engine(FakeSource(), store=self.store, save_delay_s=0.01)
+        self.addAsyncCleanup(BandPlanTest.stop, engine)
+        return engine
+
+    async def saved(self, name: str, check) -> dict:
+        deadline = time.monotonic() + 5
+        while not check(content := self.store.load(name)):
+            self.assertLess(time.monotonic(), deadline, f"{name} was not saved")
+            await asyncio.sleep(0.01)
+        return content
+
+    async def reply_to(self, subscription: Subscription) -> dict:
+        deadline = time.monotonic() + 5
+        while True:
+            found = [message for message in waiting(subscription) if isinstance(message, dict)
+                     and (message["type"] == "satellite_elements" or message.get("command") == "satellite_elements")]
+            if found:
+                return found[0]
+            self.assertLess(time.monotonic(), deadline, "no answer to the import")
+            await asyncio.sleep(0.01)
+
+    async def test_a_user_s_satellite_reaches_every_client_and_is_saved(self):
+        engine = self.engine()
+        subscriptions = [engine.subscribe(), engine.subscribe(device="phone")]
+        for subscription in subscriptions:
+            waiting(subscription)
+        engine.edit_satellites({"action": "add", **self.MINE})
+        for subscription in subscriptions:
+            [state] = of_type(waiting(subscription), "satellites")
+            [mine] = [each for each in state["satellites"] if each["number"] == 90001]
+            self.assertEqual((mine["name"], mine["own"], mine["shipped"]), ("Test sat", True, False))
+        saved = await self.saved(SATELLITES_FILE, lambda content: content.get("satellites"))
+        self.assertEqual(saved["satellites"][0]["number"], 90001)
+        self.assertEqual(self.engine().satellites_state(), engine.satellites_state())
+        with self.assertRaises(ValueError):
+            engine.edit_satellites({"action": "remove", "number": 25544})      # a shipped one
+        self.assertEqual(waiting(subscriptions[0]), [])
+
+    async def test_elements_imported_from_a_file(self):
+        engine = self.engine()
+        local, remote = engine.subscribe(), engine.subscribe(device="phone")
+        waiting(local), waiting(remote)
+        path = self.folder / "elements.tle"
+        path.write_text(f"ISS (ZARYA)\n{ISS_LINE1}\n{ISS_LINE2}\n", encoding="ascii")
+        engine.configure_satellite_elements({"path": str(path)}, local)
+        self.assertEqual(await self.reply_to(local),
+                         {"type": "satellite_elements", "imported": 1, "unlisted": 0, "older": 0, "invalid": 0})
+        [state] = of_type(waiting(remote), "satellites")
+        [iss] = [each for each in state["satellites"] if each["number"] == 25544]
+        self.assertEqual(iss["elements"], {"epoch": "2019-12-09T16:38:29.363424Z", "source": "file"})
+        saved = await self.saved(ELEMENTS_FILE, lambda content: content.get("elements"))
+        self.assertEqual(saved["elements"][0]["elements"]["number"], 25544)
+        self.assertEqual(self.engine().elements.get(25544).elements.epoch.year, 2019)
+        # The same file again: nothing newer, which its interface alone learns.
+        engine.configure_satellite_elements({"path": str(path)}, local)
+        self.assertEqual(await self.reply_to(local),
+                         {"type": "satellite_elements", "imported": 0, "unlisted": 0, "older": 1, "invalid": 0})
+        self.assertEqual(waiting(remote), [])
+        # A satellite not listed is not kept; removing the user's forgets its elements.
+        unlisted = self.folder / "unlisted.json"
+        unlisted.write_text(json.dumps([{**ISS_OMM, "NORAD_CAT_ID": 90001}]), encoding="utf-8")
+        engine.configure_satellite_elements({"path": str(unlisted)}, local)
+        self.assertEqual((await self.reply_to(local))["unlisted"], 1)
+        engine.edit_satellites({"action": "add", **self.MINE})
+        engine.configure_satellite_elements({"path": str(unlisted)}, local)
+        self.assertEqual((await self.reply_to(local))["imported"], 1)
+        self.assertIn(90001, engine.elements)
+        engine.edit_satellites({"action": "remove", "number": 90001})
+        self.assertNotIn(90001, engine.elements)
+
+    async def test_an_import_that_fails_says_why_to_its_interface(self):
+        engine = self.engine()
+        subscription = engine.subscribe()
+        waiting(subscription)
+        (self.folder / "empty.txt").write_text("nothing here\n", encoding="utf-8")
+        for path, message in ((self.folder / "missing.json", "the file does not exist"),
+                              (self.folder, "the path is a folder, not a file"),
+                              (self.folder / "empty.txt", "the file holds no orbital elements")):
+            with self.subTest(path=path):
+                engine.configure_satellite_elements({"path": str(path)}, subscription)
+                reply = await self.reply_to(subscription)
+                self.assertEqual((reply["type"], reply["command"]), ("error", "satellite_elements"))
+                self.assertTrue(reply["message"].startswith(message), reply["message"])
+        for changes in ({}, {"path": "elements.tle"}, {"path": ""}, {"path": 5}, {"path": "/a", "celestrak": True},
+                        {"celestrak": 1}, {"other": True}):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                engine.configure_satellite_elements(changes, subscription)
+        self.assertEqual(len(engine.elements), 0)
+
+    async def test_a_path_from_the_home_folder(self):
+        engine = self.engine()
+        subscription = engine.subscribe()
+        waiting(subscription)
+        (self.folder / "elements.tle").write_text(f"{ISS_LINE1}\n{ISS_LINE2}\n", encoding="ascii")
+        with mock.patch.dict("os.environ", {"HOME": str(self.folder)}):
+            engine.configure_satellite_elements({"path": "~/elements.tle"}, subscription)
+            self.assertEqual((await self.reply_to(subscription))["imported"], 1)
+
+    async def test_celestrak_s_option_is_saved_and_reported(self):
+        engine = self.engine()
+        subscription = engine.subscribe()
+        waiting(subscription)
+        self.assertFalse(engine.satellites_state()["celestrak"])
+        engine.configure_satellite_elements({"celestrak": True}, subscription)
+        self.assertTrue(of_type(waiting(subscription), "satellites")[0]["celestrak"])
+        engine.configure_satellite_elements({"celestrak": True}, subscription)     # the same
+        self.assertEqual(waiting(subscription), [])
+        await self.saved(SETTINGS_FILE, lambda content: content.get("satellites") == {"celestrak": True})
+        engine.radios[0].report({}, subscription)
+        [made] = of_type(waiting(subscription), "report")
+        self.assertIn("Satellites' elements from CelesTrak: on\n", made["text"])
+        self.assertTrue(self.engine().satellites_state()["celestrak"])
+        engine.configure_satellite_elements({"celestrak": False}, subscription)
+        self.assertIn("CelesTrak: off", report.Report.now("test").text())
+
+    async def test_saved_satellites_settings_that_are_not_valid(self):
+        self.store.save(SETTINGS_FILE, {"satellites": {"celestrak": "yes"}})
+        with self.assertLogs("radiolack", "WARNING"):
+            self.assertFalse(self.engine().satellites_state()["celestrak"])
+        self.store.save(SATELLITES_FILE, {"satellites": [self.MINE, {"number": 1}]})
+        self.store.save(ELEMENTS_FILE, {"elements": [{"elements": {"number": 1}, "source": "file"}]})
+        with self.assertLogs("radiolack", "WARNING"):
+            engine = self.engine()
+        self.assertEqual(engine.satellites.stored(), [engine.satellites.get(90001).stored()])
+        self.assertEqual(len(engine.elements), 0)
+
+
 class MapTilesTest(unittest.IsolatedAsyncioTestCase):
     """Each plugin's map's background: offline until chosen, shared by
     every client, a remote device without the custom server's address, and
@@ -1871,7 +2019,7 @@ class RemoteClientTest(unittest.IsolatedAsyncioTestCase):
         local, remote = engine.subscribe(), engine.subscribe(device="5f0c2a91")
         self.assertEqual([message["type"] for message in ready_messages(local)], [*STATES, "remote"])
         self.assertEqual([message["type"] for message in ready_messages(remote)],
-                         list(STATES[:-2]))
+                         [kind for kind in STATES if kind not in ("storage", "update")])
         access.set_port(9000)
         self.assertEqual(ready_messages(local), [{"type": "remote", **access.describe()}])
         self.assertEqual(ready_messages(remote), [])

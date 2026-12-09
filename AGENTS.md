@@ -59,7 +59,11 @@ the history under the tag `v0.1.0`.
   that holds it for any client, whichever radio it shows, and what
   they share: the clients, each showing one radio, the first until it
   chooses another, the bookmarks, the
-  band plan, the observations, the kept scans, the preferences, remote
+  band plan, the observations, the kept scans, the preferences, the
+  satellites, the user's ones changed by any client, their orbital
+  elements, imported from a file's path by this computer's interfaces
+  alone in a worker thread, and CelesTrak's option, theirs alone too,
+  remote
   access's and the update check's states, the search for SoapySDR
   devices, the recordings folder, its list and deletions, and the store;
   the rest is each radio's: reads a source, removes the DC offset, shares spectrum frames, the source
@@ -207,7 +211,35 @@ the history under the tag `v0.1.0`.
   interrupted, one running on each radio at most),
   `preferences` (the interfaces' preferences and their checks),
   `position` (the antenna's position: its checks, rounded to five
-  decimals, and its saved form; never in a problem report), `tiles` (the
+  decimals, and its saved form; never in a problem report),
+  `satellites` (the satellites, plugins.md, Satellites, the third
+  plugin: `web/satellites.json`, the shipped file, whose sources
+  band-plan.md, The satellites' file, names, and the user's, at most
+  50, saved by the store as `satellites.json`, one that carries a
+  shipped one's catalogue number replacing it until removed; their
+  checks: names, frequencies, directions, modes, uses, an uplink's tone
+  and APRS's uplink's path), `elements` (the satellites' orbital
+  elements: OMM in JSON and in XML, a document type refused, and
+  two-line elements with their checksums and Alpha-5 numbers, read
+  alike, 16 MiB at most; the latest set of each listed satellite kept
+  with its source, `file` or `celestrak`, saved as `elements.json`),
+  `orbits` (SGP4 through `python3-sgp4`, which the package recommends,
+  imported when first used, `SGP4_MISSING` naming it, propagated in
+  minutes from the epoch kept to the microsecond; TEME to Earth-fixed by
+  IAU 1982's sidereal time, UTC standing for UT1, polar motion left out;
+  a satellite seen from the antenna on WGS 84 at height zero, the point
+  under it, the Doppler of a downlink and an uplink's correction, and
+  the passes above a minimum elevation over 24 hours by default, a pass
+  under way searched back an hour; `tests/test_orbits.py` checks SGP4
+  against its published test vectors, the frame against Vallado's
+  example and the looks and passes against Skyfield's, computed apart
+  and written in the test), `celestrak` (the elements from CelesTrak's
+  GP service, plugins.md, Network options: the listed numbers alone,
+  one request each in OMM's JSON, at most once a day (`due`), with
+  `tiles.USER_AGENT`, stopping at the first answer other than 200 as
+  CelesTrak asks, the log naming no satellite; nothing calls it before
+  the satellites' plugin, pull request 4; `tests/test_celestrak.py`
+  against a stand-in of the service on 127.0.0.1), `tiles` (the
   maps' backgrounds, plugins.md, Where the online backgrounds
   stand, each plugin's map's own, map-settings.md, Where each setting
   is kept, a file saved before read as every map's: Natural Earth
@@ -890,7 +922,8 @@ the history under the tag `v0.1.0`.
   repositories, with throwaway keys and a stand-in for GitHub's downloads,
   and fails a year before the real key's signing subkey expires.
 - CI (GitHub Actions, `.github/workflows/`): `tests.yml` runs the unittest
-  command against the package installed with pip on Python 3.11 and 3.15;
+  command against the package installed with pip, with its `satellites`
+  extra (SGP4), on Python 3.11 and 3.15;
   `interface.yml` runs the type check and the browser tests, one job per
   browser, when the package, the tests or pyproject.toml change; `package.yml`
   builds the Debian package twice and compares the builds, puts it in an APT

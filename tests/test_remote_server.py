@@ -379,7 +379,9 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                         {"type": "radio", "add": {"kind": "soapy", "args": "driver=rtlsdr"}},
                         {"type": "antenna_position", "latitude": 1, "longitude": 2},
                         {"type": "map_tiles", "source": "osm"},
-                        {"type": "map_tiles", "plugin": "aprs", "source": "osm"}):
+                        {"type": "map_tiles", "plugin": "aprs", "source": "osm"},
+                        {"type": "satellite_elements", "path": "/tmp/elements.tle"},
+                        {"type": "satellite_elements", "celestrak": True}):
             with self.subTest(command=command):
                 await ws.send_json(command)
                 self.assertEqual(await self.next_error(ws),
