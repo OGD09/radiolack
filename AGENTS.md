@@ -905,6 +905,27 @@ the history under the tag `v0.1.0`.
   `tests/test_packaging.py` builds one twice in a temporary folder, compares
   them and runs `packaging/smoke_test.py` on the package's files. On an
   installed package: `python3 packaging/smoke_test.py`.
+- Local checks that mirror CI, run before pushing when the change calls for
+  them, where the tool is installed (none of them is required):
+  - `.github/` changed: `actionlint` and `zizmor --offline .github/`, at the
+    versions that `.github/workflows/workflows.yml` pins, actionlint with
+    shellcheck installed, as CI's runner has it (without it, actionlint
+    skips the run scripts).
+  - `packaging/`, `pyproject.toml` or the files the package ships changed
+    (its layout, its maintainer scripts, its service, its icons): build the
+    package into a temporary folder (`build_deb.py --output DIR`), then
+    `lintian --fail-on error,warning --display-info --info DIR/*.deb`, as
+    package.yml does on Debian 13.
+  - The interface (`web/`), the server or the stream changed: the browser
+    tests, at least on one browser, before CI runs the three.
+  - After installing a release: `xvfb-run -a python3
+    packaging/smoke_test.py --window` checks the installed package and its
+    window's toolkit, never with `--remote` (remote access on the owner's
+    network) nor `--check-updates` unless the owner asks (it reaches the
+    APT repository).
+  - Running the tests in parallel (pytest-xdist) was measured on a
+    four-core laptop on 2026-12-09: slower than one process and two
+    timing-bound tests failed; keep the suite in one process.
 - Logo and icons: `python3 packaging/identity.py --font PATH`, with the font
   file that its docstring names, fontTools, Inkscape and ImageMagick;
   replace the inlined logo in `pair.html` with the one it prints.
