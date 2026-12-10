@@ -5,7 +5,8 @@
  * them.
  */
 import { EngineStream, FINE_COVER, NO_FOLLOW } from './stream.js';
-import { chipText, clampOffset, endedText, followStatus, offsetStep } from './satellitetab.js';
+import { chipText, clampOffset, endedText, followStatus, offsetStep, readDownlinkPicks, withDownlinkPick,
+  writeDownlinkPicks } from './satellitetab.js';
 import { AudioOutput } from './audio.js';
 import { SpectrumView, MAX_MARKERS } from './spectrum-gl.js';
 import { WaterfallView } from './waterfall-gl.js';
@@ -183,6 +184,7 @@ const S = {
   /** @type {Record<string, string>} */
   maps: {},     // each plugin's map, its preference's text by the plugin's id (mapsettings.js)
   suggestions: true,      // the decoders that the band plan names within reach, under the frequency (suggestions.js)
+  downlinks: '',          // the downlinks chosen for Follow, by satellite, the latest first (satellitetab.js)
 };
 const view = { f0: 0, f1: 0 };
 let plan = { name: '', ranges: [], bands: [], channels: [], spots: [] };    // band plan, empty until loaded
@@ -872,6 +874,8 @@ const pane = new PluginsPane({
   openMenu: (name) => { if (name) showMenu(name); else closeMenu(); },
   onLayout: () => { layoutPending = true; },
   mapSettings,
+  downlinkPicks: () => readDownlinkPicks(S.downlinks),
+  pickDownlink: (number, hz) => { S.downlinks = withDownlinkPick(S.downlinks, number, hz); },
 });
 // Decode's Units part: this interface's units, for the pane's results and maps.
 const UNIT_SELECTS = { unitDistance: '#unit-distance', unitAltitude: '#unit-altitude', unitSpeed: '#unit-speed',
@@ -5166,7 +5170,7 @@ function syncStorage() {
 const PREFERENCES = ['autoMode', 'step', 'avg', 'fill', 'peakHold', 'grid', 'autoRange', 'top', 'range', 'palette',
   'wfAuto', 'wfMin', 'wfMax', 'wfSpeed', 'timestamps', 'showPlan', 'showOverview', 'showMarks', 'showChannels', 'split', 'volume',
   'peakMarks', 'autoHide', 'radio', 'unitDistance', 'unitAltitude', 'unitSpeed', 'unitVerticalRate', 'rings',
-  'ringColour', 'suggestions'];
+  'ringColour', 'suggestions', 'downlinks'];
 const PREFERENCE_SELECTS = { step: '#dm-step', palette: '#wf-pal', ...UNIT_SELECTS };
 const PREFERENCES_SAVE_MS = 1000;
 let preferencesLoaded = false;      // the engine's applied: nothing is saved before
@@ -5190,6 +5194,7 @@ function preferenceValue(key, value) {
     return el && Number.isFinite(value) ? clamp(value, Number(el.min), Number(el.max)) : undefined;
   }
   if (key === 'radio') return value.length <= 100 ? value : undefined;     // a receiver, which the radios tell
+  if (key === 'downlinks') return writeDownlinkPicks(readDownlinkPicks(value));     // the pairs that read
   if (key === 'rings') return RING_CHOICES.includes(value) ? value : undefined;
   if (key === 'ringColour') return Object.hasOwn(RING_COLOURS, value) ? value : undefined;
   if (typeof value === 'string') {

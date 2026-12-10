@@ -88,6 +88,8 @@ import { PassTimeline, SkyPlot, groundTrack, seenCircle, selectedSatellite, skyS
  * @property {(menu: string | null) => void} openMenu  opens a menu by name, or closes the menu
  * @property {() => void} onLayout             the spectrum's width changed
  * @property {MapSettings} mapSettings        the card that the map's Map settings opens, and the maps' preferences
+ * @property {() => Map<number, number>} downlinkPicks  the downlinks chosen for Follow, by satellite (satellitetab.js)
+ * @property {(number: number, hz: number | null) => void} pickDownlink  keeps a satellite's choice; null: its default
  */
 
 const PANE_MIN_PX = 320;          // the pane's narrowest, and the spectrum's
@@ -288,6 +290,7 @@ export class PluginsPane {
   /** @type {PassTimeline | null} */
   #timeline = null;
   #satArea = el('div', 'results-area sat-area');      // the notice and the table
+  #satShape = '';           // what the notice and the table hold but their figures, which change in place
   #satRow = el('div', 'sat-top');                     // the sky plot and the map side by side
   /** @type {{key: string, element: HTMLElement} | null} */
   #satSwitch = null;
@@ -314,6 +317,7 @@ export class PluginsPane {
     this.#tabs.addEventListener('click', (event) => this.#onTabsClick(event));
     this.#head.addEventListener('click', (event) => this.#onHeadClick(event));
     this.#body.addEventListener('click', (event) => this.#onBodyClick(event));
+    this.#body.addEventListener('change', (event) => this.#onBodyChange(event));
     this.#panel.addEventListener('change', (event) => this.#onSettingChange(event));
     this.#panel.addEventListener('click', (event) => {
       const target = /** @type {Element} */ (event.target);
@@ -582,7 +586,7 @@ export class PluginsPane {
     const now = Date.now() / 1000;
     const notice = noticeOf(entities, this.#follow, now);
     if (!notice) return null;
-    const row = satelliteRows(entities, this.#reach ? this.#reach.vfoHz : null, this.#follow, now)
+    const row = satelliteRows(entities, this.#host.downlinkPicks(), this.#follow, now)
       .find((one) => one.number === notice.number);
     return row && row.follow === 'follow' ? { ...notice, downlinkHz: row.downlinkHz } : null;
   }
@@ -1205,6 +1209,35 @@ export class PluginsPane {
   }
 
   /**
+   * The satellites' table's figures and selection, written only where they changed.
+   * @param {HTMLElement} table
+   * @param {SatelliteRow[]} rows
+   * @param {string | null} selected
+   */
+  #fillSatelliteTable(table, rows, selected) {
+    for (const row of rows) {
+      for (const tr of table.querySelectorAll(`tr[data-sat-row="${CSS.escape(row.key)}"]`)) {
+        if (tr.classList.contains('picked') !== (row.key === selected)) tr.classList.toggle('picked');
+        const pick = tr.querySelector('button.pick');
+        const pressed = String(row.key === selected);
+        if (pick && pick.getAttribute('aria-pressed') !== pressed) pick.setAttribute('aria-pressed', pressed);
+        for (const td of /** @type {NodeListOf<HTMLElement>} */ (tr.querySelectorAll('td[data-cell]'))) {
+          const cell = td.dataset.cell;
+          if (cell === 'when') {
+            if ((td.firstChild?.textContent ?? '') === row.when
+              && (td.querySelector('.in')?.textContent ?? '') === row.until) continue;
+            td.replaceChildren(row.when);
+            if (row.until) td.append(' ', el('span', 'in', row.until));
+          } else {
+            const text = cell === 'highest' ? row.highest : cell === 'look' ? row.look : row.doppler;
+            if (td.textContent !== text) td.textContent = text;
+          }
+        }
+      }
+    }
+  }
+
+  /**
    * The notice of a rise within five minutes, with its Follow.
    * @param {{number: number, name: string, text: string}} notice
    * @param {SatelliteRow[]} rows
@@ -1238,8 +1271,27 @@ export class PluginsPane {
   }
 
   /**
+   * A satellite's list of its downlinks, the one that Follow takes chosen.
+   * @param {SatelliteRow} row
+   * @returns {HTMLSelectElement}
+   */
+  #downlinkList(row) {
+    const list = el('select', 'sat-downlink');
+    list.dataset.downlink = row.key;
+    list.setAttribute('aria-label', `${row.name}'s downlink, which Follow takes`);
+    for (const one of row.downlinks) {
+      const option = el('option', '', one.text);
+      option.value = String(one.frequencyHz);
+      option.selected = one.frequencyHz === row.downlinkHz;
+      list.append(option);
+    }
+    return list;
+  }
+
+  /**
    * The satellites' table: a row per satellite, its next pass, its look and Doppler while up, the downlink
-   * that Follow takes, and Follow; on one view, without the look and the downlink.
+   * that Follow takes, a list where it has several, and Follow; on one view, without the look, and with the
+   * list alone, on a line of its own under the satellite's.
    * @param {SatelliteRow[]} rows
    * @param {boolean} narrow
    * @param {string | null} selected  the satellite selected, whose row stands out; a press on a row selects its own
@@ -1263,8 +1315,8 @@ export class PluginsPane {
       const tr = el('tr');
       tr.dataset.satRow = row.key;
       tr.classList.toggle('picked', row.key === selected);
-      const when = el('td', row.up ? 'up' : '', row.when);
-      if (row.until) when.append(' ', el('span', 'in', row.until));
+      const when = el('td', row.up ? 'up' : '');
+      when.dataset.cell = 'when';
       // The name's button selects the satellite: a press anywhere on the row does it too.
       const name = el('td');
       const pick = el('button', 'pick', row.name);
@@ -1273,15 +1325,35 @@ export class PluginsPane {
       pick.setAttribute('aria-pressed', String(row.key === selected));
       pick.setAttribute('aria-label', `${row.name}: select it in the sky plot, the timeline and the map`);
       name.append(pick);
-      tr.append(name, when, el('td', 'num', row.highest));
-      if (!narrow) tr.append(el('td', 'num', row.look), el('td', '', row.downlink));
-      tr.append(el('td', 'num', row.doppler));
+      const figure = (/** @type {string} */ cell) => {
+        const td = el('td', 'num');
+        td.dataset.cell = cell;
+        return td;
+      };
+      tr.append(name, when, figure('highest'));
+      if (!narrow) {
+        const downlink = el('td');
+        downlink.append(row.downlinks.length ? this.#downlinkList(row) : row.downlink);
+        tr.append(figure('look'), downlink);
+      }
+      tr.append(figure('doppler'));
       const cell = el('td');
       cell.append(this.#followButton(row, 'table'));
       tr.append(cell);
       body.append(tr);
+      if (narrow && row.downlinks.length) {
+        // On one view, the list under the satellite's line, across the table.
+        const under = el('tr', 'sat-under');
+        under.dataset.satRow = row.key;
+        const across = el('td');
+        across.colSpan = names.length;
+        across.append(this.#downlinkList(row));
+        under.append(across);
+        body.append(under);
+      }
     }
     table.append(thead, body);
+    this.#fillSatelliteTable(table, rows, selected);
     if (!rows.length) {
       const wrap = el('div', 'results-wrap');
       wrap.append(table, el('p', 'note empty', 'No satellite with orbital elements yet.'));
@@ -1342,7 +1414,7 @@ export class PluginsPane {
     const oneView = ONE_VIEW.matches;
     const state = this.#pluginState(entry.id);
     const running = state?.state === 'running';
-    const rows = satelliteRows(entities, this.#reach ? this.#reach.vfoHz : null, this.#follow, now, running);
+    const rows = satelliteRows(entities, this.#host.downlinkPicks(), this.#follow, now, running);
     const selected = selectedSatellite(rows, this.#satChosen, this.#follow);
     if (this.#satChosen !== null && selected !== this.#satChosen) this.#satChosen = null;    // it left the list
     const minElevation = Number(state?.settings.min_elevation_deg ?? 0);
@@ -1400,6 +1472,18 @@ export class PluginsPane {
     const key = JSON.stringify([entry.id, rows, notice, this.#followNote, narrow, selected]);
     if (key === this.#keys.body) return;
     this.#keys.body = key;
+    // While the rows, their downlinks and Follow's buttons stay, the figures, the selection and the notice's text
+    // change in place, every second: a downlink's list that is open stays open.
+    const shape = JSON.stringify([entry.id, rows.map((row) => [row.key, row.name, row.up, row.downlink,
+      row.downlinkHz, row.downlinks, row.follow]), notice?.number, this.#followNote, narrow]);
+    const table = this.#satArea.querySelector('table');
+    if (shape === this.#satShape && table) {
+      this.#fillSatelliteTable(table, rows, selected);
+      const text = this.#satArea.querySelector('.sat-notice > span');
+      if (notice && text && text.textContent !== notice.text) text.textContent = notice.text;
+      return;
+    }
+    this.#satShape = shape;
     const nodes = [];
     if (this.#followNote) nodes.push(el('p', 'note sat-refused', this.#followNote));
     if (notice) nodes.push(this.#noticeBanner(notice, rows));
@@ -1409,7 +1493,8 @@ export class PluginsPane {
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && this.#satArea.contains(active)
       ? (active.dataset.follow ? `[data-follow="${CSS.escape(active.dataset.follow)}"]`
-        : active.dataset.sat ? `button[data-sat="${CSS.escape(active.dataset.sat)}"]` : null) : null;
+        : active.dataset.sat ? `button[data-sat="${CSS.escape(active.dataset.sat)}"]`
+          : active.dataset.downlink ? `select[data-downlink="${CSS.escape(active.dataset.downlink)}"]` : null) : null;
     this.#satArea.replaceChildren(...nodes);
     this.#satArea.scrollTop = scroll;
     if (focused) /** @type {HTMLElement | null} */ (this.#satArea.querySelector(focused))?.focus();
@@ -1701,6 +1786,24 @@ export class PluginsPane {
     return list;
   }
 
+  /**
+   * A satellite's downlink chosen in its list: kept for its next Follow, and taken at once by the Follow under way,
+   * its offset back to zero.
+   * @param {Event} event
+   */
+  #onBodyChange(event) {
+    const list = event.target;
+    if (!(list instanceof HTMLSelectElement) || list.dataset.downlink === undefined) return;
+    const number = Number(list.dataset.downlink), hz = Number(list.value);
+    const kept = this.#results.get(SATELLITES_ID);
+    const row = satelliteRows(kept ? kept.entities : [], this.#host.downlinkPicks(), this.#follow, Date.now() / 1000)
+      .find((one) => one.number === number);
+    if (!row || !row.downlinks.some((one) => one.frequencyHz === hz)) return;
+    this.#host.pickDownlink(number, hz === row.downlinks[0].frequencyHz ? null : hz);
+    if (row.follow === 'following' && hz !== row.downlinkHz) this.#host.stream.follow(number, hz);
+    this.#drawBody();
+  }
+
   /** @param {Event} event */
   #onBodyClick(event) {
     const target = /** @type {Element} */ (event.target);
@@ -1710,7 +1813,7 @@ export class PluginsPane {
     if (follow) {
       const number = Number(follow.dataset.follow?.split(':')[1]);
       const kept = this.#results.get(SATELLITES_ID);
-      const rows = satelliteRows(kept ? kept.entities : [], this.#reach ? this.#reach.vfoHz : null, this.#follow,
+      const rows = satelliteRows(kept ? kept.entities : [], this.#host.downlinkPicks(), this.#follow,
         Date.now() / 1000);
       const row = rows.find((one) => one.number === number);
       if (!row) return;

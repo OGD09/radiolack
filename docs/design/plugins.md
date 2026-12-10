@@ -2058,8 +2058,9 @@ pass before this plugin exists:
 ### Follow
 
 - **On a satellite's row**, while it is above the horizon or during the
-  notice's five minutes, for one of its downlinks, the one nearest the
-  VFO by default: the VFO takes the downlink's mode and frequency plus
+  notice's five minutes, for one of its downlinks, the one its row's
+  list shows, the first by its use by default (Follow's downlink,
+  below): the VFO takes the downlink's mode and frequency plus
   its Doppler, computed again ten times a second, steps of 20 Hz at
   most at 70 cm, and the offset that the user adds.
 - **The receiver stays**: the Doppler lies within the span. Where the
@@ -2072,6 +2073,36 @@ pass before this plugin exists:
   by hand does.
 - **Every client** starts and stops it, remote devices included, as they
   tune; the readout's chip shows on each interface that shows the radio.
+
+### Follow's downlink
+
+Decided with the owner on 2026-12-10, one question at a time, after a
+pass where Follow on the ISS put the VFO near 437 MHz: it took the
+downlink nearest the VFO, which listening to AO-123 had left near
+435 MHz, and the line above the table that named it went unnoticed.
+
+- **A list in the row's Downlink cell**, for a satellite with several
+  downlinks, each named by its use, frequency and mode ("Voice
+  145.800 NFM"); Follow, in the row and in the notice, takes the one it
+  shows. A satellite with one downlink shows it as text. On one view,
+  the list stands on a line of its own under the satellite's, across
+  the table, as the Downlink column is left out there.
+- **By default, by use**: voice, then the repeater, APRS, SSTV, a
+  beacon and telemetry, those of one use in the file's order, whatever
+  the VFO's frequency; the engine takes the same when a `follow`
+  message names no downlink.
+- **Remembered per satellite, by each interface**, with its
+  preferences, as the units and the maps' settings are: this computer's
+  interfaces one set, each paired device its own. The one followed
+  shows on every interface while it is followed.
+- **Another downlink chosen during Follow** takes the VFO there at
+  once, Follow going on, the offset back to zero, as it held for the
+  other frequency.
+- Set aside: a menu beside Follow, which makes two small targets side
+  by side for a finger; a Follow per downlink under the sky plot; the
+  downlink nearest the VFO, or the file's first, as the default; one
+  choice shared by every interface, which the protocol and the store
+  would have to carry; a list held still during Follow.
 
 ### The satellites' interface
 
@@ -2096,8 +2127,9 @@ the computer, Passes | Map on the iPhone.
   the circle within which it is seen.
 - **The table**: a row per satellite, its name, its next pass (its rise
   and in how long, or "up, sets" and the set's time), its highest
-  elevation, its azimuth and elevation while up, its downlink and mode,
-  its Doppler while up, and Follow, enabled while the satellite is up
+  elevation, its azimuth and elevation while up, the downlink that
+  Follow takes, its use, frequency and mode, a list where it has
+  several, its Doppler while up, and Follow, enabled while the satellite is up
   or within the notice's five minutes, "Following" while it follows.
   Above it, the number of satellites, how many are up and the
   elements' age.
@@ -2110,7 +2142,9 @@ the computer, Passes | Map on the iPhone.
 - **On the iPhone, one view at a time**: Passes | Map. Passes holds the
   sky plot, the timeline and the table one under the other, so that
   where to look, when, and Follow fit on one screen; the table leaves
-  out the azimuth and elevation and the downlink to fit 390 points.
+  out the azimuth and elevation and the downlink to fit 390 points, but
+  for a satellite's list of downlinks, on a line of its own under its
+  row.
   "‹ Spectrum" shows the spectrum with Follow's chip, and the pane's
   handle, named after the plugin, brings the tab back.
 - **Its settings**, in the tab's settings as every plugin's: the
@@ -2266,7 +2300,8 @@ timeline, the sky plot and the map wait for pull request 5.
   each change of the sky or the setting, and once the first has set.
 - **Follow** (`radio.py`, the protocol's `follow` message and state): on
   a radio where the plugin runs, for a satellite up or noticed, on one
-  of its downlinks, the one nearest the VFO by default. The VFO takes
+  of its downlinks, by default the first by its use (`sky.py`,
+  `default_downlink`, Follow's downlink, above). The VFO takes
   the downlink's mode and stands on its frequency plus its Doppler and
   the user's offset, ten times a second, which the clients learn
   without a save at each step. The receiver tunes once, as the design
@@ -2304,11 +2339,21 @@ timeline, the sky plot and the map wait for pull request 5.
   satellite with elements, those up first by their set, then by their
   rise, those without a pass last: the pass's time or "up, sets", the
   time to its rise, its highest elevation, the azimuth and elevation
-  while up, the downlink followed or the one nearest the VFO with its
+  while up, the downlink followed or the one that Follow takes, named
+  by its use, in a list where the satellite has several, with its
   Doppler, and Follow, greyed while the satellite is neither up nor
   noticed or the plugin does not run, Following while it follows, whose
   press stops it. A pane narrower than 520 px, and one view at a time,
-  leave out the azimuth, elevation and downlink. The line above the
+  leave out the azimuth, elevation and downlink, a satellite's list of
+  downlinks then on a line of its own under its row. The downlink
+  chosen in a list is kept per satellite with the interface's
+  preferences, one text, `downlinks`, "NUMBER:HZ" pairs, the latest
+  first, the oldest left out beyond a preference's 100 characters, a
+  choice of the default removed; one chosen during Follow is followed
+  at once, the offset back to zero. The table's figures, the selection
+  and the notice's text change in place while its rows, downlinks and
+  Follow's buttons stay, so that an open list stays open as the table
+  changes every second. The line above the
   table counts the satellites, those up and those without elements,
   and says the oldest elements' age, worth replacing past a week. The
   notice, while none is followed, shows above the table and at the

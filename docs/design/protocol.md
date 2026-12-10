@@ -1568,7 +1568,9 @@ satellites' plugin stands), for every interface, remote ones included:
 
 `number` names a listed satellite, which the satellites' plugin must
 run on that radio to follow; `frequency_hz`, optional, one of its
-downlinks, the one nearest the VFO by default; `offset_hz`, optional,
+downlinks, by default the first by its use, voice, then the repeater,
+APRS, SSTV, a beacon and telemetry, the satellite's order among those
+of one use; `offset_hz`, optional,
 within ±50 kHz, 0 by default. The satellite must be up, or rise within
 five minutes, above the plugin's minimum elevation, with its orbital
 elements and the antenna's position known. The VFO then takes the

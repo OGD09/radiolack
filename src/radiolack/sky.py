@@ -16,7 +16,10 @@ user, as a propagator is not shared across threads.
 
 ``Followed`` is a satellite that the radio follows: one of its downlinks,
 its mode, the offset that the user added, and its pass's set, after which
-Follow ends. ``start`` checks that it may follow: the satellite listed, its
+Follow ends. Without a downlink named, Follow takes the satellite's first
+by its use, in DOWNLINK_USES' order, voice first, and in the file's order
+among those of one use (``default_downlink``), as the satellites' table
+does. ``start`` checks that it may follow: the satellite listed, its
 elements and the antenna's position known, SGP4 at hand, a downlink, and
 the satellite above the minimum elevation or rising above it within
 NOTICE_S. The VFO's frequency is the downlink's plus its Doppler and the
@@ -37,6 +40,8 @@ from .elements import Elements, from_saved
 from .orbits import Observer, Pass, PredictionError, Propagator, doppler_hz, propagator
 from .satellites import Frequency, Satellite, checked_satellite
 
+# The uses in the order that Follow's default takes them (plugins.md, Follow's downlink).
+DOWNLINK_USES = ("voice", "repeater", "aprs", "sstv", "beacon", "telemetry")
 NOTICE_S = 300.0                # the notice comes five minutes before a pass rises
 FOLLOW_STEP_S = 0.1             # Follow computes the Doppler ten times a second
 MAX_OFFSET_HZ = 50_000.0        # what the wheel or a drag adds during Follow, at most
@@ -180,11 +185,19 @@ def checked_offset(value: object) -> float:
     return float(round(value))
 
 
-def start(sky: Sky, tracker: Tracker, number: object, frequency_hz: object, vfo_hz: float,
+def default_downlink(found: tuple[Frequency, ...]) -> Frequency:
+    """The downlink that Follow takes when none is named: the first by its
+    use, in DOWNLINK_USES' order, which holds every use that satellites.py
+    accepts, the file's order among those of one use; ``found`` holds one at
+    least."""
+    return min(found, key=lambda each: DOWNLINK_USES.index(each.use))
+
+
+def start(sky: Sky, tracker: Tracker, number: object, frequency_hz: object,
           min_elevation_deg: float, now_s: float) -> Followed:
     """The satellite ``number`` followed on its downlink ``frequency_hz``, or
-    the one nearest ``vfo_hz`` for None; raises ValueError, saying why it
-    cannot be followed (module docstring)."""
+    its default downlink for None (``default_downlink``); raises ValueError,
+    saying why it cannot be followed (module docstring)."""
     if isinstance(number, bool) or not isinstance(number, int):
         raise ValueError("Follow names a satellite by its catalogue number")
     satellite = sky.satellite(number)
@@ -194,7 +207,7 @@ def start(sky: Sky, tracker: Tracker, number: object, frequency_hz: object, vfo_
     if not found:
         raise ValueError(f"{satellite.name} has no downlink to follow")
     if frequency_hz is None:
-        downlink = min(found, key=lambda each: (abs(each.frequency_hz - vfo_hz), each.frequency_hz))
+        downlink = default_downlink(found)
     else:
         downlink = next((each for each in found if each.frequency_hz == frequency_hz), None)
         if downlink is None:

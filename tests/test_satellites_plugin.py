@@ -9,6 +9,7 @@ network. Skipped where the sgp4 module is missing (pip's extra
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import tempfile
 import threading
@@ -26,8 +27,8 @@ from radiolack.plugins.core import Block, Output, Plugin, PluginRun, Setting, Wa
 from radiolack.plugins import satellites as satellites_plugin
 from radiolack.plugins.satellites import PLUGIN, SatellitesDecoder
 from radiolack.rtltcp import RtlTcpSource
-from radiolack.satellites import checked_satellite
-from radiolack.sky import NO_ELEMENTS, NO_POSITION, Sky, Tracker, start
+from radiolack.satellites import USES, checked_satellite
+from radiolack.sky import DOWNLINK_USES, NO_ELEMENTS, NO_POSITION, Sky, Tracker, default_downlink, start
 from tests import probe_plugins, satellite_sky
 from tests.fakes import LOOPBACK, FakeRtlTcp
 from tests.test_celestrak import StandInGp
@@ -150,19 +151,32 @@ class SkyTest(unittest.TestCase):
         self.assertEqual(sky_at(time.time(), elements=False).needs(), NO_ELEMENTS)
         self.assertIsNone(sky_at(time.time()).needs())
 
-    def test_follow_takes_the_downlink_nearest_the_vfo_or_the_one_named(self):
+    def test_follow_takes_the_downlink_named_or_the_first_by_its_use(self):
         now_s = time.time()
         sky = sky_at(now_s + 60)
-        followed = start(sky, Tracker(), satellite_sky.NUMBER, None, 436e6, 5.0, now_s)
+        followed = start(sky, Tracker(), satellite_sky.NUMBER, None, 5.0, now_s)
+        self.assertEqual(followed.frequency_hz, satellite_sky.DOWNLINK_HZ)       # voice before APRS
+        followed = start(sky, Tracker(), satellite_sky.NUMBER, 435_880_000, 5.0, now_s)
         self.assertEqual(followed.frequency_hz, 435_880_000)
-        followed = start(sky, Tracker(), satellite_sky.NUMBER, satellite_sky.DOWNLINK_HZ, 436e6, 5.0, now_s)
+        followed = start(sky, Tracker(), satellite_sky.NUMBER, satellite_sky.DOWNLINK_HZ, 5.0, now_s)
         self.assertEqual(followed.frequency_hz, satellite_sky.DOWNLINK_HZ)
         self.assertIsNotNone(followed.set_s)
         self.assertGreater(followed.set_s, now_s + 60)
 
+    def test_the_default_downlink_goes_by_use_then_by_the_file_s_order(self):
+        self.assertEqual(sorted(DOWNLINK_USES), sorted(USES))
+        voice, aprs = (each for each in SATELLITE.frequencies if each.direction == "downlink")
+        sstv = dataclasses.replace(aprs, frequency_hz=437_550_000, use="sstv")
+        first = dataclasses.replace(aprs, frequency_hz=437_800_000, use="repeater")
+        second = dataclasses.replace(first, frequency_hz=436_795_000)
+        self.assertIs(default_downlink((sstv, aprs, voice)), voice)
+        self.assertIs(default_downlink((sstv, aprs, first, second)), first)
+        self.assertIs(default_downlink((sstv, aprs, second, first)), second)
+        self.assertIs(default_downlink((sstv,)), sstv)
+
     def test_follow_s_target_and_the_channels_shifts(self):
         now_s = time.time()
-        followed = start(sky_at(now_s + 120), Tracker(), satellite_sky.NUMBER, satellite_sky.DOWNLINK_HZ, 0, 5.0, now_s)
+        followed = start(sky_at(now_s + 120), Tracker(), satellite_sky.NUMBER, satellite_sky.DOWNLINK_HZ, 5.0, now_s)
         followed.offset_hz = -300.0
         rate = followed.range_rate(now_s)
         self.assertLess(rate, 0)        # it nears: its signal arrives higher
@@ -179,19 +193,19 @@ class SkyTest(unittest.TestCase):
         sky = sky_at(now_s + 60)
         tracker = Tracker()
         with self.assertRaisesRegex(ValueError, "is not listed"):
-            start(sky, tracker, 1, None, 0, 5.0, now_s)
+            start(sky, tracker, 1, None, 5.0, now_s)
         with self.assertRaisesRegex(ValueError, "catalogue number"):
-            start(sky, tracker, "25544", None, 0, 5.0, now_s)
+            start(sky, tracker, "25544", None, 5.0, now_s)
         with self.assertRaisesRegex(ValueError, "no downlink on that frequency"):
-            start(sky, tracker, satellite_sky.NUMBER, 145_000_000, 0, 5.0, now_s)
+            start(sky, tracker, satellite_sky.NUMBER, 145_000_000, 5.0, now_s)
         with self.assertRaisesRegex(ValueError, "no downlink to follow"):
-            start(Sky([UPLINK_ONLY], {}, satellite_sky.POSITION), tracker, UPLINK_ONLY.number, None, 0, 5.0, now_s)
+            start(Sky([UPLINK_ONLY], {}, satellite_sky.POSITION), tracker, UPLINK_ONLY.number, None, 5.0, now_s)
         with self.assertRaisesRegex(ValueError, "antenna's position"):
-            start(sky_at(now_s + 60, position=False), tracker, satellite_sky.NUMBER, None, 0, 5.0, now_s)
+            start(sky_at(now_s + 60, position=False), tracker, satellite_sky.NUMBER, None, 5.0, now_s)
         with self.assertRaisesRegex(ValueError, "no orbital elements"):
-            start(sky_at(now_s + 60, elements=False), tracker, satellite_sky.NUMBER, None, 0, 5.0, now_s)
+            start(sky_at(now_s + 60, elements=False), tracker, satellite_sky.NUMBER, None, 5.0, now_s)
         with self.assertRaisesRegex(ValueError, "is not up, and does not rise within 5 minutes"):
-            start(sky_at(far_from_any_pass(now_s)), tracker, satellite_sky.NUMBER, None, 0, 5.0, now_s)
+            start(sky_at(far_from_any_pass(now_s)), tracker, satellite_sky.NUMBER, None, 5.0, now_s)
 
     def test_an_offset_is_bounded(self):
         self.assertEqual(sky_module.checked_offset(-300.4), -300.0)
@@ -391,6 +405,27 @@ class FollowTest(FollowCase):
                                delta=0.05)
         self.assertEqual(self.radio.state()["centre_hz"], self.CENTRE_HZ)      # within the span: not tuned
         self.assertTrue(of_type(waiting(self.subscription), "follow"))
+
+    async def test_the_downlink_named_or_voice_first_and_another_in_place(self):
+        await self.start_plugin()
+        voice_hz, aprs_hz = satellite_sky.DOWNLINKS
+        # The VFO beside the APRS downlink: Follow without a downlink still takes the voice one, by its use.
+        self.radio.configure({"centre_hz": float(aprs_hz - 300_000)})
+        self.radio.configure_demod({"frequency_hz": float(aprs_hz)})
+        self.radio.configure_follow({"number": satellite_sky.NUMBER})
+        self.assertEqual(self.follow()["frequency_hz"], voice_hz)
+        # A client that names a downlink keeps its choice, its offset with it.
+        self.radio.configure_follow({"number": satellite_sky.NUMBER, "frequency_hz": aprs_hz, "offset_hz": 400})
+        state = self.follow()
+        self.assertEqual((state["frequency_hz"], state["offset_hz"]), (aprs_hz, 400))
+        # The follow state an older interface reads: its fields unchanged.
+        self.assertEqual(set(state), {"type", "number", "name", "frequency_hz", "mode", "doppler_hz", "offset_hz",
+                                      "set_s", "ended"})
+        # Another downlink while it follows: in place, without an ending, the offset back to zero.
+        self.radio.configure_follow({"number": satellite_sky.NUMBER, "frequency_hz": voice_hz})
+        state = self.follow()
+        self.assertEqual((state["frequency_hz"], state["offset_hz"], state["ended"]), (voice_hz, 0, None))
+        self.assertAlmostEqual(self.radio.demod_state()["frequency_hz"], voice_hz + state["doppler_hz"], delta=1.0)
 
     async def test_an_offset_moves_the_vfo_and_stop_brings_it_back(self):
         await self.start_plugin()

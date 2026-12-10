@@ -709,7 +709,9 @@ the history under the tag `v0.1.0`.
   settings show too),
   `satellitetab.js` (plugins.md, Where the satellites' plugin stands:
   the satellites' table, its rows' order and texts, the downlink that
-  Follow takes, the line above it, the notice, Follow's chip and status,
+  Follow takes, voice first by default, each satellite's list of
+  downlinks and the one chosen, kept as one preference's text, the line
+  above it, the notice, Follow's chip and status,
   why Follow ended, and the offset's step and bounds),
   `satelliteviews.js` (plugins.md, Where the satellites' views stand:
   the sky plot and the timeline drawn on canvases, again only when what
