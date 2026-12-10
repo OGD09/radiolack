@@ -26,7 +26,7 @@ from .layout import layout
 from .mlc import Unprotectable
 from .ofdm import Tracker, am_broadcast, detect, find_frame
 from .sdc import Sdc
-from .tables import FS, LONG_INTERLEAVING_FRAMES, MODES, TIMINGS
+from .tables import FS, LONG_INTERLEAVING_FRAMES, MODES
 
 ITERATIONS = 2
 """Decoding iterations of the MSC, as tools/measure_drm.py chose them on
@@ -99,7 +99,6 @@ class Receiver:
         self.doppler_hz = doppler_hz
         self.status = Status()
         self._samples = np.zeros(0, np.complex128)
-        self._other_mode: str | None = None
         self._first = 0
         """The receiver's count of the first sample held."""
         self._layout = layout("B", OCCUPANCY)
@@ -164,10 +163,9 @@ class Receiver:
         if len(self._samples) < needed:
             return False
         window = self._samples[:needed]
-        detections = {name: detect(window, tu, tg) for name, (tu, tg) in TIMINGS.items()}
+        detections = {name: detect(window, mode.tu, mode.tg) for name, mode in MODES.items()}
         name, found = max(detections.items(), key=lambda item: item[1].ratio)
         if not found.present:
-            self._other_mode = None
             if am_broadcast(window):
                 state = "am"
             else:
@@ -175,15 +173,6 @@ class Receiver:
             self.status = replace(self.status, state=state, mode=None, unsupported=None)
             self._drop(needed // 2)
             return False
-        if name not in MODES:
-            # Twice in a row, in windows that share no sample, before saying so.
-            if self._other_mode == name:
-                self.status = replace(self.status, state="unsupported", mode=name,
-                                      unsupported=f"robustness mode {name}")
-            self._other_mode = name
-            self._drop(needed)
-            return False
-        self._other_mode = None
         if name != self._layout.mode.name:
             self._layout = layout(name, OCCUPANCY)
             self._estimator = Estimator(self._layout, self.doppler_hz)

@@ -1,7 +1,7 @@
 """The tables of ETSI ES 201 980 that the channel decoder reads.
 
-Robustness modes A and B at spectrum occupancy 3 (10 kHz) so far: the
-other modes and occupancies come with pull request 6 of the design
+The four robustness modes, A to D, at spectrum occupancy 3 (10 kHz) so
+far: the other occupancies come with pull request 6 of the design
 (docs/design/later-milestones.md, section 6), each beside these, and the
 decoder refuses them by name until then. Phases are in 1/1024 of a turn,
 as the standard writes them. Dream (GPL-2.0-or-later) served as the
@@ -119,12 +119,92 @@ MODE_A = Robustness(
         (13, 38), (13, 58), (13, 78)),
 )
 
-MODES = {"A": MODE_A, "B": MODE_B}
-"""The robustness modes that the decoder reads, by name."""
+MODE_C = Robustness(
+    name="C",
+    tu=704,
+    tg=256,
+    symbols=20,
+    unused=(0,),
+    frequency_pilots={11: 214, 33: 392, 44: 242},
+    time_pilots={8: 722, 10: 466, 11: 214, 12: 214, 14: 479, 16: 516, 18: 260, 22: 577,
+                 24: 662, 28: 3, 30: 771, 32: 392, 33: 392, 36: 37, 38: 37, 42: 474,
+                 44: 242, 45: 242, 46: 754},
+    scattered_x=2,
+    scattered_y=2,
+    scattered_k0=1,
+    scattered_w=((465, 372, 279, 186, 93, 0, 931, 838, 745, 652),
+                 (931, 838, 745, 652, 559, 465, 372, 279, 186, 93)),
+    scattered_z=((0, 76, 29, 76, 9, 190, 161, 248, 33, 108),
+                 (179, 178, 83, 253, 127, 105, 101, 198, 250, 145)),
+    scattered_q=12,
+    occupancies={3: (-69, 69)},
+    boosted={3: (-69, -67, 67, 69)},
+    fac_cells=(
+        (3, 9), (3, 21), (3, 45), (3, 57),
+        (4, 23), (4, 35), (4, 47),
+        (5, 13), (5, 25), (5, 37), (5, 49),
+        (6, 15), (6, 27), (6, 39), (6, 51),
+        (7, 5), (7, 17), (7, 29), (7, 41), (7, 53),
+        (8, 7), (8, 19), (8, 31), (8, 43), (8, 55),
+        (9, 9), (9, 21), (9, 45), (9, 57),
+        (10, 23), (10, 35), (10, 47),
+        (11, 13), (11, 25), (11, 37), (11, 49),
+        (12, 15), (12, 27), (12, 39), (12, 51),
+        (13, 5), (13, 17), (13, 29), (13, 41), (13, 53),
+        (14, 7), (14, 19), (14, 31), (14, 43), (14, 55),
+        (15, 9), (15, 21), (15, 45), (15, 57),
+        (16, 23), (16, 35), (16, 47),
+        (17, 13), (17, 25), (17, 37), (17, 49),
+        (18, 15), (18, 27), (18, 39), (18, 51)),
+)
 
-TIMINGS = {"A": (1152, 128), "B": (1024, 256), "C": (704, 256), "D": (448, 352)}
-"""Every robustness mode's useful part and guard interval at 48 kHz, which
-tell the modes apart before the decoder reads them all."""
+MODE_D = Robustness(
+    name="D",
+    tu=448,
+    tg=352,
+    symbols=24,
+    unused=(0,),
+    frequency_pilots={7: 788, 21: 1014, 28: 332},
+    time_pilots={5: 636, 6: 124, 7: 788, 8: 788, 9: 200, 11: 688, 12: 152, 14: 920,
+                 15: 920, 17: 644, 18: 388, 20: 652, 21: 1014, 23: 176, 24: 176, 26: 752,
+                 27: 496, 28: 332, 29: 432, 30: 964, 32: 452},
+    scattered_x=1,
+    scattered_y=3,
+    scattered_k0=1,
+    scattered_w=((366, 439, 512, 585, 658, 731, 805, 878),
+                 (731, 805, 878, 951, 0, 73, 146, 219),
+                 (73, 146, 219, 293, 366, 439, 512, 585)),
+    scattered_z=((0, 240, 17, 60, 220, 38, 151, 101),
+                 (110, 7, 78, 82, 175, 150, 106, 25),
+                 (165, 7, 252, 124, 253, 177, 197, 142)),
+    scattered_q=14,
+    occupancies={3: (-44, 44)},
+    boosted={3: (-44, -43, 43, 44)},
+    fac_cells=(
+        (3, 9), (3, 18), (3, 27),
+        (4, 10), (4, 19),
+        (5, 11), (5, 20), (5, 29),
+        (6, 12), (6, 30),
+        (7, 13), (7, 22), (7, 31),
+        (8, 5), (8, 14), (8, 23), (8, 32),
+        (9, 6), (9, 15), (9, 24), (9, 33),
+        (10, 16), (10, 25), (10, 34),
+        (11, 8), (11, 17), (11, 26), (11, 35),
+        (12, 9), (12, 18), (12, 27), (12, 36),
+        (13, 10), (13, 19), (13, 37),
+        (14, 11), (14, 20), (14, 29),
+        (15, 12), (15, 30),
+        (16, 13), (16, 22), (16, 31),
+        (17, 5), (17, 14), (17, 23), (17, 32),
+        (18, 6), (18, 15), (18, 24), (18, 33),
+        (19, 16), (19, 25), (19, 34),
+        (20, 8), (20, 17), (20, 26), (20, 35),
+        (21, 9), (21, 18), (21, 27), (21, 36),
+        (22, 10), (22, 19), (22, 37)),
+)
+
+MODES = {"A": MODE_A, "B": MODE_B, "C": MODE_C, "D": MODE_D}
+"""The robustness modes, by name: DRM30's four, which the decoder reads."""
 
 # The convolutional code: a mother code of rate 1/4 and constraint length 7,
 # its four outputs' generators in the standard's octal form, the current bit

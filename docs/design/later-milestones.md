@@ -1955,6 +1955,21 @@ the decoder's layout matches cell for cell, and the cells' counts agree
 with the standard's tables: 405 SDC cells and 2,959 MSC cells a
 multiplex frame in mode A.
 
+Pull request 6b brings robustness modes C and D at 10 kHz, checked on
+the test transmitter's signals alone, as mode A. Their tables are the
+standard's, as Dream writes them; mode D's gain references, on every
+carrier, leave out its centre, which carries nothing. With the four
+modes read, the guard's correlation picks among them alone, and a
+signal of a mode's timing without DRM's pilots stays unsynchronised.
+Their cells' counts agree with the standard's: 288 SDC and 1,844 MSC
+cells in mode C, 152 and 1,226 in mode D. Mode D decodes an echo 6.25 ms
+late, beyond mode B's guard, where mode B decodes nothing. Two limits
+found on the way, the channel estimate's in every mode: an echo nearly
+as strong as the signal, 0.7 of it and 4 ms late, defeats it; and in
+mode D, among four noise draws, one multiplex frame just after samples
+lost came out at 9 dB of MER with two bytes wrong, which the audio
+frames' CRCs then refuse.
+
 ## 7. Logarithmic overview
 
 Goal: see the whole band plan at once. On the linear axis, from 0 Hz to
