@@ -203,7 +203,10 @@ the history under the tag `v0.1.0`.
   against a control lag, the robustness modes' timings, an AM broadcast
   named, the time pilots choosing the integer offset and the frame, and
   the symbols followed by the channel's delay and common phase, a jump
-  after samples lost found by the guard; `channel`, the 2D Wiener
+  after samples lost found by the guard, the frame's first symbol named
+  again by the time pilots, two frames since the jump folded where a
+  start from before it stands higher, the symbols meanwhile kept out of
+  the channel's estimate; `channel`, the 2D Wiener
   estimate, in time then in frequency, as Dream's; `receiver`, the VFO's
   channel at 48 kHz in, the multiplex frames and `Status` out; pull
   request 4, the audio: `audio`, the first audio

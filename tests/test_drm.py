@@ -280,6 +280,30 @@ class ReceiverTest(unittest.TestCase):
                                               10, lost=12)
                 self.assertGreater(len(frames), 10)
 
+    def test_samples_lost_soon_after_the_acquisition(self):
+        # The acquisition comes about 0.4 s in: samples lost within two
+        # seconds of it, with an echo or without, cost the frames that they
+        # cut and those held, never a frame that comes out wrong, and the
+        # signal is followed again, within a superframe or two, to its last
+        # frame that the interleaving lets out.
+        def places(echo, lost):
+            transmitter = modulator.Transmitter(modulator.Service())
+            receiver, frames = self.receive(
+                modulator.Channel(snr_db=20, echo=echo, lost=lost).apply(transmitter.samples(10)))
+            self.assertEqual(receiver.status.state, "synchronised")
+            sent = transmitter.sent
+            return [sent.index(frame.streams) if frame.streams in sent else None for frame in frames]
+
+        last = places(None, None)[-1]
+        for at in (30_000, 60_000, 110_000):
+            for echo in (None, (60, 0.4, 0.5)):
+                with self.subTest(at=at, echo=echo):
+                    found = places(echo, (at, 2222))
+                    self.assertNotIn(None, found)
+                    self.assertEqual(found, sorted(found))
+                    self.assertGreaterEqual(len(found), 8)
+                    self.assertEqual(found[-1], last)
+
     def test_noise_is_no_drm(self):
         rng = np.random.default_rng(10)
         receiver, frames = self.receive(rng.normal(size=4 * 48000) + 1j * rng.normal(size=4 * 48000))
@@ -386,12 +410,11 @@ class ReceiverTest(unittest.TestCase):
                 self.assertEqual(len(frames[0].streams[0]), capacity)
 
     def test_a_wide_occupancy_with_an_echo_and_samples_lost(self):
-        # Samples lost once it follows the wide channel: soon after an
-        # acquisition, the jump goes unseen (later-milestones.md, section 6).
+        # Samples lost soon after it follows the wide channel.
         receiver, frames = self.check(
             modulator.Service(occupancy=5, streams=[(0, 2000)]),
-            modulator.Channel(snr_db=20, echo=(60, 0.4, 0.5), lost=(300000, 2222), occupancy=5), 14, lost=12)
-        self.assertGreater(len(frames), 15)
+            modulator.Channel(snr_db=20, echo=(60, 0.4, 0.5), lost=(150000, 2222), occupancy=5), 12, lost=12)
+        self.assertGreater(len(frames), 10)
         self.assertEqual(receiver.status.occupancy, 5)
 
     def test_a_station_in_mode_a_after_one_in_mode_b(self):

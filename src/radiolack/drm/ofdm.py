@@ -212,6 +212,8 @@ class Tracker:
         self.bins = self.columns % self.tu
         self.backoff = np.exp(2j * np.pi * self.columns * BACKOFF / self.tu)
         self.pilot_history: list[float] = []
+        self.since_jump: list[float] = []
+        """The time pilots' scores since the latest jump, while unsure."""
 
     def needs(self) -> int:
         """The last sample (exclusive) that the next symbol needs, in the receiver's count."""
@@ -241,6 +243,7 @@ class Tracker:
                 self._advance_phase(start)
                 self.position += float(np.median(self.recent[-3:]))
                 self.recent.clear()
+                self.since_jump.clear()
                 self.unsure = jumped = True
                 start = int(np.floor(self.position))
         else:
@@ -276,10 +279,23 @@ class Tracker:
         """Names the current symbol a frame's first when its time pilots
         stand out among the latest frame's symbols where another was
         expected: at once after a jump, otherwise when they stood out one
-        frame before too."""
+        frame before too. After a jump, where a frame start from before it
+        still stands higher, two frames' symbols since the jump, folded
+        frame upon frame as an acquisition folds them, name the current
+        symbol's place."""
         symbols = self.layout.mode.symbols
         self.pilot_history.append(score)
         del self.pilot_history[:-2 * symbols]
+        if self.unsure:
+            self.since_jump.append(score)
+            if len(self.since_jump) == 2 * symbols:
+                folded = np.add(*np.reshape(self.since_jump, (2, symbols)))
+                start = int(np.argmax(folded))
+                if folded[start] >= FRAME_RATIO * float(np.median(folded)):
+                    self.index = (symbols - 1 - start) % symbols
+                    self.unsure = False
+                    return
+                del self.since_jump[:symbols]
         if len(self.pilot_history) < symbols or not _stands_out(self.pilot_history[-symbols:]):
             return
         if self.index != 0 and (self.unsure or (len(self.pilot_history) == 2 * symbols
