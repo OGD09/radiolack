@@ -3,7 +3,8 @@
  * section 6, pull request 5), as the owner chose on 2026-12-10: a chip
  * beside the mode, whose details a pointer over it or a press on it shows,
  * the station's label under the frequency in place of the band's name, and
- * the station's text message at the head of the status line.
+ * the station's text message at the head of the status line; and since
+ * pull request 6c, the VFO's filter on the channel that the decoder reads.
  */
 
 /**
@@ -20,9 +21,21 @@
  * @property {boolean | null} sbr  with AAC, whether it carries SBR
  * @property {string | null} audioMode  mono, parametric stereo or stereo
  * @property {boolean} playing  whether its audio plays
+ * @property {[number, number] | null} passband  the channel that the decoder reads, Hz from the VFO, which the VFO's filter follows
  */
 
 const STATES = ['unavailable', 'searching', 'no signal', 'am', 'unsupported', 'synchronised'];
+
+/**
+ * A channel's edges from the engine, Hz from the VFO, or null.
+ * @param {any} value
+ * @returns {[number, number] | null}
+ */
+function band(value) {
+  if (!Array.isArray(value) || value.length !== 2) return null;
+  const [low, high] = value;
+  return Number.isFinite(low) && Number.isFinite(high) && low < high ? [low, high] : null;
+}
 
 /**
  * The demodulation state's `drm`, or null when absent or malformed.
@@ -44,6 +57,7 @@ export function decodeDrm(m) {
     sbr: typeof m.sbr === 'boolean' ? m.sbr : null,
     audioMode: text(m.audio_mode),
     playing: m.playing === true,
+    passband: band(m.passband_hz),
   };
 }
 

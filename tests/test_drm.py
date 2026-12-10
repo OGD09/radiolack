@@ -88,11 +88,17 @@ class CodingTest(unittest.TestCase):
             viterbi()(np.zeros(code.sent - 1), code)
 
 
+CASES = [(mode, occupancy) for mode in "AB" for occupancy in range(6)] + [(mode, occupancy) for mode in "CD"
+                                                                         for occupancy in (3, 5)]
+"""Every robustness mode at every spectrum occupancy that it takes."""
+
+
 class LayoutTest(unittest.TestCase):
     def test_the_cells_are_the_transmitters(self):
-        for mode in "ABCD":
-            with self.subTest(mode=mode):
-                cells, frame = layout.layout(mode, 3), modulator.FRAMES[mode]
+        for mode, occupancy in CASES:
+            with self.subTest(mode=mode, occupancy=occupancy):
+                cells, frame = layout.layout(mode, occupancy), modulator.frame_map(mode, occupancy)
+                self.assertEqual((cells.kmin, cells.kmax), (frame.kmin, frame.kmax))
                 self.assertEqual(cells.n_mux, frame.n_mux)
                 self.assertEqual(len(cells.sdc[0]), len(frame.sdc_cells))
                 self.assertEqual(cells.pilots.shape[0], len(frame.pilots))
@@ -109,10 +115,16 @@ class LayoutTest(unittest.TestCase):
                 self.assertEqual(msc_cells, frame.msc_cells[:3 * frame.n_mux])
 
     def test_the_standard_s_cell_counts(self):
-        # ES 201 980's tables of the SDC's and the MSC's cells at occupancy 3.
-        for mode, counts in {"A": (405, 2959), "B": (322, 2337), "C": (288, 1844), "D": (152, 1226)}.items():
-            cells = layout.layout(mode, 3)
-            self.assertEqual((len(cells.sdc[0]), cells.n_mux), counts, mode)
+        # ES 201 980's tables of the SDC's and the MSC's cells, by occupancy.
+        counts = {
+            "A": [(167, 1259), (190, 1422), (359, 2632), (405, 2959), (754, 5464), (846, 6118)],
+            "B": [(130, 966), (150, 1110), (282, 2051), (322, 2337), (588, 4249), (662, 4774)],
+            "C": [None, None, None, (288, 1844), None, (607, 3867)],
+            "D": [None, None, None, (152, 1226), None, (332, 2606)],
+        }
+        for mode, occupancy in CASES:
+            cells = layout.layout(mode, occupancy)
+            self.assertEqual((len(cells.sdc[0]), cells.n_mux), counts[mode][occupancy], (mode, occupancy))
 
     def test_mode_d_s_centre_carries_no_gain_reference(self):
         cells = layout.layout("D", 3)
@@ -122,10 +134,10 @@ class LayoutTest(unittest.TestCase):
     def test_other_modes_and_occupancies_are_refused_by_name(self):
         with self.assertRaisesRegex(layout.Unsupported, "robustness mode E"):
             layout.layout("E", 3)
-        with self.assertRaisesRegex(layout.Unsupported, "spectrum occupancy 5"):
-            layout.layout("B", 5)
-        with self.assertRaisesRegex(layout.Unsupported, "spectrum occupancy 2 in robustness mode A"):
-            layout.layout("A", 2)
+        for mode in "CD":
+            for occupancy in (0, 1, 2, 4):
+                with self.assertRaisesRegex(layout.Unsupported, f"spectrum occupancy {occupancy} in robustness mode {mode}"):
+                    layout.layout(mode, occupancy)
 
 
 @unittest.skipUnless(COMPILER, "a C compiler")
@@ -357,6 +369,30 @@ class ReceiverTest(unittest.TestCase):
         transmitter = modulator.Transmitter(modulator.Service())
         _, frames = self.receive(modulator.Channel(snr_db=22, echo=echo).apply(transmitter.samples(8)))
         self.assertEqual(frames, [])
+
+    # The other spectrum occupancies, 4.5 to 20 kHz: the receiver searches
+    # on 10 kHz, reads the signal's occupancy in its FAC and takes it.
+
+    def test_each_occupancy_is_read_from_the_fac_and_taken(self):
+        for mode, occupancy in (("B", 0), ("B", 1), ("B", 2), ("B", 4), ("B", 5), ("A", 0), ("A", 5),
+                                ("C", 5), ("D", 5)):
+            with self.subTest(mode=mode, occupancy=occupancy):
+                n_mux = modulator.frame_map(mode, occupancy).n_mux
+                capacity = modulator.msc_code(64, 0, 1, 0, n_mux).bits // 8
+                receiver, frames = self.check(
+                    modulator.Service(robustness=mode, occupancy=occupancy, streams=[(0, capacity)]),
+                    modulator.Channel(snr_db=20, frequency_hz=31.0, robustness=mode, occupancy=occupancy), 10)
+                self.assertEqual((receiver.status.mode, receiver.status.occupancy), (mode, occupancy))
+                self.assertEqual(len(frames[0].streams[0]), capacity)
+
+    def test_a_wide_occupancy_with_an_echo_and_samples_lost(self):
+        # Samples lost once it follows the wide channel: soon after an
+        # acquisition, the jump goes unseen (later-milestones.md, section 6).
+        receiver, frames = self.check(
+            modulator.Service(occupancy=5, streams=[(0, 2000)]),
+            modulator.Channel(snr_db=20, echo=(60, 0.4, 0.5), lost=(300000, 2222), occupancy=5), 14, lost=12)
+        self.assertGreater(len(frames), 15)
+        self.assertEqual(receiver.status.occupancy, 5)
 
     def test_a_station_in_mode_a_after_one_in_mode_b(self):
         first = modulator.Transmitter(modulator.Service(label="First"))

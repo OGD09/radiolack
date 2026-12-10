@@ -1970,6 +1970,33 @@ mode D, among four noise draws, one multiplex frame just after samples
 lost came out at 9 dB of MER with two bytes wrong, which the audio
 frames' CRCs then refuse.
 
+Pull request 6c brings the other spectrum occupancies, 4.5 to 20 kHz: 0
+to 5 in modes A and B, 3 and 5 in modes C and D, the others refused by
+name. As the owner chose on 2026-12-10, the VFO's filter follows the
+signal by itself: the receiver searches on 10 kHz around the VFO, where
+every occupancy's pilots and FAC lie, reads the signal's occupancy in
+its FAC, and finds its symbols again on that occupancy's layout; the
+demodulation state's `drm` names the channel that it reads, which the
+channel filter passes, 600 Hz beyond each edge, and the interface draws,
+until the VFO moves and the search starts again on 10 kHz. A station
+keeps the VFO on the frequency that the schedules give, its signal
+above it at 4.5 and 5 kHz and from 4.5 or 5 kHz below it at 18 and
+20 kHz. The tables are the standard's, as Dream writes them, and the
+cells' counts agree with the standard's at every occupancy. Checked on
+the test transmitter alone: no broadcast received here uses another
+width. A limit found on the way, the tracker's in every mode and
+occupancy: samples lost within about a second and a half of an
+acquisition go unseen, the multiplex frames coming out wrong, at about
+-12 dB of MER, until the timing finds the symbols again some seconds
+later, or never while the signal lasts; the audio frames' CRCs refuse
+what comes out.
+
+Two fixes follow pull request 6c, a pull request each, before pull
+request 6d: the tracker finding samples lost soon after an acquisition,
+tested on the test transmitter with samples lost within a second and a
+half of it; and the channel estimate under an echo nearly as strong as
+the signal, 0.7 of it and 4 ms late, which pull request 6b found.
+
 ## 7. Logarithmic overview
 
 Goal: see the whole band plan at once. On the linear axis, from 0 Hz to

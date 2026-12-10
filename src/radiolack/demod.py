@@ -56,7 +56,7 @@ AUDIO_DECIMATION = 4                # 12 kHz audio
 WFM_AUDIO_DECIMATION = 10           # WFM: 32 kHz audio, which holds broadcast's 15 kHz
 BANDWIDTH_RANGE_HZ = (100.0, 25_000.0)
 WFM_BANDWIDTH_RANGE_HZ = (50_000.0, 250_000.0)
-DRM_BANDWIDTH_HZ = 10_000.0         # DRM: spectrum occupancy 3, the one decoded so far
+DRM_BANDWIDTH_HZ = 10_000.0         # DRM: its setting's one width; the filter follows the decoder's channel
 DRM_FILTER_MARGIN_HZ = 600.0        # DRM: the channel filter's cutoff beyond each edge, keeping the edge carriers whole
 # Each mode's filter width once tuned to a bookmark, as the interface's (main.js MODES).
 MODE_BANDWIDTHS_HZ = {"NFM": 10_000.0, "AM": 8_000.0, "SAM": 8_000.0, "USB": 2_700.0, "LSB": 2_700.0,
@@ -270,14 +270,19 @@ def passband_hz(mode: str, bandwidth_hz: float) -> tuple[float, float]:
     return low, low + bandwidth_hz
 
 
-def channel_taps(mode: str, bandwidth_hz: float, rate_hz: float) -> np.ndarray:
+def channel_taps(mode: str, bandwidth_hz: float, rate_hz: float,
+                 band_hz: tuple[float, float] | None = None) -> np.ndarray:
     """The channel filter: the mode's passband (``passband_hz``) around the
     VFO, at ``rate_hz``; in CW the passband moves with the VFO to the CW
-    pitch. In DRM the cutoff lies DRM_FILTER_MARGIN_HZ beyond each edge."""
-    transition = min(max(0.1 * bandwidth_hz, 100.0), 1_500.0)
-    cutoff = bandwidth_hz / 2 + (DRM_FILTER_MARGIN_HZ if mode == "DRM" else 0.0)
+    pitch. In DRM the passband is ``band_hz`` when given, the channel that
+    its decoder reads (the state's ``passband_hz``), and the cutoff lies
+    DRM_FILTER_MARGIN_HZ beyond each edge."""
+    low, high = band_hz if band_hz is not None and mode == "DRM" else passband_hz(mode, bandwidth_hz)
+    width = high - low
+    transition = min(max(0.1 * width, 100.0), 1_500.0)
+    cutoff = width / 2 + (DRM_FILTER_MARGIN_HZ if mode == "DRM" else 0.0)
     taps = lowpass(cutoff, transition, rate_hz, CHANNEL_ATTENUATION_DB).astype(np.complex128)
-    centre = vfo_position_hz(mode) + sum(passband_hz(mode, bandwidth_hz)) / 2
+    centre = vfo_position_hz(mode) + (low + high) / 2
     if centre:
         taps *= np.exp(2j * np.pi * centre / rate_hz * (np.arange(len(taps)) - (len(taps) - 1) / 2))
     return taps
@@ -579,6 +584,7 @@ class Demodulator:
         self.position = 0                   # audio samples sent, modulo 2^32
         self._drm: DrmMode | None = None    # in DRM, its decoder
         self._drm_frequency_hz = 0.0        # the VFO's frequency that the decoder started on
+        self._drm_band: tuple[float, float] | None = None   # the channel that the decoder reads, from the VFO
         # The radio closes the demodulator from its event loop while a block may run in a
         # worker thread: the lock keeps that block from starting a decoder once closed.
         self._drm_lock = threading.Lock()
@@ -601,6 +607,7 @@ class Demodulator:
         if self._drm is not None:
             self._drm.close()
             self._drm = None
+        self._drm_band = None
 
     def process(self, samples: np.ndarray, centre_hz: float, rate_hz: float, settings: DemodSettings,
                 noise_density: float | None, audio: bool,
@@ -647,10 +654,11 @@ class Demodulator:
         shift_hz = settings.frequency_hz - centre_hz
         front_shift_hz = shift_hz - vfo_position_hz(settings.mode)
         self._front.set_shift(front_shift_hz)
-        key = (settings.mode, settings.bandwidth_hz, self.channel_rate_hz)
+        band = self._drm_band if settings.mode == "DRM" else None
+        key = (settings.mode, settings.bandwidth_hz, self.channel_rate_hz, band)
         taps: np.ndarray | None = None
         if key != self._channel_key:
-            taps = channel_taps(settings.mode, settings.bandwidth_hz, self.channel_rate_hz)
+            taps = channel_taps(settings.mode, settings.bandwidth_hz, self.channel_rate_hz, band)
             self._channel.set_taps(taps)
             self._channel_key = key
             self._noise_bandwidth_hz = float(np.sum(np.abs(taps) ** 2)) * self.channel_rate_hz
@@ -750,6 +758,8 @@ class Demodulator:
             self._drm_frequency_hz = settings.frequency_hz
         sound = drm.process(channel)
         state = drm.describe()
+        band = state.get("passband_hz")
+        self._drm_band = (float(band[0]), float(band[1])) if band else None
         meter = Meter(level_db, threshold, bool(state["playing"]), None, None, impulses, state)
         if not audio:
             return meter, None
