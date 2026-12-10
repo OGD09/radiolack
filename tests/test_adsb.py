@@ -1,7 +1,8 @@
 """ADS-B's plugin (radiolack.plugins.adsb), on the test modulator's messages
 and frames (tests/mode_s_modulator.py), written apart from it: the
-longitude zones, the altitudes, the call signs, CPR's positions, the
-velocities, the aircraft that a sky of fictitious flights shows, its
+longitude zones, the altitudes, the call signs, CPR's positions in the
+air and on the ground, the surface movement, the velocities, the
+aircraft that a sky of fictitious flights shows, on the ground too, its
 frames kept with their times and written as AVR lines, and its local
 outputs: Beast, AVR and BaseStation's SBS lines, each SBS transmission
 type that it writes read back apart from the plugin."""
@@ -16,10 +17,12 @@ import numpy as np
 from radiolack.plugins import adsb
 from radiolack.plugins.core import Block, Reservation, Results
 from radiolack.plugins.mode_s import Frame, syndrome
+from radiolack.sky import Sky
 from tests import mode_s_modulator as modulator
 from tests.mode_s_modulator import Flight, Traffic
 
 CPR_DEG = 360 / 60 / (1 << 17)      # CPR's latitude step, about 5 m
+SURFACE_DEG = CPR_DEG / 4           # surface CPR's, about 1.3 m
 
 
 def longitude_step(latitude: float) -> float:
@@ -123,6 +126,75 @@ class PositionTest(unittest.TestCase):
                                delta=0.01)
 
 
+class SurfaceTest(unittest.TestCase):
+    """Surface CPR, ambiguous by 90 degrees of longitude and between the
+    hemispheres, and the movement's table."""
+
+    def setUp(self):
+        self.rng = np.random.default_rng(13)
+
+    def test_an_even_and_an_odd_frame_place_an_aircraft_near_a_reference(self):
+        for _ in range(2000):
+            latitude, longitude = float(self.rng.uniform(-85, 85)), float(self.rng.uniform(-180, 180))
+            # Anywhere within 40 degrees: the ambiguity needs 45.
+            reference = (max(-89.0, min(89.0, latitude + float(self.rng.uniform(-40, 40)))),
+                         longitude + float(self.rng.uniform(-40, 40)))
+            even = modulator.cpr(latitude, longitude, False, surface=True)
+            odd = modulator.cpr(latitude, longitude, True, surface=True)
+            for odd_latest in (False, True):
+                found = adsb.surface_position(even, odd, odd_latest, reference)
+                if found is None:       # a zone's edge between them: the next pair places it
+                    self.assertNotEqual(modulator.longitude_zones(latitude + SURFACE_DEG),
+                                        modulator.longitude_zones(latitude - SURFACE_DEG))
+                    continue
+                self.assertAlmostEqual(found[0], latitude, delta=SURFACE_DEG)
+                self.assertLess(abs((found[1] - longitude + 180) % 360 - 180), longitude_step(latitude) / 4)
+
+    def test_both_hemispheres_around_the_equator(self):
+        for latitude in (-0.3, 0.3, -44.0, 44.0):
+            even = modulator.cpr(latitude, 10.0, False, surface=True)
+            odd = modulator.cpr(latitude, 10.0, True, surface=True)
+            found = adsb.surface_position(even, odd, True, (latitude / 2, 12.0))
+            self.assertAlmostEqual(found[0], latitude, delta=SURFACE_DEG)
+            self.assertAlmostEqual(found[1], 10.0, delta=1e-4)
+
+    def test_one_frame_near_the_latest_position(self):
+        for _ in range(2000):
+            latitude, longitude = float(self.rng.uniform(-85, 85)), float(self.rng.uniform(-180, 180))
+            odd = bool(self.rng.integers(2))
+            reference = (latitude + float(self.rng.uniform(-0.25, 0.25)),
+                         longitude + float(self.rng.uniform(-0.25, 0.25)))
+            found = adsb.local_position(modulator.cpr(latitude, longitude, odd, surface=True), odd, reference,
+                                        adsb.SURFACE_SPAN)
+            self.assertAlmostEqual(found[0], latitude, delta=SURFACE_DEG)
+            self.assertLess(abs((found[1] - longitude + 180) % 360 - 180), longitude_step(latitude) / 4)
+
+    def test_the_movement_s_table(self):
+        # Every code read back as the modulator quantizes it, and the
+        # bands' edges as DO-260B gives them.
+        for code in range(1, 125):
+            self.assertEqual(modulator.movement(adsb.movement_kt(code)), code, code)
+        self.assertEqual([adsb.movement_kt(code) for code in (1, 2, 8, 9, 12, 13, 38, 39, 93, 94, 108, 109, 123, 124)],
+                         [0.0, 0.125, 0.875, 1.0, 1.75, 2.0, 14.5, 15.0, 69.0, 70.0, 98.0, 100.0, 170.0, 175.0])
+        self.assertEqual([modulator.movement(speed) for speed in (0.0, 0.1, 14.9, 99.9, 174.9, 175.0, 400.0)],
+                         [1, 1, 38, 108, 123, 124, 124])
+        for code in (0, 125, 126, 127):
+            self.assertIsNone(adsb.movement_kt(code))
+
+    def test_a_surface_frame_s_movement_and_track(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        values = decoder._surface(adsb._Aircraft(0.0), message(modulator.surface_position(50, -30, False, 10.0, 90.0)),
+                                  0.0)
+        self.assertEqual({key: values[key] for key in ("on_ground", "speed_kt", "speed_type", "track_deg")},
+                         {"on_ground": True, "speed_kt": 10.0, "speed_type": "ground", "track_deg": 90.0})
+        # Stopped, the track not valid: no track.
+        values = decoder._surface(adsb._Aircraft(0.0), message(modulator.surface_position(50, -30, False, 0.0)), 0.0)
+        self.assertEqual((values["speed_kt"], "track_deg" in values), (0.0, False))
+        # No movement: no speed.
+        values = decoder._surface(adsb._Aircraft(0.0), message(modulator.surface_position(50, -30, False)), 0.0)
+        self.assertNotIn("speed_kt", values)
+
+
 class VelocityTest(unittest.TestCase):
     def test_over_the_ground(self):
         values = adsb._velocity(message(modulator.ground_velocity(-300, 400, -1280)))
@@ -160,14 +232,14 @@ def decode(frames: list[Frame], times: list[float], settings=None) -> dict:
     return entities
 
 
-def sky(rate_hz: float, seconds: float = 12.0,
-        heard: list | None = None) -> tuple[dict, Traffic, list[tuple[float, bytes]]]:
-    """The entities that a sky of ``FLIGHTS`` gives, its traffic, and
+def sky(rate_hz: float, seconds: float = 12.0, heard: list | None = None,
+        flights=FLIGHTS) -> tuple[dict, Traffic, list[tuple[float, bytes]]]:
+    """The entities that a sky of ``flights`` gives, its traffic, and
     the frames of its journal, with their times, block after block;
     each block's time is when its last sample ends, as the radio's.
     ``heard`` receives the frames that its outputs write, block after
     block."""
-    traffic = Traffic(FLIGHTS)
+    traffic = Traffic(flights)
     scene = traffic.scene(rate_hz, seconds, seed=5)
     decoder = adsb.AdsbDecoder(rate_hz, {"correct": True, "rate": "2.4"})
     size = int(rate_hz / 30)
@@ -339,6 +411,107 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(decoder._read_frames([self.frame(modulator.all_call_reply(0xABCDEF))], 121.0)[0]["abcdef"]["frames"],
                          1)
 
+    def test_an_aircraft_taxiing_among_others(self):
+        # No antenna's position: the airborne aircraft placed first give
+        # the reference that the taxiing one's pair needs.
+        taxiing = Flight(0x3C0404, "TEST404", 50.05, -30.1, 0, 6, 8, level_db=22.0, ground=True)
+        entities, traffic, _ = self.sky(2_400_000.0, flights=FLIGHTS + (taxiing,))
+        fields = entities["3c0404"]
+        last = max(at for at, sent, data in traffic.frames(0.0, 12.0 - modulator.LONGEST_S)
+                   if sent is taxiing and message(data[4:11]) >> 51 == 7)
+        latitude, longitude = taxiing.position(last)
+        self.assertEqual((fields["callsign"], fields["on_ground"], fields["speed_kt"], fields["speed_type"]),
+                         ("TEST404", True, 10.0, "ground"))
+        self.assertEqual(fields["track_deg"], round(round(math.degrees(math.atan2(6, 8)) * 128 / 360) * 360 / 128, 1))
+        self.assertAlmostEqual(fields["latitude"], latitude, delta=1e-4)
+        self.assertAlmostEqual(fields["longitude"], longitude, delta=1e-4)
+        self.assertNotIn("altitude_ft", fields)
+        self.assertNotIn("vertical_rate_ft_min", fields)
+        for flight in FLIGHTS:
+            self.assertIs(entities[f"{flight.address:06x}"]["on_ground"], False)
+
+    def surface(self, address: int, where: tuple[float, float], odd: bool, speed_kt: float | None = None) -> Frame:
+        return self.frame(modulator.extended_squitter(address, modulator.surface_position(*where, odd, speed_kt),
+                                                      capability=4))
+
+    def airborne(self, address: int, where: tuple[float, float], odd: bool, altitude: int = 1000) -> Frame:
+        return self.frame(modulator.extended_squitter(address, modulator.airborne_position(*where, altitude, odd)))
+
+    def test_an_aircraft_that_lands_keeps_its_position(self):
+        # Placed in the air, then each surface frame alone near it: no
+        # reference needed. Its altitude and vertical rate leave at the
+        # first surface frame; an airborne frame brings them back.
+        address = 0x0F0F0F
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        decoder._read_frames([self.airborne(address, (50, -30), False)], 0.0)
+        changed, _, cleared = decoder._read_frames([self.airborne(address, (50.001, -30), True)], 1.0)
+        self.assertEqual((changed["0f0f0f"]["on_ground"], cleared), (False, {}))
+        changed, _, cleared = decoder._read_frames([self.surface(address, (50.01, -30.01), False, 120.0)], 30.0)
+        fields = changed["0f0f0f"]
+        self.assertEqual((fields["on_ground"], fields["speed_kt"]), (True, 120.0))
+        self.assertAlmostEqual(fields["latitude"], 50.01, delta=SURFACE_DEG)
+        self.assertAlmostEqual(fields["longitude"], -30.01, delta=1e-4)
+        self.assertEqual(cleared, {"0f0f0f": ["altitude_ft", "vertical_rate_ft_min"]})
+        # The next surface frames clear nothing more.
+        changed, _, cleared = decoder._read_frames([self.surface(address, (50.011, -30.011), True, 60.0)], 31.0)
+        self.assertEqual((changed["0f0f0f"]["on_ground"], cleared), (True, {}))
+        self.assertAlmostEqual(changed["0f0f0f"]["latitude"], 50.011, delta=SURFACE_DEG)
+        # A takeoff and its landing in one block: the altitude that the
+        # airborne frame gives again stays; the vertical rate goes.
+        changed, _, cleared = decoder._read_frames([self.airborne(address, (50.012, -30.012), False, 500)], 32.0)
+        self.assertEqual((changed["0f0f0f"]["on_ground"], changed["0f0f0f"]["altitude_ft"], cleared), (False, 500, {}))
+        changed, _, cleared = decoder._read_frames([self.surface(address, (50.012, -30.012), False),
+                                                    self.airborne(address, (50.012, -30.012), True, 600)], 33.0)
+        self.assertEqual((changed["0f0f0f"]["on_ground"], changed["0f0f0f"]["altitude_ft"]), (False, 600))
+        self.assertEqual(cleared, {"0f0f0f": ["vertical_rate_ft_min"]})
+
+    def test_a_parked_aircraft_needs_a_reference(self):
+        address, where = 0x0E0E0E, (-33.95, 151.2)
+        pair = [self.surface(address, where, odd) for odd in (False, True)]
+        # Neither the antenna nor another aircraft: on the ground, no position.
+        fields = decode(pair, [0.0, 5.0])["0e0e0e"]
+        self.assertEqual(fields["on_ground"], True)
+        self.assertNotIn("latitude", fields)
+        # The antenna's position, from the block's sky, even 40 degrees off.
+        for antenna in ((-33.9, 151.1), (5.0, 175.0)):
+            with self.subTest(antenna=antenna):
+                decoder = adsb.AdsbDecoder(2_400_000.0, {})
+                decoder.process(Block(np.zeros(8, dtype=np.complex64), 2_400_000.0, adsb.FREQUENCY_HZ, 0.0,
+                                      context=Sky(position=antenna)))
+                decoder._read_frames(pair[:1], 0.0)
+                fields = decoder._read_frames(pair[1:], 5.0)[0]["0e0e0e"]
+                self.assertAlmostEqual(fields["latitude"], where[0], delta=SURFACE_DEG)
+                self.assertAlmostEqual(fields["longitude"], where[1], delta=1e-4)
+        # Another aircraft placed in the air, however long ago.
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        decoder._read_frames([self.airborne(0x0D0D0D, (-34.5, 150.8), odd) for odd in (False, True)], 0.0)
+        decoder._read_frames(pair[:1], 500.0)
+        fields = decoder._read_frames(pair[1:], 505.0)[0]["0e0e0e"]
+        self.assertAlmostEqual(fields["latitude"], where[0], delta=SURFACE_DEG)
+        self.assertAlmostEqual(fields["longitude"], where[1], delta=1e-4)
+
+    def test_a_surface_pair_s_time_apart(self):
+        antenna = Sky(position=(50.0, -30.0))
+        for speed_kt, apart_s, placed in ((30.0, adsb.SURFACE_PAIR_S, True), (30.0, adsb.SURFACE_PAIR_S + 1, False),
+                                          (20.0, adsb.SLOW_PAIR_S, True), (20.0, adsb.SLOW_PAIR_S + 1, False),
+                                          (None, adsb.SLOW_PAIR_S, True)):
+            with self.subTest(speed_kt=speed_kt, apart_s=apart_s):
+                decoder = adsb.AdsbDecoder(2_400_000.0, {})
+                decoder.process(Block(np.zeros(8, dtype=np.complex64), 2_400_000.0, adsb.FREQUENCY_HZ, 0.0,
+                                      context=antenna))
+                decoder._read_frames([self.surface(0x0C0C0C, (50.01, -30.01), False, speed_kt)], 0.0)
+                fields = decoder._read_frames([self.surface(0x0C0C0C, (50.01, -30.01), True, speed_kt)],
+                                              apart_s)[0]["0c0c0c"]
+                self.assertEqual("latitude" in fields, placed)
+
+    def test_a_surface_frame_never_pairs_with_an_airborne_one(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        decoder.process(Block(np.zeros(8, dtype=np.complex64), 2_400_000.0, adsb.FREQUENCY_HZ, 0.0,
+                              context=Sky(position=(50.0, -30.0))))
+        decoder._read_frames([self.airborne(0x0B0B0B, (50.01, -30.01), False)], 0.0)
+        self.assertNotIn("latitude", decoder._read_frames([self.surface(0x0B0B0B, (50.01, -30.01), True)],
+                                                          1.0)[0]["0b0b0b"])
+
     def test_nothing_in_noise(self):
         rng = np.random.default_rng(3)
         decoder = adsb.AdsbDecoder(2_400_000.0, {})
@@ -444,12 +617,14 @@ def sbs_row(kind: int, key: str, callsign: str = "", altitude: str = "", speed: 
 
 def sbs_type(data: bytes) -> str | None:
     """A frame's SBS transmission type, apart from the plugin: DF 11's
-    all-call reply 8; an extended squitter's identification 1, airborne
-    position with the barometric altitude 3, airborne velocity 4."""
+    all-call reply 8; an extended squitter's identification 1, surface
+    position 2, airborne position with the barometric altitude 3,
+    airborne velocity 4."""
     if data[0] >> 3 == 11:
         return "8"
     type_code = data[4] >> 3
-    return "1" if 1 <= type_code <= 4 else "3" if 9 <= type_code <= 18 else "4" if type_code == 19 else None
+    return ("1" if 1 <= type_code <= 4 else "2" if 5 <= type_code <= 8 else "3" if 9 <= type_code <= 18
+            else "4" if type_code == 19 else None)
 
 
 class SbsTest(unittest.TestCase):
@@ -458,7 +633,7 @@ class SbsTest(unittest.TestCase):
     def heard(self, decoder: adsb.AdsbDecoder, data: bytes, at_s: float = HEARD_S) -> adsb.Heard:
         """A frame as the decoder reads it and hands it to the outputs."""
         frame = Frame(0.0, data, amplitude=0.1)
-        _, [read] = decoder._read_frames([frame], at_s)
+        _, [read], _ = decoder._read_frames([frame], at_s)
         return adsb.Heard(0, frame, at_s, at_s + 0.25, *read)
 
     def line(self, heard: adsb.Heard) -> list[str] | None:
@@ -472,6 +647,23 @@ class SbsTest(unittest.TestCase):
         # DF 18 with an address that is not ICAO's: ``~`` before it.
         heard = self.heard(decoder, modulator.extended_squitter(0x123456, modulator.identification("ABC"), 18, 1))
         self.assertEqual(self.line(heard), sbs_row(1, "~123456", callsign="ABC"))
+
+    def test_msg_2_the_surface_position(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        decoder.process(Block(np.zeros(8, dtype=np.complex64), 2_400_000.0, adsb.FREQUENCY_HZ, 0.0,
+                              context=Sky(position=(50.0, -30.0))))
+        even = self.heard(decoder, modulator.extended_squitter(0x4B1A2E, modulator.surface_position(
+            50.01, -30.01, False, 15.0, 270.0), capability=4))
+        odd = self.heard(decoder, modulator.extended_squitter(0x4B1A2E, modulator.surface_position(
+            50.01, -30.01, True), capability=4))
+        # The first frame alone: its movement and track; the pair: the
+        # position too, without a movement nor a track.
+        self.assertEqual(self.line(even), sbs_row(2, "4B1A2E", speed="15", track="270", ground="-1"))
+        fields = self.line(odd)
+        self.assertEqual(fields[:14] + fields[16:], sbs_row(2, "4B1A2E", ground="-1")[:14]
+                         + sbs_row(2, "4B1A2E", ground="-1")[16:])
+        self.assertAlmostEqual(float(fields[14]), 50.01, delta=1e-4)
+        self.assertAlmostEqual(float(fields[15]), -30.01, delta=1e-4)
 
     def test_msg_3_the_airborne_position(self):
         decoder = adsb.AdsbDecoder(2_400_000.0, {})
@@ -512,7 +704,7 @@ class SbsTest(unittest.TestCase):
         for data in (modulator.extended_squitter(0x111111, identification, 18, 2),         # TIS-B
                      modulator.extended_squitter(0x111112, identification, 18, 6),         # of others
                      modulator.extended_squitter(0x111113, modulator.airborne_position(50, -30, 0, False,
-                                                                                       type_code=6))):  # surface
+                                                                                       type_code=20))):  # GNSS
             with self.subTest(data=data.hex()):
                 heard = self.heard(decoder, data)
                 self.assertIsNone(adsb.sbs_line(heard))

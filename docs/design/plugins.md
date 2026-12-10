@@ -361,13 +361,15 @@ account or key: the user installs, configures and runs the feeder.
   trust; a feeder must have MLAT off for Radiolack. And BaseStation's
   SBS lines on port 30003, as readsb writes them (`adsb.sbs_line`), a
   line per message that the decoder reads, ended by a carriage return
-  and a line feed: `MSG,1` the identification's call sign, `MSG,3` the
+  and a line feed: `MSG,1` the identification's call sign, `MSG,2` the
+  surface position's speed and track over the ground and, once placed,
+  its position, its on-the-ground flag `-1`, `MSG,3` the
   airborne position's barometric altitude and, once placed, its
   position, `MSG,4` the airborne velocity's speed and track over the
   ground and vertical rate, an airspeed and a heading left out as readsb
   leaves them, `MSG,8` DF 11's all-call reply; each with when it was
   heard and when its block was read, in UTC, and `~` before an address
-  that is not ICAO's. The other types, surface positions (`MSG,2`) and
+  that is not ICAO's. The other types, the
   surveillance replies (`MSG,5` to `MSG,7`), which the decoder does not
   read, are not written, nor are TIS-B's and ADS-R's frames, which the
   table leaves out. A frame reaches the outputs as a `Heard`, its ticks,
@@ -662,7 +664,9 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
   airborne position (CPR, from an even and an odd frame, or from one
   frame near the antenna's position), airborne velocity, altitude; DF 11
   for the addresses heard; one bit of an extended squitter corrected,
-  within the spike's limits. Surface positions and Comm-B come later.
+  within the spike's limits; surface positions since 2026-12-10
+  ([Where ADS-B's surface positions stand](#where-ads-bs-surface-positions-stand-2026-12-10)).
+  Comm-B comes later.
 - **Results**: one entity per aircraft (address, call sign, altitude,
   speed, heading, vertical rate, position, signal level, frames, last
   seen), gone after 60 s without a frame; the positions on the map with a
@@ -1294,6 +1298,60 @@ whose hook it takes as it is:
   once, in time order, within a tenth of a microsecond of its start, a
   TIS-B frame in the journal without an entity, and AVR's lines of the
   long and short frames.
+
+### Where ADS-B's surface positions stand (2026-12-10)
+
+Asked by the owner, who wondered whether ADS-B hid the aircraft on the
+ground: it filtered nothing, but read no surface position, so that a
+landed aircraft lost its position a minute later and left the map.
+Decided with the owner one question at a time on 2026-12-10:
+
+- **The decoding** (`adsb.py`): type codes 5 to 8, DO-260B's layout:
+  the movement, the track with its status bit, and the position in
+  surface CPR, whose zones divide 90 degrees where the airborne ones
+  divide 360, so that a pair's position is ambiguous by 90 degrees of
+  longitude and between the hemispheres. Each frame alone is placed
+  near the aircraft's latest position within a minute, as an airborne
+  one, which keeps a landing aircraft on the map without any reference;
+  otherwise an even and an odd surface frame within 25 s, or 50 s at
+  25 kt or less or an unknown speed, as DO-260B allows, never an
+  airborne frame with a surface one, are placed near a reference.
+- **The reference**, the owner's choice among three: the antenna's
+  position, set in Map settings, else the latest position that the
+  decoder placed of any aircraft, which this receiver heard, so within
+  the 45 degrees that the ambiguity needs; without either, the aircraft
+  shows on the ground in the table without a position. Set aside: the
+  antenna alone; the antenna and the aircraft's own latest position
+  alone.
+- **On the ground**: the entity's `on_ground` field, true from a
+  surface position, false from an airborne one, the table's On ground
+  column, yes or no; the first surface position clears `altitude_ft`
+  and `vertical_rate_ft_min` (`Output.cleared`), those of the approach,
+  unless a later frame of the same block gives them again; the speed
+  over the ground from the movement's table, the lower edge of each
+  code's band, stopped as 0 kt and "175 kt or more" as 175, and the
+  track when its status bit says it is valid, the latest otherwise
+  kept. The protocol is unchanged: the fields are the plugin's own.
+- **On the map** (`plugins.js`, `mapview.js`): the same shape, its
+  category's, drawn fainter (`dimmed`, at 45%) unless selected, its
+  label reading "ground" where it shows the altitude; the owner chose
+  the dimming over the shape alone, to lighten an airport's crowd.
+  Set aside: the altitude cell written "ground", which would mix text
+  and numbers in a column that sorts.
+- **Kept as they come**: the surface vehicles and obstacles of set C,
+  drawn with their shapes since 2026-12-06.
+- **SBS** (`adsb.sbs_line`): `MSG,2`, as readsb writes it: the speed
+  and track over the ground, the position once placed, no altitude, the
+  on-the-ground flag `-1`.
+- **Tests**: the test modulator writes surface positions apart from the
+  decoder, the movement quantized from DO-260B's table, the CPR in its
+  surface form, and flies a `Flight` on the `ground`, which sends them
+  with capability 4 and no velocity; `tests/test_adsb.py` places
+  aircraft near references up to 40 degrees off, in both hemispheres,
+  reads the movement's table both ways, lands, parks and takes off an
+  aircraft, pairs within the times allowed, finds a taxiing aircraft in
+  a sky whose airborne aircraft give the reference, and writes `MSG,2`.
+  The fake rtl_tcp's sky is unchanged.
 
 ## APRS, the second plugin
 

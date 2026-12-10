@@ -698,8 +698,9 @@ const ALTITUDES = ['altitude_ft', 'altitude_m'];
  * The entities that the map draws, those with a position: each with its
  * direction, its track over the ground, its heading or its course, its
  * call sign, or its name or address, as its label, its altitude for the
- * selected one's label, in the units chosen, the shape that its plugin
- * names, and whether it is drawn hollow, as an APRS object is.
+ * selected one's label, in the units chosen, or "ground" for one on the
+ * ground (its `on_ground` field), which is drawn dimmed, the shape that
+ * its plugin names, and whether it is drawn hollow, as an APRS object is.
  * @param {PluginEntity[]} entities
  * @param {Units} [units]
  * @returns {import('./mapview.js').MapAircraft[]}
@@ -714,9 +715,11 @@ export function mapAircraft(entities, units = DEFAULT_UNITS) {
     if (latitude === null || longitude === null || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) continue;
     const direction = number(fields.track_deg) ?? number(fields.heading_deg) ?? number(fields.course_deg);
     const altitudeKey = ALTITUDES.find((key) => number(fields[key]) !== null);
+    const onGround = fields.on_ground === true;
     out.push({ key: entity.key, latitude, longitude, directionDeg: direction, label: entityName(entity),
-      detail: altitudeKey === undefined ? '' : cellText(altitudeKey, fields[altitudeKey], units),
-      shape: typeof fields.shape === 'string' ? fields.shape : null, outlined: fields.outlined === true });
+      detail: altitudeKey !== undefined ? cellText(altitudeKey, fields[altitudeKey], units) : onGround ? 'ground' : '',
+      shape: typeof fields.shape === 'string' ? fields.shape : null, outlined: fields.outlined === true,
+      dimmed: onGround });
   }
   return out;
 }

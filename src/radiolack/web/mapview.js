@@ -53,9 +53,10 @@ import { shapeOf } from './shapes.js';
  * @property {number} longitude
  * @property {number | null} directionDeg  its track over the ground, or its heading
  * @property {string} label                its call sign, or its address
- * @property {string} detail               its altitude, for the selected one
+ * @property {string} detail               its altitude, or "ground", for the selected one
  * @property {string | null} shape         the shape that its plugin names, shapes.js
  * @property {boolean} outlined            drawn hollow: an APRS object or item, which a station places
+ * @property {boolean} dimmed              drawn fainter, unless selected: an aircraft on the ground
  */
 
 /** @typedef {{layers: MapLayer[], places: MapPlace[], airports: MapPlace[]}} MapData */
@@ -82,6 +83,7 @@ const TILES_LOADING = 6;      // the tiles asked for at once, as a browser asks 
 const TILES_KEPT = 400;       // the tiles kept in memory, those drawn longest ago leaving first
 const TILE_RETRY_MS = 30000;  // a tile that failed is asked for again after this, once drawn
 const ANCESTOR_LEVELS = 5;    // a tile that loads shows its ancestor's part, at most this many zooms up
+const DIMMED_ALPHA = 0.45;     // an aircraft on the ground, drawn fainter than those in the air, unless selected
 const COLOURS = {
   coast: 'rgba(215, 221, 229, 0.42)',
   border: 'rgba(215, 221, 229, 0.22)',
@@ -1153,6 +1155,7 @@ export class MapView {
       ctx.save();
       ctx.translate(px, py);
       const colour = selected ? COLOURS.selected : COLOURS.aircraft;
+      if (one.dimmed && !selected) ctx.globalAlpha = DIMMED_ALPHA;
       ctx.fillStyle = colour;
       ctx.strokeStyle = COLOURS.halo;
       ctx.lineWidth = 2;

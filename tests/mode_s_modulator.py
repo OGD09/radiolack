@@ -17,10 +17,13 @@ written here from DO-260B's layouts, apart from the plugin's decoding
 ``identification``, ``airborne_position`` with its altitude, in 25 ft
 steps or in Gillham's code, and its position in CPR, whose zones come
 from their defining formula where the plugin reads them from a table of
-their edges, ``ground_velocity`` and ``air_velocity``. ``Flight`` is a
-fictitious aircraft flying straight and level or climbing, and
-``Traffic`` the frames that a few of them send, at the rates an aircraft
-sends them, as a scene or as samples for any span of time.
+their edges, ``surface_position`` with its movement, quantized from
+the table's bands, its track and its position in surface CPR, whose
+zones divide 90 degrees where the airborne ones divide 360,
+``ground_velocity`` and ``air_velocity``. ``Flight`` is a fictitious
+aircraft flying straight and level or climbing, or moving on the ground,
+and ``Traffic`` the frames that a few of them send, at the rates an
+aircraft sends them, as a scene or as samples for any span of time.
 
 It imports only NumPy, so that the measure can load it from its file
 without the tests' package.
@@ -152,14 +155,16 @@ def longitude_zones(latitude: float) -> int:
     return math.floor(2 * math.pi / math.acos(1 - ratio))
 
 
-def cpr(latitude: float, longitude: float, odd: bool) -> tuple[int, int]:
+def cpr(latitude: float, longitude: float, odd: bool, surface: bool = False) -> tuple[int, int]:
     """A position's CPR latitude and longitude, 17 bits each, in the even or
-    the odd format."""
+    the odd format; on the surface, the zones divide 90 degrees rather than
+    360."""
     scale = 1 << CPR_BITS
-    lat_size = 360 / (4 * CPR_ZONES - odd)
+    span = 90 if surface else 360
+    lat_size = span / (4 * CPR_ZONES - odd)
     lat = math.floor(scale * (latitude % lat_size) / lat_size + 0.5)
     rounded = lat_size * (math.floor(latitude / lat_size) + lat / scale)
-    lon_size = 360 / max(longitude_zones(rounded) - odd, 1)
+    lon_size = span / max(longitude_zones(rounded) - odd, 1)
     lon = math.floor(scale * (longitude % lon_size) / lon_size + 0.5)
     return lat % scale, lon % scale
 
@@ -172,6 +177,42 @@ def airborne_position(latitude: float, longitude: float, altitude_ft: int, odd: 
     lat, lon = cpr(latitude, longitude, odd)
     return _message(_bits((type_code, 5), (0, 2), (0, 1), (altitude, 12), (0, 1), (int(odd), 1),
                           (lat, CPR_BITS), (lon, CPR_BITS)))
+
+
+# The surface movement's quantization, as DO-260B's table gives it: each
+# band's lowest speed in knots, its step and its first code; slower than
+# 0.125 kt is code 1, stopped, and 175 kt or more code 124.
+MOVEMENT_TABLE = ((0.125, 0.125, 2), (1.0, 0.25, 9), (2.0, 0.5, 13), (15.0, 1.0, 39), (70.0, 2.0, 94),
+                  (100.0, 5.0, 109))
+MOVEMENT_FASTEST_KT = 175.0
+
+
+def movement(speed_kt: float | None) -> int:
+    """A speed over the ground as the surface position's 7 bits of
+    movement: 0 for none, 1 stopped, the code whose band holds it below
+    175 kt, 124 at or above."""
+    if speed_kt is None:
+        return 0
+    if speed_kt >= MOVEMENT_FASTEST_KT:
+        return 124
+    code = 1
+    for lowest, step, first in MOVEMENT_TABLE:
+        if speed_kt >= lowest:
+            code = first + math.floor((speed_kt - lowest) / step)
+    return code
+
+
+def surface_position(latitude: float, longitude: float, odd: bool, speed_kt: float | None = None,
+                     track_deg: float | None = None, type_code: int = 7) -> bytes:
+    """Type codes 5 to 8: the movement, the track over the ground, in
+    360/128 degree steps, with its status bit set when given, and the
+    position in surface CPR, even or odd."""
+    if not 5 <= type_code <= 8:
+        raise ValueError("a surface position's type code is 5 to 8")
+    track = 0 if track_deg is None else round(track_deg % 360 * 128 / 360) % 128
+    lat, lon = cpr(latitude, longitude, odd, surface=True)
+    return _message(_bits((type_code, 5), (movement(speed_kt), 7), (int(track_deg is not None), 1), (track, 7),
+                          (0, 1), (int(odd), 1), (lat, CPR_BITS), (lon, CPR_BITS)))
 
 
 def _vertical(vertical_fpm: int) -> tuple[int, int]:
@@ -217,7 +258,10 @@ class Flight:
     0, its altitude, its velocity over the ground and its vertical rate,
     and its frames' level over the noise. It sends DF 17, or DF 18 with
     ``df18`` (CF 0: an ICAO address). Its emitter category is the
-    identification's type code and category bits: A3, large, by default."""
+    identification's type code and category bits: A3, large, by default.
+    On the ``ground``, its altitude and vertical rate unused, it sends
+    surface positions, its speed and track over the ground with them,
+    and no velocity, its DF 17 with capability 4, on the ground."""
 
     address: int
     callsign: str
@@ -230,6 +274,7 @@ class Flight:
     level_db: float = 25.0
     df18: bool = False
     category: tuple[int, int] = (4, 3)
+    ground: bool = False
 
     def position(self, time_s: float) -> tuple[float, float]:
         """Where it is ``time_s`` from time 0, flying straight: a knot is
@@ -267,7 +312,7 @@ class Traffic:
                 count = math.ceil((start_s - first - shift) / period)
                 while (at := first + shift + max(count, 0) * period) < end_s:
                     count = max(count, 0) + 1
-                    if at >= start_s:
+                    if at >= start_s and not (flight.ground and what == "velocity"):
                         frames.append((at, flight, self._frame(flight, what, at, round((at - first - shift) / period))))
         frames.sort(key=lambda frame: frame[0])
         return frames
@@ -275,12 +320,17 @@ class Traffic:
     @staticmethod
     def _frame(flight: Flight, what: str, at: float, number: int) -> bytes:
         downlink_format = 18 if flight.df18 else 17
-        capability = 0 if flight.df18 else 5
+        capability = 0 if flight.df18 else 4 if flight.ground else 5
         if what == "all-call":
-            return all_call_reply(flight.address)
+            return all_call_reply(flight.address, 4 if flight.ground else 5)
         if what == "position":
             latitude, longitude = flight.position(at)
-            message = airborne_position(latitude, longitude, flight.altitude(at), odd=bool(number % 2))
+            if flight.ground:
+                speed_kt = math.hypot(flight.east_kt, flight.north_kt)
+                track_deg = math.degrees(math.atan2(flight.east_kt, flight.north_kt)) if speed_kt else None
+                message = surface_position(latitude, longitude, bool(number % 2), speed_kt, track_deg)
+            else:
+                message = airborne_position(latitude, longitude, flight.altitude(at), odd=bool(number % 2))
         elif what == "velocity":
             message = ground_velocity(flight.east_kt, flight.north_kt, flight.vertical_fpm)
         else:
