@@ -29,7 +29,7 @@ def missing() -> drmlib.Component:
     raise drmlib.Unavailable("DRM needs the radiolack-drm package, which is not installed")
 
 
-def signal(superframes: int, message: str = "Test text") -> np.ndarray:
+def signal(superframes: int, message: str = "Test text", robustness: str = "B") -> np.ndarray:
     """The test transmitter's DRM with silent AAC, mono at 24 kHz, and a
     text message, through a little noise."""
     pieces = modulator.text_pieces(message)
@@ -39,8 +39,9 @@ def signal(superframes: int, message: str = "Test text") -> np.ndarray:
         return [modulator.aac_superframe([modulator.silent_aac_frame()] * 10, 1044)
                 + pieces[next(count) % len(pieces)]]
 
-    service = modulator.Service(audio=modulator.AudioEntity(sbr=False, mode=0, text=True), source=source)
-    return modulator.Channel(snr_db=25).apply(modulator.Transmitter(service).samples(superframes))
+    service = modulator.Service(robustness=robustness, audio=modulator.AudioEntity(sbr=False, mode=0, text=True),
+                                source=source)
+    return modulator.Channel(snr_db=25, robustness=robustness).apply(modulator.Transmitter(service).samples(superframes))
 
 
 def feed(drm: mode.DrmMode, samples: np.ndarray) -> np.ndarray:
@@ -142,6 +143,15 @@ class DecodingTest(unittest.TestCase):
         self.assertFalse(np.any(out))           # silent frames
         drm.restart()
         self.assertEqual(len(drm.process(np.zeros(BLOCK, np.complex64))), 0)
+
+    @unittest.skipIf(FAAD_MISSING, FAAD_MISSING)
+    def test_a_station_in_robustness_mode_a_plays_too(self):
+        drm = mode.DrmMode(load=self.load())
+        self.addCleanup(drm.close)
+        out = feed(drm, signal(14, robustness="A"))
+        state = drm.describe()
+        self.assertEqual((state["state"], state["label"], state["playing"]), ("synchronised", "Test", True))
+        self.assertGreater(len(out), 2 * mode.AUDIO_RATE_HZ)
 
     def test_noise_alone_plays_nothing(self):
         drm = mode.DrmMode(load=self.load())

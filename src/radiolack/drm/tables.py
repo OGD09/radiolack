@@ -1,7 +1,7 @@
 """The tables of ETSI ES 201 980 that the channel decoder reads.
 
-Robustness mode B at spectrum occupancy 3 (10 kHz) alone so far: the other
-modes and occupancies come with pull request 6 of the design
+Robustness modes A and B at spectrum occupancy 3 (10 kHz) so far: the
+other modes and occupancies come with pull request 6 of the design
 (docs/design/later-milestones.md, section 6), each beside these, and the
 decoder refuses them by name until then. Phases are in 1/1024 of a turn,
 as the standard writes them. Dream (GPL-2.0-or-later) served as the
@@ -86,7 +86,40 @@ MODE_B = Robustness(
         (13, 23), (13, 35), (13, 47), (13, 65), (13, 77)),
 )
 
-MODES = {"B": MODE_B}
+MODE_A = Robustness(
+    name="A",
+    tu=1152,
+    tg=128,
+    symbols=15,
+    unused=(-1, 0, 1),
+    frequency_pilots={18: 205, 54: 836, 72: 215},
+    time_pilots={17: 973, 18: 205, 19: 717, 21: 264, 28: 357, 29: 357, 32: 952, 33: 440,
+                 39: 856, 40: 88, 41: 88, 53: 68, 54: 836, 55: 836, 56: 836, 60: 1008,
+                 61: 1008, 63: 752, 71: 215, 72: 215, 73: 727},
+    scattered_x=4,
+    scattered_y=5,
+    scattered_k0=2,
+    scattered_w=((228, 341, 455), (455, 569, 683), (683, 796, 910), (910, 0, 114), (114, 228, 341)),
+    scattered_z=((0, 81, 248), (18, 106, 106), (122, 116, 31), (129, 129, 39), (33, 32, 111)),
+    scattered_q=36,
+    occupancies={3: (-114, 114)},
+    boosted={3: (-114, -110, 110, 114)},
+    fac_cells=(
+        (2, 26), (2, 46), (2, 66), (2, 86),
+        (3, 10), (3, 30), (3, 50), (3, 70), (3, 90),
+        (4, 14), (4, 22), (4, 34), (4, 62), (4, 74), (4, 94),
+        (5, 26), (5, 38), (5, 58), (5, 66), (5, 78),
+        (6, 22), (6, 30), (6, 42), (6, 62), (6, 70), (6, 82),
+        (7, 26), (7, 34), (7, 46), (7, 66), (7, 74), (7, 86),
+        (8, 10), (8, 30), (8, 38), (8, 50), (8, 58), (8, 70), (8, 78), (8, 90),
+        (9, 14), (9, 22), (9, 34), (9, 42), (9, 62), (9, 74), (9, 82), (9, 94),
+        (10, 26), (10, 38), (10, 46), (10, 66), (10, 86),
+        (11, 10), (11, 30), (11, 50), (11, 70), (11, 90),
+        (12, 14), (12, 34), (12, 74), (12, 94),
+        (13, 38), (13, 58), (13, 78)),
+)
+
+MODES = {"A": MODE_A, "B": MODE_B}
 """The robustness modes that the decoder reads, by name."""
 
 TIMINGS = {"A": (1152, 128), "B": (1024, 256), "C": (704, 256), "D": (448, 352)}

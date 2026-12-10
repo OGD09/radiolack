@@ -1942,6 +1942,19 @@ DRM's 10 kHz is its one width. On the second broadcaster's recording,
 played at its own pace, the mode handed out 33.9 s of audio over 40 s,
 the rest its acquisition and prefill, without a block dropped.
 
+Pull request 6a brings robustness mode A at 10 kHz, medium wave's usual
+mode, which no broadcast received here uses: as the owner chose on
+2026-12-10, the test transmitter's signals alone check it, and README.md
+says so. Its tables are the standard's, as Dream writes them, three
+carriers around the centre unused; the receiver takes the layout of the
+mode that the guard's correlation finds, A or B, at each acquisition,
+and with it the channel's estimate, whose filters follow the mode's
+pilots, so that a station in one mode after one in the other decodes.
+The test transmitter writes either mode from tables typed apart, which
+the decoder's layout matches cell for cell, and the cells' counts agree
+with the standard's tables: 405 SDC cells and 2,959 MSC cells a
+multiplex frame in mode A.
+
 ## 7. Logarithmic overview
 
 Goal: see the whole band plan at once. On the linear axis, from 0 Hz to

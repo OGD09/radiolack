@@ -56,7 +56,7 @@ AUDIO_DECIMATION = 4                # 12 kHz audio
 WFM_AUDIO_DECIMATION = 10           # WFM: 32 kHz audio, which holds broadcast's 15 kHz
 BANDWIDTH_RANGE_HZ = (100.0, 25_000.0)
 WFM_BANDWIDTH_RANGE_HZ = (50_000.0, 250_000.0)
-DRM_BANDWIDTH_HZ = 10_000.0         # DRM: robustness mode B at spectrum occupancy 3, the one decoded so far
+DRM_BANDWIDTH_HZ = 10_000.0         # DRM: spectrum occupancy 3, the one decoded so far
 DRM_FILTER_MARGIN_HZ = 600.0        # DRM: the channel filter's cutoff beyond each edge, keeping the edge carriers whole
 # Each mode's filter width once tuned to a bookmark, as the interface's (main.js MODES).
 MODE_BANDWIDTHS_HZ = {"NFM": 10_000.0, "AM": 8_000.0, "SAM": 8_000.0, "USB": 2_700.0, "LSB": 2_700.0,

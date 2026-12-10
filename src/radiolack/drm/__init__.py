@@ -9,5 +9,7 @@ acquisition and tracking of the OFDM symbols, `channel` the channel's
 estimate, and `receiver` puts them together on the VFO's channel at
 48 kHz. Only the Viterbi decoder is compiled, in radiolack-drm's library
 (`radiolack.drmlib`). Pull request 3 builds robustness mode B at 10 kHz
-(spectrum occupancy 3), the cases that the spike received on the air.
+(spectrum occupancy 3), the cases that the spike received on the air;
+pull request 6a adds robustness mode A at 10 kHz, which no broadcast
+received here uses, checked on the test transmitter's signals alone.
 """
