@@ -401,6 +401,7 @@ class PathTest(unittest.TestCase):
     def test_every_mode_takes_the_setting_which_starts_afresh_after_a_new_rate(self):
         self.assertEqual(DemodSettings(frequency_hz=1.0).blanker, False)
         demodulator = Demodulator()
+        self.addCleanup(demodulator.close)      # DRM's decoder, if its library is installed
         signal = noise(0.1, -60.0) + impulses(round(0.1 * RATE))
         for mode in MODES:
             settings = blanked_settings(settings_for(mode))

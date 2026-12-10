@@ -35,7 +35,7 @@ from unittest import mock
 from urllib.parse import urlsplit
 
 import radiolack
-from radiolack import PROJECT_URL, __version__, r82xx
+from radiolack import PROJECT_URL, __version__, drmlib, r82xx
 from radiolack.radio import Radio
 from radiolack.recordings import recording_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
@@ -367,7 +367,7 @@ PLAN_MODE_PROBE = """async () => {
     .map(([planned, current]) => planMode(planned, current));
 }"""
 # The interface's modes, in the order of its Mode buttons and of the M key.
-MODE_ORDER = ["NFM", "AM", "SAM", "USB", "LSB", "CW", "WFM"]
+MODE_ORDER = ["NFM", "AM", "SAM", "USB", "LSB", "CW", "WFM", "DRM"]
 ON = re.compile(r"(^|\s)on(\s|$)")   # SAM's lock, beside the mode, while it holds the carrier
 # The fill and the stroke of each path of a logo, its text's colour where
 # a browser gives the keyword currentcolor.
@@ -1121,6 +1121,44 @@ class BrowserTest(unittest.TestCase):
                     first.keyboard.press("m")
                     expect(second.locator("#m-mode")).to_have_text(mode)
                 expect(second.locator("#m-lock")).to_have_text("no lock")
+
+    def test_drm_s_chip_says_why_it_cannot_play_and_its_card_tells_more(self):
+        # Without radiolack-drm's library, DRM's chip says so on every
+        # interface, a press on it shows why, and its width is the signal's.
+        url = self.serve()
+        patch = mock.patch.dict(os.environ, {drmlib.ENVIRONMENT: "/nonexistent/libradiolack-drm.so"})
+        patch.start()
+        self.addCleanup(patch.stop)
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, url, 2) as [first, second]:
+                expect(first.locator("#status")).to_contain_text(FRAME_RATE)
+                first.keyboard.press("Escape")      # the Receivers menu lies over the readout
+                expect(first.locator("#m-drm")).to_be_hidden()
+                first.locator("#mode-button").click()
+                first.locator('#mode-panel [data-mode="DRM"]').click()
+                for page in (first, second):
+                    expect(page.locator("#m-mode")).to_have_text("DRM")
+                    expect(page.locator("#m-bw")).to_have_text("10 kHz")
+                    expect(page.locator("#m-drm")).to_have_text("not installed")
+                    expect(page.locator("#m-drm")).to_have_attribute("title", re.compile("/nonexistent"))
+                expect(first.locator("#mp-bw")).to_be_disabled()
+                expect(first.locator("#dm-bw")).to_be_disabled()
+                expect(first.locator('#mp-presets [data-width="wide"]')).to_be_disabled()
+                first.keyboard.press("Escape")      # the panel closes
+                first.locator("#m-drm").click()
+                expect(first.locator("#drm-card")).to_be_visible()
+                expect(first.locator("#drm-card")).to_contain_text("/nonexistent")
+                first.keyboard.press("Escape")
+                expect(first.locator("#drm-card")).to_be_hidden()
+                expect(first.locator("#m-drm")).to_be_focused()
+                first.locator("#m-drm").click()
+                first.locator("#freq").click()      # a press elsewhere closes it
+                expect(first.locator("#drm-card")).to_be_hidden()
+                first.keyboard.press("m")           # DRM, the last mode, leads back to NFM
+                for page in (first, second):
+                    expect(page.locator("#m-mode")).to_have_text("NFM")
+                    expect(page.locator("#m-drm")).to_be_hidden()
+                expect(first.locator("#dm-bw")).to_be_enabled()
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_sam_holds_a_carrier_and_stays_where_the_plan_names_am(self):

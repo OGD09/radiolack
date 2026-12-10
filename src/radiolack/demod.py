@@ -1,5 +1,6 @@
 """Demodulation of one channel: the VFO's signal, its level, the squelch and
-its audio at 12 kHz, in NFM, AM, SAM, USB, LSB and CW, or at 32 kHz in WFM.
+its audio at 12 kHz, in NFM, AM, SAM, USB, LSB and CW, or at 32 kHz in WFM
+and DRM.
 
 The receiver's samples go through three FFT filters (dsp.FftFilter). The
 front filter brings the VFO's frequency to 0 Hz, or in CW to the CW pitch,
@@ -14,7 +15,9 @@ detector that follows the carrier's level; SAM, synchronous AM, through the
 channel turned by its carrier's phase, which a band-pass 80 Hz wide follows
 (``CarrierSearch``, ``SyncDetector``), or AM's envelope while it has no
 lock; USB, LSB and CW through the channel's real part, which is the
-sideband's audio, under an AGC. The squelch compares the channel level with
+sideband's audio, under an AGC; DRM, Digital Radio Mondiale, through its
+decoder (``radiolack.drm.mode``), which takes the channel at 48 kHz,
+10 kHz wide, and gives audio at 32 kHz once it locks, the squelch aside. The squelch compares the channel level with
 a threshold, set by hand or, automatically, 8 dB above the noise that the
 spectrum shows around the VFO; it opens and closes in 5 ms fades, in step
 with the audio. The automatic notch, when on, in AM, SAM, USB and LSB,
@@ -34,15 +37,18 @@ import copy
 import dataclasses
 import math
 import struct
+import threading
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
+from .drm.mode import AUDIO_RATE_HZ as DRM_AUDIO_RATE_HZ
+from .drm.mode import DrmMode
 from .dsp import FftFilter, hann, lowpass, rate_ratio, shaped
 
-MODES = ("NFM", "AM", "SAM", "USB", "LSB", "CW", "WFM")
+MODES = ("NFM", "AM", "SAM", "USB", "LSB", "CW", "WFM", "DRM")
 AUDIO_MODES = MODES                 # every mode plays
 CHANNEL_RATE_HZ = 48_000.0
 WFM_CHANNEL_RATE_HZ = 320_000.0     # WFM: room for its widest channel
@@ -50,9 +56,11 @@ AUDIO_DECIMATION = 4                # 12 kHz audio
 WFM_AUDIO_DECIMATION = 10           # WFM: 32 kHz audio, which holds broadcast's 15 kHz
 BANDWIDTH_RANGE_HZ = (100.0, 25_000.0)
 WFM_BANDWIDTH_RANGE_HZ = (50_000.0, 250_000.0)
+DRM_BANDWIDTH_HZ = 10_000.0         # DRM: robustness mode B at spectrum occupancy 3, the one decoded so far
+DRM_FILTER_MARGIN_HZ = 600.0        # DRM: the channel filter's cutoff beyond each edge, keeping the edge carriers whole
 # Each mode's filter width once tuned to a bookmark, as the interface's (main.js MODES).
 MODE_BANDWIDTHS_HZ = {"NFM": 10_000.0, "AM": 8_000.0, "SAM": 8_000.0, "USB": 2_700.0, "LSB": 2_700.0,
-                      "CW": 500.0, "WFM": 180_000.0}
+                      "CW": 500.0, "WFM": 180_000.0, "DRM": DRM_BANDWIDTH_HZ}
 SQUELCH_RANGE_DB = (-160.0, 0.0)
 SQUELCH_MARGIN_DB = 8.0             # automatic squelch: noise + 8 dB
 SQUELCH_HYSTERESIS_DB = 3.0         # closes this far below the threshold
@@ -192,7 +200,10 @@ class DemodSettings:
 
 
 def bandwidth_range_hz(mode: str) -> tuple[float, float]:
-    """The filter widths that ``mode`` takes: WFM's are wider than the others'."""
+    """The filter widths that ``mode`` takes: WFM's are wider than the
+    others', and DRM's the signal's alone."""
+    if mode == "DRM":
+        return DRM_BANDWIDTH_HZ, DRM_BANDWIDTH_HZ
     return WFM_BANDWIDTH_RANGE_HZ if mode == "WFM" else BANDWIDTH_RANGE_HZ
 
 
@@ -225,6 +236,7 @@ class Meter:
     sam_locked: bool | None = None  # in SAM, whether it holds a carrier; None in the other modes
     notch_lines: int | None = None  # while the notch acts, the lines it removes now; None otherwise
     blanker_impulses: int | None = None     # with the blanker on, the impulses it zeroed in the latest second
+    drm: dict[str, Any] | None = None       # in DRM, its state (DrmMode.describe); None in the other modes
 
 
 def has_channel(mode: str, rate_hz: float) -> bool:
@@ -250,9 +262,10 @@ def passband_hz(mode: str, bandwidth_hz: float) -> tuple[float, float]:
 def channel_taps(mode: str, bandwidth_hz: float, rate_hz: float) -> np.ndarray:
     """The channel filter: the mode's passband (``passband_hz``) around the
     VFO, at ``rate_hz``; in CW the passband moves with the VFO to the CW
-    pitch."""
+    pitch. In DRM the cutoff lies DRM_FILTER_MARGIN_HZ beyond each edge."""
     transition = min(max(0.1 * bandwidth_hz, 100.0), 1_500.0)
-    taps = lowpass(bandwidth_hz / 2, transition, rate_hz, CHANNEL_ATTENUATION_DB).astype(np.complex128)
+    cutoff = bandwidth_hz / 2 + (DRM_FILTER_MARGIN_HZ if mode == "DRM" else 0.0)
+    taps = lowpass(cutoff, transition, rate_hz, CHANNEL_ATTENUATION_DB).astype(np.complex128)
     centre = vfo_position_hz(mode) + sum(passband_hz(mode, bandwidth_hz)) / 2
     if centre:
         taps *= np.exp(2j * np.pi * centre / rate_hz * (np.arange(len(taps)) - (len(taps) - 1) / 2))
@@ -553,10 +566,30 @@ class Demodulator:
         # taps take, and the channel filter after it while the channel is.
         self._unblanked: tuple[FftFilter, FftFilter | None] | None = None
         self.position = 0                   # audio samples sent, modulo 2^32
+        self._drm: DrmMode | None = None    # in DRM, its decoder
+        self._drm_frequency_hz = 0.0        # the VFO's frequency that the decoder started on
+        # The radio closes the demodulator from its event loop while a block may run in a
+        # worker thread: the lock keeps that block from starting a decoder once closed.
+        self._drm_lock = threading.Lock()
+        self._closed = False
 
     @property
     def audio_rate_hz(self) -> float:
+        if self._drm is not None:
+            return float(DRM_AUDIO_RATE_HZ)
         return self.channel_rate_hz / self._decimation
+
+    def close(self) -> None:
+        """For good: ends DRM's decoder thread, if it runs, and starts none
+        again. Safe from another thread than the blocks'."""
+        with self._drm_lock:
+            self._closed = True
+            self._end_drm()
+
+    def _end_drm(self) -> None:
+        if self._drm is not None:
+            self._drm.close()
+            self._drm = None
 
     def process(self, samples: np.ndarray, centre_hz: float, rate_hz: float, settings: DemodSettings,
                 noise_density: float | None, audio: bool,
@@ -584,7 +617,10 @@ class Demodulator:
         silent copy of it gives for the samples zeroed alone, a few, which
         costs far less than filtering every sample again, and for ``tap`` a
         copy of the channel filter. WFM's audio takes the de-emphasis of time
-        constant ``wfm_deemphasis_s``, the band plan's."""
+        constant ``wfm_deemphasis_s``, the band plan's. In DRM the channel
+        goes to its decoder with or without audio, so that the meter gives
+        its state, and starts it again when the VFO moves; its audio
+        ignores the squelch, and the meter is open while it plays."""
         wide = settings.mode == "WFM"
         if rate_hz != self._rate_hz or wide != self._wide:
             self._start(rate_hz, wide)
@@ -667,6 +703,11 @@ class Demodulator:
             self._search = None
 
         impulses = None if self._blanker is None else self._blanker.per_second
+        if settings.mode == "DRM":
+            return self._drm_block(channel, settings, audio, level_db, threshold, impulses)
+        if self._drm is not None:
+            with self._drm_lock:
+                self._end_drm()
         if not audio:
             self._audio = None
             return Meter(level_db, threshold, self._open, locked, 0 if settings.notching else None, impulses), None
@@ -681,6 +722,27 @@ class Demodulator:
         notches = self._audio.notches
         return Meter(level_db, threshold, self._open, locked, None if notches is None else len(notches),
                      impulses), pcm
+
+    def _drm_block(self, channel: np.ndarray, settings: DemodSettings, audio: bool, level_db: float | None,
+                   threshold: float | None, impulses: int | None) -> tuple[Meter, np.ndarray | None]:
+        """DRM's share of ``process``."""
+        self._audio = None
+        with self._drm_lock:
+            drm = self._drm
+            if drm is None:
+                if self._closed:
+                    return Meter(level_db, threshold, False, None, None, impulses), None
+                drm = self._drm = DrmMode()
+                self._drm_frequency_hz = settings.frequency_hz
+        if settings.frequency_hz != self._drm_frequency_hz:
+            drm.restart()
+            self._drm_frequency_hz = settings.frequency_hz
+        sound = drm.process(channel)
+        state = drm.describe()
+        meter = Meter(level_db, threshold, bool(state["playing"]), None, None, impulses, state)
+        if not audio:
+            return meter, None
+        return meter, np.clip(np.rint(sound * 32767), -32768, 32767).astype("<i2")
 
     def encode_audio(self, pcm: np.ndarray) -> bytes:
         """An audio frame (docs/design/protocol.md) for samples that follow the previous ones."""

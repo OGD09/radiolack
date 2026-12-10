@@ -25,7 +25,8 @@ centre frequency, sample rate, gain and frequency correction, changes the
 address of an rtl_tcp server, and turns the removal of the DC spike and
 the antenna power on or off. The engine
 demodulates NFM, AM, synchronous AM (SAM), USB, LSB, CW and WFM,
-broadcast FM in mono, with an automatic notch for whistles in AM, SAM and
+broadcast FM in mono, decodes DRM, Digital Radio Mondiale, in robustness
+mode B at 10 kHz ([DRM](#drm)), with an automatic notch for whistles in AM, SAM and
 SSB and a noise blanker for crackle in every mode, and the interface plays
 the audio. The engine also
 finds the signals in the span, which every interface lists, watches the
@@ -91,10 +92,10 @@ over HTTPS) and the packages it recommends: rtl-sdr, and python3-sgp4 for
 the satellites' predictions ([Decoding](#decoding)). SoapySDR's packages, for
 other receivers, are only suggested: apt installs none of them unless asked
 ([SoapySDR, for other receivers](#soapysdr-for-other-receivers)). So is
-`radiolack-drm`, the compiled component that the DRM decoding under way
+`radiolack-drm`, the compiled component that DRM's decoding
 needs (docs/design/later-milestones.md, section 6), built for amd64 and
-arm64: the Viterbi decoder of DRM's channel decoder, which no mode uses
-yet, and a self-test, which `python3 -m radiolack.drmlib` runs; it
+arm64: the Viterbi decoder of DRM's channel decoder, which the DRM mode
+uses ([DRM](#drm)), and a self-test, which `python3 -m radiolack.drmlib` runs; it
 installs with `sudo apt install radiolack-drm` once the APT repository
 carries it, and brings `libfaad2`, whose DRM build decodes DRM's AAC
 audio. DRM's newer audio coding, xHE-AAC, plays only where FFmpeg is 7.1
@@ -1201,7 +1202,8 @@ plays.
 
 The mode and the filter width under the frequency open the Mode and filter
 panel, under them, or rising from the bottom edge on a phone: the modes by
-family (FM: NFM and WFM; AM: AM and SAM; Sideband: USB and LSB; Morse: CW),
+family (FM: NFM and WFM; AM: AM and SAM; Sideband: USB and LSB; Morse: CW;
+Digital: DRM),
 the band plan's mode at the VFO marked "plan", then the filter width, with
 Narrow, Normal and Wide (0.6 times, once and 1.5 times the width the mode
 opens with, within its limits), and the band plan's box, the Radio menu's
@@ -1380,6 +1382,33 @@ free-space wavelength gives (the classic 143/f metres for a dipole and
 71.3/f for a quarter wave, f in MHz), to 3 significant digits: cut a little
 longer, then trim. Listening needs no resonant antenna, though: below 30 MHz
 a long wire often does as well.
+
+### DRM
+
+DRM, Digital Radio Mondiale, is the digital broadcasting of shortwave and
+medium wave. Radiolack decodes it in the DRM mode, Digital in the Mode and
+filter panel and the last mode in the Radio menu and with the M key: put
+the VFO on the station's centre, as the broadcast schedules give it, such
+as 5.990 MHz. It needs radiolack-drm, `sudo apt install radiolack-drm`,
+and decodes so far robustness mode B at 10 kHz, shortwave's usual mode,
+and the first audio service, AAC or xHE-AAC,
+played in mono. Other modes and widths, several services, the data
+services and the slideshow are to come: the chip names what it cannot
+decode.
+
+The chip beside the mode says what it does: "searching", "no DRM", "AM,
+not DRM" for an AM station, "not supported", "not installed", "no audio"
+when the station's audio cannot play, or the signal to noise in dB while
+it plays, highlighted. Pointing at it, or pressing it on a phone, gives
+its details: the station, the signal to noise, the audio's coding, the
+frames lost, and why nothing plays. While it plays, the station's name
+takes the band's place under the frequency and its text message heads
+the status line. The filter width is DRM's 10 kHz alone, and the squelch
+does not act: the audio plays a few seconds after the VFO lands on the
+station, once its frames decode and 1.6 s of audio are held, as they come
+three at a time every 1.2 s; the decoder starts again whenever the VFO
+moves. On a receiver whose antenna takes shortwave, such as an RSPdx or an
+RTL-SDR's direct sampling, the evening brings the most stations.
 
 ## Spectrum view
 
@@ -2275,8 +2304,8 @@ it ends an audio recording, which another receiver does not, while another
 receiver, the simulated band included, ends an I/Q recording.
 
 Each audio recording is a WAV file, 16-bit mono at the audio rate: 12 kHz, about
-82 MiB per hour, or 32 kHz in WFM, about 220 MiB per hour. A new audio
-rate, into or out of WFM, ends the recording; a retune, another mode at the
+82 MiB per hour, or 32 kHz in WFM and DRM, about 220 MiB per hour. A new
+audio rate, into or out of WFM or DRM, ends the recording; a retune, another mode at the
 same rate or a squelch that closes does not, and the squelch's silences are
 recorded. A file is named after its start in UTC, the VFO's frequency and
 its mode, such as `2026-11-14_15-30-45Z_145.500000MHz_NFM.wav`, with `-2`,
@@ -3343,7 +3372,9 @@ src/radiolack/
                 followed, the channel's estimate, the FAC, SDC and MSC
                 decoded, the Viterbi decoder compiled in radiolack-drm;
                 and its audio: AAC through libfaad2, xHE-AAC through
-                FFmpeg 7.1 or later, the text message
+                FFmpeg 7.1 or later, the text message; and the VFO's DRM
+                mode, the decoder in a thread of its own, its audio at
+                32 kHz and its state
   satellites.py the satellites: the shipped file's and yours, their
                 checks and limits
   elements.py   the satellites' orbital elements: OMM in JSON and XML and

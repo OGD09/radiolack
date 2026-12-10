@@ -20,6 +20,8 @@
  * computer's.
  */
 
+import { decodeDrm } from './drmstate.js';
+
 export const PROTOCOL_VERSION = 8;
 const FRAME_KIND_SPECTRUM = 1;
 const FRAME_VERSION = 2;
@@ -107,6 +109,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  *   null from an engine older than the blanker
  * @property {number | null} blankerImpulses  while the blanker is on, the impulses it zeroed in the
  *   latest second; null otherwise
+ * @property {import('./drmstate.js').DrmState | null} drm  in DRM, its state; null in the other modes,
+ *   before the first block and from an engine older than DRM
  */
 
 /**
@@ -1005,6 +1009,7 @@ export function decodeDemod(message) {
     notchLines: Number.isSafeInteger(m.notch_lines) && m.notch_lines >= 0 ? m.notch_lines : null,
     blanker: typeof m.blanker === 'boolean' ? m.blanker : null,
     blankerImpulses: Number.isSafeInteger(m.blanker_impulses) && m.blanker_impulses >= 0 ? m.blanker_impulses : null,
+    drm: decodeDrm(m.drm),
     acknowledged: m.acknowledged,
   };
 }

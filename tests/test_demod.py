@@ -83,7 +83,8 @@ def channel_noise_db(level_db: float, bandwidth_hz: float = 10_000.0) -> float:
 VFO = DemodSettings(frequency_hz=CENTRE + OFFSET)
 ALWAYS_OPEN = DemodSettings(frequency_hz=CENTRE + OFFSET, squelch_auto=False, squelch_db=-160.0)
 # The interface's filter widths.
-WIDTHS = {"NFM": 10_000.0, "AM": 8_000.0, "SAM": 8_000.0, "USB": 2_700.0, "LSB": 2_700.0, "CW": 500.0}
+WIDTHS = {"NFM": 10_000.0, "AM": 8_000.0, "SAM": 8_000.0, "USB": 2_700.0, "LSB": 2_700.0, "CW": 500.0,
+          "DRM": 10_000.0}
 
 
 def open_in(mode: str) -> DemodSettings:

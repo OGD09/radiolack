@@ -1,0 +1,97 @@
+"""Checks of what the interface shows of DRM's state (drmstate.js), a typed
+module, and of the demodulation state's `drm` as stream.js decodes it,
+without a browser: Node.js runs a script that imports them from the
+interface's folder and prints what they give, as JSON. Skipped where
+Node.js is not installed."""
+
+import json
+import shutil
+import subprocess
+import unittest
+
+from radiolack.drm.mode import _describe
+from radiolack.server import WEB_DIR
+
+NODE = shutil.which("node")
+
+SCRIPT = """
+const t = await import(process.argv[1]);
+const stream = await import(process.argv[2]);
+const states = JSON.parse(process.argv[3]);
+const out = {};
+for (const [name, raw] of Object.entries(states)) {
+  const drm = t.decodeDrm(raw);
+  out[name] = { drm, chip: t.chipText(drm), on: t.chipOn(drm), details: t.details(drm),
+                label: t.stationLabel(drm), status: t.statusText(drm) };
+}
+const demod = { type: 'demod', frequency_hz: 5990000, mode: 'DRM', bandwidth_hz: 10000, squelch_db: -80,
+                squelch_auto: true, modes: ['AM', 'DRM'], audio_modes: ['AM', 'DRM'], acknowledged: 0 };
+out.fromStream = stream.decodeDemod({ ...demod, drm: states.playing }).drm;
+out.olderEngine = stream.decodeDemod(demod).drm;
+out.malformed = stream.decodeDemod({ ...demod, drm: { state: 'dancing' } }).drm;
+console.log(JSON.stringify(out));
+"""
+
+PLAYING = {"state": "synchronised", "why": None, "snr_db": 17, "frames_lost": 4, "incomplete": False,
+           "label": "Test", "text": "Now  playing:\n a song", "coding": "AAC", "sbr": True,
+           "audio_mode": "parametric stereo", "playing": True}
+
+STATES = {
+    "playing": PLAYING,
+    "starting": {**PLAYING, "playing": False, "text": None},
+    "silent": {**PLAYING, "why": "AAC needs libfaad2, which is not installed", "playing": False, "snr_db": 12},
+    "unavailable": _describe(None, None, "DRM needs the radiolack-drm package, which is not installed", False),
+    "searching": {**_describe(None, None, None, False), "state": "searching", "why": None},
+    "am": {**_describe(None, None, None, False), "state": "am", "why": None},
+    "unsupported": {**_describe(None, None, None, False), "state": "unsupported",
+                    "why": "robustness mode A is not supported yet"},
+}
+
+
+@unittest.skipUnless(NODE, "Node.js runs the interface's modules")
+class DrmStateTest(unittest.TestCase):
+    """drmstate.js and stream.js's decoding, run in Node.js."""
+
+    @classmethod
+    def setUpClass(cls):
+        done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "drmstate.js").as_uri(),
+                               (WEB_DIR / "stream.js").as_uri(), json.dumps(STATES)],
+                              capture_output=True, text=True, timeout=60, check=True)
+        cls.found = json.loads(done.stdout)
+
+    def test_a_station_that_plays(self):
+        found = self.found["playing"]
+        self.assertEqual((found["chip"], found["on"], found["label"]), ("17 dB", True, "Test"))
+        self.assertEqual(found["status"], "Now playing: a song")
+        self.assertEqual(found["details"], ["Test", "Signal to noise 17 dB",
+                                            "AAC with SBR, parametric stereo, played in mono", "4 frames lost"])
+        self.assertEqual(found["drm"]["audioMode"], "parametric stereo")
+
+    def test_before_its_audio_and_without_it(self):
+        self.assertEqual((self.found["starting"]["chip"], self.found["starting"]["on"]), ("starting", False))
+        silent = self.found["silent"]
+        self.assertEqual((silent["chip"], silent["on"], silent["label"]), ("no audio", False, "Test"))
+        self.assertEqual(silent["details"][-1], "No audio: AAC needs libfaad2, which is not installed")
+
+    def test_what_it_says_without_a_station(self):
+        expected = {
+            "unavailable": ("not installed", ["DRM needs the radiolack-drm package, which is not installed."]),
+            "searching": ("searching", ["Looking for a DRM signal at the VFO."]),
+            "am": ("AM, not DRM", ["An AM broadcast at the VFO, not DRM: AM or SAM plays it."]),
+            "unsupported": ("not supported", ["Robustness mode A is not supported yet."]),
+        }
+        for name, (chip, details) in expected.items():
+            found = self.found[name]
+            self.assertEqual((found["chip"], found["details"], found["on"]), (chip, details, False), name)
+            self.assertIsNone(found["label"], name)
+            self.assertEqual(found["status"], "", name)
+
+    def test_stream_decodes_it_and_ignores_what_it_cannot_read(self):
+        self.assertEqual(self.found["fromStream"], self.found["playing"]["drm"])
+        self.assertEqual(self.found["fromStream"]["snrDb"], 17)
+        self.assertIsNone(self.found["olderEngine"])
+        self.assertIsNone(self.found["malformed"])
+
+
+if __name__ == "__main__":
+    unittest.main()

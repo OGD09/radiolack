@@ -23,6 +23,7 @@ import { automaticStep } from './tuning.js';
 import { PLAN_LIST_MAX, planRows } from './planlist.js';
 import { modeAt, nameAt, snapToChannel, spotName, stepChannels, stepSetAt, stripHit, stripLayout } from './channels.js';
 import { modeRateNote } from './rates.js';
+import { chipOn as drmChipOn, chipText as drmChipText, details as drmDetails, stationLabel, statusText as drmStatusText } from './drmstate.js';
 import { presetAt, widthPresets } from './modepanel.js';
 import { VOLUME_DRAG_START_PX, draggedVolume, pointedVolume, steppedVolume, volumeText } from './volume.js';
 import { tourNote } from './memorytour.js';
@@ -93,7 +94,10 @@ const MODES = {
   LSB: { bw: 2700, min: 1500, max: 4000, step: 100 },
   CW: { bw: 500, min: 100, max: 2000, step: 50 },
   WFM: { bw: 180000, min: 50000, max: 250000, step: 10000 },
+  DRM: { bw: 10000, min: 10000, max: 10000, step: 500 },  // Digital Radio Mondiale: the signal's width alone
 };
+// The modes' names in full, which their buttons' tooltips give.
+const MODE_TITLES = { SAM: 'Synchronous AM', DRM: 'Digital Radio Mondiale' };
 const MODE_ORDER = Object.keys(MODES);
 const PALETTES = {
   classic: ['#000000', '#00007a', '#0050ff', '#00d0ff', '#40ff80', '#ffff00', '#ff7000', '#ff0000'],
@@ -391,6 +395,7 @@ let audioModes = ['NFM'];   // modes the engine demodulates to audio, from its s
 let samLocked = null;       // in SAM, whether the engine holds the carrier, from its settings; null otherwise
 let notchLines = null;      // while the engine's notch acts, the lines it removes now; null otherwise
 let blankerImpulses = null; // while the engine's blanker is on, the impulses it zeroed in the latest second; null otherwise
+let drm = null;             // in DRM, its state (drmstate.js DrmState), from the engine's settings; null otherwise
 let audioState = 'off';     // audio.js AudioState
 let audioWanted = false;    // the engine sends this interface audio
 let pendingTune = null;     // { centre, before, f, opts, inUse }: where the VFO goes once frames come from
@@ -1716,13 +1721,17 @@ function renderFreq() {
 // beside the mode, whether it holds the carrier. A text is written only when
 // it changes, as rewriting it repaints in WebKitGTK.
 const lockEl = $('#m-lock');
+const drmChipEl = $('#m-drm'), drmCardEl = $('#drm-card');
+let shownDrmDetails = '';  // the DRM chip's details as last written
 const LOCK_TITLES = {
   locked: 'Synchronous AM follows the carrier',
   'no lock': 'No carrier 10 dB over the noise within 1 kHz: the envelope plays, as in AM',
 };
 function updateMeta() {
   const vfo = shownVfo(), seg = segmentAt(vfo), step = `step ${fmtBw(stepAt(vfo))}`;
-  const where = nameAt(plan, vfo) ?? (seg ? seg.name : { ready: 'Outside the plan', failed: 'No band plan' }[planState]);
+  // In DRM, the station's label takes the band's place.
+  const where = (S.mode === 'DRM' ? stationLabel(drm) : null) ?? nameAt(plan, vfo)
+    ?? (seg ? seg.name : { ready: 'Outside the plan', failed: 'No band plan' }[planState]);
   for (const [sel, text] of [['#m-mode', S.mode], ['#m-bw', fmtBw(S.bw)], ['#m-seg', where ? `${where} · ${step}` : step]]) {
     const el = $(sel);
     if (el.textContent !== text) el.textContent = text;
@@ -1736,7 +1745,55 @@ function updateMeta() {
     lockEl.classList.toggle('on', lock === 'locked');
     lockEl.hidden = !lock;
   }
+  syncDrmChip();
 }
+
+// DRM's chip beside the mode: what it does, or the signal to noise while it
+// plays; a pointer over it gives its details, and a press shows them in a
+// card under the line, which a press outside it or Escape closes.
+function syncDrmChip() {
+  const shown = S.mode === 'DRM' ? drm : null, text = drmChipText(shown), lines = drmDetails(shown);
+  if (drmChipEl.textContent !== text) drmChipEl.textContent = text;
+  if (drmChipEl.hidden !== !text) drmChipEl.hidden = !text;
+  drmChipEl.classList.toggle('on', drmChipOn(shown));
+  const joined = lines.join('\n');
+  if (joined === shownDrmDetails) {
+    if (!text) closeDrmCard();
+    return;
+  }
+  shownDrmDetails = joined;
+  drmChipEl.title = joined;
+  drmChipEl.setAttribute('aria-label', `DRM: ${text}`);
+  drmCardEl.replaceChildren(...lines.map((line) => {
+    const p = document.createElement('p');
+    p.textContent = line;
+    return p;
+  }));
+  if (!text) closeDrmCard();
+  else placeDrmCard();
+}
+function openDrmCard() {
+  drmCardEl.hidden = false;
+  drmChipEl.setAttribute('aria-expanded', 'true');
+  placeDrmCard();
+}
+function closeDrmCard() {
+  if (drmCardEl.hidden) return;
+  drmCardEl.hidden = true;
+  drmChipEl.setAttribute('aria-expanded', 'false');
+}
+// Under the chip, within the window.
+function placeDrmCard() {
+  if (drmCardEl.hidden) return;
+  const chip = drmChipEl.getBoundingClientRect(), app = appEl.getBoundingClientRect(), width = drmCardEl.offsetWidth;
+  drmCardEl.style.top = `${Math.round(chip.bottom - app.top + 6)}px`;
+  drmCardEl.style.left = `${Math.round(clamp((chip.left + chip.right - width) / 2 - app.left, 8, app.width - width - 8))}px`;
+}
+drmChipEl.addEventListener('click', () => { if (drmCardEl.hidden) openDrmCard(); else closeDrmCard(); });
+window.addEventListener('pointerdown', (e) => {
+  if (!drmCardEl.hidden && !drmCardEl.contains(e.target) && !drmChipEl.contains(e.target)) closeDrmCard();
+}, true);
+window.addEventListener('resize', placeDrmCard);
 
 function sUnits(db) {
   const over = db + 50;
@@ -2020,6 +2077,9 @@ function updateStatus() {
   statusNotice = streamState === 'open' && follow.number === null ? pane.satelliteNotice() : null;
   if (streamState === 'open' && follow.number !== null) text = `${followStatus(follow)} · ${text}`;
   else if (statusNotice) text = `${statusNotice.text} · ${text}`;
+  // DRM's text message, the station's own words, heads the line while it comes.
+  const message = streamState === 'open' && S.mode === 'DRM' ? drmStatusText(drm) : '';
+  if (message) text = `${message} · ${text}`;
   const shown = `${text}${remoteState?.on ? ' · remote access on' : ''}`;
   if (statusTextEl.textContent !== shown) statusTextEl.textContent = shown;
   if (statusEl.classList.contains('notice') !== !!statusNotice) statusEl.classList.toggle('notice', !!statusNotice);
@@ -2308,6 +2368,8 @@ function applyDemod(state) {
   notchLines = state.notchLines;
   S.blanker = state.blanker;
   blankerImpulses = state.blankerImpulses;
+  const drmText = drmStatusText(drm);
+  drm = state.mode === 'DRM' ? state.drm : null;
   demodError = '';
   // While a retune is on its way, the engine keeps the VFO inside the new span
   // until frames come: the view, and the range the user tunes from, stay.
@@ -2315,7 +2377,7 @@ function applyDemod(state) {
   if (!settling) lastSeg = segmentAt(S.vfo);
   showVfo(settling || !moved);  // a view looking elsewhere stays there, unless the VFO moved
   syncAudioNote();
-  if (modeRateNote(S.mode, S.fs) !== shownRateNote) updateStatus();
+  if (modeRateNote(S.mode, S.fs) !== shownRateNote || drmStatusText(drm) !== drmText) updateStatus();
   syncCalibration();
 }
 
@@ -3706,6 +3768,7 @@ function syncDemod() {
   for (const b of $$('#mode-group button')) b.setAttribute('aria-checked', String(b.dataset.mode === S.mode));
   const m = MODES[S.mode];
   bwEl.min = String(m.min); bwEl.max = String(m.max); bwEl.step = String(m.step); bwEl.value = String(S.bw);
+  bwEl.disabled = m.min === m.max;      // DRM's width is the signal's
   $('#dm-bw-v').textContent = fmtBw(S.bw);
   $('#dm-step').value = S.step;
   syncSql();
@@ -3840,7 +3903,7 @@ function syncModePanel() {
   if (modePanel.hidden) return;
   const m = MODES[S.mode], seg = segmentAt(shownVfo()), planned = seg ? seg.mode : null;
   for (const b of modePanel.querySelectorAll('[data-mode]')) {
-    const mode = b.dataset.mode, label = mode === 'SAM' ? 'Synchronous AM' : '';
+    const mode = b.dataset.mode, label = MODE_TITLES[mode] ?? '';
     const title = mode === planned ? (label ? `${label}: the band plan's mode here` : "The band plan's mode here") : label;
     b.setAttribute('aria-checked', String(mode === S.mode));
     b.classList.toggle('planned', mode === planned);
@@ -3850,9 +3913,14 @@ function syncModePanel() {
   if (note.textContent !== text) note.textContent = text;
   note.hidden = !text;
   panelBwEl.min = String(m.min); panelBwEl.max = String(m.max); panelBwEl.step = String(m.step); panelBwEl.value = String(S.bw);
+  const fixed = m.min === m.max;        // DRM's width is the signal's
+  panelBwEl.disabled = fixed;
   $('#mp-bw-v').textContent = fmtBw(S.bw);
-  const preset = presetAt(m, S.bw);
-  for (const b of modePanel.querySelectorAll('[data-width]')) b.setAttribute('aria-checked', String(b.dataset.width === preset));
+  const preset = fixed ? '' : presetAt(m, S.bw);
+  for (const b of modePanel.querySelectorAll('[data-width]')) {
+    b.setAttribute('aria-checked', String(b.dataset.width === preset));
+    b.disabled = fixed;
+  }
 }
 for (const b of modeTriggers) b.addEventListener('click', () => { if (modePanel.hidden) openModePanel(b); else closeModePanel(true); });
 modeScrim.addEventListener('pointerdown', (e) => { e.preventDefault(); closeModePanel(); });
@@ -4693,7 +4761,7 @@ const RECORDINGS_REFRESH_MS = 30000;
 const RECORDINGS_CONFIRM_MS = 5000;
 // Why a recording stopped by itself, as the engine's output says it.
 const REC_STOPPED = {
-  rate: 'the audio rate changed, into or out of WFM',
+  rate: 'the audio rate changed, into or out of WFM or DRM',
   source: 'the simulated band was chosen',
   sample_rate: "the receiver's sample rate changed",
   receiver: 'another receiver was chosen',
@@ -5811,6 +5879,7 @@ window.addEventListener('keydown', (e) => {
   if (antennaDialog.open || calibrateDialog.open || reportDialog.open || legalDialog.open || confirmDialog.open) return;
   if (e.key === 'Escape') {
     if (!ctxEl.hidden) { closeCtx(); e.preventDefault(); }
+    else if (!drmCardEl.hidden) { closeDrmCard(); drmChipEl.focus(); e.preventDefault(); }
     else if (!modePanel.hidden) { closeModePanel(true); e.preventDefault(); }
     else if (!menuEl.hidden) { closeMenu(true); e.preventDefault(); }
     return;
