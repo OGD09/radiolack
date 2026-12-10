@@ -201,8 +201,9 @@ the history under the tag `v0.1.0`.
   decoding with its iterations; `fac`, `sdc` and `msc`, the three
   channels, part A's streams before part B's; `ofdm`, DRM told from noise
   against a control lag, the robustness modes' timings, an AM broadcast
-  named, the time pilots choosing the integer offset and the frame, and
-  the symbols followed by the channel's delay and common phase, a jump
+  named, the frequency pilots choosing the integer offset and the time
+  pilots the frame, and the symbols followed by the first path of the
+  channel's impulse response and the common phase, a jump
   after samples lost found by the guard, the frame's first symbol named
   again by the time pilots, two frames since the jump folded where a
   start from before it stands higher, the symbols meanwhile kept out of

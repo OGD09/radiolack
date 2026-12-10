@@ -22,7 +22,7 @@ from . import sdc as sdc_channel
 from .channel import DOPPLER_HZ, Equalised, Estimator
 from .coding import Viterbi
 from .fac import Fac
-from .layout import Unsupported, layout
+from .layout import Layout, Unsupported, layout
 from .mlc import Unprotectable
 from .ofdm import Tracker, am_broadcast, detect, find_frame
 from .sdc import Sdc
@@ -49,6 +49,10 @@ FAC_MISSES = 10
 FAC_COAST = 2
 """FACs lost in a row over which the frames' places in the superframe are
 still counted from the latest FAC."""
+
+FIRST_PATH_DB = -10.0
+"""How far below the strongest path the first path that the timing
+follows may lie."""
 
 SNR_SMOOTHING = 0.2
 EDGE_DB = -15.0
@@ -92,9 +96,30 @@ class Status:
     as when a filter narrower than the signal cuts it."""
 
 
-def delay(gains: np.ndarray, tu: int) -> float:
-    """The channel's mean delay in samples from its gains' phase slope."""
-    return -float(np.angle(np.sum(gains[1:] * np.conj(gains[:-1])))) * tu / (2 * np.pi)
+def delay(gains: np.ndarray, layout: Layout) -> float:
+    """The first path's delay in samples, from the timing: the earliest
+    peak of the channel's impulse response within FIRST_PATH_DB of the
+    strongest, placed between samples by a parabola. The timing follows it
+    rather than the mean delay, which a strong echo moves late enough for
+    the first path to leave the FFT's window. The response repeats every
+    useful part: it is read from a guard before the timing to a useful
+    part later, so that an echo within the guard, beyond half the useful
+    part in mode D, is never taken for an early path."""
+    tu, tg = layout.mode.tu, layout.mode.tg
+    spectrum = np.zeros(tu, np.complex128)
+    spectrum[np.arange(layout.kmin, layout.kmax + 1) % tu] = gains * np.hanning(len(gains))
+    early = tu - tg                                                   # delays from tg - tu
+    power = np.roll(np.abs(np.fft.ifft(spectrum)) ** 2, early)
+    first = int(np.argmax(power >= power.max() * 10 ** (FIRST_PATH_DB / 10)))
+    while first + 1 < tu and power[first + 1] > power[first]:
+        first += 1
+    fraction = 0.0
+    if 0 < first < tu - 1:
+        before, peak, after = power[first - 1:first + 2]
+        curvature = before - 2 * peak + after
+        if curvature < 0:
+            fraction = 0.5 * (before - after) / curvature
+    return first + fraction - early
 
 
 class Receiver:
@@ -140,7 +165,7 @@ class Receiver:
                 continue
             equalised = self._estimator.push(symbol.index, symbol.spectrum)
             if equalised is not None:
-                self._tracker.steer(delay(equalised.gains, self._layout.mode.tu), self._estimator.frequency_error_hz)
+                self._tracker.steer(delay(equalised.gains, self._layout), self._estimator.frequency_error_hz)
                 out.extend(self._take(equalised))
             if self._tracker is None:
                 continue

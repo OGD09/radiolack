@@ -1965,7 +1965,8 @@ Their cells' counts agree with the standard's: 288 SDC and 1,844 MSC
 cells in mode C, 152 and 1,226 in mode D. Mode D decodes an echo 6.25 ms
 late, beyond mode B's guard, where mode B decodes nothing. Two limits
 found on the way, the channel estimate's in every mode: an echo nearly
-as strong as the signal, 0.7 of it and 4 ms late, defeats it; and in
+as strong as the signal, 0.7 of it and 4 ms late, defeats it (fixed
+since, below); and in
 mode D, among four noise draws, one multiplex frame just after samples
 lost came out at 9 dB of MER with two bytes wrong, which the audio
 frames' CRCs then refuse.
@@ -2015,6 +2016,36 @@ found then, apart: samples lost within the second that an acquisition
 reads may, rarely, make it choose the integer frequency offset four
 carriers off, and the receiver searches again only once ten frames
 have gone without a FAC, about four seconds later.
+
+The second, the strong echo, came as its own pull request too. Two
+causes, each measured on the test transmitter: the tracker followed the
+channel's mean delay, which an echo 0.7 of the signal and 4 ms late
+moves 35 to 60 samples after the first path, beyond the FFT window's
+32 samples of margin, so that the first path's next symbol entered the
+window; and the acquisition chose the integer frequency offset on the
+time pilots' differences between neighbouring carriers, which such an
+echo turns from carrier to carrier, two carriers off in mode C. The
+tracker now follows the first path of the channel's impulse response,
+from the channel's estimate on every carrier through a Hann window, the
+earliest peak within 10 dB of the strongest, read from a guard before
+the timing so that mode D's echoes beyond half its useful part stay
+late; and the acquisition takes the integer offset under which the
+frequency pilots, which ES 201 980 places on the same carriers in every
+symbol for the frequency's synchronisation, stay the same from one
+symbol to the next, the time pilots still naming the frame's first
+symbol; both methods written here from the standard, none of Dream's
+code read for them. Their margin, measured once in each mode with
+and without such an echo and a Doppler of 1 Hz: the right offset's
+coherence 0.94 to 0.98, the others' 0.25 at most. An echo 0.7 of the
+signal and 4 ms late now decodes in modes B, C and D, still or fading at
+1 Hz, and an echo half as strong from 2.5 ms on, which defeated mode B
+before. The impulse response costs an inverse FFT a symbol, about half
+a point of a core in mode B and three quarters in mode D on the owner's
+laptop. Still beyond reach, as a limit: an echo 0.9 of the signal and
+4.8 ms late, or as strong as the signal and 4 ms late fading at 1 Hz.
+The offset four carriers off after samples lost within the second that
+an acquisition reads, found with the first fix, now comes from the
+frequency pilots too; it was not measured again.
 
 ## 7. Logarithmic overview
 

@@ -394,6 +394,18 @@ class ReceiverTest(unittest.TestCase):
         _, frames = self.receive(modulator.Channel(snr_db=22, echo=echo).apply(transmitter.samples(8)))
         self.assertEqual(frames, [])
 
+    def test_an_echo_nearly_as_strong_as_the_signal(self):
+        # 0.7 of the signal, 4 ms late, within the guard of modes B, C and D:
+        # the frequency pilots give the integer offset, and the timing
+        # follows the first path, which the window keeps whole.
+        for mode, doppler in (("B", 0.0), ("B", 1.0), ("C", 0.0), ("D", 0.0)):
+            with self.subTest(mode=mode, doppler=doppler):
+                capacity = modulator.msc_code(64, 0, 1, 0, modulator.frame_map(mode).n_mux).bits // 8
+                receiver, frames = self.check(
+                    modulator.Service(robustness=mode, streams=[(0, capacity)]),
+                    modulator.Channel(snr_db=25, echo=(192, 0.7, doppler), robustness=mode), 8)
+                self.assertGreater(len(frames), 8)
+
     # The other spectrum occupancies, 4.5 to 20 kHz: the receiver searches
     # on 10 kHz, reads the signal's occupancy in its FAC and takes it.
 
