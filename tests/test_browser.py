@@ -3616,6 +3616,17 @@ class BrowserTest(unittest.TestCase):
                         expect(page.locator('#pane-tabs [role="tab"]')).to_contain_text("Satellites")
                         expect(page.locator("#pane-head")).to_contain_text("Waiting")
                         page.get_by_role("button", name="Satellites' settings").click()
+                        # The APRS uplink, greyed below the satellites' settings (plugins.md, The uplinks,
+                        # greyed): its switch off, which a press leaves, its settings, and Why?.
+                        sheet = page.locator("#pane-settings")
+                        uplink = sheet.get_by_role("checkbox", name="APRS uplink")
+                        expect(uplink).to_have_attribute("aria-disabled", "true")
+                        uplink.click(force=True)
+                        expect(uplink).not_to_be_checked()
+                        expect(sheet.get_by_role("textbox", name="Path")).to_have_value(
+                            "Its operators' (ARISS for the ISS)")
+                        expect(sheet.get_by_role("button", name="Why?")).to_be_visible()
+                        expect(sheet).to_contain_text("Off: Radiolack does not transmit.")
                         settings = page.locator("#pane-settings .sat-settings")
                         settings.get_by_role("button", name="Add a satellite").click()
                         form = settings.locator(".sat-form")

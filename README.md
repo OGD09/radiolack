@@ -2243,6 +2243,14 @@ short, if it did. SGP4 (`python3-sgp4`, which
 the Debian package recommends) computes the passes; without it, none
 is computed, and the error names the package to install.
 
+Below the satellites' settings, their **Transmit** part shows the APRS
+uplink, greyed and off, with the note and Why?: APRS's beacon, messages
+and KISS programs' frames sent through the satellite followed, at its
+APRS uplink's frequency corrected for the Doppler, with the path that
+its operators give (`ARISS` for the ISS); digipeating stays on the
+ground. Radiolack does not transmit: nothing there can be turned on
+([docs/design/outputs-and-transmit.md](docs/design/outputs-and-transmit.md)).
+
 ## Recording
 
 The Record menu records the audio that the VFO plays, and the receiver's

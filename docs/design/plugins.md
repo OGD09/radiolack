@@ -2382,6 +2382,29 @@ lays them out. Where it was silent:
   timeline, check the whole window's side by side and the phone's
   Passes | Map.
 
+### Where the uplink stands (2026-12-09)
+
+Their pull request 6, the APRS uplink, greyed, as the owner chose on a
+mock-up on 2026-12-09: one switch, APRS uplink, below the satellites'
+settings, rather than one per APRS function, which APRS's settings
+already hold; under it, greyed, the satellite (the one followed), the
+uplink (its APRS uplink, corrected for the Doppler) and the path (its
+operators', `ARISS` for the ISS). Behind the gate,
+`aprsfunctions.uplink` reads a satellite's APRS uplink from the
+satellites' list, the first whose use is `aprs` and that has a path,
+and `aprsfunctions.through` gives the frequency to send at,
+`orbits.uplink_correction_hz` from the range rate, and APRS's frames
+re-addressed to that path, the beacon's, the messages' and
+acknowledgements', and KISS programs', each with its function's id,
+the digipeated ones left on the ground. Nothing calls them while
+`transmit.ENABLED` is False: the satellites' plugin declares the
+function, `aprs_uplink`, and the frames would go through
+`transmit.request` as APRS's do, with the licence's band check on the
+corrected frequency. `tests/test_transmit_functions.py` drives them
+into a list, reads a frame back through the AFSK decoder, checks the
+band and, with SGP4, the Doppler of a fictitious pass, below the
+frequency while the satellite rises and above it as it sets.
+
 ## SSTV, the fourth plugin
 
 Designed with the owner on 2026-12-08, one question at a time, right

@@ -409,9 +409,11 @@ refused, nothing transmitted; every safeguard's test passes; and
   amateur band of the plan in use, and Power, a slider at its lowest, all
   greyed, with the note and Why?, whose card opens under the part
   (`web/transmitsettings.js`). None of them sends anything to the engine.
-- Pull request 5: not built. The satellites' APRS uplink
-  ([`plugins.md`](plugins.md), The uplinks, greyed) follows pull
-  request 4, the owner's choice on 2026-12-09.
+- Pull request 5: the satellites' APRS uplink
+  ([`plugins.md`](plugins.md), The uplinks, greyed, and Where the uplink
+  stands): one greyed switch below the satellites' settings, the
+  frames' path and the Doppler's correction behind the gate
+  (`aprsfunctions.uplink`, `through`).
 
 ## Open questions
 

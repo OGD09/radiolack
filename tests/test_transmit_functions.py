@@ -9,8 +9,16 @@ ones stay empty."""
 
 import unittest
 
-from radiolack import bandplan, transmit
+from radiolack import bandplan, orbits, satellites, transmit
 from radiolack.plugins import afsk, aprsfunctions, ax25
+from radiolack.plugins import satellites as satellites_plugin
+from tests import satellite_sky
+
+try:
+    import sgp4  # noqa: F401
+    HAVE_SGP4 = True
+except ImportError:
+    HAVE_SGP4 = False
 
 SEA = (-30.123456, -120.654321)     # far out in the Pacific
 PLAN = bandplan.load_plan("europe")
@@ -232,6 +240,67 @@ class PathTest(unittest.TestCase):
         decoded = afsk.AfskDemodulator().process(afsk.modulate(group, afsk.AUDIO_RATE_HZ))
         self.assertEqual([one.tnc2() for one in decoded], [
             "QX0ST>APZRLK,WIDE1-1:=3007.41S/12039.26W-", "QX0ST>APZRLK,WIDE1-1::QX0AA-9  :ack7"])
+
+
+class UplinkTest(unittest.TestCase):
+    """The satellites' APRS uplink (docs/design/plugins.md, The uplinks,
+    greyed), driven into a list as the rest."""
+
+    def setUp(self):
+        self.iss = next(one for one in satellites.load_shipped() if one.name == "ISS")
+        self.link = aprsfunctions.uplink(self.iss)
+        self.functions = aprsfunctions.Functions("QX0ST", lambda: SEA)
+
+    def test_the_satellite_s_aprs_uplink_and_its_path(self):
+        self.assertEqual(self.link, aprsfunctions.Uplink(437_825_000, ("ARISS",)))
+        voice = satellites.Satellite(1, "Voice", (satellites.Frequency(145_990_000, "uplink", "NFM", "voice", 67.0),))
+        self.assertIsNone(aprsfunctions.uplink(voice))
+        two = satellites.Satellite(2, "Two", (satellites.Frequency(145_825_000, "uplink", "NFM", "aprs", None,
+                                                                   "ARISS,WIDE2-1"),))
+        self.assertEqual(aprsfunctions.uplink(two).path, ("ARISS", "WIDE2-1"))
+
+    def test_the_frames_go_through_the_satellite_s_path_at_its_doppler(self):
+        heard = packet("QX0AA-9", b">On the air", ("WIDE1-1",))
+        frames = (self.functions.due(0.0) + self.functions.heard(heard, 0.0)
+                  + [self.functions.message("QX0AA-9", "Hi", 0.0), ("kiss", b"\x00not a frame")])
+        self.assertEqual([function for function, _ in frames], ["beacon", "digipeating", "messages", "kiss"])
+        # Coming closer at 7 km/s, the uplink leaves lower, so that the satellite hears it on its frequency.
+        frequency, sent = aprsfunctions.through(self.link, frames, -7.0)
+        self.assertAlmostEqual(frequency, 437_825_000 * orbits.SPEED_OF_LIGHT_KM_S / (orbits.SPEED_OF_LIGHT_KM_S + 7.0))
+        self.assertAlmostEqual(frequency + orbits.doppler_hz(frequency, -7.0), 437_825_000, delta=1)
+        self.assertGreater(aprsfunctions.through(self.link, frames, 7.0)[0], 437_825_000)
+        self.assertEqual([(function, ax25.parse(frame).tnc2()) for function, frame in sent], [
+            ("beacon", "QX0ST>APZRLK,ARISS:=3007.41S/12039.26W-"),
+            ("messages", "QX0ST>APZRLK,ARISS::QX0AA-9  :Hi{1")])
+
+    def test_checked_against_the_licence_s_bands_then_read_back(self):
+        frequency, sent = aprsfunctions.through(self.link, self.functions.due(0.0), 5.0)
+        ((_, frame),) = sent
+        rate = transmit.Rate()
+        self.assertEqual(transmit.check(STATION, True, frame, frequency, PLAN, rate, 0.0),
+                         "its frequency lies outside the licence's bands")      # 2 m alone
+        both = transmit.Station("QX0ST", ("2 m", "70 cm"))
+        self.assertIsNone(transmit.check(both, True, frame, frequency, PLAN, rate, 0.0))
+        decoded = afsk.AfskDemodulator().process(afsk.modulate([frame], afsk.AUDIO_RATE_HZ))
+        self.assertEqual([one.tnc2() for one in decoded], ["QX0ST>APZRLK,ARISS:=3007.41S/12039.26W-"])
+
+    @unittest.skipUnless(HAVE_SGP4, "the sgp4 module is missing (python3-sgp4, pip's satellites extra)")
+    def test_a_pass_s_doppler_moves_the_uplink_from_below_to_above(self):
+        # A fictitious satellite highest over a fictitious position at sea: rising, it comes closer and the
+        # uplink leaves below its frequency; setting, above; at its highest, nearly on it.
+        highest_s = 1_800_000_000.0
+        propagator = orbits.propagator(satellite_sky.overhead(highest_s))
+        observer = orbits.Observer(*satellite_sky.POSITION)
+        frequencies = [aprsfunctions.through(self.link, [], propagator.look(observer, highest_s + offset_s)
+                                             .range_rate_km_s)[0] - 437_825_000 for offset_s in (-240, 0, 240)]
+        self.assertLess(frequencies[0], -5_000)
+        self.assertLess(abs(frequencies[1]), 500)
+        self.assertGreater(frequencies[2], 5_000)
+
+    def test_the_satellites_plugin_shows_it_greyed(self):
+        (function,) = satellites_plugin.PLUGIN.describe()["transmit"]
+        self.assertEqual((function["id"], function["name"]), ("aprs_uplink", "APRS uplink"))
+        self.assertEqual([one["label"] for one in function["settings"]], ["Satellite", "Uplink", "Path"])
 
 
 if __name__ == "__main__":
