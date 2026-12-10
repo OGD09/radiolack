@@ -200,6 +200,7 @@ console.log(JSON.stringify({
   metricAircraft: v.mapAircraft([entity('a', { latitude: 50.2, longitude: -30.4, altitude_ft: 34000 })], METRIC)
     .map((a) => a.detail),
   metricDetails: v.entityDetails(sky[0], v.columns(sky), 130.4, METRIC).map((d) => d.value),
+  possessives: ['ADS-B', 'APRS', 'Satellites', 'SSTV'].map(v.possessive),
   saves: [v.saveButton(entry({}), state({})), v.saveButton(entry({ journal: 'TNC2' }), undefined),
     v.saveButton(entry({ journal: 'TNC2' }), state({ state: 'off', journal: null })),
     v.saveButton(entry({ journal: 'TNC2' }), state({ state: 'stopped', journal: null })),
@@ -485,6 +486,11 @@ class PluginsViewTest(unittest.TestCase):
              "shape": "house", "outlined": True},
             {"key": "k", "latitude": 1, "longitude": 2, "directionDeg": 10, "label": "k", "detail": "",
              "shape": None, "outlined": False}])
+
+    def test_a_plugin_s_possessive(self):
+        # A name ending in a lowercase s takes the apostrophe alone; an acronym keeps 's.
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        self.assertEqual(out["possessives"], ["ADS-B's", "APRS's", "Satellites'", "SSTV's"])
 
     def test_the_save_button_and_why_a_journal_stopped(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")

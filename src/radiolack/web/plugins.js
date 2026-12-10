@@ -15,6 +15,15 @@
 import { formatFrequency, parseFrequency } from './frequency.js';
 import { DEFAULT_UNITS, fieldUnit, quantityText } from './units.js';
 
+/**
+ * A plugin's name as a possessive, wherever the interface writes one: "APRS's", "ADS-B's", "Satellites'".
+ * @param {string} name
+ * @returns {string}
+ */
+export function possessive(name) {
+  return name.endsWith('s') ? `${name}'` : `${name}'s`;
+}
+
 /** @typedef {import('./stream.js').PluginEntry} PluginEntry */
 /** @typedef {import('./stream.js').PluginSetting} PluginSetting */
 /** @typedef {import('./stream.js').PluginState} PluginState */
@@ -548,11 +557,12 @@ export function saveButton(entry, state) {
   }
   const journal = state.journal;
   if (journal === null) {
-    return { pressed: false, size: '', label: `Save ${entry.name}'s journal`,
+    return { pressed: false, size: '', label: `Save ${possessive(entry.name)} journal`,
       title: `Saves each frame into the recordings folder, as ${entry.journal} lines` };
   }
   return { pressed: true, size: journal.file === null ? 'starting' : bytesText(journal.bytes),
-    label: `Stop saving ${entry.name}'s journal`, title: journal.file ?? `Saving ${entry.name}'s journal` };
+    label: `Stop saving ${possessive(entry.name)} journal`,
+    title: journal.file ?? `Saving ${possessive(entry.name)} journal` };
 }
 
 /** Why a journal stopped by itself, in words. */

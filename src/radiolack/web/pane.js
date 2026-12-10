@@ -35,7 +35,7 @@ import {
   journalLine, journalStopText, keepResults, mapAircraft, outputPort, outputText, refusedText, resultsCount, saveButton,
   seenText,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
-  OUTPUT_HOST, TRANSMIT_NOTE, WHY_CARD,
+  possessive, OUTPUT_HOST, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
@@ -105,15 +105,6 @@ const ICONS = {
   decode: 'M3 8.5c1.5-3.6 3-3.6 4.5 0s3 3.6 4.5 0 3-3.6 4.5 0 3 3.6 4.5 0',
   lock: 'M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7',
 };
-
-/**
- * A name's possessive: "APRS's", "Satellites'".
- * @param {string} name
- * @returns {string}
- */
-function possessive(name) {
-  return name.endsWith('s') ? `${name}'` : `${name}'s`;
-}
 
 /**
  * An element with its class and text.
