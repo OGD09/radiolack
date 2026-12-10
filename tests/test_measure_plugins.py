@@ -10,6 +10,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 TOOLS = Path(__file__).resolve().parents[1] / "tools"
 RATE_HZ = 2_400_000.0
 
@@ -366,6 +368,119 @@ class AprsRunTest(unittest.TestCase):
         options = plugins.parse_options(["--plugin", "aprs"])
         self.assertEqual((options.packets, options.noise_s, options.rates), (plugins.PACKETS, plugins.NOISE_S, None))
         self.assertEqual(plugins.parse_options([]).rates, plugins.RATES_HZ)
+
+
+sstv_modulator = plugins.sstv_modulator
+
+
+class SstvTallyTest(unittest.TestCase):
+    """What an image returned counts for, against the images sent."""
+
+    def setUp(self):
+        sent = [sstv_modulator.Sent("Martin 3", 10.0, seconds=3.0), sstv_modulator.Sent("PD 50", 10.0, seconds=3.0),
+                sstv_modulator.Sent("Robot 36", 6.0, with_vis=False, first=3, seconds=3.0)]
+        self.scene = sstv_modulator.traffic(plugins.SSTV_RATE_HZ, "ssb", sent, 1)
+        self.listener = plugins.SstvListener(plugins.SSB)
+
+    def image(self, index, mode, found="VIS"):
+        each = self.scene.transmissions[index]
+        image = plugins.sstv.Image(plugins.sstv.BY_NAME[mode], found, np.zeros((1, 1, 3), np.uint8), rows=1)
+        image.start = each.start + 500 + self.listener.delay
+        return image
+
+    def test_images_found_twice_in_another_mode_and_not_sent(self):
+        self.listener.images = [self.image(0, "Martin 1", "sync"), self.image(1, "PD 90"), self.image(2, "Robot 36"),
+                                self.image(2, "Robot 36")]
+        tally = plugins.ImageTally()
+        tally.add(self.scene, self.listener)
+        self.assertEqual((tally.returned, tally.not_sent), (4, 2))
+        self.assertEqual(tally.at("Martin and Scottie", 10.0, True), (1, 1, 1))     # Martin 3's line: Martin 1's
+        self.assertEqual(tally.at("PD", 10.0, True), (0, 0, 1))                     # the wrong mode
+        self.assertEqual(tally.at("Robot", 6.0, False), (1, 0, 1))
+        self.assertEqual(tally.at("Robot", 10.0, True), (0, 0, 0))
+
+    def test_an_image_far_from_any_sent_is_not_sent(self):
+        late = self.image(2, "Robot 36")
+        late.start = self.scene.end + 10 * plugins.SSTV_RATE_HZ
+        self.listener.images = [late]
+        tally = plugins.ImageTally()
+        tally.add(self.scene, self.listener)
+        self.assertEqual(tally.not_sent, 1)
+
+
+class SstvVerdictTest(unittest.TestCase):
+    """SSTV's rules' arithmetic, on figures given."""
+
+    @staticmethod
+    def measure(ssb=2.0, nfm=2.0, found=(20, 20, 20), noise=0, slant=0.5, cast=0.2, complete=True):
+        result = plugins.SstvMeasure(runs=[plugins.SstvRun(ssb, nfm, 2.0, "0.00 0.00 0.00")], noise_s=3600.0)
+        for way in plugins.SSTV_WAYS:
+            for family, count in zip(sstv_modulator.FAMILIES, found):
+                cell = (family, plugins.SSTV_RULE_DB, True)
+                result.tallies[way].sent[cell] = 20
+                result.tallies[way].found[cell] = count
+        result.noise = {plugins.SSB: noise, plugins.NFM_OPEN: 0}
+        result.corrected = [plugins.Corrected("Martin 1", 0.001, 100.0, "VIS", complete, 256, slant, 6.0, cast,
+                                              99.0, 0.001)]
+        return result
+
+    def verdicts(self, **figures):
+        return "\n".join(plugins.sstv_verdicts(self.measure(**figures)))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertIn("within the rule's 5%", text)
+        self.assertIn("100.0% at least (", text)
+        self.assertIn("noise alone, each way: 0: passes", text)
+        self.assertIn("1 of 1 images complete", text)
+        self.assertRegex(text, r"\n4\. .*: passes the rule\.")
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertIn("over the rule's", self.verdicts(ssb=5.0))
+        self.assertIn("over the rule's", self.verdicts(nfm=5.0))
+        self.assertRegex(self.verdicts(found=(20, 19, 20)), r"95\.0% at least \(Robot, [^)]*\): passes")
+        self.assertRegex(self.verdicts(found=(20, 20, 18)), r"90\.0% at least \(PD, [^)]*\): fails")
+        self.assertIn("noise alone, each way: 1: fails", self.verdicts(noise=1))
+        for figures in ({"slant": 1.01}, {"cast": 5.0}, {"complete": False}):
+            with self.subTest(figures=figures):
+                self.assertRegex(self.verdicts(**figures), r"\n4\. .*0 of 1 images.*: fails the rule\.")
+
+
+class SstvRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.object(plugins, "CORRECTED", ("Martin 4",)):
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "sstv", "--runs", "1", "--images", "1", "--image-s", "2",
+                                   "--noise-s", "2", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 5):
+            self.assertRegex(text, rf"\n{number}\. .*: (within|over|passes|fails) ")
+        tables = tables_of(text)
+        self.assertEqual(len(tables), 4)
+        self.assertEqual(tables[0][0], ["Run", plugins.SSB, plugins.NFM, "Corrections", "Load average"])
+        found = tables[1][1:]
+        self.assertEqual(len(found), len(plugins.SSTV_WAYS) * len(plugins.SSTV_LEVELS_DB) * 3)
+        self.assertEqual({row[3] for row in found}, {"1"})
+        self.assertEqual({row[6] for row in found}, {"1"})
+        self.assertEqual([row[0] for row in tables[2][1:]], ["Martin 4"])
+        returned = {row[0]: row for row in tables[3][1:]}
+        self.assertEqual(len(returned), 4)
+        # Nothing started in the short measure's noise.
+        self.assertEqual({row[2] for name, row in returned.items() if name.startswith("Noise")}, {"0"})
+
+    def test_options_of_another_plugin_are_refused(self):
+        for argv in (["--plugin", "sstv", "--seconds", "1"], ["--plugin", "sstv", "--packets", "1"],
+                     ["--plugin", "aprs", "--images", "1"], ["--image-s", "2"], ["--plugin", "sstv", "--images", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "sstv"])
+        self.assertEqual((options.runs, options.images, options.image_s, options.noise_s, options.seconds),
+                         (plugins.SSTV_RUNS, plugins.IMAGES, plugins.IMAGE_S, plugins.NOISE_S, None))
+        self.assertEqual(plugins.parse_options(["--plugin", "aprs"]).runs, 5)
 
 
 if __name__ == "__main__":

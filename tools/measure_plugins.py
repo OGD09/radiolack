@@ -106,8 +106,10 @@ import numpy as np
 REPOSITORY = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPOSITORY / "src"))
 from radiolack.allocator import keep_freed_memory  # noqa: E402
-from radiolack.demod import CHANNEL_RATE_HZ, SQUELCH_RANGE_DB, Demodulator, DemodSettings  # noqa: E402
-from radiolack.plugins import afsk, ax25  # noqa: E402
+from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
+                              Demodulator, DemodSettings)
+from radiolack.dsp import FftFilter, shaped  # noqa: E402
+from radiolack.plugins import afsk, ax25, sstv  # noqa: E402
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
 from radiolack.radio import FRAME_RATE  # noqa: E402
@@ -115,6 +117,7 @@ from radiolack.spectrum import FFT_SIZE  # noqa: E402
 
 MODULATOR = REPOSITORY / "tests" / "mode_s_modulator.py"
 AFSK_MODULATOR = REPOSITORY / "tests" / "afsk_modulator.py"
+SSTV_MODULATOR = REPOSITORY / "tests" / "sstv_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -142,6 +145,7 @@ def load_modulator(path: Path = MODULATOR, name: str = "mode_s_modulator") -> Mo
 
 modulator = load_modulator()
 afsk_modulator = load_modulator(AFSK_MODULATOR, "afsk_modulator")
+sstv_modulator = load_modulator(SSTV_MODULATOR, "sstv_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -784,6 +788,401 @@ def aprs_report(result: AprsMeasure, options: argparse.Namespace, started: datet
     return lines
 
 
+# SSTV (docs/design/plugins.md, SSTV's spike) ----------------------------------
+
+SSTV_RATE_HZ = sstv.AUDIO_RATE_HZ           # the VFO's audio
+SSTV_BLOCK = round(SSTV_RATE_HZ / FRAME_RATE)
+FM_RATE_HZ = CHANNEL_RATE_HZ                # the scene's rate through FM: Radiolack's NFM channel's
+SCENE_S = 0.1                               # the scenes made this much at a time
+SSB_BAND_HZ = (AUDIO_HIGH_PASS_HZ, MODE_BANDWIDTHS_HZ["USB"])   # SSB's audio, as the VFO's USB passes it
+SSB_TRANSITION_HZ = 100.0
+SSTV_LEVELS_DB = (6.0, 8.0, 10.0, 12.0, 15.0)
+SSTV_RULE_DB = 10.0                         # rule 2: at this S/N or C/N
+SSTV_FOUND_PCT = 95.0                       # of each family's images, by VIS or by sync
+SSTV_LIMIT_PCT = 5.0                        # rule 1: of one core, back to back
+CORRECTION_DB = 20.0                        # rule 4: at this S/N
+CLOCK_ERROR = 0.001
+TUNING_HZ = 100.0
+CORNERS = ((CLOCK_ERROR, TUNING_HZ), (CLOCK_ERROR, -TUNING_HZ), (-CLOCK_ERROR, TUNING_HZ),
+           (-CLOCK_ERROR, -TUNING_HZ))
+STRAIGHT_PX = 1.0                           # rule 4: straight within this
+COLOUR_PCT = 5.0                            # and its colours' cast under this: what a correction moves
+FM_OFFSET_HZ = 1_000.0                      # FM's carriers within this of the channel's centre
+SKIPPED_LINES = 3                           # an image without its VIS starts this many lines in
+MATCH_S = 1.0                               # an image returned is one sent when it starts this close to it
+IMAGES = 5
+IMAGE_S = 12.0
+SSTV_RUNS = 4
+SSB = "SSB's audio"
+NFM = "NFM, automatic squelch"
+NFM_OPEN = "NFM, squelch open"
+SSTV_WAYS = (SSB, NFM)
+CORRECTED = tuple(mode.name for mode in sstv.MODES)     # the modes whose corrections are measured
+
+
+def family_modes(family: str, with_vis: bool) -> list[str]:
+    """A family's modes; without the VIS, those that the pulses name."""
+    return [mode.name for mode in sstv.MODES if mode.family == family and (with_vis or mode.name not in sstv.SHARED)]
+
+
+class SstvListener:
+    """One way to listen: SSB's audio through the VFO's USB passband, or
+    the FM scene through Radiolack's NFM demodulator, its squelch
+    automatic or open, told the noise's density; then the decoder, in the
+    engine's blocks of audio, timed."""
+
+    def __init__(self, way: str) -> None:
+        self.way = way
+        self.decoder = sstv.SstvDecoder()
+        self.cpu_ns = 0
+        self.audio_s = 0.0
+        self.images: list[sstv.Image] = []
+        if way == SSB:
+            low, high = SSB_BAND_HZ
+            taps = shaped(lambda frequency: ((frequency >= low) & (frequency <= high)).astype(np.float64),
+                          SSB_TRANSITION_HZ, SSTV_RATE_HZ, 60.0)
+            self._band = FftFilter(taps, SSTV_RATE_HZ)
+            self.delay = (len(taps) - 1) // 2       # the band's, in the scene's samples
+            self.scale = 1.0
+        else:
+            self._vfo = Demodulator()
+            self._settings = DemodSettings(frequency_hz=0.0, mode="NFM", squelch_auto=way == NFM,
+                                           squelch_db=SQUELCH_RANGE_DB[0])
+            self.delay = 0
+            self.scale = FM_RATE_HZ / SSTV_RATE_HZ
+
+    def audio(self, samples: np.ndarray) -> np.ndarray:
+        if self.way == SSB:
+            return self._band.process(samples).real.astype(np.float64)
+        _, pcm = self._vfo.process(samples, 0.0, FM_RATE_HZ, self._settings, sstv_modulator.NOISE_DENSITY, True)
+        assert pcm is not None
+        return pcm.astype(np.float32) / 32768.0
+
+    def process(self, samples: np.ndarray) -> None:
+        audio = self.audio(samples)
+        for start in range(0, len(audio), SSTV_BLOCK):
+            began = time.thread_time_ns()
+            self.images += self.decoder.process(audio[start:start + SSTV_BLOCK])
+            self.cpu_ns += time.thread_time_ns() - began
+        self.audio_s += len(audio) / SSTV_RATE_HZ
+
+    def finish(self) -> list[sstv.Image]:
+        """Every image returned, and the one being received at the end."""
+        receiving = self.decoder.receiving
+        return self.images + ([receiving] if receiving is not None and receiving.rows else [])
+
+    def at(self, image: sstv.Image) -> float:
+        """Where ``image`` started, in the scene's samples."""
+        return (image.start - self.delay) * self.scale
+
+    @property
+    def percent(self) -> float:
+        return self.cpu_ns / 1e9 / max(self.audio_s, 1e-9) * 100
+
+
+def listen(scene: Any, way: str, progress: Callable[[str], None] = lambda line: None,
+           name: str = "") -> SstvListener:
+    """A whole scene, one way, a tenth of a second of it at a time."""
+    listener = SstvListener(way)
+    step = round(SCENE_S * scene.rate_hz)
+    for start in range(0, scene.end, step):
+        listener.process(scene.block(start, min(step, scene.end - start)))
+        if (start // step + 1) % round(600 / SCENE_S) == 0:
+            progress(f"  {name}: {start / scene.rate_hz / 60:.0f} min of signal")
+    return listener
+
+
+def scene_rate(way: str) -> float:
+    return SSTV_RATE_HZ if way == SSB else FM_RATE_HZ
+
+
+def matched(scene: Any, listener: SstvListener, images: Sequence[sstv.Image]) \
+        -> tuple[dict[int, sstv.Image], list[sstv.Image]]:
+    """The images returned that are images sent, by the transmission
+    whose span holds their start, give or take ``MATCH_S``, in its mode (or
+    one that shares its line, found by its pulses); the others, not sent
+    or found twice."""
+    sent = scene.transmissions
+    starts = [each.start for each in sent]
+    tolerance = MATCH_S * scene.rate_hz
+    found: dict[int, sstv.Image] = {}
+    others = []
+    for image in images:
+        at = listener.at(image)
+        index = bisect.bisect_right(starts, at + tolerance) - 1
+        hit = None
+        if index >= 0:
+            each = sent[index]
+            if at <= scene.ends(index) + tolerance and \
+                    image.mode.name in (each.mode, sstv.SHARED.get(each.mode)):
+                hit = index
+        if hit is None or hit in found:
+            others.append(image)
+        else:
+            found[hit] = image
+    return found, others
+
+
+@dataclass
+class ImageTally:
+    """What the images returned one way tell, over every run: at each
+    family, level and VIS or not, the images sent and found, by VIS or by
+    their pulses; those returned, not sent (or found twice)."""
+
+    sent: Counter = field(default_factory=Counter)
+    found: Counter = field(default_factory=Counter)
+    by_sync: Counter = field(default_factory=Counter)
+    returned: int = 0
+    not_sent: int = 0
+
+    def add(self, scene: Any, listener: SstvListener) -> None:
+        images = listener.finish()
+        found, others = matched(scene, listener, images)
+        self.returned += len(images)
+        self.not_sent += len(others)
+        for index, each in enumerate(scene.transmissions):
+            cell = (sstv.BY_NAME[each.mode].family, each.level_db, each.with_vis)
+            self.sent[cell] += 1
+            if index in found:
+                self.found[cell] += 1
+                self.by_sync[cell] += found[index].found == "sync"
+
+    def at(self, family: str, level_db: float, with_vis: bool) -> tuple[int, int, int]:
+        """The images found, found by their pulses, and sent."""
+        cell = (family, level_db, with_vis)
+        return self.found[cell], self.by_sync[cell], self.sent[cell]
+
+
+@dataclass
+class Corrected:
+    """An image sent at 20 dB with its clock and tuning off, as
+    received: found or not, complete, its slant and colours' errors, and
+    the tuning and clock that the decoder measured."""
+
+    mode: str
+    clock_error: float
+    tuning_hz: float
+    found: str = "none"
+    complete: bool = False
+    rows: int = 0
+    slant_px: float = math.nan
+    colour_pct: float = math.nan
+    cast_pct: float = math.nan
+    tuning_measured_hz: float = math.nan
+    clock_measured: float = math.nan
+
+    @property
+    def passes(self) -> bool:
+        return self.complete and self.slant_px <= STRAIGHT_PX and self.cast_pct < COLOUR_PCT
+
+
+def corrections(scene: Any, listener: SstvListener) -> list[Corrected]:
+    found, _ = matched(scene, listener, listener.finish())
+    results = []
+    for index, each in enumerate(scene.transmissions):
+        result = Corrected(each.mode, each.clock_error, each.tuning_hz)
+        image = found.get(index)
+        if image is not None:
+            rows = image.rows
+            received, sent = image.pixels[:rows], each.picture[:rows]
+            result.found, result.complete, result.rows = image.found, image.complete, rows
+            result.slant_px = sstv_modulator.slant(sstv_modulator.row_shifts(received, sent))
+            result.colour_pct, result.cast_pct = sstv_modulator.colour_error(received, sent)
+            result.tuning_measured_hz, result.clock_measured = image.tuning_hz, image.clock_error
+        results.append(result)
+    return results
+
+
+@dataclass
+class SstvRun:
+    """A run's processor time, in % of one core: the decoder on SSB's
+    audio and on NFM's, the images at 10 dB and around, and on the
+    corrections' images; the load average at its end."""
+
+    ssb_pct: float
+    nfm_pct: float
+    corrections_pct: float
+    load: str
+
+
+@dataclass
+class SstvMeasure:
+    runs: list[SstvRun] = field(default_factory=list)
+    tallies: dict[str, ImageTally] = field(default_factory=lambda: {way: ImageTally() for way in SSTV_WAYS})
+    corrected: list[Corrected] = field(default_factory=list)
+    noise: dict[str, int] = field(default_factory=dict)
+    noise_s: float = 0.0
+
+
+def detection_plan(way: str, run: int, options: argparse.Namespace, rng: np.random.Generator) -> list[Any]:
+    """Each level in turn, ``--images`` of each family with their VIS,
+    their modes in turn across the runs, and one of each without its VIS,
+    ``--image-s`` of their lines each; their clocks within 0.1% and, as
+    SSB's audio, their tuning within 100 Hz, FM's carriers within 1 kHz."""
+    offset = TUNING_HZ if way == SSB else FM_OFFSET_HZ
+    plan = []
+    for level in SSTV_LEVELS_DB:
+        for number in range(options.images + 1):
+            with_vis = number < options.images
+            for family in sstv_modulator.FAMILIES:
+                modes = family_modes(family, with_vis)
+                mode = modes[(run * (options.images + 1) + number) % len(modes)]
+                plan.append(sstv_modulator.Sent(mode, level, float(rng.uniform(-CLOCK_ERROR, CLOCK_ERROR)),
+                                                float(rng.uniform(-offset, offset)), with_vis,
+                                                0 if with_vis else SKIPPED_LINES, options.image_s))
+    return plan
+
+
+def measure_sstv(options: argparse.Namespace, progress: Callable[[str], None]) -> SstvMeasure:
+    result = SstvMeasure()
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        rng = np.random.default_rng(seed)
+        percent = {}
+        for way, scene_way in ((SSB, "ssb"), (NFM, "fm")):
+            plan = detection_plan(way, number, options, rng)
+            scene = sstv_modulator.traffic(scene_rate(way), scene_way, plan, seed)
+            listener = listen(scene, way, progress, f"images, {way}")
+            result.tallies[way].add(scene, listener)
+            percent[way] = listener.percent
+        progress("  corrections")
+        plan = [sstv_modulator.Sent(name, CORRECTION_DB, *CORNERS[(index + number) % len(CORNERS)])
+                for index, name in enumerate(CORRECTED)]
+        scene = sstv_modulator.traffic(SSTV_RATE_HZ, "ssb", plan, seed + 10_000)
+        listener = listen(scene, SSB, progress, "corrections")
+        result.corrected += corrections(scene, listener)
+        result.runs.append(SstvRun(percent[SSB], percent[NFM], listener.percent, load()))
+    result.noise_s = options.noise_s
+    for way, scene_way in ((SSB, "ssb"), (NFM_OPEN, "fm")):
+        progress(f"Noise alone, {way}, {options.noise_s:g} s")
+        rate = scene_rate(way)
+        quiet = sstv_modulator.Scene(rate, scene_way, [], options.seed, round(options.noise_s * rate))
+        result.noise[way] = len(listen(quiet, way, progress, "noise alone").finish())
+    return result
+
+
+def sstv_verdicts(result: SstvMeasure) -> list[str]:
+    """Each rule's outcome."""
+    ssb = statistics.median(run.ssb_pct for run in result.runs)
+    nfm = statistics.median(run.nfm_pct for run in result.runs)
+    within = ssb < SSTV_LIMIT_PCT and nfm < SSTV_LIMIT_PCT
+    lines = [f"1. Processor time, back to back: {ssb:.2f}% of one core on SSB's audio, {nfm:.2f}% on NFM's:"
+             f" {'within' if within else 'over'} the rule's {SSTV_LIMIT_PCT:g}%."]
+    shares = []
+    for way in SSTV_WAYS:
+        for family in sstv_modulator.FAMILIES:
+            found, _, sent = result.tallies[way].at(family, SSTV_RULE_DB, True)
+            shares.append((100 * found / sent if sent else 0.0, f"{family}, {way}"))
+    lowest, where = min(shares, default=(0.0, "none"))
+    lines.append(f"2. Images found at {SSTV_RULE_DB:g} dB, by VIS or by sync, each family and way:"
+                 f" {lowest:.1f}% at least ({where}):"
+                 f" {'passes' if shares and lowest >= SSTV_FOUND_PCT else 'fails'} the rule's {SSTV_FOUND_PCT:g}%.")
+    started = sum(result.noise.values())
+    lines.append(f"3. Images started over {result.noise_s:g} s of noise alone, each way: {started}:"
+                 f" {'passes' if not started else 'fails'} the rule, which allows none.")
+    images = result.corrected
+    slants = [each.slant_px for each in images if each.complete]
+    casts = [each.cast_pct for each in images if each.complete]
+    passing = sum(each.passes for each in images)
+    worst_slant = max(slants, default=math.nan)
+    worst_cast = max(casts, default=math.nan)
+    lines.append(f"4. Corrections at {CORRECTION_DB:g} dB, clock off by {CLOCK_ERROR * 100:g}% and tuning by"
+                 f" {TUNING_HZ:g} Hz either way: {passing} of {len(images)} images complete, straight within"
+                 f" {STRAIGHT_PX:g} px (the largest slant {worst_slant:.2f} px) and with a colours' cast"
+                 f" under {COLOUR_PCT:g}% (the largest {worst_cast:.2f}%):"
+                 f" {'passes' if images and passing == len(images) else 'fails'} the rule.")
+    return lines
+
+
+def sstv_report(result: SstvMeasure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    """The tables and what they were measured on, in Markdown."""
+    levels = ", ".join(f"{level:g}" for level in SSTV_LEVELS_DB)
+    lines = [
+        "# SSTV's decoding: processor time, images found and corrections (its spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {len(result.runs)} runs; seeds {options.seed} to"
+        f" {options.seed + len(result.runs) - 1}; then {result.noise_s:g} s of noise alone each way.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- The images: test pictures with fictitious call signs, in the three families' modes"
+        f" ({', '.join(mode.name for mode in sstv.MODES)}). Each run sends, each way and at each level of"
+        f" {levels} dB, {options.images} images of each family with their VIS and one without, its lines"
+        f" from the {SKIPPED_LINES + 1}th, each {options.image_s:g} s of lines, {sstv_modulator.GAP_S[0]:g} to"
+        f" {sstv_modulator.GAP_S[1]:g} s of quiet between them; the transmitters' clocks within"
+        f" {CLOCK_ERROR * 100:g}%.",
+        f"- The ways: {SSB}, at a S/N in {sstv_modulator.SSB_BANDWIDTH_HZ / 1e3:g} kHz, the tones within"
+        f" {TUNING_HZ:g} Hz of theirs, through the VFO's USB passband, {SSB_BAND_HZ[0]:g} to {SSB_BAND_HZ[1]:g} Hz;"
+        f" FM of {sstv_modulator.DEVIATION_HZ / 1e3:g} kHz' peak deviation at a C/N in"
+        f" {sstv_modulator.FM_BANDWIDTH_HZ / 1e3:g} kHz, the carriers within {FM_OFFSET_HZ / 1e3:g} kHz of the"
+        f" channel's centre, through Radiolack's NFM demodulator at {FM_RATE_HZ / 1e3:g} kS/s, its squelch"
+        " automatic (open over the noise alone). The decoder on the VFO's audio at"
+        f" {SSTV_RATE_HZ / 1e3:g} kHz, in the engine's blocks.",
+        f"- The corrections: each run, every mode once, whole, as SSB's audio at {CORRECTION_DB:g} dB, its"
+        f" clock {CLOCK_ERROR * 100:g}% off and its tones {TUNING_HZ:g} Hz off, either way, the four corners in"
+        " turn across the runs. Its slant: the spread of its rows' shifts against the picture sent, each the"
+        " median of 16 rows; its colours' error: the mean absolute error over its pixels and colours, the"
+        " noise's mostly; and its cast, each colour's mean error, what a tuning wrongly corrected moves, on"
+        " which the rule decides (the owner's reading, 2026-12-10).",
+        "",
+        "## Verdicts",
+        "",
+        *sstv_verdicts(result),
+        "",
+        "## Processor time",
+        "",
+        "Back to back, the decoder alone, in % of one core per second of audio.",
+        "",
+        f"| Run | {SSB} | {NFM} | Corrections | Load average |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for number, run in enumerate(result.runs, 1):
+        lines.append(f"| {number} | {run.ssb_pct:.2f} | {run.nfm_pct:.2f} | {run.corrections_pct:.2f} | {run.load} |")
+    lines += [
+        "",
+        "## Images found",
+        "",
+        "At each level, each family's images sent with their VIS, found by VIS or by sync (of which by sync),"
+        " then those sent without their VIS, found by sync.",
+        "",
+        "| Way | Level (dB) | Family | With VIS | Found | Of which by sync | Without VIS | Found |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for way in SSTV_WAYS:
+        tally = result.tallies[way]
+        for level in SSTV_LEVELS_DB:
+            for family in sstv_modulator.FAMILIES:
+                found, by_sync, sent = tally.at(family, level, True)
+                alone, _, alone_sent = tally.at(family, level, False)
+                lines.append(f"| {way} | {level:g} | {family} | {sent} | {share(found, sent)} | {by_sync}"
+                             f" | {alone_sent} | {share(alone, alone_sent)} |")
+    lines += [
+        "",
+        "## Corrections",
+        "",
+        "| Mode | Clock | Tuning (Hz) | Found | Complete | Slant (px) | Colours' error | Cast | Tuning measured"
+        " (Hz) | Clock measured |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for each in result.corrected:
+        lines.append(f"| {each.mode} | {each.clock_error * 100:+g}% | {each.tuning_hz:+g} | {each.found}"
+                     f" | {'yes' if each.complete else 'no'} | {each.slant_px:.2f} | {each.colour_pct:.2f}%"
+                     f" | {each.cast_pct:.2f}% | {each.tuning_measured_hz:+.1f} | {each.clock_measured * 100:+.3f}% |")
+    lines += [
+        "",
+        "## Images returned",
+        "",
+        "| Signal | Returned | Not sent, or found twice |",
+        "| --- | --- | --- |",
+    ]
+    for way in SSTV_WAYS:
+        tally = result.tallies[way]
+        lines.append(f"| Images, {way} | {tally.returned} | {tally.not_sent} |")
+    for way, count in result.noise.items():
+        lines.append(f"| Noise alone, {way}, {result.noise_s:g} s | {count} | {count} |")
+    return lines
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -804,8 +1203,12 @@ def rate_list(text: str) -> tuple[float, ...]:
     return rates
 
 
-ADSB_ONLY = {"warmup_s": 1.0, "rates": RATES_HZ, "frames_per_s": FRAMES_PER_S}      # and their defaults
-APRS_ONLY = {"packets": PACKETS, "noise_s": NOISE_S}
+# Each plugin's own options and their defaults; another plugin's are refused.
+OWN = {
+    "adsb": {"runs": 5, "seconds": 10.0, "warmup_s": 1.0, "rates": RATES_HZ, "frames_per_s": FRAMES_PER_S},
+    "aprs": {"runs": 5, "seconds": 10.0, "packets": PACKETS, "noise_s": NOISE_S},
+    "sstv": {"runs": SSTV_RUNS, "noise_s": NOISE_S, "images": IMAGES, "image_s": IMAGE_S},
+}
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -815,13 +1218,17 @@ def build_parser() -> argparse.ArgumentParser:
                     " the frames it finds at each level over the noise, and any frame it returns that was not"
                     " sent. APRS's, on fictitious stations' packets: the processor time, back to back, the"
                     " packets found at each C/N on its channel and from the VFO's audio, any packet returned"
-                    " that was not sent, over the noise alone too, and what the squelch loses. No receiver, no"
-                    " network.")
-    parser.add_argument("--plugin", choices=("adsb", "aprs"), default="adsb",
+                    " that was not sent, over the noise alone too, and what the squelch loses. SSTV's, on"
+                    " test pictures: the processor time, the images found at each level as SSB's audio and"
+                    " through NFM, any image started over the noise alone, and the slant and colours of"
+                    " images sent with their clock and tuning off. No receiver, no network.")
+    parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
-    parser.add_argument("--runs", type=positive(int), default=5, help="runs, each with fresh state (default 5)")
-    parser.add_argument("--seconds", type=positive(float), default=10.0,
-                        help="seconds of signal timed at each rate in each run and each measure (default 10)")
+    parser.add_argument("--runs", type=positive(int),
+                        help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS})")
+    parser.add_argument("--seconds", type=positive(float),
+                        help="ADS-B and APRS: seconds of signal timed at each rate in each run and each measure"
+                             " (default 10)")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -832,7 +1239,12 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS: seconds of noise alone decoded after the runs (default {NOISE_S:g})")
+                        help=f"APRS and SSTV: seconds of noise alone decoded after the runs (default {NOISE_S:g})")
+    parser.add_argument("--images", type=positive(int),
+                        help=f"SSTV: images of each family with their VIS at each level, each way and each run"
+                             f" (default {IMAGES})")
+    parser.add_argument("--image-s", type=positive(float),
+                        help=f"SSTV: seconds of lines of each of those images (default {IMAGE_S:g})")
     parser.add_argument("--seed", type=int, default=1, help="the first run's seed (default 1)")
     parser.add_argument("--output", type=Path, help="also write the tables to this file")
     return parser
@@ -843,8 +1255,8 @@ def parse_options(argv: Sequence[str] | None) -> argparse.Namespace:
     refused."""
     parser = build_parser()
     options = parser.parse_args(argv)
-    own, other = (ADSB_ONLY, APRS_ONLY) if options.plugin == "adsb" else (APRS_ONLY, ADSB_ONLY)
-    for name in other:
+    own = OWN[options.plugin]
+    for name in sorted({name for options_of in OWN.values() for name in options_of} - set(own)):
         if getattr(options, name) is not None:
             parser.error(f"--{name.replace('_', '-')} does not measure {options.plugin}")
     for name, default in own.items():
@@ -862,6 +1274,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
     first_load = load()
     if options.plugin == "aprs":
         return main_aprs(options, out, err, started, first_load)
+    if options.plugin == "sstv":
+        return main_sstv(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}
@@ -897,6 +1311,19 @@ def main_aprs(options: argparse.Namespace, out: TextIO, err: TextIO, started: da
         print("Interrupted: no table.", file=err)
         return EXIT_INTERRUPTED
     return write_tables("\n".join(aprs_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
+def main_sstv(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """SSTV's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_sstv(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(sstv_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
 def write_tables(text: str, options: argparse.Namespace, out: TextIO, err: TextIO) -> int:

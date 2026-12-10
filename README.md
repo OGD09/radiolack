@@ -900,7 +900,13 @@ With `--plugin aprs`, APRS's decoding, on fictitious stations' packets
 at C/N from 6 to 20 dB: the processor time, the packets found on its own
 channel and from the VFO's audio, with the squelch open and automatic,
 and any packet returned that was not sent, over an hour of noise alone
-too; about ten minutes. Neither needs a receiver.
+too; about ten minutes. With `--plugin sstv`, SSTV's decoding, on test
+pictures sent in the Martin, Scottie, Robot and PD modes: the processor
+time, the images found at S/N and C/N from 6 to 15 dB as SSB's audio and
+through the NFM demodulator, any image started over an hour of noise
+alone, and how straight and true to their colours whole images come out
+with the transmitter's clock and tuning off. None of them needs a
+receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts
