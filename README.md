@@ -2320,7 +2320,8 @@ receiver, the simulated band included, ends an I/Q recording.
 
 Each audio recording is a WAV file, 16-bit mono at the audio rate: 12 kHz, about
 82 MiB per hour, or 32 kHz in WFM and DRM, about 220 MiB per hour. A new
-audio rate, into or out of WFM or DRM, ends the recording; a retune, another mode at the
+audio rate, into or out of WFM or DRM, ends the recording as soon as the mode changes,
+even when the new mode gives no audio yet, such as DRM without a station; a retune, another mode at the
 same rate or a squelch that closes does not, and the squelch's silences are
 recorded. A file is named after its start in UTC, the VFO's frequency and
 its mode, such as `2026-11-14_15-30-45Z_145.500000MHz_NFM.wav`, with `-2`,

@@ -245,6 +245,17 @@ def has_channel(mode: str, rate_hz: float) -> bool:
     return rate_hz >= (WFM_CHANNEL_RATE_HZ if mode == "WFM" else CHANNEL_RATE_HZ)
 
 
+def mode_audio_rate_hz(mode: str) -> float:
+    """The audio rate that ``mode`` gives: DRM's, WFM's 32 kHz or the
+    other modes' 12 kHz, known before any block, which an audio recording
+    compares when the mode changes."""
+    if mode == "DRM":
+        return float(DRM_AUDIO_RATE_HZ)
+    if mode == "WFM":
+        return WFM_CHANNEL_RATE_HZ / WFM_AUDIO_DECIMATION
+    return CHANNEL_RATE_HZ / AUDIO_DECIMATION
+
+
 def vfo_position_hz(mode: str) -> float:
     """Where the front filter puts the VFO's frequency in the channel: 0 Hz,
     or in CW the CW pitch, so that a carrier on the VFO sounds at that pitch."""
