@@ -2272,8 +2272,9 @@ satellite's way across the sky and its ground track come with its
 results, about 1.6 KB a second for each satellite with elements.
 
 **Follow** moves the VFO with a satellite's Doppler: it takes the
-downlink's mode and stands on its frequency plus the Doppler, ten
-times a second. Another downlink chosen in the list while it follows
+downlink's mode, with that mode's usual filter width when the mode
+changes (the width you set stays when it does not), and stands on its
+frequency plus the Doppler, ten times a second. Another downlink chosen in the list while it follows
 takes the VFO there at once, the offset back to zero. The chip under the frequency says the Doppler and the
 offset, with Stop, the row's button reads Following, and the status
 line says until when the pass lasts. While it follows, the mouse wheel,

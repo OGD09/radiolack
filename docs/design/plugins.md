@@ -2360,7 +2360,8 @@ timeline, the sky plot and the map wait for pull request 5.
   a radio where the plugin runs, for a satellite up or noticed, on one
   of its downlinks, by default the first by its use (`sky.py`,
   `default_downlink`, Follow's downlink, above). The VFO takes
-  the downlink's mode and stands on its frequency plus its Doppler and
+  the downlink's mode, with its usual filter width when the mode
+  changes, the user's width kept otherwise, and stands on its frequency plus its Doppler and
   the user's offset, ten times a second, which the clients learn
   without a save at each step. The receiver tunes once, as the design
   says. **Tuning the VFO another way ends Follow**, the owner's choice
