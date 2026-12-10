@@ -131,6 +131,13 @@ class Receiver:
                 continue
             if symbol.jumped:
                 self._lose_sequence()
+            if self._tracker.unsure:
+                # Its place in the frame is unknown until the time pilots
+                # name a frame's first symbol again: equalised on the wrong
+                # pilots, it would steer the timing and the clock astray.
+                self._estimator.reset()
+                self._drop(self._tracker.keeps() - self._first)
+                continue
             equalised = self._estimator.push(symbol.index, symbol.spectrum)
             if equalised is not None:
                 self._tracker.steer(delay(equalised.gains, self._layout.mode.tu), self._estimator.frequency_error_hz)
