@@ -1121,7 +1121,8 @@ the history under the tag `v0.1.0`.
     `lintian --fail-on error,warning --display-info --info DIR/*.deb`, as
     package.yml does on Debian 13.
   - The interface (`web/`), the server or the stream changed: the browser
-    tests, at least on one browser, before CI runs the three.
+    tests of the area touched, at least on one browser, before CI runs the
+    three (Several sessions at once, Faster changes).
   - After installing a release: `xvfb-run -a python3
     packaging/smoke_test.py --window` checks the installed package and its
     window's toolkit, never with `--remote` (remote access on the owner's
@@ -1438,6 +1439,16 @@ Decided by the owner on 2026-12-08 (scoping.md):
   `<type>/<slug>` branch from main. Before its first commit, it tells the
   orchestrator its branch and the files it will change; the orchestrator
   answers when another session holds some of them.
+- Faster changes (the owner, 2026-12-10): before pushing, a session runs
+  the tests of what it changed, the type check when `web/` changed and,
+  for the interface, the server or the stream, the browser tests of the
+  area it touched on one browser; CI runs the whole suite on both Pythons
+  and the three browsers before any merge, so the whole suite is not run
+  locally first unless the change reaches across the package. On this
+  repository, which the owner owns, a session pushes its branch and opens
+  its pull request without asking the owner, once those checks pass; it
+  still stops for the owner on a design question, a release, sudo or the
+  owner's key.
 - It opens its pull request and waits until every check is green. Once
   the branch holds the latest main, it merges the PR itself with
   `gh pr merge N --merge --match-head-commit SHA`, then reads main's push
