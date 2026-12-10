@@ -1895,6 +1895,32 @@ Two iterations it is. The first broadcaster's other recordings, at 6 to
 12 dB, give multiplex frames but no audio frame at any number of
 iterations, as the spike found: they sit below 64-QAM's threshold.
 
+Pull request 4 brings the audio, `radiolack.drm.audio`, which no mode
+plays yet: the first audio service's stream, as the SDC's audio entity
+describes it, into samples at the codec's own rate, which the mode will
+bring to 32 kHz. AAC goes to libfaad2's `libfaad_drm.so.2`, which
+`radiolack-drm` depends on, as the owner chose on 2026-12-09, frame by
+frame with its CRC byte, its own check deciding which frames pass; a
+border beyond 4,095 bytes, sent as its 12 low bits, is restored. xHE-AAC,
+built in this pull request though unverified, as the owner chose the same
+day, goes to FFmpeg's decoder where its libavcodec is 61.19 (FFmpeg 7.1)
+or later, loaded through ctypes: the frames are gathered across super
+frames, delayed borders included, each checked by its CRC-16, and the
+SDC's xHEAACStaticConfig is written as the AudioSpecificConfig that FFmpeg
+reads, its tests checking that FFmpeg reads each configuration whole.
+FFmpeg 7.1 decodes SBR at 2:1 alone, and reads MPS212's parametric stereo
+without decoding it; a station that needs more shows why. The text
+message comes from the stream's last four bytes, segment after segment,
+each with its CRC-16. A frame that fails its check is replaced by the
+last good frame fading out, then silence, the next good frame fading in
+(ES 201 980, 5.4.4.2), and so are the multiplex frames that the receiver
+lost. On the owner's recordings, the second broadcaster's audio decodes
+as the measure above counted, 1,593 frames of 1,715 at two iterations,
+with its text message, for 0.2% of a core; the first's, with SBR and
+parametric stereo at 48 kHz, plays too. The test transmitter sends
+silent AAC frames written field by field, no AAC encoder being at hand,
+and random xHE-AAC access units, which reach FFmpeg but carry no sound.
+
 ## 7. Logarithmic overview
 
 Goal: see the whole band plan at once. On the linear axis, from 0 Hz to

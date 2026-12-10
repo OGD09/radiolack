@@ -37,7 +37,13 @@ Comment: DRM's channel decoder, written for Radiolack. Its tables are
  ETSI ES 201 980's (Digital Radio Mondiale, system specification). Dream
  (https://sourceforge.net/projects/drm/), under the GNU General Public
  License, version 2 or later, served as a reference for the standard's
- conventions; none of its code is copied.
+ conventions; none of its code is copied. Its audio calls, at run time and
+ through ctypes, libraries that it does not copy: faad2's DRM build,
+ libfaad_drm (https://github.com/knik0/faad2), under the GNU General
+ Public License, version 2 or later, for AAC, and FFmpeg's libavcodec
+ (https://ffmpeg.org/), under the GNU Lesser General Public License,
+ version 2.1 or later, or the GNU General Public License, version 2 or
+ later, as the system builds it, for xHE-AAC.
 
 Files: src/radiolack/web/map-lines.bin src/radiolack/web/map-places.json
 Copyright: none

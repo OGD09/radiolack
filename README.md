@@ -96,7 +96,10 @@ needs (docs/design/later-milestones.md, section 6), built for amd64 and
 arm64: the Viterbi decoder of DRM's channel decoder, which no mode uses
 yet, and a self-test, which `python3 -m radiolack.drmlib` runs; it
 installs with `sudo apt install radiolack-drm` once the APT repository
-carries it.
+carries it, and brings `libfaad2`, whose DRM build decodes DRM's AAC
+audio. DRM's newer audio coding, xHE-AAC, plays only where FFmpeg is 7.1
+or later (Debian 13 and Ubuntu 26.04), through its `libavcodec`; no
+xHE-AAC broadcast has been received to check it.
 
 Each release on the repository's Releases page carries its package,
 `radiolack_VERSION_all.deb`, `radiolack-drm_VERSION_amd64.deb` and
@@ -159,8 +162,8 @@ with Podman (or Docker, `--container docker`):
 python3 packaging/build_drm_deb.py --container podman --maintainer "Your Name <you@example.org>"
 ```
 
-`radiolack-drm` depends on the `radiolack` of the same version, and
-Radiolack checks the library's interface before it uses it. From a
+`radiolack-drm` depends on the `radiolack` of the same version and on
+`libfaad2`, and Radiolack checks the library's interface before it uses it. From a
 checkout, `RADIOLACK_DRM_LIBRARY` names a library built there instead of
 the package's, `/usr/lib/TRIPLET/radiolack/libradiolack-drm.so`.
 
@@ -896,8 +899,10 @@ too; about ten minutes. Neither needs a receiver.
 that Radiolack made of DRM broadcasts
 ([docs/design/later-milestones.md](docs/design/later-milestones.md),
 section 6): for each number of decoding iterations, the multiplex frames
-decoded, the audio frames that Debian's `libfaad_drm` accepts where its
-package, `libfaad2`, is installed, and the decoder's processor time. It
+decoded, the audio frames decoded among those sent, AAC through Debian's
+`libfaad_drm` where its package, `libfaad2`, is installed, xHE-AAC
+through FFmpeg 7.1 or later, or why the audio cannot play, and the
+processor time of the channel decoder and of the audio. It
 needs radiolack-drm's library, or one that `RADIOLACK_DRM_LIBRARY` names,
 and `--frequency`, the station's frequency in hertz, when the recording's
 centre lies elsewhere. Broadcasts are other people's works: keep such
@@ -2963,7 +2968,11 @@ year before it expires.
 DRM's channel decoder is tested on a test transmitter's signals, written
 for the tests, as broadcasts are other people's works: its Viterbi decoder,
 radiolack-drm's C source, is compiled for the run where a C compiler is
-installed, and those tests are skipped without one.
+installed, and those tests are skipped without one. Its audio is silent
+AAC frames written field by field, no AAC encoder being at hand, which
+`libfaad2`'s `libfaad_drm.so.2` decodes where it is installed, and
+xHE-AAC access units, which FFmpeg 7.1 or later reads: the tests that
+need either library are skipped without it.
 
 The satellites' predictions are tested with SGP4's Python module, against
 its published test vectors and known positions; without the module those
@@ -3062,7 +3071,8 @@ GitHub Actions runs these workflows (`.github/workflows/`), without secrets,
 services or radio hardware:
 
 - Tests: the tests above, against Radiolack installed with pip with its
-  `satellites` extra, on Python 3.11 and 3.15, for every push to `main` and every pull request.
+  `satellites` extra and with `libfaad2`, for DRM's AAC, on Python 3.11
+  and 3.15, for every push to `main` and every pull request.
 - Interface: the type check and the browser tests, one job per browser,
   under Xvfb, with that silent output and Mesa's EGL, when the package, the
   tests or `pyproject.toml` change.
@@ -3325,7 +3335,9 @@ src/radiolack/
                 loaded and checked
   drm/          DRM's channel decoder: the OFDM symbols found and
                 followed, the channel's estimate, the FAC, SDC and MSC
-                decoded, the Viterbi decoder compiled in radiolack-drm
+                decoded, the Viterbi decoder compiled in radiolack-drm;
+                and its audio: AAC through libfaad2, xHE-AAC through
+                FFmpeg 7.1 or later, the text message
   satellites.py the satellites: the shipped file's and yours, their
                 checks and limits
   elements.py   the satellites' orbital elements: OMM in JSON and XML and
@@ -3359,7 +3371,8 @@ tools/          measure_pll.py: measures how well Radiolack labels an
                 Python thread reads a SoapySDR receiver without losing
                 samples; measure_radios.py: several radios in one
                 Radiolack; measure_plugins.py: the plugins' decoders;
-                measure_drm.py: DRM's channel decoder on recordings;
+                measure_drm.py: DRM's channel decoder and audio on
+                recordings;
                 watch_plugin.py: a plugin's results in a terminal;
                 build_map.py: the map's files from Natural Earth;
                 run from a checkout

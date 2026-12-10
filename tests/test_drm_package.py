@@ -163,7 +163,7 @@ class PackageTest(unittest.TestCase):
                          ("radiolack-drm", ARCHITECTURE, self.version))
         self.assertEqual(self.package.name, f"radiolack-drm_{self.version}_{ARCHITECTURE}.deb")
         self.assertTrue(self.version.startswith(build_deb.debian_version(radiolack.__version__)))
-        self.assertEqual(self.field("Depends"), f"libc6 (>= 2.36), radiolack (= {self.version})")
+        self.assertEqual(self.field("Depends"), f"libc6 (>= 2.36), libfaad2, radiolack (= {self.version})")
         self.assertEqual(self.field("Maintainer"), MAINTAINER)
         self.assertEqual(self.field("Section"), "hamradio")
 

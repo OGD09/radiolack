@@ -202,7 +202,19 @@ the history under the tag `v0.1.0`.
   the symbols followed by the channel's delay and common phase, a jump
   after samples lost found by the guard; `channel`, the 2D Wiener
   estimate, in time then in frequency, as Dream's; `receiver`, the VFO's
-  channel at 48 kHz in, the multiplex frames and `Status` out), `updates` (update check: apt run
+  channel at 48 kHz in, the multiplex frames and `Status` out; pull
+  request 4, the audio, which no mode plays yet: `audio`, the first audio
+  service's stream into samples at the codec's rate, by the SDC's audio
+  entity, its text bytes apart, AAC's super frame and its borders beyond
+  4,095 bytes, xHE-AAC's frames gathered across super frames with their
+  delayed borders, each frame's CRC, the concealment's fades and the
+  multiplex frames lost (`lost`), and why the audio cannot play; `aac`,
+  libfaad2's `libfaad_drm.so.2` through ctypes, `Unavailable` naming the
+  package; `usac`, xHE-AAC through FFmpeg's libavcodec 61.19 (7.1) or
+  later through ctypes, its log silenced, the SDC's xHEAACStaticConfig
+  written as the AudioSpecificConfig that FFmpeg reads, unchecked on a
+  broadcast; `text`, the text message's segments and their CRC),
+  `updates` (update check: apt run
   as the user, with Radiolack's APT source alone and none of the system's
   apt configuration, in a temporary folder; only for the Debian package's
   Radiolack), `store` (settings, bookmarks, observations, kept scans and
@@ -798,7 +810,7 @@ the history under the tag `v0.1.0`.
   commit's date, or SOURCE_DATE_EPOCH, and dpkg-deb's own settings in the
   environment change nothing), `build_drm_deb.py` (radiolack-drm, for
   amd64 and arm64: the library, depending on the radiolack of the same
-  version; a release's build runs in Debian 12's image named by its digest,
+  version and on libfaad2; a release's build runs in Debian 12's image named by its digest,
   `IMAGE`, with Debian's archive on that image's date, `SNAPSHOT`, from
   snapshot.debian.org, arm64 cross-compiled there, through Podman or
   Docker (`--container`); change both together; without a container, this
@@ -908,9 +920,15 @@ the history under the tag `v0.1.0`.
   transmitter, written apart from the decoder: mode B at 10 kHz, one
   audio service, random streams, the FAC, SDC and MSC coded bit after
   bit, and a channel with noise, frequency and clock offsets, an echo and
-  samples lost (`Channel`), plus AM and another mode's OFDM;
+  samples lost (`Channel`), plus AM and another mode's OFDM, and its
+  audio: the SDC's audio entity given (`AudioEntity`), the streams given
+  (`source`), silent ER AAC frames written field by field, AAC super
+  frames under equal or unequal protection, xHE-AAC super frames with
+  delayed borders and the text message's pieces;
   `tests/test_drm.py` decodes it with `drm/radiolack_drm.c` compiled for
-  the run, skipped without a C compiler. `tests/probe_plugins.py`
+  the run, skipped without a C compiler, and `tests/test_drm_audio.py`
+  its audio, with libfaad2 and FFmpeg 7.1 where installed, skipped
+  without them. `tests/probe_plugins.py`
   declares plugins made for the tests, never shipped, one per input,
   one that a test holds back to fill its queue, one that reserves its
   receiver, and `LISTENING`, outside `NAMES`, whose setting chooses its
@@ -1000,8 +1018,9 @@ the history under the tag `v0.1.0`.
   files of its own and checks the shipped ones. `measure_drm.py`
   (later-milestones.md, section 6) runs DRM's channel decoder on the
   owner's SigMF recordings for each number of iterations: the multiplex
-  frames, the AAC frames that `libfaad_drm` accepts, and the processor
-  time, which set `receiver.ITERATIONS`; `tests/test_measure_drm.py` runs
+  frames, the audio frames that `drm.audio` decodes among those sent, or
+  why it cannot, and the processor time, which set
+  `receiver.ITERATIONS`; `tests/test_measure_drm.py` runs
   it on the test transmitter's signal written as a recording, never
   reading its figures. Broadcasts are other people's works: never commit
   a recording or the labels it prints.
@@ -1121,7 +1140,8 @@ the history under the tag `v0.1.0`.
   and fails a year before the real key's signing subkey expires.
 - CI (GitHub Actions, `.github/workflows/`): `tests.yml` runs the unittest
   command against the package installed with pip, with its `satellites`
-  extra (SGP4), on Python 3.11 and 3.15;
+  extra (SGP4) and libfaad2 from Ubuntu's archive, for DRM's AAC, on
+  Python 3.11 and 3.15;
   `interface.yml` runs the type check and the browser tests, one job per
   browser, with the `satellites` extra, when the package, the tests or pyproject.toml change; `package.yml`
   builds the Debian package twice and compares the builds, builds
