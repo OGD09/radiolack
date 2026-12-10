@@ -54,12 +54,13 @@ class Layout:
 
 
 def scattered_pilots(mode: Robustness, kmin: int, kmax: int, symbol: int) -> dict[int, int]:
-    """The gain references of one symbol of a frame: carrier -> phase (8.4.4)."""
+    """The gain references of one symbol of a frame: carrier -> phase
+    (8.4.4); none on an unused carrier, mode D's centre."""
     x, y, k0 = mode.scattered_x, mode.scattered_y, mode.scattered_k0
     n, m = symbol % y, symbol // y
     out = {}
     for k in range(kmin, kmax + 1):
-        if (k - k0 - x * n) % (x * y) == 0:
+        if (k - k0 - x * n) % (x * y) == 0 and k not in mode.unused:
             p = (k - k0 - n * x) // (x * y)
             out[k] = (4 * mode.scattered_z[n][m] + p * mode.scattered_w[n][m]
                       + p * p * (1 + symbol) * mode.scattered_q) % 1024

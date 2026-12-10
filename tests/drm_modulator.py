@@ -2,8 +2,8 @@
 broadcasts are other people's works, so the tests make their signals.
 
 It writes, from ETSI ES 201 980 and apart from the decoder's code and
-tables (src/radiolack/drm/), DRM30 in robustness mode A or B at spectrum
-occupancy 3: the FAC, an SDC in 4-QAM or 16-QAM and an MSC in 16-QAM or
+tables (src/radiolack/drm/), DRM30 in any robustness mode, A to D, at
+spectrum occupancy 3: the FAC, an SDC in 4-QAM or 16-QAM and an MSC in 16-QAM or
 64-QAM with equal or unequal protection, long or short interleaving, the
 streams' bytes given, at 48 kHz around 0 Hz. The convolutional encoder
 runs bit after bit through its shift register; the tables are typed again
@@ -29,7 +29,6 @@ from dataclasses import dataclass, field
 import numpy as np
 
 FS = 48000
-SYMBOLS = 15
 
 
 @dataclass(frozen=True)
@@ -37,10 +36,15 @@ class Mode:
     """One robustness mode at spectrum occupancy 3, in the standard's notation."""
     tu: int
     tg: int
+    symbols: int
+    """Symbols per frame."""
+    sdc_symbols: int
+    """The SDC's symbols at the start of a superframe."""
     kmin: int
     kmax: int
     unused: list[int]
-    """The carriers that carry nothing, the centre's and, in mode A, its neighbours."""
+    """The carriers that carry nothing, the centre's and, in mode A, its
+    neighbours, a gain reference that falls there left out."""
     frequency_references: list[tuple[int, int]]
     """Table 87: carrier and phase index, in 1/1024 turns."""
     time_references: list[tuple[int, int]]
@@ -60,7 +64,7 @@ class Mode:
 
 ROBUSTNESS = {
     "A": Mode(
-        tu=1152, tg=128, kmin=-114, kmax=114, unused=[-1, 0, 1],
+        tu=1152, tg=128, symbols=15, sdc_symbols=2, kmin=-114, kmax=114, unused=[-1, 0, 1],
         frequency_references=[(18, 205), (54, 836), (72, 215)],
         time_references=[(17, 973), (18, 205), (19, 717), (21, 264), (28, 357), (29, 357), (32, 952), (33, 440),
                          (39, 856), (40, 88), (41, 88), (53, 68), (54, 836), (55, 836), (56, 836), (60, 1008),
@@ -77,7 +81,7 @@ ROBUSTNESS = {
             12: [14, 34, 74, 94], 13: [38, 58, 78],
         }),
     "B": Mode(
-        tu=1024, tg=256, kmin=-103, kmax=103, unused=[0],
+        tu=1024, tg=256, symbols=15, sdc_symbols=2, kmin=-103, kmax=103, unused=[0],
         frequency_references=[(16, 331), (48, 651), (64, 555)],
         time_references=[(14, 304), (16, 331), (18, 108), (20, 620), (24, 192), (26, 704), (32, 44), (36, 432),
                          (42, 588), (44, 844), (48, 651), (49, 651), (50, 651), (54, 460), (56, 460), (62, 944),
@@ -92,6 +96,42 @@ ROBUSTNESS = {
             6: [9, 21, 33, 51, 63, 75], 7: [11, 23, 35, 53, 65, 77], 8: [13, 25, 37, 55, 67, 79],
             9: [15, 27, 39, 57, 69, 81], 10: [17, 29, 41, 59, 71, 83], 11: [19, 31, 43, 61, 73],
             12: [21, 33, 45, 63, 75], 13: [23, 35, 47, 65, 77],
+        }),
+    "C": Mode(
+        tu=704, tg=256, symbols=20, sdc_symbols=3, kmin=-69, kmax=69, unused=[0],
+        frequency_references=[(11, 214), (33, 392), (44, 242)],
+        time_references=[(8, 722), (10, 466), (11, 214), (12, 214), (14, 479), (16, 516), (18, 260), (22, 577),
+                         (24, 662), (28, 3), (30, 771), (32, 392), (33, 392), (36, 37), (38, 37), (42, 474),
+                         (44, 242), (45, 242), (46, 754)],
+        gain_x=2, gain_y=2, gain_k0=1,
+        gain_w=[[465, 372, 279, 186, 93, 0, 931, 838, 745, 652], [931, 838, 745, 652, 559, 465, 372, 279, 186, 93]],
+        gain_z=[[0, 76, 29, 76, 9, 190, 161, 248, 33, 108], [179, 178, 83, 253, 127, 105, 101, 198, 250, 145]],
+        gain_q=12,
+        boosted=[-69, -67, 67, 69],
+        fac_cells={
+            3: [9, 21, 45, 57], 4: [23, 35, 47], 5: [13, 25, 37, 49], 6: [15, 27, 39, 51],
+            7: [5, 17, 29, 41, 53], 8: [7, 19, 31, 43, 55], 9: [9, 21, 45, 57], 10: [23, 35, 47],
+            11: [13, 25, 37, 49], 12: [15, 27, 39, 51], 13: [5, 17, 29, 41, 53], 14: [7, 19, 31, 43, 55],
+            15: [9, 21, 45, 57], 16: [23, 35, 47], 17: [13, 25, 37, 49], 18: [15, 27, 39, 51],
+        }),
+    "D": Mode(
+        tu=448, tg=352, symbols=24, sdc_symbols=3, kmin=-44, kmax=44, unused=[0],
+        frequency_references=[(7, 788), (21, 1014), (28, 332)],
+        time_references=[(5, 636), (6, 124), (7, 788), (8, 788), (9, 200), (11, 688), (12, 152), (14, 920),
+                         (15, 920), (17, 644), (18, 388), (20, 652), (21, 1014), (23, 176), (24, 176), (26, 752),
+                         (27, 496), (28, 332), (29, 432), (30, 964), (32, 452)],
+        gain_x=1, gain_y=3, gain_k0=1,
+        gain_w=[[366, 439, 512, 585, 658, 731, 805, 878], [731, 805, 878, 951, 0, 73, 146, 219],
+                [73, 146, 219, 293, 366, 439, 512, 585]],
+        gain_z=[[0, 240, 17, 60, 220, 38, 151, 101], [110, 7, 78, 82, 175, 150, 106, 25],
+                [165, 7, 252, 124, 253, 177, 197, 142]],
+        gain_q=14,
+        boosted=[-44, -43, 43, 44],
+        fac_cells={
+            3: [9, 18, 27], 4: [10, 19], 5: [11, 20, 29], 6: [12, 30], 7: [13, 22, 31], 8: [5, 14, 23, 32],
+            9: [6, 15, 24, 33], 10: [16, 25, 34], 11: [8, 17, 26, 35], 12: [9, 18, 27, 36], 13: [10, 19, 37],
+            14: [11, 20, 29], 15: [12, 30], 16: [13, 22, 31], 17: [5, 14, 23, 32], 18: [6, 15, 24, 33],
+            19: [16, 25, 34], 20: [8, 17, 26, 35], 21: [9, 18, 27, 36], 22: [10, 19, 37],
         }),
 }
 
@@ -309,7 +349,7 @@ def scattered(mode: Mode, symbol: int) -> dict[int, complex]:
     out = {}
     for k in range(mode.kmin, mode.kmax + 1):
         p = (k - mode.gain_k0 - mode.gain_x * n) / (mode.gain_x * mode.gain_y)
-        if p == int(p):
+        if p == int(p) and k not in mode.unused:
             p = int(p)
             phase = (4 * mode.gain_z[n][m] + p * mode.gain_w[n][m] + p * p * (1 + symbol) * mode.gain_q) % 1024
             amplitude = 2.0 if k in mode.boosted else np.sqrt(2)
@@ -330,17 +370,17 @@ class Frame:
 
 def frame_map(mode: Mode) -> Frame:
     pilots = []
-    for s in range(SYMBOLS):
+    for s in range(mode.symbols):
         symbol = scattered(mode, s)
         if s == 0:
             symbol.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in mode.time_references})
         symbol.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in mode.frequency_references})
         pilots.append(symbol)
     # A frame's cells that are neither pilots, FAC nor unused, in order: symbol, then carrier.
-    data = [(s, k) for s in range(SYMBOLS) for k in range(mode.kmin, mode.kmax + 1)
+    data = [(s, k) for s in range(mode.symbols) for k in range(mode.kmin, mode.kmax + 1)
             if k not in mode.unused and k not in pilots[s] and k not in mode.fac_cells.get(s, [])]
-    msc = [(f, s, k) for f in range(3) for s, k in data if f > 0 or s >= 2]
-    return Frame(pilots, [(s, k) for s, k in data if s < 2], msc, len(msc) // 3)
+    msc = [(f, s, k) for f in range(3) for s, k in data if f > 0 or s >= mode.sdc_symbols]
+    return Frame(pilots, [(s, k) for s, k in data if s < mode.sdc_symbols], msc, len(msc) // 3)
 
 
 FRAMES = {name: frame_map(mode) for name, mode in ROBUSTNESS.items()}
@@ -482,8 +522,8 @@ class Transmitter:
         frames = []
         msc_position = 0
         for f in range(3):
-            grid = np.zeros((SYMBOLS, mode.kmax - mode.kmin + 1), complex)
-            for s in range(SYMBOLS):
+            grid = np.zeros((mode.symbols, mode.kmax - mode.kmin + 1), complex)
+            for s in range(mode.symbols):
                 for k, value in layout.pilots[s].items():
                     grid[s, k - mode.kmin] = value
             fac = self.fac_code.cells(np.array(self.fac_bits(f), np.uint8)[:self.fac_code.bits])
@@ -560,8 +600,8 @@ class Channel:
 
 
 def ofdm_noise(tu: int, tg: int, symbols: int, seed: int = 3) -> np.ndarray:
-    """Random OFDM symbols of another robustness mode's timing, which only
-    the guard interval's structure makes recognisable."""
+    """Random OFDM symbols of a robustness mode's timing without DRM's
+    pilots, which only the guard interval's structure makes recognisable."""
     rng = np.random.default_rng(seed)
     out = []
     width = int(10000 / FS * tu)

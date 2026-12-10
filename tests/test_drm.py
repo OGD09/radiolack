@@ -90,12 +90,13 @@ class CodingTest(unittest.TestCase):
 
 class LayoutTest(unittest.TestCase):
     def test_the_cells_are_the_transmitters(self):
-        for mode in ("A", "B"):
+        for mode in "ABCD":
             with self.subTest(mode=mode):
                 cells, frame = layout.layout(mode, 3), modulator.FRAMES[mode]
                 self.assertEqual(cells.n_mux, frame.n_mux)
                 self.assertEqual(len(cells.sdc[0]), len(frame.sdc_cells))
-                for s in range(15):
+                self.assertEqual(cells.pilots.shape[0], len(frame.pilots))
+                for s in range(len(frame.pilots)):
                     expected = frame.pilots[s]
                     found = {k + cells.kmin: cells.pilots[s, k] for k in np.nonzero(cells.is_pilot[s])[0]}
                     self.assertEqual(sorted(found), sorted(expected))
@@ -109,12 +110,18 @@ class LayoutTest(unittest.TestCase):
 
     def test_the_standard_s_cell_counts(self):
         # ES 201 980's tables of the SDC's and the MSC's cells at occupancy 3.
-        self.assertEqual((len(layout.layout("A", 3).sdc[0]), layout.layout("A", 3).n_mux), (405, 2959))
-        self.assertEqual((len(layout.layout("B", 3).sdc[0]), layout.layout("B", 3).n_mux), (322, 2337))
+        for mode, counts in {"A": (405, 2959), "B": (322, 2337), "C": (288, 1844), "D": (152, 1226)}.items():
+            cells = layout.layout(mode, 3)
+            self.assertEqual((len(cells.sdc[0]), cells.n_mux), counts, mode)
+
+    def test_mode_d_s_centre_carries_no_gain_reference(self):
+        cells = layout.layout("D", 3)
+        self.assertFalse(cells.is_pilot[:, cells.column(0)].any())
+        self.assertTrue(all(0 not in layout.scattered_pilots(cells.mode, -44, 44, s) for s in range(24)))
 
     def test_other_modes_and_occupancies_are_refused_by_name(self):
-        with self.assertRaisesRegex(layout.Unsupported, "robustness mode C"):
-            layout.layout("C", 3)
+        with self.assertRaisesRegex(layout.Unsupported, "robustness mode E"):
+            layout.layout("E", 3)
         with self.assertRaisesRegex(layout.Unsupported, "spectrum occupancy 5"):
             layout.layout("B", 5)
         with self.assertRaisesRegex(layout.Unsupported, "spectrum occupancy 2 in robustness mode A"):
@@ -280,10 +287,9 @@ class ReceiverTest(unittest.TestCase):
         self.assertEqual(receiver.status.state, "synchronised")
         self.assertGreater(len(frames), 0)
 
-    def test_another_robustness_mode_is_named(self):
+    def test_ofdm_without_drm_s_pilots_is_no_drm(self):
         receiver, frames = self.receive(modulator.ofdm_noise(704, 256, 200))
-        self.assertEqual((receiver.status.state, receiver.status.unsupported, frames),
-                         ("unsupported", "robustness mode C", []))
+        self.assertEqual((receiver.status.state, receiver.status.fac, frames), ("searching", None, []))
 
     # Robustness mode A, which no broadcast received here uses: the test
     # transmitter's signals alone check it.
@@ -305,6 +311,52 @@ class ReceiverTest(unittest.TestCase):
                                                  protection_a=0, protection_b=1, streams=[(60, 700)]),
                                modulator.Channel(snr_db=13, robustness="A"), 6, lost=0)
         self.assertEqual([len(stream) for stream in frames[0].streams], [760])
+
+    # Robustness modes C and D, which no broadcast received here uses
+    # either.
+
+    # A multiplex frame's bytes in 64-QAM at protection levels 0 and 1, the
+    # transmitter's default.
+    CAPACITY = {"C": 826, "D": 548}
+
+    def test_modes_c_and_d_with_frequency_and_clock_offsets_and_an_echo(self):
+        for mode in "CD":
+            with self.subTest(mode=mode):
+                receiver, frames = self.check(
+                    modulator.Service(robustness=mode, streams=[(0, self.CAPACITY[mode])]),
+                    modulator.Channel(snr_db=20, frequency_hz=-83.0, clock_ppm=40, echo=(60, 0.4, 0.5),
+                                      robustness=mode), 10)
+                self.assertEqual(receiver.status.mode, mode)
+                self.assertAlmostEqual(receiver.status.frequency_hz, -83.0, delta=0.5)
+                self.assertGreater(len(frames), 15)
+
+    def test_modes_c_and_d_follow_samples_lost(self):
+        for mode in "CD":
+            for count in (640, 2222, 7777):
+                with self.subTest(mode=mode, lost=count):
+                    _, frames = self.check(
+                        modulator.Service(robustness=mode, streams=[(0, self.CAPACITY[mode])]),
+                        modulator.Channel(snr_db=20, lost=(150000, count), robustness=mode), 10, lost=12)
+                    self.assertGreater(len(frames), 10)
+
+    def test_modes_c_and_d_in_16_qam_with_unequal_protection_and_short_interleaving(self):
+        for mode in "CD":
+            with self.subTest(mode=mode):
+                _, frames = self.check(
+                    modulator.Service(robustness=mode, msc_qam=16, sdc_qam=4, long_interleaving=False,
+                                      streams=[(40, 300)]),
+                    modulator.Channel(snr_db=13, robustness=mode), 6, lost=0)
+                self.assertEqual([len(stream) for stream in frames[0].streams], [340])
+
+    def test_mode_d_takes_an_echo_beyond_mode_b_s_guard(self):
+        # Mode D's purpose: a second path 6.25 ms late, within its guard of
+        # 7.3 ms and beyond mode B's 5.3 ms, which then decodes nothing.
+        echo = (300, 0.5, 0.7)
+        self.check(modulator.Service(robustness="D", streams=[(0, self.CAPACITY["D"])]),
+                   modulator.Channel(snr_db=22, echo=echo, robustness="D"), 8)
+        transmitter = modulator.Transmitter(modulator.Service())
+        _, frames = self.receive(modulator.Channel(snr_db=22, echo=echo).apply(transmitter.samples(8)))
+        self.assertEqual(frames, [])
 
     def test_a_station_in_mode_a_after_one_in_mode_b(self):
         first = modulator.Transmitter(modulator.Service(label="First"))

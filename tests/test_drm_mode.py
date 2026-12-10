@@ -29,18 +29,23 @@ def missing() -> drmlib.Component:
     raise drmlib.Unavailable("DRM needs the radiolack-drm package, which is not installed")
 
 
+STREAM_BYTES = {"A": 1048, "B": 1048, "C": 826, "D": 548}
+"""The one stream's bytes, which each robustness mode's multiplex frame holds."""
+
+
 def signal(superframes: int, message: str = "Test text", robustness: str = "B") -> np.ndarray:
     """The test transmitter's DRM with silent AAC, mono at 24 kHz, and a
     text message, through a little noise."""
     pieces = modulator.text_pieces(message)
     count = iter(range(10 ** 6))
+    length = STREAM_BYTES[robustness]
 
     def source():
-        return [modulator.aac_superframe([modulator.silent_aac_frame()] * 10, 1044)
+        return [modulator.aac_superframe([modulator.silent_aac_frame()] * 10, length - 4)
                 + pieces[next(count) % len(pieces)]]
 
     service = modulator.Service(robustness=robustness, audio=modulator.AudioEntity(sbr=False, mode=0, text=True),
-                                source=source)
+                                streams=[(0, length)], source=source)
     return modulator.Channel(snr_db=25, robustness=robustness).apply(modulator.Transmitter(service).samples(superframes))
 
 
@@ -145,13 +150,15 @@ class DecodingTest(unittest.TestCase):
         self.assertEqual(len(drm.process(np.zeros(BLOCK, np.complex64))), 0)
 
     @unittest.skipIf(FAAD_MISSING, FAAD_MISSING)
-    def test_a_station_in_robustness_mode_a_plays_too(self):
-        drm = mode.DrmMode(load=self.load())
-        self.addCleanup(drm.close)
-        out = feed(drm, signal(14, robustness="A"))
-        state = drm.describe()
-        self.assertEqual((state["state"], state["label"], state["playing"]), ("synchronised", "Test", True))
-        self.assertGreater(len(out), 2 * mode.AUDIO_RATE_HZ)
+    def test_stations_in_robustness_modes_a_c_and_d_play_too(self):
+        for robustness in "ACD":
+            with self.subTest(robustness=robustness):
+                drm = mode.DrmMode(load=self.load())
+                self.addCleanup(drm.close)
+                out = feed(drm, signal(14, robustness=robustness))
+                state = drm.describe()
+                self.assertEqual((state["state"], state["label"], state["playing"]), ("synchronised", "Test", True))
+                self.assertGreater(len(out), 2 * mode.AUDIO_RATE_HZ)
 
     def test_noise_alone_plays_nothing(self):
         drm = mode.DrmMode(load=self.load())
