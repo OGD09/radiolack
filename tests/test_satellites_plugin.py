@@ -21,6 +21,7 @@ from unittest import mock
 import numpy as np
 
 from radiolack import sky as sky_module
+from radiolack.demod import MODE_BANDWIDTHS_HZ
 from radiolack.engine import Engine
 from radiolack.plugins import PLUGINS
 from radiolack.plugins.core import Block, Output, Plugin, PluginRun, Setting, Waiting
@@ -405,6 +406,22 @@ class FollowTest(FollowCase):
                                delta=0.05)
         self.assertEqual(self.radio.state()["centre_hz"], self.CENTRE_HZ)      # within the span: not tuned
         self.assertTrue(of_type(waiting(self.subscription), "follow"))
+
+    async def test_a_new_mode_takes_its_width_and_the_same_mode_keeps_the_user_s(self):
+        await self.start_plugin()
+        # USB's 2.7 kHz lies within NFM's range, yet NFM's voice needs its own width.
+        self.radio.configure_demod({"mode": "USB", "bandwidth_hz": 2_700.0})
+        self.radio.configure_follow({"number": satellite_sky.NUMBER})
+        demod = self.radio.demod_state()
+        self.assertEqual((demod["mode"], demod["bandwidth_hz"]), ("NFM", MODE_BANDWIDTHS_HZ["NFM"]))
+        # The mode unchanged, at a start or another downlink: the user's width stays.
+        voice_hz, aprs_hz = satellite_sky.DOWNLINKS
+        self.radio.configure_demod({"bandwidth_hz": 12_000.0})
+        self.radio.configure_follow({"number": satellite_sky.NUMBER, "frequency_hz": aprs_hz})
+        self.assertEqual(self.radio.demod_state()["bandwidth_hz"], 12_000.0)
+        self.radio.configure_follow({"number": None})
+        self.radio.configure_follow({"number": satellite_sky.NUMBER, "frequency_hz": voice_hz})
+        self.assertEqual(self.radio.demod_state()["bandwidth_hz"], 12_000.0)
 
     async def test_the_downlink_named_or_voice_first_and_another_in_place(self):
         await self.start_plugin()

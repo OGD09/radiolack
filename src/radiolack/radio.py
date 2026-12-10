@@ -747,7 +747,12 @@ class Radio:
                                  f"and the receiver is reserved for {holder.name}")
             self.configure({"centre_hz": float(round(followed.frequency_hz - rate_hz / 4))})
         self._end_follow(None)      # another satellite, or another downlink, in its place
-        self.configure_demod({"frequency_hz": target_hz, "mode": followed.downlink.mode})
+        mode = followed.downlink.mode
+        changes: dict[str, object] = {"frequency_hz": target_hz, "mode": mode}
+        if mode != self._demod.mode:
+            # A new mode takes its usual width, as the interface gives it; the same keeps the user's.
+            changes["bandwidth_hz"] = MODE_BANDWIDTHS_HZ[mode]
+        self.configure_demod(changes)
         self._followed, self._followed_rate, self._follow_ended = followed, rate, None
         self._follow_shifts = followed.shifts(rate)
         self._follow_changed()
