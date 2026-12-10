@@ -7,11 +7,13 @@ tells DRM from noise or a carrier only against the same measure at a lag
 that no robustness mode uses, never a fixed threshold; its peak gives the
 symbols' timing and its phase the frequency offset's fraction of a
 carrier's spacing. Without DRM, a strong carrier at the centre between
-two matching sidebands is an AM broadcast. The time pilots then give together the integer offset,
-up to four carriers either way, and which symbol starts a frame.
+two matching sidebands is an AM broadcast. The frequency pilots, the
+same from symbol to symbol, then give the integer offset, up to four
+carriers either way, whatever echoes shape the channel, and the time
+pilots which symbol starts a frame.
 
 Tracking follows the symbols' timing and the clocks' difference from the
-delay that the channel's estimate measures, and the frequency offset from
+first path's delay that the channel's estimate shows, and the frequency offset from
 the slope of the common phase, the correction's phase accumulating from
 symbol to symbol. Three symbols in a row whose guard correlation peaks at
 the same distance from the expected timing, beyond 64 samples, are a jump,
@@ -146,26 +148,46 @@ class FrameStart:
     ratio: float
 
 
+def integer_offset(spectra: np.ndarray, layout: Layout) -> int:
+    """The integer frequency offset, in carriers, under which the frequency
+    pilots, which ES 201 980 places on the same carriers in every symbol
+    for the frequency's synchronisation, stay the same from symbol to
+    symbol: each carrier's products
+    of consecutive symbols summed, against its power, which the channel's
+    shape leaves whole where the time pilots' differences across carriers
+    lose it under a strong echo."""
+    mode = layout.mode
+    best, best_score = 0, -1.0
+    for offset in range(-INTEGER_OFFSETS, INTEGER_OFFSETS + 1):
+        values = spectra[:, [(k + offset) % mode.tu for k in mode.frequency_pilots]]
+        coherent = np.abs(np.sum(values[1:] * np.conj(values[:-1]), axis=0)).sum()
+        score = coherent / max(float(np.sum(np.abs(values) ** 2)), 1e-30)
+        if score > best_score:
+            best, best_score = offset, score
+    return best
+
+
 def find_frame(spectra: np.ndarray, layout: Layout) -> FrameStart | None:
-    """The frame start and integer frequency offset that the time pilots
-    give, from at least two frames' symbols, or None when none stands out."""
+    """The integer frequency offset that the frequency pilots give, and the
+    frame start that the time pilots give, from at least a frame's
+    symbols, or None when none stands out."""
     symbols = layout.mode.symbols
     frames = len(spectra) // symbols
     if frames < 1:
         return None
-    best, scores = None, []
-    for offset in range(-INTEGER_OFFSETS, INTEGER_OFFSETS + 1):
-        per_symbol = np.array([time_pilot_score(spectrum, layout, offset)
+    offset = integer_offset(spectra, layout)
+    # The frame start must stand out among every offset's folded scores,
+    # as when the time pilots chose the offset too.
+    folded = {}
+    for candidate in range(-INTEGER_OFFSETS, INTEGER_OFFSETS + 1):
+        per_symbol = np.array([time_pilot_score(spectrum, layout, candidate)
                                for spectrum in spectra[:frames * symbols]])
-        folded = per_symbol.reshape(frames, symbols).sum(axis=0)
-        scores.extend(folded)
-        start = int(np.argmax(folded))
-        if best is None or folded[start] > best[0]:
-            best = (folded[start], start, offset)
-    ratio = best[0] / max(float(np.median(scores)), 1e-12)
+        folded[candidate] = per_symbol.reshape(frames, symbols).sum(axis=0)
+    start = int(np.argmax(folded[offset]))
+    ratio = folded[offset][start] / max(float(np.median(np.concatenate(list(folded.values())))), 1e-12)
     if ratio < FRAME_RATIO:
         return None
-    return FrameStart(best[1], best[2], ratio)
+    return FrameStart(start, offset, ratio)
 
 
 @dataclass
