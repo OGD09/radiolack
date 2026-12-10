@@ -414,6 +414,8 @@ class Service:
     robustness: str = "B"
     occupancy: int = 3
     msc_qam: int = 64
+    msc_mode: int | None = None
+    """The FAC's MSC mode as sent, for a reserved one; msc_qam's by default."""
     sdc_qam: int = 16
     protection_a: int = 0
     protection_b: int = 1
@@ -483,7 +485,8 @@ class Transmitter:
         service = self.service
         bits = [0] + to_bits(identity, 2) + [0] + to_bits(service.occupancy, 3)
         bits += [0 if service.long_interleaving else 1]
-        bits += to_bits(0 if service.msc_qam == 64 else 3, 2) + [0 if service.sdc_qam == 16 else 1]
+        msc_mode = service.msc_mode if service.msc_mode is not None else 0 if service.msc_qam == 64 else 3
+        bits += to_bits(msc_mode, 2) + [0 if service.sdc_qam == 16 else 1]
         bits += to_bits(4, 4) + to_bits(0, 3) + [0, 0]
         bits += to_bits(service.service_id, 24) + to_bits(0, 2) + [0] + to_bits(0, 4) + [0] + to_bits(0, 5)
         bits += [0] * 7

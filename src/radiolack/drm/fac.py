@@ -22,7 +22,8 @@ class Fac:
     occupancy: int
     long_interleaving: bool
     msc_mode: int
-    """0: 64-QAM, 1 and 2: 64-QAM hierarchical, 3: 16-QAM."""
+    """0: 64-QAM, 3: 16-QAM; 1 and 2 reserved (hierarchical modulation
+    before ES 201 980's version 4)."""
     sdc_qam: int
     services: tuple[int, int] | None
     """(audio, data) services, or None for a reserved code."""

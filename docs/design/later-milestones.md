@@ -1830,7 +1830,7 @@ And for pull request 3's tests:
 5. The mode, its state, the interface and README.md.
 6. Then a pull request for each case, in this order: robustness mode A;
    modes C and D; the other occupancies, 4.5 to 20 kHz; hierarchical
-   modulation; several services.
+   modulation, dropped (below); several services.
 7. Last, a pull request each: the data services, then the slideshow.
 
 ### Done when
@@ -2046,6 +2046,13 @@ laptop. Still beyond reach, as a limit: an echo 0.9 of the signal and
 The offset four carriers off after samples lost within the second that
 an acquisition reads, found with the first fix, now comes from the
 frequency pilots too; it was not measured again.
+
+Hierarchical modulation, the next case, was dropped on 2026-12-10 by
+the owner: ES 201 980 has reserved the FAC's MSC modes 1 and 2, which
+named it, since its version 4, and no station sends them. The receiver
+refuses them by name, "an MSC mode that the standard reserves", as it
+refuses every other reserved code; the test transmitter sends them for
+that refusal's test alone. Several services come next.
 
 ## 7. Logarithmic overview
 
