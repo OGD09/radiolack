@@ -191,7 +191,9 @@ the history under the tag `v0.1.0`.
   which), `drm` (DRM's channel decoder, later-milestones.md, section 6,
   pull request 3: robustness mode B at 10 kHz, mode A since pull
   request 6a and modes C and D since 6b, the layout of the mode found at
-  each acquisition, other occupancies refused by name; `tables`, ETSI ES 201 980's, Dream
+  each acquisition, and since 6c every occupancy that a mode takes, the
+  search on 10 kHz then the FAC's occupancy, its symbols found again on
+  its layout (`Status.occupancy`), the others refused by name; `tables`, ETSI ES 201 980's, Dream
   consulted for the conventions, none of its code; `layout`, a frame's
   pilots and cells; `coding`, the convolutional code, its puncturing and
   tails, the interleavers, the energy dispersal, the CRCs and `Viterbi`,
@@ -218,7 +220,9 @@ the history under the tag `v0.1.0`.
   request 5, the VFO's DRM mode: `mode`, `DrmMode`, the receiver and the
   audio in a thread of their own behind a queue of 4 s that drops the
   newest blocks, started again when the VFO moves, its state for the
-  demodulation state's `drm`, or `unavailable` without radiolack-drm,
+  demodulation state's `drm`, with the channel that the decoder reads
+  (`passband_hz`, by `tables.OCCUPANCY_BANDS_HZ`), or `unavailable`
+  without radiolack-drm,
   the audio in mono at 32 kHz (`Resampler`) handed out at the channel's
   pace once 1.6 s are held (`Pacer`), as a superframe's frames come
   three at a time every 1.2 s),
@@ -325,8 +329,9 @@ the history under the tag `v0.1.0`.
   of 8192 bins of the front filter's output, about ten frames a second,
   started again at each change of setting, and the binary fine frame),
   `demod` (one VFO: channel level, squelch,
-  audio at 12 kHz, or 32 kHz in WFM and DRM; DRM, its 10 kHz channel at
-  48 kHz handed to `drm.mode`, with or without audio, the squelch aside,
+  audio at 12 kHz, or 32 kHz in WFM and DRM; DRM, its channel at 48 kHz, the
+  filter on the band that its decoder reads (`channel_taps`' `band_hz`),
+  handed to `drm.mode`, with or without audio, the squelch aside,
   `Meter.drm` its state, `close` ending its thread; SAM, synchronous AM: the carrier's
   search and lock, sought with or without audio, and the detector that
   follows it, AM's envelope without a lock, the switch faded; the
@@ -756,7 +761,8 @@ the history under the tag `v0.1.0`.
   `correction.js` (the frequency correction's field), `drmstate.js`
   (DRM's chip beside the mode, its details, the station's label under the
   frequency and its text message at the head of the status line, and the
-  demodulation state's `drm` decoded), `calibration.js`
+  demodulation state's `drm` decoded, with the channel that the VFO's
+  filter follows), `calibration.js`
   (the Calibrate dialog: the calibration on the stations, its stations'
   table, its proposal and why none; the correction from a carrier
   measured and its true frequency, with its derivation, the driver's
@@ -952,7 +958,8 @@ the history under the tag `v0.1.0`.
   pass highest when `FAKE_RTL_TCP_SATELLITE_S` says, two minutes after
   its start otherwise. `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
-  (`Service.robustness`, `ROBUSTNESS`, `FRAMES`) at 10 kHz, one
+  at every occupancy that each takes (`Service.robustness`,
+  `Service.occupancy`, `ROBUSTNESS`, `frame_map`), one
   audio service, random streams, the FAC, SDC and MSC coded bit after
   bit, and a channel with noise, frequency and clock offsets, an echo and
   samples lost (`Channel`), plus AM and OFDM without DRM's pilots, and its

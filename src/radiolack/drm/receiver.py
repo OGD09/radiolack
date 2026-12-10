@@ -22,7 +22,7 @@ from . import sdc as sdc_channel
 from .channel import DOPPLER_HZ, Equalised, Estimator
 from .coding import Viterbi
 from .fac import Fac
-from .layout import layout
+from .layout import Unsupported, layout
 from .mlc import Unprotectable
 from .ofdm import Tracker, am_broadcast, detect, find_frame
 from .sdc import Sdc
@@ -36,7 +36,9 @@ two and as many with three, each iteration adding about 1.5% of a core
 to the 3.8% without."""
 
 OCCUPANCY = 3
-"""The spectrum occupancy that the decoder reads so far, 10 kHz."""
+"""The spectrum occupancy that a search takes, 10 kHz around the centre:
+its pilots and FAC lie where every occupancy has carriers, and the FAC
+then gives the signal's own."""
 
 SEARCH_S = 1.0
 """The samples that an acquisition reads, in seconds."""
@@ -71,6 +73,9 @@ class Status:
     case that the decoder does not read yet, `unsupported` says which) or
     "synchronised" (FACs decode)."""
     mode: str | None = None
+    occupancy: int = OCCUPANCY
+    """The spectrum occupancy that the receiver reads: OCCUPANCY's while it
+    searches, then the latest FAC's."""
     unsupported: str | None = None
     frequency_hz: float | None = None
     """The signal's offset from the channel's centre."""
@@ -174,6 +179,7 @@ class Receiver:
             self._drop(needed // 2)
             return False
         if name != self._layout.mode.name:
+            # Another station, maybe: its occupancy is read again.
             self._layout = layout(name, OCCUPANCY)
             self._estimator = Estimator(self._layout, self.doppler_hz)
         mode = self._layout.mode
@@ -195,8 +201,8 @@ class Receiver:
             first_symbol += mode.symbols * mode.ts       # the next frame, whose jump search fits in the samples held
         self._tracker = Tracker(self._layout, self._first + first_symbol, frequency, 0)
         self._drop(self._tracker.keeps() - self._first)
-        self.status = replace(self.status, state="searching", mode=mode.name, unsupported=None,
-                              frequency_hz=frequency)
+        self.status = replace(self.status, state="searching", mode=mode.name, occupancy=self._layout.occupancy,
+                              unsupported=None, frequency_hz=frequency)
         return True
 
     def _lose_sequence(self) -> None:
@@ -249,8 +255,15 @@ class Receiver:
         self._last_frame_place = place
         fac = self._last_fac
         if fac.occupancy != layout_.occupancy:
-            self.status.state = "unsupported"
-            self.status.unsupported = f"spectrum occupancy {fac.occupancy}"
+            try:
+                self._layout = layout(layout_.mode.name, fac.occupancy)
+            except Unsupported as error:
+                self.status.state, self.status.unsupported = "unsupported", str(error)
+                return []
+            # The signal's own occupancy: its symbols are found again on
+            # its own layout, the channel's filter widened or narrowed to it.
+            self.status.occupancy = fac.occupancy
+            self._search()
             return []
         if fac.msc_mode not in msc_channel.QAM:
             self.status.state = "unsupported"

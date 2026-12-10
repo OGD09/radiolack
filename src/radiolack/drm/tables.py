@@ -1,9 +1,8 @@
 """The tables of ETSI ES 201 980 that the channel decoder reads.
 
-The four robustness modes, A to D, at spectrum occupancy 3 (10 kHz) so
-far: the other occupancies come with pull request 6 of the design
-(docs/design/later-milestones.md, section 6), each beside these, and the
-decoder refuses them by name until then. Phases are in 1/1024 of a turn,
+The four robustness modes, A to D, at each spectrum occupancy that the
+standard gives them, from 4.5 to 20 kHz (docs/design/later-milestones.md,
+section 6, pull request 6c). Phases are in 1/1024 of a turn,
 as the standard writes them. Dream (GPL-2.0-or-later) served as the
 reference for the standard's conventions; the values are the standard's.
 """
@@ -41,7 +40,8 @@ class Robustness:
     scattered_z: tuple[tuple[int, ...], ...]
     scattered_q: int
     occupancies: dict[int, tuple[int, int]]
-    """Spectrum occupancy -> (lowest carrier, highest carrier)."""
+    """Spectrum occupancy -> (lowest carrier, highest carrier): 0 to 5 in
+    modes A and B, 3 and 5 alone in modes C and D."""
     boosted: dict[int, tuple[int, ...]]
     """Spectrum occupancy -> carriers whose scattered pilots are boosted."""
     fac_cells: tuple[tuple[int, int], ...]
@@ -69,8 +69,9 @@ MODE_B = Robustness(
     scattered_w=((512, 0, 512, 0, 512), (0, 512, 0, 512, 0), (512, 0, 512, 0, 512)),
     scattered_z=((0, 57, 164, 64, 12), (168, 255, 161, 106, 118), (25, 232, 132, 233, 38)),
     scattered_q=12,
-    occupancies={3: (-103, 103)},
-    boosted={3: (-103, -101, 101, 103)},
+    occupancies={0: (1, 91), 1: (1, 103), 2: (-91, 91), 3: (-103, 103), 4: (-87, 279), 5: (-99, 311)},
+    boosted={0: (1, 3, 89, 91), 1: (1, 3, 101, 103), 2: (-91, -89, 89, 91), 3: (-103, -101, 101, 103),
+             4: (-87, -85, 277, 279), 5: (-99, -97, 309, 311)},
     fac_cells=(
         (2, 13), (2, 25), (2, 43), (2, 55), (2, 67),
         (3, 15), (3, 27), (3, 45), (3, 57), (3, 69),
@@ -102,8 +103,9 @@ MODE_A = Robustness(
     scattered_w=((228, 341, 455), (455, 569, 683), (683, 796, 910), (910, 0, 114), (114, 228, 341)),
     scattered_z=((0, 81, 248), (18, 106, 106), (122, 116, 31), (129, 129, 39), (33, 32, 111)),
     scattered_q=36,
-    occupancies={3: (-114, 114)},
-    boosted={3: (-114, -110, 110, 114)},
+    occupancies={0: (2, 102), 1: (2, 114), 2: (-102, 102), 3: (-114, 114), 4: (-98, 314), 5: (-110, 350)},
+    boosted={0: (2, 6, 98, 102), 1: (2, 6, 110, 114), 2: (-102, -98, 98, 102), 3: (-114, -110, 110, 114),
+             4: (-98, -94, 310, 314), 5: (-110, -106, 346, 350)},
     fac_cells=(
         (2, 26), (2, 46), (2, 66), (2, 86),
         (3, 10), (3, 30), (3, 50), (3, 70), (3, 90),
@@ -137,8 +139,8 @@ MODE_C = Robustness(
     scattered_z=((0, 76, 29, 76, 9, 190, 161, 248, 33, 108),
                  (179, 178, 83, 253, 127, 105, 101, 198, 250, 145)),
     scattered_q=12,
-    occupancies={3: (-69, 69)},
-    boosted={3: (-69, -67, 67, 69)},
+    occupancies={3: (-69, 69), 5: (-67, 213)},
+    boosted={3: (-69, -67, 67, 69), 5: (-67, -65, 211, 213)},
     fac_cells=(
         (3, 9), (3, 21), (3, 45), (3, 57),
         (4, 23), (4, 35), (4, 47),
@@ -178,8 +180,8 @@ MODE_D = Robustness(
                  (110, 7, 78, 82, 175, 150, 106, 25),
                  (165, 7, 252, 124, 253, 177, 197, 142)),
     scattered_q=14,
-    occupancies={3: (-44, 44)},
-    boosted={3: (-44, -43, 43, 44)},
+    occupancies={3: (-44, 44), 5: (-43, 135)},
+    boosted={3: (-44, -43, 43, 44), 5: (-43, -42, 134, 135)},
     fac_cells=(
         (3, 9), (3, 18), (3, 27),
         (4, 10), (4, 19),
@@ -263,6 +265,12 @@ INTERLEAVERS = {
     16: (13, 21),
     64: (None, 13, 21),
 }
+
+OCCUPANCY_BANDS_HZ = {0: (0.0, 4_500.0), 1: (0.0, 5_000.0), 2: (-4_500.0, 4_500.0), 3: (-5_000.0, 5_000.0),
+                     4: (-4_500.0, 13_500.0), 5: (-5_000.0, 15_000.0)}
+"""Each spectrum occupancy's channel, from the DRM frequency that the
+schedules give: 4.5 and 5 kHz above it, 9 and 10 kHz around it, 18 and
+20 kHz from 4.5 or 5 kHz below it."""
 
 CELL_INTERLEAVER_T0 = 5
 LONG_INTERLEAVING_FRAMES = 5

@@ -240,7 +240,7 @@ preferences apart from this computer's.
    | --- | --- |
    | `frequency_hz` | The VFO, a whole number of Hz. It starts a quarter of the span above the centre frequency. When the span changes, a VFO left outside it moves to its nearest edge once that span's samples come; a VFO that an interface sets outside the span asked at that moment reads nothing and stays silent, and stays there when that span's samples come, as after an automatic calibration that its change ended. |
    | `mode` | One of `modes`. |
-   | `bandwidth_hz` | Width of the channel filter: centred on the VFO for NFM, AM, SAM, CW, WFM and DRM, above it for USB, below it for LSB. SAM takes AM's widths; DRM takes 10 kHz alone, its signal's width in the four robustness modes at spectrum occupancy 3, the channel filter's cutoff 600 Hz beyond each edge. |
+   | `bandwidth_hz` | Width of the channel filter: centred on the VFO for NFM, AM, SAM, CW, WFM and DRM, above it for USB, below it for LSB. SAM takes AM's widths; DRM takes 10 kHz alone, which its filter does not follow: that filter passes the channel that its decoder reads, `drm`'s `passband_hz`, its cutoff 600 Hz beyond each edge. |
    | `squelch_db` | The squelch threshold set by hand, in dBFS of channel power. |
    | `squelch_auto` | Whether the threshold follows the noise instead: 8 dB above the noise power in the channel, which the engine estimates from the median of the spectrum's bins within 100 kHz of the VFO. In WFM, whose channel fills those bins, it takes the median of the bins from the channel's edge to 100 kHz beyond it, on the quieter side, as a neighbouring station may fill the other. |
    | `notch` | Whether the automatic notch is on: off by default, saved with the receiver's settings, kept across modes, and acting in AM, SAM, USB and LSB only, not in CW, whose signal is a steady tone, nor in NFM and WFM. While it acts it removes from the audio the lines that stand 15 dB or more over their surroundings, are at most 30 Hz wide, are found at every analysis, ten times a second, for half a second, and lie between 100 Hz and 5 kHz, four at most, those that stand highest first; each one leaves a second after it was last found. A bookmark does not carry it. |
@@ -267,6 +267,7 @@ preferences apart from this computer's.
    | `sbr` | While synchronised, with AAC, whether it carries SBR; null otherwise. |
    | `audio_mode` | While synchronised, `mono`, `parametric stereo` or `stereo`, which the engine plays in mono; null otherwise. |
    | `playing` | Whether its audio plays: once 1.6 s of it are held, as a superframe's three multiplex frames come together every 1.2 s, the engine handing it out at the channel's pace. |
+   | `passband_hz` | The channel that the decoder reads, `[low, high]` in Hz from the VFO, which the VFO's filter passes: `[-5000, 5000]` while it searches, or until the VFO moves again, then the spectrum occupancy that the signal's FAC announces: `[0, 4500]` or `[0, 5000]` above the VFO, `[-4500, 4500]` or `[-5000, 5000]` around it, `[-4500, 13500]` or `[-5000, 15000]`. Absent from an engine older than 2026-12-10's occupancies, whose filter is 10 kHz around the VFO. |
    | `acknowledged` | The `id` of this interface's last `demod` message that the engine handled, 0 before any (see "From the interface"). |
 
 4. Then the bookmarks, a JSON text message, sent again whenever they
@@ -2316,6 +2317,10 @@ and later.
   interface lists DRM in no menu and drops every demodulation state in
   DRM, as it did SAM's, plays the audio at the rate its frames give and
   ignores `drm`; a newer one reads its absence as no DRM state.
+  The same day, DRM's other spectrum occupancies (pull request 6c),
+  without a new version: `drm`'s `passband_hz`. An older interface
+  draws the filter 10 kHz around the VFO whatever the signal's width; a
+  newer one draws it so where the field is absent.
 - 7 (2026-12-06): the plugins' saved journals (plugins.md, APRS, pull
   request 5): the hello's `journal`, the `plugin` message's `journal`,
   the plugins state's `journal` and `journal_stopped`, the radios

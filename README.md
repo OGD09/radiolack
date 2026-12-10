@@ -26,7 +26,7 @@ address of an rtl_tcp server, and turns the removal of the DC spike and
 the antenna power on or off. The engine
 demodulates NFM, AM, synchronous AM (SAM), USB, LSB, CW and WFM,
 broadcast FM in mono, decodes DRM, Digital Radio Mondiale, in its four
-robustness modes at 10 kHz ([DRM](#drm)), with an automatic notch for whistles in AM, SAM and
+robustness modes and widths from 4.5 to 20 kHz ([DRM](#drm)), with an automatic notch for whistles in AM, SAM and
 SSB and a noise blanker for crackle in every mode, and the interface plays
 the audio. The engine also
 finds the signals in the span, which every interface lists, watches the
@@ -1396,12 +1396,14 @@ medium wave. Radiolack decodes it in the DRM mode, Digital in the Mode and
 filter panel and the last mode in the Radio menu and with the M key: put
 the VFO on the station's centre, as the broadcast schedules give it, such
 as 5.990 MHz. It needs radiolack-drm, `sudo apt install radiolack-drm`,
-and decodes so far the four robustness modes at 10 kHz: B, shortwave's
-usual mode, A, medium wave's, and C and D, made for harder paths, and
-the first audio service, AAC or xHE-AAC, played in mono. Modes A, C and
-D have been checked on test signals alone, never on a broadcast received
-on the air. Other widths, several services, the data services and the
-slideshow are to come: the chip names what it cannot decode.
+and decodes so far the four robustness modes, B, shortwave's usual mode,
+A, medium wave's, and C and D, made for harder paths, at every width
+that each takes, from 4.5 to 20 kHz, and the first audio service, AAC or
+xHE-AAC, played in mono. Modes A, C and D and the widths other than
+10 kHz have been checked on test signals alone, never on a broadcast
+received on the air. Hierarchical modulation, several services, the
+data services and the slideshow are to come: the chip names what it
+cannot decode.
 
 The chip beside the mode says what it does: "searching", "no DRM", "AM,
 not DRM" for an AM station, "not supported", "not installed", "no audio"
@@ -1410,8 +1412,11 @@ it plays, highlighted. Pointing at it, or pressing it on a phone, gives
 its details: the station, the signal to noise, the audio's coding, the
 frames lost, and why nothing plays. While it plays, the station's name
 takes the band's place under the frequency and its text message heads
-the status line. The filter width is DRM's 10 kHz alone, and the squelch
-does not act: the audio plays a few seconds after the VFO lands on the
+the status line. The filter sets itself: 10 kHz around the VFO while it
+searches, then the width that the station announces, 4.5 or 5 kHz above
+the VFO, 9 or 10 kHz around it, or 18 or 20 kHz from 4.5 or 5 kHz below
+it, which the spectrum's filter and its width show, until the VFO moves.
+The squelch does not act: the audio plays a few seconds after the VFO lands on the
 station, once its frames decode and 1.6 s of audio are held, as they come
 three at a time every 1.2 s; the decoder starts again whenever the VFO
 moves. On a receiver whose antenna takes shortwave, such as an RSPdx or an

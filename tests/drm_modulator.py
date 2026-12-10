@@ -3,7 +3,7 @@ broadcasts are other people's works, so the tests make their signals.
 
 It writes, from ETSI ES 201 980 and apart from the decoder's code and
 tables (src/radiolack/drm/), DRM30 in any robustness mode, A to D, at
-spectrum occupancy 3: the FAC, an SDC in 4-QAM or 16-QAM and an MSC in 16-QAM or
+any spectrum occupancy that the mode takes, 4.5 to 20 kHz: the FAC, an SDC in 4-QAM or 16-QAM and an MSC in 16-QAM or
 64-QAM with equal or unequal protection, long or short interleaving, the
 streams' bytes given, at 48 kHz around 0 Hz. The convolutional encoder
 runs bit after bit through its shift register; the tables are typed again
@@ -25,6 +25,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cache
 
 import numpy as np
 
@@ -33,15 +34,15 @@ FS = 48000
 
 @dataclass(frozen=True)
 class Mode:
-    """One robustness mode at spectrum occupancy 3, in the standard's notation."""
+    """One robustness mode, in the standard's notation."""
     tu: int
     tg: int
     symbols: int
     """Symbols per frame."""
     sdc_symbols: int
     """The SDC's symbols at the start of a superframe."""
-    kmin: int
-    kmax: int
+    carriers: dict[int, tuple[int, int]]
+    """Table 84: by spectrum occupancy, the lowest and highest carriers."""
     unused: list[int]
     """The carriers that carry nothing, the centre's and, in mode A, its
     neighbours, a gain reference that falls there left out."""
@@ -56,15 +57,16 @@ class Mode:
     gain_z: list[list[int]]
     gain_q: int
     """8.4.4.3: the gain references' x, y, k0 and the W, Z, Q matrices."""
-    boosted: list[int]
-    """8.4.4: the boosted gain references at occupancy 3."""
+    boosted: dict[int, list[int]]
+    """8.4.4: by spectrum occupancy, the boosted gain references."""
     fac_cells: dict[int, list[int]]
     """8.5: the FAC cells, by symbol."""
 
 
 ROBUSTNESS = {
     "A": Mode(
-        tu=1152, tg=128, symbols=15, sdc_symbols=2, kmin=-114, kmax=114, unused=[-1, 0, 1],
+        tu=1152, tg=128, symbols=15, sdc_symbols=2, carriers={0: (2, 102), 1: (2, 114), 2: (-102, 102), 3: (-114, 114), 4: (-98, 314), 5: (-110, 350)},
+        unused=[-1, 0, 1],
         frequency_references=[(18, 205), (54, 836), (72, 215)],
         time_references=[(17, 973), (18, 205), (19, 717), (21, 264), (28, 357), (29, 357), (32, 952), (33, 440),
                          (39, 856), (40, 88), (41, 88), (53, 68), (54, 836), (55, 836), (56, 836), (60, 1008),
@@ -73,7 +75,8 @@ ROBUSTNESS = {
         gain_w=[[228, 341, 455], [455, 569, 683], [683, 796, 910], [910, 0, 114], [114, 228, 341]],
         gain_z=[[0, 81, 248], [18, 106, 106], [122, 116, 31], [129, 129, 39], [33, 32, 111]],
         gain_q=36,
-        boosted=[-114, -110, 110, 114],
+        boosted={0: [2, 6, 98, 102], 1: [2, 6, 110, 114], 2: [-102, -98, 98, 102], 3: [-114, -110, 110, 114],
+                 4: [-98, -94, 310, 314], 5: [-110, -106, 346, 350]},
         fac_cells={
             2: [26, 46, 66, 86], 3: [10, 30, 50, 70, 90], 4: [14, 22, 34, 62, 74, 94], 5: [26, 38, 58, 66, 78],
             6: [22, 30, 42, 62, 70, 82], 7: [26, 34, 46, 66, 74, 86], 8: [10, 30, 38, 50, 58, 70, 78, 90],
@@ -81,7 +84,8 @@ ROBUSTNESS = {
             12: [14, 34, 74, 94], 13: [38, 58, 78],
         }),
     "B": Mode(
-        tu=1024, tg=256, symbols=15, sdc_symbols=2, kmin=-103, kmax=103, unused=[0],
+        tu=1024, tg=256, symbols=15, sdc_symbols=2, carriers={0: (1, 91), 1: (1, 103), 2: (-91, 91), 3: (-103, 103), 4: (-87, 279), 5: (-99, 311)},
+        unused=[0],
         frequency_references=[(16, 331), (48, 651), (64, 555)],
         time_references=[(14, 304), (16, 331), (18, 108), (20, 620), (24, 192), (26, 704), (32, 44), (36, 432),
                          (42, 588), (44, 844), (48, 651), (49, 651), (50, 651), (54, 460), (56, 460), (62, 944),
@@ -90,7 +94,8 @@ ROBUSTNESS = {
         gain_w=[[512, 0, 512, 0, 512], [0, 512, 0, 512, 0], [512, 0, 512, 0, 512]],
         gain_z=[[0, 57, 164, 64, 12], [168, 255, 161, 106, 118], [25, 232, 132, 233, 38]],
         gain_q=12,
-        boosted=[-103, -101, 101, 103],
+        boosted={0: [1, 3, 89, 91], 1: [1, 3, 101, 103], 2: [-91, -89, 89, 91], 3: [-103, -101, 101, 103],
+                 4: [-87, -85, 277, 279], 5: [-99, -97, 309, 311]},
         fac_cells={
             2: [13, 25, 43, 55, 67], 3: [15, 27, 45, 57, 69], 4: [17, 29, 47, 59, 71], 5: [19, 31, 49, 61, 73],
             6: [9, 21, 33, 51, 63, 75], 7: [11, 23, 35, 53, 65, 77], 8: [13, 25, 37, 55, 67, 79],
@@ -98,7 +103,7 @@ ROBUSTNESS = {
             12: [21, 33, 45, 63, 75], 13: [23, 35, 47, 65, 77],
         }),
     "C": Mode(
-        tu=704, tg=256, symbols=20, sdc_symbols=3, kmin=-69, kmax=69, unused=[0],
+        tu=704, tg=256, symbols=20, sdc_symbols=3, carriers={3: (-69, 69), 5: (-67, 213)}, unused=[0],
         frequency_references=[(11, 214), (33, 392), (44, 242)],
         time_references=[(8, 722), (10, 466), (11, 214), (12, 214), (14, 479), (16, 516), (18, 260), (22, 577),
                          (24, 662), (28, 3), (30, 771), (32, 392), (33, 392), (36, 37), (38, 37), (42, 474),
@@ -107,7 +112,7 @@ ROBUSTNESS = {
         gain_w=[[465, 372, 279, 186, 93, 0, 931, 838, 745, 652], [931, 838, 745, 652, 559, 465, 372, 279, 186, 93]],
         gain_z=[[0, 76, 29, 76, 9, 190, 161, 248, 33, 108], [179, 178, 83, 253, 127, 105, 101, 198, 250, 145]],
         gain_q=12,
-        boosted=[-69, -67, 67, 69],
+        boosted={3: [-69, -67, 67, 69], 5: [-67, -65, 211, 213]},
         fac_cells={
             3: [9, 21, 45, 57], 4: [23, 35, 47], 5: [13, 25, 37, 49], 6: [15, 27, 39, 51],
             7: [5, 17, 29, 41, 53], 8: [7, 19, 31, 43, 55], 9: [9, 21, 45, 57], 10: [23, 35, 47],
@@ -115,7 +120,7 @@ ROBUSTNESS = {
             15: [9, 21, 45, 57], 16: [23, 35, 47], 17: [13, 25, 37, 49], 18: [15, 27, 39, 51],
         }),
     "D": Mode(
-        tu=448, tg=352, symbols=24, sdc_symbols=3, kmin=-44, kmax=44, unused=[0],
+        tu=448, tg=352, symbols=24, sdc_symbols=3, carriers={3: (-44, 44), 5: (-43, 135)}, unused=[0],
         frequency_references=[(7, 788), (21, 1014), (28, 332)],
         time_references=[(5, 636), (6, 124), (7, 788), (8, 788), (9, 200), (11, 688), (12, 152), (14, 920),
                          (15, 920), (17, 644), (18, 388), (20, 652), (21, 1014), (23, 176), (24, 176), (26, 752),
@@ -126,7 +131,7 @@ ROBUSTNESS = {
         gain_z=[[0, 240, 17, 60, 220, 38, 151, 101], [110, 7, 78, 82, 175, 150, 106, 25],
                 [165, 7, 252, 124, 253, 177, 197, 142]],
         gain_q=14,
-        boosted=[-44, -43, 43, 44],
+        boosted={3: [-44, -43, 43, 44], 5: [-43, -42, 134, 135]},
         fac_cells={
             3: [9, 18, 27], 4: [10, 19], 5: [11, 20, 29], 6: [12, 30], 7: [13, 22, 31], 8: [5, 14, 23, 32],
             9: [6, 15, 24, 33], 10: [16, 25, 34], 11: [8, 17, 26, 35], 12: [9, 18, 27, 36], 13: [10, 19, 37],
@@ -343,23 +348,26 @@ def msc_code(qam: int, protection_a: int, protection_b: int, bytes_a: int, cells
     return Multilevel(qam, rates_a, rates_b, n1, cells - n1)
 
 
-def scattered(mode: Mode, symbol: int) -> dict[int, complex]:
+def scattered(mode: Mode, occupancy: int, symbol: int) -> dict[int, complex]:
     """8.4.4: the gain references of one symbol of a frame."""
     n, m = symbol % mode.gain_y, symbol // mode.gain_y
+    kmin, kmax = mode.carriers[occupancy]
     out = {}
-    for k in range(mode.kmin, mode.kmax + 1):
+    for k in range(kmin, kmax + 1):
         p = (k - mode.gain_k0 - mode.gain_x * n) / (mode.gain_x * mode.gain_y)
         if p == int(p) and k not in mode.unused:
             p = int(p)
             phase = (4 * mode.gain_z[n][m] + p * mode.gain_w[n][m] + p * p * (1 + symbol) * mode.gain_q) % 1024
-            amplitude = 2.0 if k in mode.boosted else np.sqrt(2)
+            amplitude = 2.0 if k in mode.boosted[occupancy] else np.sqrt(2)
             out[k] = amplitude * np.exp(2j * np.pi * phase / 1024)
     return out
 
 
 @dataclass
 class Frame:
-    """Where a mode's cells lie in a superframe."""
+    """Where a mode's cells lie in a superframe at one spectrum occupancy."""
+    kmin: int
+    kmax: int
     pilots: list[dict[int, complex]]
     """Each symbol's pilots, scattered first, then time, then frequency
     references, a later one's value taking a shared cell."""
@@ -368,28 +376,35 @@ class Frame:
     n_mux: int
 
 
-def frame_map(mode: Mode) -> Frame:
+@cache
+def frame_map(name: str, occupancy: int = 3) -> Frame:
+    mode = ROBUSTNESS[name]
+    kmin, kmax = mode.carriers[occupancy]
+
+    def reference(k: int, phase: int) -> dict[int, complex]:
+        return {k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024)} if kmin <= k <= kmax else {}
+
     pilots = []
     for s in range(mode.symbols):
-        symbol = scattered(mode, s)
+        symbol = scattered(mode, occupancy, s)
         if s == 0:
-            symbol.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in mode.time_references})
-        symbol.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in mode.frequency_references})
+            for k, phase in mode.time_references:
+                symbol.update(reference(k, phase))
+        for k, phase in mode.frequency_references:
+            symbol.update(reference(k, phase))
         pilots.append(symbol)
     # A frame's cells that are neither pilots, FAC nor unused, in order: symbol, then carrier.
-    data = [(s, k) for s in range(mode.symbols) for k in range(mode.kmin, mode.kmax + 1)
+    data = [(s, k) for s in range(mode.symbols) for k in range(kmin, kmax + 1)
             if k not in mode.unused and k not in pilots[s] and k not in mode.fac_cells.get(s, [])]
     msc = [(f, s, k) for f in range(3) for s, k in data if f > 0 or s >= mode.sdc_symbols]
-    return Frame(pilots, [(s, k) for s, k in data if s < mode.sdc_symbols], msc, len(msc) // 3)
+    return Frame(kmin, kmax, pilots, [(s, k) for s, k in data if s < mode.sdc_symbols], msc, len(msc) // 3)
 
 
-FRAMES = {name: frame_map(mode) for name, mode in ROBUSTNESS.items()}
-
-# Mode B's, which most tests use.
-PILOTS = FRAMES["B"].pilots
-SDC_CELLS = FRAMES["B"].sdc_cells
-MSC_CELLS = FRAMES["B"].msc_cells
-N_MUX = FRAMES["B"].n_mux
+# Mode B's at 10 kHz, which most tests use.
+PILOTS = frame_map("B").pilots
+SDC_CELLS = frame_map("B").sdc_cells
+MSC_CELLS = frame_map("B").msc_cells
+N_MUX = frame_map("B").n_mux
 
 
 @dataclass
@@ -397,6 +412,7 @@ class Service:
     """What the transmitter sends: one audio service in one stream, or
     more streams beside it."""
     robustness: str = "B"
+    occupancy: int = 3
     msc_qam: int = 64
     sdc_qam: int = 16
     protection_a: int = 0
@@ -450,7 +466,7 @@ class Transmitter:
     def __init__(self, service: Service):
         self.service = service
         self.mode = ROBUSTNESS[service.robustness]
-        self.frame = FRAMES[service.robustness]
+        self.frame = frame_map(service.robustness, service.occupancy)
         sdc_rates = SDC_RATES[service.sdc_qam]
         self.sdc_code = Multilevel(service.sdc_qam, sdc_rates, sdc_rates, 0, len(self.frame.sdc_cells))
         self.msc_code = msc_code(service.msc_qam, service.protection_a, service.protection_b,
@@ -465,7 +481,8 @@ class Transmitter:
 
     def fac_bits(self, identity: int) -> list[int]:
         service = self.service
-        bits = [0] + to_bits(identity, 2) + to_bits(3, 4) + [0 if service.long_interleaving else 1]
+        bits = [0] + to_bits(identity, 2) + [0] + to_bits(service.occupancy, 3)
+        bits += [0 if service.long_interleaving else 1]
         bits += to_bits(0 if service.msc_qam == 64 else 3, 2) + [0 if service.sdc_qam == 16 else 1]
         bits += to_bits(4, 4) + to_bits(0, 3) + [0, 0]
         bits += to_bits(service.service_id, 24) + to_bits(0, 2) + [0] + to_bits(0, 4) + [0] + to_bits(0, 5)
@@ -522,20 +539,20 @@ class Transmitter:
         frames = []
         msc_position = 0
         for f in range(3):
-            grid = np.zeros((mode.symbols, mode.kmax - mode.kmin + 1), complex)
+            grid = np.zeros((mode.symbols, layout.kmax - layout.kmin + 1), complex)
             for s in range(mode.symbols):
                 for k, value in layout.pilots[s].items():
-                    grid[s, k - mode.kmin] = value
+                    grid[s, k - layout.kmin] = value
             fac = self.fac_code.cells(np.array(self.fac_bits(f), np.uint8)[:self.fac_code.bits])
             fac_cells = [(s, k) for s in sorted(mode.fac_cells) for k in mode.fac_cells[s]]
             for (s, k), value in zip(fac_cells, fac):
-                grid[s, k - mode.kmin] = value
+                grid[s, k - layout.kmin] = value
             if f == 0:
                 for (s, k), value in zip(layout.sdc_cells, sdc):
-                    grid[s, k - mode.kmin] = value
+                    grid[s, k - layout.kmin] = value
             for frame, s, k in layout.msc_cells:
                 if frame == f:
-                    grid[s, k - mode.kmin] = msc[msc_position]
+                    grid[s, k - layout.kmin] = msc[msc_position]
                     msc_position += 1
             frames.append(grid)
             self.frame_count += 1
@@ -543,14 +560,14 @@ class Transmitter:
 
     def samples(self, superframes: int) -> np.ndarray:
         """The signal of whole superframes at 48 kHz, its power near 1."""
-        mode = self.mode
+        mode, layout = self.mode, self.frame
         out = []
         for _ in range(superframes):
             for grid in self.superframe():
                 for row in grid:
                     spectrum = np.zeros(mode.tu, complex)
-                    spectrum[np.arange(mode.kmin, mode.kmax + 1) % mode.tu] = row
-                    symbol = np.fft.ifft(spectrum) * mode.tu / np.sqrt(mode.kmax - mode.kmin)
+                    spectrum[np.arange(layout.kmin, layout.kmax + 1) % mode.tu] = row
+                    symbol = np.fft.ifft(spectrum) * mode.tu / np.sqrt(layout.kmax - layout.kmin)
                     out.append(np.concatenate([symbol[-mode.tg:], symbol]))
         return np.concatenate(out)
 
@@ -568,7 +585,9 @@ class Channel:
     """(sample, count): samples removed."""
     seed: int = 2
     robustness: str = "B"
-    """The signal's robustness mode, whose band the signal-to-noise ratio is over."""
+    occupancy: int = 3
+    """The signal's robustness mode and spectrum occupancy, whose band the
+    signal-to-noise ratio is over."""
 
     def apply(self, samples: np.ndarray) -> np.ndarray:
         rng = np.random.default_rng(self.seed)
@@ -590,9 +609,9 @@ class Channel:
             at, count = self.lost
             out = np.concatenate([out[:at], out[at + count:]])
         if self.snr_db is not None:
-            # The signal's power lies within its 10 kHz of the 48 kHz.
-            mode = ROBUSTNESS[self.robustness]
-            band = (mode.kmax - mode.kmin + 1) / mode.tu
+            # The signal's power lies within its channel of the 48 kHz.
+            layout = frame_map(self.robustness, self.occupancy)
+            band = (layout.kmax - layout.kmin + 1) / ROBUSTNESS[self.robustness].tu
             noise_power = np.mean(np.abs(out) ** 2) / band * 10 ** (-self.snr_db / 10)
             noise = rng.normal(size=len(out)) + 1j * rng.normal(size=len(out))
             out = out + noise * np.sqrt(noise_power / 2)

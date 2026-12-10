@@ -34,7 +34,7 @@ console.log(JSON.stringify(out));
 
 PLAYING = {"state": "synchronised", "why": None, "snr_db": 17, "frames_lost": 4, "incomplete": False,
            "label": "Test", "text": "Now  playing:\n a song", "coding": "AAC", "sbr": True,
-           "audio_mode": "parametric stereo", "playing": True}
+           "audio_mode": "parametric stereo", "playing": True, "passband_hz": [-5000.0, 15000.0]}
 
 STATES = {
     "playing": PLAYING,
@@ -44,7 +44,9 @@ STATES = {
     "searching": {**_describe(None, None, None, False), "state": "searching", "why": None},
     "am": {**_describe(None, None, None, False), "state": "am", "why": None},
     "unsupported": {**_describe(None, None, None, False), "state": "unsupported",
-                    "why": "robustness mode A is not supported yet"},
+                    "why": "spectrum occupancy 2 in robustness mode C"},
+    "olderPlaying": {key: value for key, value in PLAYING.items() if key != "passband_hz"},
+    "badBand": {**PLAYING, "passband_hz": [15000.0, -5000.0]},
 }
 
 
@@ -78,13 +80,21 @@ class DrmStateTest(unittest.TestCase):
             "unavailable": ("not installed", ["DRM needs the radiolack-drm package, which is not installed."]),
             "searching": ("searching", ["Looking for a DRM signal at the VFO."]),
             "am": ("AM, not DRM", ["An AM broadcast at the VFO, not DRM: AM or SAM plays it."]),
-            "unsupported": ("not supported", ["Robustness mode A is not supported yet."]),
+            "unsupported": ("not supported", ["Spectrum occupancy 2 in robustness mode C."]),
         }
         for name, (chip, details) in expected.items():
             found = self.found[name]
             self.assertEqual((found["chip"], found["details"], found["on"]), (chip, details, False), name)
             self.assertIsNone(found["label"], name)
             self.assertEqual(found["status"], "", name)
+
+    def test_the_channel_that_the_filter_follows(self):
+        self.assertEqual(self.found["playing"]["drm"]["passband"], [-5000, 15000])
+        self.assertEqual(self.found["searching"]["drm"]["passband"], [-5000, 5000])
+        # An engine older than pull request 6c, or edges out of order: the
+        # setting's width around the VFO.
+        self.assertIsNone(self.found["olderPlaying"]["drm"]["passband"])
+        self.assertIsNone(self.found["badBand"]["drm"]["passband"])
 
     def test_stream_decodes_it_and_ignores_what_it_cannot_read(self):
         self.assertEqual(self.found["fromStream"], self.found["playing"]["drm"])

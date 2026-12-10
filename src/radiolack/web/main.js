@@ -226,9 +226,17 @@ function snapAt(f) {
   const st = stepAt(f);
   return Math.round(f / st) * st;
 }
+// The VFO's filter's width, which DRM's signal sets.
+const filterWidth = () => {
+  const [low, high] = passband(0);
+  return high - low;
+};
 // Where the VFO shows: where a retune on its way puts it, else where it is.
 const shownVfo = () => (pendingTune ? pendingTune.f : S.vfo);
+// The VFO's filter at f: in DRM the channel that its decoder reads, 10 kHz
+// around the VFO while it searches, then the signal's own (drmstate.js).
 function passband(f = S.vfo) {
+  if (S.mode === 'DRM' && drm?.passband) return [f + drm.passband[0], f + drm.passband[1]];
   const bw = S.bw;
   if (S.mode === 'USB') return [f, f + bw];
   if (S.mode === 'LSB') return [f - bw, f];
@@ -1736,7 +1744,7 @@ function updateMeta() {
   // In DRM, the station's label takes the band's place.
   const where = (S.mode === 'DRM' ? stationLabel(drm) : null) ?? nameAt(plan, vfo)
     ?? (seg ? seg.name : { ready: 'Outside the plan', failed: 'No band plan' }[planState]);
-  for (const [sel, text] of [['#m-mode', S.mode], ['#m-bw', fmtBw(S.bw)], ['#m-seg', where ? `${where} · ${step}` : step]]) {
+  for (const [sel, text] of [['#m-mode', S.mode], ['#m-bw', fmtBw(filterWidth())], ['#m-seg', where ? `${where} · ${step}` : step]]) {
     const el = $(sel);
     if (el.textContent !== text) el.textContent = text;
   }
@@ -3773,7 +3781,7 @@ function syncDemod() {
   const m = MODES[S.mode];
   bwEl.min = String(m.min); bwEl.max = String(m.max); bwEl.step = String(m.step); bwEl.value = String(S.bw);
   bwEl.disabled = m.min === m.max;      // DRM's width is the signal's
-  $('#dm-bw-v').textContent = fmtBw(S.bw);
+  $('#dm-bw-v').textContent = fmtBw(filterWidth());
   $('#dm-step').value = S.step;
   syncSql();
   syncNotch();
@@ -3919,7 +3927,7 @@ function syncModePanel() {
   panelBwEl.min = String(m.min); panelBwEl.max = String(m.max); panelBwEl.step = String(m.step); panelBwEl.value = String(S.bw);
   const fixed = m.min === m.max;        // DRM's width is the signal's
   panelBwEl.disabled = fixed;
-  $('#mp-bw-v').textContent = fmtBw(S.bw);
+  $('#mp-bw-v').textContent = fmtBw(filterWidth());
   const preset = fixed ? '' : presetAt(m, S.bw);
   for (const b of modePanel.querySelectorAll('[data-width]')) {
     b.setAttribute('aria-checked', String(b.dataset.width === preset));

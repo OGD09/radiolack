@@ -29,24 +29,23 @@ def missing() -> drmlib.Component:
     raise drmlib.Unavailable("DRM needs the radiolack-drm package, which is not installed")
 
 
-STREAM_BYTES = {"A": 1048, "B": 1048, "C": 826, "D": 548}
-"""The one stream's bytes, which each robustness mode's multiplex frame holds."""
-
-
-def signal(superframes: int, message: str = "Test text", robustness: str = "B") -> np.ndarray:
+def signal(superframes: int, message: str = "Test text", robustness: str = "B", occupancy: int = 3) -> np.ndarray:
     """The test transmitter's DRM with silent AAC, mono at 24 kHz, and a
-    text message, through a little noise."""
+    text message, through a little noise, its one stream as long as the
+    multiplex frame holds."""
     pieces = modulator.text_pieces(message)
     count = iter(range(10 ** 6))
-    length = STREAM_BYTES[robustness]
+    length = modulator.msc_code(64, 0, 1, 0, modulator.frame_map(robustness, occupancy).n_mux).bits // 8
 
     def source():
         return [modulator.aac_superframe([modulator.silent_aac_frame()] * 10, length - 4)
                 + pieces[next(count) % len(pieces)]]
 
-    service = modulator.Service(robustness=robustness, audio=modulator.AudioEntity(sbr=False, mode=0, text=True),
-                                streams=[(0, length)], source=source)
-    return modulator.Channel(snr_db=25, robustness=robustness).apply(modulator.Transmitter(service).samples(superframes))
+    service = modulator.Service(robustness=robustness, occupancy=occupancy,
+                                audio=modulator.AudioEntity(sbr=False, mode=0, text=True), streams=[(0, length)],
+                                source=source)
+    channel = modulator.Channel(snr_db=25, robustness=robustness, occupancy=occupancy)
+    return channel.apply(modulator.Transmitter(service).samples(superframes))
 
 
 def feed(drm: mode.DrmMode, samples: np.ndarray) -> np.ndarray:
@@ -117,8 +116,9 @@ class UnavailableTest(unittest.TestCase):
     def test_without_the_package(self):
         drm = mode.DrmMode(load=missing)
         state = drm.describe()
-        self.assertEqual((state["state"], state["why"]),
-                         ("unavailable", "DRM needs the radiolack-drm package, which is not installed"))
+        self.assertEqual((state["state"], state["why"], state["passband_hz"]),
+                         ("unavailable", "DRM needs the radiolack-drm package, which is not installed",
+                          [-5_000.0, 5_000.0]))
         self.assertEqual(len(drm.process(np.zeros(BLOCK, np.complex64))), 0)
         drm.restart()
         drm.close()
@@ -193,6 +193,13 @@ class DemodulatorTest(unittest.TestCase):
         response = np.abs(np.fft.fft(taps, FS))      # 1 Hz a bin
         self.assertGreater(response[4_850], 0.99)     # the edge carriers whole
         self.assertLess(response[8_000], 1e-3)
+        # The channel that the decoder reads, 20 kHz from 5 kHz below the VFO.
+        response = np.abs(np.fft.fft(channel_taps("DRM", DRM_BANDWIDTH_HZ, FS, (-5_000.0, 15_000.0)), FS))
+        self.assertGreater(min(response[-4_850], response[14_850], response[5_000]), 0.99)
+        self.assertLess(max(response[-8_000], response[18_000]), 1e-3)
+        # Which the other modes ignore.
+        np.testing.assert_array_equal(channel_taps("AM", 8_000.0, FS, (-5_000.0, 15_000.0)),
+                                      channel_taps("AM", 8_000.0, FS))
 
     def test_without_the_package_the_meter_says_why(self):
         demodulator = Demodulator()
@@ -232,6 +239,35 @@ class DemodulatorTest(unittest.TestCase):
         self.assertIsNone(meter.drm)
         self.assertIsNone(demodulator._drm)
         self.assertEqual(demodulator.audio_rate_hz, 12_000.0)
+
+    @unittest.skipIf(COMPILER is None, "no C compiler")
+    @unittest.skipIf(FAAD_MISSING, FAAD_MISSING)
+    def test_the_filter_follows_the_occupancy_that_the_signal_announces(self):
+        # 20 kHz from 5 kHz below the VFO: the filter searches on 10 kHz
+        # around it, then takes the signal's channel, and again 10 kHz once
+        # the VFO moves.
+        demodulator = Demodulator()
+        self.addCleanup(demodulator.close)
+        samples = signal(16, occupancy=5)
+        settings = DemodSettings(7_000_000).changed({"mode": "DRM"})
+        heard, meter, bands = 0, None, set()
+        with mock.patch.dict(os.environ, {drmlib.ENVIRONMENT: str(library_path())}):
+            for start in range(0, len(samples), BLOCK):
+                drm = demodulator._drm
+                deadline = time.monotonic() + 30
+                while drm is not None and drm._waiting > FS and time.monotonic() < deadline:
+                    time.sleep(0.005)
+                meter, pcm = demodulator.process(samples[start:start + BLOCK], 7_000_000, FS, settings, None, True)
+                bands.add(tuple(meter.drm["passband_hz"]))
+                heard += len(pcm)
+        self.assertEqual(bands, {(-5_000.0, 5_000.0), (-5_000.0, 15_000.0)})
+        self.assertEqual((meter.drm["state"], meter.drm["label"], meter.drm["passband_hz"]),
+                         ("synchronised", "Test", [-5_000.0, 15_000.0]))
+        self.assertEqual(demodulator._drm_band, (-5_000.0, 15_000.0))
+        self.assertGreater(heard, 2 * 32_000)
+        moved = settings.changed({"frequency_hz": 7_010_000})
+        meter, _ = demodulator.process(np.zeros(BLOCK, np.complex64), 7_000_000, FS, moved, None, True)
+        self.assertEqual(meter.drm["passband_hz"], [-5_000.0, 5_000.0])
 
     def test_once_closed_it_starts_no_decoder(self):
         demodulator = Demodulator()

@@ -14,7 +14,10 @@ against the receiver's by dropping what grows beyond its margin and by
 holding again once it runs dry.
 
 The decoder starts again whenever the VFO moves, as another station may
-lie there. Without the radiolack-drm package, the state says so and
+lie there. The state names the channel that the decoder reads, which the
+VFO's filter follows: 10 kHz around the VFO while it searches, then the
+spectrum occupancy that the signal announces, the owner's choice of
+2026-12-10. Without the radiolack-drm package, the state says so and
 nothing decodes.
 """
 
@@ -32,8 +35,8 @@ from .. import drmlib
 from ..dsp import FftFilter, lowpass
 from . import coding
 from .audio import AudioDecoder
-from .receiver import Receiver
-from .tables import FS
+from .receiver import OCCUPANCY, Receiver
+from .tables import FS, OCCUPANCY_BANDS_HZ
 
 log = logging.getLogger(__name__)
 
@@ -120,7 +123,8 @@ def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | 
     demodulation state's ``drm``)."""
     if receiver is None:
         return {"state": "unavailable", "why": why, "snr_db": None, "frames_lost": 0, "incomplete": False,
-                "label": None, "text": None, "coding": None, "sbr": None, "audio_mode": None, "playing": False}
+                "label": None, "text": None, "coding": None, "sbr": None, "audio_mode": None, "playing": False,
+                "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY])}
     status = receiver.status
     entity = None
     if status.sdc is not None and status.sdc.audio:
@@ -141,7 +145,7 @@ def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | 
             "coding": audio_status.coding if synchronised and audio_status is not None else None,
             "sbr": entity.sbr if synchronised and entity is not None and entity.coding == 0 else None,
             "audio_mode": modes.get(entity.mode) if synchronised and entity is not None else None,
-            "playing": playing}
+            "playing": playing, "passband_hz": list(OCCUPANCY_BANDS_HZ[status.occupancy])}
 
 
 class DrmMode:
@@ -181,6 +185,8 @@ class DrmMode:
         with self._lock:
             self._restart = True
             self._decoded.clear()
+            # The filter searches on OCCUPANCY's channel again at once.
+            self._state = {**self._state, "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY])}
         self._pacer.reset()
 
     def close(self) -> None:
