@@ -299,7 +299,7 @@ class Receiver:
             return []
         if fac.msc_mode not in msc_channel.QAM:
             self.status.state = "unsupported"
-            self.status.unsupported = "hierarchical modulation"
+            self.status.unsupported = msc_channel.RESERVED
             return []
         self.status.state, self.status.unsupported = "synchronised", None
         if place == 0:

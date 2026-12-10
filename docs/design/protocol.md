@@ -256,7 +256,7 @@ preferences apart from this computer's.
 
    | Field | Meaning |
    | --- | --- |
-   | `state` | `unavailable`: radiolack-drm's library is missing or refused, `why` saying why; `searching`: no DRM signal found yet; `no signal`: the signal was lost or none stands over the noise; `am`: an AM broadcast at the VFO, not DRM; `unsupported`: a DRM signal that the decoder does not take yet, `why` naming it, such as another spectrum occupancy or hierarchical modulation; `synchronised`: the decoder follows its frames. |
+   | `state` | `unavailable`: radiolack-drm's library is missing or refused, `why` saying why; `searching`: no DRM signal found yet; `no signal`: the signal was lost or none stands over the noise; `am`: an AM broadcast at the VFO, not DRM; `unsupported`: a DRM signal that the decoder does not take yet, `why` naming it, such as an MSC mode that the standard reserves; `synchronised`: the decoder follows its frames. |
    | `why` | Why nothing plays, or null: the library's absence, a signal not supported, or, while synchronised, an audio service that cannot play, such as AAC without libfaad2 or xHE-AAC without FFmpeg 7.1. |
    | `snr_db` | While synchronised, the signal to noise ratio of its cells, whole dB; null otherwise. |
    | `frames_lost` | The multiplex frames lost since the decoder started, 0.4 s each, their audio faded out and in again. |

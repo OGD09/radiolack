@@ -1401,9 +1401,10 @@ A, medium wave's, and C and D, made for harder paths, at every width
 that each takes, from 4.5 to 20 kHz, and the first audio service, AAC or
 xHE-AAC, played in mono. Modes A, C and D and the widths other than
 10 kHz have been checked on test signals alone, never on a broadcast
-received on the air. Hierarchical modulation, several services, the
-data services and the slideshow are to come: the chip names what it
-cannot decode.
+received on the air. Several services, the data services and the
+slideshow are to come: the chip names what it cannot decode.
+Hierarchical modulation, which the standard has reserved since its
+version 4 and no station sends, is refused by name.
 
 The chip beside the mode says what it does: "searching", "no DRM", "AM,
 not DRM" for an AM station, "not supported", "not installed", "no audio"

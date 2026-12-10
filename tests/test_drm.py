@@ -304,6 +304,17 @@ class ReceiverTest(unittest.TestCase):
                     self.assertGreaterEqual(len(found), 8)
                     self.assertEqual(found[-1], last)
 
+    def test_a_reserved_msc_mode_is_refused_by_name(self):
+        # Modes 1 and 2, hierarchical modulation before ES 201 980's
+        # version 4, which reserves them.
+        for msc_mode in (1, 2):
+            with self.subTest(msc_mode=msc_mode):
+                transmitter = modulator.Transmitter(modulator.Service(msc_mode=msc_mode))
+                receiver, frames = self.receive(modulator.Channel(snr_db=20).apply(transmitter.samples(3)))
+                self.assertEqual(frames, [])
+                self.assertEqual((receiver.status.state, receiver.status.unsupported),
+                                 ("unsupported", "an MSC mode that the standard reserves"))
+
     def test_noise_is_no_drm(self):
         rng = np.random.default_rng(10)
         receiver, frames = self.receive(rng.normal(size=4 * 48000) + 1j * rng.normal(size=4 * 48000))

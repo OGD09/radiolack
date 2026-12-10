@@ -15,7 +15,13 @@ from .sdc import Multiplex
 from .tables import CELL_INTERLEAVER_T0
 
 QAM = {0: 64, 3: 16}
-"""The FAC's MSC modes in standard mapping -> QAM; the hierarchical ones come later."""
+"""The FAC's MSC modes -> QAM. Modes 1 and 2, hierarchical modulation in
+older versions of ES 201 980, are reserved since its version 4: no
+station sends them, and the receiver refuses them by name (the owner,
+2026-12-10)."""
+
+RESERVED = "an MSC mode that the standard reserves"
+"""Why a reserved MSC mode is refused."""
 
 
 class Deinterleaver:
@@ -53,7 +59,7 @@ def scheme(msc_mode: int, multiplex: Multiplex, cells: int) -> Scheme:
     multiplex description set."""
     qam = QAM.get(msc_mode)
     if qam is None:
-        raise Unprotectable("hierarchical modulation")
+        raise Unprotectable(RESERVED)
     bytes_a = sum(stream.bytes_a for stream in multiplex.streams)
     return msc_scheme(qam, multiplex.protection_a, multiplex.protection_b, bytes_a, cells)
 
