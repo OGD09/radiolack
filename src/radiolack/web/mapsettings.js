@@ -20,6 +20,7 @@
  */
 
 import { degreesText, parseDegrees, readPosition, splitPair } from './map.js';
+import { possessive } from './plugins.js';
 import { mapBackgroundOf } from './stream.js';
 import { DEFAULT_RING_COLOUR, RING_CHOICES, RING_COLOURS, ringChoiceText } from './units.js';
 
@@ -542,7 +543,7 @@ export class MapSettings {
    */
   setPlugin(plugin, name, trackS) {
     this.#trackS = trackS;
-    const title = `${name}'s map`;
+    const title = `${possessive(name)} map`;
     if (this.#mapTitle.textContent !== title) this.#mapTitle.textContent = title;
     if (plugin !== this.#plugin) {
       // Another map: what was asked for the former one goes.
