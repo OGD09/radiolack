@@ -90,23 +90,35 @@ class CodingTest(unittest.TestCase):
 
 class LayoutTest(unittest.TestCase):
     def test_the_cells_are_the_transmitters(self):
-        cells = layout.layout("B", 3)
-        self.assertEqual(cells.n_mux, modulator.N_MUX)
-        self.assertEqual(len(cells.sdc[0]), len(modulator.SDC_CELLS))
-        for s in range(15):
-            expected = modulator.PILOTS[s]
-            found = {k + cells.kmin: cells.pilots[s, k] for k in np.nonzero(cells.is_pilot[s])[0]}
-            self.assertEqual(sorted(found), sorted(expected))
-            for k, value in expected.items():
-                self.assertAlmostEqual(found[k], value)
-        msc_cells = [(int(f), int(s), int(c) + cells.kmin) for f, s, c in zip(*cells.msc)]
-        self.assertEqual(msc_cells, modulator.MSC_CELLS[:3 * modulator.N_MUX])
+        for mode in ("A", "B"):
+            with self.subTest(mode=mode):
+                cells, frame = layout.layout(mode, 3), modulator.FRAMES[mode]
+                self.assertEqual(cells.n_mux, frame.n_mux)
+                self.assertEqual(len(cells.sdc[0]), len(frame.sdc_cells))
+                for s in range(15):
+                    expected = frame.pilots[s]
+                    found = {k + cells.kmin: cells.pilots[s, k] for k in np.nonzero(cells.is_pilot[s])[0]}
+                    self.assertEqual(sorted(found), sorted(expected))
+                    for k, value in expected.items():
+                        self.assertAlmostEqual(found[k], value)
+                fac_cells = [(int(s), int(c) + cells.kmin) for s, c in zip(*cells.fac)]
+                self.assertEqual(fac_cells, [(s, k) for s in sorted(modulator.ROBUSTNESS[mode].fac_cells)
+                                             for k in modulator.ROBUSTNESS[mode].fac_cells[s]])
+                msc_cells = [(int(f), int(s), int(c) + cells.kmin) for f, s, c in zip(*cells.msc)]
+                self.assertEqual(msc_cells, frame.msc_cells[:3 * frame.n_mux])
+
+    def test_the_standard_s_cell_counts(self):
+        # ES 201 980's tables of the SDC's and the MSC's cells at occupancy 3.
+        self.assertEqual((len(layout.layout("A", 3).sdc[0]), layout.layout("A", 3).n_mux), (405, 2959))
+        self.assertEqual((len(layout.layout("B", 3).sdc[0]), layout.layout("B", 3).n_mux), (322, 2337))
 
     def test_other_modes_and_occupancies_are_refused_by_name(self):
-        with self.assertRaisesRegex(layout.Unsupported, "robustness mode A"):
-            layout.layout("A", 3)
+        with self.assertRaisesRegex(layout.Unsupported, "robustness mode C"):
+            layout.layout("C", 3)
         with self.assertRaisesRegex(layout.Unsupported, "spectrum occupancy 5"):
             layout.layout("B", 5)
+        with self.assertRaisesRegex(layout.Unsupported, "spectrum occupancy 2 in robustness mode A"):
+            layout.layout("A", 2)
 
 
 @unittest.skipUnless(COMPILER, "a C compiler")
@@ -269,9 +281,40 @@ class ReceiverTest(unittest.TestCase):
         self.assertGreater(len(frames), 0)
 
     def test_another_robustness_mode_is_named(self):
-        receiver, frames = self.receive(modulator.ofdm_noise(1152, 128, 120))
+        receiver, frames = self.receive(modulator.ofdm_noise(704, 256, 200))
         self.assertEqual((receiver.status.state, receiver.status.unsupported, frames),
-                         ("unsupported", "robustness mode A", []))
+                         ("unsupported", "robustness mode C", []))
+
+    # Robustness mode A, which no broadcast received here uses: the test
+    # transmitter's signals alone check it.
+
+    def test_mode_a_in_64_qam_with_a_frequency_offset_and_noise(self):
+        receiver, _ = self.check(modulator.Service(robustness="A"),
+                                 modulator.Channel(snr_db=20, frequency_hz=-61.7, robustness="A"))
+        self.assertEqual(receiver.status.mode, "A")
+        self.assertAlmostEqual(receiver.status.frequency_hz, -61.7, delta=0.5)
+        self.assertAlmostEqual(receiver.status.snr_db, 20, delta=3)
+
+    def test_mode_a_with_a_clock_off_an_echo_and_samples_lost(self):
+        self.check(modulator.Service(robustness="A"),
+                   modulator.Channel(snr_db=20, frequency_hz=40.0, clock_ppm=-30, echo=(40, 0.4, 0.2),
+                                     lost=(150000, 3333), robustness="A"), 10, lost=12)
+
+    def test_mode_a_in_16_qam_with_unequal_protection_and_short_interleaving(self):
+        _, frames = self.check(modulator.Service(robustness="A", msc_qam=16, sdc_qam=4, long_interleaving=False,
+                                                 protection_a=0, protection_b=1, streams=[(60, 700)]),
+                               modulator.Channel(snr_db=13, robustness="A"), 6, lost=0)
+        self.assertEqual([len(stream) for stream in frames[0].streams], [760])
+
+    def test_a_station_in_mode_a_after_one_in_mode_b(self):
+        first = modulator.Transmitter(modulator.Service(label="First"))
+        second = modulator.Transmitter(modulator.Service(robustness="A", label="Second"))
+        samples = np.concatenate([modulator.Channel(snr_db=20).apply(first.samples(5)),
+                                  modulator.Channel(snr_db=20, robustness="A").apply(second.samples(16))])
+        receiver, frames = self.receive(samples)
+        self.assertEqual((receiver.status.state, receiver.status.mode), ("synchronised", "A"))
+        self.assertIn("Second", receiver.status.labels.values())
+        self.assertIn(frames[-1].streams, second.sent)
 
     def test_a_channel_cut_at_one_edge_is_incomplete(self):
         transmitter = modulator.Transmitter(modulator.Service())

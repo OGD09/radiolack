@@ -189,8 +189,9 @@ the history under the tag `v0.1.0`.
   version, `ABI`, compared with `drm/radiolack_drm.c`'s and its self-test
   run, or `Unavailable` saying why; `python3 -m radiolack.drmlib` says
   which), `drm` (DRM's channel decoder, later-milestones.md, section 6,
-  pull request 3: robustness mode B at 10 kHz alone, other modes and
-  occupancies refused by name; `tables`, ETSI ES 201 980's, Dream
+  pull request 3: robustness mode B at 10 kHz, and mode A since pull
+  request 6a, the layout the mode found at each acquisition, other modes
+  and occupancies refused by name; `tables`, ETSI ES 201 980's, Dream
   consulted for the conventions, none of its code; `layout`, a frame's
   pilots and cells; `coding`, the convolutional code, its puncturing and
   tails, the interleavers, the energy dispersal, the CRCs and `Viterbi`,
@@ -948,7 +949,8 @@ the history under the tag `v0.1.0`.
   fake rtl_tcp program's `satellite` device serves at 145.880 MHz, its
   pass highest when `FAKE_RTL_TCP_SATELLITE_S` says, two minutes after
   its start otherwise. `tests/drm_modulator.py` is DRM's test
-  transmitter, written apart from the decoder: mode B at 10 kHz, one
+  transmitter, written apart from the decoder: mode A or B
+  (`Service.robustness`, `ROBUSTNESS`, `FRAMES`) at 10 kHz, one
   audio service, random streams, the FAC, SDC and MSC coded bit after
   bit, and a channel with noise, frequency and clock offsets, an echo and
   samples lost (`Channel`), plus AM and another mode's OFDM, and its

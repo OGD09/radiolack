@@ -2,7 +2,7 @@
 broadcasts are other people's works, so the tests make their signals.
 
 It writes, from ETSI ES 201 980 and apart from the decoder's code and
-tables (src/radiolack/drm/), DRM30 in robustness mode B at spectrum
+tables (src/radiolack/drm/), DRM30 in robustness mode A or B at spectrum
 occupancy 3: the FAC, an SDC in 4-QAM or 16-QAM and an MSC in 16-QAM or
 64-QAM with equal or unequal protection, long or short interleaving, the
 streams' bytes given, at 48 kHz around 0 Hz. The convolutional encoder
@@ -29,27 +29,70 @@ from dataclasses import dataclass, field
 import numpy as np
 
 FS = 48000
-TU, TG, SYMBOLS = 1024, 256, 15
-KMIN, KMAX = -103, 103
+SYMBOLS = 15
 
-# Table 87: frequency references, carrier and phase index (in 1/1024 turns).
-FREQUENCY_REFERENCES = [(16, 331), (48, 651), (64, 555)]
-# Table 89: time references of mode B.
-TIME_REFERENCES = [(14, 304), (16, 331), (18, 108), (20, 620), (24, 192), (26, 704), (32, 44), (36, 432),
-                   (42, 588), (44, 844), (48, 651), (49, 651), (50, 651), (54, 460), (56, 460), (62, 944),
-                   (64, 555), (66, 940), (68, 428)]
-# 8.4.4.3: gain references of mode B: x, y, k0 and the W, Z, Q matrices.
-GAIN_X, GAIN_Y, GAIN_K0 = 2, 3, 1
-GAIN_W = [[512, 0, 512, 0, 512], [0, 512, 0, 512, 0], [512, 0, 512, 0, 512]]
-GAIN_Z = [[0, 57, 164, 64, 12], [168, 255, 161, 106, 118], [25, 232, 132, 233, 38]]
-GAIN_Q = 12
-BOOSTED = [-103, -101, 101, 103]
-# Table 93: the FAC cells of mode B, by symbol.
-FAC_CELLS = {
-    2: [13, 25, 43, 55, 67], 3: [15, 27, 45, 57, 69], 4: [17, 29, 47, 59, 71], 5: [19, 31, 49, 61, 73],
-    6: [9, 21, 33, 51, 63, 75], 7: [11, 23, 35, 53, 65, 77], 8: [13, 25, 37, 55, 67, 79],
-    9: [15, 27, 39, 57, 69, 81], 10: [17, 29, 41, 59, 71, 83], 11: [19, 31, 43, 61, 73],
-    12: [21, 33, 45, 63, 75], 13: [23, 35, 47, 65, 77],
+
+@dataclass(frozen=True)
+class Mode:
+    """One robustness mode at spectrum occupancy 3, in the standard's notation."""
+    tu: int
+    tg: int
+    kmin: int
+    kmax: int
+    unused: list[int]
+    """The carriers that carry nothing, the centre's and, in mode A, its neighbours."""
+    frequency_references: list[tuple[int, int]]
+    """Table 87: carrier and phase index, in 1/1024 turns."""
+    time_references: list[tuple[int, int]]
+    """8.4.3: the time references, carrier and phase index."""
+    gain_x: int
+    gain_y: int
+    gain_k0: int
+    gain_w: list[list[int]]
+    gain_z: list[list[int]]
+    gain_q: int
+    """8.4.4.3: the gain references' x, y, k0 and the W, Z, Q matrices."""
+    boosted: list[int]
+    """8.4.4: the boosted gain references at occupancy 3."""
+    fac_cells: dict[int, list[int]]
+    """8.5: the FAC cells, by symbol."""
+
+
+ROBUSTNESS = {
+    "A": Mode(
+        tu=1152, tg=128, kmin=-114, kmax=114, unused=[-1, 0, 1],
+        frequency_references=[(18, 205), (54, 836), (72, 215)],
+        time_references=[(17, 973), (18, 205), (19, 717), (21, 264), (28, 357), (29, 357), (32, 952), (33, 440),
+                         (39, 856), (40, 88), (41, 88), (53, 68), (54, 836), (55, 836), (56, 836), (60, 1008),
+                         (61, 1008), (63, 752), (71, 215), (72, 215), (73, 727)],
+        gain_x=4, gain_y=5, gain_k0=2,
+        gain_w=[[228, 341, 455], [455, 569, 683], [683, 796, 910], [910, 0, 114], [114, 228, 341]],
+        gain_z=[[0, 81, 248], [18, 106, 106], [122, 116, 31], [129, 129, 39], [33, 32, 111]],
+        gain_q=36,
+        boosted=[-114, -110, 110, 114],
+        fac_cells={
+            2: [26, 46, 66, 86], 3: [10, 30, 50, 70, 90], 4: [14, 22, 34, 62, 74, 94], 5: [26, 38, 58, 66, 78],
+            6: [22, 30, 42, 62, 70, 82], 7: [26, 34, 46, 66, 74, 86], 8: [10, 30, 38, 50, 58, 70, 78, 90],
+            9: [14, 22, 34, 42, 62, 74, 82, 94], 10: [26, 38, 46, 66, 86], 11: [10, 30, 50, 70, 90],
+            12: [14, 34, 74, 94], 13: [38, 58, 78],
+        }),
+    "B": Mode(
+        tu=1024, tg=256, kmin=-103, kmax=103, unused=[0],
+        frequency_references=[(16, 331), (48, 651), (64, 555)],
+        time_references=[(14, 304), (16, 331), (18, 108), (20, 620), (24, 192), (26, 704), (32, 44), (36, 432),
+                         (42, 588), (44, 844), (48, 651), (49, 651), (50, 651), (54, 460), (56, 460), (62, 944),
+                         (64, 555), (66, 940), (68, 428)],
+        gain_x=2, gain_y=3, gain_k0=1,
+        gain_w=[[512, 0, 512, 0, 512], [0, 512, 0, 512, 0], [512, 0, 512, 0, 512]],
+        gain_z=[[0, 57, 164, 64, 12], [168, 255, 161, 106, 118], [25, 232, 132, 233, 38]],
+        gain_q=12,
+        boosted=[-103, -101, 101, 103],
+        fac_cells={
+            2: [13, 25, 43, 55, 67], 3: [15, 27, 45, 57, 69], 4: [17, 29, 47, 59, 71], 5: [19, 31, 49, 61, 73],
+            6: [9, 21, 33, 51, 63, 75], 7: [11, 23, 35, 53, 65, 77], 8: [13, 25, 37, 55, 67, 79],
+            9: [15, 27, 39, 57, 69, 81], 10: [17, 29, 41, 59, 71, 83], 11: [19, 31, 43, 61, 73],
+            12: [21, 33, 45, 63, 75], 13: [23, 35, 47, 65, 77],
+        }),
 }
 
 # Table 67: puncturing patterns, by code rate, each row B0 to B3.
@@ -260,57 +303,60 @@ def msc_code(qam: int, protection_a: int, protection_b: int, bytes_a: int, cells
     return Multilevel(qam, rates_a, rates_b, n1, cells - n1)
 
 
-def scattered(symbol: int) -> dict[int, complex]:
+def scattered(mode: Mode, symbol: int) -> dict[int, complex]:
     """8.4.4: the gain references of one symbol of a frame."""
-    n, m = symbol % GAIN_Y, symbol // GAIN_Y
+    n, m = symbol % mode.gain_y, symbol // mode.gain_y
     out = {}
-    for k in range(KMIN, KMAX + 1):
-        p = (k - GAIN_K0 - GAIN_X * n) / (GAIN_X * GAIN_Y)
+    for k in range(mode.kmin, mode.kmax + 1):
+        p = (k - mode.gain_k0 - mode.gain_x * n) / (mode.gain_x * mode.gain_y)
         if p == int(p):
             p = int(p)
-            phase = (4 * GAIN_Z[n][m] + p * GAIN_W[n][m] + p * p * (1 + symbol) * GAIN_Q) % 1024
-            amplitude = 2.0 if k in BOOSTED else np.sqrt(2)
+            phase = (4 * mode.gain_z[n][m] + p * mode.gain_w[n][m] + p * p * (1 + symbol) * mode.gain_q) % 1024
+            amplitude = 2.0 if k in mode.boosted else np.sqrt(2)
             out[k] = amplitude * np.exp(2j * np.pi * phase / 1024)
     return out
 
 
-def frame_map() -> list[dict[int, complex]]:
+@dataclass
+class Frame:
+    """Where a mode's cells lie in a superframe."""
+    pilots: list[dict[int, complex]]
     """Each symbol's pilots, scattered first, then time, then frequency
     references, a later one's value taking a shared cell."""
-    symbols = []
+    sdc_cells: list[tuple[int, int]]
+    msc_cells: list[tuple[int, int, int]]
+    n_mux: int
+
+
+def frame_map(mode: Mode) -> Frame:
+    pilots = []
     for s in range(SYMBOLS):
-        pilots = scattered(s)
+        symbol = scattered(mode, s)
         if s == 0:
-            pilots.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in TIME_REFERENCES})
-        pilots.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in FREQUENCY_REFERENCES})
-        symbols.append(pilots)
-    return symbols
+            symbol.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in mode.time_references})
+        symbol.update({k: np.sqrt(2) * np.exp(2j * np.pi * phase / 1024) for k, phase in mode.frequency_references})
+        pilots.append(symbol)
+    # A frame's cells that are neither pilots, FAC nor unused, in order: symbol, then carrier.
+    data = [(s, k) for s in range(SYMBOLS) for k in range(mode.kmin, mode.kmax + 1)
+            if k not in mode.unused and k not in pilots[s] and k not in mode.fac_cells.get(s, [])]
+    msc = [(f, s, k) for f in range(3) for s, k in data if f > 0 or s >= 2]
+    return Frame(pilots, [(s, k) for s, k in data if s < 2], msc, len(msc) // 3)
 
 
-PILOTS = frame_map()
+FRAMES = {name: frame_map(mode) for name, mode in ROBUSTNESS.items()}
 
-
-def data_cells(frame: int) -> list[tuple[int, int]]:
-    """A superframe's frame's cells that are neither pilots, FAC nor DC, in
-    order: symbol, then carrier."""
-    cells = []
-    for s in range(SYMBOLS):
-        for k in range(KMIN, KMAX + 1):
-            if k == 0 or k in PILOTS[s] or k in FAC_CELLS.get(s, []):
-                continue
-            cells.append((s, k))
-    return cells
-
-
-SDC_CELLS = [(s, k) for s, k in data_cells(0) if s < 2]
-MSC_CELLS = [(f, s, k) for f in range(3) for s, k in data_cells(f) if f > 0 or s >= 2]
-N_MUX = len(MSC_CELLS) // 3
+# Mode B's, which most tests use.
+PILOTS = FRAMES["B"].pilots
+SDC_CELLS = FRAMES["B"].sdc_cells
+MSC_CELLS = FRAMES["B"].msc_cells
+N_MUX = FRAMES["B"].n_mux
 
 
 @dataclass
 class Service:
     """What the transmitter sends: one audio service in one stream, or
     more streams beside it."""
+    robustness: str = "B"
     msc_qam: int = 64
     sdc_qam: int = 16
     protection_a: int = 0
@@ -359,14 +405,16 @@ def sdc_entities(service: Service) -> list[int]:
 
 
 class Transmitter:
-    """DRM30 in robustness mode B at 10 kHz, frame after frame."""
+    """DRM30 in the service's robustness mode at 10 kHz, frame after frame."""
 
     def __init__(self, service: Service):
         self.service = service
+        self.mode = ROBUSTNESS[service.robustness]
+        self.frame = FRAMES[service.robustness]
         sdc_rates = SDC_RATES[service.sdc_qam]
-        self.sdc_code = Multilevel(service.sdc_qam, sdc_rates, sdc_rates, 0, len(SDC_CELLS))
+        self.sdc_code = Multilevel(service.sdc_qam, sdc_rates, sdc_rates, 0, len(self.frame.sdc_cells))
         self.msc_code = msc_code(service.msc_qam, service.protection_a, service.protection_b,
-                                 sum(a for a, _ in service.streams), N_MUX)
+                                 sum(a for a, _ in service.streams), self.frame.n_mux)
         self.fac_code = Multilevel(4, ["3/5"], ["3/5"], 0, 65, cyclic_tail=True)
         self.depth = 5 if service.long_interleaving else 1
         self.rng = np.random.default_rng(service.seed)
@@ -413,39 +461,41 @@ class Transmitter:
         self._interleaved.append(cells)
         if len(self._interleaved) > self.depth:
             self._interleaved.pop(0)
-        permutation = interleave(list(range(N_MUX)), 5)
-        out = np.empty(N_MUX, complex)
-        for i in range(N_MUX):
+        n_mux = self.frame.n_mux
+        permutation = interleave(list(range(n_mux)), 5)
+        out = np.empty(n_mux, complex)
+        for i in range(n_mux):
             age = i % self.depth
             frames = self._interleaved
-            source = frames[-1 - age] if age < len(frames) else np.zeros(N_MUX)
+            source = frames[-1 - age] if age < len(frames) else np.zeros(n_mux)
             out[i] = source[permutation[i]]
         return out
 
     def superframe(self) -> list[np.ndarray]:
-        """Three frames, each (symbols, carriers KMIN..KMAX)."""
+        """Three frames, each (symbols, carriers kmin..kmax)."""
+        mode, layout = self.mode, self.frame
         msc = np.concatenate([self._cell_interleaved() for _ in range(3)])
-        dummy = len(MSC_CELLS) - 3 * N_MUX
+        dummy = len(layout.msc_cells) - 3 * layout.n_mux
         scale = np.sqrt(42) if self.service.msc_qam == 64 else np.sqrt(10)
         msc = np.concatenate([msc, np.array([(1 + 1j) if i % 2 == 0 else (1 - 1j) for i in range(dummy)]) / scale])
         sdc = self.sdc_code.cells(self.sdc_bits())
         frames = []
         msc_position = 0
         for f in range(3):
-            grid = np.zeros((SYMBOLS, KMAX - KMIN + 1), complex)
+            grid = np.zeros((SYMBOLS, mode.kmax - mode.kmin + 1), complex)
             for s in range(SYMBOLS):
-                for k, value in PILOTS[s].items():
-                    grid[s, k - KMIN] = value
+                for k, value in layout.pilots[s].items():
+                    grid[s, k - mode.kmin] = value
             fac = self.fac_code.cells(np.array(self.fac_bits(f), np.uint8)[:self.fac_code.bits])
-            fac_cells = [(s, k) for s in sorted(FAC_CELLS) for k in FAC_CELLS[s]]
+            fac_cells = [(s, k) for s in sorted(mode.fac_cells) for k in mode.fac_cells[s]]
             for (s, k), value in zip(fac_cells, fac):
-                grid[s, k - KMIN] = value
+                grid[s, k - mode.kmin] = value
             if f == 0:
-                for (s, k), value in zip(SDC_CELLS, sdc):
-                    grid[s, k - KMIN] = value
-            for frame, s, k in MSC_CELLS:
+                for (s, k), value in zip(layout.sdc_cells, sdc):
+                    grid[s, k - mode.kmin] = value
+            for frame, s, k in layout.msc_cells:
                 if frame == f:
-                    grid[s, k - KMIN] = msc[msc_position]
+                    grid[s, k - mode.kmin] = msc[msc_position]
                     msc_position += 1
             frames.append(grid)
             self.frame_count += 1
@@ -453,14 +503,15 @@ class Transmitter:
 
     def samples(self, superframes: int) -> np.ndarray:
         """The signal of whole superframes at 48 kHz, its power near 1."""
+        mode = self.mode
         out = []
         for _ in range(superframes):
             for grid in self.superframe():
                 for row in grid:
-                    spectrum = np.zeros(TU, complex)
-                    spectrum[np.arange(KMIN, KMAX + 1) % TU] = row
-                    symbol = np.fft.ifft(spectrum) * TU / np.sqrt(KMAX - KMIN)
-                    out.append(np.concatenate([symbol[-TG:], symbol]))
+                    spectrum = np.zeros(mode.tu, complex)
+                    spectrum[np.arange(mode.kmin, mode.kmax + 1) % mode.tu] = row
+                    symbol = np.fft.ifft(spectrum) * mode.tu / np.sqrt(mode.kmax - mode.kmin)
+                    out.append(np.concatenate([symbol[-mode.tg:], symbol]))
         return np.concatenate(out)
 
 
@@ -476,6 +527,8 @@ class Channel:
     lost: tuple[int, int] | None = None
     """(sample, count): samples removed."""
     seed: int = 2
+    robustness: str = "B"
+    """The signal's robustness mode, whose band the signal-to-noise ratio is over."""
 
     def apply(self, samples: np.ndarray) -> np.ndarray:
         rng = np.random.default_rng(self.seed)
@@ -498,7 +551,8 @@ class Channel:
             out = np.concatenate([out[:at], out[at + count:]])
         if self.snr_db is not None:
             # The signal's power lies within its 10 kHz of the 48 kHz.
-            band = (KMAX - KMIN + 1) / TU
+            mode = ROBUSTNESS[self.robustness]
+            band = (mode.kmax - mode.kmin + 1) / mode.tu
             noise_power = np.mean(np.abs(out) ** 2) / band * 10 ** (-self.snr_db / 10)
             noise = rng.normal(size=len(out)) + 1j * rng.normal(size=len(out))
             out = out + noise * np.sqrt(noise_power / 2)

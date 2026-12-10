@@ -26,7 +26,7 @@ address of an rtl_tcp server, and turns the removal of the DC spike and
 the antenna power on or off. The engine
 demodulates NFM, AM, synchronous AM (SAM), USB, LSB, CW and WFM,
 broadcast FM in mono, decodes DRM, Digital Radio Mondiale, in robustness
-mode B at 10 kHz ([DRM](#drm)), with an automatic notch for whistles in AM, SAM and
+modes A and B at 10 kHz ([DRM](#drm)), with an automatic notch for whistles in AM, SAM and
 SSB and a noise blanker for crackle in every mode, and the interface plays
 the audio. The engine also
 finds the signals in the span, which every interface lists, watches the
@@ -1397,10 +1397,11 @@ filter panel and the last mode in the Radio menu and with the M key: put
 the VFO on the station's centre, as the broadcast schedules give it, such
 as 5.990 MHz. It needs radiolack-drm, `sudo apt install radiolack-drm`,
 and decodes so far robustness mode B at 10 kHz, shortwave's usual mode,
-and the first audio service, AAC or xHE-AAC,
-played in mono. Other modes and widths, several services, the data
-services and the slideshow are to come: the chip names what it cannot
-decode.
+and mode A at 10 kHz, medium wave's, and the first audio service, AAC or
+xHE-AAC, played in mono. Mode A has been checked on test signals alone,
+never on a broadcast received on the air. Other modes and widths,
+several services, the data services and the slideshow are to come: the
+chip names what it cannot decode.
 
 The chip beside the mode says what it does: "searching", "no DRM", "AM,
 not DRM" for an AM station, "not supported", "not installed", "no audio"

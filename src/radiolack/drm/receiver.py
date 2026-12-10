@@ -35,6 +35,9 @@ frames in 150 s, 1,462 came through without, 1,568 with one, 1,593 with
 two and as many with three, each iteration adding about 1.5% of a core
 to the 3.8% without."""
 
+OCCUPANCY = 3
+"""The spectrum occupancy that the decoder reads so far, 10 kHz."""
+
 SEARCH_S = 1.0
 """The samples that an acquisition reads, in seconds."""
 
@@ -99,7 +102,8 @@ class Receiver:
         self._other_mode: str | None = None
         self._first = 0
         """The receiver's count of the first sample held."""
-        self._layout = layout("B", 3)
+        self._layout = layout("B", OCCUPANCY)
+        """The layout of the robustness mode found last, mode B's before any."""
         self._search()
 
     # Samples -------------------------------------------------------------
@@ -180,6 +184,9 @@ class Receiver:
             self._drop(needed)
             return False
         self._other_mode = None
+        if name != self._layout.mode.name:
+            self._layout = layout(name, OCCUPANCY)
+            self._estimator = Estimator(self._layout, self.doppler_hz)
         mode = self._layout.mode
         start = found.start
         spectra = []
