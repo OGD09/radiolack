@@ -2595,11 +2595,74 @@ rules set with the owner on 2026-12-08 before the measure:
 4. **Corrections**: with the transmitter's clock off by 0.1% either way
    and the tuning off by 100 Hz either way, the image straight within a
    pixel over its height, and its colours' mean error under 5% of the
-   full scale at 20 dB.
+   full scale at 20 dB; that error read as the colours' cast, on the
+   owner's word after the measure ([SSTV's spike's
+   result](#sstvs-spikes-result-2026-12-10)).
 
 The spike decodes the three main families, Martin and Scottie, Robot
 and PD, with the VIS and the sync; its report says whether the decoder
 stays Python, as APRS's did.
+
+### SSTV's spike's result (2026-12-10)
+
+Measured on the owner's laptop, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin sstv` at its defaults, in about
+eleven minutes on an idle computer: four runs, each sending, each way
+and at 6, 8, 10, 12 and 15 dB, five images of each family with their
+VIS and one without, from its fourth line, 12 s of lines each, then
+every mode once, whole, at 20 dB with its clock and tuning off, and an
+hour of noise alone each way. SSB's audio is the modulator's through
+the VFO's USB passband, 100 to 2700 Hz, its tones within 100 Hz;
+NFM's, FM of 3 kHz' deviation, its carrier within 1 kHz, through
+Radiolack's NFM demodulator with the squelch automatic, open over the
+noise alone. The blocks decode Martin 1 to 4, Scottie 1 to 4 and DX,
+Robot 36 and 72, and PD 50 to 290 (`src/radiolack/plugins/sstv.py`).
+
+- **Processor time**: 1.24% of one core on SSB's audio and 1.28% on
+  NFM's, back to back, the decoder alone; 2.3% with the computer's
+  other work at a load of 5 to 7.
+- **Images found**: 100% of each family at 10 dB, both ways, every one
+  by its VIS; 100% without their VIS, by their pulses, at 8 dB and
+  above, and at 6 dB but for one Martin and Scottie image in four as
+  SSB's audio. No image returned that was not sent, nor any twice, among
+  719.
+- **Nothing started over an hour of noise**, as SSB's audio and through
+  NFM with the squelch open. The first measure started 47 images
+  through the open squelch: its noise makes dozens of chance pulses a
+  second, which at times line up a long line apart (Martin 1 and 2,
+  Scottie DX). A chain of pulses now names a mode only when its
+  pulses' tones agree, all but one within 20 Hz of their median: real
+  chains stay within 14 Hz at 6 dB (99% of them), the chance ones
+  spread over 30 to 100 Hz; 30 Hz still let one image start in an
+  hour. The same measure found that a tone from the very first sample
+  stopped the decoder with an error, the band-pass filter's start read
+  as a pulse before the first frequency kept, as when decoding begins
+  within an image; such a pulse is now left out.
+- **Corrections**: the 72 images whole, the clock found to the 0.001%
+  and the tuning within 5.3 Hz, the largest slant 0.97 px (PD 120;
+  0.8 px without any error), the colours' cast 0.48% at most. Their
+  mean absolute error, 1.2 to 4.2% in Martin's and Scottie's RGB modes,
+  is 5.0 to 6.8% in Robot's and PD's YCbCr modes, but for PD 90: the
+  noise's, as the same images without any error give the same figures
+  (Robot 36, 6.54% without, 6.41% with), 2.0 to 3.3% at 30 dB and 0.7
+  to 2.3% at 60 dB; their fast colour-difference scans give a pixel
+  few samples (Robot 36's colours, 1.65 a pixel).
+
+Decided on 2026-12-10 by the owner: rule 4's colours read as their
+cast, each colour's mean error, which a tuning wrongly corrected moves,
+the mean absolute error staying in the measure's table; so read, the
+four rules pass, and the decoder stays Python. Set aside: 7% for Robot
+and PD; rule 4 at 30 dB; smoothing the colours in the decoder, an
+uncertain gain for a sharpness lost.
+
+### Where SSTV stands (2026-12-10)
+
+- Pull request 2, the spike, brings the decoding blocks alone: `sstv`
+  is not in `PLUGINS`, which pull request 4, the plugin, changes.
+- `tests/sstv_modulator.py` and `tests/test_sstv_decoding.py` test the
+  blocks; `tools/measure_plugins.py --plugin sstv` measures them.
+- Robot 12 and 24, whose sources disagree, wait for pull request 3 with
+  the other modes and the FSK ID.
 
 ### SSTV's tests
 

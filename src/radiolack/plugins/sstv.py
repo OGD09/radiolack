@@ -1,0 +1,802 @@
+"""SSTV's decoding blocks (docs/design/plugins.md, SSTV, the fourth plugin;
+its spike, pull request 2): images from the VFO's audio at 12 kHz, in the
+three main families, Martin and Scottie (RGB), Robot (36 and 72) and PD
+(50 to 290), each mode from its published timing (Martin Bruchanov's "Image
+Communication on Short Waves", chapters 4 and 5). The other modes and the
+FSK ID come with pull request 3, the plugin with pull request 4.
+
+``SstvDecoder`` takes the audio block after block and returns the images
+that end within it; ``receiving`` is the image being received, its rows
+decoded so far:
+
+1. The audio's instantaneous frequency: a complex band-pass filter from 950
+   to 2550 Hz gives its analytic signal, and the phase's step from one
+   sample to the next its frequency, held between 800 and 2800 Hz so that
+   the phase's slips in the noise weigh little; silence, the squelch
+   closed, reads 2700 Hz, which no SSTV tone is. Its running sum gives
+   the mean frequency over any span, to a fraction of a sample, the phase
+   noise cancelling between the span's ends.
+2. The VIS code, tried every millisecond: 300 ms of leader, whose mean
+   gives the tuning's error, the start bit, seven bits least significant
+   first, 1100 Hz for a one and 1300 Hz for a zero, an even parity bit
+   and the stop bit, 30 ms each, each slot's mean within 70 Hz of its tone
+   once the error is taken away, and a code that names a mode here; the
+   best of the positions that pass within 15 ms.
+3. The sync pulses at 1200 Hz: how far each sample lies below 1475 Hz
+   over 250 Hz, from 0 to 1, summed over the pulse's length, a mode's own;
+   a pulse is where that sum's peak passes one half, and its mean
+   frequency within 150 Hz of 1200 Hz (80 Hz, the error known, during an
+   image). It is placed by its trailing edge, which the porch at 1500 Hz
+   always follows: the sum of how sync-like the samples are over 2 ms on
+   each side, 1 before the edge and 0 after, is the edge's place, whatever
+   the filter's smoothing; a pulse that follows a VIS's stop bit at the
+   same tone is placed so too. Without an image,
+   the pulses of each length are kept for 14 s, and a chain of 8 of them
+   one mode's line apart, a pulse missed at most, within 0.4% of it or
+   2 ms, its period fitted within 0.5% of the mode's, its pulses' tones
+   within 20 Hz of their median but one, names the mode: the pulses'
+   period, where the VIS was missed (noise's chance pulses, dozens a
+   second through an open squelch, line up at times, never in tone). A mode that another one's
+   line shares (Martin 3 and 4, Scottie 3 and 4, which differ from Martin
+   1 and 2 and Scottie 1 and 2 by their height alone) is named by its
+   VIS alone.
+4. The slant and the tuning: the line's period and the image's start
+   fitted by least squares to the pulses found, those further than 1.5 ms
+   from the fit set aside, its period within 1% of the mode's, and until
+   three pulses are found the mode's period and the start their median
+   gives; each line's pulse sought within 6 ms, or 1% of a line, of where
+   the fit puts it, then within 3 ms, or 0.2%, once three are found, and
+   placed by its trailing edge; the tuning's error, the median of the latest 24
+   pulses' mean frequencies less 1200 Hz, the VIS's leader's at first.
+5. Each line, once the next line's pulse was sought, placed by the fit:
+   each pixel the mean frequency over its time, the line's times scaled
+   by the period fitted, the error taken away, as 0 to 255 from 1500 to
+   2300 Hz; RGB in Martin and Scottie, ITU-R BT.601's YCbCr in Robot and
+   PD, turned into RGB by its published coefficients. Robot 36's lines
+   carry R-Y or B-Y, as their separator's tone says (1500 or 2300 Hz),
+   each row taking the other from its neighbour; a PD line gives two rows.
+6. The end: the image's last line; a new VIS, which starts the next; or
+   8 lines in a row without their pulse, the rows after the latest pulse
+   then left out. An image that ends before its last line is incomplete;
+   one that was found by its pulses lacks the lines before them too.
+
+``Mode`` keeps where each mode's scans lie in its line; the tests'
+modulator (tests/sstv_modulator.py) lays the lines out apart from it.
+NumPy does the filter, the frequency, the searches' sums and the pixels;
+Python runs the slots, the chains and the lines, a few times a second.
+"""
+
+from __future__ import annotations
+
+import math
+from bisect import bisect_left, bisect_right
+from collections import deque
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from ..dsp import FftFilter, lowpass
+
+AUDIO_RATE_HZ = 12_000.0
+BLACK_HZ = 1500.0
+WHITE_HZ = 2300.0
+SYNC_HZ = 1200.0
+LEADER_HZ = 1900.0
+ONE_HZ = 1100.0
+ZERO_HZ = 1300.0
+BAND_CENTRE_HZ = 1750.0             # the analytic signal's band: 950 to 2550 Hz at full gain
+BAND_HALF_HZ = 950.0
+BAND_TRANSITION_HZ = 300.0
+BAND_ATTENUATION_DB = 60.0
+FLOOR_HZ, CEILING_HZ = 800.0, 2800.0
+SILENT_HZ = 2700.0                  # what silence reads
+SILENT_LEVEL = 1e-4                 # the analytic signal's magnitude under which the audio is silent
+SYNC_EDGE_HZ = 1475.0               # how sync-like a sample is: (edge - f) / span, from 0 to 1
+SYNC_SPAN_HZ = 250.0
+SYNC_PEAK = 0.5                     # a pulse's sum, over its length, at least this
+PLATEAU = 0.02                      # a peak's plateau: the sums this close to its highest
+EDGE_MS = 2.0                       # a pulse's trailing edge, placed within this on each side
+FREE_TONE_HZ = 150.0                # a pulse's mean frequency, without an image: this close to 1200 Hz
+SYNC_TONE_HZ = 80.0                 # during an image, the error known
+TUNING_LIMIT_HZ = 250.0             # the largest tuning's error read
+VIS_SLOT_MS = 30.0
+VIS_EDGE_MS = 3.0                   # each slot's mean leaves this out at each end
+VIS_LEADER_MS = (-280.0, -10.0)     # the leader's span before the start bit, in nine parts
+VIS_LEADER_PARTS = 9
+VIS_LEADER_SPREAD_HZ = 50.0         # each part's mean this close to the leader's
+VIS_TONE_HZ = 70.0                  # each slot's mean this close to its tone
+VIS_STEP_MS = 1.0
+VIS_BEST_MS = 15.0                  # the best position among those that pass within this
+VIS_MS = 300.0                      # from the start bit to the end of the stop bit
+KEEP_S = 14.0                       # the frequency kept: a chain of the longest lines
+CHAIN_SYNCS = 8
+CHAIN_MISSES = 1
+CHAIN_TOLERANCE = 0.004             # of a line, or CHAIN_TOLERANCE_MS
+CHAIN_TOLERANCE_MS = 2.0
+CHAIN_PERIOD = 0.005                # the chain's period fitted, this close to the mode's
+CHAIN_TONE_HZ = 20.0                # all a chain's pulses' tones but CHAIN_MISSES this close to their median
+SEARCH_FIRST_MS, SEARCH_FIRST = 6.0, 0.01       # a pulse sought within this, or this share of a line
+SEARCH_MS, SEARCH = 3.0, 0.002                  # once SEARCH_LOCKED pulses were found
+SEARCH_LOCKED = 3
+OUTLIER_MS = 1.5
+FIT_PERIOD = 0.01                   # the period fitted, this close to the mode's
+TUNING_SYNCS = 24
+MISSED_LINES = 8
+SEARCH_EVERY_S = 0.1                # the VIS and the pulses without an image sought this often
+
+
+@dataclass(frozen=True)
+class Scan:
+    """A part of a line read into pixels: its component (R, G, B, Y, the
+    second row's luminance Y1, Cr, Cb, or C, Robot 36's chrominance, which
+    its separator names), where it starts in the line and how long it
+    lasts, in ms."""
+
+    component: str
+    offset_ms: float
+    duration_ms: float
+
+
+@dataclass(frozen=True)
+class Mode:
+    """A mode as the decoder reads it: its name, VIS code, family, the
+    picture's size, the lines it sends, its sync pulse's length and where
+    it starts in the line, the line's length, its scans, the time between
+    the VIS and the first line, and Robot 36's separator."""
+
+    name: str
+    vis: int
+    family: str
+    width: int
+    height: int
+    lines: int
+    sync_ms: float
+    sync_at_ms: float
+    line_ms: float
+    scans: tuple[Scan, ...]
+    lead_ms: float = 0.0
+    separator_ms: float | None = None
+
+    @property
+    def colours(self) -> str:
+        return "rgb" if self.family == "Martin and Scottie" else "ycbcr"
+
+    @property
+    def rows_per_line(self) -> int:
+        return self.height // self.lines
+
+
+def _martin(name: str, vis: int, scan_ms: float, height: int) -> Mode:
+    start = 4.862 + 0.572
+    scans = tuple(Scan(component, start + index * (scan_ms + 0.572), scan_ms)
+                  for index, component in enumerate("GBR"))
+    return Mode(name, vis, "Martin and Scottie", 320, height, height, 4.862, 0.0, start + 3 * (scan_ms + 0.572), scans)
+
+
+def _scottie(name: str, vis: int, scan_ms: float, height: int) -> Mode:
+    scans = (Scan("G", 1.5, scan_ms), Scan("B", 3.0 + scan_ms, scan_ms), Scan("R", 13.5 + 2 * scan_ms, scan_ms))
+    return Mode(name, vis, "Martin and Scottie", 320, height, height, 9.0, 3.0 + 2 * scan_ms, 13.5 + 3 * scan_ms,
+                scans, lead_ms=9.0)
+
+
+def _pd(name: str, vis: int, width: int, height: int, pixel_ms: float) -> Mode:
+    scan_ms = width * pixel_ms
+    scans = tuple(Scan(component, 22.08 + index * scan_ms, scan_ms) for index, component in
+                  enumerate(("Y", "Cr", "Cb", "Y1")))
+    return Mode(name, vis, "PD", width, height, height // 2, 20.0, 0.0, 22.08 + 4 * scan_ms, scans)
+
+
+# The order matters where two modes share a line: the first is the one the
+# pulses name.
+MODES: tuple[Mode, ...] = (
+    _martin("Martin 1", 44, 146.432, 256),
+    _martin("Martin 2", 40, 73.216, 256),
+    _martin("Martin 3", 36, 146.432, 128),
+    _martin("Martin 4", 32, 73.216, 128),
+    _scottie("Scottie 1", 60, 138.240, 256),
+    _scottie("Scottie 2", 56, 88.064, 256),
+    _scottie("Scottie 3", 52, 138.240, 128),
+    _scottie("Scottie 4", 48, 88.064, 128),
+    _scottie("Scottie DX", 76, 345.600, 256),
+    Mode("Robot 36", 8, "Robot", 320, 240, 240, 9.0, 0.0, 150.0,
+         (Scan("Y", 12.0, 88.0), Scan("C", 106.0, 44.0)), separator_ms=100.0),
+    Mode("Robot 72", 12, "Robot", 320, 240, 240, 9.0, 0.0, 300.0,
+         (Scan("Y", 12.0, 138.0), Scan("Cr", 156.0, 69.0), Scan("Cb", 231.0, 69.0))),
+    _pd("PD 50", 93, 320, 256, 0.286),
+    _pd("PD 90", 99, 320, 256, 0.532),
+    _pd("PD 120", 95, 640, 496, 0.190),
+    _pd("PD 160", 98, 512, 400, 0.382),
+    _pd("PD 180", 96, 640, 496, 0.286),
+    _pd("PD 240", 97, 640, 496, 0.382),
+    _pd("PD 290", 94, 800, 616, 0.286),
+)
+BY_NAME = {mode.name: mode for mode in MODES}
+BY_VIS = {mode.vis: mode for mode in MODES}
+SHARED = {"Martin 3": "Martin 1", "Martin 4": "Martin 2", "Scottie 3": "Scottie 1", "Scottie 4": "Scottie 2"}
+
+
+@dataclass
+class Image:
+    """An image received: its mode, how it was found (``VIS`` or
+    ``sync``), its pixels (rows, columns, RGB), the rows decoded, whether
+    it was received to its last line, where it started (the audio's sample
+    where its first line began), the tuning's error corrected, in Hz, and
+    the clock's, the line's period fitted over the mode's, less one."""
+
+    mode: Mode
+    found: str
+    pixels: np.ndarray = field(repr=False)
+    rows: int = 0
+    complete: bool = False
+    start: float = 0.0
+    tuning_hz: float = 0.0
+    clock_error: float = 0.0
+
+
+def ycbcr_to_rgb(y: np.ndarray, cb: np.ndarray, cr: np.ndarray) -> np.ndarray:
+    """ITU-R BT.601's YCbCr, Y from 16 to 235, into RGB from 0 to 255, by
+    its published coefficients."""
+    y = 1.164 * (y - 16.0)
+    cb = cb - 128.0
+    cr = cr - 128.0
+    rgb = np.stack((y + 1.596 * cr, y - 0.392 * cb - 0.813 * cr, y + 2.017 * cb), axis=-1)
+    return np.clip(np.round(rgb), 0, 255).astype(np.uint8)
+
+
+class FrequencyTrack:
+    """The audio's instantaneous frequency (module docstring, step 1),
+    kept for ``keep_s`` behind the latest sample, and its running sum.
+    Positions are the frequency's samples since the start, which lag the
+    audio's by ``delay`` samples."""
+
+    def __init__(self, rate_hz: float = AUDIO_RATE_HZ, keep_s: float = KEEP_S) -> None:
+        self.rate_hz = rate_hz
+        taps = lowpass(BAND_HALF_HZ, BAND_TRANSITION_HZ, rate_hz, BAND_ATTENUATION_DB)
+        turns = np.exp(2j * math.pi * BAND_CENTRE_HZ * (np.arange(len(taps)) - (len(taps) - 1) / 2) / rate_hz)
+        self._filter = FftFilter(taps * turns, rate_hz)
+        self.delay = (len(taps) - 1) // 2
+        self._keep = round(keep_s * rate_hz)
+        self._latest = np.complex64(0)
+        self.base = 0                               # the position of the first kept
+        # The frequencies kept and, one longer, the sums before each, in
+        # arrays twice as long, moved back to their start once full.
+        self._values = np.zeros(2 * self._keep)
+        self._sums = np.zeros(2 * self._keep + 1)
+        self._first = 0                             # where the first kept lies in them
+        self._count = 0
+
+    @property
+    def end(self) -> int:
+        """The position after the latest."""
+        return self.base + self._count
+
+    @property
+    def values(self) -> np.ndarray:
+        """The frequencies kept, the first at ``base``."""
+        return self._values[self._first:self._first + self._count]
+
+    def add(self, audio: np.ndarray) -> None:
+        analytic = self._filter.process(np.asarray(audio, np.float32).astype(np.complex64))
+        if not len(analytic):
+            return
+        previous = np.concatenate(([self._latest], analytic[:-1]))
+        self._latest = analytic[-1]
+        frequency = np.angle(analytic * np.conj(previous)).astype(np.float64) * (self.rate_hz / (2 * math.pi))
+        np.clip(frequency, FLOOR_HZ, CEILING_HZ, out=frequency)
+        silent = (np.abs(analytic) < SILENT_LEVEL) | (np.abs(previous) < SILENT_LEVEL)
+        frequency[silent] = SILENT_HZ
+        for start in range(0, len(frequency), self._keep):
+            self._append(frequency[start:start + self._keep])
+
+    def _append(self, frequency: np.ndarray) -> None:
+        count = len(frequency)
+        if self._first + self._count + count > len(self._values):
+            self._values[:self._count] = self.values
+            self._sums[:self._count + 1] = self._sums[self._first:self._first + self._count + 1]
+            self._first = 0
+        at = self._first + self._count
+        self._values[at:at + count] = frequency
+        np.cumsum(frequency, out=self._sums[at + 1:at + 1 + count])
+        self._sums[at + 1:at + 1 + count] += self._sums[at]
+        self._count += count
+        drop = max(0, self._count - self._keep)
+        self._first += drop
+        self._count -= drop
+        self.base += drop
+
+    def integral(self, positions: np.ndarray | float) -> np.ndarray:
+        """The sum of the frequencies from a constant origin to each
+        position, a fraction of a sample taking that share of it."""
+        relative = np.asarray(positions, np.float64) - self.base
+        if relative.min(initial=0.0) < 0 or relative.max(initial=0.0) > self._count:
+            raise ValueError("a position outside the frequencies kept")
+        whole = np.minimum(relative.astype(np.int64), max(self._count - 1, 0))
+        sums = self._sums[self._first + whole]
+        return sums + (relative - whole) * self._values[self._first + whole] if self._count else sums
+
+    def mean(self, starts: np.ndarray | float, ends: np.ndarray | float) -> np.ndarray:
+        """The mean frequency from each start to its end."""
+        starts = np.asarray(starts, np.float64)
+        ends = np.asarray(ends, np.float64)
+        return (self.integral(ends) - self.integral(starts)) / np.maximum(ends - starts, 1e-9)
+
+    def span(self, first: int, last: int) -> np.ndarray:
+        """The frequencies from ``first`` to ``last``."""
+        return self.values[first - self.base:last - self.base]
+
+
+def sync_sums(frequencies: np.ndarray, length: int, tuning_hz: float) -> np.ndarray:
+    """How sync-like ``frequencies`` are, as means over ``length``
+    samples: the mean from each sample on, as many as fit."""
+    sync_like = np.clip((SYNC_EDGE_HZ + tuning_hz - frequencies) / SYNC_SPAN_HZ, 0.0, 1.0)
+    sums = np.concatenate(([0.0], np.cumsum(sync_like)))
+    return (sums[length:] - sums[:-length]) / length
+
+
+def peak_end(means: np.ndarray, index: int) -> float:
+    """Where the peak at ``index`` ends: the last of its plateau, or the
+    peak itself placed by a parabola."""
+    top = means[index]
+    last = index
+    while last + 1 < len(means) and means[last + 1] >= top - PLATEAU:
+        last += 1
+    if last != index or index == 0 or index + 1 >= len(means):
+        return float(last)
+    left, right = means[index - 1], means[index + 1]
+    curvature = left - 2 * top + right
+    return index + (0.5 * (left - right) / curvature if curvature < 0 else 0.0)
+
+
+def pulse_start(track: FrequencyTrack, rough: float, length: int, tuning_hz: float) -> float:
+    """Where a pulse found near ``rough`` starts: its trailing edge, which
+    the porch at 1500 Hz always follows, less its length. The samples
+    around the edge are as sync-like as 1 before it and 0 after, so that
+    their sum over a window is the edge's place in it; twice, the second
+    window centred on the first's edge."""
+    half = min(length // 2, round(EDGE_MS * track.rate_hz / 1000))
+    edge = rough + length
+    for _ in range(2):
+        low = round(edge) - half
+        if low < track.base or low + 2 * half > track.end:
+            break
+        frequencies = track.span(low, low + 2 * half)
+        edge = low + float(np.clip((SYNC_EDGE_HZ + tuning_hz - frequencies) / SYNC_SPAN_HZ, 0.0, 1.0).sum())
+    return edge - length
+
+
+class VisReader:
+    """The VIS code (module docstring, step 2): ``read`` tries the positions
+    of a start bit from ``next`` on, as far as the frequencies reach, and
+    returns the best that passes, its mode and the tuning's error."""
+
+    def __init__(self, rate_hz: float) -> None:
+        self.rate_hz = rate_hz
+        ms = rate_hz / 1000.0
+        self._step = max(1, round(VIS_STEP_MS * ms))
+        self._best = round(VIS_BEST_MS * ms)
+        low, high = VIS_LEADER_MS
+        edges = np.linspace(low, high, VIS_LEADER_PARTS + 1) * ms
+        self._leader = (edges[:-1], edges[1:])
+        slots = np.arange(10) * VIS_SLOT_MS
+        self._slots = ((slots + VIS_EDGE_MS) * ms, (slots + VIS_SLOT_MS - VIS_EDGE_MS) * ms)
+        self.before = math.ceil(-low * ms)
+        self.after = math.ceil(VIS_MS * ms)
+        self.next = 0
+
+    def read(self, track: FrequencyTrack) -> tuple[int, Mode, float] | None:
+        first = max(self.next, track.base + self.before)
+        last = track.end - self.after             # the last position whose slots are all kept
+        if last < first:
+            return None
+        positions = np.arange(first, last + 1, self._step, dtype=np.float64)
+        scores, codes, tunings = self._try(track, positions)
+        passing = np.flatnonzero(np.isfinite(scores))
+        if not len(passing):
+            self.next = int(positions[-1]) + self._step
+            return None
+        found = passing[0]
+        if positions[found] + self._best > last:
+            self.next = int(positions[found])     # its neighbours are not all kept yet
+            return None
+        near = passing[positions[passing] <= positions[found] + self._best]
+        best = near[np.argmin(scores[near])]
+        position = int(positions[best])
+        self.next = position + self.after
+        return position, BY_VIS[int(codes[best])], float(tunings[best])
+
+    def _try(self, track: FrequencyTrack, positions: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Each position's score (the slots' squared errors, infinite where
+        any fails), code and tuning's error."""
+        at = positions[:, np.newaxis]
+        parts = track.mean(at + self._leader[0], at + self._leader[1])
+        leader = parts.mean(axis=1)
+        tuning = leader - LEADER_HZ
+        slots = track.mean(at + self._slots[0], at + self._slots[1]) - tuning[:, np.newaxis]
+        ok = (np.abs(tuning) <= TUNING_LIMIT_HZ) & (np.max(np.abs(parts - leader[:, np.newaxis]), axis=1)
+                                                    <= VIS_LEADER_SPREAD_HZ)
+        framing = slots[:, [0, 9]]
+        ok &= np.all(np.abs(framing - SYNC_HZ) <= VIS_TONE_HZ, axis=1)
+        bits_hz = slots[:, 1:9]
+        ones = bits_hz < SYNC_HZ
+        expected = np.where(ones, ONE_HZ, ZERO_HZ)
+        ok &= np.all(np.abs(bits_hz - expected) <= VIS_TONE_HZ, axis=1)
+        ok &= ones.sum(axis=1) % 2 == 0
+        codes = (ones[:, :7] * (1 << np.arange(7))).sum(axis=1)
+        ok &= np.isin(codes, list(BY_VIS))
+        error = (np.sum((bits_hz - expected) ** 2, axis=1) + np.sum((framing - SYNC_HZ) ** 2, axis=1)
+                 + np.sum((parts - leader[:, np.newaxis]) ** 2, axis=1))
+        return np.where(ok, error, np.inf), codes, tuning
+
+
+class SyncFinder:
+    """The sync pulses of each length found without an image (module
+    docstring, step 3), kept for ``KEEP_S``, and the chains of a mode's
+    lines among them."""
+
+    def __init__(self, rate_hz: float, modes: Sequence[Mode]) -> None:
+        self.rate_hz = rate_hz
+        self.modes = list(modes)
+        self.lengths = sorted({round(mode.sync_ms * rate_hz / 1000) for mode in self.modes})
+        self.found: dict[int, deque[tuple[float, float]]] = {length: deque() for length in self.lengths}
+        self._next = {length: 0 for length in self.lengths}
+
+    def clear(self, before: float) -> None:
+        """Forget the pulses before ``before``, and seek none there."""
+        for length in self.lengths:
+            pulses = self.found[length]
+            while pulses and pulses[0][0] < before:
+                pulses.popleft()
+            self._next[length] = max(self._next[length], math.ceil(before))
+
+    def update(self, track: FrequencyTrack) -> list[tuple[Mode, list[tuple[int, float]], float, float]]:
+        """Seek pulses in the frequencies not yet searched; each chain
+        found: its mode, its pulses (line, position), period fitted in
+        samples and tuning's error."""
+        chains = []
+        for length in self.lengths:
+            first = max(self._next[length], track.base)
+            last = track.end
+            if last - first < length + 2:
+                continue
+            means = sync_sums(track.span(first, last), length, 0.0)
+            above = means >= SYNC_PEAK
+            # Runs above the threshold; one that reaches the end waits.
+            edges = np.flatnonzero(np.diff(np.concatenate(([False], above, [False])).astype(np.int8)))
+            starts, ends = edges[::2], edges[1::2]
+            resume = first + len(means)
+            new = []
+            for start, end in zip(starts, ends):
+                if end >= len(means):
+                    resume = first + int(start)
+                    break
+                top = start + int(np.argmax(means[start:end]))
+                # The sum at ``i`` covers samples ``i`` to ``i + length``: the
+                # plateau's end is where the pulse starts.
+                position = pulse_start(track, first + peak_end(means, top), length, 0.0)
+                if position < track.base or position + length > track.end:
+                    continue                # cut by the frequencies' start, as when listening begins in one
+                tone = float(track.mean(position + 0.2 * length, position + 0.8 * length))
+                if abs(tone - SYNC_HZ) <= FREE_TONE_HZ:
+                    pulses = self.found[length]
+                    if not pulses or position - pulses[-1][0] >= length:
+                        pulses.append((position, tone))
+                        new.append(position)
+            self._next[length] = resume
+            keep = track.end - KEEP_S * self.rate_hz
+            pulses = self.found[length]
+            while pulses and pulses[0][0] < keep:
+                pulses.popleft()
+            for position in new:
+                chain = self._chain(length, position)
+                if chain is not None:
+                    chains.append(chain)
+        return chains
+
+    def _chain(self, length: int, latest: float) -> tuple[Mode, list[tuple[int, float]], float, float] | None:
+        pulses = self.found[length]
+        positions = [each[0] for each in pulses]
+        tones = {each[0]: each[1] for each in pulses}
+        for mode in self.modes:
+            if round(mode.sync_ms * self.rate_hz / 1000) != length or mode.name in SHARED:
+                continue
+            period = mode.line_ms * self.rate_hz / 1000
+            tolerance = max(CHAIN_TOLERANCE * period, CHAIN_TOLERANCE_MS * self.rate_hz / 1000)
+            chain = [(0, latest)]
+            misses = 0
+            at, line = latest, 0
+            while len(chain) < CHAIN_SYNCS:
+                step = None
+                for lines in range(1, 2 + CHAIN_MISSES - misses):
+                    target = at - lines * period
+                    low = bisect_left(positions, target - tolerance)
+                    high = bisect_right(positions, target + tolerance)
+                    if low < high:
+                        nearest = min(range(low, high), key=lambda index: abs(positions[index] - target))
+                        step = (lines, positions[nearest])
+                        break
+                if step is None:
+                    break
+                misses += step[0] - 1
+                line -= step[0]
+                at = step[1]
+                chain.append((line, at))
+            if len(chain) < CHAIN_SYNCS:
+                continue
+            chain.reverse()
+            lines = np.array([each[0] for each in chain], np.float64)
+            times = np.array([each[1] for each in chain])
+            slope, _ = np.polyfit(lines, times, 1)
+            if abs(slope / period - 1) > CHAIN_PERIOD:
+                continue
+            # A transmitter's pulses share one tone; noise's chance ones do not.
+            heard = np.array([tones[each[1]] for each in chain])
+            middle = float(np.median(heard))
+            if np.count_nonzero(np.abs(heard - middle) > CHAIN_TONE_HZ) > CHAIN_MISSES:
+                continue
+            first = chain[0][0]
+            return mode, [(each[0] - first, each[1]) for each in chain], float(slope), middle - SYNC_HZ
+        return None
+
+
+class Reception:
+    """An image being received (module docstring, steps 4 to 6): its
+    pulses, the fit of its lines, its tuning's error and its rows."""
+
+    def __init__(self, mode: Mode, found: str, rate_hz: float, tuning_hz: float, first_sync: float,
+                 syncs: Sequence[tuple[int, float]] = (), period: float | None = None, delay: int = 0) -> None:
+        self.mode = mode
+        self.delay = delay                        # the frequencies' lag behind the audio
+        self.rate_hz = rate_hz
+        self.ms = rate_hz / 1000
+        self.nominal = mode.line_ms * self.ms
+        self.length = round(mode.sync_ms * self.ms)
+        self.image = Image(mode, found, np.zeros((mode.height, mode.width, 3), np.uint8), tuning_hz=tuning_hz)
+        self._predicted = first_sync              # where line 0's pulse is expected without any found
+        self._syncs: list[tuple[int, float]] = list(syncs)
+        self._tones: deque[float] = deque(maxlen=TUNING_SYNCS)
+        self._tuning = tuning_hz
+        self._period = period or self.nominal
+        self._start = first_sync
+        self._fit()
+        self.next_sync = (self._syncs[-1][0] + 1) if self._syncs else 0
+        self.next_line = 0
+        self.missed = 0
+        self.last_with_sync = self._syncs[-1][0] if self._syncs else -1
+        self._chroma: list[tuple[np.ndarray, np.ndarray | None, str | None]] = []     # Robot 36: Y, C, kind
+        self.done = False
+
+    # The fit of the pulses.
+
+    def _fit(self) -> None:
+        """The line's period and the image's start: with fewer than
+        ``SEARCH_LOCKED`` pulses, the period known so far and the start
+        that the pulses give at their median; then the least squares, the
+        pulses too far from it set aside, a period off by more than
+        ``FIT_PERIOD`` refused."""
+        self._fit_lines()
+        self.image.start = self.origin(0) - self.delay
+
+    def _fit_lines(self) -> None:
+        if not self._syncs:
+            self._start = self._predicted
+            return
+        lines = np.array([each[0] for each in self._syncs], np.float64)
+        times = np.array([each[1] for each in self._syncs])
+        if len(self._syncs) >= SEARCH_LOCKED:
+            slope, intercept = np.polyfit(lines, times, 1)
+            kept = np.abs(times - (intercept + slope * lines)) <= OUTLIER_MS * self.ms
+            if SEARCH_LOCKED <= kept.sum() < len(kept):
+                slope, intercept = np.polyfit(lines[kept], times[kept], 1)
+            if kept.sum() >= SEARCH_LOCKED and abs(slope / self.nominal - 1) <= FIT_PERIOD:
+                self._period, self._start = float(slope), float(intercept)
+                return
+        self._start = float(np.median(times - lines * self._period))
+
+    def sync_at(self, line: int) -> float:
+        """Where the fit puts line ``line``'s pulse."""
+        return self._start + line * self._period
+
+    def origin(self, line: int) -> float:
+        """Where line ``line`` starts."""
+        return self.sync_at(line) - self.mode.sync_at_ms * self.ms * self._period / self.nominal
+
+    def _window(self) -> int:
+        if len(self._syncs) >= SEARCH_LOCKED:
+            return round(max(SEARCH_MS * self.ms, SEARCH * self.nominal))
+        return round(max(SEARCH_FIRST_MS * self.ms, SEARCH_FIRST * self.nominal))
+
+    # Each step, as far as the frequencies reach.
+
+    def step(self, track: FrequencyTrack) -> bool:
+        """Seek a pulse or decode a line, if the frequencies reach it;
+        whether anything was done."""
+        if self.done:
+            return False
+        if self.next_sync < self.mode.lines and self.next_line >= self.next_sync - 1:
+            window = self._window()
+            centre = round(self.sync_at(self.next_sync))
+            low, high = centre - window, centre + window + self.length + 2
+            if high > track.end:
+                return False
+            if low >= track.base:
+                self._seek(track, low, high)
+            self.next_sync += 1
+            return True
+        if self.next_line < self.mode.lines:
+            end = self.origin(self.next_line) + self._period + 2
+            if self.next_line < self.next_sync - 1 or end <= track.end:
+                if self.origin(self.next_line) >= track.base:
+                    self._decode(track, self.next_line)
+                self.next_line += 1
+                if self.next_line == self.mode.lines:
+                    self._finish(True)
+                return True
+        return False
+
+    def _seek(self, track: FrequencyTrack, low: int, high: int) -> None:
+        means = sync_sums(track.span(low, high), self.length, self._tuning)
+        top = int(np.argmax(means))
+        line = self.next_sync
+        if means[top] >= SYNC_PEAK:
+            position = pulse_start(track, low + peak_end(means, top), self.length, self._tuning)
+            tone = float(track.mean(position + 0.2 * self.length, position + 0.8 * self.length))
+            if abs(tone - SYNC_HZ - self._tuning) <= SYNC_TONE_HZ:
+                self._syncs.append((line, position))
+                self._tones.append(tone - SYNC_HZ)
+                self._tuning = float(np.median(self._tones))
+                self._fit()
+                self.missed = 0
+                self.last_with_sync = line
+                return
+        self.missed += 1
+        if self.missed >= MISSED_LINES:
+            self._finish(False)
+
+    def _finish(self, complete: bool) -> None:
+        self.done = True
+        self.image.complete = complete
+        if not complete:
+            rows = (self.last_with_sync + 1) * self.mode.rows_per_line
+            self.image.rows = min(self.image.rows, max(rows, 0))
+        self.image.tuning_hz = self._tuning
+        self.image.clock_error = self._period / self.nominal - 1
+
+    # The lines.
+
+    def _values(self, track: FrequencyTrack, origin: float, scan: Scan, width: int) -> np.ndarray:
+        scale = self._period / self.nominal * self.ms
+        edges = origin + (scan.offset_ms + scan.duration_ms * np.arange(width + 1) / width) * scale
+        means = np.diff(track.integral(edges)) / np.diff(edges)
+        return (means - BLACK_HZ - self._tuning) * (255.0 / (WHITE_HZ - BLACK_HZ))
+
+    def _decode(self, track: FrequencyTrack, line: int) -> None:
+        mode = self.mode
+        origin = self.origin(line)
+        values = {scan.component: self._values(track, origin, scan, mode.width) for scan in mode.scans}
+        pixels = self.image.pixels
+        if mode.colours == "rgb":
+            row = np.stack((values["R"], values["G"], values["B"]), axis=-1)
+            pixels[line] = np.clip(np.round(row), 0, 255).astype(np.uint8)
+            self.image.rows = line + 1
+        elif mode.separator_ms is None and "Y1" not in values:
+            pixels[line] = ycbcr_to_rgb(values["Y"], values["Cb"], values["Cr"])
+            self.image.rows = line + 1
+        elif "Y1" in values:
+            pixels[2 * line] = ycbcr_to_rgb(values["Y"], values["Cb"], values["Cr"])
+            pixels[2 * line + 1] = ycbcr_to_rgb(values["Y1"], values["Cb"], values["Cr"])
+            self.image.rows = 2 * line + 2
+        else:
+            assert mode.separator_ms is not None
+            scale = self._period / self.nominal * self.ms
+            separator = float(track.mean(origin + (mode.separator_ms + 0.5) * scale,
+                                         origin + (mode.separator_ms + 4.0) * scale)) - self._tuning
+            kind = "Cr" if separator < LEADER_HZ else "Cb"
+            while len(self._chroma) < line:
+                self._chroma.append((np.full(mode.width, 16.0), None, None))     # a line missed
+            self._chroma.append((values["Y"], values["C"], kind))
+            self._robot36_row(line - 1)
+            self._robot36_row(line)
+
+    def _robot36_row(self, row: int) -> None:
+        """Robot 36's row ``row``: its own chrominance and the other kind
+        from the neighbour that carries it, the next one first."""
+        if row < 0 or row >= len(self._chroma):
+            return
+        luminance, own, kind = self._chroma[row]
+        chroma = {"Cr": np.full(self.mode.width, 128.0), "Cb": np.full(self.mode.width, 128.0)}
+        for neighbour in (row - 1, row + 1, row):
+            if 0 <= neighbour < len(self._chroma):
+                _, values, which = self._chroma[neighbour]
+                if which is not None and values is not None:
+                    chroma[which] = values
+        if kind is not None and own is not None:
+            chroma[kind] = own
+        self.image.pixels[row] = ycbcr_to_rgb(luminance, chroma["Cb"], chroma["Cr"])
+        self.image.rows = max(self.image.rows, row + 1)
+
+    def last_pulse_end(self) -> float:
+        """Where the image's latest pulse ends, or its last line once
+        complete: the pulses before belong to it."""
+        if self.image.complete:
+            return self.origin(self.mode.lines)
+        return self.sync_at(max(self.last_with_sync, 0)) + self.length
+
+    def end(self) -> None:
+        """End the image before its last line: a new one starts."""
+        if not self.done:
+            self._finish(False)
+
+
+class SstvDecoder:
+    """Images from the VFO's audio at 12 kHz (module docstring). ``mode``,
+    a mode's name, imposes it: a VIS then starts an image in that mode
+    whatever its code says, and the pulses seek that mode alone."""
+
+    def __init__(self, rate_hz: float = AUDIO_RATE_HZ, mode: str | None = None) -> None:
+        if rate_hz != AUDIO_RATE_HZ:
+            raise ValueError(f"SSTV is decoded at {AUDIO_RATE_HZ:g} Hz, not {rate_hz:g}")
+        if mode is not None and mode not in BY_NAME:
+            raise ValueError(f"no SSTV mode {mode}")
+        self.rate_hz = rate_hz
+        self.forced = BY_NAME[mode] if mode is not None else None
+        self.track = FrequencyTrack(rate_hz)
+        self._vis = VisReader(rate_hz)
+        self._syncs = SyncFinder(rate_hz, [self.forced] if self.forced else MODES)
+        self._reception: Reception | None = None
+        self._searched = 0                  # where the VIS and the pulses were last sought
+
+    @property
+    def receiving(self) -> Image | None:
+        """The image being received, if any."""
+        return self._reception.image if self._reception is not None else None
+
+    def process(self, audio: np.ndarray) -> list[Image]:
+        """The images that ended within ``audio``, continuing the previous
+        blocks; their positions in the audio's samples since the start."""
+        self.track.add(audio)
+        ended: list[Image] = []
+        if self.track.end - self._searched < SEARCH_EVERY_S * self.rate_hz:
+            self._run(ended)
+            return ended
+        self._searched = self.track.end
+        while True:
+            vis = self._vis.read(self.track)
+            if vis is None:
+                break
+            position, mode, tuning = vis
+            # The frequencies before the VIS are decoded first.
+            self._run(ended, until=position)
+            self._close(ended)
+            mode = self.forced or mode
+            ms = self.rate_hz / 1000
+            first_sync = position + (VIS_MS + mode.lead_ms + mode.sync_at_ms) * ms
+            self._reception = Reception(mode, "VIS", self.rate_hz, tuning, first_sync, delay=self.track.delay)
+            self._syncs.clear(position + VIS_MS * ms)
+        self._run(ended)
+        chains = self._syncs.update(self.track)
+        if self._reception is None and chains:
+            mode, pulses, period, tuning = chains[0]
+            self._reception = Reception(mode, "sync", self.rate_hz, tuning, pulses[0][1], pulses, period,
+                                        self.track.delay)
+            self._run(ended)
+        return ended
+
+    def _run(self, ended: list[Image], until: float | None = None) -> None:
+        reception = self._reception
+        while reception is not None and reception.step(self.track):
+            if until is not None and reception.next_line < reception.mode.lines \
+                    and reception.origin(reception.next_line) >= until:
+                break
+        if reception is not None and reception.done:
+            self._close(ended)
+
+    def _close(self, ended: list[Image]) -> None:
+        reception = self._reception
+        if reception is None:
+            return
+        reception.end()
+        self._reception = None
+        if reception.image.rows:
+            ended.append(reception.image)
+        self._syncs.clear(reception.last_pulse_end())

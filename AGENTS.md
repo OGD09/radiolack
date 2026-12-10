@@ -569,7 +569,16 @@ the history under the tag `v0.1.0`.
   `aprs`'s `SETTINGS`, never changed nor saved, and the satellites'
   APRS uplink: a satellite's APRS uplink and path (`uplink`) and the
   frames re-addressed to it at its frequency corrected for the Doppler,
-  digipeated ones left out (`through`); `satellites`, the
+  digipeated ones left out (`through`); `sstv`, SSTV's decoding blocks
+  (plugins.md, SSTV's spike), apart from a plugin, which pull request 4
+  brings: the VFO's audio at 12 kHz into images of the Martin, Scottie,
+  Robot (36 and 72) and PD modes, each from its published timing
+  (`MODES`), through the audio's instantaneous frequency
+  (`FrequencyTrack`), the VIS code (`VisReader`), the sync pulses placed
+  by their trailing edge, whose chains name a mode without its VIS
+  (`SyncFinder`), the line's period and the tuning's error fitted to
+  them (`Reception`), and `SstvDecoder`, a mode imposed or not, an image
+  cut short kept incomplete; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -921,7 +930,16 @@ the history under the tag `v0.1.0`.
   and a few stations' packets (`stations`), which `tests/test_aprs.py`
   decodes and the fake rtl_tcp program's `aprs` device serves at
   144.800 MHz, one every 0.8 s (`Beacons`, through `FakeRtlTcp`'s
-  `sky`). `tests/satellite_sky.py` places a fictitious satellite's
+  `sky`). `tests/sstv_modulator.py` makes SSTV's images of test
+  pictures with fictitious call signs, importing NumPy alone, as the
+  measure loads it from its file: each mode's lines laid out as tones
+  from the published timing, apart from the decoder's table, BT.601's
+  YCbCr from its weights, the clock and the tuning off, as SSB's audio
+  over noise in 3 kHz or as FM of 3 kHz' deviation at a C/N in 12.5 kHz
+  (`Scene`, `traffic`), and the checks of an image received against the
+  picture sent: its rows' shifts, its slant, its colours' error and their cast;
+  `tests/test_sstv_decoding.py` tests the blocks against it.
+  `tests/satellite_sky.py` places a fictitious satellite's
   circular orbit, found by Newton's method through SGP4, so that its
   pass is highest over a fictitious position at sea at a given time
   (`overhead`), writes its elements as CelesTrak's JSON (`omm`) and
@@ -1017,9 +1035,17 @@ the history under the tag `v0.1.0`.
   audio, squelch open and automatic: the processor time back to back,
   the channel's filter from 2.4 MS/s included, the packets found near
   the centre and 3.5 kHz off, any packet returned that was not sent, over
-  an hour of noise alone too; needing no receiver;
-  `tests/test_measure_plugins.py` runs both briefly, never reading their
-  figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
+  an hour of noise alone too; with `--plugin sstv`, SSTV's spike
+  (plugins.md, SSTV's spike), on the SSTV test modulator's images at S/N
+  and C/N from 6 to 15 dB, as SSB's audio through the VFO's USB passband
+  and through the NFM demodulator with the automatic squelch: the
+  decoder's processor time back to back, the images found by VIS or by
+  their pulses, with and without their VIS, any image started over an
+  hour of noise alone, as SSB's audio and through NFM with the squelch
+  open, and whole images of every mode at 20 dB with the clock 0.1% and
+  the tuning 100 Hz off, their slant, colours' error and cast; needing no
+  receiver; `tests/test_measure_plugins.py` runs the three briefly, never
+  reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft or APRS's stations, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
   and sets nothing, a list or an object as the number of its items, and
@@ -1119,7 +1145,10 @@ the history under the tag `v0.1.0`.
   work, as `measure_rates.py`'s do. APRS's: `python3
   tools/measure_plugins.py --plugin aprs [--runs N] [--packets P]
   [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
-  ten minutes with its defaults.
+  ten minutes with its defaults. SSTV's: `python3
+  tools/measure_plugins.py --plugin sstv [--runs N] [--images I]
+  [--image-s S] [--noise-s S] [--seed N] [--output FILE]`; about
+  twenty minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay
