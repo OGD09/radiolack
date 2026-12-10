@@ -67,6 +67,33 @@ def crc(bits, degree: int, polynomial: int) -> int:
     return register ^ full
 
 
+def _crc_table(degree: int, polynomial: int) -> list[int]:
+    """Each byte's effect on the register, for `crc_bytes`."""
+    full = (1 << degree) - 1
+    table = []
+    for byte in range(256):
+        register = byte << (degree - 8)
+        for _ in range(8):
+            register = ((register << 1) ^ (polynomial if register >> (degree - 1) & 1 else 0)) & full
+        table.append(register)
+    return table
+
+
+_CRC_TABLES: dict[tuple[int, int], list[int]] = {}
+
+
+def crc_bytes(data: bytes, degree: int, polynomial: int) -> int:
+    """`crc` over whole bytes, a byte at a time, for degrees of 8 and more."""
+    table = _CRC_TABLES.get((degree, polynomial))
+    if table is None:
+        table = _CRC_TABLES[(degree, polynomial)] = _crc_table(degree, polynomial)
+    full = (1 << degree) - 1
+    register = full
+    for byte in data:
+        register = ((register << 8) & full) ^ table[((register >> (degree - 8)) ^ byte) & 0xFF]
+    return register ^ full
+
+
 CRC8 = (8, 0x1D)        # x^8 + x^4 + x^3 + x^2 + 1
 CRC16 = (16, 0x1021)    # x^16 + x^12 + x^5 + 1
 

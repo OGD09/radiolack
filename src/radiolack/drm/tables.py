@@ -100,8 +100,8 @@ GENERATORS = (0o133, 0o171, 0o145, 0o133)
 CONSTRAINT = 7
 TAIL_BITS = CONSTRAINT - 1
 
-# Puncturing patterns (ES 201 980, table 67), by Dream's index of the code
-# rate, each a sequence of the mother code's outputs that a step sends.
+# Puncturing patterns (ES 201 980, table 67), in table 67's order, each a
+# sequence of the mother code's outputs that a step sends.
 CODE_RATES: tuple[tuple[tuple[int, ...], ...], ...] = (
     ((0, 1, 2, 3),),                                             # 0: 1/4
     ((0, 1, 2, 3), (0, 1, 2), (0, 1, 2)),                        # 1: 3/10

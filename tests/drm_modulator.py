@@ -11,11 +11,19 @@ in the standard's own notation. `Channel` then adds what a receiver meets:
 a frequency offset, a sample clock off by some ppm, an echo, noise, and
 samples lost.
 
+Its audio part writes what a stream carries (5.3, 5.4 and 6.5): AAC
+audio super frames, under equal or unequal protection, of silent ER AAC
+frames written field by field, which libfaad decodes to silence, since no
+AAC encoder is at hand; xHE-AAC audio super frames of the access units
+given, the frames running on from one super frame to the next, with
+delayed borders; and the text message's pieces.
+
 It imports NumPy alone.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -313,6 +321,21 @@ class Service:
     label: str = "Test"
     service_id: int = 0xE0F001
     seed: int = 1
+    audio: AudioEntity = field(default_factory=lambda: AudioEntity())
+    source: Callable[[], list[bytes]] | None = None
+    """Each multiplex frame's streams, random bytes when None."""
+
+
+@dataclass
+class AudioEntity:
+    """6.4.3.10: the SDC's audio entity of the one service, by default
+    AAC with SBR, parametric stereo, a 24 kHz core and a text message."""
+    coding: int = 0
+    sbr: bool = True
+    mode: int = 1
+    rate: int = 3
+    text: bool = True
+    config: bytes = b""
 
 
 def sdc_entities(service: Service) -> list[int]:
@@ -328,9 +351,10 @@ def sdc_entities(service: Service) -> list[int]:
     entity(0, body, len(service.streams) * 3)
     label = service.label.encode()
     entity(1, [0, 0, 0, 0] + [bit for byte in label for bit in to_bits(byte, 8)], len(label))
-    # Short id 0, stream 0, AAC, SBR, parametric stereo, 24 kHz, text.
-    entity(9, to_bits(0, 2) + to_bits(0, 2) + to_bits(0, 2) + [1] + to_bits(1, 2) + to_bits(3, 3) + [1, 0]
-           + to_bits(0, 5) + [0], 2)
+    audio = service.audio       # short id 0, stream 0
+    entity(9, to_bits(0, 2) + to_bits(0, 2) + to_bits(audio.coding, 2) + [int(audio.sbr)] + to_bits(audio.mode, 2)
+           + to_bits(audio.rate, 3) + [int(audio.text), 0] + to_bits(0, 5) + [0]
+           + [bit for byte in audio.config for bit in to_bits(byte, 8)], 2 + len(audio.config))
     return bits
 
 
@@ -371,7 +395,11 @@ class Transmitter:
 
     def multiplex_frame(self) -> np.ndarray:
         """The next multiplex frame's bits from fresh streams."""
-        streams = [bytes(self.rng.integers(0, 256, a + b, dtype=np.uint8)) for a, b in self.service.streams]
+        if self.service.source is not None:
+            streams = self.service.source()
+            assert [len(stream) for stream in streams] == [a + b for a, b in self.service.streams]
+        else:
+            streams = [bytes(self.rng.integers(0, 256, a + b, dtype=np.uint8)) for a, b in self.service.streams]
         self.sent.append(streams)
         high = [s[:a] for s, (a, _) in zip(streams, self.service.streams)]
         low = [s[a:] for s, (a, _) in zip(streams, self.service.streams)]
@@ -500,3 +528,131 @@ def am_carrier(seconds: float, offset_hz: float = 0.0, seed: int = 4) -> np.ndar
     audio = np.convolve(rng.normal(size=len(n)), np.ones(12) / 12, "same")
     envelope = 1 + 0.5 * audio / np.max(np.abs(audio))
     return envelope * np.exp(2j * np.pi * offset_hz / FS * n)
+
+
+# Audio ----------------------------------------------------------------------
+
+CRC8_TAPS = [2, 3, 4, 0]        # x^8 + x^4 + x^3 + x^2 + 1
+CRC16_TAPS = [5, 12, 0]         # x^16 + x^12 + x^5 + 1
+
+
+def bytes_bits(data: bytes) -> list[int]:
+    return [bit for byte in data for bit in to_bits(byte, 8)]
+
+
+def bits_bytes(bits: list[int]) -> bytes:
+    bits = bits + [0] * (-len(bits) % 8)
+    return bytes(sum(bit << (7 - i) for i, bit in enumerate(bits[n:n + 8])) for n in range(0, len(bits), 8))
+
+
+def silent_aac_frame(stereo: bool = False, gain: int = 100) -> bytes:
+    """An ER AAC scalable frame of silence as DRM sends it: its CRC byte,
+    then a long window with no scale factor band (max_sfb 0), each
+    channel's global gain, no TNS, no long-term prediction, no section,
+    and empty reordered spectral data. The CRC covers every bit before the
+    spectral data (5.4.2)."""
+    bits = [0] + to_bits(0, 2) + [0] + to_bits(0, 6)   # reserved, ONLY_LONG, sine window, max_sfb
+    if stereo:
+        bits += to_bits(0, 2)                           # ms_mask_present
+    channel = [0, 0] + to_bits(gain, 8) + to_bits(0, 14) + to_bits(0, 6)
+    bits += channel * (2 if stereo else 1)
+    return bits_bytes(crc_bits(bits, 8, CRC8_TAPS)) + bits_bytes(bits)
+
+
+def aac_superframe(frames: list[bytes], length: int, bytes_a: int = 0) -> bytes:
+    """5.4.1: an AAC audio super frame of `length` bytes from frames given
+    as their CRC byte then their bytes, each padded with zeros to share the
+    payload; under unequal protection, the header and each frame's first
+    bytes and CRC in part A's `bytes_a`, as broadcasts send them."""
+    count = len(frames)
+    header_bits = 12 * (count - 1)
+    header_bits += -header_bits % 8
+    head = header_bits // 8
+    payload = length - head - count
+    lengths = [payload // count] * (count - 1) + [payload - payload // count * (count - 1)]
+    bodies = [frame[1:] + bytes(size - len(frame) + 1) for frame, size in zip(frames, lengths)]
+    assert all(len(body) == size for body, size in zip(bodies, lengths))
+    borders, total = [], 0
+    for size in lengths[:-1]:
+        total += size
+        borders += to_bits(total % 4096, 12)
+    header = bits_bytes(borders + [0] * (header_bits - len(borders)))
+    high = (bytes_a - head - count) // count if bytes_a else 0
+    out = header
+    for frame, body in zip(frames, bodies):
+        out += body[:high] + frame[:1]
+    for body in bodies:
+        out += body[high:]
+    assert len(out) == length
+    return out
+
+
+def text_pieces(message: str, toggle: int = 0) -> list[bytes]:
+    """6.5: a text message's four-byte pieces, segment after segment, each
+    behind four bytes of 0xFF."""
+    data = message.encode()
+    chunks = [data[n:n + 16] for n in range(0, len(data), 16)] or [b""]
+    assert len(chunks) <= 8 and data
+    pieces = []
+    for number, chunk in enumerate(chunks):
+        first, last = number == 0, number == len(chunks) - 1
+        header = [toggle, int(first), int(last), 0] + to_bits(len(chunk) - 1, 4)
+        header += to_bits(0b1111, 4) if first else [0] + to_bits(number, 3)
+        header += to_bits(0, 4)
+        bits = header + bytes_bits(chunk)
+        segment = bits_bytes(bits + crc_bits(bits, 16, CRC16_TAPS))
+        segment += bytes(-len(segment) % 4)
+        pieces.append(b"\xff" * 4)
+        pieces += [segment[n:n + 4] for n in range(0, len(segment), 4)]
+    return pieces
+
+
+def xheaac_frame(unit: bytes) -> bytes:
+    """5.3.1.2: an access unit and its CRC-16."""
+    return unit + bits_bytes(crc_bits(bytes_bits(unit), 16, CRC16_TAPS))
+
+
+class XheaacSuperframes:
+    """5.3.1: xHE-AAC audio super frames of `length` bytes from a
+    continuous sequence of audio frames, a border that leaves no room for
+    its frame's first byte and its directory element sent in the next
+    super frame (0xFFE or 0xFFF)."""
+
+    def __init__(self, length: int):
+        self.length = length
+        self._bytes = bytearray()
+        self._starts: list[int] = []
+        """Positions in `_bytes` where frames start."""
+        self._delayed: int | None = None
+
+    def add(self, frame: bytes) -> None:
+        self._starts.append(len(self._bytes))
+        self._bytes += frame
+
+    def next(self) -> bytes:
+        """The next super frame; the frames added must fill it."""
+        room = self.length - 2
+        elements = [] if self._delayed is None else [self._delayed]
+        self._delayed = None
+        size = 0
+        while size < room - 2 * len(elements):
+            assert size < len(self._bytes), "not enough frames added"
+            if self._starts and self._starts[0] == size:
+                left = room - 2 * len(elements) - size
+                if left < 3:
+                    self._delayed = 0x1000 - left        # 0xFFF: the last byte, 0xFFE: the one before
+                    self._starts.pop(0)
+                    size += left
+                    break
+                elements.append(size)
+                self._starts.pop(0)
+            size += 1
+        payload = bytes(self._bytes[:size])
+        del self._bytes[:size]
+        self._starts = [start - size for start in self._starts]
+        count = len(elements)
+        header = to_bits(count, 4) + to_bits(0, 4)
+        directory = b"".join(bits_bytes(to_bits(index, 12) + to_bits(count, 4)) for index in reversed(elements))
+        out = bits_bytes(header + crc_bits(header, 8, CRC8_TAPS)) + payload + directory
+        assert len(out) == self.length
+        return out

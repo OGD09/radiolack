@@ -61,14 +61,16 @@ CONTAINERS = ("podman", "docker")
 CFLAGS = ("-std=c11", "-O2", "-fPIC", "-Wall", "-Wextra", "-Werror", "-fstack-protector-strong",
           "-D_FORTIFY_SOURCE=2", "-fstack-clash-protection")
 LDFLAGS = ("-shared", f"-Wl,-soname,{LIBRARY}", "-Wl,-z,relro", "-Wl,-z,now", "-Wl,--no-as-needed", "-lc")
-# Debian 12's C library, the oldest of the supported systems, against which the container builds.
-DEPENDS = ("libc6 (>= 2.36)",)
+# Debian 12's C library, the oldest of the supported systems, against which the container builds, and
+# libfaad2, whose libfaad_drm.so.2 decodes DRM's AAC on the four supported systems (radiolack.drm.aac).
+DEPENDS = ("libc6 (>= 2.36)", "libfaad2")
 DESCRIPTION = """\
 DRM decoding for Radiolack
  The compiled component of Radiolack's decoder of Digital Radio Mondiale,
  the digital broadcasts of long, medium and short wave: a library that
  Radiolack loads by itself, built for this architecture. Radiolack's DRM
- decoding needs it; the rest of Radiolack works without it.
+ decoding needs it; the rest of Radiolack works without it. It brings
+ libfaad2, which decodes DRM's AAC audio.
 """
 # Run in the container with the version, the date, the maintainer and the
 # architectures as arguments: Debian's archive on SNAPSHOT, its tools, then
