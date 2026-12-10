@@ -1,0 +1,53 @@
+Package: radiolack-drm
+Version: 0.39.0
+Architecture: amd64
+Maintainer: OGD09 <46905152+OGD09@users.noreply.github.com>
+Installed-Size: 26
+Depends: libc6 (>= 2.36), libfaad2, radiolack (= 0.39.0)
+Section: hamradio
+Priority: optional
+Description: DRM decoding for Radiolack
+ The compiled component of Radiolack's decoder of Digital Radio Mondiale,
+ the digital broadcasts of long, medium and short wave: a library that
+ Radiolack loads by itself, built for this architecture. Radiolack's DRM
+ decoding needs it; the rest of Radiolack works without it. It brings
+ libfaad2, which decodes DRM's AAC audio.
+Filename: pool/main/r/radiolack-drm/radiolack-drm_0.39.0_amd64.deb
+Size: 4852
+SHA256: 6810159e0f083763ff17d32b03eee87313bd7fc94c4eeb6719dfcb8645290640
+
+Package: radiolack-drm
+Version: 0.40.0
+Architecture: amd64
+Maintainer: OGD09 <46905152+OGD09@users.noreply.github.com>
+Installed-Size: 26
+Depends: libc6 (>= 2.36), libfaad2, radiolack (= 0.40.0)
+Section: hamradio
+Priority: optional
+Description: DRM decoding for Radiolack
+ The compiled component of Radiolack's decoder of Digital Radio Mondiale,
+ the digital broadcasts of long, medium and short wave: a library that
+ Radiolack loads by itself, built for this architecture. Radiolack's DRM
+ decoding needs it; the rest of Radiolack works without it. It brings
+ libfaad2, which decodes DRM's AAC audio.
+Filename: pool/main/r/radiolack-drm/radiolack-drm_0.40.0_amd64.deb
+Size: 4860
+SHA256: 4b8597cf5eff0cec80c50b9b8cd38fbc7655c9b55a9a0167647ba830b1a2cfff
+
+Package: radiolack-drm
+Version: 0.41.0
+Architecture: amd64
+Maintainer: OGD09 <46905152+OGD09@users.noreply.github.com>
+Installed-Size: 26
+Depends: libc6 (>= 2.36), libfaad2, radiolack (= 0.41.0)
+Section: hamradio
+Priority: optional
+Description: DRM decoding for Radiolack
+ The compiled component of Radiolack's decoder of Digital Radio Mondiale,
+ the digital broadcasts of long, medium and short wave: a library that
+ Radiolack loads by itself, built for this architecture. Radiolack's DRM
+ decoding needs it; the rest of Radiolack works without it. It brings
+ libfaad2, which decodes DRM's AAC audio.
+Filename: pool/main/r/radiolack-drm/radiolack-drm_0.41.0_amd64.deb
+Size: 4856
+SHA256: 72744000e5c69d001acfb25d8d0b279fd97cd7f05d5d1206f046bb55ce344ac4
