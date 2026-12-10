@@ -2442,7 +2442,7 @@ export class EngineStream {
 
   /**
    * Ask the engine to follow a satellite on the radio shown, on one of its
-   * downlinks, the one nearest the VFO when null, with an offset; every
+   * downlinks, the engine's default when null, with an offset; every
    * interface then gets the follow state, or this one an error saying why
    * not. Returns false, sending nothing, when the stream is not open.
    * @param {number} number

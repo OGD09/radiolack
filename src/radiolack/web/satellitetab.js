@@ -3,7 +3,9 @@
  * (docs/design/plugins.md, The satellites' interface): the table's rows,
  * one per satellite with its next pass, its look while up, the downlink
  * that Follow takes and its Doppler, and Follow, enabled while the
- * satellite is up or noticed; the line above it, with the satellites, how
+ * satellite is up or noticed; the downlink that Follow takes by default,
+ * the first by its use, voice first, and the one chosen for a satellite,
+ * which this interface keeps with its preferences, in one text; the line above it, with the satellites, how
  * many are up and the elements' age; the notice of a rise within five
  * minutes; Follow's chip, its status and why it ended; and the step of the
  * offset that the wheel, a drag and the arrow keys add while it follows.
@@ -22,6 +24,15 @@ export const SATELLITES_ID = 'satellites';
 export const MAX_OFFSET_HZ = 50_000;
 /** Elements older than this are worth replacing, s (protocol.md, the satellites message). */
 export const STALE_ELEMENTS_S = 7 * 86400;
+/** The uses in the order that Follow's default takes them, as the engine's (sky.py, DOWNLINK_USES). */
+export const DOWNLINK_USES = ['voice', 'repeater', 'aprs', 'sstv', 'beacon', 'telemetry'];
+/** The preference that keeps the downlinks chosen, one text (preferences.py). */
+export const DOWNLINKS_PREFERENCE = 'downlinks';
+// The longest text that a preference holds (preferences.py, MAX_TEXT).
+const MAX_PREFERENCE_TEXT = 100;
+/** @type {Record<string, string>} */
+const USE_NAMES = { voice: 'Voice', repeater: 'Repeater', aprs: 'APRS', sstv: 'SSTV', beacon: 'Beacon',
+  telemetry: 'Telemetry' };
 const MINUS = '−';
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 
@@ -30,7 +41,15 @@ const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
  * @typedef {object} Downlink
  * @property {number} frequencyHz
  * @property {string} mode
+ * @property {string} use
  * @property {number} dopplerHz
+ */
+
+/**
+ * One of a row's downlinks, as its list offers it.
+ * @typedef {object} DownlinkChoice
+ * @property {number} frequencyHz
+ * @property {string} text          "Voice 145.800 NFM"
  */
 
 /**
@@ -44,8 +63,9 @@ const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
  * @property {string} until         how long until the rise, "in 12 min"; empty while up or without a pass
  * @property {string} highest       the pass's highest elevation, "52°"
  * @property {string} look          the azimuth and the elevation while up, "245° 31°"
- * @property {string} downlink      the downlink that Follow takes and its mode, "145.800 NFM"
+ * @property {string} downlink      the downlink that Follow takes, its use and mode, "Voice 145.800 NFM"
  * @property {number | null} downlinkHz
+ * @property {DownlinkChoice[]} downlinks  the satellite's downlinks, voice first, when it has several; empty otherwise
  * @property {string} doppler       that downlink's Doppler while up, "+2.15 kHz"
  * @property {'follow' | 'following' | 'off'} follow   Follow's button: enabled, pressed, or disabled
  */
@@ -124,47 +144,122 @@ export function downlinksOf(entity) {
   return list.flatMap((/** @type {any} */ one) => {
     const frequencyHz = num(one?.frequency_hz), dopplerHz = num(one?.doppler_hz);
     return frequencyHz !== null && dopplerHz !== null && typeof one.mode === 'string'
-      ? [{ frequencyHz, mode: one.mode, dopplerHz }] : [];
+      ? [{ frequencyHz, mode: one.mode, use: typeof one.use === 'string' ? one.use : '', dopplerHz }] : [];
   });
 }
 
 /**
- * The downlink that Follow takes: the one followed, or else the one
- * nearest the VFO, as the engine chooses by default.
+ * Downlinks by their use, in DOWNLINK_USES' order, those of one use in the
+ * file's order, an unknown use last.
  * @param {Downlink[]} downlinks
- * @param {number | null} vfoHz
+ * @returns {Downlink[]}
+ */
+export function byUse(downlinks) {
+  const rank = (/** @type {Downlink} */ one) => {
+    const index = DOWNLINK_USES.indexOf(one.use);
+    return index < 0 ? DOWNLINK_USES.length : index;
+  };
+  return downlinks.map((one, index) => ({ one, index }))
+    .sort((a, b) => rank(a.one) - rank(b.one) || a.index - b.index)
+    .map(({ one }) => one);
+}
+
+/**
+ * The downlink that Follow takes: the one followed, or else the one chosen
+ * for the satellite while it still lists it, or else the first by its use,
+ * as the engine takes by default.
+ * @param {Downlink[]} downlinks
+ * @param {number | null} pickedHz    the frequency chosen for this satellite, if any
  * @param {number | null} followedHz  the frequency followed on this satellite, if any
  * @returns {Downlink | null}
  */
-export function chosenDownlink(downlinks, vfoHz, followedHz) {
-  const followed = downlinks.find((one) => one.frequencyHz === followedHz);
-  if (followed) return followed;
-  if (vfoHz === null) return downlinks[0] ?? null;
-  let best = null;
-  for (const one of downlinks) {
-    if (!best || Math.abs(one.frequencyHz - vfoHz) < Math.abs(best.frequencyHz - vfoHz)) best = one;
+export function chosenDownlink(downlinks, pickedHz, followedHz) {
+  return downlinks.find((one) => one.frequencyHz === followedHz)
+    ?? downlinks.find((one) => one.frequencyHz === pickedHz)
+    ?? byUse(downlinks)[0] ?? null;
+}
+
+/**
+ * A downlink as the table names it: its use, frequency and mode.
+ * @param {Downlink} downlink
+ * @returns {string}  "Voice 145.800 NFM"
+ */
+export function downlinkText(downlink) {
+  const use = USE_NAMES[downlink.use];
+  return `${use ? `${use} ` : ''}${formatFrequency(downlink.frequencyHz)} ${downlink.mode}`;
+}
+
+/**
+ * The downlinks chosen, by satellite, from their preference's text:
+ * "NUMBER:HZ" pairs, the latest first, a malformed or repeated one left out.
+ * @param {unknown} text
+ * @returns {Map<number, number>}
+ */
+export function readDownlinkPicks(text) {
+  /** @type {Map<number, number>} */
+  const picks = new Map();
+  if (typeof text !== 'string') return picks;
+  for (const pair of text.split(' ')) {
+    const found = /^(\d{1,9}):(\d{1,11})$/.exec(pair);
+    if (!found) continue;
+    const number = Number(found[1]), hz = Number(found[2]);
+    if (!picks.has(number)) picks.set(number, hz);
   }
-  return best;
+  return picks;
+}
+
+/**
+ * The preference's text of the downlinks chosen, in their order, the last
+ * left out beyond the text's length.
+ * @param {Map<number, number>} picks
+ * @returns {string}
+ */
+export function writeDownlinkPicks(picks) {
+  let kept = '';
+  for (const [number, hz] of picks) {
+    const longer = `${kept ? `${kept} ` : ''}${number}:${Math.round(hz)}`;
+    if (longer.length > MAX_PREFERENCE_TEXT) break;
+    kept = longer;
+  }
+  return kept;
+}
+
+/**
+ * The preference's text with a satellite's choice, the latest first, or
+ * without it for null, the oldest left out beyond the text's length.
+ * @param {unknown} text
+ * @param {number} number
+ * @param {number | null} hz  null: the satellite's default again
+ * @returns {string}
+ */
+export function withDownlinkPick(text, number, hz) {
+  const picks = readDownlinkPicks(text);
+  picks.delete(number);
+  /** @type {Map<number, number>} */
+  const latest = new Map(hz === null ? [] : [[number, hz]]);
+  for (const [one, oneHz] of picks) latest.set(one, oneHz);
+  return writeDownlinkPicks(latest);
 }
 
 /**
  * The table's rows: the satellites up first, by their set, then by their
  * next rise, those without a pass last, by name.
  * @param {PluginEntity[]} entities
- * @param {number | null} vfoHz
+ * @param {Map<number, number>} picks  the downlinks chosen, by satellite (readDownlinkPicks)
  * @param {FollowState} follow
  * @param {number} nowS
  * @param {boolean} running   the plugin runs, so that Follow may start
  * @returns {SatelliteRow[]}
  */
-export function satelliteRows(entities, vfoHz, follow, nowS, running = true) {
+export function satelliteRows(entities, picks, follow, nowS, running = true) {
   const rows = entities.map((entity) => {
     const f = entity.fields;
     const number = Number(entity.key);
     const up = f.up === true;
     const riseS = num(f.rise_s), setS = num(f.set_s), highest = num(f.highest_elevation_deg);
     const following = follow.number !== null && follow.number === number;
-    const downlink = chosenDownlink(downlinksOf(entity), vfoHz, following ? follow.frequencyHz : null);
+    const downlinks = downlinksOf(entity);
+    const downlink = chosenDownlink(downlinks, picks.get(number) ?? null, following ? follow.frequencyHz : null);
     const azimuth = num(f.azimuth_deg), elevation = num(f.elevation_deg);
     /** @type {SatelliteRow['follow']} */
     const press = following ? 'following' : running && f.followable === true && downlink ? 'follow' : 'off';
@@ -175,8 +270,10 @@ export function satelliteRows(entities, vfoHz, follow, nowS, running = true) {
         until: !up && riseS !== null && riseS > nowS ? `in ${durationText(riseS - nowS)}` : '',
         highest: highest === null ? '' : `${Math.round(highest)}°`,
         look: up && azimuth !== null && elevation !== null ? `${Math.round(azimuth)}° ${Math.round(elevation)}°` : '',
-        downlink: downlink ? `${formatFrequency(downlink.frequencyHz)} ${downlink.mode}` : '',
+        downlink: downlink ? downlinkText(downlink) : '',
         downlinkHz: downlink ? downlink.frequencyHz : null,
+        downlinks: downlinks.length > 1
+          ? byUse(downlinks).map((one) => ({ frequencyHz: one.frequencyHz, text: downlinkText(one) })) : [],
         doppler: up && downlink ? `${signedKhz(downlink.dopplerHz)} kHz` : '',
         follow: press,
       },

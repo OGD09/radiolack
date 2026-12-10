@@ -694,8 +694,9 @@ class Radio:
 
     def configure_follow(self, changes: Mapping[str, object]) -> None:
         """Follow a satellite, ``number``, on its downlink ``frequency_hz``,
-        the one nearest the VFO without it, with ``offset_hz``; stop
-        following, ``number`` null; or change the offset alone. Raises
+        its default downlink without it (``sky.default_downlink``), with
+        ``offset_hz``; stop following, ``number`` null; or change the offset
+        alone. Raises
         ValueError, saying why, changing nothing, when refused."""
         for name in changes:
             if name not in FOLLOW_FIELDS:
@@ -723,7 +724,7 @@ class Radio:
         now_s = time.time()
         min_elevation_deg = float(self._plugins.values(SATELLITES)["min_elevation_deg"])
         followed = sky.start(self._engine.sky, self._tracker, changes["number"], changes.get("frequency_hz"),
-                             self._demod.frequency_hz, min_elevation_deg, now_s)
+                             min_elevation_deg, now_s)
         followed.offset_hz = offset_hz
         name = followed.satellite.name
         try:

@@ -2215,10 +2215,17 @@ engine, started from Decode as the others are, or at start with
 samples. Its tab lists each listed satellite: those up first, with their
 azimuth and elevation from the antenna, then the others by their next
 rise, each with its pass's time and highest elevation, the downlink
-nearest the VFO and its Doppler, and a Follow button; the line above
+that Follow takes, named by its use (Voice 145.800 NFM), and its
+Doppler, and a Follow button; the line above
 the table counts the satellites, those up and those without elements,
 and says how old the oldest elements are, worth replacing past a week.
-A narrow pane leaves out the azimuth, elevation and downlink. When a
+A satellite with several downlinks, such as the ISS, shows them in a
+list, voice first, then the repeater, APRS, SSTV, a beacon and
+telemetry, whatever their order in its file: the one you choose is the
+one that Follow takes, and the interface keeps it for that satellite
+with its own settings, each device its own, until you choose another.
+A narrow pane leaves out the azimuth, elevation and downlink, but for
+that list, on a line of its own under the satellite's. When a
 pass rises within five minutes, its notice shows above the table and at
 the start of the status line, each with a Follow button. The plugin
 waits, saying why, without the antenna's position, without any
@@ -2250,7 +2257,8 @@ results, about 1.6 KB a second for each satellite with elements.
 
 **Follow** moves the VFO with a satellite's Doppler: it takes the
 downlink's mode and stands on its frequency plus the Doppler, ten
-times a second. The chip under the frequency says the Doppler and the
+times a second. Another downlink chosen in the list while it follows
+takes the VFO there at once, the offset back to zero. The chip under the frequency says the Doppler and the
 offset, with Stop, the row's button reads Following, and the status
 line says until when the pass lasts. While it follows, the mouse wheel,
 a drag of the spectrum and the arrow keys add an offset to the Doppler,

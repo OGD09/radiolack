@@ -12,6 +12,7 @@ import subprocess
 import unittest
 
 from radiolack.server import WEB_DIR
+from radiolack.sky import DOWNLINK_USES
 
 NODE = shutil.which("node")
 NOW_S = 1_800_000_000      # 2027-01-15T08:00:00Z
@@ -24,8 +25,8 @@ const entity = (key, fields) => ({ key, firstS: NOW - 5, lastS: NOW, news: 3, fi
   downlinks: [], followable: false, notice: false, up: false, ...fields } });
 const up = entity('25544', { name: 'ISS', up: true, azimuth_deg: 245.4, elevation_deg: 31.2, rise_s: NOW - 120,
   set_s: NOW + 360, highest_elevation_deg: 52.4, followable: true, elements_s: NOW - 2 * 86400,
-  downlinks: [{ frequency_hz: 145800000, mode: 'NFM', use: 'voice', doppler_hz: 2150 },
-    { frequency_hz: 437800000, mode: 'NFM', use: 'repeater', doppler_hz: 6460 }] });
+  downlinks: [{ frequency_hz: 437800000, mode: 'NFM', use: 'repeater', doppler_hz: 6460 },
+    { frequency_hz: 145800000, mode: 'NFM', use: 'voice', doppler_hz: 2150 }] });
 const noticed = entity('27607', { name: 'SO-50', rise_s: NOW + 270, rise_azimuth_deg: 318, set_s: NOW + 900,
   highest_elevation_deg: 34.6, notice: true, followable: true, elements_s: NOW - 3600,
   downlinks: [{ frequency_hz: 436795000, mode: 'NFM', use: 'repeater', doppler_hz: -8120 }] });
@@ -35,13 +36,32 @@ const none = entity('101101', {});
 const entities = [none, later, noticed, up];
 const following = { ...s.NO_FOLLOW, number: 25544, name: 'ISS', frequencyHz: 437800000, mode: 'NFM',
   dopplerHz: -6460, offsetHz: 600, setS: NOW + 360 };
+const iss = [['repeater', 437800000], ['aprs', 437825000], ['sstv', 437550000], ['voice', 145800000]]
+  .map(([use, hz]) => ({ frequencyHz: hz, mode: 'NFM', use, dopplerHz: 0 }));
+const picks = new Map([[25544, 437800000]]);
 const listed = (number, epochS) => ({ number, name: `N${number}`, own: false, shipped: true, frequencies: [],
   elements: epochS === null ? null : { epochS, source: 'file' } });
 console.log(JSON.stringify({
-  rows: t.satelliteRows(entities, 145790000, s.NO_FOLLOW, NOW),
-  stopped: t.satelliteRows(entities, 145790000, s.NO_FOLLOW, NOW, false).map((row) => row.follow),
-  followed: t.satelliteRows(entities, 145790000, following, NOW).filter((row) => row.number === 25544),
-  nearest: [null, 145790000, 437000000].map((vfo) => t.chosenDownlink(t.downlinksOf(up), vfo, null)?.frequencyHz),
+  rows: t.satelliteRows(entities, new Map(), s.NO_FOLLOW, NOW),
+  stopped: t.satelliteRows(entities, new Map(), s.NO_FOLLOW, NOW, false).map((row) => row.follow),
+  followed: t.satelliteRows(entities, new Map([[25544, 145800000]]), following, NOW)
+    .filter((row) => row.number === 25544),
+  picked: t.satelliteRows(entities, picks, s.NO_FOLLOW, NOW).filter((row) => row.number === 25544)
+    .map((row) => [row.downlink, row.downlinkHz, row.doppler]),
+  chosen: [[null, null], [437550000, null], [437550000, 437825000], [145000000, null]]
+    .map(([picked, followed]) => t.chosenDownlink(iss, picked, followed)?.frequencyHz),
+  byUse: t.byUse([...iss, { frequencyHz: 1, mode: 'CW', use: 'other', dopplerHz: 0 },
+    { frequencyHz: 437900000, mode: 'NFM', use: 'repeater', dopplerHz: 0 }]).map((one) => one.frequencyHz),
+  none: t.chosenDownlink([], 145800000, null),
+  uses: t.DOWNLINK_USES,
+  texts: [t.downlinkText(iss[1]), t.downlinkText({ ...iss[0], use: 'other', mode: 'USB' })],
+  read: ['25544:437550000 7530:145960000 25544:145800000 x:1 12:3:4  99:1e9', null, 12]
+    .map((text) => [...t.readDownlinkPicks(text)]),
+  written: [t.withDownlinkPick('7530:145960000', 25544, 437550000),
+    t.withDownlinkPick('25544:437550000 7530:145960000', 25544, null),
+    t.withDownlinkPick('7530:145960000 25544:437550000', 25544, 437800000.4),
+    t.withDownlinkPick(Array.from({ length: 8 }, (_, i) => `${100000 + i}:1234567890`).join(' '), 25544, 145800000),
+    t.writeDownlinkPicks(new Map([[1, 2]]))],
   head: [t.headText([listed(1, NOW - 86400), listed(2, NOW - 10 * 86400), listed(3, null)], entities, NOW),
     t.headText(null, [up], NOW), t.headText([listed(1, NOW - 600)], [], NOW)],
   notice: [t.noticeOf(entities, s.NO_FOLLOW, NOW), t.noticeOf(entities, following, NOW),
@@ -90,12 +110,16 @@ class SatelliteTabTest(unittest.TestCase):
         self.assertEqual([row["name"] for row in rows], ["ISS", "SO-50", "Sat 61781", "Sat 101101"])
         iss, so50, later, none = rows
         self.assertEqual(iss, {"key": "25544", "number": 25544, "name": "ISS", "up": True, "when": "up, sets 08:06",
-                               "until": "", "highest": "52°", "look": "245° 31°", "downlink": "145.800 NFM",
-                               "downlinkHz": 145800000, "doppler": "+2.15 kHz", "follow": "follow"})
+                               "until": "", "highest": "52°", "look": "245° 31°",
+                               "downlink": "Voice 145.800 NFM", "downlinkHz": 145800000,
+                               "downlinks": [{"frequencyHz": 145800000, "text": "Voice 145.800 NFM"},
+                                             {"frequencyHz": 437800000, "text": "Repeater 437.800 NFM"}],
+                               "doppler": "+2.15 kHz", "follow": "follow"})
         self.assertEqual((so50["when"], so50["until"], so50["look"], so50["doppler"], so50["follow"]),
                          ("08:04", "in 4 min 30 s", "", "", "follow"))
         self.assertEqual((later["when"], later["until"], later["downlink"], later["follow"]),
-                         ("10:05", "in 2 h 05", "435.640 USB", "off"))
+                         ("10:05", "in 2 h 05", "Voice 435.640 USB", "off"))
+        self.assertEqual((so50["downlink"], so50["downlinks"], later["downlinks"]), ("Repeater 436.795 NFM", [], []))
         self.assertEqual((none["when"], none["highest"], none["downlink"], none["downlinkHz"], none["follow"]),
                          ("", "", "", None, "off"))
 
@@ -104,10 +128,29 @@ class SatelliteTabTest(unittest.TestCase):
 
     def test_the_satellite_followed_shows_its_downlink_and_following(self):
         [row] = self.found["followed"]
-        self.assertEqual((row["downlink"], row["doppler"], row["follow"]), ("437.800 NFM", "+6.46 kHz", "following"))
+        # The downlink followed, whatever the one chosen for its next Follow.
+        self.assertEqual((row["downlink"], row["downlinkHz"], row["doppler"], row["follow"]),
+                         ("Repeater 437.800 NFM", 437800000, "+6.46 kHz", "following"))
 
-    def test_follow_takes_the_downlink_nearest_the_vfo(self):
-        self.assertEqual(self.found["nearest"], [145800000, 145800000, 437800000])
+    def test_follow_takes_the_downlink_chosen_or_the_first_by_its_use(self):
+        self.assertEqual(self.found["picked"], [["Repeater 437.800 NFM", 437800000, "+6.46 kHz"]])
+        # By default voice first, whatever the file's order; the one chosen while listed; the one followed first.
+        self.assertEqual(self.found["chosen"], [145800000, 437550000, 437825000, 145800000])
+        self.assertEqual(self.found["byUse"], [145800000, 437800000, 437900000, 437825000, 437550000, 1])
+        self.assertIsNone(self.found["none"])
+        self.assertEqual(self.found["uses"], list(DOWNLINK_USES))       # the engine's default agrees
+        self.assertEqual(self.found["texts"], ["APRS 437.825 NFM", "437.800 USB"])
+
+    def test_the_downlinks_chosen_as_a_preference_s_text(self):
+        self.assertEqual(self.found["read"], [[[25544, 437550000], [7530, 145960000]], [], []])
+        written = self.found["written"]
+        self.assertEqual(written[:3], ["25544:437550000 7530:145960000", "7530:145960000",
+                                       "25544:437800000 7530:145960000"])
+        # The latest first, the oldest left out beyond a preference's 100 characters.
+        self.assertEqual(written[3].split(" "), ["25544:145800000"]
+                         + [f"{100000 + i}:1234567890" for i in range(4)])
+        self.assertLessEqual(len(written[3]), 100)
+        self.assertEqual(written[4], "1:2")
 
     def test_the_line_above_the_table(self):
         self.assertEqual(self.found["head"], [

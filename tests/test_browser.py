@@ -3633,8 +3633,10 @@ class BrowserTest(unittest.TestCase):
     def test_the_satellites_tab_lists_a_satellite_added_in_its_settings_and_follows_it(self):
         # The satellites' plugin waits for what it needs: a satellite added with the settings' form, its
         # elements imported from a file and the antenna's position typed there too. Its table then lists the
-        # fake receiver's satellite, whose pass comes within minutes; Follow tunes the VFO to it, which the
-        # chip under the frequency, the row and the status line say, and the chip's Stop ends it.
+        # fake receiver's satellite, whose pass comes within minutes, with its two downlinks in a list, voice
+        # first whatever their order; the one chosen stays as the page reloads, and Follow tunes the VFO to it,
+        # which the chip under the frequency, the row and the status line say; another chosen during Follow
+        # takes the VFO there, and the chip's Stop ends it.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for browser in BROWSERS:
             with self.subTest(browser=browser), tempfile.TemporaryDirectory() as directory:
@@ -3670,7 +3672,11 @@ class BrowserTest(unittest.TestCase):
                         form = settings.locator(".sat-form")
                         form.get_by_label("Catalogue number").fill(str(satellite_sky.NUMBER))
                         form.get_by_label("Name").fill(satellite_sky.NAME)
-                        form.get_by_label("Frequency 1, MHz").fill(mhz(satellite_sky.DOWNLINK_HZ))
+                        voice_hz, aprs_hz = satellite_sky.DOWNLINKS
+                        form.get_by_label("Frequency 1, MHz").fill(mhz(aprs_hz))
+                        form.locator('.sat-freq [data-part="use"]').select_option("aprs")
+                        form.get_by_role("button", name="Add a frequency").click()
+                        form.get_by_label("Frequency 2, MHz").fill(mhz(voice_hz))
                         form.get_by_role("button", name="Save").click()
                         expect(form).to_be_hidden()         # closed once the engine has it
                         expect(settings.locator(f'.sat-list li[data-number="{satellite_sky.NUMBER}"]')
@@ -3686,6 +3692,16 @@ class BrowserTest(unittest.TestCase):
                         expect(page.locator("#pane-head")).to_contain_text("Running")
                         page.keyboard.press("Escape")
                         row = page.locator("#pane-body tbody tr", has_text=satellite_sky.NAME)
+                        downlink = row.get_by_role("combobox",
+                                                   name=f"{satellite_sky.NAME}'s downlink, which Follow takes")
+                        expect(downlink).to_have_value(str(voice_hz))
+                        expect(downlink.locator("option")).to_have_text([f"Voice {mhz(voice_hz)} NFM",
+                                                                         f"APRS {mhz(aprs_hz)} NFM"])
+                        downlink.select_option(str(aprs_hz))
+                        page.wait_for_timeout(2 * PREFERENCES_SAVE_MS)
+                        page.reload()
+                        page.keyboard.press("Escape")
+                        expect(downlink).to_have_value(str(aprs_hz))        # kept with this interface's preferences
                         follow = row.locator("button[data-follow]")
                         expect(follow).to_have_text("Follow")
                         follow.click()
@@ -3693,6 +3709,13 @@ class BrowserTest(unittest.TestCase):
                         expect(page.locator("#follow-text")).to_contain_text("Doppler")
                         expect(follow).to_have_text("Following")
                         expect(page.locator("#status")).to_contain_text(f"Following {satellite_sky.NAME}")
+                        near = "(hz) => Math.abs(Number(document.querySelector('#freq').getAttribute('aria-valuenow'))" \
+                            " - hz) < 15000"
+                        page.wait_for_function(near, arg=aprs_hz)
+                        downlink.select_option(str(voice_hz))       # Follow takes it at once
+                        page.wait_for_function(near, arg=voice_hz)
+                        expect(follow).to_have_text("Following")
+                        expect(downlink).to_have_value(str(voice_hz))
                         page.locator("#follow-stop").click()
                         expect(page.locator("#follow-chip")).to_be_hidden()
                         expect(follow).to_have_text("Follow")
@@ -3705,7 +3728,8 @@ class BrowserTest(unittest.TestCase):
         # Two satellites listed through the settings, their elements imported and the antenna's position typed:
         # beside the spectrum, Sky | Map switches the view above the timeline and the table, and a press on a
         # pass in the timeline selects its satellite; in the whole window the sky plot and the map stand side by
-        # side; on a phone, Passes | Map, the map's foot giving the selected satellite's details.
+        # side; on a phone, Passes | Map, the map's foot giving the selected satellite's details, and the list of a
+        # satellite's downlinks on a line of its own under the satellite's, within the screen's width.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         second = satellite_sky.NUMBER + 1
         for browser in BROWSERS:
@@ -3734,6 +3758,9 @@ class BrowserTest(unittest.TestCase):
                             form.get_by_label("Catalogue number").fill(str(number))
                             form.get_by_label("Name").fill(name)
                             form.get_by_label("Frequency 1, MHz").fill(mhz(satellite_sky.DOWNLINK_HZ))
+                            if number == second:
+                                form.get_by_role("button", name="Add a frequency").click()
+                                form.get_by_label("Frequency 2, MHz").fill(mhz(satellite_sky.DOWNLINKS[1]))
                             form.get_by_role("button", name="Save").click()
                             expect(form).to_be_hidden()
                         settings.get_by_label("File of elements").fill(str(elements))
@@ -3800,6 +3827,14 @@ class BrowserTest(unittest.TestCase):
                         expect(foot).to_be_hidden()
                         passes.tap()
                         expect(body.locator(".sat-sky")).to_be_visible()
+                        downlink = body.locator("tr.sat-under").get_by_role(
+                            "combobox", name="Second test's downlink, which Follow takes")
+                        expect(downlink).to_have_value(str(satellite_sky.DOWNLINK_HZ))
+                        expect(body.locator("tr.sat-under")).to_have_count(1)     # the other has one downlink
+                        width = phone.viewport_size["width"]
+                        self.assertLessEqual(body.locator("table.sat-table").bounding_box()["width"], width)
+                        box = downlink.bounding_box()
+                        self.assertLessEqual(box["x"] + box["width"], width)
                 finally:
                     server.stop()
                     environment.stop()
