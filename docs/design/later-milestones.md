@@ -1895,8 +1895,8 @@ Two iterations it is. The first broadcaster's other recordings, at 6 to
 12 dB, give multiplex frames but no audio frame at any number of
 iterations, as the spike found: they sit below 64-QAM's threshold.
 
-Pull request 4 brings the audio, `radiolack.drm.audio`, which no mode
-plays yet: the first audio service's stream, as the SDC's audio entity
+Pull request 4 brings the audio, `radiolack.drm.audio`, which pull
+request 5's mode plays: the first audio service's stream, as the SDC's audio entity
 describes it, into samples at the codec's own rate, which the mode will
 bring to 32 kHz. AAC goes to libfaad2's `libfaad_drm.so.2`, which
 `radiolack-drm` depends on, as the owner chose on 2026-12-09, frame by
@@ -1920,6 +1920,27 @@ with its text message, for 0.2% of a core; the first's, with SBR and
 parametric stereo at 48 kHz, plays too. The test transmitter sends
 silent AAC frames written field by field, no AAC encoder being at hand,
 and random xHE-AAC access units, which reach FFmpeg but carry no sound.
+
+Pull request 5 brings the mode, DRM, as the owner chose on 2026-12-10:
+a chip beside the mode, its details under a pointer or a press, the
+station's label in the band's place under the frequency and its text
+message at the head of the status line, and the audio in mono. The VFO's
+channel, its filter's cutoff 600 Hz beyond the signal's 10 kHz, goes at
+48 kHz to `radiolack.drm.mode`, whose thread runs the receiver and the
+audio decoding, as a superframe's three multiplex frames come together
+and would hold up the radio's blocks; a queue of 4 s stands between,
+dropping new blocks when the thread falls behind. Its audio, the two
+channels averaged, is brought to 32 kHz through 96 kHz, and handed out
+at the channel's pace once 1.6 s are held, as frames that come every
+1.2 s would otherwise run the interfaces' 0.5 s of buffer dry; past
+3.6 s held, the oldest goes. The decoder runs whether or not an
+interface asks for audio, so that the state shows, and starts again
+whenever the VFO moves; the squelch does not act, and the meter shows
+it open while the audio plays. The demodulation state's `drm` carries
+the state, sent again when it changes, at most once a multiplex frame;
+DRM's 10 kHz is its one width. On the second broadcaster's recording,
+played at its own pace, the mode handed out 33.9 s of audio over 40 s,
+the rest its acquisition and prefill, without a block dropped.
 
 ## 7. Logarithmic overview
 

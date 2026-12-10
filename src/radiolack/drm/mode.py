@@ -1,0 +1,262 @@
+"""The VFO's DRM mode (docs/design/later-milestones.md, section 6, pull
+request 5): the channel at 48 kHz into audio at 32 kHz, and the state.
+
+The channel decoder and the audio take a few percent of a core, in bursts:
+the receiver hands over a superframe's three multiplex frames at once,
+every 1.2 s. They run in a thread of their own, behind a queue of a few
+seconds, so that the radio's blocks never wait for them. The audio comes
+out in those bursts, at the codec's rate, 12, 24 or 48 kHz, mixed to mono
+as WFM's is, the owner's choice of 2026-12-10, and brought to 32 kHz; a
+pacer then hands it out as the channel's samples come in, after holding
+more than a superframe's worth, so that the interface receives a steady
+stream, as in the other modes. The pacer follows the transmitter's clock
+against the receiver's by dropping what grows beyond its margin and by
+holding again once it runs dry.
+
+The decoder starts again whenever the VFO moves, as another station may
+lie there. Without the radiolack-drm package, the state says so and
+nothing decodes.
+"""
+
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+from collections.abc import Callable
+from typing import Any
+
+import numpy as np
+
+from .. import drmlib
+from ..dsp import FftFilter, lowpass
+from . import coding
+from .audio import AudioDecoder
+from .receiver import Receiver
+from .tables import FS
+
+log = logging.getLogger(__name__)
+
+AUDIO_RATE_HZ = 32_000
+"""The mode's audio rate, as WFM's."""
+
+QUEUE_S = 4.0
+"""The channel's samples that may wait for the decoder's thread; beyond, a
+block is left out, which the receiver finds again as samples lost."""
+
+PREFILL_S = 1.6
+"""The audio held before it plays, and again after it ran dry: a
+superframe's 1.2 s, which comes at once, and some room."""
+
+MARGIN_S = 1.2 + 0.8
+"""What the pacer may hold beyond PREFILL_S before it drops the oldest:
+a superframe, and the drift of a long listening."""
+
+UPSAMPLED_HZ = 96_000
+"""Every codec rate goes up to this rate, then down by 3 to 32 kHz."""
+
+TRANSITION_HZ = 1_000.0
+
+
+class Resampler:
+    """Mono audio from a codec's rate to 32 kHz: zeros put between the
+    samples up to 96 kHz, a low-pass below both Nyquist frequencies, then
+    one sample in three."""
+
+    def __init__(self, rate_hz: int):
+        if UPSAMPLED_HZ % rate_hz or rate_hz > UPSAMPLED_HZ:
+            raise ValueError(f"cannot bring {rate_hz} Hz to {AUDIO_RATE_HZ} Hz")
+        self.rate_hz = rate_hz
+        self._factor = UPSAMPLED_HZ // rate_hz
+        cutoff = min(rate_hz, AUDIO_RATE_HZ) / 2 - TRANSITION_HZ / 2
+        taps = lowpass(cutoff, TRANSITION_HZ, UPSAMPLED_HZ, 70.0) * self._factor
+        self._filter = FftFilter(taps, UPSAMPLED_HZ, down=UPSAMPLED_HZ // AUDIO_RATE_HZ)
+
+    def process(self, samples: np.ndarray) -> np.ndarray:
+        upsampled = np.zeros(len(samples) * self._factor, np.complex64)
+        upsampled[::self._factor] = samples
+        return self._filter.process(upsampled).real.astype(np.float32)
+
+
+class Pacer:
+    """Hands audio out at the rate the channel's samples come in."""
+
+    def __init__(self) -> None:
+        self._held = np.zeros(0, np.float32)
+        self._playing = False
+        self._owed = 0.0            # audio samples due, beyond those handed out
+
+    def reset(self) -> None:
+        self._held = np.zeros(0, np.float32)
+        self._playing = False
+        self._owed = 0.0
+
+    def add(self, audio: np.ndarray) -> None:
+        self._held = np.concatenate((self._held, audio))
+        limit = round((PREFILL_S + MARGIN_S) * AUDIO_RATE_HZ)
+        if len(self._held) > limit:
+            self._held = self._held[len(self._held) - round(PREFILL_S * AUDIO_RATE_HZ):]
+
+    def take(self, seconds: float) -> np.ndarray:
+        """The audio for ``seconds`` of the channel: none while it holds
+        less than PREFILL_S, then as much as is due, whatever is held once
+        it runs dry, before holding again."""
+        if not self._playing:
+            if len(self._held) < PREFILL_S * AUDIO_RATE_HZ:
+                return np.zeros(0, np.float32)
+            self._playing, self._owed = True, 0.0
+        self._owed += seconds * AUDIO_RATE_HZ
+        count = int(self._owed)
+        self._owed -= count
+        out, self._held = self._held[:count], self._held[count:]
+        if len(out) < count:
+            self._playing = False
+        return out
+
+
+def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | None,
+              playing: bool) -> dict[str, Any]:
+    """The state that interfaces show (docs/design/protocol.md, the
+    demodulation state's ``drm``)."""
+    if receiver is None:
+        return {"state": "unavailable", "why": why, "snr_db": None, "frames_lost": 0, "incomplete": False,
+                "label": None, "text": None, "coding": None, "sbr": None, "audio_mode": None, "playing": False}
+    status = receiver.status
+    entity = None
+    if status.sdc is not None and status.sdc.audio:
+        entity = status.sdc.audio[min(status.sdc.audio)]
+    label = status.labels.get(min(status.labels)) if status.labels else None
+    audio_status = audio.status if audio is not None else None
+    synchronised = status.state == "synchronised"
+    if why is None:
+        why = status.unsupported if status.state == "unsupported" else None
+    if why is None and synchronised and audio_status is not None:
+        why = audio_status.unsupported
+    modes = {0: "mono", 1: "parametric stereo", 2: "stereo"}
+    return {"state": status.state, "why": why,
+            "snr_db": round(status.snr_db) if synchronised and status.snr_db is not None else None,
+            "frames_lost": status.frames_lost, "incomplete": bool(status.incomplete),
+            "label": label if synchronised else None,
+            "text": audio_status.text if synchronised and audio_status is not None else None,
+            "coding": audio_status.coding if synchronised and audio_status is not None else None,
+            "sbr": entity.sbr if synchronised and entity is not None and entity.coding == 0 else None,
+            "audio_mode": modes.get(entity.mode) if synchronised and entity is not None else None,
+            "playing": playing}
+
+
+class DrmMode:
+    """The DRM mode of one VFO: ``process`` takes the channel at 48 kHz
+    block after block and gives the audio due; ``describe`` its state."""
+
+    def __init__(self, load: Callable[[], drmlib.Component] = drmlib.load,
+                 audio: Callable[[], AudioDecoder] = AudioDecoder):
+        self._audio_factory = audio
+        self._queue: queue.Queue[np.ndarray | None] = queue.Queue()
+        self._waiting = 0               # samples in the queue
+        self._lock = threading.Lock()   # the samples waiting, the audio decoded and the state
+        self._decoded: list[np.ndarray] = []
+        self._restart = False
+        self._pacer = Pacer()
+        self._closed = False
+        self.dropped = 0
+        """Blocks left out since the start, the decoder's thread behind."""
+        try:
+            self._viterbi: coding.Viterbi | None = coding.Viterbi(load().library)
+            self._state = _describe(Receiver(self._viterbi), None, None, False)
+        except drmlib.Unavailable as error:
+            self._viterbi = None
+            self._state = _describe(None, None, str(error), False)
+            return
+        self._thread = threading.Thread(target=self._run, name="drm", daemon=True)
+        self._thread.start()
+
+    def describe(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._state)
+
+    def restart(self) -> None:
+        """Another station, maybe: the decoder starts again, its audio dropped."""
+        if self._viterbi is None:
+            return
+        with self._lock:
+            self._restart = True
+            self._decoded.clear()
+        self._pacer.reset()
+
+    def close(self) -> None:
+        if not self._closed and self._viterbi is not None:
+            self._queue.put(None)
+        self._closed = True
+
+    def process(self, channel: np.ndarray) -> np.ndarray:
+        """The channel's next samples, at 48 kHz; the mono audio due, at
+        32 kHz, perhaps none."""
+        if self._viterbi is None or self._closed:
+            return np.zeros(0, np.float32)
+        with self._lock:
+            behind = self._waiting + len(channel) > QUEUE_S * FS
+            if not behind:
+                self._waiting += len(channel)
+            decoded, self._decoded = self._decoded, []
+        if behind:
+            self.dropped += 1
+        else:
+            self._queue.put(np.asarray(channel, np.complex64).copy())
+        for audio in decoded:
+            self._pacer.add(audio)
+        out = self._pacer.take(len(channel) / FS)
+        if self._state["playing"] != (len(out) > 0):
+            with self._lock:
+                self._state = {**self._state, "playing": len(out) > 0}
+        return out
+
+    def _run(self) -> None:
+        assert self._viterbi is not None
+        receiver = Receiver(self._viterbi)
+        audio = self._audio_factory()
+        resampler: Resampler | None = None
+        lost = 0
+        try:
+            while True:
+                samples = self._queue.get()
+                if samples is None:
+                    return
+                with self._lock:
+                    self._waiting -= len(samples)
+                    restart, self._restart = self._restart, False
+                if restart:
+                    audio.close()
+                    receiver, audio, resampler, lost = Receiver(self._viterbi), self._audio_factory(), None, 0
+                out = []
+
+                def conceal() -> None:
+                    nonlocal lost
+                    if receiver.status.frames_lost != lost:
+                        missing = audio.lost(receiver.status.frames_lost - lost)
+                        lost = receiver.status.frames_lost
+                        if missing is not None:
+                            out.append(missing)
+
+                for frame in receiver.feed(samples):
+                    conceal()
+                    pcm = audio.take(frame)
+                    if pcm is not None:
+                        out.append(pcm)
+                conceal()
+                sound = []
+                for pcm in out:
+                    if resampler is None or resampler.rate_hz != pcm.rate:
+                        resampler = Resampler(pcm.rate)
+                    sound.append(resampler.process(pcm.samples.mean(axis=1)))
+                with self._lock:
+                    if not self._restart:
+                        self._decoded.extend(piece for piece in sound if len(piece))
+                    self._state = _describe(receiver, audio, None, self._state["playing"])
+        except Exception:
+            log.exception("the DRM decoder stopped")
+            self._closed = True
+            with self._lock:
+                self._state = {**self._state, "state": "unsupported", "why": "the DRM decoder stopped: see the log"}
+        finally:
+            audio.close()
+

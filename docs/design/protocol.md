@@ -231,15 +231,16 @@ preferences apart from this computer's.
    ```json
    {"type": "demod", "frequency_hz": 145600000.0, "mode": "NFM", "bandwidth_hz": 10000.0,
     "squelch_db": -80.0, "squelch_auto": true, "notch": false, "blanker": false, "sam_locked": null,
-    "notch_lines": null, "blanker_impulses": null, "modes": ["NFM", "AM", "SAM", "USB", "LSB", "CW", "WFM"],
-    "audio_modes": ["NFM", "AM", "SAM", "USB", "LSB", "CW", "WFM"], "acknowledged": 0}
+    "notch_lines": null, "blanker_impulses": null, "drm": null,
+    "modes": ["NFM", "AM", "SAM", "USB", "LSB", "CW", "WFM", "DRM"],
+    "audio_modes": ["NFM", "AM", "SAM", "USB", "LSB", "CW", "WFM", "DRM"], "acknowledged": 0}
    ```
 
    | Field | Meaning |
    | --- | --- |
    | `frequency_hz` | The VFO, a whole number of Hz. It starts a quarter of the span above the centre frequency. When the span changes, a VFO left outside it moves to its nearest edge once that span's samples come; a VFO that an interface sets outside the span asked at that moment reads nothing and stays silent, and stays there when that span's samples come, as after an automatic calibration that its change ended. |
    | `mode` | One of `modes`. |
-   | `bandwidth_hz` | Width of the channel filter: centred on the VFO for NFM, AM, SAM, CW and WFM, above it for USB, below it for LSB. SAM takes AM's widths. |
+   | `bandwidth_hz` | Width of the channel filter: centred on the VFO for NFM, AM, SAM, CW, WFM and DRM, above it for USB, below it for LSB. SAM takes AM's widths; DRM takes 10 kHz alone, its signal's width in robustness mode B at spectrum occupancy 3, the channel filter's cutoff 600 Hz beyond each edge. |
    | `squelch_db` | The squelch threshold set by hand, in dBFS of channel power. |
    | `squelch_auto` | Whether the threshold follows the noise instead: 8 dB above the noise power in the channel, which the engine estimates from the median of the spectrum's bins within 100 kHz of the VFO. In WFM, whose channel fills those bins, it takes the median of the bins from the channel's edge to 100 kHz beyond it, on the quieter side, as a neighbouring station may fill the other. |
    | `notch` | Whether the automatic notch is on: off by default, saved with the receiver's settings, kept across modes, and acting in AM, SAM, USB and LSB only, not in CW, whose signal is a steady tone, nor in NFM and WFM. While it acts it removes from the audio the lines that stand 15 dB or more over their surroundings, are at most 30 Hz wide, are found at every analysis, ten times a second, for half a second, and lie between 100 Hz and 5 kHz, four at most, those that stand highest first; each one leaves a second after it was last found. A bookmark does not carry it. |
@@ -247,8 +248,25 @@ preferences apart from this computer's.
    | `sam_locked` | In SAM, synchronous AM, whether it holds a carrier: true while a line within 1 kHz of the VFO, once held followed within 40 Hz of it, stands 10 dB or more over the noise within 80 Hz, sought ten times a second and judged on the mean of the latest five searches, a lock held staying until that mean has been under 7 dB for 1.5 s; false otherwise, when the audio is AM's envelope. Null in the other modes. The state is sent again whenever it changes, to every interface; it is the engine's, never saved, and found whether or not an interface asked for audio. |
    | `notch_lines` | While the notch acts, the lines it removes now, 0 to 4; null when it is off, in the modes where it does not act, and from an engine older than the notch. The engine finds them in the audio it makes: 0 while no interface asks for audio and nothing is recorded. The state is sent again whenever it changes, to every interface; it is the engine's, never saved. |
    | `blanker_impulses` | While the blanker is on, the impulses it zeroed in the latest second of samples, counted over the whole blocks that make it up and scaled to a second, 0 before the first second; null when it is off, and from an engine older than the blanker. It changes at most once a second, whether or not an interface asked for audio, and the state is sent again whenever it changes, to every interface; it is the engine's, never saved. |
+   | `drm` | In DRM, Digital Radio Mondiale, its decoder's state, below; null in the other modes, until DRM's first block, and from an engine older than DRM. The decoder takes the VFO's channel at 48 kHz whether or not an interface asked for audio, in a thread of its own, starts again when the VFO moves, and stops when the mode leaves DRM. Its audio ignores the squelch, and the S-meter's squelch shows open while it plays. The state is sent again whenever it changes, at most once a multiplex frame, 0.4 s, to every interface; it is the engine's, never saved. |
    | `modes` | The modes the engine takes. |
-   | `audio_modes` | The modes it demodulates to audio; the others are measured, level and squelch, but silent. All seven for now. |
+   | `audio_modes` | The modes it demodulates to audio; the others are measured, level and squelch, but silent. All eight for now. |
+
+   DRM's state, the demodulation state's `drm`:
+
+   | Field | Meaning |
+   | --- | --- |
+   | `state` | `unavailable`: radiolack-drm's library is missing or refused, `why` saying why; `searching`: no DRM signal found yet; `no signal`: the signal was lost or none stands over the noise; `am`: an AM broadcast at the VFO, not DRM; `unsupported`: a DRM signal that the decoder does not take yet, `why` naming it, such as another robustness mode or occupancy; `synchronised`: the decoder follows its frames. |
+   | `why` | Why nothing plays, or null: the library's absence, a signal not supported, or, while synchronised, an audio service that cannot play, such as AAC without libfaad2 or xHE-AAC without FFmpeg 7.1. |
+   | `snr_db` | While synchronised, the signal to noise ratio of its cells, whole dB; null otherwise. |
+   | `frames_lost` | The multiplex frames lost since the decoder started, 0.4 s each, their audio faded out and in again. |
+   | `incomplete` | Whether part of the channel does not reach the decoder, such as cells beyond the receiver's span. |
+   | `label` | While synchronised, the station's label from its SDC, else null. Never saved, nor in a problem report. |
+   | `text` | While synchronised, the station's text message, the latest whole one, else null. Never saved, nor in a problem report. |
+   | `coding` | While synchronised, its audio's coding once the SDC names it, `AAC` or `xHE-AAC`; null otherwise. |
+   | `sbr` | While synchronised, with AAC, whether it carries SBR; null otherwise. |
+   | `audio_mode` | While synchronised, `mono`, `parametric stereo` or `stereo`, which the engine plays in mono; null otherwise. |
+   | `playing` | Whether its audio plays: once 1.6 s of it are held, as a superframe's three multiplex frames come together every 1.2 s, the engine handing it out at the channel's pace. |
    | `acknowledged` | The `id` of this interface's last `demod` message that the engine handled, 0 before any (see "From the interface"). |
 
 4. Then the bookmarks, a JSON text message, sent again whenever they
@@ -581,7 +599,7 @@ preferences apart from this computer's.
 
    | Reason | When |
    | --- | --- |
-   | `rate` | Audio: the audio rate changed, into or out of WFM. |
+   | `rate` | Audio: the audio rate changed, into or out of WFM or DRM. |
    | `source` | Audio: the simulated band was chosen; another receiver goes on recording. |
    | `sample_rate` | I/Q: the receiver's sample rate changed. |
    | `receiver` | I/Q: another kind of source, or another rtl_tcp address, was chosen. |
@@ -1016,8 +1034,8 @@ preferences apart from this computer's.
 
     The audio rate is 12 kHz, or 32 kHz in WFM, for the usual receiver
     rates; at an unusual sample rate it comes within 0.5% of it, such as
-    12026.2 Hz at 2345678 Hz. It changes as the mode goes into or out of
-    WFM. A frame follows the previous one when its position is the previous
+    12026.2 Hz at 2345678 Hz. In DRM it is 32 kHz whatever the sample
+    rate. It changes as the mode goes into or out of WFM or DRM. A frame follows the previous one when its position is the previous
     position plus the previous number of samples; otherwise samples are
     missing, such as frames the engine dropped for a slow client.
 
@@ -1409,7 +1427,7 @@ A `demod` message changes the demodulation settings it names, the same way:
 | --- | --- |
 | `frequency_hz` | The VFO in Hz, from 1 Hz to 100 GHz, rounded to the Hz. Outside the span it reads nothing. |
 | `mode` | One of `modes`. |
-| `bandwidth_hz` | From 100 to 25000 Hz, or in WFM from 50000 to 250000 Hz: the range of the mode that the message leaves. A new mode that the width in use does not suit, into or out of WFM, takes its width once tuned to a bookmark (NFM 10 kHz, AM 8 kHz, USB and LSB 2.7 kHz, CW 500 Hz, WFM 180 kHz), unless the message gives one. |
+| `bandwidth_hz` | From 100 to 25000 Hz, in WFM from 50000 to 250000 Hz, or in DRM 10000 Hz alone: the range of the mode that the message leaves. A new mode that the width in use does not suit, into or out of WFM or DRM, takes its width once tuned to a bookmark (NFM 10 kHz, AM 8 kHz, USB and LSB 2.7 kHz, CW 500 Hz, WFM 180 kHz, DRM 10 kHz), unless the message gives one. |
 | `squelch_db` | From -160 to 0 dBFS. |
 | `squelch_auto` | `true` or `false`. |
 | `notch` | `true` or `false`. |
@@ -2289,6 +2307,13 @@ and later.
   table as it shows any plugin's, ignores the follow state and the new
   fields, and sends no `follow` message; an older engine refuses one as
   of an unknown type.
+  On 2026-12-10, the DRM mode (later-milestones.md, section 6, pull
+  request 5), without a new version, as SAM came: `modes` and
+  `audio_modes` gain DRM, its 32 kHz audio, the demodulation state's
+  `drm` and the recording's `rate` stop into or out of DRM. An older
+  interface lists DRM in no menu and drops every demodulation state in
+  DRM, as it did SAM's, plays the audio at the rate its frames give and
+  ignores `drm`; a newer one reads its absence as no DRM state.
 - 7 (2026-12-06): the plugins' saved journals (plugins.md, APRS, pull
   request 5): the hello's `journal`, the `plugin` message's `journal`,
   the plugins state's `journal` and `journal_stopped`, the radios

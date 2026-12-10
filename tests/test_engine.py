@@ -23,7 +23,7 @@ import numpy as np
 from radiolack.carrier import CarrierMeasure
 from radiolack.converter import Conversion
 from radiolack.demod import AUDIO_HEADER, AUDIO_VERSION, FRAME_KIND_AUDIO, MODES, Demodulator
-from radiolack import __version__, bandplan, r82xx, recordings, report
+from radiolack import __version__, bandplan, drmlib, r82xx, recordings, report
 from radiolack.engine import MAX_RADIOS, Engine, Source, Subscription
 from radiolack.recordings import meta_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
@@ -205,7 +205,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(subscription.get_nowait(), {
             "type": "demod", "frequency_hz": FAKE_CENTRE_HZ + FAKE_RATE_HZ / 4, "mode": "NFM",
             "bandwidth_hz": 10_000.0, "squelch_db": -80.0, "squelch_auto": True, "notch": False,
-            "blanker": False, "sam_locked": None, "notch_lines": None, "blanker_impulses": None,
+            "blanker": False, "sam_locked": None, "notch_lines": None, "blanker_impulses": None, "drm": None,
             "modes": list(MODES), "audio_modes": list(MODES), "acknowledged": 0,
         })
         self.assertEqual(subscription.get_nowait(), {"type": "bookmarks", "bookmarks": [], "categories": []})
@@ -437,6 +437,25 @@ class DemodulationTest(unittest.IsolatedAsyncioTestCase):
         for subscription in clients:
             self.assertFalse([message for message in waiting(subscription)
                               if isinstance(message, dict) and message["type"] == "demod"])
+
+    async def test_drm_s_state_reaches_every_client_and_is_null_in_the_other_modes(self):
+        clients = [self.engine.subscribe() for _ in range(2)]
+        for subscription in clients:
+            self.assertIsNone(waiting(subscription)[STATES.index("demod")]["drm"])
+        with mock.patch.dict("os.environ", {drmlib.ENVIRONMENT: "/nonexistent/libradiolack-drm.so"}):
+            self.engine.radios[0].configure_demod({"mode": "DRM"})
+            for subscription in clients:
+                state = await next_demod(subscription)
+                self.assertEqual((state["mode"], state["bandwidth_hz"]), ("DRM", 10_000.0))
+                self.assertIn("DRM", state["audio_modes"])
+                while state["drm"] is None:         # until a block gives its state
+                    state = await next_demod(subscription)
+                self.assertEqual(state["drm"]["state"], "unavailable")
+                self.assertIn("/nonexistent", state["drm"]["why"])
+        self.engine.radios[0].configure_demod({"mode": "AM"})
+        for subscription in clients:
+            state = await next_demod(subscription)
+            self.assertEqual((state["mode"], state["drm"]), ("AM", None))
 
     async def test_the_notch_is_shared_by_every_client_and_says_what_it_removes(self):
         # The fake's tone, 1 kHz above the VFO in USB, whistles.
@@ -4543,7 +4562,7 @@ class CarrierTest(unittest.IsolatedAsyncioTestCase):
     async def test_measures_the_frequency_on_the_air_in_every_mode(self):
         air_hz = 145_012_345.6
         # The VFO on the carrier, or beside it in SSB, so that it lies within the filter.
-        vfos = {"NFM": 0, "AM": 0, "SAM": 0, "USB": -1000, "LSB": 1000, "CW": 0, "WFM": 0}
+        vfos = {"NFM": 0, "AM": 0, "SAM": 0, "USB": -1000, "LSB": 1000, "CW": 0, "WFM": 0, "DRM": 0}
         for crystal_ppb in (0, 37_420):
             # WFM last, at a sample rate that holds its channel; the others at the lowest, which is faster.
             engine, subscription, fake = await self.start({air_hz: 0.2}, crystal_ppb=crystal_ppb, rate_hz=240_000.0,

@@ -212,7 +212,7 @@ LOCAL_SETTINGS = ("address",)   # source settings only this computer's interface
 # the antenna power, off, and the tuner's grid, on.
 UNSAVED_SETTINGS = ("bias_tee", "tuner_grid")
 # Why a recording stopped by itself, as the output tells it.
-_RECORDING_STOPS = {"rate": "the audio rate changed, into or out of WFM", "source": "the simulated band was chosen",
+_RECORDING_STOPS = {"rate": "the audio rate changed, into or out of WFM or DRM", "source": "the simulated band was chosen",
                     "sample_rate": "the receiver's sample rate changed", "receiver": "another receiver was chosen",
                     "converter": "the converter in front of the receiver changed",
                     "space": "less than 2 GiB is free on its disk", "full": "its file reached the WAV limit of 4 GiB",
@@ -253,6 +253,7 @@ class Radio:
         self._sam_locked = False            # whether SAM held its carrier after the last block
         self._notch_lines = 0               # the lines that the notch removed after the last block
         self._blanker_impulses = 0          # the impulses that the blanker zeroed in the latest second
+        self._drm: dict[str, Any] | None = None     # in DRM, its state after the last block
         # The fine spectrum, while an interface asks for it, and its frames' sequence.
         self._fine: FineSpectrum | None = None
         self._fine_sequence = 0
@@ -427,6 +428,7 @@ class Radio:
             self._follow_timer.cancel()
             self._follow_timer = None
         self._plugins.close()
+        self._demodulator.close()
         self.clients.clear()
         self._wanted.set()
         self.source.close()
@@ -508,6 +510,7 @@ class Radio:
                 self._follow_sam_lock(bool(meter.sam_locked))
                 self._follow_notch(meter.notch_lines or 0)
                 self._follow_blanker(meter.blanker_impulses or 0)
+                self._follow_drm(meter.drm)
                 if measure is not None and carrier is not None:
                     self._measured(measure, carrier, label[0])
                 self._check_carrier()
@@ -604,6 +607,7 @@ class Radio:
                 "sam_locked": self._sam_locked if self._demod.mode == "SAM" else None,
                 "notch_lines": self._notch_lines if self._demod.notching else None,
                 "blanker_impulses": self._blanker_impulses if self._demod.blanker else None,
+                "drm": self._drm if self._demod.mode == "DRM" else None,
                 "modes": list(MODES), "audio_modes": list(AUDIO_MODES), "acknowledged": acknowledged}
 
     def configure_demod(self, changes: Mapping[str, object], subscription: Subscription | None = None,
@@ -1444,6 +1448,16 @@ class Radio:
             return
         self._blanker_impulses = impulses
         if self._demod.blanker:
+            for subscription in self.clients:
+                subscription.changed("demod")
+
+    def _follow_drm(self, state: dict[str, Any] | None) -> None:
+        """DRM's state changed, at most once a multiplex frame, 0.4 s: every
+        client learns it with the demodulation state, which saves nothing."""
+        if state == self._drm:
+            return
+        self._drm = state
+        if self._demod.mode == "DRM":
             for subscription in self.clients:
                 subscription.changed("demod")
 

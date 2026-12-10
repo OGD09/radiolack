@@ -203,7 +203,7 @@ the history under the tag `v0.1.0`.
   after samples lost found by the guard; `channel`, the 2D Wiener
   estimate, in time then in frequency, as Dream's; `receiver`, the VFO's
   channel at 48 kHz in, the multiplex frames and `Status` out; pull
-  request 4, the audio, which no mode plays yet: `audio`, the first audio
+  request 4, the audio: `audio`, the first audio
   service's stream into samples at the codec's rate, by the SDC's audio
   entity, its text bytes apart, AAC's super frame and its borders beyond
   4,095 bytes, xHE-AAC's frames gathered across super frames with their
@@ -213,7 +213,14 @@ the history under the tag `v0.1.0`.
   package; `usac`, xHE-AAC through FFmpeg's libavcodec 61.19 (7.1) or
   later through ctypes, its log silenced, the SDC's xHEAACStaticConfig
   written as the AudioSpecificConfig that FFmpeg reads, unchecked on a
-  broadcast; `text`, the text message's segments and their CRC),
+  broadcast; `text`, the text message's segments and their CRC; pull
+  request 5, the VFO's DRM mode: `mode`, `DrmMode`, the receiver and the
+  audio in a thread of their own behind a queue of 4 s that drops the
+  newest blocks, started again when the VFO moves, its state for the
+  demodulation state's `drm`, or `unavailable` without radiolack-drm,
+  the audio in mono at 32 kHz (`Resampler`) handed out at the channel's
+  pace once 1.6 s are held (`Pacer`), as a superframe's frames come
+  three at a time every 1.2 s),
   `updates` (update check: apt run
   as the user, with Radiolack's APT source alone and none of the system's
   apt configuration, in a temporary folder; only for the Debian package's
@@ -317,7 +324,9 @@ the history under the tag `v0.1.0`.
   of 8192 bins of the front filter's output, about ten frames a second,
   started again at each change of setting, and the binary fine frame),
   `demod` (one VFO: channel level, squelch,
-  audio at 12 kHz, or 32 kHz in WFM; SAM, synchronous AM: the carrier's
+  audio at 12 kHz, or 32 kHz in WFM and DRM; DRM, its 10 kHz channel at
+  48 kHz handed to `drm.mode`, with or without audio, the squelch aside,
+  `Meter.drm` its state, `close` ending its thread; SAM, synchronous AM: the carrier's
   search and lock, sought with or without audio, and the detector that
   follows it, AM's envelope without a lock, the switch faded; the
   automatic notch in AM, SAM, USB and LSB: the lines found in the
@@ -732,7 +741,10 @@ the history under the tag `v0.1.0`.
   per channel),
   `view.js` (the view's limits up to the band plan's end, what lies beyond
   the receiver's reach, and what the view draws as it widens) and
-  `correction.js` (the frequency correction's field), `calibration.js`
+  `correction.js` (the frequency correction's field), `drmstate.js`
+  (DRM's chip beside the mode, its details, the station's label under the
+  frequency and its text message at the head of the status line, and the
+  demodulation state's `drm` decoded), `calibration.js`
   (the Calibrate dialog: the calibration on the stations, its stations'
   table, its proposal and why none; the correction from a carrier
   measured and its true frequency, with its derivation, the driver's
@@ -774,7 +786,8 @@ the history under the tag `v0.1.0`.
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,
   the antenna power's warning and the device's fields' decoding, and
-  `tests/test_audio.py` `audio-worklet.js`'s losses, skipped
+  `tests/test_audio.py` `audio-worklet.js`'s losses, `tests/test_drmstate.py`
+  `drmstate.js` and the demodulation state's `drm` as stream.js decodes it, skipped
   where Node is missing. `bandplan-europe.json`, `bandplan-france.json`,
   `bandplan-americas.json` and `bandplan-asia-pacific.json` are the band
   plans' data, Europe's, France's, Europe's changed where France's
@@ -928,7 +941,9 @@ the history under the tag `v0.1.0`.
   `tests/test_drm.py` decodes it with `drm/radiolack_drm.c` compiled for
   the run, skipped without a C compiler, and `tests/test_drm_audio.py`
   its audio, with libfaad2 and FFmpeg 7.1 where installed, skipped
-  without them. `tests/probe_plugins.py`
+  without them, and `tests/test_drm_mode.py` the VFO's DRM mode, its
+  resampler, pacer and thread, and the demodulator in DRM, skipped
+  likewise. `tests/probe_plugins.py`
   declares plugins made for the tests, never shipped, one per input,
   one that a test holds back to fill its queue, one that reserves its
   receiver, and `LISTENING`, outside `NAMES`, whose setting chooses its
