@@ -1,5 +1,6 @@
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: Radiolack
+Source: https://github.com/OGD09/radiolack
 
 Files: *
 Copyright: 2026 OGD09
@@ -40,7 +41,8 @@ Comment: DRM's channel decoder, written for Radiolack. Its tables are
  conventions; none of its code is copied. Its audio calls, at run time and
  through ctypes, libraries that it does not copy: faad2's DRM build,
  libfaad_drm (https://github.com/knik0/faad2), under the GNU General
- Public License, version 2 or later, for AAC, and FFmpeg's libavcodec
+ Public License, version 2 or later, for AAC (Code from FAAD2 is
+ copyright (c) Nero AG, www.nero.com), and FFmpeg's libavcodec
  (https://ffmpeg.org/), under the GNU Lesser General Public License,
  version 2.1 or later, or the GNU General Public License, version 2 or
  later, as the system builds it, for xHE-AAC.

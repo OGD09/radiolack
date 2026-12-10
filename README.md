@@ -101,6 +101,12 @@ audio. DRM's newer audio coding, xHE-AAC, plays only where FFmpeg is 7.1
 or later (Debian 13 and Ubuntu 26.04), through its `libavcodec`; no
 xHE-AAC broadcast has been received to check it.
 
+DRM and patents: AAC, HE-AAC and xHE-AAC are covered by patent pools, and
+DRM30 had a pool of its own, which Via LA no longer offers. Radiolack holds
+no AAC code: it uses the system's `libfaad2` and FFmpeg. Depending on your
+country, you are responsible for how you use them. This is no legal
+advice.
+
 Each release on the repository's Releases page carries its package,
 `radiolack_VERSION_all.deb`, `radiolack-drm_VERSION_amd64.deb` and
 `radiolack-drm_VERSION_arm64.deb` from the release that brings them, and the

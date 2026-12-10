@@ -1743,8 +1743,8 @@ state that says why the audio drops.
 
 **The channel decoder is written for Radiolack**: synchronisation,
 equalisation, metrics and deinterleavers in NumPy, the Viterbi compiled.
-Dream (GPL-2.0-or-later) served as the reference for the tables and the
-standard's conventions; the tables come from ETSI ES 201 980.
+Dream (GPL-2.0-or-later) served as the reference for the standard's
+conventions; the tables' values come from ETSI ES 201 980.
 
 **Patents.** AAC, HE-AAC and xHE-AAC are in Via LA's patent pool, whose
 royalties bear on selling encoders and decoders. Debian distributes faad2
