@@ -599,7 +599,7 @@ preferences apart from this computer's.
 
    | Reason | When |
    | --- | --- |
-   | `rate` | Audio: the audio rate changed, into or out of WFM or DRM. |
+   | `rate` | Audio: the audio rate changed, into or out of WFM or DRM: at the change of mode, whether or not audio comes at the new rate. |
    | `source` | Audio: the simulated band was chosen; another receiver goes on recording. |
    | `sample_rate` | I/Q: the receiver's sample rate changed. |
    | `receiver` | I/Q: another kind of source, or another rtl_tcp address, was chosen. |

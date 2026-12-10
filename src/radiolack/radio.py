@@ -159,7 +159,8 @@ from .bookmarks import Bookmark
 from .carrier import SILENT, UNSTABLE, Carrier, CarrierMeasure
 from .converter import HIGHEST_HZ, Conversion
 from .demod import (AUDIO_MODES, MODE_BANDWIDTHS_HZ, MODES, SQUELCH_MARGIN_DB, DemodSettings, Demodulator, Meter,
-                    WFM_DEEMPHASIS_S, has_channel, noise_clearance_hz, passband_hz, vfo_position_hz)
+                    WFM_DEEMPHASIS_S, has_channel, mode_audio_rate_hz, noise_clearance_hz, passband_hz,
+                    vfo_position_hz)
 from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
 from .orbits import SPEED_OF_LIGHT_KM_S, PredictionError
@@ -315,6 +316,7 @@ class Radio:
         # by itself.
         self._audio: AudioRecording | None = None
         self._audio_rate: float | None = None
+        self._audio_mode_rate = 0.0         # the audio rate of the mode it started in (mode_audio_rate_hz)
         self._audio_samples = 0
         self._iq: IQRecording | None = None
         self._iq_bytes = 0
@@ -1416,6 +1418,11 @@ class Radio:
         self.follow_devices()          # the device in use, or the device chosen, may change
 
     def _demod_changed(self) -> None:
+        """The demodulation settings changed, whoever changed them: a mode of
+        another audio rate stops the audio recording at once, as a silent
+        demodulator, DRM without a station, gives no block at the new rate."""
+        if self._audio is not None and mode_audio_rate_hz(self._demod.mode) != self._audio_mode_rate:
+            self._stop_recording("audio", "rate")
         for subscription in self.clients:
             subscription.changed("demod")
         self._engine.settings_changed()
@@ -1873,6 +1880,7 @@ class Radio:
         recording = AudioRecording(folder, time.time(), self._demod.frequency_hz, self._demod.mode,
                                    make_folder=folder == self._engine.default_recordings, report=self._reporter())
         self._audio, self._audio_rate, self._audio_samples = recording, None, 0
+        self._audio_mode_rate = mode_audio_rate_hz(self._demod.mode)
         self._started(recording)
 
     def _start_iq(self) -> None:
@@ -2022,7 +2030,8 @@ class Radio:
     def _record_audio(self, pcm: np.ndarray) -> None:
         """Hand a block's audio to the audio recording that runs: the first
         sets its rate, and another rate stops it, as does a disk that does
-        not keep up."""
+        not keep up. A mode of another rate stops it before any block
+        (``_demod_changed``)."""
         recording = self._audio
         rate = self._demodulator.audio_rate_hz
         if self._audio_rate is None:

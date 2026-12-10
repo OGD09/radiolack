@@ -4090,6 +4090,26 @@ class RecordingTest(RecordingCase):
             state = await next_recording(subscription, lambda state: state["audio"] is None)
         self.assertEqual(state["stopped"], {"kind": "audio", "reason": "rate", "detail": ""})
 
+    async def test_a_mode_of_another_audio_rate_stops_it_at_once_without_any_block(self):
+        # DRM without a station gives no audio block at its rate: the change of mode stops it.
+        engine = self.engine()
+        subscription = engine.subscribe()
+        engine.radios[0].configure_recording({"audio": True})
+        await next_recording(subscription, lambda state: with_file(state) and state["audio"]["rate_hz"] == 12_000)
+        with self.assertLogs("radiolack", "WARNING") as logs:
+            engine.radios[0].configure_demod({"mode": "DRM"})
+        state = engine.radios[0].recording_state()
+        self.assertEqual((state["audio"], state["stopped"]), (None, {"kind": "audio", "reason": "rate", "detail": ""}))
+        self.assertEqual(logs.output, ["WARNING:radiolack.radio:the audio recording stopped: "
+                                       "the audio rate changed, into or out of WFM or DRM"])
+
+    async def test_a_mode_of_another_audio_rate_stops_it_before_its_first_block(self):
+        engine = self.engine()
+        engine.radios[0].configure_recording({"audio": True})
+        with self.assertLogs("radiolack", "WARNING"):
+            engine.radios[0].configure_demod({"mode": "DRM"})
+        self.assertEqual(engine.radios[0].recording_state()["stopped"], {"kind": "audio", "reason": "rate", "detail": ""})
+
     async def test_stops_when_its_disk_falls_short_and_says_why_until_the_next(self):
         engine = self.engine()
         subscription = engine.subscribe()

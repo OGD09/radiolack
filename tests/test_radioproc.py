@@ -448,6 +448,15 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         seen = await self.aprs_stations(radio, subscription)
         self.assertEqual(seen["QX0WX"]["temperature_c"], 20.0)
 
+    async def test_its_audio_recording_stops_at_once_in_a_mode_of_another_audio_rate(self):
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "aprs"})
+        radio.configure_recording({"audio": True}, subscription)
+        await message_where(subscription, state("recording", lambda message: (message["audio"] or {}).get("file")))
+        # DRM without a station gives no block at its rate: the change of mode stops it all the same.
+        radio.configure_demod({"mode": "DRM"}, subscription, 1)
+        stopped = await message_where(subscription, state("recording", lambda message: message["audio"] is None))
+        self.assertEqual(stopped["stopped"], {"kind": "audio", "reason": "rate", "detail": ""})
+
     async def test_it_watches_the_bookmarks(self):
         radio, subscription = await self.shown({"kind": "synthetic"})
         centre_hz = radio.state()["centre_hz"]
