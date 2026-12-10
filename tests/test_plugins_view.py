@@ -138,7 +138,7 @@ console.log(JSON.stringify({
     many.messages[0].sequence],
   counts: [v.resultsCount(entry({}), added), v.resultsCount(entry({ views: ['journal'] }), added),
     v.resultsCount(entry({}), undefined)],
-  names: ['altitude_ft', 'vertical_rate_ft_min', 'callsign', 'level_dbfs', 'speed_type', 'frequency_hz']
+  names: ['altitude_ft', 'vertical_rate_ft_min', 'callsign', 'level_dbfs', 'speed_type', 'frequency_hz', 'on_ground']
     .map(v.columnName),
   cells: [['altitude_ft', 32000], ['track_deg', 211.5], ['vertical_rate_ft_min', -1280], ['level_dbfs', -8.5],
     ['frequency_hz', 433920000], ['callsign', 'AFR1'], ['flag', true], ['x', null], ['x', NaN], ['x', [1]]]
@@ -181,7 +181,10 @@ console.log(JSON.stringify({
     entity('g', { latitude: '1', longitude: 2 }), entity('h', { latitude: NaN, longitude: 2 }),
     entity('i', { altitude_ft: 100 }),
     entity('j', { latitude: 1, longitude: 2, course_deg: 90, altitude_m: 1200, outlined: true, shape: 'house' }),
-    entity('k', { latitude: 1, longitude: 2, heading_deg: 10, course_deg: 90, altitude_m: 'x', outlined: 1 })]),
+    entity('k', { latitude: 1, longitude: 2, heading_deg: 10, course_deg: 90, altitude_m: 'x', outlined: 1 }),
+    entity('l', { latitude: 1, longitude: 2, track_deg: 36.6, callsign: 'TEST404', on_ground: true }),
+    entity('m', { latitude: 1, longitude: 2, altitude_ft: 1500, on_ground: false }),
+    entity('n', { latitude: 1, longitude: 2, on_ground: 'yes' })]),
   names_of: [entity('a', { callsign: 'TWO', address: 'B' }), entity('b', { name: 'Ship', address: 'B' }),
     entity('c', { callsign: '', address: 'C' }), entity('d', { address: 7 })].map(v.entityName),
   details: v.entityDetails(sky[0], v.columns(sky), 130.4),
@@ -405,7 +408,7 @@ class PluginsViewTest(unittest.TestCase):
     def test_the_table(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
         self.assertEqual(out["names"], ["Altitude", "Vertical rate", "Call sign", "Signal", "Speed type",
-                                        "Frequency"])
+                                        "Frequency", "On ground"])
         self.assertEqual(out["cells"], ["32,000 ft", "211.5°", "-1,280 ft/min", "-8.5 dBFS", "433.920 MHz",
                                         "AFR1", "yes", "—", "—", "[1]"])
         self.assertEqual(out["columns"], ["callsign", "address", "altitude_ft", "speed_kt", "level_dbfs", "frames"])
@@ -474,18 +477,25 @@ class PluginsViewTest(unittest.TestCase):
         # address, then the key as the label; the altitude as the table writes it.
         self.assertEqual(self.run_script(VIEW_SCRIPT, "plugins.js")["aircraft"], [
             {"key": "a", "latitude": 50.2, "longitude": -30.4, "directionDeg": 119.4, "label": "TEST101",
-             "detail": "34,000 ft", "shape": "heavy", "outlined": False},
+             "detail": "34,000 ft", "shape": "heavy", "outlined": False, "dimmed": False},
             {"key": "b", "latitude": -33.86, "longitude": 151.2, "directionDeg": 270, "label": "Ship",
-             "detail": "", "shape": None, "outlined": False},
+             "detail": "", "shape": None, "outlined": False, "dimmed": False},
             {"key": "c", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "C", "detail": "",
-             "shape": None, "outlined": False},
+             "shape": None, "outlined": False, "dimmed": False},
             {"key": "d", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "d", "detail": "",
-             "shape": None, "outlined": False},
+             "shape": None, "outlined": False, "dimmed": False},
             # The course after the heading, the altitude in metres, an object drawn hollow.
             {"key": "j", "latitude": 1, "longitude": 2, "directionDeg": 90, "label": "j", "detail": "3,937 ft",
-             "shape": "house", "outlined": True},
+             "shape": "house", "outlined": True, "dimmed": False},
             {"key": "k", "latitude": 1, "longitude": 2, "directionDeg": 10, "label": "k", "detail": "",
-             "shape": None, "outlined": False}])
+             "shape": None, "outlined": False, "dimmed": False},
+            # On the ground: "ground" where the altitude would be, drawn dimmed; on_ground true alone.
+            {"key": "l", "latitude": 1, "longitude": 2, "directionDeg": 36.6, "label": "TEST404", "detail": "ground",
+             "shape": None, "outlined": False, "dimmed": True},
+            {"key": "m", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "m", "detail": "1,500 ft",
+             "shape": None, "outlined": False, "dimmed": False},
+            {"key": "n", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "n", "detail": "",
+             "shape": None, "outlined": False, "dimmed": False}])
 
     def test_a_plugin_s_possessive(self):
         # A name ending in a lowercase s takes the apostrophe alone; an acronym keeps 's.
