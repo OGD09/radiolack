@@ -1995,8 +1995,17 @@ heard in the last minute. A position needs two frames, an even and an
 odd one, within ten seconds; then each frame places the aircraft on its
 own. A position a minute old is no longer shown: the aircraft leaves the
 map, its table row shows no position, and it comes back once frames
-place it again. Surface positions, a position from a single frame near the antenna
-and the other messages come later. Radiolack keeps no database of
+place it again. An aircraft on the ground, taxiing or parked with its
+transponder on, sends surface positions: the table's On ground column
+reads yes, its altitude and vertical rate are cleared, its speed and
+track over the ground come from those frames, and the map draws it
+fainter, its label reading "ground" where it shows the altitude. A
+landing aircraft keeps its position from frame to frame; one first heard
+on the ground needs a reference to be placed, as surface positions are
+ambiguous: the antenna's position, set in Map settings, or else any
+aircraft that Radiolack placed in the air; without either, it shows in
+the table without a position. A position from a single frame near the
+antenna and the other messages come later. Radiolack keeps no database of
 registrations or types, and sends nothing anywhere: the aircraft stay in
 memory.
 
@@ -2084,12 +2093,14 @@ under Local outputs, each with its box and its port, off by default:
 - **SBS**, on port 30003: BaseStation's lines of text, which programs
   such as Virtual Radar Server read, one per message decoded, as readsb
   writes them, `MSG,3,1,1,4B1A2C,1,...`, each with the time it was
-  heard, in UTC: `MSG,1` the call sign, `MSG,3` the altitude and, once placed,
+  heard, in UTC: `MSG,1` the call sign, `MSG,2` a surface position's
+  speed and track over the ground and, once placed, its position, on the
+  ground, `MSG,3` the altitude and, once placed,
   the position, `MSG,4` the speed and track over the ground and the
   vertical rate, `MSG,8` an all-call reply, the address alone. An
   address that is not the aircraft's own, from a DF 18 frame, starts
-  with `~`. Radiolack writes no surface positions nor squawks, which its
-  decoder does not read.
+  with `~`. Radiolack writes no squawks, which its decoder does not
+  read.
 
 An output turned on listens on 127.0.0.1 alone, never on the network,
 while ADS-B runs, however it started; the line under it says where,

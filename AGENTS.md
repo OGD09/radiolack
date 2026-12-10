@@ -513,7 +513,12 @@ the history under the tag `v0.1.0`.
   Gillham's code, the airborne position by CPR from an even and an odd
   frame within 10 s, then near the latest within a minute, a jump beyond
   1,000 kt starting a pair again, cleared once a minute old, the longitude zones from a table of
-  their edges, the velocity and vertical rate, in aviation's units; its
+  their edges, the surface position (plugins.md, Where ADS-B's surface
+  positions stand), `on_ground`, the altitude and vertical rate cleared
+  at the first, the movement's table and the track, by surface CPR near
+  the aircraft's latest position, or a pair near the antenna's position
+  or else the latest that it placed of any aircraft, the velocity and
+  vertical rate, in aviation's units; its
   settings, the correction and the rate when reserved at 1090 MHz, where
   it asks for 2 MHz of analogue bandwidth at least; its saved journal,
   every frame accepted as AVR writes it, placed in time from its block's
@@ -521,7 +526,7 @@ the history under the tag `v0.1.0`.
   30005, each frame with a 12 MHz count of the samples since its start,
   which serves no MLAT, and its pulses' amplitude as the signal level,
   AVR on port 30002, and SBS on port 30003, a line per message read,
-  MSG,1, 3, 4 and 8, as readsb writes them, in UTC, each frame handed to
+  MSG,1, 2, 3, 4 and 8, as readsb writes them, in UTC, each frame handed to
   the outputs as a `Heard`; `ax25`, from APRS's
   spike (plugins.md, APRS, the second plugin), HDLC's frames from tones
   decided one bit period after another, NRZI, flags, stuffed bits and
@@ -923,8 +928,9 @@ the history under the tag `v0.1.0`.
   computed bit after bit, apart from the decoder's tables, which
   `tests/test_mode_s.py` tests against it; it also writes ADS-B's
   messages apart from the plugin, the longitude zones from their
-  formula, and flies fictitious aircraft (`Flight`, `Traffic`) far out at
-  sea, which `tests/test_adsb.py` decodes and the fake rtl_tcp program's
+  formula, surface positions with the movement quantized from DO-260B's
+  table, and flies fictitious aircraft (`Flight`, `Traffic`), in the air
+  or on the `ground`, far out at sea, which `tests/test_adsb.py` decodes and the fake rtl_tcp program's
   `adsb` device serves at 1090 MHz, through `FakeRtlTcp`'s `sky`, while
   its band holds it (`tests/test_radioproc.py` runs `--decode`'s path on
   it). `tests/afsk_modulator.py` makes APRS's packets of fictitious
