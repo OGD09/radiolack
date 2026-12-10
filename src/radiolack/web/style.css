@@ -220,6 +220,7 @@ table.peaks tr.apart td { color: var(--muted); }
 #drm-card[hidden] { display: none; }
 #drm-card p { margin: 0; }
 #drm-card p + p { margin-top: 4px; color: var(--muted); }
+#drm-card .drm-services { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 #smeter { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 5px; }
 /* The squelch on the S-meter: the wheel over it moves the threshold, a click or a tap on the bar sets it
    there. They take the pointer, unlike the rest of the readout, the bar over a wider strip than it draws. */

@@ -428,6 +428,16 @@ class Service:
     audio: AudioEntity = field(default_factory=lambda: AudioEntity())
     source: Callable[[], list[bytes]] | None = None
     """Each multiplex frame's streams, random bytes when None."""
+    others: list[OtherService] = field(default_factory=list)
+    """The multiplex's other audio services, short ids 1 on."""
+
+
+@dataclass
+class OtherService:
+    """Another audio service of the multiplex, in a stream of its own."""
+    label: str
+    stream: int
+    audio: AudioEntity = field(default_factory=lambda: AudioEntity())
 
 
 @dataclass
@@ -442,8 +452,13 @@ class AudioEntity:
     config: bytes = b""
 
 
+FAC_SERVICES = {1: 4, 2: 8, 3: 12, 4: 0}
+"""6.3.4: the FAC's code for that many audio services and no data service."""
+
+
 def sdc_entities(service: Service) -> list[int]:
-    """6.4: the SDC's data entities: the multiplex, the label, the audio."""
+    """6.4: the SDC's data entities: the multiplex, then each audio
+    service's label and audio, short id 0 the first, in stream 0."""
     bits: list[int] = []
 
     def entity(kind: int, body: list[int], length: int):
@@ -453,12 +468,15 @@ def sdc_entities(service: Service) -> list[int]:
     for bytes_a, bytes_b in service.streams:
         body += to_bits(bytes_a, 12) + to_bits(bytes_b, 12)
     entity(0, body, len(service.streams) * 3)
-    label = service.label.encode()
-    entity(1, [0, 0, 0, 0] + [bit for byte in label for bit in to_bits(byte, 8)], len(label))
-    audio = service.audio       # short id 0, stream 0
-    entity(9, to_bits(0, 2) + to_bits(0, 2) + to_bits(audio.coding, 2) + [int(audio.sbr)] + to_bits(audio.mode, 2)
-           + to_bits(audio.rate, 3) + [int(audio.text), 0] + to_bits(0, 5) + [0]
-           + [bit for byte in audio.config for bit in to_bits(byte, 8)], 2 + len(audio.config))
+    services = [(service.label, 0, service.audio)] + [(other.label, other.stream, other.audio)
+                                                      for other in service.others]
+    for short_id, (name, _, _) in enumerate(services):
+        label = name.encode()
+        entity(1, to_bits(short_id, 2) + [0, 0] + [bit for byte in label for bit in to_bits(byte, 8)], len(label))
+    for short_id, (_, stream, audio) in enumerate(services):
+        entity(9, to_bits(short_id, 2) + to_bits(stream, 2) + to_bits(audio.coding, 2) + [int(audio.sbr)]
+               + to_bits(audio.mode, 2) + to_bits(audio.rate, 3) + [int(audio.text), 0] + to_bits(0, 5) + [0]
+               + [bit for byte in audio.config for bit in to_bits(byte, 8)], 2 + len(audio.config))
     return bits
 
 
@@ -487,8 +505,11 @@ class Transmitter:
         bits += [0 if service.long_interleaving else 1]
         msc_mode = service.msc_mode if service.msc_mode is not None else 0 if service.msc_qam == 64 else 3
         bits += to_bits(msc_mode, 2) + [0 if service.sdc_qam == 16 else 1]
-        bits += to_bits(4, 4) + to_bits(0, 3) + [0, 0]
-        bits += to_bits(service.service_id, 24) + to_bits(0, 2) + [0] + to_bits(0, 4) + [0] + to_bits(0, 5)
+        bits += to_bits(FAC_SERVICES[1 + len(service.others)], 4) + to_bits(0, 3) + [0, 0]
+        # Each frame describes one service in turn (6.3.4).
+        short_id = identity % (1 + len(service.others))
+        bits += to_bits(service.service_id + short_id, 24) + to_bits(short_id, 2) + [0] + to_bits(0, 4) + [0] \
+            + to_bits(0, 5)
         bits += [0] * 7
         return bits + crc_bits(bits, 8, [2, 3, 4, 0])
 

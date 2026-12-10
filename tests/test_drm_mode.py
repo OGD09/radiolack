@@ -48,6 +48,25 @@ def signal(superframes: int, message: str = "Test text", robustness: str = "B", 
     return channel.apply(modulator.Transmitter(service).samples(superframes))
 
 
+def two_services(superframes: int) -> np.ndarray:
+    """The test transmitter's DRM with two audio services, "Test" in
+    stream 0, whose text message says "One", and "Second" in stream 1,
+    whose says "Two", each silent AAC, mono at 24 kHz."""
+    length = modulator.msc_code(64, 0, 1, 0, modulator.N_MUX).bits // 8 // 2
+    texts = [modulator.text_pieces("One"), modulator.text_pieces("Two")]
+    count = iter(range(10 ** 6))
+
+    def source():
+        n = next(count)
+        return [modulator.aac_superframe([modulator.silent_aac_frame()] * 10, length - 4) + pieces[n % len(pieces)]
+                for pieces in texts]
+
+    audio = modulator.AudioEntity(sbr=False, mode=0, text=True)
+    service = modulator.Service(audio=audio, streams=[(0, length), (0, length)], source=source,
+                                others=[modulator.OtherService("Second", 1, audio)])
+    return modulator.Channel(snr_db=25).apply(modulator.Transmitter(service).samples(superframes))
+
+
 def feed(drm: mode.DrmMode, samples: np.ndarray) -> np.ndarray:
     """``samples`` block after block, each once the decoder's thread has
     nearly caught up, as at the receiver's pace; the audio handed out."""
@@ -159,6 +178,30 @@ class DecodingTest(unittest.TestCase):
                 state = drm.describe()
                 self.assertEqual((state["state"], state["label"], state["playing"]), ("synchronised", "Test", True))
                 self.assertGreater(len(out), 2 * mode.AUDIO_RATE_HZ)
+
+    @unittest.skipIf(FAAD_MISSING, FAAD_MISSING)
+    def test_another_service_plays_once_chosen(self):
+        drm = mode.DrmMode(load=self.load())
+        self.addCleanup(drm.close)
+        samples = two_services(24)
+        half = len(samples) // 2
+        feed(drm, samples[:half])
+        state = drm.describe()
+        listed = [{"id": 0, "label": "Test"}, {"id": 1, "label": "Second"}]
+        self.assertEqual((state["services"], state["service"], state["label"], state["text"]),
+                         (listed, 0, "Test", "One"))
+        drm.choose(1)
+        state = drm.describe()      # at once
+        self.assertEqual((state["service"], state["label"], state["text"]), (1, "Second", None))
+        out = feed(drm, samples[half:])
+        state = drm.describe()
+        self.assertEqual((state["services"], state["service"], state["label"], state["text"], state["playing"]),
+                         (listed, 1, "Second", "Two", True))
+        self.assertGreater(len(out), mode.AUDIO_RATE_HZ)
+        drm.restart()               # the choice goes with the station
+        feed(drm, samples[:half])
+        state = drm.describe()
+        self.assertEqual((state["service"], state["label"], state["text"]), (0, "Test", "One"))
 
     def test_noise_alone_plays_nothing(self):
         drm = mode.DrmMode(load=self.load())

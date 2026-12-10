@@ -2054,6 +2054,22 @@ refuses them by name, "an MSC mode that the standard reserves", as it
 refuses every other reserved code; the test transmitter sends them for
 that refusal's test alone. Several services come next.
 
+Pull request 6e brings a station's several audio services, as the owner
+chose on 2026-12-10: the chip's details list them by their SDC labels,
+"Service N" before a label comes, while a station sends two or more,
+and a press on one plays it, the first playing by default. The choice
+goes through the `demod` message, `drm_service`, for every interface,
+and is no setting: never saved, it goes with the decoder's restart as
+the VFO moves. The audio decoder then takes that service's stream and
+SDC audio entity, its text message its own, and the audio held for the
+previous one is dropped, so that the next plays within a superframe and
+the pacer's prefill. The label under the frequency is the service's
+that plays. Data services, listed by the FAC, wait for pull request 7.
+The test transmitter sends up to four audio services, each with its
+label and audio entity in the SDC and a stream of its own, the FAC
+describing one in turn; no broadcast received here sends two, so these
+are checked on its signals alone.
+
 ## 7. Logarithmic overview
 
 Goal: see the whole band plan at once. On the linear axis, from 0 Hz to

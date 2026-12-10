@@ -622,10 +622,18 @@ class Radio:
         filter, stops a check of the driver's computation, whose carrier it
         moves, and a calibration that runs, whose VFO comes back first: the
         changes then apply to the VFO as it was. While a plugin holds the
-        receiver, the VFO tunes within the span alone."""
+        receiver, the VFO tunes within the span alone. ``drm_service``
+        chooses DRM's audio service, by its short id among those that the
+        state lists, or the first, null: in DRM alone, never saved, and
+        forgotten as the VFO moves (drm/mode.py)."""
         if subscription is not None and change_id is not None:
             subscription.acknowledged = change_id
             subscription.changed("demod")
+        changes = dict(changes)
+        choosing = "drm_service" in changes
+        service = changes.pop("drm_service", None)
+        if choosing:
+            self._check_drm_service(service, changes)
         demod = self._demod.changed(changes)
         holder = self._plugins.holder
         if holder is not None and demod.frequency_hz != self._demod.frequency_hz:
@@ -644,6 +652,23 @@ class Radio:
             self._vfo_set_in = self._span()
         self._demod = demod
         self._demod_changed()
+        if choosing:
+            try:
+                self._demodulator.choose_drm_service(service)
+            except ValueError:
+                pass        # no decoder yet: it starts on the first service
+
+    def _check_drm_service(self, service: object, changes: Mapping[str, object]) -> None:
+        """Raises ValueError unless ``service`` is DRM's audio service to
+        choose: the short id of one that the state lists, or None, the
+        first, in DRM, which ``changes`` leave."""
+        if service is not None and (isinstance(service, bool) or not isinstance(service, int)):
+            raise ValueError("a DRM service is a whole number, or null for the first")
+        if changes.get("mode", self._demod.mode) != "DRM":
+            raise ValueError("a DRM service is chosen in DRM alone")
+        listed = [entry["id"] for entry in (self._drm or {}).get("services", [])]
+        if service is not None and service not in listed:
+            raise ValueError("the DRM station sends no such audio service")
 
     def set_audio(self, subscription: Subscription, on: bool) -> None:
         """Start or stop sending audio to one client."""

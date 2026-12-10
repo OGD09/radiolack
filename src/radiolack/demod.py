@@ -603,6 +603,15 @@ class Demodulator:
             self._closed = True
             self._end_drm()
 
+    def choose_drm_service(self, service: int | None) -> None:
+        """Play DRM's audio service whose short id is ``service``, or the
+        first, None (drm/mode.py); raises ValueError outside DRM. Safe from
+        another thread than the blocks'."""
+        with self._drm_lock:
+            if self._drm is None:
+                raise ValueError("a DRM service is chosen in DRM alone")
+            self._drm.choose(service)
+
     def _end_drm(self) -> None:
         if self._drm is not None:
             self._drm.close()

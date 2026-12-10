@@ -24,7 +24,7 @@ import { automaticStep } from './tuning.js';
 import { PLAN_LIST_MAX, planRows } from './planlist.js';
 import { modeAt, nameAt, snapToChannel, spotName, stepChannels, stepSetAt, stripHit, stripLayout } from './channels.js';
 import { modeRateNote } from './rates.js';
-import { chipOn as drmChipOn, chipText as drmChipText, details as drmDetails, stationLabel, statusText as drmStatusText } from './drmstate.js';
+import { chipOn as drmChipOn, chipText as drmChipText, details as drmDetails, serviceChoices, stationLabel, statusText as drmStatusText } from './drmstate.js';
 import { presetAt, widthPresets } from './modepanel.js';
 import { VOLUME_DRAG_START_PX, draggedVolume, pointedVolume, steppedVolume, volumeText } from './volume.js';
 import { tourNote } from './memorytour.js';
@@ -1762,25 +1762,47 @@ function updateMeta() {
 
 // DRM's chip beside the mode: what it does, or the signal to noise while it
 // plays; a pointer over it gives its details, and a press shows them in a
-// card under the line, which a press outside it or Escape closes.
+// card under the line, which a press outside it or Escape closes. A station
+// that sends several audio services lists them there, a press choosing the
+// one that plays.
 function syncDrmChip() {
   const shown = S.mode === 'DRM' ? drm : null, text = drmChipText(shown), lines = drmDetails(shown);
+  const choices = serviceChoices(shown);
   if (drmChipEl.textContent !== text) drmChipEl.textContent = text;
   if (drmChipEl.hidden !== !text) drmChipEl.hidden = !text;
   drmChipEl.classList.toggle('on', drmChipOn(shown));
-  const joined = lines.join('\n');
-  if (joined === shownDrmDetails) {
+  const joined = lines.join('\n'), key = `${joined}\n${JSON.stringify(choices)}`;
+  if (key === shownDrmDetails) {
     if (!text) closeDrmCard();
     return;
   }
-  shownDrmDetails = joined;
+  shownDrmDetails = key;
   drmChipEl.title = joined;
   drmChipEl.setAttribute('aria-label', `DRM: ${text}`);
-  drmCardEl.replaceChildren(...lines.map((line) => {
+  const shownLines = lines.map((line) => {
     const p = document.createElement('p');
     p.textContent = line;
     return p;
-  }));
+  });
+  if (choices.length) {
+    const group = document.createElement('div');
+    group.className = 'drm-services';
+    group.setAttribute('role', 'group');
+    group.setAttribute('aria-label', 'Audio service');
+    group.append(...choices.map((choice) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.textContent = choice.name;
+      button.setAttribute('aria-pressed', String(choice.playing));
+      button.addEventListener('click', () => {
+        if (!choice.playing) stream.sendDemod({ drmService: choice.id });
+      });
+      return button;
+    }));
+    shownLines.push(group);
+  }
+  drmCardEl.replaceChildren(...shownLines);
   if (!text) closeDrmCard();
   else placeDrmCard();
 }

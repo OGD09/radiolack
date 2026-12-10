@@ -22,7 +22,7 @@ const out = {};
 for (const [name, raw] of Object.entries(states)) {
   const drm = t.decodeDrm(raw);
   out[name] = { drm, chip: t.chipText(drm), on: t.chipOn(drm), details: t.details(drm),
-                label: t.stationLabel(drm), status: t.statusText(drm) };
+                label: t.stationLabel(drm), status: t.statusText(drm), choices: t.serviceChoices(drm) };
 }
 const demod = { type: 'demod', frequency_hz: 5990000, mode: 'DRM', bandwidth_hz: 10000, squelch_db: -80,
                 squelch_auto: true, modes: ['AM', 'DRM'], audio_modes: ['AM', 'DRM'], acknowledged: 0 };
@@ -34,7 +34,8 @@ console.log(JSON.stringify(out));
 
 PLAYING = {"state": "synchronised", "why": None, "snr_db": 17, "frames_lost": 4, "incomplete": False,
            "label": "Test", "text": "Now  playing:\n a song", "coding": "AAC", "sbr": True,
-           "audio_mode": "parametric stereo", "playing": True, "passband_hz": [-5000.0, 15000.0]}
+           "audio_mode": "parametric stereo", "playing": True, "passband_hz": [-5000.0, 15000.0],
+           "services": [{"id": 0, "label": "Test"}], "service": 0}
 
 STATES = {
     "playing": PLAYING,
@@ -47,6 +48,12 @@ STATES = {
                     "why": "spectrum occupancy 2 in robustness mode C"},
     "olderPlaying": {key: value for key, value in PLAYING.items() if key != "passband_hz"},
     "badBand": {**PLAYING, "passband_hz": [15000.0, -5000.0]},
+    "beforeServices": {key: value for key, value in PLAYING.items() if key not in ("services", "service")},
+    "twoServices": {**PLAYING, "label": None, "service": 2,
+                    "services": [{"id": 0, "label": "Test"}, {"id": 2, "label": None}]},
+    "badServices": {**PLAYING, "service": "0",
+                    "services": [{"id": 0, "label": "Test"}, {"id": 0, "label": "Again"}, {"id": 4, "label": "Far"},
+                                 {"id": 1.5}, None, {"id": 1, "label": 7}]},
 }
 
 
@@ -95,6 +102,24 @@ class DrmStateTest(unittest.TestCase):
         # setting's width around the VFO.
         self.assertIsNone(self.found["olderPlaying"]["drm"]["passband"])
         self.assertIsNone(self.found["badBand"]["drm"]["passband"])
+
+    def test_the_services_to_choose_among(self):
+        # One service: nothing to choose.
+        self.assertEqual(self.found["playing"]["drm"]["services"], [{"id": 0, "label": "Test"}])
+        self.assertEqual(self.found["playing"]["choices"], [])
+        found = self.found["twoServices"]
+        self.assertEqual(found["choices"], [{"id": 0, "name": "Test", "playing": False},
+                                            {"id": 2, "name": "Service 2", "playing": True}])
+        self.assertEqual(found["details"][0], "2 services: Test, Service 2")
+        # An engine older than pull request 6e, or malformed entries.
+        self.assertEqual((self.found["beforeServices"]["drm"]["services"],
+                          self.found["beforeServices"]["drm"]["service"]), ([], None))
+        self.assertEqual(self.found["badServices"]["drm"]["services"], [{"id": 0, "label": "Test"},
+                                                                         {"id": 1, "label": None}])
+        self.assertIsNone(self.found["badServices"]["drm"]["service"])
+        self.assertEqual(self.found["badServices"]["choices"][0]["playing"], False)
+        # Not while searching.
+        self.assertEqual(self.found["searching"]["choices"], [])
 
     def test_stream_decodes_it_and_ignores_what_it_cannot_read(self):
         self.assertEqual(self.found["fromStream"], self.found["playing"]["drm"])

@@ -13,8 +13,11 @@ stream, as in the other modes. The pacer follows the transmitter's clock
 against the receiver's by dropping what grows beyond its margin and by
 holding again once it runs dry.
 
-The decoder starts again whenever the VFO moves, as another station may
-lie there. The state names the channel that the decoder reads, which the
+The decoder plays the multiplex's first audio service unless an
+interface chooses another (pull request 6e, the owner's choice of
+2026-12-10), the audio held for the previous one dropped. The decoder
+starts again whenever the VFO moves, as another station may lie there,
+and the choice goes with it. The state names the channel that the decoder reads, which the
 VFO's filter follows: 10 kHz around the VFO while it searches, then the
 spectrum occupancy that the signal announces, the owner's choice of
 2026-12-10. Without the radiolack-drm package, the state says so and
@@ -34,7 +37,7 @@ import numpy as np
 from .. import drmlib
 from ..dsp import FftFilter, lowpass
 from . import coding
-from .audio import AudioDecoder
+from .audio import AudioDecoder, playing
 from .receiver import OCCUPANCY, Receiver
 from .tables import FS, OCCUPANCY_BANDS_HZ
 
@@ -118,18 +121,25 @@ class Pacer:
 
 
 def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | None,
-              playing: bool) -> dict[str, Any]:
+              sounding: bool, chosen: int | None = None) -> dict[str, Any]:
     """The state that interfaces show (docs/design/protocol.md, the
-    demodulation state's ``drm``)."""
+    demodulation state's ``drm``), the audio service ``chosen`` playing
+    when the SDC names it."""
     if receiver is None:
         return {"state": "unavailable", "why": why, "snr_db": None, "frames_lost": 0, "incomplete": False,
                 "label": None, "text": None, "coding": None, "sbr": None, "audio_mode": None, "playing": False,
-                "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY])}
+                "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY]), "services": [], "service": None}
     status = receiver.status
     entity = None
+    service = None
     if status.sdc is not None and status.sdc.audio:
-        entity = status.sdc.audio[min(status.sdc.audio)]
-    label = status.labels.get(min(status.labels)) if status.labels else None
+        service = playing(status.sdc, chosen)
+        entity = status.sdc.audio[service]
+        label = status.labels.get(service)
+    else:
+        label = status.labels.get(min(status.labels)) if status.labels else None
+    services = [{"id": short_id, "label": status.labels.get(short_id)}
+                for short_id in sorted(status.sdc.audio)] if status.sdc is not None else []
     audio_status = audio.status if audio is not None else None
     synchronised = status.state == "synchronised"
     if why is None:
@@ -145,7 +155,8 @@ def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | 
             "coding": audio_status.coding if synchronised and audio_status is not None else None,
             "sbr": entity.sbr if synchronised and entity is not None and entity.coding == 0 else None,
             "audio_mode": modes.get(entity.mode) if synchronised and entity is not None else None,
-            "playing": playing, "passband_hz": list(OCCUPANCY_BANDS_HZ[status.occupancy])}
+            "playing": sounding, "passband_hz": list(OCCUPANCY_BANDS_HZ[status.occupancy]),
+            "services": services if synchronised else [], "service": service if synchronised else None}
 
 
 class DrmMode:
@@ -160,6 +171,8 @@ class DrmMode:
         self._lock = threading.Lock()   # the samples waiting, the audio decoded and the state
         self._decoded: list[np.ndarray] = []
         self._restart = False
+        self._chosen: int | None = None     # the audio service chosen, by its short id; None for the first
+        self._generation = 0                # the choices made, so that audio decoded for an older one goes
         self._pacer = Pacer()
         self._closed = False
         self.dropped = 0
@@ -178,12 +191,33 @@ class DrmMode:
         with self._lock:
             return dict(self._state)
 
+    def choose(self, service: int | None) -> None:
+        """Play the audio service whose short id is ``service``, or the
+        first, None, from the next multiplex frame; the audio held for the
+        one that played goes. The state shows the choice at once."""
+        if self._viterbi is None:
+            return
+        with self._lock:
+            if service == self._chosen:
+                return
+            self._chosen = service
+            self._generation += 1
+            self._decoded.clear()
+            listed = {entry["id"]: entry["label"] for entry in self._state["services"]}
+            if self._state["services"]:
+                shown = service if service in listed else min(listed)
+                self._state = {**self._state, "service": shown, "label": listed[shown], "text": None}
+        self._pacer.reset()
+
     def restart(self) -> None:
-        """Another station, maybe: the decoder starts again, its audio dropped."""
+        """Another station, maybe: the decoder starts again, its audio and
+        the service chosen dropped."""
         if self._viterbi is None:
             return
         with self._lock:
             self._restart = True
+            self._chosen = None
+            self._generation += 1
             self._decoded.clear()
             # The filter searches on OCCUPANCY's channel again at once.
             self._state = {**self._state, "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY])}
@@ -230,6 +264,7 @@ class DrmMode:
                 with self._lock:
                     self._waiting -= len(samples)
                     restart, self._restart = self._restart, False
+                    chosen, generation = self._chosen, self._generation
                 if restart:
                     audio.close()
                     receiver, audio, resampler, lost = Receiver(self._viterbi), self._audio_factory(), None, 0
@@ -245,7 +280,7 @@ class DrmMode:
 
                 for frame in receiver.feed(samples):
                     conceal()
-                    pcm = audio.take(frame)
+                    pcm = audio.take(frame, chosen)
                     if pcm is not None:
                         out.append(pcm)
                 conceal()
@@ -255,9 +290,11 @@ class DrmMode:
                         resampler = Resampler(pcm.rate)
                     sound.append(resampler.process(pcm.samples.mean(axis=1)))
                 with self._lock:
-                    if not self._restart:
+                    current = generation == self._generation
+                    if current and not self._restart:
                         self._decoded.extend(piece for piece in sound if len(piece))
-                    self._state = _describe(receiver, audio, None, self._state["playing"])
+                    if current:
+                        self._state = _describe(receiver, audio, None, self._state["playing"], chosen)
         except Exception:
             log.exception("the DRM decoder stopped")
             self._closed = True
