@@ -329,7 +329,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
         radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "sstv"})
-        radio.configure({"centre_hz": 145_000_000})
+        # A rate at which the fake keeps pace with the wall clock, so that the decoder hears the first image whole.
+        radio.configure({"centre_hz": 145_500_000, "sample_rate_hz": 1_024_000})
         radio.configure_demod({"mode": "NFM", "frequency_hz": fake_rtl_tcp.SSTV_HZ}, subscription, 1)
         await message_where(subscription, state("demod", lambda message: message["acknowledged"] == 1))
         radio.configure_plugin({"id": "sstv", "run": True}, subscription)
