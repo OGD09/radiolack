@@ -35,16 +35,24 @@ receiver.
   ``BAD_OUTPUT`` ("probe_bad_output") writes a text rather than bytes.
   ``NAMES`` leaves both out too. Tests choose port 0 for every output,
   never the declared ports.
+- ``IMAGING`` ("probe_imaging") takes the receiver and gives images,
+  ``IMAGE_ROWS`` rows of ``IMAGE_WIDTH`` pixels each, a row every
+  ``ROW_S`` by the clock, each pixel its image's number, which ends
+  at its last row, labelled "Probe
+  1" and so on; it keeps ``IMAGES`` of them, and its ``save`` setting
+  saves each as it ends. ``NAMES`` leaves it out too.
 """
 
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Mapping
 
 import numpy as np
 
-from radiolack.plugins.core import Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting, Value
+from radiolack.plugins.core import (Block, ChannelInput, Live, LocalOutput, Output, Picture, Plugin, Reservation,
+                                    Setting, Value)
 
 RELEASE = threading.Event()
 INBOUND: list[bytes] = []       # what "probe_outputs"'s "upper" clients sent
@@ -211,6 +219,34 @@ BAD_OUTPUT = Plugin(
     make=_Outputting, views=("table",),
     outputs=(LocalOutput("text", "Text", 30103,
                          lambda frames: "not bytes"),))     # type: ignore[arg-type, return-value]
+
+class _Imaging:
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        self._number = 1
+        self._rows = 0
+        self._row_s: float | None = None    # when the latest row came
+
+    def process(self, block: Block) -> Output:
+        now_s = time.monotonic()        # the fake sources' blocks come faster than their time
+        if self._row_s is not None and now_s - self._row_s < ROW_S:
+            return Output()
+        self._row_s = now_s
+        self._rows += 1
+        pixels = np.full((self._rows, IMAGE_WIDTH, 3), self._number % 256, np.uint8)
+        picture = Picture(str(self._number), block.time_s, f"Probe {self._number}", pixels, IMAGE_ROWS,
+                          {"number": self._number, "rows": self._rows})
+        if self._rows < IMAGE_ROWS:
+            return Output(live=Live({"blocks": self._rows}, picture))
+        self._number, self._rows = self._number + 1, 0
+        return Output(live=Live({"blocks": IMAGE_ROWS}, None), pictures=[picture],
+                      messages=[{"says": f"image {picture.key}"}])
+
+
+IMAGE_ROWS, IMAGE_WIDTH, IMAGES, ROW_S = 4, 3, 3, 0.1
+IMAGING = Plugin(
+    id="probe_imaging", name="Imaging probe", family="open", input="receiver", rates=(1e3, 1e8),
+    make=_Imaging, views=("images", "journal"), images=IMAGES, save_images="save",
+    settings=(Setting("save", "Save every image", "bool", False),))
 
 NAMES = ("tests.probe_plugins", "tests.probe_plugins:CHANNEL", "tests.probe_plugins:AUDIO",
          "tests.probe_plugins:HELD", "tests.probe_plugins:RESERVING")

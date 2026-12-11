@@ -617,6 +617,37 @@ def audio(mode: str, picture: np.ndarray, snr_db: float | None = None, seed: int
     return out
 
 
+class Pictures:
+    """An image and its FSK ID sent round and round, ``gap_s`` of silence
+    between them, the carrier off, from time 0, at ``level_db`` of C/N in
+    12.5 kHz, as FM of 3 kHz' peak deviation, as the fake rtl_tcp's
+    ``sky`` takes them (tests/fakes.py): their ``samples`` alone for a span
+    of time, at a rate and a carrier offset, over a noise whose RMS the
+    caller gives. A test picture with a fictitious call sign by default."""
+
+    def __init__(self, mode: str = "Robot 36", sign: str = "QX0SSTV", gap_s: float = 4.0,
+                 level_db: float = 25.0) -> None:
+        chosen = MODES[mode]
+        durations, frequencies = layout(chosen, picture(chosen.width, chosen.height, sign))
+        extra_ms, extra_hz = zip(*fsk_id(sign))
+        self._tones = Tones(np.concatenate((durations, extra_ms)), np.concatenate((frequencies, extra_hz)))
+        self.period_s = self._tones.duration_s + gap_s
+        self._level_db = level_db
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        times = start_s + np.arange(count) / rate_hz
+        within = np.mod(times, self.period_s)
+        on = within < self._tones.duration_s
+        out = np.zeros(count, np.complex64)
+        if np.any(on):
+            # The noise's power per hertz from its RMS over the rate's span, as the scene's C/N reads it.
+            amplitude = math.sqrt(10 ** (self._level_db / 10) * noise_rms ** 2 / rate_hz * FM_BANDWIDTH_HZ)
+            phase = 2 * math.pi * (offset_hz * times[on] + DEVIATION_HZ * self._tones.integral(within[on]))
+            out[on] = (amplitude * np.exp(1j * phase)).astype(np.complex64)
+        return out
+
+
 def call_sign(rng: np.random.Generator) -> str:
     """A fictitious call sign: Q, a letter, a digit and two or three letters."""
     letters = "".join(rng.choice(list(LETTERS), int(rng.integers(2, 4))))

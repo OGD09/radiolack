@@ -8,6 +8,7 @@ and how it comes back."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import tempfile
 import unittest
@@ -22,6 +23,7 @@ from tests import probe_plugins
 from tests.fakes import FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, FakeSource
 from tests.test_engine import (FakeSources, RecordingCase, SimulatedBandSource, SimulatedBandSources, ThirdSource,
                                eventually, of_type, waiting)
+from tests.test_sstv import png_pixels
 
 INTERVAL_S = 0.05       # the results' interval in these tests, for speed
 FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - 4096) * FAKE_RATE_HZ / 8192
@@ -70,21 +72,21 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.radio.plugins_state(), {"type": "plugins", "plugins": [
             {"id": "probe", "state": "off", "why": None, "settings": PROBE_DEFAULTS, "lost_s": 0.0,
              "frequency_hz": None, "input": "receiver", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": [], "refused": 0},
+             "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
             {"id": "probe_channel", "state": "off", "why": None,
              "settings": {"frequency_hz": 144_907_120.0, "width_hz": 10_000.0}, "lost_s": 0.0,
              "frequency_hz": 144_907_120.0, "input": "channel", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": [], "refused": 0},
+             "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
             {"id": "probe_audio", "state": "off", "why": None, "settings": {}, "lost_s": 0.0, "frequency_hz": None,
              "input": "audio", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": [], "refused": 0},
+             "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
             {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0,
              "frequency_hz": None, "input": "receiver", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": [], "refused": 0},
+             "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
             {"id": "probe_reserving", "state": "off", "why": None,
              "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
              "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": [], "refused": 0}], "holder": None})
+             "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}], "holder": None})
         await asyncio.sleep(0.05)
         self.assertEqual(self.source.reads, 0)      # nothing runs, nobody listens
 
@@ -511,7 +513,7 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
                                  {"id": "probe_reserving", "state": "off", "why": None,
                                   "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
                                   "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [],
-                                  "journal": None, "journal_stopped": None, "outputs": [], "refused": 0})
+                                  "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None})
                 self.assertIsNone(self.radio.plugins_state()["holder"])
                 self.assert_home()
 
@@ -742,6 +744,149 @@ class JournalTest(RecordingCase):
         entry = plugin_entry(radio.plugins_state(), "probe")
         self.assertEqual((entry["journal"], entry["journal_stopped"], entry["state"]),
                          (None, {"reason": "space", "detail": ""}, "running"))
+
+
+class ImageTest(RecordingCase):
+    """A plugin's images: what it shows sent a few times a second to the
+    clients that follow it, each receiving the rows it lacks; the images
+    that ended in its results, each sent as a PNG to the client that asks
+    and saved into the recordings folder by any client, or each as it ends
+    while its setting is on; never on the simulated band, and a disk short
+    of space said in the plugins state, naming no file."""
+
+    def engine(self, *args, **options):
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", INTERVAL_S))
+        self.enterContext(mock.patch("radiolack.plugins.host.LIVE_INTERVAL_S", INTERVAL_S))
+        return super().engine(*args, plugins=(*probe_plugins.NAMES, "tests.probe_plugins:IMAGING"), **options)
+
+    @staticmethod
+    async def message_of(subscription: Subscription, kind: str, wanted: Callable[[dict], bool] = lambda _: True,
+                         timeout: float = 5.0) -> dict:
+        async def find() -> dict:
+            while True:
+                message = await subscription.get()
+                if message is None:
+                    raise AssertionError("the engine stopped")
+                if isinstance(message, dict) and message["type"] == kind and wanted(message):
+                    return message
+        return await asyncio.wait_for(find(), timeout)
+
+    async def test_the_image_being_received_comes_row_by_row(self):
+        engine = self.engine()
+        radio, follower = engine.radios[0], engine.subscribe()
+        radio.configure_plugin({"id": "probe_imaging", "run": True})
+        radio.configure_plugin({"results": ["probe_imaging"]}, follower)
+        rows: dict[str, bytearray] = {}
+        heard: dict[str, int] = {}
+        # Until an image comes in several messages up to its last row before it ends.
+        row_bytes = probe_plugins.IMAGE_WIDTH * 3
+        while not any(len(kept) == (probe_plugins.IMAGE_ROWS - 1) * row_bytes and heard[key] > 1
+                      for key, kept in rows.items()):
+            live = await self.message_of(follower, "plugin_live", lambda message: message["image"] is not None)
+            image = live["image"]
+            self.assertEqual((image["width"], image["height"]), (probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS))
+            kept = rows.setdefault(image["key"], bytearray())
+            heard[image["key"]] = heard.get(image["key"], 0) + 1
+            # Each message the rows that this client lacks, from the first it lacks.
+            self.assertLessEqual(image["first_row"], len(kept) // row_bytes)
+            del kept[image["first_row"] * row_bytes:]
+            kept += base64.b64decode(image["pixels"])
+            self.assertEqual(len(kept), image["rows"] * row_bytes)
+            self.assertEqual(set(kept), {int(image["key"]) % 256})
+        # Following nothing more: nothing more.
+        radio.configure_plugin({"results": []}, follower)
+        waiting(follower)
+        await asyncio.sleep(4 * INTERVAL_S)
+        self.assertEqual(of_type(waiting(follower), "plugin_live"), [])
+
+    async def test_a_client_asks_for_an_image_and_saves_it(self):
+        engine = self.engine()
+        radio, follower, other = engine.radios[0], engine.subscribe(), engine.subscribe()
+        radio.configure_plugin({"id": "probe_imaging", "run": True})
+        radio.configure_plugin({"results": ["probe_imaging"]}, follower)
+        results = await results_where(follower, lambda message: len(message.get("images", [])) >= 1)
+        image = results["images"][0]
+        self.assertEqual((image["number"], image["label"], image["width"], image["height"], image["saved"]),
+                         (1, "Probe 1", probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS, False))
+        self.assertEqual(image["fields"], {"number": 1, "rows": probe_plugins.IMAGE_ROWS})
+        radio.configure_plugin({"id": "probe_imaging", "image": 1}, other)
+        sent = await self.message_of(other, "plugin_image")
+        data = base64.b64decode(sent["data"])
+        self.assertEqual((sent["id"], sent["number"], len(data)), ("probe_imaging", 1, image["bytes"]))
+        self.assertEqual(png_pixels(data), (probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS,
+                                            bytes([1]) * (probe_plugins.IMAGE_WIDTH * probe_plugins.IMAGE_ROWS * 3)))
+        # Saved by another client, once, whatever it asks again.
+        radio.configure_plugin({"id": "probe_imaging", "save": 1}, other)
+        radio.configure_plugin({"id": "probe_imaging", "save": 1}, other)
+        await results_where(follower, lambda message: any(each["number"] == 1 and each["saved"]
+                                                           for each in message.get("images", [])))
+        [saved] = list(self.folder.iterdir())
+        self.assertRegex(saved.name, r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}Z_probe_imaging_probe1\.png$")
+        self.assertEqual(saved.read_bytes(), data)
+        self.assertEqual(saved.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(engine.download_folder(saved.name), self.folder)
+        # The gallery keeps the latest few: the first goes.
+        await results_where(follower, lambda message: min((each["number"] for each in message.get("images", [])),
+                                                          default=0) > 1, timeout=10)
+        for changes, refusal in (({"id": "probe_imaging", "image": 1}, "^Imaging probe no longer keeps that image$"),
+                                 ({"id": "probe_imaging", "save": 0}, "^an image is named by its number, from 1$"),
+                                 ({"id": "probe_imaging", "image": True}, "^an image is named by its number, from 1$"),
+                                 ({"id": "probe_imaging", "image": 2, "run": False},
+                                  "^an image is asked for or saved alone$"),
+                                 ({"id": "probe", "image": 1}, "^Probe no longer keeps that image$")):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, refusal):
+                radio.configure_plugin(changes, other)
+        self.assertEqual(plugin_entry(radio.plugins_state(), "probe_imaging")["state"], "running")
+
+    async def test_save_every_image_saves_each_as_it_ends(self):
+        engine = self.engine()
+        radio = engine.radios[0]
+        radio.configure_plugin({"id": "probe_imaging", "run": True, "settings": {"save": True}})
+        await eventually(lambda: len(list(self.folder.glob("*.png"))) >= 2)
+        names = sorted(path.name for path in self.folder.glob("*.png"))
+        self.assertTrue(names[0].endswith("_probe_imaging_probe1.png"))
+        self.assertTrue(names[1].endswith("_probe_imaging_probe2.png"))
+        # Turned off, it saves no more.
+        radio.configure_plugin({"id": "probe_imaging", "settings": {"save": False}})
+        await asyncio.sleep(4 * INTERVAL_S)
+        count = len(list(self.folder.glob("*.png")))
+        await asyncio.sleep(probe_plugins.IMAGE_ROWS * 4 * INTERVAL_S + 0.5)
+        self.assertEqual(len(list(self.folder.glob("*.png"))), count)
+
+    async def test_never_on_the_simulated_band(self):
+        engine = self.engine(SimulatedBandSource())
+        radio, follower = engine.radios[0], engine.subscribe()
+        radio.configure_plugin({"results": ["probe_imaging"]}, follower)
+        with self.assertLogs("radiolack.plugins.host", "WARNING") as logs:
+            radio.configure_plugin({"id": "probe_imaging", "run": True, "settings": {"save": True}})
+            await eventually(lambda: plugin_entry(radio.plugins_state(), "probe_imaging")["image_problem"]
+                             is not None)
+        self.assertEqual(plugin_entry(radio.plugins_state(), "probe_imaging")["image_problem"],
+                         "the simulated band is not recorded")
+        self.assertIn("an image of probe_imaging was not saved", logs.output[0])
+        with self.assertRaisesRegex(ValueError, "^the simulated band is not recorded$"):
+            radio.configure_plugin({"id": "probe_imaging", "save": 1}, follower)
+        self.assertFalse(self.folder.exists())
+
+    async def test_a_disk_short_of_space_is_said(self):
+        engine = self.engine()
+        radio, client = engine.radios[0], engine.subscribe()
+        radio.configure_plugin({"id": "probe_imaging", "run": True})
+        await eventually(lambda: radio._plugins._runs["probe_imaging"].results.latest_image() >= 1)
+        with mock.patch("radiolack.recordings.MIN_FREE_BYTES", 2 ** 62), \
+                self.assertLogs("radiolack.plugins.host", "WARNING") as logs:
+            radio.configure_plugin({"id": "probe_imaging", "save": 1}, client)
+            error = await self.message_of(client, "error")
+        self.assertEqual(error, {"type": "error", "command": "plugin",
+                                 "message": "not saved: less than 2 GiB would stay free on its disk"})
+        self.assertEqual(plugin_entry(radio.plugins_state(), "probe_imaging")["image_problem"],
+                         "less than 2 GiB would stay free on its disk")
+        self.assertNotIn(".png", "".join(logs.output))
+        self.assertEqual(list(self.folder.glob("*.png")), [])
+        # Saved once the disk has room: the problem goes.
+        radio.configure_plugin({"id": "probe_imaging", "save": 1}, client)
+        await eventually(lambda: plugin_entry(radio.plugins_state(), "probe_imaging")["image_problem"] is None)
+        self.assertEqual(len(list(self.folder.glob("*.png"))), 1)
 
 
 if __name__ == "__main__":

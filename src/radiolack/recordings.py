@@ -47,6 +47,14 @@ written as text in UTF-8, a frame's line breaks written as spaces, and
 the bytes of a frame that are not UTF-8, which a plugin keeps as Python's
 surrogate escapes (APRS's raw TNC2), written as they came.
 
+A plugin's image (docs/design/plugins.md, SSTV's images) is a PNG file
+that the user saves, or that the plugin's Save every image writes as each
+image ends, named after the image's start, its plugin and its label, its
+mode in lower-case letters and digits, such as
+``2026-12-08_14-30-00Z_sstv_pd120.png``. It is written at once, not by a
+recording's thread, from a worker thread (``save_image``), when 2 GiB
+stay free on its disk once written.
+
 A recording does not start, or stops by itself, when less than 2 GiB stays
 free on its disk (``space``): its thread checks the free space before each
 write, against what it is about to write, so that the disk never goes
@@ -115,6 +123,7 @@ FULL_SCALE_FIELD = "radiolack:full_scale"   # an integer format's full scale, wh
 META_HEAD_BYTES = 65536             # of an I/Q recording's metadata, read for its format in the list
 IQ_MODE = "I/Q"                     # an I/Q recording's mode in the list
 JOURNAL_SUFFIX = ".txt"
+IMAGE_SUFFIX = ".png"
 DATA_SUFFIX = ".sigmf-data"
 META_SUFFIX = ".sigmf-meta"
 MAX_COUNT = 999                     # recordings of the same name, -2 to -999 after the first
@@ -128,6 +137,9 @@ _IQ_NAME = re.compile(_START + r"(?P<msps>\d{1,3}\.\d{6})MSps" + _COUNT + r"\.(?
 _LINE_BREAK = re.compile(r"\r\n|[\r\n]")     # within a journal's frame
 _JOURNAL_NAME = re.compile(r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P<plugin>[A-Za-z][A-Za-z0-9_]{0,63})"
                            + _COUNT + r"\.txt")
+# A plugin's image: its plugin's id, then its label, lower-case letters and digits.
+_IMAGE_NAME = re.compile(r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P<plugin>[A-Za-z][A-Za-z0-9_]{0,63})"
+                         r"_(?P<label>[a-z0-9]{1,32})" + _COUNT + r"\.png")
 # SigMF's datatype: in the global object alone, which comes first in the metadata Radiolack writes.
 _DATATYPE = re.compile(rb'"core:datatype"\s*:\s*"([a-z0-9_]{1,16})"')
 
@@ -167,6 +179,21 @@ def journal_name(started: float, plugin_id: str, count: int = 1) -> str:
     return f"{_stamp(started)}_{plugin_id}{_suffix(count)}{JOURNAL_SUFFIX}"
 
 
+def image_label(text: str) -> str:
+    """An image's label in its file's name: ``text``, such as its mode,
+    in lower-case letters and digits alone, 32 at most, "image" when none
+    is left."""
+    label = "".join(character for character in text.lower() if character.isascii() and character.isalnum())
+    return label[:32] or "image"
+
+
+def image_name(started: float, plugin_id: str, label: str, count: int = 1) -> str:
+    """The name of the image of the plugin ``plugin_id`` started at
+    ``started`` (Unix time), labelled ``label`` (``image_label``): the
+    ``count``-th of that name."""
+    return f"{_stamp(started)}_{plugin_id}_{label}{_suffix(count)}{IMAGE_SUFFIX}"
+
+
 def journal_line(time_s: float, frame: str) -> str:
     """A journal's line: the frame ``frame``, as its plugin's format writes
     it, read at ``time_s`` (Unix time), with its line break; a carriage
@@ -204,9 +231,9 @@ class _Named(NamedTuple):
     """What a recording's file name tells."""
     started: int            # Unix time
     frequency_hz: int | None    # none for a journal
-    mode: str               # the audio's mode, IQ_MODE, or a journal's plugin's id
+    mode: str               # the audio's mode, IQ_MODE, or a journal's or an image's plugin's id
     count: int              # 1, then 2 and on for the names already taken
-    part: str               # "wav", "sigmf-data" or "sigmf-meta" for I/Q, or "txt" for a journal
+    part: str               # "wav", "sigmf-data" or "sigmf-meta" for I/Q, "txt" for a journal, "png" for an image
     rate_hz: int | None     # an I/Q recording's sample rate
 
 
@@ -215,7 +242,8 @@ def _named(name: object) -> _Named | None:
     so; None otherwise."""
     if not isinstance(name, str):
         return None
-    match = _AUDIO_NAME.fullmatch(name) or _IQ_NAME.fullmatch(name) or _JOURNAL_NAME.fullmatch(name)
+    match = (_AUDIO_NAME.fullmatch(name) or _IQ_NAME.fullmatch(name) or _JOURNAL_NAME.fullmatch(name)
+             or _IMAGE_NAME.fullmatch(name))
     if match is None:
         return None
     try:
@@ -225,6 +253,8 @@ def _named(name: object) -> _Named | None:
     count = int(match["count"] or 1)
     if match.re is _JOURNAL_NAME:
         return _Named(int(started.timestamp()), None, match["plugin"], count, "txt", None)
+    if match.re is _IMAGE_NAME:
+        return _Named(int(started.timestamp()), None, match["plugin"], count, "png", None)
     # Six decimals of MHz or MS/s: their digits are hertz, or samples per second.
     frequency_hz = int(match["mhz"].replace(".", ""))
     if match.re is _AUDIO_NAME:
@@ -237,7 +267,8 @@ def _named(name: object) -> _Named | None:
 
 def is_recording_name(name: object) -> bool:
     """Whether ``name`` is named as Radiolack names its recordings, as listed
-    and deleted: a WAV file, an I/Q recording's data file, or a journal."""
+    and deleted: a WAV file, an I/Q recording's data file, a journal or an
+    image."""
     named = _named(name)
     return named is not None and named.part != "sigmf-meta"
 
@@ -364,6 +395,42 @@ def open_recording(folder: Path, name: str) -> tuple[BinaryIO, int]:
     except BaseException:
         os.close(descriptor)
         raise
+
+
+def save_image(folder: Path, started: float, plugin_id: str, label: str, data: bytes, *,
+               make_folder: bool) -> str:
+    """Write the image ``data``, a PNG file's bytes, of the plugin
+    ``plugin_id``, started at ``started`` (Unix time), its name labelled
+    after ``label``, such as its mode (``image_label``), into ``folder``,
+    which it makes first if ``make_folder``, under the first name not
+    taken, readable by the user only; returns its name. Raises ValueError, saying why, when less than
+    MIN_FREE_BYTES would stay free on its disk or for a plugin's id that
+    no name takes, and OSError on a disk error, leaving no file. For a
+    worker thread."""
+    label = image_label(label)
+    if _IMAGE_NAME.fullmatch(image_name(started, plugin_id, label)) is None:
+        raise ValueError(f"no image named after a plugin named {plugin_id!r}")
+    if make_folder:
+        _make_folders(folder)
+    info = os.statvfs(folder)
+    if info.f_bavail * info.f_frsize - len(data) < MIN_FREE_BYTES:
+        raise ValueError("less than 2 GiB would stay free on its disk")
+    for count in range(1, MAX_COUNT + 1):
+        name = image_name(started, plugin_id, label, count)
+        descriptor = _new_file(folder / name)
+        if descriptor is None:
+            continue
+        try:
+            _write_all(descriptor, data)
+            os.fsync(descriptor)
+        except BaseException:
+            os.close(descriptor)
+            with contextlib.suppress(OSError):
+                os.unlink(folder / name)
+            raise
+        os.close(descriptor)
+        return name
+    raise FileExistsError(errno.EEXIST, "every name for this image is taken")
 
 
 def wav_header(rate_hz: int, data_bytes: int) -> bytes:
@@ -799,7 +866,7 @@ def _utc(when: float) -> str:
 def _describe(folder: Path, name: str, named: _Named, running: bool) -> dict[str, Any] | None:
     """A recording's entry in the list; None once it is no longer there."""
     iq = named.part == "sigmf-data"
-    kind = "iq" if iq else "journal" if named.part == "txt" else "audio"
+    kind = "iq" if iq else "journal" if named.part == "txt" else "image" if named.part == "png" else "audio"
     entry: dict[str, Any] = {"name": name, "kind": kind, "started": named.started,
                              "frequency_hz": named.frequency_hz, "mode": named.mode, "bytes": None, "seconds": None,
                              "running": running}

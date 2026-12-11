@@ -129,7 +129,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--decode", action="append", default=[], metavar="PLUGIN",
         help="start a plugin at start, on the first radio, which goes on without any interface: adsb, "
              "ADS-B, reserving the receiver at 1090 MHz, aprs, APRS, on its channel at the band plan's "
-             "frequency, or satellites, the satellites' passes and Doppler, which reads no samples; repeat it "
+             "frequency, satellites, the satellites' passes and Doppler, which reads no samples, or sstv, "
+             "SSTV's images in the VFO's audio; repeat it "
              "for several; when one cannot start, "
              "say why and run on without it",
     )

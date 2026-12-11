@@ -24,7 +24,7 @@ import { decodeDrm } from './drmstate.js';
 import { decodeDrmPage } from './journaline.js';
 import { decodeDrmSlide } from './slideshow.js';
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 const FRAME_KIND_SPECTRUM = 1;
 const FRAME_VERSION = 2;
 const HEADER_BYTES = 40;
@@ -528,11 +528,11 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * A recording in the recordings folder.
  * @typedef {object} RecordingFile
  * @property {string} name            its file, which Download and Delete take: an I/Q recording's data file
- * @property {string} kind            "audio", "iq" or "journal"
+ * @property {string} kind            "audio", "iq", "journal" or "image", a plugin's PNG
  * @property {number} startedS        when it started, in Unix time, as its name tells
  * @property {number | null} frequencyHz
- *   the VFO's frequency when it started, or the receiver's centre for I/Q; null for a journal
- * @property {string} mode            the mode when it started, "I/Q", or a journal's plugin's id
+ *   the VFO's frequency when it started, or the receiver's centre for I/Q; null for a journal or an image
+ * @property {string} mode            the mode when it started, "I/Q", or a journal's or an image's plugin's id
  * @property {number | null} rateHz   an I/Q recording's sample rate; null for audio
  * @property {string | null} meta     an I/Q recording's metadata file; null for audio, or when it is missing
  * @property {number | null} bytes    its size, with an I/Q recording's metadata; null when it cannot be read
@@ -1957,7 +1957,8 @@ export function decodeRecordings(message) {
   const files = [];
   for (const f of message.files) {
     const valid = f !== null && typeof f === 'object' && typeof f.name === 'string' && typeof f.kind === 'string'
-      && finite(f.started) && (finite(f.frequency_hz) || (f.kind === 'journal' && f.frequency_hz === null))
+      && finite(f.started)
+      && (finite(f.frequency_hz) || ((f.kind === 'journal' || f.kind === 'image') && f.frequency_hz === null))
       && typeof f.mode === 'string'
       && sizeOrNull(f.bytes) && sizeOrNull(f.seconds) && typeof f.running === 'boolean'
       && (f.kind !== 'iq' || (finite(f.rate_hz) && f.rate_hz > 0 && (f.meta === null || typeof f.meta === 'string')));

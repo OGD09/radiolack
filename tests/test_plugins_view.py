@@ -51,7 +51,8 @@ console.log(JSON.stringify({
   state({ journal: { file: 'f.txt', started: 5, bytes: -1 }, journal_stopped: 'disk' })]
     .map((message) => s.decodePluginsState(message)?.plugins[0])
     .map((plugin) => [plugin?.journal, plugin?.journalStopped]),
-  recordings: [{ kind: 'journal', frequency_hz: null }, { kind: 'audio', frequency_hz: null }]
+  recordings: [{ kind: 'journal', frequency_hz: null }, { kind: 'image', frequency_hz: null },
+    { kind: 'audio', frequency_hz: null }]
     .map((fields) => s.decodeRecordings({ type: 'recordings', more: 0, free_bytes: null, problem: '', files: [{
       name: 'n.txt', started: 5, mode: 'aprs', bytes: 27, seconds: null, running: true, ...fields }] })),
   journals: [s.decodePlugins([aprs])[0].journal, s.decodePlugins([{ ...aprs, journal: '' }])[0].journal,
@@ -329,11 +330,11 @@ class PluginsViewTest(unittest.TestCase):
             [{"file": None, "startedS": 5, "bytes": 0}, None],
             # Malformed journals and stops are none.
             [None, None], [None, None]])
-        # A journal in the recordings' list, without a frequency, which an audio recording needs.
+        # A journal and an image in the recordings' list, without a frequency, which an audio recording needs.
         self.assertEqual(out["recordings"], [
-            {"files": [{"name": "n.txt", "kind": "journal", "startedS": 5, "frequencyHz": None, "mode": "aprs",
+            {"files": [{"name": "n.txt", "kind": kind, "startedS": 5, "frequencyHz": None, "mode": "aprs",
                         "rateHz": None, "meta": None, "bytes": 27, "seconds": None, "running": True}],
-             "more": 0, "freeBytes": None, "problem": ""}, None])
+             "more": 0, "freeBytes": None, "problem": ""} for kind in ("journal", "image")] + [None])
 
     def test_decodes_a_plugin_s_local_outputs(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")

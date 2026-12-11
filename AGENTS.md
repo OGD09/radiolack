@@ -132,7 +132,9 @@ the history under the tag `v0.1.0`.
   which they may not give, may not search for SoapySDR devices, and get
   lighter spectrum frames),
   `recordings` (the audio's WAV files, the plugins' saved journals,
-  text files of a line per frame, and the raw I/Q's SigMF files, data
+  text files of a line per frame, the plugins' saved images, PNG files
+  written at once from a worker thread (`save_image`), named after their
+  start, plugin and label, and the raw I/Q's SigMF files, data
   and metadata, the I/Q in the receiver's format, `cu8`, `ci8`,
   `ci16_le` or `cf32_le`, with `radiolack:full_scale`, a declared optional
   extension, where an integer format's full scale is not its type's;
@@ -158,6 +160,8 @@ the history under the tag `v0.1.0`.
   receiver too, ending itself 10 s later whatever a call stuck in a
   module's C code waits for (`_Deadline`), so that no orphan keeps the
   device open; one that ends unasked takes its radio away),
+  `pngfile` (PNG files, RGB of 8 bits a colour, with the standard
+  library alone, for the plugins' images),
   `report` (problem reports: the latest warnings and errors of the
   `radiolack` logger, kept in memory from `cli`'s start, which still writes
   them on the error output; the report's facts, without the receiver's
@@ -467,8 +471,8 @@ the history under the tag `v0.1.0`.
   GPU painting crashed WebKitGTK 2.50's web process; Radiolack's pages on
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
-  names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's
-  and the satellites'; `core`
+  names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
+  the satellites' and SSTV's; `core`
   declares a plugin, its settings, input and rates, the inputs that a
   setting chooses among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
@@ -499,7 +503,11 @@ the history under the tag `v0.1.0`.
   never kept nor sent to clients, to its journal's writer in one batch
   while it holds one, which it lets go when it can take no more, and
   each block's frames (`Output.frames`) to its local outputs, written in
-  their format only while a client listens; `outputs`, the local
+  their format only while a client listens, and, for a plugin that gives
+  images (`Plugin.images`, plugins.md, SSTV's images), what it shows
+  (`Live`), the image being received copied row by row, and its images
+  that ended (`Picture`), the latest few, encoded as PNG files in its
+  thread, their fields changed later by `Output.amended`; `outputs`, the local
   outputs (plugins.md, Local outputs): a TCP listener per output turned
   on, on 127.0.0.1 alone and the port chosen, on the radio's event loop,
   each client let 256 KiB wait at most, one behind closed and logged at
@@ -520,7 +528,13 @@ the history under the tag `v0.1.0`.
   waits, the requests to transmit refused since each plugin started
   (`refused`, from `transmit`), and the
   results sent at most once a second to the
-  clients that follow them, through a radio's process too; `mode_s`,
+  clients that follow them, through a radio's process too, and what a
+  plugin that gives images shows four times a second at most, each
+  client the rows it lacks (`plugin_live`), one of its images to the
+  client that asks (`plugin_image`), and its images saved by any client
+  or each as it ends while the setting that `save_images` names is on,
+  by the radio's `save_image`, why the latest was not saved in its state
+  (`image_problem`), naming no file; `mode_s`,
   ADS-B's decoding core from the
   plugins' spike: Mode S frames found by their preamble in the samples'
   magnitude, against the median of the latest magnitudes, placed to a
@@ -604,8 +618,8 @@ the history under the tag `v0.1.0`.
   APRS uplink: a satellite's APRS uplink and path (`uplink`) and the
   frames re-addressed to it at its frequency corrected for the Doppler,
   digipeated ones left out (`through`); `sstv`, SSTV's decoding blocks
-  (plugins.md, SSTV's spike and SSTV's other modes), apart from a
-  plugin, which pull request 4 brings: the VFO's audio at 12 kHz into
+  (plugins.md, SSTV's spike and SSTV's other modes), apart from the
+  plugin: the VFO's audio at 12 kHz into
   images of the Martin, Scottie, Robot, PD, Wraase SC-2, Pasokon,
   MMSSTV's MP, MR and ML and Robot's black-and-white modes, each from
   its published timing, the gaps deduced and marked (`MODES`,
@@ -616,7 +630,14 @@ the history under the tag `v0.1.0`.
   and the tuning's error fitted to them (`Reception`), MMSSTV's FSK ID
   (`FskReader`), and `SstvDecoder`, a mode imposed or not, an image cut
   short kept incomplete, the call sign sent after it attached
-  (`Image.fsk_id`); `satellites`, the
+  (`Image.fsk_id`); `sstvplugin`, the SSTV plugin (plugins.md, Where
+  SSTV stands): the VFO's audio in NFM, AM, SAM, USB or LSB through
+  `SstvDecoder`, its Mode and Save every image settings, what it shows,
+  the audio's spectrum from 1000 to 2500 Hz for the tuning indicator
+  and the image being received with its mode, lines and time left, the
+  images that ended, the latest 50, with the VFO's frequency and mode,
+  a late FSK ID amending its image, and a message per image and per
+  FSK ID; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -994,11 +1015,15 @@ the history under the tag `v0.1.0`.
   YCbCr from its weights, the VIS of 8 or 16 bits, the FSK ID in
   either bit order, the clock and the tuning off, as SSB's audio
   over noise in 3 kHz or as FM of 3 kHz' deviation at a C/N in 12.5 kHz
-  (`Scene`, `traffic`), and the checks of an image received against the
+  (`Scene`, `traffic`), an image and its FSK ID sent round and round
+  in FM (`Pictures`), which the fake rtl_tcp program's `sstv` device
+  serves at 145.800 MHz, Robot 36 unless `FAKE_RTL_TCP_SSTV_MODE` names
+  another, and the checks of an image received against the
   picture sent, as a receiver should show it (`expected`: grey in the
   black-and-white modes, each row pair's mean in Robot 24): its rows'
   shifts, its slant, its colours' error and their cast;
-  `tests/test_sstv_decoding.py` tests the blocks against it.
+  `tests/test_sstv_decoding.py` tests the blocks against it, and
+  `tests/test_sstv.py` the plugin and the PNG files.
   `tests/satellite_sky.py` places a fictitious satellite's
   circular orbit, found by Newton's method through SGP4, so that its
   pass is highest over a fictitious position at sea at a given time
@@ -1036,7 +1061,9 @@ the history under the tag `v0.1.0`.
   channel or the VFO's audio in NFM, at a planned frequency, and
   `OUTPUTTING`, outside `NAMES` too, with two local outputs, which
   `tests/test_plugin_outputs.py` serves on port 0, never on the
-  declared ports, reading them through real sockets on 127.0.0.1, which
+  declared ports, reading them through real sockets on 127.0.0.1, and
+  `IMAGING`, outside `NAMES` too, which gives small images, a row every
+  0.1 s, which `tests/test_plugins_radio.py` sends and saves, which
   `tests/test_plugins_core.py`, `tests/test_plugins_radio.py`,
   `tests/test_plugin_outputs.py` and `tests/test_radioproc.py` give an
   engine through its `plugins` parameter.
@@ -1114,12 +1141,13 @@ the history under the tag `v0.1.0`.
   the tuning 100 Hz off, their slant, colours' error and cast; needing no
   receiver; `tests/test_measure_plugins.py` runs the three briefly, never
   reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
-  plugin's entities, such as ADS-B's aircraft or APRS's stations, from a Radiolack that
+  plugin's entities, such as ADS-B's aircraft or APRS's stations, or its
+  images, such as SSTV's, with the one being received, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
   and sets nothing, a list or an object as the number of its items, and
   the satellite that the radio follows; `tests/test_watch_plugin.py`
   runs it against a Radiolack on the fake rtl_tcp's sky, its APRS
-  packets and the fictitious satellite. `build_map.py` (plugins.md, Where
+  packets, the fictitious satellite and SSTV's test pictures. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same

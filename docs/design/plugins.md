@@ -2834,10 +2834,40 @@ their published descriptions, no other program's code:
 ### Where SSTV stands (2026-12-11)
 
 - Pull request 2, the spike, brought the decoding blocks alone, and pull
-  request 3 the other modes and the FSK ID: `sstv` is not in `PLUGINS`,
-  which pull request 4, the plugin, changes.
+  request 3 the other modes and the FSK ID.
+- Pull request 4, the plugin: `plugins/sstvplugin.py`, in `PLUGINS` and
+  `--decode sstv`, the VFO's audio in NFM, AM, SAM, USB or LSB, its
+  settings Mode and Save every image, a message per image and one per
+  FSK ID heard after its image, the journal's lines. The core gains
+  images (`core.Picture`, `core.Live`, `Output.live`, `pictures` and
+  `amended`, `Plugin.images` and `save_images`): what the plugin shows,
+  the image being received copied row by row and sent to the
+  interfaces that follow it, four times a second at most, each the rows
+  it lacks (`plugin_live`); the images that ended, the latest 50,
+  encoded as PNG files (`pngfile.py`, the standard library alone) in
+  the plugin's thread and listed in its results; one sent to the
+  interface that asks (`plugin_image`), one saved by any interface
+  (`save`) and each as it ends while Save every image is on, into the
+  recordings folder from a worker thread, named after its start, the
+  plugin and its mode (`recordings.save_image`), listed, downloaded and
+  deleted as the recordings are; the plugins state's `image_problem`
+  says why one was not saved, naming no file. Protocol 9, as an older
+  interface's recordings list would refuse an image. The fake rtl_tcp's
+  `sstv` device serves a test picture in FM at 145.800 MHz, and
+  `tools/watch_plugin.py PORT sstv` prints the images kept and the one
+  being received.
+- Until pull request 5, the tab, the pane shows SSTV's journal alone:
+  the images, the tuning indicator, Save and Download on each image come
+  with the tab; a saved image is downloaded from the Record menu.
 - `tests/sstv_modulator.py` and `tests/test_sstv_decoding.py` test the
-  blocks; `tools/measure_plugins.py --plugin sstv` measures them.
+  blocks; `tools/measure_plugins.py --plugin sstv` measures them;
+  `tests/test_sstv.py` tests the plugin and the PNG files,
+  `tests/test_plugins_core.py` the core's images,
+  `tests/test_plugins_radio.py` their sending and saving through
+  `tests/probe_plugins.py`'s `IMAGING`, `tests/test_recordings.py` the
+  images' names and saving, `tests/test_radioproc.py` SSTV on the fake
+  band from a radio in its own process, and
+  `tests/test_watch_plugin.py` the tool.
 
 ### SSTV's tests
 

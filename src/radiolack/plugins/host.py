@@ -47,11 +47,24 @@ settings. An output that is on listens while its plugin runs or waits
 listens and its clients, or why it does not listen, and each plugin's
 requests to transmit since it started, such as the frames that a KISS
 output's programs sent, all refused (``refused``, from transmit.py).
+
+A plugin that gives images (core.py; docs/design/plugins.md, SSTV's
+images) sends what it shows, the image being received among it, to the
+interfaces that follow it, a few times a second when it changed, each
+receiving the rows it lacks (``plugin_live``); its results list the
+images that ended, each of which an interface asks for, as a PNG
+(``plugin_image``). Any interface, remote devices included, saves one
+into the recordings folder (``save``), as it starts a recording; while
+the setting that the plugin names is on, each image is saved as it
+ends. The radio writes it from a worker thread; the plugins state says
+why the latest save failed, if it did (``image_problem``), naming the
+plugin and never the file, as the output does.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import time
@@ -67,7 +80,8 @@ from .outputs import OutputListener
 log = logging.getLogger(__name__)
 
 RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at most this often
-FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs")
+LIVE_INTERVAL_S = 0.25          # and what a plugin that gives images shows, at most this often
+FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "save")
 OUTPUT_FIELDS = ("on", "port")
 # Why a journal stopped by itself, as the output tells it.
 JOURNAL_STOPS = {"plugin": "its plugin stopped on an error", "source": "the simulated band was chosen",
@@ -87,7 +101,10 @@ class PluginHost:
     plugin's journal, by its id, or raises ValueError, saying why.
     ``context`` gives the blocks' context, and ``shift`` a channel's
     Doppler shift for its frequency while the radio follows a satellite
-    (core.py), both read from the plugins' threads."""
+    (core.py), both read from the plugins' threads. ``save_image`` saves
+    a plugin's image, by its id, start, label and PNG's bytes: it raises
+    ValueError, saying why, or gives a future of the file's name, which
+    raises ValueError or OSError should the writing fail."""
 
     def __init__(self, catalogue: Mapping[str, Plugin], saved: object, *, on_state: Callable[[], None],
                  on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
@@ -95,8 +112,10 @@ class PluginHost:
                  planned: Callable[[str], float | None] = lambda plugin_id: None,
                  open_journal: Callable[[str], Any] | None = None, radio: int = 1,
                  context: Callable[[], Any] = lambda: None,
-                 shift: Callable[[float], float] = lambda frequency_hz: 0.0) -> None:
+                 shift: Callable[[float], float] = lambda frequency_hz: 0.0,
+                 save_image: Callable[[str, float, str, bytes], Any] | None = None) -> None:
         self._catalogue = dict(catalogue)
+        self._save_image = save_image
         self._context = context
         self._shift = shift
         self._radio = radio
@@ -137,6 +156,14 @@ class PluginHost:
         self._outputs = {plugin_id: _restored_outputs(plugin, saved_plugins.get(plugin_id))
                          for plugin_id, plugin in self._catalogue.items()}
         self._listeners: dict[tuple[str, str], tuple[int, OutputListener]] = {}
+        # What each interface that follows a plugin giving images heard of
+        # what it shows: by plugin, the run, its live version, and the
+        # image being received with the rows it holds.
+        self._watchers: dict[Any, dict[str, tuple[PluginRun | None, int, str | None, int]]] = {}
+        self._live_timer: asyncio.TimerHandle | None = None
+        self._images_checked: dict[str, int] = {}      # each run's latest image looked at for Save every image
+        self._saving: set[tuple[int, int]] = set()      # the images being saved: id(run), number
+        self._image_problem: dict[str, str] = {}        # why each plugin's latest save failed
 
     @property
     def running(self) -> bool:
@@ -233,7 +260,8 @@ class PluginHost:
                             "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id),
                             "from_plan": sorted(self._from_plan[plugin_id]), "journal": self._journal_state(plugin_id),
                             "journal_stopped": self._journal_stopped.get(plugin_id),
-                            "outputs": self._outputs_state(plugin_id), "refused": self._refused(plugin_id)})
+                            "outputs": self._outputs_state(plugin_id), "refused": self._refused(plugin_id),
+                            "image_problem": self._image_problem.get(plugin_id)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
                 self._refused_sent[plugin_id] = self._refused(plugin_id)
@@ -299,6 +327,11 @@ class PluginHost:
         plugin = self._catalogue.get(plugin_id) if isinstance(plugin_id, str) else None
         if plugin is None:
             raise ValueError(f"unknown plugin: {str(changes.get('id'))[:40]}")
+        if "image" in changes or "save" in changes:
+            if len(changes) > 2:
+                raise ValueError("an image is asked for or saved alone")
+            self._image_asked(plugin, changes, subscription)
+            return
         run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
         journal_asked = changes.get("journal")
         if "run" in changes and not isinstance(run_asked, bool):
@@ -360,6 +393,57 @@ class PluginHost:
             self._on_settings()
         self._listen(plugin.id)
         self._on_state()
+
+    def _image_asked(self, plugin: Plugin, changes: Mapping[str, object], subscription: Any) -> None:
+        """An interface asks for one of a plugin's images, which it receives
+        alone, or has it saved; raises ValueError, saying why."""
+        number = changes.get("image", changes.get("save"))
+        if isinstance(number, bool) or not isinstance(number, int) or number < 1:
+            raise ValueError("an image is named by its number, from 1")
+        run = self._runs.get(plugin.id)
+        image = None if run is None or not plugin.images else run.results.image(number)
+        if image is None:
+            raise ValueError(f"{plugin.name} no longer keeps that image")
+        if "image" in changes:
+            if subscription is not None:
+                subscription.reply({"type": "plugin_image", "id": plugin.id, "number": number,
+                                    "data": base64.b64encode(image["png"]).decode("ascii")})
+            return
+        assert run is not None
+        self._save(plugin, run, image, subscription)
+
+    def _save(self, plugin: Plugin, run: PluginRun, image: Mapping[str, Any], subscription: Any = None) -> None:
+        """Save a plugin's image into the recordings folder, once: the
+        radio writes it from a worker thread. Raises ValueError, saying
+        why, when it refuses at once; a failure later goes to the plugins
+        state, and to ``subscription``, which asked, if any."""
+        if image["saved"] or (id(run), image["number"]) in self._saving:
+            return
+        if self._save_image is None or self._closed:
+            raise ValueError(f"{plugin.name}'s images are not saved here")
+        future = self._save_image(plugin.id, image["started_s"], image["label"], image["png"])
+        key = (id(run), image["number"])
+        self._saving.add(key)
+
+        def done(finished: Any) -> None:     # on the event loop
+            self._saving.discard(key)
+            try:
+                finished.result()
+            except (ValueError, OSError) as error:
+                why = str(error) if isinstance(error, ValueError) else (error.strerror or str(error))
+                self._image_problem[plugin.id] = why[:200]
+                log.warning("an image of %s was not saved: %s", plugin.id, why)
+                if subscription is not None:
+                    subscription.reply({"type": "error", "command": "plugin", "message": f"not saved: {why}"})
+            else:
+                self._image_problem.pop(plugin.id, None)
+                run.results.saved(image["number"])
+                if self._runs.get(plugin.id) is run:
+                    self._send_results(plugin.id)
+            if not self._closed:
+                self._on_state()
+
+        future.add_done_callback(done)
 
     def _apply(self, plugin: Plugin, changes: Mapping[str, object], settings: dict[str, Value],
                from_plan: set[str]) -> None:
@@ -444,6 +528,7 @@ class PluginHost:
     def detach(self, subscription: Any) -> None:
         """An interface no longer shows the radio: it follows nothing."""
         self._followers.pop(subscription, None)
+        self._watchers.pop(subscription, None)
 
     def close(self) -> None:
         """Stop every plugin, for good, the receiver released first. Safe to
@@ -461,9 +546,11 @@ class PluginHost:
             listener.close()
         self._listeners.clear()
         self._followers.clear()
-        if self._timer is not None:
-            self._timer.cancel()
-            self._timer = None
+        self._watchers.clear()
+        for timer in (self._timer, self._live_timer):
+            if timer is not None:
+                timer.cancel()
+        self._timer = self._live_timer = None
 
     # Runs.
 
@@ -483,9 +570,13 @@ class PluginHost:
         self._lost_sent[plugin.id] = 0.0
         self._refused_before[plugin.id] = transmit.refused(plugin.id, self._radio)
         self._refused_sent[plugin.id] = 0
+        self._images_checked[plugin.id] = 0
+        self._image_problem.pop(plugin.id, None)
         self._listen(plugin.id)
         if self._timer is None:
             self._timer = loop.call_later(RESULTS_INTERVAL_S, self._tick)
+        if plugin.images and self._live_timer is None:
+            self._live_timer = loop.call_later(LIVE_INTERVAL_S, self._live_tick)
 
     def _stop(self, plugin_id: str) -> None:
         self._stop_journal(plugin_id, None)
@@ -498,7 +589,12 @@ class PluginHost:
             if plugin_id in followed:
                 followed[plugin_id] = (None, 0, 0)
                 subscription.reply({"type": "plugin_results", "id": plugin_id, "reset": True,
-                                    "entities": [], "messages": []})
+                                    "entities": [], "messages": [],
+                                    **({"images": []} if self._catalogue[plugin_id].images else {})})
+        for subscription, watched in self._watchers.items():
+            if plugin_id in watched:
+                watched[plugin_id] = (None, 0, None, 0)
+                subscription.reply({"type": "plugin_live", "id": plugin_id, "fields": {}, "image": None})
 
     def _run_changed(self, plugin_id: str) -> None:
         """A run's state changed, in its thread: the interfaces learn it, and
@@ -585,13 +681,71 @@ class PluginHost:
         # The losses, and the journals as they grow, every second.
         changed = any(journal.bytes != self._journal_bytes.get(plugin_id)
                       for plugin_id, journal in self._journals.items())
-        for plugin_id, run in self._runs.items():
+        for plugin_id, run in list(self._runs.items()):
             run.results.expire(now_s)
+            self._save_every_image(plugin_id, run)
             self._send_results(plugin_id)
             changed = (changed or run.lost_s != self._lost_sent.get(plugin_id)
                        or self._refused(plugin_id) != self._refused_sent.get(plugin_id))
         if changed:
             self._on_state()
+
+    def _save_every_image(self, plugin_id: str, run: PluginRun) -> None:
+        """Save the images that ended since the latest look, while the
+        plugin's Save every image is on."""
+        plugin = self._catalogue[plugin_id]
+        if not plugin.images or not run.active:
+            return
+        latest = run.results.latest_image()
+        checked = self._images_checked.get(plugin_id, 0)
+        self._images_checked[plugin_id] = latest
+        if plugin.save_images is None or not self._settings[plugin_id].get(plugin.save_images) or latest == checked:
+            return
+        for number in range(checked + 1, latest + 1):
+            image = run.results.image(number)
+            if image is None:
+                continue
+            try:
+                self._save(plugin, run, image)
+            except ValueError as error:
+                if self._image_problem.get(plugin_id) != str(error):
+                    self._image_problem[plugin_id] = str(error)[:200]
+                    log.warning("an image of %s was not saved: %s", plugin_id, error)
+                    self._on_state()
+                return
+
+    def _live_tick(self) -> None:
+        """A few times a second while a plugin that gives images runs: the
+        interfaces that follow it receive what it shows, when it changed."""
+        self._live_timer = None
+        if self._closed or not any(self._catalogue[plugin_id].images for plugin_id in self._runs):
+            return
+        assert self._loop is not None
+        self._live_timer = self._loop.call_later(LIVE_INTERVAL_S, self._live_tick)
+        for plugin_id in self._runs:
+            if self._catalogue[plugin_id].images:
+                self._send_live(plugin_id)
+
+    def _send_live(self, plugin_id: str, only: Any = None) -> None:
+        """Send what a plugin shows to its followers, or to ``only``, where
+        it changed since they last heard, with the rows of the image being
+        received that each lacks."""
+        run = self._runs.get(plugin_id)
+        if run is None:
+            return
+        version = run.results.live_version
+        for subscription, watched in self._watchers.items():
+            if (only is not None and subscription is not only) or plugin_id not in watched:
+                continue
+            heard, heard_version, key, rows = watched[plugin_id]
+            if heard is run and heard_version == version:
+                continue
+            fields, image, pixels = run.results.live(key if heard is run else None, rows)
+            if image is not None:
+                image["pixels"] = base64.b64encode(pixels).decode("ascii")
+            watched[plugin_id] = (run, version, None if image is None else image["key"],
+                                  0 if image is None else image["rows"])
+            subscription.reply({"type": "plugin_live", "id": plugin_id, "fields": fields, "image": image})
 
     # Results.
 
@@ -609,9 +763,18 @@ class PluginHost:
             self._followers[subscription] = followed
         else:
             self._followers.pop(subscription, None)
+        watched_before = self._watchers.get(subscription, {})
+        watched = {plugin_id: watched_before.get(plugin_id, (None, 0, None, 0)) for plugin_id in value
+                   if self._catalogue[plugin_id].images}
+        if watched:
+            self._watchers[subscription] = watched
+        else:
+            self._watchers.pop(subscription, None)
         for plugin_id in value:
             if plugin_id not in before:
                 self._send_results(plugin_id, subscription)
+                if plugin_id in watched:
+                    self._send_live(plugin_id, subscription)
 
     def _send_results(self, plugin_id: str, only: Any = None) -> None:
         """Send a plugin's results to its followers, or to ``only``, where
@@ -630,8 +793,9 @@ class PluginHost:
                 continue
             entities, messages, latest = run.results.since(0 if reset else sequence)
             followed[plugin_id] = (run, latest, version)
+            images = {"images": run.results.images()} if run.plugin.images else {}
             subscription.reply({"type": "plugin_results", "id": plugin_id, "reset": reset,
-                                "entities": entities, "messages": messages})
+                                "entities": entities, "messages": messages, **images})
 
 
 def _restored_outputs(plugin: Plugin, saved: object) -> dict[str, dict[str, Any]]:

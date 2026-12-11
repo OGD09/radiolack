@@ -22,6 +22,11 @@ port given. The device decides what it does:
 - "aprs": serves noise and, at APRS_HZ, the packets of fictitious APRS
   stations (tests/afsk_modulator.py's ``stations``), one every
   APRS_INTERVAL_S, round and round, until SIGTERM.
+- "sstv": serves noise and, at SSTV_HZ, a test picture with a fictitious
+  call sign and its FSK ID, in FM, round and round
+  (tests/sstv_modulator.py's ``Pictures``), in the mode that the
+  FAKE_RTL_TCP_SSTV_MODE environment variable names, Robot 36 by default,
+  until SIGTERM.
 - "satellite": serves noise and, at satellite_sky.DOWNLINK_HZ, the NFM
   downlink of a fictitious satellite (tests/satellite_sky.py), off by its
   Doppler, its pass highest over satellite_sky.POSITION at the time that
@@ -45,7 +50,7 @@ import sys
 import time
 
 from radiolack import r82xx
-from tests import afsk_modulator, satellite_sky
+from tests import afsk_modulator, satellite_sky, sstv_modulator
 from tests.fakes import FakeRtlTcp, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -60,6 +65,7 @@ FLIGHTS = (Flight(0x3C6DD5, "TEST101", 50.2, -30.4, 34_000, 320, -180, 0, level_
            Flight(0x4B1A2C, "TEST202", 49.6, -29.2, 12_500, -150, 260, 1280, level_db=16.0))
 APRS_HZ = 144_800_000
 APRS_INTERVAL_S = 0.8
+SSTV_HZ = 145_800_000
 SATELLITE_LEAD_S = 120.0            # the "satellite" device's pass: highest this long after it starts, by default
 
 
@@ -116,6 +122,9 @@ async def serve(port: int, device: str) -> None:
         scene = {"carriers": {}, "sky": (ADSB_HZ, Traffic(FLIGHTS))}
     elif device == "aprs":
         scene = {"carriers": {}, "sky": (APRS_HZ, aprs_beacons())}
+    elif device == "sstv":
+        scene = {"carriers": {}, "sky": (SSTV_HZ, sstv_modulator.Pictures(
+            os.environ.get("FAKE_RTL_TCP_SSTV_MODE") or "Robot 36"))}
     elif device == "satellite":
         scene = {"carriers": {}, "sky": (satellite_sky.DOWNLINK_HZ, satellite_sky.Downlink(
             satellite_sky.overhead(satellite_highest_s())))}

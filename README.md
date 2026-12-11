@@ -36,8 +36,9 @@ windows with such a receiver ([Scanners](#scanners)), from an interface
 or, with `--scan`, at each start. It decodes ADS-B, the aircraft within
 reach of a receiver tuned to 1090 MHz, with `--decode adsb`, APRS,
 the stations heard on its frequency, 144.800 MHz in Europe, with
-`--decode aprs`, and predicts the satellites' passes with `--decode
-satellites` ([Decoding](#decoding)). Any interface records the
+`--decode aprs`, predicts the satellites' passes with `--decode
+satellites`, and receives SSTV's images with `--decode sstv`
+([Decoding](#decoding)). Any interface records the
 audio into WAV files and the receiver's raw I/Q into SigMF files, and lists
 the recordings, which it downloads or deletes ([Recording](#recording)).
 Levels are in
@@ -278,7 +279,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, or `satellites`, which predicts the satellites' passes: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, or `sstv`, which receives SSTV's images in the VFO's audio: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, or `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -1777,7 +1778,7 @@ next ask.
 
 Radiolack decodes what its receivers hear with decoders of its own,
 written in Python and shipped with it, which it calls plugins
-([docs/design/plugins.md](docs/design/plugins.md)): ADS-B and APRS so far. A
+([docs/design/plugins.md](docs/design/plugins.md)): ADS-B, APRS, the satellites and SSTV so far. A
 plugin runs beside its receiver, without any interface, until stopped,
 and none runs at start unless `--decode` starts it, or an interface's
 Decode menu. Its results show in a pane beside the spectrum, on every
@@ -2343,6 +2344,29 @@ short, if it did. SGP4 (`python3-sgp4`, which
 the Debian package recommends) computes the passes; without it, none
 is computed, and the error names the package to install.
 
+**SSTV**, the fourth plugin, receives the images that slow-scan
+television sends, in the VFO's audio: USB or LSB on shortwave, NFM on
+2 m and from the ISS, AM and SAM too
+([docs/design/plugins.md](docs/design/plugins.md), SSTV, the fourth
+plugin). It reads every mode that the design lists, Robot, Martin,
+Scottie, PD, Wraase SC-2, Pasokon, MMSSTV's MP, MR and ML and the
+black-and-white modes, by the VIS code that starts an image or, when
+its start was missed, by its sync pulses, correcting the slant and, in
+SSB, the tuning; its setting Mode imposes one. Started from Decode, or
+at start with `--decode sstv`, it touches neither the VFO nor the
+squelch. Its journal has a line per image, its mode, how it was found
+and whether it is complete, and the call sign of its FSK ID when the
+station sends one after it. It keeps the latest 50 images in memory,
+until it stops; its setting Save every image, off by default, saves each
+image into the recordings folder as it ends, complete or not, as a PNG
+file that the Record menu lists and downloads; the plugin's tab,
+with the image being received, the tuning indicator, the gallery and
+Save and Download on each image, comes next. On the simulated band, and
+when less than 2 GiB would stay free on the folder's disk, no image is
+saved, and Radiolack's output says why. `python3
+tools/watch_plugin.py 8080 sstv` prints the images kept and the one
+being received.
+
 Below the satellites' settings, their **Transmit** part shows the APRS
 uplink, greyed and off, with the note and Why?: APRS's beacon, messages
 and KISS programs' frames sent through the satellite followed, at its
@@ -2413,7 +2437,10 @@ within 5 s, and at the end, so that a crash leaves files that read.
 
 A plugin's saved journal ([Decoding](#decoding)) is a text file in the
 same folder, `2026-12-06_14-30-00Z_aprs.txt`, which the menu lists as
-"APRS journal", with its size, and downloads as text.
+"APRS journal", with its size, and downloads as text. A plugin's saved
+image is a PNG file there, `2026-12-08_14-30-00Z_sstv_pd120.png`, named
+after its start, the plugin and its mode, which the menu lists as "SSTV
+image", with its size.
 
 The recordings go to `~/.local/share/radiolack/recordings`
 (`$XDG_DATA_HOME/radiolack/recordings` when that variable is set), which

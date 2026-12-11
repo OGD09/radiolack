@@ -20,7 +20,7 @@ import aiohttp
 
 from radiolack import __version__, report
 from radiolack.bandplan import PLANS
-from radiolack.plugins import adsb, aprs, satellites as satellites_plugin
+from radiolack.plugins import adsb, aprs, sstvplugin, satellites as satellites_plugin
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
 from radiolack.server import LOOPBACK_HOST, PROTOCOL_VERSION, WEB_DIR, InterfaceUnreadable, LocalServer
@@ -280,7 +280,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
     async def test_sends_hello_then_the_states_then_spectrum_frames(self):
         async with self.connect(self.origin, compress=15) as ws:
             self.assertEqual(await ws.receive_json(timeout=5),
-                             {"type": "hello", "protocol": 8, "version": __version__, "remote": False,
+                             {"type": "hello", "protocol": 9, "version": __version__, "remote": False,
                               "scanners": ["peaks", "memory", "history", "sweep", "signals", "scans"], "recording": ["audio", "iq"],
                               "measures": ["carrier", "driver_pll", "calibration"], "spectra": ["fine"],
                               "band_plans": [{"id": "europe", "name": "Europe (ITU Region 1)"},
@@ -292,9 +292,9 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
-                                      satellites_plugin.PLUGIN.describe()],
+                                      satellites_plugin.PLUGIN.describe(), sstvplugin.PLUGIN.describe()],
                           "transmit": False})
-            self.assertEqual(PROTOCOL_VERSION, 8)
+            self.assertEqual(PROTOCOL_VERSION, 9)
             self.assertEqual(ws.compress, 0)    # deflate, which browsers offer, is not worth it on the loopback
             state = await ws.receive_json(timeout=5)
             self.assertEqual((state["type"], state["kind"], state["centre_hz"]), ("source", "test", FAKE_CENTRE_HZ))
@@ -323,14 +323,19 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "plugins", "plugins": [
                 {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
                  "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [],
-                 "journal": None, "journal_stopped": None, "outputs": ADSB_OUTPUTS, "refused": 0},
+                 "journal": None, "journal_stopped": None, "outputs": ADSB_OUTPUTS, "refused": 0,
+                 "image_problem": None},
                 {"id": "aprs", "state": "off", "why": None,
                  "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
                  "frequency_hz": 144_800_000.0, "input": "channel", "from_plan": ["frequency_hz"],
-                 "journal": None, "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0},
+                 "journal": None, "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0,
+                 "image_problem": None},
                 {"id": "satellites", "state": "off", "why": None, "settings": {"min_elevation_deg": 5},
                  "lost_s": 0.0, "frequency_hz": None, "input": "none", "from_plan": [], "journal": None,
-                 "journal_stopped": None, "outputs": [], "refused": 0}], "holder": None})
+                 "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
+                {"id": "sstv", "state": "off", "why": None, "settings": {"mode": "auto", "save_all": False},
+                 "lost_s": 0.0, "frequency_hz": None, "input": "audio", "from_plan": [], "journal": None,
+                 "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}], "holder": None})
             # No satellite followed, none ever.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "follow", "number": None, "ended": None})
             # Without a settings folder, nothing is saved.

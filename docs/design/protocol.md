@@ -21,7 +21,7 @@ preferences apart from this computer's.
 1. First, one JSON text message:
 
    ```json
-   {"type": "hello", "protocol": 8, "version": "0.13.0", "remote": false,
+   {"type": "hello", "protocol": 9, "version": "0.13.0", "remote": false,
     "scanners": ["peaks", "memory", "history", "sweep", "signals", "scans"], "recording": ["audio", "iq"],
     "measures": ["carrier", "driver_pll", "calibration"], "spectra": ["fine"],
     "band_plans": [{"id": "europe", "name": "Europe (ITU Region 1)"}, {"id": "france", "name": "France (metropolitan)"},
@@ -113,7 +113,8 @@ preferences apart from this computer's.
    `reserves` is true for a `receiver` plugin that may reserve
    its receiver, tuning it where it decodes (the `plugin` message's
    `reserve`, below). `views` lists the shared views that show its results:
-   `table`, its entities, `journal`, its messages, and `map`, its
+   `table`, its entities, `journal`, its messages, `images`, its images
+   (protocol 9), and `map`, its
    entities with a `latitude` and a `longitude` on the offline map, with
    their `track_deg`, `heading_deg` or `course_deg`, their `altitude_ft`
    or `altitude_m`, the `shape` that draws them and `outlined`, true for
@@ -160,7 +161,11 @@ preferences apart from this computer's.
    ADS-B, nor from an engine older than the field, nor settings from one
    older than them. An interface shows them greyed in the plugin's
    settings, off, each function's settings under it, and sends nothing
-   for them.
+   for them. `images` is how many images it keeps, SSTV's 50 (protocol
+   9), or 0 for a plugin that gives none, and from an engine older than
+   the field: its results then carry its images, what it shows comes in
+   the `plugin_live` message, and the `plugin` message's `image` and
+   `save` take them.
    An engine older than the plugins sends no `plugins`: it offers none.
 
    `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:
@@ -840,14 +845,14 @@ preferences apart from this computer's.
          {"name": "beast", "on": true, "port": 30005, "listening": 30005, "clients": 1, "why": null},
          {"name": "avr", "on": false, "port": 30002, "listening": null, "clients": 0, "why": null},
          {"name": "sbs", "on": false, "port": 30003, "listening": null, "clients": 0, "why": null}],
-       "refused": 0},
+       "refused": 0, "image_problem": null},
       {"id": "aprs", "state": "running", "why": null,
        "settings": {"listen": "channel", "frequency_hz": 144800000.0, "width": "12.5"}, "lost_s": 0.0,
        "frequency_hz": 144800000.0, "input": "channel", "from_plan": ["frequency_hz"],
        "journal": {"file": "2026-12-06_14-30-00Z_aprs.txt", "started": 1796567400, "bytes": 5120},
        "journal_stopped": null, "outputs": [
          {"name": "kiss", "on": true, "port": 8001, "listening": 8001, "clients": 1, "why": null}],
-       "refused": 3}],
+       "refused": 3, "image_problem": null}],
      "holder": "adsb"}
     ```
 
@@ -864,6 +869,7 @@ preferences apart from this computer's.
     | `journal_stopped` | Why its latest journal stopped by itself, until another starts: `reason`, `plugin` (it stopped after an error), `source` (the simulated band was chosen), `space` (less than 2 GiB free) or `disk` (a disk error, or a disk that did not keep up), and `detail`, a sentence for the user with `disk`, otherwise empty. Null when an interface stopped it, its plugin was stopped, or none stopped by itself since the radio started. |
     | `outputs` | Each of its local outputs that the hello lists, in the hello's order: its `name`; `on`, true when it is turned on; its `port` on 127.0.0.1, saved with the radio; `listening`, the port it listens on, which only `port` 0 makes differ, or null when it does not listen: turned off, its plugin neither running nor waiting, or its port refused; `clients`, the programs connected to it; and `why`, null, or why it does not listen although on and its plugin running, such as "port 30005 is in use by another program: decoding goes on without this output". It is sent again as clients come and go. An engine older than the field does not send it: none. |
     | `refused` | The requests to transmit that it made since it started, all refused, as Radiolack does not transmit (docs/design/outputs-and-transmit.md, The seam): the frames and the TNC's parameters that APRS's KISS clients sent; 0 while it is off. An engine older than the field does not send it: 0. |
+    | `image_problem` | Why its latest image was not saved, by the `plugin` message's `save` or by its setting that saves each image, such as "less than 2 GiB would stay free on its disk" or "the simulated band is not recorded", naming no file; null once one is saved, when it starts again, and for a plugin that gives no images. An engine older than the field (protocol 9) does not send it: null. |
     | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
     A plugin starts only when an interface asks (the `plugin` message,
@@ -1211,7 +1217,7 @@ preferences apart from this computer's.
 
     | Field | Meaning |
     | --- | --- |
-    | `files` | The regular files of the folder named as the engine names its recordings, links excluded: WAV files, I/Q recordings' data files, and plugins' saved journals. Each gives its `name`, its `kind` (`audio`, `iq` or `journal`), its start (`started`, in Unix time), `frequency_hz` and `mode` as its name tells them (`I/Q` for an I/Q recording; for a journal, null and its plugin's `id`), its size in `bytes` and its length in `seconds`, to the tenth, from its WAV header, or its data's size and the format that its metadata's `core:datatype` names, within the metadata's first 64 KiB; both are null when the file cannot be read, and `seconds` for a file that is not Radiolack's WAV and for an I/Q recording whose metadata is missing or names no format that the engine knows. `running` is true for a recording that runs. An I/Q recording also gives `rate_hz`, its sample rate as its name tells it, and `meta`, its metadata file, which `bytes` includes, or null when it is missing. |
+    | `files` | The regular files of the folder named as the engine names its recordings, links excluded: WAV files, I/Q recordings' data files, plugins' saved journals and plugins' saved images. Each gives its `name`, its `kind` (`audio`, `iq`, `journal` or `image`, protocol 9), its start (`started`, in Unix time), `frequency_hz` and `mode` as its name tells them (`I/Q` for an I/Q recording; for a journal or an image, null and its plugin's `id`), its size in `bytes` and its length in `seconds`, to the tenth, from its WAV header, or its data's size and the format that its metadata's `core:datatype` names, within the metadata's first 64 KiB; both are null when the file cannot be read, and `seconds` for a file that is not Radiolack's WAV and for an I/Q recording whose metadata is missing or names no format that the engine knows. `running` is true for a recording that runs. An I/Q recording also gives `rate_hz`, its sample rate as its name tells it, and `meta`, its metadata file, which `bytes` includes, or null when it is missing. |
     | `more` | How many older recordings the folder holds besides. |
     | `free_bytes` | The space free on the folder's disk, or on its nearest folder that exists; null when it cannot be known. |
     | `problem` | Why the folder could not be read, in a sentence for the user, or empty. A folder not made yet holds no recording. |
@@ -1331,6 +1337,15 @@ preferences apart from this computer's.
      "entities": [{"key": "3c6586", "first_s": 1764850000.2, "last_s": 1764850012.9, "news": 14,
                    "fields": {"altitude_ft": 36000}}],
      "messages": [{"sequence": 41, "time_s": 1764850012.9, "fields": {"df": 17}}]}
+    {"type": "plugin_results", "id": "sstv", "reset": false, "entities": [],
+     "messages": [{"sequence": 7, "time_s": 1797005962.4,
+                   "fields": {"says": "Robot 36, by its VIS, complete", "mode": "Robot 36", "found": "VIS",
+                              "complete": true, "frequency_hz": 145800000.0, "fsk_id": null}}],
+     "images": [{"number": 3, "started_s": 1797005926.1, "label": "Robot 36", "width": 320, "height": 240,
+                 "fields": {"mode": "Robot 36", "found": "VIS", "rows": 240, "lines": 240, "line": 240,
+                            "complete": true, "tuning_hz": 0.6, "clock_error": 0.0, "fsk_id": "QX0SSTV",
+                            "frequency_hz": 145800000.0, "vfo_mode": "NFM"},
+                 "bytes": 212131, "saved": false}]}
     ```
 
     | Field | Meaning |
@@ -1339,10 +1354,52 @@ preferences apart from this computer's.
     | `reset` | True when these results replace those the interface kept: in the first message after it follows the plugin, after the plugin starts again, and as the plugin stops, with no entity and no message. False when they add to them. |
     | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own; a field may leave, as an aircraft's position once stale, and is then missing from the next results. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another, or as soon as the plugin says it is gone (an APRS object killed): it is then missing from the next results. |
     | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, where a field's key between braces that the message carries as a number, such as `{speed_km_h}` beside `"speed_km_h": 77.8`, shows that value in the units the interface chooses, as the table converts it (protocol 8; other braces show as they are), and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. APRS's message from one station to another carries `reply`, its sender, such as `"QX0AA-9"`, the station that the journal's Reply, greyed, would answer; no other line does. |
+    | `images` | For a plugin whose hello's `images` is above 0 alone (protocol 9), in every message: the images that ended that it keeps, its latest `images` at most, the newest first, each with its `number`, which grows by one from the plugin's start, `started_s`, when its first row's samples were read, its `label`, such as SSTV's mode, its `width` and `height` in pixels, its `fields`, the plugin's own, which may change after it ended, as SSTV's FSK ID heard after its image, the size in `bytes` of its PNG file, which the `plugin` message's `image` gives, and whether it was `saved` into the recordings folder. SSTV's fields: `mode`, `found` (`VIS` or `sync`), `rows`, the rows received, `lines`, the mode's lines, and `line`, those received, `complete`, `tuning_hz` and `clock_error`, the tuning's and the clock's errors that the decoder corrected, `fsk_id`, the call sign of its FSK ID or null, and `frequency_hz` and `vfo_mode`, the VFO's as it ended. Kept in memory alone, and emptied as the plugin stops. |
 
     A plugin that the user stops takes its results away; one stopped by
     an error keeps them until it starts again. An interface that shows
     another radio follows nothing until it asks again.
+
+    What a plugin that gives images shows, a JSON text message, to the
+    interfaces that follow its results (protocol 9): at once, then at most
+    four times a second, when it changed.
+
+    ```json
+    {"type": "plugin_live", "id": "sstv",
+     "fields": {"spectrum_hz": [1000.0, 2500.0], "spectrum": [-92.1, -88.4], "mode": null},
+     "image": {"key": "120412", "started_s": 1797005926.1, "label": "Robot 36", "width": 320, "height": 240,
+               "rows": 96, "first_row": 81,
+               "fields": {"mode": "Robot 36", "found": "VIS", "rows": 96, "lines": 240, "line": 96,
+                          "complete": false, "tuning_hz": 0.6, "clock_error": 0.0, "fsk_id": null,
+                          "left_s": 21.6},
+               "pixels": "AAAA..."}}
+    ```
+
+    `fields` are the plugin's own: SSTV's `spectrum`, the audio's levels
+    in dB from `spectrum_hz`'s first frequency to its last, about 12 Hz
+    apart, for the tuning indicator, and `mode`, the one imposed by its
+    Mode setting, or null in Automatic. `image` is null while none is
+    being received; otherwise its `key`, which changes with each image,
+    `started_s`, `label`, `width` and `height` as the results' images
+    give them, `rows`, those received so far, and `pixels`, in base64,
+    the rows from `first_row` to `rows`, RGB, 8 bits a colour, row after
+    row: the rows that this interface lacks of that image, from the one
+    before the latest it received, which a mode may finish with its next
+    line, or every row of an image it has not received. Its `fields`, the
+    plugin's own, are those of the results' images, SSTV's with
+    `left_s`, the seconds the image has left. As the plugin stops, an
+    empty `fields` and a null `image` go to the interfaces that follow it.
+
+    One of a plugin's images, a JSON text message, to one interface only,
+    when it asks for it (the `plugin` message's `image`, below; protocol
+    9):
+
+    ```json
+    {"type": "plugin_image", "id": "sstv", "number": 3, "data": "iVBORw0KGgo..."}
+    ```
+
+    `data` is the image's PNG file in base64, RGB, 8 bits a colour, as
+    saving writes it.
 
     The outcome of an import of orbital elements, a JSON text message, to
     the interface of this computer that sent the `satellite_elements`
@@ -1938,6 +1995,8 @@ above):
 {"type": "plugin", "id": "aprs", "run": true, "journal": true}
 {"type": "plugin", "id": "adsb", "outputs": {"beast": {"on": true}}}
 {"type": "plugin", "id": "adsb", "outputs": {"avr": {"on": true, "port": 40002}}}
+{"type": "plugin", "id": "sstv", "image": 3}
+{"type": "plugin", "id": "sstv", "save": 3}
 {"type": "plugin", "results": ["adsb"]}
 ```
 
@@ -2002,6 +2061,25 @@ a port that another program holds leaves the output off, with its
 `why`, the plugin decoding on. Only this computer's interfaces may send
 it: the engine refuses it from a remote device ("a plugin's local
 outputs are changed on this computer alone"), changing nothing.
+`image`, alone with `id`, asks for one of the images that the plugin's
+results list, by its `number`, which comes to this interface alone, as
+the `plugin_image` message, above; `save`, alone with `id`, saves one
+into the recordings folder as a PNG file named after its start, the
+plugin and its label (`2026-12-08_14-30-00Z_sstv_pd120.png`), readable by
+the user alone, which the recordings list, downloads and deletes as it
+does the recordings; any client's, remote devices' included, as for the
+recordings (protocol 9). The engine refuses both, changing nothing, for
+an image that the plugin no longer keeps ("SSTV no longer keeps that
+image"), and `save` on the simulated band ("the simulated band is not
+recorded") and without a recordings folder; saving an image saved, or
+being saved, changes nothing. The file is written in the background:
+its results then say `saved`, or, when less than 2 GiB would stay free
+on the folder's disk or the disk fails, the plugins state's
+`image_problem` says why and the interface that asked receives an error
+("not saved: less than 2 GiB would stay free on its disk"). While the
+plugin's setting that saves each image is on (SSTV's Save every image),
+each image is saved as it ends, within a second, the plugins state's
+`image_problem` saying why one was not.
 `results`, alone in its message, lists the plugins
 whose results the interface follows from now on, on that radio: the
 others no longer, and an empty list none. The engine refuses other
@@ -2338,6 +2416,13 @@ and later.
 
 ## Versions
 
+- 9 (2026-12-11): a plugin's images (plugins.md, SSTV's pull request
+  4): the hello's `images` and its `images` view, the plugins state's
+  `image_problem`, the results' `images`, the `plugin_live` and
+  `plugin_image` messages, the `plugin` message's `image` and `save`,
+  and the recordings list's `kind` `image`, whose `frequency_hz` is
+  null. A new version, as an older interface's recordings list would
+  refuse an image's null frequency, and show no recording at all.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

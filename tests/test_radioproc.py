@@ -6,6 +6,7 @@ simulated band or the fake rtl_tcp program, never a receiver."""
 from __future__ import annotations
 
 import asyncio
+import base64
 import logging
 import os
 import re
@@ -322,6 +323,39 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
         self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["aprs"],
                          {"listen": "channel", "width": "12.5"})
+
+    async def test_sstv_receives_saves_and_gives_an_image_of_the_fake_band(self):
+        self.enterContext(mock.patch.dict(os.environ, {"FAKE_RTL_TCP_SSTV_MODE": "Robot B&W 8"}))
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "sstv"})
+        radio.configure({"centre_hz": 145_000_000})
+        radio.configure_demod({"mode": "NFM", "frequency_hz": fake_rtl_tcp.SSTV_HZ}, subscription, 1)
+        await message_where(subscription, state("demod", lambda message: message["acknowledged"] == 1))
+        radio.configure_plugin({"id": "sstv", "run": True}, subscription)
+        radio.configure_plugin({"results": ["sstv"]}, subscription)
+        # The image being received, its rows as they come, then the image ended.
+        await message_where(subscription, lambda message: isinstance(message, dict)
+                            and message.get("type") == "plugin_live" and message["image"] is not None
+                            and message["image"]["rows"] > 0, timeout=40)
+        results = await message_where(subscription, lambda message: isinstance(message, dict)
+                                      and message.get("type") == "plugin_results"
+                                      and any(image["fields"]["complete"] for image in message.get("images", [])),
+                                      timeout=40)
+        image = next(image for image in results["images"] if image["fields"]["complete"])
+        self.assertEqual((image["fields"]["mode"], image["width"], image["height"]), ("Robot B&W 8", 160, 120))
+        radio.configure_plugin({"id": "sstv", "image": image["number"]}, subscription)
+        sent = await message_where(subscription, lambda message: isinstance(message, dict)
+                                   and message.get("type") == "plugin_image")
+        self.assertTrue(base64.b64decode(sent["data"]).startswith(b"\x89PNG\r\n\x1a\n"))
+        radio.configure_plugin({"id": "sstv", "save": image["number"]}, subscription)
+        await message_where(subscription, lambda message: isinstance(message, dict)
+                            and message.get("type") == "plugin_results"
+                            and any(each["number"] == image["number"] and each["saved"]
+                                    for each in message.get("images", [])))
+        saved = list((self.root / "recordings").glob("*_sstv_robotbw8.png"))
+        self.assertEqual(len(saved), 1)
+        self.assertEqual(saved[0].read_bytes(), base64.b64decode(sent["data"]))
 
     @needs_sgp4
     async def test_the_satellites_follow_the_fake_satellite_from_its_process(self):
