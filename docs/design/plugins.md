@@ -2573,7 +2573,8 @@ Taken with the owner, in this order:
   it decodes, "the VFO's audio, USB".
 - **Decoding** (`plugins/sstv.py`'s blocks, apart from the plugin and
   tested alone): the audio's instantaneous frequency, from its analytic
-  signal; the VIS code, its leader, start bit, seven bits and parity;
+  signal; the VIS code, its leader, start bit, seven bits and parity,
+  or MMSSTV's two bytes;
   the sync pulses, whose period names a mode without its VIS; each
   family's line, its colours in their order (Martin's and Scottie's
   green, blue and red; Robot's and PD's luminance and chrominance;
@@ -2679,6 +2680,12 @@ in the pane, the whole window and on the iPhone.
 ### SSTV's limits
 
 - Re-decoding an image with another mode or slant: no audio is kept.
+- MMSSTV's narrow modes (MP-N and MC-N), whose sync and video tones no
+  source gives whole ([SSTV's other modes](#sstvs-other-modes-2026-12-11)).
+- The deduced modes (Robot 12 and 24, Wraase SC-2 30, 60 and 120, the
+  black-and-white 8, 24 and 36): built from what their sources give,
+  their gaps deduced, never checked against a station's image.
+- The FSK ID in MMSSTV's format alone, which no standard fixes.
 - Fax on shortwave (HF fax): its own plugin, among the candidates.
 - The ISS's Ham TV at 2.395 GHz: later, a plugin of its own.
 - Sending, until the gate opens and the VFO's voice transmission brings
@@ -2759,14 +2766,78 @@ four rules pass, and the decoder stays Python. Set aside: 7% for Robot
 and PD; rule 4 at 30 dB; smoothing the colours in the decoder, an
 uncertain gain for a sharpness lost.
 
-### Where SSTV stands (2026-12-10)
+### SSTV's other modes (2026-12-11)
 
-- Pull request 2, the spike, brings the decoding blocks alone: `sstv`
-  is not in `PLUGINS`, which pull request 4, the plugin, changes.
+Pull request 3 brings the other modes and the FSK ID, written from
+their published descriptions, no other program's code:
+
+- **The sources**: Martin Bruchanov's "Image Communication on Short
+  Waves", chapters 3 to 5, in their version of 2025-11-13, for every
+  mode's timing and VIS code; JL Barber's "Proposal for SSTV Mode
+  Specifications" (Dayton, 2000), for Wraase SC-2 180's and Pasokon's
+  lines; and, for the FSK ID, the description that MMSSTV's author
+  gives of its format (its `fskid.txt`), with other programs' notes,
+  read as prose.
+- **The modes added**, 30: Robot 12 and 24; Wraase SC-2 30, 60, 120 and
+  180; Pasokon P3, P5 and P7; MMSSTV's MP73, MP115, MP140 and MP175,
+  MR73, MR90, MR115, MR140 and MR175, and ML180, ML240, ML280 and
+  ML320, whose VIS has two bytes, 0x23 first, each with an odd parity
+  bit; Robot's black-and-white 8, 12, 24 and 36, a VIS code for each
+  colour, each naming the mode. The decisions called MMSSTV's MP, MR
+  and ML its narrow modes: those are MP-N and MC-N, left out below.
+- **Decided on 2026-12-11 by the owner: the modes whose sources are
+  incomplete are built, their gaps deduced and marked** (`Mode.deduced`):
+  Robot 12, the handbook's table as it reads, without a porch; Robot 24,
+  Robot 72's line in 200 ms, one line for two rows; Wraase SC-2 30, 60
+  and 120, SC-2 180's sync and porch, the handbook's scans and line
+  rate, the rest of the line after blue; the black-and-white 8's line
+  from its line rate, and 24's and 36's sync and porch as the colour
+  modes'. A shift of a pixel or two, or a tint, that only a station's
+  image would show, the slant still fitted to the pulses. Set aside:
+  leaving them out until a complete source appears.
+- **Decided on 2026-12-11 by the owner: the FSK ID from those
+  descriptions**, MMSSTV's format, which no standard fixes, its bits
+  read in either order, as the descriptions disagree, the start marker
+  telling which; checked on a station's image later. Set aside: no FSK
+  ID until a specification is published.
+- **Left out**: MMSSTV's narrow modes (MP-N and MC-N), whose sync and
+  video tones no source gives whole.
+- **Modes found by their pulses**: pulses up to 15% longer than another
+  mode's are sought at its length, then placed at their own, which
+  keeps the search's cost near the spike's; Wraase SC-2 30 and the
+  black-and-white 12, 24 and 36, whose lines another mode's are, are
+  named by their VIS alone. A chain's pulses must now also lie on its
+  fitted line, 1.5 ms root mean square at most, the fit's own margin:
+  real chains, 17,196 of them from 6 to 15 dB, stay within 0.83 ms,
+  while the first measure started an MP175 over the hour of noise
+  through the open squelch, its chance pulses 2.19 ms from their line,
+  MP's 1.37 s line letting them wander 5.5 ms each. And a chain whose
+  line holds pulses at its half or its third is the shorter line's,
+  every second or third pulse taken: the first measure named Robot 24,
+  whose line is three of the black-and-white 8's, five black-and-white
+  8 images sent without their VIS at 6 to 12 dB.
+- **The measure**, `tools/measure_plugins.py --plugin sstv` at its
+  defaults, on the owner's laptop, an Intel Core i7-7500U, in about 35
+  minutes, the seven families and their 44 modes, the same seeds as the
+  first: 2.2% of one core back to back, both ways (the spike's three
+  families, 1.24%); every image found at 10 dB, each family and way,
+  every one by its VIS, and those sent without it by their pulses at
+  10 dB and above, three in four at least at 6 and 8 dB; nothing
+  started over an hour of noise, each way, and no image returned that
+  was not sent, nor any twice, among 1,667; the 176 corrections whole,
+  the largest slant 0.97 px (PD 120), the colours' cast 0.50% at most
+  (Robot 12), the tuning found within 5.4 Hz and the clock to the
+  0.001%. The colours' mean absolute error is the noise's, as in the
+  spike, the highest Robot 12's, 7.7%, whose colour-difference scans
+  last 30 ms. The four rules pass.
+
+### Where SSTV stands (2026-12-11)
+
+- Pull request 2, the spike, brought the decoding blocks alone, and pull
+  request 3 the other modes and the FSK ID: `sstv` is not in `PLUGINS`,
+  which pull request 4, the plugin, changes.
 - `tests/sstv_modulator.py` and `tests/test_sstv_decoding.py` test the
   blocks; `tools/measure_plugins.py --plugin sstv` measures them.
-- Robot 12 and 24, whose sources disagree, wait for pull request 3 with
-  the other modes and the FSK ID.
 
 ### SSTV's tests
 

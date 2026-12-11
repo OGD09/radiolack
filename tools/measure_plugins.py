@@ -984,7 +984,8 @@ def corrections(scene: Any, listener: SstvListener) -> list[Corrected]:
         image = found.get(index)
         if image is not None:
             rows = image.rows
-            received, sent = image.pixels[:rows], each.picture[:rows]
+            shown = sstv_modulator.expected(sstv_modulator.MODES[each.mode], each.picture)
+            received, sent = image.pixels[:rows], shown[:rows]
             result.found, result.complete, result.rows = image.found, image.complete, rows
             result.slant_px = sstv_modulator.slant(sstv_modulator.row_shifts(received, sent))
             result.colour_pct, result.cast_pct = sstv_modulator.colour_error(received, sent)
@@ -1105,7 +1106,7 @@ def sstv_report(result: SstvMeasure, options: argparse.Namespace, started: datet
         f" {options.seed + len(result.runs) - 1}; then {result.noise_s:g} s of noise alone each way.",
         f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start.",
         f"- Python {platform.python_version()}, NumPy {np.__version__}.",
-        f"- The images: test pictures with fictitious call signs, in the three families' modes"
+        f"- The images: test pictures with fictitious call signs, in the {len(sstv_modulator.FAMILIES)} families' modes"
         f" ({', '.join(mode.name for mode in sstv.MODES)}). Each run sends, each way and at each level of"
         f" {levels} dB, {options.images} images of each family with their VIS and one without, its lines"
         f" from the {SKIPPED_LINES + 1}th, each {options.image_s:g} s of lines, {sstv_modulator.GAP_S[0]:g} to"
@@ -1120,7 +1121,8 @@ def sstv_report(result: SstvMeasure, options: argparse.Namespace, started: datet
         f" {SSTV_RATE_HZ / 1e3:g} kHz, in the engine's blocks.",
         f"- The corrections: each run, every mode once, whole, as SSB's audio at {CORRECTION_DB:g} dB, its"
         f" clock {CLOCK_ERROR * 100:g}% off and its tones {TUNING_HZ:g} Hz off, either way, the four corners in"
-        " turn across the runs. Its slant: the spread of its rows' shifts against the picture sent, each the"
+        " turn across the runs. Its slant: the spread of its rows' shifts against the picture sent (in grey for the"
+        " black-and-white modes, each row pair's mean in Robot 24), each the"
         " median of 16 rows; its colours' error: the mean absolute error over its pixels and colours, the"
         " noise's mostly; and its cast, each colour's mean error, what a tuning wrongly corrected moves, on"
         " which the rule decides (the owner's reading, 2026-12-10).",
