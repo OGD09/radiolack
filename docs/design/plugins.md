@@ -2858,7 +2858,7 @@ their published descriptions, no other program's code:
   being received.
 - Until pull request 5, the tab, the pane shows SSTV's journal alone:
   the images, the tuning indicator, Save and Download on each image come
-  with the tab; a saved image is downloaded from the Recordings list.
+  with the tab; a saved image is downloaded from the Record menu.
 - `tests/sstv_modulator.py` and `tests/test_sstv_decoding.py` test the
   blocks; `tools/measure_plugins.py --plugin sstv` measures them;
   `tests/test_sstv.py` tests the plugin and the PNG files,

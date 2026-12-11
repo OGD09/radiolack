@@ -2359,7 +2359,7 @@ and whether it is complete, and the call sign of its FSK ID when the
 station sends one after it. It keeps the latest 50 images in memory,
 until it stops; its setting Save every image, off by default, saves each
 image into the recordings folder as it ends, complete or not, as a PNG
-file that the Recordings list shows and downloads; the plugin's tab,
+file that the Record menu lists and downloads; the plugin's tab,
 with the image being received, the tuning indicator, the gallery and
 Save and Download on each image, comes next. On the simulated band, and
 when less than 2 GiB would stay free on the folder's disk, no image is
