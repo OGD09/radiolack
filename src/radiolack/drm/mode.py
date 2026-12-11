@@ -26,7 +26,8 @@ nothing decodes.
 Pull request 7a adds the data applications: the state names those that
 the SDC announces, and the decoder keeps the pages of each Journaline
 service (journaline.py), which `page` gives the interface that asks,
-until the decoder starts again.
+until the decoder starts again. Pull request 7b adds each slideshow
+service's image shown (mot.py), which `slide` gives likewise.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ from ..dsp import FftFilter, lowpass
 from . import coding
 from .audio import AudioDecoder, playing
 from .journaline import USER_TYPE as JOURNALINE, Journaline
+from .mot import USER_TYPE as SLIDESHOW, Slideshow
 from .packets import DataStreams
 from .receiver import OCCUPANCY, Receiver
 from .sdc import Application
@@ -73,7 +75,7 @@ UPSAMPLED_HZ = 96_000
 TRANSITION_HZ = 1_000.0
 
 
-APPLICATIONS = {(1, 0x002): "Slideshow", (1, 0x003): "Broadcast website", (1, 0x004): "TPEG",
+APPLICATIONS = {(1, SLIDESHOW): "Slideshow", (1, 0x003): "Broadcast website", (1, 0x004): "TPEG",
                 (1, 0x007): "Service and programme information", (1, 0x00D): "Filecasting",
                 (1, JOURNALINE): "Journaline", (0, 0x0000): "Traffic messages (TMC)"}
 """The data applications named, by domain and type (TS 101 756, table 16,
@@ -84,9 +86,17 @@ def application_name(application: Application) -> str:
     return APPLICATIONS.get((application.domain, application.user_type), "Data application")
 
 
-def is_journaline(application: Application) -> bool:
-    return application.domain == 1 and application.user_type == JOURNALINE and application.packet_mode \
+def _follows(application: Application, user_type: int) -> bool:
+    return application.domain == 1 and application.user_type == user_type and application.packet_mode \
         and application.data_units
+
+
+def is_journaline(application: Application) -> bool:
+    return _follows(application, JOURNALINE)
+
+
+def is_slideshow(application: Application) -> bool:
+    return _follows(application, SLIDESHOW)
 
 
 class Resampler:
@@ -147,15 +157,17 @@ class Pacer:
 
 def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | None,
               sounding: bool, chosen: int | None = None,
-              journalines: dict[int, Journaline] | None = None) -> dict[str, Any]:
+              journalines: dict[int, Journaline] | None = None,
+              slideshows: dict[int, Slideshow] | None = None) -> dict[str, Any]:
     """The state that interfaces show (docs/design/protocol.md, the
     demodulation state's ``drm``), the audio service ``chosen`` playing
-    when the SDC names it, and the pages kept of each Journaline service."""
+    when the SDC names it, the pages kept of each Journaline service and
+    the image that each slideshow shows."""
     if receiver is None:
         return {"state": "unavailable", "why": why, "snr_db": None, "frames_lost": 0, "incomplete": False,
                 "label": None, "text": None, "coding": None, "sbr": None, "audio_mode": None, "playing": False,
                 "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY]), "services": [], "service": None,
-                "applications": [], "journaline": []}
+                "applications": [], "journaline": [], "slideshow": []}
     status = receiver.status
     entity = None
     service = None
@@ -180,6 +192,11 @@ def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | 
     journaline = [{"service": short_id, "label": status.labels.get(short_id), "entry": kept.entry,
                    "objects": len(kept), "revision": kept.revision}
                   for short_id, kept in sorted((journalines or {}).items()) if len(kept)] if synchronised else []
+    slideshow = [{"service": short_id, "label": status.labels.get(short_id),
+                  "id": shown.count if shown.shown is not None else None,
+                  "kind": shown.shown.kind if shown.shown is not None else None, "refused": shown.refused}
+                 for short_id, shown in sorted((slideshows or {}).items())
+                 if shown.shown is not None or shown.refused] if synchronised else []
     return {"state": status.state, "why": why,
             "snr_db": round(status.snr_db) if synchronised and status.snr_db is not None else None,
             "frames_lost": status.frames_lost, "incomplete": bool(status.incomplete),
@@ -190,7 +207,7 @@ def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | 
             "audio_mode": modes.get(entity.mode) if synchronised and entity is not None else None,
             "playing": sounding, "passband_hz": list(OCCUPANCY_BANDS_HZ[status.occupancy]),
             "services": services if synchronised else [], "service": service if synchronised else None,
-            "applications": applications, "journaline": journaline}
+            "applications": applications, "journaline": journaline, "slideshow": slideshow}
 
 
 class DrmMode:
@@ -209,6 +226,7 @@ class DrmMode:
         self._generation = 0                # the choices made, so that audio decoded for an older one goes
         self._pacer = Pacer()
         self._journalines: dict[int, Journaline] = {}   # the Journaline services, by short id
+        self._slideshows: dict[int, tuple[Application, Slideshow]] = {}   # the slideshows, by short id
         self._closed = False
         self.dropped = 0
         """Blocks left out since the start, the decoder's thread behind."""
@@ -252,6 +270,16 @@ class DrmMode:
             kept = self._journalines.get(service)
             return kept.page(object_id, time.time()) if kept is not None else None
 
+    def slide(self, service: int) -> dict[str, Any] | None:
+        """The image that the slideshow of the service whose short id is
+        ``service`` shows, ``{"id", "kind", "data"}``, its bytes as they
+        came, or None when it shows none."""
+        with self._lock:
+            kept = self._slideshows.get(service)
+            if kept is None or kept[1].shown is None:
+                return None
+            return {"id": kept[1].count, "kind": kept[1].shown.kind, "data": kept[1].shown.data}
+
     def restart(self) -> None:
         """Another station, maybe: the decoder starts again, its audio and
         the service chosen dropped."""
@@ -263,6 +291,7 @@ class DrmMode:
             self._generation += 1
             self._decoded.clear()
             self._journalines = {}
+            self._slideshows = {}
             # The filter searches on OCCUPANCY's channel again at once.
             self._state = {**self._state, "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY])}
         self._pacer.reset()
@@ -295,9 +324,9 @@ class DrmMode:
         return out
 
     def _take_data(self, groups, sdc) -> None:
-        """Keep the Journaline objects that a multiplex frame's data groups
-        carry, a service's pages starting again when its signalling
-        changes."""
+        """Keep the Journaline objects and the slideshows' images that a
+        multiplex frame's data groups carry, a service's starting again
+        when its signalling changes."""
         if sdc is None:
             return
         now = time.time()
@@ -305,15 +334,25 @@ class DrmMode:
             if self._restart:
                 return
             for application in sdc.applications:
-                if not is_journaline(application):
-                    continue
-                kept = self._journalines.get(application.short_id)
-                if kept is None or kept.signalling != application.data:
-                    self._journalines[application.short_id] = Journaline(application.data)
+                if is_journaline(application):
+                    kept = self._journalines.get(application.short_id)
+                    if kept is None or kept.signalling != application.data:
+                        self._journalines[application.short_id] = Journaline(application.data)
+                elif is_slideshow(application):
+                    shown = self._slideshows.get(application.short_id)
+                    if shown is None or shown[0] != application:
+                        self._slideshows[application.short_id] = (application, Slideshow())
             for application, group in groups:
-                kept = self._journalines.get(application.short_id)
-                if kept is not None and is_journaline(application):
-                    kept.take(group, now)
+                if is_journaline(application):
+                    kept = self._journalines.get(application.short_id)
+                    if kept is not None:
+                        kept.take(group, now)
+                elif is_slideshow(application):
+                    shown = self._slideshows.get(application.short_id)
+                    if shown is not None:
+                        shown[1].take(group, now)
+            for _, show in self._slideshows.values():
+                show.tick(now)      # an image whose TriggerTime comes, or whose ExpireTime passes
 
     def _run(self) -> None:
         assert self._viterbi is not None
@@ -364,7 +403,8 @@ class DrmMode:
                         self._decoded.extend(piece for piece in sound if len(piece))
                     if current:
                         self._state = _describe(receiver, audio, None, self._state["playing"], chosen,
-                                                self._journalines)
+                                                self._journalines,
+                                                {key: show for key, (_, show) in self._slideshows.items()})
         except Exception:
             log.exception("the DRM decoder stopped")
             self._closed = True

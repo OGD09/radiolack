@@ -1402,8 +1402,8 @@ that each takes, from 4.5 to 20 kHz, and its audio services, AAC or
 xHE-AAC, played in mono. Modes A, C and D, the widths other than
 10 kHz and a station's several services have been checked on test
 signals alone, never on a broadcast received on the air. Of the data
-that a station sends, Radiolack shows Journaline's pages, checked on
-test signals alone too; the slideshow is to come, and a station's
+that a station sends, Radiolack shows Journaline's pages and the
+slideshow's images, checked on test signals alone too, and a station's
 website is named but never shown, a broadcaster's web pages having no
 place in Radiolack's window.
 Hierarchical modulation, which the standard has reserved since its
@@ -1426,6 +1426,16 @@ The tab opens on the station's main menu; pressing an entry opens its
 page, "‹ Back" goes back, and an entry whose page has not come yet shows
 in brackets until the station sends it again. The pages are kept until
 the VFO moves.
+A station's slideshow, the images that it sends beside its audio, shows
+in the same tab, "Show the slideshow" in the chip's details opening it,
+or "Show the pages and the slideshow" when the station sends both,
+Pages and Slideshow at the tab's head then choosing what it shows. The
+tab shows the latest image alone, as the station times it, until the
+next comes or the VFO moves; Save writes it to the Downloads folder,
+named as the recordings are, after the time it came, in UTC, and the
+frequency, such as `2026-12-11_19-05-07Z_5.990000MHz_DRM-slide.jpg`,
+and nothing is written otherwise. Only JPEG and PNG images show, told
+by their bytes; the details say "image format not shown" for another.
 While it plays, the station's name
 takes the band's place under the frequency and its text message heads
 the status line. The filter sets itself: 10 kHz around the VFO while it
@@ -3057,8 +3067,8 @@ AAC frames written field by field, no AAC encoder being at hand, which
 `libfaad2`'s `libfaad_drm.so.2` decodes where it is installed, and
 xHE-AAC access units, which FFmpeg 7.1 or later reads: the tests that
 need either library are skipped without it. Its data is packets of
-made-up Journaline pages, written from the standards apart from the
-decoder.
+made-up Journaline pages and slideshow images, written from the
+standards apart from the decoder.
 
 The satellites' predictions are tested with SGP4's Python module, against
 its published test vectors and known positions; without the module those
@@ -3424,8 +3434,8 @@ src/radiolack/
                 decoded, the Viterbi decoder compiled in radiolack-drm;
                 and its audio: AAC through libfaad2, xHE-AAC through
                 FFmpeg 7.1 or later, the text message; the data
-                applications' packets and data groups, and Journaline's
-                pages; and the VFO's DRM mode, the decoder in a thread of
+                applications' packets and data groups, Journaline's
+                pages and the slideshow's MOT images; and the VFO's DRM mode, the decoder in a thread of
                 its own, its audio at 32 kHz and its state
   satellites.py the satellites: the shipped file's and yours, their
                 checks and limits

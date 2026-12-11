@@ -23,9 +23,12 @@ EN 300 401 (5.3.3) and TS 102 979, a data application's SDC entity, the
 packets of a data stream in packet mode with data units, the MSC data
 groups they carry, and Journaline's objects of made-up pages, their CRCs
 bit after bit (`DataApplication`, `PacketStream`, `msc_data_group`,
-`jml_object`).
+`jml_object`), and, from EN 301 234 and TS 101 499, the slideshow's MOT
+objects in MOT header mode and their made-up PNG images (`mot_header`,
+`mot_object`, `png_image`).
 
-It imports NumPy alone, and zlib for Journaline's deflated objects.
+It imports NumPy alone, and zlib for Journaline's deflated objects and
+the PNG images.
 """
 
 from __future__ import annotations
@@ -864,6 +867,76 @@ def jml_object(object_id: int, kind: str, title: str, *, items: list[tuple[int, 
         deflater = zlib.compressobj(9, zlib.DEFLATED, -12)
         content = b"\x08" + deflater.compress(content) + deflater.flush()
     return object_id.to_bytes(2, "big") + bytes([description]) + content
+
+
+def mot_time(when: float | str) -> bytes:
+    """EN 301 234, 6.2.4.1: a time parameter, ``"now"`` (its validity flag
+    0) or a Unix time in the long form, whole seconds."""
+    if when == "now":
+        return bytes(4)
+    seconds = int(when)
+    days, rest = divmod(seconds, 86_400)
+    mjd = days + 40_587
+    hours, rest = divmod(rest, 3_600)
+    minutes, seconds = divmod(rest, 60)
+    value = 1 << 31 | mjd << 14 | 1 << 11 | hours << 6 | minutes
+    return value.to_bytes(4, "big") + bytes([seconds << 2, 0])
+
+
+def mot_parameter(parameter: int, data: bytes) -> bytes:
+    """EN 301 234, 6.2: a header extension's parameter, with the longest
+    length indicator, PLI 11, as a field of any length may use."""
+    if len(data) < 0x80:
+        return bytes([0xC0 | parameter, len(data)]) + data
+    return bytes([0xC0 | parameter, 0x80 | len(data) >> 8, len(data) & 0xFF]) + data
+
+
+def mot_header(body_size: int, content_type: int, content_subtype: int, name: str, *,
+               trigger: float | str | None = None, expire: float | None = None, extra: bytes = b"") -> bytes:
+    """EN 301 234, 6.1 and 6.2: an MOT header, its ContentName in ISO
+    Latin-1 (character set 0b0100, TS 101 756, table 19), and its
+    TriggerTime and ExpireTime when given."""
+    extension = mot_parameter(0x0C, bytes([0x40]) + name.encode("latin-1"))
+    if trigger is not None:
+        extension += mot_parameter(0x05, mot_time(trigger))
+    if expire is not None:
+        extension += mot_parameter(0x04, mot_time(expire))
+    extension += extra
+    size = 7 + len(extension)
+    core = body_size << 28 | size << 15 | content_type << 9 | content_subtype
+    return core.to_bytes(7, "big") + extension
+
+
+def mot_group(kind: int, transport_id: int, number: int, last: bool, data: bytes, repetition: int = 0,
+              continuity: int = 0) -> bytes:
+    """EN 300 401, 5.3.3, and EN 301 234, 5.1: an MOT segment in a data
+    group of the type ``kind`` with a CRC, a session header, its segment
+    number and its TransportId, and the segmentation header."""
+    payload = ((repetition & 7) << 13 | len(data)).to_bytes(2, "big") + data
+    session = ((last << 15) | number).to_bytes(2, "big") + bytes([0x12]) + transport_id.to_bytes(2, "big")
+    group = bytes([0x40 | 0x20 | 0x10 | kind, (continuity & 15) << 4]) + session + payload
+    return group + crc16(group)
+
+
+def mot_object(transport_id: int, header: bytes, body: bytes, segment_size: int = 1_000) -> list[bytes]:
+    """An MOT object in MOT header mode (EN 301 234, 7.1): its header in
+    one data group of type 3, then its body's segments in data groups of
+    type 4."""
+    groups = [mot_group(3, transport_id, 0, True, header)]
+    pieces = [body[n:n + segment_size] for n in range(0, len(body), segment_size)] or [b""]
+    groups += [mot_group(4, transport_id, index, index == len(pieces) - 1, piece, continuity=index)
+               for index, piece in enumerate(pieces)]
+    return groups
+
+
+def png_image(width: int, height: int, seed: int = 0) -> bytes:
+    """A made-up PNG image (ISO/IEC 15948): stripes of grey, 8 bits a
+    pixel, as the test transmitter's slides."""
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return len(data).to_bytes(4, "big") + kind + data + zlib.crc32(kind + data).to_bytes(4, "big")
+    rows = b"".join(b"\x00" + bytes((x * 7 + y * 3 + seed * 40) & 0xFF for x in range(width)) for y in range(height))
+    header = width.to_bytes(4, "big") + height.to_bytes(4, "big") + bytes([8, 0, 0, 0, 0])
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b"")
 
 
 class PacketStream:

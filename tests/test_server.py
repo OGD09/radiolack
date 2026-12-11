@@ -129,6 +129,10 @@ class LocalServerTest(unittest.TestCase):
         self.assertIn("script-src 'self';", policy)
         self.assertIn("style-src 'self';", policy)
         self.assertNotIn("unsafe", policy)
+        # The whole policy: images from this server, or the object URLs of
+        # a DRM slideshow's image, blob: nowhere else, never data: URLs.
+        self.assertEqual(policy, "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "
+                                 "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
         page = PageParser()
         page.feed(body.decode("utf-8"))
         self.assertEqual(page.inline, [])

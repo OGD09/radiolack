@@ -24,7 +24,7 @@ import { automaticStep } from './tuning.js';
 import { PLAN_LIST_MAX, planRows } from './planlist.js';
 import { modeAt, nameAt, snapToChannel, spotName, stepChannels, stepSetAt, stripHit, stripLayout } from './channels.js';
 import { modeRateNote } from './rates.js';
-import { chipOn as drmChipOn, chipText as drmChipText, details as drmDetails, hasPages, serviceChoices, stationLabel, statusText as drmStatusText } from './drmstate.js';
+import { chipOn as drmChipOn, chipText as drmChipText, details as drmDetails, serviceChoices, showText as drmShowText, stationLabel, statusText as drmStatusText } from './drmstate.js';
 import { presetAt, widthPresets } from './modepanel.js';
 import { VOLUME_DRAG_START_PX, draggedVolume, pointedVolume, steppedVolume, volumeText } from './volume.js';
 import { tourNote } from './memorytour.js';
@@ -676,6 +676,7 @@ const stream = new EngineStream({
     if (!reportDialog.open) openReportDialog();
   },
   onDrmPage: (answer) => pane.setDrmPage(answer),
+  onDrmSlide: (slide, service) => pane.setDrmSlide(slide, service, S.vfo),
   onCarrier: (measure) => {
     // Only the latest request's answer: an older one may predate a change.
     if (!calibrateDialog.open || measure.id !== carrierId) return;
@@ -1765,15 +1766,15 @@ function updateMeta() {
 // plays; a pointer over it gives its details, and a press shows them in a
 // card under the line, which a press outside it or Escape closes. A station
 // that sends several audio services lists them there, a press choosing the
-// one that plays; one that sends Journaline, a button that shows its pages
-// in the pane's DRM tab.
+// one that plays; one that sends Journaline or a slideshow, a button that
+// shows them in the pane's DRM tab.
 function syncDrmChip() {
   const shown = S.mode === 'DRM' ? drm : null, text = drmChipText(shown), lines = drmDetails(shown);
-  const choices = serviceChoices(shown), pages = hasPages(shown);
+  const choices = serviceChoices(shown), show = drmShowText(shown);
   if (drmChipEl.textContent !== text) drmChipEl.textContent = text;
   if (drmChipEl.hidden !== !text) drmChipEl.hidden = !text;
   drmChipEl.classList.toggle('on', drmChipOn(shown));
-  const joined = lines.join('\n'), key = `${joined}\n${JSON.stringify(choices)}\n${pages}`;
+  const joined = lines.join('\n'), key = `${joined}\n${JSON.stringify(choices)}\n${show}`;
   if (key === shownDrmDetails) {
     if (!text) closeDrmCard();
     return;
@@ -1804,12 +1805,12 @@ function syncDrmChip() {
     }));
     shownLines.push(group);
   }
-  if (pages) {
+  if (show) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'btn drm-pages';
-    button.textContent = 'Show the pages';
-    button.setAttribute('aria-label', 'Show the station\'s Journaline pages');
+    button.textContent = show;
+    button.title = 'Opens the DRM tab of the decoders\' pane';
     button.addEventListener('click', () => {
       closeDrmCard();
       pane.showDrm();

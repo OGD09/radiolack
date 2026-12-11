@@ -2101,6 +2101,35 @@ CRCs whole: its one data application is the Broadcast Website. No
 recording here carries Journaline, which is checked on the test
 transmitter's made-up pages alone.
 
+Pull request 7b, the slideshow, as the owner chose on 2026-12-11: the
+latest image alone, in memory, shown in the DRM tab beside the pages,
+Pages | Slideshow at its head when the station sends both, until the
+next comes or the VFO moves, and Save, which writes it to the Downloads
+folder only when pressed. `mot` reads MOT header mode, EN 301 234's
+headers, their core and parameters, and the segments of the headers
+(data group 3) and bodies (data group 4) gathered under their
+TransportId, a new one leaving the object under way out; the
+slideshow keeps one image as TS 101 499's simple profile does in its
+normal mode, JPEG and PNG of 460,800 bytes at most, their kind told by
+their first bytes alone and never by the declared MOT type, another
+format refused and said, an object whose segments stop for 10 minutes
+let go, shown at its TriggerTime, "NOW" at once, a time to come
+then, a time past or none held until a header update sets one, and
+dropped at its ExpireTime. Left out: the MOT directory, scrambled or
+compressed objects, the interactive mode's categories and the URLs,
+which Radiolack never follows. The demodulation state's `drm` lists the
+slideshows that show an image, with a count that names it; a `drm`
+message with `slide` asks for it, which comes to that interface alone
+in base64, and the interface makes an object URL of it, of the type
+that its bytes tell, revoked at the next image and when the tab goes,
+which the Content-Security-Policy's `img-src 'self' blob:` lets show,
+`blob:` in no other directive, as the orchestrator set on 2026-12-11.
+Save names the file as the recordings are, the time and the frequency,
+never the station's ContentName; WebKitGTK 2.54 saves from such an
+object URL, checked under Xvfb on 2026-12-11. No recording
+here carries a slideshow: it is checked on the test transmitter's
+made-up PNG images alone.
+
 ## 7. Logarithmic overview
 
 Goal: see the whole band plan at once. On the linear axis, from 0 Hz to

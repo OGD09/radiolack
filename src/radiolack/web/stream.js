@@ -22,6 +22,7 @@
 
 import { decodeDrm } from './drmstate.js';
 import { decodeDrmPage } from './journaline.js';
+import { decodeDrmSlide } from './slideshow.js';
 
 export const PROTOCOL_VERSION = 8;
 const FRAME_KIND_SPECTRUM = 1;
@@ -901,6 +902,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {(report: ProblemReport) => void} onReport     sent when this interface asks for one
  * @property {(measure: CarrierMeasure) => void} onCarrier  sent when this interface asks for one
  * @property {(answer: import('./journaline.js').DrmPageAnswer) => void} [onDrmPage]
+ * @property {(slide: import('./slideshow.js').DrmSlide | null, service: number) => void} [onDrmSlide]
  *   a DRM station's Journaline page: sent when this interface asks for one
  * @property {(check: DriverCheck) => void} onDriverCheck   sent when this interface asks for one
  * @property {(calibration: CalibrationState) => void} [onCalibration]
@@ -2853,6 +2855,18 @@ export class EngineStream {
   }
 
   /**
+   * Ask the engine for the image that a DRM station's slideshow shows, of
+   * the service `service`, which the demodulation state's `drm.slideshow`
+   * lists. The answer comes to this interface only (`onDrmSlide`). Returns
+   * false, sending nothing, when the stream is not open.
+   * @param {number} service
+   * @returns {boolean}
+   */
+  askDrmSlide(service) {
+    return this.#send({ type: 'drm', service, slide: true });
+  }
+
+  /**
    * Ask the engine to measure the carrier at the VFO: the result comes to
    * this interface only (`onCarrier`), about two seconds later, with `id`.
    * Asking again before it comes waits for the same measure, with the new
@@ -3242,6 +3256,11 @@ export class EngineStream {
     } else if (message.type === 'report') {
       const report = decodeReport(message);
       if (report) this.#handlers.onReport(report);
+    } else if (message.type === 'drm_slide') {
+      // A slideshow that shows nothing any more, or bytes that are no image: null.
+      if (Number.isInteger(message.service) && this.#handlers.onDrmSlide) {
+        this.#handlers.onDrmSlide(decodeDrmSlide(message), message.service);
+      }
     } else if (message.type === 'drm_page') {
       const answer = decodeDrmPage(message);
       if (answer && this.#handlers.onDrmPage) this.#handlers.onDrmPage(answer);

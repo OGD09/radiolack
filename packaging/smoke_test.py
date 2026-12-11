@@ -176,7 +176,9 @@ async def check_interface(session: aiohttp.ClientSession, url: str) -> None:
         check(response.content_type == "text/html", f"the page is served as {response.content_type}")
         policy = response.headers.get("Content-Security-Policy", "")
     check("<title>Radiolack</title>" in page, "GET / is not Radiolack's interface")
-    check("default-src 'self'" in policy and "'unsafe-" not in policy,
+    directives = {part.split()[0]: part.split()[1:] for part in policy.split(";") if part.strip()}
+    check(directives.get("default-src") == ["'self'"] and "'unsafe-" not in policy and "data:" not in policy
+          and all("blob:" not in values for name, values in directives.items() if name != "img-src"),
           f"the page's Content-Security-Policy reads {policy!r}")
     passed("serves the interface, with its Content-Security-Policy")
 

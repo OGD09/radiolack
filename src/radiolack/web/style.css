@@ -718,6 +718,11 @@ ul.journaline-menu button.waiting::after { content: "]"; }
 table.journaline-list { border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 12.5px; }
 table.journaline-list td { padding: 2px 14px 2px 0; vertical-align: top; }
 .drm-journalines { display: flex; flex-wrap: wrap; gap: 6px; }
+.drm-views { display: flex; gap: 6px; }
+/* DRM's slideshow (slideshow.js): the image within the pane's width, never scaled up, on black as TS 101 499 shows it. */
+figure.drm-slide { margin: 0; padding: 10px 14px; }
+figure.drm-slide img { display: block; max-width: 100%; height: auto; margin: 0 auto; background: #000; }
+figure.drm-slide p.note { color: var(--muted); }
 /* The Settings menu's Transmit part, greyed (transmitsettings.js). */
 .transmit-part .transmit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .transmit-part input[aria-disabled="true"] { opacity: 0.45; cursor: default; }

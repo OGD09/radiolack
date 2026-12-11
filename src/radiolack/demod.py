@@ -621,6 +621,15 @@ class Demodulator:
                 raise ValueError("a DRM page is read in DRM alone")
             return self._drm.page(service, object_id)
 
+    def drm_slide(self, service: int) -> dict | None:
+        """The image that DRM's slideshow ``service`` shows, or None
+        (drm/mode.py); raises ValueError outside DRM. Safe from another
+        thread than the blocks'."""
+        with self._drm_lock:
+            if self._drm is None:
+                raise ValueError("a DRM slide is read in DRM alone")
+            return self._drm.slide(service)
+
     def _end_drm(self) -> None:
         if self._drm is not None:
             self._drm.close()

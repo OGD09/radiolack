@@ -23,7 +23,7 @@ for (const [name, raw] of Object.entries(states)) {
   const drm = t.decodeDrm(raw);
   out[name] = { drm, chip: t.chipText(drm), on: t.chipOn(drm), details: t.details(drm),
                 label: t.stationLabel(drm), status: t.statusText(drm), choices: t.serviceChoices(drm),
-                data: t.dataText(drm), pages: t.hasPages(drm) };
+                data: t.dataText(drm), pages: t.hasPages(drm), slides: t.hasSlides(drm), show: t.showText(drm) };
 }
 const demod = { type: 'demod', frequency_hz: 5990000, mode: 'DRM', bandwidth_hz: 10000, squelch_db: -80,
                 squelch_auto: true, modes: ['AM', 'DRM'], audio_modes: ['AM', 'DRM'], acknowledged: 0 };
@@ -56,6 +56,19 @@ STATES = {
                                              {"service": 0, "name": "Broadcast website", "label": "Test"},
                                              {"service": 1, "name": "Slideshow", "label": None}],
                  "journaline": [{"service": 0, "label": "Test", "entry": 0, "objects": 3, "revision": 5}]},
+    "withSlides": {**PLAYING, "applications": [{"service": 0, "name": "Slideshow", "label": "Test"}],
+                   "journaline": [], "slideshow": [{"service": 0, "label": "Test", "id": 4, "kind": "png",
+                                                    "refused": False}]},
+    "refusedSlide": {**PLAYING, "applications": [{"service": 0, "name": "Slideshow", "label": "Test"}],
+                     "slideshow": [{"service": 0, "label": "Test", "id": None, "kind": None, "refused": True}]},
+    "both": {**PLAYING, "applications": [{"service": 0, "name": "Journaline", "label": "Test"},
+                                         {"service": 0, "name": "Slideshow", "label": "Test"}],
+             "journaline": [{"service": 0, "label": "Test", "entry": 0, "objects": 3, "revision": 5}],
+             "slideshow": [{"service": 0, "label": "Test", "id": 1, "kind": "jpeg"}]},
+    "badSlides": {**PLAYING, "slideshow": [{"service": 0, "label": None, "id": 2, "kind": "png"},
+                                           {"service": 0, "label": None, "id": 3, "kind": "png"},
+                                           {"service": 1, "label": None, "id": 0, "kind": "png"},
+                                           {"service": 2, "label": None, "id": 1, "kind": "gif"}, None]},
     "otherData": {**PLAYING, "applications": [{"service": 0, "name": "Broadcast website", "label": "Test"}],
                   "journaline": []},
     "badData": {**PLAYING, "applications": [{"service": 5, "name": "Journaline"}, {"service": 0, "name": ""}, None],
@@ -137,7 +150,7 @@ class DrmStateTest(unittest.TestCase):
         found = self.found["withData"]
         self.assertEqual(found["drm"]["journaline"], [{"service": 0, "label": "Test", "entry": 0, "objects": 3,
                                                        "revision": 5}])
-        self.assertEqual(found["data"], "Data: Journaline; also Broadcast website, Slideshow, not shown")
+        self.assertEqual(found["data"], "Data: Journaline, Slideshow; also Broadcast website, not shown")
         self.assertIn(found["data"], found["details"])
         self.assertTrue(found["pages"])
         self.assertEqual((self.found["otherData"]["data"], self.found["otherData"]["pages"]),
@@ -151,6 +164,25 @@ class DrmStateTest(unittest.TestCase):
                                                                        "objects": 2, "revision": 1}])
         # Not while searching.
         self.assertFalse(self.found["searching"]["pages"])
+
+    def test_the_slideshow_that_the_station_sends(self):
+        found = self.found["withSlides"]
+        self.assertEqual(found["drm"]["slideshow"], [{"service": 0, "label": "Test", "id": 4, "kind": "png",
+                                                      "refused": False}])
+        refused = self.found["refusedSlide"]
+        self.assertEqual((refused["data"], refused["slides"], refused["show"]),
+                         ("Data: Slideshow (image format not shown)", False, ""))
+        self.assertEqual(found["data"], "Data: Slideshow")
+        self.assertEqual((found["pages"], found["slides"], found["show"]), (False, True, "Show the slideshow"))
+        self.assertEqual(self.found["both"]["data"], "Data: Journaline, Slideshow")
+        self.assertEqual(self.found["both"]["show"], "Show the pages and the slideshow")
+        self.assertEqual(self.found["withData"]["show"], "Show the pages")
+        self.assertEqual(self.found["playing"]["show"], "")
+        # An engine older than pull request 7b, or malformed entries.
+        self.assertEqual(self.found["playing"]["drm"]["slideshow"], [])
+        self.assertEqual(self.found["badSlides"]["drm"]["slideshow"], [{"service": 0, "label": None, "id": 2,
+                                                                         "kind": "png", "refused": False}])
+        self.assertFalse(self.found["searching"]["slides"])
 
     def test_stream_decodes_it_and_ignores_what_it_cannot_read(self):
         self.assertEqual(self.found["fromStream"], self.found["playing"]["drm"])

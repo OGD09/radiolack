@@ -272,6 +272,7 @@ preferences apart from this computer's.
    | `service` | While synchronised, the `id` of the one that plays: the first unless an interface chose another (the `demod` message's `drm_service`); null otherwise. |
    | `applications` | While synchronised, the data applications that the SDC announces (its type 5), each `{"service": short id, "name": its name, "label": that service's label or null}`: `Journaline`, `Slideshow`, `Broadcast website`, `TPEG`, `Service and programme information`, `Filecasting`, `Traffic messages (TMC)` or `Data application`, in the SDC's order; `[]` otherwise. Absent from an engine older than 2026-12-11's Journaline. |
    | `journaline` | While synchronised, each Journaline service whose pages have come, `{"service": short id, "label": its label or null, "entry": the object it opens on, "objects": the pages kept, "revision": a count of their changes}`, in the order of their ids; `[]` otherwise. The engine keeps a service's pages, 2,048 at most, until a page's timeout, the station's signalling changes or the decoder starts again; a `drm` message asks for one. Never saved, nor in a problem report. Absent from an engine older than 2026-12-11's Journaline. |
+   | `slideshow` | While synchronised, each slideshow that shows an image, or whose latest image was of a format not shown, `{"service": short id, "label": its label or null, "id": a count of the images it showed, the latest's, from 1, or null before one shows, "kind": "jpeg" or "png", as the image's first bytes tell, or null, "refused": whether its latest image was of another format, such as GIF or SVG}`, in the order of their ids; `[]` otherwise. The engine keeps a service's latest image, as TS 101 499's simple profile does, shown at its TriggerTime and dropped at its ExpireTime, when the station's signalling changes or the decoder starts again; an object whose segments stop coming for 10 minutes is let go; a `drm` message asks for the image. Never saved, nor in a problem report, nor the station's names for its images anywhere. Absent from an engine older than 2026-12-11's slideshow. |
    | `acknowledged` | The `id` of this interface's last `demod` message that the engine handled, 0 before any (see "From the interface"). |
 
 4. Then the bookmarks, a JSON text message, sent again whenever they
@@ -1373,7 +1374,21 @@ preferences apart from this computer's.
     | `service`, `id` | The Journaline service and the object asked for. |
     | `page` | Null while that object has not come, or once its timeout passed. Otherwise its `kind`, TS 102 979's `menu`, `text` (a plain text message), `title` (a title alone, as a ticker) or `list`; its `title`; a plain text message's `body`, its line breaks as `\n`, else null; a menu's `items`, each the object that it opens, its text and whether that object has come; a list message's `rows`, each its columns' texts; and its `revision`, 0 to 7. |
 
-29. An error, to one interface only, when the engine refuses a message from
+29. A DRM slideshow's image, a JSON text message, to one interface only,
+    when it asks for one (`drm` message with `slide`):
+
+    ```json
+    {"type": "drm_slide", "service": 0, "id": 3, "kind": "png", "data": "iVBORw0KGgo..."}
+    {"type": "drm_slide", "service": 0, "id": null, "kind": null, "data": null}
+    ```
+
+    | Field | Meaning |
+    | --- | --- |
+    | `service` | The slideshow asked for. |
+    | `id`, `kind` | The image's, as `drm`'s `slideshow` lists it, or null when the slideshow shows none any more. |
+    | `data` | The image's bytes as the station sent them, a JPEG or PNG file of 460,800 bytes at most, in base64; null with `id`. An interface tells its kind from its first bytes, whatever `kind` says, and shows it only as a JPEG or a PNG, through an object URL of that type. |
+
+30. An error, to one interface only, when the engine refuses a message from
     it. `command` is the message's type, or null when it is not a JSON
     object of a known type:
 
@@ -1387,14 +1402,14 @@ found, the recording state, the kept scans, the SoapySDR devices, the
 calibration state, the plugins state, the follow state, the storage state, the update state,
 the satellites and remote access's state, each when it changed (and the preferences
 at the start), then the observations, the kept scans' channels, the
-recordings, the reports, the DRM pages, the carrier's
+recordings, the reports, the DRM pages and slides, the carrier's
 measures, the driver's checks, the plugins' results, the imports' outcomes and errors, in the
 order they came, then audio frames, then fine frames,
 then spectrum frames. A client that reads too slowly loses its oldest
 frames: the engine keeps the latest four spectrum frames, fifteen audio
 frames (half a second) and two fine frames (a fifth of a second) for it and
 never slows down for one client; it keeps its latest states, and up to
-eight observations, kept scans' channels, recordings, reports, DRM pages, carrier's
+eight observations, kept scans' channels, recordings, reports, DRM pages and slides, carrier's
 measures, driver's checks, plugins' results and errors together: one that
 loses a plugin's results misses the messages they carried. When
 Radiolack stops, the server closes the stream with code 1001 (going away).
@@ -1868,20 +1883,27 @@ the same one, which carries its new id; likewise for a check. The engine
 refuses other fields and values.
 
 A `drm` message asks for a Journaline page of the DRM station at the VFO,
-which comes to the sender alone (a DRM station's Journaline page, above):
+which comes to the sender alone (a DRM station's Journaline page, above),
+or with `slide` for the image that one of its slideshows shows (a DRM
+slideshow's image, above):
 
 ```json
 {"type": "drm", "service": 0, "page": 0}
+{"type": "drm", "service": 0, "slide": true}
 ```
 
 `service` is a Journaline service's short id among those that the
 demodulation state's `drm` lists in `journaline`, and `page` the object
 asked for, 0 to 65535: its `entry` first, then those that a menu's
 `items` name. The engine refuses other fields and values, outside DRM,
-and for a service that `journaline` does not list. Remote clients may
-ask. An engine older than 2026-12-11's Journaline refuses the message as
-one of an unknown type: an interface sends it only when `journaline`
-lists a service.
+and for a service that `journaline` does not list. With `slide`, which
+is `true`, alone beside `service`, `service` is a slideshow's short id
+among those that `drm`'s `slideshow` lists with an `id`, and the engine refuses it
+otherwise likewise. Remote clients may ask. An engine older than
+2026-12-11's Journaline refuses the message as one of an unknown type:
+an interface sends it only when `journaline` lists a service, or with
+`slide` when `slideshow` lists one, which an engine older than the
+slideshow never does.
 
 A `calibration` message starts the automatic calibration, or stops the
 one that runs, for every interface (the calibration state, above):
@@ -2368,6 +2390,12 @@ and later.
   ignores the fields and the message; a newer one reads their absence as
   no data and so sends no `drm` message to an older engine, which would
   refuse it as of an unknown type.
+  The same day, DRM's slideshow (pull request 7b), without a new
+  version: `drm`'s `slideshow`, the `drm` message's `slide` and the
+  `drm_slide` message. An older interface ignores them; a newer one
+  asks for an image only while `slideshow` lists one. The interface's
+  Content-Security-Policy gains `img-src 'self' blob:`, for the object
+  URLs that it makes of the images.
 - 7 (2026-12-06): the plugins' saved journals (plugins.md, APRS, pull
   request 5): the hello's `journal`, the `plugin` message's `journal`,
   the plugins state's `journal` and `journal_stopped`, the radios

@@ -67,18 +67,31 @@ def two_services(superframes: int) -> np.ndarray:
     return modulator.Channel(snr_db=25).apply(modulator.Transmitter(service).samples(superframes))
 
 
-def with_journaline(superframes: int) -> np.ndarray:
+SLIDE = modulator.png_image(40, 30)
+"""The test transmitter's made-up slide."""
+
+
+def with_journaline(superframes: int, slideshow: bool = False) -> np.ndarray:
     """The test transmitter's DRM, its audio random bytes, with made-up
-    Journaline pages in stream 1, in packet mode, sent again and again."""
+    Journaline pages in stream 1, in packet mode, sent again and again,
+    and with ``slideshow`` a made-up slide on packet id 1 beside them."""
     total = modulator.msc_code(64, 0, 1, 0, modulator.N_MUX).bits // 8
     stream = modulator.PacketStream(45)
     pages = [modulator.jml_object(0, "menu", "Main", items=[(1, "First"), (2, "Missing")]),
              modulator.jml_object(1, "text", "First page", body="Made up for the tests.", compress=True)]
+    applications = [modulator.DataApplication()]
+    slide = []
+    if slideshow:
+        applications.append(modulator.DataApplication(packet_id=1, user_type=0x002, data=b""))
+        slide = modulator.mot_object(7, modulator.mot_header(len(SLIDE), 2, 3, "slide.png", trigger="now"),
+                                     SLIDE, 400)
     for _ in range(4 * superframes):
         for page in pages:
             stream.send(0, modulator.msc_data_group(page))
+        for group in slide:     # repeated under its TransportId, as a station does
+            stream.send(1, group)
     service = modulator.Service(streams=[(0, total - 10 * 48), (0, 10 * 48)], packet_streams={1: stream},
-                                applications=[modulator.DataApplication()])
+                                applications=applications)
     return modulator.Channel(snr_db=25).apply(modulator.Transmitter(service).samples(superframes))
 
 
@@ -234,6 +247,19 @@ class DecodingTest(unittest.TestCase):
         self.assertIsNone(drm.page(3, 0))
         drm.restart()
         self.assertIsNone(drm.page(0, 0))
+
+    def test_a_slideshow_s_image_shows_until_the_decoder_starts_again(self):
+        drm = mode.DrmMode(load=self.load())
+        self.addCleanup(drm.close)
+        feed(drm, with_journaline(8, slideshow=True))
+        state = drm.describe()
+        self.assertEqual([entry["name"] for entry in state["applications"]], ["Journaline", "Slideshow"])
+        self.assertEqual(state["slideshow"], [{"service": 0, "label": "Test", "id": 1, "kind": "png",
+                                               "refused": False}])
+        self.assertEqual(drm.slide(0), {"id": 1, "kind": "png", "data": SLIDE})
+        self.assertIsNone(drm.slide(1))
+        drm.restart()
+        self.assertIsNone(drm.slide(0))
 
     def test_noise_alone_plays_nothing(self):
         drm = mode.DrmMode(load=self.load())
