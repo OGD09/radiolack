@@ -63,7 +63,7 @@ jobs:
   browsers:
     name: Browser tests (${{ matrix.browser }})
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 18
     strategy:
       fail-fast: false      # each browser's results, whatever the others'
       matrix:
@@ -122,9 +122,14 @@ jobs:
       # EGL and its software renderer, llvmpipe, draw Chromium's WebGL2
       # (CHROMIUM_ARGS), faster than Chromium's own. apt takes the cached
       # packages instead of downloading them, then the current ones are kept
-      # for the next runs.
+      # for the next runs. A release's run reads no cache (release.yml), so
+      # its packages all come from the mirror: 8 minutes leave a slow mirror
+      # room (2026-12-10, v0.41.0: past the former 5). apt-get update has at
+      # times read no list from the mirror (2026-12-10: "Unable to locate
+      # package"): the installation runs again, three times at most, half a
+      # minute apart, and every download is tried three times.
       - name: Install the browser's system libraries, Xvfb, PulseAudio and Mesa's EGL
-        timeout-minutes: 5
+        timeout-minutes: 8
         env:
           BROWSER: ${{ matrix.browser }}
           DEBIAN_FRONTEND: noninteractive
@@ -132,8 +137,16 @@ jobs:
         run: |
           mkdir -p ~/apt-archives
           sudo find ~/apt-archives -name '*.deb' -exec cp -t /var/cache/apt/archives {} +
-          python -m playwright install-deps "$BROWSER"
-          sudo -E apt-get install -y --no-install-recommends xvfb xauth pulseaudio libegl1 libegl-mesa0 libgl1-mesa-dri
+          echo 'Acquire::Retries "3";' | sudo tee /etc/apt/apt.conf.d/80-retries > /dev/null
+          for attempt in 1 2 3; do
+            if python -m playwright install-deps "$BROWSER" \
+              && sudo -E apt-get install -y --no-install-recommends xvfb xauth pulseaudio libegl1 libegl-mesa0 libgl1-mesa-dri; then
+              break
+            fi
+            echo "::warning::the system packages could not be installed, attempt $attempt of 3"
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep 30
+          done
           sudo apt-get autoclean
           rm -rf ~/apt-archives
           mkdir ~/apt-archives
