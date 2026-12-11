@@ -670,6 +670,30 @@ class Radio:
         if service is not None and service not in listed:
             raise ValueError("the DRM station sends no such audio service")
 
+    def configure_drm(self, changes: Mapping[str, object], subscription: Subscription) -> None:
+        """Send ``subscription`` alone DRM's Journaline page ``page``, an
+        object id, of the service ``service``, a short id that the state's
+        ``journaline`` lists: the ``drm_page`` message, its ``page`` null
+        while that object has not come (docs/design/protocol.md). Raises
+        ValueError when refused."""
+        for name in changes:
+            if name not in ("service", "page"):
+                raise ValueError(f"unknown DRM field: {str(name)[:40]}")
+        service, page = changes.get("service"), changes.get("page")
+        for value in (service, page):
+            if isinstance(value, bool) or not isinstance(value, int):
+                raise ValueError("a DRM page is named by its service and its object, whole numbers")
+        assert isinstance(service, int) and isinstance(page, int)
+        if not 0 <= page <= 0xFFFF:
+            raise ValueError("a DRM page's object is a whole number from 0 to 65535")
+        if self._demod.mode != "DRM":
+            raise ValueError("a DRM page is read in DRM alone")
+        listed = [entry["service"] for entry in (self._drm or {}).get("journaline", [])]
+        if service not in listed:
+            raise ValueError("the DRM station sends no Journaline pages on that service")
+        found = self._demodulator.drm_page(service, page)
+        subscription.reply({"type": "drm_page", "service": service, "id": page, "page": found})
+
     def set_audio(self, subscription: Subscription, on: bool) -> None:
         """Start or stop sending audio to one client."""
         subscription.set_audio(on)

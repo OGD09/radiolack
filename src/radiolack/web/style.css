@@ -221,6 +221,7 @@ table.peaks tr.apart td { color: var(--muted); }
 #drm-card p { margin: 0; }
 #drm-card p + p { margin-top: 4px; color: var(--muted); }
 #drm-card .drm-services { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#drm-card .drm-pages { margin-top: 8px; }
 #smeter { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 5px; }
 /* The squelch on the S-meter: the wheel over it moves the threshold, a click or a tap on the bar sets it
    there. They take the pointer, unlike the rest of the readout, the bar over a wider strip than it draws. */
@@ -701,6 +702,22 @@ ol.journal { list-style: none; margin: 0; padding: 4px 0; font-variant-numeric: 
 ol.journal li { display: flex; gap: 10px; padding: 3px 12px; border-bottom: 1px solid var(--line); }
 ol.journal time { color: var(--muted); flex: none; }
 ol.journal span { min-width: 0; }
+/* DRM's tab: a station's Journaline pages (journaline.js); a link whose page has not come yet in brackets. */
+article.journaline { padding: 10px 14px; font-size: 13px; line-height: 1.5; }
+article.journaline h3 { margin: 0 0 8px; font-size: 14px; font-weight: 600; color: var(--text); }
+article.journaline p { margin: 0 0 6px; overflow-wrap: anywhere; }
+article.journaline p.note { color: var(--muted); }
+ul.journaline-menu { list-style: none; margin: 0; padding: 0; }
+ul.journaline-menu li { border-bottom: 1px solid var(--line); }
+ul.journaline-menu button { display: block; width: 100%; padding: 7px 2px; border: 0; background: transparent;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+ul.journaline-menu button:hover { color: var(--accent); }
+ul.journaline-menu button.waiting { color: var(--muted); }
+ul.journaline-menu button.waiting::before { content: "["; }
+ul.journaline-menu button.waiting::after { content: "]"; }
+table.journaline-list { border-collapse: collapse; font-family: ui-monospace, monospace; font-size: 12.5px; }
+table.journaline-list td { padding: 2px 14px 2px 0; vertical-align: top; }
+.drm-journalines { display: flex; flex-wrap: wrap; gap: 6px; }
 /* The Settings menu's Transmit part, greyed (transmitsettings.js). */
 .transmit-part .transmit-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .transmit-part input[aria-disabled="true"] { opacity: 0.45; cursor: default; }

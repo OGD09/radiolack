@@ -21,6 +21,7 @@
  */
 
 import { decodeDrm } from './drmstate.js';
+import { decodeDrmPage } from './journaline.js';
 
 export const PROTOCOL_VERSION = 8;
 const FRAME_KIND_SPECTRUM = 1;
@@ -47,7 +48,7 @@ const DRIVER_PLLS = ['unknown', 'truncating', 'rounding'];
 const CONVERTERS = ['none', 'up', 'down', 'down_inverted'];
 const COMMANDS = ['source', 'demod', 'audio', 'fine', 'bookmark', 'scanner', 'observations', 'scans', 'preferences',
   'recording', 'recordings', 'update', 'remote', 'report', 'carrier', 'devices', 'calibration', 'rtl_devices',
-  'radio', 'plugin', 'antenna_position', 'map_tiles', 'follow', 'satellite', 'satellite_elements'];
+  'radio', 'plugin', 'antenna_position', 'map_tiles', 'follow', 'satellite', 'satellite_elements', 'drm'];
 const DEVICE_SEARCHES = ['never', 'searching', 'done', 'failed', 'unavailable'];
 const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed', 'failed', 'unavailable'];
 
@@ -735,7 +736,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @typedef {'source' | 'demod' | 'audio' | 'fine' | 'bookmark' | 'scanner' | 'observations' | 'scans'
  *   | 'preferences' | 'recording' | 'recordings' | 'update' | 'remote' | 'report' | 'carrier' | 'devices'
  *   | 'calibration' | 'rtl_devices' | 'radio' | 'plugin' | 'antenna_position' | 'map_tiles' | 'follow'
- *   | 'satellite' | 'satellite_elements'} Command
+ *   | 'satellite' | 'satellite_elements' | 'drm'} Command
  */
 
 /**
@@ -899,6 +900,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  *   then at most once a second while they change
  * @property {(report: ProblemReport) => void} onReport     sent when this interface asks for one
  * @property {(measure: CarrierMeasure) => void} onCarrier  sent when this interface asks for one
+ * @property {(answer: import('./journaline.js').DrmPageAnswer) => void} [onDrmPage]
+ *   a DRM station's Journaline page: sent when this interface asks for one
  * @property {(check: DriverCheck) => void} onDriverCheck   sent when this interface asks for one
  * @property {(calibration: CalibrationState) => void} [onCalibration]
  *   sent after the kept scans by an engine that lists `calibration` among its measures, then at every change
@@ -2836,6 +2839,20 @@ export class EngineStream {
   }
 
   /**
+   * Ask the engine for a DRM station's Journaline page: the object `page`
+   * of the service `service`, which the demodulation state's
+   * `drm.journaline` lists. The answer comes to this interface only
+   * (`onDrmPage`). Returns false, sending nothing, when the stream is not
+   * open.
+   * @param {number} service
+   * @param {number} page
+   * @returns {boolean}
+   */
+  askDrmPage(service, page) {
+    return this.#send({ type: 'drm', service, page });
+  }
+
+  /**
    * Ask the engine to measure the carrier at the VFO: the result comes to
    * this interface only (`onCarrier`), about two seconds later, with `id`.
    * Asking again before it comes waits for the same measure, with the new
@@ -3225,6 +3242,9 @@ export class EngineStream {
     } else if (message.type === 'report') {
       const report = decodeReport(message);
       if (report) this.#handlers.onReport(report);
+    } else if (message.type === 'drm_page') {
+      const answer = decodeDrmPage(message);
+      if (answer && this.#handlers.onDrmPage) this.#handlers.onDrmPage(answer);
     } else if (message.type === 'carrier') {
       const measure = decodeCarrier(message);
       if (measure) this.#handlers.onCarrier(measure);

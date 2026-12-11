@@ -169,6 +169,7 @@ radio program, only on receiver drivers.
 | 2026-12-10 | Follow's downlink ([`plugins.md`](plugins.md), Follow's downlink), decided with the owner one question at a time after a pass where Follow on the ISS took 437 MHz, the downlink nearest a VFO left near 435 MHz: a list in the satellites' table's Downlink cell, each downlink named by its use, on a line of its own under the satellite's on one view; voice first by default, then the repeater, APRS, SSTV, a beacon and telemetry, the engine's default alike; the choice kept per satellite with each interface's preferences; another chosen during Follow followed at once, the offset back to zero. The protocol is unchanged. Set aside: a menu beside Follow; a Follow per downlink; the downlink nearest the VFO or the file's first as the default; a choice shared by every interface; the list held still during Follow. |
 | 2026-12-10 | ADS-B's surface positions ([`plugins.md`](plugins.md), Where ADS-B's surface positions stand), decided with the owner one question at a time after asking whether ADS-B hid aircraft on the ground: type codes 5 to 8 decoded, a landing aircraft kept on the map frame after frame, one first heard on the ground placed near the antenna's position or else near any aircraft placed, without either in the table alone; an On ground column, the altitude and vertical rate cleared on the ground, the map's label reading "ground" and the aircraft drawn fainter; the speed and track over the ground; the surface vehicles kept; SBS's `MSG,2` written. Set aside: the antenna as the only reference; the altitude cell written "ground". |
 | 2026-12-10 | Faster changes, on the owner's word after asking why each change took so long (AGENTS.md, Several sessions at once): before pushing, a session runs the tests of what it changed, the type check and the touched area's browser tests on one browser, and leaves the whole suite to CI, which runs it on both Pythons and the three browsers before any merge; on this repository, which the owner owns, it pushes and opens its pull request without asking, still stopping for a design question, a release, sudo or the owner's key. Kept: CI's checks before the merge and main's runs read after it. Set aside: merging without CI's checks. |
+| 2026-12-11 | DRM's data ([`later-milestones.md`](later-milestones.md), section 6, pull request 7), decided with the owner one question at a time: Journaline and the slideshow decoded, a pull request each, Journaline first; the Broadcast Website named, never shown, a broadcaster's HTML in the window being a risk; what shows in a "DRM" tab of the plugins' pane, beside the spectrum or on its own view on a phone, opened from the chip's details or the tab, never by itself, appearing as the first pages come; ETSI's standards downloaded on the owner's yes and kept out of the repository. Set aside: the slideshow alone; the website shown as text or in a sandboxed frame; everything in the chip's card; a tab that opens by itself. |
 
 ## Scope
 
@@ -672,7 +673,8 @@ Done: checked on the owner's laptop with the Nooelec and the V3 on
 6. A pull request per case: robustness mode A; modes C and D; the other
    occupancies; hierarchical modulation, dropped on 2026-12-10;
    several services.
-7. The data services, then the slideshow.
+7. The data services, then the slideshow: 7a, the packet mode and
+   Journaline; 7b, MOT and the slideshow.
 
 Done when a DRM broadcast on shortwave plays with its label on the owner's
 computer, and each case of steps 6 and 7 decodes the test modulator's

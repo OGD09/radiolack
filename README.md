@@ -1401,9 +1401,11 @@ A, medium wave's, and C and D, made for harder paths, at every width
 that each takes, from 4.5 to 20 kHz, and its audio services, AAC or
 xHE-AAC, played in mono. Modes A, C and D, the widths other than
 10 kHz and a station's several services have been checked on test
-signals alone, never on a broadcast received on the air. The data
-services and the slideshow are to come: the chip names what it cannot
-decode.
+signals alone, never on a broadcast received on the air. Of the data
+that a station sends, Radiolack shows Journaline's pages, checked on
+test signals alone too; the slideshow is to come, and a station's
+website is named but never shown, a broadcaster's web pages having no
+place in Radiolack's window.
 Hierarchical modulation, which the standard has reserved since its
 version 4 and no station sends, is refused by name.
 
@@ -1415,6 +1417,15 @@ its details: the station, the signal to noise, the audio's coding, the
 frames lost, and why nothing plays. A station that sends several audio
 services, up to four, plays the first; pressing the chip lists them by
 name, and pressing one plays it on every interface, until the VFO moves.
+The details also name the data that the station sends. Journaline,
+news and information pages of text, opens in a DRM tab of the decoders'
+pane, beside the spectrum, or on its own view on a phone: its handle
+under the speaker appears once the first pages come, and "Show the
+pages" in the chip's details opens it; the pane never opens by itself.
+The tab opens on the station's main menu; pressing an entry opens its
+page, "‹ Back" goes back, and an entry whose page has not come yet shows
+in brackets until the station sends it again. The pages are kept until
+the VFO moves.
 While it plays, the station's name
 takes the band's place under the frequency and its text message heads
 the status line. The filter sets itself: 10 kHz around the VFO while it
@@ -3045,7 +3056,9 @@ installed, and those tests are skipped without one. Its audio is silent
 AAC frames written field by field, no AAC encoder being at hand, which
 `libfaad2`'s `libfaad_drm.so.2` decodes where it is installed, and
 xHE-AAC access units, which FFmpeg 7.1 or later reads: the tests that
-need either library are skipped without it.
+need either library are skipped without it. Its data is packets of
+made-up Journaline pages, written from the standards apart from the
+decoder.
 
 The satellites' predictions are tested with SGP4's Python module, against
 its published test vectors and known positions; without the module those
@@ -3410,9 +3423,10 @@ src/radiolack/
                 followed, the channel's estimate, the FAC, SDC and MSC
                 decoded, the Viterbi decoder compiled in radiolack-drm;
                 and its audio: AAC through libfaad2, xHE-AAC through
-                FFmpeg 7.1 or later, the text message; and the VFO's DRM
-                mode, the decoder in a thread of its own, its audio at
-                32 kHz and its state
+                FFmpeg 7.1 or later, the text message; the data
+                applications' packets and data groups, and Journaline's
+                pages; and the VFO's DRM mode, the decoder in a thread of
+                its own, its audio at 32 kHz and its state
   satellites.py the satellites: the shipped file's and yours, their
                 checks and limits
   elements.py   the satellites' orbital elements: OMM in JSON and XML and

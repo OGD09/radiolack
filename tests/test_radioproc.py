@@ -457,6 +457,12 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         stopped = await message_where(subscription, state("recording", lambda message: message["audio"] is None))
         self.assertEqual(stopped["stopped"], {"kind": "audio", "reason": "rate", "detail": ""})
 
+    async def test_a_drm_page_is_asked_of_its_process(self):
+        radio, subscription = await self.shown({"kind": "synthetic"})
+        radio.configure_drm({"service": 0, "page": 0}, subscription)
+        error = await message_where(subscription, state("error"))
+        self.assertEqual((error["command"], error["message"]), ("drm", "a DRM page is read in DRM alone"))
+
     async def test_it_watches_the_bookmarks(self):
         radio, subscription = await self.shown({"kind": "synthetic"})
         centre_hz = radio.state()["centre_hz"]

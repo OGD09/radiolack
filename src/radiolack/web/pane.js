@@ -25,7 +25,10 @@
  * in the whole window, and Passes | Map on one view, Passes holding the
  * sky plot, the timeline and the table; a press on a pass, a satellite's
  * dot, its row or its place on the map selects it, the one followed or
- * the table's first by default.
+ * the table's first by default. Beside the plugins' tabs, a DRM station
+ * that sends Journaline has a "DRM" tab of its pages, which appears as they
+ * come without opening the pane, the owner's choice of 2026-12-11
+ * (journaline.js).
  * plugins.js says what they show; this module draws them and sends the
  * plugin messages.
  */
@@ -49,6 +52,8 @@ import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab
 import { SatelliteSettings } from './satelliteform.js';
 import { PassTimeline, SkyPlot, groundTrack, seenCircle, selectedSatellite, skyScene, timelineRows }
   from './satelliteviews.js';
+import { hasPages } from './drmstate.js';
+import { DRM_TAB, back, columnCount, follow as followLink, serviceName } from './journaline.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').MapTiles} MapTiles */
@@ -71,6 +76,9 @@ import { PassTimeline, SkyPlot, groundTrack, seenCircle, selectedSatellite, skyS
 /** @typedef {import('./stream.js').SatellitesState} SatellitesState */
 /** @typedef {import('./stream.js').ElementsImport} ElementsImport */
 /** @typedef {import('./satellitetab.js').SatelliteRow} SatelliteRow */
+/** @typedef {import('./drmstate.js').DrmState} DrmState */
+/** @typedef {import('./journaline.js').DrmPage} DrmPage */
+/** @typedef {import('./journaline.js').DrmPageAnswer} DrmPageAnswer */
 /** @typedef {'map' | 'table' | 'journal'} View */
 /**
  * A tab as drawn: the receiver shown's plugin's, or another receiver's.
@@ -292,6 +300,15 @@ export class PluginsPane {
   #satArea = el('div', 'results-area sat-area');      // the notice and the table
   #satShape = '';           // what the notice and the table hold but their figures, which change in place
   #satRow = el('div', 'sat-top');                     // the sky plot and the map side by side
+  /** @type {DrmState | null} */
+  #drm = null;              // the VFO's DRM state, in DRM
+  /** @type {number | null} */
+  #drmService = null;       // the Journaline service shown, by its short id
+  /** @type {number[]} */
+  #drmPath = [];            // the pages opened from its point of entry, the one shown last
+  /** @type {Map<string, DrmPage | null>} */
+  #drmPages = new Map();    // the pages that the engine sent, by service and object
+  #drmAsked = '';           // the page asked for last, with the revision of the pages then
   /** @type {{key: string, element: HTMLElement} | null} */
   #satSwitch = null;
 
@@ -404,7 +421,7 @@ export class PluginsPane {
   /** @param {PluginsState} state */
   setState(state) {
     this.#state = state;
-    const active = this.#activeIds();
+    const active = this.#tabIds();
     // A plugin started here, or one that the user asked to see, opens its tab once it runs.
     if (this.#pending !== null && active.includes(this.#pending)) {
       this.#tab = this.#pending;
@@ -543,6 +560,52 @@ export class PluginsPane {
   }
 
   /**
+   * The VFO's DRM state, or null outside DRM: its Journaline pages give the
+   * DRM tab, which appears without opening the pane, or changing the tab
+   * that shows, and goes with them.
+   * @param {DrmState | null} drm
+   */
+  setDrm(drm) {
+    const had = this.#tabIds();
+    this.#drm = drm;
+    const services = hasPages(drm) ? /** @type {DrmState} */ (drm).journaline : [];
+    if (!services.some((entry) => entry.service === this.#drmService)) {
+      // Another station, or none: its pages and the path through them go.
+      this.#drmService = services.length ? services[0].service : null;
+      this.#drmPath = [];
+      this.#drmPages.clear();
+      this.#drmAsked = '';
+    }
+    const ids = this.#tabIds();
+    if (!had.length && ids.length) {
+      this.#folded = true;      // the handle alone, until a press opens the pane
+      this.#tab = ids[0];
+    } else if (this.#tab === DRM_TAB && !ids.includes(DRM_TAB)) {
+      this.#tab = ids[0] ?? null;
+    }
+    this.#redraw();
+  }
+
+  /**
+   * The engine's answer for a Journaline page.
+   * @param {DrmPageAnswer} answer
+   */
+  setDrmPage(answer) {
+    if (answer.service !== this.#drmService) return;
+    this.#drmPages.set(`${answer.service}:${answer.id}`, answer.page);
+    if (this.#tab === DRM_TAB) { this.#drawHead(); this.#drawBody(); }
+  }
+
+  /** Show the DRM tab, as a press in the chip's details asks. */
+  showDrm() {
+    if (!this.#tabIds().includes(DRM_TAB)) return;
+    this.#tab = DRM_TAB;
+    this.#folded = false;
+    this.#settingsOpen = false;
+    this.#redraw();
+  }
+
+  /**
    * The satellites listed, for the satellites' tab and settings.
    * @param {SatellitesState} state
    */
@@ -616,6 +679,11 @@ export class PluginsPane {
     if (!state) return [];
     return this.#entries.filter((entry) => isActive(state.plugins.find((one) => one.id === entry.id)))
       .map((entry) => entry.id);
+  }
+
+  /** @returns {string[]} the tabs' ids: the plugins' that have one, then the DRM tab's if it has pages */
+  #tabIds() {
+    return hasPages(this.#drm) ? this.#activeIds().concat(DRM_TAB) : this.#activeIds();
   }
 
   /** @param {string} id */
@@ -845,7 +913,7 @@ export class PluginsPane {
 
   /** Whether the pane shows, and how much of the window it takes. */
   #applyLayout() {
-    const open = this.#activeIds().length > 0 && !this.#folded;
+    const open = this.#tabIds().length > 0 && !this.#folded;
     const oneView = ONE_VIEW.matches;
     const full = open && (this.#full || oneView);
     const width = !open ? 0 : full ? window.innerWidth : this.#currentWidth();
@@ -889,7 +957,9 @@ export class PluginsPane {
       const at = this.#order.indexOf(key);
       return at < 0 ? this.#order.length : at;
     };
-    return own.concat(others).sort((a, b) => place(a.key) - place(b.key));
+    const drm = hasPages(this.#drm) ? [{ key: DRM_TAB, tab: { id: DRM_TAB, name: 'DRM',
+      count: this.#drmPageCount(), shown: this.#tab === DRM_TAB }, other: null }] : [];
+    return own.concat(others).sort((a, b) => place(a.key) - place(b.key)).concat(drm);
   }
 
   #drawTabs() {
@@ -972,6 +1042,7 @@ export class PluginsPane {
   }
 
   #drawHead() {
+    if (this.#tab === DRM_TAB) { this.#drawDrmHead(); return; }
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
     const state = id === null ? undefined : this.#pluginState(id);
@@ -1043,6 +1114,130 @@ export class PluginsPane {
     if (focused) nodes.find((node) => node.dataset.act === focused)?.focus();
   }
 
+  // The DRM tab: a station's Journaline pages.
+
+  /** The Journaline service shown, as the DRM state lists it. */
+  #drmEntry() {
+    return this.#drm?.journaline.find((entry) => entry.service === this.#drmService) ?? null;
+  }
+
+  #drmPageCount() {
+    return this.#drmEntry()?.objects ?? 0;
+  }
+
+  /** The page shown: the path's last, or the service's point of entry. */
+  #drmPageId() {
+    const entry = this.#drmEntry();
+    return this.#drmPath.length ? this.#drmPath[this.#drmPath.length - 1] : entry ? entry.entry : null;
+  }
+
+  /** @param {number[]} path */
+  #openDrmPath(path) {
+    this.#drmPath = path;
+    this.#drawHead();
+    this.#drawBody();
+    this.#body.scrollTop = 0;
+  }
+
+  /**
+   * Ask the engine for the page shown, once for each revision of the
+   * service's pages: an update of it, or a page that comes later, shows.
+   */
+  #askDrmPage() {
+    const entry = this.#drmEntry();
+    const id = this.#drmPageId();
+    if (!entry || id === null) return;
+    const key = `${entry.service}:${id}:${entry.revision}`;
+    if (key === this.#drmAsked) return;
+    if (this.#host.stream.askDrmPage(entry.service, id)) this.#drmAsked = key;
+  }
+
+  #drawDrmHead() {
+    const entry = this.#drmEntry();
+    const services = this.#drm?.journaline ?? [];
+    const key = JSON.stringify(['drm', entry, services.map(serviceName), this.#drmService, this.#drmPath.length > 1]);
+    if (key === this.#keys.head) return;
+    this.#keys.head = key;
+    this.#save = null;
+    const title = el('div', 'pane-title');
+    title.append(el('b', '', 'Journaline'));
+    if (entry) title.append(el('span', 'pane-where', `${serviceName(entry)} · ${entry.objects} pages`));
+    /** @type {HTMLElement[]} */
+    const nodes = [title];
+    if (services.length > 1) {
+      const group = el('div', 'drm-journalines');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', 'Journaline service');
+      for (const one of services) {
+        const button = el('button', 'btn', serviceName(one));
+        button.type = 'button';
+        button.dataset.act = 'drm-service';
+        button.dataset.service = String(one.service);
+        button.setAttribute('aria-pressed', String(one.service === this.#drmService));
+        group.append(button);
+      }
+      nodes.push(group);
+    }
+    if (this.#drmPath.length > 1) {
+      const button = el('button', 'btn', '‹ Back');
+      button.type = 'button';
+      button.dataset.act = 'drm-back';
+      button.setAttribute('aria-label', 'Back to the page before');
+      nodes.push(button);
+    }
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.#head.contains(active) ? active.dataset.act : undefined;
+    this.#head.replaceChildren(...nodes);
+    if (focused) nodes.find((node) => node.dataset.act === focused)?.focus();
+  }
+
+  #drawDrmBody() {
+    if (this.#body.classList.contains('sat-views') || this.#body.classList.contains('with-map')) {
+      this.#body.classList.remove('sat-views', 'with-map');
+      this.#body.replaceChildren();
+      this.#keys.body = '';
+    }
+    this.#askDrmPage();
+    const entry = this.#drmEntry();
+    const id = this.#drmPageId();
+    const page = entry && id !== null ? this.#drmPages.get(`${entry.service}:${id}`) : undefined;
+    const key = JSON.stringify(['drm', entry?.service, id, page]);
+    if (key === this.#keys.body) return;
+    this.#keys.body = key;
+    const article = el('article', 'journaline');
+    if (!page) {
+      article.append(el('p', 'note empty', page === null
+        ? 'This page has not come yet: it comes with the station\'s next round of pages.' : 'Asking for the page…'));
+    } else {
+      article.append(el('h3', '', page.title));
+      if (page.kind === 'text' && page.body) {
+        for (const paragraph of page.body.split('\n')) article.append(el('p', '', paragraph));
+      } else if (page.kind === 'menu') {
+        const list = el('ul', 'journaline-menu');
+        for (const item of page.items) {
+          const li = el('li');
+          const button = el('button', item.received ? '' : 'waiting', item.text);
+          button.type = 'button';
+          button.dataset.drmPage = String(item.id);
+          if (!item.received) button.title = 'Not come yet: it comes with the station\'s next round of pages';
+          li.append(button);
+          list.append(li);
+        }
+        article.append(list);
+      } else if (page.kind === 'list') {
+        const table = el('table', 'journaline-list');
+        const columns = columnCount(page.rows);
+        for (const row of page.rows) {
+          const tr = el('tr');
+          for (let n = 0; n < columns; n++) tr.append(el('td', '', row[n] ?? ''));
+          table.append(tr);
+        }
+        article.append(table);
+      }
+    }
+    this.#body.replaceChildren(article);
+  }
+
   /**
    * The Save button's size and title, written only when they change.
    * @param {import('./plugins.js').SaveButton} save
@@ -1057,9 +1252,18 @@ export class PluginsPane {
 
   /** @param {Event} event */
   #onHeadClick(event) {
-    const act = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-act]'))
-      ?.dataset.act;
+    const target = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-act]'));
+    const act = target?.dataset.act;
     if (this.#tab === null) return;
+    if (this.#tab === DRM_TAB) {
+      const entry = this.#drmEntry();
+      if (act === 'drm-back' && entry) this.#openDrmPath(back(this.#drmPath, entry.entry));
+      else if (act === 'drm-service' && target?.dataset.service) {
+        this.#drmService = Number(target.dataset.service);
+        this.#openDrmPath([]);
+      }
+      return;
+    }
     if (act === 'stop') this.#stop(this.#tab);
     else if (act === 'journal') {
       this.#host.stream.sendPlugin(this.#tab, { journal: !this.#pluginState(this.#tab)?.journal });
@@ -1081,6 +1285,7 @@ export class PluginsPane {
   }
 
   #drawBody() {
+    if (this.#tab === DRM_TAB && !this.#pane.hidden) { this.#drawDrmBody(); return; }
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
     if (!entry || this.#pane.hidden) {
@@ -1807,6 +2012,13 @@ export class PluginsPane {
   /** @param {Event} event */
   #onBodyClick(event) {
     const target = /** @type {Element} */ (event.target);
+    const link = /** @type {HTMLElement | null} */ (target.closest('[data-drm-page]'));
+    if (link) {
+      const entry = this.#drmEntry();
+      const path = this.#drmPath.length || !entry ? this.#drmPath : [entry.entry];
+      this.#openDrmPath(followLink(path, Number(link.dataset.drmPage)));
+      return;
+    }
     const reply = /** @type {HTMLElement | null} */ (target.closest('[data-reply]'));
     if (reply) { this.#toggleWhy(reply); return; }
     const follow = /** @type {HTMLButtonElement | null} */ (target.closest('[data-follow]'));
@@ -2174,10 +2386,11 @@ export class PluginsPane {
 
   #drawHandle() {
     const active = this.#activeIds();
-    const show = active.length > 0 && this.#folded;
+    const drm = hasPages(this.#drm);
+    const show = (active.length > 0 || drm) && this.#folded;
     const total = active.reduce((sum, id) => sum + resultsCount(/** @type {PluginEntry} */ (this.#entry(id)),
-      this.#results.get(id)), 0);
-    const names = active.map((id) => this.#entry(id)?.name).join(', ');
+      this.#results.get(id)), 0) + (drm ? this.#drmPageCount() : 0);
+    const names = active.map((id) => this.#entry(id)?.name).concat(drm ? ['DRM'] : []).join(', ');
     const key = JSON.stringify([show, total, names]);
     if (key === this.#keys.handle) return;
     this.#keys.handle = key;

@@ -22,7 +22,8 @@ const out = {};
 for (const [name, raw] of Object.entries(states)) {
   const drm = t.decodeDrm(raw);
   out[name] = { drm, chip: t.chipText(drm), on: t.chipOn(drm), details: t.details(drm),
-                label: t.stationLabel(drm), status: t.statusText(drm), choices: t.serviceChoices(drm) };
+                label: t.stationLabel(drm), status: t.statusText(drm), choices: t.serviceChoices(drm),
+                data: t.dataText(drm), pages: t.hasPages(drm) };
 }
 const demod = { type: 'demod', frequency_hz: 5990000, mode: 'DRM', bandwidth_hz: 10000, squelch_db: -80,
                 squelch_auto: true, modes: ['AM', 'DRM'], audio_modes: ['AM', 'DRM'], acknowledged: 0 };
@@ -51,6 +52,17 @@ STATES = {
     "beforeServices": {key: value for key, value in PLAYING.items() if key not in ("services", "service")},
     "twoServices": {**PLAYING, "label": None, "service": 2,
                     "services": [{"id": 0, "label": "Test"}, {"id": 2, "label": None}]},
+    "withData": {**PLAYING, "applications": [{"service": 0, "name": "Journaline", "label": "Test"},
+                                             {"service": 0, "name": "Broadcast website", "label": "Test"},
+                                             {"service": 1, "name": "Slideshow", "label": None}],
+                 "journaline": [{"service": 0, "label": "Test", "entry": 0, "objects": 3, "revision": 5}]},
+    "otherData": {**PLAYING, "applications": [{"service": 0, "name": "Broadcast website", "label": "Test"}],
+                  "journaline": []},
+    "badData": {**PLAYING, "applications": [{"service": 5, "name": "Journaline"}, {"service": 0, "name": ""}, None],
+                "journaline": [{"service": 0, "label": None, "entry": 0, "objects": 2, "revision": 1},
+                               {"service": 0, "label": None, "entry": 0, "objects": 9, "revision": 1},
+                               {"service": 1, "label": None, "entry": 70000, "objects": 1, "revision": 0},
+                               {"service": 2, "label": None, "entry": 0, "objects": -1, "revision": 0}]},
     "badServices": {**PLAYING, "service": "0",
                     "services": [{"id": 0, "label": "Test"}, {"id": 0, "label": "Again"}, {"id": 4, "label": "Far"},
                                  {"id": 1.5}, None, {"id": 1, "label": 7}]},
@@ -120,6 +132,25 @@ class DrmStateTest(unittest.TestCase):
         self.assertEqual(self.found["badServices"]["choices"][0]["playing"], False)
         # Not while searching.
         self.assertEqual(self.found["searching"]["choices"], [])
+
+    def test_the_data_that_the_station_sends(self):
+        found = self.found["withData"]
+        self.assertEqual(found["drm"]["journaline"], [{"service": 0, "label": "Test", "entry": 0, "objects": 3,
+                                                       "revision": 5}])
+        self.assertEqual(found["data"], "Data: Journaline; also Broadcast website, Slideshow, not shown")
+        self.assertIn(found["data"], found["details"])
+        self.assertTrue(found["pages"])
+        self.assertEqual((self.found["otherData"]["data"], self.found["otherData"]["pages"]),
+                         ("Data: Broadcast website, not shown", False))
+        self.assertEqual((self.found["playing"]["data"], self.found["playing"]["pages"]), ("", False))
+        # An engine older than pull request 7a, or malformed entries.
+        self.assertEqual((self.found["playing"]["drm"]["applications"], self.found["playing"]["drm"]["journaline"]),
+                         ([], []))
+        self.assertEqual(self.found["badData"]["drm"]["applications"], [])
+        self.assertEqual(self.found["badData"]["drm"]["journaline"], [{"service": 0, "label": None, "entry": 0,
+                                                                       "objects": 2, "revision": 1}])
+        # Not while searching.
+        self.assertFalse(self.found["searching"]["pages"])
 
     def test_stream_decodes_it_and_ignores_what_it_cannot_read(self):
         self.assertEqual(self.found["fromStream"], self.found["playing"]["drm"])

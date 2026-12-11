@@ -181,6 +181,9 @@ class RadioProcess:
     def configure_plugin(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         self._call("configure_plugin", "plugin", changes, subscription=subscription)
 
+    def configure_drm(self, changes: Mapping[str, object], subscription: Subscription) -> None:
+        self._call("configure_drm", "drm", changes, subscription=subscription)
+
     def configure_follow(self, changes: Mapping[str, object]) -> None:
         self._call("configure_follow", "follow", changes)
 

@@ -24,7 +24,7 @@ import { automaticStep } from './tuning.js';
 import { PLAN_LIST_MAX, planRows } from './planlist.js';
 import { modeAt, nameAt, snapToChannel, spotName, stepChannels, stepSetAt, stripHit, stripLayout } from './channels.js';
 import { modeRateNote } from './rates.js';
-import { chipOn as drmChipOn, chipText as drmChipText, details as drmDetails, serviceChoices, stationLabel, statusText as drmStatusText } from './drmstate.js';
+import { chipOn as drmChipOn, chipText as drmChipText, details as drmDetails, hasPages, serviceChoices, stationLabel, statusText as drmStatusText } from './drmstate.js';
 import { presetAt, widthPresets } from './modepanel.js';
 import { VOLUME_DRAG_START_PX, draggedVolume, pointedVolume, steppedVolume, volumeText } from './volume.js';
 import { tourNote } from './memorytour.js';
@@ -675,6 +675,7 @@ const stream = new EngineStream({
     $('#report-issue').href = report.issueUrl;
     if (!reportDialog.open) openReportDialog();
   },
+  onDrmPage: (answer) => pane.setDrmPage(answer),
   onCarrier: (measure) => {
     // Only the latest request's answer: an older one may predate a change.
     if (!calibrateDialog.open || measure.id !== carrierId) return;
@@ -1764,14 +1765,15 @@ function updateMeta() {
 // plays; a pointer over it gives its details, and a press shows them in a
 // card under the line, which a press outside it or Escape closes. A station
 // that sends several audio services lists them there, a press choosing the
-// one that plays.
+// one that plays; one that sends Journaline, a button that shows its pages
+// in the pane's DRM tab.
 function syncDrmChip() {
   const shown = S.mode === 'DRM' ? drm : null, text = drmChipText(shown), lines = drmDetails(shown);
-  const choices = serviceChoices(shown);
+  const choices = serviceChoices(shown), pages = hasPages(shown);
   if (drmChipEl.textContent !== text) drmChipEl.textContent = text;
   if (drmChipEl.hidden !== !text) drmChipEl.hidden = !text;
   drmChipEl.classList.toggle('on', drmChipOn(shown));
-  const joined = lines.join('\n'), key = `${joined}\n${JSON.stringify(choices)}`;
+  const joined = lines.join('\n'), key = `${joined}\n${JSON.stringify(choices)}\n${pages}`;
   if (key === shownDrmDetails) {
     if (!text) closeDrmCard();
     return;
@@ -1801,6 +1803,18 @@ function syncDrmChip() {
       return button;
     }));
     shownLines.push(group);
+  }
+  if (pages) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn drm-pages';
+    button.textContent = 'Show the pages';
+    button.setAttribute('aria-label', 'Show the station\'s Journaline pages');
+    button.addEventListener('click', () => {
+      closeDrmCard();
+      pane.showDrm();
+    });
+    shownLines.push(button);
   }
   drmCardEl.replaceChildren(...shownLines);
   if (!text) closeDrmCard();
@@ -2404,6 +2418,7 @@ function applyDemod(state) {
   blankerImpulses = state.blankerImpulses;
   const drmText = drmStatusText(drm);
   drm = state.mode === 'DRM' ? state.drm : null;
+  pane.setDrm(drm);
   demodError = '';
   // While a retune is on its way, the engine keeps the VFO inside the new span
   // until frames come: the view, and the range the user tunes from, stay.

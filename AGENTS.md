@@ -222,13 +222,22 @@ the history under the tag `v0.1.0`.
   later through ctypes, its log silenced, the SDC's xHEAACStaticConfig
   written as the AudioSpecificConfig that FFmpeg reads, unchecked on a
   broadcast; `text`, the text message's segments and their CRC; pull
+  request 7a, the data: `sdc`'s `Application`, type 5's data
+  applications; `packets`, the packet mode's packets, their data units
+  by packet id and the MSC data groups, EN 300 401's, with their CRCs,
+  and `DataStreams`, each application's groups frame after frame;
+  `journaline`, TS 102 979's objects into pages, kept until their
+  timeout, 2,048 at most; pull
   request 5, the VFO's DRM mode: `mode`, `DrmMode`, the receiver and the
   audio in a thread of their own behind a queue of 4 s that drops the
   newest blocks, started again when the VFO moves, its state for the
   demodulation state's `drm`, with the channel that the decoder reads
   (`passband_hz`, by `tables.OCCUPANCY_BANDS_HZ`) and the station's
   audio services and the one that plays (`services`, `service`, which
-  `choose` sets for every client, dropped at a restart), or `unavailable`
+  `choose` sets for every client, dropped at a restart), the data
+  applications (`applications`) and the Journaline services whose pages
+  came (`journaline`), whose pages `page` gives for the radio's `drm`
+  command, kept until a restart, or `unavailable`
   without radiolack-drm,
   the audio in mono at 32 kHz (`Resampler`) handed out at the channel's
   pace once 1.6 s are held (`Pacer`), as a superframe's frames come
@@ -775,7 +784,11 @@ the history under the tag `v0.1.0`.
   frequency and its text message at the head of the status line, the
   audio services that its card lists to choose among, and the
   demodulation state's `drm` decoded, with the channel that the VFO's
-  filter follows), `calibration.js`
+  filter follows, and the data that the station sends),
+  `journaline.js` (DRM's Journaline pages: the `drm_page` message
+  decoded, the path through the pages and what the pane's DRM tab
+  shows, which `pane.js` draws beside the plugins' tabs, appearing as
+  the pages come, never opening by itself), `calibration.js`
   (the Calibrate dialog: the calibration on the stations, its stations'
   table, its proposal and why none; the correction from a carrier
   measured and its true frequency, with its derivation, the driver's
@@ -818,7 +831,8 @@ the history under the tag `v0.1.0`.
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,
   the antenna power's warning and the device's fields' decoding, and
   `tests/test_audio.py` `audio-worklet.js`'s losses, `tests/test_drmstate.py`
-  `drmstate.js` and the demodulation state's `drm` as stream.js decodes it, skipped
+  `drmstate.js` and the demodulation state's `drm` as stream.js decodes it,
+  `tests/test_journaline_view.py` `journaline.js` on the engine's pages, skipped
   where Node is missing. `bandplan-europe.json`, `bandplan-france.json`,
   `bandplan-americas.json` and `bandplan-asia-pacific.json` are the band
   plans' data, Europe's, France's, Europe's changed where France's
@@ -980,7 +994,11 @@ the history under the tag `v0.1.0`.
   audio: the SDC's audio entity given (`AudioEntity`), the streams given
   (`source`), silent ER AAC frames written field by field, AAC super
   frames under equal or unequal protection, xHE-AAC super frames with
-  delayed borders and the text message's pieces;
+  delayed borders and the text message's pieces, and its data: a data
+  application's SDC entity, a packet stream's packets, MSC data groups
+  and Journaline's objects of made-up pages (`DataApplication`,
+  `PacketStream`, `msc_data_group`, `jml_object`), which
+  `tests/test_drm_data.py` reads back;
   `tests/test_drm.py` decodes it with `drm/radiolack_drm.c` compiled for
   the run, skipped without a C compiler, and `tests/test_drm_audio.py`
   its audio, with libfaad2 and FFmpeg 7.1 where installed, skipped

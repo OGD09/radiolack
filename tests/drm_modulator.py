@@ -18,7 +18,14 @@ AAC encoder is at hand; xHE-AAC audio super frames of the access units
 given, the frames running on from one super frame to the next, with
 delayed borders; and the text message's pieces.
 
-It imports NumPy alone.
+Its data part writes, from ES 201 980 (6.4.3.6 and 6.6), TS 101 968,
+EN 300 401 (5.3.3) and TS 102 979, a data application's SDC entity, the
+packets of a data stream in packet mode with data units, the MSC data
+groups they carry, and Journaline's objects of made-up pages, their CRCs
+bit after bit (`DataApplication`, `PacketStream`, `msc_data_group`,
+`jml_object`).
+
+It imports NumPy alone, and zlib for Journaline's deflated objects.
 """
 
 from __future__ import annotations
@@ -26,6 +33,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cache
+import zlib
 
 import numpy as np
 
@@ -430,6 +438,11 @@ class Service:
     """Each multiplex frame's streams, random bytes when None."""
     others: list[OtherService] = field(default_factory=list)
     """The multiplex's other audio services, short ids 1 on."""
+    applications: list[DataApplication] = field(default_factory=list)
+    """The data applications that the SDC announces."""
+    packet_streams: dict[int, PacketStream] = field(default_factory=dict)
+    """The streams, by index, whose bytes a packet stream writes when
+    ``source`` is None."""
 
 
 @dataclass
@@ -477,6 +490,12 @@ def sdc_entities(service: Service) -> list[int]:
         entity(9, to_bits(short_id, 2) + to_bits(stream, 2) + to_bits(audio.coding, 2) + [int(audio.sbr)]
                + to_bits(audio.mode, 2) + to_bits(audio.rate, 3) + [int(audio.text), 0] + to_bits(0, 5) + [0]
                + [bit for byte in audio.config for bit in to_bits(byte, 8)], 2 + len(audio.config))
+    for application in service.applications:
+        # Packet mode, data units, enhancement off, the DAB domain (TS 101 968, 4.3).
+        entity(5, to_bits(application.short_id, 2) + to_bits(application.stream, 2) + [1, 1]
+               + to_bits(application.packet_id, 2) + [0] + to_bits(1, 3) + to_bits(application.packet_length, 8)
+               + to_bits(0, 5) + to_bits(application.user_type, 11) + bytes_bits(application.data),
+               4 + len(application.data))
     return bits
 
 
@@ -528,7 +547,9 @@ class Transmitter:
             streams = self.service.source()
             assert [len(stream) for stream in streams] == [a + b for a, b in self.service.streams]
         else:
-            streams = [bytes(self.rng.integers(0, 256, a + b, dtype=np.uint8)) for a, b in self.service.streams]
+            streams = [self.service.packet_streams[index].frame(a + b) if index in self.service.packet_streams
+                       else bytes(self.rng.integers(0, 256, a + b, dtype=np.uint8))
+                       for index, (a, b) in enumerate(self.service.streams)]
         self.sent.append(streams)
         high = [s[:a] for s, (a, _) in zip(streams, self.service.streams)]
         low = [s[a:] for s, (a, _) in zip(streams, self.service.streams)]
@@ -793,3 +814,98 @@ class XheaacSuperframes:
         out = bits_bytes(header + crc_bits(header, 8, CRC8_TAPS)) + payload + directory
         assert len(out) == self.length
         return out
+
+
+@dataclass
+class DataApplication:
+    """6.4.3.6: a data application in packet mode with data units, of the
+    DAB domain, Journaline's by default (TS 101 756, table 16), its user
+    application data the version and an extended header of 0 bytes
+    (TS 102 979, 8.1.2)."""
+    short_id: int = 0
+    stream: int = 1
+    packet_id: int = 0
+    packet_length: int = 45
+    user_type: int = 0x44A
+    data: bytes = bytes([0, 0])
+
+
+def crc16(data: bytes) -> bytes:
+    """Annex D's CRC of x^16 + x^12 + x^5 + 1 over whole bytes."""
+    return bits_bytes(crc_bits(bytes_bits(data), 16, [5, 12, 0]))
+
+
+def msc_data_group(data: bytes, kind: int = 0, continuity: int = 0) -> bytes:
+    """EN 300 401, 5.3.3: a data group of the type ``kind`` with a CRC,
+    and neither extension, session header nor user access field, as
+    Journaline lays it out (TS 102 979, 8.1.1)."""
+    group = bytes([0x40 | kind, (continuity & 15) << 4]) + data
+    return group + crc16(group)
+
+
+def jml_object(object_id: int, kind: str, title: str, *, items: list[tuple[int, str]] = (),
+               body: str | None = None, rows: list[list[str]] = (), static: bool = False, revision: int = 0,
+               compress: bool = False, before: bytes = b"") -> bytes:
+    """TS 102 979, 5: a JML object of the kind ``menu``, ``text``,
+    ``title`` or ``list``, ``before`` put ahead of its title (escape
+    sequences, such as a timeout's data section), its content deflated
+    with a window of 4,096 bytes when ``compress``."""
+    kinds = {"menu": 1, "text": 2, "title": 3, "list": 4}
+    content = before + b"\x01" + title.encode()
+    for target, text in items:
+        content += b"\x02" + target.to_bytes(2, "big") + text.encode()
+    if body is not None:        # a line break as the escape sequence 0x10
+        content += b"\x03" + body.replace("\n", "\x10").encode()
+    for row in rows:
+        content += b"\x04" + b"\x05".join(column.encode() for column in row)
+    content += b"\x00"
+    description = kinds[kind] << 5 | int(static) << 4 | int(compress) << 3 | revision & 7
+    if compress:
+        deflater = zlib.compressobj(9, zlib.DEFLATED, -12)
+        content = b"\x08" + deflater.compress(content) + deflater.flush()
+    return object_id.to_bytes(2, "big") + bytes([description]) + content
+
+
+class PacketStream:
+    """A data stream in packet mode (ES 201 980, 6.6): the data units
+    queued, by packet id, cut into packets of ``length`` bytes of data,
+    the last padded, frame after frame; empty packets of an unused packet
+    id fill what remains."""
+
+    def __init__(self, length: int, spare_id: int = 3):
+        self.length = length
+        self.spare_id = spare_id
+        self._queue: list[tuple[int, bytes]] = []
+        self._continuity = [0] * 4
+
+    def send(self, packet_id: int, unit: bytes) -> None:
+        """Queue a data unit's packets."""
+        size = self.length
+        pieces = [unit[n:n + size] for n in range(0, len(unit), size)] or [b""]
+        for index, piece in enumerate(pieces):
+            self._queue.append(self._packet(packet_id, index == 0, index == len(pieces) - 1, piece))
+
+    def _packet(self, packet_id: int, first: bool, last: bool, data: bytes) -> tuple[int, bytes]:
+        padded = len(data) < self.length
+        field_ = bytes([len(data)]) + data + bytes(self.length - len(data) - 1) if padded else data
+        return packet_id, bytes([first << 7 | last << 6 | packet_id << 4 | padded << 3]) + field_
+
+    def frame(self, size: int) -> bytes:
+        """The next ``size`` bytes of the stream, whole packets."""
+        count = size // (self.length + 3)
+        assert count * (self.length + 3) == size, "a packet stream's frame holds whole packets"
+        out = b""
+        for _ in range(count):
+            if self._queue:
+                packet_id, packet = self._queue.pop(0)
+            else:
+                packet_id, packet = self._packet(self.spare_id, True, True, b"")
+            header = packet[0] | self._continuity[packet_id]
+            self._continuity[packet_id] = (self._continuity[packet_id] + 1) % 8
+            whole = bytes([header]) + packet[1:]
+            out += whole + crc16(whole)
+        return out
+
+    @property
+    def waiting(self) -> int:
+        return len(self._queue)
