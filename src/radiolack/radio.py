@@ -168,7 +168,7 @@ from .orbits import SPEED_OF_LIGHT_KM_S, PredictionError
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
 from .plugins.core import Plugin, Value
 from .plugins.host import PluginHost
-from .recordings import WAV_HEADER, AudioRecording, IQRecording, JournalRecording, Recording, meta_name
+from .recordings import WAV_HEADER, AudioRecording, IQRecording, JournalRecording, Recording, meta_name, save_image
 from .report import Report, check_page, receiver_line
 from .rtldevices import RtlDevice, reads_as_index
 from .soapy import SoapySource, rtl_serial
@@ -356,7 +356,8 @@ class Radio:
                                    planned=lambda plugin_id: self._engine.plan.decoder_frequency(plugin_id),
                                    open_journal=self._open_journal, radio=self.id,
                                    context=lambda: self._engine.sky,
-                                   shift=lambda frequency_hz: self._follow_shifts.get(round(frequency_hz), 0.0))
+                                   shift=lambda frequency_hz: self._follow_shifts.get(round(frequency_hz), 0.0),
+                                   save_image=self._save_image)
         self._adopt()
         self.watch_bookmarks()
 
@@ -2069,6 +2070,16 @@ class Radio:
         self._engine.unfinished.add(journal)
         journal.start()
         return journal
+
+    def _save_image(self, plugin_id: str, started_s: float, label: str, data: bytes) -> asyncio.Future[str]:
+        """Save a plugin's image, a PNG file's bytes, for the plugins
+        (plugins/host.py): from a worker thread, into the recordings folder,
+        a future of its file's name. Raises ValueError, writing nothing,
+        without a recordings folder and on the simulated band."""
+        folder = self._recording_folder()
+        return asyncio.get_running_loop().run_in_executor(
+            None, functools.partial(save_image, folder, started_s, plugin_id, label, data,
+                                    make_folder=folder == self._engine.default_recordings))
 
     def _recording_event(self, recording: Recording, event: str, value: Any) -> None:
         """What a recording's thread told: its file was made ("opened", its

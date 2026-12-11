@@ -69,7 +69,7 @@ from .synthetic import SyntheticBand
 from .tiles import KEY_LENGTH, MAX_ZOOM, TileFetcher, TileUnavailable
 
 LOOPBACK_HOST = "127.0.0.1"
-PROTOCOL_VERSION = 8
+PROTOCOL_VERSION = 9
 WEB_DIR = Path(__file__).with_name("web")
 CLOSE_NOT_PAIRED = 4001     # closes a remote stream whose device is not paired, or no longer
 CLOSE_REMOTE_OFF = 4002     # closes the remote streams when remote access turns off
@@ -95,7 +95,7 @@ RECORDING_KINDS = ("audio", "iq")  # what the engine records, as the hello tells
 MEASURES = ("carrier", "driver_pll", "calibration")
 SPECTRA = ("fine",)     # the spectra the engine sends besides the spectrum frames when asked, as the hello tells
 _DOWNLOAD_CHUNK = 256 * 1024    # a recording goes out in parts this large
-_DOWNLOAD_TYPES = {".wav": "audio/wav", ".txt": "text/plain; charset=utf-8"}     # SigMF's files: bytes
+_DOWNLOAD_TYPES = {".wav": "audio/wav", ".txt": "text/plain; charset=utf-8", ".png": "image/png"}     # SigMF's files: bytes
 _REMOTE_HEARTBEAT_S = 20.0      # a device that stops answering pings loses its stream
 _UNSENT_LIMIT = 16 * 1024       # bytes a device's stream keeps unsent, in its socket and in its transport
 _REMOTE_KEEPALIVE_S = 15.0      # an idle HTTPS connection closes after this long

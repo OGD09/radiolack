@@ -7,12 +7,14 @@ from __future__ import annotations
 import threading
 import time
 import unittest
+from unittest import mock
 
 import numpy as np
 
+from radiolack import pngfile
 from radiolack.plugins import adsb, aprs, core
-from radiolack.plugins.core import (ChannelInput, Output, Plugin, PluginRun, Reservation, Results, Setting,
-                                    TransmitFunction, channel_waits, load_plugins)
+from radiolack.plugins.core import (ChannelInput, Live, Output, Picture, Plugin, PluginRun, Reservation, Results,
+                                    Setting, TransmitFunction, channel_waits, load_plugins)
 from tests import probe_plugins
 
 RATE_HZ = 245_760.0
@@ -162,7 +164,7 @@ class PluginTest(unittest.TestCase):
                                      "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
                                      "journal": None, "settings": [], "suggested": {}, "outputs": [],
-                                     "transmit": []})
+                                     "transmit": [], "images": 0})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
 
     def test_declares_its_transmit_functions_for_the_hello(self) -> None:
@@ -231,10 +233,112 @@ class LoadTest(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 load_plugins(names)
 
-    def test_the_package_ships_ads_b_aprs_and_the_satellites(self) -> None:
-        from radiolack.plugins import PLUGINS, adsb, aprs, satellites
+    def test_the_package_ships_ads_b_aprs_the_satellites_and_sstv(self) -> None:
+        from radiolack.plugins import PLUGINS, adsb, aprs, satellites, sstvplugin
         self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN, "aprs": aprs.PLUGIN,
-                                                 "satellites": satellites.PLUGIN})
+                                                 "satellites": satellites.PLUGIN, "sstv": sstvplugin.PLUGIN})
+
+
+class ImagesTest(unittest.TestCase):
+    """A plugin's images (SSTV's pull request 4): what it shows, the image
+    being received copied row by row, and the images that ended, as PNG
+    files, the latest few."""
+
+    @staticmethod
+    def picture(key: str, rows: int, value: int = 7, height: int = 4, fields: dict | None = None) -> Picture:
+        return Picture(key, 100.0, f"Test {key}", np.full((rows, 3, 3), value, np.uint8), height, fields or {})
+
+    def test_the_image_being_received_goes_by_the_rows_a_client_lacks(self) -> None:
+        results = Results(images=2)
+        self.assertEqual(results.live(None, 0), ({}, None, b""))
+        results.add(Output(live=Live({"state": "receiving"}, self.picture("a", 2))), 1.0)
+        fields, image, pixels = results.live(None, 0)
+        self.assertEqual(fields, {"state": "receiving"})
+        self.assertEqual(image, {"key": "a", "started_s": 100.0, "label": "Test a", "width": 3, "height": 4,
+                                 "rows": 2, "first_row": 0, "fields": {}})
+        self.assertEqual(pixels, bytes([7]) * 18)
+        version = results.live_version
+        # The next rows, and the one before them, which a mode may finish later.
+        results.add(Output(live=Live({}, self.picture("a", 3, value=9))), 2.0)
+        self.assertGreater(results.live_version, version)
+        _, image, pixels = results.live("a", 2)
+        self.assertEqual((image["rows"], image["first_row"]), (3, 1))
+        self.assertEqual(pixels, bytes([9]) * 18)
+        # The rows kept before stay as they came.
+        self.assertEqual(results.live("b", 0)[2], bytes([7]) * 9 + bytes([9]) * 18)
+        # Another image starts afresh; none shown, none sent.
+        results.add(Output(live=Live({}, self.picture("b", 1, value=3))), 3.0)
+        self.assertEqual(results.live("a", 3)[1:], ({"key": "b", "started_s": 100.0, "label": "Test b", "width": 3,
+                                                     "height": 4, "rows": 1, "first_row": 0, "fields": {}},
+                                                    bytes([3]) * 9))
+        results.add(Output(live=Live({"state": "waiting"})), 4.0)
+        self.assertEqual(results.live("b", 1), ({"state": "waiting"}, None, b""))
+        # A block without live leaves what it showed.
+        version = results.live_version
+        results.add(Output(messages=[{"n": 1}]), 5.0)
+        self.assertEqual(results.live_version, version)
+
+    def test_keeps_the_latest_images_as_png_files(self) -> None:
+        results = Results(images=2)
+        version = results.version
+        for number in range(3):
+            results.add(Output(pictures=[self.picture(str(number), 4, value=number, fields={"n": number})]), 1.0)
+        self.assertGreater(results.version, version)
+        self.assertEqual(results.latest_image(), 3)
+        listed = results.images()
+        self.assertEqual([(image["number"], image["label"], image["fields"], image["saved"]) for image in listed],
+                         [(3, "Test 2", {"n": 2}, False), (2, "Test 1", {"n": 1}, False)])
+        self.assertIsNone(results.image(1))
+        image = results.image(3)
+        self.assertEqual(len(image["png"]), listed[0]["bytes"])
+        self.assertEqual(image["png"], pngfile.encode(np.full((4, 3, 3), 2, np.uint8)))
+        # Saved, its results change once.
+        version = results.version
+        results.saved(3)
+        results.saved(3)
+        self.assertEqual(results.version, version + 1)
+        self.assertTrue(results.images()[0]["saved"])
+        # A field that came after the image, its call sign.
+        results.add(Output(amended={"1": {"call": "QX0AA"}, "9": {"call": "QX0BB"}}), 2.0)
+        self.assertEqual(results.images()[1]["fields"], {"n": 1, "call": "QX0AA"})
+        # An image that ended without a row is left out.
+        results.add(Output(pictures=[self.picture("4", 0)]), 3.0)
+        self.assertEqual(results.latest_image(), 3)
+
+    def test_refuses_images_it_cannot_keep(self) -> None:
+        results = Results(images=2)
+        for output in (Output(pictures=[Picture("a", 1.0, "x", np.zeros((2, 3), np.uint8), 2)]),
+                       Output(pictures=[Picture("a", 1.0, "x", np.zeros((2, 3, 3), np.float32), 2)]),
+                       Output(live=Live({}, self.picture("a", 5, height=4))),
+                       Output(live=Live({}, self.picture("a", 1, height=5000)))):
+            with self.subTest(output=output), self.assertRaises((TypeError, ValueError)):
+                results.add(output, 1.0)
+
+    def test_a_plugin_that_gives_images_shows_and_saves_them_by_a_box(self) -> None:
+        make = probe_plugins.IMAGING.make
+        for changes, refusal in (({"images": 1, "views": ("table",)}, "keeps 1 to 200 of them"),
+                                 ({"images": 0, "views": ("images",), "save_images": None}, "keeps 1 to 200"),
+                                 ({"images": 201}, "keeps 1 to 200"),
+                                 ({"save_images": "nothing"}, "saved by a box"),
+                                 ({"images": 0, "views": ("table",)}, "saved by a box")):
+            fields = {"id": "x", "name": "X", "family": "open", "input": "receiver", "rates": (1e3, 1e8),
+                      "make": make, "views": ("images",), "images": 3, "save_images": "save",
+                      "settings": (Setting("save", "Save", "bool", False),), **changes}
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, refusal):
+                Plugin(**fields)
+        self.assertEqual(probe_plugins.IMAGING.describe()["images"], probe_plugins.IMAGES)
+
+    def test_a_plugin_without_images_returns_none(self) -> None:
+        run = PluginRun(probe_plugins.AUDIO, probe_plugins.AUDIO.defaults(), lambda: None)
+        self.addCleanup(run.stop)
+        with mock.patch.object(probe_plugins._AudioProbe, "process",
+                               lambda self, block: Output(live=Live({"x": 1}))), \
+                self.assertLogs("radiolack.plugins.core", "ERROR"):
+            run.feed(np.zeros(800, np.float32), 8000.0, 145e6, time.time())
+            deadline = time.monotonic() + 5
+            while run.state != "stopped" and time.monotonic() < deadline:
+                time.sleep(0.01)
+        self.assertEqual(run.state, "stopped")
 
 
 class ResultsTest(unittest.TestCase):

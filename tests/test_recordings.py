@@ -18,9 +18,9 @@ import numpy as np
 
 from radiolack import __version__, recordings
 from radiolack.recordings import (AudioRecording, IQRecording, JournalRecording, check_folder, chosen_folder,
-                                  default_folder, delete_recording, iq_name, is_recording_file, is_recording_name,
-                                  journal_line, journal_name, list_recordings, meta_name, open_recording,
-                                  recording_name, wav_header, wav_seconds)
+                                  default_folder, delete_recording, image_label, image_name, iq_name,
+                                  is_recording_file, is_recording_name, journal_line, journal_name, list_recordings,
+                                  meta_name, open_recording, recording_name, save_image, wav_header, wav_seconds)
 from tests.sigmf_check import check_sigmf
 
 STARTED = 1_794_000_000.0       # 2026-11-06 21:20:00 UTC
@@ -29,6 +29,8 @@ IQ_NAME = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-data"
 IQ_META = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-meta"
 IQ_RATE = 2_400_000.0
 JOURNAL = "2026-11-06_21-20-00Z_aprs.txt"
+IMAGE = "2026-11-06_21-20-00Z_sstv_pd120.png"
+PNG = b"\x89PNG\r\n\x1a\n" + bytes(40)      # its bytes are the plugin's: never read here
 AS_ROOT = hasattr(os, "geteuid") and os.geteuid() == 0     # permissions do not stop root
 
 
@@ -161,6 +163,21 @@ class NameTest(unittest.TestCase):
         for name in ("notes.txt", JOURNAL.replace("aprs", "2aprs"), JOURNAL.replace("aprs", "ap-rs"),
                      JOURNAL.replace("aprs", ""), JOURNAL.replace(".txt", ".log"), JOURNAL.replace(".txt", "-0.txt"),
                      "../" + JOURNAL, "." + JOURNAL):
+            with self.subTest(name=name):
+                self.assertFalse(is_recording_name(name))
+
+    def test_names_an_image_after_its_start_its_plugin_and_its_label(self):
+        self.assertEqual(image_name(STARTED + 0.9, "sstv", image_label("PD 120")), IMAGE)
+        self.assertEqual(image_name(STARTED, "probe_2", "robotbw8", count=3),
+                         "2026-11-06_21-20-00Z_probe_2_robotbw8-3.png")
+        self.assertEqual([image_label(text) for text in ("Robot B&W 8", "Martin 1", "é", "", "x" * 40)],
+                         ["robotbw8", "martin1", "image", "image", "x" * 32])
+        for name in (IMAGE, IMAGE.replace(".png", "-2.png"), image_name(STARTED, "probe_2", "image")):
+            with self.subTest(name=name):
+                self.assertTrue(is_recording_name(name))
+        for name in ("picture.png", IMAGE.replace("pd120", "PD120"), IMAGE.replace("pd120", "pd.120"),
+                     IMAGE.replace("_pd120", ""), IMAGE.replace("sstv", "2sstv"), IMAGE.replace(".png", ".jpg"),
+                     IMAGE.replace(".png", "-0.png"), IMAGE.replace("pd120", "x" * 33), "../" + IMAGE, "." + IMAGE):
             with self.subTest(name=name):
                 self.assertFalse(is_recording_name(name))
 
@@ -638,6 +655,18 @@ class ListTest(TemporaryFolder):
              "bytes": 44 + 24_000, "seconds": 1.0, "running": False},
         ])
 
+    def test_lists_an_image_with_its_plugin_and_its_size(self):
+        write_wav(self.folder / NAME, 1.0)
+        later = image_name(STARTED + 60, "sstv", "robot36")
+        (self.folder / later).write_bytes(PNG)
+        listed = list_recordings(self.folder)
+        self.assertEqual(listed["files"], [
+            {"name": later, "kind": "image", "started": STARTED + 60, "frequency_hz": None, "mode": "sstv",
+             "bytes": len(PNG), "seconds": None, "running": False},
+            {"name": NAME, "kind": "audio", "started": STARTED, "frequency_hz": 145_500_000, "mode": "NFM",
+             "bytes": 44 + 24_000, "seconds": 1.0, "running": False},
+        ])
+
     def test_an_iq_recordings_length_follows_the_format_its_metadata_gives(self):
         cases = (("ci8", 2.0), ("ci16_le", 1.0), ("cf32_le", 0.5), ("cf32_be", 0.5), ("cu16_le", None))
         for datatype, seconds in cases:
@@ -743,6 +772,14 @@ class DeleteAndReadTest(TemporaryFolder):
         delete_recording(self.folder, JOURNAL)
         self.assertEqual(list(self.folder.iterdir()), [])
 
+    def test_deletes_and_reads_an_image(self):
+        (self.folder / IMAGE).write_bytes(PNG)
+        file, size = open_recording(self.folder, IMAGE)
+        with file:
+            self.assertEqual((file.read(), size), (PNG, len(PNG)))
+        delete_recording(self.folder, IMAGE)
+        self.assertEqual(list(self.folder.iterdir()), [])
+
     def test_reads_nothing_else(self):
         target = self.folder / "secret.txt"
         target.write_text("secret")
@@ -752,6 +789,37 @@ class DeleteAndReadTest(TemporaryFolder):
         for name in (NAME, other, "secret.txt", "../secret.txt", NAME.replace(".wav", "-3.wav")):
             with self.subTest(name=name), self.assertRaises(FileNotFoundError):
                 open_recording(self.folder, name)
+
+
+class SaveImageTest(TemporaryFolder):
+    """A plugin's image saved: a file of its own, under the first name not
+    taken, readable by the user alone, its folder made where asked, never
+    when the disk would fall short."""
+
+    def test_saves_each_under_a_name_of_its_own(self):
+        folder = self.folder / "made"
+        first = save_image(folder, STARTED, "sstv", "PD 120", PNG, make_folder=True)
+        second = save_image(folder, STARTED, "sstv", "PD 120", PNG + b"x", make_folder=False)
+        self.assertEqual((first, second), (IMAGE, IMAGE.replace(".png", "-2.png")))
+        self.assertEqual((folder / first).read_bytes(), PNG)
+        self.assertEqual((folder / second).read_bytes(), PNG + b"x")
+        self.assertEqual((folder / first).stat().st_mode & 0o777, 0o600)
+        with mock.patch.object(recordings, "MAX_COUNT", 2), self.assertRaises(FileExistsError):
+            save_image(folder, STARTED, "sstv", "PD 120", PNG, make_folder=False)
+
+    def test_refuses_what_it_cannot_save(self):
+        with self.assertRaises(FileNotFoundError):
+            save_image(self.folder / "missing", STARTED, "sstv", "Robot 36", PNG, make_folder=False)
+        with self.assertRaisesRegex(ValueError, "^no image named after a plugin named '2x'$"):
+            save_image(self.folder, STARTED, "2x", "Robot 36", PNG, make_folder=False)
+        with mock.patch.object(recordings, "MIN_FREE_BYTES", 2 ** 62), \
+                self.assertRaisesRegex(ValueError, "^less than 2 GiB would stay free on its disk$"):
+            save_image(self.folder, STARTED, "sstv", "Robot 36", PNG, make_folder=False)
+        # A disk error leaves no file.
+        with mock.patch.object(recordings, "_write_all", side_effect=OSError(errno.EIO, "I/O error")), \
+                self.assertRaises(OSError):
+            save_image(self.folder, STARTED, "sstv", "Robot 36", PNG, make_folder=False)
+        self.assertEqual(list(self.folder.iterdir()), [])
 
 
 if __name__ == "__main__":

@@ -63,11 +63,19 @@ setting the entry's frequency, and the settings that the plugin declares
 for the entry's type (``Plugin.suggested``), as APRS's 20 kHz channel on a
 satellite's entry.
 
-Its results (``Results``) are of two kinds so far: entities, kept by a key
+Its results (``Results``) are of three kinds so far: entities, kept by a key
 with their latest fields, which leave after a time without news, or at
 once when the decoder says they are gone, and whose fields leave when the
-decoder clears them; and messages, in time order,
-the latest kept within a limit.
+decoder clears them; messages, in time order,
+the latest kept within a limit; and, for a plugin that gives images
+(``Plugin.images``; docs/design/plugins.md, SSTV's images), its images:
+what it shows as it decodes (``Live``), the image being received among
+it, whose rows the results copy as they come, a few times a second to
+the interfaces, and the images that ended, complete or not, each kept as
+a PNG file's bytes, the latest ``Plugin.images`` of them, numbered from 1
+in each run, which an interface asks for one by one and which the radio
+saves into the recordings folder when asked, or as each ends while the
+setting that ``Plugin.save_images`` names is on.
 
 A plugin that names its journal's format (``Plugin.journal``), APRS's
 TNC2, may save its journal (docs/design/plugins.md, Saved journals): each
@@ -115,6 +123,7 @@ from typing import Any, Protocol
 
 import numpy as np
 
+from .. import pngfile
 from ..dsp import FftFilter, lowpass, rate_ratio
 from ..rtltcp import Losses, finite_number
 
@@ -122,7 +131,7 @@ log = logging.getLogger(__name__)
 
 INPUTS = ("audio", "channel", "receiver", "none")
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
-VIEWS = ("table", "journal", "map")     # the shared views: entities, messages, and entities with a position
+VIEWS = ("table", "journal", "map", "images")  # the shared views: entities, messages, entities with a position, images
 SETTING_KINDS = ("bool", "choice", "number")
 OUTPUTS_KEY = "outputs"         # where a plugin's outputs are saved among its settings: no setting takes it
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
@@ -131,6 +140,7 @@ DEFAULT_ENTITY_S = 60.0         # an entity leaves after this long without news,
 DEFAULT_MESSAGES = 1000         # the messages kept, unless the plugin says
 DEFAULT_TRACK_S = 120.0         # the map's tracks: the positions of the latest two minutes, unless the plugin says
 DEFAULT_ENTITY_NAMES = ("entity", "entities")       # what its entities are called, one and several
+MAX_IMAGES = 200                # the images that a plugin keeps, at most
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
 STATES = ("running", "waiting", "stopped")
@@ -273,7 +283,11 @@ class Output:
     exception does. ``journal`` holds the lines of its saved journal, each
     its frame's time, a finite Unix time, and the line in the plugin's
     format (``Plugin.journal``), without the time that heads it in the
-    file; a malformed one stops the plugin too."""
+    file; a malformed one stops the plugin too. A plugin that gives images
+    returns what it shows in ``live``, None leaving what it showed, each
+    image that ended in ``pictures``, its ``pixels`` whole, and in
+    ``amended`` the fields that change of images that ended before, by
+    their key, as a call sign heard after its image."""
 
     entities: dict[str, dict[str, Any]] = field(default_factory=dict)
     messages: list[dict[str, Any]] = field(default_factory=list)
@@ -281,6 +295,37 @@ class Output:
     cleared: dict[str, list[str]] = field(default_factory=dict)
     journal: list[tuple[float, str]] = field(default_factory=list)
     frames: list[Any] = field(default_factory=list)
+    live: Live | None = None
+    pictures: list[Picture] = field(default_factory=list)
+    amended: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+@dataclass
+class Picture:
+    """An image that a plugin decodes (module docstring): ``key``, the
+    plugin's own, the same while it is received; ``started_s``, when it
+    started, as ``time.time()``; ``label``, what names its file after its
+    plugin, such as its mode; ``pixels``, its rows so far, RGB from 0 to
+    255 (rows, width, 3), and ``height``, its rows once whole; ``fields``,
+    JSON values that tell of it, such as its mode, its frequency and
+    whether it is complete."""
+
+    key: str
+    started_s: float
+    label: str
+    pixels: np.ndarray
+    height: int
+    fields: dict[str, Any] = field(default_factory=dict)
+
+
+@dataclass
+class Live:
+    """What a plugin shows as it decodes, which replaces what it showed:
+    ``fields``, JSON values, such as SSTV's tuning spectrum, and
+    ``picture``, the image being received, or None."""
+
+    fields: dict[str, Any] = field(default_factory=dict)
+    picture: Picture | None = None
 
 
 class OutputConnection(Protocol):
@@ -412,7 +457,10 @@ class Plugin:
     ``outputs`` are its local outputs, each a format of its frames.
     ``transmit`` are its transmit functions, shown greyed. ``suggested``
     gives the settings that a press on its suggestion sets, by the band
-    plan's type of the entry, "" for any other type."""
+    plan's type of the entry, "" for any other type. ``images``, above 0
+    for a plugin that gives images, whose views name "images", is how many
+    of them it keeps; ``save_images`` names its setting, a box, that saves
+    each image as it ends."""
 
     id: str
     name: str
@@ -434,6 +482,8 @@ class Plugin:
     suggested: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
     outputs: tuple[LocalOutput, ...] = ()
     transmit: tuple[TransmitFunction, ...] = ()
+    images: int = 0
+    save_images: str | None = None
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -472,6 +522,13 @@ class Plugin:
         functions = [function.id for function in self.transmit]
         if len(set(functions)) != len(functions):
             raise ValueError(f"plugin {self.id}: two transmit functions share an id")
+        if not (isinstance(self.images, int) and 0 <= self.images <= MAX_IMAGES) \
+                or ("images" in self.views) != (self.images > 0):
+            raise ValueError(f"plugin {self.id}: a plugin that gives images keeps 1 to {MAX_IMAGES} of them,"
+                             " and shows them")
+        if self.save_images is not None and (self.images == 0 or not any(
+                setting.key == self.save_images and setting.kind == "bool" for setting in self.settings)):
+            raise ValueError(f"plugin {self.id}: its images are saved by a box among its settings")
         if not (self.entity_s > 0 and self.messages > 0):
             raise ValueError(f"plugin {self.id}: its results need limits above 0")
         if (len(self.entity_names) != 2
@@ -512,7 +569,7 @@ class Plugin:
                 "journal": self.journal, "settings": [setting.describe() for setting in self.settings],
                 "suggested": {kind: dict(settings) for kind, settings in self.suggested.items()},
                 "outputs": [output.describe() for output in self.outputs],
-                "transmit": [function.describe() for function in self.transmit]}
+                "transmit": [function.describe() for function in self.transmit], "images": self.images}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}
@@ -564,21 +621,45 @@ def load_plugins(names: Sequence[str]) -> dict[str, Plugin]:
     return plugins
 
 
+@dataclass
+class _Received:
+    """The image being received as the results keep it: its rows copied
+    as they come into an array of its whole size."""
+
+    key: str
+    started_s: float
+    label: str
+    pixels: np.ndarray
+    rows: int
+    fields: dict[str, Any]
+
+
 class Results:
     """A plugin's results (module docstring), which its thread adds and the
     radio reads: entities by key, which leave ``entity_s`` after their
-    latest news, and the latest ``messages``, each with a sequence number.
-    ``version`` grows at each change."""
+    latest news, and the latest ``messages``, each with a sequence number;
+    for a plugin that gives images, what it shows (``live``), and the
+    latest ``images`` that ended. ``version`` grows at each change of the
+    entities, the messages and the images that ended, ``live_version`` at
+    each change of what it shows."""
 
-    def __init__(self, entity_s: float = DEFAULT_ENTITY_S, messages: int = DEFAULT_MESSAGES) -> None:
+    def __init__(self, entity_s: float = DEFAULT_ENTITY_S, messages: int = DEFAULT_MESSAGES,
+                 images: int = 0) -> None:
         self._entity_s = entity_s
         self._lock = threading.Lock()
         self._entities: dict[str, dict[str, Any]] = {}
         self._messages: collections.deque[dict[str, Any]] = collections.deque(maxlen=messages)
         self._sequence = 0      # the latest message's
         self.version = 0
+        self._images: collections.deque[dict[str, Any]] = collections.deque(maxlen=max(images, 1))
+        self._number = 0        # the latest image's
+        self._live_fields: dict[str, Any] = {}
+        self._received: _Received | None = None
+        self.live_version = 0
 
     def add(self, output: Output, now_s: float) -> None:
+        if output.live is not None or output.pictures or output.amended:
+            self._add_images(output)
         if not (output.entities or output.messages or output.gone or output.cleared):
             return
         with self._lock:
@@ -617,6 +698,98 @@ class Results:
             entities = [{**entity, "fields": dict(entity["fields"])} for entity in self._entities.values()]
             messages = [message for message in self._messages if message["sequence"] > sequence]
             return entities, messages, self._sequence
+
+    def _add_images(self, output: Output) -> None:
+        """Keep what ``output`` shows, copying the image being received's
+        new rows, and the images that ended, each as a PNG file's bytes,
+        encoded here, in the plugin's thread."""
+        ended = []
+        for picture in output.pictures:
+            pixels = _rgb(picture.pixels, "an image that ended")
+            if not len(pixels):
+                continue        # not a row came: nothing to show
+            ended.append({"key": str(picture.key), "started_s": float(picture.started_s), "label": str(picture.label),
+                          "width": pixels.shape[1], "height": pixels.shape[0], "fields": dict(picture.fields),
+                          "png": pngfile.encode(pixels), "saved": False})
+        live = output.live
+        with self._lock:
+            for image in ended:
+                self._number += 1
+                self._images.append({"number": self._number, **image})
+            amended = False
+            for key, fields in output.amended.items():
+                for image in self._images:
+                    if image["key"] == key:
+                        image["fields"].update(fields)
+                        amended = True
+            if ended or amended:
+                self.version += 1
+            if live is not None:
+                self._live_fields = dict(live.fields)
+                self._receive(live.picture)
+                self.live_version += 1
+
+    def _receive(self, picture: Picture | None) -> None:
+        """Copy the image being received's rows that came since the latest
+        block, and the one before them, which a mode may finish with the
+        next line; another image starts a new array. Under the lock."""
+        if picture is None:
+            self._received = None
+            return
+        pixels = _rgb(picture.pixels, "the image being received")
+        height, width = int(picture.height), pixels.shape[1] if pixels.ndim == 3 else 0
+        if not (0 < height <= pngfile.MAX_SIDE and 0 < width <= pngfile.MAX_SIDE and len(pixels) <= height):
+            raise ValueError("the image being received has 1 to 4096 pixels a side, its rows within its height")
+        received = self._received
+        if received is None or received.key != picture.key or received.pixels.shape[:2] != (height, width):
+            received = self._received = _Received(str(picture.key), float(picture.started_s), str(picture.label),
+                                                  np.zeros((height, width, 3), np.uint8), 0, {})
+        first = max(0, min(received.rows, len(pixels)) - 1)
+        received.pixels[first:len(pixels)] = pixels[first:]
+        received.rows = len(pixels)
+        received.fields = dict(picture.fields)
+
+    def live(self, key: str | None, rows: int) -> tuple[dict[str, Any], dict[str, Any] | None, bytes]:
+        """What the plugin shows: its fields, and the image being received,
+        if any, with the rows to send to an interface that holds ``rows``
+        of the image ``key`` (from the one before the latest it holds), or
+        all of them for another image; their pixels, RGB, row after row."""
+        with self._lock:
+            received = self._received
+            if received is None:
+                return dict(self._live_fields), None, b""
+            first = max(0, min(rows, received.rows) - 1) if key == received.key else 0
+            image = {"key": received.key, "started_s": received.started_s, "label": received.label,
+                     "width": received.pixels.shape[1], "height": received.pixels.shape[0],
+                     "rows": received.rows, "first_row": first, "fields": dict(received.fields)}
+            return dict(self._live_fields), image, received.pixels[first:received.rows].tobytes()
+
+    def images(self) -> list[dict[str, Any]]:
+        """The images kept, the newest first, without their bytes: each
+        one's number, start, label, size, fields, its PNG's size and
+        whether it was saved."""
+        with self._lock:
+            return [{"number": image["number"], "started_s": image["started_s"], "label": image["label"],
+                     "width": image["width"], "height": image["height"], "fields": dict(image["fields"]),
+                     "bytes": len(image["png"]), "saved": image["saved"]} for image in reversed(self._images)]
+
+    def latest_image(self) -> int:
+        """The latest image's number, 0 before the first."""
+        with self._lock:
+            return self._number
+
+    def image(self, number: int) -> dict[str, Any] | None:
+        """The image ``number``, with its PNG's bytes, while it is kept."""
+        with self._lock:
+            return next((dict(image) for image in self._images if image["number"] == number), None)
+
+    def saved(self, number: int) -> None:
+        """The image ``number`` was saved."""
+        with self._lock:
+            for image in self._images:
+                if image["number"] == number and not image["saved"]:
+                    image["saved"] = True
+                    self.version += 1
 
 
 class _Channel:
@@ -691,7 +864,7 @@ class PluginRun:
         self._settings = dict(settings)
         self._on_change = on_change
         self._queue_s = queue_s
-        self.results = Results(plugin.entity_s, plugin.messages)
+        self.results = Results(plugin.entity_s, plugin.messages, plugin.images)
         self.losses = Losses(f"plugin {plugin.id}", LOSSES_REPORT_S, clock, log, behind="the plugin")
         self.lost_s = 0.0       # the input dropped since the start, in seconds
         self._status: tuple[str, str | None] = ("running", None)    # set at once: read from another thread
@@ -894,7 +1067,13 @@ class PluginRun:
                 self._set_state("running", None)
                 if output is not None:
                     # Checked here, where an error stops this plugin alone, not the interfaces' streams.
-                    json.dumps([output.entities, output.messages, output.gone, output.cleared], allow_nan=False)
+                    json.dumps([output.entities, output.messages, output.gone, output.cleared,
+                                None if output.live is None else output.live.fields,
+                                [picture.fields for picture in output.pictures],
+                                None if output.live is None or output.live.picture is None
+                                else output.live.picture.fields, output.amended], allow_nan=False)
+                    if (output.live is not None or output.pictures or output.amended) and not plugin.images:
+                        raise TypeError("a plugin that gives no images returned one")
                     _check_journal(output.journal)
                     if not isinstance(output.frames, list):
                         raise TypeError("an output's frames are a list")
@@ -907,6 +1086,16 @@ class PluginRun:
             self._set_state("stopped", text[:MAX_WHY])
         finally:
             self.losses.check(flush=True)
+
+
+def _rgb(pixels: object, what: str) -> np.ndarray:
+    """``pixels`` as rows of RGB bytes (rows, width, 3); raises TypeError
+    for anything else."""
+    array = np.asarray(pixels)
+    if array.ndim != 3 or array.shape[2] != 3 or not len(array) <= pngfile.MAX_SIDE \
+            or not 0 < array.shape[1] <= pngfile.MAX_SIDE or not (array.dtype == np.uint8 or not len(array)):
+        raise TypeError(f"{what}'s pixels are rows of RGB bytes, 1 to 4096 a side")
+    return array.astype(np.uint8, copy=False)
 
 
 def _check_journal(lines: object) -> None:

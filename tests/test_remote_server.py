@@ -21,7 +21,7 @@ from aiohttp.abc import AbstractResolver
 
 from radiolack import __version__
 from radiolack.radio import REMOTE_BINS
-from radiolack.plugins import adsb, aprs, satellites
+from radiolack.plugins import adsb, aprs, satellites, sstvplugin
 from radiolack.fine import FRAME_KIND_FINE, REMOTE_FINE_BINS
 from radiolack.recordings import wav_header
 from radiolack.remote import REMOTE_FILE, SESSION_COOKIE
@@ -282,7 +282,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((again.value, again["samesite"], again["max-age"]), (cookie.value, "Lax", str(400 * 24 * 3600)))
         ws = await self.remote_stream(device)
         self.assertEqual(await ws.receive_json(timeout=5),
-                         {"type": "hello", "protocol": 8, "version": __version__, "remote": True,
+                         {"type": "hello", "protocol": 9, "version": __version__, "remote": True,
                           "scanners": ["peaks", "memory", "history", "sweep", "signals", "scans"], "recording": ["audio", "iq"],
                           "measures": ["carrier", "driver_pll", "calibration"], "spectra": ["fine"],
                           "band_plans": [{"id": "europe", "name": "Europe (ITU Region 1)"},
@@ -294,7 +294,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
-                                      satellites.PLUGIN.describe()],
+                                      satellites.PLUGIN.describe(), sstvplugin.PLUGIN.describe()],
                           "transmit": False})
         kinds = [(await ws.receive_json(timeout=5))["type"] for _ in range(11)]
         self.assertEqual(kinds, ["source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner",

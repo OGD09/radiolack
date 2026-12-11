@@ -4928,9 +4928,10 @@ function recordingLink(file, text) {
 }
 // What a recording is: its frequency and mode, or a journal's plugin.
 function recordingTitle(f) {
-  if (f.kind !== 'journal') return `${formatFrequency(f.frequencyHz)} MHz ${escapeHtml(f.mode)}`;
+  if (f.kind !== 'journal' && f.kind !== 'image') return `${formatFrequency(f.frequencyHz)} MHz ${escapeHtml(f.mode)}`;
+  // A plugin's journal or image: its mode is the plugin's id.
   const plugin = stream.plugins.find((entry) => entry.id === f.mode);
-  return `${escapeHtml(plugin ? plugin.name : f.mode)} journal`;
+  return `${escapeHtml(plugin ? plugin.name : f.mode)} ${f.kind}`;
 }
 function recordingItem(f) {
   const name = escapeHtml(f.name), iq = f.kind === 'iq';

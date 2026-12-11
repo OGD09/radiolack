@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Watch a plugin's results in a terminal: the table of its entities, such
-as ADS-B's aircraft, APRS's stations or the satellites, from a Radiolack
+as ADS-B's aircraft, APRS's stations or the satellites, or of its images,
+such as SSTV's, from a Radiolack
 already running, before the interface's pane shows them
 (docs/design/plugins.md, pull requests 6 and 7, APRS's pull request 3 and
 the satellites' pull request 4).
@@ -11,7 +12,11 @@ results and prints its entities each time they come, at most once a
 second: one line per entity, its key and its fields, sorted by key, a
 list or an object as the number of its items between brackets or braces,
 with the plugin's state above them, and the satellite that the radio
-follows, if any (the satellites' plugin, pull request 4a). It reads only:
+follows, if any (the satellites' plugin, pull request 4a). For a plugin
+that gives images (SSTV's pull request 4), one line per image kept, its
+number, start and fields, the newest first, and above them the image
+being received, its mode, line and time left, printed again as an image
+starts and ends. It reads only:
 it starts, stops and sets nothing, so the plugin runs because an
 interface or ``--decode`` started it, and the tool says so while it is
 off.
@@ -88,15 +93,28 @@ class Watch:
         self.name = options.plugin
         self.state = "unknown"
         self.entities: list[dict[str, Any]] = []
+        self.images: list[dict[str, Any]] | None = None     # a plugin that gives images: those it keeps
+        self.receiving: str | None = None
+        self.receiving_key: str | None = None     # the image being received's, printed again as it changes
         self.following: str | None = None
         self.clear = options.clear if options.clear is not None else out.isatty()
 
     def show(self) -> None:
-        lines = [f"{time.strftime('%H:%M:%S')}  {self.name}: {self.state}, {len(self.entities)} entities"]
+        if self.images is None:
+            lines = [f"{time.strftime('%H:%M:%S')}  {self.name}: {self.state}, {len(self.entities)} entities"]
+        else:
+            lines = [f"{time.strftime('%H:%M:%S')}  {self.name}: {self.state}, {len(self.images)} images"]
+            if self.receiving:
+                lines.append(self.receiving)
         if self.following:
             lines.append(self.following)
         if self.entities:
             lines += table(self.entities)
+        if self.images:
+            lines += table([{"key": str(image["number"]), "fields": {
+                "started": time.strftime("%H:%M:%S", time.localtime(image["started_s"])),
+                "size": f"{image['width']}x{image['height']}", **image["fields"], "saved": image["saved"]}}
+                for image in self.images])
         text = "\n".join(lines) + "\n"
         print((CLEAR if self.clear else "") + text, file=self.out, end="" if self.clear else "\n", flush=True)
 
@@ -125,7 +143,16 @@ class Watch:
                     self.show()
             elif kind == "plugin_results" and data.get("id") == self.options.plugin:
                 self.entities = data["entities"]        # every entity the plugin keeps
+                if "images" in data:
+                    self.images = data["images"]        # and every image
                 self.show()
+            elif kind == "plugin_live" and data.get("id") == self.options.plugin:
+                image = data.get("image")
+                self.receiving = receiving(image)       # shown with the next table, or now as an image starts or ends
+                key = None if image is None else image.get("key")
+                if key != self.receiving_key:
+                    self.receiving_key = key
+                    self.show()
             elif kind == "follow":
                 self.following = followed(data)        # shown with the next table
             elif kind == "error":
@@ -141,6 +168,15 @@ class Watch:
         if self.options.radio is not None:
             await ws.send_json({"type": "radio", "id": self.options.radio})
         await ws.send_json({"type": "plugin", "results": [self.options.plugin]})
+
+
+def receiving(image: dict[str, Any] | None) -> str:
+    """The image being received, in words."""
+    if image is None:
+        return "waiting for an image"
+    fields = image.get("fields", {})
+    text = f"receiving {image.get('label')}, line {fields.get('line')} of {fields.get('lines')}"
+    return text + (f", {fields['left_s']:g} s left" if isinstance(fields.get("left_s"), (int, float)) else "")
 
 
 def described(entry: dict[str, Any], holds: bool) -> str:
@@ -176,12 +212,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="watch_plugin.py",
         description="Print a plugin's entities, such as ADS-B's aircraft, APRS's stations or the satellites, "
-                    "from a Radiolack already running, each time they come. It reads only: start the plugin with --decode or from an interface.",
+                    "or its images, such as SSTV's, from a Radiolack already running, each time they come. It reads only: start the plugin with --decode or from an interface.",
         epilog="It connects to 127.0.0.1 only. Exit status: 0 after --seconds, 130 after Ctrl-C, 1 when no "
                "Radiolack answers, the plugin is unknown or the stream closes.")
     parser.add_argument("port", type=port_number,
                         help="the port of that Radiolack on 127.0.0.1 (its address http://127.0.0.1:PORT/)")
-    parser.add_argument("plugin", help="the plugin's id, such as adsb, aprs or satellites")
+    parser.add_argument("plugin", help="the plugin's id, such as adsb, aprs, satellites or sstv")
     parser.add_argument("--radio", type=positive(int), metavar="ID",
                         help="the radio whose plugin to watch, by its number (default: the first)")
     parser.add_argument("--seconds", type=positive(float), metavar="S", help="stop after S seconds")

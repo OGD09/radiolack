@@ -1,7 +1,8 @@
 """Tests for tools/watch_plugin.py: its table, then whole runs against a
 Radiolack whose ADS-B decodes the fake rtl_tcp's sky, whose APRS its
-packets on 2 m, and whose satellites' plugin follows the fictitious
-satellite, over real sockets on ephemeral ports."""
+packets on 2 m, whose satellites' plugin follows the fictitious
+satellite, and whose SSTV receives its test pictures, over real sockets
+on ephemeral ports."""
 
 import importlib.util
 import io
@@ -17,8 +18,8 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
-from tests import satellite_sky
-from tests.fake_rtl_tcp import ADSB_HZ, APRS_HZ, FLIGHTS, aprs_beacons
+from tests import satellite_sky, sstv_modulator
+from tests.fake_rtl_tcp import ADSB_HZ, APRS_HZ, FLIGHTS, SSTV_HZ, aprs_beacons
 from tests.fakes import LOOPBACK, FakeRtlTcp
 from tests.mode_s_modulator import Traffic
 from tests.test_satellites_plugin import needs_sgp4
@@ -55,6 +56,11 @@ class TableTest(unittest.TestCase):
                                         "frequency_hz": 145_880_000, "mode": "NFM", "doppler_hz": -2150,
                                         "offset_hz": 0, "set_s": 0.0, "ended": None}),
                          "following Test satellite (900000001) on 145.880000 MHz, Doppler -2150 Hz, offset +0 Hz")
+
+    def test_the_image_being_received_in_words(self):
+        self.assertEqual(tool.receiving(None), "waiting for an image")
+        self.assertEqual(tool.receiving({"label": "PD 120", "fields": {"line": 12, "lines": 248, "left_s": 112.4}}),
+                         "receiving PD 120, line 12 of 248, 112.4 s left")
 
     def test_states_in_words(self):
         self.assertEqual(tool.described({"state": "off", "why": None, "lost_s": 0.0}, False),
@@ -98,7 +104,7 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
     async def test_an_unknown_plugin(self):
         code, out, err = await self.run_tool("nothing", "--seconds", "5")
         self.assertEqual((code, out), (1, ""))
-        self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' (it offers: adsb, aprs, satellites)\n")
+        self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' (it offers: adsb, aprs, satellites, sstv)\n")
 
 
 class AprsTest(unittest.IsolatedAsyncioTestCase):
@@ -121,6 +127,30 @@ class AprsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("APRS: running", out.getvalue())
         for callsign in ("QX0MOB-9", "QX0HOM", "QX0WX"):
             self.assertRegex(out.getvalue(), rf"(?m)^{callsign} +{callsign} ")
+
+
+class SstvTest(unittest.IsolatedAsyncioTestCase):
+    async def test_prints_the_images_received(self):
+        fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004,
+                          sky=(SSTV_HZ, sstv_modulator.Pictures("Robot B&W 8", gap_s=1.0)))
+        await fake.__aenter__()
+        self.addAsyncCleanup(fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=145_000_000, sample_rate_hz=2_400_000, settle_s=0.1)
+        server = LocalServer(source=source)
+        server.start()
+        self.addCleanup(server.stop)
+        origin = f"http://{LOOPBACK}:{server.port}"
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            await operator.send_json({"type": "demod", "frequency_hz": SSTV_HZ, "mode": "NFM"})
+            await operator.send_json({"type": "plugin", "id": "sstv", "run": True})
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(server.port), "sstv", "--seconds", "25", "--no-clear"], out, err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("SSTV: running", out.getvalue())
+        self.assertRegex(out.getvalue(), r"receiving Robot B&W 8, line \d+ of 120")
+        self.assertRegex(out.getvalue(), r"(?m)^key +started +size +mode .*saved$")
+        self.assertRegex(out.getvalue(), r"(?m)^1 +\d\d:\d\d:\d\d +160x120 +Robot B&W 8 ")
 
 
 @needs_sgp4
