@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 import struct
+import time
 import unittest
 import zlib
 
@@ -15,7 +16,7 @@ import numpy as np
 
 from radiolack import pngfile
 from radiolack.plugins import sstvplugin
-from radiolack.plugins.core import Block, Output, Results
+from radiolack.plugins.core import Block, Output, PluginRun, Results
 from radiolack.plugins.sstvplugin import PLUGIN, SstvPlugin
 from tests import sstv_modulator
 
@@ -131,6 +132,15 @@ class SstvPluginTest(unittest.TestCase):
         ended = [each for output in outputs for each in output.pictures]
         self.assertEqual([(each.label, each.fields["found"], each.fields["vfo_mode"]) for each in ended],
                          [("Robot B&W 8", "sync", "NFM")])
+
+    def test_waits_while_the_vfo_s_mode_carries_no_image(self) -> None:
+        run = PluginRun(PLUGIN, PLUGIN.defaults(), lambda: None)
+        self.addCleanup(run.stop)
+        run.feed(np.zeros(BLOCK, np.int16), RATE_HZ, FREQUENCY_HZ, START_S, mode="WFM")
+        deadline = time.monotonic() + 5
+        while run.state != "waiting" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual((run.state, run.why), ("waiting", "it decodes NFM, AM, SAM, USB or LSB: the VFO is in WFM"))
 
     def test_its_tuning_indicator_shows_the_audio_s_spectrum(self) -> None:
         times = np.arange(round(RATE_HZ)) / RATE_HZ

@@ -1036,7 +1036,8 @@ class PluginRun:
                 elif taken_input == "audio":
                     if plugin.modes and queued.mode not in plugin.modes:
                         decoder = None
-                        self._set_state("waiting", f"it decodes {' or '.join(plugin.modes)}: "
+                        modes = ", ".join(plugin.modes[:-1]) + " or " if len(plugin.modes) > 1 else ""
+                        self._set_state("waiting", f"it decodes {modes}{plugin.modes[-1]}: "
                                                    f"the VFO is in {queued.mode}")
                         continue
                     samples = samples.astype(np.float32) / 32768.0
