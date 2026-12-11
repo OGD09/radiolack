@@ -1,9 +1,12 @@
 """DRM's audio: the multiplex frames' audio stream into samples
 (docs/design/later-milestones.md, section 6, pull request 4).
 
-The SDC's audio entity (6.4.3.10) says how the stream is coded. Its last
-four bytes carry the text message when the entity says so (6.5,
-`radiolack.drm.text`); the rest is an audio super frame (5.2):
+A multiplex carries up to four services; the decoder plays one audio
+service, the first unless another is chosen (pull request 6e), whose
+SDC audio entity (6.4.3.10) says which stream holds it and how it is
+coded. The stream's last four bytes carry the text message when the
+entity says so (6.5, `radiolack.drm.text`); the rest is an audio super
+frame (5.2):
 
 - AAC (5.4): the frames' borders, 12 bits each but the last frame's, each
   frame's CRC, then the frames; under unequal protection, each frame's
@@ -30,7 +33,7 @@ import numpy as np
 from . import aac, usac
 from .coding import CRC8, CRC16, crc_bytes
 from .receiver import MultiplexFrame
-from .sdc import Audio
+from .sdc import Audio, Sdc
 from .text import TextMessage
 
 AAC, XHE_AAC = 0, 3
@@ -55,6 +58,13 @@ class Pcm:
     samples: np.ndarray
     """float32, shape (samples, 2): mono in both channels."""
     rate: int
+
+
+def playing(sdc: Sdc, service: int | None) -> int:
+    """The short id of the audio service that plays: ``service`` when the
+    SDC names it among its audio services, the first otherwise. The SDC
+    must name one."""
+    return service if service in sdc.audio else min(sdc.audio)
 
 
 @dataclass
@@ -256,13 +266,15 @@ class AudioDecoder:
             return None
         return Pcm(self._concealment.bad(round(frames * FRAME_S * self.status.rate)), self.status.rate)
 
-    def take(self, frame: MultiplexFrame) -> Pcm | None:
-        """A multiplex frame's audio, concealment included; None while it
-        cannot play, as `status.unsupported` says."""
+    def take(self, frame: MultiplexFrame, service: int | None = None) -> Pcm | None:
+        """A multiplex frame's audio, concealment included, of the audio
+        service whose short id is ``service``, or of the first when it is
+        None or the SDC names no such audio service; None while it cannot
+        play, as `status.unsupported` says."""
         sdc, multiplex = frame.sdc, frame.sdc.multiplex
         if not sdc.audio or multiplex is None:
             return None
-        audio = sdc.audio[min(sdc.audio)]
+        audio = sdc.audio[playing(sdc, service)]
         if audio.stream >= len(frame.streams) or audio.stream >= len(multiplex.streams):
             return None
         setting = _Setting(audio, multiplex.streams[audio.stream].bytes_a)
@@ -286,12 +298,16 @@ class AudioDecoder:
         return Pcm(np.concatenate(pieces), self.status.rate)
 
     def _configure(self, setting: _Setting) -> None:
+        same_service = self._setting is not None and self._setting.audio.short_id == setting.audio.short_id
         self.close()
         self._setting = setting
         self._xhe.reset()
         self._concealment = Concealment()
         audio = setting.audio
-        self.status = replace(AudioStatus(), text=self.status.text)
+        if not same_service:
+            # Another service's text message is not this one's.
+            self._text = TextMessage()
+        self.status = replace(AudioStatus(), text=self.status.text if same_service else None)
         try:
             if audio.coding == AAC:
                 self.status.coding = "AAC"

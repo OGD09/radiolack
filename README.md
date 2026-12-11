@@ -1398,11 +1398,12 @@ the VFO on the station's centre, as the broadcast schedules give it, such
 as 5.990 MHz. It needs radiolack-drm, `sudo apt install radiolack-drm`,
 and decodes so far the four robustness modes, B, shortwave's usual mode,
 A, medium wave's, and C and D, made for harder paths, at every width
-that each takes, from 4.5 to 20 kHz, and the first audio service, AAC or
-xHE-AAC, played in mono. Modes A, C and D and the widths other than
-10 kHz have been checked on test signals alone, never on a broadcast
-received on the air. Several services, the data services and the
-slideshow are to come: the chip names what it cannot decode.
+that each takes, from 4.5 to 20 kHz, and its audio services, AAC or
+xHE-AAC, played in mono. Modes A, C and D, the widths other than
+10 kHz and a station's several services have been checked on test
+signals alone, never on a broadcast received on the air. The data
+services and the slideshow are to come: the chip names what it cannot
+decode.
 Hierarchical modulation, which the standard has reserved since its
 version 4 and no station sends, is refused by name.
 
@@ -1411,7 +1412,10 @@ not DRM" for an AM station, "not supported", "not installed", "no audio"
 when the station's audio cannot play, or the signal to noise in dB while
 it plays, highlighted. Pointing at it, or pressing it on a phone, gives
 its details: the station, the signal to noise, the audio's coding, the
-frames lost, and why nothing plays. While it plays, the station's name
+frames lost, and why nothing plays. A station that sends several audio
+services, up to four, plays the first; pressing the chip lists them by
+name, and pressing one plays it on every interface, until the VFO moves.
+While it plays, the station's name
 takes the band's place under the frequency and its text message heads
 the status line. The filter sets itself: 10 kHz around the VFO while it
 searches, then the width that the station announces, 4.5 or 5 kHz above

@@ -261,13 +261,15 @@ preferences apart from this computer's.
    | `snr_db` | While synchronised, the signal to noise ratio of its cells, whole dB; null otherwise. |
    | `frames_lost` | The multiplex frames lost since the decoder started, 0.4 s each, their audio faded out and in again. |
    | `incomplete` | Whether part of the channel does not reach the decoder, such as cells beyond the receiver's span. |
-   | `label` | While synchronised, the station's label from its SDC, else null. Never saved, nor in a problem report. |
+   | `label` | While synchronised, the label of the audio service that plays, from the SDC, else null. Never saved, nor in a problem report. |
    | `text` | While synchronised, the station's text message, the latest whole one, else null. Never saved, nor in a problem report. |
    | `coding` | While synchronised, its audio's coding once the SDC names it, `AAC` or `xHE-AAC`; null otherwise. |
    | `sbr` | While synchronised, with AAC, whether it carries SBR; null otherwise. |
    | `audio_mode` | While synchronised, `mono`, `parametric stereo` or `stereo`, which the engine plays in mono; null otherwise. |
    | `playing` | Whether its audio plays: once 1.6 s of it are held, as a superframe's three multiplex frames come together every 1.2 s, the engine handing it out at the channel's pace. |
    | `passband_hz` | The channel that the decoder reads, `[low, high]` in Hz from the VFO, which the VFO's filter passes: `[-5000, 5000]` while it searches, or until the VFO moves again, then the spectrum occupancy that the signal's FAC announces: `[0, 4500]` or `[0, 5000]` above the VFO, `[-4500, 4500]` or `[-5000, 5000]` around it, `[-4500, 13500]` or `[-5000, 15000]`. Absent from an engine older than 2026-12-10's occupancies, whose filter is 10 kHz around the VFO. |
+   | `services` | While synchronised, the station's audio services as its SDC lists them, each `{"id": short id, 0 to 3, "label": its label or null}`, in the order of their ids; `[]` otherwise. Never saved, nor in a problem report. Absent from an engine older than 2026-12-10's services. |
+   | `service` | While synchronised, the `id` of the one that plays: the first unless an interface chose another (the `demod` message's `drm_service`); null otherwise. |
    | `acknowledged` | The `id` of this interface's last `demod` message that the engine handled, 0 before any (see "From the interface"). |
 
 4. Then the bookmarks, a JSON text message, sent again whenever they
@@ -1433,6 +1435,7 @@ A `demod` message changes the demodulation settings it names, the same way:
 | `squelch_auto` | `true` or `false`. |
 | `notch` | `true` or `false`. |
 | `blanker` | `true` or `false`. |
+| `drm_service` | In DRM, which the message leaves, the audio service to play, an `id` among `drm`'s `services`, or `null` for the first. Not a setting: it is never saved and goes when the VFO moves, every interface hearing the one chosen. |
 | `id` | Optional: a whole number from 1 to 2^53 - 1, which the engine returns in `acknowledged`. |
 
 The engine handles an `id` even when it refuses the changes: the sender then
@@ -2321,6 +2324,12 @@ and later.
   without a new version: `drm`'s `passband_hz`. An older interface
   draws the filter 10 kHz around the VFO whatever the signal's width; a
   newer one draws it so where the field is absent.
+  The same day, a DRM station's several services (pull request 6e),
+  without a new version: `drm`'s `services` and `service`, and the
+  `demod` message's `drm_service`. An older interface plays the first
+  audio service and offers no other; a newer one offers none where the
+  fields are absent, and so sends no `drm_service` to an older engine,
+  which would refuse it as an unknown setting.
 - 7 (2026-12-06): the plugins' saved journals (plugins.md, APRS, pull
   request 5): the hello's `journal`, the `plugin` message's `journal`,
   the plugins state's `journal` and `journal_stopped`, the radios

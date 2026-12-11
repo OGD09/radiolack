@@ -3,8 +3,10 @@
  * section 6, pull request 5), as the owner chose on 2026-12-10: a chip
  * beside the mode, whose details a pointer over it or a press on it shows,
  * the station's label under the frequency in place of the band's name, and
- * the station's text message at the head of the status line; and since
- * pull request 6c, the VFO's filter on the channel that the decoder reads.
+ * the station's text message at the head of the status line; since pull
+ * request 6c, the VFO's filter on the channel that the decoder reads; and
+ * since 6e, the audio services of a station that sends several, listed in
+ * the chip's details, where a press chooses the one that plays.
  */
 
 /**
@@ -22,6 +24,15 @@
  * @property {string | null} audioMode  mono, parametric stereo or stereo
  * @property {boolean} playing  whether its audio plays
  * @property {[number, number] | null} passband  the channel that the decoder reads, Hz from the VFO, which the VFO's filter follows
+ * @property {DrmService[]} services  the station's audio services, while synchronised
+ * @property {number | null} service  the id of the one that plays
+ */
+
+/**
+ * One of a station's audio services.
+ * @typedef {object} DrmService
+ * @property {number} id  its short id, 0 to 3
+ * @property {string | null} label  its label, once the station sends it
  */
 
 const STATES = ['unavailable', 'searching', 'no signal', 'am', 'unsupported', 'synchronised'];
@@ -35,6 +46,24 @@ function band(value) {
   if (!Array.isArray(value) || value.length !== 2) return null;
   const [low, high] = value;
   return Number.isFinite(low) && Number.isFinite(high) && low < high ? [low, high] : null;
+}
+
+/**
+ * The audio services from the engine: those well formed, each id once.
+ * @param {any} value
+ * @returns {DrmService[]}
+ */
+function services(value) {
+  if (!Array.isArray(value)) return [];
+  /** @type {DrmService[]} */
+  const out = [];
+  for (const entry of value) {
+    if (entry === null || typeof entry !== 'object') continue;
+    const { id, label } = entry;
+    if (!Number.isInteger(id) || id < 0 || id > 3 || out.some((known) => known.id === id)) continue;
+    out.push({ id, label: typeof label === 'string' && label ? label : null });
+  }
+  return out;
 }
 
 /**
@@ -58,7 +87,31 @@ export function decodeDrm(m) {
     audioMode: text(m.audio_mode),
     playing: m.playing === true,
     passband: band(m.passband_hz),
+    services: services(m.services),
+    service: Number.isInteger(m.service) ? m.service : null,
   };
+}
+
+/**
+ * A service's name: its label, or its place in the list before the station sends one.
+ * @param {DrmService} service
+ * @param {number} index
+ */
+function serviceName(service, index) {
+  return service.label ?? `Service ${index + 1}`;
+}
+
+/**
+ * The audio services to choose among in the chip's details, while a station
+ * that sends several plays: each with its name and whether it plays.
+ * @param {DrmState | null} drm
+ * @returns {{id: number, name: string, playing: boolean}[]}
+ */
+export function serviceChoices(drm) {
+  if (!drm || drm.state !== 'synchronised' || drm.services.length < 2) return [];
+  return drm.services.map((service, index) => ({
+    id: service.id, name: serviceName(service, index), playing: service.id === drm.service,
+  }));
 }
 
 /**
@@ -123,6 +176,8 @@ export function details(drm) {
     default: {
       const lines = [];
       if (drm.label) lines.push(drm.label);
+      const choices = serviceChoices(drm);
+      if (choices.length) lines.push(`${choices.length} services: ${choices.map((choice) => choice.name).join(', ')}`);
       if (drm.snrDb !== null) lines.push(`Signal to noise ${drm.snrDb} dB`);
       const coding = codingText(drm);
       if (coding) lines.push(coding);

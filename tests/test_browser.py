@@ -34,6 +34,8 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import urlsplit
 
+import numpy as np
+
 import radiolack
 from radiolack import PROJECT_URL, __version__, drmlib, r82xx
 from radiolack.radio import Radio
@@ -368,6 +370,35 @@ PLAN_MODE_PROBE = """async () => {
 }"""
 # The interface's modes, in the order of its Mode buttons and of the M key.
 MODE_ORDER = ["NFM", "AM", "SAM", "USB", "LSB", "CW", "WFM", "DRM"]
+
+
+class TwoServices:
+    """A stand-in for DRM's decoder (drm/mode.py, DrmMode): a station that
+    plays two audio services, the one chosen, silent."""
+
+    NAMES = ("First", "Second")
+
+    def __init__(self):
+        self.chosen = None
+
+    def describe(self):
+        service = self.chosen if self.chosen is not None else 0
+        return {"state": "synchronised", "why": None, "snr_db": 21, "frames_lost": 0, "incomplete": False,
+                "label": self.NAMES[service], "text": None, "coding": "AAC", "sbr": False, "audio_mode": "mono",
+                "playing": True, "passband_hz": [-5000.0, 5000.0],
+                "services": [{"id": n, "label": name} for n, name in enumerate(self.NAMES)], "service": service}
+
+    def process(self, channel):
+        return np.zeros(len(channel) * 2 // 3, np.float32)
+
+    def choose(self, service):
+        self.chosen = service
+
+    def restart(self):
+        self.chosen = None
+
+    def close(self):
+        pass
 ON = re.compile(r"(^|\s)on(\s|$)")   # SAM's lock, beside the mode, while it holds the carrier
 # The fill and the stroke of each path of a logo, its text's colour where
 # a browser gives the keyword currentcolor.
@@ -1159,6 +1190,38 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#m-mode")).to_have_text("NFM")
                     expect(page.locator("#m-drm")).to_be_hidden()
                 expect(first.locator("#dm-bw")).to_be_enabled()
+
+    def test_drm_s_card_lists_a_station_s_services_and_a_press_chooses_one(self):
+        # A stand-in for DRM's decoder plays a station of two audio
+        # services: the card lists them, and a press on one has it play on
+        # every interface, its label under the frequency.
+        url = self.serve()
+        patch = mock.patch("radiolack.demod.DrmMode", TwoServices)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, url, 2) as [first, second]:
+                expect(first.locator("#status")).to_contain_text(FRAME_RATE)
+                first.keyboard.press("Escape")      # the Receivers menu lies over the readout
+                first.locator("#mode-button").click()
+                first.locator('#mode-panel [data-mode="DRM"]').click()
+                first.keyboard.press("Escape")
+                for page in (first, second):
+                    expect(page.locator("#m-drm")).to_have_text("21 dB")
+                    expect(page.locator("#m-seg")).to_contain_text("First")
+                    expect(page.locator("#m-drm")).to_have_attribute("title", re.compile("2 services: First, Second"))
+                first.locator("#m-drm").click()
+                services = first.locator('#drm-card [role="group"] button')
+                expect(services).to_have_text(["First", "Second"])
+                expect(services.nth(0)).to_have_attribute("aria-pressed", "true")
+                services.nth(1).click()
+                for page in (first, second):
+                    expect(page.locator("#m-seg")).to_contain_text("Second")
+                expect(services.nth(1)).to_have_attribute("aria-pressed", "true")
+                expect(services.nth(0)).to_have_attribute("aria-pressed", "false")
+                first.keyboard.press("Escape")
+                first.keyboard.press("m")           # back to NFM for the next browser
+                expect(first.locator("#m-drm")).to_be_hidden()
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_sam_holds_a_carrier_and_stays_where_the_plan_names_am(self):

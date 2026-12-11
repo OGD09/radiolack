@@ -123,6 +123,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {boolean} [squelchAuto]
  * @property {boolean} [notch]
  * @property {boolean} [blanker]
+ * @property {number | null} [drmService]  DRM's audio service to play, by its id among `drm.services`, or null for the first
  */
 
 /**
@@ -2400,7 +2401,7 @@ export class EngineStream {
    * @returns {boolean}
    */
   sendDemod(changes) {
-    /** @type {Record<string, string | number | boolean>} */
+    /** @type {Record<string, string | number | boolean | null>} */
     const message = { type: 'demod', id: this.#lastChangeId + 1 };
     if (changes.frequencyHz !== undefined) message.frequency_hz = changes.frequencyHz;
     if (changes.mode !== undefined) message.mode = changes.mode;
@@ -2409,6 +2410,7 @@ export class EngineStream {
     if (changes.squelchAuto !== undefined) message.squelch_auto = changes.squelchAuto;
     if (changes.notch !== undefined) message.notch = changes.notch;
     if (changes.blanker !== undefined) message.blanker = changes.blanker;
+    if (changes.drmService !== undefined) message.drm_service = changes.drmService;
     if (!this.#send(message)) return false;
     this.#lastChangeId += 1;
     this.#awaitedId = this.#lastChangeId;

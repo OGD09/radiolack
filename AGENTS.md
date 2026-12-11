@@ -210,8 +210,9 @@ the history under the tag `v0.1.0`.
   the channel's estimate; `channel`, the 2D Wiener
   estimate, in time then in frequency, as Dream's; `receiver`, the VFO's
   channel at 48 kHz in, the multiplex frames and `Status` out; pull
-  request 4, the audio: `audio`, the first audio
-  service's stream into samples at the codec's rate, by the SDC's audio
+  request 4, the audio: `audio`, the audio
+  service's stream into samples, the first or the one chosen since pull
+  request 6e (`playing`), at the codec's rate, by the SDC's audio
   entity, its text bytes apart, AAC's super frame and its borders beyond
   4,095 bytes, xHE-AAC's frames gathered across super frames with their
   delayed borders, each frame's CRC, the concealment's fades and the
@@ -225,7 +226,9 @@ the history under the tag `v0.1.0`.
   audio in a thread of their own behind a queue of 4 s that drops the
   newest blocks, started again when the VFO moves, its state for the
   demodulation state's `drm`, with the channel that the decoder reads
-  (`passband_hz`, by `tables.OCCUPANCY_BANDS_HZ`), or `unavailable`
+  (`passband_hz`, by `tables.OCCUPANCY_BANDS_HZ`) and the station's
+  audio services and the one that plays (`services`, `service`, which
+  `choose` sets for every client, dropped at a restart), or `unavailable`
   without radiolack-drm,
   the audio in mono at 32 kHz (`Resampler`) handed out at the channel's
   pace once 1.6 s are held (`Pacer`), as a superframe's frames come
@@ -769,7 +772,8 @@ the history under the tag `v0.1.0`.
   the receiver's reach, and what the view draws as it widens) and
   `correction.js` (the frequency correction's field), `drmstate.js`
   (DRM's chip beside the mode, its details, the station's label under the
-  frequency and its text message at the head of the status line, and the
+  frequency and its text message at the head of the status line, the
+  audio services that its card lists to choose among, and the
   demodulation state's `drm` decoded, with the channel that the VFO's
   filter follows), `calibration.js`
   (the Calibrate dialog: the calibration on the stations, its stations'

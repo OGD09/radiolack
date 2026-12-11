@@ -457,6 +457,32 @@ class DemodulationTest(unittest.IsolatedAsyncioTestCase):
             state = await next_demod(subscription)
             self.assertEqual((state["mode"], state["drm"]), ("AM", None))
 
+    async def test_a_drm_service_is_chosen_among_those_listed_in_drm_alone(self):
+        radio = self.engine.radios[0]
+        with self.assertRaisesRegex(ValueError, "in DRM alone"):
+            radio.configure_demod({"drm_service": None})
+        with mock.patch.dict("os.environ", {drmlib.ENVIRONMENT: "/nonexistent/libradiolack-drm.so"}):
+            radio.configure_demod({"mode": "DRM"})
+            subscription = self.engine.subscribe()
+            state = waiting(subscription)[STATES.index("demod")]
+            while state["drm"] is None:
+                state = await next_demod(subscription)
+        with self.assertRaisesRegex(ValueError, "no such audio service"):
+            radio.configure_demod({"drm_service": 0})
+        for refused in (True, 1.0, "1"):
+            with self.assertRaisesRegex(ValueError, "a whole number"):
+                radio.configure_demod({"drm_service": refused})
+        with self.assertRaisesRegex(ValueError, "in DRM alone"):
+            radio.configure_demod({"mode": "AM", "drm_service": None})
+        self.assertEqual(radio.demod_state()["mode"], "DRM")
+        radio._drm = {**radio._drm, "services": [{"id": 0, "label": "One"}, {"id": 2, "label": None}]}
+        with mock.patch.object(radio._demodulator, "choose_drm_service") as choose:
+            radio.configure_demod({"drm_service": 2})
+            radio.configure_demod({"drm_service": None})
+        self.assertEqual(choose.call_args_list, [mock.call(2), mock.call(None)])
+        self.assertNotIn("drm_service", radio.demod_state())       # a choice, not a setting
+        radio.configure_demod({"mode": "AM"})
+
     async def test_the_notch_is_shared_by_every_client_and_says_what_it_removes(self):
         # The fake's tone, 1 kHz above the VFO in USB, whistles.
         listener, other = self.engine.subscribe(), self.engine.subscribe()
