@@ -245,6 +245,11 @@ class DecoderTest(unittest.TestCase):
 
     def test_the_pass_s_way_across_the_sky_and_one_orbit_s_ground_track(self):
         now_s = time.time()
+        # The track's grid starts half an orbit before now: keep half a second
+        # later on the same grid, whatever the wall clock reads.
+        period_s = 86_400.0 / satellite_sky.overhead(now_s + 60).mean_motion
+        while satellites_plugin.track_times(period_s, now_s)[0] != satellites_plugin.track_times(period_s, now_s + 0.5)[0]:
+            now_s += 1.0
         decoder = SatellitesDecoder(1.0, {"min_elevation_deg": 5})
         fields = self.decoded(sky_at(now_s + 60), now_s, decoder).entities[str(satellite_sky.NUMBER)]
         path = fields["path"]
@@ -256,7 +261,6 @@ class DecoderTest(unittest.TestCase):
         self.assertGreater(max(point[1] for point in path), 85)
         self.assertTrue(all(0 <= azimuth < 360 for azimuth, _ in path))
         track = fields["ground_track"]
-        period_s = 86_400.0 / satellite_sky.overhead(now_s + 60).mean_motion
         step_s = satellites_plugin.TRACK_STEP_S
         self.assertAlmostEqual(len(track), period_s / step_s, delta=3)
         self.assertTrue(all(abs(latitude) <= satellite_sky.INCLINATION_DEG + 0.5 for latitude, _ in track))
