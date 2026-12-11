@@ -2359,9 +2359,20 @@ and whether it is complete, and the call sign of its FSK ID when the
 station sends one after it. It keeps the latest 50 images in memory,
 until it stops; its setting Save every image, off by default, saves each
 image into the recordings folder as it ends, complete or not, as a PNG
-file that the Record menu lists and downloads; the plugin's tab,
-with the image being received, the tuning indicator, the gallery and
-Save and Download on each image, comes next. On the simulated band, and
+file that the Record menu lists and downloads. Its tab shows the image
+being received, large, its lines drawn as they come, with Live, then
+the info line, its mode and how it was found, its line, the time left
+and the tuning and slant corrected, and the tuning indicator, the
+audio's spectrum from 1000 to 2500 Hz with the sync's 1200 Hz, black's
+1500 Hz and white's 2300 Hz marked, so that a tuning by hand in SSB
+puts the sync on its mark. Gallery | Journal at its foot shows the
+images that ended, newest first, with their time in UTC, their mode and
+"incomplete" or "Saved", or the journal. A press on an image shows it
+large, where it stays while the next image comes, until Live or Latest;
+Save writes it into the recordings folder, and Download gives it to the
+device that shows the tab, a phone included, under the same name. In
+the whole window the gallery is a grid at the right, above the journal.
+On the simulated band, and
 when less than 2 GiB would stay free on the folder's disk, no image is
 saved, and Radiolack's output says why. `python3
 tools/watch_plugin.py 8080 sstv` prints the images kept and the one

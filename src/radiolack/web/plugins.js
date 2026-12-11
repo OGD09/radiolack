@@ -237,6 +237,7 @@ export function nextTab(tabs, key) {
  * @typedef {object} KeptResults
  * @property {PluginEntity[]} entities
  * @property {PluginMessage[]} messages  oldest first
+ * @property {import('./stream.js').PluginImage[]} images  newest first, for a plugin that gives images
  */
 
 /**
@@ -250,20 +251,22 @@ export function nextTab(tabs, key) {
 export function keepResults(kept, results) {
   const before = results.reset ? undefined : kept.get(results.id);
   const messages = (before ? before.messages.concat(results.messages) : results.messages.slice()).slice(-JOURNAL_LIMIT);
-  const now = { entities: results.entities.slice(), messages };
+  const now = { entities: results.entities.slice(), messages, images: results.images ? results.images.slice() : [] };
   kept.set(results.id, now);
   return now;
 }
 
 /**
- * How many results a plugin's tab counts: its entities, or its messages
- * for a plugin whose only view is the journal.
+ * How many results a plugin's tab counts: its images for a plugin that
+ * gives images, its entities, or its messages for a plugin whose only
+ * view is the journal.
  * @param {PluginEntry} entry
  * @param {KeptResults | undefined} kept
  * @returns {number}
  */
 export function resultsCount(entry, kept) {
   if (!kept) return 0;
+  if (entry.views.includes('images')) return kept.images.length;
   return entry.views.includes('table') || !entry.views.includes('journal') ? kept.entities.length
     : kept.messages.length;
 }

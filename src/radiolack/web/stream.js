@@ -172,7 +172,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * `receiver` (or a newer engine's kind), and every input a setting may
  * choose, the VFO's modes that it decodes from the audio, none for any,
  * whether it may reserve its receiver, the views of its results, `table`,
- * `journal` and `map`, what its entities are called, one and several, and
+ * `journal`, `map` and `images`, what its entities are called, one and several, and
  * how long the map's tracks of them last, the standard format of the
  * journal it may save, such as "TNC2", or null for one that saves none, its
  * settings, those that a press on its suggestion sets, by the band plan's
@@ -259,6 +259,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {JournalStop | null} journalStopped
  * @property {OutputState[]} outputs
  * @property {number} refused
+ * @property {string | null} imageProblem  why its latest image was not saved, for a plugin that gives images
  */
 
 /**
@@ -309,14 +310,70 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  */
 
 /**
+ * One of the images that ended that a plugin keeps, such as SSTV's
+ * (docs/design/protocol.md, protocol 9): its number from the plugin's
+ * start, when its first row's samples were read, its label, such as its
+ * mode, its size, its fields, the plugin's own, its PNG file's size, which
+ * the `plugin_image` message gives, and whether it was saved.
+ * @typedef {object} PluginImage
+ * @property {number} number
+ * @property {number} startedS
+ * @property {string} label
+ * @property {number} width
+ * @property {number} height
+ * @property {Record<string, unknown>} fields
+ * @property {number} bytes
+ * @property {boolean} saved
+ */
+
+/**
  * A plugin's results, as the engine sends them to the interfaces that
  * follow them: every entity, and the messages, all of them with `reset`,
- * which replaces those kept, else those since the previous results.
+ * which replaces those kept, else those since the previous results; for a
+ * plugin that gives images, every image that ended that it keeps, the
+ * newest first, else null.
  * @typedef {object} PluginResults
  * @property {string} id
  * @property {boolean} reset
  * @property {PluginEntity[]} entities
  * @property {PluginMessage[]} messages
+ * @property {PluginImage[] | null} images
+ */
+
+/**
+ * The image that a plugin receives, as the `plugin_live` message gives it:
+ * its key, which changes with each image, its start, label, size and
+ * fields, the rows received so far, and the pixels of the rows from
+ * `firstRow` to `rows`, RGB, 8 bits a colour, row after row.
+ * @typedef {object} LiveRows
+ * @property {string} key
+ * @property {number} startedS
+ * @property {string} label
+ * @property {number} width
+ * @property {number} height
+ * @property {number} rows
+ * @property {number} firstRow
+ * @property {Record<string, unknown>} fields
+ * @property {Uint8Array} pixels
+ */
+
+/**
+ * What a plugin that gives images shows as it decodes (the `plugin_live`
+ * message): its fields, the plugin's own, such as SSTV's tuning spectrum,
+ * and the image being received, or null.
+ * @typedef {object} PluginLive
+ * @property {string} id
+ * @property {Record<string, unknown>} fields
+ * @property {LiveRows | null} image
+ */
+
+/**
+ * One of a plugin's images, its PNG file, which this interface asked for
+ * (the `plugin_image` message).
+ * @typedef {object} PluginImageFile
+ * @property {string} id
+ * @property {number} number
+ * @property {Uint8Array<ArrayBuffer>} png
  */
 
 /**
@@ -899,6 +956,10 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {(results: PluginResults) => void} [onPluginResults]
  *   a plugin's results on the radio shown: every plugin's, which the stream follows itself, at once and
  *   then at most once a second while they change
+ * @property {(live: PluginLive) => void} [onPluginLive]
+ *   what a plugin that gives images shows, with its results: at once, then at most four times a second
+ * @property {(image: PluginImageFile) => void} [onPluginImage]
+ *   one of a plugin's images, when this interface asks for it
  * @property {(report: ProblemReport) => void} onReport     sent when this interface asks for one
  * @property {(measure: CarrierMeasure) => void} onCarrier  sent when this interface asks for one
  * @property {(answer: import('./journaline.js').DrmPageAnswer) => void} [onDrmPage]
@@ -1597,7 +1658,8 @@ export function decodePluginsState(message) {
         : [],
       journal: decodeSavedJournal(p.journal), journalStopped: decodeJournalStop(p.journal_stopped),
       outputs: decodeOutputs(p.outputs),
-      refused: Number.isInteger(p.refused) && p.refused >= 0 ? p.refused : 0 });
+      refused: Number.isInteger(p.refused) && p.refused >= 0 ? p.refused : 0,
+      imageProblem: typeof p.image_problem === 'string' && p.image_problem ? p.image_problem : null });
   }
   return { plugins, holder: m.holder };
 }
@@ -1665,7 +1727,81 @@ export function decodePluginResults(message) {
     if (!g || !isFiniteNumber(g.sequence) || !isFiniteNumber(g.time_s) || !isFields(g.fields)) return null;
     messages.push({ sequence: g.sequence, timeS: g.time_s, fields: g.fields });
   }
-  return { id: m.id, reset: m.reset, entities, messages };
+  /** @type {PluginImage[] | null} */
+  let images = null;
+  if (m.images !== undefined) {
+    if (!Array.isArray(m.images)) return null;
+    images = [];
+    for (const i of m.images) {
+      if (!i || !isCount(i.number) || i.number < 1 || !isFiniteNumber(i.started_s) || typeof i.label !== 'string'
+        || !isCount(i.width) || i.width < 1 || !isCount(i.height) || i.height < 1 || !isFields(i.fields)
+        || !isCount(i.bytes) || typeof i.saved !== 'boolean') return null;
+      images.push({ number: i.number, startedS: i.started_s, label: i.label, width: i.width, height: i.height,
+        fields: i.fields, bytes: i.bytes, saved: i.saved });
+    }
+  }
+  return { id: m.id, reset: m.reset, entities, messages, images };
+}
+
+/** @param {unknown} n */
+const isCount = (n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0;
+
+/**
+ * Bytes from base64, or null when it is not base64.
+ * @param {string} text
+ * @returns {Uint8Array<ArrayBuffer> | null}
+ */
+function fromBase64(text) {
+  let binary;
+  try {
+    binary = atob(text);
+  } catch {
+    return null;
+  }
+  return Uint8Array.from(binary, (c) => c.charCodeAt(0));
+}
+
+/** An image's side at most, as the engine's PNG files keep it (pngfile.MAX_SIDE). */
+const MAX_SIDE = 4096;
+
+/**
+ * Decode what a plugin that gives images shows, or null when a field is
+ * missing or malformed: pixels that are not the rows they say.
+ * @param {any} message  a parsed JSON message of type "plugin_live"
+ * @returns {PluginLive | null}
+ */
+export function decodePluginLive(message) {
+  const m = message;
+  /** @param {unknown} fields */
+  const isFields = (fields) => !!fields && typeof fields === 'object' && !Array.isArray(fields);
+  if (typeof m.id !== 'string' || !isFields(m.fields)) return null;
+  const i = m.image;
+  if (i === null) return { id: m.id, fields: m.fields, image: null };
+  if (!i || typeof i !== 'object' || typeof i.key !== 'string' || !isFiniteNumber(i.started_s)
+    || typeof i.label !== 'string' || !isCount(i.width) || i.width < 1 || i.width > MAX_SIDE
+    || !isCount(i.height) || i.height < 1 || i.height > MAX_SIDE || !isCount(i.rows) || i.rows > i.height
+    || !isCount(i.first_row) || i.first_row > i.rows || !isFields(i.fields) || typeof i.pixels !== 'string') return null;
+  const pixels = fromBase64(i.pixels);
+  if (!pixels || pixels.length !== (i.rows - i.first_row) * i.width * 3) return null;
+  return { id: m.id, fields: m.fields, image: { key: i.key, startedS: i.started_s, label: i.label, width: i.width,
+    height: i.height, rows: i.rows, firstRow: i.first_row, fields: i.fields, pixels } };
+}
+
+/** How a PNG file begins. */
+const PNG_SIGNATURE = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+
+/**
+ * Decode one of a plugin's images, or null when a field is missing or
+ * malformed, or its bytes are no PNG file.
+ * @param {any} message  a parsed JSON message of type "plugin_image"
+ * @returns {PluginImageFile | null}
+ */
+export function decodePluginImage(message) {
+  const m = message;
+  if (typeof m.id !== 'string' || !isCount(m.number) || m.number < 1 || typeof m.data !== 'string') return null;
+  const png = fromBase64(m.data);
+  if (!png || !PNG_SIGNATURE.every((byte, n) => png[n] === byte)) return null;
+  return { id: m.id, number: m.number, png };
 }
 
 /**
@@ -3062,12 +3198,14 @@ export class EngineStream {
    * or let it go, change its settings, start or stop saving its journal, or
    * turn its local outputs on or off or move them, this computer's
    * interfaces only, as the plugin message takes them: every interface
-   * receives the plugins state again, or this one an error. Sends nothing
-   * to an engine without plugins.
+   * receives the plugins state again, or this one an error; or ask for one
+   * of its images (`image`, its number), which comes to this interface
+   * alone, or save one into the recordings folder (`save`), each alone.
+   * Sends nothing to an engine without plugins.
    * @param {string} id
    * @param {{run?: boolean, reserve?: boolean, journal?: boolean,
    *   settings?: Record<string, boolean | string | number>,
-   *   outputs?: Record<string, {on?: boolean, port?: number}>}} changes
+   *   outputs?: Record<string, {on?: boolean, port?: number}>, image?: number, save?: number}} changes
    * @returns {boolean}
    */
   sendPlugin(id, changes) {
@@ -3288,6 +3426,12 @@ export class EngineStream {
     } else if (message.type === 'plugin_results') {
       const results = decodePluginResults(message);
       if (results && this.#handlers.onPluginResults) this.#handlers.onPluginResults(results);
+    } else if (message.type === 'plugin_live') {
+      const live = decodePluginLive(message);
+      if (live && this.#handlers.onPluginLive) this.#handlers.onPluginLive(live);
+    } else if (message.type === 'plugin_image') {
+      const image = decodePluginImage(message);
+      if (image && this.#handlers.onPluginImage) this.#handlers.onPluginImage(image);
     } else if (message.type === 'calibration') {
       const calibration = decodeCalibration(message);
       if (calibration && this.#handlers.onCalibration) this.#handlers.onCalibration(calibration);

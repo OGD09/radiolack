@@ -674,6 +674,75 @@ html:not(.one-view) .map-scrim { display: none; }
 .map-switch { flex: none; margin: 6px 8px; }
 html.one-view #pane-body.with-map .map { flex: 1 1 auto; border-bottom: 0; }
 #pane-body.with-map > [hidden] { display: none; }
+/* A plugin's images (plugins.md, SSTV's tab): the image large, its info line and the tuning indicator, then
+   Gallery | Journal at the foot, a strip of thumbnails or the journal; over the whole window, the gallery a grid at the
+   right over the journal. */
+#pane-body.with-images { overflow: hidden; }
+.images-tab { display: flex; flex-direction: column; height: 100%; }
+.images-tab [hidden] { display: none !important; }
+.images-main { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+.images-viewer { position: relative; flex: 1 1 0; min-height: 120px; }
+.images-viewer canvas, .images-viewer img {
+  position: absolute; inset: 8px; width: calc(100% - 16px); height: calc(100% - 16px); object-fit: contain;
+}
+.images-viewer .images-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); }
+.images-label {
+  position: absolute; left: 12px; top: 12px; padding: 1px 8px; border-radius: 6px; font-size: 11.5px;
+  background: rgba(10, 12, 15, 0.8); font-variant-numeric: tabular-nums;
+}
+.images-label.live::before {
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--rec);
+}
+.images-tools { position: absolute; right: 12px; top: 12px; display: flex; align-items: center; gap: 6px; }
+.images-tools .btn { background: var(--sheet); }
+.images-info {
+  flex: none; display: flex; flex-wrap: wrap; gap: 2px 12px; padding: 4px 12px; color: var(--muted); font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+}
+.images-info b { color: var(--text); font-weight: 500; }
+.images-info .warn { color: var(--warn); }
+.images-tune { flex: none; display: block; width: calc(100% - 24px); height: 44px; margin: 0 12px 6px; }
+.images-side { flex: none; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.images-switch { flex: none; margin: 6px 8px 0; }
+.images-title { display: none; padding: 8px 12px 0; color: var(--muted); font-size: 11.5px; }
+.images-gallery {
+  display: flex; gap: 8px; height: 156px; padding: 8px 10px; overflow-x: auto; overscroll-behavior: contain;
+  scroll-snap-type: x mandatory;
+}
+.images-gallery > .images-item { flex: none; width: 128px; scroll-snap-align: start; }
+.images-journal { height: 156px; overflow: auto; overscroll-behavior: contain; }
+.images-tab[data-foot="gallery"] .images-journal, .images-tab[data-foot="journal"] .images-gallery { display: none; }
+.images-item {
+  display: block; padding: 3px; border: 1px solid transparent; border-radius: 6px; background: transparent;
+  color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.images-item[aria-pressed="true"] { border-color: var(--accent); background: rgba(89, 167, 255, 0.08); }
+.images-item canvas, .images-item img, .images-item .images-pending {
+  display: block; width: 100%; aspect-ratio: 5 / 4; object-fit: contain; background: #000; border-radius: 3px;
+}
+.images-caption {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; padding: 3px 1px 0; font-size: 11px; color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.images-caption .time { color: var(--text); }
+.images-tab .tag { border: 0; padding: 0 5px; background: rgba(242, 179, 61, 0.16); color: var(--warn); }
+.images-tab .tag.saved { background: rgba(60, 207, 154, 0.14); color: var(--ok); }
+.images-tab .tag.live { background: rgba(255, 95, 87, 0.16); color: var(--rec); }
+.images-progress { height: 3px; margin-top: 3px; overflow: hidden; border-radius: 2px; background: var(--line); }
+.images-progress i { display: block; height: 100%; background: var(--rec); }
+.images-gallery .note.empty { margin: auto 0; padding: 0 2px; color: var(--muted); }
+html.pane-full:not(.one-view) .images-tab { flex-direction: row; }
+html.pane-full:not(.one-view) .images-side { flex: 0 0 440px; border-top: 0; border-left: 1px solid var(--line); min-height: 0; }
+html.pane-full:not(.one-view) .images-switch { display: none; }
+html.pane-full:not(.one-view) .images-title { display: block; }
+html.pane-full:not(.one-view) .images-tab .images-gallery, html.pane-full:not(.one-view) .images-tab .images-journal {
+  display: block; flex: 1 1 0; height: auto; min-height: 0; overflow: auto;
+}
+html.pane-full:not(.one-view) .images-tab .images-gallery {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 10px; align-content: start;
+  scroll-snap-type: none;
+}
+html.pane-full:not(.one-view) .images-gallery > .images-item { width: auto; }
 /* The map's foot, over it, clear of its buttons at the right: the list that asks which aircraft a finger meant,
    or the selected one's details. */
 .map-foot {

@@ -101,6 +101,8 @@ RECORDINGS_CONFIRM_MS = 5000  # how long a first press of a recording's Delete w
 # The fake sky sends each aircraft's call sign every 5 s of its own time, which runs slower than the wall
 # clock on a busy runner: 21 frames, about 4 s of the sky's time, in 10 s on one of webkit's.
 CALLSIGN_WAIT_MS = 30_000
+# How long an SSTV test picture takes to start, or to end, at most: Robot B&W 8's 8 s and the gap before it.
+SSTV_WAIT_MS = 40_000
 AUDIO_FRAME = 2         # the first byte of an audio frame (docs/design/protocol.md)
 FINE_FRAME = 3          # and of a fine frame, whose centre, in Hz, is the float64 at its byte 8
 # Display's line on the spectrum shown, on the simulated band (2.4 MS/s in
@@ -3760,6 +3762,76 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#pane")).to_be_hidden()
                     expect(page.locator("#plugin-chips .plugin-chip")).to_have_count(0)
                     expect(page.locator("#status")).not_to_contain_text("reserved for ADS-B")
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_sstv_s_tab_shows_the_image_being_received_then_its_gallery_saves_and_downloads(self):
+        # SSTV on the fake receiver's test pictures (plugins.md, SSTV's tab): the image being received comes
+        # row by row with Live, the tuning indicator under it, and, once it ends, the gallery's first image,
+        # which a press shows large, and stays there, with Save, which writes it into the recordings folder,
+        # and Download, which gives it under the same name; Gallery | Journal at the foot.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        self.enterContext(mock.patch.dict(os.environ, {"FAKE_RTL_TCP_SSTV_MODE": "Robot B&W 8"}))
+        for browser in BROWSERS:
+            folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            # A rate at which the fake keeps pace with the wall clock.
+            url = self.serve(RtlSdrSource("sstv", program=FAKE_RTL_TCP, centre_hz=145_500_000,
+                                          sample_rate_hz=1_024_000), recordings=folder)
+            with self.subTest(browser=browser), self.interfaces(browser, url, 2) as [first, second]:
+                first.keyboard.press("Escape")      # the Receivers menu lies over the frequency
+                first.locator("#freq").dblclick()
+                first.locator("#freq input").fill("145.8")
+                first.locator("#freq input").press("Enter")
+                first.keyboard.press("5")
+                line = first.locator('#decode-list li[data-plugin="sstv"]')
+                line.get_by_role("button", name="Start SSTV").click()
+                expect(line).to_contain_text("Decodes its VFO's audio in NFM or AM or SAM or USB or LSB")
+                line.locator('button[data-action="start"]').click()
+                for page in (first, second):
+                    expect(page.locator("#pane")).to_be_visible()
+                    tab = page.locator("#pane-body .images-tab")
+                    expect(tab.locator(".images-label.live")).to_have_text("Live", timeout=SSTV_WAIT_MS)
+                    expect(tab.locator(".images-live")).to_be_visible()
+                    expect(tab.locator(".images-info")).to_contain_text("Receiving Robot B&W 8, by its VIS")
+                    expect(tab.locator(".images-tune")).to_be_visible()
+                    expect(tab.get_by_role("button", name="Show the image being received, Robot B&W 8")).to_be_visible()
+                    expect(tab.get_by_role("button", name=re.compile(r"^Gallery \(\d+\)$"))).to_have_attribute("aria-pressed", "true")
+                    # Once it ends, the gallery's first image, its PNG file asked for and shown.
+                    ended = tab.get_by_role("button", name=re.compile(r"^Robot B&W 8, \d\d:\d\d UTC$"))
+                    expect(ended.first).to_be_visible(timeout=SSTV_WAIT_MS)
+                    expect(ended.first.locator("img")).to_have_attribute("src", re.compile(r"^blob:"))
+                    expect(page.locator('#pane-tabs [role="tab"] .count')).not_to_have_text("0")
+                tab = first.locator("#pane-body .images-tab")
+                tab.get_by_role("button", name=re.compile(r"^Robot B&W 8, \d\d:\d\d UTC$")).last.click()
+                number = tab.locator('.images-item[aria-pressed="true"]').get_attribute("data-number")
+                chosen = tab.locator(f'.images-item[data-number="{number}"]')
+                expect(chosen).to_have_attribute("aria-pressed", "true")
+                expect(tab.locator(".images-picture")).to_be_visible()
+                expect(tab.locator(".images-info")).to_contain_text("Robot B&W 8 160 × 120")
+                expect(tab.locator(".images-info")).to_contain_text("145.800 MHz NFM")
+                # The image chosen stays while the next comes; Live brings the image being received back.
+                expect(tab.locator(".images-tools").get_by_role("button", name="Live")).to_be_visible(
+                    timeout=SSTV_WAIT_MS)
+                expect(chosen).to_have_attribute("aria-pressed", "true")
+                download = tab.locator(".images-tools a", has_text="Download")
+                name = download.get_attribute("download")
+                self.assertRegex(name, r"^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\dZ_sstv_robotbw8\.png$")
+                with first.expect_download() as downloading:
+                    download.click()
+                self.assertEqual(downloading.value.suggested_filename, name)
+                self.assertEqual(Path(downloading.value.path()).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+                tab.locator(".images-tools").get_by_role("button", name="Save").click()
+                expect(tab.locator(".images-tools .tag.saved")).to_have_text("Saved")
+                expect(chosen.locator(".tag.saved")).to_have_text("Saved")
+                self.assertEqual([path.name for path in folder.iterdir()], [name])
+                # The journal at the foot, a line per image.
+                tab.get_by_role("button", name="Journal").click()
+                expect(tab.locator(".images-journal")).to_contain_text("Robot B&W 8, by its VIS, complete")
+                expect(tab.locator(".images-gallery")).to_be_hidden()
+                tab.locator(".images-tools").get_by_role("button", name="Live").click()
+                expect(tab.locator(".images-label.live")).to_have_text("Live")
+                first.get_by_role("button", name="Stop SSTV").click()
+                for page in (first, second):
+                    expect(page.locator("#pane")).to_be_hidden()
 
     def test_the_tabs_keep_their_place_and_stop_stops_the_tab_shown_alone(self):
         # APRS on receiver 1, then ADS-B on a receiver added: the tabs keep the order they opened in,

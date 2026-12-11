@@ -651,6 +651,8 @@ const stream = new EngineStream({
     pane.setResults(results);
     if (results.id === 'satellites') updateStatus();     // the notice's countdown
   },
+  onPluginLive: (live) => pane.setLive(live),
+  onPluginImage: (image) => pane.setImage(image),
   onFollow: (state) => {
     const before = follow;
     follow = state;
