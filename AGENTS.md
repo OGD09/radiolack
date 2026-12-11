@@ -604,15 +604,19 @@ the history under the tag `v0.1.0`.
   APRS uplink: a satellite's APRS uplink and path (`uplink`) and the
   frames re-addressed to it at its frequency corrected for the Doppler,
   digipeated ones left out (`through`); `sstv`, SSTV's decoding blocks
-  (plugins.md, SSTV's spike), apart from a plugin, which pull request 4
-  brings: the VFO's audio at 12 kHz into images of the Martin, Scottie,
-  Robot (36 and 72) and PD modes, each from its published timing
-  (`MODES`), through the audio's instantaneous frequency
-  (`FrequencyTrack`), the VIS code (`VisReader`), the sync pulses placed
-  by their trailing edge, whose chains name a mode without its VIS
-  (`SyncFinder`), the line's period and the tuning's error fitted to
-  them (`Reception`), and `SstvDecoder`, a mode imposed or not, an image
-  cut short kept incomplete; `satellites`, the
+  (plugins.md, SSTV's spike and SSTV's other modes), apart from a
+  plugin, which pull request 4 brings: the VFO's audio at 12 kHz into
+  images of the Martin, Scottie, Robot, PD, Wraase SC-2, Pasokon,
+  MMSSTV's MP, MR and ML and Robot's black-and-white modes, each from
+  its published timing, the gaps deduced and marked (`MODES`,
+  `Mode.deduced`), through the audio's instantaneous frequency
+  (`FrequencyTrack`), the VIS code, of 8 bits or MMSSTV's 16
+  (`VisReader`), the sync pulses placed by their trailing edge, whose
+  chains name a mode without its VIS (`SyncFinder`), the line's period
+  and the tuning's error fitted to them (`Reception`), MMSSTV's FSK ID
+  (`FskReader`), and `SstvDecoder`, a mode imposed or not, an image cut
+  short kept incomplete, the call sign sent after it attached
+  (`Image.fsk_id`); `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -987,10 +991,13 @@ the history under the tag `v0.1.0`.
   pictures with fictitious call signs, importing NumPy alone, as the
   measure loads it from its file: each mode's lines laid out as tones
   from the published timing, apart from the decoder's table, BT.601's
-  YCbCr from its weights, the clock and the tuning off, as SSB's audio
+  YCbCr from its weights, the VIS of 8 or 16 bits, the FSK ID in
+  either bit order, the clock and the tuning off, as SSB's audio
   over noise in 3 kHz or as FM of 3 kHz' deviation at a C/N in 12.5 kHz
   (`Scene`, `traffic`), and the checks of an image received against the
-  picture sent: its rows' shifts, its slant, its colours' error and their cast;
+  picture sent, as a receiver should show it (`expected`: grey in the
+  black-and-white modes, each row pair's mean in Robot 24): its rows'
+  shifts, its slant, its colours' error and their cast;
   `tests/test_sstv_decoding.py` tests the blocks against it.
   `tests/satellite_sky.py` places a fictitious satellite's
   circular orbit, found by Newton's method through SGP4, so that its
@@ -1210,7 +1217,7 @@ the history under the tag `v0.1.0`.
   ten minutes with its defaults. SSTV's: `python3
   tools/measure_plugins.py --plugin sstv [--runs N] [--images I]
   [--image-s S] [--noise-s S] [--seed N] [--output FILE]`; about
-  twenty minutes with its defaults.
+  thirty-five minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay
