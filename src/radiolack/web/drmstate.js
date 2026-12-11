@@ -6,7 +6,10 @@
  * the station's text message at the head of the status line; since pull
  * request 6c, the VFO's filter on the channel that the decoder reads; and
  * since 6e, the audio services of a station that sends several, listed in
- * the chip's details, where a press chooses the one that plays.
+ * the chip's details, where a press chooses the one that plays; and since
+ * 7a, the data applications that the station sends, named in the details,
+ * a press there showing Journaline's pages in the pane's DRM tab
+ * (journaline.js).
  */
 
 /**
@@ -26,6 +29,26 @@
  * @property {[number, number] | null} passband  the channel that the decoder reads, Hz from the VFO, which the VFO's filter follows
  * @property {DrmService[]} services  the station's audio services, while synchronised
  * @property {number | null} service  the id of the one that plays
+ * @property {DrmApplication[]} applications  the data applications that the station announces, while synchronised
+ * @property {DrmJournaline[]} journaline  the Journaline services whose pages have come, while synchronised
+ */
+
+/**
+ * A data application that a station announces.
+ * @typedef {object} DrmApplication
+ * @property {number} service  the short id of the service that it belongs to
+ * @property {string} name  "Journaline", "Slideshow", "Broadcast website", ...
+ * @property {string | null} label  that service's label
+ */
+
+/**
+ * A Journaline service whose pages have come.
+ * @typedef {object} DrmJournaline
+ * @property {number} service  its short id
+ * @property {string | null} label
+ * @property {number} entry  the object that it opens on
+ * @property {number} objects  the pages kept
+ * @property {number} revision  counts their changes
  */
 
 /**
@@ -67,6 +90,47 @@ function services(value) {
 }
 
 /**
+ * @param {any} value
+ * @returns {string | null}
+ */
+function label(value) {
+  return typeof value === 'string' && value ? value : null;
+}
+
+/**
+ * The data applications from the engine: those well formed.
+ * @param {any} value
+ * @returns {DrmApplication[]}
+ */
+function applications(value) {
+  if (!Array.isArray(value)) return [];
+  return value.filter((entry) => entry !== null && typeof entry === 'object' && Number.isInteger(entry.service)
+    && entry.service >= 0 && entry.service <= 3 && typeof entry.name === 'string' && entry.name)
+    .map((entry) => ({ service: entry.service, name: entry.name, label: label(entry.label) }));
+}
+
+/**
+ * The Journaline services from the engine: those well formed, each once.
+ * @param {any} value
+ * @returns {DrmJournaline[]}
+ */
+function journalines(value) {
+  if (!Array.isArray(value)) return [];
+  const count = (/** @type {any} */ n) => Number.isSafeInteger(n) && n >= 0;
+  /** @type {DrmJournaline[]} */
+  const out = [];
+  for (const entry of value) {
+    if (entry === null || typeof entry !== 'object' || !Number.isInteger(entry.service) || entry.service < 0
+      || entry.service > 3 || out.some((known) => known.service === entry.service)
+      || !Number.isInteger(entry.entry) || entry.entry < 0 || entry.entry > 0xFFFF
+      || !count(entry.objects) || !count(entry.revision)) continue;
+    out.push({ service: entry.service, label: label(entry.label), entry: entry.entry, objects: entry.objects,
+      revision: entry.revision });
+  }
+  return out;
+}
+
+/**
  * The demodulation state's `drm`, or null when absent or malformed.
  * @param {any} m
  * @returns {DrmState | null}
@@ -89,6 +153,8 @@ export function decodeDrm(m) {
     passband: band(m.passband_hz),
     services: services(m.services),
     service: Number.isInteger(m.service) ? m.service : null,
+    applications: applications(m.applications),
+    journaline: journalines(m.journaline),
   };
 }
 
@@ -112,6 +178,30 @@ export function serviceChoices(drm) {
   return drm.services.map((service, index) => ({
     id: service.id, name: serviceName(service, index), playing: service.id === drm.service,
   }));
+}
+
+/**
+ * Whether the station shown sends Journaline pages that have come: the DRM
+ * tab shows them.
+ * @param {DrmState | null} drm
+ */
+export function hasPages(drm) {
+  return !!drm && drm.state === 'synchronised' && drm.journaline.length > 0;
+}
+
+/**
+ * The data that the station sends, in a line of the chip's details: those
+ * that the interface shows first, then the others, "not shown".
+ * @param {DrmState | null} drm
+ */
+export function dataText(drm) {
+  if (!drm || drm.state !== 'synchronised' || !drm.applications.length) return '';
+  const names = [...new Set(drm.applications.map((application) => application.name))];
+  const shown = names.filter((name) => name === 'Journaline');
+  const others = names.filter((name) => name !== 'Journaline');
+  return [shown.length ? `Data: ${shown.join(', ')}` : '',
+    others.length ? `${shown.length ? 'also ' : 'Data: '}${others.join(', ')}, not shown` : ''].filter(Boolean)
+    .join('; ');
 }
 
 /**
@@ -178,6 +268,8 @@ export function details(drm) {
       if (drm.label) lines.push(drm.label);
       const choices = serviceChoices(drm);
       if (choices.length) lines.push(`${choices.length} services: ${choices.map((choice) => choice.name).join(', ')}`);
+      const data = dataText(drm);
+      if (data) lines.push(data);
       if (drm.snrDb !== null) lines.push(`Signal to noise ${drm.snrDb} dB`);
       const coding = codingText(drm);
       if (coding) lines.push(coding);

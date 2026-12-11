@@ -2070,6 +2070,37 @@ label and audio entity in the SDC and a stream of its own, the FAC
 describing one in turn; no broadcast received here sends two, so these
 are checked on its signals alone.
 
+Pull request 7 splits in two, as the owner chose on 2026-12-11, one
+question at a time: 7a, the packet mode and Journaline, then 7b, MOT and
+the slideshow. The Broadcast Website, user application type 0x003, which
+TS 101 756 has since retired, is named and never shown: a broadcaster's
+HTML in Radiolack's window would be a risk. What shows goes in a "DRM"
+tab of the plugins' pane, beside the spectrum, its own view on one view
+at a time; it appears as the first pages come, without opening the pane
+or changing the tab that shows, and opens from the chip's details, "Show
+the pages", or from the tab; the chip's details name the data that the
+station sends. The standards were read from ETSI's free copies, kept out
+of the repository: ES 201 980 (6.4.3.6 and 6.6), TS 101 968, EN 300 401
+(5.3.3, the MSC data groups), TS 101 756 and TS 102 979 (Journaline);
+nothing comes from another implementation.
+
+Pull request 7a: the SDC's type 5 read into each data application, its
+service, stream, packet id and length, domain and user application type
+(`sdc.Application`); the packet mode's packets, their CRC and padding,
+gathered by packet id into data units, a broken or missing packet
+dropping its unit, and the MSC data groups with their CRC and session
+header (`packets`); Journaline's objects, deflated or not, read into
+menus, plain text, title-only and list messages, line breaks kept, the
+other escape sequences read for their length, a page's timeouts kept,
+2,048 pages at most, the management data left out (`journaline`). The
+demodulation state's `drm` names the data applications and the
+Journaline services with their pages' count; a `drm` message asks for a
+page, which comes to that interface alone. On TDF's 5,990 kHz,
+recorded on 2026-12-09, the packets and data groups decode with their
+CRCs whole: its one data application is the Broadcast Website. No
+recording here carries Journaline, which is checked on the test
+transmitter's made-up pages alone.
+
 ## 7. Logarithmic overview
 
 Goal: see the whole band plan at once. On the linear axis, from 0 Hz to

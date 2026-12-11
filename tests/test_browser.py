@@ -399,6 +399,31 @@ class TwoServices:
 
     def close(self):
         pass
+class WithJournaline(TwoServices):
+    """A stand-in for DRM's decoder whose station also sends made-up
+    Journaline pages, which the engine's own Journaline keeps."""
+
+    def __init__(self):
+        super().__init__()
+        from radiolack.drm.journaline import Journaline
+        from radiolack.drm.packets import DataGroup
+        from tests import drm_modulator as modulator
+        self.pages = Journaline()
+        for data in (modulator.jml_object(0, "menu", "Main", items=[(1, "News"), (9, "Later")]),
+                     modulator.jml_object(1, "text", "Headline", body="Made up for the tests.")):
+            self.pages.take(DataGroup(kind=0, continuity=0, repetition=0, extension=False, crc=True, segment=None,
+                                      transport_id=None, user_access=False, data=data), 0.0)
+
+    def describe(self):
+        return {**super().describe(), "services": [{"id": 0, "label": "First"}],
+                "applications": [{"service": 0, "name": "Journaline", "label": "First"}],
+                "journaline": [{"service": 0, "label": "First", "entry": 0, "objects": len(self.pages),
+                                "revision": self.pages.revision}]}
+
+    def page(self, service, object_id):
+        return self.pages.page(object_id, 0.0) if service == 0 else None
+
+
 ON = re.compile(r"(^|\s)on(\s|$)")   # SAM's lock, beside the mode, while it holds the carrier
 # The fill and the stroke of each path of a logo, its text's colour where
 # a browser gives the keyword currentcolor.
@@ -1222,6 +1247,48 @@ class BrowserTest(unittest.TestCase):
                 first.keyboard.press("Escape")
                 first.keyboard.press("m")           # back to NFM for the next browser
                 expect(first.locator("#m-drm")).to_be_hidden()
+
+    def test_drm_s_journaline_pages_show_in_the_pane_s_drm_tab(self):
+        # A stand-in for DRM's decoder plays a station that sends Journaline:
+        # the pane does not open by itself, its handle names DRM; the chip's
+        # card opens the DRM tab, whose menu leads to a page and back.
+        url = self.serve()
+        patch = mock.patch("radiolack.demod.DrmMode", WithJournaline)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, url, 2) as [first, second]:
+                expect(first.locator("#status")).to_contain_text(FRAME_RATE)
+                first.keyboard.press("Escape")      # the Receivers menu lies over the readout
+                first.locator("#mode-button").click()
+                first.locator('#mode-panel [data-mode="DRM"]').click()
+                first.keyboard.press("Escape")
+                for page in (first, second):
+                    expect(page.locator("#m-drm")).to_have_attribute("title", re.compile("Data: Journaline"))
+                    expect(page.locator("#pane-handle")).to_be_visible()
+                    expect(page.locator("#pane-handle")).to_have_attribute("aria-label", re.compile("DRM"))
+                    expect(page.locator("#pane")).to_be_hidden()
+                first.locator("#m-drm").click()
+                first.locator("#drm-card .drm-pages").click()
+                expect(first.locator("#drm-card")).to_be_hidden()
+                expect(first.locator("#pane")).to_be_visible()
+                expect(first.locator('#pane-tabs [data-tab="drm"]')).to_have_attribute("aria-selected", "true")
+                expect(first.locator("#pane-head")).to_contain_text("Journaline")
+                body = first.locator("#pane-body")
+                expect(body.locator("h3")).to_have_text("Main")
+                expect(body.locator("ul.journaline-menu button")).to_have_text(["News", "Later"])
+                expect(body.locator("ul.journaline-menu button.waiting")).to_have_text("Later")
+                body.locator("ul.journaline-menu button", has_text="News").click()
+                expect(body.locator("h3")).to_have_text("Headline")
+                expect(body.locator("p")).to_have_text("Made up for the tests.")
+                expect(second.locator("#pane")).to_be_hidden()      # the other interface stays as it was
+                first.locator('#pane-head [data-act="drm-back"]').click()
+                expect(body.locator("h3")).to_have_text("Main")
+                first.keyboard.press("m")           # back to NFM for the next browser
+                expect(first.locator("#m-drm")).to_be_hidden()
+                for page in (first, second):
+                    expect(page.locator("#pane-handle")).to_be_hidden()
+                expect(first.locator("#pane")).to_be_hidden()
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_sam_holds_a_carrier_and_stays_where_the_plan_names_am(self):

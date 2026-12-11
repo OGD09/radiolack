@@ -612,6 +612,15 @@ class Demodulator:
                 raise ValueError("a DRM service is chosen in DRM alone")
             self._drm.choose(service)
 
+    def drm_page(self, service: int, object_id: int) -> dict | None:
+        """DRM's Journaline page ``object_id`` of the service ``service``,
+        or None when it has not come (drm/mode.py); raises ValueError
+        outside DRM. Safe from another thread than the blocks'."""
+        with self._drm_lock:
+            if self._drm is None:
+                raise ValueError("a DRM page is read in DRM alone")
+            return self._drm.page(service, object_id)
+
     def _end_drm(self) -> None:
         if self._drm is not None:
             self._drm.close()

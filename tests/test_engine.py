@@ -483,6 +483,41 @@ class DemodulationTest(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("drm_service", radio.demod_state())       # a choice, not a setting
         radio.configure_demod({"mode": "AM"})
 
+    async def test_a_drm_page_goes_to_the_client_that_asks_in_drm_alone(self):
+        radio = self.engine.radios[0]
+        asking = self.engine.subscribe()
+        with self.assertRaisesRegex(ValueError, "in DRM alone"):
+            radio.configure_drm({"service": 0, "page": 0}, asking)
+        with mock.patch.dict("os.environ", {drmlib.ENVIRONMENT: "/nonexistent/libradiolack-drm.so"}):
+            radio.configure_demod({"mode": "DRM"})
+            state = waiting(asking)[STATES.index("demod")]
+            while state["drm"] is None:
+                state = await next_demod(asking)
+        self.assertEqual((state["drm"]["applications"], state["drm"]["journaline"]), ([], []))
+        with self.assertRaisesRegex(ValueError, "no Journaline pages"):
+            radio.configure_drm({"service": 0, "page": 0}, asking)
+        for refused in ({"service": 0, "page": True}, {"service": "0", "page": 0}, {"page": 0}):
+            with self.assertRaisesRegex(ValueError, "whole numbers"):
+                radio.configure_drm(refused, asking)
+        with self.assertRaisesRegex(ValueError, "from 0 to 65535"):
+            radio.configure_drm({"service": 0, "page": 65536}, asking)
+        with self.assertRaisesRegex(ValueError, "unknown DRM field"):
+            radio.configure_drm({"service": 0, "page": 0, "other": 1}, asking)
+        radio._drm = {**radio._drm, "journaline": [{"service": 1, "label": None, "entry": 0, "objects": 1,
+                                                    "revision": 1}]}
+        other = self.engine.subscribe()
+        waiting(other)
+        page = {"id": 4, "kind": "title", "title": "T", "body": None, "items": [], "rows": [], "revision": 0}
+        with mock.patch.object(radio._demodulator, "drm_page", return_value=page) as asked:
+            radio.configure_drm({"service": 1, "page": 4}, asking)
+        self.assertEqual(asked.call_args, mock.call(1, 4))
+        self.assertEqual(of_type(waiting(asking), "drm_page"), [{"type": "drm_page", "service": 1, "id": 4,
+                                                                  "page": page}])
+        self.assertEqual(of_type(waiting(other), "drm_page"), [])
+        radio.configure_drm({"service": 1, "page": 5}, asking)       # not come yet
+        self.assertEqual(of_type(waiting(asking), "drm_page")[0]["page"], None)
+        radio.configure_demod({"mode": "AM"})
+
     async def test_the_notch_is_shared_by_every_client_and_says_what_it_removes(self):
         # The fake's tone, 1 kHz above the VFO in USB, whistles.
         listener, other = self.engine.subscribe(), self.engine.subscribe()

@@ -67,6 +67,21 @@ def two_services(superframes: int) -> np.ndarray:
     return modulator.Channel(snr_db=25).apply(modulator.Transmitter(service).samples(superframes))
 
 
+def with_journaline(superframes: int) -> np.ndarray:
+    """The test transmitter's DRM, its audio random bytes, with made-up
+    Journaline pages in stream 1, in packet mode, sent again and again."""
+    total = modulator.msc_code(64, 0, 1, 0, modulator.N_MUX).bits // 8
+    stream = modulator.PacketStream(45)
+    pages = [modulator.jml_object(0, "menu", "Main", items=[(1, "First"), (2, "Missing")]),
+             modulator.jml_object(1, "text", "First page", body="Made up for the tests.", compress=True)]
+    for _ in range(4 * superframes):
+        for page in pages:
+            stream.send(0, modulator.msc_data_group(page))
+    service = modulator.Service(streams=[(0, total - 10 * 48), (0, 10 * 48)], packet_streams={1: stream},
+                                applications=[modulator.DataApplication()])
+    return modulator.Channel(snr_db=25).apply(modulator.Transmitter(service).samples(superframes))
+
+
 def feed(drm: mode.DrmMode, samples: np.ndarray) -> np.ndarray:
     """``samples`` block after block, each once the decoder's thread has
     nearly caught up, as at the receiver's pace; the audio handed out."""
@@ -202,6 +217,23 @@ class DecodingTest(unittest.TestCase):
         feed(drm, samples[:half])
         state = drm.describe()
         self.assertEqual((state["service"], state["label"], state["text"]), (0, "Test", "One"))
+
+    def test_journaline_s_pages_are_kept_until_the_decoder_starts_again(self):
+        drm = mode.DrmMode(load=self.load())
+        self.addCleanup(drm.close)
+        feed(drm, with_journaline(8))
+        state = drm.describe()
+        self.assertEqual(state["applications"], [{"service": 0, "name": "Journaline", "label": "Test"}])
+        self.assertEqual([(entry["service"], entry["label"], entry["entry"], entry["objects"])
+                          for entry in state["journaline"]], [(0, "Test", 0, 2)])
+        menu = drm.page(0, 0)
+        self.assertEqual((menu["title"], [(item["text"], item["received"]) for item in menu["items"]]),
+                         ("Main", [("First", True), ("Missing", False)]))
+        self.assertEqual(drm.page(0, 1)["body"], "Made up for the tests.")
+        self.assertIsNone(drm.page(0, 2))
+        self.assertIsNone(drm.page(3, 0))
+        drm.restart()
+        self.assertIsNone(drm.page(0, 0))
 
     def test_noise_alone_plays_nothing(self):
         drm = mode.DrmMode(load=self.load())

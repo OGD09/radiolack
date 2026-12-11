@@ -22,6 +22,11 @@ VFO's filter follows: 10 kHz around the VFO while it searches, then the
 spectrum occupancy that the signal announces, the owner's choice of
 2026-12-10. Without the radiolack-drm package, the state says so and
 nothing decodes.
+
+Pull request 7a adds the data applications: the state names those that
+the SDC announces, and the decoder keeps the pages of each Journaline
+service (journaline.py), which `page` gives the interface that asks,
+until the decoder starts again.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from __future__ import annotations
 import logging
 import queue
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -38,7 +44,10 @@ from .. import drmlib
 from ..dsp import FftFilter, lowpass
 from . import coding
 from .audio import AudioDecoder, playing
+from .journaline import USER_TYPE as JOURNALINE, Journaline
+from .packets import DataStreams
 from .receiver import OCCUPANCY, Receiver
+from .sdc import Application
 from .tables import FS, OCCUPANCY_BANDS_HZ
 
 log = logging.getLogger(__name__)
@@ -62,6 +71,22 @@ UPSAMPLED_HZ = 96_000
 """Every codec rate goes up to this rate, then down by 3 to 32 kHz."""
 
 TRANSITION_HZ = 1_000.0
+
+
+APPLICATIONS = {(1, 0x002): "Slideshow", (1, 0x003): "Broadcast website", (1, 0x004): "TPEG",
+                (1, 0x007): "Service and programme information", (1, 0x00D): "Filecasting",
+                (1, JOURNALINE): "Journaline", (0, 0x0000): "Traffic messages (TMC)"}
+"""The data applications named, by domain and type (TS 101 756, table 16,
+and TS 101 968, table 3)."""
+
+
+def application_name(application: Application) -> str:
+    return APPLICATIONS.get((application.domain, application.user_type), "Data application")
+
+
+def is_journaline(application: Application) -> bool:
+    return application.domain == 1 and application.user_type == JOURNALINE and application.packet_mode \
+        and application.data_units
 
 
 class Resampler:
@@ -121,14 +146,16 @@ class Pacer:
 
 
 def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | None,
-              sounding: bool, chosen: int | None = None) -> dict[str, Any]:
+              sounding: bool, chosen: int | None = None,
+              journalines: dict[int, Journaline] | None = None) -> dict[str, Any]:
     """The state that interfaces show (docs/design/protocol.md, the
     demodulation state's ``drm``), the audio service ``chosen`` playing
-    when the SDC names it."""
+    when the SDC names it, and the pages kept of each Journaline service."""
     if receiver is None:
         return {"state": "unavailable", "why": why, "snr_db": None, "frames_lost": 0, "incomplete": False,
                 "label": None, "text": None, "coding": None, "sbr": None, "audio_mode": None, "playing": False,
-                "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY]), "services": [], "service": None}
+                "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY]), "services": [], "service": None,
+                "applications": [], "journaline": []}
     status = receiver.status
     entity = None
     service = None
@@ -147,6 +174,12 @@ def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | 
     if why is None and synchronised and audio_status is not None:
         why = audio_status.unsupported
     modes = {0: "mono", 1: "parametric stereo", 2: "stereo"}
+    applications = [{"service": application.short_id, "name": application_name(application),
+                     "label": status.labels.get(application.short_id)}
+                    for application in status.sdc.applications] if status.sdc is not None and synchronised else []
+    journaline = [{"service": short_id, "label": status.labels.get(short_id), "entry": kept.entry,
+                   "objects": len(kept), "revision": kept.revision}
+                  for short_id, kept in sorted((journalines or {}).items()) if len(kept)] if synchronised else []
     return {"state": status.state, "why": why,
             "snr_db": round(status.snr_db) if synchronised and status.snr_db is not None else None,
             "frames_lost": status.frames_lost, "incomplete": bool(status.incomplete),
@@ -156,7 +189,8 @@ def _describe(receiver: Receiver | None, audio: AudioDecoder | None, why: str | 
             "sbr": entity.sbr if synchronised and entity is not None and entity.coding == 0 else None,
             "audio_mode": modes.get(entity.mode) if synchronised and entity is not None else None,
             "playing": sounding, "passband_hz": list(OCCUPANCY_BANDS_HZ[status.occupancy]),
-            "services": services if synchronised else [], "service": service if synchronised else None}
+            "services": services if synchronised else [], "service": service if synchronised else None,
+            "applications": applications, "journaline": journaline}
 
 
 class DrmMode:
@@ -174,6 +208,7 @@ class DrmMode:
         self._chosen: int | None = None     # the audio service chosen, by its short id; None for the first
         self._generation = 0                # the choices made, so that audio decoded for an older one goes
         self._pacer = Pacer()
+        self._journalines: dict[int, Journaline] = {}   # the Journaline services, by short id
         self._closed = False
         self.dropped = 0
         """Blocks left out since the start, the decoder's thread behind."""
@@ -209,6 +244,14 @@ class DrmMode:
                 self._state = {**self._state, "service": shown, "label": listed[shown], "text": None}
         self._pacer.reset()
 
+    def page(self, service: int, object_id: int) -> dict[str, Any] | None:
+        """The Journaline page ``object_id`` of the service whose short id
+        is ``service``, as journaline.Journaline.page gives it, or None
+        when it has not come."""
+        with self._lock:
+            kept = self._journalines.get(service)
+            return kept.page(object_id, time.time()) if kept is not None else None
+
     def restart(self) -> None:
         """Another station, maybe: the decoder starts again, its audio and
         the service chosen dropped."""
@@ -219,6 +262,7 @@ class DrmMode:
             self._chosen = None
             self._generation += 1
             self._decoded.clear()
+            self._journalines = {}
             # The filter searches on OCCUPANCY's channel again at once.
             self._state = {**self._state, "passband_hz": list(OCCUPANCY_BANDS_HZ[OCCUPANCY])}
         self._pacer.reset()
@@ -250,11 +294,33 @@ class DrmMode:
                 self._state = {**self._state, "playing": len(out) > 0}
         return out
 
+    def _take_data(self, groups, sdc) -> None:
+        """Keep the Journaline objects that a multiplex frame's data groups
+        carry, a service's pages starting again when its signalling
+        changes."""
+        if sdc is None:
+            return
+        now = time.time()
+        with self._lock:
+            if self._restart:
+                return
+            for application in sdc.applications:
+                if not is_journaline(application):
+                    continue
+                kept = self._journalines.get(application.short_id)
+                if kept is None or kept.signalling != application.data:
+                    self._journalines[application.short_id] = Journaline(application.data)
+            for application, group in groups:
+                kept = self._journalines.get(application.short_id)
+                if kept is not None and is_journaline(application):
+                    kept.take(group, now)
+
     def _run(self) -> None:
         assert self._viterbi is not None
         receiver = Receiver(self._viterbi)
         audio = self._audio_factory()
         resampler: Resampler | None = None
+        data = DataStreams()
         lost = 0
         try:
             while True:
@@ -268,6 +334,7 @@ class DrmMode:
                 if restart:
                     audio.close()
                     receiver, audio, resampler, lost = Receiver(self._viterbi), self._audio_factory(), None, 0
+                    data = DataStreams()
                 out = []
 
                 def conceal() -> None:
@@ -275,6 +342,7 @@ class DrmMode:
                     if receiver.status.frames_lost != lost:
                         missing = audio.lost(receiver.status.frames_lost - lost)
                         lost = receiver.status.frames_lost
+                        data.lose()
                         if missing is not None:
                             out.append(missing)
 
@@ -283,6 +351,7 @@ class DrmMode:
                     pcm = audio.take(frame, chosen)
                     if pcm is not None:
                         out.append(pcm)
+                    self._take_data(data.take(frame.streams, frame.sdc), frame.sdc)
                 conceal()
                 sound = []
                 for pcm in out:
@@ -294,7 +363,8 @@ class DrmMode:
                     if current and not self._restart:
                         self._decoded.extend(piece for piece in sound if len(piece))
                     if current:
-                        self._state = _describe(receiver, audio, None, self._state["playing"], chosen)
+                        self._state = _describe(receiver, audio, None, self._state["playing"], chosen,
+                                                self._journalines)
         except Exception:
             log.exception("the DRM decoder stopped")
             self._closed = True

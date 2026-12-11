@@ -1,6 +1,6 @@
 """The service description channel (ES 201 980, section 6.4): once per
-superframe, the multiplex's streams and protection, and each service's
-label and audio coding."""
+superframe, the multiplex's streams and protection, each service's
+label and audio coding, and the data applications."""
 
 from __future__ import annotations
 
@@ -44,11 +44,33 @@ class Audio:
 
 
 @dataclass(frozen=True)
+class Application:
+    """A data application (type 5, 6.4.3.6, and TS 101 968, 4.3): of a
+    data service, or carried with an audio service."""
+    short_id: int
+    stream: int
+    packet_mode: bool
+    data_units: bool
+    """In packet mode: whether the packets form data units."""
+    packet_id: int
+    packet_length: int
+    """In packet mode, each packet's data field in bytes."""
+    domain: int
+    """0 for DRM, 1 for DAB (TS 101 968, table 2)."""
+    user_type: int | None
+    """The DAB domain's user application type (TS 101 756, table 16), or
+    the DRM domain's user application identifier."""
+    data: bytes
+    """The application's own data, after its type."""
+
+
+@dataclass(frozen=True)
 class Sdc:
     afs_index: int
     multiplex: Multiplex | None = None
     labels: dict[int, str] = field(default_factory=dict)
     audio: dict[int, Audio] = field(default_factory=dict)
+    applications: tuple[Application, ...] = ()
     others: tuple[int, ...] = ()
     """The types of the data entities read but not used yet."""
 
@@ -64,7 +86,7 @@ def parse(bits: np.ndarray) -> Sdc | None:
         return bits_value(bits[start:start + count])
 
     end = len(bits) - 16
-    multiplex, labels, audio, others = None, {}, {}, []
+    multiplex, labels, audio, applications, others = None, {}, {}, [], []
     position = 4
     while position + 12 <= end:
         length = take(position, 7)
@@ -87,10 +109,36 @@ def parse(bits: np.ndarray) -> Sdc | None:
                 sbr=take(body + 6, 1) == 1, mode=take(body + 7, 2), rate=take(body + 9, 3),
                 text=take(body + 12, 1) == 1, enhancement=take(body + 13, 1) == 1,
                 coder_field=take(body + 14, 5), config=config)
+        elif kind == 5 and length >= 1:
+            application = _application(take, body, length)
+            if application is not None:
+                applications.append(application)
         else:
             others.append(kind)
         position = body + size
-    return Sdc(afs_index=take(0, 4), multiplex=multiplex, labels=labels, audio=audio, others=tuple(others))
+    return Sdc(afs_index=take(0, 4), multiplex=multiplex, labels=labels, audio=audio,
+               applications=tuple(applications), others=tuple(others))
+
+
+def _application(take, body: int, length: int) -> Application | None:
+    """Type 5's entity, whose body starts at bit ``body``: 4 bits then
+    ``length`` bytes; None when too short for what it announces."""
+    packet_mode = take(body + 4, 1) == 1
+    start = body + 12 + (8 if packet_mode else 0)
+    count = length - (2 if packet_mode else 1)
+    if count < 0:
+        return None
+    data = bytes(take(start + 8 * index, 8) for index in range(count))
+    domain = take(body + 9, 3)
+    user_type = None
+    if domain == 0 and len(data) >= 2:
+        user_type, data = int.from_bytes(data[:2], "big"), data[2:]
+    elif domain == 1 and len(data) >= 2:
+        user_type, data = int.from_bytes(data[:2], "big") & 0x7FF, data[2:]
+    return Application(
+        short_id=take(body, 2), stream=take(body + 2, 2), packet_mode=packet_mode,
+        data_units=packet_mode and take(body + 5, 1) == 1, packet_id=take(body + 6, 2) if packet_mode else 0,
+        packet_length=take(body + 12, 8) if packet_mode else 0, domain=domain, user_type=user_type, data=data)
 
 
 def decode(cells: np.ndarray, weights: np.ndarray, qam: int, viterbi: Viterbi,

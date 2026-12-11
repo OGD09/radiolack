@@ -71,7 +71,7 @@ STUCK_EXIT = 3                      # its exit status when its receiver did not 
 CALLS = {"configure": False, "configure_demod": True, "configure_scanner": False,
          "configure_recording": True, "measure_carrier": True, "calibrate": False,
          "configure_devices": False, "configure_rtl_devices": True, "end_kept_scan": False,
-         "configure_plugin": True, "configure_follow": False}
+         "configure_plugin": True, "configure_follow": False, "configure_drm": True}
 # The states whose message differs for a remote client.
 REMOTE_VARIANTS = ("source", "recording", "devices")
 
