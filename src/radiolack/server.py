@@ -116,10 +116,14 @@ log = logging.getLogger(__name__)
 
 # The page loads its scripts and styles from files served next to it, never
 # inline. It may only talk to this server, and other pages may not frame it.
+# Its images come from this server, or from the object URLs that its own
+# scripts make of a DRM slideshow's image received through the stream: no
+# other page and no data: URL may name one.
 CONTENT_SECURITY_POLICY = "; ".join((
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self'",
+    "img-src 'self' blob:",
     "connect-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",

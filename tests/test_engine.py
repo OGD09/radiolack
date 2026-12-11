@@ -4,6 +4,7 @@ passed to the source, switching to another kind of source, DC removal,
 bookmarks and preferences, update checks, saved settings, detection, the
 memory scan and its windows, the sweep, clean stop."""
 
+import base64
 import asyncio
 import functools
 import contextlib
@@ -516,7 +517,35 @@ class DemodulationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(of_type(waiting(other), "drm_page"), [])
         radio.configure_drm({"service": 1, "page": 5}, asking)       # not come yet
         self.assertEqual(of_type(waiting(asking), "drm_page")[0]["page"], None)
+        # The slideshow's image, in base64, to the client that asks.
+        self.assertEqual(state["drm"]["slideshow"], [])
+        with self.assertRaisesRegex(ValueError, "no slide on that service"):
+            radio.configure_drm({"service": 1, "slide": True}, asking)
+        for refused in ({"service": 1, "slide": 1}, {"service": None, "slide": True}, {"slide": True}):
+            with self.assertRaisesRegex(ValueError, "slide true"):
+                radio.configure_drm(refused, asking)
+        with self.assertRaisesRegex(ValueError, "a page or for a slide"):
+            radio.configure_drm({"service": 1, "page": 0, "slide": True}, asking)
+        radio._drm = {**radio._drm, "slideshow": [{"service": 2, "label": None, "id": None, "kind": None,
+                                                   "refused": True}]}
+        with self.assertRaisesRegex(ValueError, "no slide on that service"):     # an image of a format not shown
+            radio.configure_drm({"service": 2, "slide": True}, asking)
+        radio._drm = {**radio._drm, "slideshow": [{"service": 1, "label": None, "id": 3, "kind": "png",
+                                                   "refused": False}]}
+        image = {"id": 3, "kind": "png", "data": b"\x89PNG\r\n\x1a\n made up"}
+        with mock.patch.object(radio._demodulator, "drm_slide", return_value=image) as asked:
+            radio.configure_drm({"service": 1, "slide": True}, asking)
+        self.assertEqual(asked.call_args, mock.call(1))
+        self.assertEqual(of_type(waiting(asking), "drm_slide"), [{
+            "type": "drm_slide", "service": 1, "id": 3, "kind": "png",
+            "data": base64.b64encode(image["data"]).decode("ascii")}])
+        self.assertEqual(of_type(waiting(other), "drm_slide"), [])
+        radio.configure_drm({"service": 1, "slide": True}, asking)    # gone meanwhile
+        self.assertEqual(of_type(waiting(asking), "drm_slide"), [{"type": "drm_slide", "service": 1, "id": None,
+                                                                   "kind": None, "data": None}])
         radio.configure_demod({"mode": "AM"})
+        with self.assertRaisesRegex(ValueError, "in DRM alone"):
+            radio.configure_drm({"service": 1, "slide": True}, asking)
 
     async def test_the_notch_is_shared_by_every_client_and_says_what_it_removes(self):
         # The fake's tone, 1 kHz above the VFO in USB, whistles.

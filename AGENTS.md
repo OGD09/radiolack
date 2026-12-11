@@ -227,7 +227,13 @@ the history under the tag `v0.1.0`.
   by packet id and the MSC data groups, EN 300 401's, with their CRCs,
   and `DataStreams`, each application's groups frame after frame;
   `journaline`, TS 102 979's objects into pages, kept until their
-  timeout, 2,048 at most; pull
+  timeout, 2,048 at most; pull request 7b, `mot`, EN 301 234's MOT
+  header mode, its headers and segments, and TS 101 499's slideshow,
+  the latest JPEG or PNG image, its kind told by its first bytes, shown
+  at its TriggerTime until its ExpireTime, another format refused, an
+  object stopped for `STALE_S` let go, the directory, compressed
+  objects and URLs left out, the station's names for its images
+  never logged; pull
   request 5, the VFO's DRM mode: `mode`, `DrmMode`, the receiver and the
   audio in a thread of their own behind a queue of 4 s that drops the
   newest blocks, started again when the VFO moves, its state for the
@@ -237,7 +243,8 @@ the history under the tag `v0.1.0`.
   `choose` sets for every client, dropped at a restart), the data
   applications (`applications`) and the Journaline services whose pages
   came (`journaline`), whose pages `page` gives for the radio's `drm`
-  command, kept until a restart, or `unavailable`
+  command, and the slideshows that show an image (`slideshow`), whose
+  image `slide` gives likewise, in base64, kept until a restart, or `unavailable`
   without radiolack-drm,
   the audio in mono at 32 kHz (`Resampler`) handed out at the channel's
   pace once 1.6 s are held (`Pacer`), as a superframe's frames come
@@ -788,7 +795,15 @@ the history under the tag `v0.1.0`.
   `journaline.js` (DRM's Journaline pages: the `drm_page` message
   decoded, the path through the pages and what the pane's DRM tab
   shows, which `pane.js` draws beside the plugins' tabs, appearing as
-  the pages come, never opening by itself), `calibration.js`
+  the pages come, never opening by itself), `slideshow.js` (DRM's
+  slideshow: the `drm_slide` message decoded, its bytes checked as JPEG
+  or PNG by their first bytes, the DRM tab's views, Pages and
+  Slideshow, and a saved image's name, the time and frequency as the
+  recordings', never the station's; `pane.js` shows it from an object
+  URL of that type, revoked at the next image and when the tab goes,
+  which the Content-Security-Policy's `img-src 'self' blob:` alone
+  allows, `blob:` in no other directive (`tests/test_server.py` pins
+  the whole policy), and Save downloads it), `calibration.js`
   (the Calibrate dialog: the calibration on the stations, its stations'
   table, its proposal and why none; the correction from a carrier
   measured and its true frequency, with its derivation, the driver's
@@ -832,7 +847,8 @@ the history under the tag `v0.1.0`.
   the antenna power's warning and the device's fields' decoding, and
   `tests/test_audio.py` `audio-worklet.js`'s losses, `tests/test_drmstate.py`
   `drmstate.js` and the demodulation state's `drm` as stream.js decodes it,
-  `tests/test_journaline_view.py` `journaline.js` on the engine's pages, skipped
+  `tests/test_journaline_view.py` `journaline.js` on the engine's pages,
+  `tests/test_slideshow_view.py` `slideshow.js` on the engine's answers, skipped
   where Node is missing. `bandplan-europe.json`, `bandplan-france.json`,
   `bandplan-americas.json` and `bandplan-asia-pacific.json` are the band
   plans' data, Europe's, France's, Europe's changed where France's
@@ -998,7 +1014,9 @@ the history under the tag `v0.1.0`.
   application's SDC entity, a packet stream's packets, MSC data groups
   and Journaline's objects of made-up pages (`DataApplication`,
   `PacketStream`, `msc_data_group`, `jml_object`), which
-  `tests/test_drm_data.py` reads back;
+  `tests/test_drm_data.py` reads back, and the slideshow's MOT objects
+  in header mode with made-up PNG images (`mot_header`, `mot_object`,
+  `png_image`), which `tests/test_drm_mot.py` reads back;
   `tests/test_drm.py` decodes it with `drm/radiolack_drm.c` compiled for
   the run, skipped without a C compiler, and `tests/test_drm_audio.py`
   its audio, with libfaad2 and FFmpeg 7.1 where installed, skipped

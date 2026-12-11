@@ -52,8 +52,9 @@ import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab
 import { SatelliteSettings } from './satelliteform.js';
 import { PassTimeline, SkyPlot, groundTrack, seenCircle, selectedSatellite, skyScene, timelineRows }
   from './satelliteviews.js';
-import { hasPages } from './drmstate.js';
+import { hasPages, hasSlides } from './drmstate.js';
 import { DRM_TAB, back, columnCount, follow as followLink, serviceName } from './journaline.js';
+import { MIME, drmViews, slideName } from './slideshow.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').MapTiles} MapTiles */
@@ -79,6 +80,7 @@ import { DRM_TAB, back, columnCount, follow as followLink, serviceName } from '.
 /** @typedef {import('./drmstate.js').DrmState} DrmState */
 /** @typedef {import('./journaline.js').DrmPage} DrmPage */
 /** @typedef {import('./journaline.js').DrmPageAnswer} DrmPageAnswer */
+/** @typedef {import('./slideshow.js').DrmSlide} DrmSlide */
 /** @typedef {'map' | 'table' | 'journal'} View */
 /**
  * A tab as drawn: the receiver shown's plugin's, or another receiver's.
@@ -309,6 +311,11 @@ export class PluginsPane {
   /** @type {Map<string, DrmPage | null>} */
   #drmPages = new Map();    // the pages that the engine sent, by service and object
   #drmAsked = '';           // the page asked for last, with the revision of the pages then
+  /** @type {'pages' | 'slideshow'} */
+  #drmView = 'pages';       // what the DRM tab shows, when the station sends both
+  /** @type {{service: number, id: number, url: string, name: string} | null} */
+  #drmSlide = null;         // the slideshow's image held, as an object URL, until another comes or the station goes
+  #drmSlideAsked = '';      // the image asked for last, by service and id
   /** @type {{key: string, element: HTMLElement} | null} */
   #satSwitch = null;
 
@@ -568,6 +575,10 @@ export class PluginsPane {
   setDrm(drm) {
     const had = this.#tabIds();
     this.#drm = drm;
+    const slideshow = this.#drmSlideEntry();
+    if (this.#drmSlide && this.#drmSlide.service !== slideshow?.service) this.#dropDrmSlide();
+    const views = drmViews(hasPages(drm), hasSlides(drm));
+    if (views.length && !views.includes(this.#drmView)) this.#drmView = views[0];
     const services = hasPages(drm) ? /** @type {DrmState} */ (drm).journaline : [];
     if (!services.some((entry) => entry.service === this.#drmService)) {
       // Another station, or none: its pages and the path through them go.
@@ -594,6 +605,34 @@ export class PluginsPane {
     if (answer.service !== this.#drmService) return;
     this.#drmPages.set(`${answer.service}:${answer.id}`, answer.page);
     if (this.#tab === DRM_TAB) { this.#drawHead(); this.#drawBody(); }
+  }
+
+  /**
+   * The engine's answer for a slideshow's image: null when it shows none
+   * any more, or its bytes were no image.
+   * @param {DrmSlide | null} slide
+   * @param {number} service
+   * @param {number} frequencyHz  the VFO's, which a saved image's name gives
+   */
+  setDrmSlide(slide, service, frequencyHz) {
+    const entry = this.#drmSlideEntry();
+    if (!entry || entry.service !== service) return;
+    if (!slide) {
+      this.#dropDrmSlide();
+    } else if (slide.id !== this.#drmSlide?.id) {
+      this.#dropDrmSlide();
+      const url = URL.createObjectURL(new Blob([slide.bytes], { type: MIME[slide.kind] }));
+      this.#drmSlide = { service, id: slide.id, url, name: slideName(slide.kind, new Date(), frequencyHz) };
+      this.#drmSlideAsked = `${service}:${slide.id}`;
+    }
+    if (this.#tab === DRM_TAB) { this.#drawHead(); this.#drawBody(); }
+  }
+
+  /** Let the image held go: its object URL is revoked. */
+  #dropDrmSlide() {
+    if (this.#drmSlide) URL.revokeObjectURL(this.#drmSlide.url);
+    this.#drmSlide = null;
+    this.#drmSlideAsked = '';
   }
 
   /** Show the DRM tab, as a press in the chip's details asks. */
@@ -681,9 +720,14 @@ export class PluginsPane {
       .map((entry) => entry.id);
   }
 
-  /** @returns {string[]} the tabs' ids: the plugins' that have one, then the DRM tab's if it has pages */
+  /** @returns {string[]} the tabs' ids: the plugins' that have one, then the DRM tab's if it has data to show */
   #tabIds() {
-    return hasPages(this.#drm) ? this.#activeIds().concat(DRM_TAB) : this.#activeIds();
+    return this.#hasDrm() ? this.#activeIds().concat(DRM_TAB) : this.#activeIds();
+  }
+
+  /** Whether the DRM station shown sends pages or slides that the DRM tab shows. */
+  #hasDrm() {
+    return hasPages(this.#drm) || hasSlides(this.#drm);
   }
 
   /** @param {string} id */
@@ -957,8 +1001,8 @@ export class PluginsPane {
       const at = this.#order.indexOf(key);
       return at < 0 ? this.#order.length : at;
     };
-    const drm = hasPages(this.#drm) ? [{ key: DRM_TAB, tab: { id: DRM_TAB, name: 'DRM',
-      count: this.#drmPageCount(), shown: this.#tab === DRM_TAB }, other: null }] : [];
+    const drm = this.#hasDrm() ? [{ key: DRM_TAB, tab: { id: DRM_TAB, name: 'DRM',
+      count: this.#drmCount(), shown: this.#tab === DRM_TAB }, other: null }] : [];
     return own.concat(others).sort((a, b) => place(a.key) - place(b.key)).concat(drm);
   }
 
@@ -1121,8 +1165,29 @@ export class PluginsPane {
     return this.#drm?.journaline.find((entry) => entry.service === this.#drmService) ?? null;
   }
 
-  #drmPageCount() {
-    return this.#drmEntry()?.objects ?? 0;
+  /** The slideshow shown: the station's first that shows an image. */
+  #drmSlideEntry() {
+    return this.#drm?.slideshow.find((entry) => entry.id !== null && hasSlides(this.#drm)) ?? null;
+  }
+
+  /** What the DRM tab counts: the pages kept, and the slideshow's image. */
+  #drmCount() {
+    return (this.#drmEntry()?.objects ?? 0) + (this.#drmSlideEntry() ? 1 : 0);
+  }
+
+  /** What the DRM tab shows: the pages or the slideshow, as the station sends them and the switch chose. */
+  #drmShows() {
+    const views = drmViews(hasPages(this.#drm), hasSlides(this.#drm));
+    return views.includes(this.#drmView) ? this.#drmView : views[0] ?? 'pages';
+  }
+
+  /** Ask the engine for the slideshow's image, once for each image shown. */
+  #askDrmSlide() {
+    const entry = this.#drmSlideEntry();
+    if (!entry) return;
+    const key = `${entry.service}:${entry.id}`;
+    if (key === this.#drmSlideAsked || this.#drmSlide?.id === entry.id) return;
+    if (this.#host.stream.askDrmSlide(entry.service)) this.#drmSlideAsked = key;
   }
 
   /** The page shown: the path's last, or the service's point of entry. */
@@ -1155,16 +1220,46 @@ export class PluginsPane {
   #drawDrmHead() {
     const entry = this.#drmEntry();
     const services = this.#drm?.journaline ?? [];
-    const key = JSON.stringify(['drm', entry, services.map(serviceName), this.#drmService, this.#drmPath.length > 1]);
+    const views = drmViews(hasPages(this.#drm), hasSlides(this.#drm));
+    const shows = this.#drmShows(), slideshow = this.#drmSlideEntry();
+    const key = JSON.stringify(['drm', shows, views, entry, slideshow?.service, slideshow && serviceName(slideshow),
+      services.map(serviceName), this.#drmService, this.#drmPath.length > 1, this.#drmSlide?.url]);
     if (key === this.#keys.head) return;
     this.#keys.head = key;
     this.#save = null;
     const title = el('div', 'pane-title');
-    title.append(el('b', '', 'Journaline'));
-    if (entry) title.append(el('span', 'pane-where', `${serviceName(entry)} · ${entry.objects} pages`));
     /** @type {HTMLElement[]} */
     const nodes = [title];
-    if (services.length > 1) {
+    if (views.length > 1) {
+      const group = el('div', 'drm-views');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', 'What the DRM tab shows');
+      for (const view of views) {
+        const button = el('button', 'btn', view === 'pages' ? 'Pages' : 'Slideshow');
+        button.type = 'button';
+        button.dataset.act = 'drm-view';
+        button.dataset.view = view;
+        button.setAttribute('aria-pressed', String(view === shows));
+        group.append(button);
+      }
+      nodes.push(group);
+    }
+    if (shows === 'slideshow') {
+      title.append(el('b', '', 'Slideshow'));
+      if (slideshow) title.append(el('span', 'pane-where', serviceName(slideshow)));
+      if (this.#drmSlide) {
+        const save = el('a', 'btn drm-save', 'Save');
+        save.setAttribute('href', this.#drmSlide.url);
+        save.setAttribute('download', this.#drmSlide.name);
+        save.dataset.act = 'drm-save';
+        save.title = 'Save the image in the Downloads folder';
+        nodes.push(save);
+      }
+    } else {
+      title.append(el('b', '', 'Journaline'));
+      if (entry) title.append(el('span', 'pane-where', `${serviceName(entry)} · ${entry.objects} pages`));
+    }
+    if (shows === 'pages' && services.length > 1) {
       const group = el('div', 'drm-journalines');
       group.setAttribute('role', 'group');
       group.setAttribute('aria-label', 'Journaline service');
@@ -1178,7 +1273,7 @@ export class PluginsPane {
       }
       nodes.push(group);
     }
-    if (this.#drmPath.length > 1) {
+    if (shows === 'pages' && this.#drmPath.length > 1) {
       const button = el('button', 'btn', '‹ Back');
       button.type = 'button';
       button.dataset.act = 'drm-back';
@@ -1197,6 +1292,7 @@ export class PluginsPane {
       this.#body.replaceChildren();
       this.#keys.body = '';
     }
+    if (this.#drmShows() === 'slideshow') { this.#drawDrmSlide(); return; }
     this.#askDrmPage();
     const entry = this.#drmEntry();
     const id = this.#drmPageId();
@@ -1238,6 +1334,25 @@ export class PluginsPane {
     this.#body.replaceChildren(article);
   }
 
+  /** The slideshow's image, scaled down to the pane's width and never up. */
+  #drawDrmSlide() {
+    this.#askDrmSlide();
+    const slide = this.#drmSlide;
+    const key = JSON.stringify(['drm-slide', slide?.url]);
+    if (key === this.#keys.body) return;
+    this.#keys.body = key;
+    const figure = el('figure', 'drm-slide');
+    if (slide) {
+      const image = el('img');
+      image.setAttribute('src', slide.url);
+      image.setAttribute('alt', 'The image that the station\'s slideshow shows');
+      figure.append(image);
+    } else {
+      figure.append(el('p', 'note empty', 'Asking for the image…'));
+    }
+    this.#body.replaceChildren(figure);
+  }
+
   /**
    * The Save button's size and title, written only when they change.
    * @param {import('./plugins.js').SaveButton} save
@@ -1257,7 +1372,11 @@ export class PluginsPane {
     if (this.#tab === null) return;
     if (this.#tab === DRM_TAB) {
       const entry = this.#drmEntry();
-      if (act === 'drm-back' && entry) this.#openDrmPath(back(this.#drmPath, entry.entry));
+      if (act === 'drm-view' && target?.dataset.view) {
+        this.#drmView = target.dataset.view === 'slideshow' ? 'slideshow' : 'pages';
+        this.#drawHead();
+        this.#drawBody();
+      } else if (act === 'drm-back' && entry) this.#openDrmPath(back(this.#drmPath, entry.entry));
       else if (act === 'drm-service' && target?.dataset.service) {
         this.#drmService = Number(target.dataset.service);
         this.#openDrmPath([]);
@@ -2386,10 +2505,10 @@ export class PluginsPane {
 
   #drawHandle() {
     const active = this.#activeIds();
-    const drm = hasPages(this.#drm);
+    const drm = this.#hasDrm();
     const show = (active.length > 0 || drm) && this.#folded;
     const total = active.reduce((sum, id) => sum + resultsCount(/** @type {PluginEntry} */ (this.#entry(id)),
-      this.#results.get(id)), 0) + (drm ? this.#drmPageCount() : 0);
+      this.#results.get(id)), 0) + (drm ? this.#drmCount() : 0);
     const names = active.map((id) => this.#entry(id)?.name).concat(drm ? ['DRM'] : []).join(', ');
     const key = JSON.stringify([show, total, names]);
     if (key === this.#keys.handle) return;

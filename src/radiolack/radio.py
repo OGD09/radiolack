@@ -140,6 +140,7 @@ command line, keeps the given value, which is saved in its place.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import copy
 import dataclasses
@@ -671,15 +672,34 @@ class Radio:
             raise ValueError("the DRM station sends no such audio service")
 
     def configure_drm(self, changes: Mapping[str, object], subscription: Subscription) -> None:
-        """Send ``subscription`` alone DRM's Journaline page ``page``, an
-        object id, of the service ``service``, a short id that the state's
-        ``journaline`` lists: the ``drm_page`` message, its ``page`` null
-        while that object has not come (docs/design/protocol.md). Raises
-        ValueError when refused."""
+        """Send ``subscription`` alone, from the DRM station at the VFO,
+        the Journaline page ``page``, an object id, of the service
+        ``service``, a short id that the state's ``journaline`` lists: the
+        ``drm_page`` message, its ``page`` null while that object has not
+        come; or, with ``slide`` true, the image that the slideshow
+        ``service``, which the state's ``slideshow`` lists, shows: the
+        ``drm_slide`` message, its bytes in base64 (docs/design/protocol.md).
+        Raises ValueError when refused."""
         for name in changes:
-            if name not in ("service", "page"):
+            if name not in ("service", "page", "slide"):
                 raise ValueError(f"unknown DRM field: {str(name)[:40]}")
-        service, page = changes.get("service"), changes.get("page")
+        if ("page" in changes) == ("slide" in changes):
+            raise ValueError("a DRM message asks for a page or for a slide")
+        service = changes.get("service")
+        if "slide" in changes:
+            if changes["slide"] is not True or isinstance(service, bool) or not isinstance(service, int):
+                raise ValueError("a DRM slide is named by its service, a whole number, and slide true")
+            if self._demod.mode != "DRM":
+                raise ValueError("a DRM slide is read in DRM alone")
+            shown = [entry["service"] for entry in (self._drm or {}).get("slideshow", []) if entry.get("id") is not None]
+            if service not in shown:
+                raise ValueError("the DRM station shows no slide on that service")
+            found = self._demodulator.drm_slide(service)
+            subscription.reply({"type": "drm_slide", "service": service,
+                                "id": found["id"] if found else None, "kind": found["kind"] if found else None,
+                                "data": base64.b64encode(found["data"]).decode("ascii") if found else None})
+            return
+        page = changes.get("page")
         for value in (service, page):
             if isinstance(value, bool) or not isinstance(value, int):
                 raise ValueError("a DRM page is named by its service and its object, whole numbers")

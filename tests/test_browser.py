@@ -424,6 +424,25 @@ class WithJournaline(TwoServices):
         return self.pages.page(object_id, 0.0) if service == 0 else None
 
 
+class WithSlideshow(WithJournaline):
+    """A stand-in for DRM's decoder whose station sends made-up Journaline
+    pages and a made-up slide (tests/drm_modulator.py)."""
+
+    def __init__(self):
+        super().__init__()
+        from tests import drm_modulator as modulator
+        self.image = modulator.png_image(64, 48)
+
+    def describe(self):
+        state = super().describe()
+        return {**state, "applications": state["applications"] + [{"service": 0, "name": "Slideshow",
+                                                                     "label": "First"}],
+                "slideshow": [{"service": 0, "label": "First", "id": 1, "kind": "png", "refused": False}]}
+
+    def slide(self, service):
+        return {"id": 1, "kind": "png", "data": self.image} if service == 0 else None
+
+
 ON = re.compile(r"(^|\s)on(\s|$)")   # SAM's lock, beside the mode, while it holds the carrier
 # The fill and the stroke of each path of a logo, its text's colour where
 # a browser gives the keyword currentcolor.
@@ -1289,6 +1308,45 @@ class BrowserTest(unittest.TestCase):
                 for page in (first, second):
                     expect(page.locator("#pane-handle")).to_be_hidden()
                 expect(first.locator("#pane")).to_be_hidden()
+
+    def test_drm_s_slideshow_shows_beside_the_pages_and_saves_on_demand(self):
+        # A stand-in for DRM's decoder plays a station that sends Journaline
+        # and a slideshow: the chip's card opens the DRM tab, whose switch
+        # shows the slide, which the page's policy lets load, and Save
+        # downloads it.
+        url = self.serve()
+        patch = mock.patch("radiolack.demod.DrmMode", WithSlideshow)
+        patch.start()
+        self.addCleanup(patch.stop)
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                expect(page.locator("#status")).to_contain_text(FRAME_RATE)
+                page.keyboard.press("Escape")       # the Receivers menu lies over the readout
+                page.locator("#mode-button").click()
+                page.locator('#mode-panel [data-mode="DRM"]').click()
+                page.keyboard.press("Escape")
+                expect(page.locator("#m-drm")).to_have_attribute("title", re.compile("Data: Journaline, Slideshow"))
+                expect(page.locator("#pane")).to_be_hidden()
+                page.locator("#m-drm").click()
+                expect(page.locator("#drm-card .drm-pages")).to_have_text("Show the pages and the slideshow")
+                page.locator("#drm-card .drm-pages").click()
+                views = page.locator('#pane-head [data-act="drm-view"]')
+                expect(views).to_have_text(["Pages", "Slideshow"])
+                expect(views.nth(0)).to_have_attribute("aria-pressed", "true")
+                expect(page.locator("#pane-body h3")).to_have_text("Main")
+                views.nth(1).click()
+                expect(views.nth(1)).to_have_attribute("aria-pressed", "true")
+                image = page.locator("#pane-body figure.drm-slide img")
+                expect(image).to_be_visible()
+                page.wait_for_function("() => document.querySelector('figure.drm-slide img')?.naturalWidth === 64")
+                with page.expect_download() as download:
+                    page.locator('#pane-head [data-act="drm-save"]').click()
+                self.assertRegex(download.value.suggested_filename,
+                                 r"^\d{4}-\d\d-\d\d_\d\d-\d\d-\d\dZ_\d+\.\d{6}MHz_DRM-slide\.png$")
+                views.nth(0).click()
+                expect(page.locator("#pane-body h3")).to_have_text("Main")
+                page.keyboard.press("m")            # back to NFM for the next browser
+                expect(page.locator("#pane")).to_be_hidden()
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_sam_holds_a_carrier_and_stays_where_the_plan_names_am(self):

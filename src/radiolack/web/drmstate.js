@@ -9,7 +9,8 @@
  * the chip's details, where a press chooses the one that plays; and since
  * 7a, the data applications that the station sends, named in the details,
  * a press there showing Journaline's pages in the pane's DRM tab
- * (journaline.js).
+ * (journaline.js); and since 7b, the slideshow's image there too
+ * (slideshow.js).
  */
 
 /**
@@ -31,6 +32,18 @@
  * @property {number | null} service  the id of the one that plays
  * @property {DrmApplication[]} applications  the data applications that the station announces, while synchronised
  * @property {DrmJournaline[]} journaline  the Journaline services whose pages have come, while synchronised
+ * @property {DrmSlideshow[]} slideshow  the slideshows that show an image or refused one, while synchronised
+ */
+
+/**
+ * A slideshow that shows an image, or whose latest image was of a format
+ * not shown.
+ * @typedef {object} DrmSlideshow
+ * @property {number} service  its short id
+ * @property {string | null} label
+ * @property {number | null} id  counts the images shown, the latest's; null before one shows
+ * @property {'jpeg' | 'png' | null} kind
+ * @property {boolean} refused  whether its latest image was of a format not shown
  */
 
 /**
@@ -131,6 +144,27 @@ function journalines(value) {
 }
 
 /**
+ * The slideshows from the engine: those well formed, each once.
+ * @param {any} value
+ * @returns {DrmSlideshow[]}
+ */
+function slideshows(value) {
+  if (!Array.isArray(value)) return [];
+  /** @type {DrmSlideshow[]} */
+  const out = [];
+  for (const entry of value) {
+    if (entry === null || typeof entry !== 'object' || !Number.isInteger(entry.service) || entry.service < 0
+      || entry.service > 3 || out.some((known) => known.service === entry.service)) continue;
+    const shown = Number.isSafeInteger(entry.id) && entry.id >= 1 && (entry.kind === 'jpeg' || entry.kind === 'png');
+    const refused = entry.refused === true;
+    if (!shown && !refused) continue;
+    out.push({ service: entry.service, label: label(entry.label), id: shown ? entry.id : null,
+      kind: shown ? entry.kind : null, refused });
+  }
+  return out;
+}
+
+/**
  * The demodulation state's `drm`, or null when absent or malformed.
  * @param {any} m
  * @returns {DrmState | null}
@@ -155,6 +189,7 @@ export function decodeDrm(m) {
     service: Number.isInteger(m.service) ? m.service : null,
     applications: applications(m.applications),
     journaline: journalines(m.journaline),
+    slideshow: slideshows(m.slideshow),
   };
 }
 
@@ -190,6 +225,26 @@ export function hasPages(drm) {
 }
 
 /**
+ * Whether a slideshow of the station shown shows an image: the DRM tab
+ * shows it.
+ * @param {DrmState | null} drm
+ */
+export function hasSlides(drm) {
+  return !!drm && drm.state === 'synchronised' && drm.slideshow.some((entry) => entry.id !== null);
+}
+
+/**
+ * The text of the chip's details' button that opens the DRM tab, or '' when
+ * it has nothing to show.
+ * @param {DrmState | null} drm
+ */
+export function showText(drm) {
+  const pages = hasPages(drm), slides = hasSlides(drm);
+  if (pages && slides) return 'Show the pages and the slideshow';
+  return pages ? 'Show the pages' : slides ? 'Show the slideshow' : '';
+}
+
+/**
  * The data that the station sends, in a line of the chip's details: those
  * that the interface shows first, then the others, "not shown".
  * @param {DrmState | null} drm
@@ -197,8 +252,11 @@ export function hasPages(drm) {
 export function dataText(drm) {
   if (!drm || drm.state !== 'synchronised' || !drm.applications.length) return '';
   const names = [...new Set(drm.applications.map((application) => application.name))];
-  const shown = names.filter((name) => name === 'Journaline');
-  const others = names.filter((name) => name !== 'Journaline');
+  const decoded = ['Journaline', 'Slideshow'];
+  const refused = drm.slideshow.some((entry) => entry.refused);
+  const shown = names.filter((name) => decoded.includes(name))
+    .map((name) => (name === 'Slideshow' && refused ? 'Slideshow (image format not shown)' : name));
+  const others = names.filter((name) => !decoded.includes(name));
   return [shown.length ? `Data: ${shown.join(', ')}` : '',
     others.length ? `${shown.length ? 'also ' : 'Data: '}${others.join(', ')}, not shown` : ''].filter(Boolean)
     .join('; ');
