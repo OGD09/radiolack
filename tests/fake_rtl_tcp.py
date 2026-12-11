@@ -23,8 +23,8 @@ port given. The device decides what it does:
   stations (tests/afsk_modulator.py's ``stations``), one every
   APRS_INTERVAL_S, round and round, until SIGTERM.
 - "sstv": serves noise and, at SSTV_HZ, a test picture with a fictitious
-  call sign and its FSK ID, in FM, round and round
-  (tests/sstv_modulator.py's ``Pictures``), in the mode that the
+  call sign and its FSK ID, in FM, round and round, each after a few
+  seconds of silence (tests/sstv_modulator.py's ``Pictures``), in the mode that the
   FAKE_RTL_TCP_SSTV_MODE environment variable names, Robot 36 by default,
   until SIGTERM.
 - "satellite": serves noise and, at satellite_sky.DOWNLINK_HZ, the NFM

@@ -132,10 +132,11 @@ class AprsTest(unittest.IsolatedAsyncioTestCase):
 class SstvTest(unittest.IsolatedAsyncioTestCase):
     async def test_prints_the_images_received(self):
         fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004,
-                          sky=(SSTV_HZ, sstv_modulator.Pictures("Robot B&W 8", gap_s=1.0)))
+                          sky=(SSTV_HZ, sstv_modulator.Pictures("Robot B&W 8", gap_s=2.0)))
         await fake.__aenter__()
         self.addAsyncCleanup(fake.__aexit__, None, None, None)
-        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=145_000_000, sample_rate_hz=2_400_000, settle_s=0.1)
+        # A rate at which the fake keeps pace with the wall clock, so that the decoder hears the first image whole.
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=145_500_000, sample_rate_hz=1_024_000, settle_s=0.1)
         server = LocalServer(source=source)
         server.start()
         self.addCleanup(server.stop)
@@ -145,7 +146,7 @@ class SstvTest(unittest.IsolatedAsyncioTestCase):
             await operator.send_json({"type": "demod", "frequency_hz": SSTV_HZ, "mode": "NFM"})
             await operator.send_json({"type": "plugin", "id": "sstv", "run": True})
             out, err = io.StringIO(), io.StringIO()
-            code = await tool.run([str(server.port), "sstv", "--seconds", "25", "--no-clear"], out, err)
+            code = await tool.run([str(server.port), "sstv", "--seconds", "18", "--no-clear"], out, err)
         self.assertEqual((code, err.getvalue()), (0, ""))
         self.assertIn("SSTV: running", out.getvalue())
         self.assertRegex(out.getvalue(), r"receiving Robot B&W 8, line \d+ of 120")

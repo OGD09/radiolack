@@ -618,8 +618,9 @@ def audio(mode: str, picture: np.ndarray, snr_db: float | None = None, seed: int
 
 
 class Pictures:
-    """An image and its FSK ID sent round and round, ``gap_s`` of silence
-    between them, the carrier off, from time 0, at ``level_db`` of C/N in
+    """An image and its FSK ID sent round and round, each after ``gap_s``
+    of silence, the carrier off, from time 0, so that a decoder started
+    within that gap hears the first image whole, at ``level_db`` of C/N in
     12.5 kHz, as FM of 3 kHz' peak deviation, as the fake rtl_tcp's
     ``sky`` takes them (tests/fakes.py): their ``samples`` alone for a span
     of time, at a rate and a carrier offset, over a noise whose RMS the
@@ -632,13 +633,14 @@ class Pictures:
         extra_ms, extra_hz = zip(*fsk_id(sign))
         self._tones = Tones(np.concatenate((durations, extra_ms)), np.concatenate((frequencies, extra_hz)))
         self.period_s = self._tones.duration_s + gap_s
+        self._gap_s = gap_s
         self._level_db = level_db
 
     def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
                 offset_hz: float = 0.0) -> np.ndarray:
         times = start_s + np.arange(count) / rate_hz
-        within = np.mod(times, self.period_s)
-        on = within < self._tones.duration_s
+        within = np.mod(times, self.period_s) - self._gap_s       # the silence first
+        on = within >= 0
         out = np.zeros(count, np.complex64)
         if np.any(on):
             # The noise's power per hertz from its RMS over the rate's span, as the scene's C/N reads it.
