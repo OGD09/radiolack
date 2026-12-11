@@ -5,8 +5,10 @@ which the ITU gives no country, never a recording.
 
 Written apart from the plugin's decoder (radiolack/plugins/sstv.py) and
 from its encoder, from the modes' published timing (Martin Bruchanov's
-"Image Communication on Short Waves", chapters 4 and 5, read on
-2026-12-10), so that the tests compare two readings of it: ``MODES`` lays
+"Image Communication on Short Waves", chapters 3 to 5, read on
+2026-12-10 and again, in their version of 2025-11-13, on 2026-12-11; JL
+Barber's "Proposal for SSTV Mode Specifications", Dayton, 2000, read on
+2026-12-11), so that the tests compare two readings of it: ``MODES`` lays
 out each mode's lines as tones, where the decoder keeps where its scans
 lie; ``ycbcr`` writes ITU-R BT.601's formulas from its weights, where the
 decoder inverts them by their published coefficients.
@@ -15,6 +17,9 @@ decoder inverts them by their published coefficients.
   300 ms of 1900 Hz, a start bit of 30 ms at 1200 Hz, the code's seven
   bits least significant first, 1100 Hz for a one and 1300 Hz for a zero,
   30 ms each, an even parity bit and a stop bit of 30 ms at 1200 Hz.
+  MMSSTV's codes have two bytes, 0x23 first, each of seven bits and an
+  odd parity bit, sixteen bits between the start and stop bits (the
+  handbook's figure 4.10).
 - Martin 1 to 4: a sync of 4.862 ms at 1200 Hz and a porch of 0.572 ms at
   1500 Hz, then green, blue and red, each followed by 0.572 ms at 1500 Hz.
   The handbook's chapter 4 gives 160 columns to Martin 2 and 4, its
@@ -34,9 +39,33 @@ decoder inverts them by their published coefficients.
 - PD 50 to 290: a sync of 20 ms at 1200 Hz, 2.08 ms at 1500 Hz, then the
   even row's luminance, R-Y and B-Y, the means of the pair's, and the odd
   row's luminance, each the width times the mode's pixel time.
+- MMSSTV's MP: a sync of 9 ms at 1200 Hz, 1 ms at 1500 Hz, then as PD;
+  MP73's scans, which the handbook's table 4.10 leaves out, from its line
+  rate in chapter 5. MR and ML: the sync, 1 ms at 1500 Hz, the luminance,
+  R-Y and B-Y in half its time, each followed by 0.1 ms holding its last
+  tone.
+- Wraase SC-2 180: the Dayton paper's sync of 5.5225 ms at 1200 Hz and
+  porch of 0.5 ms at 1500 Hz, then red, green and blue of 235 ms each.
+  SC-2 30, 60 and 120: the same sync and porch, the handbook's scans
+  (58, 117 and 58 ms; 117, 235 and 117 ms) and line rate, the rest of
+  the line at 1500 Hz, deduced; 320 columns, as for SC-2 180.
+- Pasokon P3, P5 and P7: in units of 1/4800, 1/3200 and 1/2400 s, a sync
+  of 25 at 1200 Hz, 5 at 1500 Hz, then red, green and blue of 640 units,
+  each followed by 5 at 1500 Hz.
+- Robot 12, deduced from the handbook's table 4.3 as it reads: a sync of
+  7 ms, the luminance in 60 ms, a separator of 3 ms (as Robot 36's tones)
+  and the chrominance in 30 ms. Robot 24, deduced: Robot 72's line in 200
+  ms, its scans 88, 44 and 44 ms, one line for each row pair, their mean.
+- Robot's black and white: the luminance in full scale, after a sync of
+  10 ms (8), 7 ms (12) or 9 ms and 3 ms at 1500 Hz (24 and 36, deduced),
+  in 56, 93, 88 (deduced) and 138 ms, the line's rest at 1500 Hz (8,
+  deduced); the green colour's VIS code.
+- ``fsk_id``: the call sign after an image, as MMSSTV's author describes
+  it in its fskid.txt, the format being no standard.
 
 A value from 0 to 255 is sent at 1500 + 800 * value / 255 Hz; Martin's and
-Scottie's are the picture's RGB, Robot's and PD's its Y, Cb and Cr.
+Scottie's, Wraase's and Pasokon's are the picture's RGB, Robot's, PD's and
+MMSSTV's its Y, Cb and Cr. ``expected`` is what a receiver should show.
 
 ``Transmission`` is an image sent, at a level, with the transmitter's clock
 off by ``clock_error`` (its times longer by that share and its tones lower
@@ -80,17 +109,24 @@ LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 @dataclass(frozen=True)
 class Mode:
     """A mode as the modulator sends it: its name, VIS code, the picture's
-    size, its family (``rgb`` for Martin and Scottie, ``robot``, ``pd``)
-    and timing in milliseconds: its colour scans' duration and, by family,
-    the rest."""
+    size, its family, kind and timing in milliseconds: its colour scans'
+    duration and, by kind, the rest (``timing``: Wraase SC-2's red, green
+    and blue scans and line, Pasokon's pixel clock, the black-and-white
+    modes' sync, porch, scan and line)."""
 
     name: str
     vis: int
     width: int
     height: int
     family: str
-    kind: str           # martin, scottie, robot36, robot72, pd
-    scan_ms: float      # a colour scan (Martin, Scottie, PD) or the luminance (Robot)
+    kind: str           # martin, scottie, robot12, robot24, robot36, robot72, pd, sc2, pasokon, mp, mr, bw
+    scan_ms: float      # a colour scan (Martin, Scottie, PD, MP) or the luminance (Robot, MR)
+    timing: tuple[float, ...] = ()
+
+
+def _sc2(name: str, vis: int, height: int, red: float, green: float, blue: float, lpm: float | None = None) -> Mode:
+    line = 60_000 / lpm if lpm else 5.5225 + 0.5 + red + green + blue
+    return Mode(name, vis, 320, height, "Wraase SC-2", "sc2", green, (red, green, blue, line))
 
 
 MODES = {mode.name: mode for mode in (
@@ -112,8 +148,38 @@ MODES = {mode.name: mode for mode in (
     Mode("PD 180", 96, 640, 496, "PD", "pd", 640 * 0.286),
     Mode("PD 240", 97, 640, 496, "PD", "pd", 640 * 0.382),
     Mode("PD 290", 94, 800, 616, "PD", "pd", 800 * 0.286),
+    Mode("Robot 12", 0, 160, 120, "Robot", "robot12", 60.0),
+    Mode("Robot 24", 4, 320, 240, "Robot", "robot24", 88.0),
+    _sc2("Wraase SC-2 180", 55, 256, 235.0, 235.0, 235.0),
+    _sc2("Wraase SC-2 120", 63, 256, 117.0, 235.0, 117.0, 126.175),
+    _sc2("Wraase SC-2 60", 59, 256, 58.0, 117.0, 58.0, 249.6),
+    _sc2("Wraase SC-2 30", 51, 128, 58.0, 117.0, 58.0, 249.6),
+    Mode("Pasokon P3", 113, 640, 496, "Pasokon", "pasokon", 640 / 4.8, (1 / 4.8,)),
+    Mode("Pasokon P5", 114, 640, 496, "Pasokon", "pasokon", 640 / 3.2, (1 / 3.2,)),
+    Mode("Pasokon P7", 115, 640, 496, "Pasokon", "pasokon", 640 / 2.4, (1 / 2.4,)),
+    Mode("MP73", 0x2523, 320, 256, "MMSSTV", "mp", 140.0),
+    Mode("MP115", 0x2923, 320, 256, "MMSSTV", "mp", 223.0),
+    Mode("MP140", 0x2A23, 320, 256, "MMSSTV", "mp", 270.0),
+    Mode("MP175", 0x2C23, 320, 256, "MMSSTV", "mp", 340.0),
+    Mode("MR73", 0x4523, 320, 256, "MMSSTV", "mr", 138.0),
+    Mode("MR90", 0x4623, 320, 256, "MMSSTV", "mr", 171.0),
+    Mode("MR115", 0x4923, 320, 256, "MMSSTV", "mr", 220.0),
+    Mode("MR140", 0x4A23, 320, 256, "MMSSTV", "mr", 269.0),
+    Mode("MR175", 0x4C23, 320, 256, "MMSSTV", "mr", 337.0),
+    Mode("ML180", 0x8523, 640, 496, "MMSSTV", "mr", 176.5),
+    Mode("ML240", 0x8623, 640, 496, "MMSSTV", "mr", 236.5),
+    Mode("ML280", 0x8923, 640, 496, "MMSSTV", "mr", 277.5),
+    Mode("ML320", 0x8A23, 640, 496, "MMSSTV", "mr", 317.5),
+    Mode("Robot B&W 8", 2, 160, 120, "Robot B&W", "bw", 56.0, (10.0, 0.0, 56.0, 60_000 / 900)),
+    Mode("Robot B&W 12", 6, 160, 120, "Robot B&W", "bw", 93.0, (7.0, 0.0, 93.0, 100.0)),
+    Mode("Robot B&W 24", 10, 320, 240, "Robot B&W", "bw", 88.0, (9.0, 3.0, 88.0, 100.0)),
+    Mode("Robot B&W 36", 14, 320, 240, "Robot B&W", "bw", 138.0, (9.0, 3.0, 138.0, 150.0)),
 )}
-FAMILIES = ("Martin and Scottie", "Robot", "PD")
+FAMILIES = ("Martin and Scottie", "Robot", "PD", "Wraase SC-2", "Pasokon", "MMSSTV", "Robot B&W")
+# The black-and-white modes' other codes, one per colour: the green one is sent.
+BLACK_AND_WHITE_CODES = {"Robot B&W 8": (1, 2, 3), "Robot B&W 12": (5, 6, 7), "Robot B&W 24": (9, 10, 11),
+                         "Robot B&W 36": (13, 14, 15)}
+FSK_ONE_HZ, FSK_ZERO_HZ = 1900.0, 2100.0
 
 
 def tone(value: np.ndarray | float) -> np.ndarray:
@@ -133,11 +199,36 @@ def ycbcr(rgb: np.ndarray) -> np.ndarray:
 
 
 def vis(code: int) -> list[tuple[float, float]]:
-    """The VIS header of ``code``: (duration in ms, frequency) each."""
-    bits = [(code >> shift) & 1 for shift in range(7)]
-    bits.append(sum(bits) % 2)          # even parity
+    """The VIS header of ``code``: (duration in ms, frequency) each. A code
+    above 255 is MMSSTV's, its two bytes sent least significant first,
+    each holding its own odd parity, without a parity bit after them."""
+    if code > 0xFF:
+        bits = [(code >> shift) & 1 for shift in range(16)]
+    else:
+        bits = [(code >> shift) & 1 for shift in range(7)]
+        bits.append(sum(bits) % 2)          # even parity
     return ([(300.0, LEADER_HZ), (10.0, SYNC_HZ), (300.0, LEADER_HZ), (30.0, SYNC_HZ)]
             + [(30.0, ONE_HZ if bit else ZERO_HZ) for bit in bits] + [(30.0, SYNC_HZ)])
+
+
+def fsk_id(call_sign: str, lsb_first: bool = False, lead: bool = True) -> list[tuple[float, float]]:
+    """MMSSTV's FSK ID of ``call_sign``, as its author's fskid.txt describes
+    it: 300 ms at 1500 Hz unless ``lead`` is False, 100 ms at 2100 Hz, a
+    start bit of 22 ms at 1900 Hz, then symbols of six bits, 22 ms each,
+    1900 Hz for a one and 2100 Hz for a zero, B5 first (or B0 first,
+    ``lsb_first``): 0x2A, each character's ASCII code less 0x20, 0x01 and
+    the characters' exclusive or."""
+    characters = [ord(each) - 0x20 for each in call_sign.upper()]
+    if any(not 0 <= each < 0x40 for each in characters):
+        raise ValueError(f"an FSK ID carries ASCII from 0x20 to 0x5F, not {call_sign!r}")
+    checksum = 0
+    for each in characters:
+        checksum ^= each
+    tones = ([(300.0, BLACK_HZ)] if lead else []) + [(100.0, FSK_ZERO_HZ), (22.0, FSK_ONE_HZ)]
+    for symbol in [0x2A, *characters, 0x01, checksum]:
+        order = range(6) if lsb_first else range(5, -1, -1)
+        tones += [(22.0, FSK_ONE_HZ if (symbol >> bit) & 1 else FSK_ZERO_HZ) for bit in order]
+    return tones
 
 
 class _Layout:
@@ -147,22 +238,54 @@ class _Layout:
     def __init__(self) -> None:
         self.durations: list[np.ndarray] = []
         self.frequencies: list[np.ndarray] = []
+        self.total_ms = 0.0
 
     def hold(self, ms: float, hz: float) -> None:
         self.durations.append(np.array([ms]))
         self.frequencies.append(np.array([hz]))
+        self.total_ms += ms
 
     def scan(self, ms: float, values: np.ndarray) -> None:
         self.durations.append(np.full(len(values), ms / len(values)))
         self.frequencies.append(tone(values))
+        self.total_ms += ms
+
+    def hold_last(self, ms: float) -> None:
+        """The latest tone held ``ms`` longer, as MMSSTV's gaps are."""
+        self.hold(ms, float(self.frequencies[-1][-1]))
+
+    def fill(self, line_ms: float, since: float) -> None:
+        """Black until the line's end, ``since`` the line's start in the
+        durations laid."""
+        left = line_ms - (self.total_ms - since)
+        if left > 1e-9:
+            self.hold(left, BLACK_HZ)
 
     def arrays(self) -> tuple[np.ndarray, np.ndarray]:
         return np.concatenate(self.durations), np.concatenate(self.frequencies)
 
 
 def lines_of(mode: Mode) -> int:
-    """The lines a mode sends: the picture's rows, or their pairs in PD."""
-    return mode.height // 2 if mode.kind == "pd" else mode.height
+    """The lines a mode sends: the picture's rows, or their pairs in PD,
+    MP and Robot 24."""
+    return mode.height // 2 if mode.kind in ("pd", "mp", "robot24") else mode.height
+
+
+def grey(rgb: np.ndarray) -> np.ndarray:
+    """The black-and-white modes' luminance, from 0 to 255 in full scale."""
+    return np.asarray(rgb, np.float64) @ np.array([0.299, 0.587, 0.114])
+
+
+def expected(mode: Mode, image: np.ndarray) -> np.ndarray:
+    """What a receiver should show of ``image`` sent in ``mode``: the
+    picture, in grey for the black-and-white modes, each row pair's mean
+    in Robot 24, which sends one line for two rows."""
+    picture = np.asarray(image, np.float64)
+    if mode.kind == "bw":
+        picture = np.repeat(grey(picture)[..., np.newaxis], 3, axis=-1)
+    elif mode.kind == "robot24":
+        picture = np.repeat(picture.reshape(mode.height // 2, 2, mode.width, 3).mean(axis=1), 2, axis=0)
+    return np.clip(np.round(picture), 0, 255).astype(np.uint8)
 
 
 def layout(mode: Mode, image: np.ndarray, with_vis: bool = True, first: int = 0,
@@ -182,8 +305,9 @@ def layout(mode: Mode, image: np.ndarray, with_vis: bool = True, first: int = 0,
     if mode.kind == "scottie" and first == 0:
         out.hold(9.0, SYNC_HZ)                  # the starting sync, once
     picture = np.asarray(image, np.float64)
-    colours = ycbcr(picture) if mode.kind in ("robot36", "robot72", "pd") else None
+    colours = ycbcr(picture) if mode.kind in ("robot12", "robot24", "robot36", "robot72", "pd", "mp", "mr") else None
     for line in range(first, last):
+        start = out.total_ms
         if mode.kind == "martin":
             red, green, blue = picture[line, :, 0], picture[line, :, 1], picture[line, :, 2]
             out.hold(4.862, SYNC_HZ)
@@ -226,15 +350,73 @@ def layout(mode: Mode, image: np.ndarray, with_vis: bool = True, first: int = 0,
             out.hold(4.5, WHITE_HZ)
             out.hold(1.5, LEADER_HZ)
             out.scan(69.0, colours[line, :, 1])
-        else:
+        elif mode.kind in ("pd", "mp"):
             assert colours is not None
             mean = colours[2 * line:2 * line + 2].mean(axis=0)
-            out.hold(20.0, SYNC_HZ)
-            out.hold(2.08, BLACK_HZ)
+            if mode.kind == "pd":
+                out.hold(20.0, SYNC_HZ)
+                out.hold(2.08, BLACK_HZ)
+            else:
+                out.hold(9.0, SYNC_HZ)
+                out.hold(1.0, BLACK_HZ)
             out.scan(mode.scan_ms, colours[2 * line, :, 0])
             out.scan(mode.scan_ms, mean[:, 2])
             out.scan(mode.scan_ms, mean[:, 1])
             out.scan(mode.scan_ms, colours[2 * line + 1, :, 0])
+        elif mode.kind == "robot12":
+            assert colours is not None
+            pair = line - line % 2
+            mean = colours[pair:pair + 2].mean(axis=0)
+            out.hold(7.0, SYNC_HZ)
+            out.scan(60.0, colours[line, :, 0])
+            out.hold(3.0, BLACK_HZ if line % 2 == 0 else WHITE_HZ)
+            out.scan(30.0, mean[:, 2] if line % 2 == 0 else mean[:, 1])
+        elif mode.kind == "robot24":
+            assert colours is not None
+            mean = colours[2 * line:2 * line + 2].mean(axis=0)
+            out.hold(9.0, SYNC_HZ)
+            out.hold(3.0, BLACK_HZ)
+            out.scan(88.0, mean[:, 0])
+            out.hold(4.5, BLACK_HZ)
+            out.hold(1.5, LEADER_HZ)
+            out.scan(44.0, mean[:, 2])
+            out.hold(4.5, WHITE_HZ)
+            out.hold(1.5, LEADER_HZ)
+            out.scan(44.0, mean[:, 1])
+        elif mode.kind == "mr":
+            assert colours is not None
+            out.hold(9.0, SYNC_HZ)
+            out.hold(1.0, BLACK_HZ)
+            out.scan(mode.scan_ms, colours[line, :, 0])
+            out.hold_last(0.1)
+            out.scan(mode.scan_ms / 2, colours[line, :, 2])
+            out.hold_last(0.1)
+            out.scan(mode.scan_ms / 2, colours[line, :, 1])
+            out.hold_last(0.1)
+        elif mode.kind == "sc2":
+            red_ms, green_ms, blue_ms, line_ms = mode.timing
+            out.hold(5.5225, SYNC_HZ)
+            out.hold(0.5, BLACK_HZ)
+            out.scan(red_ms, picture[line, :, 0])
+            out.scan(green_ms, picture[line, :, 1])
+            out.scan(blue_ms, picture[line, :, 2])
+            out.fill(line_ms, start)
+        elif mode.kind == "pasokon":
+            unit = mode.timing[0]
+            out.hold(25 * unit, SYNC_HZ)
+            out.hold(5 * unit, BLACK_HZ)
+            for colour in range(3):
+                out.scan(640 * unit, picture[line, :, colour])
+                out.hold(5 * unit, BLACK_HZ)
+        elif mode.kind == "bw":
+            sync_ms, porch_ms, scan_ms, line_ms = mode.timing
+            out.hold(sync_ms, SYNC_HZ)
+            if porch_ms:
+                out.hold(porch_ms, BLACK_HZ)
+            out.scan(scan_ms, grey(picture[line]))
+            out.fill(line_ms, start)
+        else:
+            raise ValueError(f"no layout for {mode.kind}")
     return out.arrays()
 
 
@@ -410,11 +592,17 @@ def traffic(rate_hz: float, way: str, sent: Sequence[Sent], seed: int, gaps: Seq
 
 def audio(mode: str, picture: np.ndarray, snr_db: float | None = None, seed: int = 0, clock_error: float = 0.0,
           tuning_hz: float = 0.0, with_vis: bool = True, first: int = 0, count: int | None = None,
-          before_s: float = 0.5, after_s: float = 0.5, rate_hz: float = AUDIO_RATE_HZ) -> np.ndarray:
+          before_s: float = 0.5, after_s: float = 0.5, rate_hz: float = AUDIO_RATE_HZ,
+          after: Sequence[tuple[float, float]] = ()) -> np.ndarray:
     """An image's audio at ``rate_hz``, amplitude 1, between ``before_s``
     and ``after_s`` of silence, with white noise at ``snr_db`` of S/N in
-    3 kHz unless None."""
+    3 kHz unless None; ``after``'s tones (an FSK ID's) right after the
+    image."""
     durations, frequencies = layout(MODES[mode], picture, with_vis, first, count)
+    if after:
+        extra_ms, extra_hz = zip(*after)
+        durations = np.concatenate((durations, extra_ms))
+        frequencies = np.concatenate((frequencies, extra_hz))
     tones = Tones(durations, frequencies, clock_error, tuning_hz)
     before = round(before_s * rate_hz)
     total = before + math.ceil(tones.duration_s * rate_hz) + round(after_s * rate_hz)

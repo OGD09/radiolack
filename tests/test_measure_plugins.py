@@ -412,7 +412,9 @@ class SstvVerdictTest(unittest.TestCase):
     """SSTV's rules' arithmetic, on figures given."""
 
     @staticmethod
-    def measure(ssb=2.0, nfm=2.0, found=(20, 20, 20), noise=0, slant=0.5, cast=0.2, complete=True):
+    def measure(ssb=2.0, nfm=2.0, found=(), noise=0, slant=0.5, cast=0.2, complete=True):
+        """``found``: the images found of 20 in the first families, all of them in the others."""
+        found = tuple(found) + (20,) * (len(sstv_modulator.FAMILIES) - len(found))
         result = plugins.SstvMeasure(runs=[plugins.SstvRun(ssb, nfm, 2.0, "0.00 0.00 0.00")], noise_s=3600.0)
         for way in plugins.SSTV_WAYS:
             for family, count in zip(sstv_modulator.FAMILIES, found):
@@ -462,7 +464,7 @@ class SstvRunTest(unittest.TestCase):
         self.assertEqual(len(tables), 4)
         self.assertEqual(tables[0][0], ["Run", plugins.SSB, plugins.NFM, "Corrections", "Load average"])
         found = tables[1][1:]
-        self.assertEqual(len(found), len(plugins.SSTV_WAYS) * len(plugins.SSTV_LEVELS_DB) * 3)
+        self.assertEqual(len(found), len(plugins.SSTV_WAYS) * len(plugins.SSTV_LEVELS_DB) * len(sstv_modulator.FAMILIES))
         self.assertEqual({row[3] for row in found}, {"1"})
         self.assertEqual({row[6] for row in found}, {"1"})
         self.assertEqual([row[0] for row in tables[2][1:]], ["Martin 4"])
