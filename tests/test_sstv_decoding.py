@@ -327,6 +327,17 @@ class SyncTest(unittest.TestCase):
         spread = [1200.0 + 60.0 * (-1) ** line + 10.0 * (line % 3) for line in range(count)]
         self.assertEqual(decode(pulses(spread)), [])
 
+    def test_every_second_or_third_pulse_of_a_shorter_line_names_nothing(self):
+        # Robot 24's line is three of the black-and-white 8's and two of
+        # Robot 12's: imposed, it finds its own pulses alone.
+        for name in ("Robot B&W 8", "Robot 12", "Robot 24"):
+            with self.subTest(name=name):
+                audio = modulator.audio(name, picture(name), 30.0, with_vis=False, first=2,
+                                        count=4 * sstv.CHAIN_SYNCS, after_s=3.0)
+                images = decode(audio, sstv.SstvDecoder(mode="Robot 24"))
+                expected = [("Robot 24", "sync")] if name == "Robot 24" else []
+                self.assertEqual([(image.mode.name, image.found) for image in images], expected)
+
     def test_an_imposed_mode(self):
         robot = modulator.audio("Robot 36", picture("Robot 36"), 30.0, count=12, after_s=3.0)
         images = decode(robot, sstv.SstvDecoder(mode="Martin 2"))

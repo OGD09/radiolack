@@ -51,8 +51,11 @@ decoded so far:
    same tone is placed so too. Without an image,
    the pulses of each length are kept for 14 s, and a chain of 8 of them
    one mode's line apart, a pulse missed at most, within 0.4% of it or
-   2 ms, its period fitted within 0.5% of the mode's, its pulses' tones
-   within 20 Hz of their median but one, names the mode: the pulses'
+   2 ms, its period fitted within 0.5% of the mode's, its pulses within
+   1.5 ms of the fitted line, root mean square, its pulses' tones
+   within 20 Hz of their median but one, and no pulses within most of
+   its lines at their half or third, which a shorter line's are, names
+   the mode: the pulses'
    period, where the VIS was missed (noise's chance pulses, dozens a
    second through an open squelch, line up at times, never in tone).
    Pulses up to 15% longer than another mode's are sought at its length,
@@ -154,6 +157,7 @@ CHAIN_TOLERANCE = 0.004             # of a line, or CHAIN_TOLERANCE_MS
 CHAIN_TOLERANCE_MS = 2.0
 CHAIN_PERIOD = 0.005                # the chain's period fitted, this close to the mode's
 CHAIN_TONE_HZ = 20.0                # all a chain's pulses' tones but CHAIN_MISSES this close to their median
+SHORTER_PARTS = (2, 3)              # a chain's line split so: a shorter line's pulses sought within it
 SEARCH_FIRST_MS, SEARCH_FIRST = 6.0, 0.01       # a pulse sought within this, or this share of a line
 SEARCH_MS, SEARCH = 3.0, 0.002                  # once SEARCH_LOCKED pulses were found
 SEARCH_LOCKED = 3
@@ -720,19 +724,44 @@ class SyncFinder:
             chain.reverse()
             lines = np.array([each[0] for each in chain], np.float64)
             times = np.array([each[1] for each in chain])
-            slope, _ = np.polyfit(lines, times, 1)
+            slope, intercept = np.polyfit(lines, times, 1)
             if abs(slope / period - 1) > CHAIN_PERIOD:
+                continue
+            # A transmitter's pulses lie on its line; chance ones wander within the tolerance.
+            residuals = (times - (intercept + slope * lines)) / self.rate_hz * 1000
+            if math.sqrt(float(np.mean(residuals ** 2))) > OUTLIER_MS:
                 continue
             # A transmitter's pulses share one tone; noise's chance ones do not.
             heard = np.array([tones[each[1]] for each in chain])
             middle = float(np.median(heard))
             if np.count_nonzero(np.abs(heard - middle) > CHAIN_TONE_HZ) > CHAIN_MISSES:
                 continue
+            if self._shorter(positions, times, slope, tolerance):
+                continue
             first = chain[0][0]
             # Placed by their trailing edge, sought at ``length``: they start ``length - own`` later.
             return mode, [(each[0] - first, each[1] + length - own) for each in chain], float(slope), \
                 middle - SYNC_HZ
         return None
+
+
+    @staticmethod
+    def _shorter(positions: list[int], times: np.ndarray, period: float, tolerance: float) -> bool:
+        """Whether the chain's pulses are every second or third of a shorter
+        line's (Robot 24's line is three of the black-and-white 8's, two of
+        Robot 12's): pulses within most of its lines at a half or a third
+        of them, where its own mode has none."""
+        for parts in SHORTER_PARTS:
+            held = sought = 0
+            for start in times[:-1]:
+                for part in range(1, parts):
+                    target = start + part * period / parts
+                    sought += 1
+                    if bisect_left(positions, target - tolerance) < bisect_right(positions, target + tolerance):
+                        held += 1
+            if held > sought / 2:
+                return True
+        return False
 
 
 class Reception:
