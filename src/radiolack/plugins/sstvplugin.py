@@ -12,7 +12,8 @@ frequency and the VFO's mode, and the call sign of its FSK ID, which comes
 after it at times (``Output.amended``); a message tells each, the journal's
 line. Its settings: Mode, Automatic or one mode imposed, and Save every
 image, off by default, which saves each image into the recordings folder
-as it ends (plugins/host.py).
+as it ends (plugins/host.py); and its transmit function, Send an image
+(sstvsend.py), shown greyed.
 """
 
 from __future__ import annotations
@@ -21,8 +22,8 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from . import sstv
-from .core import Block, Live, Output, Picture, Plugin, Setting, Value
+from . import sstv, sstvsend
+from .core import Block, Live, Output, Picture, Plugin, Setting, TransmitFunction, Value
 
 RATE_HZ = sstv.AUDIO_RATE_HZ
 MODES = ("NFM", "AM", "SAM", "USB", "LSB")     # the VFO's modes that carry SSTV's audio
@@ -133,4 +134,7 @@ def _line(image: sstv.Image) -> str:
 PLUGIN = Plugin(
     id="sstv", name="SSTV", family="open", input="audio", rates=(RATE_HZ, RATE_HZ),
     make=SstvPlugin, settings=(MODE, SAVE_ALL), views=("images", "journal"), modes=MODES,
-    entity_names=("image", "images"), images=IMAGES, save_images=SAVE_ALL.key)
+    entity_names=("image", "images"), images=IMAGES, save_images=SAVE_ALL.key,
+    # Shown greyed: Radiolack does not transmit (plugins.md, Sending an image, greyed).
+    transmit=(TransmitFunction(sstvsend.ID, "Send an image", "An image with your call sign over it and in its FSK ID",
+                               settings=(("Mode", sstvsend.SETTINGS.mode), ("Image", "None chosen"))),))

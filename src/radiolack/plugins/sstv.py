@@ -98,8 +98,19 @@ decoded so far:
    it ended at most 10 s before (``Image.fsk_id``; ``identified``, the
    images ended before whose call sign the latest block gave).
 
+The writer (pull request 7, Send an image, built behind the gate):
+``encode`` turns an image into SSTV's audio at any rate, the calibration
+header (300 ms at 1900 Hz, 10 ms at 1200 Hz, 300 ms at 1900 Hz), the VIS
+code, Scottie's first sync pulse, the lines laid out from ``Mode``, the
+porches at 1500 Hz and Robot's separators, each followed by its porch as
+the Dayton paper gives them, and the FSK ID after the image, its bits
+the most significant first, as fskid.txt lists them; continuous in phase,
+each sample's phase the integral of the frequency up to its time.
+plugins/sstvsend.py sends it, or would: the transmit gate refuses.
+
 ``Mode`` keeps where each mode's scans lie in its line; the tests'
-modulator (tests/sstv_modulator.py) lays the lines out apart from it.
+modulator (tests/sstv_modulator.py) lays the lines out apart from it and
+from the writer.
 NumPy does the filter, the frequency, the searches' sums and the pixels;
 Python runs the slots, the chains and the lines, a few times a second.
 """
@@ -1169,3 +1180,176 @@ class SstvDecoder:
             ended.append(reception.image)
             self._latest, self._latest_end = reception.image, reception.last_pulse_end()
         self._syncs.clear(reception.last_pulse_end())
+
+
+# The writer (module docstring, The writer): an image into SSTV's audio.
+
+HEADER_LEADER_MS = 300.0            # the calibration header: a leader, a break and a leader, before the VIS
+HEADER_BREAK_MS = 10.0
+SEPARATOR_HZ = (BLACK_HZ, WHITE_HZ)  # Robot's separators: R-Y's line, B-Y's
+ROBOT_PORCH_HZ = 1900.0             # Robot's porch after a separator
+FSK_GUARD_SENT_MS = 100.0           # the FSK ID's guard, before its start bit
+
+
+def rgb_to_ycbcr(rgb: np.ndarray) -> np.ndarray:
+    """RGB from 0 to 255 into ITU-R BT.601's YCbCr, Y from 16 to 235 and
+    Cb and Cr from 16 to 240, by its published coefficients, the inverse
+    of ``ycbcr_to_rgb``; the last axis holds Y, Cb and Cr."""
+    weights = np.array([[65.738, 129.057, 25.064], [-37.945, -74.494, 112.439], [112.439, -94.154, -18.285]])
+    return np.asarray(rgb, np.float64) @ weights.T / 256.0 + np.array([16.0, 128.0, 128.0])
+
+
+class _Tones:
+    """The audio's tones, each a frequency held for a time, in order."""
+
+    def __init__(self) -> None:
+        self._hz: list[np.ndarray] = []
+        self._ms: list[np.ndarray] = []
+
+    def add(self, hz: float | np.ndarray, ms: float | np.ndarray) -> None:
+        hz, ms = np.broadcast_arrays(np.asarray(hz, np.float64), np.asarray(ms, np.float64))
+        self._hz.append(hz.ravel())
+        self._ms.append(ms.ravel())
+
+    def audio(self, rate_hz: float) -> np.ndarray:
+        """The tones as audio at ``rate_hz``, continuous in phase: each
+        sample's phase is the integral of the frequency up to its time,
+        whatever the tones' edges between samples."""
+        hz = np.concatenate(self._hz)
+        seconds = np.concatenate(self._ms) / 1000.0
+        edges = np.concatenate(([0.0], np.cumsum(seconds)))
+        cycles = np.concatenate(([0.0], np.cumsum(hz * seconds)))
+        times = np.arange(math.floor(edges[-1] * rate_hz)) / rate_hz
+        tone = np.clip(np.searchsorted(edges, times, side="right") - 1, 0, len(hz) - 1)
+        phase = cycles[tone] + hz[tone] * (times - edges[tone])
+        return np.sin(2 * np.pi * np.mod(phase, 1.0)).astype(np.float32)
+
+
+def _vis(code: int, tones: _Tones) -> None:
+    """The calibration header and the VIS code: seven bits and an even
+    parity bit, or MMSSTV's two bytes, each holding its parity, least
+    significant bit first, between the start and stop bits."""
+    tones.add(LEADER_HZ, HEADER_LEADER_MS)
+    tones.add(SYNC_HZ, HEADER_BREAK_MS)
+    tones.add(LEADER_HZ, HEADER_LEADER_MS)
+    if code > 0xFF:
+        bits = [(code >> bit) & 1 for bit in range(16)]
+    else:
+        bits = [(code >> bit) & 1 for bit in range(7)]
+        bits.append(sum(bits) % 2)
+    tones.add(SYNC_HZ, VIS_SLOT_MS)
+    tones.add([ONE_HZ if bit else ZERO_HZ for bit in bits], VIS_SLOT_MS)
+    tones.add(SYNC_HZ, VIS_SLOT_MS)
+
+
+def _level_hz(values: np.ndarray) -> np.ndarray:
+    return BLACK_HZ + (WHITE_HZ - BLACK_HZ) * np.clip(values, 0.0, 255.0) / 255.0
+
+
+def _components(mode: Mode, pixels: np.ndarray, line: int) -> dict[str, np.ndarray]:
+    """The values that ``line`` sends of each of its scans' components, a
+    row each, from 0 to 255: RGB's, the luminance (L) of the
+    black-and-white modes, or YCbCr's: a mode of two rows a line sends
+    their chrominance's mean, and Y for its first and Y1 for its second,
+    Robot 24 their mean; Robot 12 and 36 its row pair's R-Y on even lines
+    and B-Y on odd ones (C); the others, each row's own."""
+    components = {scan.component for scan in mode.scans}
+    if mode.colours == "rgb":
+        row = pixels[line].astype(np.float64)
+        return {"R": row[:, 0], "G": row[:, 1], "B": row[:, 2]}
+    if mode.colours == "grey":
+        return {"L": pixels[line].astype(np.float64) @ np.array([0.299, 0.587, 0.114])}
+    if mode.rows_per_line == 2:
+        pair = rgb_to_ycbcr(pixels[2 * line:2 * line + 2])
+        mean = pair.mean(axis=0)
+        if "Y1" in components:
+            return {"Y": pair[0, :, 0], "Cr": mean[:, 2], "Cb": mean[:, 1], "Y1": pair[1, :, 0]}
+        return {"Y": mean[:, 0], "Cr": mean[:, 2], "Cb": mean[:, 1]}
+    row = rgb_to_ycbcr(pixels[line])
+    if "C" in components:
+        first = line // 2 * 2
+        mean = rgb_to_ycbcr(pixels[first:first + 2]).mean(axis=0)
+        return {"Y": row[:, 0], "C": mean[:, 2] if line % 2 == 0 else mean[:, 1]}
+    return {"Y": row[:, 0], "Cr": row[:, 2], "Cb": row[:, 1]}
+
+
+def _line(mode: Mode, pixels: np.ndarray, line: int, tones: _Tones) -> None:
+    """One line: its sync pulse, its scans and, between them, the porches
+    at 1500 Hz, or Robot's separators, 1500 Hz before R-Y and 2300 Hz
+    before B-Y, each followed by its porch, filling the line to its
+    length."""
+    values = _components(mode, pixels, line)
+    parts: list[tuple[float, float, float | np.ndarray]] = [(mode.sync_at_ms, mode.sync_ms, SYNC_HZ)]
+    parts += [(scan.offset_ms, scan.duration_ms, _level_hz(values[scan.component])) for scan in mode.scans]
+    parts.sort(key=lambda part: part[0])
+    separators = 0
+    at = 0.0
+    for offset, duration, hz in [*parts, (mode.line_ms, 0.0, 0.0)]:
+        gap = offset - at
+        if gap < -1e-9:
+            raise ValueError(f"{mode.name}: its line's parts overlap at {offset} ms")
+        if gap > 1e-9:
+            if mode.family == "Robot" and at > mode.sync_ms and duration:
+                # Between two scans: the separator, then its porch.
+                kind = line % 2 if mode.separator_ms is not None else separators
+                separator = min(mode.separator_len_ms, gap)
+                tones.add(SEPARATOR_HZ[kind], separator)
+                if gap > separator:
+                    tones.add(ROBOT_PORCH_HZ if mode.separator_ms is not None or kind == 0 else BLACK_HZ,
+                              gap - separator)
+                separators += 1
+            else:
+                tones.add(BLACK_HZ, gap)
+        if duration:
+            if isinstance(hz, np.ndarray):
+                tones.add(hz, duration / len(hz))
+            else:
+                tones.add(hz, duration)
+        at = offset + duration
+
+
+def fsk_id_tones(call_sign: str, tones: _Tones) -> None:
+    """MMSSTV's FSK ID (module docstring, step 7): the guard, the start
+    bit, then the start marker, the call sign's characters, the end marker
+    and their checksum, six bits each, the most significant first as its
+    author's text lists them."""
+    check_fsk_id(call_sign)
+    characters = [ord(character) - 0x20 for character in call_sign]
+    checksum = 0
+    for character in characters:
+        checksum ^= character
+    tones.add(FSK_ZERO_HZ, FSK_GUARD_SENT_MS)
+    tones.add(FSK_ONE_HZ, FSK_BIT_MS)
+    for symbol in (FSK_START, *characters, FSK_END, checksum):
+        tones.add([FSK_ONE_HZ if symbol >> bit & 1 else FSK_ZERO_HZ for bit in range(5, -1, -1)], FSK_BIT_MS)
+
+
+def check_fsk_id(call_sign: str) -> None:
+    """Raises ValueError unless ``call_sign`` is what an FSK ID carries: 1
+    to ``FSK_LONGEST`` characters from space to underscore, ASCII's upper
+    case, not all spaces."""
+    if not (0 < len(call_sign) <= FSK_LONGEST and call_sign.strip()
+            and all(0x20 <= ord(character) < 0x60 for character in call_sign)):
+        raise ValueError(f"an FSK ID holds 1 to {FSK_LONGEST} characters of ASCII's upper case")
+
+
+def encode(pixels: np.ndarray, mode: Mode, fsk_id: str | None = None,
+           rate_hz: float = AUDIO_RATE_HZ) -> np.ndarray:
+    """``pixels``, the mode's rows and columns in RGB from 0 to 255, as
+    SSTV's audio at ``rate_hz``: the calibration header and the VIS code,
+    Scottie's first sync pulse, the lines and, after them, ``fsk_id`` as
+    an FSK ID, continuous in phase and at full scale."""
+    pixels = np.asarray(pixels)
+    if pixels.shape != (mode.height, mode.width, 3):
+        raise ValueError(f"{mode.name} sends {mode.width} by {mode.height} pixels, not {pixels.shape}")
+    if fsk_id is not None:
+        check_fsk_id(fsk_id)
+    tones = _Tones()
+    _vis(mode.vis, tones)
+    if mode.lead_ms:
+        tones.add(SYNC_HZ, mode.lead_ms)
+    for line in range(mode.lines):
+        _line(mode, pixels, line, tones)
+    if fsk_id is not None:
+        fsk_id_tones(fsk_id, tones)
+    return tones.audio(rate_hz)

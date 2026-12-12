@@ -2381,7 +2381,11 @@ On the simulated band, and
 when less than 2 GiB would stay free on the folder's disk, no image is
 saved, and Radiolack's output says why. `python3
 tools/watch_plugin.py 8080 sstv` prints the images kept and the one
-being received.
+being received. Under its settings, SSTV's **Transmit** part shows Send
+an image, greyed and off, with the note and Why?: an image chosen, sent
+in its Mode, Robot 36 by default, with the station's call sign over it
+and in its FSK ID. Radiolack does not transmit: nothing there can be
+turned on ([docs/design/outputs-and-transmit.md](docs/design/outputs-and-transmit.md)).
 
 Below the satellites' settings, their **Transmit** part shows the APRS
 uplink, greyed and off, with the note and Why?: APRS's beacon, messages

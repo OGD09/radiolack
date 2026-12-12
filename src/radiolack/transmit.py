@@ -58,7 +58,7 @@ from .rtltcp import REPORT_S, Losses
 ENABLED: Final = False
 
 REFUSED = "Radiolack does not transmit"     # what ``request`` returns while the gate is shut
-ORIGINS = {"kiss": "KISS programs"}         # who asks to transmit, as the log names them
+ORIGINS = {"kiss": "KISS programs", "image": "SSTV's Send an image"}  # who asks to transmit, as the log names them
 
 log = logging.getLogger(__name__)
 clock: Callable[[], float] = time.monotonic     # the refusals' log's clock; the tests' own in theirs
