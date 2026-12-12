@@ -819,7 +819,7 @@ Each known frequency (spot):
 | `type` | One of `types`. |
 | `mode` | Optional: the demodulator a click on the spot selects. |
 | `reference` | Optional, `true`: a standard-frequency carrier. |
-| `decoder` | Optional: the id of the plugin that decodes it, `aprs` on the APRS frequencies; the lowest that names a plugin is that plugin's default frequency (plugins.md, APRS), and the interface's suggestion offers it while the span holds it (plugins.md, The suggestion). |
+| `decoder` | Optional: the id of the plugin that decodes it, `aprs` on the APRS frequencies, `sstv` on the image modes' centres of activity that the IARU's plans give (3.735, 7.165, 14.230, 21.340 and 28.680 MHz in every plan, 3.845 MHz in the Americas' and Asia-Pacific's, 144.500 and 1296.500 MHz in Europe's and France's, checked again on 2026-12-12 in the editions under Sources); the lowest that names a plugin with a planned frequency is that plugin's default frequency (plugins.md, APRS), and the interface's suggestion offers it while the span holds it, or, for a plugin of the VFO's audio, while the VFO is on it (plugins.md, The suggestion). |
 
 `bandplan.js` throws on a malformed file: it ships with Radiolack and its
 tests check it, so an error there is a bug to show. It ignores fields it
@@ -883,6 +883,16 @@ What the file holds, and why:
 - The ISS (25544): voice downlink 145.800 MHz; the repeater, down
   437.800 MHz, up 145.990 MHz with 67 Hz; APRS on 437.825 MHz, down and
   up, path `ARISS`; SSTV down on 437.550 MHz, during its events alone.
+  Read again on 2026-12-12 for SSTV's suggestion during Follow
+  (plugins.md, SSTV's band plan and suggestion): ARISS's page lists
+  every event since its Series 31 of March 2026 on 437.550 MHz in
+  Robot 36, the latest from 9 to 16 November 2026, one in December
+  2025 on 437.825 MHz from RS-38S, and the events up to July 2025 and
+  ARISS-Russia's of May 2025 on 145.800 MHz in PD 120. Both
+  frequencies are plausible for an event to come, which its
+  announcement names: the file keeps 437.550 MHz as SSTV's, its use
+  since 2026, and 145.800 MHz as voice, where Follow suggests no SSTV;
+  SSTV still starts from Decode there.
   Left out: 145.825 MHz, which ARISS's contact page still lists for
   packet, as its status page says APRS is on 437.825 MHz; and the voice
   uplinks, 145.20 MHz in Region 1 and 144.49 MHz in Regions 2 and 3,

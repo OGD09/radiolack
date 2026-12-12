@@ -2003,7 +2003,12 @@ overlaps the ADS-B segment, 1087.7 to 1092.3 MHz: a press opens a card
 that decodes while listening, which takes nothing and waits while
 1090 MHz lies outside the span, or reserves the receiver, as Start…
 does; Reserve is greyed while another plugin holds the receiver, and
-absent where the receiver does not tune. With several plugins within
+absent where the receiver does not tune. SSTV's shows, first, while the
+VFO is within 50 Hz of one of the plan's image modes' centres, such as
+"Decode SSTV 14.230" in USB on 20 m or 144.500 MHz in Europe, and while
+Follow holds the VFO on a satellite's SSTV downlink, such as an ISS
+event's on 437.550 MHz, wherever the Doppler puts it: a press starts it
+on the VFO's audio, touching neither the VFO nor the squelch. With several plugins within
 reach, each has its button, on its frequency nearest the VFO. Once the
 plugin runs, its chip takes the button's place; after Stop, the button
 comes back. A start from it opens the pane beside the spectrum on a

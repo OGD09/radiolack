@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb, aprs
+from radiolack.plugins import adsb, aprs, sstvplugin
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -26,6 +26,7 @@ const g = await import(new URL('suggestions.js', web));
 const MODES = ['NFM', 'AM', 'SAM', 'USB', 'LSB', 'CW', 'WFM'];
 const plan = (id) => parseBandPlan(JSON.parse(readFileSync(new URL(`bandplan-${id}.json`, web), 'utf8')), MODES);
 const plugins = decodePlugins([ADSB_ENTRY, APRS_ENTRY]);
+const sstv = decodePlugins([SSTV_ENTRY])[0];
 const one = (id, fields = {}) => ({ id, state: 'off', why: null, settings: {}, lostS: 0, frequencyHz: null,
   input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
 const state = (fields = {}, holder = null) => ({ holder, plugins: [one('adsb', fields.adsb),
@@ -41,6 +42,12 @@ const throws = (decoder) => {
     return false;
   } catch { return true; }
 };
+// The satellites listed: the ISS's SSTV and voice downlinks.
+const downlink = (frequencyHz, use) => ({ frequencyHz, direction: 'downlink', mode: 'NFM', use, toneHz: null,
+  path: null });
+const sky = { celestrak: false, celestrakS: null, celestrakProblem: null, satellites: [{ number: 25544, name: 'ISS',
+  own: false, shipped: true, frequencies: [downlink(145800000, 'voice'), downlink(437550000, 'sstv'),
+    { ...downlink(437550000, 'sstv'), direction: 'uplink' }], elements: null }] };
 // A plugin of the VFO's audio, the first: a test's own, on entries of its own.
 const audio = { ...plugins[1], id: 'audio', name: 'Audio', input: 'audio', inputs: ['audio'], suggested: {},
   settings: [] };
@@ -64,10 +71,25 @@ console.log(JSON.stringify({
     state(), reach(centre)).map((s) => [s.id, s.press, s.frequencyHz, s.settings, s.label, s.title])),
   audio: [144850000, 144850050, 144850051].map((vfo) => ids(g.suggestions(decodedAudio, [...plugins, audio],
     { ...state(), plugins: [...state().plugins, one('audio')] }, reach(145000000, vfo)))),
+  sstvEntries: ['europe', 'france', 'americas', 'asia-pacific'].map((id) => g.decodedEntries(plan(id))
+    .filter((d) => d.decoder === 'sstv').map((d) => d.f)),
+  sstv: [14230000, 14230050, 14230051, 144500000].map((vfo) => g.suggestions(europe, [...plugins, sstv],
+    { ...state(), plugins: [...state().plugins, one('sstv')] }, reach(14200000, vfo, 2048000))
+    .map((s) => [s.id, s.press, s.frequencyHz, s.settings, s.label, s.title])),
+  followed: [[25544, 437550000], [25544, 145800000], [null, 437550000], [99999, 437550000]].map(([number, f]) => {
+    const follow = { number, name: 'ISS', frequencyHz: f, mode: 'NFM', dopplerHz: 9000, offsetHz: 0, setS: null,
+      ended: null };
+    const entries = [...europe, ...g.followedEntries(follow, sky)];
+    return g.suggestions(entries, [...plugins, sstv], { ...state(), plugins: [...state().plugins, one('sstv')] },
+      reach(437500000, 437550000 + 9000, 2048000)).map((s) => [s.id, s.press, s.frequencyHz, s.label, s.title]);
+  }),
+  noSky: g.followedEntries({ number: 25544, name: 'ISS', frequencyHz: 437550000, mode: 'NFM', dopplerHz: 0,
+    offsetHz: 0, setS: null, ended: null }, null),
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
     .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
 }));
-""".replace("ADSB_ENTRY", json.dumps(adsb.PLUGIN.describe())).replace("APRS_ENTRY", json.dumps(aprs.PLUGIN.describe()))
+""".replace("ADSB_ENTRY", json.dumps(adsb.PLUGIN.describe())).replace("APRS_ENTRY", json.dumps(aprs.PLUGIN.describe())) \
+    .replace("SSTV_ENTRY", json.dumps(sstvplugin.PLUGIN.describe()))
 
 
 @unittest.skipUnless(NODE, "Node.js runs the interface's modules")
@@ -81,9 +103,13 @@ class SuggestionsTest(unittest.TestCase):
         cls.out = json.loads(done.stdout)
 
     def test_the_plan_s_entries_that_name_a_plugin(self):
-        self.assertEqual(self.out["entries"], [["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
-                                               ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
-                                               ["adsb", 1_087_700_000, 1_092_300_000, None, ""]])
+        image = [["sstv", f, f, f, "amateur-ssb"] for f in (3_735_000, 7_165_000, 14_230_000, 21_340_000, 28_680_000,
+                                                            144_500_000)]
+        self.assertEqual(self.out["entries"], image + [
+            ["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
+            ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
+            ["sstv", 1_296_500_000, 1_296_500_000, 1_296_500_000, "amateur-ssb"],
+            ["adsb", 1_087_700_000, 1_092_300_000, None, ""]])
         # bandplan.js refuses what the engine refuses (bandplan.py).
         self.assertEqual(self.out["wrongDecoders"], [True, True, True, True, False, False])
 
@@ -120,6 +146,27 @@ class SuggestionsTest(unittest.TestCase):
         aprs_ = ["aprs", "start", 144_800_000]
         self.assertEqual(self.out["audio"], [[["audio", "start", 144_850_000], aprs_],
                                              [["audio", "start", 144_850_000], aprs_], [aprs_]])
+
+    def test_sstv_on_the_plans_image_modes_centres(self):
+        # plugins.md, SSTV's band plan and suggestion: the image modes' centres of activity that the IARU's plans
+        # give (band-plan.md, Sources), in each plan.
+        hf = [3_735_000, 7_165_000, 14_230_000, 21_340_000, 28_680_000]
+        self.assertEqual(self.out["sstvEntries"], [
+            hf + [144_500_000, 1_296_500_000], hf + [144_500_000, 1_296_500_000],
+            sorted(hf + [3_845_000]), sorted(hf + [3_845_000])])
+
+    def test_sstv_shows_while_the_vfo_is_on_its_entry(self):
+        press = ["sstv", "start", 14_230_000, {}, "Decode SSTV 14.230", "Start SSTV from the VFO"]
+        # Within 50 Hz of the entry, whatever the span: the audio is the VFO's.
+        self.assertEqual(self.out["sstv"], [[press], [press], [], [
+            ["sstv", "start", 144_500_000, {}, "Decode SSTV 144.500", "Start SSTV from the VFO"]]])
+
+    def test_sstv_shows_while_follow_holds_the_vfo_on_an_sstv_downlink(self):
+        # An ISS event's SSTV, wherever the Doppler puts the VFO; not on its voice downlink, nor without Follow,
+        # nor for a satellite that is not listed.
+        self.assertEqual(self.out["followed"], [
+            [["sstv", "start", 437_550_000, "Decode SSTV 437.550", "Start SSTV from the VFO"]], [], [], []])
+        self.assertEqual(self.out["noSky"], [])
 
     def test_the_card_offers_what_start_offers_on_the_receiver_shown(self):
         listening = {"how": "run", "label": "Decode while listening", "enabled": True,

@@ -7,7 +7,9 @@
  * the entry; a plugin of the whole receiver, ADS-B, while the span
  * overlaps its range, a press opening a card that offers to decode while
  * listening or to reserve the receiver; a plugin of the VFO's audio, while
- * the VFO is on its entry. A plugin that runs, waits or stopped on the
+ * the VFO is on its entry, or while Follow holds the VFO on a satellite's
+ * downlink whose use names it, such as an ISS event's SSTV, wherever the
+ * Doppler and the offset put the VFO. A plugin that runs, waits or stopped on the
  * receiver shown shows its chip instead, and one of private correspondence
  * is never suggested. No DOM: pane.js draws them.
  */
@@ -19,6 +21,8 @@ import { isActive } from './plugins.js';
 /** @typedef {import('./stream.js').PluginEntry} PluginEntry */
 /** @typedef {import('./stream.js').PluginsState} PluginsState */
 /** @typedef {import('./bandplan.js').BandPlan} BandPlan */
+/** @typedef {import('./stream.js').FollowState} FollowState */
+/** @typedef {import('./stream.js').SatellitesState} SatellitesState */
 
 /**
  * Half the widest channel that a plugin of the span takes: the channel's
@@ -50,13 +54,15 @@ export const CHANNEL_MARGIN_HZ = 12_500;
 
 /**
  * An entry of the band plan that names a plugin: a known frequency, `from`
- * and `to` both its frequency, or a range.
+ * and `to` both its frequency, or a range; or the downlink that Follow
+ * holds the VFO on (`followed`), whose use names a plugin.
  * @typedef {object} Decoded
  * @property {string} decoder
  * @property {number} from
  * @property {number} to
  * @property {number | null} f
  * @property {string} type
+ * @property {boolean} [followed]
  */
 
 /**
@@ -74,6 +80,24 @@ export function decodedEntries(plan) {
     if (range.decoder) out.push({ decoder: range.decoder, from: range.from, to: range.to, f: null, type: '' });
   }
   return out;
+}
+
+/**
+ * The downlink that Follow holds the VFO on, when the satellites listed
+ * give it a use, which names the plugin that decodes it, such as `sstv`:
+ * none while nothing is followed.
+ * @param {FollowState} follow
+ * @param {SatellitesState | null} satellites
+ * @returns {Decoded[]}
+ */
+export function followedEntries(follow, satellites) {
+  if (follow.number === null || !satellites) return [];
+  const satellite = satellites.satellites.find((one) => one.number === follow.number);
+  if (!satellite) return [];
+  return satellite.frequencies
+    .filter((one) => one.direction === 'downlink' && one.frequencyHz === follow.frequencyHz)
+    .map((one) => ({ decoder: one.use, from: one.frequencyHz, to: one.frequencyHz, f: one.frequencyHz,
+      type: 'satellite', followed: true }));
 }
 
 /**
@@ -120,8 +144,9 @@ function inputAfter(entry, current, settings) {
 
 /**
  * Whether `decoded` is within reach of a plugin that takes `input`: the
- * VFO on it for the audio, its channel within the span for a channel, the
- * span over it for the whole receiver.
+ * VFO on it for the audio, or a downlink followed, which the VFO follows,
+ * its channel within the span for a channel, the span over it for the
+ * whole receiver.
  * @param {string} input
  * @param {Decoded} decoded
  * @param {Reach} reach
@@ -129,6 +154,7 @@ function inputAfter(entry, current, settings) {
  */
 function withinReach(input, decoded, reach) {
   const low = reach.centreHz - reach.rateHz / 2, high = reach.centreHz + reach.rateHz / 2;
+  if (decoded.followed) return input === 'audio';
   if (input === 'audio') {
     return decoded.f !== null ? Math.abs(reach.vfoHz - decoded.f) <= SPOT_TOLERANCE_HZ
       : reach.vfoHz >= decoded.from && reach.vfoHz < decoded.to;
@@ -141,12 +167,13 @@ function withinReach(input, decoded, reach) {
 }
 
 /**
- * The distance from the VFO to an entry, 0 within a range.
+ * The distance from the VFO to an entry, 0 within a range or on a downlink
+ * followed.
  * @param {Decoded} decoded
  * @param {number} vfoHz
  * @returns {number}
  */
-const distance = (decoded, vfoHz) => Math.max(decoded.from - vfoHz, vfoHz - decoded.to, 0);
+const distance = (decoded, vfoHz) => decoded.followed ? 0 : Math.max(decoded.from - vfoHz, vfoHz - decoded.to, 0);
 
 /**
  * The plugins suggested on the receiver shown, the VFO's first, then the
