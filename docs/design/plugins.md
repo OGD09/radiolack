@@ -2898,6 +2898,31 @@ their published descriptions, no other program's code:
   the 70 cm set (U272), which carries no `decoder`.
   `tests/test_suggestions.py` checks the entries and both suggestions in
   Node, and `tests/test_browser.py` a press on 144.500 MHz.
+- Pull request 7, Send an image, greyed: `sstv.encode`, the writer, an
+  image into SSTV's audio at any rate, the calibration header and the
+  VIS, MMSSTV's of 16 bits included, Scottie's first pulse, the lines
+  laid out from the decoder's table of each mode, the porches at 1500
+  Hz and Robot's separators and porches as the Dayton paper gives them,
+  continuous in phase, each sample's phase the frequency's integral up
+  to its time, and the FSK ID after the image, its bits the most
+  significant first, as fskid.txt lists them (the decoder reads both
+  orders; which one MMSSTV reads is to check before the enabling).
+  `plugins/sstvsend.py`, the function: the image fitted to the mode
+  (`fit`, covered and cut about its centre), the call sign over it,
+  white on a black box in its top left corner, in a font of its own,
+  five pixels by seven, drawn for Radiolack and copied from no font nor
+  program (`caption`), and `send`, which refuses while the
+  function is off, without a call sign or outside the licence's bands
+  (`licensed`, as `transmit.check` reads them), then hands the
+  audio to `transmit.request`, which refuses it, named "SSTV's Send an
+  image" in the log; nothing calls it. Its settings, the function off
+  and Robot 36, ship without anything personal; the plugin declares it,
+  and the interface shows it greyed with Mode and Image ("None
+  chosen"). `tests/test_sstv_send.py` reads the writer's audio back with
+  `SstvDecoder` for every mode, its first lines by its VIS, whole images
+  of each family with their FSK ID, their errors within a tenth of the
+  tests' modulator's plus a level, and checks the refusals;
+  `tests/test_browser.py` the greyed function in SSTV's settings.
 
 ### SSTV's tests
 

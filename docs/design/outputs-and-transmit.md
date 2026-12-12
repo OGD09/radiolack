@@ -108,7 +108,7 @@ APRS's now and the others with their plugins (question 2):
 | POCSAG (with its plugin) | Amateur paging | Sends pages on the amateur paging frequencies, as DAPNET's transmitters do. |
 | Satellites (with their plugin, [`plugins.md`](plugins.md), Satellites) | APRS uplinks | Transmits APRS's frames, beacon and messages to amateur satellites' APRS digipeaters, the ISS's included, on the uplink corrected for the Doppler. |
 | Satellites (with the VFO's voice, designed apart) | Voice uplinks | Transmits the voice to amateur satellites' FM repeaters, with their tone and the Doppler's correction. |
-| SSTV (with its plugin, [`plugins.md`](plugins.md), SSTV; its modulator with the VFO's voice) | Send an image | Transmits an image in an SSTV mode, with the station's call sign in its FSK ID, through the SSB or FM modulator that the VFO's voice transmission brings. |
+| SSTV (with its plugin, [`plugins.md`](plugins.md), SSTV; its modulator with the VFO's voice) | Send an image | Transmits an image in an SSTV mode, with the station's call sign over it and in its FSK ID, through the SSB or FM modulator that the VFO's voice transmission brings. Built and shown greyed since SSTV's pull request 7 (plugins/sstvsend.py): the image's audio, read back by the plugin's own decoder in the tests, and its request, which `transmit.request` refuses. |
 
 **Not a plugin's**, each for a design of its own, not built: the VFO's
 voice and CW, the digital modes' beacons (FT8, WSPR).

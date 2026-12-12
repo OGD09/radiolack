@@ -4657,6 +4657,34 @@ class BrowserTest(unittest.TestCase):
                         sheet.locator(".pane-settings-head h3").click()      # a press outside the card
                         expect(card).to_be_hidden()
 
+    def test_sstv_s_settings_show_send_an_image_greyed(self):
+        # plugins.md, Sending an image, greyed: under SSTV's own settings, its one transmit function, off and
+        # greyed, which a press leaves off, its Mode and Image at their defaults, and Why?'s card.
+        server = LocalServer()
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("sstv")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                page.get_by_role("button", name="SSTV's settings").click()
+                sheet = page.locator("#pane-settings")
+                expect(sheet.get_by_label("Save every image", exact=True)).to_be_visible()
+                boxes = sheet.locator("input[data-transmit]")
+                expect(boxes).to_have_count(1)
+                send = sheet.get_by_role("checkbox", name="Send an image")
+                expect(send).to_have_attribute("aria-disabled", "true")
+                expect(send).to_have_accessible_description(
+                    "An image with your call sign over it and in its FSK ID Off: Radiolack does not transmit.")
+                send.click(force=True)       # Playwright waits for an aria-disabled box otherwise
+                expect(send).not_to_be_checked()
+                mode = sheet.get_by_role("textbox", name="Mode")
+                expect(mode).to_have_value("Robot 36")
+                expect(mode).not_to_be_editable()
+                expect(sheet.get_by_role("textbox", name="Image")).to_have_value("None chosen")
+                sheet.get_by_role("button", name="Why?").click()
+                expect(page.get_by_role("dialog", name="Transmission is off")).to_be_visible()
+
     def test_settings_show_the_station_s_transmit_part_greyed(self):
         # Settings' Transmit part (outputs-and-transmit.md, Settings): Call sign, the band plan's amateur
         # bands and Power, greyed at their defaults, which presses and keys leave; Why? opens its card

@@ -630,14 +630,24 @@ the history under the tag `v0.1.0`.
   and the tuning's error fitted to them (`Reception`), MMSSTV's FSK ID
   (`FskReader`), and `SstvDecoder`, a mode imposed or not, an image cut
   short kept incomplete, the call sign sent after it attached
-  (`Image.fsk_id`); `sstvplugin`, the SSTV plugin (plugins.md, Where
+  (`Image.fsk_id`), and the writer, behind the transmit gate
+  (plugins.md, Sending an image, greyed): `encode`, an image into
+  SSTV's audio at any rate, its header, VIS, lines and FSK ID,
+  continuous in phase; `sstvsend`, SSTV's transmit function, Send an
+  image: the image fitted to the mode, the call sign over it in a font
+  of its own and in its FSK ID, its settings' defaults, off and Robot
+  36, never changed nor saved, and `send`, which refuses while off,
+  without a call sign or outside the licence's bands, then hands the
+  audio to `transmit.request`, which refuses it, nothing calling it;
+  `tests/test_sstv_send.py` reads the writer back with `SstvDecoder`;
+  `sstvplugin`, the SSTV plugin (plugins.md, Where
   SSTV stands): the VFO's audio in NFM, AM, SAM, USB or LSB through
   `SstvDecoder`, its Mode and Save every image settings, what it shows,
   the audio's spectrum from 1000 to 2500 Hz for the tuning indicator
   and the image being received with its mode, lines and time left, the
   images that ended, the latest 50, with the VFO's frequency and mode,
-  a late FSK ID amending its image, and a message per image and per
-  FSK ID; `satellites`, the
+  a late FSK ID amending its image, a message per image and per
+  FSK ID, and Send an image declared, shown greyed; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
