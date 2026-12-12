@@ -2886,6 +2886,19 @@ their published descriptions, no other program's code:
   messages' decoding, and `tests/test_browser.py` the tab on the fake
   band, Save and Download included.
 
+- Pull request 6, the band plan's `decoder: "sstv"` on the 26 image
+  modes' centres that the four plans held, each checked again on
+  2026-12-12 in the IARU's editions that band-plan.md names, and the
+  suggestion: `suggestions.js` offers SSTV while the VFO is within 50 Hz
+  of one, as any plugin of the VFO's audio, and, through
+  `followedEntries`, while Follow holds the VFO on a satellite's downlink
+  whose use names a plugin of the VFO's audio, SSTV's on the ISS's
+  437.550 MHz, wherever the Doppler and the offset put the VFO. Left
+  out: 433.400 MHz, "SSTV (FM/AFSK)" in the VHF Handbook, a channel of
+  the 70 cm set (U272), which carries no `decoder`.
+  `tests/test_suggestions.py` checks the entries and both suggestions in
+  Node, and `tests/test_browser.py` a press on 144.500 MHz.
+
 ### SSTV's tests
 
 - `tests/sstv_modulator.py`, importing NumPy alone, as the measure loads

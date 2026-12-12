@@ -4754,6 +4754,34 @@ class BrowserTest(unittest.TestCase):
                     first.get_by_label("Suggestions", exact=True).set_checked(True)
                     expect(first.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
 
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_the_suggestion_starts_sstv_from_the_vfo_on_an_image_modes_centre(self):
+        # plugins.md, SSTV's band plan and suggestion: the VFO on 144.500 MHz, the plan's image modes centre,
+        # SSTV's button comes first, before APRS's channel of the span; a press starts it from the VFO, and its
+        # chip takes the button's place. Off the entry, no button.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        url = self.serve(RtlSdrSource(program=FAKE_RTL_TCP))
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu lies over the frequency
+                buttons = page.locator("#plugin-chips .plugin-suggest")
+                expect(buttons).to_have_text(["Decode APRS 144.800"])
+                page.locator("#freq").dblclick()
+                page.locator("#freq input").fill("144.5")
+                page.locator("#freq input").press("Enter")
+                expect(buttons).to_have_text(["Decode SSTV 144.500", "Decode APRS 144.800"])
+                expect(buttons.first).to_have_attribute("title", "Start SSTV from the VFO")
+                buttons.first.click()
+                expect(page.locator("#plugin-chips .plugin-chip")).to_have_text("SSTV")
+                expect(buttons).to_have_text(["Decode APRS 144.800"])
+                expect(page.locator("#pane-head")).to_contain_text("SSTV")
+                page.get_by_role("button", name="Stop SSTV").click()
+                expect(buttons).to_have_text(["Decode SSTV 144.500", "Decode APRS 144.800"])
+                page.locator("#freq").dblclick()
+                page.locator("#freq input").fill("144.51")
+                page.locator("#freq input").press("Enter")
+                expect(buttons).to_have_text(["Decode APRS 144.800"])
+
     def test_on_a_phone_the_map_and_its_aircraft_show_one_at_a_time(self):
         # On a phone, ADS-B's map fills the results and its table is one press away (Map | Aircraft); a
         # call sign's press there brings the map back with that aircraft's details at its foot, which ×

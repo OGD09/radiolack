@@ -46,7 +46,7 @@ import {
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import { keepTracks } from './map.js';
-import { cardChoices, suggestions } from './suggestions.js';
+import { cardChoices, followedEntries, suggestions } from './suggestions.js';
 import { MapView } from './mapview.js';
 import { mapBackgroundOf } from './stream.js';
 import { DIMMING, trackSeconds } from './mapsettings.js';
@@ -791,6 +791,7 @@ export class PluginsPane {
     this.#satellites = state;
     this.#satSettings.setState(state);
     if (this.#tab === SATELLITES_ID) { this.#drawHead(); this.#drawBody(); }
+    this.#drawChips();      // a downlink followed may gain or lose its use
   }
 
   /**
@@ -801,6 +802,7 @@ export class PluginsPane {
     const changed = follow.number !== this.#follow.number || follow.frequencyHz !== this.#follow.frequencyHz;
     this.#follow = follow;
     if (changed && this.#tab === SATELLITES_ID) this.#drawBody();
+    if (changed) this.#drawChips();     // the suggestion of a plugin that decodes the downlink followed
   }
 
   /**
@@ -2668,7 +2670,9 @@ export class PluginsPane {
 
   #drawChips() {
     const list = chips(this.#entries, this.#state);
-    const suggested = this.#suggesting ? suggestions(this.#decoded, this.#entries, this.#state, this.#reach) : [];
+    // The band plan's entries, and the downlink that Follow holds the VFO on, such as an ISS event's SSTV.
+    const decoded = [...this.#decoded, ...followedEntries(this.#follow, this.#satellites)];
+    const suggested = this.#suggesting ? suggestions(decoded, this.#entries, this.#state, this.#reach) : [];
     const key = JSON.stringify([list, suggested]);
     if (key === this.#keys.chips) return;
     this.#keys.chips = key;
