@@ -1,0 +1,574 @@
+/*
+ * A plugin's images in its tab, SSTV's (docs/design/plugins.md, SSTV's
+ * tab), layout A, chosen by the owner on a clickable mock-up on
+ * 2026-12-08: the image being received, large, its rows drawn as they
+ * come, with Live; once it ends, the latest image stays there with Save
+ * and Download; a press on an image of the gallery shows it there instead,
+ * and it stays there while a new image comes, the owner's choice of
+ * 2026-12-11, Live bringing the image being received back. Under it the
+ * info line and the tuning indicator, the audio's spectrum from 1000 to
+ * 2500 Hz with the sync's 1200 Hz marked, black's 1500 Hz and white's
+ * 2300 Hz dashed; at the tab's foot, Gallery | Journal, the owner's choice
+ * of 2026-12-11, the gallery a strip of thumbnails, newest first, the
+ * image being received first with its progress. Over the whole window, the
+ * image, the info line and the indicator at the left, the gallery a grid
+ * at the right over the journal. The functions apart from the view are
+ * pure, for the tests in Node; pane.js holds the images' PNG files and
+ * asks for them.
+ */
+
+/** @typedef {import('./stream.js').PluginImage} PluginImage */
+/** @typedef {import('./stream.js').LiveRows} LiveRows */
+
+/**
+ * The image being received as this interface holds it: its rows so far,
+ * RGBA as a canvas takes them, black below them.
+ * @typedef {object} LiveImage
+ * @property {string} key
+ * @property {number} startedS
+ * @property {string} label
+ * @property {number} width
+ * @property {number} height
+ * @property {number} rows
+ * @property {Record<string, unknown>} fields
+ * @property {Uint8ClampedArray<ArrayBuffer>} rgba
+ */
+
+/**
+ * What the large image shows: the image chosen in the gallery, the image
+ * being received, the latest that ended, or nothing yet.
+ * @typedef {{kind: 'chosen' | 'latest', image: PluginImage} | {kind: 'live', image: LiveImage} | {kind: 'none'}} Shown
+ */
+
+/**
+ * A piece of the info line: its text, and whether it stands out, as the
+ * image's mode, or warns, as an image cut short.
+ * @typedef {{text: string, strong?: boolean, warn?: boolean}} InfoPart
+ */
+
+/** The images whose PNG files the interface asks for at once, at most. */
+export const ASKED_AT_ONCE = 2;
+/** An image asked for that has not come after this long is asked again. */
+export const ASK_AGAIN_MS = 10_000;
+/** The tuning indicator's marks: SSTV's sync, black and white. */
+export const MARKS = [
+  { hz: 1200, label: '1200 sync', sync: true },
+  { hz: 1500, label: '1500 black', sync: false },
+  { hz: 2300, label: '2300 white', sync: false },
+];
+/** The tuning indicator's range, in dB under the spectrum's highest. */
+const TUNE_RANGE_DB = 40;
+
+/**
+ * The image being received with the rows that the `plugin_live` message
+ * brings: `held` filled in place, or a new image for another key or size.
+ * Null while none is being received.
+ * @param {LiveImage | null} held
+ * @param {LiveRows | null} rows
+ * @returns {LiveImage | null}
+ */
+export function receive(held, rows) {
+  if (!rows) return null;
+  let image = held;
+  if (!image || image.key !== rows.key || image.width !== rows.width || image.height !== rows.height) {
+    const rgba = new Uint8ClampedArray(rows.width * rows.height * 4);
+    for (let n = 3; n < rgba.length; n += 4) rgba[n] = 255;
+    image = { key: rows.key, startedS: rows.startedS, label: rows.label, width: rows.width, height: rows.height,
+      rows: 0, fields: {}, rgba };
+  }
+  const { pixels, firstRow } = rows;
+  let at = firstRow * rows.width * 4;
+  for (let n = 0; n + 2 < pixels.length; n += 3, at += 4) {
+    image.rgba[at] = pixels[n];
+    image.rgba[at + 1] = pixels[n + 1];
+    image.rgba[at + 2] = pixels[n + 2];
+  }
+  image.rows = rows.rows;
+  image.label = rows.label;
+  image.fields = rows.fields;
+  return image;
+}
+
+/**
+ * The image chosen in the gallery, while the plugin keeps it: null for an
+ * image that left the gallery.
+ * @param {number | null} chosen
+ * @param {PluginImage[]} images
+ * @returns {number | null}
+ */
+export function keepChosen(chosen, images) {
+  return chosen !== null && images.some((image) => image.number === chosen) ? chosen : null;
+}
+
+/**
+ * What the large image shows: the image chosen, which stays while another
+ * comes, else the image being received, else the latest.
+ * @param {number | null} chosen
+ * @param {LiveImage | null} live
+ * @param {PluginImage[]} images  newest first
+ * @returns {Shown}
+ */
+export function shownImage(chosen, live, images) {
+  const picked = chosen === null ? undefined : images.find((image) => image.number === chosen);
+  if (picked) return { kind: 'chosen', image: picked };
+  if (live) return { kind: 'live', image: live };
+  if (images.length) return { kind: 'latest', image: images[0] };
+  return { kind: 'none' };
+}
+
+/** @param {number} n */
+const two = (n) => String(n).padStart(2, '0');
+
+/**
+ * A time of day in UTC, to the second or to the minute.
+ * @param {number} timeS  seconds since 1970
+ * @param {boolean} [seconds]
+ */
+export function utcTime(timeS, seconds = true) {
+  const d = new Date(Math.floor(timeS) * 1000);
+  const text = `${two(d.getUTCHours())}:${two(d.getUTCMinutes())}`;
+  return seconds ? `${text}:${two(d.getUTCSeconds())}` : text;
+}
+
+/**
+ * A duration as the info line says it: "42 s", "1 min 05 s".
+ * @param {number} seconds
+ */
+export function duration(seconds) {
+  const s = Math.max(0, Math.round(seconds));
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${two(s % 60)} s`;
+}
+
+/** @param {unknown} value */
+const finite = (value) => typeof value === 'number' && Number.isFinite(value);
+
+/**
+ * How SSTV found an image's mode, in words.
+ * @param {unknown} found
+ */
+function foundText(found) {
+  return found === 'VIS' ? 'by its VIS' : found === 'sync' ? 'by its sync pulses' : '';
+}
+
+/**
+ * The info line under the large image (plugins.md, SSTV's tab): for the
+ * image being received, its mode and how it was found, its line and lines,
+ * the time left, the tuning's error and the slant corrected; for an image
+ * that ended, its mode, size, time, frequency, FSK ID and whether it was
+ * cut short; while none comes, what the plugin waits for and its Mode;
+ * and why the latest image was not saved, if it was not.
+ * @param {Shown} shown
+ * @param {Record<string, unknown>} liveFields  what the plugin shows, its Mode imposed among them
+ * @param {string | null} problem  why the latest image was not saved
+ * @returns {InfoPart[]}
+ */
+export function infoParts(shown, liveFields, problem) {
+  /** @type {InfoPart[]} */
+  const parts = [];
+  if (shown.kind === 'live') {
+    const { fields, label } = shown.image;
+    const found = foundText(fields.found);
+    parts.push({ text: `Receiving ${label}${found ? `, ${found}` : ''}`, strong: true });
+    if (finite(fields.line) && finite(fields.lines)) parts.push({ text: `line ${fields.line} of ${fields.lines}` });
+    if (finite(fields.left_s)) parts.push({ text: `${duration(/** @type {number} */ (fields.left_s))} left` });
+    const tuning = /** @type {number} */ (fields.tuning_hz);
+    if (finite(tuning) && Math.abs(tuning) >= 1) {
+      parts.push({ text: `tuning ${tuning > 0 ? '+' : '−'}${Math.round(Math.abs(tuning))} Hz, corrected` });
+    }
+    const clock = /** @type {number} */ (fields.clock_error);
+    if (finite(clock) && Math.abs(clock) >= 5e-5) parts.push({ text: 'slant corrected' });
+  } else if (shown.kind === 'none') {
+    const sstv = 'mode' in liveFields;
+    parts.push({ text: sstv ? 'Waiting for an image: VIS or sync' : 'Waiting for an image', strong: true });
+    if (sstv) parts.push({ text: `Mode: ${typeof liveFields.mode === 'string' ? liveFields.mode : 'Automatic'}` });
+  } else {
+    const { fields, label, width, height, startedS } = shown.image;
+    parts.push({ text: label, strong: true }, { text: `${width} × ${height}` },
+      { text: `${utcTime(startedS)} UTC` });
+    if (finite(fields.frequency_hz)) {
+      const mhz = (/** @type {number} */ (fields.frequency_hz) / 1e6).toFixed(3);
+      parts.push({ text: typeof fields.vfo_mode === 'string' ? `${mhz} MHz ${fields.vfo_mode}` : `${mhz} MHz` });
+    }
+    if (typeof fields.found === 'string') parts.push({ text: foundText(fields.found) || fields.found });
+    if (typeof fields.fsk_id === 'string' && fields.fsk_id) parts.push({ text: `FSK ID ${fields.fsk_id}` });
+    if (fields.complete === false) {
+      parts.push({ text: finite(fields.line) && finite(fields.lines)
+        ? `incomplete, ${fields.line} of ${fields.lines} lines` : 'incomplete', warn: true });
+    }
+  }
+  if (problem) parts.push({ text: `Not saved: ${problem}`, warn: true });
+  return parts;
+}
+
+/**
+ * A thumbnail's caption: the time, to the minute, the label, and whether
+ * the image was cut short and whether it was saved.
+ * @param {PluginImage} image
+ */
+export function caption(image) {
+  return { time: utcTime(image.startedS, false), label: image.label, incomplete: image.fields.complete === false,
+    saved: image.saved };
+}
+
+/**
+ * An image's label in its file's name, as the engine writes it
+ * (recordings.image_label): lower-case letters and digits alone, 32 at
+ * most, "image" when none is left.
+ * @param {string} text
+ */
+export function imageLabel(text) {
+  return text.toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 32) || 'image';
+}
+
+/**
+ * The name under which Download gives an image, the one that Save writes
+ * in the recordings folder (recordings.image_name): its start in UTC, the
+ * plugin and its label, such as "2026-12-08_14-30-00Z_sstv_pd120.png".
+ * @param {string} pluginId
+ * @param {PluginImage} image
+ */
+export function imageName(pluginId, image) {
+  const d = new Date(Math.floor(image.startedS) * 1000);
+  const stamp = `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}_`
+    + `${two(d.getUTCHours())}-${two(d.getUTCMinutes())}-${two(d.getUTCSeconds())}Z`;
+  return `${stamp}_${pluginId}_${imageLabel(image.label)}.png`;
+}
+
+/**
+ * The tuning indicator's drawing (plugins.md, SSTV's tab), in pixels of a
+ * `width` by `height` area: a bar per level of the audio's spectrum, the
+ * highest at the top and 40 dB under it at the bottom, and the marks within
+ * its range. Null without a spectrum.
+ * @param {Record<string, unknown>} fields  what the plugin shows: `spectrum` and `spectrum_hz`
+ * @param {number} width
+ * @param {number} height
+ * @returns {{bars: {x: number, w: number, h: number}[], marks: {x: number, label: string, sync: boolean}[]} | null}
+ */
+export function tuneScene(fields, width, height) {
+  const levels = fields.spectrum, span = fields.spectrum_hz;
+  if (!Array.isArray(levels) || !levels.length || !levels.every(finite) || !Array.isArray(span)
+    || span.length !== 2 || !finite(span[0]) || !finite(span[1]) || !(span[1] > span[0])) return null;
+  const top = Math.max(...levels);
+  const w = width / levels.length;
+  const bars = levels.map((db, n) => ({ x: n * w, w,
+    h: height * Math.min(1, Math.max(0, (db - (top - TUNE_RANGE_DB)) / TUNE_RANGE_DB)) }));
+  const [low, high] = span;
+  const marks = MARKS.filter((mark) => mark.hz >= low && mark.hz <= high)
+    .map((mark) => ({ x: (mark.hz - low) / (high - low) * width, label: mark.label, sync: mark.sync }));
+  return { bars, marks };
+}
+
+/**
+ * The images whose PNG files to ask for now, newest first: those neither
+ * held nor asked for, while fewer than `ASKED_AT_ONCE` are on their way.
+ * @param {PluginImage[]} images
+ * @param {Set<number>} held
+ * @param {Set<number>} asked  those on their way
+ * @returns {number[]}
+ */
+export function toAsk(images, held, asked) {
+  const room = ASKED_AT_ONCE - asked.size;
+  if (room <= 0) return [];
+  return images.filter((image) => !held.has(image.number) && !asked.has(image.number))
+    .slice(0, room).map((image) => image.number);
+}
+
+/**
+ * Everything the view draws.
+ * @typedef {object} ImagesModel
+ * @property {string} pluginId
+ * @property {PluginImage[]} images  newest first
+ * @property {LiveImage | null} live
+ * @property {Record<string, unknown>} liveFields
+ * @property {number | null} chosen
+ * @property {Map<number, string>} urls  the images' PNG files held, as object URLs
+ * @property {string | null} problem
+ * @property {'gallery' | 'journal'} foot
+ * @property {HTMLElement} journal
+ */
+
+/**
+ * What the view tells its owner: an image chosen in the gallery, or null
+ * for Live; Save pressed; Gallery or Journal chosen.
+ * @typedef {object} ImagesActions
+ * @property {(number: number | null) => void} choose
+ * @property {(number: number) => void} save
+ * @property {(foot: 'gallery' | 'journal') => void} foot
+ */
+
+/**
+ * @param {string} tag
+ * @param {string} [className]
+ * @param {string} [text]
+ */
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+/**
+ * @param {string} text
+ * @param {Record<string, string>} data
+ * @param {string} [className]
+ */
+function button(text, data, className = 'btn') {
+  const b = el('button', className, text);
+  /** @type {HTMLButtonElement} */ (b).type = 'button';
+  Object.assign(b.dataset, data);
+  return b;
+}
+
+/**
+ * Copy the image being received onto a canvas of its size.
+ * @param {HTMLCanvasElement} canvas
+ * @param {LiveImage} image
+ */
+function paint(canvas, image) {
+  if (canvas.width !== image.width) canvas.width = image.width;
+  if (canvas.height !== image.height) canvas.height = image.height;
+  canvas.getContext('2d')?.putImageData(new ImageData(image.rgba, image.width, image.height), 0, 0);
+}
+
+/**
+ * The tab of a plugin that gives images, made once and kept: each part
+ * written again only when what it shows changed, the image being received
+ * painted at each of its rows' arrival.
+ */
+export class ImagesView {
+  element = el('div', 'images-tab');
+  #main = el('div', 'images-main');
+  #viewer = el('div', 'images-viewer');
+  #canvas = /** @type {HTMLCanvasElement} */ (el('canvas', 'images-live'));
+  #picture = /** @type {HTMLImageElement} */ (el('img', 'images-picture'));
+  #empty = el('p', 'note images-empty');
+  #label = el('span', 'images-label');
+  #tools = el('div', 'images-tools');
+  #info = el('div', 'images-info');
+  #tune = /** @type {HTMLCanvasElement} */ (el('canvas', 'images-tune'));
+  #side = el('div', 'images-side');
+  #switch = el('div', 'segmented images-switch');
+  #galleryTitle = el('div', 'images-title', 'Gallery');
+  #gallery = el('div', 'images-gallery');
+  #journalTitle = el('div', 'images-title', 'Journal');
+  #journalSlot = el('div', 'images-journal');
+  #thumb = /** @type {HTMLCanvasElement} */ (el('canvas'));    // the image being received, in the gallery
+  #keys = { viewer: '', info: '', tune: '', gallery: '', foot: '' };
+  #painted = '';    // the image being received as painted: its key and rows
+  /** @type {Record<string, unknown> | null} */
+  #tuneFields = null;
+
+  /** @param {ImagesActions} actions */
+  constructor(actions) {
+    this.#canvas.setAttribute('role', 'img');
+    this.#canvas.setAttribute('aria-label', 'The image being received');
+    this.#viewer.append(this.#canvas, this.#picture, this.#empty, this.#label, this.#tools);
+    this.#tune.setAttribute('role', 'img');
+    this.#tune.setAttribute('aria-label', 'Tuning: the audio\'s spectrum from 1000 to 2500 Hz');
+    this.#main.append(this.#viewer, this.#info, this.#tune);
+    this.#switch.setAttribute('role', 'group');
+    this.#switch.setAttribute('aria-label', 'Show');
+    this.#gallery.setAttribute('aria-label', 'Images, the newest first');
+    this.#side.append(this.#switch, this.#galleryTitle, this.#gallery, this.#journalTitle, this.#journalSlot);
+    this.element.append(this.#main, this.#side);
+    this.element.addEventListener('click', (event) => {
+      const target = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-act]'));
+      if (!target) return;
+      const { act, number } = target.dataset;
+      if (act === 'choose') actions.choose(number ? Number(number) : null);
+      else if (act === 'save' && number) actions.save(Number(number));
+      else if (act === 'foot') actions.foot(target.dataset.foot === 'journal' ? 'journal' : 'gallery');
+    });
+    new ResizeObserver(() => { this.#keys.tune = ''; this.#drawTune(); }).observe(this.#tune);
+  }
+
+  /** @param {ImagesModel} model */
+  update(model) {
+    const shown = shownImage(model.chosen, model.live, model.images);
+    this.#drawViewer(model, shown);
+    this.#drawInfo(model, shown);
+    this.#tuneFields = model.liveFields;
+    this.#drawTune();
+    this.#drawGallery(model);
+    this.#drawFoot(model);
+  }
+
+  /**
+   * @param {ImagesModel} model
+   * @param {Shown} shown
+   */
+  #drawViewer(model, shown) {
+    const live = shown.kind === 'live' ? shown.image : null;
+    if (live) {
+      const painted = `${live.key}:${live.rows}`;
+      if (painted !== this.#painted) { this.#painted = painted; paint(this.#canvas, live); }
+    }
+    const ended = shown.kind === 'chosen' || shown.kind === 'latest' ? shown.image : null;
+    const url = ended ? model.urls.get(ended.number) ?? '' : '';
+    const key = JSON.stringify([shown.kind, ended && [ended.number, ended.saved], url, live?.key,
+      model.live !== null, model.images[0]?.number]);
+    if (key === this.#keys.viewer) return;
+    this.#keys.viewer = key;
+    this.#canvas.hidden = !live;
+    this.#picture.hidden = !url;
+    if (url && this.#picture.getAttribute('src') !== url) this.#picture.setAttribute('src', url);
+    if (ended) this.#picture.alt = `${ended.label}, received at ${utcTime(ended.startedS)} UTC`;
+    this.#empty.hidden = Boolean(live || url);
+    this.#empty.textContent = ended ? 'Asking for the image…' : 'No image yet.';
+    this.#label.className = `images-label${live ? ' live' : ''}`;
+    this.#label.textContent = live ? 'Live' : !ended ? ''
+      : shown.kind === 'latest' ? `Latest, ${utcTime(ended.startedS)} UTC` : `${utcTime(ended.startedS)} UTC`;
+    this.#label.hidden = !this.#label.textContent;
+    /** @type {HTMLElement[]} */
+    const tools = [];
+    if (shown.kind === 'chosen') {
+      if (model.live) tools.push(button('Live', { act: 'choose' }));
+      else if (model.images[0] && model.images[0].number !== shown.image.number) {
+        tools.push(button('Latest', { act: 'choose' }));
+      }
+    }
+    if (ended) {
+      if (ended.saved) tools.push(el('span', 'tag saved', 'Saved'));
+      else {
+        const save = button('Save', { act: 'save', number: String(ended.number) });
+        save.title = 'Save the image in the recordings folder';
+        tools.push(save);
+      }
+      if (url) {
+        const download = el('a', 'btn', 'Download');
+        download.setAttribute('href', url);
+        download.setAttribute('download', imageName(model.pluginId, ended));
+        download.title = 'Download the image to this device';
+        tools.push(download);
+      }
+    }
+    this.#tools.replaceChildren(...tools);
+  }
+
+  /**
+   * @param {ImagesModel} model
+   * @param {Shown} shown
+   */
+  #drawInfo(model, shown) {
+    const parts = infoParts(shown, model.liveFields, model.problem);
+    const key = JSON.stringify(parts);
+    if (key === this.#keys.info) return;
+    this.#keys.info = key;
+    // Spaces between the parts, which the line's flex layout does not draw, for whoever reads its text.
+    this.#info.replaceChildren(...parts.flatMap((part, n) => [...(n ? [' '] : []),
+      el(part.strong ? 'b' : 'span', part.warn ? 'warn' : '', part.text)]));
+  }
+
+  #drawTune() {
+    const canvas = this.#tune;
+    const ratio = window.devicePixelRatio || 1;
+    const width = Math.round(canvas.clientWidth * ratio), height = Math.round(canvas.clientHeight * ratio);
+    const fields = this.#tuneFields ?? {};
+    const key = JSON.stringify([width, height, fields.spectrum, fields.spectrum_hz]);
+    if (key === this.#keys.tune || !width || !height) return;
+    this.#keys.tune = key;
+    canvas.width = width;
+    canvas.height = height;
+    const g = canvas.getContext('2d');
+    if (!g) return;
+    const labelPx = 12 * ratio;
+    const area = height - labelPx;
+    g.clearRect(0, 0, width, height);
+    g.fillStyle = 'rgba(255, 255, 255, 0.03)';
+    g.fillRect(0, 0, width, area);
+    const span = Array.isArray(fields.spectrum_hz) ? fields.spectrum_hz : [1000, 2500];
+    const scene = tuneScene({ ...fields, spectrum_hz: span }, width, area)
+      ?? tuneScene({ spectrum: [0], spectrum_hz: [1000, 2500] }, width, area);
+    if (!scene) return;
+    g.fillStyle = '#59a7ff';
+    if (Array.isArray(fields.spectrum)) {
+      for (const bar of scene.bars) g.fillRect(bar.x, area - bar.h, Math.max(1, bar.w - ratio), bar.h);
+    }
+    g.font = `${10 * ratio}px system-ui, sans-serif`;
+    g.textAlign = 'center';
+    g.textBaseline = 'bottom';
+    g.lineWidth = ratio;
+    for (const mark of scene.marks) {
+      const colour = mark.sync ? '#3ccf9a' : '#8b95a3';
+      g.strokeStyle = colour;
+      g.setLineDash(mark.sync ? [] : [3 * ratio, 3 * ratio]);
+      g.beginPath();
+      g.moveTo(mark.x, 0);
+      g.lineTo(mark.x, area);
+      g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = colour;
+      const half = g.measureText(mark.label).width / 2;
+      g.fillText(mark.label, Math.min(width - half, Math.max(half, mark.x)), height);
+    }
+  }
+
+  /** @param {ImagesModel} model */
+  #drawGallery(model) {
+    const live = model.live;
+    if (live) {
+      const painted = `${live.key}:${live.rows}`;
+      if (this.#thumb.dataset.painted !== painted) { this.#thumb.dataset.painted = painted; paint(this.#thumb, live); }
+    }
+    const progress = live ? `${(100 * live.rows / live.height).toFixed(1)}%` : '';
+    const key = JSON.stringify([live && [live.key, live.label], model.chosen,
+      model.images.map((image) => [image.number, caption(image), model.urls.get(image.number) ?? ''])]);
+    if (key === this.#keys.gallery) {
+      const bar = /** @type {HTMLElement | null} */ (this.#gallery.querySelector('.images-progress i'));
+      if (bar && bar.style.width !== progress) bar.style.width = progress;
+      return;
+    }
+    this.#keys.gallery = key;
+    /** @type {HTMLElement[]} */
+    const items = [];
+    if (live) {
+      const item = button('', { act: 'choose' }, 'images-item receiving');
+      item.setAttribute('aria-label', `Show the image being received, ${live.label}`);
+      const bar = el('i');
+      bar.style.width = progress;
+      const progressBar = el('div', 'images-progress');
+      progressBar.append(bar);
+      const words = el('div', 'images-caption');
+      words.append(el('span', 'tag live', 'receiving'), el('span', '', live.label));
+      item.append(this.#thumb, words, progressBar);
+      items.push(item);
+    }
+    for (const image of model.images) {
+      const { time, label, incomplete, saved } = caption(image);
+      const item = button('', { act: 'choose', number: String(image.number) }, 'images-item');
+      item.setAttribute('aria-pressed', String(image.number === model.chosen));
+      item.setAttribute('aria-label', `${label}, ${time} UTC${incomplete ? ', incomplete' : ''}${saved ? ', saved' : ''}`);
+      const url = model.urls.get(image.number);
+      if (url) {
+        const picture = el('img');
+        picture.setAttribute('src', url);
+        picture.setAttribute('alt', '');
+        item.append(picture);
+      } else item.append(el('span', 'images-pending'));
+      const words = el('div', 'images-caption');
+      words.append(el('span', 'time', time), el('span', '', label));
+      if (incomplete) words.append(el('span', 'tag', 'incomplete'));
+      if (saved) words.append(el('span', 'tag saved', 'Saved'));
+      item.append(words);
+      items.push(item);
+    }
+    if (!items.length) items.push(el('p', 'note empty', 'No image yet.'));
+    this.#gallery.replaceChildren(...items);
+  }
+
+  /** @param {ImagesModel} model */
+  #drawFoot(model) {
+    if (this.#journalSlot.firstChild !== model.journal) this.#journalSlot.replaceChildren(model.journal);
+    const key = JSON.stringify([model.foot, model.images.length]);
+    if (key === this.#keys.foot) return;
+    this.#keys.foot = key;
+    this.element.dataset.foot = model.foot;
+    const views = /** @type {const} */ ([['gallery', `Gallery (${model.images.length})`], ['journal', 'Journal']]);
+    this.#switch.replaceChildren(...views.map(([view, text]) => {
+      const b = button(text, { act: 'foot', foot: view }, '');
+      b.setAttribute('aria-pressed', String(view === model.foot));
+      return b;
+    }));
+  }
+}

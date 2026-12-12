@@ -31,6 +31,14 @@ const state = (fields) => ({ type: 'plugins', holder: null, plugins: [{ id: 'ads
 const results = (fields) => ({ type: 'plugin_results', id: 'adsb', reset: true,
   entities: [{ key: 'abc', first_s: 1, last_s: 2, news: 3, fields: { callsign: 'TEST1' } }],
   messages: [{ sequence: 1, time_s: 2, fields: { text: 'hi' } }], ...fields });
+const image = (fields) => ({ number: 2, started_s: 1765000000.5, label: 'Robot 36', width: 320, height: 240,
+  fields: { mode: 'Robot 36', complete: true }, bytes: 1234, saved: false, ...fields });
+const bytes = (...values) => btoa(String.fromCharCode(...values));
+const rows = { key: 'k1', started_s: 10, label: 'Martin 1', width: 1, height: 2, rows: 2, first_row: 0,
+  fields: { line: 2 }, pixels: bytes(1, 2, 3, 4, 5, 6) };
+const live = (fields) => ({ type: 'plugin_live', id: 'sstv', fields: { mode: null, spectrum: [1, 2] }, image: rows,
+  ...fields });
+const PNG = bytes(0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4);
 console.log(JSON.stringify({
   hello: s.decodePlugins([adsb, { ...adsb, id: 'more', family: 'private', input: 'later', inputs: ['later', 2, 'x'],
     views: [1, 'journal'], modes: ['NFM', 4], entity_names: ['one'], track_s: -1,
@@ -82,6 +90,21 @@ console.log(JSON.stringify({
       .transmit[0].settings),
   results: [results({}), results({ reset: 1 }), results({ entities: [{ key: 'abc', fields: {} }] }),
     results({ messages: [{ sequence: 1, time_s: 2, fields: [] }] })].map(s.decodePluginResults),
+  images: [results({ images: [image({})] }), results({ images: [] }), results({ images: 'x' }),
+    results({ images: [image({ number: 0 })] }), results({ images: [image({ width: 2.5 })] }),
+    results({ images: [image({ saved: 1 })] }), results({ images: [image({ fields: [] })] })]
+    .map((message) => s.decodePluginResults(message)?.images),
+  problems: [state({ image_problem: 'the disk is full' }), state({ image_problem: '' }), state({ image_problem: 3 }),
+    state({})].map((message) => s.decodePluginsState(message)?.plugins[0].imageProblem),
+  live: [live({}), live({ image: null }), live({ image: { ...rows, first_row: 1, pixels: bytes(1, 2, 3) } }),
+    live({ image: { ...rows, pixels: bytes(1, 2, 3) } }), live({ image: { ...rows, rows: 3 } }),
+    live({ image: { ...rows, first_row: 3 } }), live({ image: { ...rows, pixels: 'not base64!' } }),
+    live({ image: { ...rows, width: 5000 } }), live({ fields: [] }), live({ id: 3 })]
+    .map((message) => { const got = s.decodePluginLive(message);
+      return got && { ...got, image: got.image && { ...got.image, pixels: Array.from(got.image.pixels) } }; }),
+  pngs: [{ id: 'sstv', number: 4, data: PNG }, { id: 'sstv', number: 0, data: PNG },
+    { id: 'sstv', number: 4, data: btoa('GIF89a') }, { id: 'sstv', number: 4, data: '%%' }]
+    .map((message) => { const got = s.decodePluginImage(message); return got && { ...got, png: got.png.length }; }),
 }));
 """.replace("ADSB_ENTRY", ADSB_ENTRY).replace("APRS_ENTRY", APRS_ENTRY)
 
@@ -107,6 +130,10 @@ v.keepResults(kept, { id: 'adsb', reset: true, entities: [entity('a', {})], mess
   { sequence: 1, timeS: 0, fields: { n: 1 } }] });
 const added = v.keepResults(kept, { id: 'adsb', reset: false, entities: [entity('a', {}), entity('b', {})],
   messages: [{ sequence: 2, timeS: 0, fields: { n: 2 } }] });
+const picture = (number) => ({ number, startedS: 1, label: 'L', width: 1, height: 1, fields: {}, bytes: 1,
+  saved: false });
+const pictures = v.keepResults(new Map(), { id: 'sstv', reset: true, entities: [], messages: [
+  { sequence: 1, timeS: 0, fields: {} }], images: [picture(3), picture(2)] });
 const many = v.keepResults(new Map(), { id: 'j', reset: true, entities: [],
   messages: Array.from({ length: v.JOURNAL_LIMIT + 5 }, (_, i) => ({ sequence: i, timeS: 0, fields: {} })) });
 const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s' };
@@ -138,7 +165,8 @@ console.log(JSON.stringify({
   kept: [added.entities.map((e) => e.key), added.messages.map((m) => m.sequence), many.messages.length,
     many.messages[0].sequence],
   counts: [v.resultsCount(entry({}), added), v.resultsCount(entry({ views: ['journal'] }), added),
-    v.resultsCount(entry({}), undefined)],
+    v.resultsCount(entry({}), undefined), v.resultsCount(entry({ views: ['images', 'journal'] }), pictures)],
+  pictures: [pictures.images.map((i) => i.number), added.images],
   names: ['altitude_ft', 'vertical_rate_ft_min', 'callsign', 'level_dbfs', 'speed_type', 'frequency_hz', 'on_ground']
     .map(v.columnName),
   cells: [['altitude_ft', 32000], ['track_deg', 211.5], ['vertical_rate_ft_min', -1280], ['level_dbfs', -8.5],
@@ -309,7 +337,7 @@ class PluginsViewTest(unittest.TestCase):
                                                          "lostS": 0.5, "frequencyHz": 1090000000,
                                                          "input": None, "fromPlan": [], "journal": None,
                                                          "journalStopped": None, "outputs": [],
-                                                         "refused": 0}],
+                                                         "refused": 0, "imageProblem": None}],
                                             "holder": None})
         # An engine older than frequency_hz; then the malformed states.
         self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
@@ -318,8 +346,31 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["fromPlan"], [["frequency_hz"], []])
         self.assertEqual(out["results"][0], {"id": "adsb", "reset": True, "entities": [
             {"key": "abc", "firstS": 1, "lastS": 2, "news": 3, "fields": {"callsign": "TEST1"}}],
-            "messages": [{"sequence": 1, "timeS": 2, "fields": {"text": "hi"}}]})
+            "messages": [{"sequence": 1, "timeS": 2, "fields": {"text": "hi"}}], "images": None})
         self.assertEqual(out["results"][1:], [None, None, None])
+
+    def test_decodes_a_plugin_s_images(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")
+        # The images that ended, from a plugin that gives them; none from one that gives none (above), and no
+        # results from a malformed list or image.
+        self.assertEqual(out["images"], [
+            [{"number": 2, "startedS": 1765000000.5, "label": "Robot 36", "width": 320, "height": 240,
+              "fields": {"mode": "Robot 36", "complete": True}, "bytes": 1234, "saved": False}],
+            [], None, None, None, None, None])
+        # Why its latest image was not saved; none from an empty or malformed field, or an older engine.
+        self.assertEqual(out["problems"], ["the disk is full", None, None, None])
+        # What it shows: the image being received with the rows that came, RGB, or none; nothing from pixels that
+        # are not the rows they say, rows beyond the image or before the first, or a malformed message.
+        received = {"key": "k1", "startedS": 10, "label": "Martin 1", "width": 1, "height": 2, "rows": 2,
+                    "firstRow": 0, "fields": {"line": 2}, "pixels": [1, 2, 3, 4, 5, 6]}
+        fields = {"mode": None, "spectrum": [1, 2]}
+        self.assertEqual(out["live"], [
+            {"id": "sstv", "fields": fields, "image": received},
+            {"id": "sstv", "fields": fields, "image": None},
+            {"id": "sstv", "fields": fields, "image": {**received, "firstRow": 1, "pixels": [1, 2, 3]}},
+            None, None, None, None, None, None, None])
+        # One of its images, a PNG file, which this interface asked for; nothing from another kind of file.
+        self.assertEqual(out["pngs"], [{"id": "sstv", "number": 4, "png": 12}, None, None, None])
 
     def test_decodes_a_plugin_s_saved_journal(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
@@ -404,7 +455,10 @@ class PluginsViewTest(unittest.TestCase):
     def test_the_results_kept_and_counted(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
         self.assertEqual(out["kept"], [["a", "b"], [1, 2], 1000, 5])
-        self.assertEqual(out["counts"], [2, 2, 0])
+        # A plugin that gives images counts them, and keeps them as its results give them, newest first; none
+        # kept from results without images.
+        self.assertEqual(out["counts"], [2, 2, 0, 2])
+        self.assertEqual(out["pictures"], [[3, 2], []])
 
     def test_the_table(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")

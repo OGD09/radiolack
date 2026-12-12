@@ -817,6 +817,12 @@ the history under the tag `v0.1.0`.
   audio services that its card lists to choose among, and the
   demodulation state's `drm` decoded, with the channel that the VFO's
   filter follows, and the data that the station sends),
+  `imagesview.js` (plugins.md, SSTV's tab: a plugin's images, the
+  image being received filled from its rows, the image that the large
+  view shows, the chosen one staying while another comes, the info
+  line, the captions, the name that Download gives, Save's, the tuning
+  indicator and the PNG files asked for, a few at a time, and the view
+  that `pane.js` shows for a plugin whose views name `images`),
   `journaline.js` (DRM's Journaline pages: the `drm_page` message
   decoded, the path through the pages and what the pane's DRM tab
   shows, which `pane.js` draws beside the plugins' tabs, appearing as
@@ -873,7 +879,8 @@ the history under the tag `v0.1.0`.
   `tests/test_audio.py` `audio-worklet.js`'s losses, `tests/test_drmstate.py`
   `drmstate.js` and the demodulation state's `drm` as stream.js decodes it,
   `tests/test_journaline_view.py` `journaline.js` on the engine's pages,
-  `tests/test_slideshow_view.py` `slideshow.js` on the engine's answers, skipped
+  `tests/test_slideshow_view.py` `slideshow.js` on the engine's answers,
+  `tests/test_imagesview.py` `imagesview.js`, its names against the engine's, skipped
   where Node is missing. `bandplan-europe.json`, `bandplan-france.json`,
   `bandplan-americas.json` and `bandplan-asia-pacific.json` are the band
   plans' data, Europe's, France's, Europe's changed where France's

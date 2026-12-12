@@ -2634,8 +2634,15 @@ in the pane, the whole window and on the iPhone.
 - **The gallery**, a strip at the tab's foot, newest first, the image
   being received first with its progress; each thumbnail with its time
   and mode, and "incomplete" or "Saved" when they apply.
+- **The journal**, chosen by the owner on 2026-12-11: Gallery | Journal
+  at the tab's foot, the gallery shown first; a line per image and one
+  per FSK ID, which keeps a trace of an image cut too short to be kept.
+- **An image chosen stays** while a new image comes, the owner's choice
+  of 2026-12-11: the thumbnail of the image being received shows it
+  growing, and Live brings it back large; with none being received,
+  Latest shows the latest.
 - **In the whole window**, the image, the info line and the indicator
-  at the left, the gallery a grid at the right.
+  at the left, the gallery a grid at the right over the journal.
 - **On the iPhone, one view at a time**, as every plugin: the tab holds
   the same stack, the image, the info line, the indicator and the
   gallery's strip, which fit 390 points; "‹ Spectrum" goes back.
@@ -2856,9 +2863,16 @@ their published descriptions, no other program's code:
   `sstv` device serves a test picture in FM at 145.800 MHz, and
   `tools/watch_plugin.py PORT sstv` prints the images kept and the one
   being received.
-- Until pull request 5, the tab, the pane shows SSTV's journal alone:
-  the images, the tuning indicator, Save and Download on each image come
-  with the tab; a saved image is downloaded from the Record menu.
+- Pull request 5, the tab ([SSTV's tab](#sstvs-tab)), for any plugin
+  whose views name `images`: `web/imagesview.js` draws it, and
+  `pane.js` keeps for each plugin the image being received, which
+  `plugin_live`'s rows fill, and asks for the PNG files of the images
+  that ended while its tab shows, newest first, two at a time, one
+  unanswered asked again after 10 s, held as object URLs until they
+  leave its results; Download gives an image under the name that Save
+  writes, from this interface's copy; the gallery's and the info line's
+  times are in UTC, as the files' names, the journal's in local time,
+  as every plugin's journal. The tab's count is its images.
 - `tests/sstv_modulator.py` and `tests/test_sstv_decoding.py` test the
   blocks; `tools/measure_plugins.py --plugin sstv` measures them;
   `tests/test_sstv.py` tests the plugin and the PNG files,
@@ -2867,7 +2881,10 @@ their published descriptions, no other program's code:
   `tests/probe_plugins.py`'s `IMAGING`, `tests/test_recordings.py` the
   images' names and saving, `tests/test_radioproc.py` SSTV on the fake
   band from a radio in its own process, and
-  `tests/test_watch_plugin.py` the tool.
+  `tests/test_watch_plugin.py` the tool, `tests/test_imagesview.py`
+  the tab's functions in Node, `tests/test_plugins_view.py` the
+  messages' decoding, and `tests/test_browser.py` the tab on the fake
+  band, Save and Download included.
 
 ### SSTV's tests
 

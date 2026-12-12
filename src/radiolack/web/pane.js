@@ -28,7 +28,11 @@
  * the table's first by default. Beside the plugins' tabs, a DRM station
  * that sends Journaline has a "DRM" tab of its pages, which appears as they
  * come without opening the pane, the owner's choice of 2026-12-11
- * (journaline.js).
+ * (journaline.js). A plugin that gives images, SSTV, shows them as
+ * imagesview.js draws them: the image being received, which comes row by
+ * row, kept here for each plugin, and the images' PNG files, asked for
+ * while its tab shows, newest first, a few at a time, and held as object
+ * URLs until they leave its results.
  * plugins.js says what they show; this module draws them and sends the
  * plugin messages.
  */
@@ -55,6 +59,7 @@ import { PassTimeline, SkyPlot, groundTrack, seenCircle, selectedSatellite, skyS
 import { hasPages, hasSlides } from './drmstate.js';
 import { DRM_TAB, back, columnCount, follow as followLink, serviceName } from './journaline.js';
 import { MIME, drmViews, slideName } from './slideshow.js';
+import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, toAsk } from './imagesview.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').MapTiles} MapTiles */
@@ -81,6 +86,9 @@ import { MIME, drmViews, slideName } from './slideshow.js';
 /** @typedef {import('./journaline.js').DrmPage} DrmPage */
 /** @typedef {import('./journaline.js').DrmPageAnswer} DrmPageAnswer */
 /** @typedef {import('./slideshow.js').DrmSlide} DrmSlide */
+/** @typedef {import('./stream.js').PluginLive} PluginLive */
+/** @typedef {import('./stream.js').PluginImageFile} PluginImageFile */
+/** @typedef {import('./imagesview.js').LiveImage} LiveImage */
 /** @typedef {'map' | 'table' | 'journal'} View */
 /**
  * A tab as drawn: the receiver shown's plugin's, or another receiver's.
@@ -318,6 +326,20 @@ export class PluginsPane {
   #drmSlideAsked = '';      // the image asked for last, by service and id
   /** @type {{key: string, element: HTMLElement} | null} */
   #satSwitch = null;
+  /** @type {ImagesView | null} */
+  #imagesView = null;       // made with the first tab of a plugin that gives images, then kept
+  /** @type {Map<string, {fields: Record<string, unknown>, image: LiveImage | null}>} */
+  #live = new Map();        // what each plugin that gives images shows, the image being received among it
+  /** @type {Map<string, Map<number, string>>} */
+  #pngs = new Map();        // each plugin's images' PNG files held, as object URLs, by number
+  /** @type {Map<string, Map<number, number>>} */
+  #asked = new Map();       // the PNG files asked for, by plugin and number, with when
+  /** @type {Map<string, number | null>} */
+  #chosen = new Map();      // the image chosen in each plugin's gallery, by number
+  /** @type {'gallery' | 'journal'} */
+  #imagesFoot = 'gallery';  // what the foot of a plugin's images shows
+  /** @type {{key: string, element: HTMLElement}} */
+  #imagesJournal = { key: '', element: el('ol') };
 
   #list = /** @type {HTMLElement} */ (document.getElementById('decode-list'));
   #note = /** @type {HTMLElement} */ (document.getElementById('decode-note'));
@@ -407,6 +429,7 @@ export class PluginsPane {
     this.#follow = NO_FOLLOW;
     this.#results.clear();
     this.#tracks.clear();
+    this.#dropImages();
     this.#order = [];
     this.#choosing = null;
     this.#note.hidden = true;
@@ -418,6 +441,7 @@ export class PluginsPane {
     if (this.#radios && radios.shown !== this.#radios.shown) {
       this.#results.clear();      // another receiver's: its results come again
       this.#tracks.clear();
+      this.#dropImages();
       this.#closeCard();
     }
     this.#radios = radios;
@@ -447,8 +471,9 @@ export class PluginsPane {
 
   /** @param {PluginResults} results */
   setResults(results) {
-    keepResults(this.#results, results);
+    const kept = keepResults(this.#results, results);
     const entry = this.#entry(results.id);
+    if (entry?.views.includes('images')) this.#keepImages(entry.id, kept.images);
     // The tracks grow while the results come, whichever tab shows.
     if (entry?.views.includes('map')) {
       keepTracks(this.#tracksOf(entry.id), mapAircraft(results.entities), Date.now() / 1000, entry.trackS);
@@ -456,6 +481,120 @@ export class PluginsPane {
     this.#drawTabs();
     this.#drawHandle();
     if (results.id === this.#tab) this.#drawBody();
+  }
+
+  /**
+   * What a plugin that gives images shows: the image being received takes
+   * the rows that came.
+   * @param {PluginLive} live
+   */
+  setLive(live) {
+    const held = this.#live.get(live.id)?.image ?? null;
+    this.#live.set(live.id, { fields: live.fields, image: receive(held, live.image) });
+    if (live.id === this.#tab) this.#drawBody();
+  }
+
+  /**
+   * One of a plugin's images, which this interface asked for, held while
+   * the plugin keeps it.
+   * @param {PluginImageFile} file
+   */
+  setImage(file) {
+    this.#asked.get(file.id)?.delete(file.number);
+    const images = this.#results.get(file.id)?.images ?? [];
+    if (images.some((image) => image.number === file.number)) {
+      let urls = this.#pngs.get(file.id);
+      if (!urls) this.#pngs.set(file.id, urls = new Map());
+      const before = urls.get(file.number);
+      if (before) URL.revokeObjectURL(before);
+      urls.set(file.number, URL.createObjectURL(new Blob([file.png], { type: 'image/png' })));
+    }
+    if (file.id === this.#tab) this.#drawBody();
+  }
+
+  /**
+   * A plugin's images as its results list them: the PNG files of those that
+   * left let go.
+   * @param {string} id
+   * @param {import('./stream.js').PluginImage[]} images
+   */
+  #keepImages(id, images) {
+    const kept = new Set(images.map((image) => image.number));
+    const urls = this.#pngs.get(id);
+    for (const [number, url] of urls ?? []) {
+      if (!kept.has(number)) { URL.revokeObjectURL(url); urls?.delete(number); }
+    }
+    for (const number of this.#asked.get(id)?.keys() ?? []) if (!kept.has(number)) this.#asked.get(id)?.delete(number);
+  }
+
+  /** Every plugin's images let go: another connection, or another receiver shown. */
+  #dropImages() {
+    for (const urls of this.#pngs.values()) for (const url of urls.values()) URL.revokeObjectURL(url);
+    this.#pngs.clear();
+    this.#asked.clear();
+    this.#live.clear();
+    this.#chosen.clear();
+  }
+
+  /**
+   * Ask for the PNG files of a plugin's images that this interface lacks,
+   * newest first, a few at a time; one asked for long ago is asked again.
+   * @param {string} id
+   */
+  #askImages(id) {
+    const images = this.#results.get(id)?.images ?? [];
+    let asked = this.#asked.get(id);
+    if (!asked) this.#asked.set(id, asked = new Map());
+    const now = Date.now();
+    for (const [number, at] of asked) if (now - at > ASK_AGAIN_MS) asked.delete(number);
+    const held = new Set(this.#pngs.get(id)?.keys() ?? []);
+    for (const number of toAsk(images, held, new Set(asked.keys()))) {
+      if (this.#host.stream.sendPlugin(id, { image: number })) asked.set(number, now);
+    }
+  }
+
+  /**
+   * The tab of a plugin that gives images (imagesview.js).
+   * @param {PluginEntry} entry
+   * @param {KeptResults | undefined} kept
+   */
+  #drawImages(entry, kept) {
+    const view = this.#imagesView ??= new ImagesView({
+      choose: (number) => {
+        if (this.#tab === null) return;
+        this.#chosen.set(this.#tab, number);
+        this.#drawBody();
+      },
+      save: (number) => { if (this.#tab !== null) this.#host.stream.sendPlugin(this.#tab, { save: number }); },
+      foot: (foot) => { this.#imagesFoot = foot; this.#drawBody(); },
+    });
+    if (!this.#body.classList.contains('with-images') || this.#body.firstChild !== view.element) {
+      this.#body.classList.remove('with-map', 'sat-views');
+      this.#body.classList.add('with-images');
+      this.#body.replaceChildren(view.element);
+      this.#keys.body = 'images';
+    }
+    const images = kept ? kept.images : [];
+    const chosen = keepChosen(this.#chosen.get(entry.id) ?? null, images);
+    this.#chosen.set(entry.id, chosen);
+    const lines = (kept ? kept.messages : []).slice(-200).reverse().map((message) => journalLine(message, this.#units));
+    const linesKey = JSON.stringify([entry.id, lines]);
+    if (linesKey !== this.#imagesJournal.key) {
+      this.#imagesJournal = { key: linesKey, element: this.#journal(lines, entry.id) };
+    }
+    const live = this.#live.get(entry.id);
+    this.#askImages(entry.id);
+    view.update({ pluginId: entry.id, images, live: live?.image ?? null, liveFields: live?.fields ?? {}, chosen,
+      urls: this.#pngs.get(entry.id) ?? new Map(), problem: this.#pluginState(entry.id)?.imageProblem ?? null,
+      foot: this.#imagesFoot, journal: this.#imagesJournal.element });
+  }
+
+  /** The body leaves a plugin's images for another tab's. */
+  #leaveImages() {
+    if (!this.#body.classList.contains('with-images')) return;
+    this.#body.classList.remove('with-images');
+    this.#body.replaceChildren();
+    this.#keys.body = '';
   }
 
   /**
@@ -1287,6 +1426,7 @@ export class PluginsPane {
   }
 
   #drawDrmBody() {
+    this.#leaveImages();
     if (this.#body.classList.contains('sat-views') || this.#body.classList.contains('with-map')) {
       this.#body.classList.remove('sat-views', 'with-map');
       this.#body.replaceChildren();
@@ -1410,12 +1550,17 @@ export class PluginsPane {
     if (!entry || this.#pane.hidden) {
       if (this.#keys.body !== '') {
         this.#keys.body = '';
-        this.#body.classList.remove('with-map');
+        this.#body.classList.remove('with-map', 'with-images');
         this.#body.replaceChildren();
       }
       return;
     }
     const kept = this.#results.get(entry.id);
+    if (entry.views.includes('images')) {
+      this.#drawImages(entry, kept);
+      return;
+    }
+    this.#leaveImages();
     const now = Date.now() / 1000;
     if (entry.id === SATELLITES_ID) {
       this.#drawSatellites(entry, kept ? kept.entities : [], now);
