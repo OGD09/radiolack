@@ -770,8 +770,13 @@ and `ENABLED` is the literal False.
 
 ## What the voice's enabling adds
 
-To [What enabling takes](#what-enabling-takes): the microphone's
-permission checked in the window and on the iPhone; the modulators'
-spectrum measured on a dummy load, FM's deviation, SSB's other
-sideband and AM's depth, before any antenna; and the law's word on
-unattended keying for VOX.
+To [What enabling takes](#what-enabling-takes), each after the
+owner's licence:
+
+- the microphone's permission checked in the window and on the iPhone;
+- the HackRF into a dummy load, never an antenna, its modulators'
+  spectrum measured there: FM's deviation and tone, SSB's other
+  sideband, AM's depth, and the harmonics behind the filter;
+- SSTV's FSK ID's bit order checked against MMSSTV's reading, which
+  [`plugins.md`](plugins.md), Where SSTV stands, leaves open;
+- the law's word on unattended keying, for VOX.
