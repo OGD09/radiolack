@@ -186,7 +186,18 @@ the history under the tag `v0.1.0`.
   channel, one transmission at a time within a time-out;
   `tests/test_transmit.py` reads its syntax tree and the package's, never
   changes the gate, and `tests/test_transmit_functions.py` drives the
-  stages), `drmlib` (DRM's compiled component,
+  stages), `modulate` (the modulators, outputs-and-transmit.md, Part 3,
+  The modulators, behind the gate, pure: audio at 12 kHz into I/Q at a
+  device's rate and an offset, block after block, the level left to the
+  gain; `Chain`, the voice's fixed chain, its band-pass, automatic level
+  and peak limiter, and `Advanced`, its Compression, Bass, Treble and
+  FM's deviation; `FmModulator`, its pre-emphasis, CTCSS tone and
+  1750 Hz burst, and `fm`, which `afsk.fm` calls; `SsbModulator`, USB
+  or LSB from a complex band-pass; `AmModulator`; `morse`, the CW
+  identification's audio; 12 kHz to 192 kHz filtered, then linearly to
+  the device's rate, and the offset by a table of turns;
+  `tests/test_modulate.py` reads every output back through `demod`'s
+  NFM, USB, LSB and AM, never through `transmit`), `drmlib` (DRM's compiled component,
   later-milestones.md, section 6: radiolack-drm's library,
   `/usr/lib/TRIPLET/radiolack/libradiolack-drm.so`, or the file that
   `RADIOLACK_DRM_LIBRARY` names, loaded through ctypes, its interface's
@@ -584,7 +595,7 @@ the history under the tag `v0.1.0`.
   de-emphasis or squelch, and the transmit path's modulator (step 5),
   pure, its output read back by the tests alone: AFSK's audio of frames
   with TXDELAY's and TXTAIL's flags, the phase continuous (`modulate`),
-  and how long they take on the air (`airtime`), and FM's I/Q of 3 kHz' deviation at an offset (`fm`); `aprs`, the APRS
+  and how long they take on the air (`airtime`), and FM's I/Q of 3 kHz' deviation at an offset (`fm`, through `modulate.fm`); `aprs`, the APRS
   plugin (plugins.md, Where
   APRS's plugin stands): its channel at the band plan's frequency or the
   VFO's audio in NFM, its Listen setting, and each packet's information

@@ -759,6 +759,26 @@ Part 2's seven hold; added:
 Part 2's pull request 5, the keying point and `soapytx.py`, stays
 Part 2's, and brings the half-duplex switch that the voice uses.
 
+## Where the voice stands
+
+- Pull request 1, this design, merged as #256.
+- Pull request 2, the modulators: `src/radiolack/modulate.py`. The
+  chain's automatic level follows the voice's peaks, each millisecond's,
+  quick to follow a louder one (2 ms) and slow to let it go (0.5 s);
+  Compression's Off, Light and Strong divide the distance to −6 dBFS by
+  1, 2 and 4, the gain within −30 and +20 dB, nothing quieter than
+  −40 dBFS raised further. FM's clipper sits after the pre-emphasis,
+  followed by a filter of 3 kHz; the burst is 80% of the deviation
+  after the pre-emphasis. SSB's and AM's envelopes are limited and
+  filtered twice, under full scale by the filters' overshoot, so that a
+  voice far beyond full scale keeps the other sideband 40 dB down and
+  AM within 90%. The step to the device's rate goes through 192 kHz,
+  then a straight line between samples, about 0.4 s of computation for
+  a second at 8 MS/s. `afsk.fm` calls `modulate.fm`, APRS's tests
+  unchanged. `tests/test_modulate.py` reads every mode back through
+  `demod`'s demodulators, the CTCSS tone through the discriminator
+  before NFM's high-pass, and the CW's call sign by its timing.
+
 ## The voice's done when
 
 TX shows greyed beside the mode chip with Why?'s card, its Voice card

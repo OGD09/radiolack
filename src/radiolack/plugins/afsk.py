@@ -35,7 +35,9 @@ builds without transmitting: ``modulate`` gives the audio of frames, a
 preamble of flags (TXDELAY), the frames and a tail of flags (TXTAIL), the
 tones at equal levels and the phase continuous across bits, at any rate;
 ``fm`` gives that audio as FM's I/Q, 3 kHz of peak deviation, at an
-offset from the centre, at the rate the audio has. Both are pure: their
+offset from the centre, at the rate the audio has, through the voice's
+modulators' frequency modulation (radiolack/modulate.py), without their
+pre-emphasis and filters. Both are pure: their
 output reaches no device, only the tests that read it back through
 ``AfskDemodulator`` and APRS's channel. The tests' own modulator
 (tests/afsk_modulator.py) stays apart, to check this one.
@@ -49,6 +51,7 @@ from collections.abc import Sequence
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
+from ..modulate import fm as frequency_modulation
 from ..dsp import FftFilter, shaped
 from .ax25 import HdlcDecoder, Packet, hdlc_bits, nrzi
 
@@ -201,5 +204,4 @@ def fm(audio: np.ndarray, rate_hz: float, offset_hz: float = 0.0,
     amplitude, the transmitter's level being its gain's."""
     if abs(offset_hz) + deviation_hz + SPACE_HZ >= rate_hz / 2:
         raise ValueError(f"FM at {offset_hz:g} Hz does not fit within {rate_hz:g} Hz")
-    steps = 2 * math.pi * (offset_hz + deviation_hz * np.asarray(audio, np.float64)) / rate_hz
-    return np.exp(1j * np.cumsum(steps)).astype(np.complex64)
+    return frequency_modulation(audio, rate_hz, offset_hz, deviation_hz)
