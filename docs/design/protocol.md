@@ -30,7 +30,7 @@ preferences apart from this computer's.
     "listings": ["rtl_sdr"],
     "radios": [{"id": 1, "kind": "rtl_sdr", "device": "0", "tuner": "Rafael Micro R820T", "status": "idle",
                 "centre_hz": 145000000, "scan": null, "recording": [], "plugins": [], "reserved": null}],
-    "plugins": [], "transmit": false}
+    "plugins": [], "transmit": false, "voice": {"settings": {...}, "identification": {...}, "choices": {...}}}
    ```
 
    `version` is the version of the Radiolack that runs, which About shows on
@@ -171,6 +171,29 @@ preferences apart from this computer's.
    `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:
    Radiolack does not transmit, and no message changes it. An engine
    older than the field does not send it: it does not transmit either.
+
+   `voice` gives the VFO's voice's settings at their defaults
+   (docs/design/outputs-and-transmit.md, Part 3, The voice's settings),
+   which an interface shows greyed while `transmit` is false:
+   `settings`, the Voice card's, `{"shift": "automatic", "shift_hz": 0,
+   "tone_hz": null, "push": "hold", "longest_s": 180.0, "through": null,
+   "compression": "Light", "bass_db": 0.0, "treble_db": 0.0,
+   "deviation_hz": 2500.0}`; `identification`, Settings' Transmit
+   part's, `{"reminder": true, "interval_min": 10, "form": "blink",
+   "automatic": "off", "when": "end", "cw_speed_wpm": 20,
+   "cw_pitch_hz": 800.0, "cw_level_db": -6.0, "log": true,
+   "log_format": "text"}`; and `choices`, what each may be: `modes`, the
+   VFO's modes that transmit (`NFM`, `USB`, `LSB`, `AM`), `shifts`
+   (`automatic`, `none`, `typed`), `tones_hz`, the 50 CTCSS tones,
+   `push_modes` (`hold`, `toggle`), `longest_range_s`, `[lowest,
+   highest, step]`, `compressions` (`Off`, `Light`, `Strong`),
+   `tone_range_db`, Bass's and Treble's `[lowest, highest]`,
+   `deviations_hz`, `burst_s`, the 1750 Hz burst's longest,
+   `intervals_min`, `forms` (`blink`, `status`, `both`), `automatic`
+   (`off`, `cw`, `voice`), `when` (`end`, `interval`, `both`),
+   `cw_speed_range_wpm`, `cw_pitch_range_hz`, `cw_level_range_db`,
+   `log_formats` (`text`, `csv`) and `voice_id_max_s`. An engine older
+   than the field does not send it: it has no voice.
 
 2. Then the source state, a JSON text message, sent again whenever it
    changes, whichever interface changed it. It also carries `dc_removal`, a
@@ -1695,6 +1718,57 @@ interfaces and as any local command from a remote device, changing
 nothing. The settings keep their defaults, empty, none and the lowest,
 and the store neither reads nor writes them.
 
+A `voice` message would change the VFO's voice's settings, the fields
+of the hello's `voice.settings`:
+
+```json
+{"type": "voice", "shift": "typed", "shift_hz": -600000, "tone_hz": 88.5}
+```
+
+Radiolack does not transmit: the engine refuses every one, whatever
+its fields, from this computer and from remote devices alike, with
+"Radiolack does not transmit", changing nothing; the settings keep
+their defaults, and the store neither reads nor writes them. The
+identification's settings would come in a `transmit` message's
+`identification`, refused likewise.
+
+A `ptt` message is TX pressed (`"on": true`) or released (`"on":
+false`) on the VFO of the radio shown, from any interface; `burst`,
+true, is the Voice card's 1750 Hz button:
+
+```json
+{"type": "ptt", "on": true}
+```
+
+A press is a request to transmit, which the engine refuses, from this
+computer and from remote devices alike, with "Radiolack does not
+transmit", counting it and logging it at most once a minute as "the
+VFO: the voice's TX sent N frames to transmit". A release changes
+nothing and gets no answer. `on` and `burst` that are not true or false
+are refused with "TX is pressed or released: true or false", another
+field with "unknown ptt field: …". An engine older than the voice
+refuses both messages as ones of an unknown type: an interface sends
+them only while the hello's `transmit` is true.
+
+The voice's audio, a binary message from an interface, would carry the
+microphone's audio while TX is pressed, every 20 ms: an 8-byte
+little-endian header followed by 16-bit samples:
+
+| Offset | Type | Field |
+| --- | --- | --- |
+| 0 | uint8 | kind: 4, the voice's audio |
+| 1 | uint8 | format version: 1 |
+| 2 | uint16 | reserved, 0 |
+| 4 | uint32 | position of the first sample, counted at 12 kHz, wrapping at 2^32 |
+| 8 | int16[] | mono samples at 12 kHz, full scale 32767 |
+
+Radiolack does not transmit: the engine drops every one, counting it
+and logging it at most once a minute as "the VFO: the voice's audio
+sent N frames to transmit", never keeping nor writing it, and answers
+none. It ignores a binary message of another kind. An interface sends
+none while the hello's `transmit` is false, and its page never asks for
+the microphone then.
+
 A `map_tiles` message chooses a map's background, for every interface:
 
 ```json
@@ -2423,6 +2497,13 @@ and later.
   and the recordings list's `kind` `image`, whose `frequency_hz` is
   null. A new version, as an older interface's recordings list would
   refuse an image's null frequency, and show no recording at all.
+  On 2026-12-13, the VFO's voice behind the gate
+  (outputs-and-transmit.md, Part 3, pull request 3), without a new
+  version: the hello's `voice`, the `ptt` and `voice` messages and the
+  voice's audio, kind 4, from an interface, all refused. An older
+  interface ignores `voice`; an older engine refuses the messages as
+  ones of an unknown type and ignores the binary message, as it ignores
+  any.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

@@ -778,6 +778,34 @@ Part 2's, and brings the half-duplex switch that the voice uses.
   unchanged. `tests/test_modulate.py` reads every mode back through
   `demod`'s demodulators, the CTCSS tone through the discriminator
   before NFM's high-pass, and the CW's call sign by its timing.
+  Merged as #258.
+- Pull request 3, the engine's voice behind the gate:
+  `transmit.Ptt`, `transmit.check_voice`, `transmit.voice_audio` and
+  `src/radiolack/voice.py`. The four plans' repeater outputs carry
+  `shift_hz` where their documents give the input (band-plan.md, The
+  repeaters' shifts): Europe's and France's on 6 m, 2 m, 70 cm and
+  23 cm, the Americas' on 10 m, 6 m, 2 m, 1.25 m, 33 cm and 23 cm,
+  Asia-Pacific's none, its plan naming no shift. Automatic takes it, an
+  output without one simplex. The channel checked within the licence's
+  bands is the mode's: FM's by Carson's rule, the deviation plus 3 kHz
+  and the filter's edge, SSB's and AM's to 2.9 kHz. Push to talk's
+  session is one device's at a time; a held TX that reached the
+  longest time must be released before a press starts another. The
+  reminder shows at the first press and at the first press once the
+  interval has passed since it last showed, so that it comes back every
+  interval during a long contact too. The automatic identification
+  every interval counts from the latest one, the first transmission's
+  start standing for one; at the end, it follows the release, the
+  silence or the longest time, never a lost device; while
+  transmitting, it takes the voice's place for its length. The log
+  writes the month's file in the recordings folder, readable by the
+  user alone, a CSV file starting with its header, the device's name
+  in printable characters. The protocol's `ptt` and `voice` messages
+  and the voice's audio, kind 4, are refused and counted
+  (protocol.md); the hello gives the settings' defaults and choices
+  (`voice`). Nothing builds `voice.Voice` while the gate is shut: the
+  tests drive it on their own clock into a list, read back through
+  `demod`'s NFM.
 
 ## The voice's done when
 

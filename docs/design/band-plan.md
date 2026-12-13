@@ -766,6 +766,34 @@ Found, and kept:
 - The steps outside the amateur bands: none plainly wrong for the region,
   they stay unsourced.
 
+## The repeaters' shifts
+
+Read on 2026-12-13 for the VFO's voice (outputs-and-transmit.md, Part 3,
+Repeaters), in the editions under each plan's Sources. A repeater
+output's segment carries `shift_hz` where the document states the shift,
+or pairs its channels with an input's one by one; elsewhere it carries
+none, and the Voice card's Automatic shift leaves it simplex.
+
+| Plan | Outputs | Shift | Where the document gives it |
+| --- | --- | --- | --- |
+| Europe, France | 6 m, 50.700 to 50.900 MHz | +500 kHz | VHF Managers Handbook 10.03, 50 MHz usage note b: outputs 500 kHz below the inputs (51.210 to 51.390 MHz) |
+| Europe, France | 6 m, 51.810 to 52.000 MHz | −600 kHz | The same note: outputs 600 kHz above the inputs |
+| Europe, France | 2 m, 145.575 to 145.794 MHz | −600 kHz | The 144 MHz plan's exclusive input (144.975 to 145.194 MHz) and output segments, of the same 12.5 kHz channels, paired one by one |
+| Europe, France | 70 cm, 438.650 to 439.800 MHz | −7.6 MHz | The 430 MHz plan: "Repeater Output Region 1, 12.5 kHz spacing, 7.6 MHz shift" |
+| Europe, France | 23 cm, 1296.994 to 1297.494 MHz | −6 MHz | The 1.3 GHz plan's channels RM0 to RM19, inputs from 1291.000 MHz and outputs from 1297.000 MHz |
+| Americas | 10 m, 29.620 to 29.700 MHz | −100 kHz | IARU Region 2 Band Plan: nine input channels from 29520 kHz and nine output channels from 29620 kHz, paired one by one |
+| Americas | 6 m, 51.620 to 51.980 MHz | −500 kHz | "(input -500 Hz)", the plan's offset written in Hz for kHz |
+| Americas | 2 m, 145.200 to 145.500, 146.600 to 146.990 and 147.590 to 148.000 MHz | −600 kHz | "Repeater outputs (input -600 kHz)", each |
+| Americas | 1.25 m, 223.850 to 225.000 MHz | −1.6 MHz | "(input -1600 kHz)" |
+| Americas | 33 cm, 927.125 to 928.000 MHz | −25 MHz | "(input -25 MHz)" |
+| Americas | 23 cm, 1282 to 1288 MHz | −12 MHz | "paired with 1270.000-1276.000" |
+
+Left without a shift: 10 m in Europe's and France's plans, whose HF
+band plan pairs no channels; 70 cm's outputs from 434.600 to 435.000 MHz,
+which the Handbook gives "1.6 or 2.0 MHz shift"; and every output in
+Asia-Pacific's, whose plan gives the 10 m repeaters' segments alone,
+without a shift or channels.
+
 ## File format (version 2)
 
 A JSON object, written with one band, segment, channel set or known
@@ -792,6 +820,7 @@ Each band, and each segment inside a band:
 | `mode` | Optional: `NFM`, `AM`, `USB`, `LSB`, `CW` or `WFM`, the demodulator selected when tuning into the range. Without it, the mode stays as it is. |
 | `step` | Optional, where the range has channels: their spacing in Hz. The Automatic step takes it while the view shows two channels or more; elsewhere, and in a range without it, the Automatic step follows the view's width ([`coverage-and-precision.md`](coverage-and-precision.md), pull request 3). |
 | `segments` | Bands only, optional: segments in frequency order inside the band. The gaps between segments show the band itself. |
+| `shift_hz` | Segments of type `amateur-repeater-output` only, optional: the repeaters' shift, their input less their output, a whole number of Hz, never zero, within 50 MHz, that keeps the shifted segment within its band, as [The repeaters' shifts](#the-repeaters-shifts) sources each. The VFO's voice's Automatic shift reads it (outputs-and-transmit.md, Part 3, Repeaters); an output without it stays simplex. |
 | `decoder` | Optional: the id of the plugin that decodes the range's signals, `adsb` on the ADS-B segment; the interface's suggestion offers it while the span overlaps the range (plugins.md, The suggestion). |
 
 Each channel set:

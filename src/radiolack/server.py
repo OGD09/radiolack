@@ -55,7 +55,7 @@ from typing import Any
 
 from aiohttp import WSCloseCode, WSMsgType, web
 
-from . import __version__, transmit
+from . import __version__, transmit, voice
 from .bandplan import plan_choices
 from .engine import (LOCAL_DEVICE_FIELDS, LOCAL_RECORDING_SETTINGS, Engine, Source, SourceOpener,
                      Subscription, UpdateChecker)
@@ -85,7 +85,7 @@ _MAX_CHANGE_ID = 2 ** 53 - 1         # the largest whole number JavaScript count
 _COMMANDS = ("source", "demod", "audio", "fine", "bookmark", "band_plan", "scanner", "observations", "scans",
              "preferences", "recording", "recordings", "update", "remote", "report", "carrier", "calibration",
              "devices", "rtl_devices", "radio", "plugin", "antenna_position", "map_tiles", "satellite",
-             "satellite_elements", "follow", "transmit", "drm")
+             "satellite_elements", "follow", "transmit", "drm", "ptt", "voice")
 _LOCAL_COMMANDS = ("update", "remote", "report", "antenna_position", "map_tiles",
                    "satellite_elements", "transmit")     # refused to remote devices
 # The fields of other commands refused to remote devices.
@@ -97,6 +97,7 @@ SPECTRA = ("fine",)     # the spectra the engine sends besides the spectrum fram
 _DOWNLOAD_CHUNK = 256 * 1024    # a recording goes out in parts this large
 _DOWNLOAD_TYPES = {".wav": "audio/wav", ".txt": "text/plain; charset=utf-8", ".png": "image/png"}     # SigMF's files: bytes
 _REMOTE_HEARTBEAT_S = 20.0      # a device that stops answering pings loses its stream
+VOICE_AUDIO_KIND = 4            # a binary message of the voice's audio, from an interface
 _UNSENT_LIMIT = 16 * 1024       # bytes a device's stream keeps unsent, in its socket and in its transport
 _REMOTE_KEEPALIVE_S = 15.0      # an idle HTTPS connection closes after this long
 _REMOTE_BODY_LIMIT = 4 * 1024   # a pairing request's body
@@ -279,7 +280,10 @@ async def _serve_stream(ws: web.WebSocketResponse, engine: Engine, remote: Remot
                             "listings": ["rtl_sdr"] if engine.lists_rtl_devices else [],
                             "radios": engine.radios_state()["radios"],
                             "plugins": [plugin.describe() for plugin in engine.plugins.values()],
-                            "transmit": transmit.ENABLED})
+                            "transmit": transmit.ENABLED,
+                            "voice": {"settings": voice.VOICE.describe(),
+                                      "identification": voice.IDENTIFICATION.describe(),
+                                      "choices": voice.choices()}})
     except ConnectionResetError:
         return
     subscription = engine.subscribe(device=device)
@@ -310,6 +314,9 @@ async def _receive(ws: web.WebSocketResponse, engine: Engine, subscription: Subs
     """Apply the client's commands until it closes the stream. A refused
     command gets an error message, for this client only."""
     async for message in ws:
+        if message.type is WSMsgType.BINARY:
+            _receive_audio(subscription, message.data)
+            continue
         if message.type is not WSMsgType.TEXT:
             continue
         kind: str | None = None
@@ -320,6 +327,15 @@ async def _receive(ws: web.WebSocketResponse, engine: Engine, subscription: Subs
             refusal = "the command failed"
         if refusal is not None:
             subscription.reply({"type": "error", "command": kind, "message": refusal})
+
+
+def _receive_audio(subscription: Subscription, data: bytes) -> None:
+    """A binary message from an interface: a block of the voice's audio,
+    kind 4, which ``transmit.voice_audio`` drops and counts; another kind
+    is ignored. No error answers it: the page sends one every 20 ms."""
+    radio = subscription.radio
+    if radio is not None and data[:1] == bytes([VOICE_AUDIO_KIND]):
+        transmit.voice_audio(radio.id, data)
 
 
 def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteListener,
@@ -400,8 +416,10 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
             radio.configure_follow(changes)
         elif kind == "drm":
             radio.configure_drm(changes, subscription)
-        elif kind == "transmit":
+        elif kind in ("transmit", "voice"):
             return kind, transmit.configure(changes)
+        elif kind == "ptt":
+            return kind, _push(radio.id, changes)
         else:
             on = changes.pop("on", None)
             what = "audio" if kind == "audio" else "the fine spectrum"
@@ -416,6 +434,21 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
     except ValueError as error:
         return kind, str(error)
     return kind, None
+
+
+def _push(radio: int, changes: dict[str, Any]) -> str | None:
+    """A ``ptt`` message, TX pressed or released on ``radio``'s VFO, the
+    1750 Hz button with ``burst``: a press is a request to transmit, which
+    ``transmit.request`` refuses; a release changes nothing."""
+    on = changes.pop("on", None)
+    burst = changes.pop("burst", False)
+    if changes:
+        return f"unknown ptt field: {next(iter(changes))}"
+    if not isinstance(on, bool) or not isinstance(burst, bool):
+        return "TX is pressed or released: true or false"
+    if not on:
+        return None
+    return transmit.request(transmit.VOICE_ORIGIN, transmit.VFO, radio, b"")
 
 
 async def _download(request: web.Request, engine: Engine) -> web.StreamResponse:
