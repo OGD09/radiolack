@@ -2234,7 +2234,9 @@ toolbox:
 - SSTV: its own plugin, right after this step
   ([SSTV, the fourth plugin](#sstv-the-fourth-plugin)).
 - The voice uplink to an FM repeater: with the VFO's voice transmission,
-  designed apart, soon after.
+  designed on 2026-12-13 ([`outputs-and-transmit.md`](outputs-and-transmit.md),
+  Part 3, Repeaters): TX during Follow takes the repeater's uplink, its
+  Doppler's correction and its tone.
 - A rotator's control, the antenna pointed at the satellite: later, its
   own design.
 - The satellites' telemetry and the ISS's Ham TV at 2.395 GHz: later,
@@ -2667,7 +2669,9 @@ in the pane, the whole window and on the iPhone.
   collecting sink, never through the seam nor a device.
 - **Through `transmit.request`**, which refuses it while `ENABLED` is
   False; the audio's way to a transmitter waits for the VFO's voice
-  transmission, which brings the SSB and FM modulators.
+  transmission, which brings the SSB and FM modulators, designed on
+  2026-12-13 ([`outputs-and-transmit.md`](outputs-and-transmit.md),
+  Part 3, its pull request 5).
 
 ### SSTV's band plan and suggestion
 
