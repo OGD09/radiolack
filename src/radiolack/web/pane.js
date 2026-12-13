@@ -112,6 +112,7 @@ import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, toAsk } from './imagesvi
 
 const PANE_MIN_PX = 320;          // the pane's narrowest, and the spectrum's
 const SATELLITES_WIDE_PX = 520;   // the satellites' table shows the look and the downlink from this width
+const PRESS_HOLD_MS = 3000;       // the longest that a press on Decode's list keeps its lines, should its end never come
 // Where the results and the spectrum show one at a time: a window narrower than 720 px, or a phone on its side.
 const ONE_VIEW = window.matchMedia('(max-width: 719.98px), (pointer: coarse) and (max-height: 500px)');
 const COARSE = window.matchMedia('(pointer: coarse)');
@@ -251,6 +252,7 @@ export class PluginsPane {
   #choosing = null;         // the plugin whose Start… asks where
   /** @type {string | null} */
   #pending = null;          // a plugin started or shown from here, whose tab opens once it runs
+  #pressTimer = 0;          // while a press on Decode's list lasts, until its click: its lines wait
   #folded = ONE_VIEW.matches;   // on one view, the results come only when this interface asks for them
   #full = false;
   #widthPx = 0;             // 0: the default share of the window
@@ -360,6 +362,18 @@ export class PluginsPane {
     this.#host = host;
     this.#satSettings = new SatelliteSettings(host.stream);
     this.#list.addEventListener('click', (event) => this.#onDecodeClick(event));
+    // A button drawn again under a press loses it: Firefox and WebKit then send no click. The lines wait for the
+    // press's click, which the window sees first, its cancel, the turn after its release, which brings its click
+    // first, or PRESS_HOLD_MS.
+    this.#list.addEventListener('pointerdown', () => {
+      window.clearTimeout(this.#pressTimer);
+      this.#pressTimer = window.setTimeout(() => this.#endPress(), PRESS_HOLD_MS);
+    });
+    for (const type of ['click', 'pointercancel']) window.addEventListener(type, () => this.#endPress(), true);
+    window.addEventListener('pointerup', () => {
+      const press = this.#pressTimer;     // this press, not one that would begin meanwhile
+      if (press) window.setTimeout(() => { if (this.#pressTimer === press) this.#endPress(); }, 0);
+    }, true);
     this.#tabs.addEventListener('click', (event) => this.#onTabsClick(event));
     this.#head.addEventListener('click', (event) => this.#onHeadClick(event));
     this.#body.addEventListener('click', (event) => this.#onBodyClick(event));
@@ -443,6 +457,9 @@ export class PluginsPane {
       this.#tracks.clear();
       this.#dropImages();
       this.#closeCard();
+      // Its plugins' state comes after this message, once its process can send it: until then, nothing runs
+      // on it that the pane would show, rather than the former receiver's plugins as its own.
+      this.#state = null;
     }
     this.#radios = radios;
     this.#keepOrder();
@@ -906,7 +923,16 @@ export class PluginsPane {
 
   // Decode.
 
+  /** A press on Decode's list ended: its lines are drawn again, after its click's own drawing. */
+  #endPress() {
+    if (!this.#pressTimer) return;
+    window.clearTimeout(this.#pressTimer);
+    this.#pressTimer = 0;
+    window.setTimeout(() => this.#drawDecode(), 0);
+  }
+
   #drawDecode() {
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const radios = this.#radios ? this.#radios.radios : [];
     const shown = this.#shownRadio();
     const lines = this.#entries.map((entry) => {

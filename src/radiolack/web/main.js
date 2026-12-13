@@ -1718,18 +1718,29 @@ function renderMarks() {
   if (r && r.left < DB_LABEL_COL) markBandCss = [r.top, r.bottom + 7];
 }
 
+// The readout's digits are written only where they change, the elements
+// kept: a digit replaced under a press loses it, and WebKit then never
+// sends the double click that opens the entry.
+let freqDigits = '';        // the digits the readout shows, '' while the entry stands in their place
 function renderFreq() {
   if (editingFreq) return;
   const vfo = shownVfo(), s = String(Math.round(vfo)), n = s.length;
-  let html = '';
-  for (let i = 0; i < n; i += 1) {
-    const pos = n - 1 - i;
-    html += `<span class="d${pos < 3 ? ' lo' : ''}" data-m="${10 ** pos}">${s[i]}</span>`;
-    if (pos > 0 && pos % 3 === 0) html += '<span class="sep">.</span>';
+  if (n === freqDigits.length) {
+    const spans = freqEl.querySelectorAll('.d');
+    for (let i = 0; i < n; i += 1) if (s[i] !== freqDigits[i]) spans[i].textContent = s[i];
+  } else {
+    let html = '';
+    for (let i = 0; i < n; i += 1) {
+      const pos = n - 1 - i;
+      html += `<span class="d${pos < 3 ? ' lo' : ''}" data-m="${10 ** pos}">${s[i]}</span>`;
+      if (pos > 0 && pos % 3 === 0) html += '<span class="sep">.</span>';
+    }
+    freqEl.innerHTML = html;
   }
-  freqEl.innerHTML = html;
-  freqEl.setAttribute('aria-valuenow', String(Math.round(vfo)));
-  freqEl.setAttribute('aria-valuetext', `${formatFrequency(vfo)} MHz`);
+  freqDigits = s;
+  const text = `${formatFrequency(vfo)} MHz`;
+  if (freqEl.getAttribute('aria-valuenow') !== s) freqEl.setAttribute('aria-valuenow', s);
+  if (freqEl.getAttribute('aria-valuetext') !== text) freqEl.setAttribute('aria-valuetext', text);
 }
 
 // The line under the frequency, which a zoom changes with the Automatic step:
@@ -5575,6 +5586,7 @@ function editFreq() {
   input.value = formatFrequency(shown);
   input.setAttribute('aria-label', 'Frequency, in MHz or with a unit');
   freqEl.replaceChildren(input);
+  freqDigits = '';
   input.focus();
   input.select();
   let closed = false;
