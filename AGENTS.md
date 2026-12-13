@@ -16,7 +16,7 @@ docs/design/plugins.md the plugins, the decoders that Radiolack ships,
 and their interface, with what adding one takes (Adding a plugin), docs/design/map-settings.md the maps' settings,
 set from each map, their buttons and the satellite background, and
 docs/design/outputs-and-transmit.md the transmit functions built behind
-one gate and shown greyed.
+one gate and shown greyed, the VFO's voice among them (its Part 3).
 docs/design/ui-mockup.html is the visual reference, and docs/design/lessons.md
 keeps what the rewrite reuses from the airband explorer, whose code stays in
 the history under the tag `v0.1.0`.
@@ -1354,7 +1354,10 @@ the history under the tag `v0.1.0`.
   modulator's output back with Radiolack's own decoders, into a
   collecting sink, never through those two points. Never transmit, and
   never open a transmit stream, in a check, a test or a tool, on any
-  device, the stand-in SoapySDR module's included. Never build or show,
+  device, the stand-in SoapySDR module's included. The page never asks
+  for the microphone while the gate is shut (`web/voicecapture.js`
+  alone names `getUserMedia`), and no check, test or tool opens a real
+  microphone. Never build or show,
   even greyed, a transmission that no amateur licence allows: ADS-B,
   Mode S, AIS, the ISM sensors' protocols, anything outside the amateur
   bands, a replay of signals received outside the amateur service.

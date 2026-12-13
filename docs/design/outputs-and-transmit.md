@@ -6,7 +6,9 @@ plugins decode to the user's own programs on this computer; and
 **transmission built and greyed**: the transmit functions that an
 amateur licence allows, built behind one gate, shown in the interface
 greyed, and none of them able to transmit until the owner, licensed,
-decides otherwise. [`scoping.md`](scoping.md) holds the decisions, and
+decides otherwise. On 2026-12-13, the VFO's voice joined them,
+designed apart ([Part 3](#part-3-the-vfos-voice)).
+[`scoping.md`](scoping.md) holds the decisions, and
 [`plugins.md`](plugins.md) the plugins this design extends.
 
 Why: the owner wants the decoded aircraft and APRS packets in the
@@ -56,7 +58,7 @@ Taken with the owner on 2026-12-06, in this order:
   APRS functions of the [Inventory](#inventory)'s first table, built now
   behind the gate; POCSAG's amateur paging and the satellites' uplinks
   later, with their own plugins; the VFO's voice and CW, FT8 and WSPR
-  not now; and never, not even greyed, what no amateur licence allows.
+  not now (the voice designed on 2026-12-13, [Part 3](#part-3-the-vfos-voice)); and never, not even greyed, what no amateur licence allows.
   Set aside: showing ADS-B's or AIS's transmission greyed, which would
   promise what no amateur licence gives.
 
@@ -107,11 +109,13 @@ APRS's now and the others with their plugins (question 2):
 | APRS | Digipeating | Repeats the frames whose path asks for it: `WIDE1-1` (fill-in) and the station's call sign. |
 | POCSAG (with its plugin) | Amateur paging | Sends pages on the amateur paging frequencies, as DAPNET's transmitters do. |
 | Satellites (with their plugin, [`plugins.md`](plugins.md), Satellites) | APRS uplinks | Transmits APRS's frames, beacon and messages to amateur satellites' APRS digipeaters, the ISS's included, on the uplink corrected for the Doppler. |
-| Satellites (with the VFO's voice, designed apart) | Voice uplinks | Transmits the voice to amateur satellites' FM repeaters, with their tone and the Doppler's correction. |
-| SSTV (with its plugin, [`plugins.md`](plugins.md), SSTV; its modulator with the VFO's voice) | Send an image | Transmits an image in an SSTV mode, with the station's call sign over it and in its FSK ID, through the SSB or FM modulator that the VFO's voice transmission brings. Built and shown greyed since SSTV's pull request 7 (plugins/sstvsend.py): the image's audio, read back by the plugin's own decoder in the tests, and its request, which `transmit.request` refuses. |
+| Satellites (with the VFO's voice, [Part 3](#part-3-the-vfos-voice)) | Voice uplinks | Transmits the voice to amateur satellites' FM repeaters, with their tone and the Doppler's correction. |
+| SSTV (with its plugin, [`plugins.md`](plugins.md), SSTV; its modulator with the VFO's voice) | Send an image | Transmits an image in an SSTV mode, with the station's call sign over it and in its FSK ID, through the SSB or FM modulator that the VFO's voice transmission brings ([Part 3](#part-3-the-vfos-voice), pull request 5). Built and shown greyed since SSTV's pull request 7 (plugins/sstvsend.py): the image's audio, read back by the plugin's own decoder in the tests, and its request, which `transmit.request` refuses. |
 
-**Not a plugin's**, each for a design of its own, not built: the VFO's
-voice and CW, the digital modes' beacons (FT8, WSPR).
+**Not a plugin's**: the VFO's voice, in FM, USB, LSB and AM, designed
+on 2026-12-13 ([Part 3](#part-3-the-vfos-voice)); each for a design of
+its own, not built: the VFO's CW, the digital modes' beacons (FT8,
+WSPR).
 
 **Never built, never shown, not even greyed**, whatever is decided
 later, as no amateur licence allows them: ADS-B, Mode S and Mode A/C,
@@ -323,9 +327,10 @@ Not designed here; the list that its decision starts from:
   attenuator into a receiver, never an antenna, until its frequency,
   level, deviation and spectrum are checked; the stand-in SoapySDR
   module then learns a transmit direction behind the gate.
-- **The questions left for then**: remote devices' rights, any local
-  program's right to transmit through the KISS port, a station log of
-  every transmission.
+- **The questions left for then**: any local program's right to
+  transmit through the KISS port. Remote devices' rights and the log of
+  every transmission were settled with the voice on 2026-12-13
+  ([Part 3](#part-3-the-vfos-voice), decisions 6 and 9).
 
 ## Pull requests
 
@@ -419,3 +424,359 @@ refused, nothing transmitted; every safeguard's test passes; and
 
 None left for this design: the enabling's are in
 [What enabling takes](#what-enabling-takes).
+
+# Part 3: the VFO's voice
+
+Designed with the owner on 2026-12-13, one question at a time, after
+0.43.0, as the satellites' design placed it on 2026-12-08, right after
+SSTV. The voice transmitted at the VFO's frequency, in its mode, from
+the microphone of the page that presses TX: built now behind the same
+gate, `transmit.ENABLED`, and shown greyed, as Part 2's functions are.
+It brings the modulators that SSTV's Send an image and the satellites'
+voice uplinks wait for. Every rule of Part 2 holds: one gate, the seam
+refusing first, the keying point refusing again, nothing personal by
+default, the amateur bands alone, and nothing ever transmitted.
+
+Why: the owner wants the voice there the day a licence comes, on the
+repeaters on the ground, the satellites' FM repeaters and shortwave,
+and complete: every choice a setting the user may change, with safe
+defaults.
+
+## The voice's decisions (2026-12-13)
+
+Taken with the owner, in this order:
+
+1. **Everything built now, the microphone included**, the owner's
+   choice over building all but the microphone's path (its capture in
+   the page and its stream to the engine, the largest dormant part
+   yet, written at the enabling) and over the modulators alone. The
+   microphone never opens while the gate is shut: the page never asks
+   for it ([The voice's safeguards](#the-voices-safeguards)).
+2. **The microphone of the page that presses TX**: this computer's
+   window, a remote browser or the iPhone, through the browser's own
+   capture, sent over the stream that already carries the audio. Set
+   aside: a sound file sent on the same button, a form of replay;
+   the computer's sound card read by the engine, a new dependency that
+   no remote device could use.
+3. **FM, USB, LSB and AM**, the VFO's modes that transmit, the owner
+   adding AM, knowing that an unfiltered SDR transmitter's steady
+   carrier heats and radiates more. In any other mode of the VFO (WFM,
+   SAM, CW, DRM), TX stays greyed and says why. Set aside: FM and SSB
+   alone.
+4. **Repeaters: the shift automatic, settable by hand**: on a
+   repeater's output that the band plan names, TX transmits on its
+   input; the shift may be set to none or to a value typed; a CTCSS
+   tone, none by default, and a 1750 Hz tone burst. The readout always
+   shows the frequency transmitted on. Set aside: the shift and tone by
+   hand alone, which transmits on the repeater's output when the user
+   forgets; the shift and tone kept in each bookmark, which would
+   extend the bookmarks' file.
+5. **Push to talk in two modes**: held, by default, the mouse, a
+   finger or Space on the focused button; and pressed once to start and
+   again to stop, a setting. In both: a longest transmission, 3 minutes
+   by default, from 30 s to 10 min; the engine ending a transmission
+   that no audio reaches for half a second, whatever the page does; a
+   change of the VFO's frequency, mode or receiver ending it; one
+   device transmitting at a time. Set aside: a fixed longest
+   transmission.
+6. **Paired devices transmit when this computer allows it**: a switch,
+   Allow paired devices to transmit, off by default, in Settings'
+   Transmit part, this computer's alone; the station's settings and the
+   voice's switch stay this computer's; while a remote device
+   transmits, this computer's interface shows it with Stop. Set aside:
+   this computer alone; every paired device without a switch.
+7. **The audio's chain fixed, with Advanced settings**: a fixed chain
+   and one setting, Mic level, with a meter, the owner asking for an
+   Advanced section beside it: compression, bass and treble, FM's
+   deviation (2.5 or 5 kHz) and VOX, every one at the fixed chain's
+   value by default, VOX off. Set aside: the fixed chain alone; VOX
+   left out.
+8. **TX beside the mode chip**, always shown, greyed with Why?; an
+   arrow beside it opens the Voice card, which holds the voice's
+   settings; on the iPhone, a large TX within the thumb's reach. The
+   station's settings stay in Settings' Transmit part. Set aside: a
+   Voice tab in the plugins' pane, hidden with the pane; everything in
+   Settings, a menu to open for a repeater's tone.
+9. **Identification, complete and chosen by the user**, the owner
+   asking for every choice to be a setting: a reminder to say the call
+   sign, on by default; an automatic identification, off by default,
+   in CW or in the user's own recorded voice; and a log of every
+   transmission, on by default, the voice's, APRS's and SSTV's, the
+   voice itself never kept. Set aside: a logbook of contacts with ADIF's
+   export, a program of its own, for a design of its own, which may read
+   this log.
+10. **The device that transmits: the shown receiver's, or another
+    chosen**: by default the shown receiver's device, half-duplex, its
+    reception paused while it transmits; a setting, Transmit through,
+    chooses another receiver whose device transmits, so that one
+    receiver listens while another transmits, a satellite's downlink
+    heard during its uplink. Follow of a satellite takes its FM
+    repeater's uplink, its Doppler's correction and its tone. Set
+    aside: the shown receiver's device always.
+
+## The voice's path
+
+Part 2's path, with a stream in place of frames:
+
+1. **The page's capture** (`web/voicecapture.js`): the microphone
+   through `getUserMedia`, audio alone, never video, asked at TX's
+   press, or while VOX is armed, and closed at the release; an
+   AudioWorklet that resamples it to 12 kHz, mono, and sends it in
+   blocks of 20 ms over `/stream`, a binary message of its own beside
+   the received audio's. The only module of the interface that names
+   `getUserMedia`; its first statement returns while the hello's
+   `transmit` is false.
+2. **The window's permission** (`window.py`): WebKitGTK asks the
+   application for a page's microphone; Radiolack's handler refuses
+   while `transmit.ENABLED` is False, and grants the audio alone, to
+   Radiolack's own page alone, once enabled. A remote browser asks its
+   user, as browsers do; the iPhone's Safari needs a secure context,
+   which remote access's HTTPS gives, checked on the iPhone in the
+   interface's pull request; where it refuses, TX says why.
+3. **The seam**: TX's press is the protocol's `ptt` command, which
+   `transmit.request("voice", "vfo", radio, b"")` refuses first, as
+   every request; the audio's blocks that reach the engine without a
+   transmission open are dropped, which while the gate is shut is all
+   of them, and none is sent.
+4. **The checks** (`transmit.check`, extended): the call sign set, the
+   voice's switch on, the device allowed to transmit, the VFO's mode
+   among FM, USB, LSB and AM, and the whole channel transmitted, the
+   frequency after the shift or the Doppler with the mode's occupied
+   band, within a band that the licence names.
+5. **Push to talk** (`transmit.Ptt`): the session's state, held or
+   pressed, its device, its longest time, the half second without
+   audio, the reason it ended; one at a time per transmitting device.
+6. **The audio's chain and the modulators** (`modulate.py`), pure:
+   below.
+7. **The keying point**, `transmit.Key`, unchanged: Part 2's pull
+   request 5, `soapytx.py`, which switches a half-duplex device between
+   its two streams through its reading thread.
+
+Stages 4 to 6 take the next stage as a parameter, as Part 2's do: the
+tests drive them on a clock of their own into a collecting sink.
+
+## The modulators
+
+`src/radiolack/modulate.py`, shared by the voice, SSTV's Send an image,
+the satellites' voice uplink and APRS's FM, pure functions of audio at
+12 kHz into I/Q at the device's rate and the channel's offset, the
+level left to the gain:
+
+- **FM**: pre-emphasis of 750 µs, the deviation limited to 2.5 kHz,
+  5 kHz with Advanced's setting, the CTCSS tone added after the
+  pre-emphasis at 10% of the deviation, and the 1750 Hz burst. APRS's
+  `afsk.fm` becomes a call to it, its tests unchanged.
+- **USB and LSB**: the audio band-passed, its analytic signal by a
+  Hilbert filter, the other sideband suppressed by 40 dB at least.
+- **AM**: the carrier and both sidebands, modulated at 90% at most, its
+  peaks clipped there.
+- **The chain before them**, the fixed one: a band-pass from 300 Hz to
+  2700 Hz, 3000 Hz in FM; an automatic level, slow to rise and quick to
+  fall; a peak limiter, so that no mode exceeds its channel or the
+  power set. Advanced's settings change it: Compression (Off, Light by
+  default, Strong), Bass and Treble (−6 to +6 dB, 0 by default).
+- **CW identification's audio**: the call sign in Morse as a keyed
+  tone, its edges shaped over 5 ms, at the speed and pitch set, through
+  the same modulator as the voice.
+- **Their tests** read every output back through Radiolack's own
+  demodulators, `demod`'s NFM, USB, LSB and AM: the audio's correlation
+  with the audio sent, the CTCSS tone and the 1750 Hz burst at their
+  frequencies, the CW's call sign by its timing, the occupied band
+  within the mode's (FM 11 kHz at 2.5 kHz of deviation, SSB 2.7 kHz,
+  AM 6 kHz) and the other sideband's suppression; never through the
+  seam nor the keying point.
+
+## Repeaters
+
+- **Shift**: Automatic, by default, None, or a value typed in kHz, plus
+  or minus. Automatic reads the band plan: on an
+  `amateur-repeater-output` entry that carries `shift_hz`, TX
+  transmits on the frequency plus that shift, its input; elsewhere,
+  simplex. The four plans gain `shift_hz` on their repeaters' outputs,
+  from the primary documents that band-plan.md names, as every edge
+  is; an output without it stays simplex under Automatic, and the Voice
+  card says so.
+- **Tone**: None, by default, or a CTCSS tone among the standard 50,
+  67.0 to 254.1 Hz, as the satellites' file reads them.
+- **1750 Hz**: a button in the Voice card that transmits the burst
+  while held, 3 s at most, through the same checks and push to talk.
+- **The readout** shows, while TX is held and in the Voice card, the
+  frequency transmitted on, `TX 145.000.000`, in the readout's red with
+  the letters TX, so that colour alone never says it, and the time left
+  before the longest transmission ends it.
+- **Satellites**: during Follow of a satellite whose list gives an FM
+  repeater's uplink, TX takes that uplink, corrected for the Doppler as
+  `orbits.uplink_correction_hz` gives it, and its tone, in place of the
+  shift and tone set; the readout shows the corrected uplink; the
+  band's check reads it.
+
+## Push to talk
+
+- **Push-to-talk mode**: Hold, by default, or Toggle, a press to start
+  and another to stop.
+- **Longest transmission**: 3 min by default, from 30 s to 10 min, in
+  steps of 30 s. At its end the transmission stops, and a held TX must
+  be released and pressed again.
+- **The engine ends a transmission** whatever the page does: half a
+  second without the audio's blocks (the page closed or hidden, the
+  iPhone locked, the connection lost, the microphone unplugged); the
+  VFO's frequency, mode or receiver changed; the device lost; the
+  longest time reached; Stop pressed on this computer.
+- **One device at a time**: while one transmits, TX on the others shows
+  "Transmitting from roamer", the device's name as remote access gives
+  it, and refuses.
+- **Half-duplex**: on the shown receiver's device, its reception paused
+  while it transmits, the spectrum and the waterfall holding a
+  Transmitting mark, the audio silent, and back at the release.
+  **Transmit through**, in the Voice card: the shown receiver, by
+  default, or another receiver whose device transmits
+  (`TRANSMIT_DRIVERS`), which then transmits while the shown one keeps
+  listening; a receiver whose device cannot transmit is listed greyed,
+  with why.
+
+## Identification
+
+In Settings' Transmit part, this computer's alone, as the station's
+settings are:
+
+- **Reminder**: On, by default, or Off; Interval, 5, 10 (by default),
+  15 or 30 minutes; Form, the call sign blinking beside TX (by
+  default), a line in the status line, or both. At TX's first press
+  after the interval without transmitting, the reminder shows; it
+  sends nothing.
+- **Automatic identification**: Off, by default, CW or Voice. When: at
+  the end of each transmission, every N minutes while transmitting, or
+  both. CW: Speed, 15 to 30 words a minute, 20 by default; Pitch, 600
+  to 1000 Hz, 800 by default; Level against the voice. Voice: the
+  user's own call sign, recorded once from the Voice card's Record
+  button, 5 s at most, listened to again and kept on this computer,
+  `$XDG_CONFIG_HOME/radiolack/voice-id.wav`; the user's own
+  announcement alone, never a replay of what was received. Both
+  refuse without a call sign set.
+- **Log of transmissions**: On, by default, or Off; Format, text (by
+  default) or CSV; one file a month in the recordings folder,
+  `transmissions-YYYY-MM.txt` or `.csv`, a line per transmission: its
+  start in UTC, the function (voice, APRS, SSTV), the frequency
+  transmitted on, the mode, the shift, the tone, how long, the device
+  that pressed and why it ended. Never the voice, nor a frame's
+  content beyond its function.
+
+## The voice's settings
+
+- **The station's**, Settings' Transmit part, this computer's alone:
+  Call sign, Bands and Power, as Part 2 has them; **Voice**, the
+  function's switch, off; **Allow paired devices to transmit**, off;
+  and Identification, above.
+- **The Voice card's**, behind the arrow beside TX: Shift, Tone, the
+  1750 Hz button, Push-to-talk mode, Longest transmission, Transmit
+  through, Mic level with its meter, and Advanced, folded: Compression,
+  Bass, Treble, FM deviation and VOX. The radio's settings, saved with
+  the radio once enabled, changed from this computer, or from a paired
+  device while it may transmit; Mic level and VOX are each interface's
+  own, kept with its preferences, as each device's microphone differs.
+- **VOX**: Off, by default; Threshold, the microphone's level that
+  keys; Hang, 0.5 to 3 s, 1 s by default. While armed, the microphone
+  stays open and the page shows "VOX armed" beside TX at all times;
+  the longest transmission and the engine's half second hold; VOX
+  disarms when its page closes or hides, and is never armed at start
+  nor saved armed.
+- **While `ENABLED` is False**, all of them greyed at their defaults,
+  the engine refusing their command at `transmit.configure`, the store
+  neither reading nor writing them, as Part 2's.
+
+## The voice's interface
+
+- **TX**, a button beside the mode chip under the frequency, always
+  shown, greyed (`aria-disabled`, focusable, its note by
+  `aria-describedby`), Why? opening Part 2's card; an arrow beside it
+  opens the Voice card, as the mode chip opens the Mode and filter
+  panel. Held, `aria-pressed` in Toggle.
+- **The iPhone**: TX large in the bottom bar, within the thumb's reach,
+  the Voice card a sheet rising from the bottom edge over a scrim, as
+  the pane's settings do.
+- **While transmitting** (once enabled): TX lit with its label, the
+  readout's `TX` frequency and the time left; on this computer, a
+  banner "Transmitting from iPhone" with Stop when a remote device
+  transmits; on every other device, "Transmitting from …".
+- **The meter**: the microphone's level beside Mic level, empty while
+  the microphone is closed, which it always is while greyed.
+- No emoji, no microphone icon in place of a label: the text says TX,
+  VOX armed and Transmitting, in the mockup's style.
+
+## The voice's safeguards
+
+Part 2's seven hold; added:
+
+1. **The microphone never opens while the gate is shut**: `web/voicecapture.js`
+   alone names `getUserMedia`, its first statement returns while the
+   hello's `transmit` is false; a Node test runs it with a stand-in
+   `navigator.mediaDevices` and finds no call; the browser tests find
+   none either. `window.py`'s permission handler refuses while
+   `ENABLED` is False, a test reading it.
+2. **No test or check opens a real microphone**: the capture's tests
+   run on a stand-in stream, the browser tests on no media device.
+3. **The audio's blocks are dropped** without an open transmission,
+   counted, never kept nor written.
+4. **The engine ends every transmission by itself**: the half second,
+   the longest time, the VFO's changes; tested on the state's own clock.
+5. **The voice identification's recording** is the user's own call
+   sign, recorded from the Voice card alone, greyed with the rest while
+   the gate is shut.
+
+## The voice's pull requests
+
+1. **This design**, the rule's sentence on the microphone in AGENTS.md,
+   scoping.md's row and plugins.md's pointers. Done when merged.
+2. **The modulators**: `modulate.py`, the fixed chain and Advanced's
+   settings as parameters, FM with pre-emphasis, CTCSS and 1750 Hz,
+   USB, LSB, AM, the CW identification's audio; `afsk.fm` through it.
+   Done when every output reads back through `demod`'s demodulators
+   within its occupied band, APRS's tests unchanged.
+3. **The engine's voice, behind the gate**: `transmit.Ptt`, its two
+   modes, its longest time, its half second and its end's reasons; the
+   checks for the voice; the shift, Automatic from the four plans'
+   `shift_hz`, sourced, None or typed, the tone and the burst; Follow's
+   uplink; Transmit through; the identification's reminder and
+   automatic identification's timing; the log's lines in text and
+   CSV; the protocol's `ptt`, `voice` and the audio's binary message,
+   refused first, its settings unsaved. Done when the tests drive it on
+   its own clock into a list, `transmit.request` refusing every
+   request, and `protocol.md` says the messages.
+4. **The interface, greyed**: TX and its Why?, the Voice card and
+   Advanced, the meter, the banners, Settings' Transmit part's Voice,
+   Allow paired devices and Identification, the iPhone's TX and sheet;
+   `web/voicecapture.js` and `window.py`'s handler, never asking while
+   the gate is shut. May be split, as earlier interfaces were, into the
+   desktop's and the iPhone's. Done when every control shows greyed at
+   its default, on the desktop and the iPhone, with Why?'s card, and
+   safeguard 1's tests pass.
+5. **SSTV's Send an image through the modulators**: its audio in the
+   VFO's mode, at the VFO's frequency with the shift, through push to
+   talk's one transmission at a time and the log; still refused. Done
+   when the image's I/Q reads back through the demodulator and the
+   SSTV decoder.
+
+Part 2's pull request 5, the keying point and `soapytx.py`, stays
+Part 2's, and brings the half-duplex switch that the voice uses.
+
+## The voice's done when
+
+TX shows greyed beside the mode chip with Why?'s card, its Voice card
+and Advanced at their defaults, and Settings' Transmit part with Voice,
+Allow paired devices and Identification, greyed, on the desktop and the
+iPhone; the modulators read back through Radiolack's demodulators; push
+to talk's rules pass on their clock; no page asks for the microphone;
+and `ENABLED` is the literal False.
+
+## What the voice's enabling adds
+
+To [What enabling takes](#what-enabling-takes), each after the
+owner's licence:
+
+- the microphone's permission checked in the window and on the iPhone;
+- the HackRF into a dummy load, never an antenna, its modulators'
+  spectrum measured there: FM's deviation and tone, SSB's other
+  sideband, AM's depth, and the harmonics behind the filter;
+- SSTV's FSK ID's bit order checked against MMSSTV's reading, which
+  [`plugins.md`](plugins.md), Where SSTV stands, leaves open;
+- the law's word on unattended keying, for VOX.
