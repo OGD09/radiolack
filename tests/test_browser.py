@@ -3697,6 +3697,38 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#src-center")).to_be_enabled()
                     expect(page.locator("#src-change")).to_be_enabled()
 
+    def test_a_press_holds_while_the_interface_would_draw_again_under_it(self):
+        # A control drawn again between its press and its release loses the press: Firefox and WebKit
+        # send no click, WebKit no double click. The readout's digits, through a zoom between the presses
+        # of a double click, and Decode's lines, as another plugin starts during a press, keep theirs.
+        for browser in BROWSERS:
+            server = LocalServer()
+            server.start()
+            self.addCleanup(server.stop)
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu lies over the readout
+                box = page.locator("#freq .d").nth(4).bounding_box()
+                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                page.mouse.down()
+                page.mouse.up()
+                page.keyboard.press("-")            # a zoom, which writes the readout again
+                page.mouse.down(click_count=2)
+                page.keyboard.press("-")
+                page.mouse.up(click_count=2)
+                expect(page.locator("#freq input")).to_be_focused()
+                page.keyboard.press("Escape")
+                page.keyboard.press("5")
+                start = page.get_by_role("button", name="Start ADS-B")
+                box = start.bounding_box()
+                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                page.mouse.down()
+                server.start_plugin("aprs")
+                expect(page.locator("#plugin-chips")).to_contain_text("APRS")     # its state came during the press
+                page.mouse.up()
+                expect(page.locator('#decode-list li[data-plugin="adsb"] .start-choices')).to_be_visible()
+                # Drawn again once released.
+                expect(page.locator("#decode-list").get_by_role("button", name="Stop APRS")).to_be_visible()
+
     def test_decode_starts_a_plugin_whose_tab_shows_its_results_and_settings_until_it_stops(self):
         # ADS-B, started from Decode on the fake receiver's sky, reserves it: every interface gets its
         # tab beside the spectrum, with the aircraft in a table, its settings over them, the lock's
