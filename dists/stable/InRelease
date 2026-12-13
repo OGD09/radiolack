@@ -5,22 +5,22 @@ Origin: Radiolack
 Label: Radiolack
 Suite: stable
 Codename: stable
-Date: Fri, 11 Dec 2026 08:50:55 +0000
+Date: Sun, 13 Dec 2026 10:16:23 +0000
 Architectures: all amd64 arm64
 Components: main
 Description: Radiolack, a receive-only SDR receiver
 Acquire-By-Hash: yes
 SHA256:
- 33435cc0c4716b70d9e54786144d8272077ef229771d779ca727702800395c15 83100 main/binary-all/Packages
- 256e66fb62ccf6bbc987f7447dded4ef1087ccb0dfd649908d6e4d5288b35426 4943 main/binary-all/Packages.gz
- 690915bcbbc30b434e39d4c150618112ae558b3efb04228457eead044a907992 3015 main/binary-amd64/Packages
- b80fb517c123c5a89c7e5d546d2a11e421e56b1c26bd58b343e5b68cfc702035 691 main/binary-amd64/Packages.gz
- 711413ddd145c136b8ba6b5e2c9a8cfe570494ca922561eaba9e077f40dc54a1 3015 main/binary-arm64/Packages
- 8100987cc3092dc4e2e47a7e562a6323cea509868dfa7f7c7b9db1d57fe13168 682 main/binary-arm64/Packages.gz
+ da7999cb51792c5f06b63f51110a8cc17fb7645c9448653fd0a3c89184ab2f58 84580 main/binary-all/Packages
+ 725a4cc50cf8afed4ddfb5c9fd0e9b37eaf63ada425281f02e5f9b7d4a716f56 5006 main/binary-all/Packages.gz
+ 22e2143afcfe2b91e5a1ad26b1000f57d15c9ab781e6d64136443dd4e31e7209 3769 main/binary-amd64/Packages
+ 09355b29a17aaf27d83d53e7d774491bd880b7031c9208c00997b83c6c887ca7 751 main/binary-amd64/Packages.gz
+ 13b9641021c84694b2981a3687bcf1aad9e0a171a854f98a2c27caa62585bd70 3769 main/binary-arm64/Packages
+ 4a53500c5cc2086413dfc134259f4e745a1674e6c51661a9e0d43a81aa1f03b3 743 main/binary-arm64/Packages.gz
 -----BEGIN PGP SIGNATURE-----
 
-iHUEARYKAB0WIQQ05izIs+XgB9tgmhRRVMHHv22ekwUCaxu7EQAKCRBRVMHHv22e
-kwOOAP0U95sLjMky29HPBJoQeNm4QcC5LjwZ4JFC2JYmPKD2+wEA2/9M6fm3zsqg
-S0h76E/EYMtNhZ0BbxOoZR41MeqA9Qk=
-=JCn/
+iHUEARYKAB0WIQQ05izIs+XgB9tgmhRRVMHHv22ekwUCax5xCgAKCRBRVMHHv22e
+k6zyAQDjPIYbYHgmlMD7LGlYZ+4jKSgRq1+cKs6nQ+RxVGFSEQD/R2LhB2gPhMoG
+LRL1MISmqj8t4gXclVNzFc8qXIm/1wQ=
+=XdHU
 -----END PGP SIGNATURE-----

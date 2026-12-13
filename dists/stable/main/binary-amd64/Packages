@@ -69,3 +69,21 @@ Description: DRM decoding for Radiolack
 Filename: pool/main/r/radiolack-drm/radiolack-drm_0.42.0_amd64.deb
 Size: 4848
 SHA256: 8598f565979a97f0d8fed6ea7bbc7e4f515b6931df5d21be5270d0a77f30e958
+
+Package: radiolack-drm
+Version: 0.43.0
+Architecture: amd64
+Maintainer: OGD09 <46905152+OGD09@users.noreply.github.com>
+Installed-Size: 26
+Depends: libc6 (>= 2.36), libfaad2, radiolack (= 0.43.0)
+Section: hamradio
+Priority: optional
+Description: DRM decoding for Radiolack
+ The compiled component of Radiolack's decoder of Digital Radio Mondiale,
+ the digital broadcasts of long, medium and short wave: a library that
+ Radiolack loads by itself, built for this architecture. Radiolack's DRM
+ decoding needs it; the rest of Radiolack works without it. It brings
+ libfaad2, which decodes DRM's AAC audio.
+Filename: pool/main/r/radiolack-drm/radiolack-drm_0.43.0_amd64.deb
+Size: 4852
+SHA256: 84bc85efc6c9696fe261e89eb76dc058b99bf4ac98fc5e607de57277b63f4b79
