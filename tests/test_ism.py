@@ -61,6 +61,14 @@ class DecoderTest(unittest.TestCase):
                 self.assertEqual(fields["battery"], "OK" if sent.values["battery_ok"] else "Low")
                 self.assertEqual((fields["identifier"], fields["channel"], fields["family"]),
                                  (sent.id, sent.values["channel"], "weather"))
+                # The name follows the model and channel, whatever identifier the probe draws; the name itself
+                # stays with the engine and the interfaces, never in the results nor the journal's lines.
+                self.assertEqual(fields["name_key"], f"{key.split()[0]} ch {sent.values['channel']}")
+                self.assertNotIn("name", fields)
+        for output in outputs:
+            for message in output.messages:
+                self.assertNotIn("name", message)
+                self.assertNotIn("name_key", message)
                 self.assertEqual(fields["frames"], rounds)
                 self.assertGreater(fields["level_db"], 10.0)
         # Each sensor's frequency, to the kHz, near the offset it was sent at.
@@ -114,6 +122,15 @@ class ResultsTest(unittest.TestCase):
         without = Reading("Model", "a1", None, {}, b"", 0.0)
         self.assertEqual(ism.sensor_key(with_channel), "Nexus-TH 90 ch 2")
         self.assertEqual(ism.sensor_key(without), "Model a1")
+
+    def test_a_name_follows_the_model_and_channel_where_it_has_one(self):
+        # A probe's battery changed: a new identifier, the same name.
+        before = Reading("Nexus-TH", "90", 2, {}, b"", 0.0)
+        after = Reading("Nexus-TH", "147", 2, {}, b"", 0.0)
+        self.assertEqual((ism.name_key(before), ism.name_key(after)), ("Nexus-TH ch 2", "Nexus-TH ch 2"))
+        # Without a channel switch, its model and identifier.
+        self.assertEqual(ism.name_key(Reading("Model", "a1", None, {}, b"", 0.0)), "Model a1")
+        self.assertEqual(ism.name_key(Reading("Acurite-Tower", "1234", "A", {}, b"", 0.0)), "Acurite-Tower ch A")
 
     def test_its_values_carry_their_units_and_the_battery_in_words(self):
         values = ism.values_of({"channel": 2, "battery_ok": 0, "temperature_C": -3.5, "humidity": 61, "test": 1})

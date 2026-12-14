@@ -295,6 +295,13 @@ const LAST = ['level_dbfs', 'frames', 'packets'];
  */
 const MAP_ONLY = ['shape', 'outlined'];
 
+/** The characters of an entity's name, the engine's ``devicenames.NAME_MAX``. */
+export const NAME_MAX = 40;
+
+/** The entities' field that keys the name the user gives them, the core's ``NAME_KEY_FIELD``: never a column. */
+export const NAME_KEY_FIELD = 'name_key';
+const LEFT_OUT = [...MAP_ONLY, NAME_KEY_FIELD];
+
 /**
  * A field's unit, from its key's end, and the key without it.
  * @param {string} key
@@ -357,7 +364,7 @@ export function columns(entities) {
   /** @type {string[]} */
   const keys = [];
   for (const entity of entities) {
-    for (const key of Object.keys(entity.fields)) if (!keys.includes(key) && !MAP_ONLY.includes(key)) keys.push(key);
+    for (const key of Object.keys(entity.fields)) if (!keys.includes(key) && !LEFT_OUT.includes(key)) keys.push(key);
   }
   const rank = (/** @type {string} */ key) => {
     if (FIRST.includes(key)) return FIRST.indexOf(key) - FIRST.length;
@@ -392,6 +399,49 @@ export function tableSections(groups, entities) {
     { name: 'Other', entities: other }]
     .filter((section) => section.entities.length)
     .map((section) => ({ ...section, keys: columns(section.entities).filter((key) => key !== GROUP_FIELD) }));
+}
+
+/**
+ * The key under which the names keep an entity's name: its plugin's id and
+ * its `name_key` field, "ism:Nexus-TH ch 3", or null for an entity without
+ * one.
+ * @param {string} plugin
+ * @param {PluginEntity} entity
+ * @returns {string | null}
+ */
+export function nameKey(plugin, entity) {
+  const key = entity.fields[NAME_KEY_FIELD];
+  return typeof key === 'string' && key ? `${plugin}:${key}` : null;
+}
+
+/**
+ * The entities with the names that the user gave them, each a `name` field
+ * before its others, which the table shows first; the others as they come.
+ * @param {string} plugin
+ * @param {PluginEntity[]} entities
+ * @param {Record<string, string>} names  by their key (nameKey)
+ * @returns {PluginEntity[]}
+ */
+export function namedEntities(plugin, entities, names) {
+  return entities.map((entity) => {
+    const key = nameKey(plugin, entity);
+    const name = key === null ? undefined : names[key];
+    return name ? { ...entity, fields: { name, ...entity.fields } } : entity;
+  });
+}
+
+/**
+ * What an entity's card shows: each of its fields, as the table writes
+ * them, but its name, which its field gives, and its group, which the
+ * table's heading gives, then when it was last seen.
+ * @param {PluginEntity} entity
+ * @param {number} nowS
+ * @param {Units} [units]
+ * @returns {{name: string, value: string}[]}
+ */
+export function cardDetails(entity, nowS, units = DEFAULT_UNITS) {
+  const keys = columns([entity]).filter((key) => key !== 'name' && key !== GROUP_FIELD);
+  return entityDetails(entity, keys, nowS, units);
 }
 
 /**

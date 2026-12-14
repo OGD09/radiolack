@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import unittest
 
+from radiolack.devicenames import NAME_MAX
 from radiolack.plugins import adsb, aprs, ism
 from radiolack.server import WEB_DIR
 
@@ -50,6 +51,9 @@ console.log(JSON.stringify({
   ism: s.decodePlugins([ism])[0],
   groups: [[{ value: 'weather', name: 'Weather' }, { value: '', name: 'X' }, { value: 'y', name: 3 }, null], 'x',
     undefined].map((groups) => s.decodePlugins([{ ...ism, groups }])[0].groups),
+  names: [true, 1, undefined].map((names) => s.decodePlugins([{ ...ism, names }])[0].names),
+  entityNames: [{ names: { 'ism:Nexus-TH ch 3': 'Garden', 'ism:Odd 5': 3, 'ism:Empty 1': '' } }, { names: [] },
+    { names: null }, {}].map((fields) => s.decodeEntityNames({ type: 'entity_names', ...fields }) ?? 'malformed'),
   settingGroups: [3, undefined, 'Weather protocols']
     .map((group) => s.decodePlugins([{ ...adsb, settings: [setting({ group })] }])[0].settings[0].group),
   suggested: [{ '': { listen: 'channel', n: 2, on: true, bad: [], none: null }, x: 3, y: [], z: {} }, undefined, []]
@@ -235,6 +239,13 @@ console.log(JSON.stringify({
   names_of: [entity('a', { callsign: 'TWO', address: 'B' }), entity('b', { name: 'Ship', address: 'B' }),
     entity('c', { callsign: '', address: 'C' }), entity('d', { address: 7 })].map(v.entityName),
   details: v.entityDetails(sky[0], v.columns(sky), 130.4),
+  named: (() => {
+    const sensors = [entity('Nexus-TH 147 ch 3', { model: 'Nexus-TH', name_key: 'Nexus-TH ch 3', family: 'weather',
+      temperature_c: -2 }), entity('Odd 5', { model: 'Odd' }), entity('X 5', { model: 'X', name_key: 'X 5' })];
+    const named = v.namedEntities('ism', sensors, { 'ism:Nexus-TH ch 3': 'Garden', 'adsb:X 5': 'Not this one' });
+    return [named.map((e) => e.fields.name ?? null), v.columns(named), sensors.map((e) => v.nameKey('ism', e)),
+      v.cardDetails(named[0], 130.4), Object.keys(sensors[0].fields)[0], v.NAME_MAX];
+  })(),
   metric: [['altitude_ft', 32000], ['vertical_rate_ft_min', -1280], ['vertical_rate_ft_min', -5], ['speed_kt', 450],
     ['distance_nm', 12.34], ['track_deg', 211.5]].map(([k, value]) => v.cellText(k, value, METRIC)),
   imperial: [['speed_kt', 450], ['distance_nm', 12.34], ['distance_km', 10]]
@@ -323,7 +334,7 @@ class PluginsViewTest(unittest.TestCase):
                                   "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                                                {"name": "avr", "label": "AVR", "port": 30002},
                                                                {"name": "sbs", "label": "SBS", "port": 30003}],
-                                  "transmit": [], "groups": []})
+                                  "transmit": [], "groups": [], "names": False})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
@@ -346,6 +357,14 @@ class PluginsViewTest(unittest.TestCase):
         # A malformed group left out; none from an engine older than them.
         self.assertEqual(out["groups"], [[{"value": "weather", "name": "Weather"}], [], []])
         self.assertEqual(out["settingGroups"], ["", "", "Weather protocols"])
+
+    def test_decodes_the_names_of_the_entities(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")
+        # The ISM sensors take names; a plugin from an engine older than the names takes none.
+        self.assertEqual(out["names"], [True, False, False])
+        # The names that are texts, by their plugin and key; a message without them is dropped.
+        self.assertEqual(out["entityNames"], [{"ism:Nexus-TH ch 3": "Garden"}, "malformed", "malformed",
+                                              "malformed"])
 
     def test_decodes_a_plugin_that_a_setting_gives_its_input_and_the_plan_its_frequency(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
@@ -655,6 +674,16 @@ class PluginsViewTest(unittest.TestCase):
         found = self.run_script(VIEW_SCRIPT, "plugins.js")
         # The call sign, the name, the address, then the key.
         self.assertEqual(found["names_of"], ["TWO", "Ship", "C", "d"])
+        # The names that the user gave a plugin's entities, by their plugin and key: a Name column first, the
+        # key never a column; a card's details without the name, which its field gives, nor the group.
+        names, columns, keys, card, first, most = found["named"]
+        self.assertEqual(names, ["Garden", None, None])
+        self.assertEqual(columns, ["name", "model", "family", "temperature_c"])
+        self.assertEqual(keys, ["ism:Nexus-TH ch 3", None, "ism:X 5"])
+        self.assertEqual(card, [{"name": "Model", "value": "Nexus-TH"}, {"name": "Temperature", "value": "-2 °C"},
+                                {"name": "Seen", "value": "30 s"}])
+        self.assertEqual(first, "model")        # the entity itself unchanged
+        self.assertEqual(most, NAME_MAX)
         # The table's columns that it has, in the table's order and words, then when it was seen.
         self.assertEqual(found["details"], [
             {"name": "Call sign", "value": "TWO"}, {"name": "Address", "value": "B"},

@@ -978,7 +978,8 @@ table.results.sat-table .num { text-align: right; }
 #plugin-card p { margin: 0 0 10px; color: var(--muted); }
 #plugin-card .actions { display: flex; gap: 6px; justify-content: flex-end; }
 #plugin-card[data-kind="suggest"] h3 { color: var(--accent); }
-#plugin-card[data-kind="why"] h3 { color: var(--text); }
+#plugin-card[data-kind="why"] h3, #plugin-card[data-kind="entity"] h3 { color: var(--text); }
+#plugin-card[data-kind="entity"] .map-details { margin: 4px 0 12px; }
 #plugin-card .choice { display: flex; align-items: baseline; gap: 10px; margin: 8px 0; }
 #plugin-card .choice .btn { flex: none; }
 #plugin-card .choice .note { margin: 0; }

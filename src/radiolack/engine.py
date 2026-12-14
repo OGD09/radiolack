@@ -90,7 +90,7 @@ from .elements import MAX_FILE_BYTES as ELEMENTS_MAX_BYTES, Kept, Parsed, parse
 from .keptscans import KeptScans
 from .observations import Observations
 from .plugins import PLUGINS
-from .plugins.core import Plugin, load_plugins
+from .plugins.core import NAME_KEY_MAX, Plugin, load_plugins
 from .position import checked_position, saved_position, stored_position
 from .preferences import check_preferences, saved_preferences
 from .radio import FRAME_RATE, Radio
@@ -105,7 +105,7 @@ from .soapy import same_rtl_receiver
 from .soapysearch import DeviceSearch
 from .scanners import checked_frequency
 from .spectrum import SpectrumAnalyzer
-from .devicenames import checked_name, device_key, renamed, saved_names
+from .devicenames import ENTITY_NAMES_MAX, checked_name, device_key, renamed, saved_names
 from .tiles import FILE_PATH_MAX, MapTiles, changed_tiles, needs_reading, read_tile_file, saved_tiles, with_file
 from .store import BOOKMARKS_FILE, ELEMENTS_FILE, OBSERVATIONS_FILE, SATELLITES_FILE, SCANS_FILE, SETTINGS_FILE, Store
 from .updates import UpdateResult
@@ -522,6 +522,7 @@ class Engine:
         self._states["storage"] = lambda _: self.storage_state()
         self._states["update"] = lambda _: self.update_state()
         self._states["satellites"] = lambda _: self.satellites_state()
+        self._states["entity_names"] = lambda _: self.entity_names_state()
         self._remote = remote
         if remote is not None:
             if store is not None:
@@ -544,8 +545,9 @@ class Engine:
         self.receivers: dict[str, dict[str, Any]] = (
             {key: value for key, value in receivers.items() if isinstance(value, dict)}
             if isinstance(receivers, dict) else {})
-        # The names the user gave the devices (devicenames.py).
+        # The names the user gave the devices, and the plugins' entities (devicenames.py).
         self.device_names = saved_names(settings.get("device_names"))
+        self.entity_names = saved_names(settings.get("entity_names"), ENTITY_NAMES_MAX)
         saved_choice = settings.get("source")
         # What opens each kind of source again: the receiver used last of that kind.
         self.reopen: dict[str, dict[str, Any]] = {}
@@ -708,6 +710,34 @@ class Engine:
         self.device_names = renamed(self.device_names, key, name)
         self._radios_sent = None        # sent again with the names
         self.radios_changed()
+        self.settings_changed()
+
+    def entity_names_state(self) -> dict[str, Any]:
+        """The entity names message (docs/design/protocol.md): the names
+        that the user gave the plugins' entities, each by its plugin's id and
+        its name's key, "ism:Nexus-TH ch 3"."""
+        return {"type": "entity_names", "names": dict(self.entity_names)}
+
+    def configure_entity_names(self, changes: Mapping[str, object]) -> None:
+        """Give the entity of ``plugin`` whose name's key is ``key`` the
+        name ``name``, or forget its name for "", for every client. Raises
+        ValueError, changing nothing, for a plugin whose entities take no
+        names, a key that is not one or a name that is not one."""
+        if set(changes) != {"plugin", "key", "name"}:
+            raise ValueError("an entity's name gives its plugin, its key and the name")
+        plugin = self.plugins.get(changes["plugin"]) if isinstance(changes["plugin"], str) else None
+        if plugin is None or not plugin.names:
+            raise ValueError("that plugin's entities take no names")
+        key = changes["key"]
+        if not isinstance(key, str) or not 0 < len(key) <= NAME_KEY_MAX or not key.isprintable():
+            raise ValueError(f"a name's key is a text of {NAME_KEY_MAX} characters at most")
+        name = checked_name(changes["name"], plugin.entity_names[0])
+        stored = f"{plugin.id}:{key}"
+        if self.entity_names.get(stored, "") == name:
+            return
+        self.entity_names = renamed(self.entity_names, stored, name, ENTITY_NAMES_MAX)
+        for subscription in self._clients:
+            subscription.changed("entity_names")
         self.settings_changed()
 
     def configure_radios(self, changes: Mapping[str, object], subscription: Subscription) -> None:
@@ -1621,6 +1651,7 @@ class Engine:
         settings["map_tiles"] = self.map_tiles.stored()
         settings["satellites"] = {"celestrak": self._celestrak, "celestrak_s": self._celestrak_s}
         settings["device_names"] = dict(self.device_names)
+        settings["entity_names"] = dict(self.entity_names)
         settings["interface"] = dict(self._preferences)
         settings["updates"] = {"check_at_start": self._check_at_start}
         chosen = self._chosen_recordings

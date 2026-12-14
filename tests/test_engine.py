@@ -44,7 +44,7 @@ FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - DC_BIN) * FAKE_RATE_HZ / 8192
 # What a new client gets first; a remote client, without the last two.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
-          "calibration", "plugins", "follow", "storage", "update", "satellites")
+          "calibration", "plugins", "follow", "storage", "update", "satellites", "entity_names")
 
 # The calibration state before any calibration ran.
 # ADS-B's local outputs in the plugins state, all off on their own ports.
@@ -266,6 +266,8 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
                           satellites["celestrak_problem"]), ("satellites", False, None, None))
         self.assertEqual({(each["number"], each["own"], each["elements"]) for each in satellites["satellites"]},
                          {(number, False, None) for number in (25544, 27607, 61781, 67291, 101101)})
+        # No entity named yet.
+        self.assertEqual(subscription.get_nowait(), {"type": "entity_names", "names": {}})
         self.assertIsInstance(await next_message(subscription), bytes)
 
     async def test_every_client_gets_the_frames(self):
@@ -1815,6 +1817,86 @@ class AntennaPositionTest(unittest.IsolatedAsyncioTestCase):
                 with self.assertLogs("radiolack", "WARNING"):
                     engine = self.engine()
                 self.assertIsNone(engine.antenna_position_state()["latitude"])
+
+
+class EntityNamesTest(unittest.IsolatedAsyncioTestCase):
+    """The names that the user gives a plugin's entities, the ISM sensors':
+    shared by every client, remote ones included, and saved."""
+
+    async def asyncSetUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.store = Store(Path(temporary.name) / "radiolack")
+
+    def engine(self) -> Engine:
+        engine = Engine(FakeSource(), store=self.store, save_delay_s=0.01)
+        self.addAsyncCleanup(BandPlanTest.stop, engine)
+        return engine
+
+    async def test_a_name_reaches_every_client_and_is_saved(self):
+        engine = self.engine()
+        self.assertEqual(engine.entity_names_state(), {"type": "entity_names", "names": {}})
+        subscriptions = [engine.subscribe(), engine.subscribe(device="phone")]
+        for subscription in subscriptions:
+            waiting(subscription)
+        engine.configure_entity_names({"plugin": "ism", "key": "Nexus-TH ch 3", "name": " Garden "})
+        expected = {"type": "entity_names", "names": {"ism:Nexus-TH ch 3": "Garden"}}
+        for subscription in subscriptions:
+            self.assertEqual(of_type(waiting(subscription), "entity_names"), [expected])
+        engine.configure_entity_names({"plugin": "ism", "key": "Nexus-TH ch 3", "name": "Garden"})   # the same
+        self.assertEqual(waiting(subscriptions[0]), [])
+        deadline = time.monotonic() + 5
+        while self.store.load(SETTINGS_FILE).get("entity_names") != {"ism:Nexus-TH ch 3": "Garden"}:
+            self.assertLess(time.monotonic(), deadline, "the name was not saved")
+            await asyncio.sleep(0.01)
+        again = self.engine()
+        self.assertEqual(again.entity_names_state(), expected)
+        # "" forgets it.
+        again.configure_entity_names({"plugin": "ism", "key": "Nexus-TH ch 3", "name": ""})
+        self.assertEqual(again.entity_names_state(), {"type": "entity_names", "names": {}})
+
+    async def test_refused_names_change_nothing(self):
+        engine = self.engine()
+        engine.configure_entity_names({"plugin": "ism", "key": "Nexus-TH ch 3", "name": "Garden"})
+        subscription = engine.subscribe()
+        waiting(subscription)
+        for changes, why in (
+                ({"plugin": "ism", "key": "Nexus-TH ch 3"}, "gives its plugin, its key and the name"),
+                ({"plugin": "ism", "key": "K", "name": "N", "more": 1}, "gives its plugin, its key and the name"),
+                ({"plugin": "adsb", "key": "K", "name": "N"}, "take no names"),
+                ({"plugin": "none", "key": "K", "name": "N"}, "take no names"),
+                ({"plugin": 3, "key": "K", "name": "N"}, "take no names"),
+                ({"plugin": "ism", "key": "", "name": "N"}, "a name's key"),
+                ({"plugin": "ism", "key": "k" * 121, "name": "N"}, "a name's key"),
+                ({"plugin": "ism", "key": "a\nb", "name": "N"}, "a name's key"),
+                ({"plugin": "ism", "key": 3, "name": "N"}, "a name's key"),
+                ({"plugin": "ism", "key": "K", "name": "x" * 41}, "a sensor's name takes 40 characters"),
+                ({"plugin": "ism", "key": "K", "name": 3}, "a sensor's name is a text")):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, why):
+                engine.configure_entity_names(changes)
+        self.assertEqual((engine.entity_names_state()["names"], waiting(subscription)),
+                         ({"ism:Nexus-TH ch 3": "Garden"}, []))
+
+    async def test_a_name_never_reaches_the_log_nor_a_problem_report(self):
+        engine = self.engine()
+        subscription = engine.subscribe()
+        waiting(subscription)
+        with self.assertNoLogs("radiolack", "DEBUG"):
+            engine.configure_entity_names({"plugin": "ism", "key": "Nexus-TH ch 3", "name": "QX Garden shed"})
+            with self.assertRaises(ValueError) as refused:
+                engine.configure_entity_names({"plugin": "ism", "key": "Nexus-TH ch 3", "name": "QX Garden\nshed"})
+        self.assertNotIn("QX", str(refused.exception))
+        engine.radios[0].report({}, subscription)
+        [made] = of_type(waiting(subscription), "report")
+        self.assertNotIn("QX", made["text"])
+        self.assertNotIn("Garden", made["issue_url"])
+
+    async def test_saved_names_that_are_not_names_are_left_out(self):
+        self.store.save(SETTINGS_FILE, {"entity_names": {"ism:A ch 1": "Garden", "ism:B": 3, "no colon": "X",
+                                                         "ism:C": "a\nb"}})
+        self.assertEqual(self.engine().entity_names_state()["names"], {"ism:A ch 1": "Garden"})
+        self.store.save(SETTINGS_FILE, {"entity_names": "names"})
+        self.assertEqual(self.engine().entity_names_state()["names"], {})
 
 
 class SatellitesTest(unittest.IsolatedAsyncioTestCase):

@@ -22,6 +22,12 @@ default (pull request 4); none ticked, the plugin waits. The table shows
 the sensors in a section per family, Weather first, a family without a
 sensor hidden.
 
+The user may name a sensor (pull request 4b): its name follows the key
+that each entity carries (``name_key``), the model and the channel for a
+sensor with a channel switch, so that the name follows the new identifier
+that a probe draws when its battery changes, the model and the
+identifier otherwise. The engine keeps the names, never the plugin.
+
 Received only: the plugin declares no transmit function, and no ISM
 transmission is built or shown (AGENTS.md, Safety rules).
 """
@@ -37,7 +43,7 @@ import numpy as np
 from . import (ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser, ism_rtl433_fineoffset,
                ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
                ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_weather, pulses)
-from .core import Block, ChannelInput, Output, Plugin, Setting, Value, Waiting
+from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value, Waiting
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 # Each width: the channel's rate and its filter's passband within it, as ISM's spike measured them.
@@ -119,7 +125,7 @@ class IsmDecoder:
         self._frames[key] = (count, now_s)
         values = values_of(reading.fields)
         fields: dict[str, Any] = {"model": reading.model, "identifier": reading.id, "channel": reading.channel,
-                                  "family": frame.protocol.family, **values,
+                                  "family": frame.protocol.family, NAME_KEY_FIELD: name_key(reading), **values,
                                   "frequency_hz": round(centre_hz + frame.offset_hz, -3),
                                   "level_db": round(frame.level_db, 1), "frames": count}
         output.entities[key] = fields
@@ -132,6 +138,13 @@ def sensor_key(reading: pulses.Reading) -> str:
     """A sensor's key: its model, identifier and channel where it has one."""
     key = f"{reading.model} {reading.id}"
     return key if reading.channel is None else f"{key} ch {reading.channel}"
+
+
+def name_key(reading: pulses.Reading) -> str:
+    """The key of the name that the user gives a sensor: its model and
+    channel where it has one, which a probe keeps when its battery's change
+    draws a new identifier, or else its model and identifier."""
+    return f"{reading.model} {reading.id}" if reading.channel is None else f"{reading.model} ch {reading.channel}"
 
 
 def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -196,4 +209,5 @@ PLUGIN = Plugin(
     id="ism", name="ISM sensors", family="open", input="channel",
     rates=(WIDTHS["250"][0] * (1 - RATE_TOLERANCE), WIDTHS["1000"][0] * (1 + RATE_TOLERANCE)),
     make=IsmDecoder, settings=(FREQUENCY, WIDTH, *PROTOCOL_SETTINGS), views=("table", "journal"),
-    channel=_channel, entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S, groups=FAMILIES)
+    channel=_channel, entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S, groups=FAMILIES,
+    names=True)

@@ -85,7 +85,7 @@ _MAX_CHANGE_ID = 2 ** 53 - 1         # the largest whole number JavaScript count
 _COMMANDS = ("source", "demod", "audio", "fine", "bookmark", "band_plan", "scanner", "observations", "scans",
              "preferences", "recording", "recordings", "update", "remote", "report", "carrier", "calibration",
              "devices", "rtl_devices", "radio", "plugin", "antenna_position", "map_tiles", "satellite",
-             "satellite_elements", "follow", "transmit", "drm", "ptt", "voice")
+             "satellite_elements", "follow", "transmit", "drm", "ptt", "voice", "entity_names")
 _LOCAL_COMMANDS = ("update", "remote", "report", "antenna_position", "map_tiles",
                    "satellite_elements", "transmit")     # refused to remote devices
 # The fields of other commands refused to remote devices.
@@ -375,6 +375,8 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
             engine.configure_band_plan(changes)
         elif kind == "antenna_position":
             engine.configure_antenna_position(changes)
+        elif kind == "entity_names":
+            engine.configure_entity_names(changes)
         elif kind == "map_tiles":
             engine.configure_map_tiles(changes, subscription)
         elif kind == "satellite":

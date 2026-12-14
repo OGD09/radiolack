@@ -2444,6 +2444,13 @@ its heading with its own columns. Its settings list its protocols under
 their family's heading, "Weather protocols", a box each, all ticked at
 first: untick those that are not wanted, saved with the receiver; with
 none ticked it waits. A box changed counts each sensor's frames again.
+A press on a sensor's row opens its card, its fields and its Name: type
+a name and press Save or Enter, and every interface shows it in a Name
+column, first; an empty name forgets it. A sensor with a channel switch
+keeps its name when its battery's change gives it a new identifier, as
+the name belongs to its model and channel: two sensors of one model on
+one channel share it. The names stay on this computer, with its
+settings, never in a journal or a problem report.
 Each sensor is a row of its table, named after its model, its
 identifier and its channel, "Nexus-TH 147 ch 3" or "Acurite-Tower 5120
 ch A", with its temperature, in °C whatever the sensor sends, humidity

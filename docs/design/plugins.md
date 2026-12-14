@@ -3437,7 +3437,17 @@ little; a second measure on an idle computer.
   `Setting.group`). The tyres' units come with the tyres, pull request
   6. A box changed makes a new decoder, as any setting does, so each
   sensor's frame count starts again. 4b, the names that follow a
-  sensor, comes next.
+  sensor: a press on a sensor's row opens its card, the owner's choice
+  on 2026-12-14 over a Name column typed in place, its fields and its
+  Name, which Save or Enter gives, under its row on the computer and a
+  sheet on one view; the name then shows in a Name column, first. A
+  name belongs to the model and channel for a sensor with a channel, to
+  the model and identifier otherwise (the plugin's `name_key`); two
+  sensors of one model on one channel share it. The engine keeps the
+  names, 200 at most, with the settings, sends them to every client
+  (the entity names message) and takes them from any (the
+  `entity_names` message); the core's `Plugin.names`, the hello's
+  `names`.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
   France's plans, 915 MHz in the Americas', licence-free, `decoder:
   "ism"`, from the documents that [ISM's decisions](#isms-decisions-2026-12-14)

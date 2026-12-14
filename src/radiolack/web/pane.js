@@ -38,9 +38,9 @@
  */
 
 import {
-  cellText, chips, columnName, columns, elsewhereTabs, entityDetails, entityName, holdsText, inputText, isActive, isFrequency,
-  journalLine, journalStopText, keepResults, mapAircraft, outputPort, outputText, refusedText, resultsCount, saveButton,
-  seenText, tableSections,
+  cardDetails, cellText, chips, columnName, columns, elsewhereTabs, entityDetails, entityName, holdsText, inputText,
+  isActive, isFrequency, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort, outputText,
+  refusedText, resultsCount, saveButton, seenText, tableSections, NAME_MAX,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
   possessive, OUTPUT_HOST, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
@@ -267,6 +267,10 @@ export class PluginsPane {
   #resultsArea = el('div', 'results-area');     // the table beside the map
   /** @type {string | null} */
   #selected = null;         // the entity selected on the map and in the table
+  /** @type {Record<string, string>} */
+  #entityNames = {};        // the names that the user gave the plugins' entities, by plugin and key (nameKey)
+  /** @type {string | null} */
+  #carded = null;           // the entity whose card is open, for a plugin whose entities take names
   /** @type {string[]} */
   #choices = [];            // the entities under a finger, among which the map's foot asks which
   /** @type {View} */
@@ -390,12 +394,21 @@ export class PluginsPane {
     this.#handle.addEventListener('click', () => this.#fold(false));
     this.#chips.addEventListener('click', (event) => this.#onChipClick(event));
     this.#card.addEventListener('click', (event) => this.#onCardClick(event));
+    this.#card.addEventListener('keydown', (event) => {
+      const target = event.target;
+      if (event.key === 'Enter' && target instanceof HTMLInputElement && target.dataset.entityName !== undefined) {
+        event.preventDefault();
+        this.#saveEntityName();
+      }
+    });
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       if (!this.#card.hidden) {
         const opener = this.#card.dataset.kind === 'why' ? this.#whyOpener : null;
+        const carded = this.#carded;
         this.#closeCard();
-        opener?.focus();
+        if (carded !== null) this.#focusPick(carded);
+        else opener?.focus();
         event.stopPropagation();
       } else if (this.#settingsOpen) { this.#toggleSettings(false); event.stopPropagation(); }
     }, true);
@@ -651,6 +664,15 @@ export class PluginsPane {
     this.#antenna = position;
     this.#map?.setAntenna(position);
     this.#satSettings.setPosition(position);
+  }
+
+  /**
+   * The names that the user gave the plugins' entities, for every interface.
+   * @param {Record<string, string>} names  by their plugin and key (nameKey)
+   */
+  setEntityNames(names) {
+    this.#entityNames = names;
+    this.#drawBody();
   }
 
   /** @param {string} message  the engine's refusal of the antenna's position */
@@ -1575,6 +1597,9 @@ export class PluginsPane {
     if (this.#tab === DRM_TAB && !this.#pane.hidden) { this.#drawDrmBody(); return; }
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
+    if (this.#carded !== null && (!entry || this.#pane.hidden || entry.id !== this.#card.dataset.plugin)) {
+      this.#closeCard();
+    }
     if (!entry || this.#pane.hidden) {
       if (this.#keys.body !== '') {
         this.#keys.body = '';
@@ -1618,14 +1643,16 @@ export class PluginsPane {
     const list = shows === 'map' ? (hasTable ? 'table' : 'journal') : shows;
     const showsTable = hasTable && (list === null || list === 'table');
     const showsJournal = hasJournal && (list === null || list === 'journal');
-    const entities = kept ? kept.entities : [];
+    // A plugin whose entities take names: each named one's name in its first column.
+    const entities = !kept ? [] : entry.names ? namedEntities(entry.id, kept.entities, this.#entityNames)
+      : kept.entities;
     if (this.#selected !== null && !entities.some((entity) => entity.key === this.#selected)) this.#selected = null;
     // The entities that a tap's list offers, those still there: one left is the one meant.
     this.#choices = this.#choices.filter((key) => entities.some((entity) => entity.key === key));
     if (this.#choices.length === 1) this.#selected = this.#choices.pop() ?? null;
     const nodes = [];
     /** @type {unknown[]} */
-    const keyParts = [entry.id, withMap, this.#selected, shows];
+    const keyParts = [entry.id, withMap, this.#selected, this.#carded, shows];
     if (showsTable) {
       // A table per group that the plugin declares, each with its own columns, or one table.
       for (const section of tableSections(entry.groups, entities)) {
@@ -1633,7 +1660,7 @@ export class PluginsPane {
           entity.key, ...section.keys.map((k) => cellText(k, entity.fields[k], this.#units)),
           seenText(entity.lastS, now)]);
         keyParts.push(section.name, section.keys, rows);
-        nodes.push(this.#table(section.keys, rows, withMap, section.name));
+        nodes.push(this.#table(section.keys, rows, withMap ? 'map' : entry.names ? 'card' : null, section.name));
       }
       keyParts.push(this.#sort);
     }
@@ -1682,6 +1709,7 @@ export class PluginsPane {
       this.#body.classList.remove('with-map');
       this.#body.replaceChildren();
     }
+    this.#drawEntityCard(entry, entities, now);
     const key = JSON.stringify(keyParts);
     if (key === this.#keys.body) return;
     this.#keys.body = key;
@@ -1692,6 +1720,9 @@ export class PluginsPane {
     const focused = active instanceof HTMLElement && scroller.contains(active) ? active.dataset.follow : undefined;
     // So does a Reply, and the one whose card is open.
     const replying = active instanceof HTMLElement && scroller.contains(active) ? active.dataset.reply : undefined;
+    // And a row's button, which selects its entity or opens its card.
+    const picked = active instanceof HTMLElement && scroller.contains(active) && active.classList.contains('pick')
+      ? active.closest('tr')?.dataset.key : undefined;
     const opened = this.#whyOpener?.dataset.reply;
     if (withMap) this.#resultsArea.replaceChildren(...nodes);
     else this.#body.replaceChildren(...nodes);
@@ -1706,6 +1737,9 @@ export class PluginsPane {
     }
     if (replying !== undefined) {
       /** @type {HTMLElement | null} */ (scroller.querySelector(`[data-reply="${CSS.escape(replying)}"]`))?.focus();
+    }
+    if (picked !== undefined) {
+      /** @type {HTMLElement | null} */ (scroller.querySelector(`tr[data-key="${CSS.escape(picked)}"] .pick`))?.focus();
     }
   }
 
@@ -2203,11 +2237,12 @@ export class PluginsPane {
   /**
    * @param {string[]} keys
    * @param {string[][]} rows  each entity's key, its cells and when it was seen
-   * @param {boolean} selectable  a press on a row selects its entity, on the map too
+   * @param {'map' | 'card' | null} press  what a press on a row does: select its entity, on the map too, or
+   *   open its card, with its name; nothing for null
    * @param {string} heading  its group's, "" for a table in one piece
    * @returns {HTMLElement}
    */
-  #table(keys, rows, selectable, heading) {
+  #table(keys, rows, press, heading) {
     const table = el('table', 'results');
     if (heading) table.createCaption().textContent = heading;
     const head = el('tr');
@@ -2229,21 +2264,29 @@ export class PluginsPane {
     for (const [key, ...cells] of rows) {
       const tr = el('tr');
       cells.forEach((cell, index) => {
-        if (selectable && index === 0) {
-          // The first cell's button selects the row's entity: a press anywhere on the row does it too.
+        if (press && index === 0) {
+          // The first cell's button selects the row's entity, or opens its card: a press anywhere on the row
+          // does it too.
           const td = el('td');
           const pick = el('button', 'pick', cell);
           pick.type = 'button';
-          pick.setAttribute('aria-pressed', String(key === this.#selected));
           // A row without a first cell's value, such as an aircraft without its call sign yet, is named by its key.
-          pick.setAttribute('aria-label', `${cell === '—' ? key : cell}: select and centre the map on it`);
+          const named = cell === '—' ? key : cell;
+          if (press === 'map') {
+            pick.setAttribute('aria-pressed', String(key === this.#selected));
+            pick.setAttribute('aria-label', `${named}: select and centre the map on it`);
+          } else {
+            pick.setAttribute('aria-haspopup', 'dialog');
+            pick.setAttribute('aria-expanded', String(key === this.#carded));
+            pick.setAttribute('aria-label', `${named}: its details and name`);
+          }
           td.append(pick);
           tr.append(td);
         } else tr.append(el('td', '', cell));
       });
-      if (selectable) {
+      if (press) {
         tr.dataset.key = key;
-        tr.classList.toggle('picked', key === this.#selected);
+        tr.classList.toggle('picked', key === (press === 'map' ? this.#selected : this.#carded));
       }
       body.append(tr);
     }
@@ -2376,6 +2419,12 @@ export class PluginsPane {
       return;
     }
     const row = /** @type {HTMLElement | null} */ (target.closest('tr[data-key]'));
+    const shown = this.#tab === null ? undefined : this.#entry(this.#tab);
+    if (row && row.dataset.key && shown && shown.names && !shown.views.includes('map')) {
+      const opener = row.querySelector('.pick');
+      if (opener instanceof HTMLElement) this.#openEntityCard(shown, row.dataset.key, opener);
+      return;
+    }
     if (row && row.dataset.key && this.#map) {
       const key = row.dataset.key;
       this.#choices = [];
@@ -2855,7 +2904,7 @@ export class PluginsPane {
    * named by its heading.
    * @param {HTMLElement} chip
    * @param {string} id
-   * @param {'lock' | 'suggest' | 'why'} kind
+   * @param {'lock' | 'suggest' | 'why' | 'entity'} kind
    * @param {HTMLElement} body
    */
   #openCard(chip, id, kind, body) {
@@ -2884,9 +2933,12 @@ export class PluginsPane {
     if (act === 'show') { this.#closeCard(); this.#showPlugin(id); }
     else if (act === 'close') {
       const opener = this.#whyOpener;
+      const carded = this.#carded;
       this.#closeCard();
-      opener?.focus();
+      if (carded !== null) this.#focusPick(carded);
+      else opener?.focus();
     }
+    else if (act === 'name') this.#saveEntityName();
     else if (act === 'release') { this.#closeCard(); this.#host.stream.sendPlugin(id, { reserve: false }); }
     else if (act === 'run' || act === 'reserve') {
       this.#closeCard();
@@ -2904,5 +2956,108 @@ export class PluginsPane {
     }
     this.#whyOpener?.setAttribute('aria-expanded', 'false');
     this.#whyOpener = null;
+    if (this.#carded !== null) {
+      // The row's button and highlight follow at once; the table is drawn again at its next change.
+      const row = this.#body.querySelector(`tr[data-key="${CSS.escape(this.#carded)}"]`);
+      row?.classList.remove('picked');
+      row?.querySelector('.pick')?.setAttribute('aria-expanded', 'false');
+      this.#carded = null;
+    }
+  }
+
+  /**
+   * Open an entity's card under its row's button, for a plugin whose
+   * entities take names: its name, which the user changes, and its
+   * fields; on one view, a sheet.
+   * @param {PluginEntry} entry
+   * @param {string} key  the entity's
+   * @param {HTMLElement} opener  its row's button
+   */
+  #openEntityCard(entry, key, opener) {
+    const kept = this.#results.get(entry.id);
+    const entity = kept ? namedEntities(entry.id, kept.entities, this.#entityNames).find((one) => one.key === key)
+      : undefined;
+    const nameKey = entity?.fields.name_key;
+    if (!entity || typeof nameKey !== 'string') return;
+    if (!this.#card.hidden) this.#closeCard();
+    const card = el('div', 'plugin-card-body');
+    card.append(el('h3', '', entity.key));
+    const field = el('div', 'field');
+    const label = el('label', '', 'Name');
+    label.htmlFor = 'plugin-card-name';
+    const input = el('input');
+    input.id = 'plugin-card-name';
+    input.type = 'text';
+    input.maxLength = NAME_MAX;
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    const name = typeof entity.fields.name === 'string' ? entity.fields.name : '';
+    input.value = name;
+    input.dataset.entityName = name;
+    field.append(label, input);
+    const list = el('dl', 'map-details');
+    const actions = el('div', 'actions');
+    const close = el('button', 'btn', 'Close');
+    close.type = 'button';
+    close.dataset.act = 'close';
+    const save = el('button', 'btn primary', 'Save');
+    save.type = 'button';
+    save.dataset.act = 'name';
+    actions.append(close, save);
+    card.append(field, list, actions);
+    this.#openCard(opener, entry.id, 'entity', card);
+    this.#card.dataset.nameKey = nameKey;
+    this.#carded = key;
+    opener.closest('tr')?.classList.add('picked');
+    this.#drawEntityCard(entry, [entity], Date.now() / 1000);
+    input.focus();
+  }
+
+  /**
+   * The open card's entity as its plugin's results bring it: its fields,
+   * and its name while its field has not the focus; the card closes once
+   * the entity leaves.
+   * @param {PluginEntry} entry
+   * @param {import('./stream.js').PluginEntity[]} entities  with their names
+   * @param {number} now
+   */
+  #drawEntityCard(entry, entities, now) {
+    if (this.#carded === null || this.#card.dataset.plugin !== entry.id) return;
+    const entity = entities.find((one) => one.key === this.#carded);
+    if (!entity) { this.#closeCard(); return; }
+    const list = this.#card.querySelector('dl');
+    const details = cardDetails(entity, now, this.#units);
+    const text = JSON.stringify(details);
+    if (list instanceof HTMLElement && list.dataset.shown !== text) {
+      list.dataset.shown = text;
+      list.replaceChildren(...details.map(({ name, value }) => {
+        const item = el('div');
+        item.append(el('dt', '', name), el('dd', '', value));
+        return item;
+      }));
+    }
+    const input = this.#card.querySelector('input[data-entity-name]');
+    const name = typeof entity.fields.name === 'string' ? entity.fields.name : '';
+    if (input instanceof HTMLInputElement && document.activeElement !== input && input.dataset.entityName !== name) {
+      input.value = name;
+      input.dataset.entityName = name;
+    }
+  }
+
+  /** Send the open card's name for its entity, "" forgetting it, then close the card. */
+  #saveEntityName() {
+    const id = this.#card.dataset.plugin;
+    const nameKey = this.#card.dataset.nameKey;
+    const carded = this.#carded;
+    const input = this.#card.querySelector('input[data-entity-name]');
+    if (!id || !nameKey || carded === null || !(input instanceof HTMLInputElement)) return;
+    this.#host.stream.setEntityName(id, nameKey, input.value.trim());
+    this.#closeCard();
+    this.#focusPick(carded);
+  }
+
+  /** @param {string} key  the entity whose row's button takes the focus */
+  #focusPick(key) {
+    /** @type {HTMLElement | null} */ (this.#body.querySelector(`tr[data-key="${CSS.escape(key)}"] .pick`))?.focus();
   }
 }

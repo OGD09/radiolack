@@ -5,7 +5,8 @@ A plugin is a declaration, ``Plugin``: its id and name, its family (open
 or private correspondence), its input, the rates its decoder takes, its
 settings with their limits, each under a group's heading where it has
 one, the views that show its results, with the groups that its table
-shows its entities in, and how to make its decoder. A decoder receives blocks and returns results; it never
+shows its entities in and whether the user may name them, and how to make
+its decoder. A decoder receives blocks and returns results; it never
 touches the radio, the source, the files or the network.
 
 Four inputs so far, one per plugin, or one among several that a choice
@@ -146,6 +147,8 @@ CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
 STATES = ("running", "waiting", "stopped")
 GROUP_FIELD = "family"          # the entities' field whose value names their group in the table
+NAME_KEY_FIELD = "name_key"     # the entities' field that keys the name the user gives them
+NAME_KEY_MAX = 120              # characters in that key
 
 Value = bool | str | int | float
 
@@ -469,7 +472,11 @@ class Plugin:
     of them it keeps; ``save_images`` names its setting, a box, that saves
     each image as it ends. ``groups``, for a table in sections, names each
     section in its order, a value of the entities' ``GROUP_FIELD`` and its
-    heading: Weather, Tyres, Meters, Remotes for the ISM sensors."""
+    heading: Weather, Tyres, Meters, Remotes for the ISM sensors.
+    ``names``, true for a plugin whose entities the user may name, each by
+    its ``NAME_KEY_FIELD``, a text that the plugin chooses so that a name
+    follows its entity: the ISM sensor's model and channel, which a
+    probe's new identifier after its battery's change keeps."""
 
     id: str
     name: str
@@ -494,6 +501,7 @@ class Plugin:
     images: int = 0
     save_images: str | None = None
     groups: tuple[tuple[str, str], ...] = ()
+    names: bool = False
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -546,6 +554,8 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: each group is a value of its own and a heading")
         if self.groups and "table" not in self.views and "map" not in self.views:
             raise ValueError(f"plugin {self.id}: its groups are its table's")
+        if self.names and "table" not in self.views:
+            raise ValueError(f"plugin {self.id}: its entities are named in its table")
         if not (self.entity_s > 0 and self.messages > 0):
             raise ValueError(f"plugin {self.id}: its results need limits above 0")
         if (len(self.entity_names) != 2
@@ -587,7 +597,8 @@ class Plugin:
                 "suggested": {kind: dict(settings) for kind, settings in self.suggested.items()},
                 "outputs": [output.describe() for output in self.outputs],
                 "transmit": [function.describe() for function in self.transmit], "images": self.images,
-                "groups": [{"value": value, "name": heading} for value, heading in self.groups]}
+                "groups": [{"value": value, "name": heading} for value, heading in self.groups],
+                "names": self.names}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}
