@@ -2,8 +2,8 @@
 """Measure the plugins' decoders on synthetic samples: docs/design/plugins.md,
 Tests, and spike 11 of scoping.md. ADS-B's decoding core
 (radiolack/plugins/mode_s.py) is the first, measured by default; each
-plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's
-follows ADS-B's below.
+plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's,
+SSTV's and the ISM sensors' follow ADS-B's below.
 
 The scene is the test modulator's (tests/mode_s_modulator.py, loaded from
 its file): a busy sky of ``--frames-per-s`` frames a second on average,
@@ -78,6 +78,37 @@ proposed with the design (2026-12-06):
 4. The squelch: from the VFO with the automatic squelch, at least 90% of
    what its channel finds at 12 dB.
 
+``--plugin sstv`` measures SSTV's decoding (radiolack/plugins/sstv.py;
+docs/design/plugins.md, SSTV's spike), as its section below describes.
+
+``--plugin ism`` measures the ISM sensors' chain (radiolack/plugins/
+pulses.py and the spike's protocols; docs/design/plugins.md, ISM's
+spike) on the frames of its test modulator (tests/ism_modulator.py,
+loaded from its file): fictitious sensors of five codings, a remote's
+OOK by pulse width (EV1527), a probe's by pulse position (Nexus), a
+weather station's OOK Manchester (Oregon Scientific v3), a tyre's FSK
+Manchester (Renault) and a meter's Wireless M-Bus T1, at C/N from 6 to
+20 dB in the channel's width, their carriers within 100 kHz of its
+centre, over white noise: the sensors' four on their channel, 250 kHz
+at 250 kS/s, and the meter's on Wireless M-Bus's, 1 MHz at 1 MS/s. The
+measure answers the spike's three questions, each against its rule as
+the owner set it on 2026-12-14, before the measure:
+
+1. Processor time, back to back, as a percentage of one core per second
+   of signal, the core's channel filter from 2.4 MS/s included, on a busy
+   scene of 20 transmissions a second, the sensors' four on their
+   channel and the five on Wireless M-Bus's, ``--seconds`` each run:
+   under 10% on the sensors' channel and under 20% on Wireless M-Bus's.
+2. Frames found: at least 95% of each coding's frames at 10 dB, each run
+   ``--frames`` of each coding at each C/N, one after another; and two
+   sensors sending at once at different frequencies, ``--pairs`` pairs
+   at 10 dB each run, both decoded in 95% of the pairs. A frame is found
+   when one returned carries its bytes, from its start to its end.
+3. Frames not sent: none returned that no transmission on the air then
+   carries, over the whole measure and over ``--noise-s`` of noise alone
+   on each channel, the remotes and Nexus's probes, which have no check,
+   included.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -109,7 +140,8 @@ from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
                               Demodulator, DemodSettings)
 from radiolack.dsp import FftFilter, shaped  # noqa: E402
-from radiolack.plugins import afsk, ax25, sstv  # noqa: E402
+from radiolack.plugins import (afsk, ax25, ism_meters, ism_remotes, ism_rtl433_nexus,  # noqa: E402
+                                ism_rtl433_tpms_renault, ism_weather, pulses, sstv)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
 from radiolack.radio import FRAME_RATE  # noqa: E402
@@ -118,6 +150,7 @@ from radiolack.spectrum import FFT_SIZE  # noqa: E402
 MODULATOR = REPOSITORY / "tests" / "mode_s_modulator.py"
 AFSK_MODULATOR = REPOSITORY / "tests" / "afsk_modulator.py"
 SSTV_MODULATOR = REPOSITORY / "tests" / "sstv_modulator.py"
+ISM_MODULATOR = REPOSITORY / "tests" / "ism_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -146,6 +179,7 @@ def load_modulator(path: Path = MODULATOR, name: str = "mode_s_modulator") -> Mo
 modulator = load_modulator()
 afsk_modulator = load_modulator(AFSK_MODULATOR, "afsk_modulator")
 sstv_modulator = load_modulator(SSTV_MODULATOR, "sstv_modulator")
+ism_modulator = load_modulator(ISM_MODULATOR, "ism_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -1185,6 +1219,335 @@ def sstv_report(result: SstvMeasure, options: argparse.Namespace, started: datet
     return lines
 
 
+# ISM (docs/design/plugins.md, ISM sensors, ISM's spike) ---------------------------------
+
+ISM_PROTOCOLS = (ism_weather.PROTOCOLS + ism_rtl433_nexus.PROTOCOLS + ism_remotes.PROTOCOLS
+                 + ism_rtl433_tpms_renault.PROTOCOLS + ism_meters.PROTOCOLS)
+SENSORS = "the sensors' channel, 250 kHz"
+METERS = "Wireless M-Bus's channel, 1 MHz"
+ISM_CHANNELS = (SENSORS, METERS)
+# Each channel's rate, the width of its filter's passband within it, the width its C/N is measured
+# in, the codings sent there, and how far apart in it two sensors that send at once are drawn.
+ISM_RATE_HZ = {SENSORS: 250_000.0, METERS: 1_000_000.0}
+ISM_FILTER_HZ = {SENSORS: 220_000.0, METERS: 880_000.0}
+ISM_WIDTH_HZ = {SENSORS: ism_modulator.SENSORS_WIDTH_HZ, METERS: ism_modulator.METERS_WIDTH_HZ}
+ISM_CODINGS = {SENSORS: ism_modulator.SENSOR_CODINGS, METERS: ism_modulator.METER_CODINGS}
+ISM_BUSY_CODINGS = {SENSORS: ism_modulator.SENSOR_CODINGS,
+                    METERS: ism_modulator.SENSOR_CODINGS + ism_modulator.METER_CODINGS}
+ISM_PAIR_REACH_HZ = {SENSORS: ism_modulator.OFFSET_HZ, METERS: 350_000.0}
+ISM_LIMIT_PCT = {SENSORS: 10.0, METERS: 20.0}   # rule 1: of one core, back to back
+ISM_FOUND_PCT = 95.0                            # rule 2: of each coding's frames
+ISM_RULE_DB = 10.0                              # at this C/N
+ISM_BURSTS_PER_S = 20.0                         # the busy scene
+ISM_FRAMES = 20
+ISM_PAIRS = 20
+ISM_RUNS = 3
+ISM_MATCH_S = 0.05      # a frame returned is one sent when it carries its bytes, from its start to its end, this close
+
+
+def ism_chain(channel: str) -> pulses.Chain:
+    """The chain on a channel, every protocol of the spike ticked."""
+    return pulses.Chain(ISM_RATE_HZ[channel], ISM_PROTOCOLS)
+
+
+@dataclass
+class IsmTally:
+    """What the frames returned on one channel tell: each coding's frames
+    sent alone and found, at each C/N; the pairs sent and those whose two
+    frames were found; the frames returned, those that no transmission on
+    the air then carries, and those returned twice; and over the busy
+    scene, the frames sent and found."""
+
+    sent: Counter = field(default_factory=Counter)
+    found: Counter = field(default_factory=Counter)
+    pairs: int = 0
+    pairs_found: int = 0
+    pair_frames: int = 0
+    pair_frames_found: int = 0
+    returned: int = 0
+    not_sent: int = 0
+    twice: int = 0
+    busy_sent: int = 0
+    busy_found: int = 0
+    wrong: list[str] = field(default_factory=list)
+
+    def match(self, scene: Any, frames: Sequence[pulses.Frame]) -> set[int]:
+        """The transmissions of ``scene`` that ``frames`` carry, by index;
+        the others counted as not sent or twice."""
+        by_key: dict[tuple[str, bytes], list[int]] = {}
+        for index, each in enumerate(scene.transmissions):
+            by_key.setdefault((each.sent.protocol, each.sent.data), []).append(index)
+        found: set[int] = set()
+        for frame in frames:
+            self.returned += 1
+            moment = frame.time_s * scene.rate_hz
+            margin = ISM_MATCH_S * scene.rate_hz
+            hits = [index for index in by_key.get((frame.protocol.name, frame.reading.data), [])
+                    if scene.transmissions[index].start - margin <= moment
+                    <= scene.transmissions[index].end(scene.rate_hz) + margin]
+            if not hits:
+                self.not_sent += 1
+                if len(self.wrong) < 10:
+                    self.wrong.append(f"{frame.protocol.name} {frame.reading.data.hex()} at {frame.time_s:.3f} s")
+            elif hits[0] in found:
+                self.twice += 1
+            else:
+                found.add(hits[0])
+        return found
+
+    def add_alone(self, scene: Any, frames: Sequence[pulses.Frame]) -> None:
+        found = self.match(scene, frames)
+        for index, each in enumerate(scene.transmissions):
+            self.sent[(each.coding, each.level_db)] += 1
+            self.found[(each.coding, each.level_db)] += index in found
+
+    def add_pairs(self, scene: Any, frames: Sequence[pulses.Frame]) -> None:
+        found = self.match(scene, frames)
+        for index in range(0, len(scene.transmissions), 2):
+            self.pairs += 1
+            self.pairs_found += index in found and index + 1 in found
+            self.pair_frames += 2
+            self.pair_frames_found += (index in found) + (index + 1 in found)
+
+    def add_busy(self, scene: Any, frames: Sequence[pulses.Frame]) -> None:
+        found = self.match(scene, frames)
+        self.busy_sent += len(scene.transmissions)
+        self.busy_found += len(found)
+
+    def at(self, coding: str, level_db: float) -> tuple[int, int]:
+        return self.found[(coding, level_db)], self.sent[(coding, level_db)]
+
+
+def decode_ism(scene: Any, channel: str) -> list[pulses.Frame]:
+    """The frames that the chain returns over a whole scene at the
+    channel's rate, block after block of the engine's size."""
+    chain = ism_chain(channel)
+    step = round(scene.rate_hz / FRAME_RATE)
+    frames: list[pulses.Frame] = []
+    for start in range(0, scene.end, step):
+        frames += chain.process(scene.block(start, min(step, scene.end - start)))
+    frames += chain.process(scene.block(scene.end, round(pulses.GAP_S * 2 * scene.rate_hz), noise=True))
+    return frames
+
+
+@dataclass
+class IsmRun:
+    """A run's processor time on each channel, in % of one core, the
+    channel's filter included, and the load average at its end."""
+
+    percent: dict[str, float]
+    filter_percent: dict[str, float]
+    load: str
+
+
+def time_ism(channel: str, seconds: float, seed: int, tally: IsmTally,
+             progress: Callable[[str], None]) -> tuple[float, float]:
+    """The channel from a receiver's samples at 2.4 MS/s on the busy scene:
+    its filter and the chain, in the engine's blocks, the samples made
+    beforehand each block: % of one core, all and the filter's alone. The
+    frames returned are checked against the scene."""
+    size = block_size(RECEIVER_RATE_HZ)
+    blocks = max(1, round(seconds * FRAME_RATE))
+    scene = ism_modulator.busy(RECEIVER_RATE_HZ, ISM_WIDTH_HZ[channel], ISM_BUSY_CODINGS[channel],
+                               ISM_BURSTS_PER_S, blocks * size / RECEIVER_RATE_HZ + 1, seed)
+    filtering = _Channel(ChannelInput(0.0, ISM_FILTER_HZ[channel], ISM_RATE_HZ[channel]), 0.0, RECEIVER_RATE_HZ, 1.0)
+    chain = pulses.Chain(filtering.rate_hz, ISM_PROTOCOLS)
+    spent = filtered = 0
+    frames: list[pulses.Frame] = []
+    for index in range(blocks):
+        samples = scene.block(index * size, size)
+        began = time.thread_time_ns()
+        channel_samples = filtering.filter.process(samples)
+        middle = time.thread_time_ns()
+        frames += chain.process(channel_samples)
+        spent += time.thread_time_ns() - began
+        filtered += middle - began
+        if (index + 1) % round(10 * FRAME_RATE) == 0:
+            progress(f"  {channel}: {(index + 1) / FRAME_RATE:.0f} s of the busy scene")
+    # The filter's delay moves the frames' times by a few samples, well within the match's margin.
+    scene.transmissions = [each for each in scene.transmissions
+                           if each.end(scene.rate_hz) < blocks * size - pulses.GAP_S * 2 * scene.rate_hz]
+    tally.add_busy(scene, frames)
+    period = blocks * size / RECEIVER_RATE_HZ
+    return spent / 1e9 / period * 100, filtered / 1e9 / period * 100
+
+
+@dataclass
+class IsmMeasure:
+    """Every run's figures, each channel's tally, and the noise alone."""
+
+    runs: list[IsmRun] = field(default_factory=list)
+    tallies: dict[str, IsmTally] = field(default_factory=lambda: {channel: IsmTally() for channel in ISM_CHANNELS})
+    noise: dict[str, int] = field(default_factory=dict)
+    noise_s: float = 0.0
+    activity: dict[str, pulses.Activity] = field(default_factory=dict)
+
+
+def measure_ism(options: argparse.Namespace, progress: Callable[[str], None]) -> IsmMeasure:
+    result = IsmMeasure()
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        percent: dict[str, float] = {}
+        filter_percent: dict[str, float] = {}
+        for channel in ISM_CHANNELS:
+            tally = result.tallies[channel]
+            rate, width = ISM_RATE_HZ[channel], ISM_WIDTH_HZ[channel]
+            progress(f"  {channel}: frames alone")
+            scene = ism_modulator.alone(rate, width, ISM_CODINGS[channel], options.frames, seed)
+            tally.add_alone(scene, decode_ism(scene, channel))
+            progress(f"  {channel}: pairs")
+            scene = ism_modulator.pairs(rate, width, ISM_CODINGS[channel], options.pairs, seed + 10_000, ISM_RULE_DB,
+                                        reach_hz=ISM_PAIR_REACH_HZ[channel])
+            tally.add_pairs(scene, decode_ism(scene, channel))
+            progress(f"  {channel}: processor time on the busy scene")
+            percent[channel], filter_percent[channel] = time_ism(channel, options.seconds, seed + 20_000, tally,
+                                                                 progress)
+        result.runs.append(IsmRun(percent, filter_percent, load()))
+    result.noise_s = options.noise_s
+    for channel in ISM_CHANNELS:
+        progress(f"Noise alone, {channel}, {options.noise_s:g} s")
+        rate = ISM_RATE_HZ[channel]
+        quiet = ism_modulator.Scene(rate, ISM_WIDTH_HZ[channel], [], options.seed, round(options.noise_s * rate))
+        chain = ism_chain(channel)
+        step = round(rate / FRAME_RATE)
+        returned = 0
+        for start in range(0, quiet.end, step):
+            returned += len(chain.process(quiet.block(start, min(step, quiet.end - start))))
+            if start // step % round(600 * FRAME_RATE) == 0 and start:
+                progress(f"  {start / rate / 60:.0f} min of noise")
+        result.noise[channel] = returned
+        result.activity[channel] = chain.activity
+    return result
+
+
+def ism_verdicts(result: IsmMeasure) -> list[str]:
+    """Each rule's outcome."""
+    costs = {channel: statistics.median(run.percent[channel] for run in result.runs) for channel in ISM_CHANNELS}
+    within = all(costs[channel] < ISM_LIMIT_PCT[channel] for channel in ISM_CHANNELS)
+    lines = [f"1. Processor time, back to back, the channel's filter from {megas(RECEIVER_RATE_HZ)} MS/s included:"
+             + ", ".join(f" {costs[channel]:.2f}% of one core on {channel} (the rule's {ISM_LIMIT_PCT[channel]:g}%)"
+                         for channel in ISM_CHANNELS)
+             + f": {'within' if within else 'over'} the rule."]
+    shares = []
+    for channel in ISM_CHANNELS:
+        for coding in ISM_CODINGS[channel]:
+            found, sent = result.tallies[channel].at(coding, ISM_RULE_DB)
+            shares.append((100 * found / sent if sent else 0.0, coding))
+    lowest, where = min(shares, default=(0.0, "none"))
+    pairs = sum(tally.pairs for tally in result.tallies.values())
+    both = sum(tally.pairs_found for tally in result.tallies.values())
+    pair_share = 100 * both / pairs if pairs else 0.0
+    passes = shares and lowest >= ISM_FOUND_PCT and pair_share >= ISM_FOUND_PCT
+    lines.append(f"2. Frames found at {ISM_RULE_DB:g} dB, each coding, within {ism_modulator.OFFSET_HZ / 1e3:g} kHz of"
+                 f" the centre: {lowest:.1f}% at least ({where}); two sensors at once at different frequencies:"
+                 f" both decoded in {pair_share:.1f}% of the pairs ({both} of {pairs}):"
+                 f" {'passes' if passes else 'fails'} the rule's {ISM_FOUND_PCT:g}%.")
+    wrong = sum(tally.not_sent for tally in result.tallies.values()) + sum(result.noise.values())
+    lines.append(f"3. Frames not sent: {wrong} over the whole measure and {result.noise_s:g} s of noise alone on each"
+                 f" channel, the remotes and Nexus's probes, without a check, included:"
+                 f" {'passes' if not wrong else 'fails'} the rule, which allows none.")
+    return lines
+
+
+def ism_report(result: IsmMeasure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    """The tables and what they were measured on, in Markdown."""
+    levels = ", ".join(f"{level:g}" for level in ism_modulator.LEVELS_DB)
+    lines = [
+        "# ISM sensors' decoding: processor time and frames found (its spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {len(result.runs)} runs; seeds {options.seed} to"
+        f" {options.seed + len(result.runs) - 1}; then {result.noise_s:g} s of noise alone on each channel.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        "- The protocols, one per coding, each tried on every channel whose rate it needs, Wireless M-Bus T1 on"
+        f" {METERS} alone: "
+        + "; ".join(f"{protocol.name} ({protocol.family}, {protocol.modulation}, {type(protocol.slicer).__name__})"
+                    for protocol in ISM_PROTOCOLS) + ".",
+        f"- The channels: {SENSORS}, at {ISM_RATE_HZ[SENSORS] / 1e3:g} kS/s, the sensors' codings sent there;"
+        f" {METERS}, at {ISM_RATE_HZ[METERS] / 1e3:g} kS/s, Wireless M-Bus's T1 sent there. A C/N is measured in"
+        " the channel's width.",
+        f"- Frames alone: each run, {options.frames} frames of each coding at each C/N of {levels} dB, one after"
+        f" another with {ism_modulator.GAP_S[0] * 1e3:g} to {ism_modulator.GAP_S[1] * 1e3:g} ms of quiet between"
+        f" them, at the channel's rate; the carriers within {ism_modulator.OFFSET_HZ / 1e3:g} kHz of the centre, an"
+        " FSK transmitter's two tones within it; the fictitious sensors' clocks and units drawn.",
+        f"- Pairs: each run, {options.pairs} pairs at {ISM_RULE_DB:g} dB on each channel, the second starting within"
+        " 20 ms of the first, what they occupy 20 kHz apart at least, within"
+        f" {ISM_PAIR_REACH_HZ[SENSORS] / 1e3:g} kHz of the centre on {SENSORS}, and"
+        f" {ISM_PAIR_REACH_HZ[METERS] / 1e3:g} kHz on {METERS}.",
+        f"- Processor time: each run, {options.seconds:g} s of a busy scene, {ISM_BURSTS_PER_S:g} transmissions a"
+        f" second arriving at random, their codings, C/N ({levels} dB) and carriers drawn, as a receiver's samples"
+        f" at {megas(RECEIVER_RATE_HZ)} MS/s; the core's channel filter (a passband of"
+        f" {ISM_FILTER_HZ[SENSORS] / 1e3:g} kHz in {SENSORS}, {ISM_FILTER_HZ[METERS] / 1e3:g} kHz in {METERS}),"
+        " then the chain, in the engine's blocks. The sensors' codings on both channels, and Wireless M-Bus's"
+        " beside them on its own.",
+        "",
+        "## Verdicts",
+        "",
+        *ism_verdicts(result),
+        "",
+        "## Processor time",
+        "",
+        "Back to back, in % of one core per second of signal, the channel's filter included, then the filter"
+        " alone.",
+        "",
+        "| Run | " + " | ".join(ISM_CHANNELS) + " | Load average |",
+        "| --- | " + " | ".join("---" for _ in ISM_CHANNELS) + " | --- |",
+    ]
+    for number, run in enumerate(result.runs, 1):
+        cells = (f"{run.percent[channel]:.2f} (filter {run.filter_percent[channel]:.2f})" for channel in ISM_CHANNELS)
+        lines.append(f"| {number} | " + " | ".join(cells) + f" | {run.load} |")
+    lines += [
+        "",
+        "## Frames found",
+        "",
+        "Each coding's frames sent alone at each C/N, and those found.",
+        "",
+        "| Channel | Coding | " + " | ".join(f"{level:g} dB" for level in ism_modulator.LEVELS_DB) + " |",
+        "| --- | --- | " + " | ".join("---" for _ in ism_modulator.LEVELS_DB) + " |",
+    ]
+    for channel in ISM_CHANNELS:
+        tally = result.tallies[channel]
+        for coding in ISM_CODINGS[channel]:
+            lines.append(f"| {channel} | {coding} | " + " | ".join(
+                f"{share(*tally.at(coding, level))} of {tally.at(coding, level)[1]}"
+                for level in ism_modulator.LEVELS_DB) + " |")
+    lines += [
+        "",
+        "## Two sensors at once",
+        "",
+        "| Channel | Pairs | Both found | Frames found |",
+        "| --- | --- | --- | --- |",
+    ]
+    for channel in ISM_CHANNELS:
+        tally = result.tallies[channel]
+        lines.append(f"| {channel} | {tally.pairs} | {share(tally.pairs_found, tally.pairs)}"
+                     f" | {share(tally.pair_frames_found, tally.pair_frames)} |")
+    lines += [
+        "",
+        "## Frames returned",
+        "",
+        "The busy scene's frames found are those of transmissions that ended within it, among others on the air"
+        " at the same time, without a rule.",
+        "",
+        "| Channel | Returned | Not sent | Returned twice | Busy scene: sent | Busy scene: found |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for channel in ISM_CHANNELS:
+        tally = result.tallies[channel]
+        lines.append(f"| {channel} | {tally.returned} | {tally.not_sent} | {tally.twice} | {tally.busy_sent}"
+                     f" | {share(tally.busy_found, tally.busy_sent)} |")
+    for channel, count in result.noise.items():
+        activity = result.activity[channel]
+        lines.append(f"| Noise alone, {channel}, {result.noise_s:g} s | {count} | {count} | 0 | | |")
+        lines.append(f"| (its signals, clusters, candidates, rows) | {activity.signals}, {activity.clusters},"
+                     f" {activity.candidates}, {activity.rows} | | | | |")
+    wrong = [line for tally in result.tallies.values() for line in tally.wrong]
+    if wrong:
+        lines += ["", "Frames returned that were not sent, the first ones:", ""] + [f"- {line}" for line in wrong]
+    return lines
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -1210,6 +1573,7 @@ OWN = {
     "adsb": {"runs": 5, "seconds": 10.0, "warmup_s": 1.0, "rates": RATES_HZ, "frames_per_s": FRAMES_PER_S},
     "aprs": {"runs": 5, "seconds": 10.0, "packets": PACKETS, "noise_s": NOISE_S},
     "sstv": {"runs": SSTV_RUNS, "noise_s": NOISE_S, "images": IMAGES, "image_s": IMAGE_S},
+    "ism": {"runs": ISM_RUNS, "seconds": 10.0, "noise_s": NOISE_S, "frames": ISM_FRAMES, "pairs": ISM_PAIRS},
 }
 
 
@@ -1223,14 +1587,17 @@ def build_parser() -> argparse.ArgumentParser:
                     " that was not sent, over the noise alone too, and what the squelch loses. SSTV's, on"
                     " test pictures: the processor time, the images found at each level as SSB's audio and"
                     " through NFM, any image started over the noise alone, and the slant and colours of"
-                    " images sent with their clock and tuning off. No receiver, no network.")
+                    " images sent with their clock and tuning off. The ISM sensors', on fictitious sensors' frames"
+                    " of five codings: the processor time on a busy channel, the frames found at each C/N, alone"
+                    " and two at once, and any frame returned that was not sent, over the noise alone too. No"
+                    " receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
-                        help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS})")
+                        help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
-                        help="ADS-B and APRS: seconds of signal timed at each rate in each run and each measure"
-                             " (default 10)")
+                        help="ADS-B, APRS and ISM: seconds of signal timed at each rate in each run and each"
+                             " measure (default 10)")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -1241,12 +1608,17 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS and SSTV: seconds of noise alone decoded after the runs (default {NOISE_S:g})")
+                        help=f"APRS, SSTV and ISM: seconds of noise alone decoded after the runs, on each of ISM's"
+                             f" channels (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
                         help=f"SSTV: images of each family with their VIS at each level, each way and each run"
                              f" (default {IMAGES})")
     parser.add_argument("--image-s", type=positive(float),
                         help=f"SSTV: seconds of lines of each of those images (default {IMAGE_S:g})")
+    parser.add_argument("--frames", type=positive(int),
+                        help=f"ISM: frames of each coding at each C/N in each run (default {ISM_FRAMES})")
+    parser.add_argument("--pairs", type=positive(int),
+                        help=f"ISM: pairs of sensors sending at once on each channel in each run (default {ISM_PAIRS})")
     parser.add_argument("--seed", type=int, default=1, help="the first run's seed (default 1)")
     parser.add_argument("--output", type=Path, help="also write the tables to this file")
     return parser
@@ -1278,6 +1650,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_aprs(options, out, err, started, first_load)
     if options.plugin == "sstv":
         return main_sstv(options, out, err, started, first_load)
+    if options.plugin == "ism":
+        return main_ism(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}
@@ -1326,6 +1700,19 @@ def main_sstv(options: argparse.Namespace, out: TextIO, err: TextIO, started: da
         print("Interrupted: no table.", file=err)
         return EXIT_INTERRUPTED
     return write_tables("\n".join(sstv_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
+def main_ism(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """ISM's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_ism(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(ism_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
 def write_tables(text: str, options: argparse.Namespace, out: TextIO, err: TextIO) -> int:

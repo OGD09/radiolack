@@ -694,7 +694,30 @@ the history under the tag `v0.1.0`.
   and the image being received with its mode, lines and time left, the
   images that ended, the latest 50, with the VFO's frequency and mode,
   a late FSK ID amending its image, a message per image and per
-  FSK ID, and Send an image declared, shown greyed; `satellites`, the
+  FSK ID, and Send an image declared, shown greyed; `pulses`, the ISM
+  sensors' chain from their plugin's spike (plugins.md, ISM sensors, The
+  chain), apart from the plugin: the channel's spectrogram in tiles of a
+  quarter of a millisecond, each bin against its own noise, its active
+  cells joined into tracks over time, each closed into a signal
+  (`SignalFinder`), each signal read as OOK over its busiest 36 kHz
+  (`Keyed`) and its solid pieces, gathered across signals, read as FSK
+  (`Piece`), by clusters of those that start together, then each alone
+  where its cluster gives nothing, cut at a lower rate by a decimating
+  filter in pieces that
+  stay in the processor's cache (`cut`, `decimate`), the runs of an
+  envelope or an FM discriminator, the slicers (`Pwm`, `Ppm`,
+  `Manchester`, `Nrz`), the checks, sums, XOR, CRCs from byte tables
+  and Wireless M-Bus's 3-of-6 coding, the repeat rule of a protocol
+  without a check (`repeated`), and `Chain`, every protocol tried on its
+  modulation's candidates, but those that need a faster channel
+  (`Protocol.least_rate_hz`), a frame read again within `SAME_FRAME_S`
+  returned once; the spike's protocols by family,
+  `ism_remotes` (EV1527), `ism_weather` (Oregon Scientific v3's
+  THGR810) and `ism_meters` (Wireless M-Bus T1), from public documents,
+  and `ism_rtl433_nexus` and `ism_rtl433_tpms_renault`, ported from
+  rtl_433's files, GPL-2.0-or-later, at the commit that their docstrings
+  name, with the notices that `packaging/copyright` repeats, rtl_433
+  never run; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1102,6 +1125,17 @@ the history under the tag `v0.1.0`.
   shifts, its slant, its colours' error and their cast;
   `tests/test_sstv_decoding.py` tests the blocks against it, and
   `tests/test_sstv.py` the plugin and the PNG files.
+  `tests/ism_modulator.py` makes the ISM sensors' transmissions of
+  fictitious sensors, importing NumPy alone, as the measure loads it
+  from its file: each protocol's frame written from its source, apart
+  from the decoder, its CRCs bit after bit, its identifier and values
+  as drawn (`Sent`), OOK as runs and FSK as chips at a carrier offset
+  and a C/N in the channel's width (`Transmission`), over white noise
+  block after block (`Scene`), and the measure's scenes: each coding
+  alone, two at once at different frequencies and a busy channel
+  (`alone`, `pairs`, `busy`), never rtl_433's samples, tables or
+  outputs; `tests/test_pulses.py` tests the chain against it and
+  `tests/test_ism_protocols.py` each protocol's fields and refusals.
   `tests/satellite_sky.py` places a fictitious satellite's
   circular orbit, found by Newton's method through SGP4, so that its
   pass is highest over a fictitious position at sea at a given time
@@ -1216,8 +1250,15 @@ the history under the tag `v0.1.0`.
   their pulses, with and without their VIS, any image started over an
   hour of noise alone, as SSB's audio and through NFM with the squelch
   open, and whole images of every mode at 20 dB with the clock 0.1% and
-  the tuning 100 Hz off, their slant, colours' error and cast; needing no
-  receiver; `tests/test_measure_plugins.py` runs the three briefly, never
+  the tuning 100 Hz off, their slant, colours' error and cast; with
+  `--plugin ism`, the ISM sensors' spike (plugins.md, ISM's spike), on
+  the ISM test modulator's frames of five codings at C/N from 6 to
+  20 dB, on the sensors' channel, 250 kHz, and Wireless M-Bus's, 1 MHz:
+  the processor time back to back on a busy channel of 20 transmissions
+  a second, the channel's filter from 2.4 MS/s included, the frames found
+  alone and two at once at different frequencies, and any frame returned
+  that was not sent, over an hour of noise alone too; needing no
+  receiver; `tests/test_measure_plugins.py` runs the four briefly, never
   reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft or APRS's stations, or its
   images, such as SSTV's, with the one being received, from a Radiolack that
@@ -1323,7 +1364,10 @@ the history under the tag `v0.1.0`.
   ten minutes with its defaults. SSTV's: `python3
   tools/measure_plugins.py --plugin sstv [--runs N] [--images I]
   [--image-s S] [--noise-s S] [--seed N] [--output FILE]`; about
-  thirty-five minutes with its defaults.
+  thirty-five minutes with its defaults. ISM's: `python3
+  tools/measure_plugins.py --plugin ism [--runs N] [--frames F]
+  [--pairs P] [--seconds S] [--noise-s S] [--seed N] [--output FILE]`;
+  about fifteen minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay

@@ -485,5 +485,110 @@ class SstvRunTest(unittest.TestCase):
         self.assertEqual(plugins.parse_options(["--plugin", "aprs"]).runs, 5)
 
 
+ism_modulator = plugins.ism_modulator
+
+
+class IsmTallyTest(unittest.TestCase):
+    """What a frame returned counts for, against the transmissions sent."""
+
+    def setUp(self):
+        self.scene = ism_modulator.alone(plugins.ISM_RATE_HZ[plugins.SENSORS], ism_modulator.SENSORS_WIDTH_HZ,
+                                         (ism_modulator.OOK_PWM, ism_modulator.OOK_PPM), 1, 3, levels=(10.0,))
+        self.protocols = {protocol.name: protocol for protocol in plugins.ISM_PROTOCOLS}
+
+    def frame(self, index, data=None, shift_s=0.0):
+        each = self.scene.transmissions[index]
+        reading = plugins.pulses.Reading("model", "id", None, {}, each.sent.data if data is None else data, 0.0)
+        return plugins.pulses.Frame(self.protocols[each.sent.protocol], reading,
+                                    each.start / self.scene.rate_hz + shift_s, 0.0, 10.0)
+
+    def test_frames_found_twice_elsewhere_and_not_sent(self):
+        tally = plugins.IsmTally()
+        tally.add_alone(self.scene, [self.frame(0), self.frame(0), self.frame(1, data=b"\x00"),
+                                     self.frame(1, shift_s=5.0)])
+        self.assertEqual((tally.returned, tally.twice, tally.not_sent), (4, 1, 2))
+        self.assertEqual(tally.at(ism_modulator.OOK_PWM, 10.0), (1, 1))
+        self.assertEqual(tally.at(ism_modulator.OOK_PPM, 10.0), (0, 1))
+        self.assertEqual(len(tally.wrong), 2)
+
+    def test_a_pair_counts_when_both_are_found(self):
+        tally = plugins.IsmTally()
+        tally.add_pairs(self.scene, [self.frame(0)])
+        self.assertEqual((tally.pairs, tally.pairs_found, tally.pair_frames, tally.pair_frames_found), (1, 0, 2, 1))
+        tally.add_pairs(self.scene, [self.frame(0), self.frame(1)])
+        self.assertEqual((tally.pairs, tally.pairs_found, tally.pair_frames_found), (2, 1, 3))
+
+
+class IsmVerdictTest(unittest.TestCase):
+    """ISM's rules' arithmetic, on figures given."""
+
+    @staticmethod
+    def measure(sensors=5.0, meters=10.0, found=20, pairs_found=20, not_sent=0, noise=0):
+        """``found``: the first coding's frames found of 20, all of them for the others."""
+        result = plugins.IsmMeasure(runs=[plugins.IsmRun({plugins.SENSORS: sensors, plugins.METERS: meters},
+                                                         {plugins.SENSORS: 3.0, plugins.METERS: 5.0}, "0 0 0")],
+                                    noise_s=3600.0)
+        for channel in plugins.ISM_CHANNELS:
+            tally = result.tallies[channel]
+            for number, coding in enumerate(plugins.ISM_CODINGS[channel]):
+                tally.sent[(coding, plugins.ISM_RULE_DB)] = 20
+                tally.found[(coding, plugins.ISM_RULE_DB)] = found if number == 0 and channel == plugins.SENSORS else 20
+            tally.pairs, tally.pairs_found = 20, pairs_found if channel == plugins.SENSORS else 20
+        result.tallies[plugins.SENSORS].not_sent = not_sent
+        result.noise = {channel: noise if channel == plugins.METERS else 0 for channel in plugins.ISM_CHANNELS}
+        return result
+
+    def verdicts(self, **figures):
+        return "\n".join(plugins.ism_verdicts(self.measure(**figures)))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertRegex(text, r"\n?1\. .*: within the rule\.")
+        self.assertRegex(text, r"\n2\. .*100\.0% at least .*: passes the rule's 95%\.")
+        self.assertRegex(text, r"\n3\. Frames not sent: 0 .*: passes the rule")
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertIn("over the rule", self.verdicts(sensors=10.0))
+        self.assertIn("over the rule", self.verdicts(meters=20.0))
+        self.assertRegex(self.verdicts(found=19), r"95\.0% at least \(OOK[^)]*\)[^\n]*: passes")
+        self.assertRegex(self.verdicts(found=18), r"90\.0% at least \(OOK[^)]*\)[^\n]*: fails")
+        self.assertRegex(self.verdicts(pairs_found=17), r"92\.5% of the pairs \(37 of 40\): fails")
+        self.assertIn("3. Frames not sent: 1 ", self.verdicts(not_sent=1))
+        self.assertIn("3. Frames not sent: 1 ", self.verdicts(noise=1))
+
+
+class IsmRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "ism", "--runs", "1", "--frames", "1", "--pairs", "1",
+                                   "--seconds", "0.5", "--noise-s", "1", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*: (within|over|passes|fails) ")
+        tables = tables_of(text)
+        self.assertEqual(len(tables), 4)
+        self.assertEqual(tables[0][0], ["Run", *plugins.ISM_CHANNELS, "Load average"])
+        codings = sum(len(plugins.ISM_CODINGS[channel]) for channel in plugins.ISM_CHANNELS)
+        self.assertEqual(len(tables[1]) - 1, codings)
+        self.assertEqual(len(tables[2]) - 1, len(plugins.ISM_CHANNELS))
+        returned = tables[3][1:]
+        # No frame that was not sent, the short measure's noise included.
+        self.assertEqual({row[2] for row in returned if not row[0].startswith("(")}, {"0"})
+
+    def test_options_of_another_plugin_are_refused(self):
+        for argv in (["--plugin", "ism", "--packets", "1"], ["--plugin", "ism", "--images", "1"],
+                     ["--plugin", "aprs", "--frames", "1"], ["--pairs", "2"], ["--plugin", "ism", "--frames", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "ism"])
+        self.assertEqual((options.runs, options.frames, options.pairs, options.seconds, options.noise_s),
+                         (plugins.ISM_RUNS, plugins.ISM_FRAMES, plugins.ISM_PAIRS, 10.0, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()

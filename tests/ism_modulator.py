@@ -1,0 +1,460 @@
+"""The ISM sensors' frames made from known content, as their transmitters
+send them, for the tests and tools/measure_plugins.py (docs/design/
+plugins.md, ISM's tests): fictitious sensors, their identifiers and
+values drawn at random, never a recording nor rtl_433's samples, tables
+or expected outputs.
+
+Written apart from the plugin's code (radiolack/plugins/pulses.py and
+the protocols' modules), from each protocol's source, by other means
+where there are two: the CRCs bit after bit from their polynomials,
+where the decoder reads byte tables; the sums nibble after nibble;
+Wireless M-Bus's 3-of-6 coding from its table as the standard gives it.
+
+- ``ev1527``: a remote's code, from the EV1527 encoder's datasheet:
+  a preamble of one unit on and 31 off, the 24 bits, a 1 three units on
+  and one off, a 0 one on and three off, repeated while held.
+- ``nexus``: a Nexus probe's 36 bits, as rtl_433's description of the
+  protocol gives them, sent 12 times by pulse position.
+- ``oregon_v3``: an Oregon Scientific THGR810's message, from Oregon
+  Scientific's RF protocol description: Manchester at 1024 Hz, its
+  pulses 138 us short, the preamble, sync, nibbles and their sum.
+- ``renault``: a Renault tyre sensor's frame, as rtl_433's description
+  gives it: FSK, chips of 52 us, the preamble 55 55 55 56 and 72 bits in
+  Manchester with their CRC-8.
+- ``wmbus_t1``: a meter's Wireless M-Bus frame in T1 mode, from TI's
+  AN067 and OMS's specification: format A, its blocks' CRC-16, 3-of-6
+  chips at 100 kchips a second, FSK of 40 to 80 kHz.
+
+``Transmission`` is one sensor's transmission: on-off keying as runs of
+levels, or FSK as chips, at a carrier offset and a C/N measured in the
+channel's width; ``Scene`` lays transmissions over white noise as complex
+samples at a rate, block after block; ``alone``, ``pairs`` and ``busy``
+draw the measure's scenes: each coding's transmissions one after
+another, two sensors at once at different frequencies, and a busy
+channel of transmissions arriving at random.
+
+It imports only NumPy, so that the measure can load it from its file
+without the tests' package.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+
+NOISE_DENSITY = 1e-9            # the noise's power per hertz, in full scale's units
+SENSORS_WIDTH_HZ = 250_000.0    # the sensors' channel, where their C/N is measured
+METERS_WIDTH_HZ = 1_000_000.0   # Wireless M-Bus's
+OFFSET_HZ = 100_000.0           # the transmitters' carriers, or tones, within this of the channel's centre
+LEVELS_DB = (6.0, 8.0, 10.0, 12.0, 15.0, 20.0)
+GAP_S = (0.05, 0.15)            # the quiet between two transmissions that follow each other
+OOK_HALF_WIDTH_HZ = 6_000.0     # what an OOK transmitter occupies on either side of its carrier
+
+# Codings, as the measure names them.
+OOK_PWM = "OOK, PWM (EV1527)"
+OOK_PPM = "OOK, PPM (Nexus)"
+OOK_MANCHESTER = "OOK, Manchester (Oregon Scientific v3)"
+FSK_MANCHESTER = "FSK, Manchester (Renault TPMS)"
+FSK_T1 = "FSK, 3-of-6 (Wireless M-Bus T1)"
+SENSOR_CODINGS = (OOK_PWM, OOK_PPM, OOK_MANCHESTER, FSK_MANCHESTER)
+METER_CODINGS = (FSK_T1,)
+
+# Wireless M-Bus's 3-of-6 codes, nibbles 0 to F, as EN 13757-4's table gives them.
+THREE_OF_SIX = ("010110", "001101", "001110", "001011", "011100", "011001", "011010", "010011",
+                "101100", "100101", "100110", "100011", "110100", "110001", "110010", "101001")
+
+
+def crc8_bits(data: bytes, polynomial: int, initial: int) -> int:
+    """CRC-8 bit after bit, most significant first."""
+    register = initial
+    for byte in data:
+        for shift in range(7, -1, -1):
+            top = (register >> 7) ^ ((byte >> shift) & 1)
+            register = (register << 1) & 0xFF
+            if top:
+                register ^= polynomial
+    return register
+
+
+def crc16_bits(data: bytes, polynomial: int, initial: int = 0) -> int:
+    """CRC-16 bit after bit, most significant first."""
+    register = initial
+    for byte in data:
+        for shift in range(7, -1, -1):
+            top = (register >> 15) ^ ((byte >> shift) & 1)
+            register = (register << 1) & 0xFFFF
+            if top:
+                register ^= polynomial
+    return register
+
+
+def bits_of(data: bytes, count: int | None = None) -> list[int]:
+    """The bits of ``data``, most significant first, ``count`` of them."""
+    bits = [(byte >> shift) & 1 for byte in data for shift in range(7, -1, -1)]
+    return bits if count is None else bits[:count]
+
+
+def pack(bits: Sequence[int]) -> bytes:
+    """Bits, most significant first, into bytes, the last padded with zeros."""
+    padded = list(bits) + [0] * (-len(bits) % 8)
+    return bytes(int("".join(map(str, padded[index:index + 8])), 2) for index in range(0, len(padded), 8))
+
+
+@dataclass(frozen=True)
+class Sent:
+    """What a transmission carries, as the decoder should return it: the
+    protocol's name, the frame's bytes, and the sensor's identifier and
+    values as drawn, under the keys of the decoder's fields."""
+
+    protocol: str
+    data: bytes
+    id: str = ""
+    values: dict[str, Any] = field(default_factory=dict, compare=False)
+
+
+@dataclass(frozen=True)
+class Transmission:
+    """A sensor's transmission, from ``start`` (in samples of its scene),
+    at ``level_db`` of C/N in the scene's width, its carrier ``offset_hz``
+    from the channel's centre. On-off keying: ``runs``, (level, seconds)
+    pairs; FSK: ``chips``, of ``chip_s`` each, the higher tone for 1,
+    ``deviation_hz`` either side of the carrier."""
+
+    coding: str
+    sent: Sent
+    start: int
+    level_db: float
+    offset_hz: float
+    runs: tuple[tuple[int, float], ...] = ()
+    chips: tuple[int, ...] = ()
+    chip_s: float = 0.0
+    deviation_hz: float = 0.0
+    phase: float = 0.0
+    delay_s: float = 0.0        # the first run's start within the first sample
+
+    @property
+    def duration_s(self) -> float:
+        if self.runs:
+            return self.delay_s + sum(seconds for _, seconds in self.runs)
+        return self.delay_s + len(self.chips) * self.chip_s
+
+    def length(self, rate_hz: float) -> int:
+        return math.ceil(self.duration_s * rate_hz)
+
+    def end(self, rate_hz: float) -> int:
+        return self.start + self.length(rate_hz)
+
+    @property
+    def half_width_hz(self) -> float:
+        """What it occupies on either side of its carrier."""
+        if self.runs:
+            return OOK_HALF_WIDTH_HZ
+        return self.deviation_hz + 1 / self.chip_s
+
+    def samples(self, rate_hz: float, width_hz: float) -> np.ndarray:
+        """Its complex samples."""
+        count = self.length(rate_hz)
+        times = np.arange(count) / rate_hz - self.delay_s
+        amplitude = math.sqrt(10 ** (self.level_db / 10) * NOISE_DENSITY * width_hz)
+        if self.runs:
+            edges = np.cumsum([seconds for _, seconds in self.runs])
+            levels = np.asarray([level for level, _ in self.runs] + [0], np.float64)
+            on = levels[np.searchsorted(edges, times, side="right")]
+            on[times < 0] = 0.0
+            phase = 2 * math.pi * self.offset_hz * times + self.phase
+            return (amplitude * on * np.exp(1j * phase)).astype(np.complex64)
+        index = np.clip(np.floor(times / self.chip_s).astype(np.int64), 0, len(self.chips) - 1)
+        tone = np.where(np.asarray(self.chips, np.int64)[index] == 1, 1.0, -1.0)
+        frequency = self.offset_hz + self.deviation_hz * tone
+        phase = 2 * math.pi * np.cumsum(frequency) / rate_hz + self.phase
+        return (amplitude * np.exp(1j * phase)).astype(np.complex64)
+
+
+# The protocols' frames ---------------------------------------------------------------
+
+
+def ev1527(rng: np.random.Generator, repeats: int | None = None) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A remote's press: a fictitious code and key, its unit drawn."""
+    code = int(rng.integers(1, (1 << 20) - 1))
+    key = int(rng.integers(1, 16))
+    bits = [int(bit) for bit in f"{code:020b}"] + [int(bit) for bit in f"{key:04b}"]
+    unit = rng.uniform(250e-6, 700e-6)
+    runs: list[tuple[int, float]] = []
+    for _ in range(repeats if repeats is not None else int(rng.integers(4, 9))):
+        runs += [(1, unit), (0, 31 * unit)]
+        for bit in bits:
+            runs += [(1, 3 * unit), (0, unit)] if bit else [(1, unit), (0, 3 * unit)]
+    return Sent("EV1527", pack(bits), f"{code:05x}", {"button": key}), tuple(runs)
+
+
+def nexus(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A Nexus probe's 12 rows: a fictitious ID, its channel and readings."""
+    identifier = int(rng.integers(1, 255))
+    channel = int(rng.integers(0, 3))
+    battery = int(rng.random() < 0.9)
+    tenths = int(round(rng.uniform(-20.0, 40.0) * 10))
+    humidity = int(rng.integers(20, 96))
+    bits = ([int(bit) for bit in f"{identifier:08b}"] + [battery, 0] + [int(bit) for bit in f"{channel:02b}"]
+            + [int(bit) for bit in f"{tenths & 0xFFF:012b}"] + [1, 1, 1, 1]
+            + [int(bit) for bit in f"{humidity:08b}"])
+    scale = rng.uniform(0.92, 1.08)
+    pulse, short, long, sync = (seconds * scale for seconds in (500e-6, 1000e-6, 2000e-6, 4000e-6))
+    runs: list[tuple[int, float]] = []
+    for _ in range(12):
+        runs += [(1, pulse), (0, sync)]
+        for bit in bits:
+            runs += [(1, pulse), (0, long if bit else short)]
+    runs.append((1, pulse))
+    return Sent("Nexus", pack(bits), str(identifier),
+                {"channel": channel + 1, "battery_ok": battery, "temperature_C": tenths / 10,
+                 "humidity": humidity}), tuple(runs)
+
+
+def oregon_nibbles(rng: np.random.Generator) -> tuple[list[int], str, dict[str, Any]]:
+    """A THGR810's 17 nibbles, the checksum last, as sent, its rolling
+    code and its values."""
+    channel = int(rng.choice([1, 2, 4]))
+    rolling = int(rng.integers(0, 256))
+    flags = 0x4 if rng.random() < 0.1 else 0x0
+    tenths = int(round(abs(rng.uniform(-20.0, 40.0)) * 10))
+    negative = rng.random() < 0.3
+    humidity = int(rng.integers(10, 100))
+    values = [0xF, 0x8, 0x2, 0x4, channel, rolling & 0xF, rolling >> 4, flags,
+              tenths % 10, tenths // 10 % 10, tenths // 100 % 10, 0x8 if negative and tenths else 0x0,
+              humidity % 10, humidity // 10, 0x0]
+    total = 0
+    for value in values:
+        total = (total + value) % 256
+    temperature = -tenths / 10 if negative and tenths else tenths / 10
+    return (values + [total % 16, total // 16], f"{rolling:02x}",
+            {"channel": {1: 1, 2: 2, 4: 3}[channel], "battery_ok": int(not flags), "temperature_C": temperature,
+             "humidity": humidity})
+
+
+def oregon_v3(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A THGR810's message, Manchester at 1024 Hz with its pulses 138 us
+    short, two post-amble nibbles after it."""
+    values, rolling, readings = oregon_nibbles(rng)
+    sent = values + [int(rng.integers(0, 16)), int(rng.integers(0, 16))]
+    bits = [1] * 24 + [0, 1, 0, 1]
+    for value in sent:
+        bits += [(value >> shift) & 1 for shift in range(4)]
+    halves = [half for bit in bits for half in (bit, 1 - bit)]
+    half_s = 1 / rng.uniform(1023.5, 1024.5) / 2
+    runs: list[list[float]] = []
+    for half in halves:
+        if runs and runs[-1][0] == half:
+            runs[-1][1] += half_s
+        else:
+            runs.append([half, half_s])
+    trim = 138e-6
+    for index, run in enumerate(runs):
+        if run[0] == 1:
+            run[1] -= trim
+            if index + 1 < len(runs):
+                runs[index + 1][1] += trim
+    if runs[-1][0] == 0:
+        runs.pop()
+    return (Sent("Oregon Scientific v3 THGR810", bytes(values), rolling, readings),
+            tuple((int(level), seconds) for level, seconds in runs))
+
+
+def renault(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Renault tyre sensor's frame, in chips."""
+    identifier = int(rng.integers(1, 1 << 24))
+    pressure = int(rng.integers(200, 400))          # 150 to 300 kPa, in steps of 0.75
+    flags = int(rng.integers(0, 64))
+    temperature = int(rng.integers(-10, 60))
+    data = bytes([flags << 2 | pressure >> 8, pressure & 0xFF, temperature + 30,
+                  identifier & 0xFF, identifier >> 8 & 0xFF, identifier >> 16, 0xFF, 0xFF])
+    data += bytes([crc8_bits(data, 0x07, 0x00)])
+    chips = bits_of(bytes([0x55, 0x55, 0x55, 0x56]))
+    for bit in bits_of(data):
+        chips += [1, 0] if bit else [0, 1]
+    return Sent("Renault TPMS", data, f"{identifier:06x}",
+                {"pressure_kPa": pressure * 0.75, "temperature_C": temperature, "flags": f"{flags:02x}"}), tuple(chips)
+
+
+def manufacturer_field(letters: str) -> bytes:
+    """An M-field, three letters of five bits, little-endian."""
+    value = 0
+    for letter in letters:
+        value = value << 5 | (ord(letter) - 64)
+    return value.to_bytes(2, "little")
+
+
+def wmbus_frame(rng: np.random.Generator) -> bytes:
+    """A meter's format A frame without its CRCs: a fictitious meter of a
+    manufacturer code that names none, QQQ, its identifier's eight digits
+    as BCD, the lowest byte first."""
+    digits = "".join(str(int(digit)) for digit in rng.integers(0, 10, 8))
+    identifier = bytes(int(digits[index:index + 2], 16) for index in (6, 4, 2, 0))
+    header = bytes([0x44]) + manufacturer_field("QQQ") + identifier + bytes([int(rng.integers(1, 100)),
+                                                                            int(rng.choice([2, 3, 4, 6, 7, 8]))])
+    application = bytes([0x7A, int(rng.integers(0, 256)), 0x00, 0x00, 0x00])
+    application += bytes(int(value) for value in rng.integers(0, 256, int(rng.integers(4, 31))))
+    body = header + application
+    return bytes([len(body)]) + body
+
+
+def with_crcs(frame: bytes) -> bytes:
+    """A format A frame with its blocks' CRCs, the first block ten bytes and
+    the others sixteen, each CRC complemented, its high byte first."""
+    blocks = [frame[:10]] + [frame[index:index + 16] for index in range(10, len(frame), 16)]
+    out = b""
+    for block in blocks:
+        check = crc16_bits(block, 0x3D65) ^ 0xFFFF
+        out += block + check.to_bytes(2, "big")
+    return out
+
+
+def wmbus_t1(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A meter's frame in T1 mode, in chips."""
+    frame = wmbus_frame(rng)
+    digits = "".join(f"{byte:02x}" for byte in reversed(frame[4:8]))
+    chips = [0, 1] * int(rng.integers(19, 31)) + [int(chip) for chip in "0000111101"]
+    for byte in with_crcs(frame):
+        chips += [int(chip) for chip in THREE_OF_SIX[byte >> 4] + THREE_OF_SIX[byte & 0xF]]
+    chips += [0, 1] * int(rng.integers(2, 5))
+    return Sent("Wireless M-Bus T1", frame, digits,
+                {"manufacturer": "QQQ", "version": frame[8], "type": frame[9]}), tuple(chips)
+
+
+def transmission(coding: str, rng: np.random.Generator, start: int, level_db: float,
+                 offset_hz: float | None = None, deviation_hz: float | None = None,
+                 reach_hz: float = OFFSET_HZ) -> Transmission:
+    """A transmission of ``coding``, its content drawn, its carrier drawn
+    so that it, or its tones, lie within ``reach_hz`` of the centre, or
+    at ``offset_hz``."""
+    phase = rng.uniform(0, 2 * math.pi)
+    delay = rng.uniform(0, 1e-6)
+    if coding in (OOK_PWM, OOK_PPM, OOK_MANCHESTER):
+        maker: Callable[[np.random.Generator], tuple[Sent, tuple[tuple[int, float], ...]]] = \
+            {OOK_PWM: ev1527, OOK_PPM: nexus, OOK_MANCHESTER: oregon_v3}[coding]
+        sent, runs = maker(rng)
+        offset = rng.uniform(-reach_hz, reach_hz) if offset_hz is None else offset_hz
+        return Transmission(coding, sent, start, level_db, offset, runs=runs, phase=phase, delay_s=delay)
+    if coding == FSK_MANCHESTER:
+        sent, chips = renault(rng)
+        chip_s = 52e-6 * rng.uniform(0.98, 1.02)
+        deviation = rng.uniform(20e3, 40e3) if deviation_hz is None else deviation_hz
+    else:
+        sent, chips = wmbus_t1(rng)
+        chip_s = 1 / (100e3 * rng.uniform(0.92, 1.08))
+        deviation = rng.uniform(40e3, 80e3) if deviation_hz is None else deviation_hz
+    reach = reach_hz - deviation if coding == FSK_MANCHESTER else reach_hz
+    offset = rng.uniform(-reach, reach) if offset_hz is None else offset_hz
+    return Transmission(coding, sent, start, level_db, offset, chips=chips, chip_s=chip_s, deviation_hz=deviation,
+                        phase=phase, delay_s=delay)
+
+
+# Scenes --------------------------------------------------------------------------------
+
+
+@dataclass
+class Scene:
+    """Transmissions over white noise of ``NOISE_DENSITY``, as complex
+    samples at ``rate_hz``, their C/N measured in ``width_hz``; the noise
+    of each block comes from ``seed`` and the block's start, so that a
+    block is the same whenever it is asked."""
+
+    rate_hz: float
+    width_hz: float
+    transmissions: list[Transmission]
+    seed: int = 0
+    end: int = 0
+    _cache: dict[int, np.ndarray] = field(default_factory=dict, repr=False)
+    _ends: list[int] = field(default_factory=list, repr=False)
+
+    def block(self, start: int, count: int, noise: bool = True) -> np.ndarray:
+        """Samples ``start`` to ``start + count``."""
+        if noise:
+            rng = np.random.default_rng((self.seed, start))
+            sigma = math.sqrt(NOISE_DENSITY * self.rate_hz / 2)
+            samples = (rng.normal(0.0, sigma, count) + 1j * rng.normal(0.0, sigma, count)).astype(np.complex64)
+        else:
+            samples = np.zeros(count, np.complex64)
+        if len(self._ends) != len(self.transmissions):
+            self._ends = [each.end(self.rate_hz) for each in self.transmissions]
+        for index, each in enumerate(self.transmissions):
+            low, high = each.start, self._ends[index]
+            if high <= start or low >= start + count:
+                continue
+            if index not in self._cache:
+                if len(self._cache) > 12:
+                    self._cache.pop(next(iter(self._cache)))
+                self._cache[index] = each.samples(self.rate_hz, self.width_hz)
+            wave = self._cache[index]
+            first, last = max(low, start), min(high, start + count)
+            samples[first - start:last - start] += wave[first - low:last - low]
+        return samples
+
+    def during(self, time_s: float, margin_s: float = 0.05) -> list[Transmission]:
+        """The transmissions on the air around ``time_s``."""
+        moment = time_s * self.rate_hz
+        margin = margin_s * self.rate_hz
+        return [each for each in self.transmissions
+                if each.start - margin <= moment <= each.end(self.rate_hz) + margin]
+
+
+def alone(rate_hz: float, width_hz: float, codings: Sequence[str], count: int, seed: int,
+          levels: Sequence[float] = LEVELS_DB) -> Scene:
+    """``count`` transmissions of each coding at each level, one after
+    another, quiet between them, the codings and levels in turn."""
+    rng = np.random.default_rng(seed)
+    transmissions = []
+    start = round(GAP_S[1] * rate_hz)
+    for number in range(count * len(levels) * len(codings)):
+        coding = codings[number % len(codings)]
+        level = levels[(number // len(codings)) % len(levels)]
+        each = transmission(coding, rng, start, level)
+        transmissions.append(each)
+        start = each.end(rate_hz) + round(rng.uniform(*GAP_S) * rate_hz)
+    return Scene(rate_hz, width_hz, transmissions, seed, start + round(GAP_S[1] * rate_hz))
+
+
+def pairs(rate_hz: float, width_hz: float, codings: Sequence[str], count: int, seed: int, level_db: float,
+          reach_hz: float = OFFSET_HZ, apart_hz: float = 20_000.0) -> Scene:
+    """``count`` pairs of transmissions of two codings drawn from
+    ``codings``, the second starting within 20 ms of the first, their
+    carriers within ``reach_hz`` of the centre, what they occupy
+    ``apart_hz`` apart at least."""
+    rng = np.random.default_rng(seed)
+    transmissions: list[Transmission] = []
+    start = round(GAP_S[1] * rate_hz)
+    for _ in range(count):
+        first_coding, second_coding = (codings[int(index)] for index in rng.integers(0, len(codings), 2))
+        for _attempt in range(200):
+            first = transmission(first_coding, rng, start, level_db, reach_hz=reach_hz)
+            second = transmission(second_coding, rng, start + round(rng.uniform(0, 0.02) * rate_hz), level_db,
+                                  reach_hz=reach_hz)
+            distance = abs(first.offset_hz - second.offset_hz)
+            within = all(abs(each.offset_hz) + (each.deviation_hz if each.chips else 0) <= reach_hz
+                         for each in (first, second))
+            if within and distance >= first.half_width_hz + second.half_width_hz + apart_hz:
+                break
+        else:
+            raise ValueError("no two frequencies apart enough in the channel")
+        transmissions += [first, second]
+        start = max(first.end(rate_hz), second.end(rate_hz)) + round(rng.uniform(*GAP_S) * rate_hz)
+    return Scene(rate_hz, width_hz, transmissions, seed, start + round(GAP_S[1] * rate_hz))
+
+
+def busy(rate_hz: float, width_hz: float, codings: Sequence[str], per_s: float, seconds: float, seed: int,
+         levels: Sequence[float] = LEVELS_DB) -> Scene:
+    """Transmissions arriving at random, ``per_s`` a second on average,
+    their codings, levels and carriers drawn, over ``seconds``."""
+    rng = np.random.default_rng(seed)
+    transmissions = []
+    time = 0.0
+    while True:
+        time += rng.exponential(1 / per_s)
+        if time >= seconds:
+            break
+        coding = codings[int(rng.integers(0, len(codings)))]
+        transmissions.append(transmission(coding, rng, round(time * rate_hz), float(rng.choice(levels))))
+    return Scene(rate_hz, width_hz, transmissions, seed, round(seconds * rate_hz))

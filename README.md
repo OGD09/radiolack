@@ -908,8 +908,16 @@ ones: the processor
 time, the images found at S/N and C/N from 6 to 15 dB as SSB's audio and
 through the NFM demodulator, any image started over an hour of noise
 alone, and how straight and true to their colours whole images come out
-with the transmitter's clock and tuning off. None of them needs a
-receiver.
+with the transmitter's clock and tuning off; about thirty-five minutes.
+With `--plugin ism`, the ISM sensors' chain, on fictitious sensors'
+frames of five codings (a remote's OOK by pulse width, a probe's by
+pulse position, a weather station's Manchester, a tyre's FSK and a
+meter's Wireless M-Bus T1) at C/N from 6 to 20 dB: the processor time on
+a busy channel of 20 transmissions a second, 250 kHz and 1 MHz wide, the
+channel's filter included, the frames found alone and two at once at
+different frequencies, and any frame returned that was not sent, over an
+hour of noise alone too; `--frames` and `--pairs` set how many each run
+sends; about fifteen minutes. None of them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts
