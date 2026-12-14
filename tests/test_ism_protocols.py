@@ -2,8 +2,9 @@
 ism_weather.py, ism_meters.py and the ism_rtl433_*.py ports): each
 decoded through the chain from the test modulator's fictitious sensors
 (tests/ism_modulator.py), its identifier and fields those that the
-modulator drew, the weather sensors' among all the plugin's protocols,
-and the frames that their checks or repeat rule refuse."""
+modulator drew, the weather sensors' and the tyres' among all the
+plugin's protocols, and the frames that their checks or repeat rule
+refuse."""
 
 import unittest
 from pathlib import Path
@@ -14,7 +15,9 @@ from radiolack.plugins import (ism, ism_meters, ism_remotes, ism_rtl433_acurite,
                                ism_rtl433_bits, ism_rtl433_bresser, ism_rtl433_fineoffset,
                                ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx141x,
                                ism_rtl433_lacrosse_tx35, ism_rtl433_nexus, ism_rtl433_rubicson,
-                               ism_rtl433_tpms_renault, ism_weather, pulses)
+                               ism_rtl433_tpms_citroen, ism_rtl433_tpms_ford, ism_rtl433_tpms_hyundai_vdo,
+                               ism_rtl433_tpms_kia, ism_rtl433_tpms_pmv107j, ism_rtl433_tpms_renault,
+                               ism_rtl433_tpms_toyota, ism_weather, pulses)
 from tests import ism_modulator as modulator
 from tests.test_pulses import PROTOCOLS, decoded, rate_of, scene_of
 
@@ -132,6 +135,35 @@ class DecodedTest(unittest.TestCase):
                                                   round(SETTLED_S * rate_of(coding)), 15.0)
                     frames, _ = decoded(scene_of([sent], rate_of(coding), seed), protocols=ism.PROTOCOLS)
                     self.assertEqual([frame.protocol.name for frame in frames], [name])
+
+    # The tyres of pull request 6, among all the plugin's protocols.
+    def test_citroen(self):
+        self.check(modulator.CITROEN, "Citroen", ism.PROTOCOLS, SETTLED_S)
+
+    def test_ford(self):
+        self.check(modulator.FORD, "Ford", ism.PROTOCOLS, SETTLED_S)
+
+    def test_toyota(self):
+        self.check(modulator.TOYOTA, "Toyota", ism.PROTOCOLS, SETTLED_S)
+
+    def test_pmv107j(self):
+        self.check(modulator.PMV107J, "PMV-107J", ism.PROTOCOLS, SETTLED_S)
+
+    def test_hyundai_vdo(self):
+        self.check(modulator.HYUNDAI_VDO, "Hyundai-VDO", ism.PROTOCOLS, SETTLED_S)
+
+    def test_kia(self):
+        self.check(modulator.KIA, "Kia", ism.PROTOCOLS, SETTLED_S)
+
+    def test_each_tyre_is_its_own_protocol_s_alone(self):
+        # Five of them share VDO's preamble and Manchester, at 52 us; Kia's chips are 50 us.
+        for coding in (*modulator.TYRE_CODINGS, modulator.FSK_MANCHESTER):
+            for seed in range(4, 8):
+                with self.subTest(coding=coding, seed=seed):
+                    sent = modulator.transmission(coding, np.random.default_rng(seed),
+                                                  round(SETTLED_S * rate_of(coding)), 15.0)
+                    frames, _ = decoded(scene_of([sent], rate_of(coding), seed), protocols=ism.PROTOCOLS)
+                    self.assertEqual([frame.protocol.name for frame in frames], [sent.sent.protocol])
 
     def test_each_protocol_names_its_source(self):
         for protocol in PROTOCOLS + ism.PROTOCOLS:
@@ -454,6 +486,63 @@ class FskWeatherRefusedTest(unittest.TestCase):
                     self.assertNotIn("humidity", reading.fields)
                 else:
                     self.assertIn("temperature_C", reading.fields)
+
+
+class TyresRefusedTest(unittest.TestCase):
+    """Pull request 6's tyres read their frames whichever tone stands for
+    a 1, and refuse one whose check fails for a bit changed."""
+
+    # Each tyre's reader, writer, the first chip of its frame and whether its bits are differential.
+    TYRES = (
+        (ism_rtl433_tpms_citroen.read_citroen, modulator.citroen, 32, False),
+        (ism_rtl433_tpms_ford.read_ford, modulator.ford, 32, False),
+        (ism_rtl433_tpms_toyota.read_toyota, modulator.toyota, 14, True),
+        (ism_rtl433_tpms_pmv107j.read_pmv107j, modulator.pmv107j, 7, True),
+        (ism_rtl433_tpms_hyundai_vdo.read_hyundai_vdo, modulator.hyundai_vdo, 32, False),
+        (ism_rtl433_tpms_kia.read_kia, modulator.kia, 16, False),
+    )
+
+    def test_each_tyre_reads_its_frame_in_either_tone(self):
+        for read, writer, _, _ in self.TYRES:
+            for seed in range(6):
+                sent, chips = writer(np.random.default_rng(seed))
+                with self.subTest(writer=writer.__name__, seed=seed):
+                    for each in (list(chips), [1 - chip for chip in chips]):
+                        found = read(rows(each))
+                        self.assertEqual([(reading.id, reading.data) for reading in found], [(sent.id, sent.data)])
+
+    def test_each_tyre_refuses_a_bit_changed(self):
+        for read, writer, first, differential in self.TYRES:
+            sent, chips = writer(np.random.default_rng(23))
+            for bit in (12, 20, 40):     # past Citroen's first byte, outside its check
+                bad = list(chips)
+                pair = first + 2 * bit
+                if differential:
+                    # The bit's change in its middle, and so every chip after it, the other way.
+                    bad[pair + 1:] = [1 - chip for chip in bad[pair + 1:]]
+                else:
+                    bad[pair], bad[pair + 1] = bad[pair + 1], bad[pair]
+                with self.subTest(writer=writer.__name__, bit=bit):
+                    self.assertEqual(read(rows(bad)), [])
+
+    def test_ford_refuses_flags_it_does_not_know(self):
+        sent, _ = modulator.ford(np.random.default_rng(5))
+        data = bytearray(sent.data)
+        data[6] |= 0x10
+        data[7] = sum(data[:7]) & 0xFF
+        chips = modulator.VDO_PREAMBLE + modulator.manchester_chips(bits_of(bytes(data)), (1, 0))
+        self.assertEqual(ism_rtl433_tpms_ford.read_ford(rows(chips)), [])
+        self.assertEqual(len(ism_rtl433_tpms_ford.read_ford(rows(modulator.VDO_PREAMBLE + modulator.manchester_chips(
+            bits_of(sent.data), (1, 0))))), 1)
+
+    def test_toyota_refuses_a_pressure_unlike_its_inverted_copy(self):
+        sent, _ = modulator.toyota(np.random.default_rng(5))
+        data = bytearray(sent.data)
+        data[7] ^= 0x01
+        data[8] = modulator.crc8_bits(bytes(data[:8]), 0x07, 0x80)
+        sync = [0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1]
+        frame = modulator.differential_chips(bits_of(bytes(data)), 1)
+        self.assertEqual(ism_rtl433_tpms_toyota.read_toyota(rows(sync + frame + [1 - frame[-1]] * 3)), [])
 
 
 if __name__ == "__main__":

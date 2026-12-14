@@ -182,7 +182,8 @@ const S = {
   radio: '',      // the receiver of the radio this device chose last (radios.js radioKey), shown again at each connection
   // The units of the decoders' results and maps (units.js); the maps' range rings and their colour before each
   // plugin's map had its own, which a map without its own takes (mapsettings.js).
-  unitDistance: 'nm', unitAltitude: 'ft', unitSpeed: 'kt', unitVerticalRate: 'ft_min', rings: 'auto', ringColour: 'blue',
+  unitDistance: 'nm', unitAltitude: 'ft', unitSpeed: 'kt', unitVerticalRate: 'ft_min', unitPressure: 'kpa', rings: 'auto',
+  ringColour: 'blue',
   /** @type {Record<string, string>} */
   maps: {},     // each plugin's map, its preference's text by the plugin's id (mapsettings.js)
   suggestions: true,      // the decoders that the band plan names within reach, under the frequency (suggestions.js)
@@ -910,10 +911,10 @@ const pane = new PluginsPane({
 });
 // Decode's Units part: this interface's units, for the pane's results and maps.
 const UNIT_SELECTS = { unitDistance: '#unit-distance', unitAltitude: '#unit-altitude', unitSpeed: '#unit-speed',
-  unitVerticalRate: '#unit-vertical-rate' };
+  unitVerticalRate: '#unit-vertical-rate', unitPressure: '#unit-pressure' };
 function syncUnits() {
   const units = checkedUnits({ distance: S.unitDistance, altitude: S.unitAltitude, speed: S.unitSpeed,
-    verticalRate: S.unitVerticalRate });
+    verticalRate: S.unitVerticalRate, pressure: S.unitPressure });
   for (const [key, selector] of Object.entries(UNIT_SELECTS)) {
     const select = $(selector);
     if (select.value !== S[key]) select.value = S[key];
@@ -5249,8 +5250,8 @@ function syncStorage() {
 // squelch, receiver, remote access) and which menu shows.
 const PREFERENCES = ['autoMode', 'step', 'avg', 'fill', 'peakHold', 'grid', 'autoRange', 'top', 'range', 'palette',
   'wfAuto', 'wfMin', 'wfMax', 'wfSpeed', 'timestamps', 'showPlan', 'showOverview', 'showMarks', 'showChannels', 'split', 'volume',
-  'peakMarks', 'autoHide', 'radio', 'unitDistance', 'unitAltitude', 'unitSpeed', 'unitVerticalRate', 'rings',
-  'ringColour', 'suggestions', 'downlinks'];
+  'peakMarks', 'autoHide', 'radio', 'unitDistance', 'unitAltitude', 'unitSpeed', 'unitVerticalRate', 'unitPressure',
+  'rings', 'ringColour', 'suggestions', 'downlinks'];
 const PREFERENCE_SELECTS = { step: '#dm-step', palette: '#wf-pal', ...UNIT_SELECTS };
 const PREFERENCES_SAVE_MS = 1000;
 let preferencesLoaded = false;      // the engine's applied: nothing is saved before

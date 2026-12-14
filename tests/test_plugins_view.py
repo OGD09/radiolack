@@ -52,6 +52,8 @@ console.log(JSON.stringify({
   groups: [[{ value: 'weather', name: 'Weather' }, { value: '', name: 'X' }, { value: 'y', name: 3 }, null], 'x',
     undefined].map((groups) => s.decodePlugins([{ ...ism, groups }])[0].groups),
   names: [true, 1, undefined].map((names) => s.decodePlugins([{ ...ism, names }])[0].names),
+  notes: [[{ group: 'Tyres protocols', text: 'A line.' }, { group: '', text: 'X' }, { group: 'G', text: 3 }, null],
+    'x', undefined].map((notes) => s.decodePlugins([{ ...ism, notes }])[0].notes),
   entityNames: [{ names: { 'ism:Nexus-TH ch 3': 'Garden', 'ism:Odd 5': 3, 'ism:Empty 1': '' } }, { names: [] },
     { names: null }, {}].map((fields) => s.decodeEntityNames({ type: 'entity_names', ...fields }) ?? 'malformed'),
   settingGroups: [3, undefined, 'Weather protocols']
@@ -335,7 +337,7 @@ class PluginsViewTest(unittest.TestCase):
                                   "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                                                {"name": "avr", "label": "AVR", "port": 30002},
                                                                {"name": "sbs", "label": "SBS", "port": 30003}],
-                                  "transmit": [], "groups": [], "names": False})
+                                  "transmit": [], "groups": [], "names": False, "notes": []})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
@@ -350,7 +352,10 @@ class PluginsViewTest(unittest.TestCase):
         # The ISM sensors' protocols, a box each under their family's heading, and the table's sections.
         boxes = [setting for setting in out["ism"]["settings"] if setting["group"]]
         self.assertEqual({(box["type"], box["group"]) for box in boxes},
-                         {("bool", "Weather protocols"), ("bool", "Remotes protocols")})
+                         {("bool", "Weather protocols"), ("bool", "Tyres protocols"), ("bool", "Remotes protocols")})
+        # The tyres' line under their heading; a malformed note left out, none from an engine older than them.
+        self.assertEqual(out["ism"]["notes"], [{"group": "Tyres protocols", "text": ism.PRIVATE}])
+        self.assertEqual(out["notes"], [[{"group": "Tyres protocols", "text": "A line."}], [], []])
         self.assertEqual(len(boxes), len(ism.PROTOCOLS))
         self.assertEqual(out["ism"]["groups"], [{"value": "weather", "name": "Weather"},
                                                 {"value": "tyres", "name": "Tyres"},

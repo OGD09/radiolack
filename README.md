@@ -1986,8 +1986,9 @@ stays on this computer, as a custom server's address does.
 **The units**, under Units at the foot of the Decode menu, are each
 interface's own, kept with its other preferences: Distance (nautical
 miles, kilometres or miles), Altitude (feet or metres), Speed (knots,
-km/h or mph) and Vertical rate (feet a minute or metres a second),
-aviation's units at first. The decoders' tables, journals and details,
+km/h or mph), Vertical rate (feet a minute or metres a second) and
+Tyre pressure (kPa, bar or psi), aviation's units at first, and kPa for
+the tyres. The decoders' tables, journals and details,
 and the maps' labels and scale, show their values in them, converted and
 rounded; a table still sorts by the values themselves. The range rings
 follow the distance unit.
@@ -2446,13 +2447,20 @@ identifier the remote's 20-bit code, the button, and the PT2262 code in
 rolling code, KeeLoq's (Microchip's HCS200 to HCS301 and their copies),
 their serial number, buttons and battery alone: the encrypted part of a
 rolling code is never read, kept, shown nor saved. A remote's count is
-its presses, a key held counting once every 1.5 s. The tyres and the
-meters come later.
-Its table has a section per family of sensors, Weather and Remotes so
-far, each under its heading with its own columns. Its settings list its
-protocols under their family's heading, "Weather protocols" and
-"Remotes protocols", a box each, all ticked at first: untick those that are not wanted, saved with the receiver; with
-none ticked it waits. A box changed counts each sensor's frames again.
+its presses, a key held counting once every 1.5 s. It reads the tyres'
+pressure sensors (TPMS), by FSK, at 433.92 MHz, or 315 MHz typed in
+Frequency in the Americas: Renault's, Citroen's and Peugeot's, Ford's,
+Toyota's, the PMV-107J of Toyota's in the Americas, Hyundai's of VDO
+and Kia's, each with its pressure, in the unit chosen in Decode's Units,
+its temperature and its state as the sensor sends it, its battery where
+it sends one. The meters come later.
+Its table has a section per family of sensors, Weather, Tyres and
+Remotes so far, each under its heading with its own columns. Its
+settings list its protocols under their family's heading, "Weather
+protocols", "Tyres protocols" and "Remotes protocols", a box each, all
+ticked at first but the tyres', under the line "They identify vehicles
+and homes: personal data in many countries.": tick or untick them,
+saved with the receiver; with none ticked it waits. A box changed counts each sensor's frames again.
 A press on a sensor's row opens its card, its fields and its Name: type
 a name and press Save or Enter, and every interface shows it in a Name
 column, first; an empty name forgets it. A sensor with a channel switch

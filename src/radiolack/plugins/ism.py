@@ -7,7 +7,8 @@ LaCrosse's TX141TH-Bv2, Fine Offset's WH2, Ambient Weather's F007TH and
 Acurite's 592TXR, ported from rtl_433; and the remote controls' and
 doorbells' (pull request 5): PT2262's and EV1527's fixed codes, one
 protocol, and KeeLoq's rolling codes, their encrypted part never read
-(``ism_remotes``).
+(``ism_remotes``); and the tyres' pressure sensors (pull request 6),
+ported from rtl_433, their pressure given in kPa.
 
 Each frame accepted becomes its sensor's news, one entity per sensor,
 keyed by its model, its identifier and its channel where it has one
@@ -21,7 +22,9 @@ reads (``temperature_c``, ``humidity_pct``), a temperature in Fahrenheit
 (``temperature_F``) given in Celsius, and say the battery in words.
 
 The settings list the protocols by family, each with a box, ticked by
-default (pull request 4); none ticked, the plugin waits. The table shows
+default (pull request 4) but the tyres' and meters', which identify
+vehicles and homes, under a line that says so (ISM's privacy); none
+ticked, the plugin waits. The table shows
 the sensors in a section per family, Weather first, a family without a
 sensor hidden.
 
@@ -49,7 +52,9 @@ import numpy as np
 
 from . import (ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser,
                ism_rtl433_fineoffset, ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
-               ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_weather, pulses)
+               ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_rtl433_tpms_citroen,
+               ism_rtl433_tpms_ford, ism_rtl433_tpms_hyundai_vdo, ism_rtl433_tpms_kia, ism_rtl433_tpms_pmv107j,
+               ism_rtl433_tpms_renault, ism_rtl433_tpms_toyota, ism_tyres, ism_weather, pulses)
 from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value, Waiting
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
@@ -62,10 +67,15 @@ PROTOCOLS: tuple[pulses.Protocol, ...] = (
     + ism_rtl433_infactory.PROTOCOLS + ism_rtl433_lacrosse_tx141x.PROTOCOLS + ism_rtl433_fineoffset.PROTOCOLS
     + ism_rtl433_ambient_weather.PROTOCOLS + ism_rtl433_acurite.PROTOCOLS
     + ism_rtl433_fineoffset_wh1080.PROTOCOLS + ism_rtl433_lacrosse_tx35.PROTOCOLS + ism_rtl433_bresser.PROTOCOLS
-    + ism_remotes.PROTOCOLS)
+    + ism_rtl433_tpms_renault.PROTOCOLS + ism_rtl433_tpms_citroen.PROTOCOLS + ism_rtl433_tpms_ford.PROTOCOLS
+    + ism_rtl433_tpms_toyota.PROTOCOLS + ism_rtl433_tpms_pmv107j.PROTOCOLS + ism_rtl433_tpms_hyundai_vdo.PROTOCOLS
+    + ism_rtl433_tpms_kia.PROTOCOLS + ism_remotes.PROTOCOLS)
 
 # The families, in the table's order, each a protocol's family and its heading.
 FAMILIES = (("weather", "Weather"), ("tyres", "Tyres"), ("meters", "Meters"), ("remotes", "Remotes"))
+# The families unticked until the user ticks them, and the line beside their boxes (ISM's privacy).
+UNTICKED = (ism_tyres.TYRES, "meters")
+PRIVATE = "They identify vehicles and homes: personal data in many countries."
 
 
 def protocol_key(protocol: pulses.Protocol) -> str:
@@ -76,28 +86,36 @@ def protocol_key(protocol: pulses.Protocol) -> str:
 
 def _protocol_settings() -> tuple[Setting, ...]:
     """A box per protocol, by family in the table's order, each under its
-    family's heading, ticked."""
+    family's heading, ticked but the tyres' and the meters'."""
     headings = dict(FAMILIES)
     if any(protocol.family not in headings for protocol in PROTOCOLS):
         raise ValueError("an ISM protocol's family has no heading")
     ordered = sorted(PROTOCOLS, key=lambda protocol: [family for family, _ in FAMILIES].index(protocol.family))
-    settings = tuple(Setting(protocol_key(protocol), protocol.name, "bool", True,
-                             group=f"{headings[protocol.family]} protocols") for protocol in ordered)
+    settings = tuple(Setting(protocol_key(protocol), protocol.name, "bool", protocol.family not in UNTICKED,
+                             group=group_of(protocol.family)) for protocol in ordered)
     if len({setting.key for setting in settings}) != len(settings):
         raise ValueError("two ISM protocols share a setting's key")
     return settings
 
 
+def group_of(family: str) -> str:
+    """The heading of a family's boxes: "Tyres protocols"."""
+    return f"{dict(FAMILIES)[family]} protocols"
+
+
 PROTOCOL_SETTINGS = _protocol_settings()
+TICKED = {setting.key: setting.default for setting in PROTOCOL_SETTINGS}
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 WIDTH = Setting("width", "Width", "choice", "250", options=(("250", "250 kHz"), ("1000", "1 MHz")))
 
 # A protocol's field (rtl_433's name) and the results' key, whose end names its unit for the interface.
 RENAMED = {"temperature_C": "temperature_c", "humidity": "humidity_pct", "moisture": "moisture_pct",
            "wind_dir_deg": "wind_direction_deg", "wind_avg_km_h": "wind_speed_km_h", "wind_max_km_h": "wind_gust_km_h",
-           "rain_mm": "rain_total_mm", "uvi": "uv_index"}
-# Fields that the results give in another unit: their key there and the factor.
-CONVERTED = {"wind_avg_m_s": ("wind_speed_km_h", 3.6), "wind_max_m_s": ("wind_gust_km_h", 3.6)}
+           "rain_mm": "rain_total_mm", "uvi": "uv_index", "pressure_kPa": "pressure_kpa"}
+PSI_KPA = 6.894757293168361
+# Fields that the results give in another unit: their key there, the factor and the decimals kept.
+CONVERTED = {"wind_avg_m_s": ("wind_speed_km_h", 3.6, 1), "wind_max_m_s": ("wind_gust_km_h", 3.6, 1),
+             "pressure_PSI": ("pressure_kpa", PSI_KPA, 2)}
 LEFT_OUT = ("channel", "battery_ok")   # in the key and in words
 
 
@@ -109,7 +127,8 @@ class IsmDecoder:
         low, high = WIDTHS["250"][0], WIDTHS["1000"][0]
         if not low * (1 - RATE_TOLERANCE) <= rate_hz <= high * (1 + RATE_TOLERANCE):
             raise ValueError(f"its channel comes at {rate_hz:g} Hz, outside {low:g} to {high:g}")
-        ticked = tuple(protocol for protocol in PROTOCOLS if settings.get(protocol_key(protocol), True) is not False)
+        ticked = tuple(protocol for protocol in PROTOCOLS
+                       if settings.get(protocol_key(protocol), TICKED[protocol_key(protocol)]) is True)
         self._chain = pulses.Chain(rate_hz, ticked) if ticked else None
         self._frames: dict[str, tuple[int, float]] = {}     # each sensor's frames and its latest's block time
 
@@ -173,9 +192,10 @@ def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
             values["temperature_c"] = round((value - 32) * 5 / 9, 1)
             continue
         if key in CONVERTED:
-            # Wind in m/s: the results give km/h, as APRS's, which the interface converts.
-            converted, factor = CONVERTED[key]
-            values[converted] = round(value * factor, 1)
+            # Wind in m/s and pressures in psi: the results give km/h, as APRS's, and kPa, which the
+            # interface converts.
+            converted, factor, decimals = CONVERTED[key]
+            values[converted] = round(value * factor, decimals)
             continue
         values[RENAMED.get(key, key)] = value
     if "battery_ok" in fields:
@@ -186,8 +206,11 @@ def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
 def says(values: Mapping[str, Any]) -> str:
     """What a frame says, in one line: "22.4 °C, 61 %, battery OK", the
     wind's speeds by their keys between braces, which the message carries
-    beside them and the interface shows in the units chosen, as APRS's."""
+    beside them and the interface shows in the units chosen, as APRS's, and
+    a tyre's pressure likewise."""
     parts = []
+    if "pressure_kpa" in values:
+        parts.append("{pressure_kpa}")
     if "temperature_c" in values:
         parts.append(f"{values['temperature_c']:g} °C")
     if "humidity_pct" in values:
@@ -207,6 +230,8 @@ def says(values: Mapping[str, Any]) -> str:
         parts.append(f"button {values['button']}")
     if values.get("code") == ism_remotes.ROLLING:
         parts.append("rolling code")
+    if "state" in values:
+        parts.append(str(values["state"]))
     if "battery" in values:
         parts.append(f"battery {values['battery']}")
     if values.get("test"):
@@ -227,4 +252,5 @@ PLUGIN = Plugin(
     rates=(WIDTHS["250"][0] * (1 - RATE_TOLERANCE), WIDTHS["1000"][0] * (1 + RATE_TOLERANCE)),
     make=IsmDecoder, settings=(FREQUENCY, WIDTH, *PROTOCOL_SETTINGS), views=("table", "journal"),
     channel=_channel, entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S, groups=FAMILIES,
-    names=True)
+    names=True, notes=tuple((group_of(family), PRIVATE) for family in UNTICKED
+                            if any(protocol.family == family for protocol in PROTOCOLS)))

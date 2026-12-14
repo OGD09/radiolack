@@ -522,7 +522,8 @@ the history under the tag `v0.1.0`.
   the heading that it shows under (`Setting.group`), the sections of its
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
   whether the user may name its entities, each by its `name_key`
-  (`Plugin.names`, `NAME_KEY_FIELD`), the inputs that a setting chooses
+  (`Plugin.names`, `NAME_KEY_FIELD`), the lines shown under its
+  settings' headings (`Plugin.notes`), the inputs that a setting chooses
   among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
@@ -742,21 +743,30 @@ the history under the tag `v0.1.0`.
   `ism_rtl433_fineoffset_wh1080` (WH1080's weather message, by on-off
   keying and by FSK), `ism_rtl433_lacrosse_tx35` (TX29-IT and TX35DTH-IT)
   and `ism_rtl433_bresser` (5-in-1 and 6-in-1, the 6-in-1's rain without
-  a temperature), the FSK ones trying both tones for a 1; `ism`, the ISM sensors' plugin (plugins.md, Where
+  a temperature), the FSK ones trying both tones for a 1, and pull
+  request 6's tyres, `ism_rtl433_tpms_citroen`, `ism_rtl433_tpms_ford`,
+  `ism_rtl433_tpms_toyota`, `ism_rtl433_tpms_pmv107j`,
+  `ism_rtl433_tpms_hyundai_vdo` and `ism_rtl433_tpms_kia`, with
+  `ism_rtl433_bitbuffer`, bitbuffer.c's Manchester and differential
+  Manchester decodings on `pulses.Nrz`'s chips, and `ism_tyres`, the
+  tyres' family and their rows read in either tone after a preamble; `ism`, the ISM sensors' plugin (plugins.md, Where
   ISM stands): a channel of the span, its Frequency planned by the band
   plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, the
-  weather and remotes' protocols through `pulses.Chain`, an entity per
+  weather, tyres' and remotes' protocols through `pulses.Chain`, an entity per
   sensor keyed
   by its model, identifier and channel, a number or a letter, with its
   values under keys of their units, a temperature in Fahrenheit given in
-  Celsius and a wind in m/s in km/h, its frequency, level and frames,
+  Celsius, a wind in m/s in km/h and a pressure in psi in kPa, its
+  frequency, level and frames,
   its protocols a box each under their family's heading, ticked by
-  default (`protocol_key`, `PROTOCOL_SETTINGS`), waiting while none is,
+  default but the tyres' and meters' (`UNTICKED`), beside the privacy
+  line under their heading (`PRIVATE`, the core's `Plugin.notes`)
+  (`protocol_key`, `PROTOCOL_SETTINGS`), waiting while none is,
   its table in a section per family (`FAMILIES`), each sensor's name's
   key, its model and channel, or its model and identifier without a
   channel (`name_key`),
   kept an hour, and a message per frame that says them, the wind's
-  speeds by their keys between braces; received only, no transmit function; `satellites`, the
+  speeds and a tyre's pressure by their keys between braces; received only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -851,7 +861,7 @@ the history under the tag `v0.1.0`.
   beside the spectrum or the whole window, its tabs, head, results, a
   table per group, an entity's card, its fields and its Name, which a
   press on its row opens for a plugin whose entities take names, and
-  settings, under their group's heading, their Transmit part, each function's switch and settings
+  settings, under their group's heading with its note, their Transmit part, each function's switch and settings
   greyed and Why?'s card, which a message's Reply in the journal opens
   too, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one
@@ -920,6 +930,7 @@ the history under the tag `v0.1.0`.
   stations', which an entity's `shape` field names, the arrow by
   default),
   `units.js` (plugins.md, Where the units stand: each quantity's units,
+  a tyre's pressure among them, kPa, bar or psi,
   the interface's own, kept with its preferences, aviation's by default,
   a field's value converted from its key's unit, the range rings'
   distances, Automatic following the view or a fixed step, and their
@@ -1184,7 +1195,9 @@ the history under the tag `v0.1.0`.
   their files give none), their CRC-4, digests, parities and sums bit
   after bit, pull request 5's remotes, PT2262's code words and an
   HCS301's, its hopping code drawn at random (`REMOTE_CODINGS`,
-  `REMOTE_WRITERS`), and three fictitious
+  `REMOTE_WRITERS`), pull request 6's tyres, Manchester and
+  differential Manchester chips from their files' descriptions, their
+  checks bit after bit (`TYRE_CODINGS`, `TYRE_WRITERS`), and three fictitious
   probes sending in turn, one frame a second, or the transmitters of
   the codings given (`Probes`, `PROBES`), which the fake rtl_tcp
   program's `ism` device serves at 433.92 MHz, never rtl_433's

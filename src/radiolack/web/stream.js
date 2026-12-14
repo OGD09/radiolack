@@ -185,7 +185,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * shows its entities in, each a value of their `family` field and its
  * heading, none for a table in one piece, and whether the user may name its
  * entities, each by its `name_key` field, false from an engine older than
- * the names.
+ * the names, and the lines shown under some of its settings' headings,
+ * such as the ISM sensors' privacy line, none from an engine older than
+ * them.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
@@ -204,6 +206,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {TransmitFunction[]} transmit
  * @property {{value: string, name: string}[]} groups
  * @property {boolean} names
+ * @property {{group: string, text: string}[]} notes
  */
 
 /**
@@ -1636,6 +1639,10 @@ export function decodePlugins(list) {
           .map((/** @type {any} */ g) => ({ value: g.value, name: g.name })) : [],
         // An engine older than the names: none.
         names: entry.names === true,
+        // An engine older than the notes: none.
+        notes: Array.isArray(entry.notes) ? entry.notes.filter((/** @type {any} */ n) => n
+          && typeof n.group === 'string' && n.group && typeof n.text === 'string' && n.text)
+          .map((/** @type {any} */ n) => ({ group: n.group, text: n.text })) : [],
       };
     });
 }
