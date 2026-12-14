@@ -2668,10 +2668,11 @@ in the pane, the whole window and on the iPhone.
   FSK ID; its tests read it back with the plugin's own decoder, into a
   collecting sink, never through the seam nor a device.
 - **Through `transmit.request`**, which refuses it while `ENABLED` is
-  False; the audio's way to a transmitter waits for the VFO's voice
-  transmission, which brings the SSB and FM modulators, designed on
-  2026-12-13 ([`outputs-and-transmit.md`](outputs-and-transmit.md),
-  Part 3, its pull request 5).
+  False; past it, the audio would go through the VFO's voice
+  transmission (`voice.Voice.image`), in the VFO's mode at the VFO's
+  frequency plus the shift, push to talk's one transmission at a time
+  and the log, since the voice's pull request 5
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), Part 3).
 
 ### SSTV's band plan and suggestion
 

@@ -6,12 +6,18 @@ gate and never reached while it is shut: Radiolack does not transmit.
 (``caption``) and in its FSK ID, in the mode that its settings name
 (``sstv.encode``), and hands it to ``transmit.request``, which refuses it;
 it refuses first itself while the function is off, without the station's
-call sign, or at a frequency outside the licence's bands
-(``licensed``, the band plan's amateur bands that the station names, as
-``transmit.check`` reads them). The audio's way to a transmitter, an SSB or FM
-modulator, comes with the VFO's voice transmission. Nothing calls it: the
-interface shows the function greyed, and the protocol's ``transmit``
-command, which would turn it on, is refused (``transmit.configure``).
+call sign, in a mode that does not transmit, or where the channel would
+lie outside the licence's bands (``licensed``, the band plan's amateur
+bands that the station names, as ``transmit.check`` reads them). It
+transmits in the VFO's mode, NFM, USB, LSB or AM, at the VFO's frequency
+plus the voice's shift, or a followed satellite's uplink
+(``voice.planned``). Past the request, which refuses even past the gate
+until the enabling, the audio, at ``LEVEL``, would go to the radio's
+``voice.Voice`` (``Voice.image``): push to talk's one transmission at a
+time, the mode's modulator and the log (outputs-and-transmit.md, Part 3,
+its pull request 5). Nothing calls it: the interface shows the function
+greyed, and the protocol's ``transmit`` command, which would turn it on,
+is refused (``transmit.configure``).
 
 Its settings (``Settings``) keep their defaults, which ship without
 anything personal: the function off and Robot 36, the ISS's mode; no
@@ -32,13 +38,15 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .. import transmit
+from .. import transmit, voice
 from ..bandplan import BandPlan
+from ..satellites import Frequency
 from . import sstv
 
 ID = "image"                    # the function's id, in the plugin's declaration
 PLUGIN_ID = "sstv"
 TEXT_HEIGHT = 1 / 9             # the call sign's height, of the picture's, at most
+LEVEL = 0.4                     # the audio's level into the modulator, of its full scale: FM reads back best
 
 FONT = {
     "0": (".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###."),
@@ -163,17 +171,21 @@ def audio(pixels: np.ndarray, call_sign: str, settings: Settings = SETTINGS) -> 
     return sstv.encode(caption(fit(pixels, mode.width, mode.height), call_sign), mode, fsk_id=call_sign)
 
 
-def licensed(station: transmit.Station, frequency_hz: float, plan: BandPlan) -> bool:
-    """Whether ``frequency_hz`` lies within one of the station's bands."""
+def licensed(station: transmit.Station, low_hz: float, high_hz: float, plan: BandPlan) -> bool:
+    """Whether ``low_hz`` to ``high_hz``, a channel, lies within one of the
+    station's bands."""
     bands = [band for band in (plan.amateur_band(short) for short in station.bands) if band is not None]
-    return any(band.from_hz <= frequency_hz < band.to_hz for band in bands)
+    return any(band.from_hz <= low_hz and high_hz <= band.to_hz for band in bands)
 
 
-def send(radio: int, pixels: np.ndarray, frequency_hz: float, plan: BandPlan,
-         station: transmit.Station = transmit.STATION, settings: Settings = SETTINGS) -> str:
-    """Asks to send ``pixels`` from ``radio`` at ``frequency_hz`` (module
-    docstring); returns why it may not: the function's own refusal, or
-    ``transmit.request``'s."""
+def send(radio: int, pixels: np.ndarray, vfo_hz: float, mode: str, plan: BandPlan,
+         station: transmit.Station = transmit.STATION, settings: Settings = SETTINGS, *,
+         voice_settings: voice.VoiceSettings = voice.VOICE, uplink: tuple[Frequency, float] | None = None,
+         sender: voice.Voice | None = None, device: str = "", remote: bool = False) -> str | None:
+    """Asks to send ``pixels`` from ``radio``, whose VFO is at ``vfo_hz`` in
+    ``mode`` (module docstring), from ``device``, a paired one if
+    ``remote``; returns why it may not: the function's own refusal,
+    ``transmit.request``'s, or past it ``sender``'s."""
     if not settings.on:
         return "the function is off"
     if not station.call_sign:
@@ -182,6 +194,14 @@ def send(radio: int, pixels: np.ndarray, frequency_hz: float, plan: BandPlan,
         check_call_sign(station.call_sign)
     except ValueError:
         return "the call sign is not one"
-    if not licensed(station, frequency_hz, plan):
-        return "its frequency lies outside the licence's bands"
-    return transmit.request(ID, PLUGIN_ID, radio, audio(pixels, station.call_sign, settings).tobytes())
+    if mode not in transmit.VOICE_MODES:
+        return f"{mode} does not transmit: {', '.join(transmit.VOICE_MODES)} do"
+    where = voice.planned(vfo_hz, mode, voice_settings, plan, uplink)
+    low, high = voice.occupied_hz(mode, voice_settings.advanced)
+    if not licensed(station, where.frequency_hz + low, where.frequency_hz + high, plan):
+        return "its channel lies outside the licence's bands"
+    sound = audio(pixels, station.call_sign, settings)
+    refusal = transmit.request(ID, PLUGIN_ID, radio, sound.tobytes())
+    if refusal or sender is None:       # always refused while Radiolack does not transmit
+        return refusal
+    return sender.image(device, remote, station, where, plan, LEVEL * sound)

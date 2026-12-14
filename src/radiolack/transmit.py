@@ -293,6 +293,7 @@ ENDS = {                        # why a transmission ended, as the log says it
     "vfo": "the VFO's frequency, mode or receiver changed",
     "device": "the device lost",
     "stopped": "Stop pressed on this computer",
+    "sent": "the image sent",
 }
 
 
@@ -365,8 +366,8 @@ class Ptt:
 
     def stop(self, reason: str, now: float) -> None:
         """The engine ends the transmission, if any: ``reason`` is ``vfo``,
-        ``device`` or ``stopped``."""
-        if reason not in ("vfo", "device", "stopped"):
+        ``device``, ``stopped`` or ``sent``, an image's end."""
+        if reason not in ("vfo", "device", "stopped", "sent"):
             raise ValueError(f"the engine does not end a transmission for {reason}")
         if self.session is not None:
             self._end(reason, now)

@@ -361,6 +361,8 @@ class VoiceTest(unittest.TestCase):
                          ("paired devices may not transmit", False))
         self.assertEqual(transmitter.press("roamer", False, STATION, True, voice.Planned(145_500_000, "USB", 0, None),
                                            EUROPE, burst=True), ("the 1750 Hz burst is FM's", False))
+        self.assertEqual(transmitter.press("roamer", False, STATION, True, voice.Planned(145_500_000, "WFM", 0, None),
+                                           EUROPE), ("WFM does not transmit: NFM, USB, LSB, AM do", False))
         self.assertFalse(any(self.talk(transmitter, "roamer", np.zeros(2_400))))
         self.assertEqual((self.sent, self.logged), ([], []))
 
