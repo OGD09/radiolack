@@ -15,6 +15,8 @@ import { FINE_BINS, KEPT_SHARE, REMOTE_FINE_BINS, binPosition, coverBins, covere
   fineNarrowest, fineReceived, fitDeepView, readoutDecimals, resolutionNote, wideNarrowest } from './deepzoom.js';
 import { loadBandPlan, planMode, rangeAt } from './bandplan.js';
 import { TransmitSettings, amateurBands } from './transmitsettings.js';
+import { VoiceControls } from './voice.js';
+import { VoiceCapture, connectWorklet } from './voicecapture.js';
 import { antennaLengths, formatLength } from './antenna.js';
 import { DIRECT_GAIN_NOTE, shortwaveView } from './shortwave.js';
 import { POWER_CONFIRM_MS, powerPress, powerView } from './power.js';
@@ -819,6 +821,8 @@ const stream = new EngineStream({
     if (state === 'open') pane.reset();       // the hello's plugins, nothing kept from the engine before
     if (state === 'open') mapSettings.reset();    // a remote device shows the antenna's position, set on the computer
     if (state === 'open') firstSearchAsked = false;     // asked again if the engine has still not searched
+    if (state === 'open') { voiceControls.setDefaults(stream.voice); transmitSettings.setVoice(stream.voice); }
+    if (state !== 'open') voiceCapture.stop();
     if (state !== 'open') rtlListed = null;     // the engine may be another once the stream opens again
     if (state !== 'open') {
       radios = null;          // sent again once the stream opens, showing the first radio
@@ -878,6 +882,20 @@ const mapSettings = new MapSettings(stream, {
 // The decoders: Decode's lines, their pane beside the spectrum and their chips under the frequency.
 // The Settings menu's Transmit part, greyed: Radiolack does not transmit.
 const transmitSettings = new TransmitSettings($('#st-transmit-section'));
+// The VFO's voice, greyed: TX's press asks the capture to start, which refuses first while the hello's
+// transmit is false, never asking for the microphone; its release closes it.
+const voiceCapture = new VoiceCapture({
+  transmit: () => stream.transmit,
+  devices: () => navigator.mediaDevices,
+  connect: connectWorklet,
+  send: (frame) => { stream.sendVoiceAudio(frame); },
+  level: (db) => voiceControls.setLevel(db),
+});
+const voiceControls = new VoiceControls({
+  tx: $('#tx'), arrow: $('#tx-arrow'), pad: $('#tx-pad'), card: $('#voice-card'), scrim: $('#voice-scrim'),
+  note: $('#tx-note'),
+}, (down) => { if (down) voiceCapture.start(); else voiceCapture.stop(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) voiceCapture.stop(); });
 const pane = new PluginsPane({
   stream,
   sourceTunes: () => source !== null && source.settable.includes('centre_hz'),
@@ -1763,6 +1781,7 @@ function updateMeta() {
     const el = $(sel);
     if (el.textContent !== text) el.textContent = text;
   }
+  voiceControls.update(vfo, S.mode, plan);
   // The suggestion's buttons follow the span and the VFO.
   pane.setReach(source ? { centreHz: source.centreHz, rateHz: source.rateHz, vfoHz: vfo } : null);
   const lock = S.mode !== 'SAM' || samLocked === null ? '' : samLocked ? 'locked' : 'no lock';
@@ -5947,9 +5966,12 @@ window.addEventListener('keydown', (e) => {
     if (!ctxEl.hidden) { closeCtx(); e.preventDefault(); }
     else if (!drmCardEl.hidden) { closeDrmCard(); drmChipEl.focus(); e.preventDefault(); }
     else if (!modePanel.hidden) { closeModePanel(true); e.preventDefault(); }
+    else if (voiceControls.isOpen) { voiceControls.close(true); e.preventDefault(); }
     else if (!menuEl.hidden) { closeMenu(true); e.preventDefault(); }
     return;
   }
+  // TX and the Voice card keep their keys: Space and Enter press TX, and nothing tunes behind the card.
+  if (e.target instanceof Element && e.target.closest('#voice-card, #tx-group, #tx-pad')) return;
   const tag = e.target && e.target.tagName;
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;

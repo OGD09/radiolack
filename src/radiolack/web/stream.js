@@ -1510,6 +1510,53 @@ export function decodeBandPlans(list) {
 }
 
 /**
+ * A value of the voice's settings as the hello gives it: a text, a number,
+ * true or false, or null.
+ * @typedef {string | number | boolean | null} VoiceValue
+ */
+
+/**
+ * The VFO's voice's settings at their defaults, as the hello gives them
+ * (docs/design/protocol.md, the hello's `voice`), which the interface
+ * shows greyed: the Voice card's `settings`, Settings' Transmit part's
+ * `identification`, and what each may be, `choices`, each a list of texts
+ * or numbers, or a number.
+ * @typedef {object} VoiceDefaults
+ * @property {Record<string, VoiceValue>} settings
+ * @property {Record<string, VoiceValue>} identification
+ * @property {Record<string, (string | number)[] | number>} choices
+ */
+
+/**
+ * The hello's `voice`, or null from an engine older than the voice or a
+ * malformed one; values of another kind left out.
+ * @param {unknown} value
+ * @returns {VoiceDefaults | null}
+ */
+export function decodeVoice(value) {
+  if (!value || typeof value !== 'object') return null;
+  const { settings, identification, choices } = /** @type {Record<string, unknown>} */ (value);
+  /** @param {unknown} one */
+  const isObject = (one) => !!one && typeof one === 'object' && !Array.isArray(one);
+  if (!isObject(settings) || !isObject(identification) || !isObject(choices)) return null;
+  /** @param {unknown} one @returns {one is VoiceValue} */
+  const isValue = (one) => one === null || typeof one === 'string' || typeof one === 'boolean'
+    || (typeof one === 'number' && Number.isFinite(one));
+  /** @param {object} record */
+  const values = (record) => Object.fromEntries(Object.entries(record).filter(([, one]) => isValue(one)));
+  /** @type {Record<string, (string | number)[] | number>} */
+  const lists = {};
+  for (const [key, one] of Object.entries(/** @type {object} */ (choices))) {
+    if (typeof one === 'number' && Number.isFinite(one)) lists[key] = one;
+    else if (Array.isArray(one)) {
+      lists[key] = one.filter((item) => typeof item === 'string' || (typeof item === 'number' && Number.isFinite(item)));
+    }
+  }
+  return { settings: values(/** @type {object} */ (settings)), identification: values(/** @type {object} */ (identification)),
+    choices: lists };
+}
+
+/**
  * The plugins that a hello lists, leaving out malformed entries: none from
  * an engine older than the plugins.
  * @param {unknown} list  the hello's `plugins`
@@ -2385,6 +2432,9 @@ export class EngineStream {
   #bandPlans = [];        // the band plans the engine offers, as its last hello listed them
   /** @type {PluginEntry[]} */
   #plugins = [];          // the plugins the engine offers, as its last hello listed them
+  #transmit = false;      // transmission's gate, as the last hello said: false unless it says true
+  /** @type {VoiceDefaults | null} */
+  #voice = null;          // the voice's settings at their defaults, as the last hello gave them
   /** @type {number | null} */
   #shownRadio = null;     // the radio this interface shows, as the last radios message said
   #remoteOff = false;     // the computer turned remote access off: retrying until it is on again
@@ -2493,6 +2543,38 @@ export class EngineStream {
    */
   get plugins() {
     return this.#plugins.map((plugin) => ({ ...plugin }));
+  }
+
+  /**
+   * Transmission's gate, as the last hello said: false before the first
+   * hello, from an engine older than the field and while Radiolack does
+   * not transmit, which is always so far.
+   */
+  get transmit() {
+    return this.#transmit;
+  }
+
+  /**
+   * The voice's settings at their defaults, as the last hello gave them;
+   * null before it, or from an engine older than the voice.
+   * @returns {VoiceDefaults | null}
+   */
+  get voice() {
+    return this.#voice;
+  }
+
+  /**
+   * Send a block of the voice's audio, a binary message of kind 4
+   * (voicecapture.js): nothing while the gate is shut, which it always is
+   * so far, nor without a connection; returns whether it went.
+   * @param {ArrayBuffer} block
+   */
+  sendVoiceAudio(block) {
+    if (!this.#transmit) return false;
+    const socket = this.#socket;
+    if (!socket || socket.readyState !== WebSocket.OPEN || !this.#greeted) return false;
+    socket.send(block);
+    return true;
   }
 
   /** Connect, unless already connected or connecting. */
@@ -3468,6 +3550,8 @@ export class EngineStream {
     this.#spectra = names(message.spectra);
     this.#bandPlans = decodeBandPlans(message.band_plans);
     this.#plugins = decodePlugins(message.plugins);
+    this.#transmit = message.transmit === true;
+    this.#voice = decodeVoice(message.voice);
     this.#shownRadio = null;
     this.#remoteOff = false;
     this.#retryMs = RETRY_FIRST_MS;

@@ -4764,6 +4764,86 @@ class BrowserTest(unittest.TestCase):
                     expect(card).to_be_hidden()
                     expect(page.locator("#menu")).to_be_visible()       # Escape closes the card alone
                     expect(why).to_have_attribute("aria-expanded", "false")
+                    # The voice's settings (outputs-and-transmit.md, Part 3): off, and Identification's defaults.
+                    for name, checked in (("Voice", False), ("Allow paired devices to transmit", False),
+                                          ("Reminder to say the call sign", True), ("Log of transmissions", True)):
+                        box = part.get_by_role("checkbox", name=name, exact=True)
+                        expect(box).to_have_attribute("aria-disabled", "true")
+                        box.click(force=True)
+                        expect(box).to_be_checked(checked=checked)
+                    for name, value in (("Interval", "10 min"), ("Automatic identification", "Off"),
+                                        ("CW speed", "20 words a minute"), ("Format", "Text")):
+                        expect(part.get_by_role("textbox", name=name, exact=True)).to_have_value(value)
+
+    def test_tx_and_the_voice_card_show_greyed_and_never_ask_for_the_microphone(self):
+        # The VFO's voice (outputs-and-transmit.md, Part 3): TX beside the mode, and on a phone a large TX in the
+        # bottom bar, greyed with its note; a press, or the arrow, opens the Voice card at the engine's defaults,
+        # greyed, with Why?'s card; Escape closes them in turn. The microphone is never asked for: a stand-in
+        # counts the page's requests, and no ptt message nor binary frame goes to the engine.
+        url = self.serve()
+        watch = ("window.mediaAsks = 0; if (navigator.mediaDevices) navigator.mediaDevices.getUserMedia = () => {"
+                 " window.mediaAsks += 1; return Promise.reject(new DOMException('refused', 'NotAllowedError')); };")
+        for browser in BROWSERS:
+            for options in ({}, PHONE):
+                with self.subTest(browser=browser, phone=bool(options)):
+                    context = self.browsers[browser].new_context(**options)
+                    self.addCleanup(context.close)
+                    context.add_init_script(watch)      # before the interface's scripts
+                    errors: list[str] = []
+                    page = self.watched_page(context, browser, errors)
+                    sent: list[str | bytes] = []
+                    page.on("websocket", lambda socket: socket.on("framesent", lambda frame: sent.append(frame)))
+                    page.goto(url)
+                    expect(page.locator("#m-mode")).not_to_be_empty()
+                    tx = page.locator("#tx-pad" if options else "#tx")
+                    expect(tx).to_be_visible()
+                    expect(tx).to_have_attribute("aria-disabled", "true")
+                    expect(tx).to_have_accessible_description("Off: Radiolack does not transmit.")
+                    if options:
+                        tx.tap(force=True)      # Playwright waits for an aria-disabled button otherwise
+                    else:
+                        tx.click(force=True)
+                    card = page.get_by_role("dialog", name="Voice")
+                    expect(card).to_be_visible()
+                    expect(page.locator("#tx-arrow")).to_have_attribute("aria-expanded", "true")
+                    expect(card.locator("#voice-line")).to_contain_text("TX ")
+                    expect(card.get_by_role("radio", name="Automatic")).to_have_attribute("aria-checked", "true")
+                    expect(card.get_by_role("radio", name="Hold")).to_have_attribute("aria-checked", "true")
+                    toggle = card.get_by_role("radio", name="Toggle")
+                    toggle.click(force=True)        # Playwright waits for an aria-disabled button otherwise
+                    expect(toggle).to_have_attribute("aria-checked", "false")
+                    for name, value in (("Tone", "None"), ("Longest transmission", "3 min"),
+                                        ("Transmit through", "The receiver shown"), ("Mic level", "0 dB")):
+                        field = card.get_by_role("textbox", name=name, exact=True)
+                        expect(field).to_have_value(value)
+                        expect(field).not_to_be_editable()
+                    expect(card.get_by_role("button", name="1750 Hz")).to_have_attribute("aria-disabled", "true")
+                    expect(card.get_by_role("img", name="Microphone level: closed")).to_be_visible()
+                    card.get_by_text("Advanced", exact=True).click()
+                    expect(card.get_by_role("radio", name="Light")).to_have_attribute("aria-checked", "true")
+                    expect(card.get_by_role("radio", name="2.5 kHz")).to_have_attribute("aria-checked", "true")
+                    vox = card.get_by_role("checkbox", name="VOX", exact=True)
+                    vox.click(force=True)
+                    expect(vox).not_to_be_checked()
+                    why = card.get_by_role("button", name="Why?")
+                    why.click()
+                    expect(card.get_by_role("region", name="Transmission is off")).to_be_visible()
+                    page.keyboard.press("Escape")
+                    expect(card.get_by_role("region", name="Transmission is off")).to_be_hidden()
+                    expect(card).to_be_visible()
+                    page.keyboard.press("Escape")
+                    expect(card).to_be_hidden()
+                    if not options:
+                        expect(tx).to_be_focused()
+                        page.keyboard.down(" ")         # held, as push to talk takes it
+                        page.keyboard.up(" ")
+                        page.locator("#tx-arrow").click()
+                        expect(card).to_be_visible()
+                        page.mouse.click(5, page.viewport_size["height"] - 5)       # a press outside closes it
+                        expect(card).to_be_hidden()
+                    self.assertEqual(page.evaluate("() => window.mediaAsks"), 0)
+                    self.assertFalse([frame for frame in sent if isinstance(frame, bytes) or '"ptt"' in frame])
+                    self.assertEqual(errors, [])
 
     def test_the_suggestion_starts_aprs_on_its_channel_and_opens_ads_b_s_card(self):
         # Where the band plan names a decoder within the span, a button follows the chips: APRS's starts it at

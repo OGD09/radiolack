@@ -26,7 +26,7 @@ import time
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-from . import PROJECT_URL, report
+from . import PROJECT_URL, report, transmit
 from .store import shown_path
 
 log = logging.getLogger(__name__)
@@ -87,6 +87,7 @@ def show(url: str) -> None:
     background.parse(BACKGROUND)
     view.set_background_color(background)
     view.connect("decide-policy", _stay_on_origin, _origin(url), WebKit2)
+    view.connect("permission-request", _permission, _origin(url), WebKit2)
 
     # The interface, or the message that it stopped: the first page shown
     # is the first one visible when added.
@@ -185,6 +186,26 @@ def _stay_on_origin(_view, decision, decision_type, origin, WebKit2) -> bool:
     if _is_project_page(uri):
         _open_outside(uri)
     decision.ignore()
+    return True
+
+
+def _permission(view, request, origin, WebKit2) -> bool:
+    """A page asks for a permission, such as the microphone's for the
+    voice (docs/design/outputs-and-transmit.md, Part 3, The voice's path,
+    step 2): every one refused while Radiolack does not transmit; once
+    enabled, the microphone alone, audio without video, to Radiolack's own
+    page alone."""
+    if not transmit.ENABLED:
+        request.deny()
+        return True
+    # Past the gate, reached only once the owner enables transmission.
+    if (isinstance(request, WebKit2.UserMediaPermissionRequest)
+            and WebKit2.user_media_permission_is_for_audio_device(request)
+            and not WebKit2.user_media_permission_is_for_video_device(request)
+            and _origin(view.get_uri() or "") == origin):
+        request.allow()
+    else:
+        request.deny()
     return True
 
 

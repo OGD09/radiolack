@@ -805,7 +805,29 @@ Part 2's, and brings the half-duplex switch that the voice uses.
   (protocol.md); the hello gives the settings' defaults and choices
   (`voice`). Nothing builds `voice.Voice` while the gate is shut: the
   tests drive it on their own clock into a list, read back through
-  `demod`'s NFM.
+  `demod`'s NFM. Merged as #259.
+- Pull request 4, the interface, greyed: `web/voice.js` (TX, the Voice
+  card and Advanced), `web/voicecapture.js` and `web/voice-worklet.js`
+  (the microphone, never asked for while the hello's `transmit` is
+  false), the Settings menu's Transmit part's Voice, Allow paired
+  devices to transmit and Identification (`web/transmitsettings.js`),
+  and `window.py`'s `permission-request` handler, which refuses every
+  permission while the gate is shut. TX sits beside the mode, with an
+  arrow that opens the Voice card too; on a touch screen a large TX
+  takes the bottom bar's place between the step down and the menu's
+  icon, and the card rises from the bottom edge as a sheet. The card's
+  line says where TX would transmit, by the band plan's shift as the
+  engine reads it (`bandplan.js`' `shift`), against `voice.planned` in
+  the tests. Its controls show the hello's defaults; a press or a key
+  leaves them. The meter stays empty, "The microphone is closed.". The
+  banners, the reminder's and the time left's, wait for a transmission
+  state, which the protocol does not carry while the gate is shut: the
+  enabling adds them with it. `tests/test_voice_interface.py` drives
+  the capture in Node against a stand-in for the browser's media
+  devices, which a shut gate never asks, and checks that
+  `voicecapture.js` alone names the microphone's call; the browser
+  tests count the page's requests for the microphone, none, on the
+  desktop and a phone.
 
 ## The voice's done when
 

@@ -1,5 +1,6 @@
 """Tests for the native window helpers that run without GTK or a display."""
 
+import ast
 import json
 import os
 import re
@@ -145,6 +146,24 @@ class ShowTest(unittest.TestCase):
                 with mock.patch.object(window, "_load_toolkit", return_value=(Gdk, GLib, Gtk, WebKit2)):
                     window.show("http://127.0.0.1:8000/")
                 self.assertEqual(seen, [expected])
+
+    def test_refuses_every_permission_while_radiolack_does_not_transmit(self):
+        # The voice's safeguard 1 (outputs-and-transmit.md, Part 3): the microphone's request is refused first.
+        Gdk, GLib, Gtk, WebKit2 = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
+        with mock.patch.object(window, "_load_toolkit", return_value=(Gdk, GLib, Gtk, WebKit2)):
+            window.show("http://127.0.0.1:8000/")
+        view = WebKit2.WebView.return_value
+        handlers = {call.args[0]: call.args[1:] for call in view.connect.call_args_list}
+        handler, origin, webkit = handlers["permission-request"]
+        self.assertEqual((handler, origin, webkit), (window._permission, window._origin("http://127.0.0.1:8000/"), WebKit2))
+        view.get_uri.return_value = "http://127.0.0.1:8000/"
+        request = mock.Mock()
+        self.assertTrue(handler(view, request, origin, WebKit2))
+        request.deny.assert_called_once_with()
+        request.allow.assert_not_called()
+        tree = ast.parse(Path(window.__file__).read_text(encoding="utf-8"))
+        (function,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "_permission"]
+        self.assertEqual(ast.unparse(function.body[1]), "if not transmit.ENABLED:\n    request.deny()\n    return True")
 
     def test_follows_the_end_of_the_web_process(self):
         Gdk, GLib, Gtk, WebKit2 = mock.Mock(), mock.Mock(), mock.Mock(), mock.Mock()
