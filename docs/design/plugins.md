@@ -3426,6 +3426,18 @@ little; a second measure on an idle computer.
   120; nothing that was not sent either time; the processor time,
   measured in turns on the same load, within its spread at 250 kHz and
   3 to 5% higher at 1 MHz.
+- Pull request 4 is split in two. 4a, the tab: the table in a section
+  per family that has a sensor, Weather, Tyres, Meters, Remotes, each
+  under its heading with its own columns, the family's column left out,
+  a family that the plugin does not name under Other (the core's
+  `Plugin.groups`, the hello's `groups`); the settings' protocol list, a
+  box per protocol under its family's heading, "Weather protocols",
+  ticked by default and saved with the radio, the plugin waiting while
+  none is ticked, "no protocol is ticked in its settings" (the core's
+  `Setting.group`). The tyres' units come with the tyres, pull request
+  6. A box changed makes a new decoder, as any setting does, so each
+  sensor's frame count starts again. 4b, the names that follow a
+  sensor, comes next.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
   France's plans, 915 MHz in the Americas', licence-free, `decoder:
   "ism"`, from the documents that [ISM's decisions](#isms-decisions-2026-12-14)

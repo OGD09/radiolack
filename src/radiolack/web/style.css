@@ -653,6 +653,9 @@ table.results { width: 100%; border-collapse: collapse; font-variant-numeric: ta
 table.results th { position: sticky; top: 0; z-index: 1; background: var(--bg); text-align: left; font-weight: 500; border-bottom: 1px solid var(--line); padding: 0; }
 table.results th .sort { width: 100%; padding: 6px 10px; background: transparent; border: 0; color: var(--muted); font: inherit; font-size: 11.5px; text-align: left; cursor: pointer; white-space: nowrap; }
 table.results th[aria-sort="ascending"] .sort, table.results th[aria-sort="descending"] .sort { color: var(--text); }
+/* A group's table, the ISM sensors' by family: its heading above it, the next table spaced from the last. */
+table.results caption { caption-side: top; padding: 10px 10px 4px; text-align: left; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+table.results + table.results caption { padding-top: 16px; }
 table.results td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .results-wrap .empty, .journal .empty { padding: 4px 12px; }
 /* A plugin's map above its table, beside it when the pane takes the whole window. */
@@ -862,6 +865,9 @@ ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 
 #pane-settings .field label { display: block; margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
 #pane-settings select, #pane-settings input[type="text"] { width: 100%; font: inherit; color: var(--text); background: var(--control); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
 #pane-settings .pane-settings-part { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+/* Settings that share a group, the ISM sensors' protocols by family: under their heading, as a part's. */
+#pane-settings .setting-group { margin: 14px 0 4px; padding: 0; border: 0; min-width: 0; }
+#pane-settings .setting-group legend { padding: 0; margin-bottom: 2px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 #pane-settings .output-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 6px; }
 #pane-settings .output-row input[type="text"] { width: 7em; font-variant-numeric: tabular-nums; }
 #pane-settings .output-status { margin: 2px 0 0; }

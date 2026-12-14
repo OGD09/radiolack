@@ -368,6 +368,32 @@ export function columns(entities) {
     .map((one) => one.key);
 }
 
+/** The entities' field whose value names their group, the core's ``GROUP_FIELD``. */
+export const GROUP_FIELD = 'family';
+
+/**
+ * The table's sections: the entities in one piece, without a heading, for
+ * a plugin that declares no groups; otherwise a section per group that has
+ * an entity, in the order declared, under its heading, then "Other" for
+ * those whose group is none of them, each with its columns, the group's
+ * field left out; one section without a heading while there is no entity.
+ * @param {{value: string, name: string}[]} groups
+ * @param {PluginEntity[]} entities
+ * @returns {{name: string, entities: PluginEntity[], keys: string[]}[]}
+ */
+export function tableSections(groups, entities) {
+  if (!groups.length || !entities.length) return [{ name: '', entities, keys: columns(entities) }];
+  /** @type {Map<string, PluginEntity[]>} */
+  const byGroup = new Map(groups.map((group) => [group.value, []]));
+  /** @type {PluginEntity[]} */
+  const other = [];
+  for (const entity of entities) (byGroup.get(String(entity.fields[GROUP_FIELD])) ?? other).push(entity);
+  return [...groups.map((group) => ({ name: group.name, entities: byGroup.get(group.value) ?? [] })),
+    { name: 'Other', entities: other }]
+    .filter((section) => section.entities.length)
+    .map((section) => ({ ...section, keys: columns(section.entities).filter((key) => key !== GROUP_FIELD) }));
+}
+
 /**
  * The entities in the table's order: by a column, `seen` sorting by the
  * latest news, ascending or not; an entity without the field comes last

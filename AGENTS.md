@@ -515,8 +515,10 @@ the history under the tag `v0.1.0`.
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
   the satellites', SSTV's and the ISM sensors'; `core`
-  declares a plugin, its settings, input and rates, the inputs that a
-  setting chooses among, the VFO's modes that its audio input decodes,
+  declares a plugin, its settings, input and rates, a setting's group,
+  the heading that it shows under (`Setting.group`), the sections of its
+  table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`), the
+  inputs that a setting chooses among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
   (`track_s`), the format of its saved journal (`journal`), the settings
@@ -738,6 +740,9 @@ the history under the tag `v0.1.0`.
   by its model, identifier and channel, a number or a letter, with its
   values under keys of their units, a temperature in Fahrenheit given in
   Celsius and a wind in m/s in km/h, its frequency, level and frames,
+  its protocols a box each under their family's heading, ticked by
+  default (`protocol_key`, `PROTOCOL_SETTINGS`), waiting while none is,
+  its table in a section per family (`FAMILIES`),
   kept an hour, and a message per frame that says them, the wind's
   speeds by their keys between braces; received only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
@@ -819,7 +824,8 @@ the history under the tag `v0.1.0`.
   plugin's state, the input its settings choose, the choices of its Start, the tabs of the
   plugins that run on other receivers, the order that the tabs keep
   and the tab that a Stop shows, its results' columns, cells,
-  order and journal, a line's own text, its values between braces in
+  order and journal, the table's sections by group
+  (`tableSections`), a line's own text, its values between braces in
   the units chosen, and frame, and the station its Reply would answer, a frequency setting
   shown and typed in MHz, empty while the band plan gives it, a local
   output's status and the port typed for it, the frames to transmit
@@ -828,8 +834,8 @@ the history under the tag `v0.1.0`.
   Save button of a plugin's journal, its size and why it stopped) and
   `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
-  beside the spectrum or the whole window, its tabs, head, results and
-  settings, their Transmit part, each function's switch and settings
+  beside the spectrum or the whole window, its tabs, head, results, a
+  table per group, and settings, under their group's heading, their Transmit part, each function's switch and settings
   greyed and Why?'s card, which a message's Reply in the journal opens
   too, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one

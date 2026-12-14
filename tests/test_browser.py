@@ -4625,6 +4625,37 @@ class BrowserTest(unittest.TestCase):
                 expect(frequency).to_have_attribute("placeholder", "144.800, the band plan's")
                 expect(page.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
 
+    def test_ism_s_tab_groups_its_sensors_by_family_and_lists_its_protocols(self):
+        # The ISM sensors on the fake receiver's probes at 433.92 MHz: their table under its family's heading,
+        # Weather, without a Family column; its settings list the protocols under their family's heading, a box
+        # each, ticked, which every interface follows when one unticks it.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        # Centred off the channel, at a rate at which the fake keeps pace with the wall clock.
+        server = LocalServer(source=RtlSdrSource("ism", program=FAKE_RTL_TCP, centre_hz=434_000_000,
+                                                 sample_rate_hz=1_024_000))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("ism")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [page, other]:
+                expect(page.locator('#pane-tabs [role="tab"]')).to_contain_text("ISM sensors")
+                table = page.locator("#pane-body table.results", has=page.locator("caption", has_text="Weather"))
+                expect(table.locator("tbody")).to_contain_text("Nexus-TH", timeout=CALLSIGN_WAIT_MS)
+                expect(table.locator("thead")).to_contain_text("Temperature")
+                expect(table.locator("thead")).not_to_contain_text("Family")
+                page.get_by_role("button", name="ISM sensors' settings").click()
+                group = page.get_by_role("group", name="Weather protocols")
+                nexus = group.get_by_role("checkbox", name="Nexus", exact=True)
+                expect(nexus).to_be_checked()
+                expect(group.get_by_role("checkbox")).to_have_count(14)
+                nexus.uncheck()
+                other.get_by_role("button", name="ISM sensors' settings").click()
+                theirs = other.get_by_role("group", name="Weather protocols").get_by_role("checkbox", name="Nexus",
+                                                                                        exact=True)
+                expect(theirs).not_to_be_checked()
+                theirs.check()
+                expect(nexus).to_be_checked()
+
     def test_aprs_s_settings_show_its_transmit_functions_greyed_and_why(self):
         # Radiolack does not transmit (outputs-and-transmit.md, The interface): APRS's settings list its five
         # transmit functions, each switch off and greyed yet focusable, which a press leaves off; Why? opens a

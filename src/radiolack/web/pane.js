@@ -40,7 +40,7 @@
 import {
   cellText, chips, columnName, columns, elsewhereTabs, entityDetails, entityName, holdsText, inputText, isActive, isFrequency,
   journalLine, journalStopText, keepResults, mapAircraft, outputPort, outputText, refusedText, resultsCount, saveButton,
-  seenText,
+  seenText, tableSections,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
   possessive, OUTPUT_HOST, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
@@ -1627,11 +1627,15 @@ export class PluginsPane {
     /** @type {unknown[]} */
     const keyParts = [entry.id, withMap, this.#selected, shows];
     if (showsTable) {
-      const keys = columns(entities);
-      const rows = sortEntities(entities, this.#sort.column, this.#sort.ascending).map((entity) => [entity.key,
-        ...keys.map((k) => cellText(k, entity.fields[k], this.#units)), seenText(entity.lastS, now)]);
-      keyParts.push(keys, rows, this.#sort);
-      nodes.push(this.#table(keys, rows, withMap));
+      // A table per group that the plugin declares, each with its own columns, or one table.
+      for (const section of tableSections(entry.groups, entities)) {
+        const rows = sortEntities(section.entities, this.#sort.column, this.#sort.ascending).map((entity) => [
+          entity.key, ...section.keys.map((k) => cellText(k, entity.fields[k], this.#units)),
+          seenText(entity.lastS, now)]);
+        keyParts.push(section.name, section.keys, rows);
+        nodes.push(this.#table(section.keys, rows, withMap, section.name));
+      }
+      keyParts.push(this.#sort);
     }
     if (showsJournal) {
       const lines = (kept ? kept.messages : []).slice(-200).reverse()
@@ -2200,10 +2204,12 @@ export class PluginsPane {
    * @param {string[]} keys
    * @param {string[][]} rows  each entity's key, its cells and when it was seen
    * @param {boolean} selectable  a press on a row selects its entity, on the map too
+   * @param {string} heading  its group's, "" for a table in one piece
    * @returns {HTMLElement}
    */
-  #table(keys, rows, selectable) {
+  #table(keys, rows, selectable, heading) {
     const table = el('table', 'results');
+    if (heading) table.createCaption().textContent = heading;
     const head = el('tr');
     for (const column of [...keys, 'seen']) {
       const th = el('th');
@@ -2429,7 +2435,16 @@ export class PluginsPane {
     head.append(close);
     const form = el('div', 'pane-settings-body');
     form.dataset.plugin = entry.id;
+    // The settings that share a group's heading go together under it, as the ISM sensors' protocols.
+    /** @type {HTMLElement} */
+    let into = form;
     for (const setting of entry.settings) {
+      if (setting.group && (into === form || into.dataset.group !== setting.group)) {
+        into = el('fieldset', 'setting-group');
+        into.dataset.group = setting.group;
+        into.append(el('legend', '', setting.group));
+        form.append(into);
+      } else if (!setting.group) into = form;
       const value = state.settings[setting.key] ?? setting.default;
       const inputId = `ps-${entry.id}-${setting.key}`;
       if (setting.type === 'bool') {
@@ -2440,7 +2455,7 @@ export class PluginsPane {
         box.checked = value === true;
         box.dataset.setting = setting.key;
         label.append(box, ` ${setting.name}`);
-        form.append(label);
+        into.append(label);
         continue;
       }
       const field = el('div', 'field');
@@ -2476,7 +2491,7 @@ export class PluginsPane {
         }
         field.append(input);
       }
-      form.append(field);
+      into.append(field);
     }
     if (entry.settings.length) {
       form.append(el('p', 'note', 'Saved with this receiver; every interface follows a change at once.'));

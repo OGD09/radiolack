@@ -3,8 +3,9 @@ declares, how one runs beside its radio, and the results it gives.
 
 A plugin is a declaration, ``Plugin``: its id and name, its family (open
 or private correspondence), its input, the rates its decoder takes, its
-settings with their limits, the views that show its results, and how to
-make its decoder. A decoder receives blocks and returns results; it never
+settings with their limits, each under a group's heading where it has
+one, the views that show its results, with the groups that its table
+shows its entities in, and how to make its decoder. A decoder receives blocks and returns results; it never
 touches the radio, the source, the files or the network.
 
 Four inputs so far, one per plugin, or one among several that a choice
@@ -144,6 +145,7 @@ MAX_IMAGES = 200                # the images that a plugin keeps, at most
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
 STATES = ("running", "waiting", "stopped")
+GROUP_FIELD = "family"          # the entities' field whose value names their group in the table
 
 Value = bool | str | int | float
 
@@ -154,7 +156,9 @@ class Setting:
     ``options`` (value and name), or "number", from ``low`` to ``high``,
     by ``step`` when not 0, a whole number when ``integer``. A ``planned``
     number, a frequency in hertz, takes its default from the band plan
-    (module docstring), ``default`` where the plan names none."""
+    (module docstring), ``default`` where the plan names none. A setting
+    with a ``group`` shows under that heading, with the settings beside it
+    that share it, such as the ISM sensors' protocols by family."""
 
     key: str
     name: str
@@ -166,8 +170,11 @@ class Setting:
     step: float = 0.0
     integer: bool = False
     planned: bool = False
+    group: str = ""
 
     def __post_init__(self) -> None:
+        if self.group.strip() != self.group:
+            raise ValueError(f"setting {self.key}: its group's heading has no space around it")
         if self.kind not in SETTING_KINDS:
             raise ValueError(f"setting {self.key}: unknown kind {self.kind}")
         if self.planned and self.kind != "number":
@@ -207,7 +214,7 @@ class Setting:
         return {"key": self.key, "name": self.name, "type": self.kind, "default": self.default,
                 "options": [{"value": value, "name": name} for value, name in self.options],
                 "range": [self.low, self.high, self.step] if self.kind == "number" else None,
-                "integer": self.integer, "planned": self.planned}
+                "integer": self.integer, "planned": self.planned, "group": self.group}
 
 
 class Waiting(Exception):
@@ -460,7 +467,9 @@ class Plugin:
     plan's type of the entry, "" for any other type. ``images``, above 0
     for a plugin that gives images, whose views name "images", is how many
     of them it keeps; ``save_images`` names its setting, a box, that saves
-    each image as it ends."""
+    each image as it ends. ``groups``, for a table in sections, names each
+    section in its order, a value of the entities' ``GROUP_FIELD`` and its
+    heading: Weather, Tyres, Meters, Remotes for the ISM sensors."""
 
     id: str
     name: str
@@ -484,6 +493,7 @@ class Plugin:
     transmit: tuple[TransmitFunction, ...] = ()
     images: int = 0
     save_images: str | None = None
+    groups: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -529,6 +539,13 @@ class Plugin:
         if self.save_images is not None and (self.images == 0 or not any(
                 setting.key == self.save_images and setting.kind == "bool" for setting in self.settings)):
             raise ValueError(f"plugin {self.id}: its images are saved by a box among its settings")
+        values = [value for value, _ in self.groups]
+        if len(set(values)) != len(values) or not all(
+                isinstance(value, str) and value and isinstance(heading, str) and heading.strip() == heading
+                and heading for value, heading in self.groups):
+            raise ValueError(f"plugin {self.id}: each group is a value of its own and a heading")
+        if self.groups and "table" not in self.views and "map" not in self.views:
+            raise ValueError(f"plugin {self.id}: its groups are its table's")
         if not (self.entity_s > 0 and self.messages > 0):
             raise ValueError(f"plugin {self.id}: its results need limits above 0")
         if (len(self.entity_names) != 2
@@ -569,7 +586,8 @@ class Plugin:
                 "journal": self.journal, "settings": [setting.describe() for setting in self.settings],
                 "suggested": {kind: dict(settings) for kind, settings in self.suggested.items()},
                 "outputs": [output.describe() for output in self.outputs],
-                "transmit": [function.describe() for function in self.transmit], "images": self.images}
+                "transmit": [function.describe() for function in self.transmit], "images": self.images,
+                "groups": [{"value": value, "name": heading} for value, heading in self.groups]}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}

@@ -2439,6 +2439,11 @@ at 868.3 MHz, by FSK, LaCrosse's TX29-IT and TX35DTH-IT, Bresser's
 in Frequency; and the sensors that share their frames under other
 brands. Other protocols, the remote controls, the tyres and the meters
 come later.
+Its table has a section per family of sensors, Weather so far, each under
+its heading with its own columns. Its settings list its protocols under
+their family's heading, "Weather protocols", a box each, all ticked at
+first: untick those that are not wanted, saved with the receiver; with
+none ticked it waits. A box changed counts each sensor's frames again.
 Each sensor is a row of its table, named after its model, its
 identifier and its channel, "Nexus-TH 147 ch 3" or "Acurite-Tower 5120
 ch A", with its temperature, in °C whatever the sensor sends, humidity

@@ -85,15 +85,15 @@ preferences apart from this computer's.
    {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"], "modes": [],
     "reserves": true, "views": ["map", "table"], "entity_names": ["aircraft", "aircraft"], "track_s": 120.0,
     "journal": null, "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
-                  "options": [], "range": null, "integer": false, "planned": false},
+                  "options": [], "range": null, "integer": false, "planned": false, "group": ""},
                  {"key": "rate", "name": "Sample rate when reserved", "type": "choice", "default": "2.4",
                   "options": [{"value": "2.4", "name": "2.4 MS/s"},
                               {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
-                  "range": null, "integer": false, "planned": false}],
+                  "range": null, "integer": false, "planned": false, "group": ""}],
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                  {"name": "avr", "label": "AVR", "port": 30002},
                                  {"name": "sbs", "label": "SBS", "port": 30003}],
-    "transmit": []}
+    "transmit": [], "groups": []}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -137,7 +137,11 @@ preferences apart from this computer's.
    value from the band plan in use, the lowest frequency whose `decoder`
    names the plugin, until the user gives it one, and follows the plan
    when it changes; its `default`, 0 for APRS's Frequency, gives it back
-   to the plan, and is its value where the plan has none. `suggested`
+   to the plan, and is its value where the plan has none. A setting's
+   `group`, "" for none, is the heading that it shows under, with the
+   settings beside it that share it: the ISM sensors' protocols, a box
+   each, under "Weather protocols"; none from an engine older than the
+   field. `suggested`
    gives the settings that a press on the plugin's suggestion sets, by the
    band plan's `type` of the entry that it suggests the plugin on, `""`
    for any other type: APRS's `{"": {"listen": "channel", "width":
@@ -165,7 +169,14 @@ preferences apart from this computer's.
    9), or 0 for a plugin that gives none, and from an engine older than
    the field: its results then carry its images, what it shows comes in
    the `plugin_live` message, and the `plugin` message's `image` and
-   `save` take them.
+   `save` take them. `groups` names the sections of its table, in their
+   order, each the `value` of its entities' `family` field and its
+   `name`, the heading: the ISM sensors' `[{"value": "weather", "name":
+   "Weather"}, {"value": "tyres", "name": "Tyres"}, ...]`; an interface
+   shows a table per group that has an entity, without the `family`
+   column, then the entities of no group under "Other"; none, a table in
+   one piece, for the other plugins and from an engine older than the
+   field.
    An engine older than the plugins sends no `plugins`: it offers none.
 
    `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:
@@ -2504,6 +2515,11 @@ and later.
   interface ignores `voice`; an older engine refuses the messages as
   ones of an unknown type and ignores the binary message, as it ignores
   any.
+  On 2026-12-14, the ISM sensors' tab (plugins.md, ISM sensors, pull
+  request 4a), without a new version: a setting's `group` and the hello's
+  `groups`. An older interface ignores them and shows the settings in one
+  list and the table in one piece; a newer one reads their absence as
+  settings without a heading and a table without sections.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

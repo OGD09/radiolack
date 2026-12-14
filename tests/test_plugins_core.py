@@ -97,10 +97,16 @@ class SettingTest(unittest.TestCase):
         number = Setting("gain", "Gain", "number", 2.0, low=0, high=10, step=0.5)
         self.assertEqual(number.describe(), {"key": "gain", "name": "Gain", "type": "number", "default": 2.0,
                                              "options": [], "range": [0, 10, 0.5], "integer": False,
-                                             "planned": False})
+                                             "planned": False, "group": ""})
         choice = Setting("mode", "Mode", "choice", "a", options=(("a", "A"),))
         self.assertEqual(choice.describe()["options"], [{"value": "a", "name": "A"}])
         self.assertIsNone(choice.describe()["range"])
+
+    def test_a_setting_may_show_under_its_group_s_heading(self) -> None:
+        box = Setting("protocol_nexus", "Nexus", "bool", True, group="Weather protocols")
+        self.assertEqual(box.describe()["group"], "Weather protocols")
+        with self.assertRaisesRegex(ValueError, "no space around it"):
+            Setting("protocol_nexus", "Nexus", "bool", True, group=" Weather")
 
     def test_only_a_number_takes_the_band_plan_s(self) -> None:
         self.assertTrue(Setting("f", "F", "number", 0, low=0, high=1e9, planned=True).describe()["planned"])
@@ -140,7 +146,12 @@ class PluginTest(unittest.TestCase):
                                ({"suggested": {"": ["listen"]}}, "suggested settings"),
                                ({"suggested": {3: {}}}, "suggested settings go by the band plan's types"),
                                ({"transmit": (TransmitFunction("beacon", "Beacon", "Beacons"),) * 2},
-                                "two transmit functions share an id")):
+                                "two transmit functions share an id"),
+                               ({"groups": (("weather", "Weather"), ("weather", "Tyres"))}, "each group"),
+                               ({"groups": (("", "Weather"),)}, "each group"),
+                               ({"groups": (("weather", " Weather"),)}, "each group"),
+                               ({"groups": (("weather", "Weather"),), "views": ("journal",)},
+                                "its groups are its table's")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -164,7 +175,7 @@ class PluginTest(unittest.TestCase):
                                      "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
                                      "journal": None, "settings": [], "suggested": {}, "outputs": [],
-                                     "transmit": [], "images": 0})
+                                     "transmit": [], "images": 0, "groups": []})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
 
     def test_declares_its_transmit_functions_for_the_hello(self) -> None:
