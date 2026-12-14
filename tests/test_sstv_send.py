@@ -7,13 +7,15 @@ signs under the Q prefix; the function's defaults ship empty, and its
 request is refused by ``transmit.request``. Nothing here reaches a device
 nor ``transmit.Key``."""
 
+import ast
 import math
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
 
-from radiolack import bandplan, transmit
+from radiolack import bandplan, demod, transmit, voice
 from radiolack.plugins import sstv, sstvplugin, sstvsend
 from tests import sstv_modulator as modulator
 
@@ -209,25 +211,158 @@ class SendTest(unittest.TestCase):
 
     def test_refused_by_the_function_first(self):
         on = sstvsend.Settings(on=True)
-        for station, settings, frequency_hz, why in (
-                (STATION, sstvsend.SETTINGS, 14_230_000, "the function is off"),
-                (transmit.STATION, on, 14_230_000, "no call sign"),
-                (transmit.Station("QX0 ST", ("20 m",)), on, 14_230_000, "the call sign is not one"),
-                (STATION, on, 7_165_000, "its frequency lies outside the licence's bands"),
-                (STATION, on, 435_000_000, "its frequency lies outside the licence's bands")):
-            with self.subTest(why=why):
-                self.assertEqual(sstvsend.send(1, self.image, frequency_hz, PLAN, station, settings), why)
+        outside = "its channel lies outside the licence's bands"
+        for station, settings, frequency_hz, mode, why in (
+                (STATION, sstvsend.SETTINGS, 14_230_000, "USB", "the function is off"),
+                (transmit.STATION, on, 14_230_000, "USB", "no call sign"),
+                (transmit.Station("QX0 ST", ("20 m",)), on, 14_230_000, "USB", "the call sign is not one"),
+                (STATION, on, 14_230_000, "WFM", "WFM does not transmit: NFM, USB, LSB, AM do"),
+                (STATION, on, 7_165_000, "LSB", outside),
+                (STATION, on, 14_348_000, "USB", outside),        # its channel past the band's top
+                (STATION, on, 435_000_000, "NFM", outside)):
+            with self.subTest(why=why, frequency_hz=frequency_hz):
+                self.assertEqual(sstvsend.send(1, self.image, frequency_hz, mode, PLAN, station, settings), why)
+        # A typed shift takes the image out of the licence's 2 m, to 431.050 MHz.
+        typed = voice.VoiceSettings(shift="typed", shift_hz=-7_600_000)
+        self.assertEqual(sstvsend.send(1, self.image, 438_650_000, "NFM", PLAN, transmit.Station("QX0ST", ("2 m",)),
+                                       on, voice_settings=typed), outside)
         self.assertEqual(transmit._refused, {})
 
     def test_then_by_the_seam(self):
+        sent, entries = [], []
+        sender = voice.Voice(sent.append, entries.append, RATE_HZ * 8)
         with mock.patch.object(sstvsend, "audio", wraps=sstvsend.audio) as made, \
                 self.assertLogs(transmit.log, "WARNING") as logged:
-            refusal = sstvsend.send(2, self.image, 14_230_000, PLAN, STATION, sstvsend.Settings(on=True))
+            refusal = sstvsend.send(2, self.image, 14_230_000, "USB", PLAN, STATION, sstvsend.Settings(on=True),
+                                    sender=sender, device="roamer")
         self.assertEqual(refusal, transmit.REFUSED)
         made.assert_called_once()
+        self.assertEqual((sent, entries, sender.transmitting), ([], [], None))
         self.assertEqual([transmit.refused("sstv", 2), transmit.refused("sstv", 1)], [1, 0])
         self.assertEqual(logged.output, ["WARNING:radiolack.transmit:plugin sstv: SSTV's Send an image sent 1 "
                                          "frames to transmit; Radiolack does not transmit"])
+
+    def test_the_voice_comes_only_past_the_seam(self):
+        # send's last three statements: the seam's refusal, returned while it refuses, before the voice.
+        tree = ast.parse(Path(sstvsend.__file__).read_text(encoding="utf-8"))
+        (function,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "send"]
+        self.assertEqual([ast.unparse(statement) for statement in function.body[-3:]], [
+            "refusal = transmit.request(ID, PLUGIN_ID, radio, sound.tobytes())",
+            "if refusal or sender is None:\n    return refusal",
+            "return sender.image(device, remote, station, where, plan, LEVEL * sound)"])
+        calls = [ast.unparse(node.func) for node in ast.walk(function) if isinstance(node, ast.Call)]
+        self.assertEqual(calls.count("sender.image"), 1)
+
+
+DEVICE_HZ = 96_000.0
+OFFSET_HZ = 10_000.0
+START_S = 1_797_160_000.0
+
+
+class Clock:
+    def __init__(self, now: float) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def heard(samples: np.ndarray, frequency_hz: float, mode: str) -> np.ndarray:
+    """demod's audio of ``samples`` in ``mode`` at ``frequency_hz``, from a
+    device centred OFFSET_HZ below, the squelch open, half a second without
+    a carrier after them for the receiver's own delay."""
+    samples = np.concatenate((samples, np.zeros(round(DEVICE_HZ / 2), np.complex64)))
+    demodulator = demod.Demodulator()
+    settings = demod.DemodSettings(frequency_hz, mode, 12_500.0 if mode == "NFM" else 2_800.0, squelch_db=-160.0,
+                                   squelch_auto=False)
+    audio = [demodulator.process(samples[start:start + 9_600], frequency_hz - OFFSET_HZ, DEVICE_HZ, settings,
+                                 None, True, None)[1] for start in range(0, len(samples), 9_600)]
+    return (np.concatenate(audio).astype(np.float64) / 32768).astype(np.float32)
+
+
+class ThroughTheModulatorsTest(unittest.TestCase):
+    """Send an image's audio through the voice's push to talk, modulators
+    and log (outputs-and-transmit.md, Part 3, pull request 5), driven on
+    the tests' clock into a list, read back through demod and the plugin's
+    decoder; never through the seam nor a device."""
+
+    def setUp(self):
+        self.clock, self.wall, self.sent, self.logged = Clock(100.0), Clock(START_S), [], []
+        mode = sstv.BY_NAME["Robot 36"]
+        self.picture = modulator.picture(mode.width, mode.height, "QX0XYZ")
+        self.audio = sstvsend.LEVEL * sstvsend.audio(self.picture, STATION.call_sign, sstvsend.Settings(on=True))
+        self.expected = modulator.expected(modulator.MODES[mode.name], sstvsend.caption(self.picture, "QX0ST"))
+
+    def sender(self, **kwargs) -> voice.Voice:
+        return voice.Voice(self.sent.append, self.logged.append, DEVICE_HZ, OFFSET_HZ, clock=self.clock,
+                           wall=self.wall, **kwargs)
+
+    def run_to_end(self, sender: voice.Voice, step_s: float = 0.5) -> None:
+        while sender.transmitting is not None:
+            self.clock.now += step_s
+            sender.tick()
+
+    def check(self, frequency_hz: float, mode: str) -> None:
+        samples = np.concatenate(self.sent)
+        self.assertLessEqual(np.max(np.abs(samples)), 1.0 + 1e-6)
+        received = decode(heard(samples, frequency_hz, mode))
+        self.assertEqual([(image.mode.name, image.complete, image.fsk_id) for image in received],
+                         [("Robot 36", True, "QX0ST")])
+        self.assertLess(np.abs(received[0].pixels.astype(np.float64) - self.expected).mean(), 8.0)
+
+    def test_a_repeater_s_input_in_fm_reads_back(self):
+        sender = self.sender(settings=voice.VoiceSettings(tone_hz=88.5))
+        where = voice.planned(145_612_500, "NFM", sender._settings, PLAN)
+        self.assertIsNone(sender.image("roamer", False, STATION, where, PLAN, self.audio))
+        self.assertEqual(sender.transmitting, "roamer")
+        self.run_to_end(sender)
+        self.check(145_012_500, "NFM")
+        (entry,) = self.logged
+        self.assertAlmostEqual(entry.duration_s, len(self.audio) / RATE_HZ, delta=0.5)
+        self.assertEqual(entry, voice.Logged(START_S, "sstv", 145_012_500, "NFM", -600_000, 88.5, entry.duration_s,
+                                             "roamer", "sent"))
+
+    def test_usb_on_shortwave_reads_back(self):
+        sender = self.sender()
+        where = voice.planned(14_230_000, "USB", voice.VOICE, PLAN)
+        self.assertIsNone(sender.image("roamer", False, STATION, where, PLAN, self.audio))
+        self.run_to_end(sender)
+        self.check(14_230_000, "USB")
+        self.assertEqual([(entry.function, entry.mode, entry.shift_hz, entry.ended) for entry in self.logged],
+                         [("sstv", "USB", 0, "sent")])
+
+    def test_one_transmission_at_a_time(self):
+        sender = self.sender()
+        where = voice.planned(145_500_000, "NFM", voice.VOICE, PLAN)
+        allowed = transmit.Station("QX0ST", ("2 m",), allow_paired=True)
+        self.assertIsNone(sender.image("roamer", False, STATION, where, PLAN, self.audio))
+        sent = len(self.sent)
+        self.assertEqual(sender.image("iPhone", True, allowed, where, PLAN, self.audio), "Transmitting from roamer")
+        self.assertEqual(sender.press("roamer", False, STATION, True, where, PLAN), ("an image is being sent", False))
+        self.assertFalse(sender.audio("roamer", np.zeros(240)))
+        sender.release("roamer")                    # an image ends by itself
+        self.assertEqual((sender.transmitting, len(self.sent)), ("roamer", sent))
+        self.clock.now += 10.0
+        sender.tick()                               # no silence ends it while it lasts
+        self.assertEqual(sender.transmitting, "roamer")
+        sender.stop("vfo")
+        self.assertEqual([entry.ended for entry in self.logged], ["vfo"])
+        # And the voice's transmission keeps an image out.
+        self.assertEqual(sender.press("roamer", False, STATION, True, where, PLAN), (None, True))
+        self.assertEqual(sender.image("iPhone", True, allowed, where, PLAN, self.audio), "Transmitting from roamer")
+
+    def test_refusals_send_nothing(self):
+        sender = self.sender(settings=voice.VoiceSettings(longest_s=30.0))
+        where = voice.planned(145_500_000, "NFM", voice.VOICE, PLAN)
+        for station, remote, place, why in (
+                (transmit.STATION, False, where, "no call sign"),
+                (STATION, True, where, "paired devices may not transmit"),
+                (STATION, False, voice.Planned(145_500_000, "WFM", 0, None), "WFM does not transmit: NFM, USB, LSB, AM do"),
+                (STATION, False, voice.Planned(7_100_000, "LSB", 0, None), "its channel lies outside the licence's bands"),
+                (STATION, False, where, "the image lasts 38 s, longer than Longest transmission")):
+            with self.subTest(why=why):
+                self.assertEqual(sender.image("roamer", remote, station, place, PLAN, self.audio), why)
+        self.assertEqual((self.sent, self.logged, sender.transmitting), ([], [], None))
 
 
 if __name__ == "__main__":

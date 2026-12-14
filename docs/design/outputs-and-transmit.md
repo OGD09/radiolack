@@ -110,7 +110,7 @@ APRS's now and the others with their plugins (question 2):
 | POCSAG (with its plugin) | Amateur paging | Sends pages on the amateur paging frequencies, as DAPNET's transmitters do. |
 | Satellites (with their plugin, [`plugins.md`](plugins.md), Satellites) | APRS uplinks | Transmits APRS's frames, beacon and messages to amateur satellites' APRS digipeaters, the ISS's included, on the uplink corrected for the Doppler. |
 | Satellites (with the VFO's voice, [Part 3](#part-3-the-vfos-voice)) | Voice uplinks | Transmits the voice to amateur satellites' FM repeaters, with their tone and the Doppler's correction. |
-| SSTV (with its plugin, [`plugins.md`](plugins.md), SSTV; its modulator with the VFO's voice) | Send an image | Transmits an image in an SSTV mode, with the station's call sign over it and in its FSK ID, through the SSB or FM modulator that the VFO's voice transmission brings ([Part 3](#part-3-the-vfos-voice), pull request 5). Built and shown greyed since SSTV's pull request 7 (plugins/sstvsend.py): the image's audio, read back by the plugin's own decoder in the tests, and its request, which `transmit.request` refuses. |
+| SSTV (with its plugin, [`plugins.md`](plugins.md), SSTV; its modulator with the VFO's voice) | Send an image | Transmits an image in an SSTV mode, with the station's call sign over it and in its FSK ID, through the SSB or FM modulator that the VFO's voice transmission brings ([Part 3](#part-3-the-vfos-voice), pull request 5). Built and shown greyed since SSTV's pull request 7 (plugins/sstvsend.py): the image's audio, read back by the plugin's own decoder in the tests, and its request, which `transmit.request` refuses; past it, since the voice's pull request 5, the voice's push to talk, modulators and log (`voice.Voice.image`), read back through `demod` and the decoder. |
 
 **Not a plugin's**: the VFO's voice, in FM, USB, LSB and AM, designed
 on 2026-12-13 ([Part 3](#part-3-the-vfos-voice)); each for a design of
@@ -827,7 +827,21 @@ Part 2's, and brings the half-duplex switch that the voice uses.
   devices, which a shut gate never asks, and checks that
   `voicecapture.js` alone names the microphone's call; the browser
   tests count the page's requests for the microphone, none, on the
-  desktop and a phone.
+  desktop and a phone. Merged as #260.
+- Pull request 5, SSTV's Send an image through the modulators:
+  `sstvsend.send` checks the VFO's mode and the mode's channel at the
+  VFO's frequency plus the shift, or a followed satellite's uplink,
+  within the licence's bands, then asks `transmit.request`, which
+  refuses; past it, `voice.Voice.image` would take the image's audio,
+  at 0.4 of full scale, where FM read back best, unclipped: the voice's
+  checks, push to talk's one transmission at a time for the image's
+  length, an image longer than Longest transmission refused rather than
+  cut, TX's press and release left out meanwhile, the mode's modulator
+  without the voice's chain, which an image's steady tones need not,
+  the CTCSS tone kept, the automatic identification at its end, and the
+  log's `sstv`, ended "the image sent". `tests/test_sstv_send.py` reads
+  Robot 36 back through `demod`'s NFM, a repeater's input with its
+  tone, and USB on 20 m, then `SstvDecoder`, the FSK ID included.
 
 ## The voice's done when
 

@@ -219,8 +219,11 @@ the history under the tag `v0.1.0`.
   log of transmissions, a line in text or CSV in the month's file of
   the recordings folder (`Logged`, `log_line`, `append_log`); and
   `Voice`, the checks, push to talk, the chain and the modulator handing
-  I/Q to a `send` of its caller's, which nothing builds while the gate
-  is shut; `tests/test_voice.py` drives it on its own clock into a list,
+  I/Q to a `send` of its caller's, and SSTV's images (`image`): the
+  same checks, push to talk's one transmission at a time for the
+  image's length, which Longest transmission bounds, the modulator
+  without the chain, and the log's `sstv`, which nothing builds while
+  the gate is shut; `tests/test_voice.py` drives it on its own clock into a list,
   read back through `demod`'s NFM), `drmlib` (DRM's compiled component,
   later-milestones.md, section 6: radiolack-drm's library,
   `/usr/lib/TRIPLET/radiolack/libradiolack-drm.so`, or the file that
@@ -676,9 +679,14 @@ the history under the tag `v0.1.0`.
   image: the image fitted to the mode, the call sign over it in a font
   of its own and in its FSK ID, its settings' defaults, off and Robot
   36, never changed nor saved, and `send`, which refuses while off,
-  without a call sign or outside the licence's bands, then hands the
-  audio to `transmit.request`, which refuses it, nothing calling it;
-  `tests/test_sstv_send.py` reads the writer back with `SstvDecoder`;
+  without a call sign, in a mode that does not transmit or where the
+  mode's channel, at the VFO's frequency plus the voice's shift
+  (`voice.planned`), lies outside the licence's bands, then hands the
+  audio to `transmit.request`, which refuses it, and only past it, at
+  `LEVEL`, to the radio's `voice.Voice` (`Voice.image`), nothing calling
+  it; `tests/test_sstv_send.py` reads the writer back with `SstvDecoder`,
+  and an image through `Voice.image` back through `demod`'s NFM and USB
+  and `SstvDecoder`;
   `sstvplugin`, the SSTV plugin (plugins.md, Where
   SSTV stands): the VFO's audio in NFM, AM, SAM, USB or LSB through
   `SstvDecoder`, its Mode and Save every image settings, what it shows,

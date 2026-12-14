@@ -433,6 +433,8 @@ class Voice:
         self._chain: modulate.Chain | None = None
         self._modulator: modulate.Modulator | None = None
         self._burst = False
+        self._function = "voice"            # the log's: the voice's, or an image's
+        self._until: float | None = None    # an image's end, on the clock, while one is sent
         self._started_s = 0.0
         self._pending = np.zeros(0)         # the identification's audio, in place of the voice's
 
@@ -451,10 +453,10 @@ class Voice:
         to transmit ``where``: the refusal or None, and whether the
         reminder shows."""
         now = self._clock()
+        if self._until is not None:
+            return "an image is being sent", False
         if self._push.session is None:
-            low, high = occupied_hz(where.mode, self._settings.advanced)
-            refusal = transmit.check_voice(station, switch, remote, where.mode, where.frequency_hz + low,
-                                           where.frequency_hz + high, plan)
+            refusal = self._check(station, switch, remote, where, plan)
             if refusal is None and burst and where.mode != "NFM":
                 refusal = "the 1750 Hz burst is FM's"
             if refusal is not None:
@@ -462,7 +464,7 @@ class Voice:
         refusal = self._push.press(device, now)
         if refusal is not None or self._push.session is None or self._modulator is not None:
             return refusal, False       # refused, or a second press that ended or changed nothing
-        self._call_sign, self._planned, self._burst = station.call_sign, where, burst
+        self._call_sign, self._planned, self._burst, self._function = station.call_sign, where, burst, "voice"
         self._chain = modulate.Chain(where.mode, self._settings.advanced)
         self._modulator = modulate.modulator(where.mode, self._rate_hz, self._offset_hz, self._settings.advanced,
                                              where.tone_hz if where.mode == "NFM" else None)
@@ -470,7 +472,48 @@ class Voice:
         self._automatic.started(now)
         return None, self.reminder.press(now)
 
+    def image(self, device: str, remote: bool, station: transmit.Station, where: Planned, plan: BandPlan,
+              audio: np.ndarray) -> str | None:
+        """An image's audio at 12 kHz, SSTV's Send an image, asked from
+        ``device`` to transmit ``where``: the refusal or None. Checked as
+        the voice is, its function's switch its caller's, it takes push to
+        talk's one transmission at a time for as long as it lasts, which
+        Longest transmission bounds, and goes whole through the mode's
+        modulator, without the voice's chain, to ``send``; ``tick`` ends
+        it, then the log names it ``sstv``."""
+        now = self._clock()
+        if self._push.session is not None:
+            return f"Transmitting from {self._push.session.device}"
+        refusal = self._check(station, True, remote, where, plan)
+        if refusal is not None:
+            return refusal
+        duration_s = len(audio) / modulate.AUDIO_RATE_HZ
+        if duration_s > self._settings.longest_s:
+            return f"the image lasts {duration_s:.0f} s, longer than Longest transmission"
+        refusal = self._push.press(device, now)
+        if refusal is not None:
+            return refusal
+        self._call_sign, self._planned, self._burst, self._function = station.call_sign, where, False, "sstv"
+        self._modulator = modulate.modulator(where.mode, self._rate_hz, self._offset_hz, self._settings.advanced,
+                                             where.tone_hz if where.mode == "NFM" else None)
+        self._started_s = self._wall()
+        self._automatic.started(now)
+        self._until = now + duration_s
+        self._send(self._modulator.process(np.asarray(audio, dtype=np.float64)))
+        return None
+
+    def _check(self, station: transmit.Station, switch: bool, remote: bool, where: Planned,
+               plan: BandPlan) -> str | None:
+        """``transmit.check_voice`` on the mode's whole channel; a mode
+        that does not transmit is refused by its name."""
+        low, high = (occupied_hz(where.mode, self._settings.advanced) if where.mode in transmit.VOICE_MODES
+                     else (0.0, 0.0))
+        return transmit.check_voice(station, switch, remote, where.mode, where.frequency_hz + low,
+                                    where.frequency_hz + high, plan)
+
     def release(self, device: str) -> None:
+        if self._until is not None:
+            return                      # an image ends by itself
         self._push.release(device, self._clock())
 
     def audio(self, device: str, block: np.ndarray) -> bool:
@@ -494,6 +537,13 @@ class Voice:
 
     def tick(self) -> None:
         now = self._clock()
+        session = self._push.session
+        if self._until is not None and session is not None:
+            if now >= self._until:
+                self._push.stop("sent", now)
+            else:
+                self._push.audio(session.device, now)     # its audio goes on: no silence
+            return
         if self._burst and self._push.session is not None and now - self._push.session.started >= BURST_S:
             self._push.release(self._push.session.device, now)
             if self._push.session is not None:      # pressed in TOGGLE: the burst still ends
@@ -512,8 +562,8 @@ class Voice:
             return np.zeros(0)
 
     def _ended(self, session: transmit.Session, reason: str, now: float) -> None:
-        modulator, planned = self._modulator, self._planned
-        self._modulator = self._chain = self._planned = None
+        modulator, planned, function = self._modulator, self._planned, self._function
+        self._modulator = self._chain = self._planned = self._until = None
         self._pending = np.zeros(0)
         if modulator is None or planned is None:
             return
@@ -523,6 +573,6 @@ class Voice:
                 self._send(modulator.process(identification))
         self._send(modulator.end())
         if self._identification.log:
-            self._log(Logged(self._started_s, "voice", planned.frequency_hz, planned.mode, planned.shift_hz,
+            self._log(Logged(self._started_s, function, planned.frequency_hz, planned.mode, planned.shift_hz,
                              planned.tone_hz, max(0.0, now - session.started), session.device, reason))
 
