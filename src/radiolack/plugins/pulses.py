@@ -248,7 +248,10 @@ class _Track:
         above = np.flatnonzero(rare[peak:])
         self.core_low = int(below[-1]) + 1 if len(below) else 0
         self.core_high = peak + int(above[0]) if len(above) else len(self.counts)
-        self.peak = peak
+        # The middle of the bins as busy as the busiest next to it, which a keyed carrier often makes
+        # several: argmax alone takes the lowest of them.
+        lower = np.flatnonzero(self.counts[peak:] < self.counts[peak])
+        self.peak = (peak + peak + (int(lower[0]) if len(lower) else len(self.counts) - peak) - 1) // 2
 
 
 class SignalFinder:

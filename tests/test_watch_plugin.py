@@ -1,8 +1,8 @@
 """Tests for tools/watch_plugin.py: its table, then whole runs against a
 Radiolack whose ADS-B decodes the fake rtl_tcp's sky, whose APRS its
 packets on 2 m, whose satellites' plugin follows the fictitious
-satellite, and whose SSTV receives its test pictures, over real sockets
-on ephemeral ports."""
+satellite, whose SSTV receives its test pictures, and whose ISM sensors'
+plugin its fictitious probes, over real sockets on ephemeral ports."""
 
 import importlib.util
 import io
@@ -18,8 +18,8 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
-from tests import satellite_sky, sstv_modulator
-from tests.fake_rtl_tcp import ADSB_HZ, APRS_HZ, FLIGHTS, SSTV_HZ, aprs_beacons
+from tests import ism_modulator, satellite_sky, sstv_modulator
+from tests.fake_rtl_tcp import ADSB_HZ, APRS_HZ, FLIGHTS, ISM_HZ, SSTV_HZ, aprs_beacons
 from tests.fakes import LOOPBACK, FakeRtlTcp
 from tests.mode_s_modulator import Traffic
 from tests.test_satellites_plugin import needs_sgp4
@@ -104,7 +104,8 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
     async def test_an_unknown_plugin(self):
         code, out, err = await self.run_tool("nothing", "--seconds", "5")
         self.assertEqual((code, out), (1, ""))
-        self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' (it offers: adsb, aprs, satellites, sstv)\n")
+        self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' "
+                              "(it offers: adsb, aprs, satellites, sstv, ism)\n")
 
 
 class AprsTest(unittest.IsolatedAsyncioTestCase):
@@ -127,6 +128,29 @@ class AprsTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("APRS: running", out.getvalue())
         for callsign in ("QX0MOB-9", "QX0HOM", "QX0WX"):
             self.assertRegex(out.getvalue(), rf"(?m)^{callsign} +{callsign} ")
+
+
+class IsmTest(unittest.IsolatedAsyncioTestCase):
+    async def test_prints_the_sensors_heard(self):
+        fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004, sky=(ISM_HZ, ism_modulator.Probes()))
+        await fake.__aenter__()
+        self.addAsyncCleanup(fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=434_000_000, sample_rate_hz=2_048_000, settle_s=0.1)
+        server = LocalServer(source=source)
+        server.start()
+        self.addCleanup(server.stop)
+        origin = f"http://{LOOPBACK}:{server.port}"
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            # On its channel, at the band plan's frequency: 433.920 MHz in Europe's.
+            await operator.send_json({"type": "plugin", "id": "ism", "run": True})
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(server.port), "ism", "--seconds", "8", "--no-clear"], out, err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("ISM sensors: running", out.getvalue())
+        for sent in ism_modulator.Probes().sent:
+            if sent.protocol == "Nexus":
+                self.assertRegex(out.getvalue(), rf"(?m)^Nexus-TH {sent.id} ch {sent.values['channel']} ")
 
 
 class SstvTest(unittest.IsolatedAsyncioTestCase):

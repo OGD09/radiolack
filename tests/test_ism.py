@@ -1,0 +1,131 @@
+"""The ISM sensors' plugin (radiolack/plugins/ism.py, docs/design/plugins.md,
+ISM sensors, the fifth plugin): its channel, its decoder on the test
+modulator's fictitious probes, as the receiver's samples through the
+core's channel filter, and its results' fields and lines."""
+
+from __future__ import annotations
+
+import unittest
+
+import numpy as np
+
+from radiolack.plugins import ism
+from radiolack.plugins.core import Block, ChannelInput, _Channel
+from radiolack.plugins.pulses import Reading
+from tests import ism_modulator as modulator
+
+RECEIVER_RATE_HZ = 2_048_000.0
+CENTRE_HZ = 434_000_000.0
+FREQUENCY_HZ = 433_920_000.0
+BLOCK = 68_266          # about 1/30 s at the receiver's rate, as the engine's blocks
+
+
+def decoded(probes: modulator.Probes, seconds: float, width: str = "250") -> list:
+    """The outputs of the plugin's decoder on ``probes`` sending at
+    FREQUENCY_HZ, read by a receiver centred at CENTRE_HZ, over noise."""
+    channel_input = ism._channel({"frequency_hz": FREQUENCY_HZ, "width": width})
+    assert channel_input is not None
+    channel = _Channel(channel_input, CENTRE_HZ, RECEIVER_RATE_HZ, 1.0)
+    decoder = ism.IsmDecoder(channel.rate_hz, {})
+    rng = np.random.default_rng(5)
+    noise_rms = 0.05
+    outputs = []
+    for start in range(0, int(seconds * RECEIVER_RATE_HZ), BLOCK):
+        start_s = start / RECEIVER_RATE_HZ
+        samples = (rng.normal(0, noise_rms / np.sqrt(2), BLOCK) + 1j * rng.normal(0, noise_rms / np.sqrt(2), BLOCK))
+        samples = samples.astype(np.complex64) + probes.samples(start_s, RECEIVER_RATE_HZ, BLOCK, noise_rms,
+                                                                FREQUENCY_HZ - CENTRE_HZ)
+        output = decoder.process(Block(channel.filter.process(samples), channel.rate_hz, FREQUENCY_HZ,
+                                       1_800_000_000.0 + start_s))
+        if output is not None:
+            outputs.append(output)
+    return outputs
+
+
+class DecoderTest(unittest.TestCase):
+    def check(self, outputs: list, probes: modulator.Probes, rounds: int) -> None:
+        entities: dict[str, dict] = {}
+        for output in outputs:
+            entities.update(output.entities)
+        expected = {}
+        for sent in probes.sent:
+            model = {"Nexus": "Nexus-TH", "Oregon Scientific v3 THGR810": "Oregon-THGR810"}[sent.protocol]
+            expected[f"{model} {sent.id} ch {sent.values['channel']}"] = sent
+        self.assertEqual(set(entities), set(expected))
+        for key, sent in expected.items():
+            with self.subTest(sensor=key):
+                fields = entities[key]
+                self.assertEqual(fields["temperature_c"], sent.values["temperature_C"])
+                self.assertEqual(fields["humidity_pct"], sent.values["humidity"])
+                self.assertEqual(fields["battery"], "OK" if sent.values["battery_ok"] else "Low")
+                self.assertEqual((fields["identifier"], fields["channel"], fields["family"]),
+                                 (sent.id, sent.values["channel"], "weather"))
+                self.assertEqual(fields["frames"], rounds)
+                self.assertGreater(fields["level_db"], 10.0)
+        # Each sensor's frequency, to the kHz, near the offset it was sent at.
+        for key, sent in expected.items():
+            offset_hz = probes.offsets_hz[probes.sent.index(sent)]
+            self.assertAlmostEqual(entities[key]["frequency_hz"] - FREQUENCY_HZ, offset_hz, delta=5_000.0, msg=key)
+
+    def test_its_channel_s_probes_become_its_sensors(self):
+        probes = modulator.Probes(interval_s=1.0)
+        # Two rounds of the three probes, each read once a round.
+        outputs = decoded(probes, 6.2)
+        self.check(outputs, probes, 2)
+        messages = [message for output in outputs for message in output.messages]
+        self.assertEqual(len(messages), 6)
+        first = probes.sent[0]
+        self.assertEqual(messages[0]["says"],
+                         f"Nexus-TH {first.id} ch {first.values['channel']}: "
+                         f"{first.values['temperature_C']:g} °C, {first.values['humidity']} %, battery OK")
+        self.assertEqual(messages[0]["protocol"], "Nexus")
+
+    def test_the_wider_channel_too(self):
+        probes = modulator.Probes(interval_s=1.0)
+        self.check(decoded(probes, 3.2, width="1000"), probes, 1)
+
+    def test_noise_alone_gives_nothing(self):
+        self.assertEqual(decoded(modulator.Probes(level_db=-100.0), 3.0), [])
+
+    def test_a_rate_outside_its_channels_is_refused(self):
+        for rate_hz in (200_000.0, 1_100_000.0):
+            with self.subTest(rate_hz=rate_hz), self.assertRaises(ValueError):
+                ism.IsmDecoder(rate_hz, {})
+
+
+class ResultsTest(unittest.TestCase):
+    def test_a_sensor_s_key_names_its_channel_where_it_has_one(self):
+        with_channel = Reading("Nexus-TH", "90", 2, {}, b"", 0.0)
+        without = Reading("Model", "a1", None, {}, b"", 0.0)
+        self.assertEqual(ism.sensor_key(with_channel), "Nexus-TH 90 ch 2")
+        self.assertEqual(ism.sensor_key(without), "Model a1")
+
+    def test_its_values_carry_their_units_and_the_battery_in_words(self):
+        values = ism.values_of({"channel": 2, "battery_ok": 0, "temperature_C": -3.5, "humidity": 61, "test": 1})
+        self.assertEqual(values, {"temperature_c": -3.5, "humidity_pct": 61, "test": 1, "battery": "Low"})
+        self.assertEqual(ism.says(values), "-3.5 °C, 61 %, battery Low, test")
+        self.assertEqual(ism.says({}), "a frame")
+
+
+class PluginTest(unittest.TestCase):
+    def test_its_channel_follows_its_settings(self):
+        self.assertIsNone(ism._channel({"frequency_hz": 0, "width": "250"}))
+        self.assertEqual(ism._channel({"frequency_hz": 433_920_000, "width": "250"}),
+                         ChannelInput(433_920_000.0, 220_000.0, 250_000.0))
+        self.assertEqual(ism._channel({"frequency_hz": 868_300_000, "width": "1000"}),
+                         ChannelInput(868_300_000.0, 880_000.0, 1_000_000.0))
+
+    def test_its_declaration(self):
+        described = ism.PLUGIN.describe()
+        self.assertEqual((described["id"], described["family"], described["input"]), ("ism", "open", "channel"))
+        self.assertEqual(described["entity_names"], ["sensor", "sensors"])
+        self.assertEqual([setting["key"] for setting in described["settings"]], ["frequency_hz", "width"])
+        self.assertTrue(described["settings"][0]["planned"])
+        # Received only: no ISM transmission is built or shown (AGENTS.md, Safety rules).
+        self.assertEqual(described["transmit"], [])
+        self.assertEqual(described["outputs"], [])
+        self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather"})
+
+
+if __name__ == "__main__":
+    unittest.main()

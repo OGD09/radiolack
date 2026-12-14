@@ -20,7 +20,7 @@ import aiohttp
 
 from radiolack import __version__, report, transmit, voice
 from radiolack.bandplan import PLANS
-from radiolack.plugins import adsb, aprs, sstvplugin, satellites as satellites_plugin
+from radiolack.plugins import adsb, aprs, ism, sstvplugin, satellites as satellites_plugin
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
 from radiolack.server import LOOPBACK_HOST, PROTOCOL_VERSION, WEB_DIR, InterfaceUnreadable, LocalServer
@@ -292,7 +292,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
-                                      satellites_plugin.PLUGIN.describe(), sstvplugin.PLUGIN.describe()],
+                                      satellites_plugin.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
+                                      ism.PLUGIN.describe()],
                           "transmit": False,
                           "voice": {"settings": voice.VOICE.describe(),
                                     "identification": voice.IDENTIFICATION.describe(),
@@ -338,6 +339,10 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                  "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
                 {"id": "sstv", "state": "off", "why": None, "settings": {"mode": "auto", "save_all": False},
                  "lost_s": 0.0, "frequency_hz": None, "input": "audio", "from_plan": [], "journal": None,
+                 "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
+                {"id": "ism", "state": "off", "why": None,
+                 "settings": {"frequency_hz": 433_920_000, "width": "250"}, "lost_s": 0.0,
+                 "frequency_hz": 433_920_000.0, "input": "channel", "from_plan": ["frequency_hz"], "journal": None,
                  "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}], "holder": None})
             # No satellite followed, none ever.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "follow", "number": None, "ended": None})

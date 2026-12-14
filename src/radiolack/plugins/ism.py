@@ -1,0 +1,128 @@
+"""The ISM sensors, the fifth plugin (docs/design/plugins.md, ISM sensors,
+the fifth plugin, pull request 3a): a channel of the span, 250 kHz or
+1 MHz wide, at the band plan's frequency until the user types one, read by
+``pulses``' chain with the weather stations' and probes' protocols.
+
+Each frame accepted becomes its sensor's news, one entity per sensor,
+keyed by its model, its identifier and its channel where it has one
+("Nexus-TH 90 ch 2"), with its latest values, its frequency, its level
+over the noise and its frames, gone after an hour without a frame; and a
+message, the journal's line, that says them ("22.4 °C, 61 %, battery
+OK"). A protocol's fields carry rtl_433's names where they exist
+(``temperature_C``, ``humidity``, ``battery_ok``), for the JSON journal
+to come; the results rename them with the units' ends that the interface
+reads (``temperature_c``, ``humidity_pct``) and say the battery in words.
+
+Received only: the plugin declares no transmit function, and no ISM
+transmission is built or shown (AGENTS.md, Safety rules).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import numpy as np
+
+from . import ism_rtl433_nexus, ism_weather, pulses
+from .core import Block, ChannelInput, Output, Plugin, Setting, Value
+
+HIGHEST_HZ = 10_500_000_000     # the band plan's end
+# Each width: the channel's rate and its filter's passband within it, as ISM's spike measured them.
+WIDTHS = {"250": (250_000.0, 220_000.0), "1000": (1_000_000.0, 880_000.0)}
+RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it
+SENSOR_S = 3600.0               # a sensor leaves after this long without a frame
+PROTOCOLS: tuple[pulses.Protocol, ...] = ism_weather.PROTOCOLS + ism_rtl433_nexus.PROTOCOLS
+
+FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
+WIDTH = Setting("width", "Width", "choice", "250", options=(("250", "250 kHz"), ("1000", "1 MHz")))
+
+# A protocol's field (rtl_433's name) and the results' key, whose end names its unit for the interface.
+RENAMED = {"temperature_C": "temperature_c", "humidity": "humidity_pct"}
+LEFT_OUT = ("channel", "battery_ok")   # in the key and in words
+
+
+class IsmDecoder:
+    """The plugin's decoder (module docstring): the chain on the channel's
+    samples, and each sensor's frames counted while it stays."""
+
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        low, high = WIDTHS["250"][0], WIDTHS["1000"][0]
+        if not low * (1 - RATE_TOLERANCE) <= rate_hz <= high * (1 + RATE_TOLERANCE):
+            raise ValueError(f"its channel comes at {rate_hz:g} Hz, outside {low:g} to {high:g}")
+        self._chain = pulses.Chain(rate_hz, PROTOCOLS)
+        self._frames: dict[str, tuple[int, float]] = {}     # each sensor's frames and its latest's block time
+
+    def process(self, block: Block) -> Output | None:
+        frames = self._chain.process(np.asarray(block.samples, np.complex64))
+        if not frames:
+            return None
+        # The counts of the sensors that the results let go, after their hour without a frame.
+        self._frames = {key: kept for key, kept in self._frames.items() if kept[1] > block.time_s - SENSOR_S}
+        output = Output()
+        for frame in frames:
+            self._read(frame, block.time_s, block.frequency_hz, output)
+        return output
+
+    def _read(self, frame: pulses.Frame, now_s: float, centre_hz: float, output: Output) -> None:
+        reading = frame.reading
+        key = sensor_key(reading)
+        count = self._frames.get(key, (0, now_s))[0] + 1
+        self._frames[key] = (count, now_s)
+        values = values_of(reading.fields)
+        fields: dict[str, Any] = {"model": reading.model, "identifier": reading.id, "channel": reading.channel,
+                                  "family": frame.protocol.family, **values,
+                                  "frequency_hz": round(centre_hz + frame.offset_hz, -3),
+                                  "level_db": round(frame.level_db, 1), "frames": count}
+        output.entities[key] = fields
+        output.messages.append({"says": f"{key}: {says(values)}", "model": reading.model,
+                                "identifier": reading.id, "channel": reading.channel,
+                                "protocol": frame.protocol.name, **values})
+
+
+def sensor_key(reading: pulses.Reading) -> str:
+    """A sensor's key: its model, identifier and channel where it has one."""
+    key = f"{reading.model} {reading.id}"
+    return key if reading.channel is None else f"{key} ch {reading.channel}"
+
+
+def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """A reading's values as the results give them: their keys' ends naming
+    their units, the battery in words, the channel left to the key."""
+    values: dict[str, Any] = {}
+    for key, value in fields.items():
+        if key in LEFT_OUT:
+            continue
+        values[RENAMED.get(key, key)] = value
+    if "battery_ok" in fields:
+        values["battery"] = "OK" if fields["battery_ok"] else "Low"
+    return values
+
+
+def says(values: Mapping[str, Any]) -> str:
+    """What a frame says, in one line: "22.4 °C, 61 %, battery OK"."""
+    parts = []
+    if "temperature_c" in values:
+        parts.append(f"{values['temperature_c']:g} °C")
+    if "humidity_pct" in values:
+        parts.append(f"{values['humidity_pct']:g} %")
+    if "battery" in values:
+        parts.append(f"battery {values['battery']}")
+    if values.get("test"):
+        parts.append("test")
+    return ", ".join(parts) or "a frame"
+
+
+def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
+    frequency_hz = float(settings.get("frequency_hz", 0))
+    if frequency_hz <= 0:
+        return None
+    rate_hz, passband_hz = WIDTHS.get(str(settings.get("width")), WIDTHS["250"])
+    return ChannelInput(frequency_hz, passband_hz, rate_hz)
+
+
+PLUGIN = Plugin(
+    id="ism", name="ISM sensors", family="open", input="channel",
+    rates=(WIDTHS["250"][0] * (1 - RATE_TOLERANCE), WIDTHS["1000"][0] * (1 + RATE_TOLERANCE)),
+    make=IsmDecoder, settings=(FREQUENCY, WIDTH), views=("table", "journal"), channel=_channel,
+    entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S)

@@ -590,8 +590,8 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
   iPhone the spectrum stays, and the handle counts the results.
 - A switch in Decode, Suggestions, on by default, which each device
   keeps for itself, turns the buttons off.
-- Europe's plan has no entry at 433.920 MHz yet: the ISM plugin adds
-  one, with its source, to be suggested there.
+- Europe's plan had no entry at 433.920 MHz: the ISM plugin added one,
+  with its source, suggested there ([Where ISM stands](#where-ism-stands-2026-12-14)).
 - Set aside: a card at every press, saying what the plugin takes, with
   Start, Cancel and "Start by itself", which takes two presses every
   time, even for APRS.
@@ -3021,7 +3021,8 @@ Taken with the owner, in this order:
   Regulations, and at 868.3 MHz, the centre of ERC Recommendation
   70-03's 868.0 to 868.6 MHz; at 915 MHz in the Americas', the centre
   of footnote 5.150's band, and at 315 MHz, after reading 47 CFR
-  15.231, added to the Americas' sources. Asia-Pacific's plan gets
+  15.231, added to the Americas' sources (none, as it names no 315 MHz:
+  [Where ISM stands](#where-ism-stands-2026-12-14)). Asia-Pacific's plan gets
   none: the frequency is typed. Set aside: 315 MHz typed, no document
   read giving it; 433.92 MHz alone at first.
 - **Five families in this milestone**, the owner's choice over the
@@ -3342,6 +3343,44 @@ computer. Set aside: a compiled part, as DRM's, with a library and a
 package dependency that ISM would need; fewer protocols, which saves
 little; a second measure on an idle computer.
 
+### Where ISM stands (2026-12-14)
+
+- Pull request 2, the spike, brought the chain and one protocol per
+  coding ([ISM's spike's result](#isms-spikes-result-2026-12-14)).
+- Pull request 3 is split in two. 3a, the plugin: `plugins/ism.py`, in
+  `PLUGINS` and `--decode ism`, a channel of the span, its settings
+  Frequency, planned, and Width, 250 kHz or 1 MHz, the core's channel
+  at 250 or 1,000 kS/s; the spike's two weather protocols, Nexus and
+  Oregon Scientific v3's THGR810, through `pulses.Chain`; an entity per
+  sensor, keyed by its model, identifier and channel ("Nexus-TH 147 ch
+  3"), with its temperature (`temperature_c`), humidity
+  (`humidity_pct`), battery ("OK" or "Low"), frequency to the kHz,
+  level over the noise (`level_db`) and frames, gone after an hour
+  without a frame; a message per frame, which says its values in one
+  line. The table and journal are the shared ones until its tab, pull
+  request 4. The fake rtl_tcp's `ism` device serves three fictitious
+  probes at 433.92 MHz, one frame a second in turn
+  (`ism_modulator.Probes`), and `tools/watch_plugin.py PORT ism` prints
+  the sensors. The chain's track now takes the middle of its busiest
+  bins, rather than the lowest of them, for a sensor's frequency. 3b
+  ports about ten more weather and probe protocols from rtl_433.
+- The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
+  France's plans, 915 MHz in the Americas', licence-free, `decoder:
+  "ism"`, from the documents that [ISM's decisions](#isms-decisions-2026-12-14)
+  name, which the suggestion offers as APRS's, its channel 12.5 kHz
+  within the span's edges, the plugin waiting until its 250 kHz fit.
+  47 CFR 15.231, read on 2026-12-14, gives ranges for periodic
+  transmitters (40.66 to 40.70 MHz, 70 to 130, 130 to 174, 174 to 260,
+  260 to 470 and above 470 MHz) and names neither 315 MHz nor
+  433.92 MHz; Report ITU-R SM.2153-10 (06/2026), read the same day,
+  names 312 to 316 MHz in Region 3 (China, Japan, some APT countries)
+  and the UAE alone. Decided by the owner on 2026-12-14: no entry at
+  315 MHz, the frequency typed ([`scoping.md`](scoping.md)). Set aside:
+  315 MHz in Asia-Pacific's plan, where it would become ISM's default
+  against Australia's and New Zealand's 433.92 MHz.
+- Received only: no transmit function and no local output yet; the
+  JSON journal and output come with pull request 8.
+
 ### ISM's pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md), and
@@ -3352,7 +3391,8 @@ little; a second measure on an idle computer.
    their protocols, its entities and messages, Frequency and Width, the
    fake rtl_tcp's `ism` device, `--decode ism`,
    `tools/watch_plugin.py`; the band plan's `decoder` entries, 47 CFR
-   15.231 read for 315 MHz.
+   15.231 read for 315 MHz (3a), and about ten more weather and probe
+   protocols ported from rtl_433 (3b).
 4. Its tab: the grouped table, the journal, the protocol list, the
    names that follow, the units of the tyres.
 5. The remote controls and doorbells.

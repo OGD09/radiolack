@@ -31,7 +31,8 @@ channel's width; ``Scene`` lays transmissions over white noise as complex
 samples at a rate, block after block; ``alone``, ``pairs`` and ``busy``
 draw the measure's scenes: each coding's transmissions one after
 another, two sensors at once at different frequencies, and a busy
-channel of transmissions arriving at random.
+channel of transmissions arriving at random. ``Probes`` are the fake
+rtl_tcp program's fictitious weather probes, sent round and round.
 
 It imports only NumPy, so that the measure can load it from its file
 without the tests' package.
@@ -458,3 +459,54 @@ def busy(rate_hz: float, width_hz: float, codings: Sequence[str], per_s: float, 
         coding = codings[int(rng.integers(0, len(codings)))]
         transmissions.append(transmission(coding, rng, round(time * rate_hz), float(rng.choice(levels))))
     return Scene(rate_hz, width_hz, transmissions, seed, round(seconds * rate_hz))
+
+
+# The fake rtl_tcp's sensors -----------------------------------------------------------
+
+
+class Probes:
+    """A few fictitious weather probes that send one after another, one
+    transmission every ``interval_s`` from time 0, round and round, each
+    at its carrier offset, at ``level_db`` of C/N in the sensors' channel,
+    as the fake rtl_tcp's ``sky`` takes them (tests/fakes.py): their
+    ``samples`` alone for a span of time, at a rate and an offset, over a
+    noise whose RMS the caller gives. ``sent`` are what each probe sends,
+    the same every round, and ``offsets_hz`` its carrier offset."""
+
+    def __init__(self, seed: int = 7, interval_s: float = 1.0, level_db: float = 20.0) -> None:
+        rng = np.random.default_rng(seed)
+        self._made: list[Transmission] = [
+            transmission(OOK_PPM, rng, 0, level_db, offset_hz=-40_000.0),
+            transmission(OOK_MANCHESTER, rng, 0, level_db, offset_hz=25_000.0),
+            transmission(OOK_PPM, rng, 0, level_db, offset_hz=60_000.0),
+        ]
+        self.sent = [each.sent for each in self._made]
+        self.offsets_hz = [each.offset_hz for each in self._made]
+        self._interval_s = interval_s
+        self._level_db = level_db
+        self._waves: dict[tuple[int, float, float], np.ndarray] = {}    # each probe's unit wave, the latest few
+
+    def _wave(self, index: int, rate_hz: float, offset_hz: float) -> np.ndarray:
+        key = (index, rate_hz, offset_hz)
+        if key not in self._waves:
+            if len(self._waves) > 6:
+                self._waves.clear()
+            made = self._made[index]
+            moved = Transmission(made.coding, made.sent, 0, 0.0, made.offset_hz + offset_hz, runs=made.runs,
+                                 phase=made.phase)
+            self._waves[key] = moved.samples(rate_hz, 1 / NOISE_DENSITY)     # of amplitude 1
+        return self._waves[key]
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        amplitude = math.sqrt(10 ** (self._level_db / 10) * noise_rms ** 2 / rate_hz * SENSORS_WIDTH_HZ)
+        end_s = start_s + count / rate_hz
+        for number in range(max(0, math.floor(start_s / self._interval_s) - 2),
+                            math.floor(end_s / self._interval_s) + 1):
+            wave = self._wave(number % len(self._made), rate_hz, offset_hz)
+            first = round((number * self._interval_s - start_s) * rate_hz)
+            begin, end = max(first, 0), min(first + len(wave), count)
+            if begin < end:
+                out[begin:end] += amplitude * wave[begin - first:end - first]
+        return out

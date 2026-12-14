@@ -32,7 +32,7 @@ from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests import afsk_modulator, fake_rtl_tcp, probe_plugins, satellite_sky
+from tests import afsk_modulator, fake_rtl_tcp, ism_modulator, probe_plugins, satellite_sky
 from tests.test_adsb import beast_frames
 from tests.test_satellites_plugin import needs_sgp4
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
@@ -323,6 +323,40 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
         self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["aprs"],
                          {"listen": "channel", "width": "12.5"})
+
+    async def test_ism_decodes_the_fake_band_s_probes_on_its_channel(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ism"})
+        radio.configure({"centre_hz": 434_000_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 434_000_000))
+        # Its frequency, the band plan's: 433.920 MHz in Europe's.
+        radio.configure_plugin({"id": "ism", "run": True}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: any(
+            entry["id"] == "ism" and entry["state"] == "running" for entry in message["plugins"])))
+        ism_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ism")
+        self.assertEqual((ism_state["frequency_hz"], ism_state["input"]), (433_920_000.0, "channel"))
+        radio.configure_plugin({"results": ["ism"]}, subscription)
+        expected = {}
+        for sent in ism_modulator.Probes().sent:
+            model = {"Nexus": "Nexus-TH", "Oregon Scientific v3 THGR810": "Oregon-THGR810"}[sent.protocol]
+            expected[f"{model} {sent.id} ch {sent.values['channel']}"] = sent
+        seen: dict[str, dict] = {}
+
+        def all_heard(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results":
+                for entity in message["entities"]:
+                    seen[entity["key"]] = entity["fields"]
+            return set(expected) <= set(seen)
+        await message_where(subscription, all_heard, timeout=60)
+        self.assertEqual(set(seen), set(expected))
+        for key, sent in expected.items():
+            self.assertEqual((seen[key]["temperature_c"], seen[key]["humidity_pct"]),
+                             (sent.values["temperature_C"], sent.values["humidity"]))
+        # The settings that the band plan gives are not saved.
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["ism"], {"width": "250"})
 
     async def test_sstv_receives_saves_and_gives_an_image_of_the_fake_band(self):
         self.enterContext(mock.patch.dict(os.environ, {"FAKE_RTL_TCP_SSTV_MODE": "Robot B&W 8"}))
