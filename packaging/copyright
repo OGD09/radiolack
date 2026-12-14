@@ -31,6 +31,42 @@ Comment: Holds rtl-sdr's table of the USB IDs of RTL2832U devices
  GNU General Public License, version 2 or later; the copy is under version
  3 or later, as the "or later" allows.
 
+Files: src/radiolack/plugins/ism_rtl433_nexus.py
+Copyright: 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/nexus.c, at rtl_433's
+ commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice, naming no copyright
+ holder, reads:
+ .
+   Nexus temperature and optional humidity sensor protocol.
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_tpms_renault.py
+Copyright: 2017 Christian W. Zuckschwerdt <zany@triq.net>
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/tpms_renault.c, at
+ rtl_433's commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   FSK 9 byte Manchester encoded TPMS with CRC.
+ .
+   Copyright (C) 2017 Christian W. Zuckschwerdt <zany@triq.net>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
 Files: src/radiolack/drm/*
 Copyright: 2026 OGD09
 License: GPL-3+

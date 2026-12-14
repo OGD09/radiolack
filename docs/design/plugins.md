@@ -3119,21 +3119,29 @@ Taken with the owner, in this order:
 The building blocks of [Building blocks](#building-blocks), in
 `plugins/pulses.py`, apart from the plugin and tested alone:
 
-- **Bursts**: the channel's magnitude against its noise floor, followed
-  slowly, a burst starting some decibels above it and ending after a gap
-  longer than any protocol's; a burst cut at a block's edge joined to
-  the next block.
-- **Pulses and gaps**: OOK's from the envelope against a threshold set
-  between the burst's level and the floor; FSK's from the phase's
-  difference between samples, its two tones found in the burst's
+- **Signals**: the channel's spectrogram, in tiles of a quarter of a
+  millisecond and bins of about 4 kHz, each bin against its own noise,
+  followed slowly; the active cells, some decibels above it, beside
+  another and not far under the strongest nearby, joined into tracks
+  over time, each following the band where it is busiest, and ending
+  after a gap longer than any protocol's, or after 1.2 s on a channel
+  that never falls quiet; a signal cut at a block's edge joined to the
+  next block. Two sensors that send at once at different frequencies
+  give signals of their own (ISM's spike's result: a burst's single
+  spectrum, the first design, merged a busy channel into one burst).
+- **Pulses and gaps**: OOK's from the envelope of a signal's busiest
+  36 kHz, brought to 0 Hz by a decimating filter, against a threshold
+  set between its level and the floor; FSK's from the phase's
+  difference between samples over the band of a signal's solid pieces,
+  where a carrier stays without a break, its two tones found in the
   histogram and the threshold between them, which follows a carrier off
-  the channel's centre; each burst read both ways, as a protocol's
-  modulation is either.
+  the channel's centre; the pieces of two signals that start together
+  read as one, as an FSK signal's two tones may make two.
 - **Slicers**, each given a protocol's timings and tolerance: PWM (a
   short or long pulse), PPM (a short or long gap), Manchester and
   differential Manchester, NRZ at a bit rate, the clock taken from the
-  burst's own transitions; rows of bits split at a long gap, as a frame
-  repeated within a burst gives rows that should agree.
+  signal's own transitions; rows of bits split at a long gap, as a frame
+  repeated within a transmission gives rows that should agree.
 - **Checks**: sums, XOR, CRC-8 and CRC-16 with their polynomial and
   initial value, and the 3-of-6 coding and CRC of Wireless M-Bus,
   shared with the described decoder.
@@ -3261,7 +3269,7 @@ in Europe and in the Americas, each with its source:
   then OOK or FSK at the protocol's timings, a carrier offset up to
   100 kHz, noise at a C/N in the channel's width, and several sensors
   at once at different offsets.
-- **The blocks alone**: bursts, pulses, slicers and checks on the
+- **The blocks alone**: signals, pulses, slicers and checks on the
   modulator's frames; each protocol's fields; the described decoder's
   checks and fields.
 - **End to end**: a device of the fake rtl_tcp program, `ism`, serving
@@ -3286,6 +3294,53 @@ busy scene of 20 bursts a second. Its rules, set with the owner on
 | Does Python hold it? | Back to back, under 10% of one core on the 250 kHz channel and under 20% on the 1 MHz one, the channel's filter from 2.4 MS/s included. | The chain is vectorised further, twice at most; then the owner chooses between a compiled part, as DRM's, and fewer protocols. |
 | Does it find the frames? | At least 95% of each coding's frames at 10 dB of C/N in the channel's width, within 100 kHz of its centre; and two sensors sending at once at different frequencies of the channel both decoded. | The chain is reworked within the spike, twice at most; then the owner decides. |
 | Does it decode anything that was not sent? | No frame passes that the modulator did not send, over the whole measure and an hour of noise alone, the remotes without a check included. | The checks are tightened, the repeat rule first, until none passes. |
+
+### ISM's spike's result (2026-12-14)
+
+Measured on the owner's laptop, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin ism` at its defaults, in fifteen
+minutes, while the owner's own Radiolack took about 2.4 of its four
+logical processors (a load of 5 to 7): three runs, each sending 20
+frames of each coding at each C/N from 6 to 20 dB, 20 pairs at 10 dB on
+each channel and 10 s of a busy scene of 20 transmissions a second,
+then an hour of noise alone on each channel. The chain is
+`src/radiolack/plugins/pulses.py`; the protocols, one per coding,
+EV1527, Nexus, Oregon Scientific v3's THGR810, Renault's tyres and
+Wireless M-Bus T1.
+
+- **Processor time**: 15.6% of one core on the sensors' channel and
+  28.8% on Wireless M-Bus's, back to back, the core's channel filter from
+  2.4 MS/s included, 6.1% and 7.8% of it: over the rule's 10% and 20%.
+  The same load put APRS's published 6.19% at 7.8%, about 1.26 times
+  as much: on an idle computer, about 12.4% and 22.8%, still over.
+- **Frames found**: 100% of every coding at 10 dB; 98 to 100% at 8 dB
+  but Wireless M-Bus's 80%; two sensors at once both decoded in 117 of
+  120 pairs, 97.5%. On the busy scene, where nearly every transmission
+  meets another within 20 kHz, 8 to 10% of the frames, without a rule.
+- **Nothing that was not sent**: none of the 2,046 frames returned, none
+  twice, and nothing over an hour of noise alone on each channel.
+- **The two reworks** that the rule allows: the first design's bursts,
+  the channel's power over time with one spectrum each, merged a busy
+  channel into one burst; a spectrogram followed in time replaced them
+  ([The chain](#the-chain)). The second read FSK over the solid pieces
+  where a carrier stays, OOK over a signal's busiest 36 kHz, and
+  decimated in pieces that stay in the processor's cache. On the way,
+  the measure found three faults, fixed: a noise floor taken from the
+  first few tiles, which found false signals at the start; two FSK
+  sensors that started together read as one signal; a probe's 0.9 s of
+  rows, split by the longest signal, returned twice.
+- **Where the time goes**: the core's channel filter, 39% of it on the
+  sensors' channel and 27% on Wireless M-Bus's, then
+  the spectrogram and its tracks, then the candidates' decimation; the
+  protocols' slicers and checks take little, so that fewer protocols
+  would save little.
+
+Decided on 2026-12-14 by the owner, given the figures against the
+rules: the chain stays Python, its cost accepted as measured, about 13%
+of one core on the 250 kHz channel and 25% on the 1 MHz one on an idle
+computer. Set aside: a compiled part, as DRM's, with a library and a
+package dependency that ISM would need; fewer protocols, which saves
+little; a second measure on an idle computer.
 
 ### ISM's pull requests
 
