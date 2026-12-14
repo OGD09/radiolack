@@ -725,6 +725,7 @@
     {"f": 432100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
     {"f": 902100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
     {"f": 903100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
+    {"f": 915000000, "name": "ISM sensors (915 MHz)", "type": "licence-free", "decoder": "ism"},
     {"f": 1176450000, "name": "Galileo E5a", "type": "navigation"},
     {"f": 1191795000, "name": "Galileo E5", "type": "navigation"},
     {"f": 1207140000, "name": "Galileo E5b", "type": "navigation"},

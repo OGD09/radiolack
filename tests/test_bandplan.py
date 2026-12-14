@@ -576,6 +576,19 @@ class EnginePlanTest(unittest.TestCase):
                 self.assertIsNone(bandplan.load_plan(plan).decoder_frequency("adsb"))
         self.assertIsNone(BandPlan().decoder_frequency("aprs"))
 
+    def test_each_plan_names_a_frequency_for_ism_but_asia_pacific_s(self):
+        # Footnote 5.138's centre and ERC Recommendation 70-03's 868.0-868.6 MHz in Region 1, footnote
+        # 5.150's 915 MHz in Region 2; Region 3's plan names none, its frequency typed (plugins.md, ISM).
+        expected = {"europe": 433_920_000, "france": 433_920_000, "americas": 915_000_000, "asia-pacific": None}
+        for plan, frequency in expected.items():
+            with self.subTest(plan=plan):
+                self.assertEqual(bandplan.load_plan(plan).decoder_frequency("ism"), frequency)
+        for plan in ("europe", "france"):
+            spots = json.loads((WEB_DIR / f"bandplan-{plan}.json").read_text(encoding="utf-8"))["spots"]
+            with self.subTest(plan=plan):
+                self.assertEqual([spot["f"] for spot in spots if spot.get("decoder") == "ism"],
+                                 [433_920_000, 868_300_000])
+
     def test_each_plan_names_the_ads_b_segment_for_adsb(self):
         # Footnote 5.328AA's segment, in every region (band-plan.md); the plugins know no frequency.
         for plan in bandplan.PLANS:

@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Watch a plugin's results in a terminal: the table of its entities, such
-as ADS-B's aircraft, APRS's stations or the satellites, or of its images,
-such as SSTV's, from a Radiolack
+as ADS-B's aircraft, APRS's stations, the satellites or the ISM sensors,
+or of its images, such as SSTV's, from a Radiolack
 already running, before the interface's pane shows them
-(docs/design/plugins.md, pull requests 6 and 7, APRS's pull request 3 and
-the satellites' pull request 4).
+(docs/design/plugins.md, pull requests 6 and 7, APRS's pull request 3,
+the satellites' pull request 4 and ISM's pull request 3).
 
 It connects to that Radiolack's stream on 127.0.0.1, as an interface does,
 shows the radio given (the first unless told), follows the plugin's
@@ -211,13 +211,14 @@ def positive(kind: type):
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="watch_plugin.py",
-        description="Print a plugin's entities, such as ADS-B's aircraft, APRS's stations or the satellites, "
+        description="Print a plugin's entities, such as ADS-B's aircraft, APRS's stations, the satellites or "
+                    "the ISM sensors, "
                     "or its images, such as SSTV's, from a Radiolack already running, each time they come. It reads only: start the plugin with --decode or from an interface.",
         epilog="It connects to 127.0.0.1 only. Exit status: 0 after --seconds, 130 after Ctrl-C, 1 when no "
                "Radiolack answers, the plugin is unknown or the stream closes.")
     parser.add_argument("port", type=port_number,
                         help="the port of that Radiolack on 127.0.0.1 (its address http://127.0.0.1:PORT/)")
-    parser.add_argument("plugin", help="the plugin's id, such as adsb, aprs, satellites or sstv")
+    parser.add_argument("plugin", help="the plugin's id, such as adsb, aprs, ism, satellites or sstv")
     parser.add_argument("--radio", type=positive(int), metavar="ID",
                         help="the radio whose plugin to watch, by its number (default: the first)")
     parser.add_argument("--seconds", type=positive(float), metavar="S", help="stop after S seconds")

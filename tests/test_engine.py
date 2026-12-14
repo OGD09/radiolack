@@ -244,7 +244,11 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "outputs": [], "refused": 0, "image_problem": None},
             {"id": "sstv", "state": "off", "why": None, "settings": {"mode": "auto", "save_all": False},
              "lost_s": 0.0, "frequency_hz": None, "input": "audio", "from_plan": [], "journal": None,
-             "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}], "holder": None})
+             "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
+            {"id": "ism", "state": "off", "why": None, "settings": {"frequency_hz": 433_920_000, "width": "250"},
+             "lost_s": 0.0, "frequency_hz": 433_920_000.0, "input": "channel", "from_plan": ["frequency_hz"],
+             "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}],
+            "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})
         # Without a store, nothing is saved.

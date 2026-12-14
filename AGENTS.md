@@ -514,7 +514,7 @@ the history under the tag `v0.1.0`.
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
-  the satellites' and SSTV's; `core`
+  the satellites', SSTV's and the ISM sensors'; `core`
   declares a plugin, its settings, input and rates, the inputs that a
   setting chooses among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
@@ -717,7 +717,14 @@ the history under the tag `v0.1.0`.
   and `ism_rtl433_nexus` and `ism_rtl433_tpms_renault`, ported from
   rtl_433's files, GPL-2.0-or-later, at the commit that their docstrings
   name, with the notices that `packaging/copyright` repeats, rtl_433
-  never run; `satellites`, the
+  never run; `ism`, the ISM sensors' plugin (plugins.md, Where ISM
+  stands): a channel of the span, its Frequency planned by the band
+  plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, the
+  weather protocols through `pulses.Chain`, an entity per sensor keyed
+  by its model, identifier and channel, with its values under keys of
+  their units, its frequency, level and frames, kept an hour, and a
+  message per frame that says them; received only, no transmit
+  function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1133,9 +1140,13 @@ the history under the tag `v0.1.0`.
   and a C/N in the channel's width (`Transmission`), over white noise
   block after block (`Scene`), and the measure's scenes: each coding
   alone, two at once at different frequencies and a busy channel
-  (`alone`, `pairs`, `busy`), never rtl_433's samples, tables or
-  outputs; `tests/test_pulses.py` tests the chain against it and
-  `tests/test_ism_protocols.py` each protocol's fields and refusals.
+  (`alone`, `pairs`, `busy`), and three fictitious probes sending in
+  turn, one frame a second (`Probes`), which the fake rtl_tcp
+  program's `ism` device serves at 433.92 MHz, never rtl_433's
+  samples, tables or outputs; `tests/test_pulses.py` tests the chain
+  against it, `tests/test_ism_protocols.py` each protocol's fields and
+  refusals, and `tests/test_ism.py` the plugin on its channel
+  (`tests/test_radioproc.py` runs `--decode`'s path on the device).
   `tests/satellite_sky.py` places a fictitious satellite's
   circular orbit, found by Newton's method through SGP4, so that its
   pass is highest over a fictitious position at sea at a given time
@@ -1260,13 +1271,15 @@ the history under the tag `v0.1.0`.
   that was not sent, over an hour of noise alone too; needing no
   receiver; `tests/test_measure_plugins.py` runs the four briefly, never
   reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
-  plugin's entities, such as ADS-B's aircraft or APRS's stations, or its
+  plugin's entities, such as ADS-B's aircraft, APRS's stations or the
+  ISM sensors, or its
   images, such as SSTV's, with the one being received, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
   and sets nothing, a list or an object as the number of its items, and
   the satellite that the radio follows; `tests/test_watch_plugin.py`
   runs it against a Radiolack on the fake rtl_tcp's sky, its APRS
-  packets, the fictitious satellite and SSTV's test pictures. `build_map.py` (plugins.md, Where
+  packets, the fictitious satellite, SSTV's test pictures and the ISM
+  probes. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same

@@ -108,6 +108,8 @@ class SuggestionsTest(unittest.TestCase):
         self.assertEqual(self.out["entries"], image + [
             ["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
             ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
+            ["ism", 433_920_000, 433_920_000, 433_920_000, "licence-free"],
+            ["ism", 868_300_000, 868_300_000, 868_300_000, "licence-free"],
             ["sstv", 1_296_500_000, 1_296_500_000, 1_296_500_000, "amateur-ssb"],
             ["adsb", 1_087_700_000, 1_092_300_000, None, ""]])
         # bandplan.js refuses what the engine refuses (bandplan.py).
