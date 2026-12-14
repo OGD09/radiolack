@@ -805,7 +805,7 @@ Part 2's, and brings the half-duplex switch that the voice uses.
   (protocol.md); the hello gives the settings' defaults and choices
   (`voice`). Nothing builds `voice.Voice` while the gate is shut: the
   tests drive it on their own clock into a list, read back through
-  `demod`'s NFM.
+  `demod`'s NFM. Merged as #259.
 - Pull request 4, the interface, greyed: `web/voice.js` (TX, the Voice
   card and Advanced), `web/voicecapture.js` and `web/voice-worklet.js`
   (the microphone, never asked for while the hello's `transmit` is
