@@ -4656,6 +4656,46 @@ class BrowserTest(unittest.TestCase):
                 theirs.check()
                 expect(nexus).to_be_checked()
 
+    def test_an_ism_sensor_takes_a_name_in_its_card(self):
+        # A press on a sensor's row opens its card, its fields and its Name, named by its heading; Enter saves the
+        # name, which every interface shows in a Name column first; Escape closes the card, the focus back on its
+        # row.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("ism", program=FAKE_RTL_TCP, centre_hz=434_000_000,
+                                                 sample_rate_hz=1_024_000))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("ism")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [page, other]:
+                name = f"Garden {browser}"
+                row = page.locator("#pane-body table.results tbody tr", has_text="Nexus-TH").first
+                expect(row).to_be_visible(timeout=CALLSIGN_WAIT_MS)
+                row.locator("td").nth(1).click()
+                card = page.get_by_role("dialog", name="Nexus-TH")
+                expect(card).to_be_visible()
+                expect(card.get_by_role("heading")).to_contain_text("Nexus-TH")
+                expect(card).to_contain_text("Temperature")
+                field = card.get_by_label("Name")
+                expect(field).to_be_focused()
+                field.fill(name)
+                field.press("Enter")
+                expect(card).to_be_hidden()
+                for shown in (page, other):
+                    table = shown.locator("#pane-body table.results", has=shown.locator("caption", has_text="Weather"))
+                    expect(table.locator("thead th").first).to_have_text("Name")
+                    expect(table.locator("tbody")).to_contain_text(name)
+                # The fake's two Nexus probes on channel 3 share the name, by model and channel; the first, in
+                # the keys' order, is the one named.
+                named = page.locator("#pane-body table.results tbody tr", has_text=name).first
+                expect(named.locator(".pick")).to_be_focused()
+                # The card again, its name in its field; Escape closes it.
+                named.locator(".pick").click()
+                expect(card.get_by_label("Name")).to_have_value(name)
+                page.keyboard.press("Escape")
+                expect(card).to_be_hidden()
+                expect(named.locator(".pick")).to_be_focused()
+
     def test_aprs_s_settings_show_its_transmit_functions_greyed_and_why(self):
         # Radiolack does not transmit (outputs-and-transmit.md, The interface): APRS's settings list its five
         # transmit functions, each switch off and greyed yet focusable, which a press leaves off; Why? opens a

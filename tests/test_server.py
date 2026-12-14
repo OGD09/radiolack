@@ -37,7 +37,7 @@ from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRun
 # The states a stream of this computer's interface starts with, after hello, in this order.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
-          "calibration", "plugins", "follow", "storage", "update", "satellites", "remote")
+          "calibration", "plugins", "follow", "storage", "update", "satellites", "entity_names", "remote")
 # ADS-B's local outputs in the plugins state, all off on their own ports.
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
@@ -357,6 +357,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             # The shipped satellites, CelesTrak's option off.
             satellites = await ws.receive_json(timeout=5)
             self.assertEqual((satellites["type"], satellites["celestrak"]), ("satellites", False))
+            # No entity named yet.
+            self.assertEqual(await ws.receive_json(timeout=5), {"type": "entity_names", "names": {}})
             # Remote access is off, as at each start, and has never been on.
             self.assertEqual(await ws.receive_json(timeout=5), {
                 "type": "remote", "on": False, "port": 8443, "urls": [], "code": None, "blocked": False,
@@ -409,6 +411,19 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             for ws in (sender, other):
                 self.assertEqual(await next_text(ws),
                                  {"type": "antenna_position", "latitude": None, "longitude": None})
+
+    async def test_an_entity_s_name_reaches_every_client(self):
+        async with self.connect(self.origin) as sender, self.connect(self.origin) as other:
+            for ws in (sender, other):
+                await self.start(ws)
+            await sender.send_json({"type": "entity_names", "plugin": "ism", "key": "Nexus-TH ch 3", "name": "Garden"})
+            for ws in (sender, other):
+                self.assertEqual(await next_text(ws),
+                                 {"type": "entity_names", "names": {"ism:Nexus-TH ch 3": "Garden"}})
+            await sender.send_json({"type": "entity_names", "plugin": "adsb", "key": "4CA123", "name": "Mine"})
+            self.assertEqual(await next_text(sender), {"type": "error", "command": "entity_names",
+                                                       "message": "that plugin's entities take no names"})
+            await self.assert_no_text(other)
 
     async def test_a_satellite_reaches_every_client(self):
         async with self.connect(self.origin) as sender, self.connect(self.origin) as other:

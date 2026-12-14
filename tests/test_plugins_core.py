@@ -12,7 +12,7 @@ from unittest import mock
 import numpy as np
 
 from radiolack import pngfile
-from radiolack.plugins import adsb, aprs, core
+from radiolack.plugins import adsb, aprs, core, ism
 from radiolack.plugins.core import (ChannelInput, Live, Output, Picture, Plugin, PluginRun, Reservation, Results,
                                     Setting, TransmitFunction, channel_waits, load_plugins)
 from tests import probe_plugins
@@ -151,7 +151,8 @@ class PluginTest(unittest.TestCase):
                                ({"groups": (("", "Weather"),)}, "each group"),
                                ({"groups": (("weather", " Weather"),)}, "each group"),
                                ({"groups": (("weather", "Weather"),), "views": ("journal",)},
-                                "its groups are its table's")):
+                                "its groups are its table's"),
+                               ({"names": True, "views": ("journal",)}, "its entities are named in its table")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -175,8 +176,10 @@ class PluginTest(unittest.TestCase):
                                      "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
                                      "journal": None, "settings": [], "suggested": {}, "outputs": [],
-                                     "transmit": [], "images": 0, "groups": []})
+                                     "transmit": [], "images": 0, "groups": [], "names": False})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
+        # The ISM sensors take names, in their table.
+        self.assertTrue(ism.PLUGIN.describe()["names"])
 
     def test_declares_its_transmit_functions_for_the_hello(self) -> None:
         # APRS's five, shown greyed (outputs-and-transmit.md, Inventory and The interface); ADS-B has none.

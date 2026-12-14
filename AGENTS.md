@@ -97,7 +97,9 @@ the history under the tag `v0.1.0`.
   latest forgotten with another receiver; keeps the
   interfaces' preferences, this computer's
   and each paired device's, and the antenna's position, which this
-  computer's interfaces alone set and every client gets; runs the memory scan, which tunes the VFO for
+  computer's interfaces alone set and every client gets, and the names
+  given to the plugins' entities, which any client changes and every
+  client gets; runs the memory scan, which tunes the VFO for
   every client and, with a receiver that tunes, visits the ticked
   bookmarks outside the span window after window, and the range scan
   (the protocol's sweep), which steps such a receiver across a range, or
@@ -298,8 +300,9 @@ the history under the tag `v0.1.0`.
   remote access files in
   `$XDG_CONFIG_HOME/radiolack`: whole-file writes, readable by the user
   only, unreadable files set aside), `devicenames` (the names the user
-  gives the devices, by kind and receiver read, their checks and their
-  limits), `bookmarks` (bookmarks, their categories, one level deep, and their checks; the file keeps the bookmarks as an older Radiolack reads them and the categories beside them),
+  gives the devices, by kind and receiver read, and the plugins'
+  entities, by plugin and the entity's name key, `ENTITY_NAMES_MAX`,
+  their checks and their limits), `bookmarks` (bookmarks, their categories, one level deep, and their checks; the file keeps the bookmarks as an older Radiolack reads them and the categories beside them),
   `scanners` (detection on the engine's FFTs, averaged over a third of a
   second, against the local noise; the list of the signals found and the
   ignored frequencies; the memory scan's watch of the ticked bookmarks'
@@ -517,8 +520,10 @@ the history under the tag `v0.1.0`.
   the satellites', SSTV's and the ISM sensors'; `core`
   declares a plugin, its settings, input and rates, a setting's group,
   the heading that it shows under (`Setting.group`), the sections of its
-  table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`), the
-  inputs that a setting chooses among, the VFO's modes that its audio input decodes,
+  table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
+  whether the user may name its entities, each by its `name_key`
+  (`Plugin.names`, `NAME_KEY_FIELD`), the inputs that a setting chooses
+  among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
   (`track_s`), the format of its saved journal (`journal`), the settings
@@ -742,7 +747,9 @@ the history under the tag `v0.1.0`.
   Celsius and a wind in m/s in km/h, its frequency, level and frames,
   its protocols a box each under their family's heading, ticked by
   default (`protocol_key`, `PROTOCOL_SETTINGS`), waiting while none is,
-  its table in a section per family (`FAMILIES`),
+  its table in a section per family (`FAMILIES`), each sensor's name's
+  key, its model and channel, or its model and identifier without a
+  channel (`name_key`),
   kept an hour, and a message per frame that says them, the wind's
   speeds by their keys between braces; received only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
@@ -825,7 +832,9 @@ the history under the tag `v0.1.0`.
   plugins that run on other receivers, the order that the tabs keep
   and the tab that a Stop shows, its results' columns, cells,
   order and journal, the table's sections by group
-  (`tableSections`), a line's own text, its values between braces in
+  (`tableSections`), the entities with the names the user gave them and
+  what an entity's card shows (`namedEntities`, `nameKey`,
+  `cardDetails`), a line's own text, its values between braces in
   the units chosen, and frame, and the station its Reply would answer, a frequency setting
   shown and typed in MHz, empty while the band plan gives it, a local
   output's status and the port typed for it, the frames to transmit
@@ -835,7 +844,9 @@ the history under the tag `v0.1.0`.
   `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
   beside the spectrum or the whole window, its tabs, head, results, a
-  table per group, and settings, under their group's heading, their Transmit part, each function's switch and settings
+  table per group, an entity's card, its fields and its Name, which a
+  press on its row opens for a plugin whose entities take names, and
+  settings, under their group's heading, their Transmit part, each function's switch and settings
   greyed and Why?'s card, which a message's Reply in the journal opens
   too, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one

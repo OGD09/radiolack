@@ -49,7 +49,8 @@ const DRIVER_PLLS = ['unknown', 'truncating', 'rounding'];
 const CONVERTERS = ['none', 'up', 'down', 'down_inverted'];
 const COMMANDS = ['source', 'demod', 'audio', 'fine', 'bookmark', 'scanner', 'observations', 'scans', 'preferences',
   'recording', 'recordings', 'update', 'remote', 'report', 'carrier', 'devices', 'calibration', 'rtl_devices',
-  'radio', 'plugin', 'antenna_position', 'map_tiles', 'follow', 'satellite', 'satellite_elements', 'drm'];
+  'radio', 'plugin', 'antenna_position', 'map_tiles', 'follow', 'satellite', 'satellite_elements', 'drm',
+  'entity_names'];
 const DEVICE_SEARCHES = ['never', 'searching', 'done', 'failed', 'unavailable'];
 const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed', 'failed', 'unavailable'];
 
@@ -182,7 +183,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * from an engine older than them, its transmit functions, shown greyed,
  * none from an engine older than them, and the groups that its table
  * shows its entities in, each a value of their `family` field and its
- * heading, none for a table in one piece.
+ * heading, none for a table in one piece, and whether the user may name its
+ * entities, each by its `name_key` field, false from an engine older than
+ * the names.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
@@ -200,6 +203,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {LocalOutput[]} outputs
  * @property {TransmitFunction[]} transmit
  * @property {{value: string, name: string}[]} groups
+ * @property {boolean} names
  */
 
 /**
@@ -799,7 +803,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @typedef {'source' | 'demod' | 'audio' | 'fine' | 'bookmark' | 'scanner' | 'observations' | 'scans'
  *   | 'preferences' | 'recording' | 'recordings' | 'update' | 'remote' | 'report' | 'carrier' | 'devices'
  *   | 'calibration' | 'rtl_devices' | 'radio' | 'plugin' | 'antenna_position' | 'map_tiles' | 'follow'
- *   | 'satellite' | 'satellite_elements' | 'drm'} Command
+ *   | 'satellite' | 'satellite_elements' | 'drm' | 'entity_names'} Command
  */
 
 /**
@@ -931,6 +935,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  *   the band plan in use, one of `bandPlans`: sent next, then at every change
  * @property {(position: AntennaPosition | null) => void} [onAntennaPosition]
  *   the antenna's position, or null when none is set: sent next, then at every change
+ * @property {(names: Record<string, string>) => void} [onEntityNames]
+ *   the names that the user gave the plugins' entities, each by its plugin's
+ *   id and its name's key, "ism:Nexus-TH ch 3": sent next, then at every change
  * @property {(tiles: MapTiles) => void} [onMapTiles]
  *   the maps' backgrounds: sent next, then at every change
  * @property {(scanner: ScannerState) => void} onScanner    sent next, then at every change
@@ -1267,6 +1274,21 @@ export function decodeAntennaPosition(message) {
   if (typeof latitude !== 'number' || !Number.isFinite(latitude) || Math.abs(latitude) > 90) return undefined;
   if (typeof longitude !== 'number' || !Number.isFinite(longitude) || Math.abs(longitude) > 180) return undefined;
   return { latitude, longitude };
+}
+
+/**
+ * Decode an entity names message: the names by their plugin's id and key,
+ * those that are not texts left out, or undefined for a malformed message.
+ * @param {any} message  a parsed JSON message of type "entity_names"
+ * @returns {Record<string, string> | undefined}
+ */
+export function decodeEntityNames(message) {
+  const { names } = message;
+  if (!names || typeof names !== 'object' || Array.isArray(names)) return undefined;
+  /** @type {Record<string, string>} */
+  const decoded = {};
+  for (const [key, name] of Object.entries(names)) if (typeof name === 'string' && name) decoded[key] = name;
+  return decoded;
 }
 
 /**
@@ -1612,6 +1634,8 @@ export function decodePlugins(list) {
         groups: Array.isArray(entry.groups) ? entry.groups.filter((/** @type {any} */ g) => g
           && typeof g.value === 'string' && g.value && typeof g.name === 'string' && g.name)
           .map((/** @type {any} */ g) => ({ value: g.value, name: g.name })) : [],
+        // An engine older than the names: none.
+        names: entry.names === true,
       };
     });
 }
@@ -2678,6 +2702,20 @@ export class EngineStream {
   }
 
   /**
+   * Ask the engine to give a plugin's entity a name, by the key that the
+   * plugin gives its name, or to forget it with "", for every interface
+   * (`onEntityNames`). Returns false, sending nothing, when the stream is
+   * not open.
+   * @param {string} plugin
+   * @param {string} key  the entity's `name_key` field
+   * @param {string} name
+   * @returns {boolean}
+   */
+  setEntityName(plugin, key, name) {
+    return this.#send({ type: 'entity_names', plugin, key, name });
+  }
+
+  /**
    * Ask the engine to follow a satellite on the radio shown, on one of its
    * downlinks, the engine's default when null, with an offset; every
    * interface then gets the follow state, or this one an error saying why
@@ -3440,6 +3478,9 @@ export class EngineStream {
     } else if (message.type === 'antenna_position') {
       const position = decodeAntennaPosition(message);
       if (position !== undefined && this.#handlers.onAntennaPosition) this.#handlers.onAntennaPosition(position);
+    } else if (message.type === 'entity_names') {
+      const names = decodeEntityNames(message);
+      if (names && this.#handlers.onEntityNames) this.#handlers.onEntityNames(names);
     } else if (message.type === 'follow') {
       const follow = decodeFollow(message);
       if (follow && this.#handlers.onFollow) this.#handlers.onFollow(follow);

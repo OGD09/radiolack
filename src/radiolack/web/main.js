@@ -645,6 +645,7 @@ const stream = new EngineStream({
     mapSettings.set(position);
     pane.setAntennaPosition(position);
   },
+  onEntityNames: (names) => pane.setEntityNames(names),
   onMapTiles: (tiles) => {
     mapSettings.setTiles(tiles);
     pane.setMapTiles(tiles);

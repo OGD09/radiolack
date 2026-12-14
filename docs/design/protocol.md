@@ -93,7 +93,7 @@ preferences apart from this computer's.
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                  {"name": "avr", "label": "AVR", "port": 30002},
                                  {"name": "sbs", "label": "SBS", "port": 30003}],
-    "transmit": [], "groups": []}
+    "transmit": [], "groups": [], "names": false}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -176,7 +176,11 @@ preferences apart from this computer's.
    shows a table per group that has an entity, without the `family`
    column, then the entities of no group under "Other"; none, a table in
    one piece, for the other plugins and from an engine older than the
-   field.
+   field. `names` is true for a plugin whose entities the user may name,
+   the ISM sensors', each by its `name_key` field, a text that the plugin
+   chooses so that a name follows its entity, which the table and an
+   entity's details leave out (the entity names message, below); false
+   for the others and from an engine older than the field.
    An engine older than the plugins sends no `plugins`: it offers none.
 
    `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:
@@ -997,6 +1001,23 @@ preferences apart from this computer's.
     | `frequencies` | 1 to 16, each a whole number of Hz from 1 Hz to 100 GHz, `frequency_hz`; its `direction`, `downlink` or `uplink`; its `mode`, `NFM`, `USB`, `LSB` or `CW`; its `use`, `voice`, `aprs`, `repeater`, `beacon`, `telemetry` or `sstv`; an uplink's CTCSS tone `tone_hz`, from 67 to 254.1 Hz, or null; and APRS's uplink's `path`, the call signs or aliases that the satellite's operators give, separated by commas, such as `ARISS`, or null. |
     | `elements` | Its latest orbital elements: their `epoch`, in UTC to the microsecond, which tells their age, and their `source`, `file`, imported by a `satellite_elements` message, or `celestrak`; null when the engine has none. Elements older than a week are worth replacing. |
 
+    Then, to every interface, remote ones included, the names that the
+    user gave the plugins' entities, a JSON text message, sent again
+    whenever one changes, whichever interface changed it (plugins.md,
+    ISM's results):
+
+    ```json
+    {"type": "entity_names", "names": {"ism:Nexus-TH ch 3": "Garden"}}
+    ```
+
+    Each name, 1 to 40 characters without control characters, under its
+    plugin's `id` and its entity's `name_key` field, joined by a colon;
+    200 at most, the oldest let go first. An interface shows an entity's
+    name before its other fields, as its `name`. The engine saves them
+    with the other settings; they never go into a problem report, the log,
+    a plugin's messages or its saved journal. An engine older than the
+    names sends none.
+
 16. Then, to this computer's interfaces only, remote access's state, a JSON
     text message, sent again whenever it changes:
 
@@ -1625,6 +1646,23 @@ position. The engine refuses another field or value, and a remote
 device's message, changing nothing; otherwise it rounds them to five
 decimals, saves them and every interface receives the antenna position
 message. Setting the position in use changes nothing.
+
+An `entity_names` message gives a plugin's entity a name, or forgets it,
+for every interface:
+
+```json
+{"type": "entity_names", "plugin": "ism", "key": "Nexus-TH ch 3", "name": "Garden"}
+```
+
+The three fields are required: `plugin`, the `id` of a plugin whose
+`names` the hello says true; `key`, the entity's `name_key` field, 1 to
+120 printable characters; and `name`, a text of 40 characters at most
+without control characters, its outer spaces removed, "" forgetting the
+name. The engine refuses another field or value, changing nothing;
+otherwise it saves the names and every interface receives the entity
+names message. Remote clients may name entities, as they name devices.
+Giving the name in use changes nothing. An engine older than the names
+refuses the message as one of an unknown type.
 
 A `satellite` message adds, changes or removes one of the user's
 satellites, for every interface:
@@ -2520,6 +2558,13 @@ and later.
   `groups`. An older interface ignores them and shows the settings in one
   list and the table in one piece; a newer one reads their absence as
   settings without a heading and a table without sections.
+  The same day, the names of the ISM sensors (plugins.md, ISM sensors,
+  pull request 4b), without a new version: the hello's `names`, an
+  entity's `name_key` field, the entity names message, after the
+  satellites, and the `entity_names` message. An older interface ignores
+  the field and the message, and shows `name_key` as a column; an older
+  engine refuses the message as one of an unknown type, which an
+  interface sends only for a plugin whose `names` is true.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

@@ -2,7 +2,7 @@
 
 import unittest
 
-from radiolack.devicenames import NAME_MAX, NAMES_MAX, checked_name, device_key, renamed, saved_names
+from radiolack.devicenames import ENTITY_NAMES_MAX, NAME_MAX, NAMES_MAX, checked_name, device_key, renamed, saved_names
 
 
 class DeviceNamesTest(unittest.TestCase):
@@ -39,6 +39,16 @@ class DeviceNamesTest(unittest.TestCase):
         full = {f"rtl_sdr:{index}": "R" for index in range(NAMES_MAX)}
         self.assertEqual(len(renamed(full, "rtl_sdr:new", "New")), NAMES_MAX)
         self.assertNotIn("rtl_sdr:0", renamed(full, "rtl_sdr:new", "New"))
+
+    def test_the_entities_names_take_the_same_checks_and_their_own_limit(self):
+        with self.assertRaisesRegex(ValueError, "a sensor's name takes no control characters"):
+            checked_name("two\nlines", "sensor")
+        self.assertEqual(checked_name(" Garden ", "sensor"), "Garden")
+        many = {f"ism:Probe {index}": f"P{index}" for index in range(ENTITY_NAMES_MAX + 5)}
+        self.assertEqual(len(saved_names(many, ENTITY_NAMES_MAX)), ENTITY_NAMES_MAX)
+        self.assertGreater(ENTITY_NAMES_MAX, NAMES_MAX)
+        full = dict(list(many.items())[:ENTITY_NAMES_MAX])
+        self.assertEqual(len(renamed(full, "ism:New ch 1", "New", ENTITY_NAMES_MAX)), ENTITY_NAMES_MAX)
 
 
 if __name__ == "__main__":
