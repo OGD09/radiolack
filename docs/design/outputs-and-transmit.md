@@ -827,7 +827,7 @@ Part 2's, and brings the half-duplex switch that the voice uses.
   devices, which a shut gate never asks, and checks that
   `voicecapture.js` alone names the microphone's call; the browser
   tests count the page's requests for the microphone, none, on the
-  desktop and a phone.
+  desktop and a phone. Merged as #260.
 - Pull request 5, SSTV's Send an image through the modulators:
   `sstvsend.send` checks the VFO's mode and the mode's channel at the
   VFO's frequency plus the shift, or a followed satellite's uplink,
