@@ -1986,9 +1986,8 @@ stays on this computer, as a custom server's address does.
 **The units**, under Units at the foot of the Decode menu, are each
 interface's own, kept with its other preferences: Distance (nautical
 miles, kilometres or miles), Altitude (feet or metres), Speed (knots,
-km/h or mph), Vertical rate (feet a minute or metres a second) and
-Tyre pressure (kPa, bar or psi), aviation's units at first, and kPa for
-the tyres, as their sensors send it. The decoders' tables, journals and details,
+km/h or mph) and Vertical rate (feet a minute or metres a second),
+aviation's units at first. The decoders' tables, journals and details,
 and the maps' labels and scale, show their values in them, converted and
 rounded; a table still sorts by the values themselves. The range rings
 follow the distance unit.

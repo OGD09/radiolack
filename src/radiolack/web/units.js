@@ -12,15 +12,13 @@
 /** @typedef {'ft' | 'm'} AltitudeUnit */
 /** @typedef {'kt' | 'km_h' | 'mph'} SpeedUnit */
 /** @typedef {'ft_min' | 'm_s'} VerticalRateUnit */
-/** @typedef {'kpa' | 'bar' | 'psi'} PressureUnit */
-/** @typedef {'distance' | 'altitude' | 'speed' | 'verticalRate' | 'pressure'} Quantity */
+/** @typedef {'distance' | 'altitude' | 'speed' | 'verticalRate'} Quantity */
 /**
  * @typedef {object} Units
  * @property {DistanceUnit} distance
  * @property {AltitudeUnit} altitude
  * @property {SpeedUnit} speed
  * @property {VerticalRateUnit} verticalRate
- * @property {PressureUnit} pressure
  */
 /** @typedef {'auto' | 'none' | '10' | '25' | '50' | '100'} RingChoice */
 /** @typedef {'blue' | 'white' | 'yellow' | 'orange' | 'red' | 'green' | 'black'} RingColourName */
@@ -32,10 +30,8 @@
  */
 
 /**
- * Each quantity's units: how each reads, its size in the SI unit, metres,
- * metres a second or pascals, and the decimals that a value converted to
- * it keeps. The pressure is a tyre's (the ISM sensors' tyres), a weather
- * station's staying in hPa.
+ * Each quantity's units: how each reads, its size in the SI unit, metres
+ * or metres a second, and the decimals that a value converted to it keeps.
  * @type {Record<Quantity, Record<string, {label: string, si: number, decimals: number}>>}
  */
 export const UNIT_CHOICES = {
@@ -57,16 +53,10 @@ export const UNIT_CHOICES = {
     ft_min: { label: 'ft/min', si: 0.3048 / 60, decimals: 0 },
     m_s: { label: 'm/s', si: 1, decimals: 1 },
   },
-  pressure: {
-    kpa: { label: 'kPa', si: 1000, decimals: 0 },
-    bar: { label: 'bar', si: 100000, decimals: 2 },
-    psi: { label: 'psi', si: 6894.757293168361, decimals: 1 },
-  },
 };
 
 /** @type {Units} */
-export const DEFAULT_UNITS = Object.freeze({ distance: 'nm', altitude: 'ft', speed: 'kt', verticalRate: 'ft_min',
-  pressure: 'kpa' });
+export const DEFAULT_UNITS = Object.freeze({ distance: 'nm', altitude: 'ft', speed: 'kt', verticalRate: 'ft_min' });
 
 /** @type {RingChoice[]} */
 export const RING_CHOICES = ['auto', 'none', '10', '25', '50', '100'];
@@ -112,7 +102,7 @@ export function fieldUnit(key) {
 /**
  * The units that an interface's preferences choose, each a quantity's own
  * or else its default.
- * @param {{distance?: unknown, altitude?: unknown, speed?: unknown, verticalRate?: unknown, pressure?: unknown}} chosen
+ * @param {{distance?: unknown, altitude?: unknown, speed?: unknown, verticalRate?: unknown}} chosen
  * @returns {Units}
  */
 export function checkedUnits(chosen) {
@@ -121,7 +111,7 @@ export function checkedUnits(chosen) {
     return typeof unit === 'string' && Object.hasOwn(UNIT_CHOICES[quantity], unit) ? unit : DEFAULT_UNITS[quantity];
   };
   return /** @type {Units} */ ({ distance: pick('distance'), altitude: pick('altitude'), speed: pick('speed'),
-    verticalRate: pick('verticalRate'), pressure: pick('pressure') });
+    verticalRate: pick('verticalRate') });
 }
 
 /**

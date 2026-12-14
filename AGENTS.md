@@ -904,7 +904,6 @@ the history under the tag `v0.1.0`.
   stations', which an entity's `shape` field names, the arrow by
   default),
   `units.js` (plugins.md, Where the units stand: each quantity's units,
-  a tyre's pressure among them, kPa, bar or psi,
   the interface's own, kept with its preferences, aviation's by default,
   a field's value converted from its key's unit, the range rings'
   distances, Automatic following the view or a fixed step, and their

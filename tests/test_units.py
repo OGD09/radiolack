@@ -32,23 +32,21 @@ def contrast(a, b):
 
 SCRIPT = """
 const u = await import(process.argv[1]);
-const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s', pressure: 'bar' };
+const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s' };
 console.log(JSON.stringify({
   choices: Object.fromEntries(Object.entries(u.UNIT_CHOICES).map(([q, units]) => [q, Object.keys(units)])),
   defaults: u.DEFAULT_UNITS,
   rings: [u.RING_CHOICES, u.RING_COUNT],
   fields: ['altitude_ft', 'vertical_rate_ft_min', 'speed_kt', 'ground_speed_km_h', 'range_mi', 'height_m',
-    'climb_m_s', 'pressure_kpa', 'ft', '_ft', 'track_deg', 'frames', 'altitude_feet', 'pressure_hpa'].map(u.fieldUnit),
+    'climb_m_s', 'ft', '_ft', 'track_deg', 'frames', 'altitude_feet'].map(u.fieldUnit),
   checked: [u.checkedUnits({}), u.checkedUnits(METRIC),
-    u.checkedUnits({ distance: 'm', altitude: 'km', speed: 3, verticalRate: 'toString', pressure: 'hpa' })],
+    u.checkedUnits({ distance: 'm', altitude: 'km', speed: 3, verticalRate: 'toString' })],
   texts: [
     u.quantityText(32000, 'altitude', 'ft', u.DEFAULT_UNITS), u.quantityText(12.25, 'distance', 'nm', u.DEFAULT_UNITS),
     u.quantityText(32000, 'altitude', 'ft', METRIC), u.quantityText(1000, 'altitude', 'm', u.DEFAULT_UNITS),
     u.quantityText(100, 'speed', 'kt', METRIC), u.quantityText(100, 'speed', 'km_h', u.DEFAULT_UNITS),
     u.quantityText(-640, 'verticalRate', 'ft_min', METRIC), u.quantityText(-5, 'verticalRate', 'ft_min', METRIC),
-    u.quantityText(-0.004, 'distance', 'nm', METRIC), u.quantityText(1, 'distance', 'mi', METRIC),
-    u.quantityText(230, 'pressure', 'kpa', u.DEFAULT_UNITS), u.quantityText(230, 'pressure', 'kpa', METRIC),
-    u.quantityText(230, 'pressure', 'kpa', { ...METRIC, pressure: 'psi' })],
+    u.quantityText(-0.004, 'distance', 'nm', METRIC), u.quantityText(1, 'distance', 'mi', METRIC)],
   ringTexts: u.RING_CHOICES.map((c) => u.ringChoiceText(c, 'km')),
   ringDistances: [
     u.ringDistances('auto', 'nm', 100000), u.ringDistances('auto', 'km', 3000), u.ringDistances('auto', 'km', 50),
@@ -73,8 +71,7 @@ class UnitsTest(unittest.TestCase):
 
     def test_aviation_s_units_by_default(self):
         self.assertEqual(self.found["defaults"],
-                         {"distance": "nm", "altitude": "ft", "speed": "kt", "verticalRate": "ft_min",
-                          "pressure": "kpa"})
+                         {"distance": "nm", "altitude": "ft", "speed": "kt", "verticalRate": "ft_min"})
         self.assertEqual(self.found["rings"], [["auto", "none", "10", "25", "50", "100"], 5])
 
     def test_a_field_s_unit_from_its_key_s_end(self):
@@ -86,12 +83,10 @@ class UnitsTest(unittest.TestCase):
             {"base": "range", "quantity": "distance", "unit": "mi"},
             {"base": "height", "quantity": "altitude", "unit": "m"},
             {"base": "climb", "quantity": "verticalRate", "unit": "m_s"},
-            # A tyre's pressure; a weather station's, in hPa, converts none.
-            {"base": "pressure", "quantity": "pressure", "unit": "kpa"},
-            None, None, None, None, None, None])
+            None, None, None, None, None])
 
     def test_the_units_chosen_each_or_its_default(self):
-        metric = {"distance": "km", "altitude": "m", "speed": "km_h", "verticalRate": "m_s", "pressure": "bar"}
+        metric = {"distance": "km", "altitude": "m", "speed": "km_h", "verticalRate": "m_s"}
         defaults = self.found["defaults"]
         self.assertEqual(self.found["checked"], [defaults, metric, defaults])
 
@@ -99,7 +94,7 @@ class UnitsTest(unittest.TestCase):
         # As it is in its own unit; converted and rounded otherwise, a rounded zero without its sign.
         self.assertEqual(self.found["texts"], [
             "32,000 ft", "12.25 NM", "9,754 m", "3,281 ft", "185 km/h", "54 kt", "-3.3 m/s", "0 m/s", "0 km",
-            "1.6 km", "230 kPa", "2.3 bar", "33.4 psi"])
+            "1.6 km"])
 
     def test_the_range_rings(self):
         self.assertEqual(self.found["ringTexts"],
@@ -136,7 +131,6 @@ class UnitsTest(unittest.TestCase):
         self.assertEqual(options("unit-altitude"), choices["altitude"])
         self.assertEqual(options("unit-speed"), choices["speed"])
         self.assertEqual(options("unit-vertical-rate"), choices["verticalRate"])
-        self.assertEqual(options("unit-pressure"), choices["pressure"])
         # The rings and their colour are each map's, in its Map settings (mapsettings.js), which the module fills.
         self.assertNotIn('id="map-rings"', page)
 

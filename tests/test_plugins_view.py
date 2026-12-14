@@ -143,7 +143,7 @@ const pictures = v.keepResults(new Map(), { id: 'sstv', reset: true, entities: [
   { sequence: 1, timeS: 0, fields: {} }], images: [picture(3), picture(2)] });
 const many = v.keepResults(new Map(), { id: 'j', reset: true, entities: [],
   messages: Array.from({ length: v.JOURNAL_LIMIT + 5 }, (_, i) => ({ sequence: i, timeS: 0, fields: {} })) });
-const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s', pressure: 'bar' };
+const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s' };
 const sky = [entity('b', { address: 'B', frames: 3, altitude_ft: 32000, callsign: 'TWO', shape: 'large' }, 90),
   entity('a', { address: 'A', speed_kt: 245, level_dbfs: -8.5 }, 99), entity('c', { address: 'C', altitude_ft: 900 })];
 console.log(JSON.stringify({

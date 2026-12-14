@@ -2515,6 +2515,11 @@ and later.
   interface ignores `voice`; an older engine refuses the messages as
   ones of an unknown type and ignores the binary message, as it ignores
   any.
+  On 2026-12-14, the ISM sensors' tab (plugins.md, ISM sensors, pull
+  request 4a), without a new version: a setting's `group` and the hello's
+  `groups`. An older interface ignores them and shows the settings in one
+  list and the table in one piece; a newer one reads their absence as
+  settings without a heading and a table without sections.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

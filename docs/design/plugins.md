@@ -3434,9 +3434,8 @@ little; a second measure on an idle computer.
   box per protocol under its family's heading, "Weather protocols",
   ticked by default and saved with the radio, the plugin waiting while
   none is ticked, "no protocol is ticked in its settings" (the core's
-  `Setting.group`); and the tyres' pressure, in kPa, bar or psi, Tyre
-  pressure in Decode's Units, kPa by default, as the sensors send it. A
-  box changed makes a new decoder, as any setting does, so each
+  `Setting.group`). The tyres' units come with the tyres, pull request
+  6. A box changed makes a new decoder, as any setting does, so each
   sensor's frame count starts again. 4b, the names that follow a
   sensor, comes next.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
