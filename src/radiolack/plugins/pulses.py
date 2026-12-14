@@ -1124,13 +1124,14 @@ def find_pattern(bits: np.ndarray, pattern: Sequence[int], start: int = 0) -> li
 @dataclass(frozen=True)
 class Reading:
     """What a protocol read from a row: the model, the sensor's identifier
-    and channel (None without one), its fields under their keys, the
-    frame's bytes as received, whether a check accepted it (or a repeat),
-    and when its row started, in seconds after the candidate's start."""
+    and channel (a number or a letter, None without one), its fields under
+    their keys, the frame's bytes as received, whether a check accepted it
+    (or a repeat), and when its row started, in seconds after the
+    candidate's start."""
 
     model: str
     id: str
-    channel: int | None
+    channel: int | str | None
     fields: dict[str, Any]
     data: bytes
     start_s: float

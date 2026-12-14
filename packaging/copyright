@@ -67,6 +67,149 @@ Comment: A port to Python of rtl_433's src/devices/tpms_renault.c, at
  .
  The port is under version 3 or later, as the "or later" allows.
 
+Files: src/radiolack/plugins/ism_rtl433_bits.py
+Copyright: 2015 Tommy Vestermark
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/bit_util.c, at rtl_433's
+ commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   Various utility functions for use by device drivers.
+ .
+   Copyright (C) 2015 Tommy Vestermark
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_rubicson.py
+Copyright: 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/rubicson.c, at rtl_433's
+ commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice, naming no copyright
+ holder, reads:
+ .
+   Rubicson or InFactory PT-310 temperature sensor.
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_infactory.py
+Copyright: 2017 Sirius Weiß <siriuz@gmx.net>
+ 2017 Christian W. Zuckschwerdt <zany@triq.net>
+ 2020 Hagen Patzke <hpatzke@gmx.net>
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/infactory.c, at rtl_433's
+ commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   inFactory outdoor temperature and humidity sensor.
+ .
+   Copyright (C) 2017 Sirius Weiß <siriuz@gmx.net>
+   Copyright (C) 2017 Christian W. Zuckschwerdt <zany@triq.net>
+   Copyright (C) 2020 Hagen Patzke <hpatzke@gmx.net>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_lacrosse_tx141x.py
+Copyright: 2017 Robert Fraczkiewicz <aromring@gmail.com>
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/lacrosse_tx141x.c, at
+ rtl_433's commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   LaCrosse TX141-Bv2, TX141TH-Bv2, TX141-Bv3, TX145wsdth sensor.
+ .
+   Changes done by Andrew Rivett <veggiefrog@gmail.com>. Copyright is
+   retained by Robert Fraczkiewicz.
+ .
+   Copyright (C) 2017 Robert Fraczkiewicz <aromring@gmail.com>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_fineoffset.py
+Copyright: 2017 Tommy Vestermark
+ 2019 Christian W. Zuckschwerdt <zany@triq.net>
+ 2019 Marco Di Leo
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/fineoffset.c, at rtl_433's
+ commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   Fine Offset Electronics sensor protocol.
+ .
+   Copyright (C) 2017 Tommy Vestermark
+   Enhanced (C) 2019 Christian W. Zuckschwerdt <zany@triq.net>
+   Added WH51 Soil Moisture Sensor (C) 2019 Marco Di Leo
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_ambient_weather.py
+Copyright: 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/ambient_weather.c, at
+ rtl_433's commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   Ambient Weather F007TH Thermo-Hygrometer.
+ .
+   contributed by David Ediger
+   discovered by Ron C. Lewis
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_acurite.py
+Copyright: 2015 Jens Jenson, Helge Weissig, David Ray Thompson, Robert Terzi
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/acurite.c, at rtl_433's
+ commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   Acurite weather stations and temperature / humidity sensors.
+ .
+   Copyright (c) 2015, Jens Jenson, Helge Weissig, David Ray Thompson, Robert Terzi
+   Enhanced Acurite-606TX by Boing <dhs.mobil@gmail.com>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
 Files: src/radiolack/drm/*
 Copyright: 2026 OGD09
 License: GPL-3+
