@@ -283,12 +283,12 @@ const UNITS = [
 /** Names that the words of a key do not give. */
 const NAMES = /** @type {Record<string, string>} */ ({
   callsign: 'Call sign', level: 'Signal', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight',
-  uv_index: 'UV index',
+  tri_state: 'Tri-state', uv_index: 'UV index',
 });
 
 /** Columns first and last whatever order the fields come in. */
 const FIRST = ['callsign', 'name', 'address'];
-const LAST = ['level_dbfs', 'frames', 'packets'];
+const LAST = ['level_dbfs', 'frames', 'presses', 'packets'];
 /**
  * Fields for the map alone, which the table leaves out: the shape that
  * draws an entity (shapes.js), and whether it is drawn hollow.

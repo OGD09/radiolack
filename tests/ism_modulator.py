@@ -13,6 +13,14 @@ Wireless M-Bus's 3-of-6 coding from its table as the standard gives it.
 - ``ev1527``: a remote's code, from the EV1527 encoder's datasheet:
   a preamble of one unit on and 31 off, the 24 bits, a 1 three units on
   and one off, a 0 one on and three off, repeated while held.
+- ``pt2262`` and ``keeloq`` (``REMOTE_WRITERS``, pull request 5): a
+  remote's code words from Princeton Technology's PT2262 datasheet
+  (V3.8), its 12 tri-state bits each two pulse cycles of 16 alpha, then
+  the sync bit, four words to a frame; and from Microchip's HCS301
+  datasheet (DS21143B), its preamble of 12 pulses, its header and 66
+  bits least significant first, a 1 one TE on and two off, a 0 two on
+  and one off, the hopping code drawn at random as a stand-in for the
+  encryption, which nothing here computes.
 - ``nexus``: a Nexus probe's 36 bits, as rtl_433's description of the
   protocol gives them, sent 12 times by pulse position.
 - ``oregon_v3``: an Oregon Scientific THGR810's message, from Oregon
@@ -88,6 +96,10 @@ TX35 = "FSK, NRZ (LaCrosse TX35DTH-IT)"
 BRESSER_5IN1 = "FSK, NRZ (Bresser 5-in-1)"
 BRESSER_6IN1 = "FSK, NRZ (Bresser 6-in-1)"
 FSK_WEATHER_CODINGS = (WH1080_FSK, TX29, TX35, BRESSER_5IN1, BRESSER_6IN1)
+# The remotes of pull request 5, beside EV1527's.
+PT2262 = "OOK, PWM (PT2262)"
+KEELOQ = "OOK, PWM (KeeLoq HCS301)"
+REMOTE_CODINGS = (PT2262, KEELOQ)
 
 # Wireless M-Bus's 3-of-6 codes, nibbles 0 to F, as EN 13757-4's table gives them.
 THREE_OF_SIX = ("010110", "001101", "001110", "001011", "011100", "011001", "011010", "010011",
@@ -265,7 +277,60 @@ def ev1527(rng: np.random.Generator, repeats: int | None = None) -> tuple[Sent, 
         runs += [(1, unit), (0, 31 * unit)]
         for bit in bits:
             runs += [(1, 3 * unit), (0, unit)] if bit else [(1, unit), (0, 3 * unit)]
-    return Sent("EV1527", pack(bits), f"{code:05x}", {"button": key}), tuple(runs)
+    return Sent("PT2262/EV1527", pack(bits), f"{code:05x}", {"button": key, "code": "fixed"}), tuple(runs)
+
+
+def pt2262(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A PT2262 remote's press: 12 tri-state bits drawn, A0 first, its
+    oscillator drawn, its frames of four code words, one or two of them."""
+    states = "".join(str(rng.choice(["0", "1", "F"])) for _ in range(12))
+    alpha = rng.uniform(60e-6, 170e-6)
+    short, long = (1, 4 * alpha), (1, 12 * alpha)
+    cycles = {"0": [short, short], "1": [long, long], "F": [short, long]}
+    word: list[tuple[int, float]] = []
+    for state in states:
+        for level_on in cycles[state]:
+            on = level_on[1]
+            word += [(1, on), (0, 16 * alpha - on)]
+    word += [(1, 4 * alpha), (0, 124 * alpha)]
+    runs = word * (4 * int(rng.integers(1, 3)))
+    # Its bits as EV1527's: a short cycle 0, a long one 1, the first 20 the code, the last 4 the data.
+    bits = [bit for state in states for bit in {"0": (0, 0), "1": (1, 1), "F": (0, 1)}[state]]
+    code = int("".join(map(str, bits[:20])), 2)
+    button = int("".join(map(str, bits[20:])), 2)
+    return Sent("PT2262/EV1527", pack(bits), f"{code:05x}",
+                {"button": button, "tri_state": states, "code": "fixed"}), tuple(runs)
+
+
+def keeloq(rng: np.random.Generator, hopping_code: int | None = None) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A KeeLoq remote's press, as an HCS301 sends it: its serial number,
+    buttons and battery drawn, its hopping code drawn at random, its TE
+    drawn among the three baud rates', two to four code words, the
+    repeat bit set after the first; ``hopping_code`` the 32 bits sent in
+    place of the drawn ones, for a test that looks for them."""
+    serial = int(rng.integers(1, (1 << 28) - 1))
+    pressed = [int(bit) for bit in rng.integers(0, 2, 4)]
+    if not any(pressed):
+        pressed[0] = 1
+    s0, s1, s2, s3 = pressed
+    low = bool(rng.integers(0, 2))
+    te = float(rng.choice([400e-6, 200e-6, 100e-6])) * rng.uniform(0.9, 1.1)
+    hopping = [int(bit) for bit in rng.integers(0, 2, 32)] if hopping_code is None \
+        else [(hopping_code >> index) & 1 for index in range(32)]
+    runs: list[tuple[int, float]] = []
+    for word in range(int(rng.integers(2, 5))):
+        bits = hopping + [(serial >> index) & 1 for index in range(28)] + [s3, s0, s1, s2, int(low), int(word > 0)]
+        runs += [(1, te), (0, te)] * 11 + [(1, te), (0, 10 * te)]
+        for bit in bits:
+            runs += [(1, te), (0, 2 * te)] if bit else [(1, 2 * te), (0, te)]
+        runs += [(0, 39 * te)]
+    button = s0 + 2 * s1 + 4 * s2 + 8 * s3
+    fixed = [(serial >> index) & 1 for index in range(28)] + [s3, s0, s1, s2, int(low)]
+    return Sent("KeeLoq", pack(fixed), f"{serial:07x}",
+                {"button": button, "code": "rolling, encrypted", "battery_ok": not low}), tuple(runs)
+
+
+REMOTE_WRITERS = {PT2262: pt2262, KEELOQ: keeloq}
 
 
 def nexus(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
@@ -731,9 +796,10 @@ def transmission(coding: str, rng: np.random.Generator, start: int, level_db: fl
     at ``offset_hz``."""
     phase = rng.uniform(0, 2 * math.pi)
     delay = rng.uniform(0, 1e-6)
-    if coding in (OOK_PWM, OOK_PPM, OOK_MANCHESTER, WH1080) or coding in WEATHER_WRITERS:
+    if coding in (OOK_PWM, OOK_PPM, OOK_MANCHESTER, WH1080) or coding in WEATHER_WRITERS or coding in REMOTE_WRITERS:
         maker: Callable[[np.random.Generator], tuple[Sent, tuple[tuple[int, float], ...]]] = \
-            {OOK_PWM: ev1527, OOK_PPM: nexus, OOK_MANCHESTER: oregon_v3, WH1080: wh1080, **WEATHER_WRITERS}[coding]
+            {OOK_PWM: ev1527, OOK_PPM: nexus, OOK_MANCHESTER: oregon_v3, WH1080: wh1080, **WEATHER_WRITERS,
+             **REMOTE_WRITERS}[coding]
         sent, runs = maker(rng)
         offset = rng.uniform(-reach_hz, reach_hz) if offset_hz is None else offset_hz
         return Transmission(coding, sent, start, level_db, offset, runs=runs, phase=phase, delay_s=delay)
@@ -868,8 +934,14 @@ def busy(rate_hz: float, width_hz: float, codings: Sequence[str], per_s: float, 
 # The fake rtl_tcp's sensors -----------------------------------------------------------
 
 
+# The fake rtl_tcp's probes: each one's coding and carrier offset.
+PROBES = ((OOK_PPM, -40_000.0), (OOK_MANCHESTER, 25_000.0), (OOK_PPM, 60_000.0))
+
+
 class Probes:
-    """A few fictitious weather probes that send one after another, one
+    """A few fictitious weather probes, or the transmitters of ``codings``
+    at their offsets, or the transmissions ``made``, that send one after
+    another, one
     transmission every ``interval_s`` from time 0, round and round, each
     at its carrier offset, at ``level_db`` of C/N in the sensors' channel,
     as the fake rtl_tcp's ``sky`` takes them (tests/fakes.py): their
@@ -877,13 +949,11 @@ class Probes:
     noise whose RMS the caller gives. ``sent`` are what each probe sends,
     the same every round, and ``offsets_hz`` its carrier offset."""
 
-    def __init__(self, seed: int = 7, interval_s: float = 1.0, level_db: float = 20.0) -> None:
+    def __init__(self, seed: int = 7, interval_s: float = 1.0, level_db: float = 20.0,
+                 codings: Sequence[tuple[str, float]] = PROBES, made: Sequence[Transmission] = ()) -> None:
         rng = np.random.default_rng(seed)
-        self._made: list[Transmission] = [
-            transmission(OOK_PPM, rng, 0, level_db, offset_hz=-40_000.0),
-            transmission(OOK_MANCHESTER, rng, 0, level_db, offset_hz=25_000.0),
-            transmission(OOK_PPM, rng, 0, level_db, offset_hz=60_000.0),
-        ]
+        self._made: list[Transmission] = list(made) or [transmission(coding, rng, 0, level_db, offset_hz=offset_hz)
+                                                        for coding, offset_hz in codings]
         self.sent = [each.sent for each in self._made]
         self.offsets_hz = [each.offset_hz for each in self._made]
         self._interval_s = interval_s
