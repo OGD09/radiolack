@@ -8,7 +8,7 @@ import unittest
 
 import numpy as np
 
-from radiolack.plugins import (ism_meters, ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather,
+from radiolack.plugins import (ism, ism_meters, ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather,
                                pulses)
 from tests import ism_modulator as modulator
 
@@ -90,6 +90,24 @@ class SignalFinderTest(unittest.TestCase):
         self.assertTrue(pieces)
         self.assertLessEqual(min(piece.low_hz for piece in pieces), -20_000.0 + 8_000.0)
         self.assertGreaterEqual(max(piece.high_hz for piece in pieces), 40_000.0 - 8_000.0)
+
+    def test_a_signal_s_bursts_part_at_a_gap(self):
+        # Two frames in the same bins 20 ms apart, within a track's gap: one signal, two bursts.
+        first, other = (modulator.transmission(modulator.TX35, np.random.default_rng(seed), round(0.3 * SENSORS_HZ),
+                                               15.0, offset_hz=30_000.0, deviation_hz=30_000.0) for seed in (6, 7))
+        second = modulator.Transmission(other.coding, other.sent, first.end(SENSORS_HZ) + round(0.02 * SENSORS_HZ),
+                                        other.level_db, other.offset_hz, chips=other.chips, chip_s=other.chip_s,
+                                        deviation_hz=other.deviation_hz)
+        found = signals_in(scene_of([first, second], SENSORS_HZ))
+        bursts = [burst for signal in found for burst in signal.bursts]
+        tile_s = pulses.SignalFinder(SENSORS_HZ).tile / SENSORS_HZ
+        starts = sorted(burst.first_tile * tile_s for burst in bursts)
+        for sent in (first, second):
+            self.assertTrue(any(abs(start - sent.start / SENSORS_HZ) < 0.002 for start in starts), starts)
+        self.assertTrue(all(burst.last_tile - burst.first_tile < 0.02 / tile_s for burst in bursts))
+        # And the chain reads each frame from its burst.
+        frames, _ = decoded(scene_of([first, second], SENSORS_HZ), protocols=ism.PROTOCOLS)
+        self.assertEqual([frame.protocol.name for frame in frames], ["LaCrosse TX35DTH-IT"] * 2)
 
     def test_noise_alone_gives_nothing(self):
         self.assertEqual(signals_in(scene_of([], SENSORS_HZ, quiet_s=3.0)), [])
@@ -233,6 +251,15 @@ class SlicerTest(unittest.TestCase):
                 pairs.append((chip, 1e-5))
         rows = pulses.Nrz(1e-5).rows(runs_from(pairs))
         self.assertEqual([row.bits.tolist() for row in rows], [chips])
+
+    def test_nrz_keeps_the_last_run_that_the_carrier_s_end_lengthens(self):
+        # Nine bits of the last run read as 11.5: the row keeps them, rounded, and ends there.
+        pairs = [(0, 1e-5), (1, 1e-5)] * 8 + [(0, 1.15e-4), (1, 1e-5), (0, 1e-5)]
+        rows = pulses.Nrz(1e-5, longest=16).rows(runs_from(pairs))
+        self.assertEqual([row.bits.tolist() for row in rows], [[0, 1] * 8 + [0] * 12])
+        # A run beyond the longest still ends a row without joining it.
+        rows = pulses.Nrz(1e-5).rows(runs_from(pairs))
+        self.assertEqual([row.bits.tolist() for row in rows], [[0, 1] * 8])
 
 
 class ChecksTest(unittest.TestCase):

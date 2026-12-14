@@ -702,11 +702,15 @@ the history under the tag `v0.1.0`.
   (`SignalFinder`), each signal read as OOK over its busiest 36 kHz
   (`Keyed`) and its solid pieces, gathered across signals, read as FSK
   (`Piece`), by clusters of those that start together, then each alone
-  where its cluster gives nothing, cut at a lower rate by a decimating
+  where its cluster gives nothing, and its bursts, the stretches of its
+  span without a gap of 5 ms (`Burst`), read as FSK sent in NRZ, whose
+  two tones make two signals, by clusters of those that start together,
+  or alone where its carrier stayed, cut at a lower rate by a decimating
   filter in pieces that
   stay in the processor's cache (`cut`, `decimate`), the runs of an
   envelope or an FM discriminator, the slicers (`Pwm`, `Ppm`,
-  `Manchester`, `Nrz`), the checks, sums, XOR, CRCs from byte tables
+  `Manchester`, `Nrz`, which keeps the last run that the envelope's edge
+  lengthens), the checks, sums, XOR, CRCs from byte tables
   and Wireless M-Bus's 3-of-6 coding, the repeat rule of a protocol
   without a check (`repeated`), and `Chain`, every protocol tried on its
   modulation's candidates, but those that need a faster channel
@@ -723,14 +727,19 @@ the history under the tag `v0.1.0`.
   `ism_rtl433_fineoffset` (WH2 and the frames that share it),
   `ism_rtl433_ambient_weather` (F007TH) and `ism_rtl433_acurite` (the
   592TXR tower alone), with `ism_rtl433_bits`, bit_util.c's CRC-4, LFSR
-  digests and parity; `ism`, the ISM sensors' plugin (plugins.md, Where
+  digests of 8 and 16 bits and parity, and pull request 3c's,
+  `ism_rtl433_fineoffset_wh1080` (WH1080's weather message, by on-off
+  keying and by FSK), `ism_rtl433_lacrosse_tx35` (TX29-IT and TX35DTH-IT)
+  and `ism_rtl433_bresser` (5-in-1 and 6-in-1, the 6-in-1's rain without
+  a temperature), the FSK ones trying both tones for a 1; `ism`, the ISM sensors' plugin (plugins.md, Where
   ISM stands): a channel of the span, its Frequency planned by the band
   plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, the
   weather protocols through `pulses.Chain`, an entity per sensor keyed
   by its model, identifier and channel, a number or a letter, with its
   values under keys of their units, a temperature in Fahrenheit given in
-  Celsius, its frequency, level and frames, kept an hour, and a message
-  per frame that says them; received only, no transmit function; `satellites`, the
+  Celsius and a wind in m/s in km/h, its frequency, level and frames,
+  kept an hour, and a message per frame that says them, the wind's
+  speeds by their keys between braces; received only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1147,8 +1156,11 @@ the history under the tag `v0.1.0`.
   block after block (`Scene`), and the measure's scenes: each coding
   alone, two at once at different frequencies and a busy channel
   (`alone`, `pairs`, `busy`), the ported weather sensors' frames beside
-  the measure's codings (`WEATHER_CODINGS`, `WEATHER_WRITERS`), their
-  CRC-4, digests, parities and sums bit after bit, and three fictitious
+  the measure's codings (`WEATHER_CODINGS`, `WEATHER_WRITERS`, and pull
+  request 3c's `WH1080` and `FSK_WEATHER_CODINGS`, `FSK_WEATHER_WRITERS`,
+  the FSK ones as NRZ chips at a deviation drawn from 20 to 50 kHz, as
+  their files give none), their CRC-4, digests, parities and sums bit
+  after bit, and three fictitious
   probes sending in turn, one frame a second (`Probes`), which the fake rtl_tcp
   program's `ism` device serves at 433.92 MHz, never rtl_433's
   samples, tables or outputs; `tests/test_pulses.py` tests the chain
