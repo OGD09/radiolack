@@ -1683,9 +1683,17 @@ Decided by the owner on 2026-12-08 (scoping.md):
   still stops for the owner on a design question, a release, sudo or the
   owner's key.
 - It opens its pull request and waits until every check is green. Once
-  the branch holds the latest main, it merges the PR itself with
-  `gh pr merge N --merge --match-head-commit SHA`, then reads main's push
-  runs found by their head SHA. It removes its worktree and branch, and
+  the branch holds the latest main, it merges the PR itself by git (the
+  owner, 2026-12-14: `gh pr merge` asks the owner's leave at every pull
+  request, a push to main does not): `git fetch origin`; the branch on
+  origin must be the head SHA whose checks passed and hold origin/main
+  (`git merge-base origin/main SHA` gives origin/main's commit), or else
+  it takes main in and waits for the checks again; then `git checkout
+  --detach origin/main`, `git merge --no-ff --no-edit -m "Merge pull
+  request #N from OGD09/BRANCH" SHA` and `git push origin HEAD:main`,
+  which GitHub marks as the PR's merge. A push refused because main
+  moved starts again from the fetch, never forced. It then reads main's
+  push runs found by their head SHA. It removes its worktree and branch, and
   sends the orchestrator the merge and, for a user-facing change, its
   acceptance tests, at the merge: in French, each as what to do and what
   to expect, with the interface's labels and the machine, never straight
