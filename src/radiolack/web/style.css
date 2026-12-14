@@ -206,6 +206,14 @@ table.peaks tr.apart td { color: var(--muted); }
 .meta-button .chev { width: 10px; height: 10px; color: var(--muted); }
 .meta-button[aria-expanded="true"] .chev { transform: rotate(180deg); }
 #m-lock { margin-left: 5px; }
+/* TX beside the mode, greyed while Radiolack does not transmit: its press opens the Voice card, as its arrow does. */
+#tx-group { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; }
+.tx-button {
+  padding: 0 6px; pointer-events: auto; cursor: pointer; font: inherit; font-weight: 700; letter-spacing: 0.04em;
+  color: var(--muted); background: transparent; border: 1px dashed var(--line); border-radius: 5px;
+}
+.tx-button[aria-disabled="true"] { cursor: default; }
+#tx-group .meta-button { margin: 0; }
 #m-lock.on { color: var(--accent); }
 /* DRM's chip: what it does, or the signal to noise while it plays; a press shows its details. */
 .drm-chip { cursor: pointer; font-variant-numeric: tabular-nums; }
@@ -297,6 +305,11 @@ table.peaks tr.apart td { color: var(--muted); }
 #tunepad button:active { background: rgba(89, 167, 255, 0.25); }
 #tune-down { left: calc(12px + env(safe-area-inset-left)); }
 #tune-up { right: calc(12px + env(safe-area-inset-right)); }
+/* Between the step down and the menu's icon. */
+#tunepad #tx-pad {
+  left: calc(50% - 26px - 12px - 76px); width: 76px; border-radius: 26px; font-size: 17px; font-weight: 700; letter-spacing: 0.06em;
+  color: var(--muted); border-style: dashed;
+}
 /* In the top right corner, mirroring the menu's icon: whether this interface plays sound, a switch for it
    and the volume at hand, a drag or the wheel (main.js), its gauge under it while it changes, or while a
    mouse is over either, the gauge then taking presses, drags and the wheel itself. For touch
@@ -553,6 +566,36 @@ table.peaks tr.listening .seen { color: var(--accent); }
   font-size: 9px; font-weight: 700; line-height: 13px; color: var(--ok); background: #123a2c;
 }
 #mode-panel .field { margin-top: 12px; }
+/* The Voice card: under the readout as the Mode and filter panel, a sheet from the bottom edge on a phone. */
+#voice-scrim { position: absolute; inset: 0; z-index: 8; touch-action: none; }
+#voice-scrim[hidden], #voice-card[hidden] { display: none; }
+#voice-card {
+  position: absolute; z-index: 9; top: calc(84px + var(--antenna-room) + env(safe-area-inset-top)); left: 50%;
+  width: 340px; max-width: calc(100% - 16px); max-height: calc(100% - 100px); transform: translateX(-50%);
+  padding: 4px 14px 12px; overflow-y: auto; overscroll-behavior: contain;
+  background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+#voice-card .voice-head { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
+#voice-card .voice-head .close { display: flex; align-items: center; justify-content: center; }
+#voice-card .voice-head .close .ico { width: 18px; height: 18px; }
+#voice-card .voice-head h3 { flex: 1; margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+#voice-card .transmit-card { margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--control); }
+#voice-card .transmit-card h4 { margin: 0 0 4px; color: var(--text); }
+#voice-card .transmit-card p { margin: 0 0 6px; color: var(--muted); }
+#voice-card .voice-line { margin: 4px 0 0; font-variant-numeric: tabular-nums; color: var(--text); }
+#voice-card .field { margin-top: 10px; }
+#voice-card > .voice-body > .btn { margin-top: 8px; }
+#voice-card input[aria-disabled="true"], #voice-card .btn[aria-disabled="true"],
+#voice-card .segmented[aria-describedby] button, .transmit-voice input[aria-disabled="true"] { opacity: 0.45; cursor: default; }
+#voice-card .check { margin-top: 10px; color: var(--muted); }
+.voice-advanced { margin-top: 12px; }
+.voice-advanced summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+.voice-meter { height: 6px; margin-top: 6px; border-radius: 3px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+.voice-meter .fill { width: 0; height: 100%; background: var(--ok); }
+.transmit-voice { margin-top: 8px; }
+.transmit-voice[hidden] { display: none; }
+.transmit-voice h4 { margin: 12px 0 2px; font-size: 12px; color: var(--text); }
+.transmit-voice .check { color: var(--muted); }
 #mode-panel .check { margin: 10px 0 0; }
 
 /* Hover feedback only where a real hover exists: on touch screens it would stay stuck after a tap. */
@@ -1026,6 +1069,13 @@ html.one-view #pane-settings, html.one-view #plugin-card {
     padding-bottom: calc(14px + env(safe-area-inset-bottom)); border-radius: 14px 14px 0 0; border-bottom: 0;
   }
   #mode-scrim { background: rgba(5, 7, 10, 0.45); }
+  /* So does the Voice card. */
+  #voice-card {
+    top: auto; bottom: 0; left: 0; right: 0; width: auto; max-width: none; max-height: 75%; transform: none;
+    border: 0; border-top: 1px solid var(--line); border-radius: 14px 14px 0 0;
+    padding-bottom: max(14px, env(safe-area-inset-bottom));
+  }
+  #voice-scrim { background: rgba(5, 7, 10, 0.45); }
 }
 /* Too narrow to centre it beside the icon: the frequency follows the icon, still on the first line. */
 @media (max-width: 420px) {
@@ -1037,6 +1087,8 @@ html.one-view #pane-settings, html.one-view #plugin-card {
 }
 /* There, with a mouse, the speaker leaves the readout its width: under the menu's icon, its gauge under it. */
 @media (max-width: 420px) and (pointer: fine) {
+  /* There TX beside the mode puts the line under the frequency on two: the menu opens below, as on a phone. */
+  #menu { top: calc(96px + var(--antenna-room) + env(safe-area-inset-top)); }
   #sound { top: calc(48px + env(safe-area-inset-top)); right: auto; left: calc(10px + env(safe-area-inset-left)); }
   #volume-gauge, #pane-handle:not([hidden]) ~ #volume-gauge {
     top: calc(88px + env(safe-area-inset-top)); right: auto; left: calc(10px + env(safe-area-inset-left));

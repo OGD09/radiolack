@@ -47,7 +47,7 @@
     <div class="freq-line"><div id="freq" tabindex="0" role="spinbutton" aria-label="VFO frequency" title="Drag or wheel over a digit: change it · double-click: type a frequency"></div><button type="button" id="antenna" aria-label="Antenna length" aria-haspopup="dialog" aria-controls="antenna-dialog" title="Antenna length for this frequency">
       <svg viewBox="0 0 15 15" aria-hidden="true"><path d="M3 1.5c1.7 0 2.7.8 3.4 2.4l5.1 9.6M7.5 6 3 13.5"/></svg>
     </button></div>
-    <div id="meta"><button type="button" id="mode-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><b id="m-mode"></b><svg class="ico chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5 6 7.5 8.5 5"/></svg></button><span id="m-lock" hidden></span><button type="button" id="m-drm" class="plugin-chip drm-chip" aria-expanded="false" aria-controls="drm-card" hidden></button><span class="dot">·</span><button type="button" id="bw-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><span id="m-bw"></span></button><span class="dot">·</span><span id="m-seg"></span><button type="button" id="radio-chip" aria-haspopup="dialog" aria-controls="menu" hidden></button><span id="plugin-chips"></span><span id="follow-chip" class="plugin-chip follow-chip" role="group" aria-label="Follow" hidden><span class="dot"></span><span id="follow-text"></span><button type="button" id="follow-stop" aria-label="Stop following">Stop</button></span></div>
+    <div id="meta"><button type="button" id="mode-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><b id="m-mode"></b><svg class="ico chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5 6 7.5 8.5 5"/></svg></button><span id="tx-group" role="group" aria-label="Transmit"><button type="button" id="tx" class="tx-button">TX</button><button type="button" id="tx-arrow" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="voice-card" aria-label="Voice settings" title="Voice settings"><svg class="ico chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5 6 7.5 8.5 5"/></svg></button></span><span id="tx-note" hidden></span><span id="m-lock" hidden></span><button type="button" id="m-drm" class="plugin-chip drm-chip" aria-expanded="false" aria-controls="drm-card" hidden></button><span class="dot">·</span><button type="button" id="bw-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><span id="m-bw"></span></button><span class="dot">·</span><span id="m-seg"></span><button type="button" id="radio-chip" aria-haspopup="dialog" aria-controls="menu" hidden></button><span id="plugin-chips"></span><span id="follow-chip" class="plugin-chip follow-chip" role="group" aria-label="Follow" hidden><span class="dot"></span><span id="follow-text"></span><button type="button" id="follow-stop" aria-label="Stop following">Stop</button></span></div>
     <!-- The wheel over the S-meter, or a click or a tap on its bar, sets the squelch; the Radio menu sets it too. -->
     <div id="smeter" aria-hidden="true" title="Squelch: wheel or click"><div class="bar"><div class="fill"></div><div class="sql"></div></div><span id="s-text"></span></div>
   </div>
@@ -56,6 +56,9 @@
   <div id="mode-scrim" hidden></div>
   <!-- DRM's chip beside the mode opens its details. -->
   <div id="drm-card" role="dialog" aria-label="DRM" hidden></div>
+  <!-- TX's arrow, or its press while greyed, opens the Voice card (voice.js); a sheet over a scrim on a phone. -->
+  <div id="voice-scrim" hidden></div>
+  <div id="voice-card" role="dialog" hidden></div>
   <div id="mode-panel" role="dialog" aria-label="Mode and filter" hidden>
     <h3>Mode</h3>
     <div class="mode-families" role="radiogroup" aria-label="Mode">
@@ -544,6 +547,8 @@
   <div id="tunepad">
     <button type="button" id="tune-down" aria-label="One step down">−</button>
     <button type="button" id="tune-up" aria-label="One step up">+</button>
+    <!-- TX within the thumb's reach, on a touch screen. -->
+    <button type="button" id="tx-pad" class="tx-button">TX</button>
   </div>
   <button type="button" id="sound" aria-label="Audio" aria-pressed="false" title="Mute or unmute · Wheel or drag up and down: volume">
     <svg class="off" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9.5l5 5m0-5l-5 5"/></svg>

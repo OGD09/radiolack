@@ -2254,7 +2254,26 @@ every device, with the same note and Why?, whose card opens under it:
 the station's Call sign, empty, the Bands your licence allows, a box per
 amateur band of the band plan in use, none ticked, and Power, at its
 lowest. Nothing personal ships, nothing there can change while
-Radiolack does not transmit, and Radiolack saves none of it.
+Radiolack does not transmit, and Radiolack saves none of it. Below
+them come the voice's settings: **Voice**, off, **Allow paired devices
+to transmit**, off, and **Identification**: the reminder to say the
+call sign, its interval and form, the automatic identification in CW
+or in a recording of your voice, and the log of transmissions, in text
+or CSV.
+
+**TX**, beside the mode, is the VFO's voice: push to talk through the
+computer's or the phone's microphone, in NFM, USB, LSB or AM. It shows
+greyed, with the note "Off: Radiolack does not transmit.", and never
+asks for the microphone. A press on TX, or on the arrow beside it,
+opens the **Voice** card, greyed at its defaults: where TX would
+transmit, the band plan's repeater input with its shift under
+Automatic, or simplex; Shift, Tone and the 1750 Hz burst, Push-to-talk
+mode, Longest transmission, Transmit through, Mic level with its meter,
+**Advanced** (Compression, Bass, Treble, FM deviation and VOX), and
+Voice identification. Why? says why; Escape, Close or a press outside
+closes the card. On a phone, a large TX sits in the bottom bar between
+the step down and the menu, and the card rises from the bottom edge
+([docs/design/outputs-and-transmit.md](docs/design/outputs-and-transmit.md), Part 3).
 
 **Satellites**, the third plugin, comes in steps
 ([docs/design/plugins.md](docs/design/plugins.md), Satellites, the third

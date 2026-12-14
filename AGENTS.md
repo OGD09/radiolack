@@ -498,7 +498,9 @@ the history under the tag `v0.1.0`.
   record, for the device list and at start, and lists the RTL-SDR
   receivers plugged in from its sysfs folder), `synthetic` (simulated 2 m
   band), `window` (GTK 3 and WebKitGTK through PyGObject; the main thread
-  runs GTK; an ephemeral WebKit context writes nothing to disk; downloads
+  runs GTK; an ephemeral WebKit context writes nothing to disk; every
+  permission a page asks for, the microphone's included, refused while
+  `transmit.ENABLED` is False (`_permission`); downloads
   go to the user's Downloads folder without asking, under a name not taken
   there, and a `radiolack-download` event tells the page where; when
   WebKit's web process ends, after a crash in WebKitGTK for instance, the
@@ -723,10 +725,21 @@ the history under the tag `v0.1.0`.
   section 2: when to ask for the fine frames, which spectrum shows, the
   cover, the narrowest view and where a frequency lies among a frame's
   bins), `bandplan.js`
-  (band plan loader, each band with its type, and the mode the plan gives, SAM counting as AM),
+  (band plan loader, each band with its type, and the mode the plan gives, SAM counting as AM,
+  and each range's type and repeater shift),
   `transmitsettings.js` (the Settings menu's Transmit part, greyed: Call
   sign, the plan's amateur bands, a box each, Power at its lowest, the
-  note and Why?'s card under it; it sends nothing), `antenna.js` (antenna lengths for the VFO's
+  note and Why?'s card under it, and the voice's Voice, Allow paired
+  devices to transmit and Identification, from the hello's `voice`; it
+  sends nothing), `voice.js` (the VFO's voice, greyed,
+  outputs-and-transmit.md, Part 3: TX beside the mode and its arrow,
+  the phone's TX in the bottom bar, TX's note, the Voice card, its line
+  of where TX would transmit by the band plan's shift, its controls at
+  the hello's defaults, Advanced and Why?'s card, a sheet on a phone),
+  `voicecapture.js` and `voice-worklet.js` (the microphone, the one
+  module that names `getUserMedia`, its start refusing first while the
+  hello's `transmit` is false; past the gate, mono audio at 12 kHz sent
+  as the protocol's kind 4, `voiceFrame`), `antenna.js` (antenna lengths for the VFO's
   frequency), `frequency.js` (the one formatter and the one reader of
   exact frequencies), `shortwave.js` (the Receivers menu's shortwave
   input), `power.js` (the antenna power's second press), `converter.js`
@@ -903,6 +916,9 @@ the history under the tag `v0.1.0`.
   results' decoding, `tests/test_suggestions.py` `suggestions.js` on the
   shipped band plans and plugins,
   `tests/test_transmitsettings.py` `transmitsettings.js`'s bands against the engine's,
+  `tests/test_voice_interface.py` `voicecapture.js` against a stand-in
+  for the browser's media devices, `voice.js`' line against
+  `voice.planned` and the hello's `voice` decoding,
   `tests/test_categories.py` `categories.js`
   and the bookmarks message's decoding, `tests/test_memorytour.py` `memorytour.js`, `tests/test_signalrows.py` `signalrows.js`,
   `tests/test_modepanel.py` `modepanel.js`, `tests/test_veil.py` `veil.js`, `tests/test_volume.py` `volume.js`,

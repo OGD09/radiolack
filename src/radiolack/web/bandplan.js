@@ -26,6 +26,8 @@ const COLOUR = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
  * @property {string | null} mode   demodulator the plan names, if any
  * @property {number | null} step   tuning step in Hz, if the plan gives one
  * @property {string | null} decoder  the plugin that decodes its signals, if the plan names one
+ * @property {string} type          one of the plan's types: its own, or its band's for a gap
+ * @property {number | null} shift  a repeater output's input less its output, Hz, if the plan gives it
  */
 
 /**
@@ -96,6 +98,7 @@ const COLOUR = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i;
  * @property {string | null} mode
  * @property {number | null} step
  * @property {string | null} decoder
+ * @property {number | null} shift
  * @property {unknown[]} segments
  */
 
@@ -206,9 +209,16 @@ function readEntry(item, colours, modes) {
     if (typeof item.step !== 'number' || !Number.isFinite(item.step) || item.step <= 0) fail(`${name}: the step must be a positive number`);
     step = item.step;
   }
+  /** @type {number | null} */
+  let shift = null;
+  if (item.shift_hz !== undefined) {
+    if (!Number.isInteger(item.shift_hz) || item.shift_hz === 0) fail(`${name}: the shift must be whole Hz, not zero`);
+    shift = /** @type {number} */ (item.shift_hz);
+  }
   const segments = item.segments ?? [];
   if (!Array.isArray(segments)) fail(`${name}: segments must be a list`);
-  return { from, to, name, short, type: String(item.type), rgb, mode, step, decoder: readDecoder(item.decoder, name), segments };
+  return { from, to, name, short, type: String(item.type), rgb, mode, step, decoder: readDecoder(item.decoder, name), shift,
+    segments };
 }
 
 /**
@@ -324,7 +334,7 @@ function readMode(value, name, modes) {
  */
 function toRange(entry, band, kind) {
   return { from: entry.from, to: entry.to, name: entry.name, band, kind, rgb: entry.rgb, mode: entry.mode, step: entry.step,
-    decoder: entry.decoder };
+    decoder: entry.decoder, type: entry.type, shift: kind === 'gap' ? null : entry.shift };
 }
 
 /**

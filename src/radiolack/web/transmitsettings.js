@@ -5,11 +5,18 @@
  * licence allows, among the band plan's amateur bands, each a small box,
  * and its Power, all greyed at their defaults, empty, none and the lowest,
  * with the note and Why?, whose card opens under the part, as the plugins'
- * settings show theirs. Radiolack does not transmit: nothing here changes
- * a setting or sends anything to the engine, on any device.
+ * settings show theirs; then the voice's (Part 3, The voice's settings):
+ * Voice, its switch, Allow paired devices to transmit, both off, and
+ * Identification, its reminder, automatic identification and log, at the
+ * engine's defaults, the hello's `voice`. Radiolack does not transmit:
+ * nothing here changes a setting or sends anything to the engine, on any
+ * device.
  */
 
 import { TRANSMIT_NOTE, WHY_CARD } from './plugins.js';
+import { checkField, greyedText, holdGreyed, valueText } from './voice.js';
+
+/** @typedef {import('./stream.js').VoiceDefaults} VoiceDefaults */
 
 /** @typedef {import('./bandplan.js').BandPlan} BandPlan */
 
@@ -50,6 +57,8 @@ export class TransmitSettings {
   #card;
   /** @type {string | null} */
   #shown = null;            // the bands drawn, none before the first plan
+  /** @type {HTMLElement} */
+  #voice;
 
   /** @param {HTMLElement} section  empty: the part draws its head, fields, note and card */
   constructor(section) {
@@ -116,7 +125,11 @@ export class TransmitSettings {
     actions.append(close);
     this.#card.append(heading, ...WHY_CARD.paragraphs.map((text) => el('p', '', text)), actions);
 
-    section.replaceChildren(head, this.#card, callField, bandsField, powerField, note);
+    this.#voice = el('div', 'transmit-voice');
+    this.#voice.id = 'st-transmit-voice';
+    this.#voice.hidden = true;
+    section.replaceChildren(head, this.#card, callField, bandsField, powerField, this.#voice, note);
+    holdGreyed(this.#voice);
     // Greyed: the boxes and the slider stay where they are, focusable so that a screen reader reads them.
     section.addEventListener('click', (event) => {
       const target = /** @type {Element} */ (event.target);
@@ -163,6 +176,37 @@ export class TransmitSettings {
       return label;
     }));
     if (!bands.length) this.#bands.append(el('span', 'note', 'The band plan lists no amateur band.'));
+  }
+
+  /**
+   * Draw the voice's settings at the engine's defaults; none from an
+   * engine older than the voice.
+   * @param {VoiceDefaults | null} defaults
+   */
+  setVoice(defaults) {
+    this.#voice.hidden = !defaults;
+    if (!defaults) {
+      this.#voice.replaceChildren();
+      return;
+    }
+    const id = defaults.identification, note = 'st-transmit-note';
+    const field = (/** @type {string} */ key, /** @type {string} */ label) => greyedText(`st-transmit-${key}`, label,
+      valueText(key, id[key]), note);
+    const heading = el('h4', '', 'Identification');
+    this.#voice.replaceChildren(
+      checkField('st-transmit-voice-on', 'Voice', false, note),
+      checkField('st-transmit-paired', 'Allow paired devices to transmit', false, note),
+      heading,
+      checkField('st-transmit-reminder', 'Reminder to say the call sign', id.reminder === true, note),
+      field('interval_min', 'Interval'),
+      field('form', 'Form'),
+      field('automatic', 'Automatic identification'),
+      field('when', 'When'),
+      field('cw_speed_wpm', 'CW speed'),
+      field('cw_pitch_hz', 'CW pitch'),
+      field('cw_level_db', 'CW level against the voice'),
+      checkField('st-transmit-log', 'Log of transmissions', id.log === true, note),
+      field('log_format', 'Format'));
   }
 
   /** Whether Why?'s card is open, for the menu's own Escape. */
