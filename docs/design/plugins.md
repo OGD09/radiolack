@@ -3006,9 +3006,12 @@ Taken with the owner, in this order:
   that a manufacturer or an author published), each named in its
   module's docstring; otherwise ported from rtl_433 file by file, into
   Python and the shared chain, as the decision of 2026-12-03 allows,
-  each file's licence header read before (GPL-2.0-or-later), its version,
-  commit and notice in the docstring and in `packaging/copyright`, as
-  for `r82xx`. Set aside: public documents alone, which leave most
+  each file's licence header read before (GPL-2.0-or-later), as `r82xx`
+  and `rtldevices` were: each ported module names rtl_433's version and
+  commit in its docstring and keeps its copyright notice there, which
+  `packaging/copyright` repeats; rtl_433 is ported, never run. Its tests
+  check it against the test modulator written apart, never against data
+  taken from rtl_433, its samples, tables or expected outputs. Set aside: public documents alone, which leave most
   weather stations and tyre sensors out, their only detailed
   description being rtl_433's code; rtl_433 alone, a single source
   whose test modulator would check the port against itself.
@@ -3254,6 +3257,7 @@ in Europe and in the Americas, each with its source:
   importing NumPy alone, apart from the plugin's code: each protocol's
   frame written from its source with fictitious identifiers and values,
   its checks computed bit after bit apart from the decoder's tables,
+  never from rtl_433's samples, tables or expected outputs,
   then OOK or FSK at the protocol's timings, a carrier offset up to
   100 kHz, noise at a C/N in the channel's width, and several sensors
   at once at different offsets.
