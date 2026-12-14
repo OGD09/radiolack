@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb, aprs
+from radiolack.plugins import adsb, aprs, ism
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -19,11 +19,13 @@ NODE = shutil.which("node")
 # The hello's entries for ADS-B and APRS, as the engine describes them.
 ADSB_ENTRY = json.dumps(adsb.PLUGIN.describe())
 APRS_ENTRY = json.dumps(aprs.PLUGIN.describe())
+ISM_ENTRY = json.dumps(ism.PLUGIN.describe())
 
 DECODE_SCRIPT = """
 const s = await import(process.argv[1]);
 const adsb = ADSB_ENTRY;
 const aprs = APRS_ENTRY;
+const ism = ISM_ENTRY;
 const setting = (fields) => ({ key: 'k', name: 'K', type: 'number', default: 1, options: [], range: [0, 10, 1],
   integer: true, ...fields });
 const state = (fields) => ({ type: 'plugins', holder: null, plugins: [{ id: 'adsb', state: 'running', why: null,
@@ -45,6 +47,11 @@ console.log(JSON.stringify({
     settings: [setting({}), setting({ type: 'number', range: [10, 0, 1] }), setting({ type: 'bool', default: 1 }),
       setting({ type: 'choice', default: 'b', options: [{ value: 'a', name: 'A' }] }), setting({ type: 'text' })] }]),
   aprs: s.decodePlugins([aprs])[0],
+  ism: s.decodePlugins([ism])[0],
+  groups: [[{ value: 'weather', name: 'Weather' }, { value: '', name: 'X' }, { value: 'y', name: 3 }, null], 'x',
+    undefined].map((groups) => s.decodePlugins([{ ...ism, groups }])[0].groups),
+  settingGroups: [3, undefined, 'Weather protocols']
+    .map((group) => s.decodePlugins([{ ...adsb, settings: [setting({ group })] }])[0].settings[0].group),
   suggested: [{ '': { listen: 'channel', n: 2, on: true, bad: [], none: null }, x: 3, y: [], z: {} }, undefined, []]
     .map((suggested) => s.decodePlugins([{ ...aprs, suggested }])[0].suggested),
   taken: [state({ input: 'audio' }), state({ input: 3 })].map((message) => s.decodePluginsState(message)
@@ -106,7 +113,7 @@ console.log(JSON.stringify({
     { id: 'sstv', number: 4, data: btoa('GIF89a') }, { id: 'sstv', number: 4, data: '%%' }]
     .map((message) => { const got = s.decodePluginImage(message); return got && { ...got, png: got.png.length }; }),
 }));
-""".replace("ADSB_ENTRY", ADSB_ENTRY).replace("APRS_ENTRY", APRS_ENTRY)
+""".replace("ADSB_ENTRY", ADSB_ENTRY).replace("APRS_ENTRY", APRS_ENTRY).replace("ISM_ENTRY", ISM_ENTRY)
 
 VIEW_SCRIPT = """
 const v = await import(process.argv[1]);
@@ -136,7 +143,7 @@ const pictures = v.keepResults(new Map(), { id: 'sstv', reset: true, entities: [
   { sequence: 1, timeS: 0, fields: {} }], images: [picture(3), picture(2)] });
 const many = v.keepResults(new Map(), { id: 'j', reset: true, entities: [],
   messages: Array.from({ length: v.JOURNAL_LIMIT + 5 }, (_, i) => ({ sequence: i, timeS: 0, fields: {} })) });
-const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s' };
+const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s', pressure: 'bar' };
 const sky = [entity('b', { address: 'B', frames: 3, altitude_ft: 32000, callsign: 'TWO', shape: 'large' }, 90),
   entity('a', { address: 'A', speed_kt: 245, level_dbfs: -8.5 }, 99), entity('c', { address: 'C', altitude_ft: 900 })];
 console.log(JSON.stringify({
@@ -173,6 +180,17 @@ console.log(JSON.stringify({
     ['frequency_hz', 433920000], ['callsign', 'AFR1'], ['flag', true], ['x', null], ['x', NaN], ['x', [1]]]
     .map(([k, value]) => v.cellText(k, value)),
   columns: v.columns(sky),
+  sections: (() => {
+    const groups = [{ value: 'weather', name: 'Weather' }, { value: 'tyres', name: 'Tyres' },
+      { value: 'remotes', name: 'Remotes' }];
+    const sensors = [entity('w1', { model: 'Nexus-TH', family: 'weather', temperature_c: 20 }),
+      entity('r1', { model: 'EV1527', family: 'remotes', button: 2 }),
+      entity('w2', { model: 'Rubicson', family: 'weather', humidity_pct: 40 }),
+      entity('x1', { model: 'Odd', family: 'later' }), entity('n1', { model: 'None' })];
+    const shape = (sections) => sections.map((one) => [one.name, one.entities.map((e) => e.key), one.keys]);
+    return [shape(v.tableSections(groups, sensors)), shape(v.tableSections([], sensors.slice(0, 2))),
+      shape(v.tableSections(groups, []))];
+  })(),
   sorted: [v.sortEntities(sky, null, true), v.sortEntities(sky, 'altitude_ft', false),
     v.sortEntities(sky, 'altitude_ft', true), v.sortEntities(sky, 'seen', false)]
     .map((list) => list.map((e) => e.key)),
@@ -296,16 +314,16 @@ class PluginsViewTest(unittest.TestCase):
                                   "journal": "AVR", "settings": [
                                       {"key": "correct", "name": "Correct one bit", "type": "bool",
                                        "default": True, "options": [], "range": None, "integer": False,
-                                       "planned": False},
+                                       "planned": False, "group": ""},
                                       {"key": "rate", "name": "Sample rate when reserved", "type": "choice",
                                        "default": "2.4", "options": [
                                            {"value": "2.4", "name": "2.4 MS/s"},
                                            {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
-                                       "range": None, "integer": False, "planned": False}],
+                                       "range": None, "integer": False, "planned": False, "group": ""}],
                                   "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                                                {"name": "avr", "label": "AVR", "port": 30002},
                                                                {"name": "sbs", "label": "SBS", "port": 30003}],
-                                  "transmit": []})
+                                  "transmit": [], "groups": []})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
@@ -313,7 +331,21 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual((out[1]["entityNames"], out[1]["trackS"]), ({"one": "entity", "several": "entities"}, 120))
         self.assertEqual(out[1]["settings"], [{"key": "k", "name": "K", "type": "number", "default": 1,
                                                "options": [], "range": [0, 10, 1], "integer": True,
-                                               "planned": False}])
+                                               "planned": False, "group": ""}])
+
+    def test_decodes_the_groups_of_a_plugin_s_settings_and_table(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")
+        # The ISM sensors' protocols, a box each under their family's heading, and the table's sections.
+        boxes = [setting for setting in out["ism"]["settings"] if setting["group"]]
+        self.assertEqual({(box["type"], box["group"]) for box in boxes}, {("bool", "Weather protocols")})
+        self.assertEqual(len(boxes), len(ism.PROTOCOLS))
+        self.assertEqual(out["ism"]["groups"], [{"value": "weather", "name": "Weather"},
+                                                {"value": "tyres", "name": "Tyres"},
+                                                {"value": "meters", "name": "Meters"},
+                                                {"value": "remotes", "name": "Remotes"}])
+        # A malformed group left out; none from an engine older than them.
+        self.assertEqual(out["groups"], [[{"value": "weather", "name": "Weather"}], [], []])
+        self.assertEqual(out["settingGroups"], ["", "", "Weather protocols"])
 
     def test_decodes_a_plugin_that_a_setting_gives_its_input_and_the_plan_its_frequency(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
@@ -467,6 +499,14 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["cells"], ["32,000 ft", "211.5°", "-1,280 ft/min", "-8.5 dBFS", "433.920 MHz",
                                         "AFR1", "yes", "—", "—", "[1]"])
         self.assertEqual(out["columns"], ["callsign", "address", "altitude_ft", "speed_kt", "level_dbfs", "frames"])
+        # A table per group that has an entity, in the order declared, each with its own columns, the group's
+        # field left out, then Other; one table, as it was, without groups or without entities.
+        grouped, whole, empty = out["sections"]
+        self.assertEqual(grouped, [["Weather", ["w1", "w2"], ["model", "temperature_c", "humidity_pct"]],
+                                   ["Remotes", ["r1"], ["model", "button"]],
+                                   ["Other", ["x1", "n1"], ["model"]]])
+        self.assertEqual(whole, [["", ["w1", "r1"], ["model", "family", "temperature_c", "button"]]])
+        self.assertEqual(empty, [["", [], []]])
         # By key; by altitude, those without it last either way; by the latest news.
         self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])
         self.assertEqual(out["seen"], ["now", "30 s", "2 min", "now"])

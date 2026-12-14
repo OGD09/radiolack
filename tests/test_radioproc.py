@@ -26,7 +26,7 @@ from radiolack import radioproc
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
 from radiolack.keptscans import KeptScans
-from radiolack.plugins import PLUGINS, ax25
+from radiolack.plugins import PLUGINS, ax25, ism
 from radiolack.radioproc import FRAME, STUCK_EXIT, Channel
 from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
@@ -353,10 +353,11 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         for key, sent in expected.items():
             self.assertEqual((seen[key]["temperature_c"], seen[key]["humidity_pct"]),
                              (sent.values["temperature_C"], sent.values["humidity"]))
-        # The settings that the band plan gives are not saved.
+        # The settings that the band plan gives are not saved; the protocols' boxes are.
         self.engine.close()
         await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
-        self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["ism"], {"width": "250"})
+        self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["ism"],
+                         {"width": "250", **{setting.key: True for setting in ism.PROTOCOL_SETTINGS}})
 
     async def test_sstv_receives_saves_and_gives_an_image_of_the_fake_band(self):
         self.enterContext(mock.patch.dict(os.environ, {"FAKE_RTL_TCP_SSTV_MODE": "Robot B&W 8"}))

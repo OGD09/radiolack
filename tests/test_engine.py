@@ -26,6 +26,7 @@ from radiolack.converter import Conversion
 from radiolack.demod import AUDIO_HEADER, AUDIO_VERSION, FRAME_KIND_AUDIO, MODES, Demodulator
 from radiolack import __version__, bandplan, drmlib, r82xx, recordings, report
 from radiolack.engine import MAX_RADIOS, Engine, Source, Subscription
+from radiolack.plugins import ism
 from radiolack.recordings import meta_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
 from radiolack.rtltcp import RtlTcpSource
@@ -245,8 +246,9 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
             {"id": "sstv", "state": "off", "why": None, "settings": {"mode": "auto", "save_all": False},
              "lost_s": 0.0, "frequency_hz": None, "input": "audio", "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
-            {"id": "ism", "state": "off", "why": None, "settings": {"frequency_hz": 433_920_000, "width": "250"},
-             "lost_s": 0.0, "frequency_hz": 433_920_000.0, "input": "channel", "from_plan": ["frequency_hz"],
+            {"id": "ism", "state": "off", "why": None,
+             "settings": {"frequency_hz": 433_920_000, "width": "250",
+                          **{setting.key: True for setting in ism.PROTOCOL_SETTINGS}}, "lost_s": 0.0, "frequency_hz": 433_920_000.0, "input": "channel", "from_plan": ["frequency_hz"],
              "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}],
             "holder": None})
         # No satellite followed, none ever.

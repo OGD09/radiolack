@@ -17,12 +17,18 @@ to come; the results rename them with the units' ends that the interface
 reads (``temperature_c``, ``humidity_pct``), a temperature in Fahrenheit
 (``temperature_F``) given in Celsius, and say the battery in words.
 
+The settings list the protocols by family, each with a box, ticked by
+default (pull request 4); none ticked, the plugin waits. The table shows
+the sensors in a section per family, Weather first, a family without a
+sensor hidden.
+
 Received only: the plugin declares no transmit function, and no ISM
 transmission is built or shown (AGENTS.md, Safety rules).
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -31,7 +37,7 @@ import numpy as np
 from . import (ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser, ism_rtl433_fineoffset,
                ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
                ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_weather, pulses)
-from .core import Block, ChannelInput, Output, Plugin, Setting, Value
+from .core import Block, ChannelInput, Output, Plugin, Setting, Value, Waiting
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 # Each width: the channel's rate and its filter's passband within it, as ISM's spike measured them.
@@ -44,6 +50,31 @@ PROTOCOLS: tuple[pulses.Protocol, ...] = (
     + ism_rtl433_ambient_weather.PROTOCOLS + ism_rtl433_acurite.PROTOCOLS
     + ism_rtl433_fineoffset_wh1080.PROTOCOLS + ism_rtl433_lacrosse_tx35.PROTOCOLS + ism_rtl433_bresser.PROTOCOLS)
 
+# The families, in the table's order, each a protocol's family and its heading.
+FAMILIES = (("weather", "Weather"), ("tyres", "Tyres"), ("meters", "Meters"), ("remotes", "Remotes"))
+
+
+def protocol_key(protocol: pulses.Protocol) -> str:
+    """The key of the setting, a box, that ticks ``protocol``: "protocol_"
+    and its name's letters and digits, "protocol_bresser_5_in_1"."""
+    return "protocol_" + re.sub(r"[^a-z0-9]+", "_", protocol.name.lower()).strip("_")
+
+
+def _protocol_settings() -> tuple[Setting, ...]:
+    """A box per protocol, by family in the table's order, each under its
+    family's heading, ticked."""
+    headings = dict(FAMILIES)
+    if any(protocol.family not in headings for protocol in PROTOCOLS):
+        raise ValueError("an ISM protocol's family has no heading")
+    ordered = sorted(PROTOCOLS, key=lambda protocol: [family for family, _ in FAMILIES].index(protocol.family))
+    settings = tuple(Setting(protocol_key(protocol), protocol.name, "bool", True,
+                             group=f"{headings[protocol.family]} protocols") for protocol in ordered)
+    if len({setting.key for setting in settings}) != len(settings):
+        raise ValueError("two ISM protocols share a setting's key")
+    return settings
+
+
+PROTOCOL_SETTINGS = _protocol_settings()
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 WIDTH = Setting("width", "Width", "choice", "250", options=(("250", "250 kHz"), ("1000", "1 MHz")))
 
@@ -64,10 +95,13 @@ class IsmDecoder:
         low, high = WIDTHS["250"][0], WIDTHS["1000"][0]
         if not low * (1 - RATE_TOLERANCE) <= rate_hz <= high * (1 + RATE_TOLERANCE):
             raise ValueError(f"its channel comes at {rate_hz:g} Hz, outside {low:g} to {high:g}")
-        self._chain = pulses.Chain(rate_hz, PROTOCOLS)
+        ticked = tuple(protocol for protocol in PROTOCOLS if settings.get(protocol_key(protocol), True) is not False)
+        self._chain = pulses.Chain(rate_hz, ticked) if ticked else None
         self._frames: dict[str, tuple[int, float]] = {}     # each sensor's frames and its latest's block time
 
     def process(self, block: Block) -> Output | None:
+        if self._chain is None:
+            raise Waiting("no protocol is ticked in its settings")
         frames = self._chain.process(np.asarray(block.samples, np.complex64))
         if not frames:
             return None
@@ -161,5 +195,5 @@ def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
 PLUGIN = Plugin(
     id="ism", name="ISM sensors", family="open", input="channel",
     rates=(WIDTHS["250"][0] * (1 - RATE_TOLERANCE), WIDTHS["1000"][0] * (1 + RATE_TOLERANCE)),
-    make=IsmDecoder, settings=(FREQUENCY, WIDTH), views=("table", "journal"), channel=_channel,
-    entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S)
+    make=IsmDecoder, settings=(FREQUENCY, WIDTH, *PROTOCOL_SETTINGS), views=("table", "journal"),
+    channel=_channel, entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S, groups=FAMILIES)

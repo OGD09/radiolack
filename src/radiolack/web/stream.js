@@ -153,7 +153,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * `choice` among its options or a `number` within its range, [lowest,
  * highest, step], the step 0 for none; a `planned` number takes its value
  * from the band plan in use until given one, its default standing for the
- * plan's.
+ * plan's; a setting with a `group` shows under that heading, beside the
+ * settings that share it, "" for none.
  * @typedef {object} PluginSetting
  * @property {string} key
  * @property {string} name
@@ -163,6 +164,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {[number, number, number] | null} range
  * @property {boolean} integer
  * @property {boolean} planned
+ * @property {string} group
  */
 
 /**
@@ -177,8 +179,10 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * journal it may save, such as "TNC2", or null for one that saves none, its
  * settings, those that a press on its suggestion sets, by the band plan's
  * type of the entry, "" for any other type, its local outputs, none
- * from an engine older than them, and its transmit functions, shown greyed,
- * none from an engine older than them.
+ * from an engine older than them, its transmit functions, shown greyed,
+ * none from an engine older than them, and the groups that its table
+ * shows its entities in, each a value of their `family` field and its
+ * heading, none for a table in one piece.
  * @typedef {object} PluginEntry
  * @property {string} id
  * @property {string} name
@@ -195,6 +199,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {Record<string, Record<string, boolean | string | number>>} suggested
  * @property {LocalOutput[]} outputs
  * @property {TransmitFunction[]} transmit
+ * @property {{value: string, name: string}[]} groups
  */
 
 /**
@@ -1603,6 +1608,10 @@ export function decodePlugins(list) {
               && typeof one.label === 'string' && one.label && typeof one.value === 'string')
               .map((/** @type {any} */ one) => ({ label: one.label, value: one.value })) : [],
           })) : [],
+        // An engine older than the groups: a table in one piece.
+        groups: Array.isArray(entry.groups) ? entry.groups.filter((/** @type {any} */ g) => g
+          && typeof g.value === 'string' && g.value && typeof g.name === 'string' && g.name)
+          .map((/** @type {any} */ g) => ({ value: g.value, name: g.name })) : [],
       };
     });
 }
@@ -1650,10 +1659,12 @@ const isPort = (value) => Number.isInteger(value) && /** @type {number} */ (valu
  */
 function decodePluginSetting(s) {
   if (!s || typeof s !== 'object' || typeof s.key !== 'string' || !s.key || typeof s.name !== 'string') return null;
+  // An engine older than the groups: none.
+  const group = typeof s.group === 'string' ? s.group : '';
   if (s.type === 'bool') {
     if (typeof s.default !== 'boolean') return null;
     return { key: s.key, name: s.name, type: 'bool', default: s.default, options: [], range: null, integer: false,
-      planned: false };
+      planned: false, group };
   }
   if (s.type === 'choice') {
     if (!Array.isArray(s.options)) return null;
@@ -1661,14 +1672,14 @@ function decodePluginSetting(s) {
       && typeof o.name === 'string').map((/** @type {any} */ o) => ({ value: o.value, name: o.name }));
     if (!options.length || !options.some((/** @type {{value: string}} */ o) => o.value === s.default)) return null;
     return { key: s.key, name: s.name, type: 'choice', default: s.default, options, range: null, integer: false,
-      planned: false };
+      planned: false, group };
   }
   if (s.type === 'number') {
     const range = s.range;
     if (!isFiniteNumber(s.default) || !Array.isArray(range) || range.length !== 3 || !range.every(isFiniteNumber)
       || range[0] > range[1] || range[2] < 0) return null;
     return { key: s.key, name: s.name, type: 'number', default: s.default, options: [],
-      range: [range[0], range[1], range[2]], integer: s.integer === true, planned: s.planned === true };
+      range: [range[0], range[1], range[2]], integer: s.integer === true, planned: s.planned === true, group };
   }
   return null;
 }

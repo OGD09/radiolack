@@ -10,7 +10,7 @@ import unittest
 import numpy as np
 
 from radiolack.plugins import ism
-from radiolack.plugins.core import Block, ChannelInput, _Channel
+from radiolack.plugins.core import Block, ChannelInput, Waiting, _Channel
 from radiolack.plugins.pulses import Reading
 from tests import ism_modulator as modulator
 
@@ -20,13 +20,14 @@ FREQUENCY_HZ = 433_920_000.0
 BLOCK = 68_266          # about 1/30 s at the receiver's rate, as the engine's blocks
 
 
-def decoded(probes: modulator.Probes, seconds: float, width: str = "250") -> list:
+def decoded(probes: modulator.Probes, seconds: float, width: str = "250", ticked: dict | None = None) -> list:
     """The outputs of the plugin's decoder on ``probes`` sending at
-    FREQUENCY_HZ, read by a receiver centred at CENTRE_HZ, over noise."""
+    FREQUENCY_HZ, read by a receiver centred at CENTRE_HZ, over noise,
+    with the protocols' boxes of ``ticked``, the others ticked."""
     channel_input = ism._channel({"frequency_hz": FREQUENCY_HZ, "width": width})
     assert channel_input is not None
     channel = _Channel(channel_input, CENTRE_HZ, RECEIVER_RATE_HZ, 1.0)
-    decoder = ism.IsmDecoder(channel.rate_hz, {})
+    decoder = ism.IsmDecoder(channel.rate_hz, ticked or {})
     rng = np.random.default_rng(5)
     noise_rms = 0.05
     outputs = []
@@ -83,6 +84,20 @@ class DecoderTest(unittest.TestCase):
     def test_the_wider_channel_too(self):
         probes = modulator.Probes(interval_s=1.0)
         self.check(decoded(probes, 3.2, width="1000"), probes, 1)
+
+    def test_an_unticked_protocol_is_not_read(self):
+        probes = modulator.Probes(interval_s=1.0)
+        entities = {}
+        for output in decoded(probes, 3.2, ticked={"protocol_nexus": False}):
+            entities.update(output.entities)
+        self.assertTrue(entities)
+        self.assertEqual({fields["model"] for fields in entities.values()}, {"Oregon-THGR810"})
+
+    def test_it_waits_while_no_protocol_is_ticked(self):
+        decoder = ism.IsmDecoder(250_000.0, {setting.key: False for setting in ism.PROTOCOL_SETTINGS})
+        block = Block(np.zeros(8192, np.complex64), 250_000.0, FREQUENCY_HZ, 0.0)
+        with self.assertRaisesRegex(Waiting, "no protocol is ticked"):
+            decoder.process(block)
 
     def test_noise_alone_gives_nothing(self):
         self.assertEqual(decoded(modulator.Probes(level_db=-100.0), 3.0), [])
@@ -145,8 +160,17 @@ class PluginTest(unittest.TestCase):
         described = ism.PLUGIN.describe()
         self.assertEqual((described["id"], described["family"], described["input"]), ("ism", "open", "channel"))
         self.assertEqual(described["entity_names"], ["sensor", "sensors"])
-        self.assertEqual([setting["key"] for setting in described["settings"]], ["frequency_hz", "width"])
+        self.assertEqual([setting["key"] for setting in described["settings"][:2]], ["frequency_hz", "width"])
         self.assertTrue(described["settings"][0]["planned"])
+        # A box per protocol, by family under its heading, each ticked.
+        boxes = described["settings"][2:]
+        self.assertEqual([box["name"] for box in boxes], [protocol.name for protocol in ism.PROTOCOLS])
+        self.assertEqual(boxes[0]["key"], "protocol_oregon_scientific_v3_thgr810")
+        self.assertEqual(boxes[-1]["key"], "protocol_bresser_6_in_1")
+        self.assertEqual({(box["type"], box["default"], box["group"]) for box in boxes},
+                         {("bool", True, "Weather protocols")})
+        # Its table's sections, in their order.
+        self.assertEqual([group["name"] for group in described["groups"]], ["Weather", "Tyres", "Meters", "Remotes"])
         # Received only: no ISM transmission is built or shown (AGENTS.md, Safety rules).
         self.assertEqual(described["transmit"], [])
         self.assertEqual(described["outputs"], [])

@@ -1986,8 +1986,9 @@ stays on this computer, as a custom server's address does.
 **The units**, under Units at the foot of the Decode menu, are each
 interface's own, kept with its other preferences: Distance (nautical
 miles, kilometres or miles), Altitude (feet or metres), Speed (knots,
-km/h or mph) and Vertical rate (feet a minute or metres a second),
-aviation's units at first. The decoders' tables, journals and details,
+km/h or mph), Vertical rate (feet a minute or metres a second) and
+Tyre pressure (kPa, bar or psi), aviation's units at first, and kPa for
+the tyres, as their sensors send it. The decoders' tables, journals and details,
 and the maps' labels and scale, show their values in them, converted and
 rounded; a table still sorts by the values themselves. The range rings
 follow the distance unit.
@@ -2439,6 +2440,11 @@ at 868.3 MHz, by FSK, LaCrosse's TX29-IT and TX35DTH-IT, Bresser's
 in Frequency; and the sensors that share their frames under other
 brands. Other protocols, the remote controls, the tyres and the meters
 come later.
+Its table has a section per family of sensors, Weather so far, each under
+its heading with its own columns. Its settings list its protocols under
+their family's heading, "Weather protocols", a box each, all ticked at
+first: untick those that are not wanted, saved with the receiver; with
+none ticked it waits. A box changed counts each sensor's frames again.
 Each sensor is a row of its table, named after its model, its
 identifier and its channel, "Nexus-TH 147 ch 3" or "Acurite-Tower 5120
 ch A", with its temperature, in °C whatever the sensor sends, humidity
