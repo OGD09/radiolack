@@ -27,7 +27,14 @@ bits by the slicers that the protocols name, and the checks they use.
    gathered from every signal, as one FSK signal's two tones may make
    two, and read as FSK by clusters of pieces that start together, then
    each piece alone where its cluster gives nothing, as two sensors may
-   start together.
+   start together. FSK sent in NRZ holds a tone through a run of the
+   same bits, so that its two tones make two signals, each broken, with
+   no solid piece of the frame's length: each signal's bursts
+   (``Burst``), the stretches of its span without a gap of
+   ``BURST_GAP_S``, are read as FSK too, by clusters of those that
+   start together, or alone where their bins stayed active
+   (``FSK_ACTIVE``), as a track that a noise blip began, or that the
+   transmission before joined in the same bins, starts too early.
 3. ``cut``: a ``Candidate``, the band of a signal's samples brought to
    0 Hz at a rate its modulation's shortest element needs, by a
    decimating filter (``decimate``) or, where it would keep one sample in
@@ -64,7 +71,7 @@ from __future__ import annotations
 import bisect
 import math
 from collections.abc import Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -97,6 +104,8 @@ CLUSTER_TILES = 4           # solid pieces whose starts lie this close may be on
 CLUSTER_DB = 8.0            # those within this of the strongest's level
 FSK_NARROWEST_HZ = 16_000.0  # a cluster's tones span this at least
 CLUSTER_SPAN_HZ = 320_000.0  # whose outer edges lie within this: Wireless M-Bus T1's widest
+FSK_ACTIVE = 0.9            # a burst alone active this share of its span at least may hold both FSK tones
+BURST_GAP_S = 0.005         # a signal's bursts part at a gap this long: past NRZ's longest run of one tone
 FSK_MARGIN = 0.25           # an FSK candidate's band is widened by this share of its tones' on each side
 OOK_WIDEST_HZ = 36_000.0    # an OOK candidate's band at most
 TAPER_HZ = 2000.0           # a candidate's band is widened by this on each side
@@ -133,6 +142,19 @@ class Piece:
 
 
 @dataclass(frozen=True)
+class Burst:
+    """A stretch of a signal's tiles where its bins were active without a
+    gap of ``BURST_GAP_S``, as a track that a noise blip began, or that
+    the previous transmission in the same bins joined within ``GAP_S``,
+    holds several: its first and last tiles and the share of its tiles
+    where those bins were active."""
+
+    first_tile: int
+    last_tile: int
+    activity: float
+
+
+@dataclass(frozen=True)
 class Keyed:
     """Where a signal would be read as on-off keying: the band within
     ``OOK_WIDEST_HZ`` of its busiest bin, as several signals that a busy
@@ -152,8 +174,8 @@ class Signal:
     included, at ``rate_hz``; its band's edges in hertz from the channel's
     centre; its strongest cell over its bin's noise, in decibels; the share
     of the tiles of its span where it was active; its span in tiles; its
-    busiest bin's centre; its solid pieces; and where it would be read as
-    on-off keying."""
+    busiest bin's centre; its solid pieces; where it would be read as
+    on-off keying; and its bursts."""
 
     samples: np.ndarray
     start: int
@@ -167,6 +189,7 @@ class Signal:
     peak_hz: float = 0.0
     pieces: tuple[Piece, ...] = ()
     keyed: Keyed | None = None
+    bursts: tuple[Burst, ...] = ()
 
     @property
     def time_s(self) -> float:
@@ -430,7 +453,23 @@ class SignalFinder:
                       float(active[tiles[0]:tiles[-1] + 1].mean()), first_tile, last_tile,
                       (track.peak - half) * self.bin_hz,
                       self._pieces(tiles, first, track.first * SLOT_TILES, low, high),
-                      self._keyed(first, last, track.first * SLOT_TILES, low, high, track.peak))
+                      self._keyed(first, last, track.first * SLOT_TILES, low, high, track.peak),
+                      self._bursts(active, tiles, track.first * SLOT_TILES))
+
+    def _bursts(self, active: np.ndarray, tiles: np.ndarray, origin: int) -> tuple[Burst, ...]:
+        """A signal's bursts (``Burst``) from its ``active`` tiles, the
+        first of which is tile ``origin``, those of ``MIN_TILES`` active
+        tiles at least."""
+        gap = max(1, round(BURST_GAP_S * self.rate_hz / self.tile))
+        parts = np.flatnonzero(np.diff(tiles) > gap)
+        bursts = []
+        for begin, end in zip(np.concatenate(([0], parts + 1)).tolist(),
+                              np.concatenate((parts, [len(tiles) - 1])).tolist()):
+            if end - begin + 1 < MIN_TILES:
+                continue
+            first, last = int(tiles[begin]), int(tiles[end])
+            bursts.append(Burst(origin + first, origin + last, float(active[first:last + 1].mean())))
+        return tuple(bursts)
 
     def _keyed(self, first: int, last: int, origin: int, low: int, high: int, peak: int) -> Keyed:
         """Where a signal over the kept tiles ``first`` to ``last``, the
@@ -974,12 +1013,16 @@ def _manchester_rows(levels: np.ndarray, counts: np.ndarray, start_s: float, hal
 class Nrz:
     """Non-return to zero: each run a whole number of bits of ``bit_s``,
     the bit's length found again in each stretch from its runs within
-    ``tolerance`` of one bit; a run longer than ``longest`` bits ends a
-    row."""
+    ``tolerance`` of one bit and ``spread`` of a bit beyond; a run longer
+    than ``longest`` bits ends a row, and so does one that lies too far
+    between two whole numbers of bits, which the row keeps, rounded, as
+    the last run before the carrier stops, which the envelope's edge
+    lengthens, would be lost with the frame's last bits."""
 
     bit_s: float
     tolerance: float = 0.12
     longest: int = 8
+    spread: float = 0.5
 
     @property
     def shortest_s(self) -> float:
@@ -990,18 +1033,18 @@ class Nrz:
         if len(levels) < 8:
             return []
         starts = _starts(runs)
-        ones = durations[(durations > self.bit_s * (1 - self.tolerance) * 0.5)
-                         & (durations < self.bit_s * (1 + self.tolerance) * 1.5)]
+        ones = durations[(durations > self.bit_s * (1 - self.tolerance) * (1 - self.spread))
+                         & (durations < self.bit_s * (1 + self.tolerance) * (1 + self.spread))]
         if len(ones) < 8:
             return []
         bit = float(np.median(ones))
         counts = np.rint(durations / bit)
-        valid = (levels >= 0) & (counts >= 1) & (counts <= self.longest) \
-            & (np.abs(durations / bit - counts) <= 0.4)
+        closing = (levels >= 0) & (counts >= 1) & (counts <= self.longest)
+        valid = closing & (np.abs(durations / bit - counts) <= 0.4)
         breaks = np.flatnonzero(~valid)
         return [Row(np.repeat(levels[first:last], counts[first:last].astype(np.int64)).astype(np.uint8),
                     float(starts[first]))
-                for first, last in _stretches(breaks, breaks, len(levels), MIN_ROW_BITS)]
+                for first, last in _stretches(breaks, breaks + closing[breaks], len(levels), MIN_ROW_BITS)]
 
 
 Slicer = Pwm | Ppm | Manchester | Nrz
@@ -1202,6 +1245,7 @@ class Chain:
         self.signals = SignalFinder(rate_hz)
         self.activity = Activity()
         self._pieces: list[tuple[Piece, Signal]] = []       # waiting for the signals that may join them
+        self._wholes: list[tuple[Burst, Signal]] = []       # likewise, the signals' bursts, for NRZ's tones
         self._returned: dict[tuple[str, bytes], float] = {}  # each frame's latest time
         # Protocols whose shortest elements lie within a factor of two share their runs.
         self._classes: dict[tuple[str, float], list[Protocol]] = {}
@@ -1228,7 +1272,12 @@ class Chain:
                                                signal.keyed.low_hz, signal.keyed.high_hz, signal.level_db, OOK)
         if FSK in self._rates:
             self._pieces += [(piece, signal) for signal in signals for piece in signal.pieces]
+            longest = FSK_LONGEST_S * self.rate_hz / self.signals.tile
+            self._wholes += [(burst, signal) for signal in signals for burst in signal.bursts
+                             if burst.last_tile - burst.first_tile <= longest]
             frames += self._read_pieces(self.signals.horizon)
+            frames += self._read_wholes(self.signals.horizon,
+                                        [(frame.time_s, frame.offset_hz) for frame in frames])
         frames = self._once(frames)
         self.activity.frames += len(frames)
         return frames
@@ -1272,6 +1321,57 @@ class Chain:
                     found += self._read_fsk(other, piece.first_tile, piece.last_tile, piece.low_hz, piece.high_hz,
                                             piece.level_db)
             frames += found
+        return frames
+
+    def _read_wholes(self, horizon: int, read: Sequence[tuple[float, float]]) -> list[Frame]:
+        """The frames of the signals' bursts whose partners have all
+        ended, read as FSK sent in NRZ, whose two tones, far apart, make two
+        signals, each broken wherever the bits stay the same, so that
+        neither holds a solid piece of the frame's length: each cluster of
+        the bursts that start together, from the strongest signal's,
+        within ``CLUSTER_DB`` of it and ``CLUSTER_SPAN_HZ`` together, over
+        the span of them all, from the samples of the signal whose burst
+        ends last; and a burst alone where its signal's bins stayed active
+        over ``FSK_ACTIVE`` of it, its tones close enough to make one
+        signal, as a signal keyed on and off is on-off keying's. A burst,
+        rather than its signal's span, leaves out a noise blip that began
+        the track and the transmission before it in the same bins. A burst
+        alone over whose span and band a frame was already read, at one of
+        ``read``'s times and frequencies, is not read again, as FSK whose tones stay together gives its frame
+        from its solid pieces; a cluster is, as it may hold another
+        sensor's frame."""
+        ready = [each for each in self._wholes if each[0].first_tile + CLUSTER_TILES < horizon]
+        if not ready:
+            return []
+        self._wholes = [each for each in self._wholes if each[0].first_tile + CLUSTER_TILES >= horizon]
+        ready.sort(key=lambda each: -each[1].level_db)
+        frames: list[Frame] = []
+        while ready:
+            (anchor, signal), ready = ready[0], ready[1:]
+            low, high = signal.low_hz, signal.high_hz
+            first, last = anchor.first_tile, anchor.last_tile
+            members, rest = [(anchor, signal)], []
+            for burst, other in ready:
+                if (abs(burst.first_tile - anchor.first_tile) <= CLUSTER_TILES
+                        and other.level_db >= signal.level_db - CLUSTER_DB
+                        and max(high, other.high_hz) - min(low, other.low_hz) <= CLUSTER_SPAN_HZ):
+                    low, high = min(low, other.low_hz), max(high, other.high_hz)
+                    first, last = min(first, burst.first_tile), max(last, burst.last_tile)
+                    members.append((burst, other))
+                else:
+                    rest.append((burst, other))
+            ready = rest
+            if len(members) < 2 and anchor.activity < FSK_ACTIVE:
+                continue        # a burst alone, keyed on and off: on-off keying's
+            if high - low < FSK_NARROWEST_HZ:
+                continue
+            tile_s = self.signals.tile / self.rate_hz
+            if len(members) == 1 and any(first * tile_s - MARGIN_S <= time_s <= (last + 1) * tile_s
+                                         and low <= offset_hz <= high for time_s, offset_hz in read):
+                continue        # its frame already read from its solid pieces
+            self.activity.clusters += 1
+            source = max(members, key=lambda each: each[0].last_tile)[1]
+            frames += self._read_fsk(source, first, last, low, high, signal.level_db)
         return frames
 
     def _read_fsk(self, signal: Signal, first: int, last: int, low_hz: float, high_hz: float,

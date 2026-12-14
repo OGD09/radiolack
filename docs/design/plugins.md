@@ -3137,7 +3137,14 @@ The building blocks of [Building blocks](#building-blocks), in
   where a carrier stays without a break, its two tones found in the
   histogram and the threshold between them, which follows a carrier off
   the channel's centre; the pieces of two signals that start together
-  read as one, as an FSK signal's two tones may make two.
+  read as one, as an FSK signal's two tones may make two. FSK sent in
+  NRZ (pull request 3c) holds a tone through a run of the same bits, so
+  that its two tones make two signals, each broken, without a solid
+  piece of the frame's length: each signal's bursts, the stretches of
+  its span without a gap of 5 ms, are read too, those of signals that
+  start together as one, and a burst alone where its carrier stayed, as
+  a track that a noise blip began, or that the transmission before
+  joined in the same bins, would otherwise start too early.
 - **Slicers**, each given a protocol's timings and tolerance: PWM (a
   short or long pulse), PPM (a short or long gap), Manchester and
   differential Manchester, NRZ at a bit rate, the clock taken from the
@@ -3387,6 +3394,38 @@ little; a second measure on an idle computer.
   from a public description, never ported. Fine Offset's WH1080
   and the 868 MHz sensors sent by FSK, LaCrosse's TX29 and TX35 and
   Bresser's 5-in-1 and 6-in-1, are left to 3c.
+- 3c ports four more of rtl_433's files at commit 9abb1f4, each with
+  its notice, which `packaging/copyright` repeats: Fine Offset's WH1080
+  (`fineoffset_wh1080.c`, its weather message alone, by on-off keying
+  and by FSK, the time and the WH3080's UV and light messages left out),
+  LaCrosse's TX29-IT and TX35DTH-IT (`lacrosse_tx35.c`) and Bresser's
+  5-in-1 and 6-in-1 (`bresser_5in1.c`, `bresser_6in1.c`), with
+  bit_util.c's 16-bit LFSR digest. The 868 MHz ones send by FSK in NRZ;
+  their files say neither which tone stands for a 1, so that both are
+  tried, nor their deviation, which the test modulator draws from 20 to
+  50 kHz. A weather station's wind reaches the results in km/h, as
+  APRS's, which the interface shows in the speed's unit chosen, its
+  direction in degrees, its rain total in mm (`rain_total_mm`), a
+  counter that the station keeps, and its UV index; one
+  change from rtl_433: where the 6-in-1's flag says that its bytes hold
+  the rain, they give no temperature, humidity or moisture, which
+  rtl_433 reads from them whenever they look like BCD. The chain reads
+  NRZ's tones, two broken signals, by their bursts ([The
+  chain](#the-chain)), and `Nrz` keeps the last run of a row, which the
+  envelope's edge lengthens. Measured on the test modulator's frames
+  alone among all the plugin's protocols, 60 of each at each C/N:
+  WH1080 by on-off keying 100% from 6 dB; by FSK, every coding 96.7% at
+  least at 10 dB, the rule of [ISM's spike](#isms-spike), and 93.3% at
+  least from 8 to 20 dB, Bresser's the lowest, where the transmission
+  before or a tone that the finder misses joins a frame's track; none
+  that was not sent, nor over an hour of noise alone and a minute of a
+  busy channel of every coding. The spike's measure
+  (`measure_plugins.py --plugin ism`, 3 runs) before and after: every
+  coding at 10 dB 100% both times; at 8 dB, Renault's 98.3% then 100%
+  and Wireless M-Bus T1's 80% then 95%; both of a pair 117 then 119 of
+  120; nothing that was not sent either time; the processor time,
+  measured in turns on the same load, within its spread at 250 kHz and
+  3 to 5% higher at 1 MHz.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
   France's plans, 915 MHz in the Americas', licence-free, `decoder:
   "ism"`, from the documents that [ISM's decisions](#isms-decisions-2026-12-14)

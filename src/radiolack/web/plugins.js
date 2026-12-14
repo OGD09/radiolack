@@ -283,6 +283,7 @@ const UNITS = [
 /** Names that the words of a key do not give. */
 const NAMES = /** @type {Record<string, string>} */ ({
   callsign: 'Call sign', level: 'Signal', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight',
+  uv_index: 'UV index',
 });
 
 /** Columns first and last whatever order the fields come in. */

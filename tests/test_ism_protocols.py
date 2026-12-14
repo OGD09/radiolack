@@ -6,21 +6,30 @@ modulator drew, the weather sensors' among all the plugin's protocols,
 and the frames that their checks or repeat rule refuse."""
 
 import unittest
+from pathlib import Path
 
 import numpy as np
 
 from radiolack.plugins import (ism, ism_meters, ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_weather,
-                               ism_rtl433_bits, ism_rtl433_fineoffset, ism_rtl433_infactory,
-                               ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson,
+                               ism_rtl433_bits, ism_rtl433_bresser, ism_rtl433_fineoffset,
+                               ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx141x,
+                               ism_rtl433_lacrosse_tx35, ism_rtl433_nexus, ism_rtl433_rubicson,
                                ism_rtl433_tpms_renault, ism_weather, pulses)
 from tests import ism_modulator as modulator
 from tests.test_pulses import PROTOCOLS, decoded, rate_of, scene_of
 
-def readings(coding, seeds=range(4), level_db=15.0, protocols=PROTOCOLS):
+ROOT = Path(__file__).resolve().parent.parent
+
+# Pull request 3c's sensors sent by FSK start past the noise's first estimate, as the measure's do: a
+# frame sent while the chain learns the noise may be missed.
+SETTLED_S = 0.3
+
+
+def readings(coding, seeds=range(4), level_db=15.0, protocols=PROTOCOLS, start_s=0.05):
     """Each seed's transmission and the readings decoded from it."""
     for seed in seeds:
         rng = np.random.default_rng(seed)
-        sent = modulator.transmission(coding, rng, round(0.05 * rate_of(coding)), level_db)
+        sent = modulator.transmission(coding, rng, round(start_s * rate_of(coding)), level_db)
         frames, _ = decoded(scene_of([sent], rate_of(coding), seed), protocols=protocols)
         yield sent, [frame.reading for frame in frames]
 
@@ -34,8 +43,8 @@ def bits_of(data, count=None):
 
 
 class DecodedTest(unittest.TestCase):
-    def check(self, coding, model, protocols=PROTOCOLS):
-        for sent, found in readings(coding, protocols=protocols):
+    def check(self, coding, model, protocols=PROTOCOLS, start_s=0.05):
+        for sent, found in readings(coding, protocols=protocols, start_s=start_s):
             with self.subTest(seed=sent.sent.id):
                 self.assertEqual(len(found), 1)
                 reading = found[0]
@@ -82,10 +91,50 @@ class DecodedTest(unittest.TestCase):
     def test_acurite_592txr(self):
         self.check(modulator.ACURITE_TOWER, "Acurite-Tower", ism.PROTOCOLS)
 
+    # Those of pull request 3c, the FSK ones sent as NRZ, among all the plugin's protocols.
+    def test_fine_offset_wh1080_by_on_off_keying(self):
+        self.check(modulator.WH1080, "Fineoffset-WHx080", ism.PROTOCOLS)
+
+    def test_fine_offset_wh1080_by_fsk(self):
+        self.check(modulator.WH1080_FSK, "Fineoffset-WHx080", ism.PROTOCOLS, SETTLED_S)
+
+    def test_lacrosse_tx29_it(self):
+        self.check(modulator.TX29, "LaCrosse-TX29IT", ism.PROTOCOLS, SETTLED_S)
+
+    def test_lacrosse_tx35dth_it(self):
+        self.check(modulator.TX35, "LaCrosse-TX35DTHIT", ism.PROTOCOLS, SETTLED_S)
+
+    def test_bresser_5in1(self):
+        self.check(modulator.BRESSER_5IN1, "Bresser-5in1", ism.PROTOCOLS, SETTLED_S)
+
+    def test_bresser_6in1(self):
+        self.check(modulator.BRESSER_6IN1, "Bresser-6in1", ism.PROTOCOLS, SETTLED_S)
+
+    def test_each_fsk_sensor_is_its_own_protocols_alone(self):
+        # TX29's bits are half TX35's, and the two Bressers share their bit and sync word.
+        for coding, name in ((modulator.TX29, "LaCrosse TX29-IT"), (modulator.TX35, "LaCrosse TX35DTH-IT"),
+                             (modulator.BRESSER_5IN1, "Bresser 5-in-1"), (modulator.BRESSER_6IN1, "Bresser 6-in-1"),
+                             (modulator.WH1080_FSK, "Fine Offset WH1080 (FSK)")):
+            for seed in range(4, 8):
+                with self.subTest(coding=coding, seed=seed):
+                    sent = modulator.transmission(coding, np.random.default_rng(seed),
+                                                  round(SETTLED_S * rate_of(coding)), 15.0)
+                    frames, _ = decoded(scene_of([sent], rate_of(coding), seed), protocols=ism.PROTOCOLS)
+                    self.assertEqual([frame.protocol.name for frame in frames], [name])
+
     def test_each_protocol_names_its_source(self):
         for protocol in PROTOCOLS + ism.PROTOCOLS:
             with self.subTest(protocol=protocol.name):
                 self.assertTrue(protocol.source)
+
+    def test_each_port_of_rtl_433_has_its_notice_in_the_package(self):
+        copyright = (ROOT / "packaging" / "copyright").read_text(encoding="utf-8")
+        ports = sorted((ROOT / "src" / "radiolack" / "plugins").glob("ism_rtl433_*.py"))
+        self.assertGreater(len(ports), 10)
+        for port in ports:
+            with self.subTest(port=port.name):
+                self.assertIn(f"Files: src/radiolack/plugins/{port.name}\n", copyright)
+                self.assertIn("9abb1f4334faba1e779d576e0552564a4490edee", port.read_text(encoding="utf-8"))
 
 
 class RefusedTest(unittest.TestCase):
@@ -172,6 +221,13 @@ class BitsTest(unittest.TestCase):
             reflected = [(byte >> shift) & 1 for byte in reversed(data) for shift in range(8)]
             self.assertEqual(ism_rtl433_bits.lfsr_digest8_reflect(data, 0x31, 0xF4),
                              modulator.digest8_bits(reflected, 0x31, 0xF4, reflected=True))
+
+    def test_digest16(self):
+        rng = np.random.default_rng(23)
+        for _ in range(50):
+            data = bytes(rng.integers(0, 256, 15, dtype=np.uint8))
+            self.assertEqual(ism_rtl433_bits.lfsr_digest16(data, 0x8810, 0x5412),
+                             modulator.digest16_bits(bits_of(data), 0x8810, 0x5412))
 
     def test_parity(self):
         self.assertEqual(ism_rtl433_bits.parity_bytes(bytes([0x03, 0x80])), 1)
@@ -273,6 +329,84 @@ class WeatherRefusedTest(unittest.TestCase):
                           ("channel", resummed(channel))):
             with self.subTest(name):
                 self.assertEqual(ism_rtl433_acurite.read_tower(rows(bits_of(bad))), [])
+
+
+class FskWeatherRefusedTest(unittest.TestCase):
+    """Pull request 3c's protocols refuse a frame whose check, layout or
+    values are wrong, and read their frames whichever tone stands for a 1
+    where their files do not say."""
+
+    @staticmethod
+    def sent(writer, seed=41):
+        return writer(np.random.default_rng(seed))
+
+    def test_wh1080_needs_its_crc_and_type_both_ways(self):
+        sent, runs = self.sent(modulator.wh1080)
+        data = sent.data
+        good = bits_of(data)
+        self.assertEqual(len(ism_rtl433_fineoffset_wh1080.read_ook(rows(good))), 1)
+        # rtl_433 also takes a row whose first bit was lost.
+        self.assertEqual(len(ism_rtl433_fineoffset_wh1080.read_ook(rows(good[1:]))), 1)
+        bad = good.copy()
+        bad[40] ^= 1
+        self.assertEqual(ism_rtl433_fineoffset_wh1080.read_ook(rows(bad)), [])
+        other = bytearray(data[:10])
+        other[1] = 0xB0 | other[1] & 0x0F        # another type, its CRC right
+        other.append(pulses.crc8(bytes(other), 0x31, 0xFF))
+        self.assertEqual(ism_rtl433_fineoffset_wh1080.read_ook(rows(bits_of(other))), [])
+        fsk_sent, fsk_bits = self.sent(modulator.wh1080_fsk)
+        for bits in (list(fsk_bits), [1 - bit for bit in fsk_bits]):
+            self.assertEqual(len(ism_rtl433_fineoffset_wh1080.read_fsk(rows(bits))), 1)
+        broken = list(fsk_bits)
+        broken[60] ^= 1
+        self.assertEqual(ism_rtl433_fineoffset_wh1080.read_fsk(rows(broken)), [])
+
+    def test_lacrosse_needs_its_crc_both_ways(self):
+        _, bits = self.sent(lambda rng: modulator.lacrosse_it(rng, "LaCrosse TX29-IT"))
+        for each in (list(bits), [1 - bit for bit in bits]):
+            self.assertEqual(len(ism_rtl433_lacrosse_tx35.read_tx29(rows(each))), 1)
+        bad = list(bits)
+        bad[-12] ^= 1
+        self.assertEqual(ism_rtl433_lacrosse_tx35.read_tx29(rows(bad)), [])
+
+    def test_bresser_5in1_needs_its_inverted_copy(self):
+        sent, bits = self.sent(modulator.bresser_5in1)
+        for each in (list(bits), [1 - bit for bit in bits]):
+            self.assertEqual(len(ism_rtl433_bresser.read_5in1(rows(each))), 1)
+        # Its frame ends two bits short of 26 bytes, as the sensors' do.
+        self.assertEqual(len(ism_rtl433_bresser.read_5in1(rows(list(bits)[:-2]))), 1)
+        # rtl_433 checks the inverted copy alone, never the count of set bits.
+        for index in (0, 7, 20, 25):
+            bad = bytearray(sent.data)
+            bad[index] ^= 0x01                  # no longer the inverse of its partner
+            with self.subTest(byte=index):
+                frame = bits_of(bytes([0xAA] * 5 + [0x2D, 0xD4]) + bytes(bad))
+                self.assertEqual(ism_rtl433_bresser.read_5in1(rows(frame)), [])
+
+    def test_bresser_6in1_needs_its_digest_and_sum(self):
+        sent, bits = self.sent(modulator.bresser_6in1)
+        for each in (list(bits), [1 - bit for bit in bits]):
+            self.assertEqual(len(ism_rtl433_bresser.read_6in1(rows(each))), 1)
+        digest = bytearray(sent.data)
+        digest[8] ^= 0x01
+        total = bytearray(sent.data)
+        total[17] ^= 0x01
+        total[0:2] = ism_rtl433_bits.lfsr_digest16(bytes(total[2:17]), 0x8810, 0x5412).to_bytes(2, "big")
+        for name, bad in (("digest", digest), ("sum", total)):
+            with self.subTest(name):
+                frame = bits_of(bytes([0xAA, 0xAA, 0xAA, 0x2D, 0xD4]) + bytes(bad))
+                self.assertEqual(ism_rtl433_bresser.read_6in1(rows(frame)), [])
+
+    def test_bresser_6in1_gives_no_temperature_beside_the_rain(self):
+        for seed in range(12):
+            sent, bits = modulator.bresser_6in1(np.random.default_rng(seed))
+            reading = ism_rtl433_bresser.read_6in1(rows(list(bits)))[0]
+            with self.subTest(seed=seed):
+                if "rain_mm" in sent.values:
+                    self.assertNotIn("temperature_C", reading.fields)
+                    self.assertNotIn("humidity", reading.fields)
+                else:
+                    self.assertIn("temperature_C", reading.fields)
 
 
 if __name__ == "__main__":

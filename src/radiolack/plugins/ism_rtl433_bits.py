@@ -2,7 +2,7 @@
 Python from rtl_433's src/bit_util.c, at rtl_433's commit
 9abb1f4334faba1e779d576e0552564a4490edee (2026-12-13, after its release
 25.12): a CRC-4, the LFSR digests of 8 bits, forward and reflected, and
-the parity of a run of bytes (docs/design/plugins.md, ISM's decisions,
+of 16 bits, and the parity of a run of bytes (docs/design/plugins.md, ISM's decisions,
 Mixed sources). rtl_433 is ported, never run; the tests check the
 protocols that call these against the test modulator, which computes
 them apart, bit after bit, from their descriptions.
@@ -40,6 +40,19 @@ def crc4(message: bytes, polynomial: int, initial: int) -> int:
 
 def lfsr_digest8(message: bytes, generator: int, key: int) -> int:
     """The digest of 8 bits by a linear feedback shift register, the
+    bytes first to last, each bit most significant first, the key rolled
+    right."""
+    total = 0
+    for byte in message:
+        for shift in range(7, -1, -1):
+            if byte >> shift & 1:
+                total ^= key
+            key = (key >> 1) ^ generator if key & 1 else key >> 1
+    return total
+
+
+def lfsr_digest16(message: bytes, generator: int, key: int) -> int:
+    """The digest of 16 bits by a linear feedback shift register, the
     bytes first to last, each bit most significant first, the key rolled
     right."""
     total = 0

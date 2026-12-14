@@ -28,7 +28,8 @@ from typing import Any
 
 import numpy as np
 
-from . import (ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_fineoffset, ism_rtl433_infactory,
+from . import (ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser, ism_rtl433_fineoffset,
+               ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
                ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_weather, pulses)
 from .core import Block, ChannelInput, Output, Plugin, Setting, Value
 
@@ -40,13 +41,18 @@ SENSOR_S = 3600.0               # a sensor leaves after this long without a fram
 PROTOCOLS: tuple[pulses.Protocol, ...] = (
     ism_weather.PROTOCOLS + ism_rtl433_nexus.PROTOCOLS + ism_rtl433_rubicson.PROTOCOLS
     + ism_rtl433_infactory.PROTOCOLS + ism_rtl433_lacrosse_tx141x.PROTOCOLS + ism_rtl433_fineoffset.PROTOCOLS
-    + ism_rtl433_ambient_weather.PROTOCOLS + ism_rtl433_acurite.PROTOCOLS)
+    + ism_rtl433_ambient_weather.PROTOCOLS + ism_rtl433_acurite.PROTOCOLS
+    + ism_rtl433_fineoffset_wh1080.PROTOCOLS + ism_rtl433_lacrosse_tx35.PROTOCOLS + ism_rtl433_bresser.PROTOCOLS)
 
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 WIDTH = Setting("width", "Width", "choice", "250", options=(("250", "250 kHz"), ("1000", "1 MHz")))
 
 # A protocol's field (rtl_433's name) and the results' key, whose end names its unit for the interface.
-RENAMED = {"temperature_C": "temperature_c", "humidity": "humidity_pct"}
+RENAMED = {"temperature_C": "temperature_c", "humidity": "humidity_pct", "moisture": "moisture_pct",
+           "wind_dir_deg": "wind_direction_deg", "wind_avg_km_h": "wind_speed_km_h", "wind_max_km_h": "wind_gust_km_h",
+           "rain_mm": "rain_total_mm", "uvi": "uv_index"}
+# Fields that the results give in another unit: their key there and the factor.
+CONVERTED = {"wind_avg_m_s": ("wind_speed_km_h", 3.6), "wind_max_m_s": ("wind_gust_km_h", 3.6)}
 LEFT_OUT = ("channel", "battery_ok")   # in the key and in words
 
 
@@ -96,15 +102,20 @@ def sensor_key(reading: pulses.Reading) -> str:
 
 def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
     """A reading's values as the results give them: their keys' ends naming
-    their units, a temperature in Fahrenheit in Celsius, the battery in
-    words, the channel left to the key."""
+    their units, a temperature in Fahrenheit in Celsius, the wind in
+    km/h, the battery in words, the channel left to the key."""
     values: dict[str, Any] = {}
     for key, value in fields.items():
         if key in LEFT_OUT:
             continue
         if key == "temperature_F":
-            # A sensor that sends Fahrenheit: the results keep one unit, which the interface converts.
+            # A sensor that sends Fahrenheit: the results keep one unit.
             values["temperature_c"] = round((value - 32) * 5 / 9, 1)
+            continue
+        if key in CONVERTED:
+            # Wind in m/s: the results give km/h, as APRS's, which the interface converts.
+            converted, factor = CONVERTED[key]
+            values[converted] = round(value * factor, 1)
             continue
         values[RENAMED.get(key, key)] = value
     if "battery_ok" in fields:
@@ -113,12 +124,25 @@ def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def says(values: Mapping[str, Any]) -> str:
-    """What a frame says, in one line: "22.4 °C, 61 %, battery OK"."""
+    """What a frame says, in one line: "22.4 °C, 61 %, battery OK", the
+    wind's speeds by their keys between braces, which the message carries
+    beside them and the interface shows in the units chosen, as APRS's."""
     parts = []
     if "temperature_c" in values:
         parts.append(f"{values['temperature_c']:g} °C")
     if "humidity_pct" in values:
         parts.append(f"{values['humidity_pct']:g} %")
+    if "moisture_pct" in values:
+        parts.append(f"moisture {values['moisture_pct']:g} %")
+    if "wind_speed_km_h" in values:
+        direction = values.get("wind_direction_deg")
+        parts.append("wind {wind_speed_km_h}" + ("" if direction is None else f" from {direction:g}°"))
+    if "wind_gust_km_h" in values:
+        parts.append("gusts {wind_gust_km_h}")
+    if "rain_total_mm" in values:
+        parts.append(f"rain total {values['rain_total_mm']:g} mm")
+    if "uv_index" in values:
+        parts.append(f"UV {values['uv_index']:g}")
     if "battery" in values:
         parts.append(f"battery {values['battery']}")
     if values.get("test"):

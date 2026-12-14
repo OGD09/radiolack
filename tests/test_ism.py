@@ -111,6 +111,16 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(values, {"temperature_c": 22.5, "humidity_pct": 40, "battery": "OK"})
         self.assertEqual(ism.values_of({"temperature_F": -40.0}), {"temperature_c": -40.0})
 
+    def test_the_wind_comes_in_km_h_and_the_line_names_it_between_braces(self):
+        values = ism.values_of({"wind_max_m_s": 5.75, "wind_avg_m_s": 4.7, "wind_dir_deg": 337.5,
+                                "rain_mm": 423.3, "uvi": 7.7, "moisture": 40})
+        self.assertEqual(values, {"wind_gust_km_h": 20.7, "wind_speed_km_h": 16.9, "wind_direction_deg": 337.5,
+                                  "rain_total_mm": 423.3, "uv_index": 7.7, "moisture_pct": 40})
+        self.assertEqual(ism.says(values), "moisture 40 %, wind {wind_speed_km_h} from 337.5°, "
+                                           "gusts {wind_gust_km_h}, rain total 423.3 mm, UV 7.7")
+        in_km_h = ism.values_of({"wind_avg_km_h": 8.57, "wind_max_km_h": 22.03, "wind_dir_deg": 135})
+        self.assertEqual(in_km_h, {"wind_speed_km_h": 8.57, "wind_gust_km_h": 22.03, "wind_direction_deg": 135})
+
     def test_a_channel_may_be_a_letter(self):
         self.assertEqual(ism.sensor_key(Reading("Acurite-Tower", "1234", "A", {}, b"", 0.0)), "Acurite-Tower 1234 ch A")
 
@@ -118,7 +128,8 @@ class ResultsTest(unittest.TestCase):
         names = [protocol.name for protocol in ism.PROTOCOLS]
         self.assertEqual(names, ["Oregon Scientific v3 THGR810", "Nexus", "Rubicson", "inFactory",
                                  "LaCrosse TX141TH-Bv2", "Fine Offset WH2", "Ambient Weather F007TH",
-                                 "Acurite 592TXR"])
+                                 "Acurite 592TXR", "Fine Offset WH1080", "Fine Offset WH1080 (FSK)",
+                                 "LaCrosse TX29-IT", "LaCrosse TX35DTH-IT", "Bresser 5-in-1", "Bresser 6-in-1"])
         self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather"})
 
 

@@ -210,6 +210,71 @@ Comment: A port to Python of rtl_433's src/devices/acurite.c, at rtl_433's
  .
  The port is under version 3 or later, as the "or later" allows.
 
+Files: src/radiolack/plugins/ism_rtl433_fineoffset_wh1080.py
+Copyright: 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/fineoffset_wh1080.c, at
+ rtl_433's commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice, naming no copyright
+ holder, reads:
+ .
+   Fine Offset WH1080/WH3080 Weather Station.
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_lacrosse_tx35.py
+Copyright: 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/lacrosse_tx35.c, at
+ rtl_433's commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice, naming no copyright
+ holder, reads:
+ .
+   LaCrosse/StarMeteo/Conrad TX35 protocol.
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_bresser.py
+Copyright: 2018 Daniel Krueger
+ 2019 Christian W. Zuckschwerdt <zany@triq.net>
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/bresser_5in1.c and
+ src/devices/bresser_6in1.c, at rtl_433's commit
+ 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notices read:
+ .
+   Decoder for Bresser Weather Center 5-in-1.
+ .
+   Copyright (C) 2018 Daniel Krueger
+   Copyright (C) 2019 Christian W. Zuckschwerdt <zany@triq.net>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+   Decoder for Bresser Weather Center 6-in-1.
+ .
+   Copyright (C) 2019 Christian W. Zuckschwerdt <zany@triq.net>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
 Files: src/radiolack/drm/*
 Copyright: 2026 OGD09
 License: GPL-3+

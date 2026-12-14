@@ -29,6 +29,10 @@ Wireless M-Bus's 3-of-6 coding from its table as the standard gives it.
   request 3b ported, each as its rtl_433 file's description gives it,
   their CRC-4, CRC-8, LFSR digests, parities and sums computed bit after
   bit, apart from the ports and from rtl_433's code.
+- ``wh1080``, ``wh1080_fsk``, ``lacrosse_it``, ``bresser_5in1`` and
+  ``bresser_6in1`` (``FSK_WEATHER_WRITERS``): those of pull request 3c,
+  likewise, the FSK ones as NRZ chips, the higher tone a 1, at a
+  deviation drawn from 20 to 50 kHz, as their files give none.
 
 ``Transmission`` is one sensor's transmission: on-off keying as runs of
 levels, or FSK as chips, at a carrier offset and a C/N measured in the
@@ -76,6 +80,14 @@ WH2 = "OOK, PWM (Fine Offset WH2)"
 F007TH = "OOK, Manchester (Ambient Weather F007TH)"
 ACURITE_TOWER = "OOK, PWM (Acurite 592TXR)"
 WEATHER_CODINGS = (RUBICSON, INFACTORY, TX141TH, WH2, F007TH, ACURITE_TOWER)
+# Those of pull request 3c: Fine Offset's WH1080 by on-off keying, and the 868 MHz sensors sent by FSK.
+WH1080 = "OOK, PWM (Fine Offset WH1080)"
+WH1080_FSK = "FSK, NRZ (Fine Offset WH1080)"
+TX29 = "FSK, NRZ (LaCrosse TX29-IT)"
+TX35 = "FSK, NRZ (LaCrosse TX35DTH-IT)"
+BRESSER_5IN1 = "FSK, NRZ (Bresser 5-in-1)"
+BRESSER_6IN1 = "FSK, NRZ (Bresser 6-in-1)"
+FSK_WEATHER_CODINGS = (WH1080_FSK, TX29, TX35, BRESSER_5IN1, BRESSER_6IN1)
 
 # Wireless M-Bus's 3-of-6 codes, nibbles 0 to F, as EN 13757-4's table gives them.
 THREE_OF_SIX = ("010110", "001101", "001110", "001011", "011100", "011001", "011010", "010011",
@@ -133,6 +145,23 @@ def digest8_bits(bits: Sequence[int], generator: int, key: int, reflected: bool 
         if dropped:
             key ^= generator
     return total
+
+
+def digest16_bits(bits: Sequence[int], generator: int, key: int) -> int:
+    """An LFSR digest of 16 bits, as ``digest8_bits`` without reflection."""
+    total = 0
+    for bit in bits:
+        if bit:
+            total ^= key
+        dropped, key = key & 1, key >> 1
+        if dropped:
+            key ^= generator
+    return total
+
+
+def bcd(value: int, digits: int) -> list[int]:
+    """``value``'s decimal digits, the most significant first."""
+    return [int(digit) for digit in f"{value:0{digits}d}"]
 
 
 def even_parity(seven: int) -> int:
@@ -549,6 +578,151 @@ WEATHER_WRITERS: dict[str, Callable[[np.random.Generator], tuple[Sent, tuple[tup
     ACURITE_TOWER: acurite_tower}
 
 
+def wh1080_bytes(rng: np.random.Generator, fsk: bool) -> tuple[bytes, str, dict]:
+    """A Fine Offset WH1080's weather message, as rtl_433's
+    fineoffset_wh1080.c describes it: 0xFF, the type 0xA, an 8-bit ID, the
+    temperature (plus 40 C in 10 bits by on-off keying, in signed magnitude
+    by FSK), the humidity, the wind in steps of 0.34 m/s, the rain in steps
+    of 0.3 mm, the battery and direction, and the CRC-8 (0x31, from 0xFF)
+    of the ten bytes before it."""
+    identifier = int(rng.integers(0, 256))
+    tenths = int(round(rng.uniform(-20.0, 40.0) * 10))
+    raw = (abs(tenths) | (0x800 if tenths < 0 else 0)) if fsk else tenths + 400
+    humidity = int(rng.integers(10, 100))
+    speed, gust = int(rng.integers(0, 40)), int(rng.integers(0, 60))
+    rain = int(rng.integers(0, 4096))
+    battery_low = int(rng.random() < 0.1)
+    direction = int(rng.integers(0, 16))
+    data = bytes([0xFF, 0xA0 | identifier >> 4, (identifier & 0x0F) << 4 | raw >> 8, raw & 0xFF, humidity,
+                  speed, gust, rain >> 8, rain & 0xFF, battery_low << 4 | direction])
+    data += bytes([crc8_bits(data, 0x31, 0xFF)])
+    values = {"battery_ok": 1 - battery_low, "temperature_C": tenths / 10, "humidity": humidity,
+              "wind_dir_deg": (0, 23, 45, 68, 90, 113, 135, 158, 180, 203, 225, 248, 270, 293, 315, 338)[direction],
+              "wind_avg_km_h": round(speed * 0.34 * 3.6, 2), "wind_max_km_h": round(gust * 0.34 * 3.6, 2),
+              "rain_mm": round(rain * 0.3, 1)}
+    return data, str(identifier), values
+
+
+def wh1080(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A WH1080 by on-off keying: two packets of 88 bits 31 ms apart, a
+    short pulse of 544 us for a 1 and a long one of 1524 us for a 0 before
+    a fixed gap of 1036 us."""
+    data, identifier, values = wh1080_bytes(rng, fsk=False)
+    scale = rng.uniform(0.95, 1.05)
+    gap = 1036e-6 * scale
+    packet = _pwm_runs(bits_of(data), (1524e-6 * scale, gap), (544e-6 * scale, gap))
+    packet[-1] = (0, 0.031)
+    return Sent("Fine Offset WH1080", data, identifier, values), tuple(packet + packet[:-1])
+
+
+def wh1080_fsk(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A WH1080 by FSK: 0xAA's preamble, the sync word 0x2DD4 and the
+    message's ten bytes after its 0xFF."""
+    data, identifier, values = wh1080_bytes(rng, fsk=True)
+    bits = bits_of(bytes([0xAA, 0xAA, 0xAA, 0x2D, 0xD4]) + data[1:])
+    return Sent("Fine Offset WH1080 (FSK)", data, identifier, values), tuple(bits)
+
+
+def lacrosse_it(rng: np.random.Generator, name: str) -> tuple[Sent, tuple[int, ...]]:
+    """A LaCrosse IT+ sensor's frame, as rtl_433's lacrosse_tx35.c
+    describes it: a preamble of alternate bits, short or long, the sync
+    word 0x2DD4, the model nibble 9, a 6-bit ID, the temperature in BCD
+    tenths plus 40 C, the low battery and the humidity or 0x6A, and the
+    CRC-8 (0x31) of the four bytes before it."""
+    identifier = int(rng.integers(0, 64))
+    tenths = int(round(rng.uniform(-20.0, 40.0) * 10)) + 400
+    battery_low = int(rng.random() < 0.1)
+    humidity = int(rng.integers(10, 100)) if rng.random() < 0.8 else 0x6A
+    digits = bcd(tenths, 3)
+    data = bytes([0x90 | identifier >> 2, (identifier & 0x03) << 6 | digits[0], digits[1] << 4 | digits[2],
+                  battery_low << 7 | humidity])
+    data += bytes([crc8_bits(data, 0x31, 0x00)])
+    preamble = [1, 0] * int(rng.choice([3, 16]))
+    bits = preamble + bits_of(bytes([0x2D, 0xD4]) + data) + [0, 1, 0, 1]
+    values: dict = {"battery_ok": 1 - battery_low, "temperature_C": (tenths - 400) / 10}
+    if humidity != 0x6A:
+        values["humidity"] = humidity
+    return Sent(name, data, str(identifier), values), tuple(bits)
+
+
+def bresser_5in1(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Bresser 5-in-1's frame, as rtl_433's bresser_5in1.c describes it:
+    0xAA's preamble, the sync word 0x2DD4, 13 bytes that invert the 13
+    after them: a count of their set bits, the ID, the startup bit and
+    type, the gust in binary tenths of m/s, its top nibble beside the
+    direction's, the wind in BCD tenths, the temperature in BCD tenths and
+    its sign, the humidity and the rain in BCD, and the battery."""
+    identifier = int(rng.integers(0, 256))
+    gust = int(rng.integers(0, 400))
+    wind = int(rng.integers(0, min(gust, 399) + 1))
+    direction = int(rng.integers(0, 16))
+    tenths = int(round(rng.uniform(-20.0, 40.0) * 10))
+    humidity = int(rng.integers(10, 100))
+    rain = int(rng.integers(0, 10000))
+    battery_low = int(rng.random() < 0.1)
+    w, t, h, r = bcd(wind, 3), bcd(abs(tenths), 3), bcd(humidity, 2), bcd(rain, 4)
+    body = bytes([identifier, int(rng.integers(0, 2)) << 7, gust & 0xFF, direction << 4 | gust >> 8,
+                  w[1] << 4 | w[2], 0x10 | w[0], t[1] << 4 | t[2], t[0], h[0] << 4 | h[1],
+                  r[2] << 4 | r[3], r[0] << 4 | r[1], battery_low << 7 | (0x08 if tenths < 0 else 0)])
+    body = bytes([sum(bin(byte).count("1") for byte in body) & 0xFF]) + body
+    data = bytes(byte ^ 0xFF for byte in body) + body
+    bits = bits_of(bytes([0xAA] * 5 + [0x2D, 0xD4]) + data)
+    return Sent("Bresser 5-in-1", data, str(identifier),
+                {"battery_ok": 1 - battery_low, "temperature_C": tenths / 10, "humidity": humidity,
+                 "wind_max_m_s": gust / 10, "wind_avg_m_s": wind / 10, "wind_dir_deg": direction * 22.5,
+                 "rain_mm": rain / 10}), tuple(bits)
+
+
+def bresser_6in1(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Bresser 6-in-1's frame, as rtl_433's bresser_6in1.c describes it:
+    0xAA's preamble, the sync word 0x2DD4, the LFSR-16 digest (0x8810, key
+    0x5412) of the 15 bytes after it, a 32-bit ID, the type, startup bit
+    and channel, the wind inverted in BCD tenths of m/s, the direction in
+    BCD degrees, either the temperature, battery and humidity or the rain
+    inverted in BCD, the UV index inverted in BCD, and a byte that makes
+    the 16 bytes from the ID sum to 0xFF."""
+    identifier = int(rng.integers(1, 1 << 32))
+    channel = int(rng.integers(0, 8))
+    gust = int(rng.integers(0, 400))
+    wind = int(rng.integers(0, min(gust, 399) + 1))
+    direction = int(rng.integers(0, 360))
+    g, w, d = bcd(gust, 3), bcd(wind, 3), bcd(direction, 3)
+    head = identifier.to_bytes(4, "big") + bytes([0x10 | channel,
+                                                   (g[0] << 4 | g[1]) ^ 0xFF, (g[2] << 4 | w[2]) ^ 0xFF,
+                                                   (w[0] << 4 | w[1]) ^ 0xFF, d[0] << 4 | d[1], d[2] << 4])
+    values: dict = {"channel": channel, "wind_max_m_s": gust / 10, "wind_avg_m_s": wind / 10,
+                    "wind_dir_deg": direction}
+    if rng.random() < 0.5:          # temperature and humidity, the UV index
+        tenths = int(round(rng.uniform(-20.0, 40.0) * 10))
+        battery = int(rng.random() < 0.9)
+        humidity = int(rng.integers(10, 100))
+        uv = int(rng.integers(0, 120))
+        t, h, u = bcd(tenths + 1000 if tenths < 0 else tenths, 3), bcd(humidity, 2), bcd(uv, 3)
+        tail = bytes([t[0] << 4 | t[1], t[2] << 4 | (tenths < 0) << 3 | battery << 1, h[0] << 4 | h[1],
+                      (u[0] << 4 | u[1]) ^ 0xFF, ((u[2] << 4) ^ 0xF0) & 0xF0])
+        values.update({"battery_ok": battery, "temperature_C": tenths / 10, "humidity": humidity, "uvi": uv / 10})
+    else:                           # the rain, its flag set
+        rain = int(rng.integers(0, 1_000_000))
+        r = bcd(rain, 6)
+        tail = bytes([(r[0] << 4 | r[1]) ^ 0xFF, (r[2] << 4 | r[3]) ^ 0xFF, (r[4] << 4 | r[5]) ^ 0xFF, 0xFF, 0x01])
+        values["rain_mm"] = rain / 10
+    body = head + tail
+    body += bytes([(0xFF - sum(body)) & 0xFF])
+    data = digest16_bits(bits_of(body[:15]), 0x8810, 0x5412).to_bytes(2, "big") + body
+    bits = bits_of(bytes([0xAA, 0xAA, 0xAA, 0x2D, 0xD4]) + data)
+    return Sent("Bresser 6-in-1", data, f"{identifier:08x}", values), tuple(bits)
+
+
+# The FSK weather sensors: each writer and its bit's length.
+FSK_WEATHER_WRITERS: dict[str, tuple[Callable[[np.random.Generator], tuple[Sent, tuple[int, ...]]], float]] = {
+    WH1080_FSK: (wh1080_fsk, 58e-6),
+    TX29: (lambda rng: lacrosse_it(rng, "LaCrosse TX29-IT"), 55e-6),
+    TX35: (lambda rng: lacrosse_it(rng, "LaCrosse TX35DTH-IT"), 105e-6),
+    BRESSER_5IN1: (bresser_5in1, 124e-6),
+    BRESSER_6IN1: (bresser_6in1, 124e-6),
+}
+
+
 def transmission(coding: str, rng: np.random.Generator, start: int, level_db: float,
                  offset_hz: float | None = None, deviation_hz: float | None = None,
                  reach_hz: float = OFFSET_HZ) -> Transmission:
@@ -557,9 +731,9 @@ def transmission(coding: str, rng: np.random.Generator, start: int, level_db: fl
     at ``offset_hz``."""
     phase = rng.uniform(0, 2 * math.pi)
     delay = rng.uniform(0, 1e-6)
-    if coding in (OOK_PWM, OOK_PPM, OOK_MANCHESTER) or coding in WEATHER_WRITERS:
+    if coding in (OOK_PWM, OOK_PPM, OOK_MANCHESTER, WH1080) or coding in WEATHER_WRITERS:
         maker: Callable[[np.random.Generator], tuple[Sent, tuple[tuple[int, float], ...]]] = \
-            {OOK_PWM: ev1527, OOK_PPM: nexus, OOK_MANCHESTER: oregon_v3, **WEATHER_WRITERS}[coding]
+            {OOK_PWM: ev1527, OOK_PPM: nexus, OOK_MANCHESTER: oregon_v3, WH1080: wh1080, **WEATHER_WRITERS}[coding]
         sent, runs = maker(rng)
         offset = rng.uniform(-reach_hz, reach_hz) if offset_hz is None else offset_hz
         return Transmission(coding, sent, start, level_db, offset, runs=runs, phase=phase, delay_s=delay)
@@ -567,11 +741,17 @@ def transmission(coding: str, rng: np.random.Generator, start: int, level_db: fl
         sent, chips = renault(rng)
         chip_s = 52e-6 * rng.uniform(0.98, 1.02)
         deviation = rng.uniform(20e3, 40e3) if deviation_hz is None else deviation_hz
+    elif coding in FSK_WEATHER_WRITERS:
+        # The files give no deviation: drawn over a range that fits the sensors' channel.
+        writer, bit_s = FSK_WEATHER_WRITERS[coding]
+        sent, chips = writer(rng)
+        chip_s = bit_s * rng.uniform(0.98, 1.02)
+        deviation = rng.uniform(20e3, 50e3) if deviation_hz is None else deviation_hz
     else:
         sent, chips = wmbus_t1(rng)
         chip_s = 1 / (100e3 * rng.uniform(0.92, 1.08))
         deviation = rng.uniform(40e3, 80e3) if deviation_hz is None else deviation_hz
-    reach = reach_hz - deviation if coding == FSK_MANCHESTER else reach_hz
+    reach = reach_hz - deviation if coding == FSK_MANCHESTER or coding in FSK_WEATHER_WRITERS else reach_hz
     offset = rng.uniform(-reach, reach) if offset_hz is None else offset_hz
     return Transmission(coding, sent, start, level_db, offset, chips=chips, chip_s=chip_s, deviation_hz=deviation,
                         phase=phase, delay_s=delay)
