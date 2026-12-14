@@ -1613,6 +1613,16 @@ Decided by the owner on 2026-12-08 (scoping.md):
   acceptance tests, at the merge: in French, each as what to do and what
   to expect, with the interface's labels and the machine, never straight
   to "Acceptance plan". It tags no release.
+- Sessions that stall (the owner, 2026-12-14): the orchestrator watches
+  the pull request of each session that it started, with one bounded
+  watch in the background, and relaunches that session without waiting
+  for the owner whenever it stops short of its task's end, for a reason
+  or none: its checks green and no merge, a check failed and left
+  unanswered, a turn ended with no watch of its own running, the next
+  pull request of its plan not begun. It tells the session the facts
+  that it checked itself (the pull request's checks, main's runs), never
+  the owner's words, and stops for the owner only on what needs them: a
+  design question, a release, sudo or the owner's key.
 - New work, a plugin or a design, is discussed with the owner one
   question at a time before any code (docs/design/plugins.md, Adding a
   plugin).
