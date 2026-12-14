@@ -4,7 +4,10 @@ the fifth plugin, pull requests 3a and 3b): a channel of the span,
 one, read by ``pulses``' chain with the weather stations' and probes'
 protocols: Oregon Scientific's v3, and Nexus, Rubicson, inFactory,
 LaCrosse's TX141TH-Bv2, Fine Offset's WH2, Ambient Weather's F007TH and
-Acurite's 592TXR, ported from rtl_433.
+Acurite's 592TXR, ported from rtl_433; and the remote controls' and
+doorbells' (pull request 5): PT2262's and EV1527's fixed codes, one
+protocol, and KeeLoq's rolling codes, their encrypted part never read
+(``ism_remotes``).
 
 Each frame accepted becomes its sensor's news, one entity per sensor,
 keyed by its model, its identifier and its channel where it has one
@@ -21,6 +24,10 @@ The settings list the protocols by family, each with a box, ticked by
 default (pull request 4); none ticked, the plugin waits. The table shows
 the sensors in a section per family, Weather first, a family without a
 sensor hidden.
+
+A remote's count is its presses: a key held counts once every
+``pulses.SAME_FRAME_S``, as the chain gives a frame read again within it
+once; its message says its button ("button 2").
 
 The user may name a sensor (pull request 4b): its name follows the key
 that each entity carries (``name_key``), the model and the channel for a
@@ -40,8 +47,8 @@ from typing import Any
 
 import numpy as np
 
-from . import (ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser, ism_rtl433_fineoffset,
-               ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
+from . import (ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser,
+               ism_rtl433_fineoffset, ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
                ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_weather, pulses)
 from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value, Waiting
 
@@ -54,7 +61,8 @@ PROTOCOLS: tuple[pulses.Protocol, ...] = (
     ism_weather.PROTOCOLS + ism_rtl433_nexus.PROTOCOLS + ism_rtl433_rubicson.PROTOCOLS
     + ism_rtl433_infactory.PROTOCOLS + ism_rtl433_lacrosse_tx141x.PROTOCOLS + ism_rtl433_fineoffset.PROTOCOLS
     + ism_rtl433_ambient_weather.PROTOCOLS + ism_rtl433_acurite.PROTOCOLS
-    + ism_rtl433_fineoffset_wh1080.PROTOCOLS + ism_rtl433_lacrosse_tx35.PROTOCOLS + ism_rtl433_bresser.PROTOCOLS)
+    + ism_rtl433_fineoffset_wh1080.PROTOCOLS + ism_rtl433_lacrosse_tx35.PROTOCOLS + ism_rtl433_bresser.PROTOCOLS
+    + ism_remotes.PROTOCOLS)
 
 # The families, in the table's order, each a protocol's family and its heading.
 FAMILIES = (("weather", "Weather"), ("tyres", "Tyres"), ("meters", "Meters"), ("remotes", "Remotes"))
@@ -127,7 +135,7 @@ class IsmDecoder:
         fields: dict[str, Any] = {"model": reading.model, "identifier": reading.id, "channel": reading.channel,
                                   "family": frame.protocol.family, NAME_KEY_FIELD: name_key(reading), **values,
                                   "frequency_hz": round(centre_hz + frame.offset_hz, -3),
-                                  "level_db": round(frame.level_db, 1), "frames": count}
+                                  "level_db": round(frame.level_db, 1), counted(frame.protocol.family): count}
         output.entities[key] = fields
         output.messages.append({"says": f"{key}: {says(values)}", "model": reading.model,
                                 "identifier": reading.id, "channel": reading.channel,
@@ -138,6 +146,11 @@ def sensor_key(reading: pulses.Reading) -> str:
     """A sensor's key: its model, identifier and channel where it has one."""
     key = f"{reading.model} {reading.id}"
     return key if reading.channel is None else f"{key} ch {reading.channel}"
+
+
+def counted(family: str) -> str:
+    """What a sensor's count counts: a remote's presses, the others' frames."""
+    return "presses" if family == ism_remotes.REMOTES else "frames"
 
 
 def name_key(reading: pulses.Reading) -> str:
@@ -190,6 +203,10 @@ def says(values: Mapping[str, Any]) -> str:
         parts.append(f"rain total {values['rain_total_mm']:g} mm")
     if "uv_index" in values:
         parts.append(f"UV {values['uv_index']:g}")
+    if "button" in values:
+        parts.append(f"button {values['button']}")
+    if values.get("code") == ism_remotes.ROLLING:
+        parts.append("rolling code")
     if "battery" in values:
         parts.append(f"battery {values['battery']}")
     if values.get("test"):

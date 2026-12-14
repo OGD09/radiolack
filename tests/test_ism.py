@@ -65,12 +65,12 @@ class DecoderTest(unittest.TestCase):
                 # stays with the engine and the interfaces, never in the results nor the journal's lines.
                 self.assertEqual(fields["name_key"], f"{key.split()[0]} ch {sent.values['channel']}")
                 self.assertNotIn("name", fields)
+                self.assertEqual(fields["frames"], rounds)
+                self.assertGreater(fields["level_db"], 10.0)
         for output in outputs:
             for message in output.messages:
                 self.assertNotIn("name", message)
                 self.assertNotIn("name_key", message)
-                self.assertEqual(fields["frames"], rounds)
-                self.assertGreater(fields["level_db"], 10.0)
         # Each sensor's frequency, to the kHz, near the offset it was sent at.
         for key, sent in expected.items():
             offset_hz = probes.offsets_hz[probes.sent.index(sent)]
@@ -106,6 +106,51 @@ class DecoderTest(unittest.TestCase):
         block = Block(np.zeros(8192, np.complex64), 250_000.0, FREQUENCY_HZ, 0.0)
         with self.assertRaisesRegex(Waiting, "no protocol is ticked"):
             decoder.process(block)
+
+    def test_a_remote_s_presses_and_button(self):
+        remotes = modulator.Probes(interval_s=1.0, codings=((modulator.PT2262, -30_000.0),
+                                                            (modulator.KEELOQ, 40_000.0)))
+        # Each remote presses every two seconds: three presses of the first, two of the second.
+        outputs = decoded(remotes, 5.2)
+        entities: dict[str, dict] = {}
+        for output in outputs:
+            entities.update(output.entities)
+        pt2262, keeloq = remotes.sent
+        fixed = entities[f"PT2262/EV1527 {pt2262.id}"]
+        self.assertEqual((fixed["family"], fixed["button"], fixed["tri_state"], fixed["code"], fixed["presses"]),
+                         ("remotes", pt2262.values["button"], pt2262.values["tri_state"], "fixed", 3))
+        self.assertNotIn("frames", fixed)
+        self.assertEqual(fixed["name_key"], f"PT2262/EV1527 {pt2262.id}")
+        rolling = entities[f"KeeLoq {keeloq.id}"]
+        self.assertEqual((rolling["button"], rolling["code"], rolling["presses"]),
+                         (keeloq.values["button"], "rolling, encrypted", 2))
+        self.assertEqual(rolling["battery"], "OK" if keeloq.values["battery_ok"] else "Low")
+        says = [message["says"] for output in outputs for message in output.messages]
+        self.assertIn(f"PT2262/EV1527 {pt2262.id}: button {pt2262.values['button']}", says)
+        self.assertIn(f"KeeLoq {keeloq.id}: button {keeloq.values['button']}, rolling code, battery "
+                      f"{rolling['battery']}", says)
+
+    def test_a_rolling_code_s_encrypted_part_never_leaves_the_decoder(self):
+        hopping = 0xA5C3_3C5A       # a pattern sought in every form that the plugin might give it
+        sent, runs = modulator.keeloq(np.random.default_rng(3), hopping_code=hopping)
+        made = modulator.Transmission(modulator.KEELOQ, sent, 0, 20.0, 40_000.0, runs=runs)
+        outputs = decoded(modulator.Probes(made=[made], interval_s=2.0), 4.2)
+        self.assertTrue(outputs)
+        reversed_bits = int(f"{hopping:032b}"[::-1], 2)
+        forms = [form for value in (hopping, reversed_bits)
+                 for form in (f"{value:08x}", f"{value:08X}", str(value), f"{value:032b}",
+                              value.to_bytes(4, "big").hex(), value.to_bytes(4, "little").hex())]
+        for output in outputs:
+            self.assertEqual((output.journal, output.frames, output.gone, output.amended), ([], [], [], {}))
+            # The entities' keys, fields and name keys, the messages, the journal's lines and the frames.
+            produced = repr((output.entities, list(output.entities), output.messages, output.cleared))
+            for form in forms:
+                self.assertNotIn(form, produced)
+            for value in (hopping, reversed_bits):
+                for order in ("big", "little"):
+                    self.assertNotIn(value.to_bytes(4, order), produced.encode())
+        entity = outputs[0].entities[f"KeeLoq {sent.id}"]
+        self.assertEqual(entity["code"], "rolling, encrypted")
 
     def test_noise_alone_gives_nothing(self):
         self.assertEqual(decoded(modulator.Probes(level_db=-100.0), 3.0), [])
@@ -153,6 +198,10 @@ class ResultsTest(unittest.TestCase):
         in_km_h = ism.values_of({"wind_avg_km_h": 8.57, "wind_max_km_h": 22.03, "wind_dir_deg": 135})
         self.assertEqual(in_km_h, {"wind_speed_km_h": 8.57, "wind_gust_km_h": 22.03, "wind_direction_deg": 135})
 
+    def test_a_remote_counts_its_presses(self):
+        self.assertEqual((ism.counted("remotes"), ism.counted("weather")), ("presses", "frames"))
+        self.assertEqual(ism.says(ism.values_of({"button": 4, "tri_state": "0F01", "code": "fixed"})), "button 4")
+
     def test_a_channel_may_be_a_letter(self):
         self.assertEqual(ism.sensor_key(Reading("Acurite-Tower", "1234", "A", {}, b"", 0.0)), "Acurite-Tower 1234 ch A")
 
@@ -161,8 +210,9 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(names, ["Oregon Scientific v3 THGR810", "Nexus", "Rubicson", "inFactory",
                                  "LaCrosse TX141TH-Bv2", "Fine Offset WH2", "Ambient Weather F007TH",
                                  "Acurite 592TXR", "Fine Offset WH1080", "Fine Offset WH1080 (FSK)",
-                                 "LaCrosse TX29-IT", "LaCrosse TX35DTH-IT", "Bresser 5-in-1", "Bresser 6-in-1"])
-        self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather"})
+                                 "LaCrosse TX29-IT", "LaCrosse TX35DTH-IT", "Bresser 5-in-1", "Bresser 6-in-1",
+                                 "PT2262/EV1527", "KeeLoq"])
+        self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather", "remotes"})
 
 
 class PluginTest(unittest.TestCase):
@@ -183,15 +233,14 @@ class PluginTest(unittest.TestCase):
         boxes = described["settings"][2:]
         self.assertEqual([box["name"] for box in boxes], [protocol.name for protocol in ism.PROTOCOLS])
         self.assertEqual(boxes[0]["key"], "protocol_oregon_scientific_v3_thgr810")
-        self.assertEqual(boxes[-1]["key"], "protocol_bresser_6_in_1")
+        self.assertEqual([box["key"] for box in boxes[-2:]], ["protocol_pt2262_ev1527", "protocol_keeloq"])
         self.assertEqual({(box["type"], box["default"], box["group"]) for box in boxes},
-                         {("bool", True, "Weather protocols")})
+                         {("bool", True, "Weather protocols"), ("bool", True, "Remotes protocols")})
         # Its table's sections, in their order.
         self.assertEqual([group["name"] for group in described["groups"]], ["Weather", "Tyres", "Meters", "Remotes"])
         # Received only: no ISM transmission is built or shown (AGENTS.md, Safety rules).
         self.assertEqual(described["transmit"], [])
         self.assertEqual(described["outputs"], [])
-        self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather"})
 
 
 if __name__ == "__main__":

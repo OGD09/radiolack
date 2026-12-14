@@ -58,7 +58,18 @@ class DecodedTest(unittest.TestCase):
                         self.assertEqual(reading.fields[key], value, key)
 
     def test_ev1527(self):
-        self.check(modulator.OOK_PWM, "EV1527")
+        self.check(modulator.OOK_PWM, "PT2262/EV1527")
+
+    # The remotes of pull request 5, among all the plugin's protocols.
+    def test_pt2262_with_its_tri_state_code(self):
+        self.check(modulator.PT2262, "PT2262/EV1527", protocols=ism.PROTOCOLS)
+
+    def test_keeloq_without_its_hopping_code(self):
+        self.check(modulator.KEELOQ, "KeeLoq", protocols=ism.PROTOCOLS)
+        for sent, found in readings(modulator.KEELOQ, protocols=ism.PROTOCOLS):
+            # The reading's bytes: the serial number, the buttons and VLOW, 33 bits, never the hopping code.
+            self.assertEqual(len(found[0].data), 5)
+            self.assertNotIn("hopping", repr(found[0].fields))
 
     def test_nexus(self):
         self.check(modulator.OOK_PPM, "Nexus-TH")      # the modulator's probes send a humidity
@@ -142,10 +153,46 @@ class RefusedTest(unittest.TestCase):
 
     def test_ev1527_needs_three_identical_rows(self):
         code = [1, 0, 1, 1] * 5 + [0, 1, 1, 0]
-        self.assertEqual(len(ism_remotes.read_ev1527(rows(code, 3))), 1)
-        self.assertEqual(ism_remotes.read_ev1527(rows(code, 2)), [])
-        self.assertEqual(ism_remotes.read_ev1527(rows(code, 2) + rows(code[:-1] + [1], 1)), [])
-        self.assertEqual(ism_remotes.read_ev1527(rows([0] * 20 + [0, 1, 1, 0], 3)), [])
+        self.assertEqual(len(ism_remotes.read_pt2262_ev1527(rows(code, 3))), 1)
+        self.assertEqual(ism_remotes.read_pt2262_ev1527(rows(code, 2)), [])
+        self.assertEqual(ism_remotes.read_pt2262_ev1527(rows(code, 2) + rows(code[:-1] + [1], 1)), [])
+        self.assertEqual(ism_remotes.read_pt2262_ev1527(rows([0] * 20 + [0, 1, 1, 0], 3)), [])
+
+    def test_a_tri_state_code_only_where_every_pair_is_one(self):
+        # PT2262's "0" is EV1527's 00, "1" 11 and "f" 01; 10 is no PT2262 bit.
+        pt2262 = [0, 0, 1, 1, 0, 1] * 4
+        [reading] = ism_remotes.read_pt2262_ev1527(rows(pt2262, 3))
+        self.assertEqual(reading.fields["tri_state"], "01F01F01F01F")
+        ev1527 = [1, 0] + pt2262[2:]
+        [reading] = ism_remotes.read_pt2262_ev1527(rows(ev1527, 3))
+        self.assertNotIn("tri_state", reading.fields)
+        self.assertEqual(reading.fields["code"], "fixed")
+
+    def keeloq_bits(self, serial=0x1234567, buttons=(0, 1, 0, 0), low=0):
+        hopping = [1, 0, 0, 1] * 8
+        return hopping + [(serial >> index) & 1 for index in range(28)] + list(buttons) + [low, 0]
+
+    def test_keeloq_needs_its_preamble_and_66_bits(self):
+        preamble = rows([1] * 12)
+        word = rows(self.keeloq_bits())
+        [reading] = ism_remotes.read_keeloq(preamble + word)
+        self.assertEqual((reading.model, reading.id), ("KeeLoq", "1234567"))
+        self.assertEqual(reading.fields, {"button": 1, "code": "rolling, encrypted", "battery_ok": True})
+        self.assertEqual(ism_remotes.read_keeloq(word), [])                         # no preamble
+        self.assertEqual(ism_remotes.read_keeloq(rows([1] * 8) + word), [])         # too short a preamble
+        self.assertEqual(ism_remotes.read_keeloq(rows([1, 0] * 6) + word), [])      # not the preamble's pulses
+        self.assertEqual(ism_remotes.read_keeloq(preamble + rows(self.keeloq_bits()[:65])), [])
+        self.assertEqual(ism_remotes.read_keeloq(preamble + rows(self.keeloq_bits(serial=0))), [])
+        # S3, S0, S1 and S2 are bits 60 to 63; VLOW, bit 64, the battery low.
+        [reading] = ism_remotes.read_keeloq(preamble + rows(self.keeloq_bits(buttons=(1, 0, 0, 1), low=1)))
+        self.assertEqual((reading.fields["button"], reading.fields["battery_ok"]), (8 + 4, False))
+
+    def test_keeloq_s_bytes_leave_its_hopping_code_and_repeat_bit_out(self):
+        first, held = self.keeloq_bits(), self.keeloq_bits()
+        held[0], held[65] = 1 - held[0], 1          # another hopping code, and the repeat bit
+        [one] = ism_remotes.read_keeloq(rows([1] * 12) + rows(first))
+        [two] = ism_remotes.read_keeloq(rows([1] * 12) + rows(held))
+        self.assertEqual(one.data, two.data)
 
     def nexus_bits(self, b1=0x05, b2=0x67):
         data = bytes([0x2A, b1, b2, 0xF3, 0x20])

@@ -723,7 +723,11 @@ the history under the tag `v0.1.0`.
   modulation's candidates, but those that need a faster channel
   (`Protocol.least_rate_hz`), a frame read again within `SAME_FRAME_S`
   returned once; the spike's protocols by family,
-  `ism_remotes` (EV1527), `ism_weather` (Oregon Scientific v3's
+  `ism_remotes` (PT2262's and EV1527's fixed codes, one protocol, with
+  the tri-state code where a frame is one, since pull request 5, and
+  KeeLoq's rolling codes, the HCS301's code word after its preamble,
+  its hopping code never read, kept nor shown, the reading's bytes the
+  fixed part alone), `ism_weather` (Oregon Scientific v3's
   THGR810) and `ism_meters` (Wireless M-Bus T1), from public documents,
   and `ism_rtl433_nexus` and `ism_rtl433_tpms_renault`, ported from
   rtl_433's files, GPL-2.0-or-later, at the commit that their docstrings
@@ -741,7 +745,8 @@ the history under the tag `v0.1.0`.
   a temperature), the FSK ones trying both tones for a 1; `ism`, the ISM sensors' plugin (plugins.md, Where
   ISM stands): a channel of the span, its Frequency planned by the band
   plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, the
-  weather protocols through `pulses.Chain`, an entity per sensor keyed
+  weather and remotes' protocols through `pulses.Chain`, an entity per
+  sensor keyed
   by its model, identifier and channel, a number or a letter, with its
   values under keys of their units, a temperature in Fahrenheit given in
   Celsius and a wind in m/s in km/h, its frequency, level and frames,
@@ -1177,8 +1182,11 @@ the history under the tag `v0.1.0`.
   request 3c's `WH1080` and `FSK_WEATHER_CODINGS`, `FSK_WEATHER_WRITERS`,
   the FSK ones as NRZ chips at a deviation drawn from 20 to 50 kHz, as
   their files give none), their CRC-4, digests, parities and sums bit
-  after bit, and three fictitious
-  probes sending in turn, one frame a second (`Probes`), which the fake rtl_tcp
+  after bit, pull request 5's remotes, PT2262's code words and an
+  HCS301's, its hopping code drawn at random (`REMOTE_CODINGS`,
+  `REMOTE_WRITERS`), and three fictitious
+  probes sending in turn, one frame a second, or the transmitters of
+  the codings given (`Probes`, `PROBES`), which the fake rtl_tcp
   program's `ism` device serves at 433.92 MHz, never rtl_433's
   samples, tables or outputs; `tests/test_pulses.py` tests the chain
   against it, `tests/test_ism_protocols.py` each protocol's fields and

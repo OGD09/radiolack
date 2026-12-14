@@ -3448,6 +3448,31 @@ little; a second measure on an idle computer.
   (the entity names message) and takes them from any (the
   `entity_names` message); the core's `Plugin.names`, the hello's
   `names`.
+- Pull request 5, the remote controls and doorbells (`ism_remotes`),
+  ticked by default under "Remotes protocols". PT2262 and EV1527 send
+  the same pulses, PT2262's tri-state bits each two of EV1527's ("0"
+  00, "1" 11, "f" 01), so a frame cannot say which encoder sent it: one
+  protocol, "PT2262/EV1527", the owner's choice on 2026-12-14 over two
+  boxes that would guess, whose readings give the 20-bit code as the
+  identifier, the four data bits as the button and the tri-state code
+  where every pair is one, from Princeton Technology's PT2262 datasheet
+  (V3.8) and EV1527's; three identical rows, as before. KeeLoq, from
+  Microchip's HCS301 datasheet (DS21143B): the 66-bit code word after
+  its preamble of 12 pulses and its header, the serial number, the
+  buttons S0 to S3 and VLOW read, the 32-bit hopping code never read,
+  kept nor shown, the reading's bytes the fixed part alone, the repeat
+  bit aside, so that a key held is one frame; accepted on its preamble's
+  row of pulses before exactly 66 bits, as no check exists without the
+  key. A remote's count is its presses (`presses`), a key held counting
+  once every `SAME_FRAME_S`; its line says its button, and a rolling
+  code's "rolling code". The fake rtl_tcp's probes are unchanged: the
+  tests send remotes through `Probes`' codings, their codes drawn at
+  random. Nothing of this is sent or replayable by Radiolack: the plugin
+  declares no transmit function, and a remote's code, fixed or rolling,
+  reaches no transmit path (AGENTS.md, Safety rules). A test sends a
+  rolling code whose encrypted part carries a pattern and looks for it,
+  in every form, in all that the plugin gives: its entities, their keys,
+  its messages, its journal's lines and its frames.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
   France's plans, 915 MHz in the Americas', licence-free, `decoder:
   "ism"`, from the documents that [ISM's decisions](#isms-decisions-2026-12-14)

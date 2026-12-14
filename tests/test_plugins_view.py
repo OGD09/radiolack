@@ -178,7 +178,8 @@ console.log(JSON.stringify({
   counts: [v.resultsCount(entry({}), added), v.resultsCount(entry({ views: ['journal'] }), added),
     v.resultsCount(entry({}), undefined), v.resultsCount(entry({ views: ['images', 'journal'] }), pictures)],
   pictures: [pictures.images.map((i) => i.number), added.images],
-  names: ['altitude_ft', 'vertical_rate_ft_min', 'callsign', 'level_dbfs', 'speed_type', 'frequency_hz', 'on_ground']
+  names: ['altitude_ft', 'vertical_rate_ft_min', 'callsign', 'level_dbfs', 'speed_type', 'frequency_hz', 'on_ground',
+    'tri_state', 'presses']
     .map(v.columnName),
   cells: [['altitude_ft', 32000], ['track_deg', 211.5], ['vertical_rate_ft_min', -1280], ['level_dbfs', -8.5],
     ['frequency_hz', 433920000], ['callsign', 'AFR1'], ['flag', true], ['x', null], ['x', NaN], ['x', [1]]]
@@ -188,7 +189,7 @@ console.log(JSON.stringify({
     const groups = [{ value: 'weather', name: 'Weather' }, { value: 'tyres', name: 'Tyres' },
       { value: 'remotes', name: 'Remotes' }];
     const sensors = [entity('w1', { model: 'Nexus-TH', family: 'weather', temperature_c: 20 }),
-      entity('r1', { model: 'EV1527', family: 'remotes', button: 2 }),
+      entity('r1', { model: 'PT2262/EV1527', family: 'remotes', presses: 3, button: 2, tri_state: '0F0F01FF0F00' }),
       entity('w2', { model: 'Rubicson', family: 'weather', humidity_pct: 40 }),
       entity('x1', { model: 'Odd', family: 'later' }), entity('n1', { model: 'None' })];
     const shape = (sections) => sections.map((one) => [one.name, one.entities.map((e) => e.key), one.keys]);
@@ -348,7 +349,8 @@ class PluginsViewTest(unittest.TestCase):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
         # The ISM sensors' protocols, a box each under their family's heading, and the table's sections.
         boxes = [setting for setting in out["ism"]["settings"] if setting["group"]]
-        self.assertEqual({(box["type"], box["group"]) for box in boxes}, {("bool", "Weather protocols")})
+        self.assertEqual({(box["type"], box["group"]) for box in boxes},
+                         {("bool", "Weather protocols"), ("bool", "Remotes protocols")})
         self.assertEqual(len(boxes), len(ism.PROTOCOLS))
         self.assertEqual(out["ism"]["groups"], [{"value": "weather", "name": "Weather"},
                                                 {"value": "tyres", "name": "Tyres"},
@@ -514,7 +516,7 @@ class PluginsViewTest(unittest.TestCase):
     def test_the_table(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
         self.assertEqual(out["names"], ["Altitude", "Vertical rate", "Call sign", "Signal", "Speed type",
-                                        "Frequency", "On ground"])
+                                        "Frequency", "On ground", "Tri-state", "Presses"])
         self.assertEqual(out["cells"], ["32,000 ft", "211.5°", "-1,280 ft/min", "-8.5 dBFS", "433.920 MHz",
                                         "AFR1", "yes", "—", "—", "[1]"])
         self.assertEqual(out["columns"], ["callsign", "address", "altitude_ft", "speed_kt", "level_dbfs", "frames"])
@@ -522,9 +524,10 @@ class PluginsViewTest(unittest.TestCase):
         # field left out, then Other; one table, as it was, without groups or without entities.
         grouped, whole, empty = out["sections"]
         self.assertEqual(grouped, [["Weather", ["w1", "w2"], ["model", "temperature_c", "humidity_pct"]],
-                                   ["Remotes", ["r1"], ["model", "button"]],
+                                   ["Remotes", ["r1"], ["model", "button", "tri_state", "presses"]],
                                    ["Other", ["x1", "n1"], ["model"]]])
-        self.assertEqual(whole, [["", ["w1", "r1"], ["model", "family", "temperature_c", "button"]]])
+        self.assertEqual(whole, [["", ["w1", "r1"], ["model", "family", "temperature_c", "button", "tri_state",
+                                                      "presses"]]])
         self.assertEqual(empty, [["", [], []]])
         # By key; by altitude, those without it last either way; by the latest news.
         self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])

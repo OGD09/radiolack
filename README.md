@@ -2422,8 +2422,9 @@ shift, one transmission at a time and within Longest transmission, and
 in the log of transmissions. Radiolack does not transmit: nothing there
 can be turned on ([docs/design/outputs-and-transmit.md](docs/design/outputs-and-transmit.md)).
 
-**The ISM sensors**, the fifth plugin, decode what weather stations and
-temperature and humidity probes send in the licence-free bands
+**The ISM sensors**, the fifth plugin, decode what weather stations,
+temperature and humidity probes, remote controls and doorbells send in
+the licence-free bands
 ([docs/design/plugins.md](docs/design/plugins.md), ISM sensors, the
 fifth plugin), received only. It takes a channel of the span, as APRS
 does, without tuning the receiver: its Frequency, the band plan's
@@ -2437,12 +2438,20 @@ Offset's WH2 and WH1080, Ambient Weather's F007TH and Acurite's 592TXR;
 at 868.3 MHz, by FSK, LaCrosse's TX29-IT and TX35DTH-IT, Bresser's
 5-in-1 and 6-in-1 and Fine Offset's WH1080, for which 868.300 is typed
 in Frequency; and the sensors that share their frames under other
-brands. Other protocols, the remote controls, the tyres and the meters
-come later.
-Its table has a section per family of sensors, Weather so far, each under
-its heading with its own columns. Its settings list its protocols under
-their family's heading, "Weather protocols", a box each, all ticked at
-first: untick those that are not wanted, saved with the receiver; with
+brands. It also reads the remote controls and doorbells at 433.92 MHz:
+those with a fixed code, whose PT2262 or EV1527 encoder, or a copy,
+sends the same pulses, so one box, "PT2262/EV1527", reads both, the
+identifier the remote's 20-bit code, the button, and the PT2262 code in
+"0", "1" and "F" (Tri-state) when the frame is one; and those with a
+rolling code, KeeLoq's (Microchip's HCS200 to HCS301 and their copies),
+their serial number, buttons and battery alone: the encrypted part of a
+rolling code is never read, kept, shown nor saved. A remote's count is
+its presses, a key held counting once every 1.5 s. The tyres and the
+meters come later.
+Its table has a section per family of sensors, Weather and Remotes so
+far, each under its heading with its own columns. Its settings list its
+protocols under their family's heading, "Weather protocols" and
+"Remotes protocols", a box each, all ticked at first: untick those that are not wanted, saved with the receiver; with
 none ticked it waits. A box changed counts each sensor's frames again.
 A press on a sensor's row opens its card, its fields and its Name: type
 a name and press Save or Enter, and every interface shows it in a Name
