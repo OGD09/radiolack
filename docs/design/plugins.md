@@ -6,7 +6,9 @@ Designed with the owner on 2026-12-03, one question at a time, after
 ([APRS, the second plugin](#aprs-the-second-plugin)); the satellites,
 its third, on 2026-12-08
 ([Satellites, the third plugin](#satellites-the-third-plugin)); SSTV,
-its fourth, the same day ([SSTV, the fourth plugin](#sstv-the-fourth-plugin)).
+its fourth, the same day ([SSTV, the fourth plugin](#sstv-the-fourth-plugin));
+the ISM sensors, its fifth, on 2026-12-14
+([ISM sensors, the fifth plugin](#ism-sensors-the-fifth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
 
@@ -704,9 +706,12 @@ with its own pull requests, and a spike first where a cost is unknown:
    images; designed the same day
    ([SSTV, the fourth plugin](#sstv-the-fourth-plugin)).
 5. **ISM sensors** at 433.92 and 868 MHz, and 315 and 915 MHz in the
-   Americas' plan: a channel of the span as input; on-off keying and FSK;
-   a first set of sensors, written or ported from rtl_433 file by file;
-   the table.
+   Americas' plan: a channel of the span as input, or the receiver
+   reserved; on-off keying and FSK through one chain of pulses; weather
+   stations, probes, tyres, meters and remote controls, written from
+   public documents or ported from rtl_433 file by file; a decoder that
+   the user describes; the grouped table. Designed on 2026-12-14
+   ([ISM sensors, the fifth plugin](#ism-sensors-the-fifth-plugin)).
 6. **AIS**: two channels of the span; GMSK at 9600 bauds; the ships on
    the map.
 7. **POCSAG**: the first plugin of private correspondence, with its
@@ -728,6 +733,23 @@ satellites' voice uplinks wait for it
 Candidates after them, each decided when its turn comes: weather fax
 and NAVTEX on shortwave, FT8 and WSPR, ACARS, and digital voice in the
 clear, whose vocoders' patents are checked first.
+
+Added on the owner's word on 2026-12-14, during ISM's design, each to
+be designed apart before any code:
+
+- **LoRa**, a plugin of its own, its chirps read by a demodulator that
+  ISM's chain lacks: LoRa APRS first, in the clear and with positions;
+  LoRaWAN's headers alone, its payloads being encrypted; Meshtastic out
+  while its channels stay encrypted, even its default one, whose key is
+  public, as using it would be decrypting.
+- **Scripting**, the user's code run on the frames in a tab of the
+  user's own, with maps: how such code is confined, what paired devices
+  may do with it, and the decision that the plugins live in the
+  repository alone, settled first.
+- **AI agents** that help the user script inside Radiolack, the owner's
+  wish for the future: with scripting, and with the network's option
+  that an online model would need, Radiolack staying offline by
+  default.
 
 ## Spike, first pull request
 
@@ -2965,6 +2987,338 @@ desktop and on the iPhone, an image received on 14.230 MHz in USB,
 started from the suggestion, and an image of an ISS event received
 with Follow on the 2 m dipole; and sees Send an image greyed.
 
+## ISM sensors, the fifth plugin
+
+Designed with the owner on 2026-12-14, one question at a time, after the
+VFO's voice: the sensors and remote controls of the ISM and short-range
+device bands, received only. It brings what no plugin needed yet: a
+chain of pulses shared by many protocols, on-off keying and FSK, a
+decoder that the user describes without code, names that the user gives
+to the entities, and the JSON lines that the sensors' programs read.
+
+### ISM's decisions (2026-12-14)
+
+Taken with the owner, in this order:
+
+- **Mixed sources**: a protocol is written for Radiolack from a public
+  document where one exists (the PT2262 and EV1527 encoders'
+  datasheets, OMS's specification of Wireless M-Bus, a description
+  that a manufacturer or an author published), each named in its
+  module's docstring; otherwise ported from rtl_433 file by file, into
+  Python and the shared chain, as the decision of 2026-12-03 allows,
+  each file's licence header read before (GPL-2.0-or-later), as `r82xx`
+  and `rtldevices` were: each ported module names rtl_433's version and
+  commit in its docstring and keeps its copyright notice there, which
+  `packaging/copyright` repeats; rtl_433 is ported, never run. Its tests
+  check it against the test modulator written apart, never against data
+  taken from rtl_433, its samples, tables or expected outputs. Set aside: public documents alone, which leave most
+  weather stations and tyre sensors out, their only detailed
+  description being rtl_433's code; rtl_433 alone, a single source
+  whose test modulator would check the port against itself.
+- **The bands, from documents read**: a known frequency with
+  `decoder: "ism"` at 433.92 MHz in Europe's and France's plans, the
+  centre of the ISM band of footnote 5.138 of the ITU's Radio
+  Regulations, and at 868.3 MHz, the centre of ERC Recommendation
+  70-03's 868.0 to 868.6 MHz; at 915 MHz in the Americas', the centre
+  of footnote 5.150's band, and at 315 MHz, after reading 47 CFR
+  15.231, added to the Americas' sources. Asia-Pacific's plan gets
+  none: the frequency is typed. Set aside: 315 MHz typed, no document
+  read giving it; 433.92 MHz alone at first.
+- **Five families in this milestone**, the owner's choice over the
+  weather stations and remote controls first: weather stations,
+  temperature and humidity probes, tyre pressure sensors (TPMS), meters
+  (Wireless M-Bus) and remote controls and doorbells with fixed codes.
+  Set aside: weather and remotes first, TPMS and meters in a step of
+  their own; weather alone.
+- **One chain for every protocol**: a block finds the bursts in the
+  channel and turns each into pulses and gaps, by its envelope for
+  on-off keying (OOK) and by an FM discriminator for FSK, both tried on
+  each burst; shared slicers read bits from them, by pulse width (PWM),
+  pulse position (PPM), Manchester or NRZ; each protocol gives only its
+  timings, its fields and its check. Set aside: a demodulator per
+  protocol, each reading the whole channel, the cost multiplied by the
+  protocols.
+- **Every protocol tried, a list to untick**: each burst goes to every
+  protocol ticked; a frame is kept only when its check passes, and a
+  protocol without a check, such as PT2262's and EV1527's codes, only
+  when the same frame repeats identically within the burst. The
+  settings list the protocols by family, each with a box. Set aside:
+  the user's choice alone, which finds no sensor nobody named; no list,
+  with nothing to do against a protocol that invents sensors.
+- **Its channel, or the receiver reserved**: by default a channel of the
+  span, as APRS's, waiting while its frequency lies outside the span;
+  Start… in Decode also offers to reserve the receiver, centred on the
+  frequency, for a receiver given to the sensors or the service with
+  `--decode ism`. One channel per radio. Set aside: the channel alone,
+  as APRS; the reservation alone, which forbids listening within the
+  70 cm band while decoding on the same receiver.
+- **A decoder described without code**, the owner's answer to a tab of
+  one's own with maps and scripts: the user describes an unknown
+  protocol, its modulation, timings, fields and check, latitude and
+  longitude among the fields when it carries a position, and its frames
+  join the table and the journal, and the map when they have a
+  position. LoRa, its own plugin, and scripting and AI agents, each
+  designed apart, go on the roadmap
+  ([After ADS-B](#after-ads-b), [`scoping.md`](scoping.md), Later
+  milestones). Set aside: scripts in this milestone, Python code of the
+  user's run by Radiolack on the receiver's computer, which Python
+  cannot confine, reachable from paired devices, against the decision
+  that the plugins live in the repository alone; all of it later.
+- **The grouped table**: Sensors | Journal, the map above only when an
+  entity has a position, the table grouped by family. Set aside: a tab
+  per family, six views to go through, narrow on an iPhone; a map where
+  the user places sensors by hand.
+- **JSON lines, and a local output**: the saved journal is one JSON
+  object per frame and per line, the time inside the object, rtl_433's
+  field names where they exist, so that the sensors' programs read the
+  file as it is, an exception to the journals' common head; the same
+  lines on a local output, JSON, off by default. Set aside: the common
+  head before the object, which no program reads without cutting it;
+  Radiolack publishing to an MQTT broker itself, a client where its
+  outputs only listen, to design apart.
+- **Names that follow the sensor**: the user may name a sensor; for a
+  model with a channel switch, the name belongs to the model and the
+  channel, and moves by itself to the new identifier that a probe draws
+  at its battery's change; otherwise to the model and the identifier.
+  Set aside: names tied to the identifier, given again after each
+  battery change; no names.
+- **Tyres and meters unticked by default**: their families stay unticked
+  in the list, beside a factual line, until the user ticks them; an
+  encrypted meter shows its header alone, its content marked encrypted,
+  without any setting of a key, even for one's own meter. Set aside:
+  everything ticked, the neighbours' cars and meters shown from the
+  start; their identifiers masked on screen, which the journal and the
+  output would have to give whole anyway.
+- **A spike first, with the stricter rules**, the owner's choice over
+  the rules first proposed and over no spike ([ISM's
+  spike](#isms-spike)).
+- **Pull requests, the weather first** ([ISM's pull
+  requests](#isms-pull-requests)).
+
+### What ISM is
+
+- **A plugin, `ism`**, of a channel of the span: 250 kHz wide at
+  250 kS/s for the sensors, whose cheap crystals stray up to 100 kHz,
+  or 1 MHz at 1 MS/s for Wireless M-Bus, a setting, Width; at the
+  setting Frequency, which the band plan fills until the user types
+  one, as APRS's ([Its input](#its-input)); filtered from the
+  receiver's samples by the core (`ChannelInput`).
+- **Reserved**, from Start… or `--decode ism`: the receiver centred on
+  the frequency at its lowest rate of 1 MS/s or above, as the core's
+  reservation sets it ([Reserved receivers](#reserved-receivers)); the
+  channel then filtered from it as before.
+- **Its tab's head** says where it decodes, "the 433.920 MHz channel,
+  250 kHz", as APRS's does, and Decode's line and Start… the same, with
+  "waits: 433.920 MHz lies outside the span".
+- **The family is open correspondence**: the suggestion offers it
+  ([The suggestion](#the-suggestion)); its private defaults are the
+  tyres' and meters' ([ISM's privacy](#isms-privacy)).
+
+### The chain
+
+The building blocks of [Building blocks](#building-blocks), in
+`plugins/pulses.py`, apart from the plugin and tested alone:
+
+- **Bursts**: the channel's magnitude against its noise floor, followed
+  slowly, a burst starting some decibels above it and ending after a gap
+  longer than any protocol's; a burst cut at a block's edge joined to
+  the next block.
+- **Pulses and gaps**: OOK's from the envelope against a threshold set
+  between the burst's level and the floor; FSK's from the phase's
+  difference between samples, its two tones found in the burst's
+  histogram and the threshold between them, which follows a carrier off
+  the channel's centre; each burst read both ways, as a protocol's
+  modulation is either.
+- **Slicers**, each given a protocol's timings and tolerance: PWM (a
+  short or long pulse), PPM (a short or long gap), Manchester and
+  differential Manchester, NRZ at a bit rate, the clock taken from the
+  burst's own transitions; rows of bits split at a long gap, as a frame
+  repeated within a burst gives rows that should agree.
+- **Checks**: sums, XOR, CRC-8 and CRC-16 with their polynomial and
+  initial value, and the 3-of-6 coding and CRC of Wireless M-Bus,
+  shared with the described decoder.
+- **Protocols**, `plugins/ism_*.py` by family, each a declaration: its
+  name, its family, its modulation and slicer with their timings, its
+  frame's length, its check and the function that reads the fields.
+  Each names its source in its docstring.
+
+### The families
+
+The protocols of each family, a dozen at most for the weather and some
+fewer for the others, chosen in their pull request among the most sold
+in Europe and in the Americas, each with its source:
+
+- **Weather stations and probes**: temperature, humidity, wind's speed,
+  gust and direction, rain, pressure, UV and light where the station
+  sends them, the battery's state; Oregon Scientific, LaCrosse, Fine
+  Offset, Bresser, Nexus and Acurite's among the first.
+- **Remote controls and doorbells**: the fixed codes of PT2262 and
+  EV1527 and their copies, from their datasheets; each press an entity's
+  update, its code, its button and its presses. Rolling codes (KeeLoq
+  and the like) are shown as such, their encrypted part never read.
+- **Tyres** (TPMS): pressure, temperature, the sensor's state; FSK and
+  Manchester mostly, at 433.92 MHz in Europe and 315 MHz in the
+  Americas.
+- **Meters**, Wireless M-Bus at 868.3 and 868.95 MHz, modes S1, T1 and
+  C1, from OMS's specification, which names EN 13757-4: the link layer's
+  header, the manufacturer, the meter's identifier, version and type,
+  and, when the application layer is in the clear, its values; an
+  encrypted one's content marked encrypted, never decrypted.
+- **Described**, the user's ([The described decoder](#the-described-decoder)).
+
+### The described decoder
+
+- **The user describes a protocol** in the plugin's settings: its name,
+  its modulation (OOK or FSK), its slicer and timings, its frame's
+  length in bits, its check (none, which then needs a repeat within the
+  burst, or one of the chain's), and its fields: each a name, its bits,
+  integer or signed, a scale and an offset, a unit among the units'
+  quantities, and whether it is the sensor's identifier, its channel,
+  or a latitude or a longitude.
+- **Its frames** join the others: an entity per identifier, in the
+  Described family, its fields in the table and the details, a line in
+  the journal and the JSON, and a point on the map when it has a
+  latitude and a longitude.
+- **No code**: a description is data, checked as a SoapySDR device's
+  settings are, saved with the radio's plugin settings; 20 at most, each
+  field's bits within the frame. Any interface describes one, as any
+  changes a plugin's settings.
+- Set aside: a script per protocol, the scripting of the roadmap.
+
+### ISM's results
+
+- **A sensor per entity**, keyed by its model, identifier and channel
+  where it has one (`Nexus-TH 0x5A ch 2`), with its latest fields, its
+  level, its frames and the time of its last frame; gone after an hour
+  without a frame, a probe sending every minute or so and a tyre only
+  while it rolls. Its fields carry their units through their keys
+  ([Where the units stand](#where-the-units-stand-2026-12-06)), which
+  gain the tyres' kPa, bar and psi.
+- **A name**, which the user gives in the sensor's details: kept with
+  this computer's settings, as the devices' names are (`devicenames`),
+  never in a problem report, and sent to every client; tied to the
+  model and channel for a model with a channel, so that it follows the
+  probe's new identifier after its battery's change, the older entity
+  leaving after its hour, and to the model and identifier otherwise.
+- **A message per frame**, the journal's line: its time, the model, the
+  identifier and what it says, one line ("22.4 °C, 61 %, battery
+  good"), and the repeats of a burst as one frame. 1,000 kept.
+- **Its views**: Sensors | Journal; the table grouped by family,
+  Weather, Tyres, Meters, Remotes, Described, a family without a sensor
+  hidden, a row per sensor with its family's columns, a press opening
+  all its fields and its name; the map above them, as APRS's, only once
+  an entity has a position. On one view, Sensors | Journal, and Map
+  first when it shows.
+
+### Saved journal and output
+
+- **The saved journal** ([Saved journals](#saved-journals)): one JSON
+  object per frame on each line, its `time` first, in UTC ISO 8601 to
+  the millisecond, then `model`, `id`, `channel` and the fields under
+  rtl_433's names where they exist (`temperature_C`, `humidity`,
+  `wind_avg_km_h`, `pressure_kPa`, `battery_ok`), Radiolack's names for
+  the others, never the user's names of the sensors. An exception to
+  the common head, which the core takes as a format's own: the line is
+  the object alone. `2026-12-14_14-30-00Z_ism.jsonl`.
+- **A local output, JSON** ([Local outputs](#local-outputs)): the same
+  lines over TCP on 127.0.0.1, port 8434 by default, rtl_433's HTTP
+  server keeping its 8433; off by default; what clients send discarded.
+  A bridge that the user runs may publish them to MQTT for a home
+  automation; Radiolack connects to no broker.
+
+### ISM's privacy
+
+- **Tyres and Meters unticked** in the protocol list by default, beside
+  a factual line: "They identify vehicles and homes: personal data in
+  many countries." Ticking them is the user's, saved with the radio.
+- **Nothing encrypted is decrypted**: an encrypted meter's or rolling
+  code's content is marked encrypted, and no setting takes a key, even
+  for the user's own meter.
+- As every plugin's: the results stay in memory unless the user saves
+  them, never go to the network, and never appear in the log or a
+  problem report, nor do the sensors' names.
+
+### Not in it
+
+- Transmitting in any form, even greyed: no ISM transmission is built or
+  shown, as AGENTS.md's safety rules require, and the plugin declares
+  no transmit function.
+- LoRa, whose chirps the chain does not read: a plugin of its own
+  ([After ADS-B](#after-ads-b)).
+- Wireless M-Bus's N mode at 169 MHz, and its other modes than S1, T1
+  and C1.
+- Two channels at once on one radio, as 433.92 and 868.3 MHz lie apart.
+- Scripts and MQTT, each designed apart.
+- A modulator for the simulated band: only the tests make sensors.
+
+### ISM's tests
+
+- **A modulator written for the tests** (`tests/ism_modulator.py`),
+  importing NumPy alone, apart from the plugin's code: each protocol's
+  frame written from its source with fictitious identifiers and values,
+  its checks computed bit after bit apart from the decoder's tables,
+  never from rtl_433's samples, tables or expected outputs,
+  then OOK or FSK at the protocol's timings, a carrier offset up to
+  100 kHz, noise at a C/N in the channel's width, and several sensors
+  at once at different offsets.
+- **The blocks alone**: bursts, pulses, slicers and checks on the
+  modulator's frames; each protocol's fields; the described decoder's
+  checks and fields.
+- **End to end**: a device of the fake rtl_tcp program, `ism`, serving
+  fictitious probes, a remote's presses, a tyre and a meter at
+  433.92 MHz and 868.3 MHz while its band holds them; `--decode ism`,
+  its channel and its reservation, a radio's own process too; the names
+  that follow a new identifier; the unticked families; the JSON journal
+  and output read back by `json`.
+- **The views** in Node and in the three browsers.
+
+### ISM's spike
+
+The first pull request after this design: the chain, one protocol per
+coding (OOK by PWM, OOK by PPM, OOK by Manchester, a tyre's FSK by
+Manchester, Wireless M-Bus's T1), the test modulator and
+`tools/measure_plugins.py --plugin ism`, on the owner's laptop, on a
+busy scene of 20 bursts a second. Its rules, set with the owner on
+2026-12-14 before the measure, the stricter of those proposed:
+
+| Question | Passes when | If it fails |
+| --- | --- | --- |
+| Does Python hold it? | Back to back, under 10% of one core on the 250 kHz channel and under 20% on the 1 MHz one, the channel's filter from 2.4 MS/s included. | The chain is vectorised further, twice at most; then the owner chooses between a compiled part, as DRM's, and fewer protocols. |
+| Does it find the frames? | At least 95% of each coding's frames at 10 dB of C/N in the channel's width, within 100 kHz of its centre; and two sensors sending at once at different frequencies of the channel both decoded. | The chain is reworked within the spike, twice at most; then the owner decides. |
+| Does it decode anything that was not sent? | No frame passes that the modulator did not send, over the whole measure and an hour of noise alone, the remotes without a check included. | The checks are tightened, the repeat rule first, until none passes. |
+
+### ISM's pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md), and
+   LoRa, scripting and AI agents on the roadmap.
+2. The spike: `plugins/pulses.py`, one protocol per coding, the test
+   modulator, the measure and the owner's decisions.
+3. The plugin with the weather stations and probes: `plugins/ism.py`,
+   their protocols, its entities and messages, Frequency and Width, the
+   fake rtl_tcp's `ism` device, `--decode ism`,
+   `tools/watch_plugin.py`; the band plan's `decoder` entries, 47 CFR
+   15.231 read for 315 MHz.
+4. Its tab: the grouped table, the journal, the protocol list, the
+   names that follow, the units of the tyres.
+5. The remote controls and doorbells.
+6. The tyres, unticked by default.
+7. Wireless M-Bus, unticked by default, the 1 MHz width and its known
+   frequency at 868.95 MHz from the document that gives it.
+8. The saved journal in JSON and the local output.
+9. The described decoder and the map.
+10. The reservation from Start…, and the suggestion's button for ISM
+    where the shared one needs a change.
+
+### ISM's done when
+
+ISM's step is done when the owner, on the owner's laptop with an antenna
+for 433 MHz, starts ISM from the suggestion at 433.92 MHz and sees the
+probes and weather stations within reach in the table, names a probe of
+the owner's own and sees its name follow a battery's change, sees a
+doorbell's or remote's press, ticks the tyres and sees a car's, saves a
+journal that a JSON program reads, on the desktop and the iPhone; and
+decodes a frame of a protocol described in the settings.
+
 ## Adding a plugin
 
 What ADS-B's and APRS's pull requests took, as a checklist for the next
@@ -3084,7 +3438,8 @@ the spike's report closes the step and says why. Each plugin after it
 gets its own "done when", written when its turn comes: APRS's is in
 [its section](#aprss-done-when), the satellites' in
 [theirs](#the-satellites-done-when), SSTV's in
-[its own](#sstvs-done-when).
+[its own](#sstvs-done-when), ISM's in
+[its own](#isms-done-when).
 
 ## Limits
 
@@ -3101,6 +3456,10 @@ gets its own "done when", written when its turn comes: APRS's is in
 - The offline map is coarse: coastlines, borders, places and airports;
   an online background or a tile file, chosen by the user, shows more.
 - A satellite's images decode after its pass, not as it goes.
+- ISM decodes one channel per radio, the protocols that Radiolack
+  writes or ports and those that the user describes; it decrypts
+  nothing, neither a meter's content nor a rolling code, and transmits
+  nothing, not even greyed.
 - SSTV decodes the VFO's audio alone, one image at a time per radio,
   and keeps no audio to decode an image again; its gallery holds the
   latest 50 images until the plugin stops.
