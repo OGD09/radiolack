@@ -230,11 +230,11 @@
       {"from": 50300000, "to": 50400000, "name": "Narrow band and digital", "type": "amateur-digital", "mode": "USB"},
       {"from": 50400000, "to": 50500000, "name": "Beacons", "type": "amateur-beacon", "mode": "CW"},
       {"from": 50500000, "to": 50700000, "name": "All modes", "type": "amateur", "mode": "NFM", "step": 10000},
-      {"from": 50700000, "to": 50900000, "name": "Repeater outputs", "type": "amateur-repeater-output", "mode": "NFM", "step": 10000},
+      {"from": 50700000, "to": 50900000, "name": "Repeater outputs", "type": "amateur-repeater-output", "mode": "NFM", "step": 10000, "shift_hz": 500000},
       {"from": 50900000, "to": 51200000, "name": "All modes", "type": "amateur", "mode": "NFM", "step": 10000},
       {"from": 51200000, "to": 51400000, "name": "Repeater inputs", "type": "amateur-repeater-input", "mode": "NFM", "step": 10000},
       {"from": 51400000, "to": 51810000, "name": "All modes, FM simplex", "type": "amateur-fm", "mode": "NFM", "step": 10000},
-      {"from": 51810000, "to": 52000000, "name": "Repeater outputs", "type": "amateur-repeater-output", "mode": "NFM", "step": 10000}
+      {"from": 51810000, "to": 52000000, "name": "Repeater outputs", "type": "amateur-repeater-output", "mode": "NFM", "step": 10000, "shift_hz": -600000}
     ]},
     {"from": 52000000, "to": 68000000, "name": "Land mobile", "type": "land-mobile", "mode": "NFM", "step": 12500},
     {"from": 68000000, "to": 69900000, "name": "Mobile", "type": "land-mobile", "mode": "NFM", "step": 12500},
@@ -262,7 +262,7 @@
       {"from": 144975000, "to": 145194000, "name": "Repeater inputs", "type": "amateur-repeater-input", "mode": "NFM", "step": 12500},
       {"from": 145194000, "to": 145206000, "name": "Space communication", "type": "satellite", "mode": "NFM", "step": 12500},
       {"from": 145206000, "to": 145575000, "name": "FM simplex", "type": "amateur-fm", "mode": "NFM", "step": 12500},
-      {"from": 145575000, "to": 145794000, "name": "Repeater outputs", "type": "amateur-repeater-output", "mode": "NFM", "step": 12500},
+      {"from": 145575000, "to": 145794000, "name": "Repeater outputs", "type": "amateur-repeater-output", "mode": "NFM", "step": 12500, "shift_hz": -600000},
       {"from": 145794000, "to": 145806000, "name": "Space communication", "type": "satellite", "mode": "NFM", "step": 12500},
       {"from": 145806000, "to": 146000000, "name": "Satellites", "type": "satellite", "mode": "USB"}
     ]},
@@ -303,7 +303,7 @@
       {"from": 435000000, "to": 436000000, "name": "Satellites", "type": "satellite", "mode": "USB"},
       {"from": 436000000, "to": 438000000, "name": "Satellites, digital TV", "type": "satellite", "mode": "USB"},
       {"from": 438000000, "to": 438650000, "name": "All modes", "type": "amateur", "mode": "NFM", "step": 12500},
-      {"from": 438650000, "to": 439800000, "name": "Repeater outputs (7.6 MHz shift)", "type": "amateur-repeater-output", "mode": "NFM", "step": 12500},
+      {"from": 438650000, "to": 439800000, "name": "Repeater outputs (7.6 MHz shift)", "type": "amateur-repeater-output", "mode": "NFM", "step": 12500, "shift_hz": -7600000},
       {"from": 439800000, "to": 440000000, "name": "Digital links", "type": "amateur-digital", "mode": "NFM", "step": 12500}
     ]},
     {"from": 440000000, "to": 446000000, "name": "Land mobile", "type": "land-mobile", "mode": "NFM", "step": 12500},
@@ -335,7 +335,7 @@
       {"from": 1296000000, "to": 1296150000, "name": "CW / MGM", "type": "amateur-cw", "mode": "CW"},
       {"from": 1296150000, "to": 1296800000, "name": "SSB / CW / MGM", "type": "amateur-ssb", "mode": "USB"},
       {"from": 1296800000, "to": 1296994000, "name": "Beacons", "type": "amateur-beacon", "mode": "CW"},
-      {"from": 1296994000, "to": 1297494000, "name": "Repeater outputs", "type": "amateur-repeater-output", "mode": "NFM", "step": 25000},
+      {"from": 1296994000, "to": 1297494000, "name": "Repeater outputs", "type": "amateur-repeater-output", "mode": "NFM", "step": 25000, "shift_hz": -6000000},
       {"from": 1297494000, "to": 1298000000, "name": "FM simplex", "type": "amateur-fm", "mode": "NFM", "step": 25000},
       {"from": 1298000000, "to": 1300000000, "name": "All modes", "type": "amateur", "mode": "NFM", "step": 25000}
     ]},

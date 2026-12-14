@@ -31,6 +31,9 @@ each by its short name, such as "2 m", or its name without one, and its
 edges: the bands that a
 station's licence may allow, for the transmit path's band check
 (transmit.py, ``check``), which Radiolack builds without transmitting.
+A repeater output's segment may carry its shift, ``shift_hz``, its
+input less its output, which ``BandPlan.repeater_shift`` gives the VFO's
+voice's Automatic shift, built without transmitting too.
 """
 
 from __future__ import annotations
@@ -53,6 +56,8 @@ PLANS = ("europe", "france", "americas", "asia-pacific")     # the band plans, e
 DEFAULT_PLAN = "europe"         # the plan in use unless the user chose another
 PLAN_FORMAT = 2
 DEEMPHASIS_US = (50, 75)        # the WFM de-emphasis that a plan may name, in µs
+REPEATER_OUTPUT = "amateur-repeater-output"     # the one type of segment whose entry may carry a shift
+MAX_SHIFT_HZ = 50_000_000       # a repeater's shift at most, 33 cm's 25 MHz within it
 SPOT_TOLERANCE_HZ = 50          # a frequency this close to a known frequency is on it, as in channels.js
 CHANNEL_STEP_HZ = 12_500        # ranges whose step is this or more show their signals on their channels:
 WIDE_HZ = 4_000                 # a signal this wide or wider on the nearest channel,
@@ -73,6 +78,7 @@ class PlanRange:
     to_hz: int
     mode: str | None
     step_hz: float | None
+    shift_hz: int | None = None     # a repeater output's: its input less it
 
 
 @dataclasses.dataclass(frozen=True)
@@ -152,7 +158,7 @@ class BandPlan:
                     raise ValueError(f"{name}: {part} is out of order or outside the band")
                 if start > cursor:
                     ranges.append(PlanRange(cursor, start, mode, step))
-                ranges.append(PlanRange(start, stop, part_mode, part_step))
+                ranges.append(PlanRange(start, stop, part_mode, part_step, _shift(segment, part, low, high)))
                 cursor = stop
             if segments and cursor < high:
                 ranges.append(PlanRange(cursor, high, mode, step))
@@ -168,6 +174,13 @@ class BandPlan:
     def amateur_band(self, short: str) -> AmateurBand | None:
         """The amateur band named ``short``, or None where the plan has none."""
         return next((band for band in self.amateur if band.short == short), None)
+
+    def repeater_shift(self, frequency_hz: float) -> int | None:
+        """The shift of the repeater output that holds ``frequency_hz``, its
+        input less its output in Hz, or None where the plan gives none: the
+        VFO's voice's Automatic shift (voice.py, ``planned``)."""
+        found = self.range_at(frequency_hz)
+        return None if found is None else found.shift_hz
 
     def decoder_frequency(self, plugin_id: str) -> int | None:
         """The lowest known frequency whose decoder is the plugin
@@ -290,6 +303,21 @@ def _entry(item: object, modes: Sequence[str]) -> tuple[str, int, int, str | Non
         raise ValueError(f"{name}: the step must be a positive number")
     _decoder(item, name)        # for the interface's suggestion alone
     return name, low, high, _mode(item.get("mode"), name, modes), step
+
+
+def _shift(segment: dict, name: str, low: int, high: int) -> int | None:
+    """A repeater output's ``shift_hz``, which brings its whole range within
+    its band, ``low`` to ``high``; None where it has none."""
+    shift = segment.get("shift_hz")
+    if shift is None:
+        return None
+    if segment.get("type") != REPEATER_OUTPUT:
+        raise ValueError(f"{name}: only a repeater output has a shift")
+    if isinstance(shift, bool) or not isinstance(shift, int) or not shift or abs(shift) > MAX_SHIFT_HZ:
+        raise ValueError(f"{name}: the shift is a whole number of Hz, not zero, within {MAX_SHIFT_HZ} Hz")
+    if segment["from"] + shift < low or segment["to"] + shift > high:
+        raise ValueError(f"{name}: the shift leads outside the band")
+    return shift
 
 
 def _channel_set(item: object, modes: Sequence[str]) -> ChannelSet:

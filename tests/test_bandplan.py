@@ -24,7 +24,7 @@ from radiolack.server import WEB_DIR
 MODES = {"NFM", "AM", "USB", "LSB", "CW", "WFM"}
 COLOUR = re.compile(r"#[0-9a-f]{6}")
 REQUIRED_KEYS = {"from", "to", "name", "type"}
-BAND_KEYS = REQUIRED_KEYS | {"short", "mode", "step", "segments", "decoder"}
+BAND_KEYS = REQUIRED_KEYS | {"short", "mode", "step", "segments", "decoder", "shift_hz"}
 CHANNEL_SET_KEYS = {"name", "from", "to", "label", "spacing", "mode", "first", "count", "number", "list"}
 CHANNEL_KEYS = {"n", "f", "note"}
 SPOT_KEYS = {"f", "name", "type", "mode", "reference", "decoder"}
@@ -72,6 +72,9 @@ class PlanFileChecks:
     plan_id = ""
     deemphasis_us = 50          # the plan's broadcast FM
     references_hz = {77_500, 10_000_000}     # standard frequencies the plan must mark
+    # The repeater outputs' shifts, by the output segment's start (band-plan.md, The repeaters' shifts).
+    shifts_hz = {50_700_000: 500_000, 51_810_000: -600_000, 145_575_000: -600_000, 438_650_000: -7_600_000,
+                 1_296_994_000: -6_000_000}
 
     @classmethod
     def setUpClass(cls):
@@ -149,6 +152,29 @@ class PlanFileChecks:
                     self.assertTrue(entry["segments"])
                 if "decoder" in entry:
                     self.assertIn(entry["decoder"], PLUGIN_IDS)
+
+    def test_repeater_shifts_lead_to_their_inputs(self):
+        shifted = {}
+        for band in self.bands:
+            self.assertNotIn("shift_hz", band)
+            inputs = [segment for segment in band.get("segments", ()) if segment["type"] == "amateur-repeater-input"]
+            for segment in band.get("segments", ()):
+                if "shift_hz" not in segment:
+                    continue
+                shift = segment["shift_hz"]
+                shifted[segment["from"]] = shift
+                with self.subTest(segment=segment["name"], from_hz=segment["from"]):
+                    self.assertEqual(segment["type"], "amateur-repeater-output")
+                    self.assertIs(type(shift), int)
+                    self.assertTrue(0 < abs(shift) <= bandplan.MAX_SHIFT_HZ)
+                    low, high = segment["from"] + shift, segment["to"] + shift
+                    self.assertTrue(band["from"] <= low and high <= band["to"])
+                    # Its first channels' inputs lie among the band's repeater inputs.
+                    self.assertTrue(any(each["from"] <= low < each["to"] for each in inputs))
+        self.assertEqual(shifted, self.shifts_hz)
+        parsed = bandplan.load_plan(self.plan_id)
+        for start, shift in self.shifts_hz.items():
+            self.assertEqual(parsed.repeater_shift(start + 12_500), shift)
 
     def test_short_names_are_shorter_and_on_bands_only(self):
         for band in self.bands:
@@ -280,6 +306,9 @@ class FrancePlanTest(PlanFileChecks, unittest.TestCase):
 class AmericasPlanTest(PlanFileChecks, unittest.TestCase):
     plan_id = "americas"
     deemphasis_us = 75
+    shifts_hz = {29_620_000: -100_000, 51_620_000: -500_000, 145_200_000: -600_000, 146_600_000: -600_000,
+                 147_590_000: -600_000, 223_850_000: -1_600_000, 927_125_000: -25_000_000,
+                 1_282_000_000: -12_000_000}
     # TF.768's stations of Region 2: 60 kHz, 2.5 to 25 MHz, and 3330, 7850 and 14670 kHz.
     references_hz = {60_000, 2_500_000, 3_330_000, 5_000_000, 7_850_000, 10_000_000, 14_670_000, 15_000_000,
                      20_000_000, 25_000_000}
@@ -466,6 +495,7 @@ SMALL_PLAN = {
 
 class AsiaPacificPlanTest(PlanFileChecks, unittest.TestCase):
     plan_id = "asia-pacific"
+    shifts_hz: dict = {}        # its plan gives no shift
     # TF.768's stations of Region 3: 40 and 60 kHz, 2.5, 5, 10 and 15 MHz.
     references_hz = {40_000, 60_000, 2_500_000, 5_000_000, 10_000_000, 15_000_000}
 
@@ -564,6 +594,19 @@ class EnginePlanTest(unittest.TestCase):
             for entry in ({**band, "decoder": decoder}, {**band, "segments": [{**segment, "decoder": decoder}]}):
                 with self.subTest(decoder=decoder), self.assertRaises(ValueError):
                     BandPlan.parse({**SMALL_PLAN, "bands": [entry]})
+
+    def test_a_repeater_output_s_shift(self):
+        band = {"from": 144_000_000, "to": 146_000_000, "name": "2 m", "type": "amateur"}
+        output = {"from": 145_600_000, "to": 145_800_000, "name": "Outputs", "type": "amateur-repeater-output"}
+        plan = BandPlan.parse({**SMALL_PLAN, "bands": [{**band, "segments": [{**output, "shift_hz": -600_000}]}]})
+        self.assertEqual((plan.repeater_shift(145_600_000), plan.repeater_shift(145_799_999)), (-600_000, -600_000))
+        self.assertIsNone(plan.repeater_shift(145_800_000))
+        self.assertIsNone(plan.repeater_shift(144_500_000))
+        for wrong in ({**output, "shift_hz": 0}, {**output, "shift_hz": 600_000.0}, {**output, "shift_hz": True},
+                      {**output, "shift_hz": -2_000_000}, {**output, "shift_hz": 60_000_000},
+                      {**output, "type": "amateur", "shift_hz": -600_000}):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                BandPlan.parse({**SMALL_PLAN, "bands": [{**band, "segments": [wrong]}]})
 
     def test_a_spot_s_decoder_is_a_plugin_s_id(self):
         spot = {"f": 145_000_000, "name": "Packets", "type": "amateur-digital"}

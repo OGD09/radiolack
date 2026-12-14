@@ -119,6 +119,21 @@ class RequestTest(unittest.TestCase):
             "WARNING:radiolack.transmit:plugin aprs: KISS programs sent 6 frames to transmit; "
             "Radiolack does not transmit, in the last 60 s"])
 
+    def test_the_voice_s_press_and_audio_are_refused_first(self):
+        tree = ast.parse(Path(transmit.__file__).read_text(encoding="utf-8"))
+        (audio,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "voice_audio"]
+        first = audio.body[1] if isinstance(audio.body[0].value, ast.Constant) else audio.body[0]
+        self.assertEqual(ast.unparse(first), "if not ENABLED:\n    return _refuse('voice_audio', VFO, radio)")
+        with self.assertLogs(transmit.log, "WARNING") as logged:
+            self.assertEqual(transmit.request(transmit.VOICE_ORIGIN, transmit.VFO, 1, b""), transmit.REFUSED)
+            for _ in range(3):
+                self.assertEqual(transmit.voice_audio(1, bytes(488)), transmit.REFUSED)
+        self.assertEqual(transmit.refused(transmit.VFO, 1), 4)
+        self.assertEqual(logged.output, [
+            "WARNING:radiolack.transmit:the VFO: the voice's TX sent 1 frames to transmit; Radiolack does not transmit",
+            "WARNING:radiolack.transmit:the VFO: the voice's audio sent 1 frames to transmit; "
+            "Radiolack does not transmit"])
+
 
 class ConfigureTest(unittest.TestCase):
     def test_a_settings_command_is_refused_first_and_counts_nothing(self):

@@ -18,7 +18,7 @@ from unittest import mock
 
 import aiohttp
 
-from radiolack import __version__, report
+from radiolack import __version__, report, transmit, voice
 from radiolack.bandplan import PLANS
 from radiolack.plugins import adsb, aprs, sstvplugin, satellites as satellites_plugin
 from radiolack.recordings import meta_name, wav_header
@@ -293,7 +293,10 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
                                       satellites_plugin.PLUGIN.describe(), sstvplugin.PLUGIN.describe()],
-                          "transmit": False})
+                          "transmit": False,
+                          "voice": {"settings": voice.VOICE.describe(),
+                                    "identification": voice.IDENTIFICATION.describe(),
+                                    "choices": voice.choices()}})
             self.assertEqual(PROTOCOL_VERSION, 9)
             self.assertEqual(ws.compress, 0)    # deflate, which browsers offer, is not worth it on the loopback
             state = await ws.receive_json(timeout=5)
@@ -581,6 +584,12 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             '{"type": "transmit", "station": {"call_sign": "QX0ST"}}': ("transmit", "Radiolack does not transmit"),
             '{"type": "transmit", "plugin": "aprs", "functions": {"beacon": true}}': (
                 "transmit", "Radiolack does not transmit"),
+            '{"type": "voice", "shift": "none"}': ("voice", "Radiolack does not transmit"),
+            '{"type": "ptt", "on": true}': ("ptt", "Radiolack does not transmit"),
+            '{"type": "ptt", "on": true, "burst": true}': ("ptt", "Radiolack does not transmit"),
+            '{"type": "ptt", "on": 1}': ("ptt", "TX is pressed or released: true or false"),
+            '{"type": "ptt", "on": false, "burst": "yes"}': ("ptt", "TX is pressed or released: true or false"),
+            '{"type": "ptt", "on": true, "level": 3}': ("ptt", "unknown ptt field: level"),
             '{"type": "preferences", "values": {}, "theme": "dark"}': (
                 "preferences", "unknown preferences field: theme"),
             '{"type": "preferences", "values": {"palette": [1]}}': (
@@ -640,6 +649,19 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                 with self.subTest(command=command[:20]):
                     await ws.send_str(command)
                     self.assertEqual(await next_text(ws), {"type": "error", "command": kind, "message": error})
+
+    async def test_the_voice_s_audio_is_dropped_and_counted(self):
+        # Kind 4, the voice's audio (docs/design/protocol.md): dropped, counted, never answered.
+        block = bytes([4, 1, 0, 0, 0, 0, 0, 0]) + bytes(480)
+        with mock.patch.dict(transmit._refused, clear=True), mock.patch.dict(transmit._reports, clear=True), \
+                self.assertLogs(transmit.log, "WARNING"):
+            async with self.connect(self.origin) as ws:
+                await self.start(ws)
+                for _ in range(3):
+                    await ws.send_bytes(block)
+                await ws.send_bytes(bytes([9]) + bytes(8))      # another kind: ignored
+                await self.assert_no_text(ws)
+            self.assertEqual(transmit.refused(transmit.VFO, 1), 3)
 
     async def assert_no_text(self, ws, duration: float = 0.3):
         """Only frames, and the signals found, arrive on ``ws`` for a while."""

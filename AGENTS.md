@@ -174,14 +174,22 @@ the history under the tag `v0.1.0`.
   which refuses first, counts the refusals by radio and plugin for the
   plugins state's `refused`, logs them at most once a minute by
   `Losses`, never a frame's content, and refuses again past the gate
-  until the enabling; `configure`, the protocol's `transmit` command,
+  until the enabling, the voice's TX, the protocol's `ptt`, one of them
+  for `VFO`; `voice_audio`, each block of the voice's audio that an
+  interface sends, refused first, counted and logged likewise, never
+  kept; `configure`, the protocol's `transmit` and `voice` commands,
   refused first likewise, counting nothing; and behind the gate, never
   run while it is shut, each stage driven by the tests into a list of
   their own: `Station` and `STATION`, the station's settings, their
   defaults empty, none and the lowest, never read from a file; `check`,
   pure, the call sign, the function's switch, identification, the band
   among the licence's (the band plan's `amateur` bands) and the rate
-  (`Rate`); `Channel`, a radio's channel access, a queue of a few
+  (`Rate`); `check_voice`, the voice's, its switch, a paired device
+  allowed (`Station.allow_paired`), the mode and the whole channel
+  within the licence's bands; `Ptt`, the voice's push to talk, held or
+  toggled, one device at a time, ended by the release, half a second
+  without audio, the longest time or the engine, on its caller's clock;
+  `Channel`, a radio's channel access, a queue of a few
   frames, CSMA with p-persistence and slot time on a detector of a busy
   channel, one transmission at a time within a time-out;
   `tests/test_transmit.py` reads its syntax tree and the package's, never
@@ -197,7 +205,23 @@ the history under the tag `v0.1.0`.
   identification's audio; 12 kHz to 192 kHz filtered, then linearly to
   the device's rate, and the offset by a table of turns;
   `tests/test_modulate.py` reads every output back through `demod`'s
-  NFM, USB, LSB and AM, never through `transmit`), `drmlib` (DRM's compiled component,
+  NFM, USB, LSB and AM, never through `transmit`), `voice` (the VFO's
+  voice, outputs-and-transmit.md, Part 3, behind the gate: `VoiceSettings`
+  and `Identification` with their defaults, `VOICE` and
+  `IDENTIFICATION`, and their `choices`, which the hello gives; where
+  it would transmit, `planned`, the shift Automatic from the band plan's
+  `repeater_shift`, None or typed, or a followed satellite's FM
+  repeater uplink corrected for the Doppler with its tone
+  (`satellite_uplink`); the mode's channel (`occupied_hz`); Transmit
+  through (`through`); the reminder's and automatic identification's
+  timing, CW by `modulate.morse` or the user's recording,
+  `voice-id.wav`, 5 s at most (`read_voice_id`, `write_voice_id`); the
+  log of transmissions, a line in text or CSV in the month's file of
+  the recordings folder (`Logged`, `log_line`, `append_log`); and
+  `Voice`, the checks, push to talk, the chain and the modulator handing
+  I/Q to a `send` of its caller's, which nothing builds while the gate
+  is shut; `tests/test_voice.py` drives it on its own clock into a list,
+  read back through `demod`'s NFM), `drmlib` (DRM's compiled component,
   later-milestones.md, section 6: radiolack-drm's library,
   `/usr/lib/TRIPLET/radiolack/libradiolack-drm.so`, or the file that
   `RADIOLACK_DRM_LIBRARY` names, loaded through ctypes, its interface's
@@ -292,7 +316,9 @@ the history under the tag `v0.1.0`.
   takes, the lowest entry whose `decoder` names it, a band's or a
   segment's `decoder`, ADS-B's, being checked for the interface's
   suggestion alone, and its amateur bands by short name (`amateur`), for
-  the transmit path's band check; an unreadable plan gives
+  the transmit path's band check, and a repeater output's shift to its
+  input (`shift_hz`, `repeater_shift`), for the voice's Automatic shift;
+  an unreadable plan gives
   no mode and Europe's 50 µs, which the output says; `tests/test_bandplan.py` checks in Node
   that its modes agree with the interface's), `observations` (the channels
   where signals were found, for the History: how signals join a channel,
