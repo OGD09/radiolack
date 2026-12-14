@@ -61,8 +61,14 @@ class DecoderTest(unittest.TestCase):
                 self.assertEqual(fields["battery"], "OK" if sent.values["battery_ok"] else "Low")
                 self.assertEqual((fields["identifier"], fields["channel"], fields["family"]),
                                  (sent.id, sent.values["channel"], "weather"))
-                # The name follows the model and channel, whatever identifier the probe draws.
+                # The name follows the model and channel, whatever identifier the probe draws; the name itself
+                # stays with the engine and the interfaces, never in the results nor the journal's lines.
                 self.assertEqual(fields["name_key"], f"{key.split()[0]} ch {sent.values['channel']}")
+                self.assertNotIn("name", fields)
+        for output in outputs:
+            for message in output.messages:
+                self.assertNotIn("name", message)
+                self.assertNotIn("name_key", message)
                 self.assertEqual(fields["frames"], rounds)
                 self.assertGreater(fields["level_db"], 10.0)
         # Each sensor's frequency, to the kHz, near the offset it was sent at.

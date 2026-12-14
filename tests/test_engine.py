@@ -1877,6 +1877,20 @@ class EntityNamesTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((engine.entity_names_state()["names"], waiting(subscription)),
                          ({"ism:Nexus-TH ch 3": "Garden"}, []))
 
+    async def test_a_name_never_reaches_the_log_nor_a_problem_report(self):
+        engine = self.engine()
+        subscription = engine.subscribe()
+        waiting(subscription)
+        with self.assertNoLogs("radiolack", "DEBUG"):
+            engine.configure_entity_names({"plugin": "ism", "key": "Nexus-TH ch 3", "name": "QX Garden shed"})
+            with self.assertRaises(ValueError) as refused:
+                engine.configure_entity_names({"plugin": "ism", "key": "Nexus-TH ch 3", "name": "QX Garden\nshed"})
+        self.assertNotIn("QX", str(refused.exception))
+        engine.radios[0].report({}, subscription)
+        [made] = of_type(waiting(subscription), "report")
+        self.assertNotIn("QX", made["text"])
+        self.assertNotIn("Garden", made["issue_url"])
+
     async def test_saved_names_that_are_not_names_are_left_out(self):
         self.store.save(SETTINGS_FILE, {"entity_names": {"ism:A ch 1": "Garden", "ism:B": 3, "no colon": "X",
                                                          "ism:C": "a\nb"}})
