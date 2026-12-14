@@ -7,8 +7,10 @@ signs under the Q prefix; the function's defaults ship empty, and its
 request is refused by ``transmit.request``. Nothing here reaches a device
 nor ``transmit.Key``."""
 
+import ast
 import math
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import numpy as np
@@ -239,6 +241,17 @@ class SendTest(unittest.TestCase):
         self.assertEqual([transmit.refused("sstv", 2), transmit.refused("sstv", 1)], [1, 0])
         self.assertEqual(logged.output, ["WARNING:radiolack.transmit:plugin sstv: SSTV's Send an image sent 1 "
                                          "frames to transmit; Radiolack does not transmit"])
+
+    def test_the_voice_comes_only_past_the_seam(self):
+        # send's last three statements: the seam's refusal, returned while it refuses, before the voice.
+        tree = ast.parse(Path(sstvsend.__file__).read_text(encoding="utf-8"))
+        (function,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "send"]
+        self.assertEqual([ast.unparse(statement) for statement in function.body[-3:]], [
+            "refusal = transmit.request(ID, PLUGIN_ID, radio, sound.tobytes())",
+            "if refusal or sender is None:\n    return refusal",
+            "return sender.image(device, remote, station, where, plan, LEVEL * sound)"])
+        calls = [ast.unparse(node.func) for node in ast.walk(function) if isinstance(node, ast.Call)]
+        self.assertEqual(calls.count("sender.image"), 1)
 
 
 DEVICE_HZ = 96_000.0
