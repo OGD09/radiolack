@@ -1,7 +1,10 @@
 """The ISM sensors, the fifth plugin (docs/design/plugins.md, ISM sensors,
-the fifth plugin, pull request 3a): a channel of the span, 250 kHz or
-1 MHz wide, at the band plan's frequency until the user types one, read by
-``pulses``' chain with the weather stations' and probes' protocols.
+the fifth plugin, pull requests 3a and 3b): a channel of the span,
+250 kHz or 1 MHz wide, at the band plan's frequency until the user types
+one, read by ``pulses``' chain with the weather stations' and probes'
+protocols: Oregon Scientific's v3, and Nexus, Rubicson, inFactory,
+LaCrosse's TX141TH-Bv2, Fine Offset's WH2, Ambient Weather's F007TH and
+Acurite's 592TXR, ported from rtl_433.
 
 Each frame accepted becomes its sensor's news, one entity per sensor,
 keyed by its model, its identifier and its channel where it has one
@@ -11,7 +14,8 @@ message, the journal's line, that says them ("22.4 °C, 61 %, battery
 OK"). A protocol's fields carry rtl_433's names where they exist
 (``temperature_C``, ``humidity``, ``battery_ok``), for the JSON journal
 to come; the results rename them with the units' ends that the interface
-reads (``temperature_c``, ``humidity_pct``) and say the battery in words.
+reads (``temperature_c``, ``humidity_pct``), a temperature in Fahrenheit
+(``temperature_F``) given in Celsius, and say the battery in words.
 
 Received only: the plugin declares no transmit function, and no ISM
 transmission is built or shown (AGENTS.md, Safety rules).
@@ -24,7 +28,8 @@ from typing import Any
 
 import numpy as np
 
-from . import ism_rtl433_nexus, ism_weather, pulses
+from . import (ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_fineoffset, ism_rtl433_infactory,
+               ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_weather, pulses)
 from .core import Block, ChannelInput, Output, Plugin, Setting, Value
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
@@ -32,7 +37,10 @@ HIGHEST_HZ = 10_500_000_000     # the band plan's end
 WIDTHS = {"250": (250_000.0, 220_000.0), "1000": (1_000_000.0, 880_000.0)}
 RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it
 SENSOR_S = 3600.0               # a sensor leaves after this long without a frame
-PROTOCOLS: tuple[pulses.Protocol, ...] = ism_weather.PROTOCOLS + ism_rtl433_nexus.PROTOCOLS
+PROTOCOLS: tuple[pulses.Protocol, ...] = (
+    ism_weather.PROTOCOLS + ism_rtl433_nexus.PROTOCOLS + ism_rtl433_rubicson.PROTOCOLS
+    + ism_rtl433_infactory.PROTOCOLS + ism_rtl433_lacrosse_tx141x.PROTOCOLS + ism_rtl433_fineoffset.PROTOCOLS
+    + ism_rtl433_ambient_weather.PROTOCOLS + ism_rtl433_acurite.PROTOCOLS)
 
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 WIDTH = Setting("width", "Width", "choice", "250", options=(("250", "250 kHz"), ("1000", "1 MHz")))
@@ -88,10 +96,15 @@ def sensor_key(reading: pulses.Reading) -> str:
 
 def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
     """A reading's values as the results give them: their keys' ends naming
-    their units, the battery in words, the channel left to the key."""
+    their units, a temperature in Fahrenheit in Celsius, the battery in
+    words, the channel left to the key."""
     values: dict[str, Any] = {}
     for key, value in fields.items():
         if key in LEFT_OUT:
+            continue
+        if key == "temperature_F":
+            # A sensor that sends Fahrenheit: the results keep one unit, which the interface converts.
+            values["temperature_c"] = round((value - 32) * 5 / 9, 1)
             continue
         values[RENAMED.get(key, key)] = value
     if "battery_ok" in fields:

@@ -106,6 +106,21 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(ism.says(values), "-3.5 °C, 61 %, battery Low, test")
         self.assertEqual(ism.says({}), "a frame")
 
+    def test_a_temperature_in_fahrenheit_comes_in_celsius(self):
+        values = ism.values_of({"channel": 1, "battery_ok": 1, "temperature_F": 72.5, "humidity": 40})
+        self.assertEqual(values, {"temperature_c": 22.5, "humidity_pct": 40, "battery": "OK"})
+        self.assertEqual(ism.values_of({"temperature_F": -40.0}), {"temperature_c": -40.0})
+
+    def test_a_channel_may_be_a_letter(self):
+        self.assertEqual(ism.sensor_key(Reading("Acurite-Tower", "1234", "A", {}, b"", 0.0)), "Acurite-Tower 1234 ch A")
+
+    def test_it_decodes_the_ported_weather_sensors(self):
+        names = [protocol.name for protocol in ism.PROTOCOLS]
+        self.assertEqual(names, ["Oregon Scientific v3 THGR810", "Nexus", "Rubicson", "inFactory",
+                                 "LaCrosse TX141TH-Bv2", "Fine Offset WH2", "Ambient Weather F007TH",
+                                 "Acurite 592TXR"])
+        self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather"})
+
 
 class PluginTest(unittest.TestCase):
     def test_its_channel_follows_its_settings(self):

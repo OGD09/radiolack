@@ -2430,12 +2430,17 @@ does, without tuning the receiver: its Frequency, the band plan's
 433.920 MHz in Europe's and France's plans and 915 MHz in the Americas'
 until one is typed, none in Asia-Pacific's, and its Width, 250 kHz, as
 the sensors' cheap crystals stray up to 100 kHz, or 1 MHz. It waits
-while that channel lies outside the span. So far it reads Nexus's probes
-and Oregon Scientific's THGR810; other protocols, the remote controls,
-the tyres and the meters come later. Each sensor is a row of its table,
-named after its model, its identifier and its channel, "Nexus-TH 147 ch
-3", with its temperature, humidity and battery, its frequency, its level
-over the noise and its frames, and leaves after an hour without a frame;
+while that channel lies outside the span. So far it reads the weather
+sensors that send by on-off keying: Oregon Scientific's THGR810, Nexus's
+probes, Rubicson's, inFactory's, LaCrosse's TX141TH-Bv2, Fine Offset's
+WH2, Ambient Weather's F007TH and Acurite's 592TXR, and the sensors that
+share their frames under other brands; other protocols, the 868 MHz
+sensors, the remote controls, the tyres and the meters come later. Each
+sensor is a row of its table, named after its model, its identifier and
+its channel, "Nexus-TH 147 ch 3" or "Acurite-Tower 5120 ch A", with its
+temperature, in °C whatever the sensor sends, humidity and battery, its
+frequency, its level over the noise and its frames, and leaves after an
+hour without a frame;
 its journal has a line per frame, what it says: "-2 °C, 41 %, battery
 OK". Started from Decode, or at start with `--decode ism`. `python3
 tools/watch_plugin.py 8080 ism` prints the sensors heard. It transmits

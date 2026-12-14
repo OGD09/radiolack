@@ -3362,8 +3362,31 @@ little; a second measure on an idle computer.
   probes at 433.92 MHz, one frame a second in turn
   (`ism_modulator.Probes`), and `tools/watch_plugin.py PORT ism` prints
   the sensors. The chain's track now takes the middle of its busiest
-  bins, rather than the lowest of them, for a sensor's frequency. 3b
-  ports about ten more weather and probe protocols from rtl_433.
+  bins, rather than the lowest of them, for a sensor's frequency.
+- 3b ports six weather protocols sent by on-off keying from rtl_433's
+  files at commit 9abb1f4, each with its notice, which
+  `packaging/copyright` repeats: Rubicson's, inFactory's, LaCrosse's
+  TX141TH-Bv2 (alone of its file), Fine Offset's WH2 and the frames that
+  share it (WH2A, WH5, Telldus's, TFA 30.3225.10), Ambient Weather's
+  F007TH and Acurite's 592TXR tower (alone of its file), with
+  bit_util.c's CRC-4, LFSR digests and parity (`ism_rtl433_bits`). A
+  sensor's channel may be a letter (Acurite's A, B and C), and a
+  temperature that a sensor sends in Fahrenheit (inFactory's, Ambient
+  Weather's) reaches the results in Celsius; inFactory's button is the
+  others' `test`. The test modulator writes their frames from each
+  file's description, apart from the ports, outside the measure's
+  codings, so that the spike's measure stays comparable; they decode
+  among all the plugin's protocols, and 600 s of noise alone and 60 s
+  of a busy channel of every coding gave no false frame. Prologue is
+  left out: its file carries no licence notice, so it falls under
+  rtl_433's COPYING, GPLv2 alone, which GPL-3.0-or-later cannot take;
+  inFactory took its place. The rule holds for every port to come: a
+  file of rtl_433 is ported only when its own notice says "or later",
+  its notice and the commit kept in the port's docstring and repeated
+  in `packaging/copyright`; a file without it is written again apart,
+  from a public description, never ported. Fine Offset's WH1080
+  and the 868 MHz sensors sent by FSK, LaCrosse's TX29 and TX35 and
+  Bresser's 5-in-1 and 6-in-1, are left to 3c.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
   France's plans, 915 MHz in the Americas', licence-free, `decoder:
   "ism"`, from the documents that [ISM's decisions](#isms-decisions-2026-12-14)
@@ -3391,8 +3414,9 @@ little; a second measure on an idle computer.
    their protocols, its entities and messages, Frequency and Width, the
    fake rtl_tcp's `ism` device, `--decode ism`,
    `tools/watch_plugin.py`; the band plan's `decoder` entries, 47 CFR
-   15.231 read for 315 MHz (3a), and about ten more weather and probe
-   protocols ported from rtl_433 (3b).
+   15.231 read for 315 MHz (3a), six weather protocols sent by on-off
+   keying ported from rtl_433 (3b), and the 868 MHz ones sent by FSK
+   (3c).
 4. Its tab: the grouped table, the journal, the protocol list, the
    names that follow, the units of the tyres.
 5. The remote controls and doorbells.

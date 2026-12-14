@@ -24,6 +24,11 @@ Wireless M-Bus's 3-of-6 coding from its table as the standard gives it.
 - ``wmbus_t1``: a meter's Wireless M-Bus frame in T1 mode, from TI's
   AN067 and OMS's specification: format A, its blocks' CRC-16, 3-of-6
   chips at 100 kchips a second, FSK of 40 to 80 kHz.
+- ``rubicson``, ``infactory``, ``tx141th``, ``wh2``, ``f007th`` and
+  ``acurite_tower`` (``WEATHER_WRITERS``): the weather sensors that pull
+  request 3b ported, each as its rtl_433 file's description gives it,
+  their CRC-4, CRC-8, LFSR digests, parities and sums computed bit after
+  bit, apart from the ports and from rtl_433's code.
 
 ``Transmission`` is one sensor's transmission: on-off keying as runs of
 levels, or FSK as chips, at a carrier offset and a C/N measured in the
@@ -63,6 +68,14 @@ FSK_MANCHESTER = "FSK, Manchester (Renault TPMS)"
 FSK_T1 = "FSK, 3-of-6 (Wireless M-Bus T1)"
 SENSOR_CODINGS = (OOK_PWM, OOK_PPM, OOK_MANCHESTER, FSK_MANCHESTER)
 METER_CODINGS = (FSK_T1,)
+# The weather protocols that pull request 3b ported, beside the measure's codings.
+RUBICSON = "OOK, PPM (Rubicson)"
+INFACTORY = "OOK, PPM (inFactory)"
+TX141TH = "OOK, PWM (LaCrosse TX141TH-Bv2)"
+WH2 = "OOK, PWM (Fine Offset WH2)"
+F007TH = "OOK, Manchester (Ambient Weather F007TH)"
+ACURITE_TOWER = "OOK, PWM (Acurite 592TXR)"
+WEATHER_CODINGS = (RUBICSON, INFACTORY, TX141TH, WH2, F007TH, ACURITE_TOWER)
 
 # Wireless M-Bus's 3-of-6 codes, nibbles 0 to F, as EN 13757-4's table gives them.
 THREE_OF_SIX = ("010110", "001101", "001110", "001011", "011100", "011001", "011010", "010011",
@@ -91,6 +104,40 @@ def crc16_bits(data: bytes, polynomial: int, initial: int = 0) -> int:
             if top:
                 register ^= polynomial
     return register
+
+
+def crc4_bits(bits: Sequence[int], polynomial: int) -> int:
+    """CRC-4 bit after bit, most significant first, from 0; ``polynomial``
+    without its x^4."""
+    register = 0
+    for bit in bits:
+        top = (register >> 3) ^ bit
+        register = (register << 1) & 0xF
+        if top:
+            register ^= polynomial
+    return register
+
+
+def digest8_bits(bits: Sequence[int], generator: int, key: int, reflected: bool = False) -> int:
+    """An LFSR digest of 8 bits: the keys that the register takes, one per
+    bit, XORed for each bit set; the key rolls right, or left when
+    ``reflected``, the generator XORed in when a one drops out."""
+    total = 0
+    for bit in bits:
+        if bit:
+            total ^= key
+        if reflected:
+            dropped, key = key >> 7, (key << 1) & 0xFF
+        else:
+            dropped, key = key & 1, key >> 1
+        if dropped:
+            key ^= generator
+    return total
+
+
+def even_parity(seven: int) -> int:
+    """A byte of seven bits with its top bit making its ones even."""
+    return seven | (bin(seven).count("1") % 2) << 7
 
 
 def bits_of(data: bytes, count: int | None = None) -> list[int]:
@@ -325,6 +372,183 @@ def wmbus_t1(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
                 {"manufacturer": "QQQ", "version": frame[8], "type": frame[9]}), tuple(chips)
 
 
+def _ppm_rows(bits: Sequence[int], pulse: float, short: float, long: float, rows: int, sync: float,
+              lead: Sequence[tuple[int, float]] = (), tail: float | None = None) -> tuple[tuple[int, float], ...]:
+    """Pulse position: each row after ``lead`` and a pulse and ``sync``,
+    each bit a pulse and a gap, the last row's last pulse followed by
+    ``tail`` or nothing."""
+    runs: list[tuple[int, float]] = []
+    for _ in range(rows):
+        runs += list(lead) + [(1, pulse), (0, sync)]
+        for bit in bits:
+            runs += [(1, pulse), (0, long if bit else short)]
+    runs.append((1, pulse))
+    if tail is not None:
+        runs.append((0, tail))
+    return tuple(runs)
+
+
+def rubicson(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A Rubicson sensor's 12 rows of 36 bits: as rtl_433's rubicson.c
+    describes them, its CRC-8 (0x31, from 0x6C) over the first 28 bits
+    padded to four bytes."""
+    identifier = int(rng.integers(1, 255))
+    channel = int(rng.integers(0, 3))
+    battery = int(rng.random() < 0.9)
+    tenths = int(round(rng.uniform(-20.0, 40.0) * 10))
+    head = bits_of(bytes([identifier])) + [battery, 0] + bits_of(bytes([channel]))[6:] \
+        + bits_of((tenths & 0xFFF).to_bytes(2, "big"))[4:] + [1, 1, 1, 1]
+    check = crc8_bits(pack(head + [0, 0, 0, 0]), 0x31, 0x6C)
+    bits = head + bits_of(bytes([check]))
+    scale = rng.uniform(0.94, 1.06)
+    runs = _ppm_rows(bits, 500e-6 * scale, 976e-6 * scale, 1940e-6 * scale, 12, 4000e-6 * scale)
+    return Sent("Rubicson", pack(bits), str(identifier),
+                {"channel": channel + 1, "battery_ok": battery, "temperature_C": tenths / 10}), runs
+
+
+def infactory(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """An inFactory sensor's six packets of 40 bits: as rtl_433's
+    infactory.c describes them, the CRC-4 (CCITT's) over the first 32
+    bits with the channel's nibble in its place, XORed with the humidity's
+    low digit."""
+    identifier = int(rng.integers(1, 255))
+    channel = int(rng.integers(1, 4))
+    battery_low = int(rng.random() < 0.1)
+    raw = int(round((rng.uniform(-4.0, 104.0) + 90.0) * 10))       # tenths of a degree F, plus 90 F
+    humidity = int(rng.integers(15, 96))
+    flags = battery_low << 2
+    tens, units = humidity // 10, humidity % 10
+    computed = bits_of(bytes([identifier])) + bits_of(bytes([channel]))[4:] + bits_of(bytes([flags]))[4:] \
+        + bits_of(raw.to_bytes(2, "big"))[4:] + bits_of(bytes([tens]))[4:]
+    check = crc4_bits(computed, 0x3) ^ units
+    bits = bits_of(bytes([identifier])) + bits_of(bytes([check]))[4:] + bits_of(bytes([flags]))[4:] \
+        + bits_of(raw.to_bytes(2, "big"))[4:] + bits_of(bytes([tens]))[4:] + bits_of(bytes([units]))[4:] \
+        + [0, 0] + bits_of(bytes([channel]))[6:]
+    scale = rng.uniform(0.94, 1.06)
+    preamble = [(1, 1000e-6 * scale), (0, 1000e-6 * scale)] * 4
+    runs = _ppm_rows(bits, 500e-6 * scale, 2000e-6 * scale, 4000e-6 * scale, 6, 8000e-6 * scale,
+                     lead=preamble, tail=16000e-6 * scale)
+    return Sent("inFactory", pack(bits), str(identifier),
+                {"channel": channel, "battery_ok": 1 - battery_low, "temperature_F": round((raw - 900) / 10, 1),
+                 "humidity": humidity}), runs
+
+
+def _pwm_runs(bits: Sequence[int], zero: tuple[float, float], one: tuple[float, float]) -> list[tuple[int, float]]:
+    """Each bit a pulse and a gap, (high, low) for a 0 and for a 1."""
+    runs: list[tuple[int, float]] = []
+    for bit in bits:
+        high, low = one if bit else zero
+        runs += [(1, high), (0, low)]
+    return runs
+
+
+def tx141th(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A LaCrosse TX141TH-Bv2's 12 rows of 40 bits: as rtl_433's
+    lacrosse_tx141x.c describes them, by pulse width of 625 us, four
+    pulses of 833 us before each row, the reflected digest (0x31, key
+    0xF4) of the first four bytes."""
+    identifier = int(rng.integers(1, 256))
+    channel = int(rng.integers(0, 3))
+    battery_low = int(rng.random() < 0.1)
+    raw = int(round(rng.uniform(-20.0, 40.0) * 10)) + 500
+    humidity = int(rng.integers(10, 100))
+    data = bytes([identifier, battery_low << 7 | channel << 4 | raw >> 8, raw & 0xFF, humidity])
+    reflected = [(byte >> shift) & 1 for byte in reversed(data) for shift in range(8)]
+    data += bytes([digest8_bits(reflected, 0x31, 0xF4, reflected=True)])
+    scale = rng.uniform(0.95, 1.05)
+    sync = 833e-6 * scale
+    row = _pwm_runs(bits_of(data), (208e-6 * scale, 417e-6 * scale), (417e-6 * scale, 208e-6 * scale))
+    runs: list[tuple[int, float]] = []
+    for _ in range(12):
+        runs += [(1, sync), (0, sync)] * 4 + row
+    runs += [(1, sync), (0, sync), (1, sync)]
+    return Sent("LaCrosse TX141TH-Bv2", data, f"{identifier:02x}",
+                {"channel": channel, "battery_ok": 1 - battery_low, "temperature_C": (raw - 500) / 10,
+                 "humidity": humidity}), tuple(runs)
+
+
+def wh2(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A Fine Offset WH2's two packets of 48 bits: as rtl_433's
+    fineoffset.c describes them, a short pulse for a 1 and a long one for
+    a 0 before a fixed gap, the preamble 0xFF, the temperature in signed
+    magnitude, the CRC-8 (0x31) of the four bytes after the preamble."""
+    identifier = int(rng.integers(0, 256))
+    tenths = int(round(rng.uniform(-20.0, 40.0) * 10))
+    magnitude = abs(tenths) | (0x800 if tenths < 0 else 0)
+    humidity = int(rng.integers(10, 100))
+    data = bytes([0x40 | identifier >> 4, (identifier & 0x0F) << 4 | magnitude >> 8, magnitude & 0xFF, humidity])
+    data += bytes([crc8_bits(data, 0x31, 0x00)])
+    scale = rng.uniform(0.95, 1.05)
+    gap = 1036e-6 * scale
+    packet = _pwm_runs([1] * 8 + bits_of(data), (1524e-6 * scale, gap), (544e-6 * scale, gap))
+    packet[-1] = (0, 0.02)
+    runs = packet + packet[:-1]
+    return Sent("Fine Offset WH2", data, str(identifier),
+                {"temperature_C": tenths / 10, "humidity": humidity}), tuple(runs)
+
+
+def f007th(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """An Ambient Weather F007TH's three frames: as rtl_433's
+    ambient_weather.c describes them, Manchester with half-bits of 500 us,
+    a 0 a rising edge, each frame after the preamble 0x00145, its digest
+    (0x98, key 0x3E) XORed with 0x64."""
+    identifier = int(rng.integers(0, 256))
+    channel = int(rng.integers(0, 8))
+    battery_low = int(rng.random() < 0.1)
+    raw = int(round(rng.uniform(-4.0, 104.0) * 10)) + 400
+    humidity = int(rng.integers(10, 100))
+    data = bytes([0x45, identifier, battery_low << 7 | channel << 4 | raw >> 8, raw & 0xFF, humidity])
+    data += bytes([digest8_bits(bits_of(data), 0x98, 0x3E) ^ 0x64])
+    bits: list[int] = []
+    for _ in range(3):
+        bits += [0] * 12 + [0, 0, 0, 1] + bits_of(data)
+    half_s = rng.uniform(0.98, 1.02) * 500e-6
+    runs: list[list[float]] = []
+    for half in (half for bit in bits for half in (bit, 1 - bit)):
+        if runs and runs[-1][0] == half:
+            runs[-1][1] += half_s
+        else:
+            runs.append([half, half_s])
+    if runs[0][0] == 0:
+        runs.pop(0)
+    if runs[-1][0] == 0:
+        runs.pop()
+    return Sent("Ambient Weather F007TH", data, str(identifier),
+                {"channel": channel + 1, "battery_ok": 1 - battery_low,
+                 "temperature_F": round((raw - 400) / 10, 1), "humidity": humidity}), \
+        tuple((int(level), seconds) for level, seconds in runs)
+
+
+def acurite_tower(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """An Acurite 592TXR's three rows of 56 bits: as rtl_433's acurite.c
+    describes them, by pulse width, four sync pulses of 620 us before each
+    row, bytes 2 to 5 of even parity, the sum of the first six last."""
+    letter = str(rng.choice(["A", "B", "C"]))
+    identifier = int(rng.integers(1, 1 << 14))
+    battery = int(rng.random() < 0.9)
+    raw = int(round(rng.uniform(-20.0, 40.0) * 10)) + 1000
+    humidity = int(rng.integers(10, 100))
+    top = {"A": 0b11, "B": 0b10, "C": 0b00}[letter]
+    data = bytes([top << 6 | identifier >> 8, identifier & 0xFF, even_parity(battery << 6 | 0x04),
+                  even_parity(humidity), even_parity(raw >> 7), even_parity(raw & 0x7F)])
+    data += bytes([sum(data) & 0xFF])
+    scale = rng.uniform(0.95, 1.05)
+    row = _pwm_runs(bits_of(data), (220e-6 * scale, 392e-6 * scale), (408e-6 * scale, 204e-6 * scale))
+    runs: list[tuple[int, float]] = []
+    for index in range(3):
+        runs += [(1, 620e-6 * scale), (0, 596e-6 * scale)] * 4 + row
+        if index < 2:
+            runs[-1] = (0, 2192e-6 * scale)
+    return Sent("Acurite 592TXR", data, str(identifier),
+                {"channel": letter, "battery_ok": battery, "temperature_C": (raw - 1000) / 10,
+                 "humidity": humidity}), tuple(runs)
+
+
+WEATHER_WRITERS: dict[str, Callable[[np.random.Generator], tuple[Sent, tuple[tuple[int, float], ...]]]] = {
+    RUBICSON: rubicson, INFACTORY: infactory, TX141TH: tx141th, WH2: wh2, F007TH: f007th,
+    ACURITE_TOWER: acurite_tower}
+
+
 def transmission(coding: str, rng: np.random.Generator, start: int, level_db: float,
                  offset_hz: float | None = None, deviation_hz: float | None = None,
                  reach_hz: float = OFFSET_HZ) -> Transmission:
@@ -333,9 +557,9 @@ def transmission(coding: str, rng: np.random.Generator, start: int, level_db: fl
     at ``offset_hz``."""
     phase = rng.uniform(0, 2 * math.pi)
     delay = rng.uniform(0, 1e-6)
-    if coding in (OOK_PWM, OOK_PPM, OOK_MANCHESTER):
+    if coding in (OOK_PWM, OOK_PPM, OOK_MANCHESTER) or coding in WEATHER_WRITERS:
         maker: Callable[[np.random.Generator], tuple[Sent, tuple[tuple[int, float], ...]]] = \
-            {OOK_PWM: ev1527, OOK_PPM: nexus, OOK_MANCHESTER: oregon_v3}[coding]
+            {OOK_PWM: ev1527, OOK_PPM: nexus, OOK_MANCHESTER: oregon_v3, **WEATHER_WRITERS}[coding]
         sent, runs = maker(rng)
         offset = rng.uniform(-reach_hz, reach_hz) if offset_hz is None else offset_hz
         return Transmission(coding, sent, start, level_db, offset, runs=runs, phase=phase, delay_s=delay)

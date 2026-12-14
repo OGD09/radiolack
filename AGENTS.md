@@ -717,14 +717,20 @@ the history under the tag `v0.1.0`.
   and `ism_rtl433_nexus` and `ism_rtl433_tpms_renault`, ported from
   rtl_433's files, GPL-2.0-or-later, at the commit that their docstrings
   name, with the notices that `packaging/copyright` repeats, rtl_433
-  never run; `ism`, the ISM sensors' plugin (plugins.md, Where ISM
-  stands): a channel of the span, its Frequency planned by the band
+  never run, and likewise pull request 3b's weather sensors,
+  `ism_rtl433_rubicson`, `ism_rtl433_infactory`,
+  `ism_rtl433_lacrosse_tx141x` (TX141TH-Bv2 alone),
+  `ism_rtl433_fineoffset` (WH2 and the frames that share it),
+  `ism_rtl433_ambient_weather` (F007TH) and `ism_rtl433_acurite` (the
+  592TXR tower alone), with `ism_rtl433_bits`, bit_util.c's CRC-4, LFSR
+  digests and parity; `ism`, the ISM sensors' plugin (plugins.md, Where
+  ISM stands): a channel of the span, its Frequency planned by the band
   plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, the
   weather protocols through `pulses.Chain`, an entity per sensor keyed
-  by its model, identifier and channel, with its values under keys of
-  their units, its frequency, level and frames, kept an hour, and a
-  message per frame that says them; received only, no transmit
-  function; `satellites`, the
+  by its model, identifier and channel, a number or a letter, with its
+  values under keys of their units, a temperature in Fahrenheit given in
+  Celsius, its frequency, level and frames, kept an hour, and a message
+  per frame that says them; received only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1140,12 +1146,14 @@ the history under the tag `v0.1.0`.
   and a C/N in the channel's width (`Transmission`), over white noise
   block after block (`Scene`), and the measure's scenes: each coding
   alone, two at once at different frequencies and a busy channel
-  (`alone`, `pairs`, `busy`), and three fictitious probes sending in
-  turn, one frame a second (`Probes`), which the fake rtl_tcp
+  (`alone`, `pairs`, `busy`), the ported weather sensors' frames beside
+  the measure's codings (`WEATHER_CODINGS`, `WEATHER_WRITERS`), their
+  CRC-4, digests, parities and sums bit after bit, and three fictitious
+  probes sending in turn, one frame a second (`Probes`), which the fake rtl_tcp
   program's `ism` device serves at 433.92 MHz, never rtl_433's
   samples, tables or outputs; `tests/test_pulses.py` tests the chain
   against it, `tests/test_ism_protocols.py` each protocol's fields and
-  refusals, and `tests/test_ism.py` the plugin on its channel
+  refusals, the weather sensors among all the plugin's protocols, and `tests/test_ism.py` the plugin on its channel
   (`tests/test_radioproc.py` runs `--decode`'s path on the device).
   `tests/satellite_sky.py` places a fictitious satellite's
   circular orbit, found by Newton's method through SGP4, so that its
