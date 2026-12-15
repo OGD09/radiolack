@@ -569,6 +569,7 @@ export function settingText(setting, value, state) {
  */
 export function settingValue(setting, input) {
   if (setting.type === 'bool') return { value: input === true };
+  if (setting.type === 'text') return { value: String(input) };       // its plugin checks it
   if (setting.type === 'choice') {
     return setting.options.some((option) => option.value === input) ? { value: String(input) }
       : { error: `${setting.name}: not one of its choices` };

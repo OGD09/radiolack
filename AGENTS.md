@@ -897,7 +897,8 @@ the history under the tag `v0.1.0`.
   beside the spectrum or the whole window, its tabs, head, results, a
   table per group, an entity's card, its fields and its Name, which a
   press on its row opens for a plugin whose entities take names, and
-  settings, under their group's heading with its note, their Transmit part, each function's switch and settings
+  settings, under their group's heading with its note, the ISM sensors'
+  described protocols and their card, their Transmit part, each function's switch and settings
   greyed and Why?'s card, which a message's Reply in the journal opens
   too, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one
@@ -972,6 +973,13 @@ the history under the tag `v0.1.0`.
   distances, Automatic following the view or a fixed step, and their
   colour, the interface's own too, and the casing, dark or light, that
   sets it apart over tiles, Where the rings' colour stands),
+  `described.js` (the ISM sensors' described protocols, plugins.md, Where
+  the described decoder stands, 9b: the setting's text read, the card's
+  form read back into a description with the checks that a form tells
+  at once, and the texts that a box, Save and Remove send) and
+  `describedform.js` (the card's guided fields, a row per field of the
+  frame, and the form read from them, which `pane.js` opens, draws again
+  and sends),
   `categories.js` (the Bookmarks menu's categories: the
   list's sections, a category's box, the questions that moving bookmarks
   and removing a category ask, and a category's name's check),
@@ -1041,6 +1049,8 @@ the history under the tag `v0.1.0`.
   `tests/test_voice_interface.py` `voicecapture.js` against a stand-in
   for the browser's media devices, `voice.js`' line against
   `voice.planned` and the hello's `voice` decoding,
+  `tests/test_described_view.py` `described.js`, its descriptions kept
+  as they are by the engine's checks and its choices the engine's,
   `tests/test_categories.py` `categories.js`
   and the bookmarks message's decoding, `tests/test_memorytour.py` `memorytour.js`, `tests/test_signalrows.py` `signalrows.js`,
   `tests/test_modepanel.py` `modepanel.js`, `tests/test_veil.py` `veil.js`, `tests/test_volume.py` `volume.js`,

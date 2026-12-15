@@ -159,7 +159,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @typedef {object} PluginSetting
  * @property {string} key
  * @property {string} name
- * @property {'bool' | 'choice' | 'number'} type
+ * @property {'bool' | 'choice' | 'number' | 'text'} type
  * @property {boolean | string | number} default
  * @property {{value: string, name: string}[]} options
  * @property {[number, number, number] | null} range
@@ -1703,6 +1703,12 @@ function decodePluginSetting(s) {
       && typeof o.name === 'string').map((/** @type {any} */ o) => ({ value: o.value, name: o.name }));
     if (!options.length || !options.some((/** @type {{value: string}} */ o) => o.value === s.default)) return null;
     return { key: s.key, name: s.name, type: 'choice', default: s.default, options, range: null, integer: false,
+      planned: false, group };
+  }
+  if (s.type === 'text') {
+    // A text that its plugin checks, such as the ISM sensors' described protocols, which a form of its own shows.
+    if (typeof s.default !== 'string') return null;
+    return { key: s.key, name: s.name, type: 'text', default: s.default, options: [], range: null, integer: false,
       planned: false, group };
   }
   if (s.type === 'number') {

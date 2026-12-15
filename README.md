@@ -2520,6 +2520,29 @@ them, and a bridge of your own may publish them to MQTT for a home
 automation; Radiolack connects to no broker. `--output ism:json` turns
 it on at start.
 
+A sensor that no box reads can be **described** in its settings, under
+"Described protocols": "Describe a protocol…" opens a card that asks how
+its frames are sent and what their bits say. Its Name, the sensors'
+model; its Modulation, OOK or FSK; its Coding, PWM (a short and a long
+pulse), PPM (a pulse and a short or long gap), Manchester or NRZ, with
+their times in µs and the gap that ends a row; whether its bits are
+inverted; a Preamble, the bits after which the frame starts, or none;
+the Frame's length in bits; and its Check: none, a frame then counting
+once it comes twice, the sum or XOR of its bytes, or a CRC-8 or CRC-16
+with its Polynomial and Initial value, on its last byte or two. Then a
+row per field, "Add a field" adding one and × removing it: its Name, in
+lower case, its First bit and Bits, Signed, a Scale and an Offset that
+turn the number read into its value, its Unit, which the table and
+Decode's Units show, and its Role: a Value, the sensor's Identifier or
+Channel, or its Latitude or Longitude, which go together. Save checks
+the card, then the decoder, which says why it refuses one, the card
+keeping what was typed; once saved, the protocol has a box, ticked to
+read it, and its Edit, whose Remove, pressed twice, removes it. Twenty
+at most, saved with the receiver, from any interface, an iPhone's
+included. A described sensor's frames show in a Described section of
+the table, a row per model, identifier and channel, with a line in the
+journal and the JSON. A description is data alone, never run.
+
 Below the satellites' settings, their **Transmit** part shows the APRS
 uplink, greyed and off, with the note and Why?: APRS's beacon, messages
 and KISS programs' frames sent through the satellite followed, at its

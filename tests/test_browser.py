@@ -4706,6 +4706,78 @@ class BrowserTest(unittest.TestCase):
                 expect(card).to_be_hidden()
                 expect(named.locator(".pick")).to_be_focused()
 
+    def test_ism_s_settings_describe_a_protocol_in_a_card(self):
+        # The described protocols (plugins.md, Where the described decoder stands): "Describe a protocol…" opens a
+        # card named by its heading, its fields guided; Save checks the form, then the engine, whose refusal the
+        # card says, keeping what was typed; the box, Edit and Remove's second press follow in every interface.
+        server = LocalServer()
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("ism")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [page, other]:
+                for shown in (page, other):
+                    shown.get_by_role("button", name="ISM sensors' settings").click()
+                # The settings open with the focus in Frequency, a text field, whose interface follows another's
+                # changes only once it leaves it.
+                other.locator("#pane-settings legend", has_text="Described protocols").click()
+                group = page.get_by_role("group", name="Described protocols")
+                theirs = other.get_by_role("group", name="Described protocols")
+                expect(group).to_contain_text("None yet")
+                group.get_by_role("button", name="Describe a protocol…").click()
+                card = page.get_by_role("dialog", name="Describe a protocol")
+                expect(card).to_be_visible()
+                expect(card.get_by_label("Name, the sensors' model")).to_be_focused()
+                card.get_by_label("Name, the sensors' model").fill("Garden probe")
+                expect(card.get_by_label("Short pulse (µs)")).to_have_value("500")
+                card.get_by_role("button", name="Add a field").click()
+                expect(card.get_by_label("Field 2: Name")).to_be_focused()
+                card.get_by_label("Field 2: Name").fill("temperature")
+                card.get_by_label("Field 2: Bits").fill("12")
+                card.get_by_label("Field 2: Signed").check()
+                card.get_by_label("Field 2: Scale").fill("0.1")
+                card.get_by_label("Field 2: Unit").select_option("c")
+                # A CRC asks for its polynomial, which Save checks before sending anything.
+                card.get_by_label("Check").select_option("crc8")
+                card.get_by_role("button", name="Save").click()
+                expect(card.get_by_role("status")).to_have_text("Polynomial: a whole number, such as 0x31")
+                card.get_by_label("Polynomial").fill("0x31")
+                # Typed text stays when the coding changes and comes back.
+                card.get_by_label("Coding").select_option("nrz")
+                expect(card.get_by_label("Bit (µs)")).to_be_visible()
+                card.get_by_label("Coding").select_option("pwm")
+                expect(card.get_by_label("Long pulse (µs)")).to_have_value("1500")
+                expect(card.get_by_label("Field 2: Name")).to_have_value("temperature")
+                card.get_by_role("button", name="Save").click()
+                expect(card).to_be_hidden()
+                box = group.get_by_role("checkbox", name="Garden probe")
+                expect(box).to_be_checked()
+                expect(group.get_by_role("button", name="Edit Garden probe")).to_be_focused()
+                expect(group).to_contain_text("OOK, PWM, 40 bits, check: CRC-8")
+                expect(theirs.get_by_role("checkbox", name="Garden probe")).to_be_checked()
+                # The engine's refusal in the card, what was typed kept.
+                group.get_by_role("button", name="Edit Garden probe").click()
+                card = page.get_by_role("dialog", name="Edit Garden probe")
+                card.get_by_label("Gap that ends a row (µs)").fill("1000")
+                card.get_by_role("button", name="Save").click()
+                expect(card.get_by_role("status")).to_contain_text(
+                    "Refused: described protocol Garden probe: the gap that ends a row is longer than its long time")
+                expect(card.get_by_label("Gap that ends a row (µs)")).to_have_value("1000")
+                card.get_by_role("button", name="Cancel").click()
+                expect(card).to_be_hidden()
+                # Its box, in every interface.
+                box.uncheck()
+                expect(theirs.get_by_role("checkbox", name="Garden probe")).not_to_be_checked()
+                # Remove, at its second press.
+                group.get_by_role("button", name="Edit Garden probe").click()
+                remove = card.get_by_role("button", name="Remove", exact=True)
+                remove.click()
+                expect(card.get_by_role("button", name="Press again to remove Garden probe")).to_be_visible()
+                card.get_by_role("button", name="Press again to remove Garden probe").click()
+                expect(card).to_be_hidden()
+                for shown in (group, theirs):
+                    expect(shown).to_contain_text("None yet")
+
     def test_aprs_s_settings_show_its_transmit_functions_greyed_and_why(self):
         # Radiolack does not transmit (outputs-and-transmit.md, The interface): APRS's settings list its five
         # transmit functions, each switch off and greyed yet focusable, which a press leaves off; Why? opens a
