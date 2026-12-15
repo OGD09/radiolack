@@ -52,9 +52,11 @@ import numpy as np
 
 from . import (ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser,
                ism_rtl433_fineoffset, ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
-               ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_rtl433_tpms_citroen,
-               ism_rtl433_tpms_ford, ism_rtl433_tpms_hyundai_vdo, ism_rtl433_tpms_kia, ism_rtl433_tpms_pmv107j,
-               ism_rtl433_tpms_renault, ism_rtl433_tpms_toyota, ism_tyres, ism_weather, pulses)
+               ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_rtl433_tpms_bmw,
+               ism_rtl433_tpms_citroen, ism_rtl433_tpms_ford, ism_rtl433_tpms_honda, ism_rtl433_tpms_hyundai_vdo,
+               ism_rtl433_tpms_jeep, ism_rtl433_tpms_kia, ism_rtl433_tpms_nissan, ism_rtl433_tpms_pmv107j,
+               ism_rtl433_tpms_renault, ism_rtl433_tpms_schrader, ism_rtl433_tpms_toyota, ism_tyres, ism_weather,
+               pulses)
 from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value, Waiting
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
@@ -69,7 +71,9 @@ PROTOCOLS: tuple[pulses.Protocol, ...] = (
     + ism_rtl433_fineoffset_wh1080.PROTOCOLS + ism_rtl433_lacrosse_tx35.PROTOCOLS + ism_rtl433_bresser.PROTOCOLS
     + ism_rtl433_tpms_renault.PROTOCOLS + ism_rtl433_tpms_citroen.PROTOCOLS + ism_rtl433_tpms_ford.PROTOCOLS
     + ism_rtl433_tpms_toyota.PROTOCOLS + ism_rtl433_tpms_pmv107j.PROTOCOLS + ism_rtl433_tpms_hyundai_vdo.PROTOCOLS
-    + ism_rtl433_tpms_kia.PROTOCOLS + ism_remotes.PROTOCOLS)
+    + ism_rtl433_tpms_kia.PROTOCOLS + ism_rtl433_tpms_schrader.PROTOCOLS + ism_rtl433_tpms_nissan.PROTOCOLS
+    + ism_rtl433_tpms_bmw.PROTOCOLS + ism_rtl433_tpms_jeep.PROTOCOLS + ism_rtl433_tpms_honda.PROTOCOLS
+    + ism_remotes.PROTOCOLS)
 
 # The families, in the table's order, each a protocol's family and its heading.
 FAMILIES = (("weather", "Weather"), ("tyres", "Tyres"), ("meters", "Meters"), ("remotes", "Remotes"))

@@ -15,9 +15,11 @@ from radiolack.plugins import (ism, ism_meters, ism_remotes, ism_rtl433_acurite,
                                ism_rtl433_bits, ism_rtl433_bresser, ism_rtl433_fineoffset,
                                ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx141x,
                                ism_rtl433_lacrosse_tx35, ism_rtl433_nexus, ism_rtl433_rubicson,
-                               ism_rtl433_tpms_citroen, ism_rtl433_tpms_ford, ism_rtl433_tpms_hyundai_vdo,
-                               ism_rtl433_tpms_kia, ism_rtl433_tpms_pmv107j, ism_rtl433_tpms_renault,
-                               ism_rtl433_tpms_toyota, ism_weather, pulses)
+                               ism_rtl433_tpms_bmw, ism_rtl433_tpms_citroen, ism_rtl433_tpms_ford,
+                               ism_rtl433_tpms_honda, ism_rtl433_tpms_hyundai_vdo, ism_rtl433_tpms_jeep,
+                               ism_rtl433_tpms_kia, ism_rtl433_tpms_nissan, ism_rtl433_tpms_pmv107j,
+                               ism_rtl433_tpms_renault, ism_rtl433_tpms_schrader, ism_rtl433_tpms_toyota,
+                               ism_weather, pulses)
 from tests import ism_modulator as modulator
 from tests.test_pulses import PROTOCOLS, decoded, rate_of, scene_of
 
@@ -138,7 +140,8 @@ class DecodedTest(unittest.TestCase):
 
     # The tyres of pull request 6, among all the plugin's protocols.
     def test_citroen(self):
-        self.check(modulator.CITROEN, "Citroen", ism.PROTOCOLS, SETTLED_S)
+        # Jeep's box reads its frames too: Citroen's alone here, each tyre among all below.
+        self.check(modulator.CITROEN, "Citroen", ism_rtl433_tpms_citroen.PROTOCOLS, SETTLED_S)
 
     def test_ford(self):
         self.check(modulator.FORD, "Ford", ism.PROTOCOLS, SETTLED_S)
@@ -155,15 +158,41 @@ class DecodedTest(unittest.TestCase):
     def test_kia(self):
         self.check(modulator.KIA, "Kia", ism.PROTOCOLS, SETTLED_S)
 
+    def test_schrader_eg53ma4(self):
+        self.check(modulator.SCHRADER_EG53MA4, "Schrader-EG53MA4", ism.PROTOCOLS, SETTLED_S)
+
+    def test_schrader_smd3ma4(self):
+        self.check(modulator.SCHRADER_SMD3MA4, "Schrader-SMD3MA4", ism.PROTOCOLS, SETTLED_S)
+
+    def test_nissan(self):
+        # Its frame is the SMD3MA4's sent by FSK: a tone of it keyed is not read again by on-off keying.
+        self.check(modulator.NISSAN, "Nissan", ism.PROTOCOLS, SETTLED_S)
+
+    def test_bmw(self):
+        self.check(modulator.BMW, "BMW", ism.PROTOCOLS, SETTLED_S)
+
+    def test_audi_s_pressure_alert(self):
+        self.check(modulator.AUDI, "Audi", ism.PROTOCOLS, SETTLED_S)
+
+    def test_jeep(self):
+        # Citroen's frame: Jeep's box alone here, the two together in test_ism.
+        self.check(modulator.JEEP, "Jeep", ism_rtl433_tpms_jeep.PROTOCOLS, SETTLED_S)
+
+    def test_honda_trw(self):
+        self.check(modulator.HONDA, "Honda-TRW", ism.PROTOCOLS, SETTLED_S)
+
     def test_each_tyre_is_its_own_protocol_s_alone(self):
-        # Five of them share VDO's preamble and Manchester, at 52 us; Kia's chips are 50 us.
+        # Several share VDO's preamble and Manchester, at 52 us; Kia's and Honda's chips are 50 us.
+        # Jeep's frames are Citroen's, as rtl_433's files say: each box reads both.
+        same = {"Citroen TPMS", "Jeep TPMS"}
         for coding in (*modulator.TYRE_CODINGS, modulator.FSK_MANCHESTER):
             for seed in range(4, 8):
                 with self.subTest(coding=coding, seed=seed):
                     sent = modulator.transmission(coding, np.random.default_rng(seed),
                                                   round(SETTLED_S * rate_of(coding)), 15.0)
                     frames, _ = decoded(scene_of([sent], rate_of(coding), seed), protocols=ism.PROTOCOLS)
-                    self.assertEqual([frame.protocol.name for frame in frames], [sent.sent.protocol])
+                    expected = same if sent.sent.protocol in same else {sent.sent.protocol}
+                    self.assertEqual(sorted(frame.protocol.name for frame in frames), sorted(expected))
 
     def test_each_protocol_names_its_source(self):
         for protocol in PROTOCOLS + ism.PROTOCOLS:
@@ -500,6 +529,11 @@ class TyresRefusedTest(unittest.TestCase):
         (ism_rtl433_tpms_pmv107j.read_pmv107j, modulator.pmv107j, 7, True),
         (ism_rtl433_tpms_hyundai_vdo.read_hyundai_vdo, modulator.hyundai_vdo, 32, False),
         (ism_rtl433_tpms_kia.read_kia, modulator.kia, 16, False),
+        (ism_rtl433_tpms_nissan.read_nissan, modulator.nissan, 36, False),
+        (ism_rtl433_tpms_bmw.read_bmw, modulator.bmw, 16, False),
+        (ism_rtl433_tpms_bmw.read_bmw, lambda rng: modulator.bmw(rng, alert=True), 16, False),
+        (ism_rtl433_tpms_jeep.read_jeep, modulator.jeep, 32, False),
+        (ism_rtl433_tpms_honda.read_honda, modulator.honda, 23, False),
     )
 
     def test_each_tyre_reads_its_frame_in_either_tone(self):
@@ -514,7 +548,7 @@ class TyresRefusedTest(unittest.TestCase):
     def test_each_tyre_refuses_a_bit_changed(self):
         for read, writer, first, differential in self.TYRES:
             sent, chips = writer(np.random.default_rng(23))
-            for bit in (12, 20, 40):     # past Citroen's first byte, outside its check
+            for bit in (12, 20, 30):     # past Citroen's first byte, outside its check, within Nissan's 37 bits
                 bad = list(chips)
                 pair = first + 2 * bit
                 if differential:
@@ -543,6 +577,50 @@ class TyresRefusedTest(unittest.TestCase):
         sync = [0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1]
         frame = modulator.differential_chips(bits_of(bytes(data)), 1)
         self.assertEqual(ism_rtl433_tpms_toyota.read_toyota(rows(sync + frame + [1 - frame[-1]] * 3)), [])
+
+    def test_honda_refuses_a_pressure_under_10_psi(self):
+        sent, _ = modulator.honda(np.random.default_rng(5))
+        for pressure, found in ((0, 1), (1, 0), (49, 0), (50, 1)):
+            data = bytes([pressure]) + sent.data[1:7]
+            data += bytes([modulator.crc8_bits(data, 0x07, 0x00)])
+            chips = bits_of(bytes([0xDA, 0xE3, 0x54]), 23) + modulator.manchester_chips(bits_of(data), (0, 1))
+            with self.subTest(pressure=pressure):
+                self.assertEqual(len(ism_rtl433_tpms_honda.read_honda(rows(chips))), found)
+
+
+class SchraderRefusedTest(unittest.TestCase):
+    """Schrader's sensors, sent by on-off keying: their rows' lengths and
+    checks, in the bits that the slicers give."""
+
+    def test_eg53ma4_needs_its_120_bits_and_sum(self):
+        sent, _ = modulator.eg53ma4(np.random.default_rng(4))
+        bits = [0] * 39 + [1] + bits_of(sent.data)
+        found = ism_rtl433_tpms_schrader.read_eg53ma4(rows(bits))
+        self.assertEqual([(reading.id, reading.data) for reading in found], [(sent.id, sent.data)])
+        for bad in (bits[:-1], bits + [0], bits[:60] + [1 - bits[60]] + bits[61:]):
+            with self.subTest(length=len(bad)):
+                self.assertEqual(ism_rtl433_tpms_schrader.read_eg53ma4(rows(bad)), [])
+
+    def test_eg53ma4_refuses_a_frame_of_zeros(self):
+        self.assertEqual(ism_rtl433_tpms_schrader.read_eg53ma4(rows([0] * 39 + [1] + [0] * 80)), [])
+
+    def test_smd3ma4_needs_its_preamble_length_and_check(self):
+        for seed in range(4):
+            sent, _ = modulator.smd3ma4(np.random.default_rng(seed))
+            # The preamble, its last two chips the frame's first bit, a 1, then the other 37 bits.
+            chips = (bits_of(bytes([0xF5, 0x55, 0x55, 0x55])) + [1, 1, 1, 0]
+                     + modulator.manchester_chips(bits_of(sent.data, 38)[1:], (1, 0)))
+            with self.subTest(seed=seed):
+                found = ism_rtl433_tpms_schrader.read_smd3ma4(rows(chips))
+                self.assertEqual([(reading.id, reading.data) for reading in found], [(sent.id, sent.data)])
+                # A last chip of 0, which the gap after it takes, is read as one.
+                last = chips[:-1] if chips[-1] == 0 else chips
+                self.assertEqual(len(ism_rtl433_tpms_schrader.read_smd3ma4(rows(last))), 1)
+        swapped = list(chips)
+        swapped[60], swapped[61] = swapped[61], swapped[60]     # a bit's pair of chips, 13 bits into the frame
+        for bad in (swapped, chips[18:], chips + [1, 0] * 5):
+            with self.subTest(length=len(bad)):
+                self.assertEqual(ism_rtl433_tpms_schrader.read_smd3ma4(rows(bad)), [])
 
 
 if __name__ == "__main__":

@@ -119,6 +119,21 @@ class DecoderTest(unittest.TestCase):
         says = [message["says"] for output in outputs for message in output.messages]
         self.assertTrue(any(line.startswith(f"Ford {ford.id}: {{pressure_kpa}}") for line in says), says)
 
+    def test_jeep_s_frames_are_citroen_s_read_by_each_box_ticked(self):
+        car = modulator.Probes(interval_s=1.0, codings=((modulator.JEEP, 20_000.0),))
+        sent = car.sent[0]
+        models = {}
+        for ticked in ({"protocol_jeep_tpms": True}, {"protocol_jeep_tpms": True, "protocol_citroen_tpms": True}):
+            entities: dict[str, dict] = {}
+            for output in decoded(car, 1.2, ticked=ticked):
+                entities.update(output.entities)
+            models[len(ticked)] = {fields["model"]: fields["pressure_kpa"] for fields in entities.values()}
+        # Jeep's box alone gives Jeep's sensor; with Citroen's, a sensor of each, Jeep's pressure twice Citroen's.
+        self.assertEqual(set(models[1]), {"Jeep"})
+        self.assertAlmostEqual(models[1]["Jeep"], sent.values["pressure_kPa"], places=6)
+        self.assertEqual(set(models[2]), {"Jeep", "Citroen"})
+        self.assertAlmostEqual(models[2]["Jeep"], 2 * models[2]["Citroen"], places=2)
+
     def test_it_waits_while_no_protocol_is_ticked(self):
         decoder = ism.IsmDecoder(250_000.0, {setting.key: False for setting in ism.PROTOCOL_SETTINGS})
         block = Block(np.zeros(8192, np.complex64), 250_000.0, FREQUENCY_HZ, 0.0)
@@ -230,7 +245,8 @@ class ResultsTest(unittest.TestCase):
                                  "Acurite 592TXR", "Fine Offset WH1080", "Fine Offset WH1080 (FSK)",
                                  "LaCrosse TX29-IT", "LaCrosse TX35DTH-IT", "Bresser 5-in-1", "Bresser 6-in-1",
                                  "Renault TPMS", "Citroen TPMS", "Ford TPMS", "Toyota TPMS", "PMV-107J TPMS",
-                                 "Hyundai-VDO TPMS", "Kia TPMS", "PT2262/EV1527", "KeeLoq"])
+                                 "Hyundai-VDO TPMS", "Kia TPMS", "Schrader EG53MA4 TPMS", "Schrader SMD3MA4 TPMS",
+                                 "Nissan TPMS", "BMW TPMS", "Jeep TPMS", "Honda-TRW TPMS", "PT2262/EV1527", "KeeLoq"])
         self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather", "tyres", "remotes"})
 
     def test_a_tyre_s_pressure_comes_in_kpa_and_the_line_names_it_between_braces(self):
@@ -239,6 +255,9 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(ism.says(in_psi), "{pressure_kpa}, 21 °C, moving")
         self.assertEqual(ism.values_of({"pressure_kPa": 231.75, "battery_ok": 0}),
                          {"pressure_kpa": 231.75, "battery": "Low"})
+        # Schrader's EG53MA4 sends Fahrenheit.
+        self.assertEqual(ism.values_of({"pressure_kPa": 250.0, "temperature_F": 68, "state": "flags 00000000"}),
+                         {"pressure_kpa": 250.0, "temperature_c": 20.0, "state": "flags 00000000"})
 
 
 class PluginTest(unittest.TestCase):

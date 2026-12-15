@@ -723,7 +723,8 @@ the history under the tag `v0.1.0`.
   without a check (`repeated`), and `Chain`, every protocol tried on its
   modulation's candidates, but those that need a faster channel
   (`Protocol.least_rate_hz`), a frame read again within `SAME_FRAME_S`
-  returned once; the spike's protocols by family,
+  returned once, an OOK frame read from one tone of an FSK frame read
+  with it left out (`TONE_KEYED_S`); the spike's protocols by family,
   `ism_remotes` (PT2262's and EV1527's fixed codes, one protocol, with
   the tri-state code where a frame is one, since pull request 5, and
   KeeLoq's rolling codes, the HCS301's code word after its preamble,
@@ -746,7 +747,11 @@ the history under the tag `v0.1.0`.
   a temperature), the FSK ones trying both tones for a 1, and pull
   request 6's tyres, `ism_rtl433_tpms_citroen`, `ism_rtl433_tpms_ford`,
   `ism_rtl433_tpms_toyota`, `ism_rtl433_tpms_pmv107j`,
-  `ism_rtl433_tpms_hyundai_vdo` and `ism_rtl433_tpms_kia`, with
+  `ism_rtl433_tpms_hyundai_vdo`, `ism_rtl433_tpms_kia`,
+  `ism_rtl433_tpms_schrader` (EG53MA4 and SMD3MA4, by on-off keying),
+  `ism_rtl433_tpms_nissan`, `ism_rtl433_tpms_bmw` (and Audi's pressure
+  alert), `ism_rtl433_tpms_jeep` (Citroen's frames, a box of its own) and
+  `ism_rtl433_tpms_honda`, with
   `ism_rtl433_bitbuffer`, bitbuffer.c's Manchester and differential
   Manchester decodings on `pulses.Nrz`'s chips, and `ism_tyres`, the
   tyres' family and their rows read in either tone after a preamble; `ism`, the ISM sensors' plugin (plugins.md, Where
@@ -1197,7 +1202,8 @@ the history under the tag `v0.1.0`.
   HCS301's, its hopping code drawn at random (`REMOTE_CODINGS`,
   `REMOTE_WRITERS`), pull request 6's tyres, Manchester and
   differential Manchester chips from their files' descriptions, their
-  checks bit after bit (`TYRE_CODINGS`, `TYRE_WRITERS`), and three fictitious
+  checks bit after bit, Schrader's by on-off keying (`TYRE_CODINGS`,
+  `TYRE_WRITERS`, `TYRE_RUN_WRITERS`), and three fictitious
   probes sending in turn, one frame a second, or the transmitters of
   the codings given (`Probes`, `PROBES`), which the fake rtl_tcp
   program's `ism` device serves at 433.92 MHz, never rtl_433's

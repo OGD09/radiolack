@@ -61,7 +61,8 @@ A protocol (``Protocol``) declares its name, its family, its modulation,
 its slicer, the function that reads its rows into readings, checking
 them, and the channel's rate it needs; ``Chain`` tries every protocol of
 a candidate's modulation on it, keeps the readings that a protocol
-accepts, a frame read again within ``SAME_FRAME_S`` once, and gives them
+accepts, a frame read again within ``SAME_FRAME_S`` once, an OOK frame
+read from one tone of an FSK frame read with it left out, and gives them
 as ``Frame``s with their time, frequency and level. NumPy does the work over samples; Python goes
 through tracks, signals, rows and fields.
 """
@@ -116,6 +117,7 @@ TWO_STEPS = 4               # a factor twice this at least is split, the second 
 MIN_ROW_BITS = 8            # rows shorter than this are left out
 GLITCH = 1 / 3              # runs shorter than this share of the shortest element merge away
 SAME_FRAME_S = 1.5          # a frame read again within this is the same: past LONGEST_S and GAP_S
+TONE_KEYED_S = 0.001        # an OOK frame starting this close to an FSK frame is one of its tones keyed
 SAMPLES_PER_ELEMENT = 6.0   # a candidate's rate gives its shortest element at least this many samples
 _FAST = smooth_numbers(1 << 24)
 
@@ -1197,6 +1199,21 @@ class Protocol:
     least_rate_hz: float = 0.0
 
 
+def _without_tones_keyed(frames: list[Frame]) -> list[Frame]:
+    """The frames but those read by on-off keying from one tone of an FSK
+    frame read with them, starting within ``TONE_KEYED_S`` of it and
+    within half ``CLUSTER_SPAN_HZ`` of its centre: a tone alone, keyed on
+    and off as the bits change, reads as on-off keying, and a protocol
+    sent both ways, as Nissan's and Schrader's SMD3MA4, would give the
+    frame twice, the second wrong; rtl_433 never reads an FSK signal by
+    on-off keying."""
+    fsk = [(frame.time_s, frame.offset_hz) for frame in frames if frame.protocol.modulation == FSK]
+    return [frame for frame in frames
+            if frame.protocol.modulation != OOK
+            or not any(abs(frame.time_s - time_s) <= TONE_KEYED_S and abs(frame.offset_hz - offset_hz)
+                       <= CLUSTER_SPAN_HZ / 2 for time_s, offset_hz in fsk)]
+
+
 def repeated(rows: Sequence[Row], length: int, count: int, longest: int | None = None) -> list[Row]:
     """Rows of ``length`` bits (up to ``longest``, the rest left out) that
     appear at least ``count`` times, identical, each given once with the
@@ -1278,7 +1295,7 @@ class Chain:
             frames += self._read_pieces(self.signals.horizon)
             frames += self._read_wholes(self.signals.horizon,
                                         [(frame.time_s, frame.offset_hz) for frame in frames])
-        frames = self._once(frames)
+        frames = self._once(_without_tones_keyed(frames))
         self.activity.frames += len(frames)
         return frames
 

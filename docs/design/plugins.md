@@ -3497,6 +3497,21 @@ little; a second measure on an idle computer.
   frame from its file's description, its check bit after bit, apart
   from the port, and the tests read each in both tones and refuse a bit
   changed. Nothing is sent: no tyre frame reaches any transmit path.
+  6b's particulars: Schrader's two, by on-off keying, the EG53MA4 in
+  Manchester and the SMD3MA4 in chips, the file's NIS315G3, which reads
+  the SMD3MA4's frames at another pressure's scale, and its other two
+  decoders left out; Audi's pressure alert, BMW's file's shorter frame,
+  read with BMW's; BMW's chips of 25 us read on the 250 kHz channel, at
+  its rate, as they decode from 10 dB of C/N, which costs a busy
+  channel's chain about 12 % more at 250 kHz and 14 % at 1 MHz with
+  BMW's box ticked; Jeep's frames
+  Citroen's, which rtl_433 leaves off by default: a box of its own,
+  unticked, both boxes ticked giving a sensor of each model (the owner's
+  choice, 2026-12-15). Nissan's frame is the SMD3MA4's sent by FSK, and
+  one tone of an FSK frame, keyed as its bits change, reads as on-off
+  keying: the chain leaves out an OOK frame that starts within 1 ms of
+  an FSK frame read with it and within its span (`pulses.TONE_KEYED_S`),
+  as rtl_433 never reads an FSK signal by on-off keying.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
   France's plans, 915 MHz in the Americas', licence-free, `decoder:
   "ism"`, from the documents that [ISM's decisions](#isms-decisions-2026-12-14)
