@@ -188,6 +188,108 @@ Comment: A port to Python of rtl_433's src/devices/tpms_kia.c, at
  .
  The port is under version 3 or later, as the "or later" allows.
 
+Files: src/radiolack/plugins/ism_rtl433_tpms_schrader.py
+Copyright: 2016 Benjamin Larsson
+ 2017 Christian W. Zuckschwerdt <zany@triq.net>
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/schraeder.c, its
+ EG53MA4 and SMD3MA4 decoders, at rtl_433's commit
+ 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   Schrader TPMS protocol.
+ .
+   Copyright (C) 2016 Benjamin Larsson
+   and 2017 Christian W. Zuckschwerdt <zany@triq.net>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_tpms_nissan.py
+Copyright: 2021 Alex Wilson <alex.david.wilson@gmail.com>
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/tpms_nissan.c, at
+ rtl_433's commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   Nissan FSK 37 bit Manchester encoded checksummed TPMS data.
+   Reference issue: https://github.com/merbanan/rtl_433/issues/1024
+ .
+   Copyright (C) 2021 Alex Wilson <alex.david.wilson@gmail.com>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_tpms_bmw.py
+Copyright: 2024 Bruno OCTAU (ProfBoc75)
+ 2024 \@petrjac
+ 2024 \@Gucioo
+ 2024 Christian W. Zuckschwerdt <christian@zuckschwerdt.org>
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/tpms_bmw.c, at rtl_433's
+ commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   BMW Gen4 Gen5 TPMS and Audi TPMS Pressure Alert sensor.
+ .
+   Copyright (C) 2024 Bruno OCTAU (ProfBoc75), \@petrjac, \@Gucioo, Christian W. Zuckschwerdt <christian@zuckschwerdt.org>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_tpms_jeep.py
+Copyright: 2026 Christian W. Zuckschwerdt <zany@triq.net>
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/tpms_jeep.c, at
+ rtl_433's commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   Jeep (Continental?) FSK 10 byte Manchester encoded checksummed TPMS data.
+ .
+   Copyright (C) 2026 Christian W. Zuckschwerdt <zany@triq.net>
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
+Files: src/radiolack/plugins/ism_rtl433_tpms_honda.py
+Copyright: 2026 Benjamin Larsson
+ 2026 OGD09
+License: GPL-3+
+Comment: A port to Python of rtl_433's src/devices/tpms_honda.c, at
+ rtl_433's commit 9abb1f4334faba1e779d576e0552564a4490edee
+ (https://github.com/merbanan/rtl_433), whose notice reads:
+ .
+   Honda (TRW PPA-GF33) TPMS sensor.
+ .
+   Copyright (C) 2026 Benjamin Larsson
+ .
+   This program is free software; you can redistribute it and/or modify
+   it under the terms of the GNU General Public License as published by
+   the Free Software Foundation; either version 2 of the License, or
+   (at your option) any later version.
+ .
+ The port is under version 3 or later, as the "or later" allows.
+
 Files: src/radiolack/plugins/ism_rtl433_bitbuffer.py
 Copyright: 2015 Tommy Vestermark
  2026 OGD09

@@ -332,6 +332,19 @@ class ChainTest(unittest.TestCase):
         self.assertEqual(frames, [])
         self.assertEqual(chain.activity.signals, 0)
 
+    def test_a_tone_of_an_fsk_frame_is_not_read_again_by_on_off_keying(self):
+        def frame(modulation, time_s, offset_hz):
+            protocol = pulses.Protocol(modulation, "tyres", modulation, pulses.Nrz(100e-6), lambda rows: [])
+            return pulses.Frame(protocol, pulses.Reading("m", "1", None, {}, b"\x01", 0.0), time_s, offset_hz, 10.0)
+
+        fsk = frame(pulses.FSK, 1.0, 10_000.0)
+        tone = frame(pulses.OOK, 1.0002, 50_000.0)              # its higher tone, keyed, starting with it
+        later = frame(pulses.OOK, 1.01, 50_000.0)               # another sensor's, after it
+        apart = frame(pulses.OOK, 1.0, 10_000.0 + pulses.CLUSTER_SPAN_HZ)  # another sensor's, far from it
+        self.assertEqual(pulses._without_tones_keyed([tone, fsk, later, apart]), [fsk, later, apart])
+        # Without an FSK frame, on-off keying's frames stay.
+        self.assertEqual(pulses._without_tones_keyed([tone, later]), [tone, later])
+
 
 if __name__ == "__main__":
     unittest.main()

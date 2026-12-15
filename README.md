@@ -2448,12 +2448,17 @@ rolling code, KeeLoq's (Microchip's HCS200 to HCS301 and their copies),
 their serial number, buttons and battery alone: the encrypted part of a
 rolling code is never read, kept, shown nor saved. A remote's count is
 its presses, a key held counting once every 1.5 s. It reads the tyres'
-pressure sensors (TPMS), by FSK, at 433.92 MHz, or 315 MHz typed in
+pressure sensors (TPMS), at 433.92 MHz, or 315 MHz typed in
 Frequency in the Americas: Renault's, Citroen's and Peugeot's, Ford's,
-Toyota's, the PMV-107J of Toyota's in the Americas, Hyundai's of VDO
-and Kia's, each with its pressure, in the unit chosen in Decode's Units,
-its temperature and its state as the sensor sends it, its battery where
-it sends one. The meters come later.
+Toyota's, the PMV-107J of Toyota's in the Americas, Hyundai's of VDO,
+Kia's, Schrader's EG53MA4 (Opel's, Vauxhall's and GM's) and SMD3MA4
+(Subaru's), Nissan's, BMW's with Audi's pressure alert, Jeep's and
+Honda's of TRW, each with its pressure, in the unit chosen in Decode's
+Units, its temperature and its state as the sensor sends it, its
+battery where it sends one. Jeep's sensors send Citroen's frames, only
+the pressure read twice as high: tick the one that fits the car, as both
+ticked show each frame twice, a sensor of each model. The meters come
+later.
 Its table has a section per family of sensors, Weather, Tyres and
 Remotes so far, each under its heading with its own columns. Its
 settings list its protocols under their family's heading, "Weather
