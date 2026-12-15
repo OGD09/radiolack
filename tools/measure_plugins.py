@@ -109,6 +109,33 @@ the owner set it on 2026-12-14, before the measure:
    on each channel, the remotes and Nexus's probes, which have no check,
    included.
 
+``--plugin ais`` measures AIS's decoding (radiolack/plugins/gmsk.py and
+ais_link.py; docs/design/plugins.md, AIS's spike) on the messages of its
+test modulator (tests/ais_modulator.py, loaded from its file):
+fictitious vessels' class A and class B positions and static data on
+AIS 1 and AIS 2 at once, at C/N from 6 to 20 dB in 25 kHz, their
+carriers within 1 kHz of their channel's and their clocks within
+50 ppm, over white noise, the span's channel 80 kHz wide at 144 kS/s,
+centred between the two. Each measure runs three configurations: the FM
+discriminator's sampling phases alone, the coherent demodulation's
+alone, and both. The measure answers the spike's three questions, each
+against its rule as the owner set it on 2026-12-15, before the measure:
+
+1. Processor time, back to back, as a percentage of one core per second
+   of signal, the core's channel filter from 2.4 MS/s included, on a busy
+   scene of 40 messages a second across both channels, ``--seconds``
+   each run: under 10% for the configuration kept, both demodulations
+   when the coherent one reaches 95% of the messages at least 1 dB
+   lower than the discriminator and both stay under 10%, the
+   discriminator alone otherwise.
+2. Messages found: at least 95% of each channel's messages at 12 dB with
+   the configuration kept, each run ``--messages`` at each C/N on each
+   channel. A message is found when one returned carries its data, from
+   its start to its end.
+3. Messages not sent: none returned that no transmission on the air
+   then carries, over the whole measure and over ``--noise-s`` of noise
+   alone.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -140,7 +167,7 @@ from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
                               Demodulator, DemodSettings)
 from radiolack.dsp import FftFilter, shaped  # noqa: E402
-from radiolack.plugins import (afsk, ax25, ism_meters, ism_remotes, ism_rtl433_nexus,  # noqa: E402
+from radiolack.plugins import (afsk, ais_link, ax25, gmsk, ism_meters, ism_remotes, ism_rtl433_nexus,  # noqa: E402
                                 ism_rtl433_tpms_renault, ism_weather, pulses, sstv)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
@@ -151,6 +178,7 @@ MODULATOR = REPOSITORY / "tests" / "mode_s_modulator.py"
 AFSK_MODULATOR = REPOSITORY / "tests" / "afsk_modulator.py"
 SSTV_MODULATOR = REPOSITORY / "tests" / "sstv_modulator.py"
 ISM_MODULATOR = REPOSITORY / "tests" / "ism_modulator.py"
+AIS_MODULATOR = REPOSITORY / "tests" / "ais_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -180,6 +208,7 @@ modulator = load_modulator()
 afsk_modulator = load_modulator(AFSK_MODULATOR, "afsk_modulator")
 sstv_modulator = load_modulator(SSTV_MODULATOR, "sstv_modulator")
 ism_modulator = load_modulator(ISM_MODULATOR, "ism_modulator")
+ais_modulator = load_modulator(AIS_MODULATOR, "ais_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -1548,6 +1577,325 @@ def ism_report(result: IsmMeasure, options: argparse.Namespace, started: datetim
     return lines
 
 
+# AIS (docs/design/plugins.md, AIS, the sixth plugin, AIS's spike) ---------------------------------
+
+AIS_FM, AIS_COHERENT, AIS_BOTH = "FM discriminator", "Coherent", "Both"
+AIS_CONFIGURATIONS = {AIS_FM: ("fm",), AIS_COHERENT: ("coherent",), AIS_BOTH: ("fm", "coherent")}
+AIS_CHANNELS = tuple(ais_modulator.CHANNELS_HZ)
+AIS_RUNS = 3
+AIS_MESSAGES = 40
+AIS_SECONDS = 60.0
+AIS_PER_S = 40.0                # the busy scene's messages a second, across both channels
+AIS_LIMIT_PCT = 10.0            # rule 1: of one core, back to back, the channel's filter included
+AIS_FOUND_PCT = 95.0            # rule 2: of each channel's messages
+AIS_RULE_DB = 12.0              # at this C/N in 25 kHz
+AIS_GAIN_DB = 1.0               # the coherent demodulation kept when it gains this much
+AIS_MATCH_S = 0.01              # a message returned is one sent when it carries its data, from its start to its end
+
+
+@dataclass
+class AisTally:
+    """What the messages returned with one configuration tell: each
+    channel's messages sent alone and found, at each C/N; the messages
+    returned, those that no transmission on the air then carries, and
+    those returned twice; and over the busy scene, the messages sent and
+    found."""
+
+    sent: Counter = field(default_factory=Counter)
+    found: Counter = field(default_factory=Counter)
+    returned: int = 0
+    not_sent: int = 0
+    twice: int = 0
+    busy_sent: int = 0
+    busy_found: int = 0
+    wrong: list[str] = field(default_factory=list)
+
+    def match(self, scene: Any, frames: Sequence[ais_link.Frame]) -> set[int]:
+        """The transmissions of ``scene`` that ``frames`` carry, by index;
+        the others counted as not sent or twice."""
+        by_key: dict[tuple[str, bytes], list[int]] = {}
+        for index, each in enumerate(scene.transmissions):
+            by_key.setdefault((each.channel, each.data), []).append(index)
+        found: set[int] = set()
+        for frame in frames:
+            self.returned += 1
+            hits = [index for index in by_key.get((frame.channel, frame.data), [])
+                    if scene.transmissions[index].start / scene.rate_hz - AIS_MATCH_S <= frame.time_s
+                    <= scene.transmissions[index].end(scene.rate_hz) / scene.rate_hz + AIS_MATCH_S]
+            if not hits:
+                self.not_sent += 1
+                if len(self.wrong) < 10:
+                    self.wrong.append(f"type {frame.kind} on {frame.channel} {frame.data.hex()} at {frame.time_s:.3f} s")
+            elif hits[0] in found:
+                self.twice += 1
+            else:
+                found.add(hits[0])
+        return found
+
+    def add_alone(self, scene: Any, frames: Sequence[ais_link.Frame]) -> None:
+        found = self.match(scene, frames)
+        for index, each in enumerate(scene.transmissions):
+            self.sent[(each.channel, each.level_db)] += 1
+            self.found[(each.channel, each.level_db)] += index in found
+
+    def add_busy(self, scene: Any, frames: Sequence[ais_link.Frame], end: int) -> None:
+        """The busy scene's messages, those that ended before sample
+        ``end`` counted as sent, all of them matched."""
+        found = self.match(scene, frames)
+        ended = [index for index, each in enumerate(scene.transmissions) if each.end(scene.rate_hz) < end]
+        self.busy_sent += len(ended)
+        self.busy_found += len(found.intersection(ended))
+
+    def at(self, channel: str, level_db: float) -> tuple[int, int]:
+        return self.found[(channel, level_db)], self.sent[(channel, level_db)]
+
+    def threshold_db(self) -> float | None:
+        """The C/N at which both channels' messages together are found at
+        ``AIS_FOUND_PCT``, between the levels measured: None when they never
+        are, the lowest level when they are there already."""
+        levels = ais_modulator.LEVELS_DB
+        shares = []
+        for level in levels:
+            found = sum(self.at(channel, level)[0] for channel in AIS_CHANNELS)
+            sent = sum(self.at(channel, level)[1] for channel in AIS_CHANNELS)
+            shares.append(100 * found / sent if sent else 0.0)
+        if shares[0] >= AIS_FOUND_PCT:
+            return levels[0]
+        for low in range(len(levels) - 1, 0, -1):
+            if shares[low - 1] < AIS_FOUND_PCT <= shares[low]:
+                if all(share >= AIS_FOUND_PCT for share in shares[low:]):
+                    fraction = (AIS_FOUND_PCT - shares[low - 1]) / (shares[low] - shares[low - 1])
+                    return levels[low - 1] + fraction * (levels[low] - levels[low - 1])
+                break
+        return None
+
+
+def decode_ais(scene: Any, methods: Sequence[str]) -> list[ais_link.Frame]:
+    """The messages that the receiver returns over a whole scene at the
+    channel's rate, block after block of the engine's size, then some
+    noise that lets the last one end."""
+    receiver = ais_link.Receiver(scene.rate_hz, methods)
+    step = round(scene.rate_hz / FRAME_RATE)
+    frames: list[ais_link.Frame] = []
+    for start in range(0, scene.end, step):
+        frames += receiver.process(scene.block(start, min(step, scene.end - start)))
+    frames += receiver.process(scene.block(scene.end, round(0.2 * scene.rate_hz)))
+    return frames
+
+
+@dataclass
+class AisRun:
+    """A run's processor time with each configuration, in % of one core,
+    the channel's filter included, the filter's alone, and the load
+    average at its end."""
+
+    percent: dict[str, float]
+    filter_percent: float
+    load: str
+
+
+def time_ais(seconds: float, seed: int, tallies: dict[str, AisTally],
+             progress: Callable[[str], None]) -> tuple[dict[str, float], float]:
+    """The span's channel from a receiver's samples at 2.4 MS/s on the busy
+    scene, with each configuration: the core's filter and the receiver,
+    in the engine's blocks, the samples made beforehand each block: % of
+    one core for each, and the filter's alone. The messages returned are
+    checked against the scene."""
+    size = block_size(RECEIVER_RATE_HZ)
+    blocks = max(1, round(seconds * FRAME_RATE))
+    scene = ais_modulator.busy(RECEIVER_RATE_HZ, AIS_PER_S, blocks * size / RECEIVER_RATE_HZ + 1, seed)
+    channel = ChannelInput(0.0, ais_link.CHANNEL_WIDTH_HZ, ais_link.CHANNEL_RATE_HZ)
+    pipelines = {}
+    for name, methods in AIS_CONFIGURATIONS.items():
+        filtering = _Channel(channel, 0.0, RECEIVER_RATE_HZ, 1.0)
+        pipelines[name] = (filtering, ais_link.Receiver(filtering.rate_hz, methods))
+    spent = Counter()
+    filtered = 0
+    frames: dict[str, list[ais_link.Frame]] = {name: [] for name in AIS_CONFIGURATIONS}
+    for index in range(blocks):
+        samples = scene.block(index * size, size)
+        for name, (filtering, receiver) in pipelines.items():
+            began = time.thread_time_ns()
+            channel_samples = filtering.filter.process(samples)
+            middle = time.thread_time_ns()
+            frames[name] += receiver.process(channel_samples)
+            spent[name] += time.thread_time_ns() - began
+            filtered += middle - began
+        if (index + 1) % round(10 * FRAME_RATE) == 0:
+            progress(f"  {(index + 1) / FRAME_RATE:.0f} s of the busy scene")
+    # The filters' delays move the messages' times by well under the match's margin.
+    for name in AIS_CONFIGURATIONS:
+        tallies[name].add_busy(scene, frames[name], blocks * size - round(0.05 * scene.rate_hz))
+    period = blocks * size / RECEIVER_RATE_HZ
+    return ({name: spent[name] / 1e9 / period * 100 for name in AIS_CONFIGURATIONS},
+            filtered / len(AIS_CONFIGURATIONS) / 1e9 / period * 100)
+
+
+@dataclass
+class AisMeasure:
+    """Every run's figures, each configuration's tally, and the noise
+    alone."""
+
+    runs: list[AisRun] = field(default_factory=list)
+    tallies: dict[str, AisTally] = field(default_factory=lambda: {name: AisTally() for name in AIS_CONFIGURATIONS})
+    noise: int = 0
+    noise_s: float = 0.0
+    noise_candidates: int = 0
+
+
+def measure_ais(options: argparse.Namespace, progress: Callable[[str], None]) -> AisMeasure:
+    result = AisMeasure()
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        scene = ais_modulator.alone(ais_link.CHANNEL_RATE_HZ, options.messages, seed)
+        for name, methods in AIS_CONFIGURATIONS.items():
+            progress(f"  messages alone, {name}")
+            result.tallies[name].add_alone(scene, decode_ais(scene, methods))
+        progress("  processor time on the busy scene")
+        percent, filter_percent = time_ais(options.seconds, seed + 10_000, result.tallies, progress)
+        result.runs.append(AisRun(percent, filter_percent, load()))
+    result.noise_s = options.noise_s
+    progress(f"Noise alone, {options.noise_s:g} s")
+    quiet = ais_modulator.quiet(ais_link.CHANNEL_RATE_HZ, options.noise_s, options.seed)
+    receiver = ais_link.Receiver(quiet.rate_hz, AIS_CONFIGURATIONS[AIS_BOTH])
+    step = round(quiet.rate_hz / FRAME_RATE)
+    for start in range(0, quiet.end, step):
+        result.noise += len(receiver.process(quiet.block(start, min(step, quiet.end - start))))
+        if start // step % round(600 * FRAME_RATE) == 0 and start:
+            progress(f"  {start / quiet.rate_hz / 60:.0f} min of noise")
+    result.noise_candidates = receiver.candidates
+    return result
+
+
+def ais_costs(result: AisMeasure) -> dict[str, float]:
+    return {name: statistics.median(run.percent[name] for run in result.runs) for name in AIS_CONFIGURATIONS}
+
+
+def ais_kept(result: AisMeasure) -> tuple[str, float | None]:
+    """The configuration that the rule keeps, and the coherent
+    demodulation's gain in dB, None where either never reaches the share."""
+    fm = result.tallies[AIS_FM].threshold_db()
+    coherent = result.tallies[AIS_COHERENT].threshold_db()
+    gain = None if fm is None or coherent is None else fm - coherent
+    if coherent is not None and (fm is None or fm - coherent >= AIS_GAIN_DB) \
+            and ais_costs(result)[AIS_BOTH] < AIS_LIMIT_PCT:
+        return AIS_BOTH, gain
+    return AIS_FM, gain
+
+
+def ais_verdicts(result: AisMeasure) -> list[str]:
+    """Each rule's outcome."""
+    costs = ais_costs(result)
+    kept, gain = ais_kept(result)
+    thresholds = {name: result.tallies[name].threshold_db() for name in (AIS_FM, AIS_COHERENT)}
+    lowest_db = ais_modulator.LEVELS_DB[0]
+
+    def reached_at(value: float | None) -> str:
+        if value is None:
+            return "never"
+        return f"{value:.1f} dB" + (" or below" if value <= lowest_db else "")
+
+    reached = ", ".join(f"{name} {reached_at(value)}" for name, value in thresholds.items())
+    # Where the coherent demodulation reaches the share at the lowest level already, its gain is a bound.
+    bound = "at least " if thresholds[AIS_COHERENT] is not None and thresholds[AIS_COHERENT] <= lowest_db else ""
+    lines = [f"1. Processor time, back to back, the channel's filter from {megas(RECEIVER_RATE_HZ)} MS/s included: "
+             + ", ".join(f"{costs[name]:.2f}% of one core with {name}" for name in AIS_CONFIGURATIONS)
+             + f"; {AIS_FOUND_PCT:g}% of the messages reached at: {reached}"
+             + ("" if gain is None else f", the coherent demodulation's gain {bound}{gain:.1f} dB")
+             + f"; kept: {kept}, {costs[kept]:.2f}%, {'within' if costs[kept] < AIS_LIMIT_PCT else 'over'}"
+             f" the rule's {AIS_LIMIT_PCT:g}%."]
+    tally = result.tallies[kept]
+    shares = []
+    for channel in AIS_CHANNELS:
+        found, sent = tally.at(channel, AIS_RULE_DB)
+        shares.append((100 * found / sent if sent else 0.0, channel))
+    lowest, where = min(shares)
+    lines.append(f"2. Messages found at {AIS_RULE_DB:g} dB of C/N in 25 kHz with {kept}, on the channel that"
+                 f" found fewer (channel {where}): {lowest:.1f}%: {'passes' if lowest >= AIS_FOUND_PCT else 'fails'}"
+                 f" the rule's {AIS_FOUND_PCT:g}%.")
+    wrong = sum(each.not_sent for each in result.tallies.values()) + result.noise
+    lines.append(f"3. Messages not sent: {wrong} over the whole measure, every configuration, and"
+                 f" {result.noise_s:g} s of noise alone: {'passes' if not wrong else 'fails'} the rule, which"
+                 " allows none.")
+    return lines
+
+
+def ais_report(result: AisMeasure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    """The tables and what they were measured on, in Markdown."""
+    levels = ais_modulator.LEVELS_DB
+    lines = [
+        "# AIS's decoding: processor time and messages found (its spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {len(result.runs)} runs; seeds {options.seed} to"
+        f" {options.seed + len(result.runs) - 1}; then {result.noise_s:g} s of noise alone.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- The span's channel: {ais_link.CHANNEL_WIDTH_HZ / 1e3:g} kHz at {ais_link.CHANNEL_RATE_HZ / 1e3:g} kS/s,"
+        " centred between AIS 1 and AIS 2, 25 kHz on either side; each AIS channel brought to"
+        f" {gmsk.RATE_HZ / 1e3:g} kS/s, {gmsk.SAMPLES_PER_BIT} samples a bit, each sampling phase decided apart.",
+        f"- The configurations: {AIS_FM}, the discriminator's phases alone; {AIS_COHERENT}, the coherent"
+        f" demodulation's alone; {AIS_BOTH}, the two, a message found by either returned once.",
+        f"- Messages alone: each run, {options.messages} messages at each C/N of"
+        f" {', '.join(f'{level:g}' for level in levels)} dB on each channel, the two channels at once, a slot"
+        " free between two; class A positions, class B positions and two-slot static data of fictitious"
+        f" vessels; each carrier within {ais_modulator.OFFSET_HZ / 1e3:g} kHz of its channel, each clock within"
+        f" {ais_modulator.CLOCK_PPM:g} ppm, at the channel's rate. A C/N is measured in 25 kHz.",
+        f"- Processor time: each run, {options.seconds:g} s of a busy scene, {AIS_PER_S:g} messages a second across"
+        f" both channels in free slots drawn at random, at C/N of {ais_modulator.LEVELS_DB[2]:g} dB and above, as"
+        f" a receiver's samples at {megas(RECEIVER_RATE_HZ)} MS/s; the core's channel filter, then the receiver,"
+        " in the engine's blocks, each configuration on the same samples.",
+        "",
+        "## Verdicts",
+        "",
+        *ais_verdicts(result),
+        "",
+        "## Processor time",
+        "",
+        "Back to back, in % of one core per second of signal, the channel's filter included, which takes the"
+        " last column's share.",
+        "",
+        "| Run | " + " | ".join(AIS_CONFIGURATIONS) + " | Filter | Load average |",
+        "| --- | " + " | ".join("---" for _ in AIS_CONFIGURATIONS) + " | --- | --- |",
+    ]
+    for number, run in enumerate(result.runs, 1):
+        lines.append(f"| {number} | " + " | ".join(f"{run.percent[name]:.2f}" for name in AIS_CONFIGURATIONS)
+                     + f" | {run.filter_percent:.2f} | {run.load} |")
+    lines += [
+        "",
+        "## Messages found",
+        "",
+        "Each channel's messages sent alone at each C/N, and those found.",
+        "",
+        "| Configuration | Channel | " + " | ".join(f"{level:g} dB" for level in levels) + " |",
+        "| --- | --- | " + " | ".join("---" for _ in levels) + " |",
+    ]
+    for name in AIS_CONFIGURATIONS:
+        tally = result.tallies[name]
+        for channel in AIS_CHANNELS:
+            lines.append(f"| {name} | {channel} | " + " | ".join(
+                f"{share(*tally.at(channel, level))} of {tally.at(channel, level)[1]}" for level in levels) + " |")
+    lines += [
+        "",
+        "## Messages returned",
+        "",
+        "The busy scene's messages found are those of transmissions that ended within it, without a rule.",
+        "",
+        "| Signal | Returned | Not sent | Returned twice | Busy scene: sent | Busy scene: found |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for name in AIS_CONFIGURATIONS:
+        tally = result.tallies[name]
+        lines.append(f"| {name} | {tally.returned} | {tally.not_sent} | {tally.twice} | {tally.busy_sent}"
+                     f" | {share(tally.busy_found, tally.busy_sent)} |")
+    lines.append(f"| Noise alone, {AIS_BOTH}, {result.noise_s:g} s ({result.noise_candidates} flags read)"
+                 f" | {result.noise} | {result.noise} | 0 | | |")
+    wrong = [line for tally in result.tallies.values() for line in tally.wrong]
+    if wrong:
+        lines += ["", "Messages returned that were not sent, the first ones:", ""] + [f"- {line}" for line in wrong]
+    return lines
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -1574,6 +1922,7 @@ OWN = {
     "aprs": {"runs": 5, "seconds": 10.0, "packets": PACKETS, "noise_s": NOISE_S},
     "sstv": {"runs": SSTV_RUNS, "noise_s": NOISE_S, "images": IMAGES, "image_s": IMAGE_S},
     "ism": {"runs": ISM_RUNS, "seconds": 10.0, "noise_s": NOISE_S, "frames": ISM_FRAMES, "pairs": ISM_PAIRS},
+    "ais": {"runs": AIS_RUNS, "seconds": AIS_SECONDS, "noise_s": NOISE_S, "messages": AIS_MESSAGES},
 }
 
 
@@ -1589,15 +1938,17 @@ def build_parser() -> argparse.ArgumentParser:
                     " through NFM, any image started over the noise alone, and the slant and colours of"
                     " images sent with their clock and tuning off. The ISM sensors', on fictitious sensors' frames"
                     " of five codings: the processor time on a busy channel, the frames found at each C/N, alone"
-                    " and two at once, and any frame returned that was not sent, over the noise alone too. No"
-                    " receiver, no network.")
+                    " and two at once, and any frame returned that was not sent, over the noise alone too. AIS's,"
+                    " on fictitious vessels' messages on both channels: the processor time of each demodulation"
+                    " on a busy pair of channels, the messages found at each C/N, and any message returned that"
+                    " was not sent, over the noise alone too. No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
-                        help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS})")
+                        help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS}, AIS {AIS_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
-                        help="ADS-B, APRS and ISM: seconds of signal timed at each rate in each run and each"
-                             " measure (default 10)")
+                        help="ADS-B, APRS, ISM and AIS: seconds of signal timed at each rate in each run and"
+                             f" each measure (default 10, AIS {AIS_SECONDS:g})")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -1608,8 +1959,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS, SSTV and ISM: seconds of noise alone decoded after the runs, on each of ISM's"
-                             f" channels (default {NOISE_S:g})")
+                        help=f"APRS, SSTV, ISM and AIS: seconds of noise alone decoded after the runs, on each of"
+                             f" ISM's channels (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
                         help=f"SSTV: images of each family with their VIS at each level, each way and each run"
                              f" (default {IMAGES})")
@@ -1619,6 +1970,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"ISM: frames of each coding at each C/N in each run (default {ISM_FRAMES})")
     parser.add_argument("--pairs", type=positive(int),
                         help=f"ISM: pairs of sensors sending at once on each channel in each run (default {ISM_PAIRS})")
+    parser.add_argument("--messages", type=positive(int),
+                        help=f"AIS: messages at each C/N on each channel in each run (default {AIS_MESSAGES})")
     parser.add_argument("--seed", type=int, default=1, help="the first run's seed (default 1)")
     parser.add_argument("--output", type=Path, help="also write the tables to this file")
     return parser
@@ -1652,6 +2005,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_sstv(options, out, err, started, first_load)
     if options.plugin == "ism":
         return main_ism(options, out, err, started, first_load)
+    if options.plugin == "ais":
+        return main_ais(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}
@@ -1713,6 +2068,19 @@ def main_ism(options: argparse.Namespace, out: TextIO, err: TextIO, started: dat
         print("Interrupted: no table.", file=err)
         return EXIT_INTERRUPTED
     return write_tables("\n".join(ism_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
+def main_ais(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """AIS's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_ais(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(ais_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
 def write_tables(text: str, options: argparse.Namespace, out: TextIO, err: TextIO) -> int:

@@ -809,7 +809,21 @@ the history under the tag `v0.1.0`.
   output JSON, the same lines, on port 8434 (`JSON_PORT`); its map,
   shown once a sensor gives its position (`map_once_placed`), each such
   sensor a `point`; received
-  only, no transmit function; `satellites`, the
+  only, no transmit function; `gmsk`, AIS's GMSK from AIS's spike
+  (plugins.md, AIS's decoding), apart from the plugin: each AIS
+  channel at 48 kS/s, five samples a bit, the carrier's offset from the
+  squared samples' spectrum over 10 ms centred on each 1.7 ms
+  (`FrequencyCorrection`), and each sampling phase's bits by an FM
+  discriminator and a coherent demodulation (`Demodulator`), the
+  latter's structure ported from AIS-catcher, GPL-3.0-or-later, at the
+  version and commit that its docstring names, with the notice that
+  `packaging/copyright` repeats; `ais_link`, AIS's link layer: the
+  span's channel, 80 kHz at 144 kS/s, split into AIS 1 and AIS 2, the
+  training sequence's last six bits and the start flag found in each
+  phase's bits, the frame unstuffed, its FCS by `ax25.fcs` and its
+  length by its message type (`LENGTHS`), a frame found at several
+  phases or by both demodulations returned once (`Receiver`);
+  `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1280,7 +1294,19 @@ the history under the tag `v0.1.0`.
   (`Downlink`), which `tests/test_satellites_plugin.py` follows and the
   fake rtl_tcp program's `satellite` device serves at 145.880 MHz, its
   pass highest when `FAKE_RTL_TCP_SATELLITE_S` says, two minutes after
-  its start otherwise. `tests/drm_modulator.py` is DRM's test
+  its start otherwise. `tests/ais_modulator.py` makes AIS's messages
+  of fictitious vessels, MID 200, which no country has, names and call
+  signs of their own and positions far out at sea, importing NumPy
+  alone, as the measure loads it from its file, written from ITU-R
+  M.1371-6 apart from the decoder and from AIS-catcher: class A and B
+  positions and static data, the FCS bit after bit, HDLC's stuffing,
+  NRZI, GMSK of BT 0.4 at 9600 bauds with the clock up to 50 ppm off,
+  on AIS 1 and AIS 2 at a carrier offset up to 1 kHz and a C/N in
+  25 kHz, over white noise (`Transmission`, `Scene`), and the measure's
+  scenes: messages alone on both channels at once, a busy scene in
+  free slots drawn at random, and noise alone (`alone`, `busy`,
+  `quiet`); `tests/test_gmsk.py` and `tests/test_ais_link.py` test the
+  blocks against it. `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
   `Service.occupancy`, `ROBUSTNESS`, `frame_map`), one
@@ -1393,9 +1419,16 @@ the history under the tag `v0.1.0`.
   the processor time back to back on a busy channel of 20 transmissions
   a second, the channel's filter from 2.4 MS/s included, the frames found
   alone and two at once at different frequencies, and any frame returned
-  that was not sent, over an hour of noise alone too; needing no
-  receiver; `tests/test_measure_plugins.py` runs the four briefly, never
-  reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
+  that was not sent, over an hour of noise alone too; with `--plugin
+  ais`, AIS's spike (plugins.md, AIS's spike), on the AIS test
+  modulator's messages on both channels at once, at C/N from 6 to 20 dB
+  in 25 kHz, with the FM discriminator, the coherent demodulation and
+  both: the processor time back to back on a busy scene of 40 messages
+  a second, the channel's filter from 2.4 MS/s included, the messages
+  found alone at each C/N, the configuration that the rule keeps, and
+  any message returned that was not sent, over an hour of noise alone
+  too; needing no receiver; `tests/test_measure_plugins.py` runs the
+  five briefly, never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations or the
   ISM sensors, or its
   images, such as SSTV's, with the one being received, from a Radiolack that
@@ -1505,7 +1538,10 @@ the history under the tag `v0.1.0`.
   thirty-five minutes with its defaults. ISM's: `python3
   tools/measure_plugins.py --plugin ism [--runs N] [--frames F]
   [--pairs P] [--seconds S] [--noise-s S] [--seed N] [--output FILE]`;
-  about fifteen minutes with its defaults.
+  about fifteen minutes with its defaults. AIS's: `python3
+  tools/measure_plugins.py --plugin ais [--runs N] [--messages M]
+  [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
+  six minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay
