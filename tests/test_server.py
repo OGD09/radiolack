@@ -43,6 +43,7 @@ ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None,
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
                 {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
 APRS_OUTPUTS = [{"name": "kiss", "on": False, "port": 8001, "listening": None, "clients": 0, "why": None}]
+ISM_OUTPUTS = [{"name": "json", "on": False, "port": 8434, "listening": None, "clients": 0, "why": None}]
 RECORDING_NAME = "2026-11-06_21-20-00Z_145.500000MHz_NFM.wav"
 IQ_RECORDING_NAME = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-data"
 # The scanner state of an engine without a scan or a ticked bookmark, with the default settings.
@@ -344,7 +345,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                  "settings": {"frequency_hz": 433_920_000, "width": "automatic",
                               **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS}}, "lost_s": 0.0,
                  "frequency_hz": 433_920_000.0, "input": "channel", "from_plan": ["frequency_hz"], "journal": None,
-                 "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}], "holder": None})
+                 "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None}],
+                "holder": None})
             # No satellite followed, none ever.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "follow", "number": None, "ended": None})
             # Without a settings folder, nothing is saved.
@@ -1030,12 +1032,16 @@ class RecordingStreamTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_serves_a_saved_journal_as_text(self):
         self.folder.mkdir()
-        path = self.folder / "2026-11-06_21-20-00Z_aprs.txt"
-        path.write_text("2026-11-06T21:20:01.000Z QX0AA>APRS:>Status\n", encoding="utf-8")
-        status, headers, body = await asyncio.to_thread(get, self.server, f"/recordings/{path.name}")
-        self.assertEqual((status, body), (200, path.read_bytes()))
-        self.assertEqual((headers["Content-Type"], headers["Content-Disposition"]),
-                         ("text/plain; charset=utf-8", f'attachment; filename="{path.name}"'))
+        # The common head's lines, and JSON lines, the ISM sensors'.
+        for name, text in (("2026-11-06_21-20-00Z_aprs.txt", "2026-11-06T21:20:01.000Z QX0AA>APRS:>Status\n"),
+                           ("2026-11-06_21-20-00Z_ism.jsonl", '{"time": "2026-11-06T21:20:01.000Z", "id": "1"}\n')):
+            with self.subTest(name=name):
+                path = self.folder / name
+                path.write_text(text, encoding="utf-8")
+                status, headers, body = await asyncio.to_thread(get, self.server, f"/recordings/{path.name}")
+                self.assertEqual((status, body), (200, path.read_bytes()))
+                self.assertEqual((headers["Content-Type"], headers["Content-Disposition"]),
+                                 ("text/plain; charset=utf-8", f'attachment; filename="{path.name}"'))
 
     async def test_serves_nothing_else(self):
         self.folder.mkdir()
@@ -1045,7 +1051,8 @@ class RecordingStreamTest(unittest.IsolatedAsyncioTestCase):
         os.symlink(target, self.folder / meta_name(IQ_RECORDING_NAME))
         (self.folder / "notes.txt").write_text("not a recording")
         for path in (f"/recordings/{RECORDING_NAME}", f"/recordings/{meta_name(IQ_RECORDING_NAME)}",
-                     "/recordings/notes.txt", "/recordings/../secret.txt",
+                     "/recordings/notes.txt", "/recordings/notes.jsonl", "/recordings/2026-11-06_21-20-00Z_ism.json",
+                     "/recordings/../secret.txt",
                      "/recordings/%2E%2E%2Fsecret.txt", f"/recordings/{RECORDING_NAME.replace('.wav', '-2.wav')}",
                      "/recordings/", "/recordings"):
             with self.subTest(path=path):

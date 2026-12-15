@@ -125,7 +125,10 @@ preferences apart from this computer's.
    `station` and `stations`, and `track_s` how many seconds of their
    positions the map's tracks keep, two minutes unless the plugin sets
    another, APRS's an hour. `journal` names the standard format of the
-   lines of the journal that it may save, APRS's `TNC2`, ADS-B's `AVR`, or is null for
+   lines of the journal that it may save, APRS's `TNC2`, ADS-B's `AVR`,
+   the ISM sensors' `JSON` (JSON lines, each a frame's object alone, its
+   time inside, in a `.jsonl` file: a new value, which an older
+   interface shows as it shows any format's name), or is null for
    one that saves none; the lines go to the file alone, never to an
    interface (the `plugin` message's `journal`,
    below). `settings`
@@ -152,7 +155,8 @@ preferences apart from this computer's.
    lists its local outputs (docs/design/plugins.md, Local outputs), each
    its `name`, that of its format, which the plugins state and the
    `plugin` message name it by, its `label` and its default `port`:
-   ADS-B's Beast, AVR and SBS, APRS's KISS, none from an engine older
+   ADS-B's Beast, AVR and SBS, APRS's KISS, the ISM sensors' JSON (on
+   8434, a value of its own that an older interface lists as any), none from an engine older
    than the field. `transmit` lists its transmit functions
    (docs/design/outputs-and-transmit.md, The interface), each its `id`,
    its `name`, its `line`, what it does, and its `settings`, each a
@@ -1277,7 +1281,7 @@ preferences apart from this computer's.
 
     | Field | Meaning |
     | --- | --- |
-    | `files` | The regular files of the folder named as the engine names its recordings, links excluded: WAV files, I/Q recordings' data files, plugins' saved journals and plugins' saved images. Each gives its `name`, its `kind` (`audio`, `iq`, `journal` or `image`, protocol 9), its start (`started`, in Unix time), `frequency_hz` and `mode` as its name tells them (`I/Q` for an I/Q recording; for a journal or an image, null and its plugin's `id`), its size in `bytes` and its length in `seconds`, to the tenth, from its WAV header, or its data's size and the format that its metadata's `core:datatype` names, within the metadata's first 64 KiB; both are null when the file cannot be read, and `seconds` for a file that is not Radiolack's WAV and for an I/Q recording whose metadata is missing or names no format that the engine knows. `running` is true for a recording that runs. An I/Q recording also gives `rate_hz`, its sample rate as its name tells it, and `meta`, its metadata file, which `bytes` includes, or null when it is missing. |
+    | `files` | The regular files of the folder named as the engine names its recordings, links excluded: WAV files, I/Q recordings' data files, plugins' saved journals, `.txt` or, in JSON lines, `.jsonl`, and plugins' saved images. Each gives its `name`, its `kind` (`audio`, `iq`, `journal` or `image`, protocol 9), its start (`started`, in Unix time), `frequency_hz` and `mode` as its name tells them (`I/Q` for an I/Q recording; for a journal or an image, null and its plugin's `id`), its size in `bytes` and its length in `seconds`, to the tenth, from its WAV header, or its data's size and the format that its metadata's `core:datatype` names, within the metadata's first 64 KiB; both are null when the file cannot be read, and `seconds` for a file that is not Radiolack's WAV and for an I/Q recording whose metadata is missing or names no format that the engine knows. `running` is true for a recording that runs. An I/Q recording also gives `rate_hz`, its sample rate as its name tells it, and `meta`, its metadata file, which `bytes` includes, or null when it is missing. |
     | `more` | How many older recordings the folder holds besides. |
     | `free_bytes` | The space free on the folder's disk, or on its nearest folder that exists; null when it cannot be known. |
     | `problem` | Why the folder could not be read, in a sentence for the user, or empty. A folder not made yet holds no recording. |

@@ -22,10 +22,17 @@ keyed by its model, its identifier and its channel where it has one
 over the noise and its frames, gone after an hour without a frame; and a
 message, the journal's line, that says them ("22.4 °C, 61 %, battery
 OK"). A protocol's fields carry rtl_433's names where they exist
-(``temperature_C``, ``humidity``, ``battery_ok``), for the JSON journal
-to come; the results rename them with the units' ends that the interface
+(``temperature_C``, ``humidity``, ``battery_ok``), for the JSON lines;
+the results rename them with the units' ends that the interface
 reads (``temperature_c``, ``humidity_pct``), a temperature in Fahrenheit
 (``temperature_F``) given in Celsius, and say the battery in words.
+
+Its saved journal and its local output, JSON, on port 8434 of 127.0.0.1
+(pull request 8), give each frame as a JSON object on a line of its own
+(``json_line``), as rtl_433's programs read them: the journal in JSON
+lines (``core.JSON_LINES``), each line the object alone, its time inside,
+and the output the same lines, off by default, what a client sends
+discarded. Radiolack connects to no broker.
 
 The settings list the protocols by family, each with a box, ticked by
 default (pull request 4) but the tyres' and meters', which identify
@@ -50,8 +57,10 @@ transmission is built or shown (AGENTS.md, Safety rules).
 
 from __future__ import annotations
 
+import json
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
 from typing import Any
 
 import numpy as np
@@ -63,13 +72,15 @@ from . import (ism_meters, ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_w
                ism_rtl433_tpms_jeep, ism_rtl433_tpms_kia, ism_rtl433_tpms_nissan, ism_rtl433_tpms_pmv107j,
                ism_rtl433_tpms_renault, ism_rtl433_tpms_schrader, ism_rtl433_tpms_toyota, ism_tyres, ism_weather,
                pulses)
-from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value, Waiting
+from .core import (JSON_LINES, NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Setting, Value,
+                   Waiting)
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 # Each width: the channel's rate and its filter's passband within it, as ISM's spike measured them.
 WIDTHS = {"250": (250_000.0, 220_000.0), "1000": (1_000_000.0, 880_000.0)}
 RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it
 SENSOR_S = 3600.0               # a sensor leaves after this long without a frame
+JSON_PORT = 8434                # the JSON output's, rtl_433's HTTP server keeping its 8433
 PROTOCOLS: tuple[pulses.Protocol, ...] = (
     ism_weather.PROTOCOLS + ism_rtl433_nexus.PROTOCOLS + ism_rtl433_rubicson.PROTOCOLS
     + ism_rtl433_infactory.PROTOCOLS + ism_rtl433_lacrosse_tx141x.PROTOCOLS + ism_rtl433_fineoffset.PROTOCOLS
@@ -145,11 +156,15 @@ class IsmDecoder:
             raise ValueError(f"its channel comes at {rate_hz:g} Hz, outside {low:g} to {high:g}")
         ticked = ticked_protocols(settings)
         self._chain = pulses.Chain(rate_hz, ticked) if ticked else None
+        self._rate_hz = rate_hz
+        self._read_s = 0.0      # the samples that the chain took before the block, in seconds
         self._frames: dict[str, tuple[int, float]] = {}     # each sensor's frames and its latest's block time
 
     def process(self, block: Block) -> Output | None:
         if self._chain is None:
             raise Waiting("no protocol is ticked in its settings")
+        before_s = self._read_s
+        self._read_s += len(block.samples) / self._rate_hz
         frames = self._chain.process(np.asarray(block.samples, np.complex64))
         if not frames:
             return None
@@ -158,6 +173,11 @@ class IsmDecoder:
         output = Output()
         for frame in frames:
             self._read(frame, block.time_s, block.frequency_hz, output)
+            # The frame's time: the block's, moved by where the frame lies among the chain's samples.
+            time_s = block.time_s + frame.time_s - before_s
+            line = json_line(frame, time_s, block.frequency_hz)
+            output.journal.append((time_s, line))
+            output.frames.append(line)
         return output
 
     def _read(self, frame: pulses.Frame, now_s: float, centre_hz: float, output: Output) -> None:
@@ -174,6 +194,34 @@ class IsmDecoder:
         output.messages.append({"says": f"{key}: {says(values)}", "model": reading.model,
                                 "identifier": reading.id, "channel": reading.channel,
                                 "protocol": frame.protocol.name, **values})
+
+
+def json_line(frame: pulses.Frame, time_s: float, centre_hz: float) -> str:
+    """A frame's line of the saved journal and of the JSON output: one
+    JSON object, its ``time`` first, in UTC, ISO 8601 to the millisecond,
+    then ``model``, ``id`` and ``channel``, where it has one, and its
+    protocol's fields under rtl_433's names where they exist, as it read
+    them, units and all, then ``freq``, its frequency in MHz, and ``snr``,
+    its level over the noise in dB, as rtl_433's ``-M level`` adds them;
+    never a name that the user gave the sensor."""
+    reading = frame.reading
+    record: dict[str, Any] = {"time": _utc(time_s), "model": reading.model, "id": reading.id}
+    if reading.channel is not None:
+        record["channel"] = reading.channel
+    record.update((key, value) for key, value in reading.fields.items() if key != "channel")
+    record["freq"] = round((centre_hz + frame.offset_hz) / 1e6, 3)
+    record["snr"] = round(frame.level_db, 1)
+    return json.dumps(record, allow_nan=False)
+
+
+def _utc(time_s: float) -> str:
+    """``time_s`` (Unix time) in UTC, ISO 8601 to the millisecond."""
+    return datetime.fromtimestamp(time_s, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def json_lines(lines: Sequence[str]) -> bytes:
+    """The JSON output's bytes of a block's lines: each with its line feed."""
+    return "".join(f"{line}\n" for line in lines).encode()
 
 
 def sensor_key(reading: pulses.Reading) -> str:
@@ -300,4 +348,5 @@ PLUGIN = Plugin(
     make=IsmDecoder, settings=(FREQUENCY, WIDTH, *PROTOCOL_SETTINGS), views=("table", "journal"),
     channel=_channel, entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S, groups=FAMILIES,
     names=True, notes=tuple((group_of(family), PRIVATE) for family in UNTICKED
-                            if any(protocol.family == family for protocol in PROTOCOLS)))
+                            if any(protocol.family == family for protocol in PROTOCOLS)),
+    journal=JSON_LINES, outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),))

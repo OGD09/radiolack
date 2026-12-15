@@ -3567,6 +3567,21 @@ little; a second measure on an idle computer.
   energy in kWh or MJ rather than a prefix chosen by the size; a
   meter's line says its total. KNX-RF's frames and the R and F modes
   stay out: no meter of these channels.
+- **Pull request 8, the saved journal in JSON and the local output**:
+  the journal's format `JSON` (`core.JSON_LINES`), which the core saves
+  without the common head, each line a frame's object alone, in a
+  `.jsonl` file (`2026-12-14_14-30-00Z_ism.jsonl`), listed, downloaded
+  and deleted as the other journals, as text; the object
+  (`ism.json_line`): `time`, the frame's, from its block's time and its
+  place among the chain's samples, `model`, `id`, as a text, the
+  protocols' own, and `channel` where it has one, then the protocol's
+  fields as it read them, rtl_433's names where it has them, Radiolack's
+  for the others, the meters' values among them, then `freq` in MHz and
+  `snr` in dB, as rtl_433's `-M level` names them; never a name that
+  the user gave. The local output JSON, port 8434, the same lines, off by
+  default, what clients send discarded. A frame of an encrypted meter
+  gives its header alone, a KeeLoq's never its hopping code, as the
+  results: the tests look for them in the lines too.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
   France's plans, with 868.950 MHz since pull request 7a, 915 MHz in the
   Americas', licence-free, `decoder:
@@ -3582,8 +3597,8 @@ little; a second measure on an idle computer.
   315 MHz, the frequency typed ([`scoping.md`](scoping.md)). Set aside:
   315 MHz in Asia-Pacific's plan, where it would become ISM's default
   against Australia's and New Zealand's 433.92 MHz.
-- Received only: no transmit function and no local output yet; the
-  JSON journal and output come with pull request 8.
+- Received only: no transmit function; since pull request 8, the
+  saved journal in JSON lines and the local output JSON on port 8434.
 
 ### ISM's pull requests
 

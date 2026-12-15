@@ -98,7 +98,8 @@ class PluginHost:
     ``release`` brings the receiver back. ``planned`` gives the lowest
     frequency, in hertz, among the band plan's entries whose decoder names
     a plugin, by its id, or None. ``open_journal`` opens and starts a
-    plugin's journal, by its id, or raises ValueError, saying why.
+    plugin's journal, by its id and its format (``Plugin.journal``), or
+    raises ValueError, saying why.
     ``context`` gives the blocks' context, and ``shift`` a channel's
     Doppler shift for its frequency while the radio follows a satellite
     (core.py), both read from the plugins' threads. ``save_image`` saves
@@ -110,7 +111,7 @@ class PluginHost:
                  on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
                  release: Callable[[], None],
                  planned: Callable[[str], float | None] = lambda plugin_id: None,
-                 open_journal: Callable[[str], Any] | None = None, radio: int = 1,
+                 open_journal: Callable[[str, str], Any] | None = None, radio: int = 1,
                  context: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
                  save_image: Callable[[str, float, str, bytes], Any] | None = None) -> None:
@@ -375,7 +376,7 @@ class PluginHost:
             raise ValueError("the receiver is closing")
         # Opened before anything changes, as the radio may refuse it; let go
         # should what follows refuse.
-        journal = self._open_journal(plugin.id) if opens_journal else None
+        journal = self._open_journal(plugin.id, plugin.journal) if opens_journal else None
         try:
             self._apply(plugin, changes, settings, from_plan)
         except BaseException:

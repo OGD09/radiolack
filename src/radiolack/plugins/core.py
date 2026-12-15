@@ -137,6 +137,7 @@ VIEWS = ("table", "journal", "map", "images")  # the shared views: entities, mes
 SETTING_KINDS = ("bool", "choice", "number")
 OUTPUTS_KEY = "outputs"         # where a plugin's outputs are saved among its settings: no setting takes it
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
+JSON_LINES = "JSON"             # a journal format whose line is a JSON object alone, its time inside (no common head)
 LOSSES_REPORT_S = 60.0          # a plugin's losses are logged at most this often
 DEFAULT_ENTITY_S = 60.0         # an entity leaves after this long without news, unless the plugin says
 DEFAULT_MESSAGES = 1000         # the messages kept, unless the plugin says
@@ -463,7 +464,9 @@ class Plugin:
     "station" and "stations", for the interface's words; ``track_s``, how
     long the map's tracks of its entities last. ``journal`` names the
     standard format of its output's journal lines, "TNC2" for APRS, for a
-    plugin that may save its journal; None for one that may not.
+    plugin that may save its journal; None for one that may not. A
+    journal in ``JSON_LINES``, the ISM sensors', is saved without the
+    common head, each line a JSON object that holds its time.
     ``outputs`` are its local outputs, each a format of its frames.
     ``transmit`` are its transmit functions, shown greyed. ``suggested``
     gives the settings that a press on its suggestion sets, by the band

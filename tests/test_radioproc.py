@@ -502,6 +502,69 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(re.fullmatch(rb"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z Q[A-Z0-9-]+>\S+:.*", line,
                                          re.DOTALL) for line in lines), lines)
 
+    async def test_ism_saves_its_journal_in_json_lines_from_its_process(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ism"})
+        radio.configure({"centre_hz": 434_000_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 434_000_000))
+
+        def journal(message: dict) -> dict | None:
+            return next(entry for entry in message["plugins"] if entry["id"] == "ism")["journal"]
+        radio.configure_plugin({"id": "ism", "run": True, "journal": True}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: (journal(message) or {})
+                                                          .get("bytes", 0) > 0), timeout=60)
+        name = journal(plugins)["file"]
+        self.assertRegex(name, r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}Z_ism\.jsonl$")
+        radio.configure_plugin({"id": "ism", "journal": False}, subscription)
+        await message_where(subscription, state("plugins", lambda message: journal(message) is None))
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        # Each line a JSON object alone, its time inside, the probes' identifiers as sent.
+        objects = [json.loads(line) for line in (self.root / "recordings" / name).read_text().splitlines()]
+        self.assertTrue(objects)
+        sent = {each.id for each in ism_modulator.Probes().sent}
+        for found in objects:
+            self.assertRegex(found["time"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+            self.assertIn(found["id"], sent)
+            self.assertIn("temperature_C", found)
+
+    async def test_ism_serves_its_json_lines_from_its_process_without_the_names_given(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ism"})
+        radio.configure({"centre_hz": 434_000_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 434_000_000))
+        # Each probe named: the names stay with the engine, never in a line.
+        probes = ism_modulator.Probes().sent
+        models = {"Nexus": "Nexus-TH", "Oregon Scientific v3 THGR810": "Oregon-THGR810"}
+        for sent in probes:
+            self.engine.configure_entity_names({"plugin": "ism", "name": "Garden QX7",
+                                                "key": f"{models[sent.protocol]} ch {sent.values['channel']}"})
+
+        def json_output(message: dict) -> dict:
+            entry = next(entry for entry in message["plugins"] if entry["id"] == "ism")
+            return next(output for output in entry["outputs"] if output["name"] == "json")
+        # Off at first, on its default port.
+        first = radio.plugins_state()
+        assert first is not None
+        self.assertEqual((json_output(first)["on"], json_output(first)["port"]), (False, 8434))
+        radio.configure_plugin({"id": "ism", "run": True, "outputs": {"json": {"on": True, "port": 0}}}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: json_output(message)["listening"]))
+        reader, writer = await asyncio.open_connection("127.0.0.1", json_output(plugins)["listening"])
+        try:
+            received = b""
+            deadline = time.monotonic() + 60
+            while received.count(b"\n") < len(probes):
+                self.assertLess(time.monotonic(), deadline, "not every probe in time")
+                received += await asyncio.wait_for(reader.read(65536), WAIT_S)
+        finally:
+            writer.close()
+        objects = [json.loads(line) for line in received.split(b"\n")[:-1]]
+        self.assertEqual({found["id"] for found in objects}, {sent.id for sent in probes})
+        self.assertNotIn(b"Garden", received)
+        self.assertNotIn(b"name", received)
+
     async def test_aprs_decodes_the_vfo_s_audio_in_nfm(self):
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)

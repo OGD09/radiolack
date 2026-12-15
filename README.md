@@ -282,7 +282,7 @@ stops Radiolack.
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
 | `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, or `ism`, which decodes the ISM sensors' channel at the band plan's frequency: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
-| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, or `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
+| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, or `ism:json`, the ISM sensors' frames as JSON lines on port 8434, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -2503,6 +2503,23 @@ journal has a line per frame, what it says: "-2 °C, 41 %, battery OK". Started 
 tools/watch_plugin.py 8080 ism` prints the sensors heard. It transmits
 nothing, and shows no transmit function.
 
+Its saved journal, Save in its tab, is in JSON lines, as rtl_433 writes
+them for the programs that read sensors: one JSON object per frame, a
+line each, its time first, in UTC to the millisecond, then `model`,
+`id` and `channel`, its values under rtl_433's names where they exist
+(`temperature_C`, `humidity`, `wind_avg_km_h`, `battery_ok`), and its
+frequency in MHz (`freq`) and level over the noise in dB (`snr`), never
+the name given to a sensor:
+`{"time": "2026-12-14T14:30:05.123Z", "model": "Nexus-TH", "id": "147",
+"channel": 3, "temperature_C": -2.0, "humidity": 41, "battery_ok": 1,
+"freq": 433.921, "snr": 24.5}`. An encrypted meter's line holds
+its header alone. Its **local output**, **JSON** under Local outputs in
+its settings, off by default, gives the same lines on 127.0.0.1, port
+8434, rtl_433's HTTP server keeping its 8433: `nc 127.0.0.1 8434` shows
+them, and a bridge of your own may publish them to MQTT for a home
+automation; Radiolack connects to no broker. `--output ism:json` turns
+it on at start.
+
 Below the satellites' settings, their **Transmit** part shows the APRS
 uplink, greyed and off, with the note and Why?: APRS's beacon, messages
 and KISS programs' frames sent through the satellite followed, at its
@@ -2573,7 +2590,8 @@ within 5 s, and at the end, so that a crash leaves files that read.
 
 A plugin's saved journal ([Decoding](#decoding)) is a text file in the
 same folder, `2026-12-06_14-30-00Z_aprs.txt`, which the menu lists as
-"APRS journal", with its size, and downloads as text. A plugin's saved
+"APRS journal", with its size, and downloads as text; the ISM sensors'
+is in JSON lines, `2026-12-14_14-30-00Z_ism.jsonl`. A plugin's saved
 image is a PNG file there, `2026-12-08_14-30-00Z_sstv_pd120.png`, named
 after its start, the plugin and its mode, which the menu lists as "SSTV
 image", with its size.
