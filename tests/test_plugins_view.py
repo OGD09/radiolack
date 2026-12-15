@@ -281,8 +281,9 @@ console.log(JSON.stringify({
   holds: [v.holdsText('ADS-B', 1, 1090000000, 2400000), v.holdsText('ADS-B', null, null, null)],
   aircraft: v.mapAircraft([
     entity('a', { latitude: 50.2, longitude: -30.4, track_deg: 119.4, heading_deg: 7, callsign: 'TEST101',
-      address: '3C6DD5', altitude_ft: 34000, category: 'Heavy', shape: 'heavy' }),
-    entity('b', { latitude: -33.86, longitude: 151.2, heading_deg: 270, name: 'Ship', address: 'B', shape: 7 }),
+      address: '3C6DD5', altitude_ft: 34000, category: 'Heavy', shape: 'heavy', colour: 'cargo' }),
+    entity('b', { latitude: -33.86, longitude: 151.2, heading_deg: 270, name: 'Ship', address: 'B', shape: 7,
+      colour: 7 }),
     entity('c', { latitude: 1, longitude: 2, address: 'C', track_deg: 'x' }),
     entity('d', { latitude: 1, longitude: 2, callsign: '' }),
     entity('e', { latitude: 91, longitude: 2 }), entity('f', { latitude: 1, longitude: -181 }),
@@ -719,29 +720,29 @@ class PluginsViewTest(unittest.TestCase):
             "its release. The gain, the antenna and the correction stay yours, and the VFO tunes within the span."])
 
     def test_the_map_s_aircraft(self):
-        # Those with a position alone; the track first, then the heading; the call sign, the name, the
-        # address, then the key as the label; the altitude as the table writes it.
+        # Those with a position alone; the track first, then the heading; a colour named by a text alone; the
+        # call sign, the name, the address, then the key as the label; the altitude as the table writes it.
         self.assertEqual(self.run_script(VIEW_SCRIPT, "plugins.js")["aircraft"], [
             {"key": "a", "latitude": 50.2, "longitude": -30.4, "directionDeg": 119.4, "label": "TEST101",
-             "detail": "34,000 ft", "shape": "heavy", "outlined": False, "dimmed": False},
+             "detail": "34,000 ft", "shape": "heavy", "colour": "cargo", "outlined": False, "dimmed": False},
             {"key": "b", "latitude": -33.86, "longitude": 151.2, "directionDeg": 270, "label": "Ship",
-             "detail": "", "shape": None, "outlined": False, "dimmed": False},
+             "detail": "", "shape": None, "colour": None, "outlined": False, "dimmed": False},
             {"key": "c", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "C", "detail": "",
-             "shape": None, "outlined": False, "dimmed": False},
+             "shape": None, "colour": None, "outlined": False, "dimmed": False},
             {"key": "d", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "d", "detail": "",
-             "shape": None, "outlined": False, "dimmed": False},
+             "shape": None, "colour": None, "outlined": False, "dimmed": False},
             # The course after the heading, the altitude in metres, an object drawn hollow.
             {"key": "j", "latitude": 1, "longitude": 2, "directionDeg": 90, "label": "j", "detail": "3,937 ft",
-             "shape": "house", "outlined": True, "dimmed": False},
+             "shape": "house", "colour": None, "outlined": True, "dimmed": False},
             {"key": "k", "latitude": 1, "longitude": 2, "directionDeg": 10, "label": "k", "detail": "",
-             "shape": None, "outlined": False, "dimmed": False},
+             "shape": None, "colour": None, "outlined": False, "dimmed": False},
             # On the ground: "ground" where the altitude would be, drawn dimmed; on_ground true alone.
             {"key": "l", "latitude": 1, "longitude": 2, "directionDeg": 36.6, "label": "TEST404", "detail": "ground",
-             "shape": None, "outlined": False, "dimmed": True},
+             "shape": None, "colour": None, "outlined": False, "dimmed": True},
             {"key": "m", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "m", "detail": "1,500 ft",
-             "shape": None, "outlined": False, "dimmed": False},
+             "shape": None, "colour": None, "outlined": False, "dimmed": False},
             {"key": "n", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "n", "detail": "",
-             "shape": None, "outlined": False, "dimmed": False}])
+             "shape": None, "colour": None, "outlined": False, "dimmed": False}])
 
     def test_a_plugin_s_possessive(self):
         # A name ending in a lowercase s takes the apostrophe alone; an acronym keeps 's.

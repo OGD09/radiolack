@@ -83,7 +83,8 @@ class Report:
     """What one message says: its ``kind``, its sender's ``mmsi`` and
     the ``family`` of station that sends it, ``fields`` given, ``absent``
     the keys that it marks not available, ``text`` a safety text,
-    ``addressee`` an addressed message's."""
+    ``addressee`` an addressed message's, ``ship_code`` the type of ship
+    and cargo's code where ``ship_type`` names it."""
 
     kind: int
     mmsi: int
@@ -92,6 +93,7 @@ class Report:
     absent: list[str] = field(default_factory=list)
     text: str | None = None
     addressee: int | None = None
+    ship_code: int | None = None
 
     def put(self, key: str, value: Any) -> None:
         """``value`` under ``key``, or ``key`` absent where it is None."""
@@ -197,6 +199,8 @@ def _dimensions(bits: Bits, report: Report, at: int) -> None:
 def _ship_type(bits: Bits, report: Report, at: int) -> None:
     code = bits.unsigned(at, 8)
     report.put("ship_type", ship_type(code))
+    if ship_type(code) is not None:
+        report.ship_code = code
 
 
 def _position_report(bits: Bits, report: Report) -> None:

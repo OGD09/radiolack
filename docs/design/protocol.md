@@ -118,9 +118,12 @@ preferences apart from this computer's.
    (protocol 9), and `map`, its
    entities with a `latitude` and a `longitude` on the offline map, with
    their `track_deg`, `heading_deg` or `course_deg`, their `altitude_ft`
-   or `altitude_m`, the `shape` that draws them and `outlined`, true for
-   one drawn hollow, such as an APRS object, which the table leaves out
-   (the interface's `shapes.js`; an unknown shape draws an arrow). An
+   or `altitude_m`, the `shape` and the `colour` that draw them and
+   `outlined`, true for one drawn hollow, such as an APRS object or a
+   virtual aid to navigation, which the table leaves out (the
+   interface's `shapes.js`; an unknown shape draws an arrow, an unknown
+   or missing colour the default one, AIS's types of vessel naming the
+   others). An
    interface leaves out a view it does not know. `entity_names` says what
    its entities are called, one and several, ADS-B's `aircraft`, APRS's
    `station` and `stations`, and `track_s` how many seconds of their
