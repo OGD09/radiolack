@@ -19,7 +19,7 @@ PROTOCOLS = (ism_remotes.PROTOCOLS + ism_rtl433_nexus.PROTOCOLS + ism_weather.PR
 
 
 def rate_of(coding):
-    return METERS_HZ if coding == modulator.FSK_T1 else SENSORS_HZ
+    return METERS_HZ if coding in modulator.MBUS_CODINGS else SENSORS_HZ
 
 
 def scene_of(transmissions, rate_hz, seed=1, quiet_s=0.2):

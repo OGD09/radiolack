@@ -38,7 +38,8 @@ reach of a receiver tuned to 1090 MHz, with `--decode adsb`, APRS,
 the stations heard on its frequency, 144.800 MHz in Europe, with
 `--decode aprs`, predicts the satellites' passes with `--decode
 satellites`, receives SSTV's images with `--decode sstv`, and the
-weather stations and probes of the ISM bands, 433.920 MHz in Europe,
+weather stations, probes, remotes, tyres and meters of the ISM bands,
+433.920 MHz in Europe,
 with `--decode ism` ([Decoding](#decoding)). Any interface records the
 audio into WAV files and the receiver's raw I/Q into SigMF files, and lists
 the recordings, which it downloads or deletes ([Recording](#recording)).
@@ -2424,14 +2425,16 @@ in the log of transmissions. Radiolack does not transmit: nothing there
 can be turned on ([docs/design/outputs-and-transmit.md](docs/design/outputs-and-transmit.md)).
 
 **The ISM sensors**, the fifth plugin, decode what weather stations,
-temperature and humidity probes, remote controls and doorbells send in
-the licence-free bands
+temperature and humidity probes, remote controls and doorbells, tyres
+and meters send in the licence-free bands
 ([docs/design/plugins.md](docs/design/plugins.md), ISM sensors, the
 fifth plugin), received only. It takes a channel of the span, as APRS
 does, without tuning the receiver: its Frequency, the band plan's
 433.920 MHz in Europe's and France's plans and 915 MHz in the Americas'
-until one is typed, none in Asia-Pacific's, and its Width, 250 kHz, as
-the sensors' cheap crystals stray up to 100 kHz, or 1 MHz. It waits
+until one is typed, none in Asia-Pacific's, and its Width: Automatic at
+first, 1 MHz while a meter's box is ticked and 250 kHz otherwise, as the
+sensors' cheap crystals stray up to 100 kHz, or one of the two chosen,
+which then stays whatever is ticked. It waits
 while that channel lies outside the span. So far it reads weather
 sensors: at 433.92 MHz, by on-off keying, Oregon Scientific's THGR810,
 Nexus's probes, Rubicson's, inFactory's, LaCrosse's TX141TH-Bv2, Fine
@@ -2457,15 +2460,24 @@ Honda's of TRW, each with its pressure, in the unit chosen in Decode's
 Units, its temperature and its state as the sensor sends it, its
 battery where it sends one. Jeep's sensors send Citroen's frames, only
 the pressure read twice as high: tick the one that fits the car, as both
-ticked show each frame twice, a sensor of each model. The meters come
-later.
-Its table has a section per family of sensors, Weather, Tyres and
-Remotes so far, each under its heading with its own columns. Its
+ticked show each frame twice, a sensor of each model. It reads the
+water, gas, heat and electricity meters that send Wireless M-Bus, in
+modes T1 and C1 at 868.95 MHz, the band plan's in Europe's and France's
+plans, and S1 at 868.3 MHz: each meter's manufacturer's code, its
+identifier, version and kind ("Water meter"), the mode, and from its
+header, its access number, status, security mode and whether its
+content is encrypted, with, for a radio adapter, the meter behind it
+(Meter). An encrypted meter's content is never read, kept nor
+decrypted, and no setting takes a key; what a meter in the clear says comes later. Its
+line says "Water meter, T1, encrypted".
+Its table has a section per family of sensors, Weather, Tyres, Meters
+and Remotes, each under its heading with its own columns. Its
 settings list its protocols under their family's heading, "Weather
-protocols", "Tyres protocols" and "Remotes protocols", a box each, all
-ticked at first but the tyres', under the line "They identify vehicles
-and homes: personal data in many countries.": tick or untick them,
-saved with the receiver; with none ticked it waits. A box changed counts each sensor's frames again.
+protocols", "Tyres protocols", "Meters protocols" and "Remotes
+protocols", a box each, all ticked at first but the tyres' and the
+meters', under the line "They identify vehicles and homes: personal
+data in many countries.": tick or untick them, saved with the receiver;
+with none ticked it waits. A box changed counts each sensor's frames again.
 A press on a sensor's row opens its card, its fields and its Name: type
 a name and press Save or Enter, and every interface shows it in a Name
 column, first; an empty name forgets it. A sensor with a channel switch

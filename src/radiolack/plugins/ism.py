@@ -7,8 +7,13 @@ LaCrosse's TX141TH-Bv2, Fine Offset's WH2, Ambient Weather's F007TH and
 Acurite's 592TXR, ported from rtl_433; and the remote controls' and
 doorbells' (pull request 5): PT2262's and EV1527's fixed codes, one
 protocol, and KeeLoq's rolling codes, their encrypted part never read
-(``ism_remotes``); and the tyres' pressure sensors (pull request 6),
-ported from rtl_433, their pressure given in kPa.
+(``ism_remotes``); the tyres' pressure sensors (pull request 6),
+ported from rtl_433, their pressure given in kPa; and the meters'
+Wireless M-Bus in modes T1, C1 and S1 (pull request 7a, ``ism_meters``),
+their link and transport layers' headers, an encrypted meter's content
+never decrypted. Width's Automatic, its default, takes the 1 MHz channel
+while a ticked protocol needs it, the meters', and the 250 kHz one
+otherwise.
 
 Each frame accepted becomes its sensor's news, one entity per sensor,
 keyed by its model, its identifier and its channel where it has one
@@ -50,7 +55,7 @@ from typing import Any
 
 import numpy as np
 
-from . import (ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser,
+from . import (ism_meters, ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser,
                ism_rtl433_fineoffset, ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
                ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_rtl433_tpms_bmw,
                ism_rtl433_tpms_citroen, ism_rtl433_tpms_ford, ism_rtl433_tpms_honda, ism_rtl433_tpms_hyundai_vdo,
@@ -73,7 +78,7 @@ PROTOCOLS: tuple[pulses.Protocol, ...] = (
     + ism_rtl433_tpms_toyota.PROTOCOLS + ism_rtl433_tpms_pmv107j.PROTOCOLS + ism_rtl433_tpms_hyundai_vdo.PROTOCOLS
     + ism_rtl433_tpms_kia.PROTOCOLS + ism_rtl433_tpms_schrader.PROTOCOLS + ism_rtl433_tpms_nissan.PROTOCOLS
     + ism_rtl433_tpms_bmw.PROTOCOLS + ism_rtl433_tpms_jeep.PROTOCOLS + ism_rtl433_tpms_honda.PROTOCOLS
-    + ism_remotes.PROTOCOLS)
+    + ism_meters.PROTOCOLS + ism_remotes.PROTOCOLS)
 
 # The families, in the table's order, each a protocol's family and its heading.
 FAMILIES = (("weather", "Weather"), ("tyres", "Tyres"), ("meters", "Meters"), ("remotes", "Remotes"))
@@ -110,7 +115,11 @@ def group_of(family: str) -> str:
 PROTOCOL_SETTINGS = _protocol_settings()
 TICKED = {setting.key: setting.default for setting in PROTOCOL_SETTINGS}
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
-WIDTH = Setting("width", "Width", "choice", "250", options=(("250", "250 kHz"), ("1000", "1 MHz")))
+# Automatic: the 1 MHz channel while a ticked protocol needs it, Wireless M-Bus's, the 250 kHz one otherwise (the
+# owner's choice, 2026-12-15).
+AUTOMATIC = "automatic"
+WIDTH = Setting("width", "Width", "choice", AUTOMATIC,
+                options=((AUTOMATIC, "Automatic"), ("250", "250 kHz"), ("1000", "1 MHz")))
 
 # A protocol's field (rtl_433's name) and the results' key, whose end names its unit for the interface.
 RENAMED = {"temperature_C": "temperature_c", "humidity": "humidity_pct", "moisture": "moisture_pct",
@@ -131,8 +140,7 @@ class IsmDecoder:
         low, high = WIDTHS["250"][0], WIDTHS["1000"][0]
         if not low * (1 - RATE_TOLERANCE) <= rate_hz <= high * (1 + RATE_TOLERANCE):
             raise ValueError(f"its channel comes at {rate_hz:g} Hz, outside {low:g} to {high:g}")
-        ticked = tuple(protocol for protocol in PROTOCOLS
-                       if settings.get(protocol_key(protocol), TICKED[protocol_key(protocol)]) is True)
+        ticked = ticked_protocols(settings)
         self._chain = pulses.Chain(rate_hz, ticked) if ticked else None
         self._frames: dict[str, tuple[int, float]] = {}     # each sensor's frames and its latest's block time
 
@@ -208,11 +216,18 @@ def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def says(values: Mapping[str, Any]) -> str:
-    """What a frame says, in one line: "22.4 °C, 61 %, battery OK", the
+    """What a frame says, in one line: "22.4 °C, 61 %, battery OK", a
+    meter's "Water meter, T1, encrypted", the
     wind's speeds by their keys between braces, which the message carries
     beside them and the interface shows in the units chosen, as APRS's, and
     a tyre's pressure likewise."""
     parts = []
+    if "device" in values:
+        parts.append(f"{values['device']}, {values['mode']}")
+    if "meter" in values:
+        parts.append(f"for {values['meter']}")
+    if "encrypted" in values:
+        parts.append("encrypted" if values["encrypted"] else "in the clear")
     if "pressure_kpa" in values:
         parts.append("{pressure_kpa}")
     if "temperature_c" in values:
@@ -243,11 +258,30 @@ def says(values: Mapping[str, Any]) -> str:
     return ", ".join(parts) or "a frame"
 
 
+def ticked_protocols(settings: Mapping[str, Value]) -> tuple[pulses.Protocol, ...]:
+    """The protocols whose box ``settings`` tick, or that are ticked by
+    default."""
+    return tuple(protocol for protocol in PROTOCOLS
+                 if settings.get(protocol_key(protocol), TICKED[protocol_key(protocol)]) is True)
+
+
+def width_of(settings: Mapping[str, Value]) -> str:
+    """The channel's width that ``settings`` give: the one chosen, or with
+    Automatic, an older Radiolack's unknown value included, 1 MHz while a
+    ticked protocol needs a faster channel than 250 kHz, 250 kHz
+    otherwise."""
+    width = str(settings.get("width", AUTOMATIC))
+    if width in WIDTHS:
+        return width
+    needs = max((protocol.least_rate_hz for protocol in ticked_protocols(settings)), default=0.0)
+    return "1000" if needs > WIDTHS["250"][0] else "250"
+
+
 def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
     frequency_hz = float(settings.get("frequency_hz", 0))
     if frequency_hz <= 0:
         return None
-    rate_hz, passband_hz = WIDTHS.get(str(settings.get("width")), WIDTHS["250"])
+    rate_hz, passband_hz = WIDTHS[width_of(settings)]
     return ChannelInput(frequency_hz, passband_hz, rate_hz)
 
 

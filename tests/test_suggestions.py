@@ -110,6 +110,7 @@ class SuggestionsTest(unittest.TestCase):
             ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
             ["ism", 433_920_000, 433_920_000, 433_920_000, "licence-free"],
             ["ism", 868_300_000, 868_300_000, 868_300_000, "licence-free"],
+            ["ism", 868_950_000, 868_950_000, 868_950_000, "licence-free"],
             ["sstv", 1_296_500_000, 1_296_500_000, 1_296_500_000, "amateur-ssb"],
             ["adsb", 1_087_700_000, 1_092_300_000, None, ""]])
         # bandplan.js refuses what the engine refuses (bandplan.py).

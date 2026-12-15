@@ -352,9 +352,12 @@ class PluginsViewTest(unittest.TestCase):
         # The ISM sensors' protocols, a box each under their family's heading, and the table's sections.
         boxes = [setting for setting in out["ism"]["settings"] if setting["group"]]
         self.assertEqual({(box["type"], box["group"]) for box in boxes},
-                         {("bool", "Weather protocols"), ("bool", "Tyres protocols"), ("bool", "Remotes protocols")})
-        # The tyres' line under their heading; a malformed note left out, none from an engine older than them.
-        self.assertEqual(out["ism"]["notes"], [{"group": "Tyres protocols", "text": ism.PRIVATE}])
+                         {("bool", "Weather protocols"), ("bool", "Tyres protocols"), ("bool", "Meters protocols"),
+                          ("bool", "Remotes protocols")})
+        # The tyres' and meters' line under their heading; a malformed note left out, none from an engine older
+        # than them.
+        self.assertEqual(out["ism"]["notes"], [{"group": "Tyres protocols", "text": ism.PRIVATE},
+                                               {"group": "Meters protocols", "text": ism.PRIVATE}])
         self.assertEqual(out["notes"], [[{"group": "Tyres protocols", "text": "A line."}], [], []])
         self.assertEqual(len(boxes), len(ism.PROTOCOLS))
         self.assertEqual(out["ism"]["groups"], [{"value": "weather", "name": "Weather"},

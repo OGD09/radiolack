@@ -357,7 +357,7 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.engine.close()
         await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
         self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["ism"],
-                         {"width": "250", **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS}})
+                         {"width": "automatic", **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS}})
 
     async def test_sstv_receives_saves_and_gives_an_image_of_the_fake_band(self):
         self.enterContext(mock.patch.dict(os.environ, {"FAKE_RTL_TCP_SSTV_MODE": "Robot B&W 8"}))
