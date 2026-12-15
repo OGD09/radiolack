@@ -2492,6 +2492,9 @@ export class PluginsPane {
         into = el('fieldset', 'setting-group');
         into.dataset.group = setting.group;
         into.append(el('legend', '', setting.group));
+        // A line under the heading, such as the ISM sensors' privacy line beside their tyres' boxes.
+        const note = entry.notes.find((n) => n.group === setting.group);
+        if (note) into.append(el('p', 'note', note.text));
         form.append(into);
       } else if (!setting.group) into = form;
       const value = state.settings[setting.key] ?? setting.default;

@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-from radiolack.plugins import ism
+from radiolack.plugins import ism, ism_meters
 from radiolack.plugins.core import Block, ChannelInput, Waiting, _Channel
 from radiolack.plugins.pulses import Reading
 from tests import ism_modulator as modulator
@@ -24,7 +24,7 @@ def decoded(probes: modulator.Probes, seconds: float, width: str = "250", ticked
     """The outputs of the plugin's decoder on ``probes`` sending at
     FREQUENCY_HZ, read by a receiver centred at CENTRE_HZ, over noise,
     with the protocols' boxes of ``ticked``, the others ticked."""
-    channel_input = ism._channel({"frequency_hz": FREQUENCY_HZ, "width": width})
+    channel_input = ism._channel({"frequency_hz": FREQUENCY_HZ, "width": width, **(ticked or {})})
     assert channel_input is not None
     channel = _Channel(channel_input, CENTRE_HZ, RECEIVER_RATE_HZ, 1.0)
     decoder = ism.IsmDecoder(channel.rate_hz, ticked or {})
@@ -100,6 +100,65 @@ class DecoderTest(unittest.TestCase):
             entities.update(output.entities)
         self.assertTrue(entities)
         self.assertEqual({fields["model"] for fields in entities.values()}, {"Oregon-THGR810"})
+
+    def test_the_tyres_are_read_once_ticked(self):
+        cars = modulator.Probes(interval_s=1.0, codings=((modulator.FORD, -40_000.0), (modulator.TOYOTA, 30_000.0)))
+        # Unticked by default (ISM's privacy): nothing.
+        self.assertEqual(decoded(cars, 2.2), [])
+        outputs = decoded(cars, 2.2, ticked={"protocol_ford_tpms": True, "protocol_toyota_tpms": True})
+        entities: dict[str, dict] = {}
+        for output in outputs:
+            entities.update(output.entities)
+        ford, toyota = cars.sent
+        found = entities[f"Ford {ford.id}"]
+        # Sent at 0 and 2 s, each car in turn every second.
+        self.assertEqual((found["family"], found["state"], found["frames"]), ("tyres", ford.values["state"], 2))
+        self.assertAlmostEqual(found["pressure_kpa"], ford.values["pressure_PSI"] * ism.PSI_KPA, places=2)
+        self.assertEqual(found["name_key"], f"Ford {ford.id}")
+        self.assertIn(f"Toyota {toyota.id}", entities)
+        says = [message["says"] for output in outputs for message in output.messages]
+        self.assertTrue(any(line.startswith(f"Ford {ford.id}: {{pressure_kpa}}") for line in says), says)
+
+    def test_jeep_s_frames_are_citroen_s_read_by_each_box_ticked(self):
+        car = modulator.Probes(interval_s=1.0, codings=((modulator.JEEP, 20_000.0),))
+        sent = car.sent[0]
+        models = {}
+        for ticked in ({"protocol_jeep_tpms": True}, {"protocol_jeep_tpms": True, "protocol_citroen_tpms": True}):
+            entities: dict[str, dict] = {}
+            for output in decoded(car, 1.2, ticked=ticked):
+                entities.update(output.entities)
+            models[len(ticked)] = {fields["model"]: fields["pressure_kpa"] for fields in entities.values()}
+        # Jeep's box alone gives Jeep's sensor; with Citroen's, a sensor of each, Jeep's pressure twice Citroen's.
+        self.assertEqual(set(models[1]), {"Jeep"})
+        self.assertAlmostEqual(models[1]["Jeep"], sent.values["pressure_kPa"], places=6)
+        self.assertEqual(set(models[2]), {"Jeep", "Citroen"})
+        self.assertAlmostEqual(models[2]["Jeep"], 2 * models[2]["Citroen"], places=2)
+
+    def test_the_meters_are_read_once_ticked_on_the_automatic_channel(self):
+        meters = modulator.Probes(interval_s=1.0, codings=((modulator.FSK_T1, -200_000.0), (modulator.FSK_C1, 0.0),
+                                                           (modulator.FSK_S1, 200_000.0)))
+        ticked = {ism.protocol_key(protocol): True for protocol in ism_meters.PROTOCOLS}
+        # Unticked by default (ISM's privacy), and the 250 kHz channel cannot hold them anyway.
+        self.assertEqual(decoded(meters, 2.9, width=ism.AUTOMATIC), [])
+        outputs = decoded(meters, 2.9, width=ism.AUTOMATIC, ticked=ticked)
+        entities: dict[str, dict] = {}
+        for output in outputs:
+            entities.update(output.entities)
+        self.assertEqual(set(entities), {f"Wireless-MBus {sent.id}" for sent in meters.sent})
+        says = [message["says"] for output in outputs for message in output.messages]
+        for sent in meters.sent:
+            with self.subTest(mode=sent.values["mode"]):
+                found = entities[f"Wireless-MBus {sent.id}"]
+                self.assertEqual(found["family"], "meters")
+                self.assertEqual({key: found[key] for key in sent.values}, sent.values)
+                self.assertEqual(found["frames"], 1)
+                line = f"Wireless-MBus {sent.id}: {sent.values['device']}, {sent.values['mode']}"
+                self.assertTrue(any(each.startswith(line) for each in says), says)
+        # What an encrypted meter says stays its header: its content is never read.
+        encrypted = [sent for sent in meters.sent if sent.values["encrypted"]]
+        for sent in encrypted:
+            self.assertTrue(any(each.startswith(f"Wireless-MBus {sent.id}") and each.endswith("encrypted")
+                                for each in says), says)
 
     def test_it_waits_while_no_protocol_is_ticked(self):
         decoder = ism.IsmDecoder(250_000.0, {setting.key: False for setting in ism.PROTOCOL_SETTINGS})
@@ -211,8 +270,36 @@ class ResultsTest(unittest.TestCase):
                                  "LaCrosse TX141TH-Bv2", "Fine Offset WH2", "Ambient Weather F007TH",
                                  "Acurite 592TXR", "Fine Offset WH1080", "Fine Offset WH1080 (FSK)",
                                  "LaCrosse TX29-IT", "LaCrosse TX35DTH-IT", "Bresser 5-in-1", "Bresser 6-in-1",
-                                 "PT2262/EV1527", "KeeLoq"])
-        self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather", "remotes"})
+                                 "Renault TPMS", "Citroen TPMS", "Ford TPMS", "Toyota TPMS", "PMV-107J TPMS",
+                                 "Hyundai-VDO TPMS", "Kia TPMS", "Schrader EG53MA4 TPMS", "Schrader SMD3MA4 TPMS",
+                                 "Nissan TPMS", "BMW TPMS", "Jeep TPMS", "Honda-TRW TPMS", "Wireless M-Bus T1",
+                                 "Wireless M-Bus C1", "Wireless M-Bus S1", "PT2262/EV1527", "KeeLoq"])
+        self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather", "tyres", "meters", "remotes"})
+
+    def test_a_tyre_s_pressure_comes_in_kpa_and_the_line_names_it_between_braces(self):
+        in_psi = ism.values_of({"pressure_PSI": 32.25, "temperature_C": 21, "state": "moving"})
+        self.assertEqual(in_psi, {"pressure_kpa": 222.36, "temperature_c": 21, "state": "moving"})
+        self.assertEqual(ism.says(in_psi), "{pressure_kpa}, 21 °C, moving")
+        self.assertEqual(ism.values_of({"pressure_kPa": 231.75, "battery_ok": 0}),
+                         {"pressure_kpa": 231.75, "battery": "Low"})
+        # Schrader's EG53MA4 sends Fahrenheit.
+        self.assertEqual(ism.values_of({"pressure_kPa": 250.0, "temperature_F": 68, "state": "flags 00000000"}),
+                         {"pressure_kpa": 250.0, "temperature_c": 20.0, "state": "flags 00000000"})
+
+
+    def test_a_meter_s_line_names_its_device_its_mode_and_whether_it_is_encrypted(self):
+        fields = {"manufacturer": "QQQ", "version": 3, "device": "Water meter", "mode": "C1", "access_number": 7,
+                  "status": "00", "security": "mode 5, symmetric", "encrypted": True}
+        self.assertEqual(ism.values_of(fields), fields)
+        self.assertEqual(ism.says(ism.values_of(fields)), "Water meter, C1, encrypted")
+        adapter = fields | {"device": "Radio converter (meter side)", "meter": "QQX 12345678", "security": "none",
+                            "encrypted": False}
+        self.assertEqual(ism.says(adapter), "Radio converter (meter side), C1, for QQX 12345678, in the clear")
+        # A meter in the clear says its total, the first that it sends (pull request 7b).
+        self.assertEqual(ism.says(adapter | {"device": "Heat meter", "energy_kwh": 1234, "power_w": 900}),
+                         "Heat meter, C1, for QQX 12345678, in the clear, 1234 kWh")
+        self.assertEqual(ism.says(adapter | {"device": "Water meter", "volume_m3": 12.345, "energy_kwh": 1}),
+                         "Water meter, C1, for QQX 12345678, in the clear, 12.345 m³")
 
 
 class PluginTest(unittest.TestCase):
@@ -223,19 +310,43 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(ism._channel({"frequency_hz": 868_300_000, "width": "1000"}),
                          ChannelInput(868_300_000.0, 880_000.0, 1_000_000.0))
 
+    def test_automatic_takes_the_wider_channel_while_a_meter_is_ticked(self):
+        narrow = ChannelInput(868_950_000.0, 220_000.0, 250_000.0)
+        wide = ChannelInput(868_950_000.0, 880_000.0, 1_000_000.0)
+        meter = {ism.protocol_key(ism_meters.WMBUS_C1): True}
+        # Automatic is the default, and an older Radiolack's unknown value counts as it.
+        for width in ({}, {"width": ism.AUTOMATIC}, {"width": "500"}):
+            with self.subTest(width=width):
+                self.assertEqual(ism._channel({"frequency_hz": 868_950_000, **width}), narrow)
+                self.assertEqual(ism._channel({"frequency_hz": 868_950_000, **width, **meter}), wide)
+        # A width saved before Automatic came reads back unchanged, and stays, whatever is ticked.
+        self.assertEqual([ism.WIDTH.checked(width) for width in ("250", "1000")], ["250", "1000"])
+        self.assertEqual(ism._channel({"frequency_hz": 868_950_000, "width": "250", **meter}), narrow)
+        self.assertEqual(ism._channel({"frequency_hz": 868_950_000, "width": "1000"}), wide)
+
     def test_its_declaration(self):
         described = ism.PLUGIN.describe()
         self.assertEqual((described["id"], described["family"], described["input"]), ("ism", "open", "channel"))
         self.assertEqual(described["entity_names"], ["sensor", "sensors"])
         self.assertEqual([setting["key"] for setting in described["settings"][:2]], ["frequency_hz", "width"])
         self.assertTrue(described["settings"][0]["planned"])
-        # A box per protocol, by family under its heading, each ticked.
+        self.assertEqual(described["settings"][1]["default"], "automatic")
+        self.assertEqual([option["value"] for option in described["settings"][1]["options"]],
+                         ["automatic", "250", "1000"])
+        # A box per protocol, by family under its heading, each ticked but the tyres' and the meters'.
         boxes = described["settings"][2:]
         self.assertEqual([box["name"] for box in boxes], [protocol.name for protocol in ism.PROTOCOLS])
         self.assertEqual(boxes[0]["key"], "protocol_oregon_scientific_v3_thgr810")
-        self.assertEqual([box["key"] for box in boxes[-2:]], ["protocol_pt2262_ev1527", "protocol_keeloq"])
+        self.assertEqual([box["key"] for box in boxes[-5:]],
+                         ["protocol_wireless_m_bus_t1", "protocol_wireless_m_bus_c1", "protocol_wireless_m_bus_s1",
+                          "protocol_pt2262_ev1527", "protocol_keeloq"])
         self.assertEqual({(box["type"], box["default"], box["group"]) for box in boxes},
-                         {("bool", True, "Weather protocols"), ("bool", True, "Remotes protocols")})
+                         {("bool", True, "Weather protocols"), ("bool", False, "Tyres protocols"),
+                          ("bool", False, "Meters protocols"), ("bool", True, "Remotes protocols")})
+        # The tyres' and the meters' line beside their boxes (ISM's privacy).
+        line = "They identify vehicles and homes: personal data in many countries."
+        self.assertEqual(described["notes"], [{"group": "Tyres protocols", "text": line},
+                                              {"group": "Meters protocols", "text": line}])
         # Its table's sections, in their order.
         self.assertEqual([group["name"] for group in described["groups"]], ["Weather", "Tyres", "Meters", "Remotes"])
         # Received only: no ISM transmission is built or shown (AGENTS.md, Safety rules).

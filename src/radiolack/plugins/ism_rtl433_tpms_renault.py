@@ -32,9 +32,9 @@ two bytes not understood; the CRC-8 of the eight before it, polynomial
 
 from __future__ import annotations
 
+from .ism_tyres import TYRES
 from .pulses import FSK, Manchester, Protocol, Reading, Row, crc8, find_pattern
 
-TYRES = "tyres"
 RENAULT_PREAMBLE = (0, 0, 0, 0, 0, 0, 0, 1)    # the preamble's last two bytes, 55 56, as Manchester bits
 RENAULT_BITS = 72
 
@@ -52,8 +52,8 @@ def read_renault(rows: list[Row]) -> list[Reading]:
             identifier = b[5] << 16 | b[4] << 8 | b[3]
             pressure = ((b[0] & 0x03) << 8 | b[1]) * 0.75
             readings.append(Reading("Renault", f"{identifier:06x}", None,
-                                    {"type": "TPMS", "flags": f"{b[0] >> 2:02x}", "pressure_kPa": pressure,
-                                     "temperature_C": b[2] - 30},
+                                    {"pressure_kPa": pressure, "temperature_C": b[2] - 30,
+                                     "state": f"flags {b[0] >> 2:02x}"},
                                     b, row.start_s))
             break
     return readings

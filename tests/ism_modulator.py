@@ -31,7 +31,17 @@ Wireless M-Bus's 3-of-6 coding from its table as the standard gives it.
   Manchester with their CRC-8.
 - ``wmbus_t1``: a meter's Wireless M-Bus frame in T1 mode, from TI's
   AN067 and OMS's specification: format A, its blocks' CRC-16, 3-of-6
-  chips at 100 kchips a second, FSK of 40 to 80 kHz.
+  chips at 100 kchips a second, FSK of 40 to 80 kHz; and pull request
+  7a's, ``wmbus_c1``, in C1 mode, from TI's SWRA522E, its bits without
+  coding at 100 kbit/s, FSK of 33.75 to 56.25 kHz, and ``wmbus_s1``, in
+  S1 mode, Manchester at 32.768 kchips a second (``METER_WRITERS``);
+  their transport layer's header short and in the clear, long for a
+  radio adapter, or encrypted by security mode 5, from OMS's volume 2
+  (``wmbus_frame``), the device types its table's; and pull request
+  7b's, C1's format B (``format_b``) and, in a frame in the clear, data
+  records by the meter's type, its date, totals, history, power,
+  temperatures or units, coded as rtl_433's m_bus.c describes them in
+  its comments (``meter_records``), apart from the port.
 - ``rubicson``, ``infactory``, ``tx141th``, ``wh2``, ``f007th`` and
   ``acurite_tower`` (``WEATHER_WRITERS``): the weather sensors that pull
   request 3b ported, each as its rtl_433 file's description gives it,
@@ -41,6 +51,14 @@ Wireless M-Bus's 3-of-6 coding from its table as the standard gives it.
   ``bresser_6in1`` (``FSK_WEATHER_WRITERS``): those of pull request 3c,
   likewise, the FSK ones as NRZ chips, the higher tone a 1, at a
   deviation drawn from 20 to 50 kHz, as their files give none.
+- ``citroen``, ``ford``, ``toyota``, ``pmv107j``, ``hyundai_vdo``,
+  ``kia``, ``nissan``, ``bmw``, ``jeep`` and ``honda`` (``TYRE_WRITERS``)
+  and Schrader's ``eg53ma4`` and ``smd3ma4`` (``TYRE_RUN_WRITERS``): the
+  tyres that pull request 6 ported, each as its rtl_433 file's
+  description gives it, in Manchester or differential Manchester chips,
+  their CRCs bit after bit and Nissan's and the SMD3MA4's checks as sums
+  of their bits' groups of two, apart from the ports' arithmetic; FSK at
+  a deviation drawn likewise, Schrader's by on-off keying.
 
 ``Transmission`` is one sensor's transmission: on-off keying as runs of
 levels, or FSK as chips, at a carrier offset and a C/N measured in the
@@ -59,7 +77,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -80,6 +98,10 @@ FSK_MANCHESTER = "FSK, Manchester (Renault TPMS)"
 FSK_T1 = "FSK, 3-of-6 (Wireless M-Bus T1)"
 SENSOR_CODINGS = (OOK_PWM, OOK_PPM, OOK_MANCHESTER, FSK_MANCHESTER)
 METER_CODINGS = (FSK_T1,)
+# The meters of pull request 7a, beside T1.
+FSK_C1 = "FSK, NRZ (Wireless M-Bus C1)"
+FSK_S1 = "FSK, Manchester (Wireless M-Bus S1)"
+MBUS_CODINGS = (FSK_T1, FSK_C1, FSK_S1)
 # The weather protocols that pull request 3b ported, beside the measure's codings.
 RUBICSON = "OOK, PPM (Rubicson)"
 INFACTORY = "OOK, PPM (inFactory)"
@@ -100,6 +122,22 @@ FSK_WEATHER_CODINGS = (WH1080_FSK, TX29, TX35, BRESSER_5IN1, BRESSER_6IN1)
 PT2262 = "OOK, PWM (PT2262)"
 KEELOQ = "OOK, PWM (KeeLoq HCS301)"
 REMOTE_CODINGS = (PT2262, KEELOQ)
+# The tyres of pull request 6, beside Renault's.
+CITROEN = "FSK, Manchester (Citroen TPMS)"
+FORD = "FSK, Manchester (Ford TPMS)"
+TOYOTA = "FSK, differential Manchester (Toyota TPMS)"
+PMV107J = "FSK, differential Manchester (PMV-107J TPMS)"
+HYUNDAI_VDO = "FSK, Manchester (Hyundai-VDO TPMS)"
+KIA = "FSK, Manchester (Kia TPMS)"
+SCHRADER_EG53MA4 = "OOK, Manchester (Schrader EG53MA4 TPMS)"
+SCHRADER_SMD3MA4 = "OOK, Manchester in chips (Schrader SMD3MA4 TPMS)"
+NISSAN = "FSK, Manchester (Nissan TPMS)"
+BMW = "FSK, Manchester (BMW TPMS)"
+AUDI = "FSK, Manchester (Audi's pressure alert)"
+JEEP = "FSK, Manchester (Jeep TPMS)"
+HONDA = "FSK, Manchester (Honda-TRW TPMS)"
+TYRE_CODINGS = (CITROEN, FORD, TOYOTA, PMV107J, HYUNDAI_VDO, KIA, SCHRADER_EG53MA4, SCHRADER_SMD3MA4, NISSAN, BMW,
+                AUDI, JEEP, HONDA)
 
 # Wireless M-Bus's 3-of-6 codes, nibbles 0 to F, as EN 13757-4's table gives them.
 THREE_OF_SIX = ("010110", "001101", "001110", "001011", "011100", "011001", "011010", "010011",
@@ -115,6 +153,17 @@ def crc8_bits(data: bytes, polynomial: int, initial: int) -> int:
             register = (register << 1) & 0xFF
             if top:
                 register ^= polynomial
+    return register
+
+
+def crc8_of_bits(bits: Sequence[int], polynomial: int, initial: int) -> int:
+    """CRC-8 of a run of bits, one after the other, the first first."""
+    register = initial
+    for bit in bits:
+        top = (register >> 7) ^ bit
+        register = (register << 1) & 0xFF
+        if top:
+            register ^= polynomial
     return register
 
 
@@ -418,7 +467,277 @@ def renault(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
     for bit in bits_of(data):
         chips += [1, 0] if bit else [0, 1]
     return Sent("Renault TPMS", data, f"{identifier:06x}",
-                {"pressure_kPa": pressure * 0.75, "temperature_C": temperature, "flags": f"{flags:02x}"}), tuple(chips)
+                {"pressure_kPa": pressure * 0.75, "temperature_C": temperature, "state": f"flags {flags:02x}"}), \
+        tuple(chips)
+
+
+def manchester_chips(bits: Sequence[int], one: tuple[int, int]) -> list[int]:
+    """Manchester's chips: ``one`` for each 1, its opposite for each 0."""
+    zero = (one[1], one[0])
+    return [chip for bit in bits for chip in (one if bit else zero)]
+
+
+def differential_chips(bits: Sequence[int], previous: int) -> list[int]:
+    """Differential Manchester's chips after a chip at ``previous``: each
+    bit a change at its start, a 1 none in its middle, a 0 one."""
+    chips = []
+    for bit in bits:
+        previous = 1 - previous
+        chips.append(previous)
+        if not bit:
+            previous = 1 - previous
+        chips.append(previous)
+    return chips
+
+
+VDO_PREAMBLE = bits_of(bytes([0x55, 0x55, 0x55, 0x56]))
+
+
+def citroen(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Citroen tyre sensor's frame, in chips: 55 55 55 56, then 80 bits
+    in Manchester, a 1 sent as the higher tone then the lower, the XOR of
+    bytes 1 to 9 nothing, and the trailer 01111110."""
+    identifier = int(rng.integers(1, 1 << 32))
+    state, flags, repeat = int(rng.integers(0, 256)), int(rng.choice([0, 1, 6, 8, 0xB, 0xC])), int(rng.integers(0, 4))
+    pressure, temperature = int(rng.integers(110, 220)), int(rng.integers(40, 110))     # 150 to 300 kPa, -10 to 60 C
+    data = bytes([state, *identifier.to_bytes(4, "big"), flags << 4 | repeat, pressure, temperature,
+                  int(rng.integers(0, 256))])
+    check = 0
+    for byte in data[1:]:
+        check ^= byte
+    data += bytes([check])
+    chips = VDO_PREAMBLE + manchester_chips(bits_of(data), (1, 0)) + [0, 1, 1, 1, 1, 1, 1, 0]
+    return Sent("Citroen TPMS", data, f"{identifier:08x}",
+                {"pressure_kPa": pressure * 1.364, "temperature_C": temperature - 50,
+                 "state": f"state {state:02x}, flags {flags:x}, repeat {repeat}"}), tuple(chips)
+
+
+def ford(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Ford tyre sensor's frame, in chips: 55 55 55 56, then 64 bits in
+    Manchester as Citroen's: the pressure in quarters of a psi, its ninth
+    bit among the flags, the temperature plus 56 or a code with its top
+    bit set, the flags of a mode, and the bytes' sum."""
+    identifier = int(rng.integers(1, 1 << 32))
+    quarters = int(rng.integers(80, 400))       # 20 to 100 psi, some above 64 for the ninth bit
+    mode, name = [(0x44, "moving"), (0x04, "at rest"), (0x08, "learn")][int(rng.integers(0, 3))]
+    flags = mode | (quarters >> 8) << 5 | int(rng.integers(0, 4))
+    values: dict[str, Any] = {"pressure_PSI": quarters / 4, "state": name}
+    if rng.random() < 0.8:
+        temperature = int(rng.integers(-20, 70))
+        values["temperature_C"] = temperature
+        coded = temperature + 56
+    else:
+        coded = 0x80 | int(rng.integers(0, 128))       # not a temperature
+    data = bytes([*identifier.to_bytes(4, "big"), quarters & 0xFF, coded, flags])
+    data += bytes([sum(data) & 0xFF])
+    chips = VDO_PREAMBLE + manchester_chips(bits_of(data), (1, 0))
+    return Sent("Ford TPMS", data, f"{identifier:08x}", values), tuple(chips)
+
+
+def toyota(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Toyota tyre sensor's frame, in chips: the sync 01010101001111,
+    72 bits in differential Manchester, its CRC-8 (0x07 from 0x80), and a
+    trailer of three chips."""
+    identifier = int(rng.integers(1, 1 << 32))
+    pressure = int(rng.integers(100, 200))      # in quarters of a psi from -7: 18 to 43 psi
+    temperature = int(rng.integers(30, 110))
+    first, rest = int(rng.integers(0, 2)), int(rng.integers(0, 128))
+    bits = (bits_of(identifier.to_bytes(4, "big")) + [first] + bits_of(bytes([pressure, temperature]))
+            + bits_of(bytes([rest]))[1:] + bits_of(bytes([pressure ^ 0xFF])))
+    data = pack(bits)
+    data += bytes([crc8_bits(data, 0x07, 0x80)])
+    sync = [0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1]
+    frame = differential_chips(bits_of(data), sync[-1])
+    trailer = [1 - frame[-1], frame[-1], 1 - frame[-1]]
+    return Sent("Toyota TPMS", data, f"{identifier:08x}",
+                {"pressure_PSI": pressure / 4 - 7, "temperature_C": temperature - 40,
+                 "state": f"status {first << 7 | rest:02x}"}), tuple(sync + frame + trailer)
+
+
+def pmv107j(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A PMV-107J tyre sensor's frame, in chips of 100 us: the preamble
+    1111110, 66 bits in differential Manchester, the CRC-8 (0x13) of the
+    58 before it, and a 67th bit."""
+    identifier = int(rng.integers(1, 1 << 28))
+    battery_low, counter = int(rng.random() < 0.1), int(rng.integers(1, 4))
+    rapid, failed = int(rng.random() < 0.2), int(rng.random() < 0.1)
+    pressure, temperature = int(rng.integers(100, 180)), int(rng.integers(30, 110))
+    flags = [battery_low, counter >> 1, counter & 1, 0, rapid, failed]
+    bits = ([(identifier >> shift) & 1 for shift in range(27, -1, -1)] + flags
+            + bits_of(bytes([pressure, pressure ^ 0xFF, temperature])))
+    bits += bits_of(bytes([crc8_of_bits(bits, 0x13, 0)]))
+    preamble = [1, 1, 1, 1, 1, 1, 0]
+    chips = preamble + differential_chips(bits + [0], preamble[-1])
+    state = ("self-test failed" if failed else "OK") + (", rapid change" if rapid else "")
+    return Sent("PMV-107J TPMS", pack([0] * 6 + bits), f"{identifier:08x}",
+                {"pressure_kPa": (pressure - 40) * 2.48, "temperature_C": temperature - 40,
+                 "battery_ok": 1 - battery_low, "state": state}), tuple(chips)
+
+
+def hyundai_vdo(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Hyundai tyre sensor of VDO's frame, in chips: 55 55 55 56, then
+    80 bits in Manchester as Citroen's, its CRC-8 (0x07 from 0xAA) over
+    the nine bytes before it."""
+    identifier = int(rng.integers(1, 1 << 32))
+    state, repeat = int(rng.integers(0x20, 0x24)), int(rng.integers(0, 11))
+    pressure, temperature = int(rng.integers(110, 220)), int(rng.integers(40, 110))
+    data = bytes([state, *identifier.to_bytes(4, "big"), repeat, pressure, temperature, int(rng.integers(0, 256))])
+    data += bytes([crc8_bits(data, 0x07, 0xAA)])
+    chips = VDO_PREAMBLE + manchester_chips(bits_of(data), (1, 0))
+    return Sent("Hyundai-VDO TPMS", data, f"{identifier:08x}",
+                {"pressure_kPa": pressure * 1.375, "temperature_C": temperature - 50,
+                 "state": f"state {state:02x}, flags 0, repeat {repeat}"}), tuple(chips)
+
+
+def kia(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Kia tyre sensor's frame, in chips of 50 us: ED 71, then 69 bits
+    in Manchester, each bit its second chip, the CRC-8 (0x07 from 0x76) of
+    the eight bytes before it cut to its first five bits."""
+    identifier = int(rng.integers(1, 1 << 32))
+    pressure, temperature = int(rng.integers(100, 230)), int(rng.integers(40, 110))     # in fifths of a psi
+    bits = ([1, 1, 1, 1] + bits_of(bytes([pressure, temperature])) + bits_of(identifier.to_bytes(4, "big"))
+            + [int(bit) for bit in f"{int(rng.integers(0, 1 << 12)):012b}"])
+    crc = crc8_bits(pack(bits), 0x07, 0x76)
+    bits += bits_of(bytes([crc]), 5)
+    chips = bits_of(bytes([0xED, 0x71])) + manchester_chips(bits, (0, 1))
+    return Sent("Kia TPMS", pack(bits), f"{identifier:08x}",
+                {"pressure_PSI": pressure / 5, "temperature_C": temperature - 50}), tuple(chips)
+
+
+def two_bit_sum(bits: Sequence[int]) -> int:
+    """The sum of the bits' groups of two, each a number from 0 to 3, the
+    last padded with a 0, modulo 4."""
+    padded = list(bits) + [0] * (len(bits) % 2)
+    return sum(2 * padded[index] + padded[index + 1] for index in range(0, len(padded), 2)) % 4
+
+
+def jeep(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Jeep tyre sensor's frame: Citroen's, the same chips, its pressure
+    read in steps of 2.728 kPa."""
+    sent, chips = citroen(rng)
+    return Sent("Jeep TPMS", sent.data, sent.id, {**sent.values, "pressure_kPa": sent.data[6] * 2.728}), chips
+
+
+def nissan(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Nissan tyre sensor's frame, in chips of 120 us: f5 55 55 55 e,
+    then 37 bits in Manchester, inverted, each bit its second chip: the
+    mode, the ID, the pressure in quarters of a psi plus 3, and two bits
+    that make the groups of two of a 0 and the 37 bits sum to 3 modulo
+    4."""
+    identifier, mode = int(rng.integers(1, 1 << 24)), int(rng.integers(0, 8))
+    pressure = int(rng.integers(100, 190))      # 22 to 44 psi
+    bits = ([(mode >> shift) & 1 for shift in (2, 1, 0)] + [(identifier >> shift) & 1 for shift in range(23, -1, -1)]
+            + bits_of(bytes([pressure])))
+    last = (3 - two_bit_sum([0] + bits)) % 4
+    bits += [last >> 1, last & 1]
+    chips = bits_of(bytes([0xF5, 0x55, 0x55, 0x55])) + [1, 1, 1, 0] + manchester_chips(bits, (1, 0))
+    return Sent("Nissan TPMS", pack(bits), f"{identifier:06x}",
+                {"pressure_PSI": pressure / 4 - 3, "state": f"mode {mode}, unknown {last}"}), tuple(chips)
+
+
+def bmw(rng: np.random.Generator, alert: bool = False) -> tuple[Sent, tuple[int, ...]]:
+    """A BMW tyre sensor's frame, in chips of 25 us: aa 59, then 88 bits
+    in Manchester, inverted, each bit its second chip: the brand, the ID,
+    the pressure in steps of 2.45 kPa, the temperature plus 52, three
+    bytes of flags and the CRC-8 (0x2F from 0xAA) of the ten before it;
+    or, ``alert``, Audi's pressure alert, 64 bits, without the flags."""
+    identifier = int(rng.integers(1, 1 << 32))
+    pressure, temperature = int(rng.integers(80, 130)), int(rng.integers(40, 110))     # 196 to 316 kPa
+    if alert:
+        brand = int(rng.choice([0x00, 0x88]))
+        data = bytes([brand, *identifier.to_bytes(4, "big"), pressure, temperature])
+        state = f"brand {brand:02x}, pressure alert"
+    else:
+        brand = int(rng.choice([0x03, 0x23, 0x80]))
+        flags = [int(each) for each in rng.integers(0, 256, 3)]
+        data = bytes([brand, *identifier.to_bytes(4, "big"), pressure, temperature, *flags])
+        state = f"brand {brand:02x}, flags {flags[0]:02x} {flags[1]:02x} {flags[2]:02x}"
+    data += bytes([crc8_bits(data, 0x2F, 0xAA)])
+    chips = bits_of(bytes([0xAA, 0x59])) + manchester_chips(bits_of(data), (1, 0))
+    return Sent("BMW TPMS", data, f"{identifier:08x}",
+                {"pressure_kPa": pressure * 2.45, "temperature_C": temperature - 52, "state": state}), tuple(chips)
+
+
+def honda(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
+    """A Honda tyre sensor of TRW's frame, in chips of 50 us: the marker da
+    e3 54, 23 chips, then 64 bits in Manchester, each bit its second chip:
+    the pressure in fifths of a psi, the temperature plus 50, the ID, the
+    flags and the CRC-8 (0x07 from 0) of the seven before it."""
+    identifier = int(rng.integers(1, 1 << 32))
+    pressure, temperature = int(rng.integers(120, 200)), int(rng.integers(40, 110))    # 24 to 40 psi
+    flags = int(rng.choice([0xE1, 0xE0, 0x61]))
+    data = bytes([pressure, temperature, *identifier.to_bytes(4, "big"), flags])
+    data += bytes([crc8_bits(data, 0x07, 0x00)])
+    chips = bits_of(bytes([0xDA, 0xE3, 0x54]), 23) + manchester_chips(bits_of(data), (0, 1))
+    return Sent("Honda-TRW TPMS", data, f"{identifier:08x}",
+                {"pressure_PSI": pressure / 5, "temperature_C": temperature - 50, "state": f"flags {flags:02x}"}), \
+        tuple(chips)
+
+
+def _chip_runs(chips: Sequence[int], chip_s: float) -> tuple[tuple[int, float], ...]:
+    """On-off keying's runs of chips of ``chip_s``, the carrier off
+    before the first and after the last left out."""
+    runs: list[tuple[int, float]] = []
+    for chip in chips:
+        if runs and runs[-1][0] == chip:
+            runs[-1] = (chip, runs[-1][1] + chip_s)
+        else:
+            runs.append((chip, chip_s))
+    while runs and runs[0][0] == 0:
+        runs.pop(0)
+    while runs and runs[-1][0] == 0:
+        runs.pop()
+    return tuple(runs)
+
+
+def eg53ma4(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A Schrader EG53MA4's frame, by on-off keying in Manchester, halves
+    of 123 us, a bit the level of its first half: 40 bits of sync, which
+    the file leaves unknown, written as 39 zeros and a 1, the first bit
+    a 0 as the decoder takes it; the flags, 32 bits, the ID, 24 bits, the
+    pressure in steps of 2.5 kPa, the temperature in degrees Fahrenheit,
+    and the sum of the nine bytes before it."""
+    identifier = int(rng.integers(1, 1 << 24))
+    pressure, temperature = int(rng.integers(80, 120)), int(rng.integers(20, 130))  # 200 to 300 kPa, -7 to 54 C
+    flags = int(rng.integers(0, 1 << 32))
+    data = bytes([*flags.to_bytes(4, "big"), *identifier.to_bytes(3, "big"), pressure, temperature])
+    data += bytes([sum(data) % 256])
+    half = 123e-6 * rng.uniform(0.98, 1.02)
+    bits = [0] * 39 + [1] + bits_of(data)
+    return Sent("Schrader EG53MA4 TPMS", data, f"{identifier:06X}",
+                {"pressure_kPa": pressure * 2.5, "temperature_F": temperature, "state": f"flags {flags:08x}"}), \
+        _chip_runs(manchester_chips(bits, (1, 0)), half)
+
+
+def smd3ma4(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]]:
+    """A Schrader SMD3MA4's frame, by on-off keying in chips of 120 us:
+    the preamble f5 55 55 55 e, its last two chips the frame's first bit,
+    then 38 bits in Manchester, inverted, each bit its second chip: a 1,
+    the flags, the ID, the pressure in fifths of a psi, and two bits that
+    make the 38 bits' groups of two sum to 1 modulo 4."""
+    identifier = int(rng.integers(1, 1 << 24))
+    flags, state = [(0, "learn"), (3, "sudden change"), (5, "wake up"), (7, "driving")][int(rng.integers(0, 4))]
+    pressure = int(rng.integers(130, 200))      # 26 to 40 psi
+    bits = ([1] + [(flags >> shift) & 1 for shift in (2, 1, 0)]
+            + [(identifier >> shift) & 1 for shift in range(23, -1, -1)] + bits_of(bytes([pressure])))
+    last = (1 - two_bit_sum(bits)) % 4
+    bits += [last >> 1, last & 1]
+    chips = bits_of(bytes([0xF5, 0x55, 0x55, 0x55])) + [1, 1] + manchester_chips(bits, (1, 0))
+    chip_s = 120e-6 * rng.uniform(0.98, 1.02)
+    return Sent("Schrader SMD3MA4 TPMS", pack(bits), f"{identifier:06X}",
+                {"pressure_PSI": pressure / 5, "state": state}), _chip_runs(chips, chip_s)
+
+
+# The tyres sent by FSK: each writer and its chip's length.
+TYRE_WRITERS: dict[str, tuple[Callable[[np.random.Generator], tuple[Sent, tuple[int, ...]]], float]] = {
+    CITROEN: (citroen, 52e-6), FORD: (ford, 52e-6), TOYOTA: (toyota, 52e-6), PMV107J: (pmv107j, 100e-6),
+    HYUNDAI_VDO: (hyundai_vdo, 52e-6), KIA: (kia, 50e-6), NISSAN: (nissan, 120e-6), BMW: (bmw, 25e-6),
+    AUDI: (lambda rng: bmw(rng, alert=True), 25e-6), JEEP: (jeep, 52e-6), HONDA: (honda, 50e-6),
+}
+# The tyres sent by on-off keying, Schrader's.
+TYRE_RUN_WRITERS: dict[str, Callable[[np.random.Generator], tuple[Sent, tuple[tuple[int, float], ...]]]] = {
+    SCHRADER_EG53MA4: eg53ma4, SCHRADER_SMD3MA4: smd3ma4,
+}
 
 
 def manufacturer_field(letters: str) -> bytes:
@@ -429,41 +748,203 @@ def manufacturer_field(letters: str) -> bytes:
     return value.to_bytes(2, "little")
 
 
-def wmbus_frame(rng: np.random.Generator) -> bytes:
-    """A meter's format A frame without its CRCs: a fictitious meter of a
-    manufacturer code that names none, QQQ, its identifier's eight digits
-    as BCD, the lowest byte first."""
+# OMS's volume 2, table 2: the device types that the fictitious meters take.
+METER_DEVICES = {2: "Electricity meter", 3: "Gas meter", 4: "Heat meter", 6: "Warm water meter", 7: "Water meter",
+                 8: "Heat cost allocator"}
+# The transport layer's headers that the fictitious meters send (OMS volume 2, Annex D).
+SHORT, LONG, ENCRYPTED = "short", "long", "encrypted"
+
+
+def _meter_address(rng: np.random.Generator) -> tuple[bytes, str, int, int]:
+    """A fictitious meter's identifier as BCD, the lowest byte first, its
+    digits, version and device type."""
     digits = "".join(str(int(digit)) for digit in rng.integers(0, 10, 8))
     identifier = bytes(int(digits[index:index + 2], 16) for index in (6, 4, 2, 0))
-    header = bytes([0x44]) + manufacturer_field("QQQ") + identifier + bytes([int(rng.integers(1, 100)),
-                                                                            int(rng.choice([2, 3, 4, 6, 7, 8]))])
-    application = bytes([0x7A, int(rng.integers(0, 256)), 0x00, 0x00, 0x00])
-    application += bytes(int(value) for value in rng.integers(0, 256, int(rng.integers(4, 31))))
-    body = header + application
-    return bytes([len(body)]) + body
+    return identifier, digits, int(rng.integers(1, 100)), int(rng.choice(list(METER_DEVICES)))
+
+
+def wmbus_frame(rng: np.random.Generator, header: str | None = None) -> tuple[bytes, bytes, str, dict[str, Any]]:
+    """A meter's format A frame without its CRCs, the bytes of it that a
+    reading keeps, its identifier's digits and the fields it says: a
+    fictitious meter of a manufacturer code that names none, QQQ; its
+    transport layer's header short and in the clear, long, a radio
+    adapter's (QQQ) for a meter of the code QQX, or short and encrypted by
+    security mode 5, its content random as encryption leaves it, as OMS's
+    volume 2 lays them out (Annex D, 7.2.4), drawn among the three when
+    ``header`` is None. A reading keeps the whole of a frame in the clear,
+    and the headers alone of an encrypted one."""
+    identifier, digits, version, kind = _meter_address(rng)
+    header = header or str(rng.choice([SHORT, LONG, ENCRYPTED]))
+    link = bytes([0x44]) + manufacturer_field("QQQ") + identifier + bytes([version, kind])
+    access, status = int(rng.integers(0, 256)), int(rng.choice([0x00, 0x04, 0x08]))
+    values: dict[str, Any] = {"manufacturer": "QQQ", "version": version, "device": METER_DEVICES[kind],
+                              "access_number": access, "status": f"{status:02x}"}
+    if header == ENCRYPTED:
+        content = bytes(int(value) for value in rng.integers(0, 256, int(rng.integers(4, 31))))
+    else:
+        content, records = meter_records(rng, kind)
+        values |= records
+    if header == LONG:
+        meter, meter_digits, meter_version, meter_kind = _meter_address(rng)
+        transport = (bytes([0x72]) + meter + manufacturer_field("QQX") + bytes([meter_version, meter_kind, access,
+                                                                                status, 0x00, 0x00]))
+        values |= {"meter": f"QQX {meter_digits}", "security": "none", "encrypted": False}
+    elif header == ENCRYPTED:
+        # Configuration field, little-endian: the encrypted blocks in bits 4 to 7, security mode 5 in bits 8 to 12.
+        blocks = 1 + len(content) // 16
+        transport = bytes([0x7A, access, status, blocks << 4, 0x05])
+        values |= {"security": "mode 5, symmetric", "encrypted": True}
+    else:
+        transport = bytes([0x7A, access, status, 0x00, 0x00])
+        values |= {"security": "none", "encrypted": False}
+    body = link + transport + content
+    frame = bytes([len(body)]) + body
+    return frame, frame[:1 + len(link) + len(transport)] if values["encrypted"] else frame, digits, values
 
 
 def with_crcs(frame: bytes) -> bytes:
     """A format A frame with its blocks' CRCs, the first block ten bytes and
     the others sixteen, each CRC complemented, its high byte first."""
     blocks = [frame[:10]] + [frame[index:index + 16] for index in range(10, len(frame), 16)]
-    out = b""
-    for block in blocks:
-        check = crc16_bits(block, 0x3D65) ^ 0xFFFF
-        out += block + check.to_bytes(2, "big")
-    return out
+    return b"".join(block + _wmbus_crc(block) for block in blocks)
 
 
-def wmbus_t1(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
-    """A meter's frame in T1 mode, in chips."""
-    frame = wmbus_frame(rng)
-    digits = "".join(f"{byte:02x}" for byte in reversed(frame[4:8]))
+def _wmbus_crc(block: bytes) -> bytes:
+    """A block's CRC, complemented, its high byte first."""
+    return (crc16_bits(block, 0x3D65) ^ 0xFFFF).to_bytes(2, "big")
+
+
+def format_b(frame: bytes) -> bytes:
+    """A format A frame without its CRCs laid out in format B, as rtl_433's
+    m_bus.c describes it: the L-field counts the CRCs too; the first 126
+    bytes at most, the first block's ten and the second's, share a CRC,
+    and the rest, a third block, has its own."""
+    body = frame[1:]
+    crcs = 2 if len(body) <= 125 else 4
+    data = bytes([len(body) + crcs]) + body
+    first, rest = data[:126], data[126:]
+    out = first + _wmbus_crc(first)
+    return out + rest + _wmbus_crc(rest) if rest else out
+
+
+def _type_f(year: int, month: int, day: int, hour: int, minute: int) -> bytes:
+    """A date and time of type F, four bytes: the minute, the hour, the day
+    with the year's low three bits, the month with its high four."""
+    year -= 2000
+    return bytes([minute, hour, day | (year & 0x7) << 5, month | (year >> 3) << 4])
+
+
+def _type_g(year: int, month: int, day: int) -> bytes:
+    """A date of type G, two bytes: the day with the year's low three bits,
+    the month with its high four."""
+    year -= 2000
+    return bytes([day | (year & 0x7) << 5, month | (year >> 3) << 4])
+
+
+def _bcd(value: int, size: int) -> bytes:
+    """A value in BCD, ``size`` bytes, the lowest digits first."""
+    digits = f"{value:0{2 * size}d}"
+    return bytes(int(digits[index:index + 2], 16) for index in range(2 * size - 2, -2, -2))
+
+
+def meter_records(rng: np.random.Generator, kind: int) -> tuple[bytes, dict[str, Any]]:
+    """A meter's data records in the clear and the values they say, coded
+    as EN 13757-3 lays them out, DIF, VIF and value, the codings and the
+    VIFs that rtl_433's m_bus.c describes in its comments: its date and
+    time, its total, now, at the due date and a month ago, for a water,
+    warm water or gas meter in 0.001 m3, in 32-bit integers or 8-digit
+    BCD, an electricity meter's energy in Wh, a heat meter's in kWh with
+    its power and its flow and return temperatures in 0.1 degrees, a heat
+    cost allocator's units in 6-digit BCD, and a software version."""
+    year, month, day = 2026, int(rng.integers(1, 13)), int(rng.integers(1, 29))
+    hour, minute = int(rng.integers(0, 24)), int(rng.integers(0, 60))
+    records = bytes([0x04, 0x6D]) + _type_f(year, month, day, hour, minute)
+    values: dict[str, Any] = {"date_time": f"{year}-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}:00"}
+    if kind in (3, 6, 7):
+        total, due, last = (int(value) for value in sorted(rng.integers(1000, 9_999_999, 3), reverse=True))
+        if rng.random() < 0.5:
+            records += bytes([0x04, 0x13]) + total.to_bytes(4, "little")
+        else:
+            records += bytes([0x0C, 0x13]) + _bcd(total, 4)
+        # The storage number 1, the due date's, by the DIF's bit 6; 8, a month ago, by a DIFE.
+        records += bytes([0x42, 0x6C]) + _type_g(year - 1, 12, 31) + bytes([0x44, 0x13]) + due.to_bytes(4, "little")
+        records += bytes([0x84, 0x04, 0x13]) + last.to_bytes(4, "little")
+        values |= {"volume_m3": total / 1000, "date_storage_1": f"{year - 1}-12-31",
+                   "volume_storage_1_m3": due / 1000, "volume_month_1_m3": last / 1000}
+    elif kind == 2:
+        energy = int(rng.integers(1, 99_999_999))
+        records += bytes([0x04, 0x03]) + energy.to_bytes(4, "little")
+        values["energy_kwh"] = energy / 1000
+    elif kind == 4:
+        energy, power = int(rng.integers(1, 999_999)), int(rng.integers(0, 30_000))
+        flow, back = int(rng.integers(300, 900)), int(rng.integers(200, 600))
+        records += bytes([0x04, 0x06]) + energy.to_bytes(4, "little")
+        records += bytes([0x02, 0x2B]) + power.to_bytes(2, "little")
+        records += bytes([0x02, 0x5A]) + flow.to_bytes(2, "little") + bytes([0x02, 0x5E]) + back.to_bytes(2, "little")
+        values |= {"energy_kwh": energy, "power_w": power, "flow_temperature_c": flow / 10,
+                   "return_temperature_c": back / 10}
+    else:
+        units = int(rng.integers(0, 999_999))
+        records += bytes([0x0B, 0x6E]) + _bcd(units, 3)
+        values["hca"] = units
+    software = int(rng.integers(1, 100))
+    records += bytes([0x01, 0xFD, 0x0F, software])
+    values["software_version"] = software
+    return records, values
+
+
+def wmbus_t1(rng: np.random.Generator, header: str | None = None) -> tuple[Sent, tuple[int, ...]]:
+    """A meter's frame in T1 mode, in chips (AN067, tables 8 and 9)."""
+    frame, kept, digits, values = wmbus_frame(rng, header)
     chips = [0, 1] * int(rng.integers(19, 31)) + [int(chip) for chip in "0000111101"]
     for byte in with_crcs(frame):
         chips += [int(chip) for chip in THREE_OF_SIX[byte >> 4] + THREE_OF_SIX[byte & 0xF]]
     chips += [0, 1] * int(rng.integers(2, 5))
-    return Sent("Wireless M-Bus T1", frame, digits,
-                {"manufacturer": "QQQ", "version": frame[8], "type": frame[9]}), tuple(chips)
+    return Sent("Wireless M-Bus T1", kept, digits, values | {"mode": "T1"}), tuple(chips)
+
+
+def wmbus_c1(rng: np.random.Generator, header: str | None = None,
+             layout: str | None = None) -> tuple[Sent, tuple[int, ...]]:
+    """A meter's frame in C1 mode, in bits without coding: the preamble
+    16 x (01) and the synchronisation word 54 3D 54 CD for format A, or
+    54 3D 54 3D for format B (SWRA522E, figure 1), drawn between them when
+    ``layout`` is None."""
+    frame, kept, digits, values = wmbus_frame(rng, header)
+    layout = layout or str(rng.choice(["A", "B"]))
+    if layout == "B":
+        sent = format_b(frame)
+        # A reading keeps the frame with format B's L-field, without its CRCs.
+        kept = sent[:1] + kept[1:]
+        chips = [0, 1] * int(rng.integers(16, 25)) + bits_of(bytes.fromhex("543d543d")) + bits_of(sent)
+        chips += [0, 1] * int(rng.integers(2, 5))
+        return Sent("Wireless M-Bus C1", kept, digits, values | {"mode": "C1"}), tuple(chips)
+    chips = [0, 1] * int(rng.integers(16, 25)) + bits_of(bytes.fromhex("543d54cd")) + bits_of(with_crcs(frame))
+    chips += [0, 1] * int(rng.integers(2, 5))
+    return Sent("Wireless M-Bus C1", kept, digits, values | {"mode": "C1"}), tuple(chips)
+
+
+def wmbus_s1(rng: np.random.Generator, header: str | None = None) -> tuple[Sent, tuple[int, ...]]:
+    """A meter's frame in S1 mode, in chips: the long preamble, n x (01)
+    with n at least 279, the synchronisation word 000111011010010110,
+    then each bit Manchester, two chips (AN067, tables 8 and 9), which half
+    carrying its value drawn as the note does not say."""
+    frame, kept, digits, values = wmbus_frame(rng, header)
+    first = int(rng.integers(0, 2))
+    chips = [0, 1] * int(rng.integers(279, 300)) + [int(chip) for chip in "000111011010010110"]
+    for bit in bits_of(with_crcs(frame)):
+        chips += [bit, 1 - bit] if first else [1 - bit, bit]
+    chips += [0, 1] * int(rng.integers(2, 5))
+    return Sent("Wireless M-Bus S1", kept, digits, values | {"mode": "S1"}), tuple(chips)
+
+
+# Each meter's writer, its chips' rate and how far it strays (AN067, tables 3 and 6; SWRA522E gives no
+# rate's tolerance for C mode, drawn within 1 %), and its deviation (AN067, tables 3 and 6; SWRA522E,
+# section 4.1, for C mode).
+METER_WRITERS: dict[str, tuple[Callable[[np.random.Generator], tuple[Sent, tuple[int, ...]]], float, float,
+                               tuple[float, float]]] = {
+    FSK_T1: (wmbus_t1, 100e3, 0.08, (40e3, 80e3)),
+    FSK_C1: (wmbus_c1, 100e3, 0.01, (33.75e3, 56.25e3)),
+    FSK_S1: (wmbus_s1, 32_768.0, 0.015, (40e3, 80e3))}
 
 
 def _ppm_rows(bits: Sequence[int], pulse: float, short: float, long: float, rows: int, sync: float,
@@ -796,10 +1277,11 @@ def transmission(coding: str, rng: np.random.Generator, start: int, level_db: fl
     at ``offset_hz``."""
     phase = rng.uniform(0, 2 * math.pi)
     delay = rng.uniform(0, 1e-6)
-    if coding in (OOK_PWM, OOK_PPM, OOK_MANCHESTER, WH1080) or coding in WEATHER_WRITERS or coding in REMOTE_WRITERS:
+    if (coding in (OOK_PWM, OOK_PPM, OOK_MANCHESTER, WH1080) or coding in WEATHER_WRITERS or coding in REMOTE_WRITERS
+            or coding in TYRE_RUN_WRITERS):
         maker: Callable[[np.random.Generator], tuple[Sent, tuple[tuple[int, float], ...]]] = \
             {OOK_PWM: ev1527, OOK_PPM: nexus, OOK_MANCHESTER: oregon_v3, WH1080: wh1080, **WEATHER_WRITERS,
-             **REMOTE_WRITERS}[coding]
+             **REMOTE_WRITERS, **TYRE_RUN_WRITERS}[coding]
         sent, runs = maker(rng)
         offset = rng.uniform(-reach_hz, reach_hz) if offset_hz is None else offset_hz
         return Transmission(coding, sent, start, level_db, offset, runs=runs, phase=phase, delay_s=delay)
@@ -807,17 +1289,19 @@ def transmission(coding: str, rng: np.random.Generator, start: int, level_db: fl
         sent, chips = renault(rng)
         chip_s = 52e-6 * rng.uniform(0.98, 1.02)
         deviation = rng.uniform(20e3, 40e3) if deviation_hz is None else deviation_hz
-    elif coding in FSK_WEATHER_WRITERS:
+    elif coding in FSK_WEATHER_WRITERS or coding in TYRE_WRITERS:
         # The files give no deviation: drawn over a range that fits the sensors' channel.
-        writer, bit_s = FSK_WEATHER_WRITERS[coding]
+        writer, bit_s = {**FSK_WEATHER_WRITERS, **TYRE_WRITERS}[coding]
         sent, chips = writer(rng)
         chip_s = bit_s * rng.uniform(0.98, 1.02)
         deviation = rng.uniform(20e3, 50e3) if deviation_hz is None else deviation_hz
     else:
-        sent, chips = wmbus_t1(rng)
-        chip_s = 1 / (100e3 * rng.uniform(0.92, 1.08))
-        deviation = rng.uniform(40e3, 80e3) if deviation_hz is None else deviation_hz
-    reach = reach_hz - deviation if coding == FSK_MANCHESTER or coding in FSK_WEATHER_WRITERS else reach_hz
+        writer, rate, strays, deviations = METER_WRITERS[coding]
+        sent, chips = writer(rng)
+        chip_s = 1 / (rate * rng.uniform(1 - strays, 1 + strays))
+        deviation = rng.uniform(*deviations) if deviation_hz is None else deviation_hz
+    reach = (reach_hz - deviation if coding == FSK_MANCHESTER or coding in FSK_WEATHER_WRITERS or coding in TYRE_WRITERS
+             else reach_hz)
     offset = rng.uniform(-reach, reach) if offset_hz is None else offset_hz
     return Transmission(coding, sent, start, level_db, offset, chips=chips, chip_s=chip_s, deviation_hz=deviation,
                         phase=phase, delay_s=delay)
@@ -966,8 +1450,8 @@ class Probes:
             if len(self._waves) > 6:
                 self._waves.clear()
             made = self._made[index]
-            moved = Transmission(made.coding, made.sent, 0, 0.0, made.offset_hz + offset_hz, runs=made.runs,
-                                 phase=made.phase)
+            # On-off keying's runs or FSK's chips, at the receiver's offset.
+            moved = replace(made, start=0, level_db=0.0, offset_hz=made.offset_hz + offset_hz, delay_s=0.0)
             self._waves[key] = moved.samples(rate_hz, 1 / NOISE_DENSITY)     # of amplitude 1
         return self._waves[key]
 
