@@ -108,6 +108,20 @@ class SettingTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no space around it"):
             Setting("protocol_nexus", "Nexus", "bool", True, group=" Weather")
 
+    def test_a_note_goes_under_one_of_its_settings_headings(self) -> None:
+        def make(rate_hz, settings):
+            return None
+
+        box = Setting("protocol_nexus", "Nexus", "bool", True, group="Weather protocols")
+        plain = {"id": "x", "name": "X", "family": "open", "input": "receiver", "rates": (1.0, 2.0), "make": make,
+                 "settings": (box,)}
+        plugin = Plugin(**plain, notes=(("Weather protocols", "A line."),))
+        self.assertEqual(plugin.describe()["notes"], [{"group": "Weather protocols", "text": "A line."}])
+        for notes in ((("Other", "A line."),), (("Weather protocols", ""),), (("Weather protocols", " A"),),
+                      (("Weather protocols", "A"), ("Weather protocols", "B"))):
+            with self.subTest(notes=notes), self.assertRaisesRegex(ValueError, "each note"):
+                Plugin(**plain, notes=notes)
+
     def test_only_a_number_takes_the_band_plan_s(self) -> None:
         self.assertTrue(Setting("f", "F", "number", 0, low=0, high=1e9, planned=True).describe()["planned"])
         with self.assertRaisesRegex(ValueError, "only a number"):
@@ -176,7 +190,7 @@ class PluginTest(unittest.TestCase):
                                      "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
                                      "journal": None, "settings": [], "suggested": {}, "outputs": [],
-                                     "transmit": [], "images": 0, "groups": [], "names": False})
+                                     "transmit": [], "images": 0, "groups": [], "names": False, "notes": []})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
         # The ISM sensors take names, in their table.
         self.assertTrue(ism.PLUGIN.describe()["names"])

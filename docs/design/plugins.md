@@ -3473,6 +3473,30 @@ little; a second measure on an idle computer.
   rolling code whose encrypted part carries a pattern and looks for it,
   in every form, in all that the plugin gives: its entities, their keys,
   its messages, its journal's lines and its frames.
+- Pull request 6, the tyres, split in two as the weather was, the twelve
+  original sensors of Europe and the Americas that the owner chose on
+  2026-12-15 over fewer or every rtl_433 file: 6a, Renault's (the
+  spike's), Citroen's (Peugeot's and other VDO types'), Ford's,
+  Toyota's, the PMV-107J (Toyota's at 315 MHz) and Hyundai's of VDO and
+  Kia's; 6b, Schrader's (EG53MA4 and SMD3MA4), Nissan's, BMW's, Jeep's
+  and Honda's of TRW. Each is ported from its rtl_433 file at commit
+  9abb1f4, its notice in its docstring and `packaging/copyright`, on
+  `pulses.Nrz`'s chips, bitbuffer.c's Manchester and differential
+  Manchester decodings ported with them (`ism_rtl433_bitbuffer`), each
+  row tried in either tone as the files seldom say which is a 1
+  (`ism_tyres`). "Tyres protocols" are unticked by default, with the line
+  "They identify vehicles and homes: personal data in many countries."
+  under their heading (the core's `Plugin.notes`, the hello's `notes`),
+  as [ISM's privacy](#isms-privacy) decided; ticking them is the
+  user's, saved with the radio. A tyre's entity has its pressure,
+  `pressure_kpa`, a sensor's psi converted, shown in Tyre pressure, kPa,
+  bar or psi, in Decode's Units, kPa by default as most sensors send it,
+  its temperature, its `state`, the sensor's flags or mode as its file
+  reads them in one text, and its battery where it sends one; its line
+  says its pressure between braces. The test modulator writes each
+  frame from its file's description, its check bit after bit, apart
+  from the port, and the tests read each in both tones and refuse a bit
+  changed. Nothing is sent: no tyre frame reaches any transmit path.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
   France's plans, 915 MHz in the Americas', licence-free, `decoder:
   "ism"`, from the documents that [ISM's decisions](#isms-decisions-2026-12-14)

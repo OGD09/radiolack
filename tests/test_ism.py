@@ -101,6 +101,24 @@ class DecoderTest(unittest.TestCase):
         self.assertTrue(entities)
         self.assertEqual({fields["model"] for fields in entities.values()}, {"Oregon-THGR810"})
 
+    def test_the_tyres_are_read_once_ticked(self):
+        cars = modulator.Probes(interval_s=1.0, codings=((modulator.FORD, -40_000.0), (modulator.TOYOTA, 30_000.0)))
+        # Unticked by default (ISM's privacy): nothing.
+        self.assertEqual(decoded(cars, 2.2), [])
+        outputs = decoded(cars, 2.2, ticked={"protocol_ford_tpms": True, "protocol_toyota_tpms": True})
+        entities: dict[str, dict] = {}
+        for output in outputs:
+            entities.update(output.entities)
+        ford, toyota = cars.sent
+        found = entities[f"Ford {ford.id}"]
+        # Sent at 0 and 2 s, each car in turn every second.
+        self.assertEqual((found["family"], found["state"], found["frames"]), ("tyres", ford.values["state"], 2))
+        self.assertAlmostEqual(found["pressure_kpa"], ford.values["pressure_PSI"] * ism.PSI_KPA, places=2)
+        self.assertEqual(found["name_key"], f"Ford {ford.id}")
+        self.assertIn(f"Toyota {toyota.id}", entities)
+        says = [message["says"] for output in outputs for message in output.messages]
+        self.assertTrue(any(line.startswith(f"Ford {ford.id}: {{pressure_kpa}}") for line in says), says)
+
     def test_it_waits_while_no_protocol_is_ticked(self):
         decoder = ism.IsmDecoder(250_000.0, {setting.key: False for setting in ism.PROTOCOL_SETTINGS})
         block = Block(np.zeros(8192, np.complex64), 250_000.0, FREQUENCY_HZ, 0.0)
@@ -211,8 +229,16 @@ class ResultsTest(unittest.TestCase):
                                  "LaCrosse TX141TH-Bv2", "Fine Offset WH2", "Ambient Weather F007TH",
                                  "Acurite 592TXR", "Fine Offset WH1080", "Fine Offset WH1080 (FSK)",
                                  "LaCrosse TX29-IT", "LaCrosse TX35DTH-IT", "Bresser 5-in-1", "Bresser 6-in-1",
-                                 "PT2262/EV1527", "KeeLoq"])
-        self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather", "remotes"})
+                                 "Renault TPMS", "Citroen TPMS", "Ford TPMS", "Toyota TPMS", "PMV-107J TPMS",
+                                 "Hyundai-VDO TPMS", "Kia TPMS", "PT2262/EV1527", "KeeLoq"])
+        self.assertEqual({protocol.family for protocol in ism.PROTOCOLS}, {"weather", "tyres", "remotes"})
+
+    def test_a_tyre_s_pressure_comes_in_kpa_and_the_line_names_it_between_braces(self):
+        in_psi = ism.values_of({"pressure_PSI": 32.25, "temperature_C": 21, "state": "moving"})
+        self.assertEqual(in_psi, {"pressure_kpa": 222.36, "temperature_c": 21, "state": "moving"})
+        self.assertEqual(ism.says(in_psi), "{pressure_kpa}, 21 °C, moving")
+        self.assertEqual(ism.values_of({"pressure_kPa": 231.75, "battery_ok": 0}),
+                         {"pressure_kpa": 231.75, "battery": "Low"})
 
 
 class PluginTest(unittest.TestCase):
@@ -229,13 +255,18 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(described["entity_names"], ["sensor", "sensors"])
         self.assertEqual([setting["key"] for setting in described["settings"][:2]], ["frequency_hz", "width"])
         self.assertTrue(described["settings"][0]["planned"])
-        # A box per protocol, by family under its heading, each ticked.
+        # A box per protocol, by family under its heading, each ticked but the tyres'.
         boxes = described["settings"][2:]
         self.assertEqual([box["name"] for box in boxes], [protocol.name for protocol in ism.PROTOCOLS])
         self.assertEqual(boxes[0]["key"], "protocol_oregon_scientific_v3_thgr810")
         self.assertEqual([box["key"] for box in boxes[-2:]], ["protocol_pt2262_ev1527", "protocol_keeloq"])
         self.assertEqual({(box["type"], box["default"], box["group"]) for box in boxes},
-                         {("bool", True, "Weather protocols"), ("bool", True, "Remotes protocols")})
+                         {("bool", True, "Weather protocols"), ("bool", False, "Tyres protocols"),
+                          ("bool", True, "Remotes protocols")})
+        # The tyres' line beside their boxes (ISM's privacy).
+        self.assertEqual(described["notes"], [{"group": "Tyres protocols",
+                                               "text": "They identify vehicles and homes: personal data in many"
+                                                       " countries."}])
         # Its table's sections, in their order.
         self.assertEqual([group["name"] for group in described["groups"]], ["Weather", "Tyres", "Meters", "Remotes"])
         # Received only: no ISM transmission is built or shown (AGENTS.md, Safety rules).
