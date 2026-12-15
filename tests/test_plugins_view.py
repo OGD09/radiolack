@@ -214,6 +214,20 @@ console.log(JSON.stringify({
     return [shape(v.tableSections(groups, sensors)), shape(v.tableSections([], sensors.slice(0, 2))),
       shape(v.tableSections(groups, []))];
   })(),
+  arrivals: (() => {
+    // Two weather sensors as the ISM sensors' plugin gives them, each with its fields in its protocol's order,
+    // and a meter whose records the other lacks: the columns whichever came first.
+    const groups = [{ value: 'weather', name: 'Weather' }, { value: 'meters', name: 'Meters' }];
+    const sensor = (key, model, values) => entity(key, { model, identifier: key, channel: 1, family: values.family,
+      name_key: `${model} ch 1`, ...values, frequency_hz: 433920000, level_db: 12.5, frames: 3 });
+    const sensors = [
+      sensor('a', 'Nexus-TH', { family: 'weather', battery: 'OK', temperature_c: 20 }),
+      sensor('b', 'Rubicson', { family: 'weather', temperature_c: 18, humidity_pct: 40, battery: 'Low' }),
+      sensor('c', 'Meter', { family: 'meters', device: 'Water meter', mode: 'C1', volume_m3: 1.5 }),
+      sensor('d', 'Meter', { family: 'meters', device: 'Heat meter', mode: 'T1', energy_kwh: 3, encrypted: false })];
+    const keys = (list) => v.tableSections(groups, list).map((section) => section.keys);
+    return [keys(sensors), keys([...sensors].reverse()), keys([sensors[1], sensors[0], sensors[3], sensors[2]])];
+  })(),
   sorted: [v.sortEntities(sky, null, true), v.sortEntities(sky, 'altitude_ft', false),
     v.sortEntities(sky, 'altitude_ft', true), v.sortEntities(sky, 'seen', false)]
     .map((list) => list.map((e) => e.key)),
@@ -593,6 +607,17 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(whole, [["", ["w1", "r1"], ["model", "family", "temperature_c", "button", "tri_state",
                                                       "presses"]]])
         self.assertEqual(empty, [["", [], []]])
+        # A group's columns whatever order its entities came in (acceptance on 0.44.0, 2026-12-15): what names
+        # the sensor first, then the values known in a fixed order, the others by name, the battery, and the
+        # frequency, signal and frames last.
+        first, *others = out["arrivals"]
+        self.assertEqual(first, [
+            ["model", "identifier", "channel", "temperature_c", "humidity_pct", "battery", "frequency_hz",
+             "level_db", "frames"],
+            ["model", "identifier", "channel", "device", "mode", "encrypted", "energy_kwh", "volume_m3",
+             "frequency_hz", "level_db", "frames"]])
+        for keys in others:
+            self.assertEqual(keys, first)
         # By key; by altitude, those without it last either way; by the latest news.
         self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])
         self.assertEqual(out["seen"], ["now", "30 s", "2 min", "now"])

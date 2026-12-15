@@ -2210,7 +2210,7 @@ export class PluginsPane {
     } else if (selected) {
       const name = entityName(selected);
       shown = { title: name, close: 'Close the details', choices: [],
-        details: entityDetails(selected, columns(entities), now, this.#units) };
+        details: entityDetails(selected, columns(entities, entry.groups.length > 0), now, this.#units) };
     }
     const text = JSON.stringify(shown);
     if (text === this.#keys.foot) return;

@@ -2487,7 +2487,10 @@ previous months' (Volume month 1 to 12), maxima and minima among them.
 Its line says "Water meter, T1, encrypted" or "Water meter, C1, in the
 clear, 123.456 m³".
 Its table has a section per family of sensors, Weather, Tyres, Meters
-and Remotes, each under its heading with its own columns. Its
+and Remotes, each under its heading with its own columns, in the same
+order whichever sensor was heard first: the model, identifier and
+channel, the values (temperature, humidity, pressure, wind, rain…), the
+battery, then Frequency, Signal and Frames. Its
 settings list its protocols under their family's heading, "Weather
 protocols", "Tyres protocols", "Meters protocols" and "Remotes
 protocols", a box each, all ticked at first but the tyres' and the
