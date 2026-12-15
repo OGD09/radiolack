@@ -88,6 +88,24 @@ class DecodedTest(unittest.TestCase):
     def test_wireless_mbus_t1(self):
         self.check(modulator.FSK_T1, "Wireless-MBus")
 
+    # The meters of pull request 7a, among all the plugin's protocols.
+    def test_wireless_mbus_c1(self):
+        self.check(modulator.FSK_C1, "Wireless-MBus", ism.PROTOCOLS)
+
+    def test_wireless_mbus_s1(self):
+        self.check(modulator.FSK_S1, "Wireless-MBus", ism.PROTOCOLS)
+
+    def test_each_meter_is_its_own_protocol_s_alone(self):
+        # Seed 0's S1 frame was read by BMW's tyres too, before their chips' spread was narrowed.
+        for coding in modulator.MBUS_CODINGS:
+            for seed in range(8):
+                with self.subTest(coding=coding, seed=seed):
+                    sent = modulator.transmission(coding, np.random.default_rng(seed), round(0.3 * rate_of(coding)),
+                                                  12.0)
+                    frames, _ = decoded(scene_of([sent], rate_of(coding), seed), protocols=ism.PROTOCOLS)
+                    self.assertEqual([(frame.protocol.name, frame.reading.data) for frame in frames],
+                                     [(sent.sent.protocol, sent.sent.data)])
+
     # The weather sensors that pull request 3b ported, among all the plugin's protocols.
     def test_rubicson(self):
         self.check(modulator.RUBICSON, "Rubicson-Temperature", ism.PROTOCOLS)
@@ -308,6 +326,76 @@ class RefusedTest(unittest.TestCase):
 
     def test_wireless_mbus_names_its_manufacturer(self):
         self.assertEqual(ism_meters.manufacturer(int.from_bytes(modulator.manufacturer_field("QQQ"), "little")), "QQQ")
+
+    def test_wireless_mbus_reads_each_header_in_each_mode(self):
+        readers = {"T1": (modulator.wmbus_t1, ism_meters.read_t1), "C1": (modulator.wmbus_c1, ism_meters.read_c1),
+                   "S1": (modulator.wmbus_s1, ism_meters.read_s1)}
+        for mode, (writer, reader) in readers.items():
+            for header in (modulator.SHORT, modulator.LONG, modulator.ENCRYPTED):
+                for seed in range(3):
+                    with self.subTest(mode=mode, header=header, seed=seed):
+                        sent, chips = writer(np.random.default_rng(seed), header)
+                        for polarity in (list(chips), [1 - chip for chip in chips]):
+                            found = reader(rows(polarity))
+                            self.assertEqual(len(found), 1)
+                            self.assertEqual((found[0].id, found[0].data), (sent.id, sent.data))
+                            self.assertEqual(found[0].fields, sent.values)
+
+    def test_an_encrypted_meter_s_reading_keeps_its_headers_alone(self):
+        # As KeeLoq's hopping code: the encrypted content is never kept, so no journal or client gets it.
+        for writer, reader in ((modulator.wmbus_t1, ism_meters.read_t1), (modulator.wmbus_c1, ism_meters.read_c1),
+                               (modulator.wmbus_s1, ism_meters.read_s1)):
+            for seed in range(4):
+                with self.subTest(reader=reader.__name__, seed=seed):
+                    sent, chips = writer(np.random.default_rng(seed), modulator.ENCRYPTED)
+                    [found] = reader(rows(list(chips)))
+                    # The length, the link layer's nine bytes and the short header's five: no content.
+                    self.assertEqual(len(found.data), 15)
+                    self.assertEqual(found.data, sent.data)
+                    self.assertTrue(found.fields["encrypted"])
+                    self.assertTrue(all(isinstance(value, (str, int, bool)) for value in found.fields.values()))
+        # A frame whose transport layer OMS does not list keeps its link layer alone; one in the clear, all of it.
+        link = bytes([0x20, 0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        self.assertEqual(ism_meters.kept(link + bytes([0x78, 1, 2, 3])), link + bytes([0x78]))
+        self.assertEqual(ism_meters.kept(link + bytes([0x7A, 1, 0, 0x10, 0x05, 9, 9])), link + bytes([0x7A, 1, 0, 0x10,
+                                                                                                        0x05]))
+        clear = link + bytes([0x7A, 1, 0, 0, 0, 9, 9])
+        self.assertEqual(ism_meters.kept(clear), clear)
+
+    def test_wireless_mbus_c1_and_s1_refuse_a_wrong_block_crc(self):
+        for writer, reader, sync in ((modulator.wmbus_c1, ism_meters.read_c1, list(ism_meters.C1_SYNC_A)),
+                                     (modulator.wmbus_s1, ism_meters.read_s1, list(ism_meters.S1_SYNC))):
+            with self.subTest(reader=reader.__name__):
+                sent, chips = writer(np.random.default_rng(14), modulator.SHORT)
+                self.assertEqual(len(reader(rows(list(chips)))), 1)
+                start = next(index for index in range(len(chips))
+                             if list(chips[index:index + len(sync)]) == sync) + len(sync)
+                step = 1 if reader is ism_meters.read_c1 else 2     # S1: two chips a bit
+                bad = list(chips)
+                for chip in range(30 * step, 31 * step):      # a bit of the first block, its CRC unchanged
+                    bad[start + chip] ^= 1
+                self.assertEqual(reader(rows(bad)), [])
+
+    def test_wireless_mbus_s_transport_layer(self):
+        link = bytes([0x20, 0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        # A short header in the clear, after a short extended link layer (8Ch: CC, ACC).
+        self.assertEqual(ism_meters.transport(link + bytes([0x8C, 0x20, 0x11, 0x7A, 0x11, 0x00, 0x00, 0x00])),
+                         {"access_number": 0x11, "status": "00", "security": "none", "encrypted": False})
+        # Security mode 7, and one that OMS does not name.
+        self.assertEqual(ism_meters.transport(link + bytes([0x7A, 1, 0, 0x10, 0x07]))["security"],
+                         "mode 7, advanced symmetric")
+        self.assertEqual(ism_meters.transport(link + bytes([0x7A, 1, 0, 0x00, 0x03]))["security"], "mode 3")
+        # A long header for the meter itself names no other meter.
+        own = link + bytes([0x72, 0x78, 0x56, 0x34, 0x12]) + modulator.manufacturer_field("QQQ") + bytes(
+            [1, 7, 9, 0, 0, 0])
+        self.assertNotIn("meter", ism_meters.transport(own))
+        # No header: nothing to encrypt; a CI-field that OMS does not list, or a header cut short: nothing said.
+        self.assertEqual(ism_meters.transport(link + bytes([0x70, 0x01])), {"encrypted": False})
+        self.assertEqual(ism_meters.transport(link + bytes([0x78, 0x01, 0x02])), {})
+        self.assertEqual(ism_meters.transport(link + bytes([0x7A, 0x01])), {})
+        self.assertEqual(ism_meters.transport(link), {})
+        # The device types: OMS's names, a reserved code by its number.
+        self.assertEqual((ism_meters.device(0x07), ism_meters.device(0x2B)), ("Water meter", "type 2Bh"))
 
 
 class BitsTest(unittest.TestCase):

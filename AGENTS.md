@@ -730,7 +730,13 @@ the history under the tag `v0.1.0`.
   KeeLoq's rolling codes, the HCS301's code word after its preamble,
   its hopping code never read, kept nor shown, the reading's bytes the
   fixed part alone), `ism_weather` (Oregon Scientific v3's
-  THGR810) and `ism_meters` (Wireless M-Bus T1), from public documents,
+  THGR810) and `ism_meters` (Wireless M-Bus T1, and since pull request
+  7a C1 and S1, format A, from TI's AN067 and SWRA522E, the link layer
+  and, from OMS's volume 2, the transport layer's header after an
+  extended link layer's, its access number, status, security mode and
+  whether the content is encrypted, never decrypted, the reading's bytes
+  its headers alone (`kept`), the meter behind a
+  radio adapter and the device types, `transport`), from public documents,
   and `ism_rtl433_nexus` and `ism_rtl433_tpms_renault`, ported from
   rtl_433's files, GPL-2.0-or-later, at the commit that their docstrings
   name, with the notices that `packaging/copyright` repeats, rtl_433
@@ -756,8 +762,11 @@ the history under the tag `v0.1.0`.
   Manchester decodings on `pulses.Nrz`'s chips, and `ism_tyres`, the
   tyres' family and their rows read in either tone after a preamble; `ism`, the ISM sensors' plugin (plugins.md, Where
   ISM stands): a channel of the span, its Frequency planned by the band
-  plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, the
-  weather, tyres' and remotes' protocols through `pulses.Chain`, an entity per
+  plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, or
+  Automatic, its default, 1 MHz while a ticked protocol needs it, the
+  meters', 250 kHz otherwise, an unknown value counting as it
+  (`width_of`), the
+  weather, tyres', meters' and remotes' protocols through `pulses.Chain`, an entity per
   sensor keyed
   by its model, identifier and channel, a number or a letter, with its
   values under keys of their units, a temperature in Fahrenheit given in
@@ -771,7 +780,8 @@ the history under the tag `v0.1.0`.
   key, its model and channel, or its model and identifier without a
   channel (`name_key`),
   kept an hour, and a message per frame that says them, the wind's
-  speeds and a tyre's pressure by their keys between braces; received only, no transmit function; `satellites`, the
+  speeds and a tyre's pressure by their keys between braces, a meter's
+  device, mode and whether it is encrypted; received only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1203,7 +1213,11 @@ the history under the tag `v0.1.0`.
   `REMOTE_WRITERS`), pull request 6's tyres, Manchester and
   differential Manchester chips from their files' descriptions, their
   checks bit after bit, Schrader's by on-off keying (`TYRE_CODINGS`,
-  `TYRE_WRITERS`, `TYRE_RUN_WRITERS`), and three fictitious
+  `TYRE_WRITERS`, `TYRE_RUN_WRITERS`), pull request 7a's meters,
+  Wireless M-Bus's T1, C1 and S1 with a short header in the clear, a
+  radio adapter's long one or one encrypted by security mode 5, as OMS's
+  volume 2 lays them out (`MBUS_CODINGS`, `METER_WRITERS`,
+  `wmbus_frame`), and three fictitious
   probes sending in turn, one frame a second, or the transmitters of
   the codings given (`Probes`, `PROBES`), which the fake rtl_tcp
   program's `ism` device serves at 433.92 MHz, never rtl_433's

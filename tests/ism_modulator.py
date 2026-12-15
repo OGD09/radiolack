@@ -31,7 +31,13 @@ Wireless M-Bus's 3-of-6 coding from its table as the standard gives it.
   Manchester with their CRC-8.
 - ``wmbus_t1``: a meter's Wireless M-Bus frame in T1 mode, from TI's
   AN067 and OMS's specification: format A, its blocks' CRC-16, 3-of-6
-  chips at 100 kchips a second, FSK of 40 to 80 kHz.
+  chips at 100 kchips a second, FSK of 40 to 80 kHz; and pull request
+  7a's, ``wmbus_c1``, in C1 mode, from TI's SWRA522E, its bits without
+  coding at 100 kbit/s, FSK of 33.75 to 56.25 kHz, and ``wmbus_s1``, in
+  S1 mode, Manchester at 32.768 kchips a second (``METER_WRITERS``);
+  their transport layer's header short and in the clear, long for a
+  radio adapter, or encrypted by security mode 5, from OMS's volume 2
+  (``wmbus_frame``), the device types its table's.
 - ``rubicson``, ``infactory``, ``tx141th``, ``wh2``, ``f007th`` and
   ``acurite_tower`` (``WEATHER_WRITERS``): the weather sensors that pull
   request 3b ported, each as its rtl_433 file's description gives it,
@@ -88,6 +94,10 @@ FSK_MANCHESTER = "FSK, Manchester (Renault TPMS)"
 FSK_T1 = "FSK, 3-of-6 (Wireless M-Bus T1)"
 SENSOR_CODINGS = (OOK_PWM, OOK_PPM, OOK_MANCHESTER, FSK_MANCHESTER)
 METER_CODINGS = (FSK_T1,)
+# The meters of pull request 7a, beside T1.
+FSK_C1 = "FSK, NRZ (Wireless M-Bus C1)"
+FSK_S1 = "FSK, Manchester (Wireless M-Bus S1)"
+MBUS_CODINGS = (FSK_T1, FSK_C1, FSK_S1)
 # The weather protocols that pull request 3b ported, beside the measure's codings.
 RUBICSON = "OOK, PPM (Rubicson)"
 INFACTORY = "OOK, PPM (inFactory)"
@@ -734,18 +744,54 @@ def manufacturer_field(letters: str) -> bytes:
     return value.to_bytes(2, "little")
 
 
-def wmbus_frame(rng: np.random.Generator) -> bytes:
-    """A meter's format A frame without its CRCs: a fictitious meter of a
-    manufacturer code that names none, QQQ, its identifier's eight digits
-    as BCD, the lowest byte first."""
+# OMS's volume 2, table 2: the device types that the fictitious meters take.
+METER_DEVICES = {2: "Electricity meter", 3: "Gas meter", 4: "Heat meter", 6: "Warm water meter", 7: "Water meter",
+                 8: "Heat cost allocator"}
+# The transport layer's headers that the fictitious meters send (OMS volume 2, Annex D).
+SHORT, LONG, ENCRYPTED = "short", "long", "encrypted"
+
+
+def _meter_address(rng: np.random.Generator) -> tuple[bytes, str, int, int]:
+    """A fictitious meter's identifier as BCD, the lowest byte first, its
+    digits, version and device type."""
     digits = "".join(str(int(digit)) for digit in rng.integers(0, 10, 8))
     identifier = bytes(int(digits[index:index + 2], 16) for index in (6, 4, 2, 0))
-    header = bytes([0x44]) + manufacturer_field("QQQ") + identifier + bytes([int(rng.integers(1, 100)),
-                                                                            int(rng.choice([2, 3, 4, 6, 7, 8]))])
-    application = bytes([0x7A, int(rng.integers(0, 256)), 0x00, 0x00, 0x00])
-    application += bytes(int(value) for value in rng.integers(0, 256, int(rng.integers(4, 31))))
-    body = header + application
-    return bytes([len(body)]) + body
+    return identifier, digits, int(rng.integers(1, 100)), int(rng.choice(list(METER_DEVICES)))
+
+
+def wmbus_frame(rng: np.random.Generator, header: str | None = None) -> tuple[bytes, bytes, str, dict[str, Any]]:
+    """A meter's format A frame without its CRCs, the bytes of it that a
+    reading keeps, its identifier's digits and the fields it says: a
+    fictitious meter of a manufacturer code that names none, QQQ; its
+    transport layer's header short and in the clear, long, a radio
+    adapter's (QQQ) for a meter of the code QQX, or short and encrypted by
+    security mode 5, its content random as encryption leaves it, as OMS's
+    volume 2 lays them out (Annex D, 7.2.4), drawn among the three when
+    ``header`` is None. A reading keeps the whole of a frame in the clear,
+    and the headers alone of an encrypted one."""
+    identifier, digits, version, kind = _meter_address(rng)
+    header = header or str(rng.choice([SHORT, LONG, ENCRYPTED]))
+    link = bytes([0x44]) + manufacturer_field("QQQ") + identifier + bytes([version, kind])
+    access, status = int(rng.integers(0, 256)), int(rng.choice([0x00, 0x04, 0x08]))
+    values: dict[str, Any] = {"manufacturer": "QQQ", "version": version, "device": METER_DEVICES[kind],
+                              "access_number": access, "status": f"{status:02x}"}
+    content = bytes(int(value) for value in rng.integers(0, 256, int(rng.integers(4, 31))))
+    if header == LONG:
+        meter, meter_digits, meter_version, meter_kind = _meter_address(rng)
+        transport = (bytes([0x72]) + meter + manufacturer_field("QQX") + bytes([meter_version, meter_kind, access,
+                                                                                status, 0x00, 0x00]))
+        values |= {"meter": f"QQX {meter_digits}", "security": "none", "encrypted": False}
+    elif header == ENCRYPTED:
+        # Configuration field, little-endian: the encrypted blocks in bits 4 to 7, security mode 5 in bits 8 to 12.
+        blocks = 1 + len(content) // 16
+        transport = bytes([0x7A, access, status, blocks << 4, 0x05])
+        values |= {"security": "mode 5, symmetric", "encrypted": True}
+    else:
+        transport = bytes([0x7A, access, status, 0x00, 0x00])
+        values |= {"security": "none", "encrypted": False}
+    body = link + transport + content
+    frame = bytes([len(body)]) + body
+    return frame, frame[:1 + len(link) + len(transport)] if values["encrypted"] else frame, digits, values
 
 
 def with_crcs(frame: bytes) -> bytes:
@@ -759,16 +805,48 @@ def with_crcs(frame: bytes) -> bytes:
     return out
 
 
-def wmbus_t1(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
-    """A meter's frame in T1 mode, in chips."""
-    frame = wmbus_frame(rng)
-    digits = "".join(f"{byte:02x}" for byte in reversed(frame[4:8]))
+def wmbus_t1(rng: np.random.Generator, header: str | None = None) -> tuple[Sent, tuple[int, ...]]:
+    """A meter's frame in T1 mode, in chips (AN067, tables 8 and 9)."""
+    frame, kept, digits, values = wmbus_frame(rng, header)
     chips = [0, 1] * int(rng.integers(19, 31)) + [int(chip) for chip in "0000111101"]
     for byte in with_crcs(frame):
         chips += [int(chip) for chip in THREE_OF_SIX[byte >> 4] + THREE_OF_SIX[byte & 0xF]]
     chips += [0, 1] * int(rng.integers(2, 5))
-    return Sent("Wireless M-Bus T1", frame, digits,
-                {"manufacturer": "QQQ", "version": frame[8], "type": frame[9]}), tuple(chips)
+    return Sent("Wireless M-Bus T1", kept, digits, values | {"mode": "T1"}), tuple(chips)
+
+
+def wmbus_c1(rng: np.random.Generator, header: str | None = None) -> tuple[Sent, tuple[int, ...]]:
+    """A meter's frame in C1 mode, format A, in bits without coding: the
+    preamble 16 x (01) and the synchronisation word 54 3D 54 CD (SWRA522E,
+    figure 1)."""
+    frame, kept, digits, values = wmbus_frame(rng, header)
+    chips = [0, 1] * int(rng.integers(16, 25)) + bits_of(bytes.fromhex("543d54cd")) + bits_of(with_crcs(frame))
+    chips += [0, 1] * int(rng.integers(2, 5))
+    return Sent("Wireless M-Bus C1", kept, digits, values | {"mode": "C1"}), tuple(chips)
+
+
+def wmbus_s1(rng: np.random.Generator, header: str | None = None) -> tuple[Sent, tuple[int, ...]]:
+    """A meter's frame in S1 mode, in chips: the long preamble, n x (01)
+    with n at least 279, the synchronisation word 000111011010010110,
+    then each bit Manchester, two chips (AN067, tables 8 and 9), which half
+    carrying its value drawn as the note does not say."""
+    frame, kept, digits, values = wmbus_frame(rng, header)
+    first = int(rng.integers(0, 2))
+    chips = [0, 1] * int(rng.integers(279, 300)) + [int(chip) for chip in "000111011010010110"]
+    for bit in bits_of(with_crcs(frame)):
+        chips += [bit, 1 - bit] if first else [1 - bit, bit]
+    chips += [0, 1] * int(rng.integers(2, 5))
+    return Sent("Wireless M-Bus S1", kept, digits, values | {"mode": "S1"}), tuple(chips)
+
+
+# Each meter's writer, its chips' rate and how far it strays (AN067, tables 3 and 6; SWRA522E gives no
+# rate's tolerance for C mode, drawn within 1 %), and its deviation (AN067, tables 3 and 6; SWRA522E,
+# section 4.1, for C mode).
+METER_WRITERS: dict[str, tuple[Callable[[np.random.Generator], tuple[Sent, tuple[int, ...]]], float, float,
+                               tuple[float, float]]] = {
+    FSK_T1: (wmbus_t1, 100e3, 0.08, (40e3, 80e3)),
+    FSK_C1: (wmbus_c1, 100e3, 0.01, (33.75e3, 56.25e3)),
+    FSK_S1: (wmbus_s1, 32_768.0, 0.015, (40e3, 80e3))}
 
 
 def _ppm_rows(bits: Sequence[int], pulse: float, short: float, long: float, rows: int, sync: float,
@@ -1120,9 +1198,10 @@ def transmission(coding: str, rng: np.random.Generator, start: int, level_db: fl
         chip_s = bit_s * rng.uniform(0.98, 1.02)
         deviation = rng.uniform(20e3, 50e3) if deviation_hz is None else deviation_hz
     else:
-        sent, chips = wmbus_t1(rng)
-        chip_s = 1 / (100e3 * rng.uniform(0.92, 1.08))
-        deviation = rng.uniform(40e3, 80e3) if deviation_hz is None else deviation_hz
+        writer, rate, strays, deviations = METER_WRITERS[coding]
+        sent, chips = writer(rng)
+        chip_s = 1 / (rate * rng.uniform(1 - strays, 1 + strays))
+        deviation = rng.uniform(*deviations) if deviation_hz is None else deviation_hz
     reach = (reach_hz - deviation if coding == FSK_MANCHESTER or coding in FSK_WEATHER_WRITERS or coding in TYRE_WRITERS
              else reach_hz)
     offset = rng.uniform(-reach, reach) if offset_hz is None else offset_hz

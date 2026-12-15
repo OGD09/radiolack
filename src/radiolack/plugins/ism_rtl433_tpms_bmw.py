@@ -67,7 +67,9 @@ def read_bmw(rows: list[Row]) -> list[Reading]:
     return read_rows(rows, PREAMBLE, 2 * ALERT_BITS, _decode)
 
 
-BMW = Protocol("BMW TPMS", TYRES, FSK, Nrz(25e-6, spread=0.3), read_bmw,
+# Its chips' length measured within 5 % of 25 us: wider, Wireless M-Bus S1's chips of 30.5 us passed for its own, and
+# a meter's Manchester frame gave a tyre now and then.
+BMW = Protocol("BMW TPMS", TYRES, FSK, Nrz(25e-6, spread=0.05), read_bmw,
                "rtl_433's src/devices/tpms_bmw.c, commit 9abb1f4")
 
 PROTOCOLS = (BMW,)

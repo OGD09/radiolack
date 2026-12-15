@@ -3100,7 +3100,8 @@ Taken with the owner, in this order:
 
 - **A plugin, `ism`**, of a channel of the span: 250 kHz wide at
   250 kS/s for the sensors, whose cheap crystals stray up to 100 kHz,
-  or 1 MHz at 1 MS/s for Wireless M-Bus, a setting, Width; at the
+  or 1 MHz at 1 MS/s for Wireless M-Bus, a setting, Width, Automatic
+  by default, 1 MHz while a meter's box is ticked (pull request 7a); at the
   setting Frequency, which the band plan fills until the user types
   one, as APRS's ([Its input](#its-input)); filtered from the
   receiver's samples by the core (`ChannelInput`).
@@ -3504,7 +3505,7 @@ little; a second measure on an idle computer.
   read with BMW's; BMW's chips of 25 us read on the 250 kHz channel, at
   its rate, as they decode from 10 dB of C/N, which costs a busy
   channel's chain about 12 % more at 250 kHz and 14 % at 1 MHz with
-  BMW's box ticked; Jeep's frames
+  BMW's box ticked; Jeep's frames are
   Citroen's, which rtl_433 leaves off by default: a box of its own,
   unticked, both boxes ticked giving a sensor of each model (the owner's
   choice, 2026-12-15). Nissan's frame is the SMD3MA4's sent by FSK, and
@@ -3512,8 +3513,46 @@ little; a second measure on an idle computer.
   keying: the chain leaves out an OOK frame that starts within 1 ms of
   an FSK frame read with it and within its span (`pulses.TONE_KEYED_S`),
   as rtl_433 never reads an FSK signal by on-off keying.
+- Pull request 7, the meters, split in two: 7a, Wireless M-Bus's modes
+  T1, C1 and S1, from public documents alone (`ism_meters`): TI's AN067
+  for T1 and S1 and SWRA522E for C1, the radio links, and OMS's volume
+  2, issue 5.0.1, the frames' fields, which leaves the radio links to
+  EN 13757-4 and keeps mode C alone of them; and 7b, format B and what a
+  frame in the clear says, its data records, ported from rtl_433's
+  `m_bus.c`, as EN 13757-3, which codes them, is not public. 7a's
+  particulars: format A in the three modes, C1's synchronisation word
+  for format B left to 7b; S1's Manchester, whose note does not say
+  which half carries a bit, read both ways, the CRCs choosing; the
+  chips' polarity tried both ways in every mode; C1's runs, which no
+  coding bounds, kept up to 64 bits; a meter's entity by its link
+  layer's identifier, with its manufacturer, version, device type by
+  OMS's tables 2 to 4, mode, and from the transport layer's header,
+  short or long, after an extended link layer's, its access number,
+  status byte, security mode and whether its content is encrypted, and
+  from a long header that names another meter, the meter behind a radio
+  adapter (`meter`); an encrypted meter's content never read, nor
+  decrypted, no key taken, its reading's bytes the frame's headers
+  alone, as KeeLoq's are its fixed part, so that no journal, output or
+  client ever holds the encrypted bytes (`ism_meters.kept`), likewise a
+  frame whose transport layer OMS does not list; its line "Water meter,
+  T1, encrypted". Width
+  gains Automatic, its default: the 1 MHz channel while a ticked
+  protocol needs it, the meters', the 250 kHz one otherwise, so that
+  ticking the meters is enough (the owner's choice, 2026-12-15, over a
+  press of the suggestion at 868.95 MHz that sets 1 MHz, which a band
+  plan type of its own would take, and a note alone); a width chosen
+  stays, and an unknown one counts as Automatic. The band plan's
+  868.950 MHz in Europe's and France's plans, from TI's AN067, radio
+  link B's carrier, and SWRA522E, which sets it for the C and T modes.
+  S1's frames, Manchester at 32.768 kchips, were read by BMW's tyres
+  too, whose slicer took their chips for its own 25 us ones: BMW's
+  spread narrowed to 5 % of a chip, its decoding from 10 dB unchanged.
+  Measured with every protocol ticked, 20 frames a mode: T1, C1 and S1
+  20/20 from 10 dB and 100/100 at 12 dB, C1 19/20 at 8 dB, no frame of
+  another protocol.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
-  France's plans, 915 MHz in the Americas', licence-free, `decoder:
+  France's plans, with 868.950 MHz since pull request 7a, 915 MHz in the
+  Americas', licence-free, `decoder:
   "ism"`, from the documents that [ISM's decisions](#isms-decisions-2026-12-14)
   name, which the suggestion offers as APRS's, its channel 12.5 kHz
   within the span's edges, the plugin waiting until its 250 kHz fit.
