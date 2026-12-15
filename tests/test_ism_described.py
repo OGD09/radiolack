@@ -135,7 +135,8 @@ class ChecksTest(unittest.TestCase):
             "one field at most": wrong(fields=[PWM["fields"][0], {**PWM["fields"][1], "role": "id"}]),
             "go together": wrong(fields=[{**PWM["fields"][3], "role": "latitude", "unit": ""}]),
             "on is true or false": wrong(on="yes"),
-            "are not JSON": "[" * 50_000 + "]" * 50_000,       # past the parser's depth
+            # Past the parser's depth: not JSON where the parser recurses (3.11), else no description (3.15).
+            "are not JSON|is an object": "[" * 50_000 + "]" * 50_000,
             "a described protocol is an object": "[1]",
             "long_us is a number from 20 to 100000": wrong(long_us=100_001),
             "bit_us is a number": json.dumps([{**MANCHESTER, "bit_us": 0.5}]),
