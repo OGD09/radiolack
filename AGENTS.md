@@ -134,7 +134,8 @@ the history under the tag `v0.1.0`.
   which they may not give, may not search for SoapySDR devices, and get
   lighter spectrum frames),
   `recordings` (the audio's WAV files, the plugins' saved journals,
-  text files of a line per frame, the plugins' saved images, PNG files
+  text files of a line per frame, or JSON lines (`.jsonl`) with their
+  time inside, the plugins' saved images, PNG files
   written at once from a worker thread (`save_image`), named after their
   start, plugin and label, and the raw I/Q's SigMF files, data
   and metadata, the I/Q in the receiver's format, `cu8`, `ci8`,
@@ -527,7 +528,8 @@ the history under the tag `v0.1.0`.
   among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
-  (`track_s`), the format of its saved journal (`journal`), the settings
+  (`track_s`), the format of its saved journal (`journal`), `JSON_LINES`
+  saved without the common head, the settings
   that a press on its suggestion sets by the band plan's type of the
   entry (`suggested`), its local outputs (`LocalOutput`: a format's
   name, label, default port, writer of a block's frames and maker of
@@ -789,7 +791,10 @@ the history under the tag `v0.1.0`.
   kept an hour, and a message per frame that says them, the wind's
   speeds and a tyre's pressure by their keys between braces, a meter's
   device, mode and whether it is encrypted, and its total in the clear
-  (`METER_TOTALS`); received only, no transmit function; `satellites`, the
+  (`METER_TOTALS`); its saved journal in JSON lines, a frame's object
+  each, rtl_433's names where they exist (`json_line`), and its local
+  output JSON, the same lines, on port 8434 (`JSON_PORT`); received
+  only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and

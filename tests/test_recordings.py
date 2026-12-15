@@ -157,11 +157,14 @@ class NameTest(unittest.TestCase):
     def test_names_a_journal_after_its_start_and_its_plugin(self):
         self.assertEqual(journal_name(STARTED + 0.9, "aprs"), JOURNAL)
         self.assertEqual(journal_name(STARTED, "probe_2", count=4), "2026-11-06_21-20-00Z_probe_2-4.txt")
-        for name in (JOURNAL, JOURNAL.replace(".txt", "-2.txt"), journal_name(STARTED, "probe_2")):
+        self.assertEqual(journal_name(STARTED, "ism", json_lines=True), "2026-11-06_21-20-00Z_ism.jsonl")
+        for name in (JOURNAL, JOURNAL.replace(".txt", "-2.txt"), journal_name(STARTED, "probe_2"),
+                     JOURNAL.replace(".txt", ".jsonl"), JOURNAL.replace(".txt", "-3.jsonl")):
             with self.subTest(name=name):
                 self.assertTrue(is_recording_name(name))
         for name in ("notes.txt", JOURNAL.replace("aprs", "2aprs"), JOURNAL.replace("aprs", "ap-rs"),
                      JOURNAL.replace("aprs", ""), JOURNAL.replace(".txt", ".log"), JOURNAL.replace(".txt", "-0.txt"),
+                     JOURNAL.replace(".txt", ".json"), JOURNAL.replace(".txt", ".jsonl.txt"),
                      "../" + JOURNAL, "." + JOURNAL):
             with self.subTest(name=name):
                 self.assertFalse(is_recording_name(name))
@@ -557,6 +560,27 @@ class JournalRecordingTest(TemporaryFolder):
         self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(folder.stat().st_mode & 0o777, 0o700)
 
+    def test_json_lines_hold_each_object_alone_in_a_jsonl_file(self):
+        reports = Reports()
+        self.recording = JournalRecording(self.folder, STARTED, "ism", make_folder=True, report=reports,
+                                          json_lines=True)
+        self.recording.start()
+        self.addCleanup(self.recording.join, 10)
+        self.addCleanup(self.recording.stop)
+        lines = ['{"time": "2026-11-06T21:20:01.000Z", "model": "Nexus-TH", "id": "90"}',
+                 '{"time": "2026-11-06T21:20:02.000Z", "model": "Rubicson", "id": "7"}']
+        self.assertTrue(self.recording.write([(STARTED + 1, lines[0]), (STARTED + 2, lines[1])]))
+        self.recording.stop()
+        self.assertEqual(reports.wait(self), (None, ""))
+        name = "2026-11-06_21-20-00Z_ism.jsonl"
+        self.assertEqual(reports.files, [name])
+        self.assertEqual((self.folder / name).read_text(), f"{lines[0]}\n{lines[1]}\n")
+        # Listed as a journal, beside an older Radiolack's in text and a file named otherwise, left out.
+        (self.folder / JOURNAL).write_text("2026-11-06T21:20:01.000Z QX0AA>APRS:>Status\n")
+        (self.folder / "notes.jsonl").write_text("{}\n")
+        listed = {entry["name"]: (entry["kind"], entry["mode"]) for entry in list_recordings(self.folder)["files"]}
+        self.assertEqual(listed, {name: ("journal", "ism"), JOURNAL: ("journal", "aprs")})
+
     def test_no_frame_leaves_no_file_and_a_name_taken_gets_a_number(self):
         reports = self.record()
         self.recording.stop()
@@ -771,6 +795,19 @@ class DeleteAndReadTest(TemporaryFolder):
             self.assertEqual((file.read(), size), (b"line\n", 5))
         delete_recording(self.folder, JOURNAL)
         self.assertEqual(list(self.folder.iterdir()), [])
+        # In JSON lines too, and nothing else named so.
+        name = JOURNAL.replace("aprs.txt", "ism.jsonl")
+        (self.folder / name).write_text("{}\n")
+        file, size = open_recording(self.folder, name)
+        with file:
+            self.assertEqual((file.read(), size), (b"{}\n", 3))
+        delete_recording(self.folder, name)
+        for other in ("notes.jsonl", name.replace(".jsonl", ".json")):
+            (self.folder / other).write_text("{}\n")
+            with self.subTest(name=other), self.assertRaises(ValueError):
+                delete_recording(self.folder, other)
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir()),
+                         sorted(("notes.jsonl", name.replace(".jsonl", ".json"))))
 
     def test_deletes_and_reads_an_image(self):
         (self.folder / IMAGE).write_bytes(PNG)

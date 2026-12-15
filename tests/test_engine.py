@@ -52,6 +52,7 @@ ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None,
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
                 {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
 APRS_OUTPUTS = [{"name": "kiss", "on": False, "port": 8001, "listening": None, "clients": 0, "why": None}]
+ISM_OUTPUTS = [{"name": "json", "on": False, "port": 8434, "listening": None, "clients": 0, "why": None}]
 CALIBRATION_IDLE = {"type": "calibration", "running": False, "stations": [], "results": [], "proposal": None,
                     "reason": None, "ended": None}
 
@@ -249,7 +250,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
             {"id": "ism", "state": "off", "why": None,
              "settings": {"frequency_hz": 433_920_000, "width": "automatic",
                           **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS}}, "lost_s": 0.0, "frequency_hz": 433_920_000.0, "input": "channel", "from_plan": ["frequency_hz"],
-             "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}],
+             "journal": None, "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})

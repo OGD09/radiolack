@@ -166,7 +166,7 @@ from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
 from .orbits import SPEED_OF_LIGHT_KM_S, PredictionError
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
-from .plugins.core import Plugin, Value
+from .plugins.core import JSON_LINES, Plugin, Value
 from .plugins.host import PluginHost
 from .recordings import WAV_HEADER, AudioRecording, IQRecording, JournalRecording, Recording, meta_name, save_image
 from .report import Report, check_page, receiver_line
@@ -2059,14 +2059,15 @@ class Radio:
         if self._idle():
             self._wanted.clear()
 
-    def _open_journal(self, plugin_id: str) -> JournalRecording:
+    def _open_journal(self, plugin_id: str, journal_format: str) -> JournalRecording:
         """Start saving a plugin's journal, for the plugins (plugins/host.py):
-        into a file that its thread makes with the first frame. Raises
-        ValueError, starting nothing, without a recordings folder and on
-        the simulated band."""
+        into a file that its thread makes with the first frame, its lines
+        JSON objects alone in ``JSON_LINES``. Raises ValueError, starting
+        nothing, without a recordings folder and on the simulated band."""
         folder = self._recording_folder()
         journal = JournalRecording(folder, time.time(), plugin_id,
-                                   make_folder=folder == self._engine.default_recordings, report=self._reporter())
+                                   make_folder=folder == self._engine.default_recordings, report=self._reporter(),
+                                   json_lines=journal_format == JSON_LINES)
         self._engine.unfinished.add(journal)
         journal.start()
         return journal

@@ -5,6 +5,7 @@ core's channel filter, and its results' fields and lines."""
 
 from __future__ import annotations
 
+import json
 import unittest
 
 import numpy as np
@@ -88,6 +89,28 @@ class DecoderTest(unittest.TestCase):
                          f"Nexus-TH {first.id} ch {first.values['channel']}: "
                          f"{first.values['temperature_C']:g} °C, {first.values['humidity']} %, battery OK")
         self.assertEqual(messages[0]["protocol"], "Nexus")
+        # Each frame's JSON line, the saved journal's and the JSON output's alike, at the frame's time, the probes
+        # sending one a second from the scene's start, rtl_433's fields as the protocol read them.
+        lines = [line for output in outputs for line in output.journal]
+        self.assertEqual([line for _, line in lines], [frame for output in outputs for frame in output.frames])
+        self.assertEqual(len(lines), 6)
+        # The frequency that each frame's entity shows, to the kHz.
+        shown = [output.entities[f"{message['model']} {message['identifier']} ch {message['channel']}"]["frequency_hz"]
+                 for output in outputs for message in output.messages]
+        for number, (time_s, line) in enumerate(lines):
+            self.assertAlmostEqual(time_s, 1_800_000_000.0 + number, delta=0.1)
+            sent = probes.sent[number % 3]
+            found = json.loads(line)
+            self.assertEqual(list(found)[:3], ["time", "model", "id"])
+            self.assertFalse({"name", "name_key"} & set(found))     # the names given stay with the engine
+            self.assertEqual(found["time"][:20], f"2027-01-15T08:00:0{number}.")
+            self.assertRegex(found["time"], r"^2027-01-15T08:00:0\d\.\d{3}Z$")
+            self.assertEqual(found["id"], sent.id)
+            self.assertEqual({key: found[key] for key in sent.values}, sent.values)
+            self.assertAlmostEqual(found["freq"], shown[number] / 1e6, delta=0.0011)
+            self.assertGreater(found["snr"], 10)
+        self.assertEqual(json.loads(lines[0][1])["temperature_C"], first.values["temperature_C"])
+        self.assertEqual(ism.json_lines([lines[0][1], lines[1][1]]), f"{lines[0][1]}\n{lines[1][1]}\n".encode())
 
     def test_the_wider_channel_too(self):
         probes = modulator.Probes(interval_s=1.0)
@@ -159,6 +182,13 @@ class DecoderTest(unittest.TestCase):
         for sent in encrypted:
             self.assertTrue(any(each.startswith(f"Wireless-MBus {sent.id}") and each.endswith("encrypted")
                                 for each in says), says)
+        # Its JSON line, the saved journal's and the output's, likewise: the header, no value of its content.
+        objects = [json.loads(line) for output in outputs for line in output.frames]
+        self.assertEqual(objects, [json.loads(line) for output in outputs for _, line in output.journal])
+        for sent in encrypted:
+            [found] = [each for each in objects if each["id"] == sent.id]
+            self.assertEqual(set(found), {"time", "model", "id", "manufacturer", "version", "device", "mode",
+                                          "access_number", "status", "security", "encrypted", "freq", "snr"})
 
     def test_it_waits_while_no_protocol_is_ticked(self):
         decoder = ism.IsmDecoder(250_000.0, {setting.key: False for setting in ism.PROTOCOL_SETTINGS})
@@ -200,9 +230,11 @@ class DecoderTest(unittest.TestCase):
                  for form in (f"{value:08x}", f"{value:08X}", str(value), f"{value:032b}",
                               value.to_bytes(4, "big").hex(), value.to_bytes(4, "little").hex())]
         for output in outputs:
-            self.assertEqual((output.journal, output.frames, output.gone, output.amended), ([], [], [], {}))
-            # The entities' keys, fields and name keys, the messages, the journal's lines and the frames.
-            produced = repr((output.entities, list(output.entities), output.messages, output.cleared))
+            self.assertEqual((output.gone, output.amended), ([], {}))
+            # The entities' keys, fields and name keys, the messages, the journal's lines and the JSON output's.
+            self.assertTrue(output.journal and output.frames)
+            produced = repr((output.entities, list(output.entities), output.messages, output.cleared,
+                             output.journal, output.frames, ism.json_lines(output.frames)))
             for form in forms:
                 self.assertNotIn(form, produced)
             for value in (hopping, reversed_bits):
@@ -351,7 +383,9 @@ class PluginTest(unittest.TestCase):
         self.assertEqual([group["name"] for group in described["groups"]], ["Weather", "Tyres", "Meters", "Remotes"])
         # Received only: no ISM transmission is built or shown (AGENTS.md, Safety rules).
         self.assertEqual(described["transmit"], [])
-        self.assertEqual(described["outputs"], [])
+        # Its saved journal in JSON lines, and the same lines on a local output, port 8434 (pull request 8).
+        self.assertEqual(described["journal"], "JSON")
+        self.assertEqual(described["outputs"], [{"name": "json", "label": "JSON", "port": 8434}])
 
 
 if __name__ == "__main__":
