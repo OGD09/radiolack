@@ -3770,8 +3770,9 @@ Taken with the owner, in this order:
   and every message, IMO SN.1/Circ.289 for the meteorological and
   hydrological message, gpsd's description of AIVDM for the NMEA
   sentences, whose standard, IEC 61162-1, is not public; AIS-catcher,
-  under GPL-3.0 (checked on 2026-12-15), ported file by file for what
-  they lack, its more sensitive demodulation and every other binary
+  under GPL-3.0-or-later (its LICENSE and its files' headers, checked
+  on 2026-12-15), ported file by file for what they lack, its more
+  sensitive demodulation and every other binary
   message that it reads (area notices, inland AIS's DAC 200 and the
   others), each ported module naming AIS-catcher's version and commit
   and keeping its notice, which `packaging/copyright` repeats; the test
