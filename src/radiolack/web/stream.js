@@ -207,6 +207,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {{value: string, name: string}[]} groups
  * @property {boolean} names
  * @property {{group: string, text: string}[]} notes
+ * @property {boolean} mapOncePlaced  its map shows only while one of its entities has a position
  */
 
 /**
@@ -1643,6 +1644,8 @@ export function decodePlugins(list) {
         notes: Array.isArray(entry.notes) ? entry.notes.filter((/** @type {any} */ n) => n
           && typeof n.group === 'string' && n.group && typeof n.text === 'string' && n.text)
           .map((/** @type {any} */ n) => ({ group: n.group, text: n.text })) : [],
+        // An engine older than the map once placed: its map from the start.
+        mapOncePlaced: entry.map_once_placed === true,
       };
     });
 }

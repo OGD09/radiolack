@@ -189,7 +189,8 @@ class PluginTest(unittest.TestCase):
                                ({"groups": (("weather", " Weather"),)}, "each group"),
                                ({"groups": (("weather", "Weather"),), "views": ("journal",)},
                                 "its groups are its table's"),
-                               ({"names": True, "views": ("journal",)}, "its entities are named in its table")):
+                               ({"names": True, "views": ("journal",)}, "its entities are named in its table"),
+                               ({"map_once_placed": True, "views": ("table",)}, "a map shown once placed")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -213,10 +214,14 @@ class PluginTest(unittest.TestCase):
                                      "input": "audio", "inputs": ["audio"], "modes": [], "reserves": False,
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
                                      "journal": None, "settings": [], "suggested": {}, "outputs": [],
-                                     "transmit": [], "images": 0, "groups": [], "names": False, "notes": []})
+                                     "transmit": [], "images": 0, "groups": [], "names": False, "notes": [],
+                                     "map_once_placed": False})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
         # The ISM sensors take names, in their table.
         self.assertTrue(ism.PLUGIN.describe()["names"])
+        # Their map shows once a sensor gives its position.
+        self.assertEqual((ism.PLUGIN.describe()["views"], ism.PLUGIN.describe()["map_once_placed"]),
+                         (["map", "table", "journal"], True))
 
     def test_declares_its_transmit_functions_for_the_hello(self) -> None:
         # APRS's five, shown greyed (outputs-and-transmit.md, Inventory and The interface); ADS-B has none.

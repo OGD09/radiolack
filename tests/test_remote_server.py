@@ -428,7 +428,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
             continue
         shown = {"source": "custom", "key": state["key"], "attribution": "Stand-in", "min_zoom": None,
                  "max_zoom": None}
-        self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown, "satellites": shown}})
+        self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown, "satellites": shown, "ism": shown}})
 
     async def test_a_paired_device_records_and_downloads_but_does_not_choose_the_folder(self):
         await self.turn_on()

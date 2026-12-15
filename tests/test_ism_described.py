@@ -37,11 +37,7 @@ PPM = {"name": "Pool", "on": True, "modulation": "ook", "slicer": "ppm", "pulse_
 MANCHESTER = {"name": "Tank", "on": True, "modulation": "ook", "slicer": "manchester", "bit_us": 1000,
               "preamble": "1111", "bits": 16, "check": "xor8",
               "fields": [{"name": "level", "first": 0, "bits": 8, "unit": "pct"}]}
-TRACKER = {"name": "Tracker", "on": True, "modulation": "fsk", "slicer": "nrz", "bit_us": 100,
-           "preamble": "1010101010101010110100111001", "bits": 88, "check": "crc16", "poly": 0x1021, "init": 0xFFFF,
-           "fields": [{"name": "sensor", "first": 0, "bits": 8, "role": "id"},
-                      {"name": "lat", "first": 8, "bits": 32, "signed": True, "scale": 1e-6, "role": "latitude"},
-                      {"name": "lon", "first": 40, "bits": 32, "signed": True, "scale": 1e-6, "role": "longitude"}]}
+TRACKER = modulator.TRACKER
 
 
 def bits_of(value, count):
@@ -235,6 +231,9 @@ class PluginTest(unittest.TestCase):
         entity = entities["Tracker 7"]
         self.assertEqual((entity["family"], entity["latitude"], entity["longitude"], entity["name_key"]),
                          ("described", 43.696123, -7.265432, "Tracker 7"))
+        # A dot on the map, which shows once a sensor gives its position.
+        self.assertEqual(entity["shape"], "point")
+        self.assertNotIn("shape", messages[0])
         self.assertEqual(messages[0]["says"], "Tracker 7: a frame")
         record = json.loads(lines[0])
         self.assertEqual([key for key in record if key not in ("time", "freq", "snr")],
@@ -330,11 +329,7 @@ class DataOnlyTest(unittest.TestCase):
 
 def tracker():
     """The tracker's frame in FSK, a negative longitude's run of ones beyond eight bits."""
-    payload = bits_of(7, 8) + bits_of(43_696_123, 32) + bits_of(-7_265_432, 32)
-    frame = payload + bits_of(modulator.crc16_bits(modulator.pack(payload), 0x1021, 0xFFFF), 16)
-    chips = [int(bit) for bit in TRACKER["preamble"]] + frame + [0, 1, 0, 1]
-    return modulator.Transmission("described", modulator.Sent("described", b""), round(0.05 * SENSORS_HZ), 15.0,
-                                  -20_000.0, chips=tuple(chips), chip_s=100e-6, deviation_hz=30_000.0)
+    return modulator.tracker(round(0.05 * SENSORS_HZ))
 
 
 def _block(samples, time_s):

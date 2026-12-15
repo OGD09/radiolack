@@ -809,3 +809,14 @@ export function mapAircraft(entities, units = DEFAULT_UNITS) {
   }
   return out;
 }
+
+/**
+ * Whether a plugin's tab shows its map: one whose views name it, and, for
+ * one whose map shows once placed, the ISM sensors', while one of its
+ * entities has a position.
+ * @param {PluginEntry} entry
+ * @param {PluginEntity[]} entities
+ */
+export function showsMap(entry, entities) {
+  return entry.views.includes('map') && (!entry.mapOncePlaced || mapAircraft(entities).length > 0);
+}
