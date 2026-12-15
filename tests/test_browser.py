@@ -4770,7 +4770,9 @@ class BrowserTest(unittest.TestCase):
         # The described protocols (plugins.md, Where the described decoder stands): "Describe a protocol…" opens a
         # card named by its heading, its fields guided; Save checks the form, then the engine, whose refusal the
         # card says, keeping what was typed; the box, Edit and Remove's second press follow in every interface.
-        server = LocalServer()
+        # start_plugin reserves a receiver that tunes: the fake rtl_tcp program, where it imports from.
+        FakeRtlTcpRuns(self)
+        server = LocalServer(source=RtlSdrSource("ism", program=FAKE_RTL_TCP, centre_hz=434_000_000))
         server.start()
         self.addCleanup(server.stop)
         server.start_plugin("ism")
