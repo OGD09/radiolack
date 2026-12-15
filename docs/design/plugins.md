@@ -3280,7 +3280,9 @@ Pull request 9 comes in two:
   a channel reserve its receiver too, then takes its channel from the
   receiver as before. ISM's reservation centres the receiver on its
   Frequency at the first of `RESERVED_RATES_HZ` that the receiver takes,
-  1.024 MS/s first, which either width fits, its analogue bandwidth the
+  where the channel takes at most `RESERVED_SHARE`, 65 %, of the span,
+  its edges off the receiver's own decimating filter and aliasing:
+  1.024 MS/s for 250 kHz, 1.4 MS/s for 1 MHz; its analogue bandwidth the
   channel's; without a Frequency it is refused, saying why. Start… gives
   each receiver two lines, its channel, "Decodes the channel at
   433.920 MHz, waiting while it lies outside the span.", then "Receiver

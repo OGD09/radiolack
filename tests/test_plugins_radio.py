@@ -568,9 +568,9 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
 
 
 class IsmSource(ReservableSource):
-    """A fake receiver that takes the ISM sensors' first reserved rate."""
+    """A fake receiver that takes the ISM sensors' first reserved rates."""
 
-    RATES_HZ = (FAKE_RATE_HZ, 1_024_000.0)
+    RATES_HZ = (FAKE_RATE_HZ, 1_024_000.0, 1_400_000.0)
 
 
 class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
@@ -600,9 +600,11 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.span(), (433_920_000.0, 1_024_000.0))
         self.assertEqual(self.source.min_bandwidth_hz, 220_000.0)
         self.assertEqual((self.radio.plugins_state()["holder"], self.ism()["frequency_hz"]), ("ism", 433_920_000.0))
-        # Its own settings move it in place: the meters' width.
+        # Its own settings move it in place: the meters' width, at a rate that keeps its edges off the span's.
         self.radio.configure_plugin({"id": "ism", "settings": {"width": "1000"}})
-        self.assertEqual((self.span(), self.source.min_bandwidth_hz), ((433_920_000.0, 1_024_000.0), 880_000.0))
+        self.assertEqual((self.span(), self.source.min_bandwidth_hz), ((433_920_000.0, 1_400_000.0), 880_000.0))
+        self.radio.configure_plugin({"id": "ism", "settings": {"width": "250"}})
+        self.assertEqual((self.span(), self.source.min_bandwidth_hz), ((433_920_000.0, 1_024_000.0), 220_000.0))
         # The band plan's frequency, which it follows, moves the receiver too.
         self.engine.configure_band_plan({"plan": "americas"})
         self.assertEqual(self.span(), (915_000_000.0, 1_024_000.0))

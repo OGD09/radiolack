@@ -79,9 +79,12 @@ HIGHEST_HZ = 10_500_000_000     # the band plan's end
 # Each width: the channel's rate and its filter's passband within it, as ISM's spike measured them.
 WIDTHS = {"250": (250_000.0, 220_000.0), "1000": (1_000_000.0, 880_000.0)}
 RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it
-# The rates of a receiver reserved for the sensors, the lowest it takes first: an RTL-SDR's 1.024 MS/s,
-# which either width fits, then those that other receivers start at.
+# The rates of a receiver reserved for the sensors, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then
+# those that other receivers start at. A channel takes at most RESERVED_SHARE of the span, its edges kept
+# out of the receiver's own decimating filter and aliasing at the span's edges: the meters' 880 kHz from
+# 1.4 MS/s.
 RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0)
+RESERVED_SHARE = 0.65
 SENSOR_S = 3600.0               # a sensor leaves after this long without a frame
 JSON_PORT = 8434                # the JSON output's, rtl_433's HTTP server keeping its 8433
 PROTOCOLS: tuple[pulses.Protocol, ...] = (
@@ -362,11 +365,14 @@ def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
 def _reservation(settings: Mapping[str, Value]) -> Reservation:
     """Where the receiver reserved for the sensors tunes: centred on the
     channel's Frequency, at its lowest rate of 1 MS/s or above that it
-    takes, its analogue bandwidth the channel's."""
+    takes and where the channel takes at most ``RESERVED_SHARE`` of the
+    span, 1.024 MS/s for 250 kHz, 1.4 MS/s for 1 MHz, its analogue
+    bandwidth the channel's."""
     channel = _channel(settings)
     if channel is None:
         raise ValueError("ISM sensors cannot reserve the receiver: its Frequency is not set")
-    return Reservation(channel.frequency_hz, RESERVED_RATES_HZ, channel.width_hz)
+    rates = tuple(rate_hz for rate_hz in RESERVED_RATES_HZ if channel.width_hz <= RESERVED_SHARE * rate_hz)
+    return Reservation(channel.frequency_hz, rates, channel.width_hz)
 
 
 PLUGIN = Plugin(

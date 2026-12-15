@@ -2439,7 +2439,9 @@ which then stays whatever is ticked. It waits
 while that channel lies outside the span. Decode's Start… also offers,
 under each receiver's own line, "Receiver 1, reserved", for a receiver
 given to the sensors: reserved, the receiver is centred on the Frequency
-at its lowest rate of 1 MS/s or above, 1.024 MS/s on an RTL-SDR, the
+at its lowest rate of 1 MS/s or above that keeps the channel off the
+span's edges, 1.024 MS/s for 250 kHz on an RTL-SDR and 1.4 MS/s for
+1 MHz, the
 channel filtered from it as before, and follows the Frequency, the
 Width and the band plan until Release or Stop brings it back, as ADS-B's
 does; `--decode ism` reserves it at start. So far it reads weather

@@ -357,16 +357,24 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(ism._channel({"frequency_hz": 868_950_000, "width": "1000"}), wide)
 
     def test_its_reservation_centres_the_receiver_on_its_channel(self):
-        # The lowest rate of 1 MS/s or above that the receiver takes, an RTL-SDR's 1.024 MS/s first, which either
-        # width fits; the analogue bandwidth the channel's.
+        # The lowest rate of 1 MS/s or above that the receiver takes, an RTL-SDR's 1.024 MS/s first for the sensors'
+        # 250 kHz; the meters' 1 MHz from 1.4 MS/s, its 880 kHz kept off the span's edges, where the receiver's own
+        # filter attenuates and aliases; the analogue bandwidth the channel's.
         self.assertEqual(ism._reservation({"frequency_hz": 433_920_000, "width": "250"}),
                          Reservation(433_920_000.0, ism.RESERVED_RATES_HZ, 220_000.0))
-        self.assertEqual(ism._reservation({"frequency_hz": 868_950_000, "width": "1000"}).min_bandwidth_hz, 880_000.0)
+        wide = ism._reservation({"frequency_hz": 868_950_000, "width": "1000"})
+        self.assertEqual(wide, Reservation(868_950_000.0, (1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0,
+                                                           2_400_000.0), 880_000.0))
+        # Automatic is 1 MHz while a meter is ticked.
+        meter = {ism.protocol_key(ism_meters.WMBUS_C1): True}
+        self.assertEqual(ism._reservation({"frequency_hz": 868_950_000, **meter}), wide)
         self.assertEqual(ism.RESERVED_RATES_HZ, tuple(sorted(ism.RESERVED_RATES_HZ)))
         self.assertGreaterEqual(ism.RESERVED_RATES_HZ[0], 1e6)
-        for rate_hz in ism.RESERVED_RATES_HZ:
-            for width in ("250", "1000"):
-                channel = ism._channel({"frequency_hz": 433_920_000, "width": width})
+        for width in ("250", "1000"):
+            reservation = ism._reservation({"frequency_hz": 433_920_000, "width": width})
+            channel = ism._channel({"frequency_hz": 433_920_000, "width": width})
+            for rate_hz in reservation.rates_hz:
+                self.assertLessEqual(channel.width_hz / rate_hz, ism.RESERVED_SHARE)
                 self.assertIsNone(channel_waits(channel, 433_920_000.0, rate_hz))
         with self.assertRaisesRegex(ValueError, "^ISM sensors cannot reserve the receiver: its Frequency is not set$"):
             ism._reservation({"frequency_hz": 0, "width": "250"})

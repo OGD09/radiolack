@@ -780,8 +780,9 @@ the history under the tag `v0.1.0`.
   bit, scale, offset, unit and role, a latitude and a longitude together
   the sensor's position; `ism`, the ISM sensors' plugin (plugins.md, Where
   ISM stands): a channel of the span, or the receiver reserved, centred
-  on it at the first of `RESERVED_RATES_HZ` that it takes, 1.024 MS/s
-  first (`_reservation`, pull request 10), its Frequency planned by the band
+  on it at the first of `RESERVED_RATES_HZ` that it takes where the
+  channel takes at most `RESERVED_SHARE` of the span, 1.024 MS/s for
+  250 kHz, 1.4 MS/s for 1 MHz (`_reservation`, pull request 10), its Frequency planned by the band
   plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, or
   Automatic, its default, 1 MHz while a ticked protocol needs it, the
   meters', 250 kHz otherwise, an unknown value counting as it
