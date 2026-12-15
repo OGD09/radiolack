@@ -299,6 +299,8 @@ export function resultsCount(entry, kept) {
  * from those that the interface converts to the units chosen (units.js).
  */
 const UNITS = [
+  // AIS's rate of turn, before the minutes and degrees that it ends with, and a ship's sizes, never converted.
+  ['_deg_min', '°/min'], ['_metres', ' m'],
   // The meters' (the ISM sensors' plugin), the longer ends before those that they end with.
   ['_m3_min', ' m³/min'], ['_m3_h', ' m³/h'], ['_kg_h', ' kg/h'], ['_j_h', ' J/h'], ['_l_s', ' l/s'],
   ['_kwh', ' kWh'], ['_mj', ' MJ'], ['_m3', ' m³'], ['_kg', ' kg'], ['_min', ' min'],
@@ -312,19 +314,26 @@ const NAMES = /** @type {Record<string, string>} */ ({
   callsign: 'Call sign', level: 'Signal', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight',
   tri_state: 'Tri-state', uv_index: 'UV index', hca: 'HCA units', date_time: 'Date and time',
   start_date_time: 'Start date and time',
+  mmsi: 'MMSI', imo: 'IMO', eta: 'ETA', utc: 'UTC', ship_type: 'Type', aton_type: 'Type', turn: 'Rate of turn',
+  ais_channel: 'Channel',
 });
 
 /** Columns first and last whatever order the fields come in. */
 const FIRST = ['callsign', 'name', 'address', 'model', 'identifier', 'channel'];
-const LAST = ['frequency_hz', 'level_db', 'level_dbfs', 'frames', 'presses', 'packets'];
+const LAST = ['frequency_hz', 'ais_channel', 'level_db', 'level_dbfs', 'frames', 'presses', 'packets', 'messages'];
 /**
- * In a table of groups, the ISM sensors', whose entities of one group give
- * different fields: the values in this order after the first columns, the
- * others by name, then the battery, whatever entity came first.
+ * In a table of groups, the ISM sensors' and AIS's, whose entities of one
+ * group give different fields: the values in this order after the first
+ * columns, the others by name, then the battery, whatever entity came
+ * first.
  */
 const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa', 'wind_speed_km_h',
   'wind_gust_km_h', 'wind_direction_deg', 'rain_total_mm', 'uv_index', 'device', 'mode', 'encrypted', 'button',
-  'tri_state', 'code'];
+  'tri_state', 'code',
+  // AIS's stations (plugins.md, AIS's results).
+  'mmsi', 'call_sign', 'imo', 'ship_type', 'aton_type', 'class', 'status', 'speed_kt', 'course_deg', 'heading_deg',
+  'turn_deg_min', 'altitude_m', 'length_metres', 'beam_metres', 'draught_metres', 'destination', 'eta', 'utc',
+  'virtual', 'off_position'];
 const BATTERY = 'battery';
 /**
  * Fields for the map alone, which the table leaves out: the shape that

@@ -65,8 +65,8 @@ class DecoderTest(unittest.TestCase):
         cls.messages = [message for output in cls.outputs for message in output.messages]
 
     def test_every_message_is_heard_on_its_channel(self):
-        heard = sorted((message["channel"], message["kind"], message["mmsi"]) for message in self.messages)
-        sent = sorted((channel, data[0] >> 2, f"{ais_messages.read(data).mmsi:09d}")
+        heard = sorted((message["ais_channel"], message["kind"], message["mmsi"]) for message in self.messages)
+        sent = sorted((ais.CHANNEL_NAMES[channel], data[0] >> 2, f"{ais_messages.read(data).mmsi:09d}")
                       for channel, data in modulator.Fleet().sent)
         self.assertEqual(heard, sorted(sent * 2))
 
@@ -80,11 +80,20 @@ class DecoderTest(unittest.TestCase):
                           "destination": "NOWHERE AT SEA", "speed_kt": 12.3, "heading_deg": 46, "latitude": -30.5,
                           "longitude": -120.25, "messages": 4})
 
+    def test_each_station_carries_its_name_s_key_channel_and_level(self):
+        # The fleet sends at 20 dB of C/N in 25 kHz over the receiver's noise (decoded's).
+        for key, entity in self.entities.items():
+            with self.subTest(key=key):
+                self.assertEqual(entity["name_key"], key)
+                self.assertIn(entity["ais_channel"], ("AIS 1", "AIS 2"))
+                self.assertLess(entity["level_dbfs"], -20.0)
+                self.assertGreater(entity["level_dbfs"], -60.0)
+
     def test_a_class_b_yacht_joins_its_static_data_s_parts(self):
         yacht = self.entities["200000102"]
-        self.assertEqual({key: yacht[key] for key in ("family", "class", "name", "call_sign", "ship_type", "length")},
+        self.assertEqual({key: yacht[key] for key in ("family", "class", "name", "call_sign", "ship_type", "length_metres")},
                          {"family": "vessel", "class": "B", "name": "TEST PETREL", "call_sign": "QTEST2",
-                          "ship_type": "Sailing", "length": 11})
+                          "ship_type": "Sailing", "length_metres": 11})
 
     def test_the_other_families(self):
         self.assertEqual(self.entities["002000103"]["family"], "base")
@@ -172,6 +181,10 @@ class PluginTest(unittest.TestCase):
         self.assertEqual([setting.key for setting in plugin.settings], ["frequency_hz"])
         self.assertTrue(plugin.settings[0].planned)
         self.assertEqual((plugin.entity_s, plugin.track_s), (1800.0, 3600.0))
+        # Its table's sections, and its stations named by their MMSI.
+        self.assertEqual(plugin.groups, (("vessel", "Vessels"), ("base", "Base stations"),
+                                         ("aton", "Aids to navigation"), ("sar", "SAR aircraft")))
+        self.assertTrue(plugin.names)
         # Received only (AGENTS.md, Safety rules).
         self.assertEqual(plugin.transmit, ())
         self.assertEqual(plugin.outputs, ())

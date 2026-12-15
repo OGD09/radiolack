@@ -60,7 +60,7 @@ class PositionTest(unittest.TestCase):
         report = read(modulator.class_b_extended(200_000_006, -35.0, -110.0, "TEST TERN", 37))
         self.assertEqual(report.fields, {"class": "B", "speed_kt": 6.5, "latitude": -35.0, "longitude": -110.0,
                                          "course_deg": 15.0, "heading_deg": 16, "name": "TEST TERN",
-                                         "ship_type": "Pleasure craft", "length": 12, "beam": 4})
+                                         "ship_type": "Pleasure craft", "length_metres": 12, "beam_metres": 4})
 
     def test_a_long_range_position(self):
         report = read(modulator.long_range(200_000_007, -25.5, -130.1, 11, 95, status=1))
@@ -79,15 +79,15 @@ class StaticTest(unittest.TestCase):
         report = read(modulator.static_voyage(200_000_009, "TEST ALBATROSS", "QTEST1", "NOWHERE AT SEA", 76,
                                               imo=9_000_001))
         self.assertEqual(report.fields, {"class": "A", "imo": 9_000_001, "call_sign": "QTEST1",
-                                         "name": "TEST ALBATROSS", "ship_type": "Container ship", "length": 150,
-                                         "beam": 22, "eta": "12-24 18:30", "draught": 8.4,
+                                         "name": "TEST ALBATROSS", "ship_type": "Container ship", "length_metres": 150,
+                                         "beam_metres": 22, "eta": "12-24 18:30", "draught_metres": 8.4,
                                          "destination": "NOWHERE AT SEA"})
 
     def test_static_data_parts(self):
         part_a = read(modulator.static_data_a(200_000_010, "TEST PETREL"))
         self.assertEqual((part_a.family, part_a.fields), (None, {"name": "TEST PETREL"}))
         part_b = read(modulator.static_data_b(200_000_010, "QTEST2", 36))
-        self.assertEqual(part_b.fields, {"ship_type": "Sailing", "call_sign": "QTEST2", "length": 11, "beam": 3})
+        self.assertEqual(part_b.fields, {"ship_type": "Sailing", "call_sign": "QTEST2", "length_metres": 11, "beam_metres": 3})
 
     def test_ship_types(self):
         self.assertEqual(ais_messages.ship_type(70), "Cargo")

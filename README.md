@@ -2582,14 +2582,18 @@ messages give: a ship's position, speed, course, heading, rate of turn
 and navigation status, its name, call sign, IMO number, type, length,
 beam, draught, destination and ETA, class A or B; a base station's
 time; an aid to navigation's type, name, and whether it is virtual or
-off its position; a SAR aircraft's altitude; its family, the channel
-of its latest message and the messages heard; it leaves after 30
-minutes without a message. Its journal has a line per message, its
+off its position; a SAR aircraft's altitude; the channel and the
+signal level of its latest message and the messages heard; it leaves
+after 30 minutes without a message. Its table has a section per family,
+Vessels, Base stations, Aids to navigation and SAR aircraft, a ship's
+sizes in metres whatever the units chosen, and a press on a row opens
+the station's card, where Name gives it a name of yours, kept for its
+MMSI. Its journal has a line per message, its
 MMSI, its channel and what it says: "200000101, AIS 1: Position report,
 Under way using engine, -30.50000, -120.25000, 12.3 kt, course 45°,
 heading 46°"; an addressed message names its addressee alone, its
-content never shown. The table, the journal and the map, its stations
-as arrows turned to their heading, are the shared ones for now.
+content never shown. Its map shows the stations as arrows turned to
+their heading for now.
 Started from Decode, or at start with `--decode ais`. `python3
 tools/watch_plugin.py 8080 ais` prints the stations heard. It transmits
 nothing, and shows no transmit function.
