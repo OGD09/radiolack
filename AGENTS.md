@@ -539,7 +539,8 @@ the history under the tag `v0.1.0`.
   functions (`TransmitFunction`), with their settings' defaults as
   text, which the hello lists and the
   interface shows greyed, and where it tunes a
-  receiver it reserves, its centre frequency, rates and narrowest
+  receiver it reserves, a receiver plugin's or a channel plugin's, the
+  ISM sensors' (its channel then taken from it), its centre frequency, rates and narrowest
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
   oldest, its losses logged at most once a minute, an exception stopping
@@ -570,8 +571,8 @@ the history under the tag `v0.1.0`.
   makes, which may refuse a read to have the client closed, logged at
   most once a minute, the 64 KiB bound on unread bytes its own, closed once
   as the client goes, discarding by default; `host` holds a radio's
-  plugins: their state, with where each decodes and the input it takes, the `plugin` command, the settings saved with
-  the radio, those that the band plan gives following it and saved only once given, the radio reading while one runs or waits, the plugin that
+  plugins: their state, with where each decodes, the input it takes and a channel's width and rate, the `plugin` command, the settings saved with
+  the radio, those that the band plan gives following it, the receiver that their plugin holds with them, and saved only once given, the radio reading while one runs or waits, the plugin that
   holds the receiver, one at most, released when it stops, reserved
   again on the receiver's own settings once its source learns which it
   reads, the journals saved, one per plugin, opened by the radio, stopped
@@ -778,7 +779,10 @@ the history under the tag `v0.1.0`.
   ticked (`protocols`), in the Described family, their fields read by
   bit, scale, offset, unit and role, a latitude and a longitude together
   the sensor's position; `ism`, the ISM sensors' plugin (plugins.md, Where
-  ISM stands): a channel of the span, its Frequency planned by the band
+  ISM stands): a channel of the span, or the receiver reserved, centred
+  on it at the first of `RESERVED_RATES_HZ` that it takes where the
+  channel takes at most `RESERVED_SHARE` of the span, 1.024 MS/s for
+  250 kHz, 1.4 MS/s for 1 MHz (`_reservation`, pull request 10), its Frequency planned by the band
   plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, or
   Automatic, its default, 1 MHz while a ticked protocol needs it, the
   meters', 250 kHz otherwise, an unknown value counting as it
@@ -882,7 +886,7 @@ the history under the tag `v0.1.0`.
   status line, the pointer's tip and the refusals say; the interface
   draws such a receiver as one that does not tune),
   `plugins.js` (what the Decode menu and the plugins' pane say: a
-  plugin's state, the input its settings choose, the choices of its Start, the tabs of the
+  plugin's state, the input its settings choose, the choices of its Start, a channel's and its reservation's on each receiver, the tabs of the
   plugins that run on other receivers, the order that the tabs keep
   and the tab that a Stop shows, its results' columns, cells,
   order and journal, the table's sections by group
@@ -991,7 +995,8 @@ the history under the tag `v0.1.0`.
   `suggestions.js` (the suggestion, plugins.md, Where the suggestion
   stands: the band plan's entries that name a plugin, the buttons under
   the frequency for the receiver shown, one per plugin within reach, on
-  its entry nearest the VFO, what a press sets, and ADS-B's card),
+  its entry nearest the VFO, a channel's by the width and rate that the
+  plugins state gives (`channel`), what a press sets, and ADS-B's card),
   `channels.js` (the band plan's channels and known
   frequencies: what the VFO is on, the Automatic step along a set's
   channels, what the band strip draws of them and what a press there lands

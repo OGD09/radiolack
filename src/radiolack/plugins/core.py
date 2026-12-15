@@ -19,7 +19,9 @@ among its settings names (``Plugin.input_setting``), as APRS's Listen:
   resamples from the receiver's samples without moving the receiver or the
   VFO; the plugin names its frequency, width and rate from its settings,
   and waits while the channel lies outside the span, or while its
-  settings name no frequency;
+  settings name no frequency; such a plugin may also reserve the receiver,
+  tuning it where its channel lies (``Reservation``), as the ISM sensors
+  do, then decodes that channel from it as before;
 - "receiver": the receiver's samples as the radio reads them, at its rate.
   Such a plugin may take the receiver as it is, passive, or reserve it,
   when it declares where it tunes the receiver (``Reservation``); one that
@@ -472,9 +474,10 @@ class Plugin:
     are inputs, the input of that choice's default. A plugin that may take
     a channel names it for the settings with ``channel``, None while they
     give it no frequency; one that takes the audio may name the VFO's
-    ``modes`` it decodes, any mode when none; a "receiver" plugin's
-    ``reserve`` gives where it tunes a receiver reserved for it, if it may
-    reserve one. ``entity_s`` and ``messages`` bound its results.
+    ``modes`` it decodes, any mode when none; a "receiver" or "channel"
+    plugin's ``reserve`` gives where it tunes a receiver reserved for it,
+    if it may reserve one, raising ValueError, saying why, when its
+    settings give it nowhere to tune. ``entity_s`` and ``messages`` bound its results.
     ``entity_names`` says what its entities are called, one and several,
     "station" and "stations", for the interface's words; ``track_s``, how
     long the map's tracks of its entities last. ``journal`` names the
@@ -548,8 +551,8 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: its rates are the lowest then the highest, above 0")
         if (self.channel is None) == ("channel" in self.inputs):
             raise ValueError(f"plugin {self.id}: a plugin that may take a channel alone names its channel")
-        if self.reserve is not None and self.inputs != ("receiver",):
-            raise ValueError(f"plugin {self.id}: a receiver plugin alone reserves its receiver")
+        if self.reserve is not None and self.inputs not in (("receiver",), ("channel",)):
+            raise ValueError(f"plugin {self.id}: a receiver or channel plugin alone reserves its receiver")
         if self.modes and ("audio" not in self.inputs or not all(isinstance(mode, str) for mode in self.modes)):
             raise ValueError(f"plugin {self.id}: a plugin that may take the audio alone names its modes")
         if any(view not in VIEWS for view in self.views):

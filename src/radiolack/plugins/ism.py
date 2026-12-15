@@ -66,19 +66,25 @@ from typing import Any
 import numpy as np
 
 from . import (ism_described, ism_meters, ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_weather,
-               ism_rtl433_bresser, ism_rtl433_fineoffset,ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
-               ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_rtl433_tpms_bmw,
-               ism_rtl433_tpms_citroen, ism_rtl433_tpms_ford, ism_rtl433_tpms_honda, ism_rtl433_tpms_hyundai_vdo,
-               ism_rtl433_tpms_jeep, ism_rtl433_tpms_kia, ism_rtl433_tpms_nissan, ism_rtl433_tpms_pmv107j,
-               ism_rtl433_tpms_renault, ism_rtl433_tpms_schrader, ism_rtl433_tpms_toyota, ism_tyres, ism_weather,
-               pulses)
-from .core import (JSON_LINES, NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Setting, Value,
-                   Waiting)
+               ism_rtl433_bresser, ism_rtl433_fineoffset, ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory,
+               ism_rtl433_lacrosse_tx35, ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson,
+               ism_rtl433_tpms_bmw, ism_rtl433_tpms_citroen, ism_rtl433_tpms_ford, ism_rtl433_tpms_honda,
+               ism_rtl433_tpms_hyundai_vdo, ism_rtl433_tpms_jeep, ism_rtl433_tpms_kia, ism_rtl433_tpms_nissan,
+               ism_rtl433_tpms_pmv107j, ism_rtl433_tpms_renault, ism_rtl433_tpms_schrader, ism_rtl433_tpms_toyota,
+               ism_tyres, ism_weather, pulses)
+from .core import (JSON_LINES, NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation,
+                   Setting, Value, Waiting)
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 # Each width: the channel's rate and its filter's passband within it, as ISM's spike measured them.
 WIDTHS = {"250": (250_000.0, 220_000.0), "1000": (1_000_000.0, 880_000.0)}
 RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it
+# The rates of a receiver reserved for the sensors, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then
+# those that other receivers start at. A channel takes at most RESERVED_SHARE of the span, its edges kept
+# out of the receiver's own decimating filter and aliasing at the span's edges: the meters' 880 kHz from
+# 1.4 MS/s.
+RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0)
+RESERVED_SHARE = 0.65
 SENSOR_S = 3600.0               # a sensor leaves after this long without a frame
 JSON_PORT = 8434                # the JSON output's, rtl_433's HTTP server keeping its 8433
 PROTOCOLS: tuple[pulses.Protocol, ...] = (
@@ -356,11 +362,24 @@ def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
     return ChannelInput(frequency_hz, passband_hz, rate_hz)
 
 
+def _reservation(settings: Mapping[str, Value]) -> Reservation:
+    """Where the receiver reserved for the sensors tunes: centred on the
+    channel's Frequency, at its lowest rate of 1 MS/s or above that it
+    takes and where the channel takes at most ``RESERVED_SHARE`` of the
+    span, 1.024 MS/s for 250 kHz, 1.4 MS/s for 1 MHz, its analogue
+    bandwidth the channel's."""
+    channel = _channel(settings)
+    if channel is None:
+        raise ValueError("ISM sensors cannot reserve the receiver: its Frequency is not set")
+    rates = tuple(rate_hz for rate_hz in RESERVED_RATES_HZ if channel.width_hz <= RESERVED_SHARE * rate_hz)
+    return Reservation(channel.frequency_hz, rates, channel.width_hz)
+
+
 PLUGIN = Plugin(
     id="ism", name="ISM sensors", family="open", input="channel",
     rates=(WIDTHS["250"][0] * (1 - RATE_TOLERANCE), WIDTHS["1000"][0] * (1 + RATE_TOLERANCE)),
     make=IsmDecoder, settings=(FREQUENCY, WIDTH, *PROTOCOL_SETTINGS, DESCRIBED), views=("map", "table", "journal"),
-    channel=_channel, entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S, groups=FAMILIES,
-    names=True, notes=tuple((group_of(family), PRIVATE) for family in UNTICKED
-                            if any(protocol.family == family for protocol in PROTOCOLS)),
+    channel=_channel, reserve=_reservation, entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S,
+    groups=FAMILIES, names=True, notes=tuple((group_of(family), PRIVATE) for family in UNTICKED
+                                             if any(protocol.family == family for protocol in PROTOCOLS)),
     journal=JSON_LINES, outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),), map_once_placed=True)

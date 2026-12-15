@@ -25,8 +25,9 @@ import { isActive } from './plugins.js';
 /** @typedef {import('./stream.js').SatellitesState} SatellitesState */
 
 /**
- * Half the widest channel that a plugin of the span takes: the channel's
- * centre lies this far within the span's edges, so that a press never
+ * Half the widest channel of APRS's, at least: the channel's centre lies
+ * this far within the span's edges, or half the channel that the plugins
+ * state gives, the ISM sensors' 220 kHz or 880 kHz, so that a press never
  * starts a plugin that waits (the engine's channel_waits, plugins/core.py).
  */
 export const CHANNEL_MARGIN_HZ = 12_500;
@@ -150,9 +151,10 @@ function inputAfter(entry, current, settings) {
  * @param {string} input
  * @param {Decoded} decoded
  * @param {Reach} reach
+ * @param {{widthHz: number, rateHz: number} | null} channel  the channel that the plugins state gives
  * @returns {boolean}
  */
-function withinReach(input, decoded, reach) {
+function withinReach(input, decoded, reach, channel) {
   const low = reach.centreHz - reach.rateHz / 2, high = reach.centreHz + reach.rateHz / 2;
   if (decoded.followed) return input === 'audio';
   if (input === 'audio') {
@@ -160,7 +162,9 @@ function withinReach(input, decoded, reach) {
       : reach.vfoHz >= decoded.from && reach.vfoHz < decoded.to;
   }
   if (input === 'channel') {
-    return decoded.f !== null && decoded.f - CHANNEL_MARGIN_HZ >= low && decoded.f + CHANNEL_MARGIN_HZ <= high;
+    if (channel && reach.rateHz < channel.rateHz) return false;
+    const margin = Math.max(CHANNEL_MARGIN_HZ, channel ? channel.widthHz / 2 : 0);
+    return decoded.f !== null && decoded.f - margin >= low && decoded.f + margin <= high;
   }
   if (input === 'receiver') return decoded.from < high && decoded.to > low;
   return false;
@@ -196,7 +200,7 @@ export function suggestions(decoded, plugins, state, reach) {
     for (const one of decoded) {
       if (one.decoder !== entry.id) continue;
       const input = inputAfter(entry, current.settings, suggestedSettings(entry, one));
-      if (!withinReach(input, one, reach)) continue;
+      if (!withinReach(input, one, reach, current.channel ?? null)) continue;
       const away = distance(one, reach.vfoHz);
       if (away < bestDistance) { best = one; bestDistance = away; }
     }

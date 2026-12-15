@@ -53,6 +53,9 @@ ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None,
                 {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
 APRS_OUTPUTS = [{"name": "kiss", "on": False, "port": 8001, "listening": None, "clients": 0, "why": None}]
 ISM_OUTPUTS = [{"name": "json", "on": False, "port": 8434, "listening": None, "clients": 0, "why": None}]
+# The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
+APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
+ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
 CALIBRATION_IDLE = {"type": "calibration", "running": False, "stations": [], "results": [], "proposal": None,
                     "reason": None, "ended": None}
 
@@ -233,23 +236,26 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         # The plugins Radiolack offers, none running.
         self.assertEqual(subscription.get_nowait(), {"type": "plugins", "plugins": [
             {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
-             "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [], "journal": None,
+             "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver", "channel": None, "from_plan": [],
+             "journal": None,
              "journal_stopped": None, "outputs": ADSB_OUTPUTS, "refused": 0,
              "image_problem": None},
             {"id": "aprs", "state": "off", "why": None,
              "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
-             "frequency_hz": 144_800_000.0, "input": "channel", "from_plan": ["frequency_hz"], "journal": None,
+             "frequency_hz": 144_800_000.0, "input": "channel", "channel": APRS_CHANNEL,
+             "from_plan": ["frequency_hz"], "journal": None,
              "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0,
              "image_problem": None},
             {"id": "satellites", "state": "off", "why": None, "settings": {"min_elevation_deg": 5}, "lost_s": 0.0,
-             "frequency_hz": None, "input": "none", "from_plan": [], "journal": None, "journal_stopped": None,
+             "frequency_hz": None, "input": "none", "channel": None, "from_plan": [], "journal": None,
+             "journal_stopped": None,
              "outputs": [], "refused": 0, "image_problem": None},
             {"id": "sstv", "state": "off", "why": None, "settings": {"mode": "auto", "save_all": False},
-             "lost_s": 0.0, "frequency_hz": None, "input": "audio", "from_plan": [], "journal": None,
+             "lost_s": 0.0, "frequency_hz": None, "input": "audio", "channel": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
             {"id": "ism", "state": "off", "why": None,
              "settings": {"frequency_hz": 433_920_000, "width": "automatic",
-                          **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS}, "described": "[]"}, "lost_s": 0.0, "frequency_hz": 433_920_000.0, "input": "channel", "from_plan": ["frequency_hz"],
+                          **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS}, "described": "[]"}, "lost_s": 0.0, "frequency_hz": 433_920_000.0, "input": "channel", "channel": ISM_CHANNEL, "from_plan": ["frequency_hz"],
              "journal": None, "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None}],
             "holder": None})
         # No satellite followed, none ever.

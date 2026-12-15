@@ -4740,11 +4740,39 @@ class BrowserTest(unittest.TestCase):
                 expect(pick).to_have_attribute("aria-pressed", "true")
                 expect(row).to_have_class(re.compile(r"\bpicked\b"))
 
+    def test_ism_s_start_offers_its_channel_or_the_receiver_reserved(self):
+        # Start… gives the receiver two lines (plugins.md, ISM sensors, pull request 10): its channel, which waits
+        # outside the span, and the receiver reserved, centred on 433.920 MHz, where the probes come.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("ism", program=FAKE_RTL_TCP, centre_hz=145_000_000))
+        server.start()
+        self.addCleanup(server.stop)
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                page.keyboard.press("5")
+                line = page.locator('#decode-list li[data-plugin="ism"]')
+                line.get_by_role("button", name="Start ISM sensors").click()
+                choices = line.locator(".start-choice")
+                expect(choices).to_have_count(2)
+                expect(choices.nth(0)).to_contain_text(
+                    "Decodes the channel at 433.920 MHz, waiting while it lies outside the span.")
+                expect(choices.nth(1)).to_contain_text("Reserved and set to 433.920 MHz.")
+                choices.nth(1).get_by_role("button", name=re.compile(r", reserved$")).click()
+                expect(page.locator("#pane-head")).to_contain_text("Running, reserved")
+                expect(page.locator("#plugin-chips .plugin-chip.lock")).to_have_text("ISM sensors")
+                expect(page.locator("#pane-body tbody")).to_contain_text("Nexus-TH", timeout=CALLSIGN_WAIT_MS)
+                # Stop brings the receiver back, for the next browser.
+                page.keyboard.press("5")
+                line.get_by_role("button", name="Stop ISM sensors").click()
+                expect(page.locator("#plugin-chips .plugin-chip.lock")).to_have_count(0)
+
     def test_ism_s_settings_describe_a_protocol_in_a_card(self):
         # The described protocols (plugins.md, Where the described decoder stands): "Describe a protocol…" opens a
         # card named by its heading, its fields guided; Save checks the form, then the engine, whose refusal the
         # card says, keeping what was typed; the box, Edit and Remove's second press follow in every interface.
-        server = LocalServer()
+        # start_plugin reserves a receiver that tunes: the fake rtl_tcp program, where it imports from.
+        FakeRtlTcpRuns(self)
+        server = LocalServer(source=RtlSdrSource("ism", program=FAKE_RTL_TCP, centre_hz=434_000_000))
         server.start()
         self.addCleanup(server.stop)
         server.start_plugin("ism")

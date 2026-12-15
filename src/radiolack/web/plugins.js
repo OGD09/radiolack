@@ -100,7 +100,9 @@ export function stateText(state, radio, holds) {
 
 /**
  * Where a plugin may start, one choice per receiver, and what happens to
- * each: Start… shows them before anything changes.
+ * each: Start… shows them before anything changes. A plugin of a channel
+ * that may reserve its receiver, the ISM sensors', has two per receiver:
+ * its channel of the span as it is, then the receiver reserved.
  * @typedef {object} StartChoice
  * @property {number | null} radio  null with an engine of one receiver
  * @property {string} label         "Receiver 2 · RTL-SDR", or "This receiver"
@@ -121,6 +123,19 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
   const at = state && state.frequencyHz !== null ? `${formatFrequency(state.frequencyHz)} MHz` : 'its frequency';
   const input = takenInput(entry, state);
   /**
+   * The receiver reserved: refused while another plugin holds it.
+   * @param {boolean} tunes  the receiver tunes, which the simulated band does not
+   * @param {string | null} holder  the plugin that holds it
+   * @returns {{action: 'reserve' | 'run' | null, text: string} | null}  null where it does not tune
+   */
+  const reserving = (tunes, holder) => {
+    if (holder !== null) {
+      const name = plugins.find((plugin) => plugin.id === holder)?.name ?? holder;
+      return { action: null, text: `Reserved for ${name}: release it first.` };
+    }
+    return tunes ? { action: 'reserve', text: `Reserved and set to ${at}.` } : null;
+  };
+  /**
    * @param {boolean} tunes  the receiver tunes, which the simulated band does not
    * @param {string | null} holder  the plugin that holds it
    * @param {boolean} runs  this plugin runs or waits there already
@@ -129,12 +144,7 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
   const what = (tunes, holder, runs) => {
     if (runs) return { action: null, text: 'It runs there already.' };
     if (input === 'receiver' && entry.reserves) {
-      if (holder !== null) {
-        const name = plugins.find((plugin) => plugin.id === holder)?.name ?? holder;
-        return { action: null, text: `Reserved for ${name}: release it first.` };
-      }
-      if (tunes) return { action: 'reserve', text: `Reserved and set to ${at}.` };
-      return { action: 'run', text: `Decodes its span, waiting while ${at} lies outside.` };
+      return reserving(tunes, holder) ?? { action: 'run', text: `Decodes its span, waiting while ${at} lies outside.` };
     }
     if (input === 'receiver') return { action: 'run', text: 'Decodes its span as it is.' };
     if (input === 'audio') {
@@ -145,12 +155,25 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
     }
     return { action: 'run', text: 'Decodes its input.' };
   };
-  if (!radios.length) {
-    return [{ radio: null, label: 'This receiver',
-      ...what(shownTunes, null, isActive(state)) }];
-  }
-  return radios.map((radio) => ({ radio: radio.id, label: label(radio),
-    ...what(radio.kind !== 'synthetic', radio.reserved, radio.plugins.includes(entry.id)) }));
+  /**
+   * A receiver's choices: what `what` says, then, for a channel that may be reserved, the reservation.
+   * @param {number | null} radio
+   * @param {string} name
+   * @param {boolean} tunes
+   * @param {string | null} holder
+   * @param {boolean} runs
+   * @returns {StartChoice[]}
+   */
+  const on = (radio, name, tunes, holder, runs) => {
+    const first = { radio, label: name, ...what(tunes, holder, runs) };
+    if (input !== 'channel' || !entry.reserves || runs) return [first];
+    // The simulated band does not tune: its choice says so rather than leave the reservation out unexplained.
+    const reserved = reserving(tunes, holder) ?? { action: null, text: 'This receiver does not tune.' };
+    return [first, { radio, label: `${name}, reserved`, ...reserved }];
+  };
+  if (!radios.length) return on(null, 'This receiver', shownTunes, null, isActive(state));
+  return radios.flatMap((radio) => on(radio.id, label(radio), radio.kind !== 'synthetic', radio.reserved,
+    radio.plugins.includes(entry.id)));
 }
 
 /**
