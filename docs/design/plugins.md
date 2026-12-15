@@ -3770,7 +3770,7 @@ Taken with the owner, in this order:
   the ships alone (1 to 3, 5, 18, 19, 24), without beacons, base
   stations or SAR.
 - **Mixed sources, the most complete**, the owner's words: written
-  from public documents where they exist, ITU-R M.1371-5 for the link
+  from public documents where they exist, ITU-R M.1371-6 for the link
   and every message, IMO SN.1/Circ.289 for the meteorological and
   hydrological message, gpsd's description of AIVDM for the NMEA
   sentences, whose standard, IEC 61162-1, is not public; AIS-catcher,
@@ -3852,17 +3852,21 @@ Taken with the owner, in this order:
 The building blocks of [Building blocks](#building-blocks), in
 `plugins/`, apart from the plugin and tested alone:
 
-- **GMSK at 9600 bauds** (`gmsk`): each channel's FM discriminator,
-  the bits decided at several sampling phases of a symbol at once, the
-  training sequence's 24 alternating bits and the start flag found in
-  each; and, if the spike keeps it, the coherent demodulation.
-- **HDLC as AIS writes it** (`ais_link`): NRZI, flags, stuffed bits,
-  each byte's bits least significant first, the FCS, CRC-16-CCITT as
-  AX.25's, from a byte table; HDLC's blocks shared with `ax25` where
-  their order of bits allows, one to five slots of 26.67 ms a frame.
-  The same frame decided at two phases is returned once.
+- **GMSK at 9600 bauds** (`gmsk`): each AIS channel at 48 kS/s, five
+  samples a bit; the carrier's offset found, as AIS-catcher finds it,
+  in the spectrum of the squared samples, over 10 ms centred on each
+  1.7 ms, so that a message that follows another closely takes its own;
+  the FM discriminator and, if the spike keeps it, the coherent
+  demodulation, each sampling phase's bits decided apart, NRZI undone.
+- **HDLC as AIS writes it** (`ais_link`): the span's channel split into
+  AIS 1 and AIS 2, the training sequence's last six bits and the start
+  flag found in each phase's bits, stuffed bits, each byte's bits least
+  significant first, the FCS, CRC-16-CCITT as AX.25's, `ax25.fcs`, one
+  to five slots of 26.67 ms a frame, its length agreeing with its
+  message type. The same frame decided at two phases or by both
+  demodulations is returned once.
 - **The messages** (`ais_messages`): each message's fields from
-  M.1371-5's tables, in its units (a speed in tenths of a knot, a
+  M.1371-6's tables, in its units (a speed in tenths of a knot, a
   position in 1/10,000 of a minute), the values that mean "not
   available" left out rather than shown, message 24's parts A and B
   joined by MMSI, the six-bit ASCII of names and texts, the binary
@@ -3975,7 +3979,7 @@ The building blocks of [Building blocks](#building-blocks), in
 
 - **A modulator written for the tests** (`tests/ais_modulator.py`),
   importing NumPy alone, apart from the plugin's code and from
-  AIS-catcher's: each message written from M.1371-5's tables, with
+  AIS-catcher's: each message written from M.1371-6's tables, with
   fictitious MMSIs, names and call signs and positions far out at sea,
   the FCS bit after bit, HDLC, NRZI, GMSK of BT 0.4 at 9600 bauds, a
   carrier offset up to ±1 kHz, noise at a C/N in 25 kHz, on both
@@ -3996,7 +4000,9 @@ The first pull request after this design: the GMSK, HDLC and CRC
 blocks, both demodulations, the test modulator and
 `tools/measure_plugins.py --plugin ais`, on the owner's laptop, on the
 modulator's fictitious vessels on both channels at once, a busy
-channel of 40 messages a second, each transmitter up to ±1 kHz off.
+scene of 40 messages a second across both channels, 20 on each, about
+half of a channel's 37.5 slots a second, each transmitter up to ±1 kHz
+off.
 Its rules, set with the owner on 2026-12-15 before the measure:
 
 | Question | Passes when | If it fails |
@@ -4004,6 +4010,46 @@ Its rules, set with the owner on 2026-12-15 before the measure:
 | Does Python hold it? | Back to back, under 10% of one core, the channel's filter from 2.4 MS/s included. | The blocks are vectorised further, twice at most; then the owner chooses between a compiled part, as DRM's, and less demanding rules. |
 | Does it find the messages? | At least 95% of the messages at 12 dB of C/N in 25 kHz, on each channel, the curve from 6 to 20 dB reported; the coherent demodulation kept when it gains at least 1 dB within the first rule. | The demodulation is reworked within the spike, twice at most; then the owner decides. |
 | Does it decode anything that was not sent? | No message passes that the modulator did not send, over the whole measure and an hour of noise alone. | The checks are tightened until none passes. |
+
+### AIS's spike's result (2026-12-15)
+
+Measured on the owner's laptop, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin ais` at its defaults, in six minutes,
+the computer otherwise idle (a load of about 1): three runs, each
+sending 40 messages on each channel at each C/N from 6 to 20 dB, both
+channels at once, and 60 s of the busy scene, then an hour of noise
+alone. The blocks are `src/radiolack/plugins/gmsk.py` and
+`src/radiolack/plugins/ais_link.py`; the modulator,
+`tests/ais_modulator.py`, sends class A and B positions and two-slot
+static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
+
+- **Processor time**: 9.0% of one core with both demodulations, 8.0%
+  with the discriminator alone and 8.3% with the coherent one, back to
+  back, the core's channel filter from 2.4 MS/s included, 3.0% of it:
+  within the rule's 10%.
+- **Messages found**: with both, 100% at 12 dB on each channel, and
+  97.5 to 99.2% already at 6 dB; the discriminator alone reaches 95% at
+  11.9 dB, so that the coherent demodulation gains 5.9 dB at least, the
+  lowest level measured bounding it. On the busy scene, 98.6% with
+  both, 92.2% with the discriminator alone, without a rule.
+- **Nothing that was not sent**: none of the 17,420 messages returned
+  over the three configurations, none twice, and nothing over an hour
+  of noise alone, where 96,603 flags were read and refused.
+- **Kept by the rule**: the coherent demodulation, which gains more
+  than 1 dB, with the discriminator beside it, together within 10% of a
+  core: the plugin runs both, a message found by either returned once.
+- **Two faults found by the measure, fixed**: the carrier's offset,
+  estimated block after block, took the mean of two messages that
+  followed each other closely, and about one message in nine was lost
+  on the busy scene; the window now centres on each 1.7 ms. And static
+  data's padding, alternating bits, made a strong line at twice the
+  offset, which a sum of the two lines paired with a weak one 2,400 Hz
+  off: a product of the two picks the true pair, and no two-slot
+  message is lost at 20 dB any more (`tests/test_gmsk.py`).
+- **Where the time goes**: the core's channel filter, a third of it,
+  then each AIS channel's own filter to 48 kS/s, the offset's
+  estimates, the coherent demodulation's line and the flags' search,
+  each 0.8 to 1.6% of a core.
 
 ### AIS's pull requests
 

@@ -919,7 +919,14 @@ a busy channel of 20 transmissions a second, 250 kHz and 1 MHz wide, the
 channel's filter included, the frames found alone and two at once at
 different frequencies, and any frame returned that was not sent, over an
 hour of noise alone too; `--frames` and `--pairs` set how many each run
-sends; about fifteen minutes. None of them needs a receiver.
+sends; about fifteen minutes. With `--plugin ais`, AIS's decoding, on
+fictitious vessels' messages on both AIS channels at once, at C/N from
+6 to 20 dB: the processor time on a busy scene of 40 messages a second,
+the channel's filter included, the messages found alone with the FM
+discriminator, the coherent demodulation and both, the one its rule
+keeps, and any message returned that was not sent, over an hour of noise
+alone too; `--messages` sets how many each run sends at each C/N; about
+six minutes. None of them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts

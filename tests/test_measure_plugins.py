@@ -590,5 +590,134 @@ class IsmRunTest(unittest.TestCase):
                          (plugins.ISM_RUNS, plugins.ISM_FRAMES, plugins.ISM_PAIRS, 10.0, plugins.NOISE_S))
 
 
+ais_modulator = plugins.ais_modulator
+
+
+class AisTallyTest(unittest.TestCase):
+    """What a message returned counts for, against the transmissions sent."""
+
+    def setUp(self):
+        self.scene = ais_modulator.alone(plugins.ais_link.CHANNEL_RATE_HZ, 1, 3, levels=(10.0, 20.0))
+
+    def frame(self, index, data=None, shift_s=0.0):
+        each = self.scene.transmissions[index]
+        return plugins.ais_link.Frame(each.data if data is None else data, each.channel,
+                                      each.start / self.scene.rate_hz + 0.004 + shift_s, "fm", 0)
+
+    def test_messages_found_twice_elsewhere_and_not_sent(self):
+        tally = plugins.AisTally()
+        tally.add_alone(self.scene, [self.frame(0), self.frame(0), self.frame(1, data=b"\x10" * 21),
+                                     self.frame(1, shift_s=5.0)])
+        self.assertEqual((tally.returned, tally.twice, tally.not_sent), (4, 1, 2))
+        first, second = self.scene.transmissions[:2]
+        self.assertEqual(tally.at(first.channel, first.level_db), (1, 1))
+        self.assertEqual(tally.at(second.channel, second.level_db), (0, 1))
+        self.assertEqual(len(tally.wrong), 2)
+
+    def test_the_busy_scene_counts_the_messages_that_ended(self):
+        tally = plugins.AisTally()
+        last = self.scene.transmissions[-1]
+        tally.add_busy(self.scene, [self.frame(0), self.frame(len(self.scene.transmissions) - 1)],
+                       last.start + 1)
+        # The last slot's two messages, one on each channel, had not ended.
+        self.assertEqual((tally.busy_sent, tally.busy_found, tally.not_sent),
+                         (len(self.scene.transmissions) - 2, 1, 0))
+
+    def test_the_threshold_between_levels(self):
+        tally = plugins.AisTally()
+        levels = ais_modulator.LEVELS_DB
+        for number, level in enumerate(levels):
+            for channel in plugins.AIS_CHANNELS:
+                tally.sent[(channel, level)] = 10
+                tally.found[(channel, level)] = min(10, 4 + 2 * number)
+        # 80% at the third level, 100% at the fourth: 95% three quarters of the way.
+        self.assertAlmostEqual(tally.threshold_db(), levels[2] + 0.75 * (levels[3] - levels[2]))
+        for channel in plugins.AIS_CHANNELS:
+            tally.found[(channel, levels[0])] = 10
+        self.assertEqual(tally.threshold_db(), levels[0])
+        self.assertIsNone(plugins.AisTally().threshold_db())
+
+
+class AisVerdictTest(unittest.TestCase):
+    """AIS's rules' arithmetic, on figures given."""
+
+    @staticmethod
+    def measure(fm_db=12.0, coherent_db=9.0, both=9.0, found=20, not_sent=0, noise=0):
+        """Each configuration's messages found, 20 of 20 from its level
+        given on, none below, but ``found`` at the rule's C/N on channel A
+        with the configuration kept."""
+        percent = {plugins.AIS_FM: 7.0, plugins.AIS_COHERENT: 8.0, plugins.AIS_BOTH: both}
+        result = plugins.AisMeasure(runs=[plugins.AisRun(percent, 3.0, "0 0 0")], noise_s=3600.0)
+        thresholds = {plugins.AIS_FM: fm_db, plugins.AIS_COHERENT: coherent_db, plugins.AIS_BOTH: coherent_db}
+        for name, tally in result.tallies.items():
+            for level in ais_modulator.LEVELS_DB:
+                for channel in plugins.AIS_CHANNELS:
+                    tally.sent[(channel, level)] = 20
+                    tally.found[(channel, level)] = 20 if level >= thresholds[name] else 0
+        kept = plugins.AIS_BOTH if fm_db - coherent_db >= plugins.AIS_GAIN_DB and both < 10.0 else plugins.AIS_FM
+        result.tallies[kept].found[("A", plugins.AIS_RULE_DB)] = found
+        result.tallies[plugins.AIS_FM].not_sent = not_sent
+        result.noise = noise
+        return result
+
+    def verdicts(self, **figures):
+        return "\n".join(plugins.ais_verdicts(self.measure(**figures)))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertRegex(text, r"1\. .*gain 2\.0 dB; kept: Both, 9\.00%, within the rule's 10%\.")
+        self.assertRegex(text, r"\n2\. .*\(channel A\): 100\.0%: passes the rule's 95%\.")
+        self.assertRegex(text, r"\n3\. Messages not sent: 0 .*: passes the rule")
+
+    def test_the_discriminator_alone_without_gain_or_within_the_cost(self):
+        self.assertIn("kept: FM discriminator, 7.00%", self.verdicts(coherent_db=12.0))
+        self.assertIn("kept: FM discriminator, 7.00%", self.verdicts(both=10.5))
+
+    def test_a_threshold_at_the_lowest_level_is_a_bound(self):
+        text = self.verdicts(coherent_db=ais_modulator.LEVELS_DB[0])
+        # The discriminator's 95% at 11.9 dB, between none found at 10 dB and all at 12 dB.
+        self.assertIn("FM discriminator 11.9 dB, Coherent 6.0 dB or below, the coherent demodulation's gain"
+                      " at least 5.9 dB", text)
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertRegex(self.verdicts(found=19), r"\(channel A\): 95\.0%: passes")
+        self.assertRegex(self.verdicts(found=18), r"\(channel A\): 90\.0%: fails")
+        self.assertIn("3. Messages not sent: 1 ", self.verdicts(not_sent=1))
+        self.assertIn("3. Messages not sent: 1 ", self.verdicts(noise=1))
+
+
+class AisRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "ais", "--runs", "1", "--messages", "1", "--seconds", "0.5",
+                                   "--noise-s", "1", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*(within|over|passes|fails) ")
+        tables = tables_of(text)
+        self.assertEqual(len(tables), 3)
+        self.assertEqual(tables[0][0], ["Run", *plugins.AIS_CONFIGURATIONS, "Filter", "Load average"])
+        self.assertEqual(len(tables[1]) - 1, len(plugins.AIS_CONFIGURATIONS) * len(plugins.AIS_CHANNELS))
+        returned = tables[2][1:]
+        self.assertEqual(len(returned), len(plugins.AIS_CONFIGURATIONS) + 1)
+        # No message that was not sent, the short measure's noise included.
+        self.assertEqual({row[2] for row in returned}, {"0"})
+
+    def test_options_of_another_plugin_are_refused(self):
+        for argv in (["--plugin", "ais", "--frames", "1"], ["--plugin", "ais", "--packets", "1"],
+                     ["--plugin", "ism", "--messages", "1"], ["--messages", "2"],
+                     ["--plugin", "ais", "--messages", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "ais"])
+        self.assertEqual((options.runs, options.messages, options.seconds, options.noise_s),
+                         (plugins.AIS_RUNS, plugins.AIS_MESSAGES, plugins.AIS_SECONDS, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()
