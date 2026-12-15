@@ -56,6 +56,7 @@ ISM_OUTPUTS = [{"name": "json", "on": False, "port": 8434, "listening": None, "c
 # The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
+AIS_CHANNEL = {"width_hz": 80_000.0, "rate_hz": 144_000.0}
 CALIBRATION_IDLE = {"type": "calibration", "running": False, "stations": [], "results": [], "proposal": None,
                     "reason": None, "ended": None}
 
@@ -150,7 +151,8 @@ async def next_demod(subscription: Subscription) -> dict:
 
 # A map that shows Natural Earth, as the map tiles state describes it, and each shipped plugin's map so.
 OFFLINE_MAP = {"source": "none", "key": None, "attribution": None, "min_zoom": None, "max_zoom": None}
-OFFLINE_MAPS = {"adsb": OFFLINE_MAP, "aprs": OFFLINE_MAP, "satellites": OFFLINE_MAP, "ism": OFFLINE_MAP}
+OFFLINE_MAPS = {"adsb": OFFLINE_MAP, "aprs": OFFLINE_MAP, "satellites": OFFLINE_MAP, "ism": OFFLINE_MAP,
+                "ais": OFFLINE_MAP}
 
 
 def waiting(subscription: Subscription) -> list:
@@ -256,7 +258,10 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
             {"id": "ism", "state": "off", "why": None,
              "settings": {"frequency_hz": 433_920_000, "width": "automatic",
                           **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS}, "described": "[]"}, "lost_s": 0.0, "frequency_hz": 433_920_000.0, "input": "channel", "channel": ISM_CHANNEL, "from_plan": ["frequency_hz"],
-             "journal": None, "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None}],
+             "journal": None, "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None},
+            {"id": "ais", "state": "off", "why": None, "settings": {"frequency_hz": 162_000_000}, "lost_s": 0.0,
+             "frequency_hz": 162_000_000.0, "input": "channel", "channel": AIS_CHANNEL, "from_plan": ["frequency_hz"],
+             "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})
@@ -2082,7 +2087,8 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         [seen] = of_type(waiting(remote), "map_tiles")
         custom = {"source": "custom", "key": state["key"], "attribution": "Example maps", "min_zoom": None,
                   "max_zoom": None}
-        self.assertEqual(seen, {"type": "map_tiles", **custom, "maps": {"adsb": custom, "aprs": custom, "satellites": custom, "ism": custom}})
+        self.assertEqual(seen, {"type": "map_tiles", **custom, "maps": {"adsb": custom, "aprs": custom, "satellites": custom, "ism": custom,
+                                                    "ais": custom}})
         engine.configure_map_tiles({"source": "custom"})     # the same
         self.assertEqual(waiting(local), [])
         # OpenStreetMap keeps the custom server for later, under another key.
@@ -2096,7 +2102,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         engine.configure_map_tiles({"plugin": "aprs", "source": "custom"})
         [mixed] = of_type(waiting(local), "map_tiles")
         self.assertEqual(({name: shown["source"] for name, shown in mixed["maps"].items()}, mixed["source"]),
-                         ({"adsb": "osm", "aprs": "custom", "satellites": "osm", "ism": "osm"}, "osm"))
+                         ({"adsb": "osm", "aprs": "custom", "satellites": "osm", "ism": "osm", "ais": "osm"}, "osm"))
         self.assertEqual(mixed["maps"]["aprs"]["key"], state["key"])
         self.assertEqual(of_type(waiting(remote), "map_tiles")[0]["maps"]["aprs"]["attribution"], "Example maps")
         deadline = time.monotonic() + 5
@@ -2104,7 +2110,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
             self.assertLess(time.monotonic(), deadline, "the background was not saved")
             await asyncio.sleep(0.01)
         self.assertEqual(self.store.load(SETTINGS_FILE)["map_tiles"],
-                         {"source": "osm", "maps": {"adsb": "osm", "aprs": "custom", "satellites": "osm", "ism": "osm"},
+                         {"source": "osm", "maps": {"adsb": "osm", "aprs": "custom", "satellites": "osm", "ism": "osm", "ais": "osm"},
                           "url": self.CUSTOM["custom_url"], "attribution": "Example maps", "file": None})
         self.assertEqual(self.engine().map_tiles.describe(False), mixed)
 
@@ -2113,7 +2119,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
                                                       "file": None}})
         state = self.engine().map_tiles.describe(True)
         self.assertEqual(({name: shown["source"] for name, shown in state["maps"].items()}, state["source"]),
-                         ({"adsb": "osm", "aprs": "osm", "satellites": "osm", "ism": "osm"}, "osm"))
+                         ({"adsb": "osm", "aprs": "osm", "satellites": "osm", "ism": "osm", "ais": "osm"}, "osm"))
 
     async def test_the_problem_report_says_whether_the_maps_reach_the_network_without_the_address(self):
         engine = self.engine()
@@ -2123,14 +2129,16 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         engine.radios[0].report({}, subscription)
         [made] = of_type(waiting(subscription), "report")
         self.assertIn("Map backgrounds: ADS-B, a custom tile server, online; APRS, a custom tile server, online; "
-                      "Satellites, a custom tile server, online; ISM sensors, a custom tile server, online\n",
+                      "Satellites, a custom tile server, online; ISM sensors, a custom tile server, online; "
+                      "AIS, a custom tile server, online\n",
                       made["text"])
         self.assertNotIn("tiles.example", made["text"])
         engine.configure_map_tiles({"plugin": "adsb", "source": "none"})
         engine.radios[0].report({}, subscription)
         [made] = of_type(waiting(subscription), "report")
         self.assertIn("Map backgrounds: ADS-B, Natural Earth, offline; APRS, a custom tile server, online; "
-                      "Satellites, a custom tile server, online; ISM sensors, a custom tile server, online\n",
+                      "Satellites, a custom tile server, online; ISM sensors, a custom tile server, online; "
+                      "AIS, a custom tile server, online\n",
                       made["text"])
 
     async def test_refused_changes_change_nothing(self):
@@ -2182,11 +2190,13 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
                           state["file_problem"]), ("file", "Test map", 4, 9, path, None))
         seen = await self.next_map_tiles(remote)
         shown = {"source": "file", "key": state["key"], "attribution": "Test map", "min_zoom": 4, "max_zoom": 9}
-        self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown, "satellites": shown, "ism": shown}})
+        self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown, "satellites": shown, "ism": shown,
+                                                    "ais": shown}})
         engine.radios[0].report({}, local)
         [made] = of_type(waiting(local), "report")
         self.assertIn("Map backgrounds: ADS-B, a file of tiles, offline; APRS, a file of tiles, offline; "
-                      "Satellites, a file of tiles, offline; ISM sensors, a file of tiles, offline\n",
+                      "Satellites, a file of tiles, offline; ISM sensors, a file of tiles, offline; "
+                      "AIS, a file of tiles, offline\n",
                       made["text"])
         self.assertNotIn(str(folder), made["text"])
         deadline = time.monotonic() + 5

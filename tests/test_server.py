@@ -20,7 +20,7 @@ import aiohttp
 
 from radiolack import __version__, report, transmit, voice
 from radiolack.bandplan import PLANS
-from radiolack.plugins import adsb, aprs, ism, sstvplugin, satellites as satellites_plugin
+from radiolack.plugins import adsb, ais, aprs, ism, sstvplugin, satellites as satellites_plugin
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
 from radiolack.server import LOOPBACK_HOST, PROTOCOL_VERSION, WEB_DIR, InterfaceUnreadable, LocalServer
@@ -47,6 +47,7 @@ ISM_OUTPUTS = [{"name": "json", "on": False, "port": 8434, "listening": None, "c
 # The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
+AIS_CHANNEL = {"width_hz": 80_000.0, "rate_hz": 144_000.0}
 RECORDING_NAME = "2026-11-06_21-20-00Z_145.500000MHz_NFM.wav"
 IQ_RECORDING_NAME = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-data"
 # The scanner state of an engine without a scan or a ticked bookmark, with the default settings.
@@ -297,7 +298,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
                                       satellites_plugin.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
-                                      ism.PLUGIN.describe()],
+                                      ism.PLUGIN.describe(), ais.PLUGIN.describe()],
                           "transmit": False,
                           "voice": {"settings": voice.VOICE.describe(),
                                     "identification": voice.IDENTIFICATION.describe(),
@@ -315,7 +316,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             offline = {"source": "none", "key": None, "attribution": None, "min_zoom": None, "max_zoom": None}
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "map_tiles", **offline, "maps": {"adsb": offline, "aprs": offline, "satellites": offline,
-                                                                       "ism": offline},
+                                                                       "ism": offline, "ais": offline},
                               "custom_url": None, "custom_attribution": None, "file": None, "file_problem": None})
             self.assertEqual(await ws.receive_json(timeout=5),
                              SCANNER_STATE)
@@ -350,7 +351,11 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                               **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS},
                               "described": "[]"}, "lost_s": 0.0,
                  "frequency_hz": 433_920_000.0, "input": "channel", "channel": ISM_CHANNEL, "from_plan": ["frequency_hz"], "journal": None,
-                 "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None}],
+                 "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None},
+                {"id": "ais", "state": "off", "why": None, "settings": {"frequency_hz": 162_000_000}, "lost_s": 0.0,
+                 "frequency_hz": 162_000_000.0, "input": "channel", "channel": AIS_CHANNEL,
+                 "from_plan": ["frequency_hz"], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
+                 "image_problem": None}],
                 "holder": None})
             # No satellite followed, none ever.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "follow", "number": None, "ended": None})
@@ -948,7 +953,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
                                     custom_attribution="Stand-in"))["maps"]["aprs"]["key"]
         state = await self.choose(plugin="adsb", source="file", file=str(path))
         self.assertEqual({name: shown["source"] for name, shown in state["maps"].items()},
-                         {"adsb": "file", "aprs": "custom", "satellites": "none", "ism": "none"})
+                         {"adsb": "file", "aprs": "custom", "satellites": "none", "ism": "none", "ais": "none"})
         file = state["maps"]["adsb"]["key"]
         self.assertEqual((await self.tile(f"tiles/{file}/3/1/2"))[1]["Content-Type"], "image/jpeg")
         self.assertEqual((await self.tile(f"tiles/{custom}/3/1/2"))[1]["Content-Type"], "image/png")

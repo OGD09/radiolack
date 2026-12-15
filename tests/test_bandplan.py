@@ -573,8 +573,21 @@ class EnginePlanTest(unittest.TestCase):
         for plan, frequency in expected.items():
             with self.subTest(plan=plan):
                 self.assertEqual(bandplan.load_plan(plan).decoder_frequency("aprs"), frequency)
-                self.assertIsNone(bandplan.load_plan(plan).decoder_frequency("adsb"))
         self.assertIsNone(BandPlan().decoder_frequency("aprs"))
+
+    def test_a_band_that_names_a_plugin_gives_its_centre(self):
+        # AIS's band, AIS 1 and AIS 2 on either side of 162.000 MHz (Recommendation ITU-R M.1084, Annex 4), and
+        # ADS-B's, around 1090 MHz; a known frequency that names the plugin comes first.
+        for plan in ("europe", "france", "americas", "asia-pacific"):
+            with self.subTest(plan=plan):
+                self.assertEqual(bandplan.load_plan(plan).decoder_frequency("ais"), 162_000_000)
+                self.assertEqual(bandplan.load_plan(plan).decoder_frequency("adsb"), 1_090_000_000)
+        plan = BandPlan.parse({"format": bandplan.PLAN_FORMAT, "name": "P", "wfm_deemphasis_us": 50, "channels": [],
+                               "bands": [{"from": 100, "to": 201, "name": "B", "type": "t", "decoder": "p"},
+                                         {"from": 300, "to": 400, "name": "C", "type": "t", "segments": [
+                                             {"from": 300, "to": 340, "name": "S", "type": "t", "decoder": "q"}]}],
+                               "spots": [{"f": 390, "name": "K", "type": "t", "decoder": "q"}]})
+        self.assertEqual((plan.decoder_frequency("p"), plan.decoder_frequency("q")), (150, 390))
 
     def test_each_plan_names_a_frequency_for_ism_but_asia_pacific_s(self):
         # Footnote 5.138's centre and ERC Recommendation 70-03's 868.0-868.6 MHz in Region 1, with Wireless

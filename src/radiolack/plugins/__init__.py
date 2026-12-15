@@ -6,13 +6,14 @@ Mode S frames, ADS-B's decoding core, which ``adsb`` reads; ``afsk`` and
 ``satellites`` predicts the satellites' passes and Doppler, without
 samples; ``sstv`` decodes SSTV's images, which ``sstvplugin`` gives;
 ``pulses`` finds the ISM sensors' frames, with each family's protocols
-(``ism_*``), which ``ism`` reads.
+(``ism_*``), which ``ism`` reads; ``gmsk`` and ``ais_link`` find AIS's
+frames, whose messages ``ais_messages`` reads, which ``ais`` gives.
 
 ``PLUGINS`` names the plugins that the engine offers, each a module whose
 ``PLUGIN`` declares it (``core.load_plugins``): ADS-B (``adsb``), the
 first, APRS (``aprs``), the satellites (``satellites``), SSTV
-(``sstvplugin``) and the ISM sensors (``ism``).
+(``sstvplugin``), the ISM sensors (``ism``) and AIS (``ais``).
 """
 
 PLUGINS: tuple[str, ...] = ("radiolack.plugins.adsb", "radiolack.plugins.aprs", "radiolack.plugins.satellites",
-                             "radiolack.plugins.sstvplugin", "radiolack.plugins.ism")
+                             "radiolack.plugins.sstvplugin", "radiolack.plugins.ism", "radiolack.plugins.ais")

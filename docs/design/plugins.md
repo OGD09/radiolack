@@ -3817,10 +3817,12 @@ Taken with the owner, in this order:
   on port 8435, the owner's choice over NMEA alone. Set aside: a
   journal in JSON lines, which no AIS program reads.
 - **Its frequency from the band plan, typed if need be**: the plan's
-  AIS 1 and AIS 2 carry `decoder: "ais"`; the setting Frequency, the
-  channel's centre, takes the midpoint of the plan's two entries,
-  162.000 MHz, until the user types one, where an authority moves the
-  channels. Set aside: the plan alone without a setting; following
+  band "AIS (ship tracking)", which holds AIS 1 and AIS 2, carries
+  `decoder: "ais"`; the setting Frequency, the channel's centre, takes
+  the band's centre, the midpoint of the two channels, 162.000 MHz,
+  until the user types one, where an authority moves the channels
+  (pull request 3 built it so, [Where AIS
+  stands](#where-ais-stands-2026-12-15)). Set aside: the plan alone without a setting; following
   message 22's channel changes, rare and hard to test.
 - **A spike first, its rules set before the measure** ([AIS's
   spike](#aiss-spike)), 95% at 12 dB.
@@ -3942,12 +3944,16 @@ The building blocks of [Building blocks](#building-blocks), in
 
 ### AIS's band plan and suggestion
 
-- **`decoder: "ais"`** on AIS 1 and AIS 2 in the four plans, the
+- **`decoder: "ais"`** on the band "AIS (ship tracking)" in the four
+  plans, 161.9625 to 162.0375 MHz, which holds AIS 1 and AIS 2, the
   channels that Appendix 18 gives, already listed and sourced
   ([`band-plan.md`](band-plan.md)).
-- **Frequency planned from two entries**: the midpoint of the plan's
-  lowest two entries that name AIS, a core change, a plugin naming how
-  its planned setting is taken.
+- **Frequency planned from the band**: its centre, 162.000 MHz, the
+  midpoint of AIS 1 and AIS 2, as the plan gives the centre of the
+  lowest band or segment that names a plugin where no known frequency
+  names it; pull request 3 chose this over a `decoder` on the two
+  channels' entries and a core change, for the same frequency
+  ([Where AIS stands](#where-ais-stands-2026-12-15)).
 - **The suggestion** shows once the span covers both channels, and a
   press starts the plugin on its channel without touching the VFO or
   the receiver, as APRS's and ISM's.
@@ -4051,13 +4057,51 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   estimates, the coherent demodulation's line and the flags' search,
   each 0.8 to 1.6% of a core.
 
+### Where AIS stands (2026-12-15)
+
+- Pull request 2, the spike, brought `gmsk`, `ais_link`, both
+  demodulations kept, the test modulator and the measure
+  ([AIS's spike's result](#aiss-spikes-result-2026-12-15)).
+- Pull request 3, the plugin: `plugins/ais.py`, in `PLUGINS` and
+  `--decode ais`, a channel of the span, 80 kHz at 144 kS/s, its one
+  setting Frequency, planned. The band plan's band "AIS (ship
+  tracking)" names `ais` in the four plans, and `BandPlan.
+  decoder_frequency` gives the centre of the lowest band or segment
+  that names a plugin where no known frequency names it: 162.000 MHz
+  for AIS, and 1090 MHz for ADS-B, which plans no setting. A channel
+  plugin's suggestion needs a known frequency (`suggestions.js`), so
+  that AIS's band brings none yet: pull request 8's.
+- `ais_messages` reads messages 1, 2, 3, 4, 5, 9, 11, 14, 18, 19, 21,
+  24 and 27 from M.1371-6's tables, the dimensions' split from its
+  Figure 38 (A and B 9 bits, C and D 6), the others by their type
+  alone, 6, 7, 12 and 13 with their addressee and never their content.
+  The values that mean "not available" are left out and named, and the
+  plugin clears them from its entity (`Output.cleared`). A ship's
+  length, beam and draught come in metres under keys without a unit's
+  end, `length`, `beam`, `draught`, which the interface does not
+  convert; a SAR aircraft's `altitude_m` is converted as an aircraft's.
+- An entity per MMSI, its family read from its messages, else from the
+  MMSI's digits (`family_of`): a station heard by its message 24 alone
+  stands under its MID's family; its fields, its latest AIS channel and
+  its messages heard, gone after 30 minutes; tracks an hour long. A
+  message per frame, "MMSI, AIS 1: kind, what it says", the speed
+  between braces. The table, journal and map are the shared ones until
+  pull requests 4 and 5; the level of each message, which the link
+  layer does not measure yet, comes with the tab.
+- The fake rtl_tcp's `ais` device serves eight messages of five
+  fictitious stations at sea, one every 0.4 s round and round
+  (`ais_modulator.Fleet`), whose writers for messages 4, 9, 14, 19, 21,
+  24 and 27 join those of the spike, written from the Recommendation
+  apart from the reader; `tools/watch_plugin.py PORT ais` prints the
+  stations.
+
 ### AIS's pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).
 2. The spike: `gmsk`, `ais_link`, both demodulations, the test
    modulator, the measure and the owner's decisions.
 3. The plugin with the core messages: `plugins/ais.py`, its entities
-   and messages, Frequency planned from the two entries, the fake
+   and messages, Frequency planned from the band plan, the fake
    rtl_tcp's `ais` device, `--decode ais`, `tools/watch_plugin.py`, the
    band plan's `decoder` entries.
 4. Its tab: the grouped table, the journal, the card, the names.

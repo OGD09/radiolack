@@ -40,7 +40,9 @@ the stations heard on its frequency, 144.800 MHz in Europe, with
 satellites`, receives SSTV's images with `--decode sstv`, and the
 weather stations, probes, remotes, tyres and meters of the ISM bands,
 433.920 MHz in Europe,
-with `--decode ism` ([Decoding](#decoding)). Any interface records the
+with `--decode ism`, and the ships, base stations and aids to
+navigation that AIS shows around 162 MHz, with `--decode ais`
+([Decoding](#decoding)). Any interface records the
 audio into WAV files and the receiver's raw I/Q into SigMF files, and lists
 the recordings, which it downloads or deletes ([Recording](#recording)).
 Levels are in
@@ -281,7 +283,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, or `ism`, which reserves the receiver centred on the ISM sensors' channel at the band plan's frequency: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred on the ISM sensors' channel at the band plan's frequency, or `ais`, which decodes its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, or `ism:json`, the ISM sensors' frames as JSON lines on port 8434, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -1795,7 +1797,7 @@ next ask.
 
 Radiolack decodes what its receivers hear with decoders of its own,
 written in Python and shipped with it, which it calls plugins
-([docs/design/plugins.md](docs/design/plugins.md)): ADS-B, APRS, the satellites, SSTV and the ISM sensors so far. A
+([docs/design/plugins.md](docs/design/plugins.md)): ADS-B, APRS, the satellites, SSTV, the ISM sensors and AIS so far. A
 plugin runs beside its receiver, without any interface, until stopped,
 and none runs at start unless `--decode` starts it, or an interface's
 Decode menu. Its results show in a pane beside the spectrum, on every
@@ -2567,6 +2569,30 @@ a dot, with Map settings as the other maps; until then, its tab shows
 the table and the journal alone. A press on a sensor's row then selects
 it on the map, centred, and opens its card with its Name; on an iPhone
 the card rises over the table, and Map shows the sensor selected.
+
+**AIS**, the sixth plugin, decodes what ships, base stations, aids to
+navigation and SAR aircraft broadcast on AIS 1 and AIS 2, 161.975 and
+162.025 MHz ([docs/design/plugins.md](docs/design/plugins.md), AIS, the
+sixth plugin), received only. It takes a channel of the span, as APRS
+does, without tuning the receiver: 80 kHz wide at its Frequency, the
+band plan's 162.000 MHz between the two channels until one is typed,
+both channels read at once. It waits while that channel lies outside
+the span. Each station is an entity, keyed by its MMSI, with what its
+messages give: a ship's position, speed, course, heading, rate of turn
+and navigation status, its name, call sign, IMO number, type, length,
+beam, draught, destination and ETA, class A or B; a base station's
+time; an aid to navigation's type, name, and whether it is virtual or
+off its position; a SAR aircraft's altitude; its family, the channel
+of its latest message and the messages heard; it leaves after 30
+minutes without a message. Its journal has a line per message, its
+MMSI, its channel and what it says: "200000101, AIS 1: Position report,
+Under way using engine, -30.50000, -120.25000, 12.3 kt, course 45°,
+heading 46°"; an addressed message names its addressee alone, its
+content never shown. The table, the journal and the map, its stations
+as arrows turned to their heading, are the shared ones for now.
+Started from Decode, or at start with `--decode ais`. `python3
+tools/watch_plugin.py 8080 ais` prints the stations heard. It transmits
+nothing, and shows no transmit function.
 
 Below the satellites' settings, their **Transmit** part shows the APRS
 uplink, greyed and off, with the note and Why?: APRS's beacon, messages
