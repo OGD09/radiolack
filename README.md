@@ -2468,8 +2468,15 @@ identifier, version and kind ("Water meter"), the mode, and from its
 header, its access number, status, security mode and whether its
 content is encrypted, with, for a radio adapter, the meter behind it
 (Meter). An encrypted meter's content is never read, kept nor
-decrypted, and no setting takes a key; what a meter in the clear says comes later. Its
-line says "Water meter, T1, encrypted".
+decrypted, and no setting takes a key. A meter in the clear, in C1's
+format A or B, gives every value that rtl_433 reads of it, each a column
+with its unit: its volume in m³, energy in kWh or MJ, power, flows,
+flow, return and external temperatures, pressure, a heat cost
+allocator's units, on and operating times, humidity, its date and time,
+its versions, and the stored values, the due date's (Storage 1) and the
+previous months' (Volume month 1 to 12), maxima and minima among them.
+Its line says "Water meter, T1, encrypted" or "Water meter, C1, in the
+clear, 123.456 m³".
 Its table has a section per family of sensors, Weather, Tyres, Meters
 and Remotes, each under its heading with its own columns. Its
 settings list its protocols under their family's heading, "Weather

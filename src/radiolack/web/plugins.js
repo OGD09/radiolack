@@ -276,14 +276,19 @@ export function resultsCount(entry, kept) {
  * from those that the interface converts to the units chosen (units.js).
  */
 const UNITS = [
+  // The meters' (the ISM sensors' plugin), the longer ends before those that they end with.
+  ['_m3_min', ' m³/min'], ['_m3_h', ' m³/h'], ['_kg_h', ' kg/h'], ['_j_h', ' J/h'], ['_l_s', ' l/s'],
+  ['_kwh', ' kWh'], ['_mj', ' MJ'], ['_m3', ' m³'], ['_kg', ' kg'], ['_min', ' min'],
   ['_deg', '°'], ['_dbfs', ' dBFS'], ['_db', ' dB'], ['_hz', ' MHz'], ['_c', ' °C'], ['_pct', '%'], ['_s', ' s'],
   ['_mm', ' mm'], ['_hpa', ' hPa'], ['_w_m2', ' W/m²'],
+  ['_w', ' W'], ['_k', ' K'], ['_h', ' h'], ['_d', ' d'],
 ];
 
 /** Names that the words of a key do not give. */
 const NAMES = /** @type {Record<string, string>} */ ({
   callsign: 'Call sign', level: 'Signal', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight',
-  tri_state: 'Tri-state', uv_index: 'UV index',
+  tri_state: 'Tri-state', uv_index: 'UV index', hca: 'HCA units', date_time: 'Date and time',
+  start_date_time: 'Start date and time',
 });
 
 /** Columns first and last whatever order the fields come in. */

@@ -6,6 +6,7 @@ modulator drew, the weather sensors' and the tyres' among all the
 plugin's protocols, and the frames that their checks or repeat rule
 refuse."""
 
+import functools
 import unittest
 from pathlib import Path
 
@@ -20,6 +21,7 @@ from radiolack.plugins import (ism, ism_meters, ism_remotes, ism_rtl433_acurite,
                                ism_rtl433_tpms_kia, ism_rtl433_tpms_nissan, ism_rtl433_tpms_pmv107j,
                                ism_rtl433_tpms_renault, ism_rtl433_tpms_schrader, ism_rtl433_tpms_toyota,
                                ism_weather, pulses)
+from radiolack.plugins import ism_rtl433_m_bus as m_bus
 from tests import ism_modulator as modulator
 from tests.test_pulses import PROTOCOLS, decoded, rate_of, scene_of
 
@@ -353,19 +355,27 @@ class RefusedTest(unittest.TestCase):
                     self.assertEqual(len(found.data), 15)
                     self.assertEqual(found.data, sent.data)
                     self.assertTrue(found.fields["encrypted"])
+                    # No value of its content either, since the data records are read (pull request 7b).
+                    self.assertEqual(set(found.fields), {"manufacturer", "version", "device", "mode", "access_number",
+                                                         "status", "security", "encrypted"})
                     self.assertTrue(all(isinstance(value, (str, int, bool)) for value in found.fields.values()))
         # A frame whose transport layer OMS does not list keeps its link layer alone; one in the clear, all of it.
         link = bytes([0x20, 0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
-        self.assertEqual(ism_meters.kept(link + bytes([0x78, 1, 2, 3])), link + bytes([0x78]))
+        self.assertEqual(ism_meters.kept(link + bytes([0x79, 1, 2, 3])), link + bytes([0x79]))
         self.assertEqual(ism_meters.kept(link + bytes([0x7A, 1, 0, 0x10, 0x05, 9, 9])), link + bytes([0x7A, 1, 0, 0x10,
                                                                                                         0x05]))
         clear = link + bytes([0x7A, 1, 0, 0, 0, 9, 9])
         self.assertEqual(ism_meters.kept(clear), clear)
 
     def test_wireless_mbus_c1_and_s1_refuse_a_wrong_block_crc(self):
-        for writer, reader, sync in ((modulator.wmbus_c1, ism_meters.read_c1, list(ism_meters.C1_SYNC_A)),
-                                     (modulator.wmbus_s1, ism_meters.read_s1, list(ism_meters.S1_SYNC))):
-            with self.subTest(reader=reader.__name__):
+        # C1 in format A and in format B, whose first CRC covers the first two blocks (pull request 7b), and S1.
+        c1_a = functools.partial(modulator.wmbus_c1, layout="A")
+        c1_b = functools.partial(modulator.wmbus_c1, layout="B")
+        for case, (writer, reader, sync) in {"C1 A": (c1_a, ism_meters.read_c1, list(ism_meters.C1_SYNC_A)),
+                                             "C1 B": (c1_b, ism_meters.read_c1, list(ism_meters.C1_SYNC_B)),
+                                             "S1": (modulator.wmbus_s1, ism_meters.read_s1,
+                                                    list(ism_meters.S1_SYNC))}.items():
+            with self.subTest(case=case):
                 sent, chips = writer(np.random.default_rng(14), modulator.SHORT)
                 self.assertEqual(len(reader(rows(list(chips)))), 1)
                 start = next(index for index in range(len(chips))
@@ -391,7 +401,7 @@ class RefusedTest(unittest.TestCase):
         self.assertNotIn("meter", ism_meters.transport(own))
         # No header: nothing to encrypt; a CI-field that OMS does not list, or a header cut short: nothing said.
         self.assertEqual(ism_meters.transport(link + bytes([0x70, 0x01])), {"encrypted": False})
-        self.assertEqual(ism_meters.transport(link + bytes([0x78, 0x01, 0x02])), {})
+        self.assertEqual(ism_meters.transport(link + bytes([0x79, 0x01, 0x02])), {})
         self.assertEqual(ism_meters.transport(link + bytes([0x7A, 0x01])), {})
         self.assertEqual(ism_meters.transport(link), {})
         # The device types: OMS's names, a reserved code by its number.
@@ -709,6 +719,170 @@ class SchraderRefusedTest(unittest.TestCase):
         for bad in (swapped, chips[18:], chips + [1, 0] * 5):
             with self.subTest(length=len(bad)):
                 self.assertEqual(ism_rtl433_tpms_schrader.read_smd3ma4(rows(bad)), [])
+
+
+class MBusRecordsTest(unittest.TestCase):
+    """Pull request 7b's port of rtl_433's m_bus.c: the data records, format
+    B and the layers, on records written here, byte by byte."""
+
+    def test_each_coding(self):
+        records = bytes.fromhex(
+            "2f2f"                      # two idle fillers
+            "0113fb"                    # 8 bits, signed: -5 litres
+            "032bffffff"                # 24 bits: -1 W
+            "0606010000000000"          # 48 bits: 1 kWh (10^3 Wh)
+            "479300" "0200000000000000"  # 64 bits in storage 1, the VIF extended by a combinable VIFE: 2 litres
+        )
+        self.assertEqual(m_bus.records(records), {"volume_m3": -0.005, "power_w": -1, "energy_kwh": 1,
+                                                  "volume_storage_1_m3": 0.002})
+        # A float, 12.6 W rounded as rtl_433 rounds it, then BCD of 12 digits, the lowest first.
+        self.assertEqual(m_bus.records(bytes.fromhex("052b9a994941" "0e13563412907856")),
+                         {"power_w": 13, "volume_m3": 567890123.456})
+
+    def test_the_functions_and_storage_numbers(self):
+        payload = bytes.fromhex("142b0a000000" "242b0b000000" "342b0c000000" "4413e8030000" "c40113d0070000"
+                                "840a1301000000")
+        self.assertEqual(m_bus.records(payload), {"max_power_w": 10, "min_power_w": 11, "error_power_w": 12,
+                                                  "volume_storage_1_m3": 1.0, "volume_storage_3_m3": 2.0})
+        # Storage numbers 8 to 19 are the previous months' volumes, as rtl_433 names them; 20, nothing.
+        self.assertEqual(m_bus.records(bytes.fromhex("8404130a000000" "c40513e8030000")),
+                         {"volume_month_1_m3": 0.01, "volume_month_4_m3": 1.0})
+
+    def test_the_primary_table_s_quantities(self):
+        payload = bytes.fromhex(
+            "021b0700"      # mass, 10^0 kg: 7 kg, which rtl_433 gives as an energy in J
+            "024b0700"      # volume flow, 10^(3-9) m3/s: 7 ml/s, 0.007 l/s, which rtl_433 gives as 7 l/s
+            "020e0700"      # energy, 10^6 J: 7 MJ
+            "02330700"      # power, 10^3 J/h
+            "02470700"      # volume flow, 10^0 m3/min
+            "02530700"      # mass flow, 10^0 kg/h
+            "023b0700"      # volume flow, 10^(3-6) m3/h
+            "0262f9ff"      # temperature difference, 10^-1 K: -0.7 K
+            "0266c800"      # external temperature, 10^-1 degrees: 20.0
+            "026b0200"      # pressure, 10^0 bar
+            "02220300"      # on time in hours
+            "02270400"      # operating time in days
+            "026e0900"      # heat cost allocator's units
+            "027c0100"      # a VIF in plain text, which says nothing
+            "02700100"      # an averaging duration, which says nothing
+        )
+        self.assertEqual(m_bus.records(payload), {
+            "mass_kg": 7, "volume_flow_l_s": 0.007, "energy_mj": 7, "power_j_h": 7000, "volume_flow_m3_min": 7,
+            "mass_flow_kg_h": 7, "volume_flow_m3_h": 0.007, "temperature_difference_k": -0.7,
+            "external_temperature_c": 20.0, "pressure_bar": 2, "on_time_h": 3, "operating_time_d": 4, "hca": 9})
+
+    def test_the_time_points(self):
+        # Type F's date and time, type I's with seconds, type G's date, and a start of a period (VIFE 39h).
+        f = bytes([30, 14, 15 | 2 << 5, 7 | 3 << 4])         # 2026-07-15T14:30
+        i = bytes([45, 30, 14, 15 | 2 << 5, 7 | 3 << 4, 0])
+        g = bytes([31 | 1 << 5, 12 | 3 << 4])                  # 2025-12-31
+        payload = (bytes([0x04, 0x6D]) + f + bytes([0x06, 0x6D]) + i + bytes([0x02, 0x6C]) + g
+                   + bytes([0x44, 0xED, 0x39]) + f)
+        self.assertEqual(m_bus.records(payload), {"date_time": "2026-07-15T14:30:45", "date": "2025-12-31",
+                                                  "start_date_time_storage_1": "2026-07-15T14:30:00"})
+        # The meter marks an invalid time; a month beyond 12 is an invalid date.
+        self.assertEqual(m_bus.records(bytes([0x04, 0x6D, 0x80 | 30, 14, 15, 7]) + bytes([0x02, 0x6C, 1, 13])),
+                         {"date_time": "invalid", "date": "invalid"})
+
+    def test_the_extension_tables(self):
+        payload = bytes.fromhex(
+            "02fb1a0102"    # humidity, 0.1 %: 51.3 %
+            "12fb1b2f00"    # its maximum over an hour, 1 %
+            "01fd0c03"      # model version
+            "01fd1b44"      # switch, open
+            "01fd1b04"      # switch, closed
+            "8640fd3a010000000000"     # counter 1 (the DIFE's unit bit), 32 bits of its 48
+            "02ff2a0100"    # manufacturer's, which says nothing
+        )
+        self.assertEqual(m_bus.records(payload), {"humidity_pct": 51.3, "maximum_humidity_1h_pct": 47.0,
+                                                  "model_version": 3, "switch": "closed", "counter_1": 1})
+
+    def test_variable_lengths_are_skipped_and_the_records_end_where_they_must(self):
+        # ASCII of two characters, a BCD of two bytes, then a volume read.
+        self.assertEqual(m_bus.records(bytes.fromhex("0d13026162" "0d13c21234" "0413e8030000")), {"volume_m3": 1.0})
+        # A reserved length, a special function and a selection for readout end them, the volume after them unread.
+        for ending in ("0d13fb", "0f0102", "081301"):
+            with self.subTest(ending=ending):
+                self.assertEqual(m_bus.records(bytes.fromhex("0213e803" + ending + "0443d0070000")),
+                                 {"volume_m3": 1.0})
+        # A record cut short at the payload's end.
+        self.assertEqual(m_bus.records(bytes.fromhex("0213e803" "0443d007")), {"volume_m3": 1.0})
+        # No data, and DIFEs or VIFEs that never end.
+        self.assertEqual(m_bus.records(bytes.fromhex("0013" "0213e803")), {"volume_m3": 1.0})
+        self.assertEqual(m_bus.records(bytes.fromhex("84848484")), {})
+        self.assertEqual(m_bus.records(bytes.fromhex("0493939393")), {})
+
+    def test_format_b(self):
+        link = bytes([0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        short = bytes([0x7A, 1, 0, 0, 0]) + bytes.fromhex("0413e8030000")
+        long = bytes([0x7A, 1, 0, 0, 0]) + bytes.fromhex("0413e8030000") * 22      # past the second block
+        for content in (short, long):
+            with self.subTest(length=len(content)):
+                frame = bytes([len(link) + len(content)]) + link + content
+                sent = modulator.format_b(frame)
+                self.assertEqual(len(sent), sent[0] + 1)
+                self.assertEqual(m_bus.unblock_b(sent), sent[:1] + frame[1:])
+                bad = bytearray(sent)
+                bad[-3] ^= 1
+                self.assertIsNone(m_bus.unblock_b(bytes(bad)))
+                self.assertIsNone(m_bus.unblock_b(sent[:-1]))
+        self.assertIsNone(m_bus.unblock_b(bytes([11]) + bytes(20)))
+        self.assertIsNone(m_bus.unblock_b(b""))
+
+    def test_the_link_layers_that_oms_leaves_out(self):
+        link = bytes([0x20, 0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        clear = bytes([0x7A, 0x11, 0x00, 0x00, 0x00])
+        # 8Dh, its session number's mode 0: the transport layer follows in the clear.
+        session = bytes([0x8D, 0x20, 0x11]) + (0).to_bytes(4, "little") + bytes(2)
+        self.assertEqual(ism_meters.transport(link + session + clear),
+                         {"access_number": 0x11, "status": "00", "security": "none", "encrypted": False})
+        # 8Fh, its mode 1: encrypted, its reading keeping the headers alone.
+        session = bytes([0x8F, 0x20, 0x11]) + bytes(8) + (1 << 29).to_bytes(4, "little") + bytes(2)
+        frame = link + session + clear + bytes(8)
+        self.assertEqual(ism_meters.transport(frame), {"security": "link layer, mode 1", "encrypted": True})
+        self.assertEqual(ism_meters.kept(frame), link + session)
+        # 90h, skipped by its length, and a layer cut short.
+        self.assertEqual(ism_meters.transport(link + bytes([0x90, 2, 9, 9]) + clear)["encrypted"], False)
+        self.assertEqual(ism_meters.transport(link + bytes([0x90, 5, 9])), {})
+        self.assertEqual(ism_meters.transport(link + bytes([0x8D, 0x20, 0x11, 0])), {})
+
+    def test_a_frame_without_a_header_and_qundis_s_walk_by(self):
+        link = bytes([0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 6])
+        plain = link + bytes([0x78]) + bytes.fromhex("0413e8030000")
+        [reading] = ism_meters.read_c1(rows(list(ism_meters.C1_SYNC_A) + bits_of(modulator.with_crcs(
+            bytes([len(plain)]) + plain))))
+        self.assertEqual((reading.fields["encrypted"], reading.fields["volume_m3"]), (False, 1.0))
+        # Walk-by: 78h, DIF 0Dh, VIF FFh, VIFE 5Fh, 53 bytes: status, a byte, the access number, the configuration
+        # field, then its places, a warm water meter's total and due date's.
+        walk = bytearray(54)
+        walk[0], walk[2], walk[3], walk[4] = 0x00, 0x2A, 0x00, 0x00
+        walk[12:16] = _bcd_le(123456)                       # the block's 17th byte: the total, 0.001 m3
+        walk[16:18] = bytes([31 | 1 << 5, 12 | 3 << 4])    # the due date
+        walk[18:22] = _bcd_le(100000)
+        walk[22:24] = bytes([30 | 1 << 5, 6 | 3 << 4])
+        walk[24:28] = _bcd_le(90000)
+        block = bytes([0x78, 0x0D, 0xFF, 0x5F, 0x35]) + bytes(walk[:53]) + bytes.fromhex("046d") + bytes(
+            [30, 14, 15 | 2 << 5, 7 | 3 << 4])
+        frame = bytes([len(link) + len(block)]) + link + block
+        layer, content, ci = ism_meters._transport(frame)
+        self.assertEqual(layer, {"access_number": 0x2A, "status": "00", "security": "none", "encrypted": False})
+        self.assertEqual(m_bus.values(frame, ci, content), {
+            "volume_m3": 123.456, "date_storage_1": "2025-12-31", "volume_storage_1_m3": 100.0,
+            "date_storage_17": "2025-06-30", "volume_month_10_m3": 90.0, "date_time": "2026-07-15T14:30:00"})
+
+    def test_the_values_of_a_header_that_carries_none(self):
+        # A short header in the clear whose CI-field rtl_433 reads no records after: the header alone.
+        link = bytes([0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        frame = link + bytes([0x67, 1, 0, 0, 0]) + bytes.fromhex("0413e8030000")
+        [reading] = ism_meters.read_c1(rows(list(ism_meters.C1_SYNC_A) + bits_of(modulator.with_crcs(
+            bytes([len(frame)]) + frame))))
+        self.assertNotIn("volume_m3", reading.fields)
+
+
+def _bcd_le(value):
+    """Eight BCD digits, the lowest first."""
+    digits = f"{value:08d}"
+    return bytes(int(digits[index:index + 2], 16) for index in (6, 4, 2, 0))
 
 
 if __name__ == "__main__":

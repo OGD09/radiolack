@@ -760,7 +760,14 @@ the history under the tag `v0.1.0`.
   `ism_rtl433_tpms_honda`, with
   `ism_rtl433_bitbuffer`, bitbuffer.c's Manchester and differential
   Manchester decodings on `pulses.Nrz`'s chips, and `ism_tyres`, the
-  tyres' family and their rows read in either tone after a preamble; `ism`, the ISM sensors' plugin (plugins.md, Where
+  tyres' family and their rows read in either tone after a preamble, and
+  pull request 7b's `ism_rtl433_m_bus`, from m_bus.c: C1's format B
+  (`unblock_b`), the extended link layers with a session number and the
+  authentication and fragmentation layer (`link_layers`), the CI-field
+  78h and Qundis's walk-by frames (`walk_by`), and the data records of a
+  meter in the clear (`records`, `values`), every value that the file
+  reads, under keys of their function, storage number and unit, a few of
+  the file's errors corrected where its docstring says; `ism`, the ISM sensors' plugin (plugins.md, Where
   ISM stands): a channel of the span, its Frequency planned by the band
   plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, or
   Automatic, its default, 1 MHz while a ticked protocol needs it, the
@@ -781,7 +788,8 @@ the history under the tag `v0.1.0`.
   channel (`name_key`),
   kept an hour, and a message per frame that says them, the wind's
   speeds and a tyre's pressure by their keys between braces, a meter's
-  device, mode and whether it is encrypted; received only, no transmit function; `satellites`, the
+  device, mode and whether it is encrypted, and its total in the clear
+  (`METER_TOTALS`); received only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1217,7 +1225,9 @@ the history under the tag `v0.1.0`.
   Wireless M-Bus's T1, C1 and S1 with a short header in the clear, a
   radio adapter's long one or one encrypted by security mode 5, as OMS's
   volume 2 lays them out (`MBUS_CODINGS`, `METER_WRITERS`,
-  `wmbus_frame`), and three fictitious
+  `wmbus_frame`), and pull request 7b's C1 in format B (`format_b`) and
+  a frame in the clear's data records by the meter's type, coded as
+  m_bus.c's comments describe them (`meter_records`), and three fictitious
   probes sending in turn, one frame a second, or the transmitters of
   the codings given (`Probes`, `PROBES`), which the fake rtl_tcp
   program's `ism` device serves at 433.92 MHz, never rtl_433's

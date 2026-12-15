@@ -11,7 +11,8 @@ protocol, and KeeLoq's rolling codes, their encrypted part never read
 ported from rtl_433, their pressure given in kPa; and the meters'
 Wireless M-Bus in modes T1, C1 and S1 (pull request 7a, ``ism_meters``),
 their link and transport layers' headers, an encrypted meter's content
-never decrypted. Width's Automatic, its default, takes the 1 MHz channel
+never decrypted, and since pull request 7b what one in the clear says,
+its values under keys of their units (``ism_rtl433_m_bus``). Width's Automatic, its default, takes the 1 MHz channel
 while a ticked protocol needs it, the meters', and the 250 kHz one
 otherwise.
 
@@ -130,6 +131,8 @@ PSI_KPA = 6.894757293168361
 CONVERTED = {"wind_avg_m_s": ("wind_speed_km_h", 3.6, 1), "wind_max_m_s": ("wind_gust_km_h", 3.6, 1),
              "pressure_PSI": ("pressure_kpa", PSI_KPA, 2)}
 LEFT_OUT = ("channel", "battery_ok")   # in the key and in words
+# A meter's current totals, the first found said in its line, with their units.
+METER_TOTALS = (("volume_m3", "m³"), ("energy_kwh", "kWh"), ("energy_mj", "MJ"), ("hca", "units"))
 
 
 class IsmDecoder:
@@ -217,7 +220,8 @@ def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
 
 def says(values: Mapping[str, Any]) -> str:
     """What a frame says, in one line: "22.4 °C, 61 %, battery OK", a
-    meter's "Water meter, T1, encrypted", the
+    meter's "Water meter, T1, encrypted" or "Water meter, C1, in the
+    clear, 123.456 m³", the
     wind's speeds by their keys between braces, which the message carries
     beside them and the interface shows in the units chosen, as APRS's, and
     a tyre's pressure likewise."""
@@ -228,6 +232,11 @@ def says(values: Mapping[str, Any]) -> str:
         parts.append(f"for {values['meter']}")
     if "encrypted" in values:
         parts.append("encrypted" if values["encrypted"] else "in the clear")
+    for key, unit in METER_TOTALS:
+        if key in values:
+            # A meter in the clear: its current total, the first that it sends.
+            parts.append(f"{values[key]} {unit}")
+            break
     if "pressure_kpa" in values:
         parts.append("{pressure_kpa}")
     if "temperature_c" in values:
