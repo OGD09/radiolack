@@ -133,8 +133,8 @@ preferences apart from this computer's.
    interface (the `plugin` message's `journal`,
    below). `settings`
    describes each setting: its `key` in the plugins state and the
-   `plugin` message, its `name`, its `type`, `bool`, `choice` or
-   `number`, its `default`, a choice's `options`, each a `value` and a
+   `plugin` message, its `name`, its `type`, `bool`, `choice`,
+   `number` or `text`, its `default`, a choice's `options`, each a `value` and a
    `name`, a number's `range`, its lowest, its highest and its step, 0 for
    none, and whether it is an `integer`. A `planned` number takes its
    value from the band plan in use, the lowest frequency whose `decoder`
@@ -144,7 +144,15 @@ preferences apart from this computer's.
    `group`, "" for none, is the heading that it shows under, with the
    settings beside it that share it: the ISM sensors' protocols, a box
    each, under "Weather protocols"; none from an engine older than the
-   field. `suggested`
+   field. A `text`, 65,536 characters at most, is checked by its plugin,
+   which refuses it whole, saying why, or keeps it written its own way:
+   the ISM sensors' `described`, "Described protocols", a JSON list of
+   the protocols that the user describes
+   ([plugins.md, The described decoder](plugins.md#the-described-decoder)),
+   whose `default` is `"[]"`, under "Described protocols". A new type,
+   compatible: an interface older than it leaves the setting out, as any
+   setting of a type it does not know, and keeps its value in the
+   plugins state, a string. `suggested`
    gives the settings that a press on the plugin's suggestion sets, by the
    band plan's `type` of the entry that it suggests the plugin on, `""`
    for any other type: APRS's `{"": {"listen": "channel", "width":

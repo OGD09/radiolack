@@ -3202,6 +3202,53 @@ in Europe and in the Americas, each with its source:
   changes a plugin's settings.
 - Set aside: a script per protocol, the scripting of the roadmap.
 
+#### Where the described decoder stands (2026-12-15)
+
+The owner chose, on 2026-12-15, a card with a form: under a "Described
+protocols" heading in ISM's settings, a box per protocol described,
+ticked to read it, its Edit, and "Describe a protocol…", which open a
+card of guided fields, a row per field of the frame, added and removed.
+Pull request 9 comes in two:
+
+- **9a, the engine** (`plugins/ism_described.py`). The plugin core
+  gains a setting of type `text`, checked by its plugin
+  ([protocol.md](protocol.md), the hello's `settings`): ISM's
+  `described`, a JSON list, `[]` by default, saved with the radio's
+  plugin settings as the others, a saved text that is no longer right
+  left at its default. Each description: `name` (32 characters at most,
+  the sensors' model), `on`, its box, `modulation` (`ook` or `fsk`),
+  `slicer` with its timings in microseconds, from 20 to 100,000
+  (`pwm`: `short_us`, `long_us` and `gap_us`, which ends a row and is
+  longer than both; `ppm`: `pulse_us`, `short_us`, `long_us` and
+  `gap_us`; `manchester` and `nrz`: `bit_us`), `invert`, `preamble`, 64
+  bits at most after which the frame starts, `bits`, from 8 to 1,024,
+  `check` (`none`, a frame then kept only when it comes twice in its
+  transmission; `sum8`, `xor8`, `crc8` and `crc16` with `poly` and
+  `init`, on the frame's last byte or two, over the bytes before them,
+  the frame then whole bytes), and `fields`, 1 to 32, each a `name`
+  (lower case, 24 characters at most), its `first` bit and `bits`, 64
+  at most, within the frame, `signed`, `scale`, not 0, `offset`, `unit`,
+  the end of its key that the interface reads (`c`, `pct`, `hpa`,
+  `kpa`, `bar`, `psi`, `mm`, `km_h`, `deg`, `m`, `s`, `w`, `kwh`, `m3`,
+  `db`, or none) and `role`: `value`, `id`, `channel`, `latitude` or
+  `longitude`, one field at most for each but `value`, a latitude and a
+  longitude together. A value's key may not be one of the plugin's own
+  (`model`, `frequency_hz`, …); `battery_ok`, 1 or 0, gives the battery
+  in words as the shipped sensors' do. An NRZ row ends at a run of 32
+  bits, where the chain's protocols end it at 8, as a field of zeros or
+  ones runs longer. Its frames: the Described family, its own section
+  of the table, an entity per model, identifier and channel (the model
+  alone without them), its values in the message, the units converted
+  between braces, its latitude and longitude among its fields, and a
+  line in the JSON journal and output, without `id` where it has none.
+  A description is data alone, JSON read against this schema, never
+  run, no expression or pattern of the user's; any client, a remote one
+  included, sends it through the same checks, and a refusal, the whole
+  text refused, tells that client why and changes nothing; the text
+  never reaches the log, nor a problem report, which the log feeds.
+- **9b, the interface**: the card form, the Described section, and the
+  map of ISM's sensors that give a position.
+
 ### ISM's results
 
 - **A sensor per entity**, keyed by its model, identifier and channel

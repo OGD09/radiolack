@@ -519,7 +519,8 @@ the history under the tag `v0.1.0`.
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
   the satellites', SSTV's and the ISM sensors'; `core`
-  declares a plugin, its settings, input and rates, a setting's group,
+  declares a plugin, its settings, a text among them checked by the
+  plugin (`Setting.check`, `TEXT_LIMIT`), input and rates, a setting's group,
   the heading that it shows under (`Setting.group`), the sections of its
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
   whether the user may name its entities, each by its `name_key`
@@ -769,7 +770,13 @@ the history under the tag `v0.1.0`.
   78h and Qundis's walk-by frames (`walk_by`), and the data records of a
   meter in the clear (`records`, `values`), every value that the file
   reads, under keys of their function, storage number and unit, a few of
-  the file's errors corrected where its docstring says; `ism`, the ISM sensors' plugin (plugins.md, Where
+  the file's errors corrected where its docstring says; `ism_described`,
+  the protocols that the user describes (plugins.md, Where the described
+  decoder stands, pull request 9a): their JSON text checked and written
+  alike (`checked`), 20 at most, and the chain's protocols of those
+  ticked (`protocols`), in the Described family, their fields read by
+  bit, scale, offset, unit and role, a latitude and a longitude together
+  the sensor's position; `ism`, the ISM sensors' plugin (plugins.md, Where
   ISM stands): a channel of the span, its Frequency planned by the band
   plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, or
   Automatic, its default, 1 MHz while a ticked protocol needs it, the
@@ -784,7 +791,8 @@ the history under the tag `v0.1.0`.
   its protocols a box each under their family's heading, ticked by
   default but the tyres' and meters' (`UNTICKED`), beside the privacy
   line under their heading (`PRIVATE`, the core's `Plugin.notes`)
-  (`protocol_key`, `PROTOCOL_SETTINGS`), waiting while none is,
+  (`protocol_key`, `PROTOCOL_SETTINGS`), and the described protocols,
+  a text setting (`DESCRIBED`), read beside them, waiting while none is,
   its table in a section per family (`FAMILIES`), each sensor's name's
   key, its model and channel, or its model and identifier without a
   channel (`name_key`),
@@ -1238,7 +1246,9 @@ the history under the tag `v0.1.0`.
   program's `ism` device serves at 433.92 MHz, never rtl_433's
   samples, tables or outputs; `tests/test_pulses.py` tests the chain
   against it, `tests/test_ism_protocols.py` each protocol's fields and
-  refusals, the weather sensors among all the plugin's protocols, and `tests/test_ism.py` the plugin on its channel
+  refusals, the weather sensors among all the plugin's protocols,
+  `tests/test_ism_described.py` the described protocols' checks and
+  frames written from their descriptions, and `tests/test_ism.py` the plugin on its channel
   (`tests/test_radioproc.py` runs `--decode`'s path on the device).
   `tests/satellite_sky.py` places a fictitious satellite's
   circular orbit, found by Newton's method through SGP4, so that its

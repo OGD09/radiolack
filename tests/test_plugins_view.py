@@ -49,6 +49,8 @@ console.log(JSON.stringify({
       setting({ type: 'choice', default: 'b', options: [{ value: 'a', name: 'A' }] }), setting({ type: 'text' })] }]),
   aprs: s.decodePlugins([aprs])[0],
   ism: s.decodePlugins([ism])[0],
+  describedValue: s.decodePluginsState({ type: 'plugins', holder: null, plugins: [{ id: 'ism', state: 'off', why: null,
+    settings: { width: 'automatic', described: '[{"name":"Pool"}]' }, lost_s: 0 }] })?.plugins[0].settings.described,
   groups: [[{ value: 'weather', name: 'Weather' }, { value: '', name: 'X' }, { value: 'y', name: 3 }, null], 'x',
     undefined].map((groups) => s.decodePlugins([{ ...ism, groups }])[0].groups),
   names: [true, 1, undefined].map((names) => s.decodePlugins([{ ...ism, names }])[0].names),
@@ -366,10 +368,16 @@ class PluginsViewTest(unittest.TestCase):
                                                {"group": "Meters protocols", "text": ism.PRIVATE}])
         self.assertEqual(out["notes"], [[{"group": "Tyres protocols", "text": "A line."}], [], []])
         self.assertEqual(len(boxes), len(ism.PROTOCOLS))
+        # The described protocols, a setting of type text (9a), which this interface leaves out of the hello's
+        # settings, the others kept, while their value, a string, stays in the plugins state.
+        self.assertNotIn("described", [setting["key"] for setting in out["ism"]["settings"]])
+        self.assertEqual(len(out["ism"]["settings"]), len(ism.PLUGIN.settings) - 1)
+        self.assertEqual(out["describedValue"], '[{"name":"Pool"}]')
         self.assertEqual(out["ism"]["groups"], [{"value": "weather", "name": "Weather"},
                                                 {"value": "tyres", "name": "Tyres"},
                                                 {"value": "meters", "name": "Meters"},
-                                                {"value": "remotes", "name": "Remotes"}])
+                                                {"value": "remotes", "name": "Remotes"},
+                                                {"value": "described", "name": "Described"}])
         # A malformed group left out; none from an engine older than them.
         self.assertEqual(out["groups"], [[{"value": "weather", "name": "Weather"}], [], []])
         self.assertEqual(out["settingGroups"], ["", "", "Weather protocols"])
