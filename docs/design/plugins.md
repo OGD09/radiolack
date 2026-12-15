@@ -3246,8 +3246,26 @@ Pull request 9 comes in two:
   included, sends it through the same checks, and a refusal, the whole
   text refused, tells that client why and changes nothing; the text
   never reaches the log, nor a problem report, which the log feeds.
-- **9b, the interface**: the card form, the Described section, and the
-  map of ISM's sensors that give a position.
+- **9b, the card** (`web/described.js`, `web/describedform.js`): the
+  hello's setting of type `text`, which the interface decodes, and ISM's
+  "Described protocols" part, a box per description, its line
+  (modulation, coding, bits and check) and its Edit, then "Describe a
+  protocol…", greyed past 20. Edit and "Describe a protocol…" open a
+  card, the window's width at most, at its top, a sheet on one view, a
+  press elsewhere leaving it open: Name, Modulation, Coding and the
+  timings that it takes, the others' kept while it changes, Bits
+  inverted, Preamble, Frame (bits), Check, with Polynomial and Initial
+  value for a CRC, then a row per field (Name, First bit, Bits, Signed,
+  Scale, Offset, Unit, Role), "Add a field" and each row's ×. Save
+  checks what a form tells at once, the engine's checks for the rest,
+  whose refusal the card says while it keeps what was typed; it closes
+  once the plugin keeps the new text, the focus on the protocol's Edit.
+  Remove asks a second press. A box, Save and Remove send the whole
+  text, the setting's value; any interface does, a remote one included.
+- **9c, the map** of ISM's sensors that give a position: the owner chose
+  on 2026-12-15 that it shows beside the table once a sensor has given
+  one, and not before, and that a press on a row then selects the
+  sensor on the map and opens its card.
 
 ### ISM's results
 

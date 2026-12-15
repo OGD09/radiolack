@@ -358,7 +358,7 @@ class PluginsViewTest(unittest.TestCase):
     def test_decodes_the_groups_of_a_plugin_s_settings_and_table(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
         # The ISM sensors' protocols, a box each under their family's heading, and the table's sections.
-        boxes = [setting for setting in out["ism"]["settings"] if setting["group"]]
+        boxes = [setting for setting in out["ism"]["settings"] if setting["group"] and setting["type"] == "bool"]
         self.assertEqual({(box["type"], box["group"]) for box in boxes},
                          {("bool", "Weather protocols"), ("bool", "Tyres protocols"), ("bool", "Meters protocols"),
                           ("bool", "Remotes protocols")})
@@ -368,10 +368,13 @@ class PluginsViewTest(unittest.TestCase):
                                                {"group": "Meters protocols", "text": ism.PRIVATE}])
         self.assertEqual(out["notes"], [[{"group": "Tyres protocols", "text": "A line."}], [], []])
         self.assertEqual(len(boxes), len(ism.PROTOCOLS))
-        # The described protocols, a setting of type text (9a), which this interface leaves out of the hello's
-        # settings, the others kept, while their value, a string, stays in the plugins state.
-        self.assertNotIn("described", [setting["key"] for setting in out["ism"]["settings"]])
-        self.assertEqual(len(out["ism"]["settings"]), len(ism.PLUGIN.settings) - 1)
+        # The described protocols, a setting of type text (9a), which the form of 9b shows; its value, a string,
+        # in the plugins state.
+        self.assertEqual(out["ism"]["settings"][-1], {"key": "described", "name": "Described protocols",
+                                                      "type": "text", "default": "[]", "options": [],
+                                                      "range": None, "integer": False, "planned": False,
+                                                      "group": "Described protocols"})
+        self.assertEqual(len(out["ism"]["settings"]), len(ism.PLUGIN.settings))
         self.assertEqual(out["describedValue"], '[{"name":"Pool"}]')
         self.assertEqual(out["ism"]["groups"], [{"value": "weather", "name": "Weather"},
                                                 {"value": "tyres", "name": "Tyres"},

@@ -45,6 +45,11 @@ import {
   possessive, OUTPUT_HOST, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
+import {
+  DESCRIBED_KEY, LIMIT as DESCRIBED_LIMIT, blankField, changedText, described, formOf, nextBit, readDescriptions,
+  sameDescription, summary, tickedText,
+} from './described.js';
+import { drawForm, readForm } from './describedform.js';
 import { keepTracks } from './map.js';
 import { cardChoices, followedEntries, suggestions } from './suggestions.js';
 import { MapView } from './mapview.js';
@@ -271,6 +276,15 @@ export class PluginsPane {
   #entityNames = {};        // the names that the user gave the plugins' entities, by plugin and key (nameKey)
   /** @type {string | null} */
   #carded = null;           // the entity whose card is open, for a plugin whose entities take names
+  /**
+   * The described protocol whose card is open: its plugin, the name it had
+   * (null for a new one), its box, the form's timings typed for every
+   * slicer, the setting's text when Save or Remove sent it (null before),
+   * the name that Save sent, and Remove's first press.
+   * @type {{id: string, editing: string | null, on: boolean, timings: Record<string, string>,
+   *   sentFrom: string | null, saved: string | null, removing: boolean} | null}
+   */
+  #describing = null;
   /** @type {string[]} */
   #choices = [];            // the entities under a finger, among which the map's foot asks which
   /** @type {View} */
@@ -388,12 +402,19 @@ export class PluginsPane {
       // A transmit function's switch stays off: greyed, yet focusable so that a screen reader reads it.
       if (target instanceof HTMLInputElement && target.dataset.transmit) { event.preventDefault(); return; }
       const why = /** @type {HTMLElement | null} */ (target.closest('[data-why]'));
+      const describe = /** @type {HTMLElement | null} */ (target.closest('[data-describe]'));
       if (why) this.#toggleWhy(why);
+      else if (describe) this.#openDescribed(describe);
       else if (target.closest('[data-close]')) this.#toggleSettings(false);
     });
     this.#handle.addEventListener('click', () => this.#fold(false));
     this.#chips.addEventListener('click', (event) => this.#onChipClick(event));
     this.#card.addEventListener('click', (event) => this.#onCardClick(event));
+    this.#card.addEventListener('change', (event) => {
+      // The described protocol's coding and check show the fields they take.
+      const key = /** @type {HTMLElement} */ (event.target).dataset.d;
+      if (this.#describing && (key === 'slicer' || key === 'check')) this.#redrawDescribed(null, key);
+    });
     this.#card.addEventListener('keydown', (event) => {
       const target = event.target;
       if (event.key === 'Enter' && target instanceof HTMLInputElement && target.dataset.entityName !== undefined) {
@@ -404,7 +425,8 @@ export class PluginsPane {
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
       if (!this.#card.hidden) {
-        const opener = this.#card.dataset.kind === 'why' ? this.#whyOpener : null;
+        const kind = this.#card.dataset.kind;
+        const opener = kind === 'why' ? this.#whyOpener : kind === 'describe' ? this.#describedOpener() : null;
         const carded = this.#carded;
         this.#closeCard();
         if (carded !== null) this.#focusPick(carded);
@@ -414,7 +436,9 @@ export class PluginsPane {
     }, true);
     document.addEventListener('pointerdown', (event) => {
       const target = /** @type {Element} */ (event.target);
-      if (!this.#card.hidden && !target.closest('#plugin-card, #plugin-chips, #plugin-scrim, [data-why]')) {
+      // A described protocol's card closes by its Cancel or Escape alone: a press elsewhere keeps what was typed.
+      if (!this.#card.hidden && this.#card.dataset.kind !== 'describe'
+        && !target.closest('#plugin-card, #plugin-chips, #plugin-scrim, [data-why]')) {
         this.#closeCard();
       }
     });
@@ -497,6 +521,7 @@ export class PluginsPane {
     if (this.#tab === null) this.#settingsOpen = false;
     this.#keepOrder();
     this.#redraw();
+    this.#describedSaved();
   }
 
   /** @param {PluginResults} results */
@@ -634,6 +659,11 @@ export class PluginsPane {
   refused(message) {
     this.#note.textContent = `Refused: ${message}`;
     this.#note.hidden = false;
+    if (this.#describing?.sentFrom != null) {
+      // The described protocol that Save sent: its card stays, with what was typed, and says why.
+      this.#describing.sentFrom = null;
+      this.#describedStatus(`Refused: ${message}`);
+    }
     if (this.#panel.hidden) return;
     // A refused change leaves the engine's state as it was, which sends none: the controls go back to it now.
     this.#keys.settings = '';
@@ -2499,6 +2529,11 @@ export class PluginsPane {
       } else if (!setting.group) into = form;
       const value = state.settings[setting.key] ?? setting.default;
       const inputId = `ps-${entry.id}-${setting.key}`;
+      if (setting.type === 'text') {
+        // A text that its plugin checks shows as a form of its own: the ISM sensors' described protocols.
+        if (setting.key === DESCRIBED_KEY) into.append(...this.#describedPart(value));
+        continue;
+      }
       if (setting.type === 'bool') {
         const label = el('label', 'check');
         const box = el('input');
@@ -2696,6 +2731,10 @@ export class PluginsPane {
   /** @param {Event} event */
   #onSettingChange(event) {
     const input = /** @type {HTMLInputElement | HTMLSelectElement} */ (event.target);
+    if (input instanceof HTMLInputElement && input.dataset.described !== undefined) {
+      this.#tickDescribed(input);
+      return;
+    }
     if (input instanceof HTMLInputElement && (input.dataset.output || input.dataset.port)) {
       this.#onOutputChange(input);
       return;
@@ -2907,7 +2946,7 @@ export class PluginsPane {
    * named by its heading.
    * @param {HTMLElement} chip
    * @param {string} id
-   * @param {'lock' | 'suggest' | 'why' | 'entity'} kind
+   * @param {'lock' | 'suggest' | 'why' | 'entity' | 'describe'} kind
    * @param {HTMLElement} body
    */
   #openCard(chip, id, kind, body) {
@@ -2920,9 +2959,15 @@ export class PluginsPane {
     const oneView = ONE_VIEW.matches;
     this.#cardScrim.hidden = !oneView;
     const r = chip.getBoundingClientRect();
-    this.#card.style.top = oneView ? '' : `${Math.round(r.bottom + 6)}px`;
-    this.#card.style.left = oneView ? ''
-      : `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - 150, window.innerWidth - 308)))}px`;
+    if (kind === 'describe') {
+      // A wide form: at the window's top, in its middle, scrolled within.
+      this.#card.style.top = oneView ? '' : '8px';
+      this.#card.style.left = oneView ? '' : `${Math.round(Math.max(8, (window.innerWidth - this.#card.offsetWidth) / 2))}px`;
+    } else {
+      this.#card.style.top = oneView ? '' : `${Math.round(r.bottom + 6)}px`;
+      this.#card.style.left = oneView ? ''
+        : `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - 150, window.innerWidth - 308)))}px`;
+    }
     chip.setAttribute('aria-expanded', 'true');
     /** @type {HTMLButtonElement | null} */ (body.querySelector('button:not(:disabled)'))?.focus();
   }
@@ -2934,8 +2979,9 @@ export class PluginsPane {
     const id = this.#card.dataset.plugin;
     if (!id) return;
     if (act === 'show') { this.#closeCard(); this.#showPlugin(id); }
+    else if (act?.startsWith('described-')) this.#onDescribedAct(act, /** @type {Element} */ (event.target));
     else if (act === 'close') {
-      const opener = this.#whyOpener;
+      const opener = this.#card.dataset.kind === 'describe' ? this.#describedOpener() : this.#whyOpener;
       const carded = this.#carded;
       this.#closeCard();
       if (carded !== null) this.#focusPick(carded);
@@ -2954,7 +3000,9 @@ export class PluginsPane {
     this.#card.hidden = true;
     this.#cardScrim.hidden = true;
     this.#card.replaceChildren();
-    for (const opener of [...this.#chips.querySelectorAll('[aria-haspopup]'), ...this.#panel.querySelectorAll('[data-why]')]) {
+    this.#describing = null;
+    const openers = this.#panel.querySelectorAll('[data-why], [data-describe]');
+    for (const opener of [...this.#chips.querySelectorAll('[aria-haspopup]'), ...openers]) {
       opener.setAttribute('aria-expanded', 'false');
     }
     this.#whyOpener?.setAttribute('aria-expanded', 'false');
@@ -3048,6 +3096,219 @@ export class PluginsPane {
   }
 
   /** Send the open card's name for its entity, "" forgetting it, then close the card. */
+  /**
+   * The settings' described protocols, under their heading: a box each,
+   * which reads it or not, its line and its Edit, then "Describe a
+   * protocol…", 20 at most.
+   * @param {boolean | string | number} text  the setting's value
+   * @returns {HTMLElement[]}
+   */
+  #describedPart(text) {
+    const list = readDescriptions(text);
+    /** @type {HTMLElement[]} */
+    const nodes = [];
+    if (!list.length) nodes.push(el('p', 'note', 'None yet: describe a protocol that no box reads.'));
+    for (const description of list) {
+      const row = el('div', 'described-item');
+      const label = el('label', 'check');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = description.on === true;
+      box.dataset.described = description.name;
+      label.append(box, ` ${description.name}`);
+      const edit = el('button', 'link', 'Edit');
+      edit.type = 'button';
+      edit.dataset.describe = description.name;
+      edit.setAttribute('aria-label', `Edit ${description.name}`);
+      edit.setAttribute('aria-haspopup', 'dialog');
+      row.append(label, edit, el('p', 'note', summary(description)));
+      nodes.push(row);
+    }
+    const add = el('button', 'btn', 'Describe a protocol…');
+    add.type = 'button';
+    add.dataset.describe = '';
+    add.setAttribute('aria-haspopup', 'dialog');
+    add.disabled = list.length >= DESCRIBED_LIMIT;
+    if (add.disabled) add.title = `${DESCRIBED_LIMIT} described protocols at most`;
+    nodes.push(add);
+    return nodes;
+  }
+
+  /**
+   * The setting's described protocols as the plugin shown keeps them.
+   * @param {string} id
+   */
+  #descriptions(id) {
+    return readDescriptions(this.#pluginState(id)?.settings[DESCRIBED_KEY]);
+  }
+
+  /**
+   * A described protocol's box, ticked or not: the whole text sent again.
+   * @param {HTMLInputElement} box
+   */
+  #tickDescribed(box) {
+    const id = /** @type {HTMLElement | null} */ (box.closest('[data-plugin]'))?.dataset.plugin;
+    const name = box.dataset.described;
+    if (!id || name === undefined) return;
+    this.#host.stream.sendPlugin(id, { settings: { [DESCRIBED_KEY]: tickedText(this.#descriptions(id), name,
+      box.checked) } });
+  }
+
+  /**
+   * Open the card of a described protocol, by its Edit, or of a new one.
+   * @param {HTMLElement} opener  its button, whose `data-describe` names the protocol, or is empty
+   */
+  #openDescribed(opener) {
+    const id = /** @type {HTMLElement | null} */ (opener.closest('[data-plugin]'))?.dataset.plugin;
+    if (!id) return;
+    const name = opener.dataset.describe || null;
+    const description = name === null ? null : this.#descriptions(id).find((one) => one.name === name) ?? null;
+    if (name !== null && !description) return;
+    if (!this.#card.hidden) this.#closeCard();
+    const form = formOf(description);
+    this.#describing = { id, editing: name, on: form.on, timings: { ...form.timings }, sentFrom: null,
+      saved: null, removing: false };
+    this.#openCard(opener, id, 'describe', drawForm(form, name));
+    opener.setAttribute('aria-expanded', 'true');
+    /** @type {HTMLElement | null} */ (this.#card.querySelector('[data-d="name"]'))?.focus();
+  }
+
+  /** The button that opened the described protocol's card, in the settings. */
+  #describedOpener() {
+    const editing = this.#describing?.editing;
+    if (editing === undefined) return null;
+    return /** @type {HTMLElement | null} */ (this.#panel.querySelector(
+      `[data-describe="${CSS.escape(editing ?? '')}"]`));
+  }
+
+  /**
+   * Draw the card again from what was typed, a field's row added or
+   * removed, or another coding or check chosen; the focus then goes where
+   * the change was.
+   * @param {((form: import('./described.js').DescriptionForm) => void) | null} change
+   * @param {string} [focus]  the `data-d` of the control to focus, or "row:N" for a row's first
+   */
+  #redrawDescribed(change, focus) {
+    const describing = this.#describing;
+    const body = /** @type {HTMLElement | null} */ (this.#card.querySelector('.described-form'));
+    if (!describing || !body) return;
+    const form = readForm(body, describing.on);
+    // The timings typed stay for a coding chosen again.
+    for (const [timing, value] of Object.entries(form.timings)) {
+      if (value !== '') describing.timings[timing] = value;
+    }
+    form.timings = /** @type {typeof form.timings} */ ({ ...form.timings, ...describing.timings });
+    change?.(form);
+    const scroll = this.#card.scrollTop;
+    const drawn = drawForm(form, describing.editing);
+    const heading = drawn.querySelector('h3');
+    if (heading) heading.id = 'plugin-card-heading';
+    this.#card.replaceChildren(drawn);
+    this.#card.scrollTop = scroll;
+    const row = focus?.startsWith('row:') ? Number(focus.slice(4)) : null;
+    const target = row !== null
+      ? this.#card.querySelectorAll('.described-field')[row]?.querySelector('input, select')
+        ?? this.#card.querySelector('[data-act="described-add"]')
+      : focus ? this.#card.querySelector(`[data-d="${focus}"]`) : null;
+    if (target instanceof HTMLElement) target.focus();
+  }
+
+  /**
+   * One of the described protocol's card's buttons.
+   * @param {string} act
+   * @param {Element} target
+   */
+  #onDescribedAct(act, target) {
+    const describing = this.#describing;
+    if (!describing) return;
+    if (act === 'described-add') {
+      this.#redrawDescribed((form) => form.fields.push(blankField(nextBit(form.fields))),
+        `row:${this.#card.querySelectorAll('.described-field').length}`);
+    } else if (act === 'described-drop') {
+      const row = Number(/** @type {HTMLElement | null} */ (target.closest('.described-field'))?.dataset.row);
+      if (!Number.isInteger(row)) return;
+      this.#redrawDescribed((form) => form.fields.splice(row, 1), `row:${row}`);
+    } else if (act === 'described-save') this.#saveDescribed();
+    else if (act === 'described-remove') {
+      const button = /** @type {HTMLElement} */ (target.closest('button'));
+      if (!describing.removing) {
+        // A second press removes it.
+        describing.removing = true;
+        button.textContent = 'Remove it';
+        button.setAttribute('aria-label', `Press again to remove ${describing.editing}`);
+        return;
+      }
+      const list = this.#descriptions(describing.id);
+      describing.saved = null;
+      this.#sendDescribed(changedText(list, null, describing.editing));
+    }
+  }
+
+  /** Save: the form checked, then the whole text sent; the card closes once the plugin keeps it. */
+  #saveDescribed() {
+    const describing = this.#describing;
+    const body = /** @type {HTMLElement | null} */ (this.#card.querySelector('.described-form'));
+    if (!describing || !body) return;
+    const list = this.#descriptions(describing.id);
+    const others = list.filter((one) => one.name !== describing.editing).map((one) => one.name);
+    const checked = described(readForm(body, describing.on), others);
+    if ('error' in checked) {
+      this.#describedStatus(checked.error);
+      return;
+    }
+    const kept = list.find((one) => one.name === describing.editing);
+    if (kept && sameDescription(kept, checked.value)) {
+      const opener = this.#describedOpener();
+      this.#closeCard();
+      opener?.focus();
+      return;
+    }
+    if (!kept && list.length >= DESCRIBED_LIMIT) {
+      this.#describedStatus(`${DESCRIBED_LIMIT} described protocols at most`);
+      return;
+    }
+    describing.saved = checked.value.name;
+    this.#sendDescribed(changedText(list, checked.value, describing.editing));
+  }
+
+  /**
+   * Send the setting's new text; the card waits for the plugin's state.
+   * @param {string} text
+   */
+  #sendDescribed(text) {
+    const describing = this.#describing;
+    if (!describing) return;
+    describing.sentFrom = String(this.#pluginState(describing.id)?.settings[DESCRIBED_KEY] ?? '');
+    this.#describedStatus('Saving…');
+    this.#host.stream.sendPlugin(describing.id, { settings: { [DESCRIBED_KEY]: text } });
+  }
+
+  /** A plugins state came: the card that Save or Remove sent closes once its plugin's text changed. */
+  #describedSaved() {
+    const describing = this.#describing;
+    if (!describing || describing.sentFrom === null) return;
+    const now = String(this.#pluginState(describing.id)?.settings[DESCRIBED_KEY] ?? '');
+    if (now === describing.sentFrom) return;
+    const saved = describing.saved;
+    this.#closeCard();
+    // The focus goes back to the settings: the protocol's Edit, or Describe a protocol… once removed.
+    const name = saved;
+    const opener = name === null ? null
+      : this.#panel.querySelector(`[data-describe="${CSS.escape(name)}"]`);
+    /** @type {HTMLElement | null} */ (opener ?? this.#panel.querySelector('[data-describe=""]'))?.focus();
+  }
+
+  /**
+   * The described protocol's card's line: why Save refused, or that it saves.
+   * @param {string} text
+   */
+  #describedStatus(text) {
+    const status = /** @type {HTMLElement | null} */ (this.#card.querySelector('.described-status'));
+    if (!status) return;
+    status.textContent = text;
+    status.hidden = false;
+  }
+
   #saveEntityName() {
     const id = this.#card.dataset.plugin;
     const nameKey = this.#card.dataset.nameKey;
