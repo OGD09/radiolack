@@ -270,7 +270,7 @@
     {"from": 156000000, "to": 157450000, "name": "Marine VHF", "type": "maritime", "mode": "NFM"},
     {"from": 157450000, "to": 160600000, "name": "Land mobile", "type": "land-mobile", "mode": "NFM", "step": 12500},
     {"from": 160600000, "to": 161962500, "name": "Marine VHF (coast stations)", "short": "Marine VHF", "type": "maritime", "mode": "NFM"},
-    {"from": 161962500, "to": 162037500, "name": "AIS (ship tracking)", "type": "maritime"},
+    {"from": 161962500, "to": 162037500, "name": "AIS (ship tracking)", "type": "maritime", "decoder": "ais"},
     {"from": 162037500, "to": 169400000, "name": "Land mobile", "type": "land-mobile", "mode": "NFM", "step": 12500},
     {"from": 169400000, "to": 169812500, "name": "Short-range devices (169 MHz)", "type": "licence-free"},
     {"from": 169812500, "to": 174000000, "name": "Land mobile", "type": "land-mobile", "mode": "NFM", "step": 12500},

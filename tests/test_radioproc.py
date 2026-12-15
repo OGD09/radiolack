@@ -360,6 +360,38 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                          {"width": "automatic", **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS},
                           "described": "[]"})
 
+    async def test_ais_decodes_the_fake_band_s_stations_on_its_channel(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ais"})
+        radio.configure({"centre_hz": 162_300_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 162_300_000))
+        # Its frequency, the band plan's: 162.000 MHz, between AIS 1 and AIS 2.
+        radio.configure_plugin({"id": "ais", "run": True}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: any(
+            entry["id"] == "ais" and entry["state"] == "running" for entry in message["plugins"])))
+        ais_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ais")
+        self.assertEqual((ais_state["frequency_hz"], ais_state["input"]), (162_000_000.0, "channel"))
+        radio.configure_plugin({"results": ["ais"]}, subscription)
+        expected = {"200000101", "200000102", "002000103", "992000104", "111200105"}
+        seen: dict[str, dict] = {}
+
+        def all_named(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results":
+                for entity in message["entities"]:
+                    seen[entity["key"]] = entity["fields"]
+            return (expected <= set(seen) and {"name", "latitude"} <= seen["200000101"].keys()
+                    and "name" in seen["200000102"] and "family" in seen["111200105"])
+        await message_where(subscription, all_named, timeout=60)
+        self.assertEqual(set(seen), expected)
+        self.assertEqual((seen["200000101"]["name"], seen["200000101"]["latitude"]), ("TEST ALBATROSS", -30.5))
+        self.assertEqual(seen["200000102"]["name"], "TEST PETREL")
+        self.assertEqual(seen["111200105"]["family"], "sar")
+        # The settings that the band plan gives are not saved.
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["ais"], {})
+
     async def test_ism_reserves_the_receiver_on_its_channel_then_releases_it(self):
         # From Start…'s second choice or --decode ism (plugins.md, What ISM is, Reserved): the receiver centred
         # on its Frequency at 1.024 MS/s, the channel taken from it as before, then brought back at the release.

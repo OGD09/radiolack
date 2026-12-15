@@ -1,0 +1,153 @@
+"""AIS, the sixth plugin (docs/design/plugins.md, AIS, the sixth plugin,
+pull request 3): a channel of the span, 80 kHz at 144 kS/s, centred
+between AIS 1 and AIS 2, at the band plan's frequency until the user
+types one, both AIS channels decoded at once by ``ais_link`` with both
+demodulations, as AIS's spike kept them, each frame's message read by
+``ais_messages``.
+
+Each message is its station's news, one entity per MMSI, keyed by it,
+with the fields that its messages give (a ship's position, speed,
+course, heading and status, its name, call sign, type, dimensions and
+voyage; a base station's time; an aid to navigation's type and name;
+a SAR aircraft's altitude), the family of station that sends it, read
+from its message, else from its MMSI's digits (``family_of``), the AIS
+channel of its latest message and the messages heard, gone after 30
+minutes without one; a field that a later message marks not available
+is cleared. A message, the journal's line, names its MMSI and its AIS
+channel, then says what it carries: a position with its speed between
+braces, in the units chosen, static data, a safety text; an addressed
+message (6, 12) its addressee alone, its content never read
+(plugins.md, AIS's privacy).
+
+Received only: the plugin declares no transmit function, and no AIS
+transmission is built or shown (AGENTS.md, Safety rules).
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import numpy as np
+
+from . import ais_link, ais_messages
+from .core import Block, ChannelInput, Output, Plugin, Setting, Value
+
+HIGHEST_HZ = 10_500_000_000     # the band plan's end
+STATION_S = 1800.0              # a station leaves after this long without a message
+TRACK_S = 3600.0
+FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
+CHANNEL_NAMES = {"A": "AIS 1", "B": "AIS 2"}
+RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 144 kS/s
+
+
+class AisDecoder:
+    """The plugin's decoder (module docstring): the link layer on the
+    channel's samples, each station's messages counted while it stays."""
+
+    def __init__(self, rate_hz: float, _settings: Mapping[str, Value]) -> None:
+        if not ais_link.rate_holds(rate_hz):
+            raise ValueError(f"its channel comes at {rate_hz:g} Hz, which does not bring AIS 1 and AIS 2"
+                             " to 48 kHz")
+        self._receiver = ais_link.Receiver(rate_hz)
+        self._rate_hz = rate_hz
+        self._read_s = 0.0      # the samples that the receiver took before the block, in seconds
+        self._heard: dict[str, tuple[int, float]] = {}     # each station's messages and its latest's block time
+
+    def process(self, block: Block) -> Output | None:
+        before_s = self._read_s
+        self._read_s += len(block.samples) / self._rate_hz
+        frames = self._receiver.process(np.asarray(block.samples, np.complex128))
+        if not frames:
+            return None
+        # The counts of the stations that the results let go, after their time without a message.
+        self._heard = {key: kept for key, kept in self._heard.items() if kept[1] > block.time_s - STATION_S}
+        output = Output()
+        for frame in frames:
+            report = ais_messages.read(frame.data)
+            if report is not None:
+                self._read(report, frame, block.time_s + frame.time_s - before_s, output)
+        return output
+
+    def _read(self, report: ais_messages.Report, frame: ais_link.Frame, time_s: float, output: Output) -> None:
+        key = f"{report.mmsi:09d}"
+        count = self._heard.get(key, (0, time_s))[0] + 1
+        self._heard[key] = (count, time_s)
+        fields: dict[str, Any] = {"mmsi": key, **report.fields, "channel": frame.channel, "messages": count}
+        family = report.family or family_of(key)
+        if family is not None:
+            fields["family"] = family
+        entity = output.entities.setdefault(key, {})
+        entity.update(fields)
+        for each in report.absent:
+            entity.pop(each, None)
+        # The fields that the block's latest messages mark not available, which an earlier one may have given.
+        cleared = [each for each in output.cleared.get(key, []) if each not in fields]
+        cleared += [each for each in report.absent if each not in cleared]
+        if cleared:
+            output.cleared[key] = cleared
+        else:
+            output.cleared.pop(key, None)
+        output.messages.append({"says": f"{key}, {CHANNEL_NAMES[frame.channel]}: {says(report)}", "mmsi": key,
+                                "kind": report.kind, "channel": frame.channel, **report.fields})
+
+
+def family_of(mmsi: str) -> str | None:
+    """The family of station that a nine-digit MMSI names by its first
+    digits (Recommendation ITU-R M.585-9, Annex 1): a coast or base
+    station's 00, an aid to navigation's 99, a SAR aircraft's 111, a
+    ship's MID first, 2 to 7; None for the others, such as a group's 0,
+    a handheld's 8 or an AIS-SART's 970."""
+    if mmsi.startswith("00"):
+        return ais_messages.BASE
+    if mmsi.startswith("99"):
+        return ais_messages.ATON
+    if mmsi.startswith("111"):
+        return ais_messages.SAR
+    if mmsi[0] in "234567":
+        return ais_messages.VESSEL
+    return None
+
+
+def says(report: ais_messages.Report) -> str:
+    """What a message says, in one line: its kind, then what it carries,
+    a speed by its key between braces, which the message carries beside
+    it and the interface shows in the units chosen."""
+    values = report.fields
+    parts = [ais_messages.KINDS.get(report.kind, f"Message {report.kind}")]
+    if report.addressee is not None:
+        parts.append(f"to {report.addressee:09d}")
+    for key in ("name", "call_sign", "ship_type", "aton_type", "status"):
+        if key in values:
+            parts.append(str(values[key]))
+    if "latitude" in values:
+        parts.append(f"{values['latitude']:.5f}, {values['longitude']:.5f}")
+    if "speed_kt" in values:
+        parts.append("{speed_kt}")
+    if "course_deg" in values:
+        parts.append(f"course {values['course_deg']:g}°")
+    if "heading_deg" in values:
+        parts.append(f"heading {values['heading_deg']}°")
+    if "altitude_m" in values:
+        parts.append("{altitude_m}")
+    if "destination" in values:
+        parts.append(f"to {values['destination']}" + (f", ETA {values['eta']}" if "eta" in values else ""))
+    if "utc" in values:
+        parts.append(f"{values['utc']} UTC")
+    if report.text:
+        parts.append(f'"{report.text}"')
+    return ", ".join(parts)
+
+
+def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
+    frequency_hz = float(settings.get("frequency_hz", 0))
+    if frequency_hz <= 0:
+        return None
+    return ChannelInput(frequency_hz, ais_link.CHANNEL_WIDTH_HZ, ais_link.CHANNEL_RATE_HZ)
+
+
+PLUGIN = Plugin(
+    id="ais", name="AIS", family="open", input="channel",
+    rates=(ais_link.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), ais_link.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
+    make=AisDecoder, settings=(FREQUENCY,), views=("map", "table", "journal"), channel=_channel,
+    entity_s=STATION_S, entity_names=("station", "stations"), track_s=TRACK_S)

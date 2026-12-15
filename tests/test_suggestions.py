@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb, aprs, ism, sstvplugin
+from radiolack.plugins import adsb, ais, aprs, ism, sstvplugin
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -32,6 +32,7 @@ const plan = (id) => parseBandPlan(JSON.parse(readFileSync(new URL(`bandplan-${i
 const plugins = decodePlugins([ADSB_ENTRY, APRS_ENTRY]);
 const sstv = decodePlugins([SSTV_ENTRY])[0];
 const ism = decodePlugins([ISM_ENTRY])[0];
+const ais = decodePlugins([AIS_ENTRY])[0];
 const one = (id, fields = {}) => ({ id, state: 'off', why: null, settings: {}, lostS: 0, frequencyHz: null,
   input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
 const state = (fields = {}, holder = null) => ({ holder, plugins: [one('adsb', fields.adsb),
@@ -95,12 +96,16 @@ console.log(JSON.stringify({
     [null, 433920000 + 499500, 1024000]].map(([channel, centre, rate]) => g.suggestions(europe, [...plugins, ism],
     { ...state(), plugins: [...state().plugins, one('ism', { channel })] }, reach(centre, centre, rate))
     .map((s) => [s.id, s.press, s.frequencyHz, s.label])),
+  ais: [162000000, 162300000, 145000000].map((centre) => ids(g.suggestions(europe, [...plugins, ais],
+    { ...state(), plugins: [...state().plugins, one('ais', { channel: { widthHz: 80000, rateHz: 144000 } })] },
+    reach(centre)).filter((s) => s.id === 'ais'))),
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
     .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
 }));
 """.replace("ADSB_ENTRY", json.dumps(adsb.PLUGIN.describe())).replace("APRS_ENTRY", json.dumps(aprs.PLUGIN.describe())) \
     .replace("SSTV_ENTRY", json.dumps(sstvplugin.PLUGIN.describe())) \
     .replace("ISM_ENTRY", json.dumps(ism.PLUGIN.describe())) \
+    .replace("AIS_ENTRY", json.dumps(ais.PLUGIN.describe())) \
     .replace("ISM_CHANNEL", json.dumps(ISM_CHANNEL)).replace("ISM_WIDE", json.dumps(ISM_WIDE))
 
 
@@ -124,6 +129,7 @@ class SuggestionsTest(unittest.TestCase):
             ["ism", 868_300_000, 868_300_000, 868_300_000, "licence-free"],
             ["ism", 868_950_000, 868_950_000, 868_950_000, "licence-free"],
             ["sstv", 1_296_500_000, 1_296_500_000, 1_296_500_000, "amateur-ssb"],
+            ["ais", 161_962_500, 162_037_500, None, ""],
             ["adsb", 1_087_700_000, 1_092_300_000, None, ""]])
         # bandplan.js refuses what the engine refuses (bandplan.py).
         self.assertEqual(self.out["wrongDecoders"], [True, True, True, True, False, False])
@@ -144,6 +150,11 @@ class SuggestionsTest(unittest.TestCase):
         start = [["ism", "start", 433_920_000, "Decode ISM sensors 433.920"]]
         # Without the field, from an older engine, the shared margin of 12.5 kHz.
         self.assertEqual(self.out["ism"], [start, [], [], start, [], start])
+
+    def test_ais_s_band_brings_no_suggestion_yet(self):
+        # A channel plugin's suggestion takes a known frequency, which AIS's band is not: neither while the span
+        # covers both channels nor elsewhere, until its pull request 8 (plugins.md, Where AIS stands).
+        self.assertEqual(self.out["ais"], [[], [], []])
 
     def test_a_plugin_that_runs_waits_or_stopped_shows_its_chip_instead(self):
         self.assertEqual(self.out["running"], [[], [], []])

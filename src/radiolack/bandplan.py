@@ -14,11 +14,12 @@ frequencies' modes, and which of them are standard-frequency stations, which
 the automatic calibration measures (calibration.py), and which a plugin
 decodes, whose lowest gives that plugin's default frequency
 (``BandPlan.decoder_frequency``, plugins/core.py); a band or a segment
-may name a plugin too, which the engine checks and only the interface's
-suggestion reads. ``BandPlan.mode_at`` gives the mode that the History's
-Bookmark button gives a frequency: a known frequency's within
-SPOT_TOLERANCE_HZ, else a channel set's within half its spacing of one of
-its channels, else the range's, if any; ``plan_mode`` the mode that the
+may name a plugin too, whose centre, the lowest's, gives that default
+where no known frequency names the plugin: AIS's, between AIS 1 and
+AIS 2, and the interface's suggestion reads them. ``BandPlan.mode_at``
+gives the mode that the History's Bookmark button gives a frequency: a
+known frequency's within SPOT_TOLERANCE_HZ, else a channel set's within
+half its spacing of one of its channels, else the range's, if any; ``plan_mode`` the mode that the
 VFO takes there. ``BandPlan.channel`` gives the frequency that a signal
 shows on: in a range whose step is CHANNEL_STEP_HZ or more, the nearest
 channel of the step, for a signal WIDE_HZ wide or more, or within REACH_HZ
@@ -107,19 +108,22 @@ class BandPlan:
     """A band plan's name, ranges, channel sets and known frequencies, each
     sorted and without overlaps, the frequencies of its standard-frequency
     stations, ``references``, lowest first, the known frequencies that a
-    plugin decodes, ``decoded``, each with that plugin's id, and its WFM
-    de-emphasis's time constant, in seconds; an empty plan, without a
-    name, by default."""
+    plugin decodes, ``decoded``, each with that plugin's id, the bands
+    and segments that name one, ``decoded_ranges``, each its edges and
+    the plugin's id, and its WFM de-emphasis's time constant, in seconds;
+    an empty plan, without a name, by default."""
 
     def __init__(self, ranges: Iterable[PlanRange] = (), sets: Iterable[ChannelSet] = (),
                  spots: Iterable[tuple[int, str | None]] = (), references: Iterable[int] = (),
                  name: str = "", wfm_deemphasis_s: float = WFM_DEEMPHASIS_S,
-                 decoded: Iterable[tuple[int, str]] = (), amateur: Iterable[AmateurBand] = ()) -> None:
+                 decoded: Iterable[tuple[int, str]] = (), amateur: Iterable[AmateurBand] = (),
+                 decoded_ranges: Iterable[tuple[int, int, str]] = ()) -> None:
         self.name = name
         self.amateur = tuple(amateur)
         self.wfm_deemphasis_s = wfm_deemphasis_s
         self.references = tuple(sorted(set(references)))
         self._decoded = tuple(sorted(decoded))
+        self._decoded_ranges = tuple(sorted(decoded_ranges))
         self._ranges = tuple(ranges)
         self._range_starts = [entry.from_hz for entry in self._ranges]
         self._sets = tuple(sets)
@@ -140,9 +144,12 @@ class BandPlan:
         bands, sets, spots = (_list(data.get(key), key) for key in ("bands", "channels", "spots"))
         ranges: list[PlanRange] = []
         amateur: list[AmateurBand] = []
+        decoded_ranges: list[tuple[int, int, str]] = []
         edge = -math.inf
         for band in bands:
             name, low, high, mode, step = _entry(band, modes)
+            if band.get("decoder") is not None:
+                decoded_ranges.append((low, high, band["decoder"]))
             if band.get("type") == "amateur":
                 amateur.append(AmateurBand(_text(band.get("short", name), f"{name}: short"), low, high))
             if low < edge:
@@ -154,6 +161,8 @@ class BandPlan:
             cursor = low
             for segment in segments:
                 part, start, stop, part_mode, part_step = _entry(segment, modes)
+                if segment.get("decoder") is not None:
+                    decoded_ranges.append((start, stop, segment["decoder"]))
                 if start < cursor or stop > high:
                     raise ValueError(f"{name}: {part} is out of order or outside the band")
                 if start > cursor:
@@ -169,7 +178,8 @@ class BandPlan:
         known = [_spot(entry, modes) for entry in spots]
         return cls(ranges, channel_sets, (spot for spot, _, _ in known),
                    (spot[0] for spot, reference, _ in known if reference), title, deemphasis / 1e6,
-                   ((spot[0], decoder) for spot, _, decoder in known if decoder is not None), amateur)
+                   ((spot[0], decoder) for spot, _, decoder in known if decoder is not None), amateur,
+                   decoded_ranges)
 
     def amateur_band(self, short: str) -> AmateurBand | None:
         """The amateur band named ``short``, or None where the plan has none."""
@@ -184,8 +194,13 @@ class BandPlan:
 
     def decoder_frequency(self, plugin_id: str) -> int | None:
         """The lowest known frequency whose decoder is the plugin
-        ``plugin_id``, or None where none names it."""
-        return next((frequency for frequency, decoder in self._decoded if decoder == plugin_id), None)
+        ``plugin_id``; else the centre of the lowest band or segment whose
+        decoder it is, to the hertz below; None where none names it."""
+        found = next((frequency for frequency, decoder in self._decoded if decoder == plugin_id), None)
+        if found is None:
+            found = next(((low + high) // 2 for low, high, decoder in self._decoded_ranges if decoder == plugin_id),
+                         None)
+        return found
 
     def range_at(self, frequency_hz: float) -> PlanRange | None:
         """The range that holds ``frequency_hz``, or None outside the plan."""
@@ -301,7 +316,7 @@ def _entry(item: object, modes: Sequence[str]) -> tuple[str, int, int, str | Non
     if step is not None and (isinstance(step, bool) or not isinstance(step, (int, float))
                              or not math.isfinite(step) or step <= 0):
         raise ValueError(f"{name}: the step must be a positive number")
-    _decoder(item, name)        # for the interface's suggestion alone
+    _decoder(item, name)
     return name, low, high, _mode(item.get("mode"), name, modes), step
 
 

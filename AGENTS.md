@@ -320,9 +320,10 @@ the history under the tag `v0.1.0`.
   the channel a signal shows on, for the lists, the standard-frequency
   stations, for the automatic calibration, and WFM's de-emphasis,
   `wfm_deemphasis_us`, and the frequency that a plugin's planned setting
-  takes, the lowest entry whose `decoder` names it, a band's or a
-  segment's `decoder`, ADS-B's, being checked for the interface's
-  suggestion alone, and its amateur bands by short name (`amateur`), for
+  takes, the lowest known frequency whose `decoder` names it, else the
+  centre of the lowest band or segment that names it, AIS's
+  162.000 MHz, a range's `decoder` also read by the interface's
+  suggestion, and its amateur bands by short name (`amateur`), for
   the transmit path's band check, and a repeater output's shift to its
   input (`shift_hz`, `repeater_shift`), for the voice's Automatic shift;
   an unreadable plan gives
@@ -518,7 +519,7 @@ the history under the tag `v0.1.0`.
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
-  the satellites', SSTV's and the ISM sensors'; `core`
+  the satellites', SSTV's, the ISM sensors' and AIS's; `core`
   declares a plugin, its settings, a text among them checked by the
   plugin (`Setting.check`, `TEXT_LIMIT`), input and rates, a setting's group,
   the heading that it shows under (`Setting.group`), the sections of its
@@ -823,7 +824,17 @@ the history under the tag `v0.1.0`.
   phase's bits, the frame unstuffed, its FCS by `ax25.fcs` and its
   length by its message type (`LENGTHS`), a frame found at several
   phases or by both demodulations returned once (`Receiver`);
-  `satellites`, the
+  `ais_messages`, AIS's messages from M.1371-6's tables: 1 to 5, 9, 11,
+  14, 18, 19, 21, 24 and 27 read field by field (`read`, `Report`),
+  the values not available left out and named (`absent`), the
+  addressed messages' content never read; `ais`, the AIS plugin
+  (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
+  144 kS/s, at its Frequency planned from the band plan's AIS band,
+  162.000 MHz, both AIS channels through `ais_link`, an entity per
+  MMSI, its family from its messages or its MMSI's digits
+  (`family_of`), the fields that a message marks not available
+  cleared, kept 30 minutes, and a message per frame; received only,
+  no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1306,7 +1317,13 @@ the history under the tag `v0.1.0`.
   scenes: messages alone on both channels at once, a busy scene in
   free slots drawn at random, and noise alone (`alone`, `busy`,
   `quiet`); `tests/test_gmsk.py` and `tests/test_ais_link.py` test the
-  blocks against it. `tests/drm_modulator.py` is DRM's test
+  blocks against it. It also writes messages 4, 9, 11, 14, 19, 21, 24
+  and 27, the dimensions from Figure 38, and five stations' messages
+  (`fleet`), which `tests/test_ais_messages.py` reads,
+  `tests/test_ais.py` decodes through the plugin and the fake rtl_tcp
+  program's `ais` device serves around 162.000 MHz, one every 0.4 s
+  (`Fleet`, through `FakeRtlTcp`'s `sky`; `tests/test_radioproc.py`
+  runs the plugin on it). `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
   `Service.occupancy`, `ROBUSTNESS`, `frame_map`), one
@@ -1429,15 +1446,15 @@ the history under the tag `v0.1.0`.
   any message returned that was not sent, over an hour of noise alone
   too; needing no receiver; `tests/test_measure_plugins.py` runs the
   five briefly, never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
-  plugin's entities, such as ADS-B's aircraft, APRS's stations or the
-  ISM sensors, or its
+  plugin's entities, such as ADS-B's aircraft, APRS's stations, the
+  ISM sensors or AIS's stations, or its
   images, such as SSTV's, with the one being received, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
   and sets nothing, a list or an object as the number of its items, and
   the satellite that the radio follows; `tests/test_watch_plugin.py`
   runs it against a Radiolack on the fake rtl_tcp's sky, its APRS
-  packets, the fictitious satellite, SSTV's test pictures and the ISM
-  probes. `build_map.py` (plugins.md, Where
+  packets, the fictitious satellite, SSTV's test pictures, the ISM
+  probes and AIS's fictitious stations. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same

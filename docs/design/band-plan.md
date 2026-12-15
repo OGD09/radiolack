@@ -823,7 +823,7 @@ Each band, and each segment inside a band:
 | `step` | Optional, where the range has channels: their spacing in Hz. The Automatic step takes it while the view shows two channels or more; elsewhere, and in a range without it, the Automatic step follows the view's width ([`coverage-and-precision.md`](coverage-and-precision.md), pull request 3). |
 | `segments` | Bands only, optional: segments in frequency order inside the band. The gaps between segments show the band itself. |
 | `shift_hz` | Segments of type `amateur-repeater-output` only, optional: the repeaters' shift, their input less their output, a whole number of Hz, never zero, within 50 MHz, that keeps the shifted segment within its band, as [The repeaters' shifts](#the-repeaters-shifts) sources each. The VFO's voice's Automatic shift reads it (outputs-and-transmit.md, Part 3, Repeaters); an output without it stays simplex. |
-| `decoder` | Optional: the id of the plugin that decodes the range's signals, `adsb` on the ADS-B segment; the interface's suggestion offers it while the span overlaps the range (plugins.md, The suggestion). |
+| `decoder` | Optional: the id of the plugin that decodes the range's signals, `adsb` on the ADS-B segment, `ais` on the AIS band, AIS 1 and AIS 2 on either side of 162.000 MHz; where no known frequency names a plugin, the centre of the lowest range that names it is that plugin's default frequency, AIS's 162.000 MHz (plugins.md, Where AIS stands); the interface's suggestion offers a plugin of the whole receiver while the span overlaps the range (plugins.md, The suggestion). |
 
 Each channel set:
 

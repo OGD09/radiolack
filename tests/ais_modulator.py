@@ -99,7 +99,7 @@ def position_report(mmsi: int, latitude: float, longitude: float, speed_kn: floa
 
 def class_b_position(mmsi: int, latitude: float, longitude: float, speed_kn: float = 5.4,
                      course_deg: float = 210.0, heading_deg: int = 511, second: int = 12) -> list[int]:
-    """Message 18 (Annex 8, Table 71): 168 bits, a CS unit with SOTDMA's
+    """Message 18 (Annex 8, Table 68): 168 bits, a CS unit with SOTDMA's
     communication state."""
     return (field_bits(18, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(0, 8)
             + field_bits(round(speed_kn * 10), 10) + field_bits(0, 1)
@@ -111,13 +111,104 @@ def class_b_position(mmsi: int, latitude: float, longitude: float, speed_kn: flo
 
 def static_voyage(mmsi: int, name: str, call_sign: str, destination: str, ship_type: int = 70,
                   imo: int = 9_000_001) -> list[int]:
-    """Message 5 (Annex 8, Table 52): 424 bits, two slots."""
+    """Message 5 (Annex 8, Table 50): 424 bits, two slots; A 120 m, B 30 m,
+    C 10 m and D 12 m from the bow, the stern, port and starboard
+    (Figure 38), an ETA on 24 December at 18:30 and a draught of 8.4 m."""
     return (field_bits(5, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(1, 2)
             + field_bits(imo, 30) + text_bits(call_sign, 7) + text_bits(name, 20) + field_bits(ship_type, 8)
             + field_bits(120, 9) + field_bits(30, 9) + field_bits(10, 6) + field_bits(12, 6) + field_bits(1, 4)
             + field_bits(12, 4) + field_bits(24, 5) + field_bits(18, 5) + field_bits(30, 6)
             + field_bits(84, 8) + text_bits(destination, 20) + field_bits(0, 1) + field_bits(0, 1))
 
+
+
+def position_bits(latitude: float | None, longitude: float | None, scale: float = 600_000.0,
+                  width: int = 28) -> list[int]:
+    """A longitude then a latitude, one bit narrower, in units of ``scale``
+    a degree; 181° and 91° where either is None, not available."""
+    longitude_units = round((181.0 if longitude is None else longitude) * scale)
+    latitude_units = round((91.0 if latitude is None else latitude) * scale)
+    return field_bits(longitude_units, width) + field_bits(latitude_units, width - 1)
+
+
+def dimension_bits(a: int, b: int, c: int, d: int) -> list[int]:
+    """Figure 38: A and B in 9 bits, C and D in 6, A first."""
+    return field_bits(a, 9) + field_bits(b, 9) + field_bits(c, 6) + field_bits(d, 6)
+
+
+def base_station(mmsi: int, latitude: float, longitude: float, utc: tuple[int, int, int, int, int, int],
+                 kind: int = 4) -> list[int]:
+    """Message 4 or 11 (Annex 8, Table 49): 168 bits; ``utc`` its year,
+    month, day, hour, minute and second, 0, 0, 0, 24, 60, 60 where not
+    available."""
+    year, month, day, hour, minute, second = utc
+    return (field_bits(kind, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(year, 14)
+            + field_bits(month, 4) + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6)
+            + field_bits(second, 6) + field_bits(1, 1) + position_bits(latitude, longitude) + field_bits(7, 4)
+            + field_bits(0, 1) + field_bits(0, 9) + field_bits(0, 1) + field_bits(0x2345, 19))
+
+
+def sar_aircraft(mmsi: int, latitude: float, longitude: float, altitude_m: int = 450, speed_kn: int = 120,
+                 course_deg: float = 300.0) -> list[int]:
+    """Message 9 (Annex 8, Table 57): 168 bits, the altitude in metres and
+    the speed in whole knots."""
+    return (field_bits(9, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(altitude_m, 12)
+            + field_bits(speed_kn, 10) + field_bits(1, 1) + position_bits(latitude, longitude)
+            + field_bits(round(course_deg * 10), 12) + field_bits(20, 6) + field_bits(0, 1) + field_bits(0, 7)
+            + field_bits(1, 1) + field_bits(0, 3) + field_bits(0, 1) + field_bits(0, 1) + field_bits(0, 1)
+            + field_bits(0x0456, 19))
+
+
+def safety_broadcast(mmsi: int, text: str) -> list[int]:
+    """Message 14 (Annex 8, Table 61): its text in six-bit ASCII, as long
+    as it is."""
+    return field_bits(14, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(0, 2) + text_bits(text, len(text))
+
+
+def class_b_extended(mmsi: int, latitude: float, longitude: float, name: str, ship_type: int = 37,
+                     speed_kn: float = 6.5, course_deg: float = 15.0, heading_deg: int = 16) -> list[int]:
+    """Message 19 (Annex 8, Table 69): 312 bits, the position and static
+    data of an older class B unit, 12 m long and 4 m wide."""
+    return (field_bits(19, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(0, 8)
+            + field_bits(round(speed_kn * 10), 10) + field_bits(0, 1) + position_bits(latitude, longitude)
+            + field_bits(round(course_deg * 10), 12) + field_bits(heading_deg, 9) + field_bits(40, 6)
+            + field_bits(0, 4) + text_bits(name, 20) + field_bits(ship_type, 8) + dimension_bits(8, 4, 2, 2)
+            + field_bits(1, 4) + field_bits(0, 1) + field_bits(0, 1) + field_bits(0, 1) + field_bits(0, 4))
+
+
+def aid_to_navigation(mmsi: int, latitude: float, longitude: float, name: str, extension: str = "",
+                      aton_type: int = 25, virtual: bool = False, off_position: bool = False) -> list[int]:
+    """Message 21 (Annex 8, Table 71): 272 bits and the name's extension,
+    up to 14 characters, the spare bits that follow it filling the last
+    byte."""
+    bits = (field_bits(21, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(aton_type, 5)
+            + text_bits(name, 20) + field_bits(1, 1) + position_bits(latitude, longitude) + dimension_bits(1, 1, 1, 1)
+            + field_bits(7, 4) + field_bits(30, 6) + field_bits(int(off_position), 1) + field_bits(0, 8)
+            + field_bits(0, 1) + field_bits(int(virtual), 1) + field_bits(0, 1) + field_bits(0, 1)
+            + text_bits(extension, len(extension)))
+    return bits + [0] * (-len(bits) % 8)
+
+
+def static_data_a(mmsi: int, name: str) -> list[int]:
+    """Message 24, part A (Annex 8, Table 76): 160 bits."""
+    return field_bits(24, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(0, 2) + text_bits(name, 20)
+
+
+def static_data_b(mmsi: int, call_sign: str, ship_type: int = 36) -> list[int]:
+    """Message 24, part B (Annex 8, Tables 77 and 78): 168 bits, a sailing
+    yacht 11 m long and 3 m wide, its unit's maker "TST"."""
+    return (field_bits(24, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(1, 2)
+            + field_bits(ship_type, 8) + text_bits("TST", 3) + field_bits(1, 4) + field_bits(12345, 20)
+            + text_bits(call_sign, 7) + dimension_bits(7, 4, 1, 2) + field_bits(1, 4) + field_bits(0, 2))
+
+
+def long_range(mmsi: int, latitude: float, longitude: float, speed_kn: int = 11, course_deg: int = 95,
+               status: int = 0) -> list[int]:
+    """Message 27 (Annex 8, Table 83): 96 bits, the position in tenths of
+    a minute."""
+    return (field_bits(27, 6) + field_bits(3, 2) + field_bits(mmsi, 30) + field_bits(0, 1) + field_bits(0, 1)
+            + field_bits(status, 4) + position_bits(latitude, longitude, 600.0, 18) + field_bits(speed_kn, 6)
+            + field_bits(course_deg, 9) + field_bits(0, 1) + field_bits(0, 1))
 
 def payload(bits: Sequence[int]) -> bytes:
     """A message's bits grouped in bytes from its first, the last byte's
@@ -396,3 +487,69 @@ def busy(rate_hz: float, per_s: float, seconds: float, seed: int, levels: Sequen
 def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
     """Noise alone."""
     return Scene(rate_hz, [], seed, round(seconds * rate_hz))
+
+
+# The fake rtl_tcp's stations.
+
+FLEET_LEVEL_DB = 20.0
+FLEET_INTERVAL_S = 0.4
+
+
+def fleet() -> list[tuple[list[int], str]]:
+    """What a few fictitious stations send, each message and its channel,
+    far out at sea: a class A ship, its position and its static data; a
+    class B yacht, its position and both parts of its static data; a base
+    station; an aid to navigation; a SAR aircraft."""
+    ship, yacht, base, aid, aircraft = 200_000_101, 200_000_102, 2_000_103, 992_000_104, 111_200_105
+    return [
+        (position_report(ship, -30.5, -120.25, 12.3, 45.0, 46, status=0), "A"),
+        (static_voyage(ship, "TEST ALBATROSS", "QTEST1", "NOWHERE AT SEA"), "B"),
+        (class_b_position(yacht, -30.52, -120.21, 5.4, 210.0, 211), "A"),
+        (static_data_a(yacht, "TEST PETREL"), "B"),
+        (static_data_b(yacht, "QTEST2"), "A"),
+        (base_station(base, -30.4, -120.3, (2026, 12, 15, 12, 0, 0)), "B"),
+        (aid_to_navigation(aid, -30.45, -120.27, "TEST BUOY", aton_type=25), "A"),
+        (sar_aircraft(aircraft, -30.6, -120.1, 450, 120, 300.0), "B"),
+    ]
+
+
+class Fleet:
+    """``fleet``'s messages sent one after another, one every
+    ``interval_s`` from time 0, round and round, each at ``level_db`` of
+    C/N in 25 kHz, as the fake rtl_tcp's ``sky`` takes them
+    (tests/fakes.py): their ``samples`` alone for a span of time, at a
+    rate and an offset of the two channels' middle, over a noise whose
+    RMS the caller gives. ``sent`` are the messages' data, the same every
+    round."""
+
+    def __init__(self, interval_s: float = FLEET_INTERVAL_S, level_db: float = FLEET_LEVEL_DB) -> None:
+        self._messages = fleet()
+        self.sent = [(channel, payload(bits)) for bits, channel in self._messages]
+        self._interval_s = interval_s
+        self._level_db = level_db
+        self._waves: dict[tuple[int, float, float], np.ndarray] = {}    # each message's unit wave, the latest few
+
+    def _wave(self, index: int, rate_hz: float, offset_hz: float) -> np.ndarray:
+        key = (index, rate_hz, offset_hz)
+        if key not in self._waves:
+            if len(self._waves) > 2 * len(self._messages):
+                self._waves.clear()
+            bits, channel = self._messages[index]
+            sent = Transmission(bits, channel, 0, 0.0, offset_hz)
+            # Of amplitude 1: a level of 0 dB's amplitude divided out.
+            self._waves[key] = sent.samples(rate_hz) / math.sqrt(NOISE_DENSITY * NOISE_BANDWIDTH_HZ)
+        return self._waves[key]
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        amplitude = math.sqrt(10 ** (self._level_db / 10) * noise_rms ** 2 / rate_hz * NOISE_BANDWIDTH_HZ)
+        end_s = start_s + count / rate_hz
+        for number in range(max(0, math.floor(start_s / self._interval_s) - 1),
+                            math.floor(end_s / self._interval_s) + 1):
+            wave = self._wave(number % len(self._messages), rate_hz, offset_hz)
+            first = round((number * self._interval_s - start_s) * rate_hz)
+            begin, end = max(first, 0), min(first + len(wave), count)
+            if begin < end:
+                out[begin:end] += amplitude * wave[begin - first:end - first]
+        return out

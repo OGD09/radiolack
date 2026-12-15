@@ -34,6 +34,11 @@ port given. The device decides what it does:
   protocol reads, giving its position at sea (ism_modulator.TRACKER),
   one frame every 2 s, as one sent again within pulses.SAME_FRAME_S
   counts once, until SIGTERM.
+- "ais": serves noise and, on AIS 1 and AIS 2 either side of AIS_HZ,
+  the messages of fictitious stations far out at sea, a ship, a yacht,
+  a base station, an aid to navigation and a SAR aircraft
+  (tests/ais_modulator.py's ``Fleet``), one every
+  ais_modulator.FLEET_INTERVAL_S, round and round, until SIGTERM.
 - "satellite": serves noise and, at satellite_sky.DOWNLINK_HZ, the NFM
   downlink of a fictitious satellite (tests/satellite_sky.py), off by its
   Doppler, its pass highest over satellite_sky.POSITION at the time that
@@ -57,7 +62,7 @@ import sys
 import time
 
 from radiolack import r82xx
-from tests import afsk_modulator, ism_modulator, satellite_sky, sstv_modulator
+from tests import afsk_modulator, ais_modulator, ism_modulator, satellite_sky, sstv_modulator
 from tests.fakes import FakeRtlTcp, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -74,6 +79,7 @@ APRS_HZ = 144_800_000
 APRS_INTERVAL_S = 0.8
 SSTV_HZ = 145_800_000
 ISM_HZ = 433_920_000
+AIS_HZ = 162_000_000                # between AIS 1 and AIS 2
 SATELLITE_LEAD_S = 120.0            # the "satellite" device's pass: highest this long after it starts, by default
 
 
@@ -138,6 +144,8 @@ async def serve(port: int, device: str) -> None:
                                                                        interval_s=2.0))}
     elif device == "ism":
         scene = {"carriers": {}, "sky": (ISM_HZ, ism_modulator.Probes())}
+    elif device == "ais":
+        scene = {"carriers": {}, "sky": (AIS_HZ, ais_modulator.Fleet())}
     elif device == "satellite":
         scene = {"carriers": {}, "sky": (satellite_sky.DOWNLINK_HZ, satellite_sky.Downlink(
             satellite_sky.overhead(satellite_highest_s())))}
