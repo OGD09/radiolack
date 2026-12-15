@@ -712,8 +712,10 @@ with its own pull requests, and a spike first where a cost is unknown:
    public documents or ported from rtl_433 file by file; a decoder that
    the user describes; the grouped table. Designed on 2026-12-14
    ([ISM sensors, the fifth plugin](#ism-sensors-the-fifth-plugin)).
-6. **AIS**: two channels of the span; GMSK at 9600 bauds; the ships on
-   the map.
+6. **AIS**: two channels of the span, or the receiver reserved; GMSK at
+   9600 bauds; the ships on the map, coloured by type; NMEA and JSON
+   outputs. Designed on 2026-12-15
+   ([AIS, the sixth plugin](#ais-the-sixth-plugin)).
 7. **POCSAG**: the first plugin of private correspondence, with its
    defaults.
 8. **Scheduling and Meteor-M**: the schedules and Follow by itself, on
@@ -3736,6 +3738,298 @@ the owner's own and sees its name follow a battery's change, sees a
 doorbell's or remote's press, ticks the tyres and sees a car's, saves a
 journal that a JSON program reads, on the desktop and the iPhone; and
 decodes a frame of a protocol described in the settings.
+
+## AIS, the sixth plugin
+
+Designed with the owner on 2026-12-15, one question at a time, after
+ISM: the Automatic Identification System of ships, received only, on
+its two channels of the maritime VHF band. It brings what no plugin
+needed yet: GMSK at 9600 bauds, two channels decoded from one channel
+of the span, the ITU's binary messages, and colours on the map.
+
+### AIS's decisions (2026-12-15)
+
+Taken with the owner, in this order:
+
+- **One channel of the span for both, or the receiver reserved**: a
+  channel about 100 kHz wide, centred between AIS 1 (161.975 MHz) and
+  AIS 2 (162.025 MHz), both decoded at once, waiting while they lie
+  outside the span; Start… also offers to reserve the receiver,
+  centred on that channel, as ISM's, for a receiver given to the ships
+  or the service with `--decode ais`. Set aside: the channel alone, as
+  APRS's; the reservation alone, which forbids listening elsewhere on
+  that receiver; the VFO's audio, whose NFM filter and de-emphasis
+  spoil GMSK at 9600 bauds and which would hold one channel of the two.
+- **The messages that carry an identity or a position, field by
+  field**: 1 to 3 (class A positions), 4 and 11 (base stations), 5
+  (static and voyage data), 9 (SAR aircraft), 18, 19 and 24 (class B),
+  21 (aids to navigation) and 27 (long range); the broadcast safety
+  texts (14) as messages; the meteorological and hydrological message
+  (8, DAC 1, FI 31), its stations and buoys placed on the map, the
+  owner's choice over the identities and positions alone. Set aside:
+  the ships alone (1 to 3, 5, 18, 19, 24), without beacons, base
+  stations or SAR.
+- **Mixed sources, the most complete**, the owner's words: written
+  from public documents where they exist, ITU-R M.1371-5 for the link
+  and every message, IMO SN.1/Circ.289 for the meteorological and
+  hydrological message, gpsd's description of AIVDM for the NMEA
+  sentences, whose standard, IEC 61162-1, is not public; AIS-catcher,
+  under GPL-3.0-or-later (its LICENSE and its files' headers, checked
+  on 2026-12-15), ported file by file for what they lack, its more
+  sensitive demodulation and every other binary
+  message that it reads (area notices, inland AIS's DAC 200 and the
+  others), each ported module naming AIS-catcher's version and commit
+  and keeping its notice, which `packaging/copyright` repeats; the test
+  modulator written apart from the same documents, never from
+  AIS-catcher's code, samples or outputs. Set aside: documents alone,
+  AIS-catcher consulted for its conventions only; documents and
+  nothing consulted; AIS-catcher ported whole.
+- **Two demodulations measured, one kept by a rule**: an FM
+  discriminator whose bits are decided at several sampling phases at
+  once, a frame kept on its CRC; and a coherent demodulation, the
+  carrier estimated on the training sequence with a few hypotheses of
+  its phase, as AIS-catcher's. The coherent one is kept when it gains
+  at least 1 dB at the spike and the whole stays under 10% of a core;
+  the discriminator alone otherwise. No bit is corrected: a frame
+  passes on its CRC or not at all. Set aside: the discriminator alone
+  without measuring; both always, whatever their cost.
+- **The map beside a grouped table**: Vessels | Journal, the map
+  beside them as ADS-B's, the table grouped by family as ISM's
+  (Vessels, Base stations, Aids to navigation, SAR aircraft, Weather),
+  each family's columns, a press opening all its fields; an entity per
+  MMSI, gone after 30 minutes without a message, as a ship at anchor
+  reports every 3 minutes and its static data every 6; tracks an hour
+  long; names that the user gives, as ISM's. Set aside: one table for
+  every family, its columns mostly empty; 1 hour and tracks of 3 hours.
+- **Silhouettes of Radiolack's own, coloured by type**, the owner's
+  choice over one colour: about six hulls by the ship's type, rotated
+  to the true heading or else the course over ground, a dot without
+  either, and shapes for the other families, each entity's colour
+  naming its type, as the tracking sites do; colour new to the maps,
+  each checked against every background. Set aside: the hulls in one
+  colour, as the other maps; the hull drawn to its size at a high
+  zoom; one hull for every ship.
+- **NMEA, and JSON beside it**: the saved journal holds the `!AIVDM`
+  sentences as received, each led by an NMEA 4.10 tag block that
+  carries its time, which gpsd, pyais and AIS-catcher read as they
+  are; a local output, NMEA, gives the bare sentences on port 10110;
+  and a second, JSON, the decoded fields, a line per message as ISM's,
+  on port 8435, the owner's choice over NMEA alone. Set aside: a
+  journal in JSON lines, which no AIS program reads.
+- **Its frequency from the band plan, typed if need be**: the plan's
+  AIS 1 and AIS 2 carry `decoder: "ais"`; the setting Frequency, the
+  channel's centre, takes the midpoint of the plan's two entries,
+  162.000 MHz, until the user types one, where an authority moves the
+  channels. Set aside: the plan alone without a setting; following
+  message 22's channel changes, rare and hard to test.
+- **A spike first, its rules set before the measure** ([AIS's
+  spike](#aiss-spike)), 95% at 12 dB.
+- **Eight pull requests**, the core messages first ([AIS's pull
+  requests](#aiss-pull-requests)).
+
+### What AIS is
+
+- **A plugin, `ais`**, of a channel of the span: about 100 kHz wide,
+  at the setting Frequency, AIS 1 and AIS 2 25 kHz on either side of
+  its centre, the receiver's DC 25 kHz from each when reserved;
+  filtered from the receiver's samples by the core (`ChannelInput`),
+  then each AIS channel shifted to zero and filtered by the plugin at
+  a few samples per bit.
+- **Reserved**, from Start… or `--decode ais`: the receiver centred on
+  the frequency at its lowest rate of 1 MS/s or above, the channel
+  then filtered from it as before, as ISM's.
+- **Its tab's head** says where it decodes, "AIS 1 and 2, 162.000 MHz",
+  and Decode's line and Start… the same, with "waits: 162.000 MHz lies
+  outside the span".
+- **The family is open correspondence**, the ships' broadcasts made to
+  be received by all: the suggestion offers it. The messages addressed
+  to one station (6 and 12) are private correspondence: their sender,
+  addressee and type shown, their content never
+  ([AIS's privacy](#aiss-privacy)).
+
+### AIS's decoding
+
+The building blocks of [Building blocks](#building-blocks), in
+`plugins/`, apart from the plugin and tested alone:
+
+- **GMSK at 9600 bauds** (`gmsk`): each channel's FM discriminator,
+  the bits decided at several sampling phases of a symbol at once, the
+  training sequence's 24 alternating bits and the start flag found in
+  each; and, if the spike keeps it, the coherent demodulation.
+- **HDLC as AIS writes it** (`ais_link`): NRZI, flags, stuffed bits,
+  each byte's bits least significant first, the FCS, CRC-16-CCITT as
+  AX.25's, from a byte table; HDLC's blocks shared with `ax25` where
+  their order of bits allows, one to five slots of 26.67 ms a frame.
+  The same frame decided at two phases is returned once.
+- **The messages** (`ais_messages`): each message's fields from
+  M.1371-5's tables, in its units (a speed in tenths of a knot, a
+  position in 1/10,000 of a minute), the values that mean "not
+  available" left out rather than shown, message 24's parts A and B
+  joined by MMSI, the six-bit ASCII of names and texts, the binary
+  messages by DAC and FI: SN.1/Circ.289's meteorological and
+  hydrological message written from the circular, the others ported
+  from AIS-catcher; any other kept raw with its DAC and FI.
+- **The NMEA sentences** (`aivdm`): each frame's payload armoured in
+  six bits, cut into sentences of 82 characters at most with their
+  count, number, sequence, channel A or B and fill bits, and the
+  checksum; and the tag block of NMEA 4.10 with its time.
+
+### AIS's results
+
+- **An entity per MMSI**, its family read from the message and the
+  MMSI's digits (a base station's 00, an aid to navigation's 99, a
+  SAR aircraft's 111), with its latest fields, its level, its messages
+  and the time of the last; gone after 30 minutes without one. A
+  meteorological and hydrological station is an entity of its own,
+  keyed by its sender and position, under Weather.
+- **Vessels**: name, call sign, IMO number, type in words, navigation
+  status, speed, course, heading, rate of turn, size from its
+  reference point, draught, destination and ETA, class A or B; Base
+  stations: their time and position; Aids to navigation: name, type,
+  virtual or real, off position; SAR aircraft: altitude, speed and
+  course; Weather: wind, gusts, pressure, air and water temperatures,
+  water level, visibility, and the others that the station sends.
+- **Units through the fields' keys** ([Where the units stand](#where-the-units-stand-2026-12-06)),
+  knots and nautical miles by default as aviation's, the user's choice
+  converting them.
+- **A name**, which the user gives in the entity's details, tied to its
+  MMSI, kept with this computer's settings as the devices' names are,
+  never in a problem report.
+- **A message per AIS message**, the journal's line: its time, channel,
+  type, MMSI and what it says; a safety text (14) in full; a message
+  without fields of its own its type alone. 1,000 kept.
+
+### AIS's map
+
+- **The vessels' silhouettes**, Radiolack's own in `shapes.js`: a hull
+  pointed at its bow for cargo and tankers, passenger ships, fishing,
+  pleasure craft and sailing, tugs, pilots and service vessels, and
+  high-speed craft, turned to the true heading, else the course over
+  ground, a dot without either; a diamond for an aid to navigation, a
+  tower for a base station, the light aircraft's shape for SAR, a
+  symbol for a weather station.
+- **A colour by type**, which an entity's field names among a few
+  that the interface defines, each with at least 3:1 of contrast
+  against Natural Earth's, OpenStreetMap's and the satellite's
+  backgrounds as their halo draws it, a test checking it; never the
+  only sign of a type, which the shape and the table give too
+  (WCAG 1.4.1).
+- **Tracks an hour long**; the map's settings, background, rings,
+  dimming, labels and tracks, AIS's own as every plugin's
+  ([`map-settings.md`](map-settings.md)).
+
+### AIS's saved journal and outputs
+
+- **The saved journal** ([Saved journals](#saved-journals)): the
+  `!AIVDM` sentences as received, each led by its tag block,
+  `\c:1797345000*hh\!AIVDM,1,1,,A,…,0*hh`, the time in whole seconds
+  of UTC, an exception to the common head as ISM's;
+  `2026-12-15_14-30-00Z_ais.nmea`.
+- **A local output, NMEA** ([Local outputs](#local-outputs)): the bare
+  sentences over TCP on 127.0.0.1, port 10110 by default, NMEA over
+  IP's, which OpenCPN offers first; off by default; what clients send
+  discarded.
+- **A local output, JSON**: an object per message and per line, gpsd's
+  names for AIS's fields where they exist (`mmsi`, `lat`, `lon`,
+  `speed`, `course`, `heading`, `shipname`), the time inside, on port
+  8435 by default, beside ISM's 8434; off by default.
+- A relay that the user runs may read either output and feed an online
+  service; Radiolack feeds none ([AIS's limits](#aiss-limits)).
+
+### AIS's band plan and suggestion
+
+- **`decoder: "ais"`** on AIS 1 and AIS 2 in the four plans, the
+  channels that Appendix 18 gives, already listed and sourced
+  ([`band-plan.md`](band-plan.md)).
+- **Frequency planned from two entries**: the midpoint of the plan's
+  lowest two entries that name AIS, a core change, a plugin naming how
+  its planned setting is taken.
+- **The suggestion** shows once the span covers both channels, and a
+  press starts the plugin on its channel without touching the VFO or
+  the receiver, as APRS's and ISM's.
+
+### AIS's privacy
+
+- **The addressed messages** (6 and 12): their sender, addressee and
+  type in the journal, their content never shown, saved or sent to an
+  output, the private correspondence's rule
+  ([Private correspondence](#private-correspondence)); the raw
+  sentences that carry them stay in the NMEA journal and output, as
+  received, as every AIS program reads them.
+- As every plugin's: the results stay in memory unless the user saves
+  them, never go to the network, and never appear in the log or a
+  problem report, nor do the names that the user gives.
+
+### AIS's limits
+
+- Transmitting in any form, even greyed: no AIS transmission is built
+  or shown, as AGENTS.md's safety rules require, and the plugin
+  declares no transmit function.
+- Message 22's channel management, and the long-range channels 75 and
+  76 of satellite AIS.
+- Feeding online aggregators, and any lookup online (a vessel's photo
+  or record).
+- A modulator for the simulated band: only the tests make ships.
+
+### AIS's tests
+
+- **A modulator written for the tests** (`tests/ais_modulator.py`),
+  importing NumPy alone, apart from the plugin's code and from
+  AIS-catcher's: each message written from M.1371-5's tables, with
+  fictitious MMSIs, names and call signs and positions far out at sea,
+  the FCS bit after bit, HDLC, NRZI, GMSK of BT 0.4 at 9600 bauds, a
+  carrier offset up to ±1 kHz, noise at a C/N in 25 kHz, on both
+  channels at once and in their slots.
+- **The blocks alone**: GMSK, HDLC and each message's fields on the
+  modulator's frames; the NMEA sentences and their checksums.
+- **End to end**: a device of the fake rtl_tcp program, `ais`, serving
+  fictitious vessels, a base station, an aid to navigation and a
+  weather station on AIS 1 and AIS 2 while its band holds them;
+  `--decode ais`, its channel and its reservation, a radio's own
+  process too; the journal and both outputs read back.
+- **The views** in Node and in the three browsers, the colours'
+  contrast among them.
+
+### AIS's spike
+
+The first pull request after this design: the GMSK, HDLC and CRC
+blocks, both demodulations, the test modulator and
+`tools/measure_plugins.py --plugin ais`, on the owner's laptop, on the
+modulator's fictitious vessels on both channels at once, a busy
+channel of 40 messages a second, each transmitter up to ±1 kHz off.
+Its rules, set with the owner on 2026-12-15 before the measure:
+
+| Question | Passes when | If it fails |
+| --- | --- | --- |
+| Does Python hold it? | Back to back, under 10% of one core, the channel's filter from 2.4 MS/s included. | The blocks are vectorised further, twice at most; then the owner chooses between a compiled part, as DRM's, and less demanding rules. |
+| Does it find the messages? | At least 95% of the messages at 12 dB of C/N in 25 kHz, on each channel, the curve from 6 to 20 dB reported; the coherent demodulation kept when it gains at least 1 dB within the first rule. | The demodulation is reworked within the spike, twice at most; then the owner decides. |
+| Does it decode anything that was not sent? | No message passes that the modulator did not send, over the whole measure and an hour of noise alone. | The checks are tightened until none passes. |
+
+### AIS's pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md).
+2. The spike: `gmsk`, `ais_link`, both demodulations, the test
+   modulator, the measure and the owner's decisions.
+3. The plugin with the core messages: `plugins/ais.py`, its entities
+   and messages, Frequency planned from the two entries, the fake
+   rtl_tcp's `ais` device, `--decode ais`, `tools/watch_plugin.py`, the
+   band plan's `decoder` entries.
+4. Its tab: the grouped table, the journal, the card, the names.
+5. Its map: the silhouettes, the colours by type and their contrast.
+6. The meteorological and hydrological message on the map, then
+   AIS-catcher's other binary messages.
+7. The saved journal in NMEA, and the NMEA and JSON local outputs.
+8. The suggestion, and the reservation from Start….
+
+### AIS's done when
+
+AIS's step is done when the owner, on the owner's laptop with an
+antenna for 2 m, starts AIS from the suggestion and sees the vessels
+within reach, with their names and types, in the table and on the
+map, coloured and turned to their heading, names one, saves a journal
+that an AIS program reads and sees OpenCPN show the ships from the
+NMEA output, on the desktop and the iPhone; or the spike's report
+closes the step and says why.
 
 ## Adding a plugin
 
