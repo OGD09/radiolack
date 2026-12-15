@@ -366,7 +366,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual([option["value"] for option in described["settings"][1]["options"]],
                          ["automatic", "250", "1000"])
         # A box per protocol, by family under its heading, each ticked but the tyres' and the meters'.
-        boxes = described["settings"][2:]
+        boxes = described["settings"][2:-1]
         self.assertEqual([box["name"] for box in boxes], [protocol.name for protocol in ism.PROTOCOLS])
         self.assertEqual(boxes[0]["key"], "protocol_oregon_scientific_v3_thgr810")
         self.assertEqual([box["key"] for box in boxes[-5:]],
@@ -380,7 +380,12 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(described["notes"], [{"group": "Tyres protocols", "text": line},
                                               {"group": "Meters protocols", "text": line}])
         # Its table's sections, in their order.
-        self.assertEqual([group["name"] for group in described["groups"]], ["Weather", "Tyres", "Meters", "Remotes"])
+        self.assertEqual([group["name"] for group in described["groups"]],
+                         ["Weather", "Tyres", "Meters", "Remotes", "Described"])
+        # Last, the protocols that the user describes, a JSON text that an interface shows as a form (9a).
+        self.assertEqual({key: described["settings"][-1][key] for key in ("key", "name", "type", "default", "group")},
+                         {"key": "described", "name": "Described protocols", "type": "text", "default": "[]",
+                          "group": "Described protocols"})
         # Received only: no ISM transmission is built or shown (AGENTS.md, Safety rules).
         self.assertEqual(described["transmit"], [])
         # Its saved journal in JSON lines, and the same lines on a local output, port 8434 (pull request 8).

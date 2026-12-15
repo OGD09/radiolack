@@ -85,7 +85,30 @@ class SettingTest(unittest.TestCase):
 
     def test_refuses_a_wrong_declaration(self) -> None:
         with self.assertRaisesRegex(ValueError, "unknown kind"):
+            Setting("x", "X", "list", "")
+        with self.assertRaisesRegex(ValueError, "checked by its plugin"):
             Setting("x", "X", "text", "")
+        with self.assertRaisesRegex(ValueError, "checked by its plugin"):
+            Setting("x", "X", "bool", True, check=str.strip)
+        with self.assertRaisesRegex(ValueError, "its default"):
+            Setting("x", "X", "text", " a", check=str.strip)
+
+    def test_checks_a_text_through_its_plugin(self) -> None:
+        def check(text: str) -> str:
+            if "!" in text:
+                raise ValueError("no exclamation")
+            return text.strip()
+
+        text = Setting("notes", "Notes", "text", "", check=check)
+        self.assertEqual(text.checked(" a "), "a")
+        with self.assertRaisesRegex(ValueError, "no exclamation"):
+            text.checked("a!")
+        for wrong in (1, None, True, ["a"]):
+            with self.assertRaisesRegex(ValueError, "Notes must be a text"):
+                text.checked(wrong)
+        with self.assertRaisesRegex(ValueError, "characters at most"):
+            text.checked("a" * 65537)
+        self.assertEqual(text.describe()["type"], "text")
         with self.assertRaisesRegex(ValueError, "finite limits"):
             Setting("x", "X", "number", 0)
         with self.assertRaisesRegex(ValueError, "needs options"):

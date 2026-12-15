@@ -134,7 +134,8 @@ log = logging.getLogger(__name__)
 INPUTS = ("audio", "channel", "receiver", "none")
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
 VIEWS = ("table", "journal", "map", "images")  # the shared views: entities, messages, entities with a position, images
-SETTING_KINDS = ("bool", "choice", "number")
+SETTING_KINDS = ("bool", "choice", "number", "text")
+TEXT_LIMIT = 65536              # characters of a text setting
 OUTPUTS_KEY = "outputs"         # where a plugin's outputs are saved among its settings: no setting takes it
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
 JSON_LINES = "JSON"             # a journal format whose line is a JSON object alone, its time inside (no common head)
@@ -162,7 +163,11 @@ class Setting:
     number, a frequency in hertz, takes its default from the band plan
     (module docstring), ``default`` where the plan names none. A setting
     with a ``group`` shows under that heading, with the settings beside it
-    that share it, such as the ISM sensors' protocols by family."""
+    that share it, such as the ISM sensors' protocols by family. A
+    "text", ``TEXT_LIMIT`` characters at most, is what ``check`` makes of
+    it, which raises ValueError, saying why, for one it refuses: the ISM
+    sensors' described protocols, a JSON text, which an interface shows
+    as a form of its own."""
 
     key: str
     name: str
@@ -175,6 +180,7 @@ class Setting:
     integer: bool = False
     planned: bool = False
     group: str = ""
+    check: Callable[[str], str] | None = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.group.strip() != self.group:
@@ -188,6 +194,8 @@ class Setting:
             raise ValueError(f"setting {self.key}: a number needs finite limits, the lowest first")
         if self.kind == "choice" and not self.options:
             raise ValueError(f"setting {self.key}: a choice needs options")
+        if (self.kind == "text") != (self.check is not None):
+            raise ValueError(f"setting {self.key}: a text, and it alone, is checked by its plugin")
         try:
             default = self.checked(self.default)
         except ValueError:
@@ -206,6 +214,13 @@ class Setting:
             if not isinstance(value, str) or value not in values:
                 raise ValueError(f"{self.name} must be one of: {', '.join(values)}")
             return value
+        if self.kind == "text":
+            if not isinstance(value, str):
+                raise ValueError(f"{self.name} must be a text")
+            if len(value) > TEXT_LIMIT:
+                raise ValueError(f"{self.name} must be {TEXT_LIMIT} characters at most")
+            assert self.check is not None
+            return self.check(value)
         number = finite_number(value, self.name)
         if not self.low - 1e-9 <= number <= self.high + 1e-9:
             raise ValueError(f"{self.name} must be from {self.low:g} to {self.high:g}")

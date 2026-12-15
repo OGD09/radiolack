@@ -65,8 +65,8 @@ from typing import Any
 
 import numpy as np
 
-from . import (ism_meters, ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_weather, ism_rtl433_bresser,
-               ism_rtl433_fineoffset, ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
+from . import (ism_described, ism_meters, ism_remotes, ism_rtl433_acurite, ism_rtl433_ambient_weather,
+               ism_rtl433_bresser, ism_rtl433_fineoffset,ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx35,
                ism_rtl433_lacrosse_tx141x, ism_rtl433_nexus, ism_rtl433_rubicson, ism_rtl433_tpms_bmw,
                ism_rtl433_tpms_citroen, ism_rtl433_tpms_ford, ism_rtl433_tpms_honda, ism_rtl433_tpms_hyundai_vdo,
                ism_rtl433_tpms_jeep, ism_rtl433_tpms_kia, ism_rtl433_tpms_nissan, ism_rtl433_tpms_pmv107j,
@@ -93,7 +93,8 @@ PROTOCOLS: tuple[pulses.Protocol, ...] = (
     + ism_meters.PROTOCOLS + ism_remotes.PROTOCOLS)
 
 # The families, in the table's order, each a protocol's family and its heading.
-FAMILIES = (("weather", "Weather"), ("tyres", "Tyres"), ("meters", "Meters"), ("remotes", "Remotes"))
+FAMILIES = (("weather", "Weather"), ("tyres", "Tyres"), ("meters", "Meters"), ("remotes", "Remotes"),
+            (ism_described.DESCRIBED, "Described"))
 # The families unticked until the user ticks them, and the line beside their boxes (ISM's privacy).
 UNTICKED = (ism_tyres.TYRES, "meters")
 PRIVATE = "They identify vehicles and homes: personal data in many countries."
@@ -125,6 +126,9 @@ def group_of(family: str) -> str:
 
 
 PROTOCOL_SETTINGS = _protocol_settings()
+# The protocols that the user describes (pull request 9a): their JSON text, which an interface shows as a form.
+DESCRIBED = Setting(ism_described.DESCRIBED, "Described protocols", "text", "[]",
+                    group=group_of(ism_described.DESCRIBED), check=ism_described.checked)
 TICKED = {setting.key: setting.default for setting in PROTOCOL_SETTINGS}
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 # Automatic: the 1 MHz channel while a ticked protocol needs it, Wireless M-Bus's, the 250 kHz one otherwise (the
@@ -155,6 +159,7 @@ class IsmDecoder:
         if not low * (1 - RATE_TOLERANCE) <= rate_hz <= high * (1 + RATE_TOLERANCE):
             raise ValueError(f"its channel comes at {rate_hz:g} Hz, outside {low:g} to {high:g}")
         ticked = ticked_protocols(settings)
+        ticked += ism_described.protocols(str(settings.get(DESCRIBED.key, DESCRIBED.default)))
         self._chain = pulses.Chain(rate_hz, ticked) if ticked else None
         self._rate_hz = rate_hz
         self._read_s = 0.0      # the samples that the chain took before the block, in seconds
@@ -191,7 +196,8 @@ class IsmDecoder:
                                   "frequency_hz": round(centre_hz + frame.offset_hz, -3),
                                   "level_db": round(frame.level_db, 1), counted(frame.protocol.family): count}
         output.entities[key] = fields
-        output.messages.append({"says": f"{key}: {says(values)}", "model": reading.model,
+        said = (ism_described.says(values) if frame.protocol.family == ism_described.DESCRIBED else says(values))
+        output.messages.append({"says": f"{key}: {said or 'a frame'}", "model": reading.model,
                                 "identifier": reading.id, "channel": reading.channel,
                                 "protocol": frame.protocol.name, **values})
 
@@ -199,13 +205,15 @@ class IsmDecoder:
 def json_line(frame: pulses.Frame, time_s: float, centre_hz: float) -> str:
     """A frame's line of the saved journal and of the JSON output: one
     JSON object, its ``time`` first, in UTC, ISO 8601 to the millisecond,
-    then ``model``, ``id`` and ``channel``, where it has one, and its
+    then ``model``, ``id`` and ``channel``, where it has them, and its
     protocol's fields under rtl_433's names where they exist, as it read
     them, units and all, then ``freq``, its frequency in MHz, and ``snr``,
     its level over the noise in dB, as rtl_433's ``-M level`` adds them;
     never a name that the user gave the sensor."""
     reading = frame.reading
-    record: dict[str, Any] = {"time": _utc(time_s), "model": reading.model, "id": reading.id}
+    record: dict[str, Any] = {"time": _utc(time_s), "model": reading.model}
+    if reading.id:
+        record["id"] = reading.id
     if reading.channel is not None:
         record["channel"] = reading.channel
     record.update((key, value) for key, value in reading.fields.items() if key != "channel")
@@ -225,8 +233,9 @@ def json_lines(lines: Sequence[str]) -> bytes:
 
 
 def sensor_key(reading: pulses.Reading) -> str:
-    """A sensor's key: its model, identifier and channel where it has one."""
-    key = f"{reading.model} {reading.id}"
+    """A sensor's key: its model, identifier and channel where it has one
+    (a described sensor may have neither)."""
+    key = f"{reading.model} {reading.id}" if reading.id else reading.model
     return key if reading.channel is None else f"{key} ch {reading.channel}"
 
 
@@ -239,7 +248,9 @@ def name_key(reading: pulses.Reading) -> str:
     """The key of the name that the user gives a sensor: its model and
     channel where it has one, which a probe keeps when its battery's change
     draws a new identifier, or else its model and identifier."""
-    return f"{reading.model} {reading.id}" if reading.channel is None else f"{reading.model} ch {reading.channel}"
+    if reading.channel is not None:
+        return f"{reading.model} ch {reading.channel}"
+    return f"{reading.model} {reading.id}" if reading.id else reading.model
 
 
 def values_of(fields: Mapping[str, Any]) -> dict[str, Any]:
@@ -345,7 +356,7 @@ def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
 PLUGIN = Plugin(
     id="ism", name="ISM sensors", family="open", input="channel",
     rates=(WIDTHS["250"][0] * (1 - RATE_TOLERANCE), WIDTHS["1000"][0] * (1 + RATE_TOLERANCE)),
-    make=IsmDecoder, settings=(FREQUENCY, WIDTH, *PROTOCOL_SETTINGS), views=("table", "journal"),
+    make=IsmDecoder, settings=(FREQUENCY, WIDTH, *PROTOCOL_SETTINGS, DESCRIBED), views=("table", "journal"),
     channel=_channel, entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S, groups=FAMILIES,
     names=True, notes=tuple((group_of(family), PRIVATE) for family in UNTICKED
                             if any(protocol.family == family for protocol in PROTOCOLS)),

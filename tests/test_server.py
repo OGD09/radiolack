@@ -343,7 +343,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                  "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
                 {"id": "ism", "state": "off", "why": None,
                  "settings": {"frequency_hz": 433_920_000, "width": "automatic",
-                              **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS}}, "lost_s": 0.0,
+                              **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS},
+                              "described": "[]"}, "lost_s": 0.0,
                  "frequency_hz": 433_920_000.0, "input": "channel", "from_plan": ["frequency_hz"], "journal": None,
                  "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None}],
                 "holder": None})
