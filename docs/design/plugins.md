@@ -3265,7 +3265,17 @@ Pull request 9 comes in two:
 - **9c, the map** of ISM's sensors that give a position: the owner chose
   on 2026-12-15 that it shows beside the table once a sensor has given
   one, and not before, and that a press on a row then selects the
-  sensor on the map and opens its card.
+  sensor on the map and opens its card. The core's `map_once_placed`
+  says it in the hello: ISM's views are the map, the table and the
+  journal, its map shown while one of its entities has a latitude and a
+  longitude (`plugins.js`' `showsMap`), each such sensor a dot (`shape`
+  `point`). Its map has the maps' settings, its own background among
+  them. A press on a row selects its sensor on the map, centred, and
+  opens its card, with its name; on one view the card rises as a sheet
+  over the table, Map showing the sensor selected. Closing the card
+  leaves the sensor selected. The fake rtl_tcp program's `ism-tracker`
+  device serves a fictitious tracker at sea, ism_modulator.py's
+  `TRACKER`, every 2 s, for the browser tests.
 
 ### ISM's results
 

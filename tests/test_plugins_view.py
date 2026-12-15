@@ -269,6 +269,9 @@ console.log(JSON.stringify({
     { says: 'Status: {speed_km_h} and {altitude_m}' },
     { says: 'Odd {speed_km_h} {altitude_m} {constructor} {frame}', speed_km_h: '5', altitude_m: NaN, frame: 'F' },
   ].map((fields) => v.journalLine({ sequence: 1, timeS: 0, fields }, units).text)),
+  showsMap: [entry({}), entry({ views: ['map', 'table'] }), entry({ views: ['map'], mapOncePlaced: true })]
+    .flatMap((e) => [v.showsMap(e, []), v.showsMap(e, [entity('s', { latitude: 43.7, longitude: -7.3 })]),
+      v.showsMap(e, [entity('t', { latitude: 95, longitude: 0 })])]),
   metricAircraft: v.mapAircraft([entity('a', { latitude: 50.2, longitude: -30.4, altitude_ft: 34000 })], METRIC)
     .map((a) => a.detail),
   metricDetails: v.entityDetails(sky[0], v.columns(sky), 130.4, METRIC).map((d) => d.value),
@@ -345,7 +348,8 @@ class PluginsViewTest(unittest.TestCase):
                                   "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                                                {"name": "avr", "label": "AVR", "port": 30002},
                                                                {"name": "sbs", "label": "SBS", "port": 30003}],
-                                  "transmit": [], "groups": [], "names": False, "notes": []})
+                                  "transmit": [], "groups": [], "names": False, "notes": [],
+                                  "mapOncePlaced": False})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
@@ -376,6 +380,8 @@ class PluginsViewTest(unittest.TestCase):
                                                       "group": "Described protocols"})
         self.assertEqual(len(out["ism"]["settings"]), len(ism.PLUGIN.settings))
         self.assertEqual(out["describedValue"], '[{"name":"Pool"}]')
+        # Their map shows once a sensor gives its position.
+        self.assertEqual((out["ism"]["views"], out["ism"]["mapOncePlaced"]), (["map", "table", "journal"], True))
         self.assertEqual(out["ism"]["groups"], [{"value": "weather", "name": "Weather"},
                                                 {"value": "tyres", "name": "Tyres"},
                                                 {"value": "meters", "name": "Meters"},
@@ -587,6 +593,8 @@ class PluginsViewTest(unittest.TestCase):
             ["Position -30.50000, -120.00000, 77.8 km/h, 376 m", "Weather 20 °C, wind 16.1 km/h, gusts 24.1 km/h",
              "Status: {speed_km_h} and {altitude_m}", "Odd {speed_km_h} {altitude_m} {constructor} {frame}"]])
         self.assertEqual(out["metricAircraft"], ["10,363 m"])
+        # A map always, never, or for the ISM sensors once one of them is placed, within the globe.
+        self.assertEqual(out["showsMap"], [False, False, False, True, True, True, False, True, False])
         self.assertEqual(out["metricDetails"], ["TWO", "B", "9,754 m", "3", "40 s"])
 
     def test_a_setting_s_value_as_typed(self):

@@ -1415,6 +1415,32 @@ def busy(rate_hz: float, width_hz: float, codings: Sequence[str], per_s: float, 
     return Scene(rate_hz, width_hz, transmissions, seed, round(seconds * rate_hz))
 
 
+# A described protocol's sensor ---------------------------------------------------------
+
+
+# A fictitious tracker that the user describes (radiolack.plugins.ism_described), which
+# gives a position at sea: in FSK, NRZ, its frame after a preamble, its CRC-16 last.
+TRACKER = {"name": "Tracker", "on": True, "modulation": "fsk", "slicer": "nrz", "bit_us": 100,
+           "preamble": "1010101010101010110100111001", "bits": 88, "check": "crc16", "poly": 0x1021, "init": 0xFFFF,
+           "fields": [{"name": "sensor", "first": 0, "bits": 8, "role": "id"},
+                      {"name": "lat", "first": 8, "bits": 32, "signed": True, "scale": 1e-6, "role": "latitude"},
+                      {"name": "lon", "first": 40, "bits": 32, "signed": True, "scale": 1e-6, "role": "longitude"}]}
+TRACKER_POSITION = (43.696123, -7.265432)
+
+
+def tracker(start: int = 0, level_db: float = 15.0, offset_hz: float = -20_000.0) -> Transmission:
+    """The tracker's frame, identifier 7 at TRACKER_POSITION, a negative
+    longitude's run of ones beyond eight bits, from sample ``start``."""
+    def number(value: int, count: int) -> list[int]:
+        return [int(bit) for bit in format(value & ((1 << count) - 1), f"0{count}b")]
+    latitude, longitude = (round(degrees * 1e6) for degrees in TRACKER_POSITION)
+    payload = number(7, 8) + number(latitude, 32) + number(longitude, 32)
+    frame = payload + number(crc16_bits(pack(payload), 0x1021, 0xFFFF), 16)
+    chips = [int(bit) for bit in TRACKER["preamble"]] + frame + [0, 1, 0, 1]
+    return Transmission("described", Sent("described", b""), start, level_db, offset_hz, chips=tuple(chips),
+                        chip_s=100e-6, deviation_hz=30_000.0)
+
+
 # The fake rtl_tcp's sensors -----------------------------------------------------------
 
 

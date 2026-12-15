@@ -50,7 +50,7 @@ from radiolack.sources import Sources
 from radiolack.store import BOOKMARKS_FILE, OBSERVATIONS_FILE, SCANS_FILE, SETTINGS_FILE, Store, shown_path
 from radiolack.synthetic import Emitter, Schedule, SyntheticBand
 from radiolack.updates import UpdateResult
-from tests import satellite_sky
+from tests import ism_modulator, satellite_sky
 from tests.fake_rtl_tcp import FLIGHTS
 from tests.fakes import (FAKE_RTL_TCP, LOOPBACK, FakeRtlTcpRuns, FakeUpdates, free_port, plug_usb_device,
                          stand_in_soapysdr)
@@ -4643,6 +4643,8 @@ class BrowserTest(unittest.TestCase):
                 expect(table.locator("tbody")).to_contain_text("Nexus-TH", timeout=CALLSIGN_WAIT_MS)
                 expect(table.locator("thead")).to_contain_text("Temperature")
                 expect(table.locator("thead")).not_to_contain_text("Family")
+                # No sensor gives its position: no map.
+                expect(page.locator("#pane-body .map")).to_have_count(0)
                 page.get_by_role("button", name="ISM sensors' settings").click()
                 group = page.get_by_role("group", name="Weather protocols")
                 nexus = group.get_by_role("checkbox", name="Nexus", exact=True)
@@ -4705,6 +4707,38 @@ class BrowserTest(unittest.TestCase):
                 page.keyboard.press("Escape")
                 expect(card).to_be_hidden()
                 expect(named.locator(".pick")).to_be_focused()
+
+    def test_ism_s_map_shows_once_a_sensor_gives_its_position(self):
+        # A described tracker at sea (tests/ism_modulator.py's TRACKER): its row under Described, the map beside
+        # the table once it is placed; a press on its row selects it on the map and opens its card.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory())) / "radiolack"
+        Store(directory).save(SETTINGS_FILE, {"version": 1, "plugins": {"ism": {
+            "described": json.dumps([ism_modulator.TRACKER]), "width": "250"}}})
+        server = LocalServer(source=RtlSdrSource("ism-tracker", program=FAKE_RTL_TCP, centre_hz=434_000_000,
+                                                 sample_rate_hz=1_024_000), store=Store(directory))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("ism")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                table = page.locator("#pane-body table.results", has=page.locator("caption", has_text="Described"))
+                row = table.locator("tbody tr", has_text="Tracker")
+                expect(row).to_be_visible(timeout=CALLSIGN_WAIT_MS)
+                expect(page.locator("#pane-body .map")).to_have_attribute("aria-label",
+                                                                          re.compile(r"^Map of the sensors\."))
+                pick = row.locator(".pick")
+                expect(pick).to_have_attribute("aria-pressed", "false")
+                row.locator("td").nth(1).click()
+                card = page.get_by_role("dialog", name="Tracker 7")
+                expect(card).to_be_visible()
+                expect(card.get_by_label("Name")).to_be_focused()
+                expect(pick).to_have_attribute("aria-pressed", "true")
+                page.keyboard.press("Escape")
+                expect(card).to_be_hidden()
+                # The sensor stays selected on the map.
+                expect(pick).to_have_attribute("aria-pressed", "true")
+                expect(row).to_have_class(re.compile(r"\bpicked\b"))
 
     def test_ism_s_settings_describe_a_protocol_in_a_card(self):
         # The described protocols (plugins.md, Where the described decoder stands): "Describe a protocol…" opens a

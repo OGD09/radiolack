@@ -2541,7 +2541,13 @@ read it, and its Edit, whose Remove, pressed twice, removes it. Twenty
 at most, saved with the receiver, from any interface, an iPhone's
 included. A described sensor's frames show in a Described section of
 the table, a row per model, identifier and channel, with a line in the
-journal and the JSON. A description is data alone, never run.
+journal and the JSON. A description is data alone, never run. Once a
+sensor gives its position, a described one whose fields hold a Latitude
+and a Longitude, ISM's **map** shows beside its table, each such sensor
+a dot, with Map settings as the other maps; until then, its tab shows
+the table and the journal alone. A press on a sensor's row then selects
+it on the map, centred, and opens its card with its Name; on an iPhone
+the card rises over the table, and Map shows the sensor selected.
 
 Below the satellites' settings, their **Transmit** part shows the APRS
 uplink, greyed and off, with the note and Why?: APRS's beacon, messages

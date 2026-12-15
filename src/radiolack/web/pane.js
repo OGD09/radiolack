@@ -40,7 +40,7 @@
 import {
   cardDetails, cellText, chips, columnName, columns, elsewhereTabs, entityDetails, entityName, holdsText, inputText,
   isActive, isFrequency, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort, outputText,
-  refusedText, resultsCount, saveButton, seenText, tableSections, NAME_MAX,
+  refusedText, resultsCount, saveButton, seenText, showsMap, tableSections, NAME_MAX,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
   possessive, OUTPUT_HOST, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
@@ -272,6 +272,7 @@ export class PluginsPane {
   #resultsArea = el('div', 'results-area');     // the table beside the map
   /** @type {string | null} */
   #selected = null;         // the entity selected on the map and in the table
+  #mapShown = false;        // the tab shown draws its map: the ISM sensors' once a sensor gives its position
   /** @type {Record<string, string>} */
   #entityNames = {};        // the names that the user gave the plugins' entities, by plugin and key (nameKey)
   /** @type {string | null} */
@@ -1624,6 +1625,7 @@ export class PluginsPane {
   }
 
   #drawBody() {
+    this.#mapShown = false;
     if (this.#tab === DRM_TAB && !this.#pane.hidden) { this.#drawDrmBody(); return; }
     const id = this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
@@ -1654,7 +1656,12 @@ export class PluginsPane {
       this.#body.replaceChildren();
       this.#keys.body = '';
     }
-    const withMap = entry.views.includes('map');
+    // A plugin whose entities take names: each named one's name in its first column.
+    const entities = !kept ? [] : entry.names ? namedEntities(entry.id, kept.entities, this.#entityNames)
+      : kept.entities;
+    // The ISM sensors' map comes once a sensor gives its position.
+    const withMap = showsMap(entry, entities);
+    this.#mapShown = withMap;
     const hasTable = withMap || entry.views.includes('table') || !entry.views.includes('journal');
     const hasJournal = entry.views.includes('journal');
     const oneView = ONE_VIEW.matches;
@@ -1673,9 +1680,6 @@ export class PluginsPane {
     const list = shows === 'map' ? (hasTable ? 'table' : 'journal') : shows;
     const showsTable = hasTable && (list === null || list === 'table');
     const showsJournal = hasJournal && (list === null || list === 'journal');
-    // A plugin whose entities take names: each named one's name in its first column.
-    const entities = !kept ? [] : entry.names ? namedEntities(entry.id, kept.entities, this.#entityNames)
-      : kept.entities;
     if (this.#selected !== null && !entities.some((entity) => entity.key === this.#selected)) this.#selected = null;
     // The entities that a tap's list offers, those still there: one left is the one meant.
     this.#choices = this.#choices.filter((key) => entities.some((entity) => entity.key === key));
@@ -1690,7 +1694,8 @@ export class PluginsPane {
           entity.key, ...section.keys.map((k) => cellText(k, entity.fields[k], this.#units)),
           seenText(entity.lastS, now)]);
         keyParts.push(section.name, section.keys, rows);
-        nodes.push(this.#table(section.keys, rows, withMap ? 'map' : entry.names ? 'card' : null, section.name));
+        const press = withMap ? (entry.names ? 'both' : 'map') : entry.names ? 'card' : null;
+        nodes.push(this.#table(section.keys, rows, press, section.name));
       }
       keyParts.push(this.#sort);
     }
@@ -2267,8 +2272,8 @@ export class PluginsPane {
   /**
    * @param {string[]} keys
    * @param {string[][]} rows  each entity's key, its cells and when it was seen
-   * @param {'map' | 'card' | null} press  what a press on a row does: select its entity, on the map too, or
-   *   open its card, with its name; nothing for null
+   * @param {'map' | 'card' | 'both' | null} press  what a press on a row does: select its entity, on the map too,
+   *   open its card, with its name, or both, for the ISM sensors' map; nothing for null
    * @param {string} heading  its group's, "" for a table in one piece
    * @returns {HTMLElement}
    */
@@ -2305,6 +2310,11 @@ export class PluginsPane {
           if (press === 'map') {
             pick.setAttribute('aria-pressed', String(key === this.#selected));
             pick.setAttribute('aria-label', `${named}: select and centre the map on it`);
+          } else if (press === 'both') {
+            pick.setAttribute('aria-pressed', String(key === this.#selected));
+            pick.setAttribute('aria-haspopup', 'dialog');
+            pick.setAttribute('aria-expanded', String(key === this.#carded));
+            pick.setAttribute('aria-label', `${named}: select it on the map, its details and name`);
           } else {
             pick.setAttribute('aria-haspopup', 'dialog');
             pick.setAttribute('aria-expanded', String(key === this.#carded));
@@ -2316,7 +2326,7 @@ export class PluginsPane {
       });
       if (press) {
         tr.dataset.key = key;
-        tr.classList.toggle('picked', key === (press === 'map' ? this.#selected : this.#carded));
+        tr.classList.toggle('picked', key === (press === 'card' ? this.#carded : this.#selected));
       }
       body.append(tr);
     }
@@ -2450,9 +2460,21 @@ export class PluginsPane {
     }
     const row = /** @type {HTMLElement | null} */ (target.closest('tr[data-key]'));
     const shown = this.#tab === null ? undefined : this.#entry(this.#tab);
-    if (row && row.dataset.key && shown && shown.names && !shown.views.includes('map')) {
+    if (row && row.dataset.key && shown && shown.names && !this.#mapShown) {
       const opener = row.querySelector('.pick');
       if (opener instanceof HTMLElement) this.#openEntityCard(shown, row.dataset.key, opener);
+      return;
+    }
+    if (row && row.dataset.key && shown && shown.names && this.#map) {
+      // The ISM sensors' map: the row's sensor selected on it, and its card, with its name, open; on one view,
+      // the card a sheet over the table, the map showing it once chosen.
+      const key = row.dataset.key;
+      this.#choices = [];
+      this.#selected = key;
+      this.#drawBody();
+      this.#map.centreOn(key);
+      const opener = this.#resultsArea.querySelector(`tr[data-key="${CSS.escape(key)}"] .pick`);
+      if (opener instanceof HTMLElement) this.#openEntityCard(shown, key, opener);
       return;
     }
     if (row && row.dataset.key && this.#map) {
@@ -3010,7 +3032,8 @@ export class PluginsPane {
     if (this.#carded !== null) {
       // The row's button and highlight follow at once; the table is drawn again at its next change.
       const row = this.#body.querySelector(`tr[data-key="${CSS.escape(this.#carded)}"]`);
-      row?.classList.remove('picked');
+      // On the ISM sensors' map, its sensor stays selected.
+      if (!this.#mapShown || this.#carded !== this.#selected) row?.classList.remove('picked');
       row?.querySelector('.pick')?.setAttribute('aria-expanded', 'false');
       this.#carded = null;
     }

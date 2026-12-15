@@ -93,7 +93,7 @@ preferences apart from this computer's.
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                  {"name": "avr", "label": "AVR", "port": 30002},
                                  {"name": "sbs", "label": "SBS", "port": 30003}],
-    "transmit": [], "groups": [], "names": false, "notes": []}
+    "transmit": [], "groups": [], "names": false, "notes": [], "map_once_placed": false}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -197,7 +197,14 @@ preferences apart from this computer's.
    settings, each the `group` and its `text`: the ISM sensors' `[{"group":
    "Tyres protocols", "text": "They identify vehicles and homes: personal
    data in many countries."}]`; none for the others and from an engine
-   older than the field.
+   older than the field. `map_once_placed` is true for a plugin whose
+   `views` hold `map` but whose map shows only while one of its entities
+   has a `latitude` and a `longitude`: the ISM sensors', whose described
+   protocols alone may give a position, each such sensor drawn with the
+   `shape` `point`. False for the others; from an engine older than the
+   field, whose ISM sensors had no map, false too. An interface older
+   than the field shows the ISM sensors' map from the start, empty until
+   a sensor is placed: compatible.
    An engine older than the plugins sends no `plugins`: it offers none.
 
    `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:
@@ -2587,7 +2594,13 @@ and later.
   interface ignores them and shows the boxes without the line; a newer
   one reads their absence as no line. A tyre's pressure comes as
   `pressure_kpa`, a key whose end names its unit, which an older
-  interface shows unconverted.
+  interface shows unconverted. The same day, the described protocols
+  (plugins.md, ISM sensors, pull request 9), without a new version: a
+  setting of type `text`, which an older interface leaves out, and the
+  ISM sensors' map, the hello's `map_once_placed` and `map` among their
+  `views`, with its background in the map tiles message's `maps`; an
+  older interface shows that map from the start, empty until a sensor
+  gives its position.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

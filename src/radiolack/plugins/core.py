@@ -497,7 +497,9 @@ class Plugin:
     probe's new identifier after its battery's change keeps. ``notes``
     are lines shown under a heading of its settings' groups, each the
     heading and its line: the ISM sensors' privacy line under their tyres'
-    and meters' boxes."""
+    and meters' boxes. ``map_once_placed``, for a plugin whose views name
+    "map", shows its map only while one of its entities has a position:
+    the ISM sensors', whose described protocols alone give one."""
 
     id: str
     name: str
@@ -524,6 +526,7 @@ class Plugin:
     groups: tuple[tuple[str, str], ...] = ()
     names: bool = False
     notes: tuple[tuple[str, str], ...] = ()
+    map_once_placed: bool = False
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -578,6 +581,8 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: its groups are its table's")
         if self.names and "table" not in self.views:
             raise ValueError(f"plugin {self.id}: its entities are named in its table")
+        if self.map_once_placed and "map" not in self.views:
+            raise ValueError(f"plugin {self.id}: a map shown once placed is among its views")
         headings = [heading for heading, _ in self.notes]
         if len(set(headings)) != len(headings) or not all(
                 heading in {setting.group for setting in self.settings if setting.group}
@@ -625,7 +630,8 @@ class Plugin:
                 "outputs": [output.describe() for output in self.outputs],
                 "transmit": [function.describe() for function in self.transmit], "images": self.images,
                 "groups": [{"value": value, "name": heading} for value, heading in self.groups],
-                "names": self.names, "notes": [{"group": heading, "text": text} for heading, text in self.notes]}
+                "names": self.names, "notes": [{"group": heading, "text": text} for heading, text in self.notes],
+                "map_once_placed": self.map_once_placed}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}

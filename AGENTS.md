@@ -525,7 +525,8 @@ the history under the tag `v0.1.0`.
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
   whether the user may name its entities, each by its `name_key`
   (`Plugin.names`, `NAME_KEY_FIELD`), the lines shown under its
-  settings' headings (`Plugin.notes`), the inputs that a setting chooses
+  settings' headings (`Plugin.notes`), whether its map shows only while
+  an entity has a position (`Plugin.map_once_placed`), the inputs that a setting chooses
   among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
@@ -801,7 +802,9 @@ the history under the tag `v0.1.0`.
   device, mode and whether it is encrypted, and its total in the clear
   (`METER_TOTALS`); its saved journal in JSON lines, a frame's object
   each, rtl_433's names where they exist (`json_line`), and its local
-  output JSON, the same lines, on port 8434 (`JSON_PORT`); received
+  output JSON, the same lines, on port 8434 (`JSON_PORT`); its map,
+  shown once a sensor gives its position (`map_once_placed`), each such
+  sensor a `point`; received
   only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -890,7 +893,8 @@ the history under the tag `v0.1.0`.
   shown and typed in MHz, empty while the band plan gives it, a local
   output's status and the port typed for it, the frames to transmit
   refused, the Transmit part's note and Why?'s card, the chips,
-  an entity's name and details, the entities that a map draws, and the
+  an entity's name and details, the entities that a map draws, whether
+  a tab shows its map (`showsMap`), and the
   Save button of a plugin's journal, its size and why it stopped) and
   `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
@@ -905,7 +909,8 @@ the history under the tag `v0.1.0`.
   view at a time, `ONE_VIEW`, "‹ Spectrum" and the settings and the
   card rising from the bottom edge over a scrim, Where the iPhone's pane
   stands; a plugin's map beside its results and the selection they
-  share, the map's tracks kept for each plugin while its results come,
+  share, the ISM sensors' once one is placed, where a row's press also
+  opens its card, the map's tracks kept for each plugin while its results come,
   the switch of its views, named after its entities, Stations | Journal
   under APRS's map, the map's foot that asks which entity a finger
   meant, and on one view Map | Aircraft, or Map | Stations | Journal,
@@ -1253,7 +1258,9 @@ the history under the tag `v0.1.0`.
   m_bus.c's comments describe them (`meter_records`), and three fictitious
   probes sending in turn, one frame a second, or the transmitters of
   the codings given (`Probes`, `PROBES`), which the fake rtl_tcp
-  program's `ism` device serves at 433.92 MHz, never rtl_433's
+  program's `ism` device serves at 433.92 MHz, and a fictitious tracker
+  that a described protocol reads, at sea (`TRACKER`, `tracker`), which
+  its `ism-tracker` device serves every 2 s, never rtl_433's
   samples, tables or outputs; `tests/test_pulses.py` tests the chain
   against it, `tests/test_ism_protocols.py` each protocol's fields and
   refusals, the weather sensors among all the plugin's protocols,

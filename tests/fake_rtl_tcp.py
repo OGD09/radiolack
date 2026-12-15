@@ -30,6 +30,10 @@ port given. The device decides what it does:
 - "ism": serves noise and, at ISM_HZ, fictitious weather probes
   (tests/ism_modulator.py's ``Probes``), one transmission a second,
   round and round, until SIGTERM.
+- "ism-tracker": likewise, a fictitious tracker that a described
+  protocol reads, giving its position at sea (ism_modulator.TRACKER),
+  one frame every 2 s, as one sent again within pulses.SAME_FRAME_S
+  counts once, until SIGTERM.
 - "satellite": serves noise and, at satellite_sky.DOWNLINK_HZ, the NFM
   downlink of a fictitious satellite (tests/satellite_sky.py), off by its
   Doppler, its pass highest over satellite_sky.POSITION at the time that
@@ -129,6 +133,9 @@ async def serve(port: int, device: str) -> None:
     elif device == "sstv":
         scene = {"carriers": {}, "sky": (SSTV_HZ, sstv_modulator.Pictures(
             os.environ.get("FAKE_RTL_TCP_SSTV_MODE") or "Robot 36"))}
+    elif device == "ism-tracker":
+        scene = {"carriers": {}, "sky": (ISM_HZ, ism_modulator.Probes(made=[ism_modulator.tracker()],
+                                                                       interval_s=2.0))}
     elif device == "ism":
         scene = {"carriers": {}, "sky": (ISM_HZ, ism_modulator.Probes())}
     elif device == "satellite":

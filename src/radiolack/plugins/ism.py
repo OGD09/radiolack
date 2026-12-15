@@ -195,6 +195,9 @@ class IsmDecoder:
                                   "family": frame.protocol.family, NAME_KEY_FIELD: name_key(reading), **values,
                                   "frequency_hz": round(centre_hz + frame.offset_hz, -3),
                                   "level_db": round(frame.level_db, 1), counted(frame.protocol.family): count}
+        if "latitude" in values:
+            # A sensor that gives its position, a described one: a dot on the map.
+            fields["shape"] = "point"
         output.entities[key] = fields
         said = (ism_described.says(values) if frame.protocol.family == ism_described.DESCRIBED else says(values))
         output.messages.append({"says": f"{key}: {said or 'a frame'}", "model": reading.model,
@@ -356,8 +359,8 @@ def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
 PLUGIN = Plugin(
     id="ism", name="ISM sensors", family="open", input="channel",
     rates=(WIDTHS["250"][0] * (1 - RATE_TOLERANCE), WIDTHS["1000"][0] * (1 + RATE_TOLERANCE)),
-    make=IsmDecoder, settings=(FREQUENCY, WIDTH, *PROTOCOL_SETTINGS, DESCRIBED), views=("table", "journal"),
+    make=IsmDecoder, settings=(FREQUENCY, WIDTH, *PROTOCOL_SETTINGS, DESCRIBED), views=("map", "table", "journal"),
     channel=_channel, entity_s=SENSOR_S, entity_names=("sensor", "sensors"), track_s=SENSOR_S, groups=FAMILIES,
     names=True, notes=tuple((group_of(family), PRIVATE) for family in UNTICKED
                             if any(protocol.family == family for protocol in PROTOCOLS)),
-    journal=JSON_LINES, outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),))
+    journal=JSON_LINES, outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),), map_once_placed=True)
