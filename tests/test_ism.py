@@ -295,6 +295,11 @@ class ResultsTest(unittest.TestCase):
         adapter = fields | {"device": "Radio converter (meter side)", "meter": "QQX 12345678", "security": "none",
                             "encrypted": False}
         self.assertEqual(ism.says(adapter), "Radio converter (meter side), C1, for QQX 12345678, in the clear")
+        # A meter in the clear says its total, the first that it sends (pull request 7b).
+        self.assertEqual(ism.says(adapter | {"device": "Heat meter", "energy_kwh": 1234, "power_w": 900}),
+                         "Heat meter, C1, for QQX 12345678, in the clear, 1234 kWh")
+        self.assertEqual(ism.says(adapter | {"device": "Water meter", "volume_m3": 12.345, "energy_kwh": 1}),
+                         "Water meter, C1, for QQX 12345678, in the clear, 12.345 m³")
 
 
 class PluginTest(unittest.TestCase):

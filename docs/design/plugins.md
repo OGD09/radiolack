@@ -3550,6 +3550,23 @@ little; a second measure on an idle computer.
   Measured with every protocol ticked, 20 frames a mode: T1, C1 and S1
   20/20 from 10 dB and 100/100 at 12 dB, C1 19/20 at 8 dB, no frame of
   another protocol.
+  7b's particulars, ported from rtl_433's `m_bus.c` (`ism_rtl433_m_bus`),
+  whose notice says "or later": every value that the file reads of a
+  meter in the clear (the owner's choice, 2026-12-15, over the current
+  values alone or one main value), its data records after the CI-fields
+  72h, 7Ah and 78h, never an encrypted one's, each a field under a key
+  of its function (`max_`, `min_`, `error_`), quantity, storage number
+  (`_storage_N`, the previous months' volumes `volume_month_N`) and
+  unit, which the table shows by its key's end (`plugins.js`' units),
+  a pressure in bar converted as the tyres'; C1's format B; the extended
+  link layers 8Dh and 8Fh, encrypted by their session number's mode,
+  and the authentication and fragmentation layer; the CI-field 78h and
+  Qundis's walk-by frames. The file's errors corrected, each in the
+  port's docstring: a mass given as an energy, a volume flow in l/s a
+  thousand times too large and a variable length miscounted; the
+  energy in kWh or MJ rather than a prefix chosen by the size; a
+  meter's line says its total. KNX-RF's frames and the R and F modes
+  stay out: no meter of these channels.
 - The band plan's entries: 433.920 MHz and 868.300 MHz in Europe's and
   France's plans, with 868.950 MHz since pull request 7a, 915 MHz in the
   Americas', licence-free, `decoder:

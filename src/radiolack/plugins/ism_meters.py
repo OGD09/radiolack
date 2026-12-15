@@ -18,8 +18,9 @@ chips' polarity tried both ways:
 - C1 (``WMBUS_C1``), at 868.95 MHz too: 100 kbit/s without coding; the
   preamble 16 x (01) and the synchronisation word 0x543D54CD for a frame
   of format A, its last 16 chips the T mode's synchronisation word's end
-  and the signalling byte, 0x543D543D for format B, which pull request 7b
-  reads; then the frame's bytes, the most significant bit first.
+  and the signalling byte, 0x543D543D for format B, whose blocks
+  ``ism_rtl433_m_bus`` reads (pull request 7b); then the frame's bytes,
+  the most significant bit first.
 - S1 (``WMBUS_S1``), radio link A at 868.3 MHz: 32.768 kchips a second,
   Manchester, a bit two chips; the long preamble n x (01), n at least
   279, the synchronisation word 000111011010010110, neither coded; the
@@ -44,8 +45,14 @@ meter's content is never decrypted, and no setting takes a key
 (docs/design/plugins.md, ISM's privacy); its reading keeps the frame's
 headers alone (``kept``), as it keeps those of a frame whose transport
 layer OMS does not list. The device types are tables 2 to
-4's, the reserved codes named by their number. What the content of a
-frame in the clear says is pull request 7b's.
+4's, the reserved codes named by their number.
+
+Since pull request 7b, ported from rtl_433's file (``ism_rtl433_m_bus``):
+the extended link layers with a session number, encrypted by their own
+security mode, and the authentication and fragmentation layer; the
+CI-field 78h without a header, with Qundis's walk-by frames; and what a
+frame in the clear says after the CI-fields 72h, 7Ah and 78h, its data
+records, never those of an encrypted one.
 """
 
 from __future__ import annotations
@@ -54,6 +61,7 @@ from typing import Any
 
 import numpy as np
 
+from . import ism_rtl433_m_bus as m_bus
 from .pulses import FSK, Nrz, Protocol, Reading, Row, crc16, find_pattern, from_three_of_six
 
 METERS = "meters"
@@ -62,6 +70,7 @@ WMBUS_CRC = 0x3D65
 T1_SYNC = (0, 1, 0, 1, 0, 1) + (0, 0, 0, 0, 1, 1, 1, 1, 0, 1)
 T1_CHIP_S = 1 / 100_000
 C1_SYNC_A = tuple(int(bit) for bit in f"{0x543D54CD:032b}")
+C1_SYNC_B = tuple(int(bit) for bit in f"{0x543D543D:032b}")
 C1_BIT_S = 1 / 100_000
 C1_LONGEST = 64                         # bits of one run that a row keeps: eight zero bytes in a row
 S1_SYNC = (0, 1, 0, 1) + tuple(int(chip) for chip in "000111011010010110")
@@ -135,22 +144,35 @@ def transport(frame: bytes) -> dict[str, Any]:
     """The fields of a frame's transport layer, after its link layer's ten
     bytes: the meter behind a radio adapter, from a long header, its access
     number, status, security mode and whether its content is encrypted; no
-    field for a CI-field that OMS does not list."""
+    field for a CI-field that neither OMS nor rtl_433's file lists."""
     return _transport(frame)[0]
 
 
-def _transport(frame: bytes) -> tuple[dict[str, Any], int]:
-    """``transport``'s fields, and where the content after the headers
-    starts: past the frame's end without a transport layer that OMS
-    lists."""
+def _transport(frame: bytes) -> tuple[dict[str, Any], int, int | None]:
+    """``transport``'s fields, where the content after the headers starts,
+    past the frame's end without a transport layer that OMS or rtl_433's
+    file lists, and where the transport layer's CI-field lies, None
+    where none was read."""
     position = 10
-    while position < len(frame) and frame[position] in EXTENDED_LINK:
-        position += 1 + EXTENDED_LINK[frame[position]]
+    while position < len(frame):
+        if frame[position] in EXTENDED_LINK:
+            position += 1 + EXTENDED_LINK[frame[position]]
+            continue
+        # The layers that OMS's volume 2 leaves out, as rtl_433's file reads them.
+        moved, mode = m_bus.link_layers(frame, position)
+        if mode is not None:
+            return {"security": f"link layer, mode {mode}", "encrypted": True}, moved, None
+        if moved == position:
+            break
+        position = moved
     if position >= len(frame):
-        return {}, len(frame)
+        return {}, len(frame), None
     ci = frame[position]
+    if ci == m_bus.NO_HEADER:
+        walk_by = m_bus.walk_by(frame, position)
+        return ({"encrypted": False} if walk_by is None else _header(walk_by)), position + 1, position
     if ci in NO_HEADER:
-        return {"encrypted": False}, position + 1
+        return {"encrypted": False}, position + 1, position
     fields: dict[str, Any] = {}
     if ci in SHORT_HEADER:
         start = position + 1
@@ -158,22 +180,22 @@ def _transport(frame: bytes) -> tuple[dict[str, Any], int]:
         start = position + 9
         address = frame[position + 1:start]
         if len(address) < 8:
-            return {}, position + 1
+            return {}, position + 1, None
         if address != frame[4:8] + frame[2:4] + frame[8:10]:
             fields["meter"] = f"{manufacturer(address[4] | address[5] << 8)} {identifier(address[:4])}"
     else:
-        return {}, position + 1
+        return {}, position + 1, None
     header = frame[start:start + 4]
     if len(header) < 4:
-        return fields, position + 1
-    return fields | _header(header), start + 4
+        return fields, position + 1, None
+    return fields | _header(header), start + 4, position
 
 
 def kept(frame: bytes) -> bytes:
     """The bytes of a frame that its reading keeps: all of a frame in the
     clear, and only the headers of one whose content is encrypted, or
     unknown, which no reading, journal or client ever holds."""
-    fields, content = _transport(frame)
+    fields, content, _ = _transport(frame)
     return frame if fields.get("encrypted") is False else frame[:min(content, len(frame))]
 
 
@@ -186,8 +208,12 @@ def _header(header: bytes) -> dict[str, Any]:
 
 
 def _reading(frame: bytes, mode: str, start_s: float) -> Reading:
+    layer, content, ci = _transport(frame)
     fields: dict[str, Any] = {"manufacturer": manufacturer(frame[2] | frame[3] << 8), "version": frame[8],
-                              "device": device(frame[9]), "mode": mode, **transport(frame)}
+                              "device": device(frame[9]), "mode": mode, **layer}
+    if layer.get("encrypted") is False and ci is not None and frame[ci] in m_bus.WITH_RECORDS:
+        # What a meter in the clear says, as rtl_433's file reads it; never for an encrypted one.
+        fields |= m_bus.values(frame, ci, content)
     return Reading(MODEL, identifier(frame[4:8]), None, fields, kept(frame), start_s)
 
 
@@ -224,17 +250,20 @@ def read_t1(rows: list[Row]) -> list[Reading]:
 def read_c1(rows: list[Row]) -> list[Reading]:
     readings = []
     for row in rows:
+        frame = None
         for bits in (row.bits, 1 - row.bits):
-            for start in find_pattern(bits, C1_SYNC_A):
-                body = bits[start + len(C1_SYNC_A):start + len(C1_SYNC_A) + 8 * LONGEST_FRAME]
-                frame = _format_a(np.packbits(body[:len(body) // 8 * 8].astype(np.uint8)).tobytes())
-                if frame is None:
-                    continue
-                readings.append(_reading(frame, "C1", row.start_s))
+            # Format A, then format B, which rtl_433's file reads (``m_bus.unblock_b``).
+            for sync, unblocked in ((C1_SYNC_A, _format_a), (C1_SYNC_B, m_bus.unblock_b)):
+                for start in find_pattern(bits, sync):
+                    body = bits[start + len(sync):start + len(sync) + 8 * LONGEST_FRAME]
+                    frame = unblocked(np.packbits(body[:len(body) // 8 * 8].astype(np.uint8)).tobytes())
+                    if frame is not None:
+                        readings.append(_reading(frame, "C1", row.start_s))
+                        break
+                if frame is not None:
+                    break
+            if frame is not None:
                 break
-            else:
-                continue
-            break
     return readings
 
 
@@ -263,7 +292,8 @@ def read_s1(rows: list[Row]) -> list[Reading]:
     return readings
 
 
-SOURCE = "TI's AN067 (SWRA234) and SWRA522E; OMS specification volume 2, issue 5.0.1"
+SOURCE = ("TI's AN067 (SWRA234) and SWRA522E; OMS specification volume 2, issue 5.0.1; rtl_433's"
+          " src/devices/m_bus.c, commit 9abb1f4, for format B and the data records")
 # Their chips and wide deviation need the 1 MHz channel.
 WMBUS_T1 = Protocol("Wireless M-Bus T1", METERS, FSK, Nrz(T1_CHIP_S), read_t1, SOURCE, least_rate_hz=1e6)
 # C mode codes nothing: a frame's zero bytes, its status and configuration field among them, make long runs.

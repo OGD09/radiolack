@@ -37,7 +37,11 @@ Wireless M-Bus's 3-of-6 coding from its table as the standard gives it.
   S1 mode, Manchester at 32.768 kchips a second (``METER_WRITERS``);
   their transport layer's header short and in the clear, long for a
   radio adapter, or encrypted by security mode 5, from OMS's volume 2
-  (``wmbus_frame``), the device types its table's.
+  (``wmbus_frame``), the device types its table's; and pull request
+  7b's, C1's format B (``format_b``) and, in a frame in the clear, data
+  records by the meter's type, its date, totals, history, power,
+  temperatures or units, coded as rtl_433's m_bus.c describes them in
+  its comments (``meter_records``), apart from the port.
 - ``rubicson``, ``infactory``, ``tx141th``, ``wh2``, ``f007th`` and
   ``acurite_tower`` (``WEATHER_WRITERS``): the weather sensors that pull
   request 3b ported, each as its rtl_433 file's description gives it,
@@ -775,7 +779,11 @@ def wmbus_frame(rng: np.random.Generator, header: str | None = None) -> tuple[by
     access, status = int(rng.integers(0, 256)), int(rng.choice([0x00, 0x04, 0x08]))
     values: dict[str, Any] = {"manufacturer": "QQQ", "version": version, "device": METER_DEVICES[kind],
                               "access_number": access, "status": f"{status:02x}"}
-    content = bytes(int(value) for value in rng.integers(0, 256, int(rng.integers(4, 31))))
+    if header == ENCRYPTED:
+        content = bytes(int(value) for value in rng.integers(0, 256, int(rng.integers(4, 31))))
+    else:
+        content, records = meter_records(rng, kind)
+        values |= records
     if header == LONG:
         meter, meter_digits, meter_version, meter_kind = _meter_address(rng)
         transport = (bytes([0x72]) + meter + manufacturer_field("QQX") + bytes([meter_version, meter_kind, access,
@@ -798,11 +806,91 @@ def with_crcs(frame: bytes) -> bytes:
     """A format A frame with its blocks' CRCs, the first block ten bytes and
     the others sixteen, each CRC complemented, its high byte first."""
     blocks = [frame[:10]] + [frame[index:index + 16] for index in range(10, len(frame), 16)]
-    out = b""
-    for block in blocks:
-        check = crc16_bits(block, 0x3D65) ^ 0xFFFF
-        out += block + check.to_bytes(2, "big")
-    return out
+    return b"".join(block + _wmbus_crc(block) for block in blocks)
+
+
+def _wmbus_crc(block: bytes) -> bytes:
+    """A block's CRC, complemented, its high byte first."""
+    return (crc16_bits(block, 0x3D65) ^ 0xFFFF).to_bytes(2, "big")
+
+
+def format_b(frame: bytes) -> bytes:
+    """A format A frame without its CRCs laid out in format B, as rtl_433's
+    m_bus.c describes it: the L-field counts the CRCs too; the first 126
+    bytes at most, the first block's ten and the second's, share a CRC,
+    and the rest, a third block, has its own."""
+    body = frame[1:]
+    crcs = 2 if len(body) <= 125 else 4
+    data = bytes([len(body) + crcs]) + body
+    first, rest = data[:126], data[126:]
+    out = first + _wmbus_crc(first)
+    return out + rest + _wmbus_crc(rest) if rest else out
+
+
+def _type_f(year: int, month: int, day: int, hour: int, minute: int) -> bytes:
+    """A date and time of type F, four bytes: the minute, the hour, the day
+    with the year's low three bits, the month with its high four."""
+    year -= 2000
+    return bytes([minute, hour, day | (year & 0x7) << 5, month | (year >> 3) << 4])
+
+
+def _type_g(year: int, month: int, day: int) -> bytes:
+    """A date of type G, two bytes: the day with the year's low three bits,
+    the month with its high four."""
+    year -= 2000
+    return bytes([day | (year & 0x7) << 5, month | (year >> 3) << 4])
+
+
+def _bcd(value: int, size: int) -> bytes:
+    """A value in BCD, ``size`` bytes, the lowest digits first."""
+    digits = f"{value:0{2 * size}d}"
+    return bytes(int(digits[index:index + 2], 16) for index in range(2 * size - 2, -2, -2))
+
+
+def meter_records(rng: np.random.Generator, kind: int) -> tuple[bytes, dict[str, Any]]:
+    """A meter's data records in the clear and the values they say, coded
+    as EN 13757-3 lays them out, DIF, VIF and value, the codings and the
+    VIFs that rtl_433's m_bus.c describes in its comments: its date and
+    time, its total, now, at the due date and a month ago, for a water,
+    warm water or gas meter in 0.001 m3, in 32-bit integers or 8-digit
+    BCD, an electricity meter's energy in Wh, a heat meter's in kWh with
+    its power and its flow and return temperatures in 0.1 degrees, a heat
+    cost allocator's units in 6-digit BCD, and a software version."""
+    year, month, day = 2026, int(rng.integers(1, 13)), int(rng.integers(1, 29))
+    hour, minute = int(rng.integers(0, 24)), int(rng.integers(0, 60))
+    records = bytes([0x04, 0x6D]) + _type_f(year, month, day, hour, minute)
+    values: dict[str, Any] = {"date_time": f"{year}-{month:02d}-{day:02d}T{hour:02d}:{minute:02d}:00"}
+    if kind in (3, 6, 7):
+        total, due, last = (int(value) for value in sorted(rng.integers(1000, 9_999_999, 3), reverse=True))
+        if rng.random() < 0.5:
+            records += bytes([0x04, 0x13]) + total.to_bytes(4, "little")
+        else:
+            records += bytes([0x0C, 0x13]) + _bcd(total, 4)
+        # The storage number 1, the due date's, by the DIF's bit 6; 8, a month ago, by a DIFE.
+        records += bytes([0x42, 0x6C]) + _type_g(year - 1, 12, 31) + bytes([0x44, 0x13]) + due.to_bytes(4, "little")
+        records += bytes([0x84, 0x04, 0x13]) + last.to_bytes(4, "little")
+        values |= {"volume_m3": total / 1000, "date_storage_1": f"{year - 1}-12-31",
+                   "volume_storage_1_m3": due / 1000, "volume_month_1_m3": last / 1000}
+    elif kind == 2:
+        energy = int(rng.integers(1, 99_999_999))
+        records += bytes([0x04, 0x03]) + energy.to_bytes(4, "little")
+        values["energy_kwh"] = energy / 1000
+    elif kind == 4:
+        energy, power = int(rng.integers(1, 999_999)), int(rng.integers(0, 30_000))
+        flow, back = int(rng.integers(300, 900)), int(rng.integers(200, 600))
+        records += bytes([0x04, 0x06]) + energy.to_bytes(4, "little")
+        records += bytes([0x02, 0x2B]) + power.to_bytes(2, "little")
+        records += bytes([0x02, 0x5A]) + flow.to_bytes(2, "little") + bytes([0x02, 0x5E]) + back.to_bytes(2, "little")
+        values |= {"energy_kwh": energy, "power_w": power, "flow_temperature_c": flow / 10,
+                   "return_temperature_c": back / 10}
+    else:
+        units = int(rng.integers(0, 999_999))
+        records += bytes([0x0B, 0x6E]) + _bcd(units, 3)
+        values["hca"] = units
+    software = int(rng.integers(1, 100))
+    records += bytes([0x01, 0xFD, 0x0F, software])
+    values["software_version"] = software
+    return records, values
 
 
 def wmbus_t1(rng: np.random.Generator, header: str | None = None) -> tuple[Sent, tuple[int, ...]]:
@@ -815,11 +903,21 @@ def wmbus_t1(rng: np.random.Generator, header: str | None = None) -> tuple[Sent,
     return Sent("Wireless M-Bus T1", kept, digits, values | {"mode": "T1"}), tuple(chips)
 
 
-def wmbus_c1(rng: np.random.Generator, header: str | None = None) -> tuple[Sent, tuple[int, ...]]:
-    """A meter's frame in C1 mode, format A, in bits without coding: the
-    preamble 16 x (01) and the synchronisation word 54 3D 54 CD (SWRA522E,
-    figure 1)."""
+def wmbus_c1(rng: np.random.Generator, header: str | None = None,
+             layout: str | None = None) -> tuple[Sent, tuple[int, ...]]:
+    """A meter's frame in C1 mode, in bits without coding: the preamble
+    16 x (01) and the synchronisation word 54 3D 54 CD for format A, or
+    54 3D 54 3D for format B (SWRA522E, figure 1), drawn between them when
+    ``layout`` is None."""
     frame, kept, digits, values = wmbus_frame(rng, header)
+    layout = layout or str(rng.choice(["A", "B"]))
+    if layout == "B":
+        sent = format_b(frame)
+        # A reading keeps the frame with format B's L-field, without its CRCs.
+        kept = sent[:1] + kept[1:]
+        chips = [0, 1] * int(rng.integers(16, 25)) + bits_of(bytes.fromhex("543d543d")) + bits_of(sent)
+        chips += [0, 1] * int(rng.integers(2, 5))
+        return Sent("Wireless M-Bus C1", kept, digits, values | {"mode": "C1"}), tuple(chips)
     chips = [0, 1] * int(rng.integers(16, 25)) + bits_of(bytes.fromhex("543d54cd")) + bits_of(with_crcs(frame))
     chips += [0, 1] * int(rng.integers(2, 5))
     return Sent("Wireless M-Bus C1", kept, digits, values | {"mode": "C1"}), tuple(chips)
