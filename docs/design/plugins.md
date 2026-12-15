@@ -4094,6 +4094,19 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   24 and 27 join those of the spike, written from the Recommendation
   apart from the reader; `tools/watch_plugin.py PORT ais` prints the
   stations.
+- Pull request 4, the tab: the table in a section per family through
+  the core's groups (`GROUPS`), "Other" for a station of no family,
+  such as an AIS-SART's 970; the names that the user gives, each
+  following its MMSI (`names`, `NAME_KEY_FIELD`), in the station's
+  card, which a press on its row opens. The columns in a fixed order
+  (`plugins.js`' `VALUES`): the name, the MMSI, then what identifies
+  the station, its type, class and status, its movement, its sizes, its
+  voyage, its position, and last its AIS channel (`ais_channel`, "AIS
+  1" or "AIS 2"), its latest message's level and the messages heard. A
+  ship's sizes come under keys that end in `_metres`, shown in metres
+  and never converted, the rate of turn in °/min. Each frame's level is
+  the mean power of its AIS channel's samples over its data, in dBFS
+  (`ais_link._Power`).
 
 ### AIS's pull requests
 

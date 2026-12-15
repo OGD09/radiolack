@@ -121,6 +121,20 @@ class ReceiverTest(unittest.TestCase):
             self.assertAlmostEqual(frame.time_s, starts_s, delta=1e-3)
             self.assertEqual(frame.kind, frame.data[0] >> 2)
 
+    def test_each_frame_s_level_is_its_power_over_its_data(self):
+        # The carrier's power at a C/N measured in 25 kHz, the noise in the AIS channel's filter well below it.
+        rng = np.random.default_rng(10)
+        levels = (14.0, 24.0)
+        transmissions = [modulator.Transmission(modulator.message(rng), "A", round((0.05 + 0.1 * index) * RATE_HZ),
+                                                level, 300.0) for index, level in enumerate(levels)]
+        scene = modulator.Scene(RATE_HZ, transmissions, seed=10, end=round(0.3 * RATE_HZ))
+        frames = sorted(receive(scene, round(RATE_HZ / 30)), key=lambda frame: frame.time_s)
+        self.assertEqual(len(frames), 2)
+        for frame, level in zip(frames, levels):
+            expected = 10 * np.log10(10 ** (level / 10) * modulator.NOISE_DENSITY * modulator.NOISE_BANDWIDTH_HZ)
+            self.assertAlmostEqual(frame.level_dbfs, expected, delta=1.0)
+        self.assertAlmostEqual(frames[1].level_dbfs - frames[0].level_dbfs, 10.0, delta=0.5)
+
     def test_any_block_size(self):
         scene = modulator.alone(RATE_HZ, 1, 9, levels=(20.0,))
         expected = carried(receive(scene, round(RATE_HZ / 30)))

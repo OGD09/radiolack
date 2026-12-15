@@ -15,7 +15,9 @@ Each of ``gmsk``'s phases and methods gives a stream of bits searched
 alone: the last ``TRAINING_CHECKED`` bits of the training sequence and
 the flag found by a sliding window, the frame read from there in Python,
 up to five slots' bits; a frame found by several phases or methods
-returned once (``SAME_FRAME_S``).
+returned once (``SAME_FRAME_S``). Each frame's level is the mean power of
+its AIS channel's samples over its data, in dB from full scale
+(``_Power``).
 """
 
 from __future__ import annotations
@@ -70,14 +72,16 @@ def length_agrees(data: bytes) -> bool:
 @dataclass(frozen=True)
 class Frame:
     """A frame that passed its checks: its data, its AIS channel, its
-    time in seconds from the stream's start (its start flag's end), and
-    the method and phase that read it first."""
+    time in seconds from the stream's start (its start flag's end), the
+    method and phase that read it first, and its level in dBFS, None
+    where its samples are no longer kept."""
 
     data: bytes
     channel: str
     time_s: float
     method: str
     phase: int
+    level_dbfs: float | None = None
 
     @property
     def kind(self) -> int:
@@ -179,6 +183,39 @@ class _Streams:
         return list(zip(rows[kept].tolist(), starts.tolist()))
 
 
+class _Power:
+    """An AIS channel's power, each bit's mean over its samples, for the
+    bits that its streams keep: bit ``first + i``'s at ``values[i]``,
+    bit ``b`` covering the channel's samples from ``b`` times
+    ``gmsk.SAMPLES_PER_BIT``, as the demodulator's bits do."""
+
+    def __init__(self) -> None:
+        self.first = 0
+        self.values = np.zeros(0)
+        self._rest = np.zeros(0, np.complex128)    # the samples of a bit not yet whole
+
+    def add(self, samples: np.ndarray) -> None:
+        joined = np.concatenate((self._rest, samples))
+        whole = len(joined) // gmsk.SAMPLES_PER_BIT * gmsk.SAMPLES_PER_BIT
+        power = np.abs(joined[:whole]) ** 2
+        self.values = np.concatenate((self.values, power.reshape(-1, gmsk.SAMPLES_PER_BIT).mean(axis=1)))
+        self._rest = joined[whole:]
+
+    def keep(self, first: int) -> None:
+        """Let go of the bits before ``first``."""
+        drop = min(first - self.first, len(self.values))
+        if drop > 0:
+            self.values = self.values[drop:]
+            self.first += drop
+
+    def level_dbfs(self, start: int, bits: int) -> float | None:
+        """The mean power of the ``bits`` from bit ``start``, in dBFS, to a
+        tenth; None where none of them is kept or there is no power."""
+        part = self.values[max(start - self.first, 0):max(start - self.first + bits, 0)]
+        mean = float(part.mean()) if part.size else 0.0
+        return round(10 * math.log10(mean), 1) if mean > 0 else None
+
+
 class Receiver:
     """The span's channel at ``rate_hz``, centred between AIS 1 and AIS 2,
     into the frames that pass their checks, block after block."""
@@ -198,6 +235,7 @@ class Receiver:
         self.methods = self.demodulators["A"].methods
         self.rows = self.demodulators["A"].streams
         self.streams = {channel: _Streams(len(self.rows)) for channel in CHANNELS_HZ}
+        self.powers = {channel: _Power() for channel in CHANNELS_HZ}
         self._recent: list[Frame] = []
         self.candidates = 0             # flags whose frame was read, for the measure
 
@@ -205,7 +243,10 @@ class Receiver:
         frames: list[Frame] = []
         for channel, each in self.filters.items():
             streams = self.streams[channel]
-            streams.add(self.demodulators[channel].process(each.process(samples)))
+            narrow = each.process(samples)
+            self.powers[channel].add(narrow)
+            streams.add(self.demodulators[channel].process(narrow))
+            self.powers[channel].keep(streams.first)
             frames += self._read(streams, channel)
         return frames
 
@@ -228,7 +269,8 @@ class Receiver:
             self.candidates += 1
             if data is None:
                 continue
-            frame = Frame(data, channel, time_s, method, phase)
+            frame = Frame(data, channel, time_s, method, phase,
+                          self.powers[channel].level_dbfs(start, 8 * len(data)))
             self._recent.append(frame)
             frames.append(frame)
         streams.waiting = still

@@ -13,9 +13,9 @@ Each message's fields come in their units, under keys whose end names
 the unit where the interface converts it (``speed_kt``, ``altitude_m``):
 positions in degrees, rounded to 1/100,000; speeds in knots, courses and
 headings in degrees, a rate of turn in degrees a minute; a ship's
-length, beam and draught in metres, under keys without a unit's end, as
-a ship is measured in metres whatever an aircraft's altitude is shown
-in. A value that the Recommendation marks "not available" is left out
+length, beam and draught in metres, under keys that end in ``_metres``,
+which the interface never converts, as a ship is measured in metres
+whatever an aircraft's altitude is shown in. A value that the Recommendation marks "not available" is left out
 of ``fields`` and named in ``absent``, so that an entity loses an old
 value that its station no longer gives. Texts in six-bit ASCII (Table
 45) lose their trailing "@" and spaces.
@@ -190,8 +190,8 @@ def _dimensions(bits: Bits, report: Report, at: int) -> None:
     available."""
     a, b = bits.unsigned(at, 9), bits.unsigned(at + 9, 9)
     c, d = bits.unsigned(at + 18, 6), bits.unsigned(at + 24, 6)
-    report.put("length", a + b if a + b else None)
-    report.put("beam", c + d if c + d else None)
+    report.put("length_metres", a + b if a + b else None)
+    report.put("beam_metres", c + d if c + d else None)
 
 
 def _ship_type(bits: Bits, report: Report, at: int) -> None:
@@ -245,7 +245,7 @@ def _static_voyage(bits: Bits, report: Report) -> None:
         eta = f"{month:02d}-{day:02d}" + (f" {hour:02d}:{minute:02d}" if hour < 24 and minute < 60 else "")
     report.put("eta", eta)
     draught = bits.unsigned(294, 8)
-    report.put("draught", draught / 10 if draught else None)
+    report.put("draught_metres", draught / 10 if draught else None)
     report.put("destination", bits.text(302, 20))
 
 

@@ -823,7 +823,9 @@ the history under the tag `v0.1.0`.
   training sequence's last six bits and the start flag found in each
   phase's bits, the frame unstuffed, its FCS by `ax25.fcs` and its
   length by its message type (`LENGTHS`), a frame found at several
-  phases or by both demodulations returned once (`Receiver`);
+  phases or by both demodulations returned once (`Receiver`), each
+  with its level, its channel's mean power over its data in dBFS
+  (`_Power`);
   `ais_messages`, AIS's messages from M.1371-6's tables: 1 to 5, 9, 11,
   14, 18, 19, 21, 24 and 27 read field by field (`read`, `Report`),
   the values not available left out and named (`absent`), the
@@ -832,9 +834,11 @@ the history under the tag `v0.1.0`.
   144 kS/s, at its Frequency planned from the band plan's AIS band,
   162.000 MHz, both AIS channels through `ais_link`, an entity per
   MMSI, its family from its messages or its MMSI's digits
-  (`family_of`), the fields that a message marks not available
-  cleared, kept 30 minutes, and a message per frame; received only,
-  no transmit function; `satellites`, the
+  (`family_of`), its table's section (`GROUPS`), named by its MMSI,
+  with its AIS channel and level, the fields that a message marks not
+  available cleared, a ship's sizes under keys that end in `_metres`,
+  never converted, kept 30 minutes, and a message per frame; received
+  only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and

@@ -228,6 +228,30 @@ console.log(JSON.stringify({
     const keys = (list) => v.tableSections(groups, list).map((section) => section.keys);
     return [keys(sensors), keys([...sensors].reverse()), keys([sensors[1], sensors[0], sensors[3], sensors[2]])];
   })(),
+  ais: (() => {
+    // AIS's stations as its plugin gives them (plugins/ais.py): a section per family, the values in their order.
+    const groups = [{ value: 'vessel', name: 'Vessels' }, { value: 'base', name: 'Base stations' },
+      { value: 'aton', name: 'Aids to navigation' }, { value: 'sar', name: 'SAR aircraft' }];
+    const station = (key, values) => entity(key, { mmsi: key, name_key: key, ...values, ais_channel: 'AIS 1',
+      messages: 2, level_dbfs: -31.5 });
+    const stations = [
+      station('200000102', { class: 'B', speed_kt: 5.4, latitude: -30.52, longitude: -120.21, course_deg: 210,
+        heading_deg: 211, family: 'vessel', name: 'TEST PETREL', ship_type: 'Sailing', call_sign: 'QTEST2',
+        length_metres: 11, beam_metres: 3 }),
+      station('200000101', { class: 'A', status: 'Under way using engine', turn_deg_min: 0, speed_kt: 12.3,
+        latitude: -30.5, longitude: -120.25, course_deg: 45, heading_deg: 46, family: 'vessel', imo: 9000001,
+        call_sign: 'QTEST1', name: 'TEST ALBATROSS', ship_type: 'Container ship', length_metres: 150,
+        beam_metres: 22, eta: '12-24 18:30', draught_metres: 8.4, destination: 'NOWHERE AT SEA' }),
+      station('002000103', { utc: '2026-12-15 12:00:00', latitude: -30.4, longitude: -120.3, family: 'base' }),
+      station('970000104', { name: 'TEST' })];
+    return {
+      sections: v.tableSections(groups, stations).map((one) => [one.name, one.entities.map((e) => e.key), one.keys]),
+      names: ['mmsi', 'imo', 'eta', 'utc', 'ship_type', 'aton_type', 'turn_deg_min', 'ais_channel', 'length_metres',
+        'draught_metres', 'off_position', 'call_sign'].map(v.columnName),
+      cells: [['turn_deg_min', 19.7], ['length_metres', 150], ['draught_metres', 8.4], ['altitude_m', 450],
+        ['speed_kt', 12.3]].map(([k, value]) => v.cellText(k, value)),
+    };
+  })(),
   sorted: [v.sortEntities(sky, null, true), v.sortEntities(sky, 'altitude_ft', false),
     v.sortEntities(sky, 'altitude_ft', true), v.sortEntities(sky, 'seen', false)]
     .map((list) => list.map((e) => e.key)),
@@ -618,6 +642,20 @@ class PluginsViewTest(unittest.TestCase):
              "frequency_hz", "level_db", "frames"]])
         for keys in others:
             self.assertEqual(keys, first)
+        # AIS's stations (its pull request 4): a section per family, the station's name, then its MMSI and values
+        # in their order, its position, and its channel, level and messages last; a station of no family under
+        # Other; a ship's sizes in metres, never converted.
+        self.assertEqual(out["ais"]["sections"], [
+            ["Vessels", ["200000102", "200000101"],
+             ["name", "mmsi", "call_sign", "imo", "ship_type", "class", "status", "speed_kt", "course_deg",
+              "heading_deg", "turn_deg_min", "length_metres", "beam_metres", "draught_metres", "destination", "eta",
+              "latitude", "longitude", "ais_channel", "level_dbfs", "messages"]],
+            ["Base stations", ["002000103"],
+             ["mmsi", "utc", "latitude", "longitude", "ais_channel", "level_dbfs", "messages"]],
+            ["Other", ["970000104"], ["name", "mmsi", "ais_channel", "level_dbfs", "messages"]]])
+        self.assertEqual(out["ais"]["names"], ["MMSI", "IMO", "ETA", "UTC", "Type", "Type", "Rate of turn", "Channel",
+                                               "Length", "Draught", "Off position", "Call sign"])
+        self.assertEqual(out["ais"]["cells"], ["19.7°/min", "150 m", "8.4 m", "1,476 ft", "12.3 kt"])
         # By key; by altitude, those without it last either way; by the latest news.
         self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])
         self.assertEqual(out["seen"], ["now", "30 s", "2 min", "now"])

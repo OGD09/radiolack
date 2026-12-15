@@ -10,10 +10,12 @@ with the fields that its messages give (a ship's position, speed,
 course, heading and status, its name, call sign, type, dimensions and
 voyage; a base station's time; an aid to navigation's type and name;
 a SAR aircraft's altitude), the family of station that sends it, read
-from its message, else from its MMSI's digits (``family_of``), the AIS
-channel of its latest message and the messages heard, gone after 30
+from its message, else from its MMSI's digits (``family_of``), which
+puts it in a section of the table (``GROUPS``), the AIS channel and the
+level of its latest message and the messages heard, gone after 30
 minutes without one; a field that a later message marks not available
-is cleared. A message, the journal's line, names its MMSI and its AIS
+is cleared. The user may name a station, the name following its MMSI
+(``NAME_KEY_FIELD``). A message, the journal's line, names its MMSI and its AIS
 channel, then says what it carries: a position with its speed between
 braces, in the units chosen, static data, a safety text; an addressed
 message (6, 12) its addressee alone, its content never read
@@ -31,13 +33,16 @@ from typing import Any
 import numpy as np
 
 from . import ais_link, ais_messages
-from .core import Block, ChannelInput, Output, Plugin, Setting, Value
+from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 STATION_S = 1800.0              # a station leaves after this long without a message
 TRACK_S = 3600.0
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 CHANNEL_NAMES = {"A": "AIS 1", "B": "AIS 2"}
+# The table's sections, by the family that ``family_of`` and the messages give (plugins.md, AIS's results).
+GROUPS = ((ais_messages.VESSEL, "Vessels"), (ais_messages.BASE, "Base stations"),
+          (ais_messages.ATON, "Aids to navigation"), (ais_messages.SAR, "SAR aircraft"))
 RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 144 kS/s
 
 
@@ -73,7 +78,11 @@ class AisDecoder:
         key = f"{report.mmsi:09d}"
         count = self._heard.get(key, (0, time_s))[0] + 1
         self._heard[key] = (count, time_s)
-        fields: dict[str, Any] = {"mmsi": key, **report.fields, "channel": frame.channel, "messages": count}
+        channel = CHANNEL_NAMES[frame.channel]
+        fields: dict[str, Any] = {"mmsi": key, NAME_KEY_FIELD: key, **report.fields, "ais_channel": channel,
+                                  "messages": count}
+        if frame.level_dbfs is not None:
+            fields["level_dbfs"] = frame.level_dbfs
         family = report.family or family_of(key)
         if family is not None:
             fields["family"] = family
@@ -88,8 +97,8 @@ class AisDecoder:
             output.cleared[key] = cleared
         else:
             output.cleared.pop(key, None)
-        output.messages.append({"says": f"{key}, {CHANNEL_NAMES[frame.channel]}: {says(report)}", "mmsi": key,
-                                "kind": report.kind, "channel": frame.channel, **report.fields})
+        output.messages.append({"says": f"{key}, {channel}: {says(report)}", "mmsi": key, "kind": report.kind,
+                                "ais_channel": channel, **report.fields})
 
 
 def family_of(mmsi: str) -> str | None:
@@ -150,4 +159,4 @@ PLUGIN = Plugin(
     id="ais", name="AIS", family="open", input="channel",
     rates=(ais_link.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), ais_link.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=AisDecoder, settings=(FREQUENCY,), views=("map", "table", "journal"), channel=_channel,
-    entity_s=STATION_S, entity_names=("station", "stations"), track_s=TRACK_S)
+    entity_s=STATION_S, entity_names=("station", "stations"), track_s=TRACK_S, groups=GROUPS, names=True)
