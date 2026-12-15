@@ -315,8 +315,17 @@ const NAMES = /** @type {Record<string, string>} */ ({
 });
 
 /** Columns first and last whatever order the fields come in. */
-const FIRST = ['callsign', 'name', 'address'];
-const LAST = ['level_dbfs', 'frames', 'presses', 'packets'];
+const FIRST = ['callsign', 'name', 'address', 'model', 'identifier', 'channel'];
+const LAST = ['frequency_hz', 'level_db', 'level_dbfs', 'frames', 'presses', 'packets'];
+/**
+ * In a table of groups, the ISM sensors', whose entities of one group give
+ * different fields: the values in this order after the first columns, the
+ * others by name, then the battery, whatever entity came first.
+ */
+const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa', 'wind_speed_km_h',
+  'wind_gust_km_h', 'wind_direction_deg', 'rain_total_mm', 'uv_index', 'device', 'mode', 'encrypted', 'button',
+  'tri_state', 'code'];
+const BATTERY = 'battery';
 /**
  * Fields for the map alone, which the table leaves out: the shape that
  * draws an entity (shapes.js), and whether it is drawn hollow.
@@ -383,24 +392,31 @@ export function cellText(key, value, units = DEFAULT_UNITS) {
 
 /**
  * The table's columns: every field that an entity has but the map's own,
- * the call sign or name and the address first, the signal and the frames
- * last, the others in the order they come.
+ * the call sign or name, the address, the model, identifier and channel
+ * first, the frequency, the signal and the frames last, the others in the
+ * order they come; or, ``fixed``, the others in an order that does not
+ * depend on which entity came first: the known values, the rest by name,
+ * then the battery.
  * @param {PluginEntity[]} entities
+ * @param {boolean} [fixed]
  * @returns {string[]}
  */
-export function columns(entities) {
+export function columns(entities, fixed = false) {
   /** @type {string[]} */
   const keys = [];
   for (const entity of entities) {
     for (const key of Object.keys(entity.fields)) if (!keys.includes(key) && !LEFT_OUT.includes(key)) keys.push(key);
   }
   const rank = (/** @type {string} */ key) => {
-    if (FIRST.includes(key)) return FIRST.indexOf(key) - FIRST.length;
-    if (LAST.includes(key)) return 1 + LAST.indexOf(key);
-    return 0;
+    if (FIRST.includes(key)) return FIRST.indexOf(key) - FIRST.length - VALUES.length - 1;
+    if (LAST.includes(key)) return 2 + LAST.indexOf(key);
+    if (!fixed) return 0;
+    if (VALUES.includes(key)) return VALUES.indexOf(key) - VALUES.length - 1;
+    return key === BATTERY ? 1 : 0;
   };
-  return keys.map((key, index) => ({ key, index })).sort((a, b) => rank(a.key) - rank(b.key) || a.index - b.index)
-    .map((one) => one.key);
+  const order = (/** @type {{key: string, index: number}} */ a, /** @type {{key: string, index: number}} */ b) =>
+    rank(a.key) - rank(b.key) || (fixed ? (a.key < b.key ? -1 : a.key > b.key ? 1 : 0) : a.index - b.index);
+  return keys.map((key, index) => ({ key, index })).sort(order).map((one) => one.key);
 }
 
 /** The entities' field whose value names their group, the core's ``GROUP_FIELD``. */
@@ -410,8 +426,9 @@ export const GROUP_FIELD = 'family';
  * The table's sections: the entities in one piece, without a heading, for
  * a plugin that declares no groups; otherwise a section per group that has
  * an entity, in the order declared, under its heading, then "Other" for
- * those whose group is none of them, each with its columns, the group's
- * field left out; one section without a heading while there is no entity.
+ * those whose group is none of them, each with its columns in their fixed
+ * order, the group's field left out; one section without a heading while
+ * there is no entity.
  * @param {{value: string, name: string}[]} groups
  * @param {PluginEntity[]} entities
  * @returns {{name: string, entities: PluginEntity[], keys: string[]}[]}
@@ -426,7 +443,7 @@ export function tableSections(groups, entities) {
   return [...groups.map((group) => ({ name: group.name, entities: byGroup.get(group.value) ?? [] })),
     { name: 'Other', entities: other }]
     .filter((section) => section.entities.length)
-    .map((section) => ({ ...section, keys: columns(section.entities).filter((key) => key !== GROUP_FIELD) }));
+    .map((section) => ({ ...section, keys: columns(section.entities, true).filter((key) => key !== GROUP_FIELD) }));
 }
 
 /**
