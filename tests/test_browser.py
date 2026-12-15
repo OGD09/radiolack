@@ -4655,6 +4655,16 @@ class BrowserTest(unittest.TestCase):
                 expect(theirs).not_to_be_checked()
                 theirs.check()
                 expect(nexus).to_be_checked()
+                # The tyres' boxes, unticked, under the privacy line.
+                tyres = page.get_by_role("group", name="Tyres protocols")
+                expect(tyres).to_contain_text("They identify vehicles and homes: personal data in many countries.")
+                expect(tyres.get_by_role("checkbox", name="Ford TPMS")).not_to_be_checked()
+                # The meters' boxes too, and Width at Automatic, which their ticking widens.
+                meters = page.get_by_role("group", name="Meters protocols")
+                expect(meters).to_contain_text("They identify vehicles and homes: personal data in many countries.")
+                expect(meters.get_by_role("checkbox")).to_have_count(3)
+                expect(meters.get_by_role("checkbox", name="Wireless M-Bus C1")).not_to_be_checked()
+                expect(page.get_by_label("Width", exact=True)).to_have_value("automatic")
 
     def test_an_ism_sensor_takes_a_name_in_its_card(self):
         # A press on a sensor's row opens its card, its fields and its Name, named by its heading; Enter saves the

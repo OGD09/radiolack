@@ -93,7 +93,7 @@ preferences apart from this computer's.
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                  {"name": "avr", "label": "AVR", "port": 30002},
                                  {"name": "sbs", "label": "SBS", "port": 30003}],
-    "transmit": [], "groups": [], "names": false}
+    "transmit": [], "groups": [], "names": false, "notes": []}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -180,7 +180,12 @@ preferences apart from this computer's.
    the ISM sensors', each by its `name_key` field, a text that the plugin
    chooses so that a name follows its entity, which the table and an
    entity's details leave out (the entity names message, below); false
-   for the others and from an engine older than the field.
+   for the others and from an engine older than the field. `notes` are
+   lines that an interface shows under a heading of the plugin's
+   settings, each the `group` and its `text`: the ISM sensors' `[{"group":
+   "Tyres protocols", "text": "They identify vehicles and homes: personal
+   data in many countries."}]`; none for the others and from an engine
+   older than the field.
    An engine older than the plugins sends no `plugins`: it offers none.
 
    `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:
@@ -2565,6 +2570,12 @@ and later.
   the field and the message, and shows `name_key` as a column; an older
   engine refuses the message as one of an unknown type, which an
   interface sends only for a plugin whose `names` is true.
+  On 2026-12-15, the ISM sensors' tyres (plugins.md, ISM sensors, pull
+  request 6), without a new version: the hello's `notes`. An older
+  interface ignores them and shows the boxes without the line; a newer
+  one reads their absence as no line. A tyre's pressure comes as
+  `pressure_kpa`, a key whose end names its unit, which an older
+  interface shows unconverted.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

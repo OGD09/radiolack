@@ -522,7 +522,8 @@ the history under the tag `v0.1.0`.
   the heading that it shows under (`Setting.group`), the sections of its
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
   whether the user may name its entities, each by its `name_key`
-  (`Plugin.names`, `NAME_KEY_FIELD`), the inputs that a setting chooses
+  (`Plugin.names`, `NAME_KEY_FIELD`), the lines shown under its
+  settings' headings (`Plugin.notes`), the inputs that a setting chooses
   among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
@@ -722,13 +723,20 @@ the history under the tag `v0.1.0`.
   without a check (`repeated`), and `Chain`, every protocol tried on its
   modulation's candidates, but those that need a faster channel
   (`Protocol.least_rate_hz`), a frame read again within `SAME_FRAME_S`
-  returned once; the spike's protocols by family,
+  returned once, an OOK frame read from one tone of an FSK frame read
+  with it left out (`TONE_KEYED_S`); the spike's protocols by family,
   `ism_remotes` (PT2262's and EV1527's fixed codes, one protocol, with
   the tri-state code where a frame is one, since pull request 5, and
   KeeLoq's rolling codes, the HCS301's code word after its preamble,
   its hopping code never read, kept nor shown, the reading's bytes the
   fixed part alone), `ism_weather` (Oregon Scientific v3's
-  THGR810) and `ism_meters` (Wireless M-Bus T1), from public documents,
+  THGR810) and `ism_meters` (Wireless M-Bus T1, and since pull request
+  7a C1 and S1, format A, from TI's AN067 and SWRA522E, the link layer
+  and, from OMS's volume 2, the transport layer's header after an
+  extended link layer's, its access number, status, security mode and
+  whether the content is encrypted, never decrypted, the reading's bytes
+  its headers alone (`kept`), the meter behind a
+  radio adapter and the device types, `transport`), from public documents,
   and `ism_rtl433_nexus` and `ism_rtl433_tpms_renault`, ported from
   rtl_433's files, GPL-2.0-or-later, at the commit that their docstrings
   name, with the notices that `packaging/copyright` repeats, rtl_433
@@ -742,21 +750,46 @@ the history under the tag `v0.1.0`.
   `ism_rtl433_fineoffset_wh1080` (WH1080's weather message, by on-off
   keying and by FSK), `ism_rtl433_lacrosse_tx35` (TX29-IT and TX35DTH-IT)
   and `ism_rtl433_bresser` (5-in-1 and 6-in-1, the 6-in-1's rain without
-  a temperature), the FSK ones trying both tones for a 1; `ism`, the ISM sensors' plugin (plugins.md, Where
+  a temperature), the FSK ones trying both tones for a 1, and pull
+  request 6's tyres, `ism_rtl433_tpms_citroen`, `ism_rtl433_tpms_ford`,
+  `ism_rtl433_tpms_toyota`, `ism_rtl433_tpms_pmv107j`,
+  `ism_rtl433_tpms_hyundai_vdo`, `ism_rtl433_tpms_kia`,
+  `ism_rtl433_tpms_schrader` (EG53MA4 and SMD3MA4, by on-off keying),
+  `ism_rtl433_tpms_nissan`, `ism_rtl433_tpms_bmw` (and Audi's pressure
+  alert), `ism_rtl433_tpms_jeep` (Citroen's frames, a box of its own) and
+  `ism_rtl433_tpms_honda`, with
+  `ism_rtl433_bitbuffer`, bitbuffer.c's Manchester and differential
+  Manchester decodings on `pulses.Nrz`'s chips, and `ism_tyres`, the
+  tyres' family and their rows read in either tone after a preamble, and
+  pull request 7b's `ism_rtl433_m_bus`, from m_bus.c: C1's format B
+  (`unblock_b`), the extended link layers with a session number and the
+  authentication and fragmentation layer (`link_layers`), the CI-field
+  78h and Qundis's walk-by frames (`walk_by`), and the data records of a
+  meter in the clear (`records`, `values`), every value that the file
+  reads, under keys of their function, storage number and unit, a few of
+  the file's errors corrected where its docstring says; `ism`, the ISM sensors' plugin (plugins.md, Where
   ISM stands): a channel of the span, its Frequency planned by the band
-  plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, the
-  weather and remotes' protocols through `pulses.Chain`, an entity per
+  plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, or
+  Automatic, its default, 1 MHz while a ticked protocol needs it, the
+  meters', 250 kHz otherwise, an unknown value counting as it
+  (`width_of`), the
+  weather, tyres', meters' and remotes' protocols through `pulses.Chain`, an entity per
   sensor keyed
   by its model, identifier and channel, a number or a letter, with its
   values under keys of their units, a temperature in Fahrenheit given in
-  Celsius and a wind in m/s in km/h, its frequency, level and frames,
+  Celsius, a wind in m/s in km/h and a pressure in psi in kPa, its
+  frequency, level and frames,
   its protocols a box each under their family's heading, ticked by
-  default (`protocol_key`, `PROTOCOL_SETTINGS`), waiting while none is,
+  default but the tyres' and meters' (`UNTICKED`), beside the privacy
+  line under their heading (`PRIVATE`, the core's `Plugin.notes`)
+  (`protocol_key`, `PROTOCOL_SETTINGS`), waiting while none is,
   its table in a section per family (`FAMILIES`), each sensor's name's
   key, its model and channel, or its model and identifier without a
   channel (`name_key`),
   kept an hour, and a message per frame that says them, the wind's
-  speeds by their keys between braces; received only, no transmit function; `satellites`, the
+  speeds and a tyre's pressure by their keys between braces, a meter's
+  device, mode and whether it is encrypted, and its total in the clear
+  (`METER_TOTALS`); received only, no transmit function; `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -851,7 +884,7 @@ the history under the tag `v0.1.0`.
   beside the spectrum or the whole window, its tabs, head, results, a
   table per group, an entity's card, its fields and its Name, which a
   press on its row opens for a plugin whose entities take names, and
-  settings, under their group's heading, their Transmit part, each function's switch and settings
+  settings, under their group's heading with its note, their Transmit part, each function's switch and settings
   greyed and Why?'s card, which a message's Reply in the journal opens
   too, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one
@@ -920,6 +953,7 @@ the history under the tag `v0.1.0`.
   stations', which an entity's `shape` field names, the arrow by
   default),
   `units.js` (plugins.md, Where the units stand: each quantity's units,
+  a tyre's pressure among them, kPa, bar or psi,
   the interface's own, kept with its preferences, aviation's by default,
   a field's value converted from its key's unit, the range rings'
   distances, Automatic following the view or a fixed step, and their
@@ -1184,7 +1218,16 @@ the history under the tag `v0.1.0`.
   their files give none), their CRC-4, digests, parities and sums bit
   after bit, pull request 5's remotes, PT2262's code words and an
   HCS301's, its hopping code drawn at random (`REMOTE_CODINGS`,
-  `REMOTE_WRITERS`), and three fictitious
+  `REMOTE_WRITERS`), pull request 6's tyres, Manchester and
+  differential Manchester chips from their files' descriptions, their
+  checks bit after bit, Schrader's by on-off keying (`TYRE_CODINGS`,
+  `TYRE_WRITERS`, `TYRE_RUN_WRITERS`), pull request 7a's meters,
+  Wireless M-Bus's T1, C1 and S1 with a short header in the clear, a
+  radio adapter's long one or one encrypted by security mode 5, as OMS's
+  volume 2 lays them out (`MBUS_CODINGS`, `METER_WRITERS`,
+  `wmbus_frame`), and pull request 7b's C1 in format B (`format_b`) and
+  a frame in the clear's data records by the meter's type, coded as
+  m_bus.c's comments describe them (`meter_records`), and three fictitious
   probes sending in turn, one frame a second, or the transmitters of
   the codings given (`Probes`, `PROBES`), which the fake rtl_tcp
   program's `ism` device serves at 433.92 MHz, never rtl_433's

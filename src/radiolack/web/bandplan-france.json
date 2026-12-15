@@ -1228,6 +1228,7 @@
     {"f": 434500000, "name": "Balloon telemetry centre", "type": "amateur-digital"},
     {"f": 437000000, "name": "DATV and data centre", "type": "amateur-digital"},
     {"f": 868300000, "name": "Short-range sensors (868.3 MHz)", "type": "licence-free", "decoder": "ism"},
+    {"f": 868950000, "name": "Wireless M-Bus meters (868.95 MHz)", "type": "licence-free", "decoder": "ism"},
     {"f": 1176450000, "name": "Galileo E5a", "type": "navigation"},
     {"f": 1191795000, "name": "Galileo E5", "type": "navigation"},
     {"f": 1207140000, "name": "Galileo E5b", "type": "navigation"},

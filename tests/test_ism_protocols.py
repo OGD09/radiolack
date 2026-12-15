@@ -2,9 +2,11 @@
 ism_weather.py, ism_meters.py and the ism_rtl433_*.py ports): each
 decoded through the chain from the test modulator's fictitious sensors
 (tests/ism_modulator.py), its identifier and fields those that the
-modulator drew, the weather sensors' among all the plugin's protocols,
-and the frames that their checks or repeat rule refuse."""
+modulator drew, the weather sensors' and the tyres' among all the
+plugin's protocols, and the frames that their checks or repeat rule
+refuse."""
 
+import functools
 import unittest
 from pathlib import Path
 
@@ -14,7 +16,12 @@ from radiolack.plugins import (ism, ism_meters, ism_remotes, ism_rtl433_acurite,
                                ism_rtl433_bits, ism_rtl433_bresser, ism_rtl433_fineoffset,
                                ism_rtl433_fineoffset_wh1080, ism_rtl433_infactory, ism_rtl433_lacrosse_tx141x,
                                ism_rtl433_lacrosse_tx35, ism_rtl433_nexus, ism_rtl433_rubicson,
-                               ism_rtl433_tpms_renault, ism_weather, pulses)
+                               ism_rtl433_tpms_bmw, ism_rtl433_tpms_citroen, ism_rtl433_tpms_ford,
+                               ism_rtl433_tpms_honda, ism_rtl433_tpms_hyundai_vdo, ism_rtl433_tpms_jeep,
+                               ism_rtl433_tpms_kia, ism_rtl433_tpms_nissan, ism_rtl433_tpms_pmv107j,
+                               ism_rtl433_tpms_renault, ism_rtl433_tpms_schrader, ism_rtl433_tpms_toyota,
+                               ism_weather, pulses)
+from radiolack.plugins import ism_rtl433_m_bus as m_bus
 from tests import ism_modulator as modulator
 from tests.test_pulses import PROTOCOLS, decoded, rate_of, scene_of
 
@@ -83,6 +90,24 @@ class DecodedTest(unittest.TestCase):
     def test_wireless_mbus_t1(self):
         self.check(modulator.FSK_T1, "Wireless-MBus")
 
+    # The meters of pull request 7a, among all the plugin's protocols.
+    def test_wireless_mbus_c1(self):
+        self.check(modulator.FSK_C1, "Wireless-MBus", ism.PROTOCOLS)
+
+    def test_wireless_mbus_s1(self):
+        self.check(modulator.FSK_S1, "Wireless-MBus", ism.PROTOCOLS)
+
+    def test_each_meter_is_its_own_protocol_s_alone(self):
+        # Seed 0's S1 frame was read by BMW's tyres too, before their chips' spread was narrowed.
+        for coding in modulator.MBUS_CODINGS:
+            for seed in range(8):
+                with self.subTest(coding=coding, seed=seed):
+                    sent = modulator.transmission(coding, np.random.default_rng(seed), round(0.3 * rate_of(coding)),
+                                                  12.0)
+                    frames, _ = decoded(scene_of([sent], rate_of(coding), seed), protocols=ism.PROTOCOLS)
+                    self.assertEqual([(frame.protocol.name, frame.reading.data) for frame in frames],
+                                     [(sent.sent.protocol, sent.sent.data)])
+
     # The weather sensors that pull request 3b ported, among all the plugin's protocols.
     def test_rubicson(self):
         self.check(modulator.RUBICSON, "Rubicson-Temperature", ism.PROTOCOLS)
@@ -132,6 +157,62 @@ class DecodedTest(unittest.TestCase):
                                                   round(SETTLED_S * rate_of(coding)), 15.0)
                     frames, _ = decoded(scene_of([sent], rate_of(coding), seed), protocols=ism.PROTOCOLS)
                     self.assertEqual([frame.protocol.name for frame in frames], [name])
+
+    # The tyres of pull request 6, among all the plugin's protocols.
+    def test_citroen(self):
+        # Jeep's box reads its frames too: Citroen's alone here, each tyre among all below.
+        self.check(modulator.CITROEN, "Citroen", ism_rtl433_tpms_citroen.PROTOCOLS, SETTLED_S)
+
+    def test_ford(self):
+        self.check(modulator.FORD, "Ford", ism.PROTOCOLS, SETTLED_S)
+
+    def test_toyota(self):
+        self.check(modulator.TOYOTA, "Toyota", ism.PROTOCOLS, SETTLED_S)
+
+    def test_pmv107j(self):
+        self.check(modulator.PMV107J, "PMV-107J", ism.PROTOCOLS, SETTLED_S)
+
+    def test_hyundai_vdo(self):
+        self.check(modulator.HYUNDAI_VDO, "Hyundai-VDO", ism.PROTOCOLS, SETTLED_S)
+
+    def test_kia(self):
+        self.check(modulator.KIA, "Kia", ism.PROTOCOLS, SETTLED_S)
+
+    def test_schrader_eg53ma4(self):
+        self.check(modulator.SCHRADER_EG53MA4, "Schrader-EG53MA4", ism.PROTOCOLS, SETTLED_S)
+
+    def test_schrader_smd3ma4(self):
+        self.check(modulator.SCHRADER_SMD3MA4, "Schrader-SMD3MA4", ism.PROTOCOLS, SETTLED_S)
+
+    def test_nissan(self):
+        # Its frame is the SMD3MA4's sent by FSK: a tone of it keyed is not read again by on-off keying.
+        self.check(modulator.NISSAN, "Nissan", ism.PROTOCOLS, SETTLED_S)
+
+    def test_bmw(self):
+        self.check(modulator.BMW, "BMW", ism.PROTOCOLS, SETTLED_S)
+
+    def test_audi_s_pressure_alert(self):
+        self.check(modulator.AUDI, "Audi", ism.PROTOCOLS, SETTLED_S)
+
+    def test_jeep(self):
+        # Citroen's frame: Jeep's box alone here, the two together in test_ism.
+        self.check(modulator.JEEP, "Jeep", ism_rtl433_tpms_jeep.PROTOCOLS, SETTLED_S)
+
+    def test_honda_trw(self):
+        self.check(modulator.HONDA, "Honda-TRW", ism.PROTOCOLS, SETTLED_S)
+
+    def test_each_tyre_is_its_own_protocol_s_alone(self):
+        # Several share VDO's preamble and Manchester, at 52 us; Kia's and Honda's chips are 50 us.
+        # Jeep's frames are Citroen's, as rtl_433's files say: each box reads both.
+        same = {"Citroen TPMS", "Jeep TPMS"}
+        for coding in (*modulator.TYRE_CODINGS, modulator.FSK_MANCHESTER):
+            for seed in range(4, 8):
+                with self.subTest(coding=coding, seed=seed):
+                    sent = modulator.transmission(coding, np.random.default_rng(seed),
+                                                  round(SETTLED_S * rate_of(coding)), 15.0)
+                    frames, _ = decoded(scene_of([sent], rate_of(coding), seed), protocols=ism.PROTOCOLS)
+                    expected = same if sent.sent.protocol in same else {sent.sent.protocol}
+                    self.assertEqual(sorted(frame.protocol.name for frame in frames), sorted(expected))
 
     def test_each_protocol_names_its_source(self):
         for protocol in PROTOCOLS + ism.PROTOCOLS:
@@ -247,6 +328,84 @@ class RefusedTest(unittest.TestCase):
 
     def test_wireless_mbus_names_its_manufacturer(self):
         self.assertEqual(ism_meters.manufacturer(int.from_bytes(modulator.manufacturer_field("QQQ"), "little")), "QQQ")
+
+    def test_wireless_mbus_reads_each_header_in_each_mode(self):
+        readers = {"T1": (modulator.wmbus_t1, ism_meters.read_t1), "C1": (modulator.wmbus_c1, ism_meters.read_c1),
+                   "S1": (modulator.wmbus_s1, ism_meters.read_s1)}
+        for mode, (writer, reader) in readers.items():
+            for header in (modulator.SHORT, modulator.LONG, modulator.ENCRYPTED):
+                for seed in range(3):
+                    with self.subTest(mode=mode, header=header, seed=seed):
+                        sent, chips = writer(np.random.default_rng(seed), header)
+                        for polarity in (list(chips), [1 - chip for chip in chips]):
+                            found = reader(rows(polarity))
+                            self.assertEqual(len(found), 1)
+                            self.assertEqual((found[0].id, found[0].data), (sent.id, sent.data))
+                            self.assertEqual(found[0].fields, sent.values)
+
+    def test_an_encrypted_meter_s_reading_keeps_its_headers_alone(self):
+        # As KeeLoq's hopping code: the encrypted content is never kept, so no journal or client gets it.
+        for writer, reader in ((modulator.wmbus_t1, ism_meters.read_t1), (modulator.wmbus_c1, ism_meters.read_c1),
+                               (modulator.wmbus_s1, ism_meters.read_s1)):
+            for seed in range(4):
+                with self.subTest(reader=reader.__name__, seed=seed):
+                    sent, chips = writer(np.random.default_rng(seed), modulator.ENCRYPTED)
+                    [found] = reader(rows(list(chips)))
+                    # The length, the link layer's nine bytes and the short header's five: no content.
+                    self.assertEqual(len(found.data), 15)
+                    self.assertEqual(found.data, sent.data)
+                    self.assertTrue(found.fields["encrypted"])
+                    # No value of its content either, since the data records are read (pull request 7b).
+                    self.assertEqual(set(found.fields), {"manufacturer", "version", "device", "mode", "access_number",
+                                                         "status", "security", "encrypted"})
+                    self.assertTrue(all(isinstance(value, (str, int, bool)) for value in found.fields.values()))
+        # A frame whose transport layer OMS does not list keeps its link layer alone; one in the clear, all of it.
+        link = bytes([0x20, 0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        self.assertEqual(ism_meters.kept(link + bytes([0x79, 1, 2, 3])), link + bytes([0x79]))
+        self.assertEqual(ism_meters.kept(link + bytes([0x7A, 1, 0, 0x10, 0x05, 9, 9])), link + bytes([0x7A, 1, 0, 0x10,
+                                                                                                        0x05]))
+        clear = link + bytes([0x7A, 1, 0, 0, 0, 9, 9])
+        self.assertEqual(ism_meters.kept(clear), clear)
+
+    def test_wireless_mbus_c1_and_s1_refuse_a_wrong_block_crc(self):
+        # C1 in format A and in format B, whose first CRC covers the first two blocks (pull request 7b), and S1.
+        c1_a = functools.partial(modulator.wmbus_c1, layout="A")
+        c1_b = functools.partial(modulator.wmbus_c1, layout="B")
+        for case, (writer, reader, sync) in {"C1 A": (c1_a, ism_meters.read_c1, list(ism_meters.C1_SYNC_A)),
+                                             "C1 B": (c1_b, ism_meters.read_c1, list(ism_meters.C1_SYNC_B)),
+                                             "S1": (modulator.wmbus_s1, ism_meters.read_s1,
+                                                    list(ism_meters.S1_SYNC))}.items():
+            with self.subTest(case=case):
+                sent, chips = writer(np.random.default_rng(14), modulator.SHORT)
+                self.assertEqual(len(reader(rows(list(chips)))), 1)
+                start = next(index for index in range(len(chips))
+                             if list(chips[index:index + len(sync)]) == sync) + len(sync)
+                step = 1 if reader is ism_meters.read_c1 else 2     # S1: two chips a bit
+                bad = list(chips)
+                for chip in range(30 * step, 31 * step):      # a bit of the first block, its CRC unchanged
+                    bad[start + chip] ^= 1
+                self.assertEqual(reader(rows(bad)), [])
+
+    def test_wireless_mbus_s_transport_layer(self):
+        link = bytes([0x20, 0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        # A short header in the clear, after a short extended link layer (8Ch: CC, ACC).
+        self.assertEqual(ism_meters.transport(link + bytes([0x8C, 0x20, 0x11, 0x7A, 0x11, 0x00, 0x00, 0x00])),
+                         {"access_number": 0x11, "status": "00", "security": "none", "encrypted": False})
+        # Security mode 7, and one that OMS does not name.
+        self.assertEqual(ism_meters.transport(link + bytes([0x7A, 1, 0, 0x10, 0x07]))["security"],
+                         "mode 7, advanced symmetric")
+        self.assertEqual(ism_meters.transport(link + bytes([0x7A, 1, 0, 0x00, 0x03]))["security"], "mode 3")
+        # A long header for the meter itself names no other meter.
+        own = link + bytes([0x72, 0x78, 0x56, 0x34, 0x12]) + modulator.manufacturer_field("QQQ") + bytes(
+            [1, 7, 9, 0, 0, 0])
+        self.assertNotIn("meter", ism_meters.transport(own))
+        # No header: nothing to encrypt; a CI-field that OMS does not list, or a header cut short: nothing said.
+        self.assertEqual(ism_meters.transport(link + bytes([0x70, 0x01])), {"encrypted": False})
+        self.assertEqual(ism_meters.transport(link + bytes([0x79, 0x01, 0x02])), {})
+        self.assertEqual(ism_meters.transport(link + bytes([0x7A, 0x01])), {})
+        self.assertEqual(ism_meters.transport(link), {})
+        # The device types: OMS's names, a reserved code by its number.
+        self.assertEqual((ism_meters.device(0x07), ism_meters.device(0x2B)), ("Water meter", "type 2Bh"))
 
 
 class BitsTest(unittest.TestCase):
@@ -454,6 +613,276 @@ class FskWeatherRefusedTest(unittest.TestCase):
                     self.assertNotIn("humidity", reading.fields)
                 else:
                     self.assertIn("temperature_C", reading.fields)
+
+
+class TyresRefusedTest(unittest.TestCase):
+    """Pull request 6's tyres read their frames whichever tone stands for
+    a 1, and refuse one whose check fails for a bit changed."""
+
+    # Each tyre's reader, writer, the first chip of its frame and whether its bits are differential.
+    TYRES = (
+        (ism_rtl433_tpms_citroen.read_citroen, modulator.citroen, 32, False),
+        (ism_rtl433_tpms_ford.read_ford, modulator.ford, 32, False),
+        (ism_rtl433_tpms_toyota.read_toyota, modulator.toyota, 14, True),
+        (ism_rtl433_tpms_pmv107j.read_pmv107j, modulator.pmv107j, 7, True),
+        (ism_rtl433_tpms_hyundai_vdo.read_hyundai_vdo, modulator.hyundai_vdo, 32, False),
+        (ism_rtl433_tpms_kia.read_kia, modulator.kia, 16, False),
+        (ism_rtl433_tpms_nissan.read_nissan, modulator.nissan, 36, False),
+        (ism_rtl433_tpms_bmw.read_bmw, modulator.bmw, 16, False),
+        (ism_rtl433_tpms_bmw.read_bmw, lambda rng: modulator.bmw(rng, alert=True), 16, False),
+        (ism_rtl433_tpms_jeep.read_jeep, modulator.jeep, 32, False),
+        (ism_rtl433_tpms_honda.read_honda, modulator.honda, 23, False),
+    )
+
+    def test_each_tyre_reads_its_frame_in_either_tone(self):
+        for read, writer, _, _ in self.TYRES:
+            for seed in range(6):
+                sent, chips = writer(np.random.default_rng(seed))
+                with self.subTest(writer=writer.__name__, seed=seed):
+                    for each in (list(chips), [1 - chip for chip in chips]):
+                        found = read(rows(each))
+                        self.assertEqual([(reading.id, reading.data) for reading in found], [(sent.id, sent.data)])
+
+    def test_each_tyre_refuses_a_bit_changed(self):
+        for read, writer, first, differential in self.TYRES:
+            sent, chips = writer(np.random.default_rng(23))
+            for bit in (12, 20, 30):     # past Citroen's first byte, outside its check, within Nissan's 37 bits
+                bad = list(chips)
+                pair = first + 2 * bit
+                if differential:
+                    # The bit's change in its middle, and so every chip after it, the other way.
+                    bad[pair + 1:] = [1 - chip for chip in bad[pair + 1:]]
+                else:
+                    bad[pair], bad[pair + 1] = bad[pair + 1], bad[pair]
+                with self.subTest(writer=writer.__name__, bit=bit):
+                    self.assertEqual(read(rows(bad)), [])
+
+    def test_ford_refuses_flags_it_does_not_know(self):
+        sent, _ = modulator.ford(np.random.default_rng(5))
+        data = bytearray(sent.data)
+        data[6] |= 0x10
+        data[7] = sum(data[:7]) & 0xFF
+        chips = modulator.VDO_PREAMBLE + modulator.manchester_chips(bits_of(bytes(data)), (1, 0))
+        self.assertEqual(ism_rtl433_tpms_ford.read_ford(rows(chips)), [])
+        self.assertEqual(len(ism_rtl433_tpms_ford.read_ford(rows(modulator.VDO_PREAMBLE + modulator.manchester_chips(
+            bits_of(sent.data), (1, 0))))), 1)
+
+    def test_toyota_refuses_a_pressure_unlike_its_inverted_copy(self):
+        sent, _ = modulator.toyota(np.random.default_rng(5))
+        data = bytearray(sent.data)
+        data[7] ^= 0x01
+        data[8] = modulator.crc8_bits(bytes(data[:8]), 0x07, 0x80)
+        sync = [0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1, 1, 1, 1]
+        frame = modulator.differential_chips(bits_of(bytes(data)), 1)
+        self.assertEqual(ism_rtl433_tpms_toyota.read_toyota(rows(sync + frame + [1 - frame[-1]] * 3)), [])
+
+    def test_honda_refuses_a_pressure_under_10_psi(self):
+        sent, _ = modulator.honda(np.random.default_rng(5))
+        for pressure, found in ((0, 1), (1, 0), (49, 0), (50, 1)):
+            data = bytes([pressure]) + sent.data[1:7]
+            data += bytes([modulator.crc8_bits(data, 0x07, 0x00)])
+            chips = bits_of(bytes([0xDA, 0xE3, 0x54]), 23) + modulator.manchester_chips(bits_of(data), (0, 1))
+            with self.subTest(pressure=pressure):
+                self.assertEqual(len(ism_rtl433_tpms_honda.read_honda(rows(chips))), found)
+
+
+class SchraderRefusedTest(unittest.TestCase):
+    """Schrader's sensors, sent by on-off keying: their rows' lengths and
+    checks, in the bits that the slicers give."""
+
+    def test_eg53ma4_needs_its_120_bits_and_sum(self):
+        sent, _ = modulator.eg53ma4(np.random.default_rng(4))
+        bits = [0] * 39 + [1] + bits_of(sent.data)
+        found = ism_rtl433_tpms_schrader.read_eg53ma4(rows(bits))
+        self.assertEqual([(reading.id, reading.data) for reading in found], [(sent.id, sent.data)])
+        for bad in (bits[:-1], bits + [0], bits[:60] + [1 - bits[60]] + bits[61:]):
+            with self.subTest(length=len(bad)):
+                self.assertEqual(ism_rtl433_tpms_schrader.read_eg53ma4(rows(bad)), [])
+
+    def test_eg53ma4_refuses_a_frame_of_zeros(self):
+        self.assertEqual(ism_rtl433_tpms_schrader.read_eg53ma4(rows([0] * 39 + [1] + [0] * 80)), [])
+
+    def test_smd3ma4_needs_its_preamble_length_and_check(self):
+        for seed in range(4):
+            sent, _ = modulator.smd3ma4(np.random.default_rng(seed))
+            # The preamble, its last two chips the frame's first bit, a 1, then the other 37 bits.
+            chips = (bits_of(bytes([0xF5, 0x55, 0x55, 0x55])) + [1, 1, 1, 0]
+                     + modulator.manchester_chips(bits_of(sent.data, 38)[1:], (1, 0)))
+            with self.subTest(seed=seed):
+                found = ism_rtl433_tpms_schrader.read_smd3ma4(rows(chips))
+                self.assertEqual([(reading.id, reading.data) for reading in found], [(sent.id, sent.data)])
+                # A last chip of 0, which the gap after it takes, is read as one.
+                last = chips[:-1] if chips[-1] == 0 else chips
+                self.assertEqual(len(ism_rtl433_tpms_schrader.read_smd3ma4(rows(last))), 1)
+        swapped = list(chips)
+        swapped[60], swapped[61] = swapped[61], swapped[60]     # a bit's pair of chips, 13 bits into the frame
+        for bad in (swapped, chips[18:], chips + [1, 0] * 5):
+            with self.subTest(length=len(bad)):
+                self.assertEqual(ism_rtl433_tpms_schrader.read_smd3ma4(rows(bad)), [])
+
+
+class MBusRecordsTest(unittest.TestCase):
+    """Pull request 7b's port of rtl_433's m_bus.c: the data records, format
+    B and the layers, on records written here, byte by byte."""
+
+    def test_each_coding(self):
+        records = bytes.fromhex(
+            "2f2f"                      # two idle fillers
+            "0113fb"                    # 8 bits, signed: -5 litres
+            "032bffffff"                # 24 bits: -1 W
+            "0606010000000000"          # 48 bits: 1 kWh (10^3 Wh)
+            "479300" "0200000000000000"  # 64 bits in storage 1, the VIF extended by a combinable VIFE: 2 litres
+        )
+        self.assertEqual(m_bus.records(records), {"volume_m3": -0.005, "power_w": -1, "energy_kwh": 1,
+                                                  "volume_storage_1_m3": 0.002})
+        # A float, 12.6 W rounded as rtl_433 rounds it, then BCD of 12 digits, the lowest first.
+        self.assertEqual(m_bus.records(bytes.fromhex("052b9a994941" "0e13563412907856")),
+                         {"power_w": 13, "volume_m3": 567890123.456})
+
+    def test_the_functions_and_storage_numbers(self):
+        payload = bytes.fromhex("142b0a000000" "242b0b000000" "342b0c000000" "4413e8030000" "c40113d0070000"
+                                "840a1301000000")
+        self.assertEqual(m_bus.records(payload), {"max_power_w": 10, "min_power_w": 11, "error_power_w": 12,
+                                                  "volume_storage_1_m3": 1.0, "volume_storage_3_m3": 2.0})
+        # Storage numbers 8 to 19 are the previous months' volumes, as rtl_433 names them; 20, nothing.
+        self.assertEqual(m_bus.records(bytes.fromhex("8404130a000000" "c40513e8030000")),
+                         {"volume_month_1_m3": 0.01, "volume_month_4_m3": 1.0})
+
+    def test_the_primary_table_s_quantities(self):
+        payload = bytes.fromhex(
+            "021b0700"      # mass, 10^0 kg: 7 kg, which rtl_433 gives as an energy in J
+            "024b0700"      # volume flow, 10^(3-9) m3/s: 7 ml/s, 0.007 l/s, which rtl_433 gives as 7 l/s
+            "020e0700"      # energy, 10^6 J: 7 MJ
+            "02330700"      # power, 10^3 J/h
+            "02470700"      # volume flow, 10^0 m3/min
+            "02530700"      # mass flow, 10^0 kg/h
+            "023b0700"      # volume flow, 10^(3-6) m3/h
+            "0262f9ff"      # temperature difference, 10^-1 K: -0.7 K
+            "0266c800"      # external temperature, 10^-1 degrees: 20.0
+            "026b0200"      # pressure, 10^0 bar
+            "02220300"      # on time in hours
+            "02270400"      # operating time in days
+            "026e0900"      # heat cost allocator's units
+            "027c0100"      # a VIF in plain text, which says nothing
+            "02700100"      # an averaging duration, which says nothing
+        )
+        self.assertEqual(m_bus.records(payload), {
+            "mass_kg": 7, "volume_flow_l_s": 0.007, "energy_mj": 7, "power_j_h": 7000, "volume_flow_m3_min": 7,
+            "mass_flow_kg_h": 7, "volume_flow_m3_h": 0.007, "temperature_difference_k": -0.7,
+            "external_temperature_c": 20.0, "pressure_bar": 2, "on_time_h": 3, "operating_time_d": 4, "hca": 9})
+
+    def test_the_time_points(self):
+        # Type F's date and time, type I's with seconds, type G's date, and a start of a period (VIFE 39h).
+        f = bytes([30, 14, 15 | 2 << 5, 7 | 3 << 4])         # 2026-07-15T14:30
+        i = bytes([45, 30, 14, 15 | 2 << 5, 7 | 3 << 4, 0])
+        g = bytes([31 | 1 << 5, 12 | 3 << 4])                  # 2025-12-31
+        payload = (bytes([0x04, 0x6D]) + f + bytes([0x06, 0x6D]) + i + bytes([0x02, 0x6C]) + g
+                   + bytes([0x44, 0xED, 0x39]) + f)
+        self.assertEqual(m_bus.records(payload), {"date_time": "2026-07-15T14:30:45", "date": "2025-12-31",
+                                                  "start_date_time_storage_1": "2026-07-15T14:30:00"})
+        # The meter marks an invalid time; a month beyond 12 is an invalid date.
+        self.assertEqual(m_bus.records(bytes([0x04, 0x6D, 0x80 | 30, 14, 15, 7]) + bytes([0x02, 0x6C, 1, 13])),
+                         {"date_time": "invalid", "date": "invalid"})
+
+    def test_the_extension_tables(self):
+        payload = bytes.fromhex(
+            "02fb1a0102"    # humidity, 0.1 %: 51.3 %
+            "12fb1b2f00"    # its maximum over an hour, 1 %
+            "01fd0c03"      # model version
+            "01fd1b44"      # switch, open
+            "01fd1b04"      # switch, closed
+            "8640fd3a010000000000"     # counter 1 (the DIFE's unit bit), 32 bits of its 48
+            "02ff2a0100"    # manufacturer's, which says nothing
+        )
+        self.assertEqual(m_bus.records(payload), {"humidity_pct": 51.3, "maximum_humidity_1h_pct": 47.0,
+                                                  "model_version": 3, "switch": "closed", "counter_1": 1})
+
+    def test_variable_lengths_are_skipped_and_the_records_end_where_they_must(self):
+        # ASCII of two characters, a BCD of two bytes, then a volume read.
+        self.assertEqual(m_bus.records(bytes.fromhex("0d13026162" "0d13c21234" "0413e8030000")), {"volume_m3": 1.0})
+        # A reserved length, a special function and a selection for readout end them, the volume after them unread.
+        for ending in ("0d13fb", "0f0102", "081301"):
+            with self.subTest(ending=ending):
+                self.assertEqual(m_bus.records(bytes.fromhex("0213e803" + ending + "0443d0070000")),
+                                 {"volume_m3": 1.0})
+        # A record cut short at the payload's end.
+        self.assertEqual(m_bus.records(bytes.fromhex("0213e803" "0443d007")), {"volume_m3": 1.0})
+        # No data, and DIFEs or VIFEs that never end.
+        self.assertEqual(m_bus.records(bytes.fromhex("0013" "0213e803")), {"volume_m3": 1.0})
+        self.assertEqual(m_bus.records(bytes.fromhex("84848484")), {})
+        self.assertEqual(m_bus.records(bytes.fromhex("0493939393")), {})
+
+    def test_format_b(self):
+        link = bytes([0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        short = bytes([0x7A, 1, 0, 0, 0]) + bytes.fromhex("0413e8030000")
+        long = bytes([0x7A, 1, 0, 0, 0]) + bytes.fromhex("0413e8030000") * 22      # past the second block
+        for content in (short, long):
+            with self.subTest(length=len(content)):
+                frame = bytes([len(link) + len(content)]) + link + content
+                sent = modulator.format_b(frame)
+                self.assertEqual(len(sent), sent[0] + 1)
+                self.assertEqual(m_bus.unblock_b(sent), sent[:1] + frame[1:])
+                bad = bytearray(sent)
+                bad[-3] ^= 1
+                self.assertIsNone(m_bus.unblock_b(bytes(bad)))
+                self.assertIsNone(m_bus.unblock_b(sent[:-1]))
+        self.assertIsNone(m_bus.unblock_b(bytes([11]) + bytes(20)))
+        self.assertIsNone(m_bus.unblock_b(b""))
+
+    def test_the_link_layers_that_oms_leaves_out(self):
+        link = bytes([0x20, 0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        clear = bytes([0x7A, 0x11, 0x00, 0x00, 0x00])
+        # 8Dh, its session number's mode 0: the transport layer follows in the clear.
+        session = bytes([0x8D, 0x20, 0x11]) + (0).to_bytes(4, "little") + bytes(2)
+        self.assertEqual(ism_meters.transport(link + session + clear),
+                         {"access_number": 0x11, "status": "00", "security": "none", "encrypted": False})
+        # 8Fh, its mode 1: encrypted, its reading keeping the headers alone.
+        session = bytes([0x8F, 0x20, 0x11]) + bytes(8) + (1 << 29).to_bytes(4, "little") + bytes(2)
+        frame = link + session + clear + bytes(8)
+        self.assertEqual(ism_meters.transport(frame), {"security": "link layer, mode 1", "encrypted": True})
+        self.assertEqual(ism_meters.kept(frame), link + session)
+        # 90h, skipped by its length, and a layer cut short.
+        self.assertEqual(ism_meters.transport(link + bytes([0x90, 2, 9, 9]) + clear)["encrypted"], False)
+        self.assertEqual(ism_meters.transport(link + bytes([0x90, 5, 9])), {})
+        self.assertEqual(ism_meters.transport(link + bytes([0x8D, 0x20, 0x11, 0])), {})
+
+    def test_a_frame_without_a_header_and_qundis_s_walk_by(self):
+        link = bytes([0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 6])
+        plain = link + bytes([0x78]) + bytes.fromhex("0413e8030000")
+        [reading] = ism_meters.read_c1(rows(list(ism_meters.C1_SYNC_A) + bits_of(modulator.with_crcs(
+            bytes([len(plain)]) + plain))))
+        self.assertEqual((reading.fields["encrypted"], reading.fields["volume_m3"]), (False, 1.0))
+        # Walk-by: 78h, DIF 0Dh, VIF FFh, VIFE 5Fh, 53 bytes: status, a byte, the access number, the configuration
+        # field, then its places, a warm water meter's total and due date's.
+        walk = bytearray(54)
+        walk[0], walk[2], walk[3], walk[4] = 0x00, 0x2A, 0x00, 0x00
+        walk[12:16] = _bcd_le(123456)                       # the block's 17th byte: the total, 0.001 m3
+        walk[16:18] = bytes([31 | 1 << 5, 12 | 3 << 4])    # the due date
+        walk[18:22] = _bcd_le(100000)
+        walk[22:24] = bytes([30 | 1 << 5, 6 | 3 << 4])
+        walk[24:28] = _bcd_le(90000)
+        block = bytes([0x78, 0x0D, 0xFF, 0x5F, 0x35]) + bytes(walk[:53]) + bytes.fromhex("046d") + bytes(
+            [30, 14, 15 | 2 << 5, 7 | 3 << 4])
+        frame = bytes([len(link) + len(block)]) + link + block
+        layer, content, ci = ism_meters._transport(frame)
+        self.assertEqual(layer, {"access_number": 0x2A, "status": "00", "security": "none", "encrypted": False})
+        self.assertEqual(m_bus.values(frame, ci, content), {
+            "volume_m3": 123.456, "date_storage_1": "2025-12-31", "volume_storage_1_m3": 100.0,
+            "date_storage_17": "2025-06-30", "volume_month_10_m3": 90.0, "date_time": "2026-07-15T14:30:00"})
+
+    def test_the_values_of_a_header_that_carries_none(self):
+        # A short header in the clear whose CI-field rtl_433 reads no records after: the header alone.
+        link = bytes([0x44]) + modulator.manufacturer_field("QQQ") + bytes([0x78, 0x56, 0x34, 0x12, 1, 7])
+        frame = link + bytes([0x67, 1, 0, 0, 0]) + bytes.fromhex("0413e8030000")
+        [reading] = ism_meters.read_c1(rows(list(ism_meters.C1_SYNC_A) + bits_of(modulator.with_crcs(
+            bytes([len(frame)]) + frame))))
+        self.assertNotIn("volume_m3", reading.fields)
+
+
+def _bcd_le(value):
+    """Eight BCD digits, the lowest first."""
+    digits = f"{value:08d}"
+    return bytes(int(digits[index:index + 2], 16) for index in (6, 4, 2, 0))
 
 
 if __name__ == "__main__":

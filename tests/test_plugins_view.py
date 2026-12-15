@@ -52,6 +52,8 @@ console.log(JSON.stringify({
   groups: [[{ value: 'weather', name: 'Weather' }, { value: '', name: 'X' }, { value: 'y', name: 3 }, null], 'x',
     undefined].map((groups) => s.decodePlugins([{ ...ism, groups }])[0].groups),
   names: [true, 1, undefined].map((names) => s.decodePlugins([{ ...ism, names }])[0].names),
+  notes: [[{ group: 'Tyres protocols', text: 'A line.' }, { group: '', text: 'X' }, { group: 'G', text: 3 }, null],
+    'x', undefined].map((notes) => s.decodePlugins([{ ...ism, notes }])[0].notes),
   entityNames: [{ names: { 'ism:Nexus-TH ch 3': 'Garden', 'ism:Odd 5': 3, 'ism:Empty 1': '' } }, { names: [] },
     { names: null }, {}].map((fields) => s.decodeEntityNames({ type: 'entity_names', ...fields }) ?? 'malformed'),
   settingGroups: [3, undefined, 'Weather protocols']
@@ -184,6 +186,12 @@ console.log(JSON.stringify({
   cells: [['altitude_ft', 32000], ['track_deg', 211.5], ['vertical_rate_ft_min', -1280], ['level_dbfs', -8.5],
     ['frequency_hz', 433920000], ['callsign', 'AFR1'], ['flag', true], ['x', null], ['x', NaN], ['x', [1]]]
     .map(([k, value]) => v.cellText(k, value)),
+  meters: [['volume_m3', 123.456], ['volume_month_1_m3', 1.5], ['energy_kwh', 12], ['energy_mj', 7],
+    ['max_power_w', 900], ['volume_flow_m3_h', 0.25], ['volume_flow_m3_min', 1], ['volume_flow_l_s', 0.007],
+    ['mass_kg', 3], ['mass_flow_kg_h', 4], ['power_j_h', 7000], ['temperature_difference_k', 2.5],
+    ['on_time_h', 3], ['operating_time_d', 4], ['on_time_min', 5], ['pressure_bar', 2], ['hca', 9],
+    ['date_time', '2026-07-15T14:30:00']]
+    .map(([k, value]) => [v.columnName(k), v.cellText(k, value)]),
   columns: v.columns(sky),
   sections: (() => {
     const groups = [{ value: 'weather', name: 'Weather' }, { value: 'tyres', name: 'Tyres' },
@@ -335,7 +343,7 @@ class PluginsViewTest(unittest.TestCase):
                                   "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                                                {"name": "avr", "label": "AVR", "port": 30002},
                                                                {"name": "sbs", "label": "SBS", "port": 30003}],
-                                  "transmit": [], "groups": [], "names": False})
+                                  "transmit": [], "groups": [], "names": False, "notes": []})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
@@ -350,7 +358,13 @@ class PluginsViewTest(unittest.TestCase):
         # The ISM sensors' protocols, a box each under their family's heading, and the table's sections.
         boxes = [setting for setting in out["ism"]["settings"] if setting["group"]]
         self.assertEqual({(box["type"], box["group"]) for box in boxes},
-                         {("bool", "Weather protocols"), ("bool", "Remotes protocols")})
+                         {("bool", "Weather protocols"), ("bool", "Tyres protocols"), ("bool", "Meters protocols"),
+                          ("bool", "Remotes protocols")})
+        # The tyres' and meters' line under their heading; a malformed note left out, none from an engine older
+        # than them.
+        self.assertEqual(out["ism"]["notes"], [{"group": "Tyres protocols", "text": ism.PRIVATE},
+                                               {"group": "Meters protocols", "text": ism.PRIVATE}])
+        self.assertEqual(out["notes"], [[{"group": "Tyres protocols", "text": "A line."}], [], []])
         self.assertEqual(len(boxes), len(ism.PROTOCOLS))
         self.assertEqual(out["ism"]["groups"], [{"value": "weather", "name": "Weather"},
                                                 {"value": "tyres", "name": "Tyres"},
@@ -519,6 +533,13 @@ class PluginsViewTest(unittest.TestCase):
                                         "Frequency", "On ground", "Tri-state", "Presses"])
         self.assertEqual(out["cells"], ["32,000 ft", "211.5°", "-1,280 ft/min", "-8.5 dBFS", "433.920 MHz",
                                         "AFR1", "yes", "—", "—", "[1]"])
+        # The meters' values in the clear (ISM's pull request 7b), each unit by its key's end.
+        self.assertEqual(out["meters"], [
+            ["Volume", "123.456 m³"], ["Volume month 1", "1.5 m³"], ["Energy", "12 kWh"], ["Energy", "7 MJ"],
+            ["Max power", "900 W"], ["Volume flow", "0.25 m³/h"], ["Volume flow", "1 m³/min"],
+            ["Volume flow", "0.007 l/s"], ["Mass", "3 kg"], ["Mass flow", "4 kg/h"], ["Power", "7,000 J/h"],
+            ["Temperature difference", "2.5 K"], ["On time", "3 h"], ["Operating time", "4 d"], ["On time", "5 min"],
+            ["Pressure", "200 kPa"], ["HCA units", "9"], ["Date and time", "2026-07-15T14:30:00"]])
         self.assertEqual(out["columns"], ["callsign", "address", "altitude_ft", "speed_kt", "level_dbfs", "frames"])
         # A table per group that has an entity, in the order declared, each with its own columns, the group's
         # field left out, then Other; one table, as it was, without groups or without entities.

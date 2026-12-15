@@ -476,7 +476,10 @@ class Plugin:
     ``names``, true for a plugin whose entities the user may name, each by
     its ``NAME_KEY_FIELD``, a text that the plugin chooses so that a name
     follows its entity: the ISM sensor's model and channel, which a
-    probe's new identifier after its battery's change keeps."""
+    probe's new identifier after its battery's change keeps. ``notes``
+    are lines shown under a heading of its settings' groups, each the
+    heading and its line: the ISM sensors' privacy line under their tyres'
+    and meters' boxes."""
 
     id: str
     name: str
@@ -502,6 +505,7 @@ class Plugin:
     save_images: str | None = None
     groups: tuple[tuple[str, str], ...] = ()
     names: bool = False
+    notes: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -556,6 +560,11 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: its groups are its table's")
         if self.names and "table" not in self.views:
             raise ValueError(f"plugin {self.id}: its entities are named in its table")
+        headings = [heading for heading, _ in self.notes]
+        if len(set(headings)) != len(headings) or not all(
+                heading in {setting.group for setting in self.settings if setting.group}
+                and isinstance(text, str) and text.strip() == text and text for heading, text in self.notes):
+            raise ValueError(f"plugin {self.id}: each note is a line under one of its settings' headings")
         if not (self.entity_s > 0 and self.messages > 0):
             raise ValueError(f"plugin {self.id}: its results need limits above 0")
         if (len(self.entity_names) != 2
@@ -598,7 +607,7 @@ class Plugin:
                 "outputs": [output.describe() for output in self.outputs],
                 "transmit": [function.describe() for function in self.transmit], "images": self.images,
                 "groups": [{"value": value, "name": heading} for value, heading in self.groups],
-                "names": self.names}
+                "names": self.names, "notes": [{"group": heading, "text": text} for heading, text in self.notes]}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}
