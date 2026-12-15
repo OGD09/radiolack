@@ -3531,6 +3531,10 @@ little; a second measure on an idle computer.
 - Pull request 4 is split in two. 4a, the tab: the table in a section
   per family that has a sensor, Weather, Tyres, Meters, Remotes, each
   under its heading with its own columns, the family's column left out,
+  in an order that does not depend on which sensor came first (`plugins.js`'
+  `columns`, fixed for a table of groups after 0.44.0's acceptance: the model,
+  identifier and channel, the known values in a fixed order, the others
+  by name, the battery, then Frequency, Signal and Frames),
   a family that the plugin does not name under Other (the core's
   `Plugin.groups`, the hello's `groups`); the settings' protocol list, a
   box per protocol under its family's heading, "Weather protocols",
