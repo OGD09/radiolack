@@ -166,7 +166,7 @@ class PluginTest(unittest.TestCase):
                                ({"input": "channel"}, "channel"), ({"messages": 0}, "limits"),
                                ({"settings": (Setting("a", "A", "bool", False),) * 2}, "share a key"),
                                ({"input": "audio", "reserve": lambda settings: Reservation(1e6, (1e6,))},
-                                "a receiver plugin alone reserves its receiver"),
+                                "a receiver or channel plugin alone reserves its receiver"),
                                ({"modes": ("NFM",)}, "names its modes"),
                                ({"input_setting": "listen"}, "chosen among its settings"),
                                ({"input_setting": "listen", "settings": (choice,)}, "chosen among its settings"),

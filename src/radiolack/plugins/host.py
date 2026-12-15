@@ -74,7 +74,7 @@ from typing import Any
 import numpy as np
 
 from .. import transmit
-from .core import OUTPUTS_KEY, Plugin, PluginRun, Value
+from .core import OUTPUTS_KEY, Plugin, PluginRun, Reservation, Value
 from .outputs import OutputListener
 
 log = logging.getLogger(__name__)
@@ -221,6 +221,9 @@ class PluginHost:
         for plugin_id, values in self._settings.items():
             planned = self._with_plan(plugin_id, values)
             if planned != values:
+                plugin = self._catalogue[plugin_id]
+                if self.holder is plugin:
+                    self._follow_plan(plugin, values, planned)
                 self._settings[plugin_id] = planned
                 run = self._runs.get(plugin_id)
                 if run is not None and run.active:
@@ -228,6 +231,38 @@ class PluginHost:
                 changed = True
         if changed:
             self._on_state()
+
+    def _follow_plan(self, plugin: Plugin, values: Mapping[str, Value], planned: Mapping[str, Value]) -> None:
+        """The receiver that ``plugin`` holds moved to where the new plan's
+        settings tune it, the ISM sensors' frequency; where the receiver
+        refuses, or the plan gives none, it stays, the plugin waiting while
+        its channel lies outside the span, which its state says."""
+        try:
+            self._move_held(plugin, values, planned)
+        except ValueError as error:
+            log.info("%s keeps the receiver where it was: %s", plugin.name, error)
+
+    @staticmethod
+    def _where(plugin: Plugin, settings: Mapping[str, Value]) -> Reservation | None:
+        """Where ``plugin`` tunes a receiver reserved for it with
+        ``settings``, or None where they give it nowhere, as the ISM
+        sensors' without a Frequency."""
+        assert plugin.reserve is not None
+        try:
+            return plugin.reserve(settings)
+        except ValueError:
+            return None
+
+    def _move_held(self, plugin: Plugin, before: Mapping[str, Value], after: Mapping[str, Value]) -> None:
+        """The receiver that ``plugin`` holds moved where ``after`` tunes
+        it, when that differs from ``before``; raises ValueError, saying
+        why, changing nothing, when the receiver refuses or ``after``
+        gives it nowhere while ``before`` did."""
+        was, will = self._where(plugin, before), self._where(plugin, after)
+        if will is None and was is not None:
+            plugin.reserve(after)     # raises, saying why
+        if will is not None and will != was:
+            self._reserve(plugin, after)
 
     def _with_plan(self, plugin_id: str, values: Mapping[str, Value],
                    from_plan: set[str] | None = None) -> dict[str, Value]:
@@ -250,6 +285,16 @@ class PluginHost:
         """The input that a plugin's settings choose."""
         return self._catalogue[plugin_id].input_for(self._settings[plugin_id])
 
+    def _channel_state(self, plugin_id: str) -> dict[str, float] | None:
+        """The channel of the span that a plugin's settings choose, its
+        width and rate, for the suggestion's reach; None for another input
+        or while they name no frequency."""
+        plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
+        if plugin.channel is None or plugin.input_for(settings) != "channel":
+            return None
+        channel = plugin.channel(settings)
+        return None if channel is None else {"width_hz": channel.width_hz, "rate_hz": channel.rate_hz}
+
     def state(self) -> dict[str, Any]:
         """The plugins state message (docs/design/protocol.md)."""
         plugins = []
@@ -259,6 +304,7 @@ class PluginHost:
                             "why": None if run is None else run.why, "settings": dict(self._settings[plugin_id]),
                             "lost_s": 0.0 if run is None else round(run.lost_s, 3),
                             "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id),
+                            "channel": self._channel_state(plugin_id),
                             "from_plan": sorted(self._from_plan[plugin_id]), "journal": self._journal_state(plugin_id),
                             "journal_stopped": self._journal_stopped.get(plugin_id),
                             "outputs": self._outputs_state(plugin_id), "refused": self._refused(plugin_id),
@@ -306,11 +352,12 @@ class PluginHost:
         others, which decode wherever the receiver or the VFO is, and for a
         channel without a frequency."""
         plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
-        if plugin.reserve is not None:
-            return plugin.reserve(settings).centre_hz
         if plugin.channel is not None and plugin.input_for(settings) == "channel":
+            # Reserved or not, the channel's: the ISM sensors' receiver is centred on it.
             channel = plugin.channel(settings)
             return None if channel is None else channel.frequency_hz
+        if plugin.reserve is not None:
+            return plugin.reserve(settings).centre_hz
         return None
 
     def configure(self, changes: Mapping[str, object], subscription: Any) -> None:
@@ -453,9 +500,9 @@ class PluginHost:
         nothing."""
         run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
         if (self.holder is plugin and plugin.reserve is not None and reserve_asked is not False
-                and run_asked is not False
-                and plugin.reserve(settings) != plugin.reserve(self._settings[plugin.id])):
-            self._reserve(plugin, settings)     # moves the receiver it holds, or refuses: nothing changed yet
+                and run_asked is not False):
+            # Moves the receiver it holds, or refuses: nothing changed yet.
+            self._move_held(plugin, self._settings[plugin.id], settings)
         if reserve_asked is True and self.holder is not plugin:
             if plugin.reserve is None:
                 raise ValueError(f"{plugin.name} does not take a receiver of its own")

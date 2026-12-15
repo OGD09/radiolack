@@ -110,8 +110,9 @@ preferences apart from this computer's.
    VFO's audio); the plugins state's `input` then says which it takes.
    `modes` lists the VFO's modes whose audio it decodes, for an `audio`
    input, APRS's `["NFM"]`, or none for any mode.
-   `reserves` is true for a `receiver` plugin that may reserve
-   its receiver, tuning it where it decodes (the `plugin` message's
+   `reserves` is true for a `receiver` or `channel` plugin that may reserve
+   its receiver, tuning it where it decodes, the ISM sensors' centred on
+   their channel, which they then take from it (the `plugin` message's
    `reserve`, below). `views` lists the shared views that show its results:
    `table`, its entities, `journal`, its messages, `images`, its images
    (protocol 9), and `map`, its
@@ -902,7 +903,7 @@ preferences apart from this computer's.
     ```json
     {"type": "plugins", "plugins": [
       {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true, "rate": "2.4"}, "lost_s": 0.0,
-       "frequency_hz": 1090000000.0, "input": "receiver", "from_plan": [], "journal": null,
+       "frequency_hz": 1090000000.0, "input": "receiver", "channel": null, "from_plan": [], "journal": null,
        "journal_stopped": null, "outputs": [
          {"name": "beast", "on": true, "port": 30005, "listening": 30005, "clients": 1, "why": null},
          {"name": "avr", "on": false, "port": 30002, "listening": null, "clients": 0, "why": null},
@@ -910,7 +911,8 @@ preferences apart from this computer's.
        "refused": 0, "image_problem": null},
       {"id": "aprs", "state": "running", "why": null,
        "settings": {"listen": "channel", "frequency_hz": 144800000.0, "width": "12.5"}, "lost_s": 0.0,
-       "frequency_hz": 144800000.0, "input": "channel", "from_plan": ["frequency_hz"],
+       "frequency_hz": 144800000.0, "input": "channel", "channel": {"width_hz": 12500.0, "rate_hz": 24000.0},
+       "from_plan": ["frequency_hz"],
        "journal": {"file": "2026-12-06_14-30-00Z_aprs.txt", "started": 1796567400, "bytes": 5120},
        "journal_stopped": null, "outputs": [
          {"name": "kiss", "on": true, "port": 8001, "listening": 8001, "clients": 1, "why": null}],
@@ -924,8 +926,9 @@ preferences apart from this computer's.
     | `why` | Null when off or running. |
     | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default; a `planned` setting that the user has not given, the band plan's, which is not saved. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
-    | `frequency_hz` | Where it decodes, for its settings: the centre frequency of the receiver it reserves, for a plugin that the hello says `reserves`, or its channel's centre, for a plugin that takes a `channel`; null for the others, which decode the receiver's span or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
+    | `frequency_hz` | Where it decodes, for its settings: its channel's centre, for a plugin that takes a `channel`, reserved or not, or the centre frequency of the receiver it reserves, for another plugin that the hello says `reserves`; null for the others, which decode the receiver's span or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
     | `input` | The input it takes, among the hello's `inputs`: the one its settings choose. An engine older than the field does not send it: the hello's `input`. |
+    | `channel` | The channel of the span that its settings choose, its `width_hz`, the filter's passband, and its `rate_hz`, for a plugin that takes a `channel`: an interface's suggestion shows only while it fits within the span (plugins.md, ISM sensors, pull request 10). Null for another input and while its frequency is not set. An engine older than the field (2026-12-15) does not send it: null, the suggestion then asking 12.5 kHz within the span's edges. |
     | `from_plan` | The keys of its `planned` settings that the band plan gives, those that the user has not given, or gave their default: an interface shows them as the plan's rather than as typed. An engine older than the field does not send it: none. |
     | `journal` | The journal it saves (the `plugin` message's `journal`, below): its `file` in the recordings folder, null until its first frame, its start (`started`, in Unix time) and its size in `bytes`; null when it saves none. An engine older than the field does not send it: none. |
     | `journal_stopped` | Why its latest journal stopped by itself, until another starts: `reason`, `plugin` (it stopped after an error), `source` (the simulated band was chosen), `space` (less than 2 GiB free) or `disk` (a disk error, or a disk that did not keep up), and `detail`, a sentence for the user with `disk`, otherwise empty. Null when an interface stopped it, its plugin was stopped, or none stopped by itself since the radio started. |
@@ -2600,7 +2603,13 @@ and later.
   ISM sensors' map, the hello's `map_once_placed` and `map` among their
   `views`, with its background in the map tiles message's `maps`; an
   older interface shows that map from the start, empty until a sensor
-  gives its position.
+  gives its position. The same day, the ISM sensors' reservation
+  (plugins.md, ISM sensors, pull request 10), without a new version:
+  the hello's `reserves` true for a `channel` plugin, which an older
+  interface ignores for such a plugin, offering its channel alone in
+  Start…, and the plugins state's `channel`, which an older
+  interface ignores and a newer one reads as absent from an older
+  engine.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

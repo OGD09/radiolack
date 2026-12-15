@@ -111,6 +111,9 @@ console.log(JSON.stringify({
     .map((message) => s.decodePluginResults(message)?.images),
   problems: [state({ image_problem: 'the disk is full' }), state({ image_problem: '' }), state({ image_problem: 3 }),
     state({})].map((message) => s.decodePluginsState(message)?.plugins[0].imageProblem),
+  channels: [state({ channel: { width_hz: 220000, rate_hz: 250000 } }), state({ channel: null }),
+    state({ channel: { width_hz: 0, rate_hz: 250000 } }), state({ channel: { width_hz: 220000 } }),
+    state({ channel: 3 }), state({})].map((message) => s.decodePluginsState(message)?.plugins[0].channel),
   live: [live({}), live({ image: null }), live({ image: { ...rows, first_row: 1, pixels: bytes(1, 2, 3) } }),
     live({ image: { ...rows, pixels: bytes(1, 2, 3) } }), live({ image: { ...rows, rows: 3 } }),
     live({ image: { ...rows, first_row: 3 } }), live({ image: { ...rows, pixels: 'not base64!' } }),
@@ -175,6 +178,11 @@ console.log(JSON.stringify({
       true, plugins, label),
     v.startChoices(entry({ input: 'channel', reserves: false }), state({ state: 'off', frequencyHz: null,
       input: 'audio' }), [], true, plugins, label),
+    v.startChoices(entry({ input: 'channel', reserves: true }), state({ state: 'off', frequencyHz: 433920000 }), [],
+      true, plugins, label),
+    v.startChoices(entry({ input: 'channel', reserves: true }), state({ state: 'off', frequencyHz: 433920000 }),
+      [radio(1, { reserved: 'aprs' }), radio(2, { kind: 'synthetic', device: null }), radio(3, { plugins: ['adsb'] })],
+      true, plugins, label),
     v.startChoices(entry({ input: 'audio', reserves: false, modes: ['NFM', 'AM'] }), state({ state: 'off' }), [],
       true, plugins, label)],
   kept: [added.entities.map((e) => e.key), added.messages.map((m) => m.sequence), many.messages.length,
@@ -419,7 +427,8 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["states"][0], {"plugins": [{"id": "adsb", "state": "running", "why": None,
                                                          "settings": {"correct": True, "rate": "2.4"},
                                                          "lostS": 0.5, "frequencyHz": 1090000000,
-                                                         "input": None, "fromPlan": [], "journal": None,
+                                                         "input": None, "channel": None, "fromPlan": [],
+                                                         "journal": None,
                                                          "journalStopped": None, "outputs": [],
                                                          "refused": 0, "imageProblem": None}],
                                             "holder": None})
@@ -443,6 +452,9 @@ class PluginsViewTest(unittest.TestCase):
             [], None, None, None, None, None])
         # Why its latest image was not saved; none from an empty or malformed field, or an older engine.
         self.assertEqual(out["problems"], ["the disk is full", None, None, None])
+        # The channel that its settings choose, for the suggestion's reach; none for another input, from an older
+        # engine or from a malformed field.
+        self.assertEqual(out["channels"], [{"widthHz": 220_000, "rateHz": 250_000}, None, None, None, None, None])
         # What it shows: the image being received with the rows that came, RGB, or none; nothing from pixels that
         # are not the rows they say, rows beyond the image or before the first, or a malformed message.
         received = {"key": "k1", "startedS": 10, "label": "Martin 1", "width": 1, "height": 2, "rows": 2,
@@ -516,8 +528,8 @@ class PluginsViewTest(unittest.TestCase):
             {"text": "Stopped by an error on receiver 1: boom", "kind": "error"}])
 
     def test_start_says_what_happens_to_each_receiver(self):
-        alone, fixed, running, several, audio, channel, chosen, modes = self.run_script(
-            VIEW_SCRIPT, "plugins.js")["choices"]
+        alone, fixed, running, several, audio, channel, chosen, reserving, reserving_several, modes = \
+            self.run_script(VIEW_SCRIPT, "plugins.js")["choices"]
         self.assertEqual(alone, [{"radio": None, "label": "This receiver", "action": "reserve",
                                   "text": "Reserved and set to 1090.000 MHz."}])
         self.assertEqual(fixed[0]["action"], "run")
@@ -533,6 +545,20 @@ class PluginsViewTest(unittest.TestCase):
                          "Decodes the channel at 433.920 MHz, waiting while it lies outside the span.")
         # A channel's plugin set to the VFO's audio decodes it.
         self.assertEqual(chosen[0]["text"], "Decodes its VFO's audio, wherever the VFO is.")
+        # A channel's plugin that may reserve its receiver, the ISM sensors': its channel, then the receiver
+        # reserved, on each receiver; the simulated band says that it does not tune, one that runs it says so once.
+        self.assertEqual(reserving, [
+            {"radio": None, "label": "This receiver", "action": "run",
+             "text": "Decodes the channel at 433.920 MHz, waiting while it lies outside the span."},
+            {"radio": None, "label": "This receiver, reserved", "action": "reserve",
+             "text": "Reserved and set to 433.920 MHz."}])
+        self.assertEqual([(choice["radio"], choice["label"], choice["action"], choice["text"])
+                          for choice in reserving_several], [
+            (1, "Receiver 1", "run", "Decodes the channel at 433.920 MHz, waiting while it lies outside the span."),
+            (1, "Receiver 1, reserved", None, "Reserved for APRS: release it first."),
+            (2, "Receiver 2", "run", "Decodes the channel at 433.920 MHz, waiting while it lies outside the span."),
+            (2, "Receiver 2, reserved", None, "This receiver does not tune."),
+            (3, "Receiver 3", None, "It runs there already.")])
         # The VFO's modes that it decodes.
         self.assertEqual(modes[0]["text"], "Decodes its VFO's audio in NFM or AM, wherever the VFO is.")
 

@@ -71,21 +71,21 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
     async def test_every_plugin_is_off_at_first_with_its_settings(self):
         self.assertEqual(self.radio.plugins_state(), {"type": "plugins", "plugins": [
             {"id": "probe", "state": "off", "why": None, "settings": PROBE_DEFAULTS, "lost_s": 0.0,
-             "frequency_hz": None, "input": "receiver", "from_plan": [], "journal": None,
+             "frequency_hz": None, "input": "receiver", "channel": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
             {"id": "probe_channel", "state": "off", "why": None,
              "settings": {"frequency_hz": 144_907_120.0, "width_hz": 10_000.0}, "lost_s": 0.0,
-             "frequency_hz": 144_907_120.0, "input": "channel", "from_plan": [], "journal": None,
+             "frequency_hz": 144_907_120.0, "input": "channel", "channel": {"width_hz": 10_000.0, "rate_hz": 25_000.0}, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
             {"id": "probe_audio", "state": "off", "why": None, "settings": {}, "lost_s": 0.0, "frequency_hz": None,
-             "input": "audio", "from_plan": [], "journal": None,
+             "input": "audio", "channel": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
             {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0,
-             "frequency_hz": None, "input": "receiver", "from_plan": [], "journal": None,
+             "frequency_hz": None, "input": "receiver", "channel": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
             {"id": "probe_reserving", "state": "off", "why": None,
              "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
-             "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [], "journal": None,
+             "frequency_hz": 1_090_000_000.0, "input": "receiver", "channel": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}], "holder": None})
         await asyncio.sleep(0.05)
         self.assertEqual(self.source.reads, 0)      # nothing runs, nobody listens
@@ -512,7 +512,7 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.state_of("probe_reserving"),
                                  {"id": "probe_reserving", "state": "off", "why": None,
                                   "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
-                                  "frequency_hz": 1_090_000_000.0, "input": "receiver", "from_plan": [],
+                                  "frequency_hz": 1_090_000_000.0, "input": "receiver", "channel": None, "from_plan": [],
                                   "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None})
                 self.assertIsNone(self.radio.plugins_state()["holder"])
                 self.assert_home()
@@ -565,6 +565,77 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((saved["source"]["centre_hz"], saved["source"]["sample_rate_hz"],
                           saved["source"]["gain_db"]), (FAKE_CENTRE_HZ, FAKE_RATE_HZ, 33.0))
         self.assertEqual((saved["demod"]["frequency_hz"], saved["demod"]["mode"]), (self.home_vfo_hz, "AM"))
+
+
+class IsmSource(ReservableSource):
+    """A fake receiver that takes the ISM sensors' first reserved rate."""
+
+    RATES_HZ = (FAKE_RATE_HZ, 1_024_000.0)
+
+
+class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
+    """A plugin of a channel that reserves its receiver, the ISM sensors'
+    (plugins.md, What ISM is, Reserved)."""
+
+    async def asyncSetUp(self):
+        self.source = IsmSource()
+        self.engine = Engine(self.source, queue_size=4, plugins=("radiolack.plugins.ism",))
+        self.radio = self.engine.radios[0]
+        self.task = asyncio.ensure_future(self.engine.run())
+
+    async def asyncTearDown(self):
+        self.engine.close()
+        self.task.cancel()
+        await asyncio.gather(self.task, return_exceptions=True)
+
+    def span(self) -> tuple[float, float]:
+        return self.source.centre_hz, self.source.sample_rate_hz
+
+    def ism(self) -> dict:
+        return plugin_entry(self.radio.plugins_state(), "ism")
+
+    async def test_reserved_on_its_channel_it_follows_the_band_plan_and_comes_back(self):
+        self.engine.configure_band_plan({"plan": "europe"})
+        self.radio.configure_plugin({"id": "ism", "reserve": True})
+        self.assertEqual(self.span(), (433_920_000.0, 1_024_000.0))
+        self.assertEqual(self.source.min_bandwidth_hz, 220_000.0)
+        self.assertEqual((self.radio.plugins_state()["holder"], self.ism()["frequency_hz"]), ("ism", 433_920_000.0))
+        # Its own settings move it in place: the meters' width.
+        self.radio.configure_plugin({"id": "ism", "settings": {"width": "1000"}})
+        self.assertEqual((self.span(), self.source.min_bandwidth_hz), ((433_920_000.0, 1_024_000.0), 880_000.0))
+        # The band plan's frequency, which it follows, moves the receiver too.
+        self.engine.configure_band_plan({"plan": "americas"})
+        self.assertEqual(self.span(), (915_000_000.0, 1_024_000.0))
+        # A plan that gives none leaves the receiver where it is, the plugin waiting, saying why.
+        with self.assertLogs("radiolack.plugins.host", "INFO") as logs:
+            self.engine.configure_band_plan({"plan": "asia-pacific"})
+        self.assertIn("its Frequency is not set", logs.output[0])
+        self.assertEqual(self.span(), (915_000_000.0, 1_024_000.0))
+        self.assertEqual(self.radio.plugins_state()["holder"], "ism")
+        # Meanwhile a box changes as ever, and a plan that gives one moves it again.
+        self.radio.configure_plugin({"id": "ism", "settings": {"protocol_keeloq": False}})
+        self.assertFalse(self.ism()["settings"]["protocol_keeloq"])
+        self.engine.configure_band_plan({"plan": "europe"})
+        self.assertEqual(self.span(), (433_920_000.0, 1_024_000.0))
+        # A Frequency typed moves it; the plan's again, its default, moves it back.
+        self.radio.configure_plugin({"id": "ism", "settings": {"frequency_hz": 868_300_000}})
+        self.assertEqual(self.span(), (868_300_000.0, 1_024_000.0))
+        self.radio.configure_plugin({"id": "ism", "settings": {"frequency_hz": 0}})
+        self.assertEqual(self.span(), (433_920_000.0, 1_024_000.0))
+        # Released, the receiver comes back and the plugin runs on.
+        self.radio.configure_plugin({"id": "ism", "reserve": False})
+        self.assertEqual(self.span(), (FAKE_CENTRE_HZ, FAKE_RATE_HZ))
+        self.assertIn(self.ism()["state"], ("running", "waiting"))
+        # Without a frequency, the reservation is refused, saying why, changing nothing.
+        self.engine.configure_band_plan({"plan": "asia-pacific"})
+        with self.assertRaisesRegex(ValueError, "its Frequency is not set"):
+            self.radio.configure_plugin({"id": "ism", "reserve": True})
+        self.assertEqual((self.span(), self.radio.plugins_state()["holder"]), ((FAKE_CENTRE_HZ, FAKE_RATE_HZ), None))
+
+    async def test_given_at_start_it_reserves(self):
+        self.engine.configure_band_plan({"plan": "europe"})
+        self.radio.start_given_plugin("ism")
+        self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ism", (433_920_000.0, 1_024_000.0)))
 
 
 class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):

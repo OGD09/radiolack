@@ -12,10 +12,14 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb, aprs, sstvplugin
+from radiolack.plugins import adsb, aprs, ism, sstvplugin
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
+
+# The ISM sensors' channel as the plugins state gives it, 250 kHz, then 1 MHz for the meters.
+ISM_CHANNEL = {"widthHz": 220_000.0, "rateHz": 250_000.0}
+ISM_WIDE = {"widthHz": 880_000.0, "rateHz": 1_000_000.0}
 
 SCRIPT = """
 const { readFileSync } = await import('node:fs');
@@ -27,6 +31,7 @@ const MODES = ['NFM', 'AM', 'SAM', 'USB', 'LSB', 'CW', 'WFM'];
 const plan = (id) => parseBandPlan(JSON.parse(readFileSync(new URL(`bandplan-${id}.json`, web), 'utf8')), MODES);
 const plugins = decodePlugins([ADSB_ENTRY, APRS_ENTRY]);
 const sstv = decodePlugins([SSTV_ENTRY])[0];
+const ism = decodePlugins([ISM_ENTRY])[0];
 const one = (id, fields = {}) => ({ id, state: 'off', why: null, settings: {}, lostS: 0, frequencyHz: null,
   input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
 const state = (fields = {}, holder = null) => ({ holder, plugins: [one('adsb', fields.adsb),
@@ -85,11 +90,18 @@ console.log(JSON.stringify({
   }),
   noSky: g.followedEntries({ number: 25544, name: 'ISS', frequencyHz: 437550000, mode: 'NFM', dopplerHz: 0,
     offsetHz: 0, setS: null, ended: null }, null),
+  ism: [[ISM_CHANNEL, 433920000 + 402000, 1024000], [ISM_CHANNEL, 433920000 + 402001, 1024000],
+    [ISM_CHANNEL, 433920000, 245760], [ISM_WIDE, 433920000 + 72000, 1024000], [ISM_WIDE, 433920000 + 72001, 1024000],
+    [null, 433920000 + 499500, 1024000]].map(([channel, centre, rate]) => g.suggestions(europe, [...plugins, ism],
+    { ...state(), plugins: [...state().plugins, one('ism', { channel })] }, reach(centre, centre, rate))
+    .map((s) => [s.id, s.press, s.frequencyHz, s.label])),
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
     .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
 }));
 """.replace("ADSB_ENTRY", json.dumps(adsb.PLUGIN.describe())).replace("APRS_ENTRY", json.dumps(aprs.PLUGIN.describe())) \
-    .replace("SSTV_ENTRY", json.dumps(sstvplugin.PLUGIN.describe()))
+    .replace("SSTV_ENTRY", json.dumps(sstvplugin.PLUGIN.describe())) \
+    .replace("ISM_ENTRY", json.dumps(ism.PLUGIN.describe())) \
+    .replace("ISM_CHANNEL", json.dumps(ISM_CHANNEL)).replace("ISM_WIDE", json.dumps(ISM_WIDE))
 
 
 @unittest.skipUnless(NODE, "Node.js runs the interface's modules")
@@ -125,6 +137,13 @@ class SuggestionsTest(unittest.TestCase):
     def test_aprs_shows_while_its_channel_fits_in_the_span(self):
         # 12.5 kHz within the span's edges, as the engine's channel_waits asks of the widest channel.
         self.assertEqual(self.out["edges"], [[["aprs", "start", 144_800_000]], [], [["aprs", "start", 144_800_000]]])
+
+    def test_ism_shows_while_its_wider_channel_fits_in_the_span(self):
+        # Half the channel that the plugins state gives within the span's edges, and a rate that takes it, as the
+        # engine's channel_waits asks: 220 kHz, then the meters' 880 kHz at 1 MS/s; a press starts it at once.
+        start = [["ism", "start", 433_920_000, "Decode ISM sensors 433.920"]]
+        # Without the field, from an older engine, the shared margin of 12.5 kHz.
+        self.assertEqual(self.out["ism"], [start, [], [], start, [], start])
 
     def test_a_plugin_that_runs_waits_or_stopped_shows_its_chip_instead(self):
         self.assertEqual(self.out["running"], [[], [], []])

@@ -11,7 +11,7 @@ import unittest
 import numpy as np
 
 from radiolack.plugins import ism, ism_meters
-from radiolack.plugins.core import Block, ChannelInput, Waiting, _Channel
+from radiolack.plugins.core import Block, ChannelInput, Reservation, Waiting, _Channel, channel_waits
 from radiolack.plugins.pulses import Reading
 from tests import ism_modulator as modulator
 
@@ -356,9 +356,26 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(ism._channel({"frequency_hz": 868_950_000, "width": "250", **meter}), narrow)
         self.assertEqual(ism._channel({"frequency_hz": 868_950_000, "width": "1000"}), wide)
 
+    def test_its_reservation_centres_the_receiver_on_its_channel(self):
+        # The lowest rate of 1 MS/s or above that the receiver takes, an RTL-SDR's 1.024 MS/s first, which either
+        # width fits; the analogue bandwidth the channel's.
+        self.assertEqual(ism._reservation({"frequency_hz": 433_920_000, "width": "250"}),
+                         Reservation(433_920_000.0, ism.RESERVED_RATES_HZ, 220_000.0))
+        self.assertEqual(ism._reservation({"frequency_hz": 868_950_000, "width": "1000"}).min_bandwidth_hz, 880_000.0)
+        self.assertEqual(ism.RESERVED_RATES_HZ, tuple(sorted(ism.RESERVED_RATES_HZ)))
+        self.assertGreaterEqual(ism.RESERVED_RATES_HZ[0], 1e6)
+        for rate_hz in ism.RESERVED_RATES_HZ:
+            for width in ("250", "1000"):
+                channel = ism._channel({"frequency_hz": 433_920_000, "width": width})
+                self.assertIsNone(channel_waits(channel, 433_920_000.0, rate_hz))
+        with self.assertRaisesRegex(ValueError, "^ISM sensors cannot reserve the receiver: its Frequency is not set$"):
+            ism._reservation({"frequency_hz": 0, "width": "250"})
+
     def test_its_declaration(self):
         described = ism.PLUGIN.describe()
         self.assertEqual((described["id"], described["family"], described["input"]), ("ism", "open", "channel"))
+        # Its channel, or the receiver reserved, from Start… or --decode ism.
+        self.assertTrue(described["reserves"])
         self.assertEqual(described["entity_names"], ["sensor", "sensors"])
         self.assertEqual([setting["key"] for setting in described["settings"][:2]], ["frequency_hz", "width"])
         self.assertTrue(described["settings"][0]["planned"])

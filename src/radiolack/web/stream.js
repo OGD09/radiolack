@@ -267,6 +267,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {number} lostS
  * @property {number | null} frequencyHz
  * @property {string | null} input
+ * @property {{widthHz: number, rateHz: number} | null} channel  the channel of the span that its settings choose,
+ *   its width and rate, null for another input, while they name no frequency, or from an engine older than the field
  * @property {string[]} fromPlan
  * @property {SavedJournal | null} journal
  * @property {JournalStop | null} journalStopped
@@ -1752,6 +1754,9 @@ export function decodePluginsState(message) {
     plugins.push({ id: p.id, state: p.state, why: p.why, settings, lostS: p.lost_s,
       frequencyHz: isFiniteNumber(p.frequency_hz) ? p.frequency_hz : null,
       input: typeof p.input === 'string' && p.input ? p.input : null,
+      channel: p.channel && typeof p.channel === 'object' && isFiniteNumber(p.channel.width_hz)
+        && isFiniteNumber(p.channel.rate_hz) && p.channel.width_hz > 0 && p.channel.rate_hz > 0
+        ? { widthHz: p.channel.width_hz, rateHz: p.channel.rate_hz } : null,
       fromPlan: Array.isArray(p.from_plan) ? p.from_plan.filter((/** @type {unknown} */ key) => typeof key === 'string')
         : [],
       journal: decodeSavedJournal(p.journal), journalStopped: decodeJournalStop(p.journal_stopped),

@@ -3276,6 +3276,28 @@ Pull request 9 comes in two:
   leaves the sensor selected. The fake rtl_tcp program's `ism-tracker`
   device serves a fictitious tracker at sea, ism_modulator.py's
   `TRACKER`, every 2 s, for the browser tests.
+- **10, the reservation and the suggestion**: the core lets a plugin of
+  a channel reserve its receiver too, then takes its channel from the
+  receiver as before. ISM's reservation centres the receiver on its
+  Frequency at the first of `RESERVED_RATES_HZ` that the receiver takes,
+  1.024 MS/s first, which either width fits, its analogue bandwidth the
+  channel's; without a Frequency it is refused, saying why. Start… gives
+  each receiver two lines, its channel, "Decodes the channel at
+  433.920 MHz, waiting while it lies outside the span.", then "Receiver
+  1, reserved", "Reserved and set to 433.920 MHz.", refused while
+  another plugin holds the receiver and on the simulated band, which
+  does not tune; `--decode ism` reserves. Reserved, its own settings and
+  the band plan's Frequency, which it follows until one is typed, move
+  the receiver in place; a plan that gives none leaves it where it is,
+  the plugin waiting. The receiver centred on the channel puts the
+  RTL-SDR's DC line at its centre: the chain measures each bin against
+  its own noise, so a steady line raises its floor without making a
+  signal; the acceptance on the owner's receiver checks it. The shared
+  suggestion asked 12.5 kHz within the span's edges of every channel,
+  APRS's widest: the plugins state now gives each plugin's `channel`,
+  its width and rate, and the suggestion asks half the width, ISM's
+  110 kHz or 440 kHz, and the rate, so that a press never starts ISM
+  waiting; a press still starts it at once on its channel.
 
 ### ISM's results
 
