@@ -59,11 +59,13 @@ jobs:
 
   # One job per browser, side by side: in a single job, the three browsers'
   # tests took up to 8 minutes of the step's 10 (2026-11-16, 43 tests), the
-  # runners' speed varying by up to 1.7 times.
+  # runners' speed varying by up to 1.7 times. WebKit's tests alone came to
+  # 9 min 18 s of the step's 10 on main (2026-12-15), and one run passed its
+  # tests 0.4 s after the step's end: the step has 15 since.
   browsers:
     name: Browser tests (${{ matrix.browser }})
     runs-on: ubuntu-latest
-    timeout-minutes: 18
+    timeout-minutes: 23
     strategy:
       fail-fast: false      # each browser's results, whatever the others'
       matrix:
@@ -164,7 +166,7 @@ jobs:
       # Only the browser tests, in this job's browser: the Tests workflow runs
       # the others.
       - name: Run the browser tests
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
           RADIOLACK_BROWSER_TESTS: "1"
           RADIOLACK_BROWSERS: ${{ matrix.browser }}
