@@ -220,10 +220,10 @@ class ResultsTest(unittest.TestCase):
 
     def test_another_binary_broadcast_names_its_dac_and_fi(self):
         bits = (modulator.field_bits(8, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_108, 30)
-                + modulator.field_bits(0, 2) + modulator.field_bits(235, 10) + modulator.field_bits(10, 6)
+                + modulator.field_bits(0, 2) + modulator.field_bits(265, 10) + modulator.field_bits(1, 6)
                 + [1, 0] * 40)
         output = self.read_all(bits)
-        self.assertEqual(output.messages[0]["says"], "200000108, AIS 1: Binary broadcast message, DAC 235, FI 10")
+        self.assertEqual(output.messages[0]["says"], "200000108, AIS 1: Binary broadcast message, DAC 265, FI 1")
         self.assertEqual(output.entities["200000108"]["family"], "vessel")
 
     def test_vts_targets_are_entities_of_their_own_drawn_hollow(self):
@@ -400,6 +400,40 @@ class ResultsTest(unittest.TestCase):
             modulator.geographic_notice(2_000_401, 8, 18, [modulator.inland_circle(40.5, -30.25, 300)]),
             modulator.geographic_notice(2_000_401, 8, 126, [], duration=0))
         self.assertEqual((list(cancelled.entities), cancelled.gone), ([], ["002000401 notice 8"]))
+
+    def test_regional_stations_locks_and_monitoring(self):
+        # The Seaway's stations each an entity under Weather, its lock under Traffic signals, its lock times to the
+        # journal alone; the GLA's monitoring data on the aid's own entity.
+        output = self.read_all(
+            modulator.seaway(2_000_401, 1, [modulator.seaway_weather("ZZTEST1", 40.5, -30.25, wind=123, air=-35)]),
+            modulator.lockage_order(2_000_401, "ZZLOCK1", 40.6, -30.3, [("TEST VESSEL ONE", 1, (12, 24, 7, 30))]),
+            modulator.lock_times(2_000_401, "TEST VESSEL ONE", "ZZPLACE", (12, 24, 5, 10), "ZZLOCK1",
+                                 (12, 24, 7, 30), "ZZLOCK2", (12, 24, 9, 0), "ZZLOCK2"),
+            modulator.aton_monitoring(992_000_101, 250, racon=2, light=1))
+        self.assertEqual(sorted(output.entities), ["002000401", "002000401 lock ZZLOCK1", "002000401 seaway ZZTEST1",
+                                                   "992000101"])
+        station = output.entities["002000401 seaway ZZTEST1"]
+        self.assertEqual({key: station[key] for key in ("family", "name", "wind_speed_kt", "air_temperature_c",
+                                                        "latitude")},
+                         {"family": "weather", "name": "ZZTEST1", "wind_speed_kt": 12.3, "air_temperature_c": -3.5,
+                          "latitude": 40.5})
+        lock = output.entities["002000401 lock ZZLOCK1"]
+        self.assertEqual({key: lock[key] for key in ("family", "name", "lockage_order")},
+                         {"family": "signal", "name": "Lock ZZLOCK1",
+                          "lockage_order": "TEST VESSEL ONE up 12-24 07:30"})
+        self.assertNotIn("vessel", output.entities["002000401"])
+        aid = output.entities["992000101"]
+        self.assertEqual({key: aid[key] for key in ("family", "supply_volts", "racon", "light", "off_position")},
+                         {"family": "aton", "supply_volts": 12.5, "racon": "Operational", "light": "On",
+                          "off_position": False})
+        self.assertEqual([message["says"] for message in output.messages], [
+            "002000401, AIS 1: Seaway weather and water, ZZTEST1",
+            "002000401, AIS 1: Seaway locks, Lock ZZLOCK1, 40.60000, -30.30000, 12-24 06:00 UTC, "
+            "order: TEST VESSEL ONE up 12-24 07:30",
+            "002000401, AIS 1: Seaway locks, 12-24 06:00 UTC, TEST VESSEL ONE, last at ZZPLACE, 12-24 05:10 UTC, "
+            "first lock ZZLOCK1, ETA 12-24 07:30 UTC, second lock ZZLOCK2, ETA 12-24 09:00 UTC, delay at ZZLOCK2",
+            "992000101, AIS 1: Aid to navigation monitoring, supply 12.5 V, RACON: Operational, light: On, "
+            "health: Good"])
 
     NOTICE = "002000401 notice 7"
 

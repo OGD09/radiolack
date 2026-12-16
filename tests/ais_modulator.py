@@ -572,6 +572,95 @@ def geographic_notice(mmsi: int, linkage: int, notice: int, sub_areas: Sequence[
     return application(mmsi, 42, data, dac=200)
 
 
+# Regional broadcasts, from IALA's collection of application specific messages: the Saint Lawrence Seaway's, a time
+# tag its month, day, hour and minute, a position in thousandths of a minute, and the GLA's monitoring data.
+Utc = tuple[int, int, int, int]
+SEAWAY_TIME: Utc = (12, 24, 6, 0)
+
+
+def seaway_time(utc: Utc) -> list[int]:
+    """A Seaway time tag: 0, 0, 24 and 60 where not available."""
+    month, day, hour, minute = utc
+    return field_bits(month, 4) + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6)
+
+
+def seaway_station(station: str, latitude: float | None, longitude: float | None, utc: Utc = SEAWAY_TIME
+                   ) -> list[int]:
+    """A Seaway report's first 111 bits: its time tag, station ID and position."""
+    return seaway_time(utc) + text_bits(station, 7) + position_bits(latitude, longitude, 60_000.0, 25)
+
+
+def seaway_weather(station: str, latitude: float | None, longitude: float | None, wind: int = 1023,
+                   gust: int = 1023, direction: int = 511, pressure: int = 16_383, air: int = -512, dew: int = -512,
+                   visibility: int = 255, water: int = -512, utc: Utc = SEAWAY_TIME) -> list[int]:
+    """A weather station report, 192 bits, each value in the table's
+    steps, not available by default."""
+    return (seaway_station(station, latitude, longitude, utc) + field_bits(wind, 10) + field_bits(gust, 10)
+            + field_bits(direction, 9) + field_bits(pressure, 14) + field_bits(air, 10) + field_bits(dew, 10)
+            + field_bits(visibility, 8) + field_bits(water, 10))
+
+
+def seaway_wind(station: str, latitude: float | None, longitude: float | None, wind: int, gust: int, direction: int,
+                utc: Utc = SEAWAY_TIME) -> list[int]:
+    """A wind information report, 144 bits."""
+    return (seaway_station(station, latitude, longitude, utc) + field_bits(wind, 10) + field_bits(gust, 10)
+            + field_bits(direction, 9) + field_bits(0, 4))
+
+
+def seaway_level(station: str, latitude: float | None, longitude: float | None, level_cm: int, kind: int = 0,
+                 datum: int = 1, utc: Utc = SEAWAY_TIME) -> list[int]:
+    """A water level report, 144 bits, its level in centimetres."""
+    return (seaway_station(station, latitude, longitude, utc) + field_bits(kind, 1) + field_bits(level_cm, 16)
+            + field_bits(datum, 2) + field_bits(0, 14))
+
+
+def seaway_flow(station: str, latitude: float | None, longitude: float | None, flow: int, utc: Utc = SEAWAY_TIME
+                ) -> list[int]:
+    """A water flow report, 144 bits, its flow in cubic metres a second."""
+    return seaway_station(station, latitude, longitude, utc) + field_bits(flow, 14) + field_bits(0, 19)
+
+
+def seaway(mmsi: int, kind: int, reports: Sequence[list[int]], dac: int = 316, fi: int = 1) -> list[int]:
+    """Message 8 with the Seaway's DAC and ``fi``: two reserved bits, the
+    message's identifier, then its reports."""
+    return application(mmsi, fi, field_bits(0, 2) + field_bits(kind, 6) + [bit for each in reports for bit in each],
+                       dac=dac)
+
+
+def lockage_order(mmsi: int, lock: str, latitude: float | None, longitude: float | None,
+                  vessels: Sequence[tuple[str, int, Utc]], dac: int = 316) -> list[int]:
+    """FI 2's lockage order: the lock, then each vessel's name, direction
+    (1 up bound) and ETA."""
+    data = seaway_time(SEAWAY_TIME) + text_bits(lock, 7) + position_bits(latitude, longitude, 60_000.0, 25)
+    data += field_bits(0, 9)
+    for name_, up, eta in vessels:
+        data += text_bits(name_, 15) + field_bits(up, 1) + seaway_time(eta) + field_bits(0, 9)
+    return seaway(mmsi, 1, [data], dac=dac, fi=2)
+
+
+def lock_times(mmsi: int, vessel: str, last: str, ata: Utc, first: str, first_eta: Utc, second: str,
+               second_eta: Utc, delay: str, dac: int = 316) -> list[int]:
+    """FI 2's estimated lock times of one vessel, 366 bits."""
+    data = (seaway_time(SEAWAY_TIME) + text_bits(vessel, 15) + text_bits(last, 7) + seaway_time(ata)
+            + text_bits(first, 7) + seaway_time(first_eta) + text_bits(second, 7) + seaway_time(second_eta)
+            + text_bits(delay, 7) + field_bits(0, 4))
+    return seaway(mmsi, 2, [data], dac=dac, fi=2)
+
+
+def seaway_version(mmsi: int, major: int, minor: int, dac: int = 316) -> list[int]:
+    """FI 32's version message."""
+    return seaway(mmsi, 1, [field_bits(major, 8) + field_bits(minor, 8) + field_bits(0, 8)], dac=dac, fi=32)
+
+
+def aton_monitoring(mmsi: int, supply: int, external_1: int = 0, external_2: int = 0, racon: int = 0, light: int = 0,
+                    alarm: int = 0, inputs: int = 0, off_position: int = 0, dac: int = 235) -> list[int]:
+    """FI 10's monitoring data broadcast, the voltages in 0.05 V steps."""
+    data = (field_bits(supply, 10) + field_bits(external_1, 10) + field_bits(external_2, 10) + field_bits(racon, 2)
+            + field_bits(light, 2) + field_bits(alarm, 1) + field_bits(inputs, 8) + field_bits(off_position, 1)
+            + field_bits(0, 4))
+    return application(mmsi, 10, data, dac=dac)
+
+
 # Tables 11.4 to 11.10: an area notice's sub-areas, 87 bits each, a position in thousandths of a minute, 181°
 # and 91° where None, its precision the default, 4.
 def circle(latitude: float | None, longitude: float | None, radius: int, scale: int = 0) -> list[int]:

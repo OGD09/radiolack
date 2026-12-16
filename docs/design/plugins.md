@@ -4323,6 +4323,45 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   `control_message`, `geographic_notice` with `inland_circle`,
   `inland_rectangle`, `inland_sector`, `inland_chain` and
   `inland_text`). A message 6's content stays unread, whatever its FI.
+- Pull request 6d-1 (2026-12-16), the first regional broadcasts, in
+  `plugins/ais_regional.py`, each written from its table in IALA's
+  collection of application specific messages (www.iala.int/asm),
+  which registers them as message 6 alone; stations broadcast them in
+  message 8 too, as gpsd's AIVDM page and AIS-catcher read them, and
+  only that broadcast is read:
+  - **The Saint Lawrence Seaway's messages**, DAC 316 (Canada) or 366
+    (the United States). FI 1's weather station, wind, water level and
+    water flow reports, up to four or six a message, each station an
+    entity of its own under Weather by its seven characters' ID, or its
+    position without one, placed on the map: the wind in tenths of a
+    knot, the pressure, the temperatures, the visibility in kilometres,
+    which the interface converts, the water level and its datum,
+    and the flow in cubic metres a second. FI 2's lockage order, the
+    lock an entity under Traffic signals with up to six vessels, each
+    its direction and ETA; its estimated lock times for one vessel, and
+    FI 32's version, to the journal alone.
+  - **The aids to navigation's monitoring data** of the General
+    Lighthouse Authorities of the United Kingdom and Ireland, DAC 235
+    and 250, FI 10, on the sending aid's own entity: its supply and
+    analogue voltages, its RACON's, light's and health's states (message
+    21's status bits), the digital inputs that are on and whether it is
+    off position. DAC 366's FI 10, absent from IALA's collection, is
+    read alike, as AIS-catcher reads it.
+  - **A text under DAC 210, 248 and 353, FI 0**, which no public table
+    describes, read as IMO's FI 0, as AIS-catcher reads it.
+  The test modulator writes each from the same tables apart from the
+  reader (`seaway`, `seaway_weather`, `seaway_wind`, `seaway_level`,
+  `seaway_flow`, `lockage_order`, `lock_times`, `seaway_version`,
+  `aton_monitoring`), with fictitious stations, locks and vessels. No
+  code is ported: AIS-catcher was read for which DACs carry which
+  layout in message 8. DAC 265's FI 1, a Swedish route that
+  AIS-catcher reads, is named alone, no public table describing it.
+  The United States Coast Guard's broadcasts, DAC 367 (the
+  environmental message, FI 33, the geographic notice, FI 22, the
+  linked text, FI 29, and the waterways management, FI 35, all still
+  in testing), and the other drafts of IALA's collection (Denmark's
+  intended route, DAC 219, FI 1) are left for 6d-2, where their
+  specifications can be read.
 
 ### AIS's pull requests
 
@@ -4348,7 +4387,11 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
    board, bridges, gauges, signal stations, waterway texts and VTT
    1.2's older signal status and EMMA warning; 6c-2, the geographic
    notice drawn on the map, FI 42, the convoy, FI 11, and the control
-   message, FI 1), and the regional ones (6d).
+   message, FI 1), and the regional ones (6d-1, the Saint Lawrence
+   Seaway's, the GLA's monitoring of aids to navigation and the
+   national texts; 6d-2, the United States Coast Guard's and the other
+   drafts of IALA's collection, where their specifications can be
+   read).
 7. The saved journal in NMEA, and the NMEA and JSON local outputs.
 8. The suggestion, and the reservation from Start….
 

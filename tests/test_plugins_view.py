@@ -273,11 +273,13 @@ console.log(JSON.stringify({
         'visibility_km', 'start_utc', 'duration_min', 'sender_class', 'conductivity_sm', 'water_pressure_dbar',
         'wind_forecast_valid', 'cargo_identifier_code', 'cargo_quantity', 'eni', 'un_country', 'gauge_id',
         'measured_utc', 'signal_impact', 'bridge_clearance_metres', 'shipboard_personnel_on_board',
-        'convoy_formation', 'barges', 'barge_list', 'notice_action'].map(v.columnName),
+        'convoy_formation', 'barges', 'barge_list', 'notice_action', 'supply_volts', 'analogue_1_volts', 'racon',
+        'aton_health', 'inputs_on', 'lockage_order', 'water_flow_m3_s'].map(v.columnName),
       cells: [['turn_deg_min', 19.7], ['length_metres', 150], ['draught_metres', 8.4], ['altitude_m', 450],
         ['speed_kt', 12.3], ['salinity_ppt', 38.5], ['visibility_nm', 5], ['pressure_hpa', 1013],
         ['water_level_metres', 0.35], ['shaft_power_hp', 12000], ['bunker_tonnes', 1500], ['ice_deposit_cm', 3],
-        ['visibility_km', 5.23], ['duration_min', 120], ['conductivity_sm', 4.25], ['water_pressure_dbar', 12.5]]
+        ['visibility_km', 5.23], ['duration_min', 120], ['conductivity_sm', 4.25], ['water_pressure_dbar', 12.5],
+        ['supply_volts', 12.5], ['water_flow_m3_s', 7120]]
         .map(([k, value]) => v.cellText(k, value)),
     };
   })(),
@@ -725,11 +727,14 @@ class PluginsViewTest(unittest.TestCase):
                                                "ENI", "UN country", "Gauge ID", "Measured (UTC)",
                                                "Direction of impact", "Bridge clearance",
                                                "Shipboard personnel on board", "Convoy formation", "Barges",
-                                               "Barges by ENI", "Action"])
+                                               "Barges by ENI", "Action", "Supply voltage", "Analogue input 1",
+                                               "RACON", "Health", "Digital inputs on", "Lockage order",
+                                               "Water flow"])
         # The units that the circular's applications add, a visibility in kilometres converted as a distance.
         self.assertEqual(out["ais"]["cells"], ["19.7°/min", "150 m", "8.4 m", "1,476 ft", "12.3 kt", "38.5 ‰",
                                                "5 NM", "1,013 hPa", "0.35 m", "12,000 hp", "1,500 t", "3 cm",
-                                               "2.8 NM", "120 min", "4.25 S/m", "12.5 dbar"])
+                                               "2.8 NM", "120 min", "4.25 S/m", "12.5 dbar", "12.5 V",
+                                               "7,120 m³/s"])
         # By key; by altitude, those without it last either way; by the latest news.
         self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])
         self.assertEqual(out["seen"], ["now", "30 s", "2 min", "now"])

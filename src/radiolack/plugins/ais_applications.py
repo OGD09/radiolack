@@ -47,8 +47,8 @@ table for, in message 8 alone, a message 6's content never read
   uninterpreted, as no public table names them (the owner,
   2026-12-16).
 
-Inland AIS's applications, DAC 200, are ``ais_inland``'s (pull request
-6c-1).
+Inland AIS's applications, DAC 200, are ``ais_inland``'s (pull requests
+6c-1 and 6c-2), and the regional ones ``ais_regional``'s (6d-1).
 
 FI 0's, FI 16's and FI 25's bits' layout taken from AIS-catcher v0.71,
 commit 4257b45251e007bec56b2ec930ec997c8dc42c1e (``JSONAIS.cpp``), and
@@ -89,6 +89,7 @@ LEGACY_WEATHER = (1, 11)
 LEGACY_VTS_TARGETS = (1, 16)
 DANGEROUS_CARGO = (1, 25)
 INLAND_DAC = 200                # Inland AIS's applications, which ``ais_inland`` reads
+REGIONAL_DACS = frozenset({210, 235, 248, 250, 316, 353, 366})   # those that ``ais_regional`` reads
 
 # Where an application's data begins, after the header and the DAC and FI.
 DATA_START = 56
@@ -225,11 +226,17 @@ CARGO_BITS = DATA_START + 39
 
 def read(bits: Bits, report: Report) -> None:
     """``report`` given what its application says, where this module,
-    or ``ais_inland`` for DAC 200, reads it; nothing more otherwise."""
+    ``ais_inland`` for DAC 200 or ``ais_regional`` for a region's DAC,
+    reads it; nothing more otherwise."""
     if report.application and report.application[0] == INLAND_DAC:
         from . import ais_inland     # imported here as it imports this module
 
         ais_inland.read(bits, report)
+        return
+    if report.application and report.application[0] in REGIONAL_DACS:
+        from . import ais_regional   # imported here as it imports this module
+
+        ais_regional.read(bits, report)
         return
     reader = _READERS.get(report.application) if report.application else None
     if reader is not None:

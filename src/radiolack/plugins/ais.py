@@ -39,7 +39,11 @@ told by their place on the waterway, without a position: the table's
 alone. Its signal status (FI 40) is placed as FI 19's; its waterway
 texts (FI 44), weather warnings (FI 23) and control messages (FI 1) go
 to the journal alone
-(``JOURNAL_ONLY``), their sender heard. The map
+(``JOURNAL_ONLY``), their sender heard. The regional broadcasts
+(``ais_regional``): the Saint Lawrence Seaway's stations, each an entity
+under Weather by its ID, its locks under Traffic signals with their
+lockage order, its lock times and version to the journal alone; the
+GLA's monitoring data on the sending aid's own entity. The map
 draws each station with the shape and the colour of its type
 (``look``, ``FAMILY_LOOKS``), shapes.js's names, a virtual aid to
 navigation and a VTS target hollow. A message, the journal's line,
@@ -60,7 +64,7 @@ from typing import Any
 
 import numpy as np
 
-from . import ais_applications, ais_inland, ais_link, ais_messages
+from . import ais_applications, ais_inland, ais_link, ais_messages, ais_regional
 from .core import GEOMETRY_FIELD, NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
@@ -83,7 +87,8 @@ FAMILY_LOOKS = {ais_messages.VESSEL: ("vessel", "default"), ais_messages.BASE: (
 # The families of the stations that a sender speaks for, which give no entity without their position.
 SPOKEN_FOR = frozenset({ais_messages.WEATHER, ais_messages.SIGNAL, ais_messages.AREA, ais_messages.ROUTE})
 # The applications whose fields speak of something else than their sender, to the journal alone.
-JOURNAL_ONLY = frozenset({ais_inland.ISRS_TEXT, ais_inland.EMMA_WARNING, ais_inland.CONTROL})
+JOURNAL_ONLY = frozenset({ais_inland.ISRS_TEXT, ais_inland.EMMA_WARNING, ais_inland.CONTROL,
+                          *ais_regional.SEAWAY_LOCKS, *ais_regional.SEAWAY_VERSION})
 # The area notices and routes kept at most, each drawn on the map, those heard longest ago leaving first.
 DRAWN_MAX = 100
 # The types of ship whose code their tens do not class (Table 51): fishing, and tugs, pilots and service vessels.
@@ -257,7 +262,12 @@ APPLICATION_NAMES = {
     ais_inland.SIGNAL_STATION: "Signal station", ais_inland.SIGNAL_STATUS: "Signal status",
     ais_inland.ISRS_TEXT: "Waterway text", ais_inland.EMMA_WARNING: "Weather warning",
     ais_inland.CONVOY: "Convoy", ais_inland.CONTROL: "Control message",
-    ais_inland.GEOGRAPHIC_NOTICE: "Geographic notice"}
+    ais_inland.GEOGRAPHIC_NOTICE: "Geographic notice",
+    **dict.fromkeys(ais_regional.SEAWAY_STATIONS, "Seaway weather and water"),
+    **dict.fromkeys(ais_regional.SEAWAY_LOCKS, "Seaway locks"),
+    **dict.fromkeys(ais_regional.SEAWAY_VERSION, "Seaway version"),
+    **dict.fromkeys(ais_regional.ATON_MONITORING, "Aid to navigation monitoring"),
+    **dict.fromkeys(ais_regional.NATIONAL_TEXTS, "Text")}
 # What an application's line says of its main values, in this order, speeds by their keys between braces.
 APPLICATION_SAYS = (
     ("notice_action", "{notice_action}"), ("start_utc", "from {start_utc} UTC"),
@@ -276,6 +286,12 @@ APPLICATION_SAYS = (
     ("reporting_interval_min", "every {reporting_interval_min} min"), ("control_timeout", "{control_timeout}"),
     ("bridge_clearance_metres", "clearance {bridge_clearance_metres:g} m"), ("measured_utc", "at {measured_utc} UTC"),
     ("lights", "lights: {lights}"),
+    ("seaway_version", "version {seaway_version}"), ("lockage_order", "order: {lockage_order}"),
+    ("vessel", "{vessel}"), ("last_location", "last at {last_location}"), ("last_ata_utc", "{last_ata_utc} UTC"),
+    ("first_lock", "first lock {first_lock}"), ("first_lock_eta_utc", "ETA {first_lock_eta_utc} UTC"),
+    ("second_lock", "second lock {second_lock}"), ("second_lock_eta_utc", "ETA {second_lock_eta_utc} UTC"),
+    ("delayed_at", "delay at {delayed_at}"), ("supply_volts", "supply {supply_volts:g} V"),
+    ("racon", "RACON: {racon}"), ("light", "light: {light}"), ("aton_health", "health: {aton_health}"),
     ("emma_type", "{emma_type}"), ("emma_intensity", "{emma_intensity}"), ("from_utc", "from {from_utc} UTC"),
     ("until_utc", "until {until_utc} UTC"), ("from_position", "from {from_position}"),
     ("to_position", "to {to_position}"), ("wind_from", "wind from {wind_from}"),
@@ -321,6 +337,8 @@ def says(report: ais_messages.Report) -> str:
         parts.append(f"{len(report.targets)} target" + ("" if len(report.targets) == 1 else "s"))
     if report.application == ais_applications.ENVIRONMENTAL and report.targets:
         parts.append(", ".join(target.station or "" for target in report.targets))
+    if report.application in ais_regional.SEAWAY_STATIONS:
+        parts += [target.fields.get("name") or target.station or "" for target in report.targets]
     if report.application == ais_inland.WATER_LEVELS:
         parts += [f"{target.fields['name']} {target.fields['water_level_metres']:g} m" for target in report.targets]
     if report.cancels:

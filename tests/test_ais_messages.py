@@ -208,10 +208,10 @@ class WeatherTest(unittest.TestCase):
 
     def test_another_application_names_its_dac_and_fi_alone(self):
         bits = (modulator.field_bits(8, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_108, 30)
-                + modulator.field_bits(0, 2) + modulator.field_bits(235, 10) + modulator.field_bits(10, 6)
+                + modulator.field_bits(0, 2) + modulator.field_bits(265, 10) + modulator.field_bits(1, 6)
                 + [1, 0] * 40)
         report = read(bits)
-        self.assertEqual((report.application, report.family, report.fields, report.absent), ((235, 10), None, {}, []))
+        self.assertEqual((report.application, report.family, report.fields, report.absent), ((265, 1), None, {}, []))
 
     def test_a_weather_message_cut_short_gives_no_measure(self):
         report = read(modulator.weather(2_000_107, -30.6, -120.3, wind_speed=10)[:300])
