@@ -4103,8 +4103,8 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   decoder_frequency` gives the centre of the lowest band or segment
   that names a plugin where no known frequency names it: 162.000 MHz
   for AIS, and 1090 MHz for ADS-B, which plans no setting. A channel
-  plugin's suggestion needs a known frequency (`suggestions.js`), so
-  that AIS's band brings none yet: pull request 8's.
+  plugin's suggestion needed a known frequency (`suggestions.js`), so
+  that AIS's band brought none until pull request 8.
 - `ais_messages` reads messages 1, 2, 3, 4, 5, 9, 11, 14, 18, 19, 21,
   24 and 27 from M.1371-6's tables, the dimensions' split from its
   Figure 38 (A and B 9 bits, C and D 6), the others by their type
@@ -4422,6 +4422,22 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   never a name that the user gave. Both outputs are off by default and
   discard what their clients send; no shipped plugin's default port is
   another's (`tests/test_plugin_outputs.py`).
+- Pull request 8 (2026-12-16), the suggestion and the reservation
+  ([AIS's band plan and suggestion](#aiss-band-plan-and-suggestion),
+  [What AIS is](#what-ais-is)): a channel plugin's suggestion on a range
+  takes the range's centre, as the engine plans its Frequency
+  (`suggestions.js`' `centreOf`), so that "Decode AIS 162.000" shows
+  while half the channel's 80 kHz lies within the span's edges at a
+  rate of 144 kS/s or above, and a press starts AIS there, the VFO and
+  the receiver untouched; ADS-B's range, a receiver plugin's, still
+  names no frequency. `ais._reservation` centres the receiver reserved
+  from Start… or `--decode ais` on the Frequency, between AIS 1 and
+  AIS 2, at the first of `RESERVED_RATES_HZ` that it takes, 1.024 MS/s
+  on an RTL-SDR, its analogue bandwidth the channel's; `--decode ais`
+  now reserves, as `--decode ism` does. The pane no longer closes an
+  entity's card or a described protocol's when the chips under the
+  frequency change: only the chips' own cards, the lock's and a
+  suggestion's, go with their chip.
 
 ### AIS's pull requests
 
