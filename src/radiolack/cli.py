@@ -142,8 +142,9 @@ def build_parser() -> argparse.ArgumentParser:
              "it: adsb:beast, ADS-B's frames in Beast's binary format, on port 30005 unless given or "
              "saved, adsb:avr, in AVR's text format, on 30002, adsb:sbs, in BaseStation's SBS lines, "
              "on 30003, aprs:kiss, APRS's frames as a KISS TNC over TCP serves them, on 8001, its "
-             "clients' frames to transmit refused, or ism:json, the ISM sensors' frames as JSON lines, on "
-             "8434; served on 127.0.0.1 alone, while the plugin runs, to "
+             "clients' frames to transmit refused, ism:json, the ISM sensors' frames as JSON lines, on "
+             "8434, ais:nmea, AIS's !AIVDM sentences, on 10110, or ais:json, AIS's messages as JSON "
+             "lines, on 8435; served on 127.0.0.1 alone, while the plugin runs, to "
              "feeders and other programs, without starting it; repeat it for several; "
              "when one is not valid or cannot be turned on, say why and run on without it",
     )

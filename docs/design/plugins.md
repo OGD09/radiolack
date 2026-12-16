@@ -1590,7 +1590,9 @@ APRS and taken up by ADS-B:
   (`2026-12-06T14:30:05.123Z `): APRS writes TNC2 lines, which APRS's
   programs read; ADS-B writes its frames raw, as AVR does (`*8D4840D6…;`),
   which Mode S decoders read. A plugin declares its format, which the
-  core writes; the line's head is common.
+  core writes; the line's head is common, but where the format holds
+  its time: the ISM sensors' JSON lines (`.jsonl`) and AIS's NMEA
+  sentences, each led by its tag block (`.nmea`).
 - What the user saved belongs to the user: the files never go to the
   network, and a problem report says neither their names nor their
   content.
@@ -4398,6 +4400,28 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   `uscg_sensor_report`, `uscg_environmental`, `waterway_place`,
   `waterway_vessels`, `waterway_vessel_name`, `lock_status`,
   `intended_route`). No code is ported.
+- Pull request 7 (2026-12-16), the saved journal and the local outputs
+  ([AIS's saved journal and outputs](#aiss-saved-journal-and-outputs)):
+  `plugins/aivdm.py` writes each frame as its `!AIVDM` sentences, 60
+  characters of payload at most, a sequential ID of 0 to 9 shared by
+  the sentences of one frame, the fill bits on the last, and NMEA
+  4.10's tag block of its time, from the standards' layout. Every frame
+  that passes its checks has its sentences, an addressed message's
+  included, as received. The saved journal (`.nmea`) leads each with its
+  tag block, without the common head, the core's `NMEA` format beside
+  `JSON_LINES`, `recordings` naming a journal by its format's suffix;
+  the NMEA output gives the bare sentences, ended by CR LF, on port
+  10110; the JSON output, a line per message that reads, its `time`,
+  then gpsd's `type`, `mmsi` and `channel`, its fields under gpsd's names
+  where it has them (`lat`, `lon`, `speed`, `course`, `heading`, `turn`,
+  `status_text`, `shipname`, `callsign`, `shiptype`, `shiptype_text`,
+  `draught`, `alt`, `aid_type_text`, `virtual_aid`, `dest_mmsi`),
+  Radiolack's keys otherwise, a binary broadcast's `dac` and `fi`, the
+  stations that it speaks for, its shapes and its text, and its level
+  (`level_dbfs`), on port 8435; an addressed message's addressee alone,
+  never a name that the user gave. Both outputs are off by default and
+  discard what their clients send; no shipped plugin's default port is
+  another's (`tests/test_plugin_outputs.py`).
 
 ### AIS's pull requests
 

@@ -46,9 +46,10 @@ start and its plugin, such as ``2026-12-06_14-30-00Z_aprs.txt``, and
 written as text in UTF-8, a frame's line breaks written as spaces, and
 the bytes of a frame that are not UTF-8, which a plugin keeps as Python's
 surrogate escapes (APRS's raw TNC2), written as they came. A journal in
-JSON lines, the ISM sensors' (``json_lines``), holds each frame's object
-alone, its time inside, in a ``.jsonl`` file, such as
-``2026-12-14_14-30-00Z_ism.jsonl``.
+JSON lines, the ISM sensors', holds each frame's object alone, its time
+inside, in a ``.jsonl`` file, such as ``2026-12-14_14-30-00Z_ism.jsonl``,
+and one in NMEA, AIS's, each sentence alone, led by its tag block of
+time, in a ``.nmea`` file (``HEADLESS_SUFFIXES``).
 
 A plugin's image (docs/design/plugins.md, SSTV's images) is a PNG file
 that the user saves, or that the plugin's Save every image writes as each
@@ -127,6 +128,8 @@ META_HEAD_BYTES = 65536             # of an I/Q recording's metadata, read for i
 IQ_MODE = "I/Q"                     # an I/Q recording's mode in the list
 JOURNAL_SUFFIX = ".txt"
 JSON_LINES_SUFFIX = ".jsonl"          # a journal whose lines are JSON objects, their time inside
+NMEA_SUFFIX = ".nmea"               # a journal whose lines are NMEA sentences, each led by its tag block of time
+HEADLESS_SUFFIXES = (JSON_LINES_SUFFIX, NMEA_SUFFIX)    # the journals whose lines hold their time, without the head
 IMAGE_SUFFIX = ".png"
 DATA_SUFFIX = ".sigmf-data"
 META_SUFFIX = ".sigmf-meta"
@@ -140,7 +143,7 @@ _IQ_NAME = re.compile(_START + r"(?P<msps>\d{1,3}\.\d{6})MSps" + _COUNT + r"\.(?
 # A plugin's id: letters, digits and underscores, a letter first (plugins/core.py).
 _LINE_BREAK = re.compile(r"\r\n|[\r\n]")     # within a journal's frame
 _JOURNAL_NAME = re.compile(r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P<plugin>[A-Za-z][A-Za-z0-9_]{0,63})"
-                           + _COUNT + r"\.(?P<part>txt|jsonl)")
+                           + _COUNT + r"\.(?P<part>txt|jsonl|nmea)")
 # A plugin's image: its plugin's id, then its label, lower-case letters and digits.
 _IMAGE_NAME = re.compile(r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P<plugin>[A-Za-z][A-Za-z0-9_]{0,63})"
                          r"_(?P<label>[a-z0-9]{1,32})" + _COUNT + r"\.png")
@@ -177,11 +180,11 @@ def iq_name(started: float, frequency_hz: float, rate_hz: float, count: int = 1)
     return f"{_stamp(started)}_{frequency_hz / 1e6:.6f}MHz_{rate_hz / 1e6:.6f}MSps{_suffix(count)}{DATA_SUFFIX}"
 
 
-def journal_name(started: float, plugin_id: str, count: int = 1, *, json_lines: bool = False) -> str:
+def journal_name(started: float, plugin_id: str, count: int = 1, *, suffix: str = JOURNAL_SUFFIX) -> str:
     """The name of the journal of the plugin ``plugin_id`` saved from
-    ``started`` (Unix time): the ``count``-th of that name, ``.jsonl``
-    for JSON lines."""
-    return f"{_stamp(started)}_{plugin_id}{_suffix(count)}{JSON_LINES_SUFFIX if json_lines else JOURNAL_SUFFIX}"
+    ``started`` (Unix time): the ``count``-th of that name, ``suffix``
+    its format's, ``.jsonl`` for JSON lines, ``.nmea`` for NMEA."""
+    return f"{_stamp(started)}_{plugin_id}{_suffix(count)}{suffix}"
 
 
 def image_label(text: str) -> str:
@@ -207,12 +210,12 @@ def journal_line(time_s: float, frame: str) -> str:
     return f"{_utc(time_s)} {_LINE_BREAK.sub(' ', frame)}\n"
 
 
-def _journal_bytes(lines: Sequence[tuple[float, str]], json_lines: bool = False) -> bytes:
+def _journal_bytes(lines: Sequence[tuple[float, str]], headless: bool = False) -> bytes:
     """A batch of a journal's lines as the file holds them: UTF-8, the bytes
     that a frame kept as surrogate escapes given back as they came; with
-    ``json_lines``, each frame alone, a JSON object that holds its time,
-    without the common head."""
-    if json_lines:
+    ``headless``, each frame alone, a JSON object or an NMEA sentence that
+    holds its time, without the common head."""
+    if headless:
         text = "".join(f"{_LINE_BREAK.sub(' ', frame)}\n" for _, frame in lines)
     else:
         text = "".join(journal_line(time_s, frame) for time_s, frame in lines)
@@ -788,19 +791,22 @@ class IQRecording(Recording):
 
 class JournalRecording(Recording):
     """A plugin's saved journal (module docstring) into a text file named
-    after ``started`` and the plugin's id, its lines JSON objects alone
-    in a ``.jsonl`` file with ``json_lines``. ``bytes`` is what it wrote,
+    after ``started`` and the plugin's id, in a ``.txt`` file with the
+    common head, or in a file of one of ``HEADLESS_SUFFIXES`` without it,
+    its lines holding their time. ``bytes`` is what it wrote,
     the thread's own, which the engine reads for the interfaces."""
 
     kind = "journal"
 
     def __init__(self, folder: Path, started: float, plugin_id: str, *, make_folder: bool,
-                 report: Report, json_lines: bool = False) -> None:
+                 report: Report, suffix: str = JOURNAL_SUFFIX) -> None:
         super().__init__(folder, started, None, make_folder=make_folder, report=report)
+        if suffix not in (JOURNAL_SUFFIX, *HEADLESS_SUFFIXES):
+            raise ValueError(f"no journal is saved as {suffix!r}")
         if _JOURNAL_NAME.fullmatch(journal_name(started, plugin_id)) is None:
             raise ValueError(f"no journal for a plugin named {plugin_id!r}")
         self.plugin_id = plugin_id
-        self.json_lines = json_lines
+        self.suffix = suffix
         self.description = f"{plugin_id}'s saved journal"
         self.bytes = 0
 
@@ -809,7 +815,7 @@ class JournalRecording(Recording):
         that the plugin decoded and the frame as its format writes it.
         Returns False, taking nothing, when too much already waits for the
         disk."""
-        data = _journal_bytes(lines, self.json_lines)
+        data = _journal_bytes(lines, self.suffix in HEADLESS_SUFFIXES)
         return not data or self._queue(data, len(data), PENDING_LIMIT_BYTES)
 
     def _consume(self, items: list[bytes]) -> str | None:
@@ -823,7 +829,7 @@ class JournalRecording(Recording):
     def _create(self) -> None:
         """Make the file, under the first name not taken."""
         for count in range(1, MAX_COUNT + 1):
-            name = journal_name(self.started, self.plugin_id, count, json_lines=self.json_lines)
+            name = journal_name(self.started, self.plugin_id, count, suffix=self.suffix)
             descriptor = _new_file(self.folder / name)
             if descriptor is None:
                 continue
@@ -878,7 +884,7 @@ def _utc(when: float) -> str:
 def _describe(folder: Path, name: str, named: _Named, running: bool) -> dict[str, Any] | None:
     """A recording's entry in the list; None once it is no longer there."""
     iq = named.part == "sigmf-data"
-    kind = ("iq" if iq else "journal" if named.part in ("txt", "jsonl") else "image" if named.part == "png"
+    kind = ("iq" if iq else "journal" if named.part in ("txt", "jsonl", "nmea") else "image" if named.part == "png"
             else "audio")
     entry: dict[str, Any] = {"name": name, "kind": kind, "started": named.started,
                              "frequency_hz": named.frequency_hz, "mode": named.mode, "bytes": None, "seconds": None,

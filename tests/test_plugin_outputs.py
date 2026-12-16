@@ -17,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from radiolack.engine import Engine
-from radiolack.plugins import core, outputs
+from radiolack.plugins import PLUGINS as PLUGINS_SHIPPED, core, outputs
 from radiolack.plugins.core import LocalOutput
 from radiolack.plugins.outputs import CLIENT_BUFFER_BYTES, HOST, OutputListener
 from radiolack.store import SETTINGS_FILE, Store
@@ -276,6 +276,19 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("choose one from 1024 up", outputs.port_refused(80, PermissionError(13, "denied")))
         self.assertEqual(outputs.port_refused(0, OSError(99, "Cannot assign")),
                          "cannot listen on 127.0.0.1: Cannot assign")
+
+
+class ShippedOutputsTest(unittest.TestCase):
+    def test_the_shipped_plugins_default_ports_are_each_their_own(self):
+        declared = [(plugin.id, output.name, output.port)
+                    for plugin in core.load_plugins(PLUGINS_SHIPPED).values() for output in plugin.outputs]
+        self.assertEqual(sorted(declared), [("adsb", "avr", 30002), ("adsb", "beast", 30005),
+                                            ("adsb", "sbs", 30003), ("ais", "json", 8435), ("ais", "nmea", 10110),
+                                            ("aprs", "kiss", 8001), ("ism", "json", 8434)])
+        ports = [port for _, _, port in declared]
+        self.assertEqual(len(ports), len(set(ports)))
+        # None on the ports that the tests and Radiolack's own listeners keep away from.
+        self.assertFalse({1234, 1235, 7356, 8443} & set(ports))
 
 
 class RadioOutputsTest(unittest.IsolatedAsyncioTestCase):

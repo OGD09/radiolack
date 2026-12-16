@@ -96,7 +96,7 @@ MEASURES = ("carrier", "driver_pll", "calibration")
 SPECTRA = ("fine",)     # the spectra the engine sends besides the spectrum frames when asked, as the hello tells
 _DOWNLOAD_CHUNK = 256 * 1024    # a recording goes out in parts this large
 _DOWNLOAD_TYPES = {".wav": "audio/wav", ".txt": "text/plain; charset=utf-8", ".jsonl": "text/plain; charset=utf-8",
-                   ".png": "image/png"}     # SigMF's files: bytes
+                   ".nmea": "text/plain; charset=utf-8", ".png": "image/png"}     # SigMF's files: bytes
 _REMOTE_HEARTBEAT_S = 20.0      # a device that stops answering pings loses its stream
 VOICE_AUDIO_KIND = 4            # a binary message of the voice's audio, from an interface
 _UNSENT_LIMIT = 16 * 1024       # bytes a device's stream keeps unsent, in its socket and in its transport

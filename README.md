@@ -284,7 +284,7 @@ stops Radiolack.
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
 | `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred on the ISM sensors' channel at the band plan's frequency, or `ais`, which decodes its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
-| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, or `ism:json`, the ISM sensors' frames as JSON lines on port 8434, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
+| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, or `ais:json`, AIS's messages as JSON lines on port 8435, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -2669,6 +2669,27 @@ Started from Decode, or at start with `--decode ais`. `python3
 tools/watch_plugin.py 8080 ais` prints the stations heard. It transmits
 nothing, and shows no transmit function.
 
+Its saved journal, Save in its tab, holds every frame received as the
+`!AIVDM` sentences that AIS programs read (gpsd, OpenCPN, pyais,
+AIS-catcher), each led by NMEA 4.10's tag block of its time, in whole
+seconds of Unix time, in a `.nmea` file:
+``\c:1797345000*53\!AIVDM,1,1,,A,12vg2I@01soIRPQfS3`3Jjht018l,0*34``; an
+addressed message's sentences stay as received there, as AIS programs
+read them. Its **local outputs**, under Local outputs in its settings,
+off by default, listen on 127.0.0.1 alone and discard what their
+clients send: **NMEA**, the bare sentences on port 10110, as NMEA over
+IP gives them, which OpenCPN reads as a network connection (TCP,
+127.0.0.1, 10110); and **JSON**, a line per message, its time first,
+then `type`, `mmsi` and `channel`, its fields under gpsd's names where
+they exist (`lat`, `lon`, `speed`, `course`, `heading`, `shipname`,
+`callsign`, `shiptype`), Radiolack's keys otherwise, and its level in
+dBFS, on port 8435, never the name given to a station:
+`{"time": "2026-12-15T14:30:05.123Z", "type": 1, "mmsi": 200000101,
+"channel": "A", "class": "A", "status_text": "Under way using engine",
+"turn": 0.0, "speed": 12.3, "lat": -30.5, "lon": -120.25, "course": 87.5,
+"heading": 88, "level_dbfs": -42.1}`. `--output ais:nmea` and `--output ais:json` turn
+them on at start. Radiolack feeds no online service.
+
 Below the satellites' settings, their **Transmit** part shows the APRS
 uplink, greyed and off, with the note and Why?: APRS's beacon, messages
 and KISS programs' frames sent through the satellite followed, at its
@@ -2740,7 +2761,8 @@ within 5 s, and at the end, so that a crash leaves files that read.
 A plugin's saved journal ([Decoding](#decoding)) is a text file in the
 same folder, `2026-12-06_14-30-00Z_aprs.txt`, which the menu lists as
 "APRS journal", with its size, and downloads as text; the ISM sensors'
-is in JSON lines, `2026-12-14_14-30-00Z_ism.jsonl`. A plugin's saved
+is in JSON lines, `2026-12-14_14-30-00Z_ism.jsonl`, and AIS's in NMEA,
+`2026-12-16_14-30-00Z_ais.nmea`. A plugin's saved
 image is a PNG file there, `2026-12-08_14-30-00Z_sstv_pd120.png`, named
 after its start, the plugin and its mode, which the menu lists as "SSTV
 image", with its size.

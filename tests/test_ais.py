@@ -6,6 +6,7 @@ cleared, and the declaration."""
 
 from __future__ import annotations
 
+import json
 import unittest
 
 import numpy as np
@@ -13,6 +14,7 @@ import numpy as np
 from radiolack.plugins import ais, ais_messages, core
 from radiolack.plugins.core import Block, Output, _Channel
 from tests import ais_modulator as modulator
+from tests import test_aivdm
 
 RECEIVER_RATE_HZ = 2_400_000.0
 FREQUENCY_HZ = 162_000_000.0
@@ -123,6 +125,42 @@ class DecoderTest(unittest.TestCase):
                                            "-120.25000, {speed_kt}, course 45°, heading 46°")
         self.assertEqual(position["speed_kt"], 12.3)
 
+    def test_the_journal_holds_each_frame_s_sentences_led_by_their_time(self):
+        lines = [line for output in self.outputs for line in output.journal]
+        sent = sorted((channel, data) for channel, data in modulator.Fleet().sent)
+        read = []
+        for time_s, line in lines:
+            match = test_aivdm.TAGGED.fullmatch(line)
+            self.assertIsNotNone(match, line)
+            self.assertEqual(int(match["time"]), int(time_s))
+            self.assertGreaterEqual(time_s, 1_800_000_000.0)
+            read.append(match["sentence"])
+        frames = [frame.sentences for output in self.outputs for frame in output.frames]
+        self.assertEqual(read, [sentence for sentences in frames for sentence in sentences])
+        heard = sorted((test_aivdm.read_back(list(sentences))[0], test_aivdm.read_back(list(sentences))[1])
+                       for sentences in frames)
+        self.assertEqual(heard, sorted((channel, test_aivdm.frame_bits(data)) for channel, data in sent * 2))
+
+    def test_the_nmea_output_gives_the_bare_sentences(self):
+        output = self.outputs[0]
+        data = ais.nmea(output.frames)
+        self.assertTrue(data.endswith(b"\r\n"))
+        self.assertEqual(data.decode("ascii").split("\r\n")[:-1],
+                         [sentence for frame in output.frames for sentence in frame.sentences])
+
+    def test_the_json_output_gives_a_line_per_message(self):
+        lines = ais.json_lines([frame for output in self.outputs for frame in output.frames]).decode().splitlines()
+        records = [json.loads(line) for line in lines]
+        self.assertEqual(len(records), len(self.messages))
+        albatross = next(record for record in records if record["mmsi"] == 200_000_101 and record["type"] == 1)
+        self.assertEqual(list(albatross)[:4], ["time", "type", "mmsi", "channel"])
+        self.assertRegex(albatross["time"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
+        self.assertIn(albatross["channel"], ("A", "B"))
+        for key in ("lat", "lon", "speed", "course", "heading", "status_text", "level_dbfs"):
+            self.assertIn(key, albatross)
+        static = next(record for record in records if record["mmsi"] == 200_000_101 and record["type"] == 5)
+        self.assertEqual((static["shipname"], static["callsign"], static["shiptype"]), ("TEST ALBATROSS", "QTEST1", 70))
+
     def test_noise_alone_gives_nothing(self):
         channel = _Channel(ais._channel({"frequency_hz": FREQUENCY_HZ}), CENTRE_HZ, RECEIVER_RATE_HZ, 1.0)
         decoder = ais.AisDecoder(channel.rate_hz, {})
@@ -165,6 +203,23 @@ class ResultsTest(unittest.TestCase):
         ais.AisDecoder(144_000.0, {})._read(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0, output)
         self.assertEqual(output.messages[0]["says"], "200000202, AIS 1: Addressed safety message, to 200000203")
         self.assertNotIn("PRIVATE", repr(output))
+
+    def test_an_addressed_message_s_json_names_its_addressee_alone(self):
+        bits = (modulator.field_bits(12, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_202, 30)
+                + modulator.field_bits(0, 2) + modulator.field_bits(200_000_203, 30) + modulator.field_bits(0, 2)
+                + modulator.text_bits("PRIVATE", 7))
+        record = json.loads(ais.json_line(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0))
+        self.assertEqual(record, {"time": "1970-01-01T00:00:01.000Z", "type": 12, "mmsi": 200_000_202, "channel": "A",
+                                  "dest_mmsi": 200_000_203})
+
+    def test_a_json_line_never_carries_a_name_that_the_user_gave(self):
+        bits = modulator.position_report(200_000_201, -30.0, -120.0)
+        line = ais.json_line(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0)
+        self.assertNotIn(core.NAME_KEY_FIELD, json.loads(line))
+
+    def test_a_json_value_that_json_cannot_write_is_written_plainly(self):
+        self.assertEqual(ais._plain({"a": (1.0, float("nan")), 2: {"b": float("inf")}, "c": b"x"}),
+                         {"a": [1.0, None], "2": {"b": None}, "c": "b'x'"})
 
     def test_a_safety_broadcast_s_text(self):
         bits = modulator.safety_broadcast(200_000_204, "TEST, NO DANGER")
@@ -611,7 +666,11 @@ class PluginTest(unittest.TestCase):
         self.assertTrue(plugin.names)
         # Received only (AGENTS.md, Safety rules).
         self.assertEqual(plugin.transmit, ())
-        self.assertEqual(plugin.outputs, ())
+        # Its saved journal in NMEA, and its local outputs, off by default, whose clients' bytes are discarded.
+        self.assertEqual(plugin.journal, core.NMEA)
+        self.assertEqual([(output.name, output.label, output.port) for output in plugin.outputs],
+                         [("nmea", "NMEA", 10110), ("json", "JSON", 8435)])
+        self.assertTrue(all(output.connect is core.discard for output in plugin.outputs))
 
 
 if __name__ == "__main__":

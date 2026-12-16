@@ -157,14 +157,17 @@ class NameTest(unittest.TestCase):
     def test_names_a_journal_after_its_start_and_its_plugin(self):
         self.assertEqual(journal_name(STARTED + 0.9, "aprs"), JOURNAL)
         self.assertEqual(journal_name(STARTED, "probe_2", count=4), "2026-11-06_21-20-00Z_probe_2-4.txt")
-        self.assertEqual(journal_name(STARTED, "ism", json_lines=True), "2026-11-06_21-20-00Z_ism.jsonl")
+        self.assertEqual(journal_name(STARTED, "ism", suffix=".jsonl"), "2026-11-06_21-20-00Z_ism.jsonl")
+        self.assertEqual(journal_name(STARTED, "ais", suffix=".nmea"), "2026-11-06_21-20-00Z_ais.nmea")
         for name in (JOURNAL, JOURNAL.replace(".txt", "-2.txt"), journal_name(STARTED, "probe_2"),
-                     JOURNAL.replace(".txt", ".jsonl"), JOURNAL.replace(".txt", "-3.jsonl")):
+                     JOURNAL.replace(".txt", ".jsonl"), JOURNAL.replace(".txt", "-3.jsonl"),
+                     JOURNAL.replace(".txt", ".nmea"), JOURNAL.replace(".txt", "-2.nmea")):
             with self.subTest(name=name):
                 self.assertTrue(is_recording_name(name))
         for name in ("notes.txt", JOURNAL.replace("aprs", "2aprs"), JOURNAL.replace("aprs", "ap-rs"),
                      JOURNAL.replace("aprs", ""), JOURNAL.replace(".txt", ".log"), JOURNAL.replace(".txt", "-0.txt"),
                      JOURNAL.replace(".txt", ".json"), JOURNAL.replace(".txt", ".jsonl.txt"),
+                     JOURNAL.replace(".txt", ".nmea0"), JOURNAL.replace(".txt", ".NMEA"),
                      "../" + JOURNAL, "." + JOURNAL):
             with self.subTest(name=name):
                 self.assertFalse(is_recording_name(name))
@@ -563,7 +566,7 @@ class JournalRecordingTest(TemporaryFolder):
     def test_json_lines_hold_each_object_alone_in_a_jsonl_file(self):
         reports = Reports()
         self.recording = JournalRecording(self.folder, STARTED, "ism", make_folder=True, report=reports,
-                                          json_lines=True)
+                                          suffix=".jsonl")
         self.recording.start()
         self.addCleanup(self.recording.join, 10)
         self.addCleanup(self.recording.stop)
@@ -580,6 +583,27 @@ class JournalRecordingTest(TemporaryFolder):
         (self.folder / "notes.jsonl").write_text("{}\n")
         listed = {entry["name"]: (entry["kind"], entry["mode"]) for entry in list_recordings(self.folder)["files"]}
         self.assertEqual(listed, {name: ("journal", "ism"), JOURNAL: ("journal", "aprs")})
+
+    def test_nmea_sentences_hold_each_sentence_alone_in_a_nmea_file(self):
+        reports = Reports()
+        self.recording = JournalRecording(self.folder, STARTED, "ais", make_folder=True, report=reports,
+                                          suffix=".nmea")
+        self.recording.start()
+        self.addCleanup(self.recording.join, 10)
+        self.addCleanup(self.recording.stop)
+        lines = ["\\c:1794000001*5C\\!AIVDM,1,1,,A,0,0*26", "\\c:1794000002*5F\\!AIVDM,1,1,,B,0,0*25"]
+        self.assertTrue(self.recording.write([(STARTED + 1, lines[0]), (STARTED + 2, lines[1])]))
+        self.recording.stop()
+        self.assertEqual(reports.wait(self), (None, ""))
+        name = "2026-11-06_21-20-00Z_ais.nmea"
+        self.assertEqual(reports.files, [name])
+        self.assertEqual((self.folder / name).read_text(), f"{lines[0]}\n{lines[1]}\n")
+        listed = {entry["name"]: (entry["kind"], entry["mode"]) for entry in list_recordings(self.folder)["files"]}
+        self.assertEqual(listed, {name: ("journal", "ais")})
+
+    def test_a_journal_s_suffix_is_one_of_its_formats(self):
+        with self.assertRaises(ValueError):
+            JournalRecording(self.folder, STARTED, "ais", make_folder=True, report=Reports(), suffix=".log")
 
     def test_no_frame_leaves_no_file_and_a_name_taken_gets_a_number(self):
         reports = self.record()
@@ -795,19 +819,36 @@ class DeleteAndReadTest(TemporaryFolder):
             self.assertEqual((file.read(), size), (b"line\n", 5))
         delete_recording(self.folder, JOURNAL)
         self.assertEqual(list(self.folder.iterdir()), [])
-        # In JSON lines too, and nothing else named so.
-        name = JOURNAL.replace("aprs.txt", "ism.jsonl")
-        (self.folder / name).write_text("{}\n")
-        file, size = open_recording(self.folder, name)
-        with file:
-            self.assertEqual((file.read(), size), (b"{}\n", 3))
-        delete_recording(self.folder, name)
-        for other in ("notes.jsonl", name.replace(".jsonl", ".json")):
+        # In JSON lines and in NMEA too, and nothing else named so.
+        others = []
+        for name in (JOURNAL.replace("aprs.txt", "ism.jsonl"), JOURNAL.replace("aprs.txt", "ais.nmea")):
+            (self.folder / name).write_text("{}\n")
+            file, size = open_recording(self.folder, name)
+            with file:
+                self.assertEqual((file.read(), size), (b"{}\n", 3))
+            delete_recording(self.folder, name)
+            suffix = name[name.rindex("."):]
+            others += [f"notes{suffix}", name.replace(suffix, ".json"), f"{name}{suffix}",
+                       name.replace("2026", "26"), name.replace("Z_", "_")]
+        for other in others:
             (self.folder / other).write_text("{}\n")
-            with self.subTest(name=other), self.assertRaises(ValueError):
-                delete_recording(self.folder, other)
-        self.assertEqual(sorted(path.name for path in self.folder.iterdir()),
-                         sorted(("notes.jsonl", name.replace(".jsonl", ".json"))))
+            with self.subTest(name=other):
+                with self.assertRaises(ValueError):
+                    delete_recording(self.folder, other)
+                with self.assertRaises(FileNotFoundError):
+                    open_recording(self.folder, other)
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir()), sorted(set(others)))
+
+    def test_each_shipped_plugin_s_journal_keeps_its_file_s_suffix(self):
+        # The text journals, ADS-B's AVR and APRS's TNC2, keep their common head in a .txt file, as before.
+        from radiolack.plugins import PLUGINS
+        from radiolack.plugins.core import load_plugins
+        from radiolack.radio import _JOURNAL_SUFFIXES
+        formats = {plugin.id: plugin.journal for plugin in load_plugins(PLUGINS).values() if plugin.journal}
+        self.assertEqual({plugin_id: _JOURNAL_SUFFIXES.get(journal, recordings.JOURNAL_SUFFIX)
+                          for plugin_id, journal in formats.items()},
+                         {"adsb": ".txt", "aprs": ".txt", "ism": ".jsonl", "ais": ".nmea"})
+        self.assertEqual(journal_name(STARTED, "adsb"), "2026-11-06_21-20-00Z_adsb.txt")
 
     def test_deletes_and_reads_an_image(self):
         (self.folder / IMAGE).write_bytes(PNG)

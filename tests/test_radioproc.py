@@ -32,7 +32,7 @@ from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests import afsk_modulator, fake_rtl_tcp, ism_modulator, probe_plugins, satellite_sky
+from tests import afsk_modulator, ais_modulator, fake_rtl_tcp, ism_modulator, probe_plugins, satellite_sky, test_aivdm
 from tests.test_adsb import beast_frames
 from tests.test_satellites_plugin import needs_sgp4
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
@@ -592,6 +592,37 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             self.assertRegex(found["time"], r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$")
             self.assertIn(found["id"], sent)
             self.assertIn("temperature_C", found)
+
+    async def test_ais_saves_its_journal_in_nmea_from_its_process(self):
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ais"})
+        radio.configure({"centre_hz": 162_300_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 162_300_000))
+
+        def journal(message: dict) -> dict | None:
+            return next(entry for entry in message["plugins"] if entry["id"] == "ais")["journal"]
+        radio.configure_plugin({"id": "ais", "run": True, "journal": True}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: (journal(message) or {})
+                                                          .get("bytes", 0) > 0), timeout=60)
+        name = journal(plugins)["file"]
+        self.assertRegex(name, r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}Z_ais\.nmea$")
+        radio.configure_plugin({"id": "ais", "journal": False}, subscription)
+        await message_where(subscription, state("plugins", lambda message: journal(message) is None))
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        # Each line a sentence led by its tag block, without the common head, as sent by the fleet.
+        lines = (self.root / "recordings" / name).read_text().splitlines()
+        self.assertTrue(lines)
+        sent = {test_aivdm.frame_bits(data) for _, data in ais_modulator.Fleet().sent}
+        for line in lines:
+            match = test_aivdm.TAGGED.fullmatch(line)
+            self.assertIsNotNone(match, line)
+            self.assertEqual(match["checksum"], test_aivdm.nmea_checksum(f"c:{match['time']}"))
+            sentence = test_aivdm.SENTENCE.fullmatch(match["sentence"])
+            self.assertIsNotNone(sentence, line)
+            if sentence["count"] == "1":
+                self.assertIn(test_aivdm.unarmoured(sentence["payload"], int(sentence["fill"])), sent)
 
     async def test_ism_serves_its_json_lines_from_its_process_without_the_names_given(self):
         self.engine.close()

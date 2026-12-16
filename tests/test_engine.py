@@ -53,6 +53,8 @@ ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None,
                 {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
 APRS_OUTPUTS = [{"name": "kiss", "on": False, "port": 8001, "listening": None, "clients": 0, "why": None}]
 ISM_OUTPUTS = [{"name": "json", "on": False, "port": 8434, "listening": None, "clients": 0, "why": None}]
+AIS_OUTPUTS = [{"name": "nmea", "on": False, "port": 10110, "listening": None, "clients": 0, "why": None},
+               {"name": "json", "on": False, "port": 8435, "listening": None, "clients": 0, "why": None}]
 # The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
@@ -261,7 +263,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "journal": None, "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None},
             {"id": "ais", "state": "off", "why": None, "settings": {"frequency_hz": 162_000_000}, "lost_s": 0.0,
              "frequency_hz": 162_000_000.0, "input": "channel", "channel": AIS_CHANNEL, "from_plan": ["frequency_hz"],
-             "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}],
+             "journal": None, "journal_stopped": None, "outputs": AIS_OUTPUTS, "refused": 0, "image_problem": None}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})
