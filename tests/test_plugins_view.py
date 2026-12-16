@@ -271,7 +271,8 @@ console.log(JSON.stringify({
         'current_2_depth_metres', 'relative_humidity_pct', 'salinity_ppt', 'lloyds_type', 'vhf_channel',
         'equipment_operational', 'shaft_power_hp', 'bunker_tonnes', 'ice_deposit_cm', 'present_weather_code',
         'visibility_km', 'start_utc', 'duration_min', 'sender_class', 'conductivity_sm', 'water_pressure_dbar',
-        'wind_forecast_valid', 'cargo_identifier_code', 'cargo_quantity'].map(v.columnName),
+        'wind_forecast_valid', 'cargo_identifier_code', 'cargo_quantity', 'eni', 'un_country', 'gauge_id',
+        'measured_utc', 'signal_impact', 'bridge_clearance_metres', 'shipboard_personnel_on_board'].map(v.columnName),
       cells: [['turn_deg_min', 19.7], ['length_metres', 150], ['draught_metres', 8.4], ['altitude_m', 450],
         ['speed_kt', 12.3], ['salinity_ppt', 38.5], ['visibility_nm', 5], ['pressure_hpa', 1013],
         ['water_level_metres', 0.35], ['shaft_power_hp', 12000], ['bunker_tonnes', 1500], ['ice_deposit_cm', 3],
@@ -719,7 +720,10 @@ class PluginsViewTest(unittest.TestCase):
                                                "VHF working channel", "Equipment working", "Shaft power", "Bunker",
                                                "Ice deposit", "Present weather code", "Visibility", "Start (UTC)",
                                                "Duration", "Sent by", "Conductivity", "Water pressure",
-                                               "Wind forecast valid", "Cargo identifier code", "Cargo quantity"])
+                                               "Wind forecast valid", "Cargo identifier code", "Cargo quantity",
+                                               "ENI", "UN country", "Gauge ID", "Measured (UTC)",
+                                               "Direction of impact", "Bridge clearance",
+                                               "Shipboard personnel on board"])
         # The units that the circular's applications add, a visibility in kilometres converted as a distance.
         self.assertEqual(out["ais"]["cells"], ["19.7°/min", "150 m", "8.4 m", "1,476 ft", "12.3 kt", "38.5 ‰",
                                                "5 NM", "1,013 hPa", "0.35 m", "12,000 hp", "1,500 t", "3 cm",

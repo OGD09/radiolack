@@ -29,7 +29,14 @@ ID, a notice without one by its first place, its outline on the map
 (the core's ``GEOMETRY_FIELD``), a cancellation removing it at once,
 ``DRAWN_MAX`` of them kept, the one heard longest ago leaving first.
 A ship's extended static data (FI 24) and its dangerous cargo's raw
-codes (FI 25 broadcast) join its own entity. The map
+codes (FI 25 broadcast) join its own entity, as do Inland AIS's static
+data and persons on board (DAC 200, FI 10 and 55, ``ais_inland``).
+Inland AIS's gauges (FI 26), each an entity under Weather, and its
+bridges (FI 25) and signal stations (FI 41), under Traffic signals, are
+told by their place on the waterway, without a position: the table's
+alone. Its signal status (FI 40) is placed as FI 19's; its waterway
+texts (FI 44) and weather warnings (FI 23) go to the journal alone
+(``JOURNAL_ONLY``), their sender heard. The map
 draws each station with the shape and the colour of its type
 (``look``, ``FAMILY_LOOKS``), shapes.js's names, a virtual aid to
 navigation and a VTS target hollow. A message, the journal's line,
@@ -50,7 +57,7 @@ from typing import Any
 
 import numpy as np
 
-from . import ais_applications, ais_link, ais_messages
+from . import ais_applications, ais_inland, ais_link, ais_messages
 from .core import GEOMETRY_FIELD, NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
@@ -72,6 +79,8 @@ FAMILY_LOOKS = {ais_messages.VESSEL: ("vessel", "default"), ais_messages.BASE: (
                 ais_messages.ROUTE: ("point", "default")}
 # The families of the stations that a sender speaks for, which give no entity without their position.
 SPOKEN_FOR = frozenset({ais_messages.WEATHER, ais_messages.SIGNAL, ais_messages.AREA, ais_messages.ROUTE})
+# The applications whose fields speak of something else than their sender, to the journal alone.
+JOURNAL_ONLY = frozenset({ais_inland.ISRS_TEXT, ais_inland.EMMA_WARNING})
 # The area notices and routes kept at most, each drawn on the map, those heard longest ago leaving first.
 DRAWN_MAX = 100
 # The types of ship whose code their tens do not class (Table 51): fishing, and tugs, pilots and service vessels.
@@ -128,6 +137,8 @@ class AisDecoder:
                 self._entity(f"{mmsi} {target.station}", mmsi, target, frame, time_s, output)
         elif report.station is not None:
             self._entity(f"{mmsi} {report.station}", mmsi, report, frame, time_s, output)
+        elif report.application in JOURNAL_ONLY:
+            self._entity(mmsi, mmsi, ais_messages.Report(report.kind, report.mmsi), frame, time_s, output)
         elif report.family not in SPOKEN_FOR:
             self._entity(mmsi, mmsi, report, frame, time_s, output)
 
@@ -237,7 +248,11 @@ APPLICATION_NAMES = {
     ais_applications.ENVIRONMENTAL: "Environmental data", ais_applications.TEXT_TELEGRAM: "Text",
     ais_applications.LEGACY_WEATHER: "Meteorological and hydrographic data, older format",
     ais_applications.LEGACY_VTS_TARGETS: "VTS targets, older format",
-    ais_applications.DANGEROUS_CARGO: "Dangerous cargo"}
+    ais_applications.DANGEROUS_CARGO: "Dangerous cargo", ais_inland.INLAND_STATIC: "Inland static and voyage data",
+    ais_inland.INLAND_PERSONS: "Persons on board", ais_inland.BRIDGE_CLEARANCE: "Bridge clearance",
+    ais_inland.WATER_LEVELS: "Water levels", ais_inland.OLDER_WATER_LEVELS: "Water levels, older format",
+    ais_inland.SIGNAL_STATION: "Signal station", ais_inland.SIGNAL_STATUS: "Signal status",
+    ais_inland.ISRS_TEXT: "Waterway text", ais_inland.EMMA_WARNING: "Weather warning"}
 # What an application's line says of its main values, in this order, speeds by their keys between braces.
 APPLICATION_SAYS = (
     ("start_utc", "from {start_utc} UTC"), ("duration_min", "for {duration_min} min"),
@@ -246,6 +261,15 @@ APPLICATION_SAYS = (
     ("next_signal", "next: {next_signal}"), ("next_shift", "at {next_shift} UTC"),
     ("next_port", "next port {next_port}"), ("air_draught_metres", "air draught {air_draught_metres:g} m"),
     ("persons_on_board", "{persons_on_board} on board"),
+    ("eni", "ENI {eni}"), ("inland_type", "{inland_type}"), ("crew_on_board", "crew {crew_on_board}"),
+    ("passengers_on_board", "{passengers_on_board} passengers"),
+    ("shipboard_personnel_on_board", "{shipboard_personnel_on_board} shipboard personnel"),
+    ("isrs_code", "at {isrs_code}"), ("withdrawn", "withdrawn"),
+    ("bridge_clearance_metres", "clearance {bridge_clearance_metres:g} m"), ("measured_utc", "at {measured_utc} UTC"),
+    ("lights", "lights: {lights}"),
+    ("emma_type", "{emma_type}"), ("emma_intensity", "{emma_intensity}"), ("from_utc", "from {from_utc} UTC"),
+    ("until_utc", "until {until_utc} UTC"), ("from_position", "from {from_position}"),
+    ("to_position", "to {to_position}"), ("wind_from", "wind from {wind_from}"),
     ("wind_speed_kt", "wind {{wind_speed_kt}}"), ("wind_from_deg", "from {wind_from_deg}°"),
                 ("wind_gust_kt", "gusts {{wind_gust_kt}}"), ("air_temperature_c", "air {air_temperature_c:g} °C"),
                 ("pressure_hpa", "{pressure_hpa} hPa"), ("visibility_nm", "visibility {{visibility_nm}}"),
@@ -288,6 +312,8 @@ def says(report: ais_messages.Report) -> str:
         parts.append(f"{len(report.targets)} target" + ("" if len(report.targets) == 1 else "s"))
     if report.application == ais_applications.ENVIRONMENTAL and report.targets:
         parts.append(", ".join(target.station or "" for target in report.targets))
+    if report.application == ais_inland.WATER_LEVELS:
+        parts += [f"{target.fields['name']} {target.fields['water_level_metres']:g} m" for target in report.targets]
     if report.cancels:
         parts.append(f"cancels {report.station}" if report.station is not None else "cancellation")
     if report.text:
