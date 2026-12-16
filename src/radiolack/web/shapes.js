@@ -124,6 +124,9 @@ export const SHAPES = {
   aton: { path: 'M0 -7 L7 0 L0 7 L-7 0 Z', turns: false, scale: 0.8 },
   // A base station: the lattice mast.
   tower: { path: MAST, turns: false, scale: 0.85 },
+  // A traffic signal station: a signal's head on its post.
+  signal: { path: ['M-3.5 -9 L3.5 -9 L3.5 2 L-3.5 2 Z', bar(0, 2, 0, 9, 1.6), bar(-4, 9, 4, 9, 1.4)].join(' '),
+    turns: false, scale: 0.85 },
   // A person: a head over a body.
   person: { path: [circle(0, -6, 2.6), 'M-4 -2 L4 -2 L3 8 L-3 8 Z'].join(' '), turns: false, scale: 0.8 },
   // An emergency: a cross.
