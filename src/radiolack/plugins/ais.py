@@ -18,21 +18,24 @@ is cleared. The user may name a station, the name following its MMSI
 (``NAME_KEY_FIELD``). A station that its sender speaks for is an
 entity of its own, keyed by its sender and what ``ais_applications``
 tells it by (``Report.station``): a meteorological and hydrographic
-station (8, DAC 1, FI 31) or a traffic signal (FI 19) by its position,
-a ship's weather observations (FI 21) as its observation, each under
-its section, one without a position giving its message alone; and each
-VTS target (FI 17) by its identifier, else its place in the message,
+station (8, DAC 1, FI 31, or FI 11, its older format) or a traffic
+signal (FI 19) by its position, a ship's weather observations (FI 21)
+as its observation, each under its section, one without a position
+giving its message alone; and each VTS target (FI 17, or FI 16
+broadcast) by its identifier, else its place in the message,
 hollow on the map; each environmental sensor site (FI 26) by its site
 ID; each area notice (FI 22) and route (FI 27) by its message linkage
 ID, a notice without one by its first place, its outline on the map
 (the core's ``GEOMETRY_FIELD``), a cancellation removing it at once,
 ``DRAWN_MAX`` of them kept, the one heard longest ago leaving first.
-A ship's extended static data (FI 24) joins its own entity. The map
+A ship's extended static data (FI 24) and its dangerous cargo's raw
+codes (FI 25 broadcast) join its own entity. The map
 draws each station with the shape and the colour of its type
 (``look``, ``FAMILY_LOOKS``), shapes.js's names, a virtual aid to
 navigation and a VTS target hollow. A message, the journal's line,
-names its MMSI and its AIS channel, then says what it carries: a position with its speed between
-braces, in the units chosen, static data, a safety text; an addressed
+names its MMSI and its AIS channel, then says what it carries: a
+position with its speed between braces, in the units chosen, static
+data, a safety text or a broadcast text (FI 0, FI 29); an addressed
 message (6, 12) its addressee alone, its content never read
 (plugins.md, AIS's privacy).
 
@@ -231,7 +234,10 @@ APPLICATION_NAMES = {
     ais_applications.VTS_TARGETS: "VTS targets", ais_applications.TRAFFIC_SIGNAL: "Traffic signal",
     ais_applications.SHIP_WEATHER: "Weather observation", ais_applications.TEXT_DESCRIPTION: "Text description",
     ais_applications.AREA_NOTICE: "Area notice", ais_applications.ROUTE_INFORMATION: "Route",
-    ais_applications.ENVIRONMENTAL: "Environmental data"}
+    ais_applications.ENVIRONMENTAL: "Environmental data", ais_applications.TEXT_TELEGRAM: "Text",
+    ais_applications.LEGACY_WEATHER: "Meteorological and hydrographic data, older format",
+    ais_applications.LEGACY_VTS_TARGETS: "VTS targets, older format",
+    ais_applications.DANGEROUS_CARGO: "Dangerous cargo"}
 # What an application's line says of its main values, in this order, speeds by their keys between braces.
 APPLICATION_SAYS = (
     ("start_utc", "from {start_utc} UTC"), ("duration_min", "for {duration_min} min"),
@@ -278,7 +284,7 @@ def says(report: ais_messages.Report) -> str:
     if "utc" in values:
         parts.append(f"{values['utc']} UTC")
     parts += [text.format(**values) for key, text in APPLICATION_SAYS if key in values]
-    if report.application == ais_applications.VTS_TARGETS:
+    if report.application in (ais_applications.VTS_TARGETS, ais_applications.LEGACY_VTS_TARGETS):
         parts.append(f"{len(report.targets)} target" + ("" if len(report.targets) == 1 else "s"))
     if report.application == ais_applications.ENVIRONMENTAL and report.targets:
         parts.append(", ".join(target.station or "" for target in report.targets))

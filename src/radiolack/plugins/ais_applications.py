@@ -29,6 +29,29 @@ written from its table in the circular's Annex:
 - the route (FI 27, Tables 13.1 to 13.3), its type, start, duration
   and waypoints, drawn as a line (``ROUTE``).
 
+And the international applications that the circular gives no broadcast
+table for, in message 8 alone, a message 6's content never read
+(pull request 6b-3):
+
+- the text using 6-bit ASCII (FI 0), ITU-R M.1371's, its sequence
+  number and up to 154 characters, to the journal alone;
+- the meteorological and hydrographic data of SN/Circ.236 (FI 11), which
+  FI 31 replaced, read as gpsd's AIVDM page (1.58) and AIS-catcher lay
+  it out, latitude before longitude, under the same station as FI 31's;
+- the VTS targets broadcast under FI 16, which FI 17 replaced, read as
+  FI 17's, as AIS-catcher reads them (FI 16 in a message 6 is a ship's
+  persons on board, addressed and never read);
+- the dangerous cargo broadcast under FI 25, which the circular and
+  gpsd give only addressed: its 40 bits as AIS-catcher reads them, the
+  only source of that layout, its values kept as raw codes,
+  uninterpreted, as no public table names them (the owner,
+  2026-12-16).
+
+FI 0's, FI 16's and FI 25's bits' layout taken from AIS-catcher v0.71,
+commit 4257b45251e007bec56b2ec930ec997c8dc42c1e (``JSONAIS.cpp``), and
+FI 11's from gpsd's AIVDM page, which AIS-catcher agrees with: the
+fields' widths, order and scales alone, no code ported.
+
 Every value that the circular marks "not available" or reserved is left
 out and named in ``absent``; a value at the top of its range stands for
 that value or more, as the circular says. Each label here is
@@ -58,6 +81,10 @@ TEXT_DESCRIPTION = (1, 29)
 AREA_NOTICE = (1, 22)
 ENVIRONMENTAL = (1, 26)
 ROUTE_INFORMATION = (1, 27)
+TEXT_TELEGRAM = (1, 0)
+LEGACY_WEATHER = (1, 11)
+LEGACY_VTS_TARGETS = (1, 16)
+DANGEROUS_CARGO = (1, 25)
 
 # Where an application's data begins, after the header and the DAC and FI.
 DATA_START = 56
@@ -183,6 +210,14 @@ SALINITY_TYPES = {0: "Measured", 1: "Calculated (PSS-78)", 2: "Calculated (other
 SENSOR_PRECIPITATION = {0: "Rain", 1: "Snow", 2: "Rain and snow", 3: "Other"}
 AIR_GAP_TRENDS = {0: "Steady", 1: "Rising", 2: "Falling"}
 
+# FI 0: the acknowledgement's flag and the sequence number before the text, and the text's characters at most.
+TELEGRAM_HEADER_BITS = 12
+TELEGRAM_CHARACTERS = 154
+# FI 11: the fields' end, its spare bits left to the sender.
+LEGACY_WEATHER_BITS = DATA_START + 290
+# FI 25 broadcast: its fields' end.
+CARGO_BITS = DATA_START + 39
+
 
 def read(bits: Bits, report: Report) -> None:
     """``report`` given what its application says, where this module
@@ -305,7 +340,8 @@ def _extended_static(bits: Bits, report: Report) -> None:
 
 
 def _vts_targets(bits: Bits, report: Report) -> None:
-    """FI 17, Tables 6.1 and 6.2: up to four targets, each with what
+    """FI 17, Tables 6.1 and 6.2, and FI 16 broadcast, laid out alike:
+    up to four targets, each with what
     identifies it, its position, course, second of its report and speed;
     a target without a position left out, as the circular sends none."""
     count = min(TARGETS_MAX, (bits.length - DATA_START) // TARGET_BITS)
@@ -479,6 +515,80 @@ def _text_description(bits: Bits, report: Report) -> None:
     """FI 29, Table 14.1: up to 161 characters of text, after the message
     linkage ID, to the journal."""
     report.text = bits.text(DATA_START + 10, min(TEXT_CHARACTERS, (bits.length - DATA_START - 10) // 6))
+
+
+def _text_telegram(bits: Bits, report: Report) -> None:
+    """FI 0: the acknowledgement's flag, the sequence number, then up to
+    154 characters of text, to the journal."""
+    start = DATA_START + TELEGRAM_HEADER_BITS
+    if bits.length < start:
+        return
+    report.text = bits.text(start, min(TELEGRAM_CHARACTERS, (bits.length - start) // 6))
+
+
+def _offset(code: int, highest: int, lowest_value: float) -> float | None:
+    """A code in tenths above ``lowest_value``, or None beyond ``highest``."""
+    return round(code * 0.1 + lowest_value, 1) if code <= highest else None
+
+
+def _legacy_weather(bits: Bits, report: Report) -> None:
+    """FI 11: FI 31's measures in SN/Circ.236's older layout, its latitude
+    first, its temperatures, dew point and water level as tenths above
+    their lowest value, its pressure above 800 hPa."""
+    if bits.length < LEGACY_WEATHER_BITS:
+        return
+    report.family = WEATHER
+    read = Fields(bits, DATA_START)
+    latitude, longitude = read.signed(24), read.signed(25)
+    _position(report, longitude, latitude, 60_000)
+    if "latitude" in report.fields:
+        report.station = f"{report.fields['latitude']:.5f} {report.fields['longitude']:.5f}"
+    report.put("utc", _day_time(read.unsigned(5), read.unsigned(5), read.unsigned(6)))
+    report.put("wind_speed_kt", _within(read.unsigned(7), 126))
+    report.put("wind_gust_kt", _within(read.unsigned(7), 126))
+    report.put("wind_from_deg", _within(read.unsigned(9), 359))
+    report.put("wind_gust_from_deg", _within(read.unsigned(9), 359))
+    report.put("air_temperature_c", _offset(read.unsigned(11), 1200, -60))
+    report.put("relative_humidity_pct", _within(read.unsigned(7), 100))
+    report.put("dew_point_c", _offset(read.unsigned(10), 700, -20))
+    pressure = read.unsigned(9)
+    report.put("pressure_hpa", 800 + pressure if pressure <= 400 else None)
+    report.put("pressure_tendency", TRENDS.get(read.unsigned(2)))
+    report.put("visibility_nm", _within(read.unsigned(8), 250, 0.1))
+    report.put("water_level_metres", _offset(read.unsigned(9), 400, -10))
+    report.put("water_level_trend", TRENDS.get(read.unsigned(2)))
+    report.put("current_speed_kt", _within(read.unsigned(8), 250, 0.1))
+    report.put("current_direction_deg", _within(read.unsigned(9), 359))
+    for number in (2, 3):
+        report.put(f"current_{number}_speed_kt", _within(read.unsigned(8), 250, 0.1))
+        report.put(f"current_{number}_direction_deg", _within(read.unsigned(9), 359))
+        report.put(f"current_{number}_depth_metres", _within(read.unsigned(5), 30))
+    for name in ("wave", "swell"):
+        report.put(f"{name}_height_metres", _within(read.unsigned(8), 250, 0.1))
+        report.put(f"{name}_period_s", _within(read.unsigned(6), 60))
+        report.put(f"{name}_direction_deg", _within(read.unsigned(9), 359))
+    report.put("sea_state", _within(read.unsigned(4), 12))
+    report.put("water_temperature_c", _offset(read.unsigned(10), 600, -10))
+    report.put("precipitation", PRECIPITATION.get(read.unsigned(3)))
+    report.put("salinity_ppt", _within(read.unsigned(9), 500, 0.1))
+    ice = read.unsigned(2)
+    report.put("ice", bool(ice) if ice <= 1 else None)
+
+
+def _dangerous_cargo(bits: Bits, report: Report) -> None:
+    """FI 25 broadcast, as AIS-catcher reads it: a report's type, a class,
+    a category and an identifier, each a raw code, and a quantity in
+    tenths without its unit; an identifier or a quantity of 0 not
+    available."""
+    if bits.length < CARGO_BITS:
+        return
+    read = Fields(bits, DATA_START)
+    report.put("cargo_report_code", read.unsigned(8))
+    report.put("cargo_class_code", read.unsigned(4))
+    report.put("cargo_category_code", read.unsigned(4))
+    report.put("cargo_identifier_code", read.unsigned(13) or None)
+    quantity = read.unsigned(10)
+    report.put("cargo_quantity", round(quantity * 0.1, 1) if quantity else None)
 
 
 def _start(read: Fields) -> str | None:
@@ -849,4 +959,6 @@ _SENSOR_READERS = {0: _site_location, 1: _station_id, 2: _wind, 3: _water_level,
 
 _READERS = {WEATHER_APPLICATION: _weather, EXTENDED_STATIC: _extended_static, VTS_TARGETS: _vts_targets,
             TRAFFIC_SIGNAL: _traffic_signal, SHIP_WEATHER: _ship_weather, TEXT_DESCRIPTION: _text_description,
-            AREA_NOTICE: _area_notice, ROUTE_INFORMATION: _route, ENVIRONMENTAL: _environmental}
+            AREA_NOTICE: _area_notice, ROUTE_INFORMATION: _route, ENVIRONMENTAL: _environmental,
+            TEXT_TELEGRAM: _text_telegram, LEGACY_WEATHER: _legacy_weather, LEGACY_VTS_TARGETS: _vts_targets,
+            DANGEROUS_CARGO: _dangerous_cargo}

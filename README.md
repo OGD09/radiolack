@@ -2612,6 +2612,12 @@ is a weather station of its own, with its name, wind, water level,
 currents, sea state, salinity, weather and air gap. Selecting an area
 notice or a route, from its row or by a press on its mark, draws its
 shapes in the selection's colour.
+It also reads the older international broadcasts: a broadcast text goes
+to the journal; the older meteorological and hydrographic format joins
+the same weather station as the current one; the older VTS targets are
+read as the current ones; and a ship's dangerous cargo broadcast shows
+on its row as raw codes (report, class, category, identifier and
+quantity), uninterpreted, since no public table describes it.
 Another binary broadcast names its DAC and FI there. Its table has a
 section per family, Vessels, Base stations, Aids to navigation, SAR
 aircraft, Weather, VTS targets, Traffic signals, Area notices and

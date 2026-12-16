@@ -288,10 +288,11 @@ def extended_static(mmsi: int, air_draught_dm: int = 0, ports: tuple[str, str, s
     return application(mmsi, 24, data + field_bits(0, 10))
 
 
-def vts_targets(mmsi: int, targets: Sequence[tuple[int, int | str, float | None, float | None, int, int, int]]
-                ) -> list[int]:
-    """Message 8 with DAC 1 and FI 17 (Tables 6.1 and 6.2): each target
-    its identifier's type, its identifier, a number or a text of up to 7
+def vts_targets(mmsi: int, targets: Sequence[tuple[int, int | str, float | None, float | None, int, int, int]],
+                fi: int = 17) -> list[int]:
+    """Message 8 with DAC 1 and FI 17 (Tables 6.1 and 6.2), or ``fi``, 16,
+    the older broadcast that lays them out alike: each target its
+    identifier's type, its identifier, a number or a text of up to 7
     characters, its latitude and longitude, 91° and 181° where None, in
     thousandths of a minute, its course, second and speed as coded."""
     data: list[int] = []
@@ -302,7 +303,7 @@ def vts_targets(mmsi: int, targets: Sequence[tuple[int, int | str, float | None,
         data += field_bits(round((91.0 if latitude is None else latitude) * 60_000), 24)
         data += field_bits(round((181.0 if longitude is None else longitude) * 60_000), 25)
         data += field_bits(course, 9) + field_bits(second, 6) + field_bits(speed, 8)
-    return application(mmsi, 17, data)
+    return application(mmsi, fi, data)
 
 
 def traffic_signal(mmsi: int, name: str, latitude: float | None, longitude: float | None, service: int = 1,
@@ -357,6 +358,50 @@ def text_description(mmsi: int, text: str) -> list[int]:
     """Message 8 with DAC 1 and FI 29 (Table 14.1): its text in six-bit
     ASCII, as long as it is."""
     return application(mmsi, 29, field_bits(0, 10) + text_bits(text, len(text)))
+
+
+def text_telegram(mmsi: int, text: str, sequence: int = 0, acknowledge: int = 0) -> list[int]:
+    """Message 8 with DAC 1 and FI 0, ITU-R M.1371's text using 6-bit
+    ASCII: the acknowledgement's flag, an 11-bit sequence number, then
+    the text as long as it is."""
+    return application(mmsi, 0, field_bits(acknowledge, 1) + field_bits(sequence, 11) + text_bits(text, len(text)))
+
+
+# SN/Circ.236's meteorological and hydrographic data (FI 11), as gpsd's AIVDM page (1.58) lays it out: the
+# measures after the time, in order, each's width and its code when not available.
+LEGACY_WEATHER_FIELDS = (
+    ("wind_speed", 7, 127), ("wind_gust", 7, 127), ("wind_direction", 9, 511), ("wind_gust_direction", 9, 511),
+    ("air_temperature", 11, 2047), ("humidity", 7, 127), ("dew_point", 10, 1023), ("pressure", 9, 511),
+    ("pressure_tendency", 2, 3), ("visibility", 8, 255), ("water_level", 9, 511), ("water_level_trend", 2, 3),
+    ("current_speed", 8, 255), ("current_direction", 9, 511), ("current_2_speed", 8, 255),
+    ("current_2_direction", 9, 511), ("current_2_depth", 5, 31), ("current_3_speed", 8, 255),
+    ("current_3_direction", 9, 511), ("current_3_depth", 5, 31), ("wave_height", 8, 255), ("wave_period", 6, 63),
+    ("wave_direction", 9, 511), ("swell_height", 8, 255), ("swell_period", 6, 63), ("swell_direction", 9, 511),
+    ("sea_state", 4, 13), ("water_temperature", 10, 1023), ("precipitation", 3, 7), ("salinity", 9, 511),
+    ("ice", 2, 3),
+)
+
+
+def legacy_weather(mmsi: int, latitude: float | None, longitude: float | None, day: int = 15, hour: int = 14,
+                   minute: int = 30, **codes: int) -> list[int]:
+    """Message 8 with DAC 1 and FI 11: 352 bits, the latitude before the
+    longitude in thousandths of a minute, 91° and 181° where None, the
+    time, then each measure as ``codes`` gives it, else not available."""
+    data = (field_bits(round((91.0 if latitude is None else latitude) * 60_000), 24)
+            + field_bits(round((181.0 if longitude is None else longitude) * 60_000), 25)
+            + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6) + coded(LEGACY_WEATHER_FIELDS, codes))
+    return application(mmsi, 11, data + field_bits(0, 6))
+
+
+def dangerous_cargo(mmsi: int, report: int, cargo_class: int, category: int, identifier: int, quantity: int
+                    ) -> list[int]:
+    """Message 8 with DAC 1 and FI 25, the broadcast that AIS-catcher
+    alone reads (v0.71): a report's type in 8 bits, a class and a category
+    in 4, an identifier in 13 and a quantity in tenths in 10, a spare
+    bit."""
+    data = (field_bits(report, 8) + field_bits(cargo_class, 4) + field_bits(category, 4) + field_bits(identifier, 13)
+            + field_bits(quantity, 10) + field_bits(0, 1))
+    return application(mmsi, 25, data)
 
 
 # Tables 11.4 to 11.10: an area notice's sub-areas, 87 bits each, a position in thousandths of a minute, 181°

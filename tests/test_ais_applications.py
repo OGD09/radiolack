@@ -5,7 +5,11 @@ extended static data (FI 24), the VTS targets (FI 17), the traffic
 signals (FI 19), a ship's weather observation in both variants (FI 21)
 the text description (FI 29), the area notice (FI 22), whose shapes the
 tests measure by their own great-circle formulas, the route (FI 27) and
-the environmental data (FI 26)."""
+the environmental data (FI 26); and the international applications
+without a broadcast table in the circular, read in message 8 alone: the
+text (FI 0), SN/Circ.236's meteorological and hydrographic data (FI 11)
+from gpsd's layout, the older VTS targets (FI 16) and the dangerous
+cargo's raw codes (FI 25) from AIS-catcher's."""
 
 from __future__ import annotations
 
@@ -154,11 +158,102 @@ class TextDescriptionTest(unittest.TestCase):
                          ((1, 29), "TEST NOTICE", None, {}))
 
 
+class TextTelegramTest(unittest.TestCase):
+    def test_its_text_after_its_sequence_number(self):
+        report = read(modulator.text_telegram(2_000_103, "TEST BROADCAST TEXT", sequence=1_234, acknowledge=1))
+        self.assertEqual((report.application, report.text, report.family, report.fields, report.station),
+                         ((1, 0), "TEST BROADCAST TEXT", None, {}, None))
+
+    def test_154_characters_at_most_and_none_without_its_header(self):
+        self.assertEqual(read(modulator.text_telegram(2_000_103, "A" * 160)).text, "A" * 154)
+        self.assertIsNone(read(modulator.text_telegram(2_000_103, "")[:66]).text)
+
+
+class LegacyWeatherTest(unittest.TestCase):
+    def test_every_measure_under_fi_31_s_keys_and_station(self):
+        report = read(modulator.legacy_weather(
+            2_000_103, -30.6, -120.3, wind_speed=23, wind_gust=30, wind_direction=240, wind_gust_direction=250,
+            air_temperature=742, humidity=70, dew_point=290, pressure=213, pressure_tendency=1, visibility=52,
+            water_level=104, water_level_trend=2, current_speed=12, current_direction=90, current_2_speed=8,
+            current_2_direction=100, current_2_depth=10, current_3_speed=4, current_3_direction=110,
+            current_3_depth=20, wave_height=15, wave_period=7, wave_direction=230, swell_height=21, swell_period=11,
+            swell_direction=220, sea_state=4, water_temperature=285, precipitation=1, salinity=385, ice=0))
+        self.assertEqual((report.application, report.family), ((1, 11), ais_messages.WEATHER))
+        # The same station as an FI 31 message from the same place.
+        self.assertEqual(report.station, read(modulator.weather(2_000_103, -30.6, -120.3)).station)
+        self.assertEqual(report.fields, {
+            "latitude": -30.6, "longitude": -120.3, "utc": "day 15, 14:30", "wind_speed_kt": 23,
+            "wind_gust_kt": 30, "wind_from_deg": 240, "wind_gust_from_deg": 250, "air_temperature_c": 14.2,
+            "relative_humidity_pct": 70, "dew_point_c": 9.0, "pressure_hpa": 1013, "pressure_tendency": "Decreasing",
+            "visibility_nm": 5.2, "water_level_metres": 0.4, "water_level_trend": "Increasing",
+            "current_speed_kt": 1.2, "current_direction_deg": 90, "current_2_speed_kt": 0.8,
+            "current_2_direction_deg": 100, "current_2_depth_metres": 10, "current_3_speed_kt": 0.4,
+            "current_3_direction_deg": 110, "current_3_depth_metres": 20, "wave_height_metres": 1.5,
+            "wave_period_s": 7, "wave_direction_deg": 230, "swell_height_metres": 2.1, "swell_period_s": 11,
+            "swell_direction_deg": 220, "sea_state": 4, "water_temperature_c": 18.5, "precipitation": "Rain",
+            "salinity_ppt": 38.5, "ice": False})
+        self.assertEqual(report.absent, [])
+
+    def test_ends_of_ranges_and_nothing_available(self):
+        lowest = read(modulator.legacy_weather(2_000_103, 0.0, 0.0, air_temperature=0, dew_point=0, pressure=0,
+                                               water_level=0, water_temperature=0))
+        self.assertEqual({key: lowest.fields[key] for key in ("air_temperature_c", "dew_point_c", "pressure_hpa",
+                                                              "water_level_metres", "water_temperature_c")},
+                         {"air_temperature_c": -60.0, "dew_point_c": -20.0, "pressure_hpa": 800,
+                          "water_level_metres": -10.0, "water_temperature_c": -10.0})
+        highest = read(modulator.legacy_weather(2_000_103, 0.0, 0.0, air_temperature=1200, pressure=400,
+                                                water_level=400, salinity=500))
+        self.assertEqual({key: highest.fields[key] for key in ("air_temperature_c", "pressure_hpa",
+                                                               "water_level_metres", "salinity_ppt")},
+                         {"air_temperature_c": 60.0, "pressure_hpa": 1200, "water_level_metres": 30.0,
+                          "salinity_ppt": 50.0})
+        beyond = read(modulator.legacy_weather(2_000_103, 0.0, 0.0, air_temperature=1201, pressure=401,
+                                               water_level=401, visibility=251))
+        self.assertEqual([key for key in ("air_temperature_c", "pressure_hpa", "water_level_metres", "visibility_nm")
+                          if key in beyond.fields], [])
+        nothing = read(modulator.legacy_weather(2_000_103, None, None, day=0, hour=24, minute=60))
+        self.assertEqual((nothing.family, nothing.fields, nothing.station), (ais_messages.WEATHER, {}, None))
+        self.assertEqual(len(nothing.absent), 32)
+
+
+class OlderBroadcastsTest(unittest.TestCase):
+    def test_fi_16_broadcast_s_targets_read_as_fi_17_s(self):
+        targets = [(0, 200_000_201, 40.5, -30.25, 270, 15, 12), (2, "QTEST9", 40.6, -30.3, 360, 60, 255)]
+        older = read(modulator.vts_targets(2_000_301, targets, fi=16))
+        newer = read(modulator.vts_targets(2_000_301, targets))
+        self.assertEqual((older.application, older.fields), ((1, 16), {"targets": 2}))
+        self.assertEqual([(target.station, target.family, target.fields) for target in older.targets],
+                         [(target.station, target.family, target.fields) for target in newer.targets])
+
+    def test_fi_25_broadcast_s_raw_codes(self):
+        report = read(modulator.dangerous_cargo(200_000_101, report=3, cargo_class=9, category=2, identifier=1_203,
+                                                quantity=125))
+        self.assertEqual((report.application, report.family, report.station), ((1, 25), None, None))
+        self.assertEqual(report.fields, {"cargo_report_code": 3, "cargo_class_code": 9, "cargo_category_code": 2,
+                                         "cargo_identifier_code": 1_203, "cargo_quantity": 12.5})
+        unknown = read(modulator.dangerous_cargo(200_000_101, report=0, cargo_class=0, category=0, identifier=0,
+                                                 quantity=0))
+        self.assertEqual(unknown.absent, ["cargo_identifier_code", "cargo_quantity"])
+
+    def test_an_addressed_message_s_content_is_never_read(self):
+        # Message 6 with DAC 1 and FI 0, 11, 16, a ship's persons on board, and 25: nothing read.
+        for fi in (0, 11, 16, 25):
+            bits = (modulator.field_bits(6, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_016, 30)
+                    + modulator.field_bits(0, 2) + modulator.field_bits(200_000_017, 30) + modulator.field_bits(0, 2)
+                    + modulator.field_bits(1, 10) + modulator.field_bits(fi, 6) + modulator.field_bits(24, 13)
+                    + modulator.text_bits("PRIVATE TEXT", 60))
+            report = read(bits)
+            self.assertEqual((report.fields, report.text, report.application, report.family, report.targets),
+                             ({}, None, None, None, []), fi)
+
+
 class CutShortTest(unittest.TestCase):
     def test_an_application_cut_short_gives_nothing_but_its_dac_and_fi(self):
         for bits in (modulator.extended_static(200_000_101, persons=3),
                      modulator.traffic_signal(2_000_302, "TEST SIGNAL", 41.2, -29.8),
-                     modulator.ship_weather(200_000_101, "TEST GROUND", 42.0, -31.5)):
+                     modulator.ship_weather(200_000_101, "TEST GROUND", 42.0, -31.5),
+                     modulator.legacy_weather(2_000_103, -30.6, -120.3, wind_speed=23),
+                     modulator.dangerous_cargo(200_000_101, 3, 9, 2, 1_203, 125)[:88]):     # a byte short
             report = read(bits[:200])
             self.assertEqual((report.family, report.fields, report.station), (None, {}, None), report.application)
 

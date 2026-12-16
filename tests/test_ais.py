@@ -292,6 +292,40 @@ class ResultsTest(unittest.TestCase):
         output = self.read_all(modulator.text_description(200_000_101, "TEST NOTICE"))
         self.assertEqual(output.messages[0]["says"], '200000101, AIS 1: Text description, "TEST NOTICE"')
 
+    def test_the_older_international_broadcasts(self):
+        # FI 0's text to the journal alone; FI 11's station the same entity as FI 31's from the same place; FI 16's
+        # targets as FI 17's; FI 25's raw codes on the ship's own entity.
+        output = self.read_all(
+            modulator.text_telegram(2_000_103, "TEST BROADCAST TEXT", sequence=5),
+            modulator.weather(2_000_103, -30.6, -120.3, wind_speed=20, pressure=214),
+            modulator.legacy_weather(2_000_103, -30.6, -120.3, wind_speed=23, air_temperature=742, pressure=213),
+            modulator.vts_targets(2_000_301, [(0, 200_000_201, 40.5, -30.25, 270, 15, 12)], fi=16),
+            modulator.position_report(200_000_101, -30.5, -120.25),
+            modulator.dangerous_cargo(200_000_101, 3, 9, 2, 1_203, 125))
+        # The text's sender heard, as any station; the targets' sender speaks for them alone.
+        self.assertEqual(sorted(output.entities), ["002000103", "002000103 -30.60000 -120.30000",
+                                                   "002000301 target MMSI 200000201", "200000101"])
+        self.assertNotIn("text", output.entities["002000103"])
+        station = output.entities["002000103 -30.60000 -120.30000"]
+        self.assertEqual((station["family"], station["wind_speed_kt"], station["air_temperature_c"],
+                          station["pressure_hpa"]), ("weather", 23, 14.2, 1013))
+        self.assertEqual(output.entities["002000301 target MMSI 200000201"]["family"], "vts")
+        ship = output.entities["200000101"]
+        self.assertEqual({key: ship[key] for key in ("cargo_report_code", "cargo_class_code", "cargo_category_code",
+                                                     "cargo_identifier_code", "cargo_quantity", "family")},
+                         {"cargo_report_code": 3, "cargo_class_code": 9, "cargo_category_code": 2,
+                          "cargo_identifier_code": 1_203, "cargo_quantity": 12.5, "family": "vessel"})
+        self.assertEqual([message["says"] for message in output.messages], [
+            '002000103, AIS 1: Text, "TEST BROADCAST TEXT"',
+            "002000103, AIS 1: Meteorological and hydrographic data, -30.60000, -120.30000, day 15, 14:30 UTC, "
+            "wind {wind_speed_kt}, 1013 hPa",
+            "002000103, AIS 1: Meteorological and hydrographic data, older format, -30.60000, -120.30000, "
+            "day 15, 14:30 UTC, wind {wind_speed_kt}, air 14.2 °C, 1013 hPa",
+            "002000301, AIS 1: VTS targets, older format, 1 target",
+            "200000101, AIS 1: Position report, Under way using engine, -30.50000, -120.25000, {speed_kt}, "
+            "course 87.5°, heading 88°",
+            "200000101, AIS 1: Dangerous cargo"])
+
     NOTICE = "002000401 notice 7"
 
     def notice(self, linkage=7, notice=10, duration=120):
