@@ -244,7 +244,8 @@ console.log(JSON.stringify({
       station('200000101', { class: 'A', status: 'Under way using engine', turn_deg_min: 0, speed_kt: 12.3,
         latitude: -30.5, longitude: -120.25, course_deg: 45, heading_deg: 46, family: 'vessel', imo: 9000001,
         call_sign: 'QTEST1', name: 'TEST ALBATROSS', ship_type: 'Container ship', length_metres: 150,
-        beam_metres: 22, eta: '12-24 18:30', draught_metres: 8.4, destination: 'NOWHERE AT SEA' }),
+        beam_metres: 22, eta: '12-24 18:30', draught_metres: 8.4, destination: 'NOWHERE AT SEA',
+        cargo_quantity: 12.5, cargo_class_code: 9, cargo_report_code: 3 }),
       station('002000103', { utc: '2026-12-15 12:00:00', latitude: -30.4, longitude: -120.3, family: 'base' }),
       station('970000104', { name: 'TEST' }),
       // A meteorological and hydrographic station, its fields as the plugin gives them (plugins/ais_messages.py).
@@ -270,7 +271,7 @@ console.log(JSON.stringify({
         'current_2_depth_metres', 'relative_humidity_pct', 'salinity_ppt', 'lloyds_type', 'vhf_channel',
         'equipment_operational', 'shaft_power_hp', 'bunker_tonnes', 'ice_deposit_cm', 'present_weather_code',
         'visibility_km', 'start_utc', 'duration_min', 'sender_class', 'conductivity_sm', 'water_pressure_dbar',
-        'wind_forecast_valid'].map(v.columnName),
+        'wind_forecast_valid', 'cargo_identifier_code', 'cargo_quantity'].map(v.columnName),
       cells: [['turn_deg_min', 19.7], ['length_metres', 150], ['draught_metres', 8.4], ['altitude_m', 450],
         ['speed_kt', 12.3], ['salinity_ppt', 38.5], ['visibility_nm', 5], ['pressure_hpa', 1013],
         ['water_level_metres', 0.35], ['shaft_power_hp', 12000], ['bunker_tonnes', 1500], ['ice_deposit_cm', 3],
@@ -689,7 +690,8 @@ class PluginsViewTest(unittest.TestCase):
             ["Vessels", ["200000102", "200000101"],
              ["name", "mmsi", "call_sign", "imo", "ship_type", "class", "status", "speed_kt", "course_deg",
               "heading_deg", "turn_deg_min", "length_metres", "beam_metres", "draught_metres", "destination", "eta",
-              "latitude", "longitude", "ais_channel", "level_dbfs", "messages"]],
+              "cargo_report_code", "cargo_class_code", "cargo_quantity", "latitude", "longitude", "ais_channel",
+              "level_dbfs", "messages"]],
             ["Base stations", ["002000103"],
              ["mmsi", "utc", "latitude", "longitude", "ais_channel", "level_dbfs", "messages"]],
             ["Weather", ["002000103 -30.60000 -120.30000"],
@@ -717,7 +719,7 @@ class PluginsViewTest(unittest.TestCase):
                                                "VHF working channel", "Equipment working", "Shaft power", "Bunker",
                                                "Ice deposit", "Present weather code", "Visibility", "Start (UTC)",
                                                "Duration", "Sent by", "Conductivity", "Water pressure",
-                                               "Wind forecast valid"])
+                                               "Wind forecast valid", "Cargo identifier code", "Cargo quantity"])
         # The units that the circular's applications add, a visibility in kilometres converted as a distance.
         self.assertEqual(out["ais"]["cells"], ["19.7°/min", "150 m", "8.4 m", "1,476 ft", "12.3 kt", "38.5 ‰",
                                                "5 NM", "1,013 hPa", "0.35 m", "12,000 hp", "1,500 t", "3 cm",

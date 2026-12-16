@@ -344,6 +344,8 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'equipment_not_operational', 'ice_class', 'shaft_power_hp', 'vhf_channel', 'lloyds_type', 'gross_tonnage',
   'loading', 'heavy_fuel_oil', 'light_fuel_oil', 'diesel', 'bunker_tonnes', 'persons_on_board',
   'target_identifier', 'target_identifier_type', 'second', 'service', 'signal', 'next_shift', 'next_signal',
+  // A dangerous cargo broadcast's raw codes (FI 25), as AIS-catcher reads them.
+  'cargo_report_code', 'cargo_class_code', 'cargo_category_code', 'cargo_identifier_code', 'cargo_quantity',
   // An area notice's and a route's, then an environmental sensor site's own.
   'sender_class', 'start_utc', 'duration_min', 'waypoints', 'text', 'sensor_owner', 'sensor_altitude_metres',
   'data_timeout',
