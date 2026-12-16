@@ -2618,6 +2618,13 @@ the same weather station as the current one; the older VTS targets are
 read as the current ones; and a ship's dangerous cargo broadcast shows
 on its row as raw codes (report, class, category, identifier and
 quantity), uninterpreted, since no public table describes it.
+On rivers and canals it reads Inland AIS (CESNI's ES-RIS): a vessel's
+inland data (ENI, inland type, blue cones, loading, persons on board)
+on its row; each water gauge, under Weather, and each bridge clearance
+and signal station, with its lights, under Traffic signals, as rows
+that the map does not place, since these messages give a place on the
+waterway rather than a position; an older signal station on the map;
+and a waterway text or a weather warning in the journal.
 Another binary broadcast names its DAC and FI there. Its table has a
 section per family, Vessels, Base stations, Aids to navigation, SAR
 aircraft, Weather, VTS targets, Traffic signals, Area notices and

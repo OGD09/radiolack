@@ -850,7 +850,16 @@ the history under the tag `v0.1.0`.
   meteorological and hydrographic data (FI 11) from gpsd's layout, the
   older VTS targets (FI 16) read as FI 17's, and the dangerous cargo
   (FI 25) as AIS-catcher's raw codes, a station
-  that the sender speaks for told apart by `Report.station`; `ais`, the AIS plugin
+  that the sender speaks for told apart by `Report.station`, DAC 200
+  handed to `ais_inland`; `ais_inland`, Inland AIS's broadcasts from
+  CESNI's ES-RIS 2027 (plugins.md, Where AIS stands, 6c-1), message 8's
+  alone: the inland static data (FI 10), its type named from Annex 10
+  with the maritime type that gives the map's look, the persons on
+  board (FI 55), the bridge clearance (FI 25), the water levels (FI 26),
+  a gauge each, and the signal station (FI 41), told by their ISRS
+  place without a position, the table's alone, the waterway text
+  (FI 44), and VTT 1.2's older signal status (FI 40) and EMMA warning
+  (FI 23) from gpsd's layout, FI 24 named alone; `ais`, the AIS plugin
   (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
   144 kS/s, at its Frequency planned from the band plan's AIS band,
   162.000 MHz, both AIS channels through `ais_link`, an entity per
@@ -1367,7 +1376,11 @@ the history under the tag `v0.1.0`.
   `site_location` and `station_id`), FI 0, 11, 16 and 25
   (`text_telegram`, `legacy_weather`, `vts_targets`' `fi`,
   `dangerous_cargo`), which
-  `tests/test_ais_applications.py` reads, and five stations' messages,
+  `tests/test_ais_applications.py` reads, Inland AIS's from ES-RIS and
+  gpsd's page (`inland_static`, `inland_persons`, `isrs_bits`,
+  `bridge_clearance`, `water_levels`, `signal_station`, `isrs_text`,
+  `signal_status`, `emma_warning`), with places under the country code
+  ZZ, which `tests/test_ais_inland.py` reads, and five stations' messages,
   the base station's area notice among them, a circle of 3 km
   (`fleet`), which `tests/test_ais_messages.py` reads,
   `tests/test_ais.py` decodes through the plugin and the fake rtl_tcp
