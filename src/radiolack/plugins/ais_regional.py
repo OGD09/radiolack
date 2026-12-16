@@ -26,7 +26,11 @@ an addressed message's content never read:
 
 Its fields and codes are the tables' facts, its labels Radiolack's own
 short wording; every value that they mark not available is left out and
-named in ``absent``. The Seaway's tables give a wind speed of 1022 as
+named in ``absent``. DAC 366's FI 10, the national texts' DACs and
+which DACs carry each layout in message 8: the bits' layout taken from
+AIS-catcher v0.71, commit 4257b45251e007bec56b2ec930ec997c8dc42c1e
+(``JSONAIS.cpp``): the fields' widths, order and scales alone, no code
+ported. The Seaway's tables give a wind speed of 1022 as
 102.2 kn or more, a visibility of 254 as 25.4 km or more
 (``visibility_beyond_range``) and the temperatures' ends likewise.
 """
