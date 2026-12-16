@@ -13,6 +13,7 @@
  */
 
 import { formatFrequency, parseFrequency } from './frequency.js';
+import { shapeCopies } from './map.js';
 import { DEFAULT_UNITS, fieldUnit, quantityText } from './units.js';
 
 /**
@@ -306,7 +307,7 @@ const UNITS = [
   ['_kwh', ' kWh'], ['_mj', ' MJ'], ['_m3', ' m³'], ['_kg', ' kg'], ['_min', ' min'],
   ['_deg', '°'], ['_dbfs', ' dBFS'], ['_db', ' dB'], ['_hz', ' MHz'], ['_c', ' °C'], ['_pct', '%'], ['_s', ' s'],
   ['_mm', ' mm'], ['_hpa', ' hPa'], ['_w_m2', ' W/m²'], ['_ppt', ' ‰'], ['_cm', ' cm'], ['_hp', ' hp'],
-  ['_tonnes', ' t'],
+  ['_tonnes', ' t'], ['_sm', ' S/m'], ['_dbar', ' dbar'],
   ['_w', ' W'], ['_k', ' K'], ['_h', ' h'], ['_d', ' d'],
 ];
 
@@ -319,6 +320,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   ais_channel: 'Channel', sea_state: 'Sea state (Beaufort)', current_speed: 'Surface current speed',
   current_direction: 'Surface current direction', lloyds_type: "Lloyd's ship type", vhf_channel: 'VHF working channel',
   equipment_operational: 'Equipment working', equipment_not_operational: 'Equipment out of order',
+  start_utc: 'Start (UTC)', sender_class: 'Sent by',
 });
 
 /** Columns first and last whatever order the fields come in. */
@@ -342,6 +344,9 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'equipment_not_operational', 'ice_class', 'shaft_power_hp', 'vhf_channel', 'lloyds_type', 'gross_tonnage',
   'loading', 'heavy_fuel_oil', 'light_fuel_oil', 'diesel', 'bunker_tonnes', 'persons_on_board',
   'target_identifier', 'target_identifier_type', 'second', 'service', 'signal', 'next_shift', 'next_signal',
+  // An area notice's and a route's, then an environmental sensor site's own.
+  'sender_class', 'start_utc', 'duration_min', 'waypoints', 'text', 'sensor_owner', 'sensor_altitude_metres',
+  'data_timeout',
   // AIS's meteorological and hydrographic stations, in the circular's order, a ship's observation's own first.
   'location', 'present_weather', 'wind_speed_kt', 'wind_gust_kt', 'wind_from_deg', 'wind_gust_from_deg',
   'air_temperature_c', 'relative_humidity_pct', 'dew_point_c', 'pressure_hpa', 'pressure_tendency', 'visibility_nm',
@@ -353,9 +358,10 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
 const BATTERY = 'battery';
 /**
  * Fields for the map alone, which the table leaves out: the shape and the
- * colour that draw an entity (shapes.js), and whether it is drawn hollow.
+ * colour that draw an entity (shapes.js), whether it is drawn hollow, and
+ * the outline drawn under it (map.js `shapeCopies`).
  */
-const MAP_ONLY = ['shape', 'colour', 'outlined'];
+const MAP_ONLY = ['shape', 'colour', 'outlined', 'geometry'];
 
 /** The characters of an entity's name, the engine's ``devicenames.NAME_MAX``. */
 export const NAME_MAX = 40;
@@ -866,8 +872,10 @@ const ALTITUDES = ['altitude_ft', 'altitude_m'];
  * call sign, or its name or address, as its label, its altitude for the
  * selected one's label, in the units chosen, or "ground" for one on the
  * ground (its `on_ground` field), which is drawn dimmed, the shape and the
- * colour that its plugin names, and whether it is drawn hollow, as an APRS
- * object or a virtual aid to navigation is.
+ * colour that its plugin names, whether it is drawn hollow, as an APRS
+ * object or a virtual aid to navigation is, and the shapes that its
+ * `geometry` field gives, an AIS area notice's or route's, copied across
+ * the antimeridian (map.js `shapeCopies`).
  * @param {PluginEntity[]} entities
  * @param {Units} [units]
  * @returns {import('./mapview.js').MapAircraft[]}
@@ -887,7 +895,7 @@ export function mapAircraft(entities, units = DEFAULT_UNITS) {
       detail: altitudeKey !== undefined ? cellText(altitudeKey, fields[altitudeKey], units) : onGround ? 'ground' : '',
       shape: typeof fields.shape === 'string' ? fields.shape : null,
       colour: typeof fields.colour === 'string' ? fields.colour : null, outlined: fields.outlined === true,
-      dimmed: onGround });
+      dimmed: onGround, shapes: shapeCopies(fields.geometry) });
   }
   return out;
 }

@@ -153,6 +153,12 @@ STATES = ("running", "waiting", "stopped")
 GROUP_FIELD = "family"          # the entities' field whose value names their group in the table
 NAME_KEY_FIELD = "name_key"     # the entities' field that keys the name the user gives them
 NAME_KEY_MAX = 120              # characters in that key
+# The entities' field that the map draws under them (docs/design/plugins.md, An entity's geometry): a list of
+# shapes, each {"kind": "line" or "area", "points": [[latitude, longitude], ...]}, within these bounds.
+GEOMETRY_FIELD = "geometry"
+GEOMETRY_KINDS = {"line": 2, "area": 3}     # each kind and the fewest points it takes
+GEOMETRY_SHAPES_MAX = 10
+GEOMETRY_POINTS_MAX = 64
 
 Value = bool | str | int | float
 
@@ -308,7 +314,8 @@ class Output:
     as an aircraft's position once too old: no news of the entity, which
     leaves at its time all the same. Fields are JSON
     values, finite numbers alone: anything else stops the plugin, as an
-    exception does. ``journal`` holds the lines of its saved journal, each
+    exception does, and so does an entity's geometry (``GEOMETRY_FIELD``)
+    beyond its bounds (``check_geometry``). ``journal`` holds the lines of its saved journal, each
     its frame's time, a finite Unix time, and the line in the plugin's
     format (``Plugin.journal``), without the time that heads it in the
     file; a malformed one stops the plugin too. A plugin that gives images
@@ -1141,6 +1148,9 @@ class PluginRun:
                     if (output.live is not None or output.pictures or output.amended) and not plugin.images:
                         raise TypeError("a plugin that gives no images returned one")
                     _check_journal(output.journal)
+                    for fields in output.entities.values():
+                        if GEOMETRY_FIELD in fields:
+                            check_geometry(fields[GEOMETRY_FIELD])
                     if not isinstance(output.frames, list):
                         raise TypeError("an output's frames are a list")
                     self.results.add(output, queued.time_s)
@@ -1172,6 +1182,33 @@ def _check_journal(lines: object) -> None:
             and isinstance(line[0], (int, float)) and not isinstance(line[0], bool) and math.isfinite(line[0])
             for line in lines):
         raise TypeError("a journal's lines are each a finite time and a text")
+
+
+def check_geometry(shapes: object) -> None:
+    """Raise TypeError unless ``shapes`` are an entity's geometry
+    (``GEOMETRY_FIELD``): at most ``GEOMETRY_SHAPES_MAX`` shapes, each a
+    kind of ``GEOMETRY_KINDS`` and its points, as many as the kind takes
+    and at most ``GEOMETRY_POINTS_MAX``, each a finite latitude within
+    ±90° and a finite longitude within ±180°."""
+    if not isinstance(shapes, list) or len(shapes) > GEOMETRY_SHAPES_MAX:
+        raise TypeError(f"an entity's geometry is a list of {GEOMETRY_SHAPES_MAX} shapes at most")
+    for shape in shapes:
+        if not isinstance(shape, dict) or set(shape) != {"kind", "points"} or shape["kind"] not in GEOMETRY_KINDS:
+            raise TypeError("a shape of an entity's geometry is a kind, line or area, and its points")
+        points = shape["points"]
+        if (not isinstance(points, list) or not GEOMETRY_KINDS[shape["kind"]] <= len(points) <= GEOMETRY_POINTS_MAX
+                or not all(_coordinates(point) for point in points)):
+            raise TypeError(f"a shape's points are {GEOMETRY_POINTS_MAX} at most, as many as its kind takes, "
+                            "each a latitude and a longitude")
+
+
+def _coordinates(point: object) -> bool:
+    """Whether ``point`` is a finite latitude within ±90° and a finite
+    longitude within ±180°."""
+    return (isinstance(point, list) and len(point) == 2
+            and all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+                    for value in point)
+            and abs(point[0]) <= 90 and abs(point[1]) <= 180)
 
 
 def _rate(rate_hz: float) -> str:

@@ -198,6 +198,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(all(message["fields"]["block"] % 3 == 0 for message in results["messages"]))
         [receiver] = results["entities"]
         self.assertEqual(receiver["fields"]["rate_hz"], radio.state()["sample_rate_hz"])
+        # Its geometry crosses the process intact.
+        self.assertEqual(receiver["fields"]["geometry"], probe_plugins.GEOMETRY)
         # A refusal reaches the interface that asked.
         radio.configure_plugin({"id": "nothing", "run": True}, subscription)
         error = await message_where(subscription, state("error"))
@@ -373,7 +375,7 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         ais_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ais")
         self.assertEqual((ais_state["frequency_hz"], ais_state["input"]), (162_000_000.0, "channel"))
         radio.configure_plugin({"results": ["ais"]}, subscription)
-        expected = {"200000101", "200000102", "002000103", "992000104", "111200105"}
+        expected = {"200000101", "200000102", "002000103", "992000104", "111200105", "002000103 notice 1"}
         seen: dict[str, dict] = {}
 
         def all_named(message: object) -> bool:

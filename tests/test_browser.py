@@ -4853,6 +4853,83 @@ class BrowserTest(unittest.TestCase):
                     page.wait_for_timeout(250)
                     found = counts()
                 self.assertTrue(all(count >= 10 for count in found.values()), found)
+                # The base station's area notice, selected from its row under Area notices, and the map zoomed in
+                # on it: its circle of 3 km drawn in the selection's blue about its mark, many more of its pixels
+                # than the buoy's mark alone.
+
+                def bluish() -> int:
+                    # The selection's blue, blended with the halo or the map where a line covers part of a pixel.
+                    return page.locator("#pane-body .map canvas").evaluate("""(canvas) => {
+                        const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+                        let n = 0;
+                        for (let i = 0; i < data.length; i += 4) {
+                          const [r, g, b] = [data[i], data[i + 1], data[i + 2]];
+                          if (b >= 100 && b - r >= 50 && b - g >= 20) n += 1;
+                        }
+                        return n;
+                      }""")
+
+                buoy = bluish()
+                notice = page.get_by_role("button", name="Caution: divers down: select it on the map, its details "
+                                                          "and name")
+                expect(notice).to_be_visible(timeout=CALLSIGN_WAIT_MS)
+                notice.click()
+                page.keyboard.press("Escape")
+                expect(notice).to_have_attribute("aria-pressed", "true")
+                canvas = page.locator("#pane-body .map canvas")
+                # The wheel zooms in where the selection's pixels gather, the notice's mark and circle.
+                middle = canvas.evaluate("""(canvas, [r, g, b]) => {
+                    const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+                    let x = 0, y = 0, n = 0;
+                    for (let i = 0; i < data.length; i += 4) {
+                      if (Math.abs(data[i] - r) <= 2 && Math.abs(data[i + 1] - g) <= 2
+                          && Math.abs(data[i + 2] - b) <= 2) {
+                        x += (i / 4) % canvas.width; y += Math.floor(i / 4 / canvas.width); n += 1;
+                      }
+                    }
+                    const box = canvas.getBoundingClientRect();
+                    return n && [box.left + x / n * box.width / canvas.width,
+                                 box.top + y / n * box.height / canvas.height];
+                  }""", colours["selected"])
+                self.assertTrue(middle)
+                page.mouse.move(*middle)
+                for _ in range(4):
+                    page.mouse.wheel(0, -100)
+                    page.wait_for_timeout(150)
+                page.wait_for_timeout(600)      # the glides end
+                # About 3,600 such pixels then in each browser, against some 245 for the buoy's mark alone.
+                self.assertGreater(bluish(), 5 * buoy, buoy)
+
+    def test_on_a_phone_a_tap_selects_ais_s_area_notice_as_any_station(self):
+        # Zoomed out to the world, a tap on the fleet asks which station, the area notice among them, whose
+        # details then show at the map's foot (plugins.md, An entity's geometry).
+        server = self.ais_server()
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1, **PHONE) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu lies over the readout
+                page.locator("#pane-handle").tap()
+                body = page.locator("#pane-body")
+                canvas = body.locator(".map canvas")
+                expect(canvas).to_be_visible()
+                stations = page.get_by_role("button", name="Stations", exact=True)
+                stations.tap()
+                expect(body.locator("table.results", has=page.locator("caption", has_text="Area notices"))
+                       .locator("tbody")).to_contain_text("Caution: divers down", timeout=CALLSIGN_WAIT_MS)
+                page.get_by_role("button", name="Map", exact=True).tap()
+                expect(canvas).to_be_visible()
+                zoom_out = page.get_by_role("button", name="Zoom out")
+                for _ in range(12):
+                    zoom_out.tap(force=True)
+                expect(zoom_out).to_have_attribute("aria-disabled", "true")
+                page.wait_for_timeout(400)      # the glide ends: a press would stop it where it is
+                box = canvas.bounding_box()
+                page.touchscreen.tap(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                foot = body.locator(".map-foot")
+                expect(foot.locator("h3")).to_have_text("Which station?")
+                foot.locator(".map-choices button").filter(has_text="Caution: divers down").tap()
+                expect(foot.locator("h3")).to_have_text("Caution: divers down")
+                foot.get_by_role("button", name="Close the details").tap()
+                expect(foot).to_be_hidden()
 
     def test_ism_s_start_offers_its_channel_or_the_receiver_reserved(self):
         # Start… gives the receiver two lines (plugins.md, ISM sensors, pull request 10): its channel, which waits

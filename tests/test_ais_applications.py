@@ -3,13 +3,17 @@ ais_applications), read from the test modulator's messages, which it
 writes from IMO SN.1/Circ.289's tables apart from the reader: the
 extended static data (FI 24), the VTS targets (FI 17), the traffic
 signals (FI 19), a ship's weather observation in both variants (FI 21)
-and the text description (FI 29)."""
+the text description (FI 29), the area notice (FI 22), whose shapes the
+tests measure by their own great-circle formulas, the route (FI 27) and
+the environmental data (FI 26)."""
 
 from __future__ import annotations
 
+import math
 import unittest
 
-from radiolack.plugins import ais_messages
+from radiolack.plugins import ais_applications as applications
+from radiolack.plugins import ais_messages, core
 from tests import ais_modulator as modulator
 
 
@@ -157,6 +161,289 @@ class CutShortTest(unittest.TestCase):
                      modulator.ship_weather(200_000_101, "TEST GROUND", 42.0, -31.5)):
             report = read(bits[:200])
             self.assertEqual((report.family, report.fields, report.station), (None, {}, None), report.application)
+
+
+SEA = (40.5, -30.25)            # far out at sea
+
+
+def distance_m(a, b):
+    """The great-circle distance between two points, by the haversine,
+    on the Earth's mean radius."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6_371_008.8 * math.asin(math.sqrt(h))
+
+
+def bearing_deg(a, b):
+    """The initial bearing from one point to another, in degrees."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (*a, *b))
+    y = math.sin(lon2 - lon1) * math.cos(lat2)
+    x = math.cos(lat1) * math.sin(lat2) - math.sin(lat1) * math.cos(lat2) * math.cos(lon2 - lon1)
+    return math.degrees(math.atan2(y, x)) % 360
+
+
+class GeometryCase(unittest.TestCase):
+    def read(self, bits):
+        """The report, its geometry checked within the plugins' core's bounds."""
+        report = read(bits)
+        core.check_geometry(report.geometry)
+        return report
+
+    def assertNear(self, value, expected, within):
+        self.assertLessEqual(abs(value - expected), within, (value, expected))
+
+    def assertBearing(self, value, expected):
+        self.assertLessEqual(abs((value - expected + 180) % 360 - 180), 0.1, (value, expected))
+
+
+class AreaNoticeTest(GeometryCase):
+    def test_a_circle_with_its_notice_start_duration_and_text(self):
+        report = self.read(modulator.area_notice(2_000_401, 7, 10, [
+            modulator.circle(*SEA, 50, scale=2), modulator.associated_text("TEST DIVING"),
+            modulator.associated_text("AREA")]))
+        self.assertEqual((report.application, report.family, report.station, report.cancels),
+                         ((1, 22), ais_messages.AREA, "notice 7", False))
+        self.assertEqual(report.fields, {"name": "Caution: divers down", "start_utc": "12-24 06:00",
+                                         "duration_min": 120, "text": "TEST DIVING AREA", "latitude": 40.5,
+                                         "longitude": -30.25})
+        self.assertEqual(report.text, "TEST DIVING AREA")
+        [circle] = report.geometry
+        self.assertEqual((circle["kind"], len(circle["points"])), ("area", applications.CIRCLE_POINTS))
+        for point in circle["points"]:
+            self.assertNear(distance_m(SEA, point), 5_000, 1)
+        self.assertBearing(bearing_deg(SEA, circle["points"][9]), 90)
+
+    def test_a_rotated_rectangle_and_one_flat_as_a_line(self):
+        report = self.read(modulator.area_notice(2_000_401, 8, 35, [
+            modulator.rectangle(*SEA, east=20, north=10, orientation=30, scale=2),
+            modulator.rectangle(41.0, -30.0, east=0, north=40, scale=1)]))
+        rectangle, line = report.geometry
+        south_west, south_east, north_east, north_west = rectangle["points"]
+        self.assertEqual((rectangle["kind"], south_west), ("area", list(SEA)))
+        self.assertNear(distance_m(south_west, south_east), 2_000, 1)
+        self.assertNear(distance_m(south_east, north_east), 1_000, 1)
+        self.assertNear(distance_m(south_west, north_west), 1_000, 1)
+        self.assertBearing(bearing_deg(south_west, south_east), 120)
+        self.assertBearing(bearing_deg(south_west, north_west), 30)
+        self.assertEqual((line["kind"], len(line["points"])), ("line", 2))
+        self.assertNear(distance_m(*line["points"]), 400, 1)
+        self.assertEqual(report.fields["name"], "Restricted: entry prohibited")
+
+    def test_a_sector_from_its_left_boundary_clockwise(self):
+        report = self.read(modulator.area_notice(2_000_401, 9, 2, [
+            modulator.sector(*SEA, radius=30, left=350, right=20, scale=2)]))
+        [sector] = report.geometry
+        centre, *arc = sector["points"]
+        self.assertEqual((sector["kind"], centre, len(arc)), ("area", list(SEA), 4))
+        for point, expected in zip(arc, (350, 0, 10, 20), strict=True):
+            self.assertNear(distance_m(SEA, point), 3_000, 1)
+            self.assertBearing(bearing_deg(SEA, point), expected)
+
+    def test_a_polyline_from_its_point_0_goes_on_in_the_next_sub_area(self):
+        report = self.read(modulator.area_notice(2_000_401, 10, 120, [
+            modulator.circle(*SEA, 0), modulator.chain([(180, 50), (90, 50)], scale=2),
+            modulator.chain([(0, 50)], scale=2)]))
+        [line] = report.geometry
+        points = line["points"]
+        self.assertEqual((line["kind"], len(points), points[0]), ("line", 4, list(SEA)))
+        for start, end, bearing in zip(points[:-1], points[1:], (90, 45, 0), strict=True):
+            self.assertNear(distance_m(start, end), 5_000, 1)
+            self.assertBearing(bearing_deg(start, end), bearing)
+        self.assertEqual(report.fields["name"], "Route: recommended")
+
+    def test_a_polygon_closes_on_its_point_0(self):
+        report = self.read(modulator.area_notice(2_000_401, 11, 24, [
+            modulator.circle(*SEA, 0), modulator.chain([(0, 50), (240, 50)], polygon=True, scale=2)]))
+        [polygon] = report.geometry
+        self.assertEqual((polygon["kind"], len(polygon["points"]), polygon["points"][0]), ("area", 3, list(SEA)))
+
+    def test_sub_areas_that_the_circular_does_not_allow_there_are_left_out(self):
+        # A polyline without its point 0, a reserved shape, a polyline after a text that follows a point, a place
+        # beyond the Earth and a reserved rotation: the circle alone stays.
+        report = self.read(modulator.area_notice(2_000_401, 12, 8, [
+            modulator.chain([(0, 50)]), modulator.chain([(0, 50)], shape=6), modulator.circle(*SEA, 0),
+            modulator.associated_text("TEST"), modulator.chain([(0, 50)]), modulator.circle(None, None, 20),
+            modulator.rectangle(*SEA, 10, 10, orientation=400), modulator.circle(41.0, -30.0, 20)]))
+        [circle] = report.geometry
+        self.assertNear(distance_m((41.0, -30.0), circle["points"][0]), 20, 1)
+        self.assertEqual((report.station, report.fields["latitude"]), ("notice 12", 40.5))
+
+    def test_a_notice_without_a_linkage_id_is_told_by_its_first_place(self):
+        report = self.read(modulator.area_notice(2_000_401, 0, 8, [modulator.circle(*SEA, 10)]))
+        self.assertEqual(report.station, "notice 40.50000 -30.25000")
+
+    def test_a_point_alone_places_the_notice_without_a_shape(self):
+        report = self.read(modulator.area_notice(2_000_401, 13, 99, [modulator.circle(*SEA, 0)]))
+        self.assertEqual((report.geometry, report.absent, report.fields["latitude"]), ([], ["geometry"], 40.5))
+
+    def test_a_cancellation_names_the_notice(self):
+        for notice, duration in ((126, 120), (8, 0)):
+            report = self.read(modulator.area_notice(2_000_401, 7, notice, [modulator.circle(*SEA, 10)],
+                                                     duration=duration))
+            self.assertEqual((report.cancels, report.station, report.fields, report.geometry),
+                             (True, "notice 7", {}, []))
+        self.assertEqual(self.read(modulator.area_notice(2_000_401, 0, 126, [])).station, None)
+
+    def test_a_notice_cut_short_or_placing_nothing_gives_its_line_alone(self):
+        for bits in (modulator.area_notice(2_000_401, 7, 8, []),
+                     modulator.area_notice(2_000_401, 7, 8, [modulator.circle(None, None, 10)]),
+                     modulator.area_notice(2_000_401, 7, 8, [modulator.circle(*SEA, 10)])[:150]):
+            report = self.read(bits)
+            self.assertEqual((report.family, report.station, report.geometry), (ais_messages.AREA, None, []))
+
+    def test_ten_sub_areas_at_most(self):
+        report = self.read(modulator.area_notice(2_000_401, 7, 8, [
+            modulator.circle(40.0 + index / 10, -30.0, 10, scale=1) for index in range(11)]))
+        self.assertEqual(len(report.geometry), applications.SUBAREAS_MAX)
+
+    def test_a_circle_across_the_antimeridian_keeps_its_longitudes_within_their_range(self):
+        report = self.read(modulator.area_notice(2_000_401, 7, 27, [modulator.circle(-40.0, 179.98, 50, scale=2)]))
+        longitudes = [point[1] for point in report.geometry[0]["points"]]
+        self.assertTrue(any(longitude > 179.98 for longitude in longitudes))
+        self.assertTrue(any(longitude < -179.9 for longitude in longitudes))
+        for point in report.geometry[0]["points"]:
+            self.assertNear(distance_m((-40.0, 179.98), point), 5_000, 1)
+
+
+class RouteTest(GeometryCase):
+    WAYPOINTS = [SEA, (40.6, -30.1), (40.8, -30.0)]
+
+    def test_its_waypoints_as_a_line(self):
+        report = self.read(modulator.route(2_000_402, 9, self.WAYPOINTS))
+        self.assertEqual((report.application, report.family, report.station, report.cancels),
+                         ((1, 27), ais_messages.ROUTE, "route 9", False))
+        self.assertEqual(report.fields, {"name": "Recommended route", "sender_class": "Authority",
+                                         "start_utc": "12-24 06:00", "duration_min": 600, "latitude": 40.5,
+                                         "longitude": -30.25, "waypoints": 3})
+        self.assertEqual(report.geometry, [{"kind": "line", "points": [list(point) for point in self.WAYPOINTS]}])
+
+    def test_a_waypoint_not_available_is_left_out(self):
+        report = self.read(modulator.route(2_000_402, 9, [(None, None), *self.WAYPOINTS[1:]], kind=5, sender=0))
+        self.assertEqual((report.fields["waypoints"], report.fields["latitude"], report.fields["name"],
+                          report.fields["sender_class"]), (2, 40.6, "Ship route plan", "Ship"))
+
+    def test_one_waypoint_places_the_route_without_a_line(self):
+        report = self.read(modulator.route(2_000_402, 0, [SEA]))
+        self.assertEqual((report.station, report.geometry, report.absent), ("route", [], ["geometry"]))
+
+    def test_a_cancellation_names_the_route(self):
+        report = self.read(modulator.route(2_000_402, 9, [], kind=31, duration=0, month=0, day=0, hour=24,
+                                           minute=60))
+        self.assertEqual((report.cancels, report.station, report.fields), (True, "route 9", {}))
+
+    def test_a_route_without_its_waypoints_gives_its_line_alone(self):
+        # None announced, more than sixteen, or more than the message holds.
+        for bits in (modulator.route(2_000_402, 9, []), modulator.route(2_000_402, 9, [SEA] * 17),
+                     modulator.route(2_000_402, 9, self.WAYPOINTS, count=4),
+                     modulator.route(2_000_402, 9, [(None, None)])):
+            report = self.read(bits)
+            self.assertEqual((report.family, report.station, report.geometry), (ais_messages.ROUTE, None, []))
+
+
+class EnvironmentalTest(unittest.TestCase):
+    def test_each_site_s_reports_join_its_own_report(self):
+        report = read(modulator.environmental(2_000_403, [
+            modulator.site_location(3, *SEA, altitude=125, owner=4, timeout=2),
+            modulator.station_id(3, "TEST GAUGE"),
+            modulator.sensor_report(2, 3, speed=18, gust=25, direction=240, gust_direction=250, data=2,
+                                    forecast_speed=121, forecast_day=24, forecast_hour=9, forecast_minute=0,
+                                    forecast_duration=180),
+            modulator.sensor_report(3, 3, level=-152, trend=1, datum=6, data=1),
+            modulator.sensor_report(9, 4, air_temperature=-35, temperature_data=2, precipitation=1, visibility=241,
+                                    dew_point=-80, pressure=0, pressure_trend=1, salinity=501)]))
+        self.assertEqual((report.application, report.family, report.station, report.fields["sites"]),
+                         ((1, 26), ais_messages.WEATHER, None, 2))
+        gauge, weather = report.targets
+        self.assertEqual((gauge.station, weather.station, gauge.family, gauge.mmsi), ("site 3", "site 4",
+                                                                                      ais_messages.WEATHER, 2_000_403))
+        self.assertEqual({key: gauge.fields.get(key) for key in (
+            "latitude", "longitude", "sensor_altitude_metres", "sensor_owner", "data_timeout", "name", "utc",
+            "wind_speed_kt", "wind_gust_kt", "wind_from_deg", "wind_gust_from_deg", "wind_data",
+            "wind_forecast_speed_kt", "wind_forecast_valid", "wind_forecast_duration_min", "water_level_type",
+            "water_level_metres", "water_level_trend", "vertical_datum", "water_level_data")}, {
+            "latitude": 40.5, "longitude": -30.25, "sensor_altitude_metres": 12.5,
+            "sensor_owner": "Meteorological service", "data_timeout": "1 h", "name": "TEST GAUGE",
+            "utc": "day 24, 06:00", "wind_speed_kt": 18, "wind_gust_kt": 25, "wind_from_deg": 240,
+            "wind_gust_from_deg": 250, "wind_data": "Real time, quality controlled", "wind_forecast_speed_kt": 121,
+            "wind_forecast_valid": "day 24, 09:00", "wind_forecast_duration_min": 180,
+            "water_level_type": "Relative to datum", "water_level_metres": -1.52, "water_level_trend": "Decreasing",
+            "vertical_datum": "MSL", "water_level_data": "Raw, real time"})
+        self.assertIn("wind_forecast_gust_kt", gauge.absent)
+        self.assertEqual({key: weather.fields.get(key) for key in (
+            "air_temperature_c", "air_temperature_data", "precipitation", "visibility_nm", "dew_point_c",
+            "pressure_hpa", "pressure_tendency", "salinity_ppt")}, {
+            "air_temperature_c": -3.5, "air_temperature_data": "Real time, quality controlled",
+            "precipitation": "Snow", "visibility_nm": 24.1, "dew_point_c": -8.0, "pressure_hpa": 800,
+            "pressure_tendency": "Decreasing", "salinity_ppt": 50.1})
+        self.assertIn("dew_point_data", weather.absent)
+
+    def site(self, *reports):
+        [target] = read(modulator.environmental(2_000_403, list(reports))).targets
+        return target
+
+    def test_currents(self):
+        flat = self.site(modulator.sensor_report(4, 5, speed_1=246, direction_1=90, level_1=361, speed_2=12,
+                                                 data=1))
+        self.assertEqual({key: flat.fields.get(key) for key in (
+            "current_speed_kt", "current_direction_deg", "current_depth_metres", "current_2_speed_kt",
+            "current_data")}, {"current_speed_kt": 24.6, "current_direction_deg": 90, "current_depth_metres": 361,
+                               "current_2_speed_kt": 1.2, "current_data": "Raw, real time"})
+        self.assertIn("current_3_speed_kt", flat.absent)
+        solid = self.site(modulator.sensor_report(5, 5, north_1=10, east_1=20, up_1=3, level_1=15))
+        self.assertEqual({key: solid.fields.get(key) for key in (
+            "current_north_kt", "current_east_kt", "current_up_kt", "current_depth_metres")},
+            {"current_north_kt": 1.0, "current_east_kt": 2.0, "current_up_kt": 0.3, "current_depth_metres": 15})
+        away = self.site(modulator.sensor_report(6, 5, bearing_1=45, distance_1=121, speed_1=8, direction_1=180,
+                                                 level_1=2, bearing_2=361))
+        self.assertEqual({key: away.fields.get(key) for key in (
+            "current_bearing_deg", "current_distance_metres", "current_speed_kt", "current_direction_deg",
+            "current_depth_metres")}, {"current_bearing_deg": 45, "current_distance_metres": 121,
+                                       "current_speed_kt": 0.8, "current_direction_deg": 180,
+                                       "current_depth_metres": 2})
+        self.assertIn("current_2_bearing_deg", away.absent)
+
+    def test_sea_state_salinity_and_air_gap(self):
+        sea = self.site(modulator.sensor_report(7, 6, swell_height=25, swell_period=9, swell_direction=270,
+                                                sea_state=4, water_temperature=285, temperature_depth=121,
+                                                wave_height=12, wave_period=5, wave_direction=260, wave_data=3,
+                                                salinity=380))
+        self.assertEqual({key: sea.fields.get(key) for key in (
+            "swell_height_metres", "swell_period_s", "swell_direction_deg", "sea_state", "water_temperature_c",
+            "water_temperature_depth_metres", "wave_height_metres", "wave_period_s", "wave_direction_deg",
+            "wave_data", "salinity_ppt")}, {
+            "swell_height_metres": 2.5, "swell_period_s": 9, "swell_direction_deg": 270, "sea_state": 4,
+            "water_temperature_c": 18.5, "water_temperature_depth_metres": 12.1, "wave_height_metres": 1.2,
+            "wave_period_s": 5, "wave_direction_deg": 260, "wave_data": "Predicted", "salinity_ppt": 38.0})
+        salt = self.site(modulator.sensor_report(8, 6, water_temperature=0, conductivity=701, pressure=60_001,
+                                                 salinity=350, salinity_type=1, data=5))
+        self.assertEqual({key: salt.fields.get(key) for key in (
+            "water_temperature_c", "conductivity_sm", "water_pressure_dbar", "salinity_ppt", "salinity_type",
+            "salinity_data")}, {"water_temperature_c": -10.0, "conductivity_sm": 7.01, "water_pressure_dbar": 6000.1,
+                                "salinity_ppt": 35.0, "salinity_type": "Calculated (PSS-78)",
+                                "salinity_data": "Nowcast"})
+        gap = self.site(modulator.sensor_report(10, 6, air_draught=4_550, air_gap=8_191, trend=2, forecast=1_200,
+                                                forecast_day=25, forecast_hour=0, forecast_minute=30))
+        self.assertEqual({key: gap.fields.get(key) for key in (
+            "air_draught_metres", "air_gap_metres", "air_gap_trend", "air_gap_forecast_metres",
+            "air_gap_forecast_valid")}, {"air_draught_metres": 45.5, "air_gap_metres": 81.91,
+                                         "air_gap_trend": "Falling", "air_gap_forecast_metres": 12.0,
+                                         "air_gap_forecast_valid": "day 25, 00:30"})
+
+    def test_nothing_available_is_named_absent(self):
+        site = self.site(modulator.sensor_report(9, 7, day=0, hour=24, minute=60))
+        self.assertEqual(site.fields, {"precipitation": "Other"})
+        self.assertIn("utc", site.absent)
+        self.assertIn("pressure_hpa", site.absent)
+
+    def test_a_reserved_report_and_a_message_cut_short_give_no_site(self):
+        report = read(modulator.environmental(2_000_403, [modulator.sensor_report(12, 5, body=[0] * 85)]))
+        self.assertEqual((report.targets, report.fields), ([], {"sites": 0}))
+        report = read(modulator.environmental(2_000_403, [modulator.station_id(3, "TEST")])[:150])
+        self.assertEqual(report.targets, [])
+
+    def test_eight_reports_at_most(self):
+        report = read(modulator.environmental(2_000_403, [modulator.station_id(site, "TEST") for site in range(9)]))
+        self.assertEqual(len(report.targets), applications.SENSOR_REPORTS_MAX)
 
 
 if __name__ == "__main__":

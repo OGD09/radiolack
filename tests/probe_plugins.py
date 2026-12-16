@@ -4,7 +4,8 @@ that a test holds back to fill its queue, and one that reserves its
 receiver.
 
 - ``PLUGIN`` ("probe") takes the receiver: its entity "receiver" counts
-  the blocks and samples, with their rate, frequency and mean power; a
+  the blocks and samples, with their rate, frequency and mean power, and
+  carries ``GEOMETRY``, a line and an area across the antimeridian; a
   message every ``every`` blocks, and its journal's line, "block N";
   ``fail`` raises at the next block.
 - ``CHANNEL`` ("probe_channel") takes a channel of ``width_hz`` at
@@ -73,6 +74,9 @@ class _Collect:
     def close(self) -> None:
         pass
 MADE: list[tuple[float, dict[str, Value]]] = []     # each "probe_held" decoder's rate and settings
+# The "probe" receiver entity's geometry, a line and an area across the antimeridian, at sea.
+GEOMETRY = [{"kind": "line", "points": [[-40.0, 179.5], [-40.5, -179.5]]},
+            {"kind": "area", "points": [[-41.0, 179.0], [-41.0, -179.0], [-42.0, -179.0], [-42.0, 179.0]]}]
 
 
 class _Probe:
@@ -89,7 +93,7 @@ class _Probe:
         output = Output(entities={"receiver": {
             "blocks": self._blocks, "samples": self._samples, "rate_hz": block.rate_hz,
             "frequency_hz": block.frequency_hz, "power": float(np.mean(np.abs(block.samples) ** 2)),
-            "label": self._settings.get("label")}})
+            "label": self._settings.get("label"), "geometry": GEOMETRY}})
         if self._blocks % int(self._settings.get("every", 1)) == 0:
             output.messages.append({"block": self._blocks})
             output.journal.append((block.time_s, f"block {self._blocks}"))

@@ -22,11 +22,16 @@ station (8, DAC 1, FI 31) or a traffic signal (FI 19) by its position,
 a ship's weather observations (FI 21) as its observation, each under
 its section, one without a position giving its message alone; and each
 VTS target (FI 17) by its identifier, else its place in the message,
-hollow on the map. A ship's extended static data (FI 24) joins its own
-entity. The map draws each station with the shape and the colour of
-its type (``look``, ``FAMILY_LOOKS``), shapes.js's names, a virtual aid
-to navigation and a VTS target hollow. A message, the journal's line, names its MMSI and its AIS
-channel, then says what it carries: a position with its speed between
+hollow on the map; each environmental sensor site (FI 26) by its site
+ID; each area notice (FI 22) and route (FI 27) by its message linkage
+ID, a notice without one by its first place, its outline on the map
+(the core's ``GEOMETRY_FIELD``), a cancellation removing it at once,
+``DRAWN_MAX`` of them kept, the one heard longest ago leaving first.
+A ship's extended static data (FI 24) joins its own entity. The map
+draws each station with the shape and the colour of its type
+(``look``, ``FAMILY_LOOKS``), shapes.js's names, a virtual aid to
+navigation and a VTS target hollow. A message, the journal's line,
+names its MMSI and its AIS channel, then says what it carries: a position with its speed between
 braces, in the units chosen, static data, a safety text; an addressed
 message (6, 12) its addressee alone, its content never read
 (plugins.md, AIS's privacy).
@@ -43,7 +48,7 @@ from typing import Any
 import numpy as np
 
 from . import ais_applications, ais_link, ais_messages
-from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value
+from .core import GEOMETRY_FIELD, NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 STATION_S = 1800.0              # a station leaves after this long without a message
@@ -54,14 +59,18 @@ CHANNEL_NAMES = {"A": "AIS 1", "B": "AIS 2"}
 GROUPS = ((ais_messages.VESSEL, "Vessels"), (ais_messages.BASE, "Base stations"),
           (ais_messages.ATON, "Aids to navigation"), (ais_messages.SAR, "SAR aircraft"),
           (ais_messages.WEATHER, "Weather"), (ais_messages.VTS, "VTS targets"),
-          (ais_messages.SIGNAL, "Traffic signals"))
+          (ais_messages.SIGNAL, "Traffic signals"), (ais_messages.AREA, "Area notices"),
+          (ais_messages.ROUTE, "Routes"))
 # The map's shape and colour of each family of station, a vessel's until its type is known (plugins.md, AIS's map).
 FAMILY_LOOKS = {ais_messages.VESSEL: ("vessel", "default"), ais_messages.BASE: ("tower", "default"),
                 ais_messages.ATON: ("aton", "default"), ais_messages.SAR: ("light", "default"),
                 ais_messages.WEATHER: ("weather", "default"), ais_messages.VTS: ("vessel", "default"),
-                ais_messages.SIGNAL: ("signal", "default")}
+                ais_messages.SIGNAL: ("signal", "default"), ais_messages.AREA: ("obstacle", "default"),
+                ais_messages.ROUTE: ("point", "default")}
 # The families of the stations that a sender speaks for, which give no entity without their position.
-SPOKEN_FOR = frozenset({ais_messages.WEATHER, ais_messages.SIGNAL})
+SPOKEN_FOR = frozenset({ais_messages.WEATHER, ais_messages.SIGNAL, ais_messages.AREA, ais_messages.ROUTE})
+# The area notices and routes kept at most, each drawn on the map, those heard longest ago leaving first.
+DRAWN_MAX = 100
 # The types of ship whose code their tens do not class (Table 51): fishing, and tugs, pilots and service vessels.
 FISHING_CODES = frozenset({12, 13, 30, 38})
 SERVICE_CODES = frozenset({*range(1, 20), 31, 32, 33, 34, 35, 39, 50, 51, 52, 53, 54, 55, 58, 59, 86})
@@ -84,6 +93,7 @@ class AisDecoder:
         self._read_s = 0.0      # the samples that the receiver took before the block, in seconds
         self._heard: dict[str, tuple[int, float]] = {}     # each station's messages and its latest's block time
         self._looks: dict[str, tuple[str, str]] = {}       # each station's shape and colour on the map
+        self._drawn: dict[str, None] = {}   # the area notices and routes, the one heard longest ago first
 
     def process(self, block: Block) -> Output | None:
         before_s = self._read_s
@@ -94,6 +104,7 @@ class AisDecoder:
         # The counts of the stations that the results let go, after their time without a message.
         self._heard = {key: kept for key, kept in self._heard.items() if kept[1] > block.time_s - STATION_S}
         self._looks = {key: kept for key, kept in self._looks.items() if key in self._heard}
+        self._drawn = {key: None for key in self._drawn if key in self._heard}
         output = Output()
         for frame in frames:
             report = ais_messages.read(frame.data)
@@ -106,7 +117,10 @@ class AisDecoder:
         channel = CHANNEL_NAMES[frame.channel]
         output.messages.append({"says": f"{mmsi}, {channel}: {says(report)}", "mmsi": mmsi, "kind": report.kind,
                                 "ais_channel": channel, **report.fields})
-        if report.targets:
+        if report.cancels:
+            if report.station is not None:
+                self._forget(f"{mmsi} {report.station}", output)
+        elif report.targets:
             for target in report.targets:
                 self._entity(f"{mmsi} {target.station}", mmsi, target, frame, time_s, output)
         elif report.station is not None:
@@ -117,6 +131,8 @@ class AisDecoder:
     def _entity(self, key: str, mmsi: str, report: ais_messages.Report, frame: ais_link.Frame, time_s: float,
                 output: Output) -> None:
         """The entity ``key`` given what ``report`` says of it."""
+        if key in output.gone:
+            output.gone.remove(key)         # cancelled earlier in the block, then announced again
         channel = CHANNEL_NAMES[frame.channel]
         count = self._heard.get(key, (0, time_s))[0] + 1
         self._heard[key] = (count, time_s)
@@ -142,6 +158,10 @@ class AisDecoder:
             fields["outlined"] = report.fields["virtual"]
         if report.family == ais_messages.VTS:
             fields["outlined"] = True       # a synthetic target, which no AIS station sends
+        if report.family in (ais_messages.AREA, ais_messages.ROUTE):
+            self._draw(key, output)
+        if report.geometry:
+            fields[GEOMETRY_FIELD] = report.geometry
         entity = output.entities.setdefault(key, {})
         entity.update(fields)
         for each in report.absent:
@@ -153,6 +173,21 @@ class AisDecoder:
             output.cleared[key] = cleared
         else:
             output.cleared.pop(key, None)
+
+    def _draw(self, key: str, output: Output) -> None:
+        """``key``, an area notice or a route, heard last; the one heard
+        longest ago gone beyond ``DRAWN_MAX``."""
+        self._drawn.pop(key, None)
+        self._drawn[key] = None
+        if len(self._drawn) > DRAWN_MAX:
+            self._forget(next(iter(self._drawn)), output)
+
+    def _forget(self, key: str, output: Output) -> None:
+        """``key`` gone at once, with what the block gave of it."""
+        for kept in (self._heard, self._looks, self._drawn, output.entities, output.cleared):
+            kept.pop(key, None)
+        if key not in output.gone:
+            output.gone.append(key)
 
 
 def look(code: int) -> tuple[str, str]:
@@ -194,9 +229,13 @@ APPLICATION_NAMES = {
     ais_applications.WEATHER_APPLICATION: "Meteorological and hydrographic data",
     ais_applications.EXTENDED_STATIC: "Extended static and voyage data",
     ais_applications.VTS_TARGETS: "VTS targets", ais_applications.TRAFFIC_SIGNAL: "Traffic signal",
-    ais_applications.SHIP_WEATHER: "Weather observation", ais_applications.TEXT_DESCRIPTION: "Text description"}
+    ais_applications.SHIP_WEATHER: "Weather observation", ais_applications.TEXT_DESCRIPTION: "Text description",
+    ais_applications.AREA_NOTICE: "Area notice", ais_applications.ROUTE_INFORMATION: "Route",
+    ais_applications.ENVIRONMENTAL: "Environmental data"}
 # What an application's line says of its main values, in this order, speeds by their keys between braces.
 APPLICATION_SAYS = (
+    ("start_utc", "from {start_utc} UTC"), ("duration_min", "for {duration_min} min"),
+    ("waypoints", "{waypoints} waypoints"),
     ("location", "{location}"), ("present_weather", "{present_weather}"), ("signal", "signal: {signal}"),
     ("next_signal", "next: {next_signal}"), ("next_shift", "at {next_shift} UTC"),
     ("next_port", "next port {next_port}"), ("air_draught_metres", "air draught {air_draught_metres:g} m"),
@@ -241,6 +280,10 @@ def says(report: ais_messages.Report) -> str:
     parts += [text.format(**values) for key, text in APPLICATION_SAYS if key in values]
     if report.application == ais_applications.VTS_TARGETS:
         parts.append(f"{len(report.targets)} target" + ("" if len(report.targets) == 1 else "s"))
+    if report.application == ais_applications.ENVIRONMENTAL and report.targets:
+        parts.append(", ".join(target.station or "" for target in report.targets))
+    if report.cancels:
+        parts.append(f"cancels {report.station}" if report.station is not None else "cancellation")
     if report.text:
         parts.append(f'"{report.text}"')
     return ", ".join(parts)

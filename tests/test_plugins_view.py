@@ -233,7 +233,8 @@ console.log(JSON.stringify({
     const groups = [{ value: 'vessel', name: 'Vessels' }, { value: 'base', name: 'Base stations' },
       { value: 'aton', name: 'Aids to navigation' }, { value: 'sar', name: 'SAR aircraft' },
       { value: 'weather', name: 'Weather' }, { value: 'vts', name: 'VTS targets' },
-      { value: 'signal', name: 'Traffic signals' }];
+      { value: 'signal', name: 'Traffic signals' }, { value: 'area', name: 'Area notices' },
+      { value: 'route', name: 'Routes' }];
     const station = (key, values) => entity(key, { mmsi: key, name_key: key, ...values, ais_channel: 'AIS 1',
       messages: 2, level_dbfs: -31.5 });
     const stations = [
@@ -254,18 +255,27 @@ console.log(JSON.stringify({
       station('002000302 41.20000 -29.80000', { next_shift: '15:45', signal: 'IALA 3: proceed, one-way traffic',
         latitude: 41.2, longitude: -29.8, name: 'TEST SIGNAL', service: 'Regular', family: 'signal' }),
       station('002000301 target MMSI 200000201', { second: 15, speed_kt: 12, target_identifier_type: 'MMSI',
-        target_identifier: '200000201', latitude: 40.5, longitude: -30.25, course_deg: 270, family: 'vts' })];
+        target_identifier: '200000201', latitude: 40.5, longitude: -30.25, course_deg: 270, family: 'vts' }),
+      // An area notice and a route, their outline for the map alone.
+      station('002000401 notice 7', { name: 'Caution: divers down', start_utc: '12-24 06:00', duration_min: 120,
+        text: 'TEST DIVING AREA', latitude: 40.5, longitude: -30.25, family: 'area', shape: 'obstacle',
+        geometry: [{ kind: 'area', points: [[40.5, -30.25], [40.6, -30.25], [40.6, -30.1]] }] }),
+      station('002000402 route 9', { name: 'Recommended route', sender_class: 'Authority', waypoints: 2,
+        latitude: 40.5, longitude: -30.25, family: 'route',
+        geometry: [{ kind: 'line', points: [[40.5, -30.25], [40.6, -30.1]] }] })];
     return {
       sections: v.tableSections(groups, stations).map((one) => [one.name, one.entities.map((e) => e.key), one.keys]),
       names: ['mmsi', 'imo', 'eta', 'utc', 'ship_type', 'aton_type', 'turn_deg_min', 'ais_channel', 'length_metres',
         'draught_metres', 'off_position', 'call_sign', 'wind_from_deg', 'sea_state', 'current_speed_kt',
         'current_2_depth_metres', 'relative_humidity_pct', 'salinity_ppt', 'lloyds_type', 'vhf_channel',
         'equipment_operational', 'shaft_power_hp', 'bunker_tonnes', 'ice_deposit_cm', 'present_weather_code',
-        'visibility_km'].map(v.columnName),
+        'visibility_km', 'start_utc', 'duration_min', 'sender_class', 'conductivity_sm', 'water_pressure_dbar',
+        'wind_forecast_valid'].map(v.columnName),
       cells: [['turn_deg_min', 19.7], ['length_metres', 150], ['draught_metres', 8.4], ['altitude_m', 450],
         ['speed_kt', 12.3], ['salinity_ppt', 38.5], ['visibility_nm', 5], ['pressure_hpa', 1013],
         ['water_level_metres', 0.35], ['shaft_power_hp', 12000], ['bunker_tonnes', 1500], ['ice_deposit_cm', 3],
-        ['visibility_km', 5.23]].map(([k, value]) => v.cellText(k, value)),
+        ['visibility_km', 5.23], ['duration_min', 120], ['conductivity_sm', 4.25], ['water_pressure_dbar', 12.5]]
+        .map(([k, value]) => v.cellText(k, value)),
     };
   })(),
   sorted: [v.sortEntities(sky, null, true), v.sortEntities(sky, 'altitude_ft', false),
@@ -309,7 +319,9 @@ console.log(JSON.stringify({
     entity('k', { latitude: 1, longitude: 2, heading_deg: 10, course_deg: 90, altitude_m: 'x', outlined: 1 }),
     entity('l', { latitude: 1, longitude: 2, track_deg: 36.6, callsign: 'TEST404', on_ground: true }),
     entity('m', { latitude: 1, longitude: 2, altitude_ft: 1500, on_ground: false }),
-    entity('n', { latitude: 1, longitude: 2, on_ground: 'yes' })]),
+    entity('n', { latitude: 1, longitude: 2, on_ground: 'yes' }),
+    entity('o', { latitude: -41, longitude: 179, name: 'Caution: divers down', shape: 'obstacle', colour: 'default',
+      geometry: [{ kind: 'line', points: [[-41, 179], [-41, -179]] }] })]),
   names_of: [entity('a', { callsign: 'TWO', address: 'B' }), entity('b', { name: 'Ship', address: 'B' }),
     entity('c', { callsign: '', address: 'C' }), entity('d', { address: 7 })].map(v.entityName),
   details: v.entityDetails(sky[0], v.columns(sky), 130.4),
@@ -690,17 +702,26 @@ class PluginsViewTest(unittest.TestCase):
             ["Traffic signals", ["002000302 41.20000 -29.80000"],
              ["name", "mmsi", "service", "signal", "next_shift", "latitude", "longitude", "ais_channel", "level_dbfs",
               "messages"]],
+            # An area notice's and a route's outline is the map's alone, never a column.
+            ["Area notices", ["002000401 notice 7"],
+             ["name", "mmsi", "start_utc", "duration_min", "text", "latitude", "longitude", "ais_channel",
+              "level_dbfs", "messages"]],
+            ["Routes", ["002000402 route 9"],
+             ["name", "mmsi", "sender_class", "waypoints", "latitude", "longitude", "ais_channel", "level_dbfs",
+              "messages"]],
             ["Other", ["970000104"], ["name", "mmsi", "ais_channel", "level_dbfs", "messages"]]])
         self.assertEqual(out["ais"]["names"], ["MMSI", "IMO", "ETA", "UTC", "Type", "Type", "Rate of turn", "Channel",
                                                "Length", "Draught", "Off position", "Call sign", "Wind from",
                                                "Sea state (Beaufort)", "Surface current speed", "Current 2 depth",
                                                "Relative humidity", "Salinity", "Lloyd's ship type",
                                                "VHF working channel", "Equipment working", "Shaft power", "Bunker",
-                                               "Ice deposit", "Present weather code", "Visibility"])
+                                               "Ice deposit", "Present weather code", "Visibility", "Start (UTC)",
+                                               "Duration", "Sent by", "Conductivity", "Water pressure",
+                                               "Wind forecast valid"])
         # The units that the circular's applications add, a visibility in kilometres converted as a distance.
         self.assertEqual(out["ais"]["cells"], ["19.7°/min", "150 m", "8.4 m", "1,476 ft", "12.3 kt", "38.5 ‰",
                                                "5 NM", "1,013 hPa", "0.35 m", "12,000 hp", "1,500 t", "3 cm",
-                                               "2.8 NM"])
+                                               "2.8 NM", "120 min", "4.25 S/m", "12.5 dbar"])
         # By key; by altitude, those without it last either way; by the latest news.
         self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])
         self.assertEqual(out["seen"], ["now", "30 s", "2 min", "now"])
@@ -768,25 +789,31 @@ class PluginsViewTest(unittest.TestCase):
         # call sign, the name, the address, then the key as the label; the altitude as the table writes it.
         self.assertEqual(self.run_script(VIEW_SCRIPT, "plugins.js")["aircraft"], [
             {"key": "a", "latitude": 50.2, "longitude": -30.4, "directionDeg": 119.4, "label": "TEST101",
-             "detail": "34,000 ft", "shape": "heavy", "colour": "cargo", "outlined": False, "dimmed": False},
+             "detail": "34,000 ft", "shape": "heavy", "colour": "cargo", "outlined": False, "dimmed": False,
+             "shapes": []},
             {"key": "b", "latitude": -33.86, "longitude": 151.2, "directionDeg": 270, "label": "Ship",
-             "detail": "", "shape": None, "colour": None, "outlined": False, "dimmed": False},
+             "detail": "", "shape": None, "colour": None, "outlined": False, "dimmed": False, "shapes": []},
             {"key": "c", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "C", "detail": "",
-             "shape": None, "colour": None, "outlined": False, "dimmed": False},
+             "shape": None, "colour": None, "outlined": False, "dimmed": False, "shapes": []},
             {"key": "d", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "d", "detail": "",
-             "shape": None, "colour": None, "outlined": False, "dimmed": False},
+             "shape": None, "colour": None, "outlined": False, "dimmed": False, "shapes": []},
             # The course after the heading, the altitude in metres, an object drawn hollow.
             {"key": "j", "latitude": 1, "longitude": 2, "directionDeg": 90, "label": "j", "detail": "3,937 ft",
-             "shape": "house", "colour": None, "outlined": True, "dimmed": False},
+             "shape": "house", "colour": None, "outlined": True, "dimmed": False, "shapes": []},
             {"key": "k", "latitude": 1, "longitude": 2, "directionDeg": 10, "label": "k", "detail": "",
-             "shape": None, "colour": None, "outlined": False, "dimmed": False},
+             "shape": None, "colour": None, "outlined": False, "dimmed": False, "shapes": []},
             # On the ground: "ground" where the altitude would be, drawn dimmed; on_ground true alone.
             {"key": "l", "latitude": 1, "longitude": 2, "directionDeg": 36.6, "label": "TEST404", "detail": "ground",
-             "shape": None, "colour": None, "outlined": False, "dimmed": True},
+             "shape": None, "colour": None, "outlined": False, "dimmed": True, "shapes": []},
             {"key": "m", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "m", "detail": "1,500 ft",
-             "shape": None, "colour": None, "outlined": False, "dimmed": False},
+             "shape": None, "colour": None, "outlined": False, "dimmed": False, "shapes": []},
             {"key": "n", "latitude": 1, "longitude": 2, "directionDeg": None, "label": "n", "detail": "",
-             "shape": None, "colour": None, "outlined": False, "dimmed": False}])
+             "shape": None, "colour": None, "outlined": False, "dimmed": False, "shapes": []},
+            # An AIS area notice's outline across the antimeridian, and its copy at the map's other edge.
+            {"key": "o", "latitude": -41, "longitude": 179, "directionDeg": None, "label": "Caution: divers down",
+             "detail": "", "shape": "obstacle", "colour": "default", "outlined": False, "dimmed": False,
+             "shapes": [{"kind": "line", "points": [[-41, 179], [-41, 181]]},
+                        {"kind": "line", "points": [[-41, -181], [-41, -179]]}]}])
 
     def test_a_plugin_s_possessive(self):
         # A name ending in a lowercase s takes the apostrophe alone; an acronym keeps 's.

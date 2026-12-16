@@ -10,7 +10,7 @@ import unittest
 
 import numpy as np
 
-from radiolack.plugins import ais, ais_messages
+from radiolack.plugins import ais, ais_messages, core
 from radiolack.plugins.core import Block, Output, _Channel
 from tests import ais_modulator as modulator
 
@@ -59,8 +59,8 @@ def merged(outputs: list[Output]) -> dict[str, dict]:
 class DecoderTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # Two rounds of the fleet's eight messages, one every 0.4 s, the third round's first left out.
-        cls.outputs = decoded((2 * 8 - 0.25) * modulator.FLEET_INTERVAL_S)
+        # Two rounds of the fleet's nine messages, one every 0.4 s, the third round's first left out.
+        cls.outputs = decoded((2 * len(modulator.fleet()) - 0.25) * modulator.FLEET_INTERVAL_S)
         cls.entities = merged(cls.outputs)
         cls.messages = [message for output in cls.outputs for message in output.messages]
 
@@ -71,7 +71,8 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(heard, sorted(sent * 2))
 
     def test_each_station_is_an_entity(self):
-        self.assertEqual(sorted(self.entities), ["002000103", "111200105", "200000101", "200000102", "992000104"])
+        self.assertEqual(sorted(self.entities), ["002000103", "002000103 notice 1", "111200105", "200000101",
+                                                 "200000102", "992000104"])
         ship = self.entities["200000101"]
         self.assertEqual({key: ship[key] for key in ("family", "class", "name", "call_sign", "destination",
                                                     "speed_kt", "heading_deg", "latitude", "longitude",
@@ -94,7 +95,7 @@ class DecoderTest(unittest.TestCase):
         looks = {key: (entity["shape"], entity["colour"]) for key, entity in self.entities.items()}
         self.assertEqual(looks, {"200000101": ("ship", "cargo"), "200000102": ("sailing", "pleasure"),
                                  "002000103": ("tower", "default"), "992000104": ("aton", "default"),
-                                 "111200105": ("light", "default")})
+                                 "111200105": ("light", "default"), "002000103 notice 1": ("obstacle", "default")})
         self.assertIs(self.entities["992000104"]["outlined"], False)
 
     def test_a_class_b_yacht_joins_its_static_data_s_parts(self):
@@ -108,6 +109,13 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(self.entities["002000103"]["family"], "base")
         self.assertEqual(self.entities["992000104"]["name"], "TEST BUOY")
         self.assertEqual(self.entities["111200105"]["altitude_m"], 450)
+        # The base station's area notice, a circle of 3 km about its centre, which the core accepts.
+        notice = self.entities["002000103 notice 1"]
+        self.assertEqual((notice["family"], notice["name"], notice["latitude"], notice["longitude"]),
+                         ("area", "Caution: divers down", -30.48, -120.18))
+        [shape] = notice["geometry"]
+        self.assertEqual((shape["kind"], len(shape["points"])), ("area", 36))
+        core.check_geometry(notice["geometry"])
 
     def test_a_message_says_what_it_carries(self):
         position = next(message for message in self.messages if message["kind"] == 1)
@@ -284,6 +292,80 @@ class ResultsTest(unittest.TestCase):
         output = self.read_all(modulator.text_description(200_000_101, "TEST NOTICE"))
         self.assertEqual(output.messages[0]["says"], '200000101, AIS 1: Text description, "TEST NOTICE"')
 
+    NOTICE = "002000401 notice 7"
+
+    def notice(self, linkage=7, notice=10, duration=120):
+        return modulator.area_notice(2_000_401, linkage, notice, [modulator.circle(40.5, -30.25, 50, scale=2)],
+                                     duration=duration)
+
+    def test_an_area_notice_is_an_entity_drawn_on_the_map(self):
+        output = self.read_all(self.notice())
+        self.assertEqual(list(output.entities), [self.NOTICE])
+        notice = output.entities[self.NOTICE]
+        self.assertEqual({key: notice[key] for key in ("mmsi", "name_key", "family", "shape", "colour", "name",
+                                                       "latitude")},
+                         {"mmsi": "002000401", "name_key": self.NOTICE, "family": "area", "shape": "obstacle",
+                          "colour": "default", "name": "Caution: divers down", "latitude": 40.5})
+        [circle] = notice["geometry"]
+        self.assertEqual((circle["kind"], len(circle["points"])), ("area", 36))
+        core.check_geometry(notice["geometry"])
+        self.assertEqual(output.messages[0]["says"],
+                         "002000401, AIS 1: Area notice, Caution: divers down, 40.50000, -30.25000, "
+                         "from 12-24 06:00 UTC, for 120 min")
+        self.assertNotIn("geometry", output.messages[0])
+
+    def test_a_cancellation_removes_the_notice_at_once(self):
+        decoder = ais.AisDecoder(144_000.0, {})
+        first, later = Output(), Output()
+        decoder._read(ais_messages.read(modulator.payload(self.notice())), self.frame(self.notice()), 1.0, first)
+        cancellation = self.notice(notice=126)
+        decoder._read(ais_messages.read(modulator.payload(cancellation)), self.frame(cancellation), 2.0, later)
+        self.assertEqual((later.entities, later.gone), ({}, [self.NOTICE]))
+        self.assertEqual(later.messages[0]["says"], "002000401, AIS 1: Area notice, cancels notice 7")
+        # Cancelled, then announced again, within one block: it stays.
+        output = self.read_all(self.notice(), self.notice(duration=0), self.notice())
+        self.assertEqual((list(output.entities), output.gone), ([self.NOTICE], []))
+
+    def test_a_hundred_notices_and_routes_at_most_the_one_heard_longest_ago_leaving_first(self):
+        decoder = ais.AisDecoder(144_000.0, {})
+        output = Output()
+        for linkage in range(1, ais.DRAWN_MAX + 1):
+            bits = self.notice(linkage=linkage)
+            decoder._read(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0, output)
+        bits = self.notice(linkage=1)       # the first heard again: the second is now the oldest
+        decoder._read(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0, output)
+        bits = modulator.route(2_000_401, 9, [(40.5, -30.25), (40.6, -30.1)])
+        decoder._read(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0, output)
+        self.assertEqual(output.gone, ["002000401 notice 2"])
+        self.assertEqual(len(output.entities), ais.DRAWN_MAX)
+        self.assertIn("002000401 route 9", output.entities)
+
+    def test_a_route_is_an_entity_drawn_as_a_line(self):
+        output = self.read_all(modulator.route(2_000_402, 9, [(40.5, -30.25), (40.6, -30.1), (40.8, -30.0)]))
+        route = output.entities["002000402 route 9"]
+        self.assertEqual((route["family"], route["shape"], route["name"], route["waypoints"]),
+                         ("route", "point", "Recommended route", 3))
+        self.assertEqual(route["geometry"][0]["kind"], "line")
+        self.assertEqual(output.messages[0]["says"],
+                         "002000402, AIS 1: Route, Recommended route, 40.50000, -30.25000, from 12-24 06:00 UTC, "
+                         "for 600 min, 3 waypoints")
+        # A later message that gives one waypoint clears the line.
+        output = self.read_all(modulator.route(2_000_402, 9, [(40.5, -30.25), (40.6, -30.1)]),
+                               modulator.route(2_000_402, 9, [(40.5, -30.25)]))
+        self.assertEqual(output.cleared, {"002000402 route 9": ["geometry"]})
+        self.assertNotIn("geometry", output.entities["002000402 route 9"])
+
+    def test_each_environmental_site_is_a_weather_entity_of_its_own(self):
+        output = self.read_all(modulator.environmental(2_000_403, [
+            modulator.site_location(3, 40.5, -30.25), modulator.station_id(3, "TEST GAUGE"),
+            modulator.sensor_report(9, 4, air_temperature=125)]))
+        self.assertEqual(sorted(output.entities), ["002000403 site 3", "002000403 site 4"])
+        gauge = output.entities["002000403 site 3"]
+        self.assertEqual((gauge["family"], gauge["shape"], gauge["name"], gauge["latitude"]),
+                         ("weather", "weather", "TEST GAUGE", 40.5))
+        self.assertEqual(output.entities["002000403 site 4"]["air_temperature_c"], 12.5)
+        self.assertEqual(output.messages[0]["says"], "002000403, AIS 1: Environmental data, site 3, site 4")
+
     def test_a_vessel_keeps_its_type_s_look_between_its_static_data(self):
         decoder = ais.AisDecoder(144_000.0, {})
         looks = []
@@ -334,7 +416,8 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(plugin.groups, (("vessel", "Vessels"), ("base", "Base stations"),
                                          ("aton", "Aids to navigation"), ("sar", "SAR aircraft"),
                                          ("weather", "Weather"), ("vts", "VTS targets"),
-                                         ("signal", "Traffic signals")))
+                                         ("signal", "Traffic signals"), ("area", "Area notices"),
+                                         ("route", "Routes")))
         self.assertTrue(plugin.names)
         # Received only (AGENTS.md, Safety rules).
         self.assertEqual(plugin.transmit, ())

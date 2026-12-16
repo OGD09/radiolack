@@ -104,6 +104,13 @@ console.log(JSON.stringify({
   labelsLonger: [...m.labelsPlaced([{ key: 'b', px: 100, py: 0, widthsPx: [60, 30] },
     { key: 'a', px: 0, py: 0, widthsPx: [120, 40] }, { key: 'c', px: 0, py: 40, widthsPx: [60, 30] },
     { key: 'd', px: 0, py: 4, widthsPx: [60, 30] }, { key: 'e', px: 0, py: 80, widthsPx: [] }], null)],
+  shapes: [
+    m.shapeCopies([{ kind: 'line', points: [[40.5, -30.25], [40.6, -30.1]] }]),
+    m.shapeCopies([{ kind: 'area', points: [[-41, 179], [-41, -179], [-42, -179], [-42, 179]] }]),
+    m.shapeCopies([{ kind: 'line', points: [[-40, -179.5], [-40.5, 179.5]] }]),
+    m.shapeCopies([null, { kind: 'circle', points: [[0, 0], [1, 1]] }, { kind: 'line', points: [[0, 0]] },
+      { kind: 'area', points: [[0, 0], [1, 'x'], [2, 2]] }, { kind: 'line' }]),
+    m.shapeCopies(undefined), m.shapeCopies('geometry')],
   under: [m.aircraftUnder([{ key: 'b', px: 10, py: 0 }, { key: 'a', px: 0, py: 10 }, { key: 'c', px: 50, py: 50 }],
     0, 0, 12), m.aircraftUnder([{ key: 'c', px: 50, py: 50 }], 0, 0, 24)],
   fit: [m.fitView([], 800, 600), m.fitView([m.project(50, -30)], 800, 600),
@@ -312,6 +319,21 @@ class MapTest(unittest.TestCase):
         self.assertEqual(self.found["labelsSelected"], [["b", 0], ["c", 0]])
         # The first text that covers no label placed before: a longer one, else a shorter one, else none.
         self.assertEqual(self.found["labelsLonger"], [["b", 0], ["a", 1], ["c", 0]])
+
+    def test_an_entity_s_shapes_copied_across_the_antimeridian(self) -> None:
+        within, across_east, across_west, malformed, missing, text = self.found["shapes"]
+        # A shape within the map's edges stays as it is.
+        self.assertEqual(within, [{"kind": "line", "points": [[40.5, -30.25], [40.6, -30.1]]}])
+        # An area across the antimeridian goes on beyond 180°, and a copy 360° back shows its other part.
+        self.assertEqual(across_east, [
+            {"kind": "area", "points": [[-41, 179], [-41, 181], [-42, 181], [-42, 179]]},
+            {"kind": "area", "points": [[-41, -181], [-41, -179], [-42, -179], [-42, -181]]}])
+        # A line that crosses it westward goes on beyond -180°, and its copy 360° on.
+        self.assertEqual(across_west, [
+            {"kind": "line", "points": [[-40, -179.5], [-40.5, -180.5]]},
+            {"kind": "line", "points": [[-40, 180.5], [-40.5, 179.5]]}])
+        # Anything else is left out.
+        self.assertEqual((malformed, missing, text), ([], [], []))
 
     def test_aircraft_under_a_press(self) -> None:
         self.assertEqual(self.found["under"], [["a", "b"], []])
