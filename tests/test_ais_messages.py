@@ -136,6 +136,19 @@ class StationTest(unittest.TestCase):
         self.assertEqual((report.kind, report.mmsi, report.addressee), (6, 200_000_016, 200_000_017))
         self.assertEqual((report.fields, report.text), ({}, None))
 
+    def test_an_addressed_application_s_content_is_never_read(self):
+        # Message 6 carrying DAC 1 with FI 25, 24, 29 and 31, whose broadcast forms the plugin reads: no field, no
+        # text, no application, whatever follows its DAC and FI.
+        for fi in (25, 24, 29, 31):
+            bits = (modulator.field_bits(6, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_016, 30)
+                    + modulator.field_bits(0, 2) + modulator.field_bits(200_000_017, 30) + modulator.field_bits(0, 2)
+                    + modulator.field_bits(1, 10) + modulator.field_bits(fi, 6)
+                    + modulator.text_bits("PRIVATE CARGO TEXT", 60))
+            report = read(bits)
+            self.assertEqual((report.addressee, report.fields, report.absent, report.text, report.application,
+                              report.family, report.station, report.targets),
+                             (200_000_017, {}, [], None, None, None, None, []), fi)
+
     def test_data_too_short_is_refused(self):
         self.assertIsNone(ais_messages.read(b"\x04\x00\x00"))
 

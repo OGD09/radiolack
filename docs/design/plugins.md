@@ -4191,7 +4191,11 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
    the other binary broadcasts: IMO SN.1/Circ.289's (6b-1, then 6b-2,
    the area notices, routes and environmental sensors, drawn on the
    map), the international ones that the circular gives no broadcast
-   table for, FI 0, 11, 16 and 25 (6b-3), the inland ones, DAC 200
+   table for, FI 0, 11, 16 and 25 (6b-3: FI 16 and 25 read in their
+   broadcast form alone, message 8, where a public source or
+   AIS-catcher gives one, else named by their DAC and FI in the
+   journal; an addressed message's content, message 6's whatever its
+   application, is never read), the inland ones, DAC 200
    (6c), and the regional ones (6d).
 7. The saved journal in NMEA, and the NMEA and JSON local outputs.
 8. The suggestion, and the reservation from Start….
