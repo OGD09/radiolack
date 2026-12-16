@@ -243,6 +243,122 @@ def weather(mmsi: int, latitude: float | None, longitude: float | None, day: int
     return bits + field_bits(0, 10)
 
 
+def application(mmsi: int, fi: int, data: Sequence[int], dac: int = 1) -> list[int]:
+    """Message 8 (Annex 8, Table 55) carrying ``data`` after its DAC and
+    FI, its spare bits filling the last byte."""
+    bits = field_bits(8, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(0, 2) + field_bits(dac, 10)
+    bits += field_bits(fi, 6) + list(data)
+    return bits + [0] * (-len(bits) % 8)
+
+
+def coded(fields: Sequence[tuple[str, int, int]], codes: dict[str, int]) -> list[int]:
+    """Each of ``fields``, its name, width and code when not available, as
+    the code that ``codes`` gives, else that one; a name that ``fields``
+    lacks refused."""
+    unknown = set(codes) - {name for name, _, _ in fields}
+    if unknown:
+        raise ValueError(f"no such field: {sorted(unknown)}")
+    bits: list[int] = []
+    for name, width, not_available in fields:
+        bits += field_bits(codes.get(name, not_available), width)
+    return bits
+
+
+# SN.1/Circ.289, Annex, Table 4.1: the extended static data's fields between the SOLAS equipment and Lloyd's
+# ship type, and after it, as coded.
+EXTENDED_BEFORE = (("ice_class", 4, 15), ("shaft_power", 18, 262_143), ("vhf_channel", 12, 0))
+EXTENDED_AFTER = (("gross_tonnage", 18, 262_143), ("loading", 2, 0), ("heavy_fuel_oil", 2, 0),
+                  ("light_fuel_oil", 2, 0), ("diesel", 2, 0), ("bunker", 14, 16_383), ("persons", 13, 0))
+
+
+def extended_static(mmsi: int, air_draught_dm: int = 0, ports: tuple[str, str, str] = ("", "", ""),
+                    equipment: Sequence[int] = (), lloyds_type: str = "", **codes: int) -> list[int]:
+    """Message 8 with DAC 1 and FI 24 (Table 4.1): 360 bits, the air
+    draught in decimetres, the last, next and second ports of call, the
+    SOLAS equipment's 26 states, 0 for those that ``equipment`` leaves
+    out, then the other fields as ``codes`` gives them."""
+    states = list(equipment) + [0] * (26 - len(equipment))
+    data = field_bits(0, 10) + field_bits(air_draught_dm, 13)
+    data += [bit for port in ports for bit in text_bits(port, 5)]
+    data += [bit for state in states for bit in field_bits(state, 2)]
+    before = {name for name, _, _ in EXTENDED_BEFORE}
+    data += coded(EXTENDED_BEFORE, {key: value for key, value in codes.items() if key in before})
+    data += text_bits(lloyds_type, 7)
+    data += coded(EXTENDED_AFTER, {key: value for key, value in codes.items() if key not in before})
+    return application(mmsi, 24, data + field_bits(0, 10))
+
+
+def vts_targets(mmsi: int, targets: Sequence[tuple[int, int | str, float | None, float | None, int, int, int]]
+                ) -> list[int]:
+    """Message 8 with DAC 1 and FI 17 (Tables 6.1 and 6.2): each target
+    its identifier's type, its identifier, a number or a text of up to 7
+    characters, its latitude and longitude, 91° and 181° where None, in
+    thousandths of a minute, its course, second and speed as coded."""
+    data: list[int] = []
+    for kind, identifier, latitude, longitude, course, second, speed in targets:
+        data += field_bits(kind, 2)
+        data += field_bits(identifier, 42) if isinstance(identifier, int) else text_bits(identifier, 7)
+        data += field_bits(0, 4)
+        data += field_bits(round((91.0 if latitude is None else latitude) * 60_000), 24)
+        data += field_bits(round((181.0 if longitude is None else longitude) * 60_000), 25)
+        data += field_bits(course, 9) + field_bits(second, 6) + field_bits(speed, 8)
+    return application(mmsi, 17, data)
+
+
+def traffic_signal(mmsi: int, name: str, latitude: float | None, longitude: float | None, service: int = 1,
+                   signal: int = 2, hour: int = 24, minute: int = 60, next_signal: int = 0) -> list[int]:
+    """Message 8 with DAC 1 and FI 19 (Tables 8.1 and 8.2): 360 bits."""
+    data = (field_bits(0, 10) + text_bits(name, 20) + position_bits(latitude, longitude, 60_000.0, 25)
+            + field_bits(service, 2) + field_bits(signal, 5) + field_bits(hour, 5) + field_bits(minute, 6)
+            + field_bits(next_signal, 5) + field_bits(0, 102))
+    return application(mmsi, 19, data)
+
+
+# Table 10.1: a ship's own weather observation's fields after its time, in order.
+SHIP_WEATHER_FIELDS = (
+    ("present_weather", 4, 8), ("visibility", 8, 127), ("humidity", 7, 101), ("wind_speed", 7, 127),
+    ("wind_direction", 9, 360), ("pressure", 9, 403), ("pressure_tendency", 4, 15), ("air_temperature", 11, -1024),
+    ("water_temperature", 10, 501), ("wave_period", 6, 63), ("wave_height", 8, 255), ("wave_direction", 9, 360),
+    ("swell_height", 8, 255), ("swell_direction", 9, 360), ("swell_period", 6, 63))
+
+
+def ship_weather(mmsi: int, location: str, latitude: float | None, longitude: float | None, day: int = 15,
+                 hour: int = 14, minute: int = 30, **codes: int) -> list[int]:
+    """Message 8 with DAC 1 and FI 21 in the ship's own variant (Table
+    10.1): 360 bits."""
+    data = (field_bits(0, 1) + text_bits(location, 20) + position_bits(latitude, longitude, 60_000.0, 25)
+            + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6) + coded(SHIP_WEATHER_FIELDS, codes))
+    return application(mmsi, 21, data + field_bits(0, 3))
+
+
+# Table 10.2: WMO's variant's fields after the type, in order.
+WMO_FIELDS = (
+    ("longitude", 16, 65_535), ("latitude", 15, 32_767), ("month", 4, 15), ("day", 6, 63), ("hour", 5, 31),
+    ("minute", 3, 7), ("course", 7, 127), ("speed", 5, 31), ("heading", 7, 127), ("pressure", 11, 2047),
+    ("pressure_change", 10, 1023), ("pressure_tendency", 4, 15), ("wind_direction", 7, 127),
+    ("wind_speed", 8, 255), ("relative_wind_direction", 7, 127), ("relative_wind_speed", 8, 255),
+    ("gust_speed", 8, 255), ("gust_direction", 7, 127), ("air_temperature", 10, 1023), ("humidity", 7, 127),
+    ("sea_temperature", 9, 511), ("visibility", 6, 63), ("present_weather", 9, 511), ("past_weather_1", 5, 31),
+    ("past_weather_2", 5, 31), ("cloud_cover", 4, 15), ("low_cloud_amount", 4, 15), ("low_cloud_type", 6, 63),
+    ("middle_cloud_type", 6, 63), ("high_cloud_type", 6, 63), ("cloud_base", 7, 127), ("wave_period", 5, 31),
+    ("wave_height", 6, 63), ("swell_direction", 6, 63), ("swell_period", 5, 31), ("swell_height", 6, 63),
+    ("swell_2_direction", 6, 63), ("swell_2_period", 5, 31), ("swell_2_height", 6, 63), ("ice_deposit", 7, 127),
+    ("ice_accretion_rate", 3, 7), ("ice_accretion_cause", 3, 7), ("sea_ice_concentration", 5, 31),
+    ("ice_amount", 4, 15), ("ice_situation", 5, 31), ("ice_development", 5, 31), ("ice_edge_bearing", 4, 15))
+
+
+def wmo_weather(mmsi: int, **codes: int) -> list[int]:
+    """Message 8 with DAC 1 and FI 21 in WMO's variant (Table 10.2): 360
+    bits, each field as ``codes`` gives it, else not available."""
+    return application(mmsi, 21, field_bits(1, 1) + coded(WMO_FIELDS, codes))
+
+
+def text_description(mmsi: int, text: str) -> list[int]:
+    """Message 8 with DAC 1 and FI 29 (Table 14.1): its text in six-bit
+    ASCII, as long as it is."""
+    return application(mmsi, 29, field_bits(0, 10) + text_bits(text, len(text)))
+
+
 def payload(bits: Sequence[int]) -> bytes:
     """A message's bits grouped in bytes from its first, the last byte's
     unused bits zero (Annex 2, A2-3.3.7)."""

@@ -15,12 +15,17 @@ puts it in a section of the table (``GROUPS``), the AIS channel and the
 level of its latest message and the messages heard, gone after 30
 minutes without one; a field that a later message marks not available
 is cleared. The user may name a station, the name following its MMSI
-(``NAME_KEY_FIELD``). A meteorological and hydrographic station (8, DAC
-1, FI 31) is an entity of its own, keyed by its sender and position
-(``weather_key``), under Weather; one without a position gives its
-message alone. The map draws each station with the shape and the
-colour of its type (``look``, ``FAMILY_LOOKS``), shapes.js's names, a
-virtual aid to navigation hollow. A message, the journal's line, names its MMSI and its AIS
+(``NAME_KEY_FIELD``). A station that its sender speaks for is an
+entity of its own, keyed by its sender and what ``ais_applications``
+tells it by (``Report.station``): a meteorological and hydrographic
+station (8, DAC 1, FI 31) or a traffic signal (FI 19) by its position,
+a ship's weather observations (FI 21) as its observation, each under
+its section, one without a position giving its message alone; and each
+VTS target (FI 17) by its identifier, else its place in the message,
+hollow on the map. A ship's extended static data (FI 24) joins its own
+entity. The map draws each station with the shape and the colour of
+its type (``look``, ``FAMILY_LOOKS``), shapes.js's names, a virtual aid
+to navigation and a VTS target hollow. A message, the journal's line, names its MMSI and its AIS
 channel, then says what it carries: a position with its speed between
 braces, in the units chosen, static data, a safety text; an addressed
 message (6, 12) its addressee alone, its content never read
@@ -37,7 +42,7 @@ from typing import Any
 
 import numpy as np
 
-from . import ais_link, ais_messages
+from . import ais_applications, ais_link, ais_messages
 from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
@@ -48,11 +53,15 @@ CHANNEL_NAMES = {"A": "AIS 1", "B": "AIS 2"}
 # The table's sections, by the family that ``family_of`` and the messages give (plugins.md, AIS's results).
 GROUPS = ((ais_messages.VESSEL, "Vessels"), (ais_messages.BASE, "Base stations"),
           (ais_messages.ATON, "Aids to navigation"), (ais_messages.SAR, "SAR aircraft"),
-          (ais_messages.WEATHER, "Weather"))
+          (ais_messages.WEATHER, "Weather"), (ais_messages.VTS, "VTS targets"),
+          (ais_messages.SIGNAL, "Traffic signals"))
 # The map's shape and colour of each family of station, a vessel's until its type is known (plugins.md, AIS's map).
 FAMILY_LOOKS = {ais_messages.VESSEL: ("vessel", "default"), ais_messages.BASE: ("tower", "default"),
                 ais_messages.ATON: ("aton", "default"), ais_messages.SAR: ("light", "default"),
-                ais_messages.WEATHER: ("weather", "default")}
+                ais_messages.WEATHER: ("weather", "default"), ais_messages.VTS: ("vessel", "default"),
+                ais_messages.SIGNAL: ("signal", "default")}
+# The families of the stations that a sender speaks for, which give no entity without their position.
+SPOKEN_FOR = frozenset({ais_messages.WEATHER, ais_messages.SIGNAL})
 # The types of ship whose code their tens do not class (Table 51): fishing, and tugs, pilots and service vessels.
 FISHING_CODES = frozenset({12, 13, 30, 38})
 SERVICE_CODES = frozenset({*range(1, 20), 31, 32, 33, 34, 35, 39, 50, 51, 52, 53, 54, 55, 58, 59, 86})
@@ -97,18 +106,25 @@ class AisDecoder:
         channel = CHANNEL_NAMES[frame.channel]
         output.messages.append({"says": f"{mmsi}, {channel}: {says(report)}", "mmsi": mmsi, "kind": report.kind,
                                 "ais_channel": channel, **report.fields})
-        key = mmsi
-        if report.family == ais_messages.WEATHER:
-            if "latitude" not in report.fields:
-                return
-            key = weather_key(mmsi, report.fields["latitude"], report.fields["longitude"])
+        if report.targets:
+            for target in report.targets:
+                self._entity(f"{mmsi} {target.station}", mmsi, target, frame, time_s, output)
+        elif report.station is not None:
+            self._entity(f"{mmsi} {report.station}", mmsi, report, frame, time_s, output)
+        elif report.family not in SPOKEN_FOR:
+            self._entity(mmsi, mmsi, report, frame, time_s, output)
+
+    def _entity(self, key: str, mmsi: str, report: ais_messages.Report, frame: ais_link.Frame, time_s: float,
+                output: Output) -> None:
+        """The entity ``key`` given what ``report`` says of it."""
+        channel = CHANNEL_NAMES[frame.channel]
         count = self._heard.get(key, (0, time_s))[0] + 1
         self._heard[key] = (count, time_s)
         fields: dict[str, Any] = {"mmsi": mmsi, NAME_KEY_FIELD: key, **report.fields, "ais_channel": channel,
                                   "messages": count}
         if frame.level_dbfs is not None:
             fields["level_dbfs"] = frame.level_dbfs
-        family = report.family or family_of(key)
+        family = report.family or family_of(mmsi)
         if family is not None:
             fields["family"] = family
         # The type of ship given, else a family that the message names, else the latest look, else the MMSI's.
@@ -124,6 +140,8 @@ class AisDecoder:
             fields["shape"], fields["colour"] = kept
         if "virtual" in report.fields:
             fields["outlined"] = report.fields["virtual"]
+        if report.family == ais_messages.VTS:
+            fields["outlined"] = True       # a synthetic target, which no AIS station sends
         entity = output.entities.setdefault(key, {})
         entity.update(fields)
         for each in report.absent:
@@ -135,12 +153,6 @@ class AisDecoder:
             output.cleared[key] = cleared
         else:
             output.cleared.pop(key, None)
-
-
-def weather_key(mmsi: str, latitude: float, longitude: float) -> str:
-    """A meteorological and hydrographic station's key: its sender, which
-    may send for several stations, and its position."""
-    return f"{mmsi} {latitude:.5f} {longitude:.5f}"
 
 
 def look(code: int) -> tuple[str, str]:
@@ -177,8 +189,19 @@ def family_of(mmsi: str) -> str | None:
     return None
 
 
-# What a meteorological and hydrographic message's line says of its main values, in this order.
-WEATHER_SAYS = (("wind_speed_kt", "wind {{wind_speed_kt}}"), ("wind_from_deg", "from {wind_from_deg}°"),
+# The binary broadcasts' names that ``ais_applications`` reads, which their lines start with.
+APPLICATION_NAMES = {
+    ais_applications.WEATHER_APPLICATION: "Meteorological and hydrographic data",
+    ais_applications.EXTENDED_STATIC: "Extended static and voyage data",
+    ais_applications.VTS_TARGETS: "VTS targets", ais_applications.TRAFFIC_SIGNAL: "Traffic signal",
+    ais_applications.SHIP_WEATHER: "Weather observation", ais_applications.TEXT_DESCRIPTION: "Text description"}
+# What an application's line says of its main values, in this order, speeds by their keys between braces.
+APPLICATION_SAYS = (
+    ("location", "{location}"), ("present_weather", "{present_weather}"), ("signal", "signal: {signal}"),
+    ("next_signal", "next: {next_signal}"), ("next_shift", "at {next_shift} UTC"),
+    ("next_port", "next port {next_port}"), ("air_draught_metres", "air draught {air_draught_metres:g} m"),
+    ("persons_on_board", "{persons_on_board} on board"),
+    ("wind_speed_kt", "wind {{wind_speed_kt}}"), ("wind_from_deg", "from {wind_from_deg}°"),
                 ("wind_gust_kt", "gusts {{wind_gust_kt}}"), ("air_temperature_c", "air {air_temperature_c:g} °C"),
                 ("pressure_hpa", "{pressure_hpa} hPa"), ("visibility_nm", "visibility {{visibility_nm}}"),
                 ("water_level_metres", "water level {water_level_metres:g} m"),
@@ -192,8 +215,8 @@ def says(report: ais_messages.Report) -> str:
     it and the interface shows in the units chosen."""
     values = report.fields
     parts = [ais_messages.KINDS.get(report.kind, f"Message {report.kind}")]
-    if report.application == ais_messages.WEATHER_APPLICATION:
-        parts = ["Meteorological and hydrographic data"]
+    if report.application in APPLICATION_NAMES:
+        parts = [APPLICATION_NAMES[report.application]]
     elif report.application is not None:
         parts.append(f"DAC {report.application[0]}, FI {report.application[1]}")
     if report.addressee is not None:
@@ -215,7 +238,9 @@ def says(report: ais_messages.Report) -> str:
         parts.append(f"to {values['destination']}" + (f", ETA {values['eta']}" if "eta" in values else ""))
     if "utc" in values:
         parts.append(f"{values['utc']} UTC")
-    parts += [text.format(**values) for key, text in WEATHER_SAYS if key in values]
+    parts += [text.format(**values) for key, text in APPLICATION_SAYS if key in values]
+    if report.application == ais_applications.VTS_TARGETS:
+        parts.append(f"{len(report.targets)} target" + ("" if len(report.targets) == 1 else "s"))
     if report.text:
         parts.append(f'"{report.text}"')
     return ", ".join(parts)

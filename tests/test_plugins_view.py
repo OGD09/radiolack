@@ -232,7 +232,8 @@ console.log(JSON.stringify({
     // AIS's stations as its plugin gives them (plugins/ais.py): a section per family, the values in their order.
     const groups = [{ value: 'vessel', name: 'Vessels' }, { value: 'base', name: 'Base stations' },
       { value: 'aton', name: 'Aids to navigation' }, { value: 'sar', name: 'SAR aircraft' },
-      { value: 'weather', name: 'Weather' }];
+      { value: 'weather', name: 'Weather' }, { value: 'vts', name: 'VTS targets' },
+      { value: 'signal', name: 'Traffic signals' }];
     const station = (key, values) => entity(key, { mmsi: key, name_key: key, ...values, ais_channel: 'AIS 1',
       messages: 2, level_dbfs: -31.5 });
     const stations = [
@@ -248,15 +249,23 @@ console.log(JSON.stringify({
       // A meteorological and hydrographic station, its fields as the plugin gives them (plugins/ais_messages.py).
       { ...station('002000103 -30.60000 -120.30000', { latitude: -30.6, longitude: -120.3, utc: 'day 15, 14:30',
         salinity_ppt: 38.5, wind_from_deg: 240, ice: false, relative_humidity_pct: 70, wind_speed_kt: 23,
-        family: 'weather', pressure_hpa: 1013, sea_state: 4, current_speed_kt: 1.2, air_temperature_c: 14.2 }) }];
+        family: 'weather', pressure_hpa: 1013, sea_state: 4, current_speed_kt: 1.2, air_temperature_c: 14.2 }) },
+      // A traffic signal and a VTS target (plugins/ais_applications.py).
+      station('002000302 41.20000 -29.80000', { next_shift: '15:45', signal: 'IALA 3: proceed, one-way traffic',
+        latitude: 41.2, longitude: -29.8, name: 'TEST SIGNAL', service: 'Regular', family: 'signal' }),
+      station('002000301 target MMSI 200000201', { second: 15, speed_kt: 12, target_identifier_type: 'MMSI',
+        target_identifier: '200000201', latitude: 40.5, longitude: -30.25, course_deg: 270, family: 'vts' })];
     return {
       sections: v.tableSections(groups, stations).map((one) => [one.name, one.entities.map((e) => e.key), one.keys]),
       names: ['mmsi', 'imo', 'eta', 'utc', 'ship_type', 'aton_type', 'turn_deg_min', 'ais_channel', 'length_metres',
         'draught_metres', 'off_position', 'call_sign', 'wind_from_deg', 'sea_state', 'current_speed_kt',
-        'current_2_depth_metres', 'relative_humidity_pct', 'salinity_ppt'].map(v.columnName),
+        'current_2_depth_metres', 'relative_humidity_pct', 'salinity_ppt', 'lloyds_type', 'vhf_channel',
+        'equipment_operational', 'shaft_power_hp', 'bunker_tonnes', 'ice_deposit_cm', 'present_weather_code',
+        'visibility_km'].map(v.columnName),
       cells: [['turn_deg_min', 19.7], ['length_metres', 150], ['draught_metres', 8.4], ['altitude_m', 450],
         ['speed_kt', 12.3], ['salinity_ppt', 38.5], ['visibility_nm', 5], ['pressure_hpa', 1013],
-        ['water_level_metres', 0.35]].map(([k, value]) => v.cellText(k, value)),
+        ['water_level_metres', 0.35], ['shaft_power_hp', 12000], ['bunker_tonnes', 1500], ['ice_deposit_cm', 3],
+        ['visibility_km', 5.23]].map(([k, value]) => v.cellText(k, value)),
     };
   })(),
   sorted: [v.sortEntities(sky, null, true), v.sortEntities(sky, 'altitude_ft', false),
@@ -675,13 +684,23 @@ class PluginsViewTest(unittest.TestCase):
              ["mmsi", "utc", "wind_speed_kt", "wind_from_deg", "air_temperature_c", "relative_humidity_pct",
               "pressure_hpa", "current_speed_kt", "sea_state", "salinity_ppt", "ice", "latitude", "longitude",
               "ais_channel", "level_dbfs", "messages"]],
+            ["VTS targets", ["002000301 target MMSI 200000201"],
+             ["mmsi", "speed_kt", "course_deg", "target_identifier", "target_identifier_type", "second", "latitude",
+              "longitude", "ais_channel", "level_dbfs", "messages"]],
+            ["Traffic signals", ["002000302 41.20000 -29.80000"],
+             ["name", "mmsi", "service", "signal", "next_shift", "latitude", "longitude", "ais_channel", "level_dbfs",
+              "messages"]],
             ["Other", ["970000104"], ["name", "mmsi", "ais_channel", "level_dbfs", "messages"]]])
         self.assertEqual(out["ais"]["names"], ["MMSI", "IMO", "ETA", "UTC", "Type", "Type", "Rate of turn", "Channel",
                                                "Length", "Draught", "Off position", "Call sign", "Wind from",
                                                "Sea state (Beaufort)", "Surface current speed", "Current 2 depth",
-                                               "Relative humidity", "Salinity"])
+                                               "Relative humidity", "Salinity", "Lloyd's ship type",
+                                               "VHF working channel", "Equipment working", "Shaft power", "Bunker",
+                                               "Ice deposit", "Present weather code", "Visibility"])
+        # The units that the circular's applications add, a visibility in kilometres converted as a distance.
         self.assertEqual(out["ais"]["cells"], ["19.7°/min", "150 m", "8.4 m", "1,476 ft", "12.3 kt", "38.5 ‰",
-                                               "5 NM", "1,013 hPa", "0.35 m"])
+                                               "5 NM", "1,013 hPa", "0.35 m", "12,000 hp", "1,500 t", "3 cm",
+                                               "2.8 NM"])
         # By key; by altitude, those without it last either way; by the latest news.
         self.assertEqual(out["sorted"], [["a", "b", "c"], ["b", "c", "a"], ["c", "b", "a"], ["c", "a", "b"]])
         self.assertEqual(out["seen"], ["now", "30 s", "2 min", "now"])

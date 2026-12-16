@@ -830,17 +830,26 @@ the history under the tag `v0.1.0`.
   14, 18, 19, 21, 24 and 27 read field by field (`read`, `Report`),
   the values not available left out and named (`absent`), the
   addressed messages' content never read, a binary broadcast's DAC and
-  FI (`Report.application`) and the meteorological and hydrographic
-  data (8, DAC 1, FI 31) from IMO SN.1/Circ.289's Table 1.1
-  (`_weather`); `ais`, the AIS plugin
+  FI (`Report.application`), read further by `ais_applications`;
+  `ais_applications`, message 8's applications from IMO
+  SN.1/Circ.289's broadcast tables, their fields and codes as facts,
+  their labels Radiolack's own words: the meteorological and
+  hydrographic data (FI 31), the extended static and voyage data
+  (FI 24), the VTS targets (FI 17, `Report.targets`), the traffic
+  signals (FI 19), a ship's weather observation in its own variant and
+  WMO's, WMO's code tables' values as their codes (FI 21), and the
+  text description (FI 29), a station that the sender speaks for told
+  apart by `Report.station`; `ais`, the AIS plugin
   (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
   144 kS/s, at its Frequency planned from the band plan's AIS band,
   162.000 MHz, both AIS channels through `ais_link`, an entity per
   MMSI, its family from its messages or its MMSI's digits
   (`family_of`), its table's section (`GROUPS`), named by its MMSI,
   with its AIS channel and level, its map's shape and colour by its
-  type (`look`, `FAMILY_LOOKS`), a weather station an entity of its
-  own by its sender and position (`weather_key`), the fields that a
+  type (`look`, `FAMILY_LOOKS`), a station that its sender speaks for,
+  a weather station, a traffic signal or a ship's observation, and each
+  VTS target, drawn hollow, an entity of its own by its sender and
+  `Report.station`, the fields that a
   message marks not
   available cleared, a ship's sizes under keys that end in `_metres`,
   never converted, kept 30 minutes, and a message per frame; received
@@ -1332,7 +1341,12 @@ the history under the tag `v0.1.0`.
   blocks against it. It also writes messages 4, 9, 11, 14, 19, 21, 24
   and 27, the dimensions from Figure 38, the meteorological and
   hydrographic data from SN.1/Circ.289, its fields' codes given
-  (`weather`), and five stations' messages
+  (`weather`), and the circular's other broadcasts from its tables,
+  message 8 carrying an application (`application`): FI 24, 17, 19, 21
+  in both variants and 29 (`extended_static`, `vts_targets`,
+  `traffic_signal`, `ship_weather`, `wmo_weather`,
+  `text_description`), which `tests/test_ais_applications.py` reads,
+  and five stations' messages
   (`fleet`), which `tests/test_ais_messages.py` reads,
   `tests/test_ais.py` decodes through the plugin and the fake rtl_tcp
   program's `ais` device serves around 162.000 MHz, one every 0.4 s
@@ -1773,6 +1787,9 @@ the history under the tag `v0.1.0`.
   accessibility text). No other language and no translation layer (decided
   2026-11-09). Chat with the owner may be in French; nothing in French lands
   in the repository.
+- Radiolack is used anywhere in the world: never narrow a choice (a
+  decoder's messages, a band plan, a default, a scope) to the owner's
+  region (the owner, during AIS's pull request 6b).
 - No emoji in the interface; extend the mockup's visual style.
 - The interface's Content-Security-Policy forbids inline scripts and inline
   style attributes: style through classes or `element.style`.

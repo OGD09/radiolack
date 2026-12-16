@@ -2592,10 +2592,20 @@ directions, air temperature, relative humidity, dew point, pressure and
 its tendency, visibility, water level and its trend, currents at three
 depths, waves, swell, sea state, water temperature, precipitation,
 salinity and ice, whichever it sends; one without a position gives its
-journal line alone, and another binary broadcast names its DAC and FI
-there. Its table has a section per family, Vessels, Base stations, Aids
-to navigation, SAR aircraft and Weather, a ship's sizes and the water
-level in metres whatever the units chosen, and a press on a row opens
+journal line alone. The other broadcasts of IMO SN.1/Circ.289 that it
+reads: a ship's extended static and voyage data joins the ship (air
+draught, last, next and second ports of call, SOLAS equipment working
+and out of order, ice class, power, VHF working channel, Lloyd's ship
+type, gross tonnage, loading, bunkers and persons on board); each
+target that a VTS centre places is an entity of its own under VTS
+targets, drawn hollow; a traffic signal station, with its signal, the
+next one and when it changes, is one under Traffic signals; a ship's
+weather observation is one under Weather beside the ship, WMO's coded
+values shown as their codes; a text description goes to the journal.
+Another binary broadcast names its DAC and FI there. Its table has a
+section per family, Vessels, Base stations, Aids to navigation, SAR
+aircraft, Weather, VTS targets and Traffic signals, a ship's sizes and
+the water level in metres whatever the units chosen, and a press on a row opens
 the station's card, where Name gives it a name of yours, kept for its
 MMSI, which the table and the map show in place of the name that the
 vessel sends; its card keeps that one as Broadcast name, and an empty
@@ -2609,8 +2619,9 @@ a cargo ship, a tanker with a rounded bow, a passenger ship, a fishing
 vessel with its outriggers, a pleasure craft, a sailing vessel with its
 boom, a tug or service vessel, a high-speed craft, a hull for a vessel
 of no known type yet, a diamond for an aid to navigation, hollow when
-virtual, a mast for a base station, a light aircraft for SAR and a
-cloud for a weather station; each type has its colour too, never the
+virtual, a mast for a base station, a light aircraft for SAR, a
+cloud for a weather station and a signal on its post for a traffic
+signal station; each type has its colour too, never the
 only sign of it.
 Started from Decode, or at start with `--decode ais`. `python3
 tools/watch_plugin.py 8080 ais` prints the stations heard. It transmits

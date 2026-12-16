@@ -4140,7 +4140,7 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   depths and the waves' and swell's heights in metres (`_metres`),
   never converted; `wind_from_deg` and `relative_humidity_pct`, which
   keep the ISM sensors' columns in their order. Each station is an
-  entity keyed by its sender and position (`ais.weather_key`), as a
+  entity keyed by its sender and position (`Report.station` since 6b-1), as a
   base station or an aid to navigation sends for several, under
   Weather, drawn as APRS's cloud; one without a position, which the
   circular says is not sent, gives its journal line alone. Its line
@@ -4149,6 +4149,32 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   and FI in its line, its content left for 6b. The test modulator
   writes the message from the same table, its fields' codes given
   (`weather`); the fleet stays as it was.
+- Pull request 6b-1, the circular's other broadcasts, the owner's
+  scope (IMO's applications, then the inland ones, then
+  the regional ones, none left out for a region, as Radiolack is used
+  anywhere in the world), each written from its table in the
+  circular, its fields and codes taken as facts, its labels Radiolack's
+  own words: `plugins/ais_applications.py`, where 6a's reader moves,
+  reads the extended static and voyage data (FI 24), the VTS targets
+  (FI 17), the traffic signals (FI 19), a ship's weather observation in
+  its own variant and WMO's (FI 21) and the text description (FI 29).
+  The owner's presentation ("everything, areas and routes"): FI 24's
+  fields join the sender's own entity, its row and card (air draught,
+  ports of call by UN/LOCODE, SOLAS equipment working and out of order,
+  ice class, power, VHF working channel, Lloyd's type, gross tonnage,
+  loading, bunkers, persons on board); each VTS target is an entity
+  under VTS targets, keyed by its sender and identifier, else its place
+  in the message, drawn hollow as a vessel; each traffic signal station
+  an entity under Traffic signals, keyed by its sender and position,
+  drawn as a signal on its post; a ship's observation an entity under
+  Weather beside the ship (`<MMSI> observation`); the text to the
+  journal alone. The circular's misprints read as their fields' widths
+  say: FI 24's air draught in 0.1 m steps over its 13 bits, WMO's
+  latitude as an offset of 90° like its integer range. WMO's code
+  tables, which the circular names without giving, stay as their codes
+  (`_code`). The area notices (FI 22), the routes (FI 27) and the
+  environmental sensors (FI 26) follow in 6b-2 with the map's geometry
+  that they need.
 
 ### AIS's pull requests
 
@@ -4162,7 +4188,9 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
 4. Its tab: the grouped table, the journal, the card, the names.
 5. Its map: the silhouettes, the colours by type and their contrast.
 6. The meteorological and hydrological message on the map (6a), then
-   AIS-catcher's other binary messages (6b).
+   the other binary broadcasts: IMO SN.1/Circ.289's (6b-1, then 6b-2,
+   the area notices, routes and environmental sensors, drawn on the
+   map), the inland ones, DAC 200 (6c), and the regional ones (6d).
 7. The saved journal in NMEA, and the NMEA and JSON local outputs.
 8. The suggestion, and the reservation from Start….
 

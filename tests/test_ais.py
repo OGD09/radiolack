@@ -218,6 +218,72 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(output.messages[0]["says"], "200000108, AIS 1: Binary broadcast message, DAC 235, FI 10")
         self.assertEqual(output.entities["200000108"]["family"], "vessel")
 
+    def test_vts_targets_are_entities_of_their_own_drawn_hollow(self):
+        output = self.read_all(modulator.vts_targets(2_000_301, [
+            (0, 200_000_201, 40.5, -30.25, 270, 15, 12), (3, "@@@@@@@", 40.7, -30.4, 90, 5, 3)]))
+        self.assertEqual(sorted(output.entities), ["002000301 target 2", "002000301 target MMSI 200000201"])
+        target = output.entities["002000301 target MMSI 200000201"]
+        self.assertEqual({key: target[key] for key in ("mmsi", "family", "shape", "outlined", "speed_kt",
+                                                       "target_identifier")},
+                         {"mmsi": "002000301", "family": "vts", "shape": "vessel", "outlined": True,
+                          "speed_kt": 12, "target_identifier": "200000201"})
+        self.assertEqual(output.messages[0]["says"], "002000301, AIS 1: VTS targets, 2 targets")
+
+    def test_spoken_for_stations_and_targets_never_take_a_vessel_s_key(self):
+        # A target that names a vessel heard, a traffic signal and an observation beside it: four entities, each
+        # named by a key of its own, none a vessel's nine digits but the vessel's; the shore station that speaks
+        # for the target and the signal gives none of its own.
+        output = self.read_all(modulator.position_report(200_000_201, 40.5, -30.25),
+                               modulator.vts_targets(2_000_301, [(0, 200_000_201, 40.5, -30.25, 270, 15, 12)]),
+                               modulator.traffic_signal(2_000_301, "TEST SIGNAL", 40.5, -30.25),
+                               modulator.ship_weather(200_000_201, "TEST GROUND", 40.5, -30.25))
+        self.assertEqual(sorted(output.entities), [
+            "002000301 40.50000 -30.25000", "002000301 target MMSI 200000201", "200000201",
+            "200000201 observation"])
+        for key, entity in output.entities.items():
+            self.assertEqual(entity["name_key"], key)
+        self.assertEqual(output.entities["200000201"]["family"], "vessel")
+        # Each leaves after the same 30 minutes without news as a station.
+        self.assertEqual(ais.PLUGIN.entity_s, ais.STATION_S)
+
+    def test_a_traffic_signal_is_an_entity_by_its_position(self):
+        output = self.read_all(modulator.traffic_signal(2_000_302, "TEST SIGNAL", 41.2, -29.8, signal=3, hour=15,
+                                                        minute=45, next_signal=4),
+                               modulator.traffic_signal(2_000_302, "TEST SIGNAL", None, None))
+        self.assertEqual(list(output.entities), ["002000302 41.20000 -29.80000"])
+        signal = output.entities["002000302 41.20000 -29.80000"]
+        self.assertEqual((signal["family"], signal["shape"], signal["name"]), ("signal", "signal", "TEST SIGNAL"))
+        self.assertEqual(output.messages[0]["says"],
+                         "002000302, AIS 1: Traffic signal, TEST SIGNAL, 41.20000, -29.80000, "
+                         "signal: IALA 3: proceed, one-way traffic, next: IALA 4: proceed, two-way traffic, "
+                         "at 15:45 UTC")
+        self.assertEqual(len(output.messages), 2)
+
+    def test_a_ship_s_observation_is_a_weather_entity_beside_the_ship(self):
+        output = self.read_all(modulator.position_report(200_000_101, 42.0, -31.5),
+                               modulator.ship_weather(200_000_101, "TEST GROUND", 42.0, -31.5, wind_speed=18,
+                                                      present_weather=2))
+        self.assertEqual(sorted(output.entities), ["200000101", "200000101 observation"])
+        self.assertEqual(output.entities["200000101 observation"]["family"], "weather")
+        self.assertEqual(output.messages[1]["says"],
+                         "200000101, AIS 1: Weather observation, 42.00000, -31.50000, day 15, 14:30 UTC, "
+                         "TEST GROUND, Rain, wind {wind_speed_kt}")
+
+    def test_extended_static_data_joins_the_vessel(self):
+        output = self.read_all(modulator.position_report(200_000_101, 42.0, -31.5),
+                               modulator.extended_static(200_000_101, air_draught_dm=455,
+                                                         ports=("ZZAAA", "ZZBBB", ""), persons=24))
+        self.assertEqual(list(output.entities), ["200000101"])
+        vessel = output.entities["200000101"]
+        self.assertEqual((vessel["air_draught_metres"], vessel["next_port"], vessel["persons_on_board"],
+                          vessel["speed_kt"]), (45.5, "ZZBBB", 24, 12.3))
+        self.assertEqual(output.messages[1]["says"], "200000101, AIS 1: Extended static and voyage data, "
+                                                     "next port ZZBBB, air draught 45.5 m, 24 on board")
+
+    def test_a_text_description_goes_to_the_journal(self):
+        output = self.read_all(modulator.text_description(200_000_101, "TEST NOTICE"))
+        self.assertEqual(output.messages[0]["says"], '200000101, AIS 1: Text description, "TEST NOTICE"')
+
     def test_a_vessel_keeps_its_type_s_look_between_its_static_data(self):
         decoder = ais.AisDecoder(144_000.0, {})
         looks = []
@@ -267,7 +333,8 @@ class PluginTest(unittest.TestCase):
         # Its table's sections, and its stations named by their MMSI.
         self.assertEqual(plugin.groups, (("vessel", "Vessels"), ("base", "Base stations"),
                                          ("aton", "Aids to navigation"), ("sar", "SAR aircraft"),
-                                         ("weather", "Weather")))
+                                         ("weather", "Weather"), ("vts", "VTS targets"),
+                                         ("signal", "Traffic signals")))
         self.assertTrue(plugin.names)
         # Received only (AGENTS.md, Safety rules).
         self.assertEqual(plugin.transmit, ())
