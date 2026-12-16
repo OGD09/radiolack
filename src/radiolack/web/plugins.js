@@ -321,6 +321,8 @@ const NAMES = /** @type {Record<string, string>} */ ({
   current_direction: 'Surface current direction', lloyds_type: "Lloyd's ship type", vhf_channel: 'VHF working channel',
   equipment_operational: 'Equipment working', equipment_not_operational: 'Equipment out of order',
   start_utc: 'Start (UTC)', sender_class: 'Sent by',
+  eni: 'ENI', un_country: 'UN country', gauge_id: 'Gauge ID', measured_utc: 'Measured (UTC)',
+  signal_impact: 'Direction of impact',
 });
 
 /** Columns first and last whatever order the fields come in. */
@@ -344,6 +346,11 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'equipment_not_operational', 'ice_class', 'shaft_power_hp', 'vhf_channel', 'lloyds_type', 'gross_tonnage',
   'loading', 'heavy_fuel_oil', 'light_fuel_oil', 'diesel', 'bunker_tonnes', 'persons_on_board',
   'target_identifier', 'target_identifier_type', 'second', 'service', 'signal', 'next_shift', 'next_signal',
+  // Inland AIS's (ES-RIS): a vessel's own, then a place on the waterway's, a bridge's, a signal station's.
+  'eni', 'inland_type', 'dangerous_cargo_signal', 'speed_quality', 'course_quality', 'heading_quality',
+  'crew_on_board', 'passengers_on_board', 'shipboard_personnel_on_board', 'un_country', 'fairway_section',
+  'object_code', 'fairway_hectometre', 'gauge_id', 'bridge_clearance_metres', 'measured_utc', 'clearance_accuracy',
+  'signal_form', 'orientation_deg', 'signal_impact', 'lights',
   // A dangerous cargo broadcast's raw codes (FI 25), as AIS-catcher reads them.
   'cargo_report_code', 'cargo_class_code', 'cargo_category_code', 'cargo_identifier_code', 'cargo_quantity',
   // An area notice's and a route's, then an environmental sensor site's own.
@@ -352,7 +359,8 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   // AIS's meteorological and hydrographic stations, in the circular's order, a ship's observation's own first.
   'location', 'present_weather', 'wind_speed_kt', 'wind_gust_kt', 'wind_from_deg', 'wind_gust_from_deg',
   'air_temperature_c', 'relative_humidity_pct', 'dew_point_c', 'pressure_hpa', 'pressure_tendency', 'visibility_nm',
-  'visibility_beyond_range', 'water_level_metres', 'water_level_trend', 'current_speed_kt', 'current_direction_deg',
+  'visibility_beyond_range', 'water_level_metres', 'water_level_reference', 'water_level_trend', 'current_speed_kt',
+  'current_direction_deg',
   'current_2_speed_kt', 'current_2_direction_deg', 'current_2_depth_metres', 'current_3_speed_kt',
   'current_3_direction_deg', 'current_3_depth_metres', 'wave_height_metres', 'wave_period_s', 'wave_direction_deg',
   'swell_height_metres', 'swell_period_s', 'swell_direction_deg', 'sea_state', 'water_temperature_c',

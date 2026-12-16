@@ -404,6 +404,103 @@ def dangerous_cargo(mmsi: int, report: int, cargo_class: int, category: int, ide
     return application(mmsi, 25, data)
 
 
+# Inland AIS, DAC 200: CESNI's ES-RIS 2027, Part II, Chapter 3 and Annex 15, and VTT 1.2's older messages as gpsd's
+# AIVDM page (1.58) lays them out.
+
+def inland_static(mmsi: int, eni: str = "", length_dm: int = 0, beam_dm: int = 0, kind: int = 0, cones: int = 5,
+                  draught_cm: int = 0, loaded: int = 0, qualities: tuple[int, int, int] = (0, 0, 0)) -> list[int]:
+    """Message 8 with DAC 200 and FI 10 (Table II-5): 168 bits, each field
+    as given, its default otherwise."""
+    data = (text_bits(eni, 8) + field_bits(length_dm, 13) + field_bits(beam_dm, 10) + field_bits(kind, 14)
+            + field_bits(cones, 3) + field_bits(draught_cm, 11) + field_bits(loaded, 2)
+            + [bit for quality in qualities for bit in field_bits(quality, 1)] + field_bits(0, 8))
+    return application(mmsi, 10, data, dac=200)
+
+
+def inland_persons(mmsi: int, crew: int = 255, passengers: int = 8191, personnel: int = 255) -> list[int]:
+    """Message 8 with DAC 200 and FI 55, Table II-6's data broadcast: the
+    crew, passengers and shipboard personnel, 255, 8191 and 255 unknown."""
+    data = field_bits(crew, 8) + field_bits(passengers, 13) + field_bits(personnel, 8) + field_bits(0, 51)
+    return application(mmsi, 55, data, dac=200)
+
+
+def isrs_bits(country: str, section: str, reference: str | None, hectometre: int) -> list[int]:
+    """An ISRS Location Code's parts as Annex 15 sends them: the UN country
+    code in 2 characters, the fairway section in 5, the object reference
+    in 5 unless None, the fairway hectometre in 17 bits."""
+    bits = text_bits(country, 2) + text_bits(section, 5)
+    if reference is not None:
+        bits += text_bits(reference, 5)
+    return bits + field_bits(hectometre, 17)
+
+
+def bridge_clearance(mmsi: int, country: str, section: str, reference: str, hectometre: int, clearance_cm: int,
+                     minutes: int = 2047, accuracy: int = 0, version: int = 2) -> list[int]:
+    """Message 8 with DAC 200 and FI 25 (Table 15-9): 178 bits."""
+    data = (field_bits(version, 3) + isrs_bits(country, section, reference, hectometre) + field_bits(clearance_cm, 14)
+            + field_bits(minutes, 11) + field_bits(accuracy, 5))
+    return application(mmsi, 25, data, dac=200)
+
+
+def water_levels(mmsi: int, country: str, gauges: Sequence[tuple[int, int, int | None]], version: int = 0
+                 ) -> list[int]:
+    """Message 8 with DAC 200 and FI 26 (Table 15-10): 168 bits, up to
+    three gauges, each its ID, reference and level in centimetres, None
+    unknown (-65536), the others empty."""
+    data = field_bits(version, 3) + text_bits(country, 2)
+    for gauge, reference, level in list(gauges) + [(0, 0, None)] * (3 - len(gauges)):
+        data += field_bits(gauge, 11) + field_bits(reference, 3) + field_bits(-65_536 if level is None else level, 17)
+    return application(mmsi, 26, data + field_bits(0, 4), dac=200)
+
+
+def signal_station(mmsi: int, country: str, section: str, station_type: int, number: int, hectometre: int,
+                   form: int, lights: Sequence[int], orientation: int = 511, impact: int = 0, version: int = 1
+                   ) -> list[int]:
+    """Message 8 with DAC 200 and FI 41 (Table 15-11): 168 bits, the nine
+    lights' states as given, 0 for those left out."""
+    states = list(lights) + [0] * (9 - len(lights))
+    data = (field_bits(version, 3) + text_bits(country, 2) + text_bits(section, 5) + field_bits(station_type, 3)
+            + field_bits(number, 4) + field_bits(hectometre, 17) + field_bits(form, 4) + field_bits(orientation, 9)
+            + field_bits(impact, 3) + [bit for state in states for bit in field_bits(state, 3)])
+    return application(mmsi, 41, data, dac=200)
+
+
+def isrs_text(mmsi: int, country: str, section: str, reference: str, hectometre: int, text: str, version: int = 1
+              ) -> list[int]:
+    """Message 8 with DAC 200 and FI 44 (Table 15-22): the place, then the
+    text as long as it is."""
+    data = field_bits(version, 3) + isrs_bits(country, section, reference, hectometre) + text_bits(text, len(text))
+    return application(mmsi, 44, data, dac=200)
+
+
+def signal_status(mmsi: int, latitude: float | None, longitude: float | None, form: int, status: int,
+                  orientation: int = 511, impact: int = 0) -> list[int]:
+    """Message 8 with DAC 200 and FI 40, VTT 1.2's signal status as gpsd's
+    page lays it out: 168 bits, the position in ten-thousandths of a
+    minute, the lights a decimal number of nine digits."""
+    data = (position_bits(latitude, longitude) + field_bits(form, 4) + field_bits(orientation, 9)
+            + field_bits(impact, 3) + field_bits(status, 30) + field_bits(0, 11))
+    return application(mmsi, 40, data, dac=200)
+
+
+def emma_warning(mmsi: int, start: tuple[int, int, int, int, int], end: tuple[int, int, int, int, int],
+                 from_place: tuple[float | None, float | None], to_place: tuple[float | None, float | None],
+                 kind: int, intensity: int, wind: int, minimum: int = 255, maximum: int = 255) -> list[int]:
+    """Message 8 with DAC 200 and FI 23, VTT 1.2's EMMA warning as gpsd's
+    page lays it out: 256 bits; ``start`` and ``end`` their years since
+    2000, months, days, hours and minutes, the places' latitudes and
+    longitudes, the values' magnitudes in 8 bits after their sign's."""
+    data: list[int] = []
+    for year, month, day, _, _ in (start, end):
+        data += field_bits(year, 8) + field_bits(month, 4) + field_bits(day, 5)
+    for *_, hour, minute in (start, end):
+        data += field_bits(hour, 5) + field_bits(minute, 6)
+    for latitude, longitude in (from_place, to_place):
+        data += position_bits(latitude, longitude)
+    data += field_bits(kind, 4) + field_bits(minimum, 9) + field_bits(maximum, 9) + field_bits(intensity, 2)
+    return application(mmsi, 23, data + field_bits(wind, 4) + field_bits(0, 6), dac=200)
+
+
 # Tables 11.4 to 11.10: an area notice's sub-areas, 87 bits each, a position in thousandths of a minute, 181°
 # and 91° where None, its precision the default, 4.
 def circle(latitude: float | None, longitude: float | None, radius: int, scale: int = 0) -> list[int]:

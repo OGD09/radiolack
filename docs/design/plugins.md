@@ -4260,6 +4260,44 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   The test modulator writes each from those layouts apart from the
   reader (`text_telegram`, `legacy_weather`, `vts_targets`' `fi`,
   `dangerous_cargo`).
+- Pull request 6c-1 (2026-12-16), Inland AIS's broadcasts, DAC 200,
+  read by `plugins/ais_inland.py` from CESNI's European Standard for
+  River Information Services, ES-RIS, edition 2027/1 (Part II, Chapter
+  3, and Annex 15), its fields and codes taken as facts, its labels
+  Radiolack's own words, in message 8 alone, a message 6's content never
+  read:
+  - **FI 10, inland static and voyage data**, on the ship's own entity:
+    its ENI, length and beam to the decimetre, inland vessel and
+    convoy type named from Annex 10, whose maritime type of ship also
+    gives the map's look, blue cones, draught to the centimetre,
+    loading (ES-RIS: 1 loaded, 2 unloaded, where gpsd's page says the
+    reverse) and its sensors' quality.
+  - **FI 55, persons on board**, broadcast as Table 15-1 allows: the
+    crew, passengers and shipboard personnel, on the ship's own entity.
+  - **FI 25, bridge clearance** (version 2), **FI 26, water levels**
+    (version 0) and **FI 41, signal station** (version 1): a bridge, up
+    to three gauges and a signal station told by their place in the
+    ISRS Location Code, sent without a position: each an entity of the
+    table that the map does not place, the owner's choice of
+    2026-12-16 over the journal alone, gauges under Weather, bridges
+    and signal stations under Traffic signals. Another version is named
+    alone.
+  - **FI 44, waterway text** (version 1), to the journal alone with
+    its place, "@@" first withdrawing it, its sender heard without its
+    fields (`ais.JOURNAL_ONLY`).
+  - VTT 1.2's older **FI 40, signal status**, placed on the map by its
+    position as FI 19's, and **FI 23, EMMA warning**, to the journal
+    alone, as gpsd's AIVDM page (1.58) lays them out, which ES-RIS no
+    longer describes; the warning's minimum and maximum values left
+    out, their coding and meaning open on that page. **FI 24**, VTT
+    1.2's older water levels, is named alone: gpsd's page and
+    AIS-catcher code its level's sign differently, and the standard
+    that settles it could not be read.
+  The test modulator writes each from the same tables apart from the
+  reader (`inland_static`, `inland_persons`, `bridge_clearance`,
+  `water_levels`, `signal_station`, `isrs_text`, `signal_status`,
+  `emma_warning`), with fictitious places under the user-assigned
+  country code ZZ.
 
 ### AIS's pull requests
 
@@ -4280,8 +4318,12 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
    broadcast form alone, message 8, where a public source or
    AIS-catcher gives one, else named by their DAC and FI in the
    journal; an addressed message's content, message 6's whatever its
-   application, is never read), the inland ones, DAC 200
-   (6c), and the regional ones (6d).
+   application, is never read), the inland ones, DAC 200, from
+   CESNI's ES-RIS (6c-1, the fields of the static data, persons on
+   board, bridges, gauges, signal stations, waterway texts and VTT
+   1.2's older signal status and EMMA warning; 6c-2, the geographic
+   notice drawn on the map, FI 42, the convoy, FI 11, and the control
+   message, FI 1), and the regional ones (6d).
 7. The saved journal in NMEA, and the NMEA and JSON local outputs.
 8. The suggestion, and the reservation from Start….
 

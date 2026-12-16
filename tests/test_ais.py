@@ -326,6 +326,50 @@ class ResultsTest(unittest.TestCase):
             "course 87.5°, heading 88°",
             "200000101, AIS 1: Dangerous cargo"])
 
+    def test_inland_ais(self):
+        # The ship's inland data on its own entity; gauges, a bridge and signal stations, without a position, the
+        # table's entities; the older signal status placed; a waterway text and a weather warning in the journal.
+        output = self.read_all(
+            modulator.position_report(200_000_301, 40.5, -30.25),
+            modulator.inland_static(200_000_301, eni="09912345", length_dm=1105, kind=8030, loaded=1),
+            modulator.inland_persons(200_000_301, crew=4, passengers=0, personnel=1),
+            modulator.water_levels(2_000_401, "ZZ", [(1501, 0, 352), (1502, 4, -48)]),
+            modulator.bridge_clearance(2_000_401, "ZZ", "ZZ001", "BR001", 1234, 712, minutes=605),
+            modulator.signal_station(2_000_401, "ZZ", "ZZ001", 2, 3, 987, 6, (5, 4)),
+            modulator.signal_status(2_000_401, 40.6, -30.3, 6, 544_400_000),
+            modulator.isrs_text(2_000_401, "ZZ", "ZZ001", "TX001", 55, "TEST WATERWAY NOTICE"),
+            modulator.emma_warning(2_000_401, (26, 12, 16, 8, 0), (26, 12, 17, 18, 30), (40.5, -30.25),
+                                   (40.6, -30.1), kind=5, intensity=2, wind=0))
+        self.assertEqual(sorted(output.entities), [
+            "002000401", "002000401 40.60000 -30.30000", "002000401 bridge ZZ ZZ001 BR001 01234",
+            "002000401 gauge ZZ 1501", "002000401 gauge ZZ 1502", "002000401 signal ZZ ZZ001 Lock 3 00987",
+            "200000301"])
+        ship = output.entities["200000301"]
+        self.assertEqual({key: ship[key] for key in ("eni", "inland_type", "length_metres", "crew_on_board",
+                                                     "passengers_on_board", "shape", "colour", "family")},
+                         {"eni": "09912345", "inland_type": "Container vessel", "length_metres": 110.5,
+                          "crew_on_board": 4, "passengers_on_board": 0, "shape": "ship", "colour": "cargo",
+                          "family": "vessel"})
+        gauge = output.entities["002000401 gauge ZZ 1501"]
+        self.assertEqual((gauge["family"], gauge["water_level_metres"], "latitude" in gauge), ("weather", 3.52, False))
+        self.assertEqual(output.entities["002000401 bridge ZZ ZZ001 BR001 01234"]["family"], "signal")
+        self.assertEqual(output.entities["002000401 40.60000 -30.30000"]["lights"], "Red, green, green, green")
+        # The text's and the warning's sender heard, none of their fields on it.
+        self.assertNotIn("isrs_code", output.entities["002000401"])
+        self.assertNotIn("emma_type", output.entities["002000401"])
+        self.assertEqual([message["says"] for message in output.messages], [
+            "200000301, AIS 1: Position report, Under way using engine, 40.50000, -30.25000, {speed_kt}, "
+            "course 87.5°, heading 88°",
+            "200000301, AIS 1: Inland static and voyage data, ENI 09912345, Container vessel",
+            "200000301, AIS 1: Persons on board, crew 4, 0 passengers, 1 shipboard personnel",
+            "002000401, AIS 1: Water levels, Gauge ZZ 1501 3.52 m, Gauge ZZ 1502 -0.48 m",
+            "002000401, AIS 1: Bridge clearance, Bridge ZZ ZZ001 BR001 01234, clearance 7.12 m, at 10:05 UTC",
+            "002000401, AIS 1: Signal station, Lock signal station 3, lights: Red, green",
+            "002000401, AIS 1: Signal status, 40.60000, -30.30000, lights: Red, green, green, green",
+            '002000401, AIS 1: Waterway text, at ZZ ZZ001 TX001 00055, "TEST WATERWAY NOTICE"',
+            "002000401, AIS 1: Weather warning, Fog, Medium, from 2026-12-16 08:00 UTC, until 2026-12-17 18:30 UTC, "
+            "from 40.50000, -30.25000, to 40.60000, -30.10000"])
+
     NOTICE = "002000401 notice 7"
 
     def notice(self, linkage=7, notice=10, duration=120):
