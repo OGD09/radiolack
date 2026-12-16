@@ -4,7 +4,8 @@
  * each at the end of the line under the frequency, and what a press does.
  * A plugin of a channel of the span, APRS, shows while its channel fits in
  * the span, a press starting it there with the settings it declares for
- * the entry; a plugin of the whole receiver, ADS-B, while the span
+ * the entry, on a known frequency or a range's centre, AIS's 162.000 MHz
+ * between AIS 1 and AIS 2; a plugin of the whole receiver, ADS-B, while the span
  * overlaps its range, a press opening a card that offers to decode while
  * listening or to reserve the receiver; a plugin of the VFO's audio, while
  * the VFO is on its entry, or while Follow holds the VFO on a satellite's
@@ -67,6 +68,15 @@ export const CHANNEL_MARGIN_HZ = 12_500;
  */
 
 /**
+ * Where a channel on `decoded` lies: its known frequency, or its range's
+ * centre, as the engine plans a channel's frequency on a range
+ * (bandplan.py's decoder_frequency).
+ * @param {Decoded} decoded
+ * @returns {number}
+ */
+const centreOf = (decoded) => decoded.f ?? (decoded.from + decoded.to) / 2;
+
+/**
  * The plan's entries that name a plugin, known frequencies first.
  * @param {BandPlan} plan
  * @returns {Decoded[]}
@@ -117,7 +127,7 @@ function inputSetting(entry) {
 /**
  * The settings that a press on a plugin's suggestion on `decoded` sets:
  * those it declares for the entry's type, or for any type, and its planned
- * frequency, the entry's.
+ * frequency, the entry's, or a range's centre.
  * @param {PluginEntry} entry
  * @param {Decoded} decoded
  * @returns {Record<string, boolean | string | number>}
@@ -125,7 +135,7 @@ function inputSetting(entry) {
 export function suggestedSettings(entry, decoded) {
   const settings = { ...(entry.suggested[decoded.type] ?? entry.suggested[''] ?? {}) };
   const planned = entry.settings.find((setting) => setting.planned);
-  if (planned && decoded.f !== null) settings[planned.key] = decoded.f;
+  if (planned) settings[planned.key] = centreOf(decoded);
   return settings;
 }
 
@@ -164,7 +174,8 @@ function withinReach(input, decoded, reach, channel) {
   if (input === 'channel') {
     if (channel && reach.rateHz < channel.rateHz) return false;
     const margin = Math.max(CHANNEL_MARGIN_HZ, channel ? channel.widthHz / 2 : 0);
-    return decoded.f !== null && decoded.f - margin >= low && decoded.f + margin <= high;
+    const centre = centreOf(decoded);
+    return centre - margin >= low && centre + margin <= high;
   }
   if (input === 'receiver') return decoded.from < high && decoded.to > low;
   return false;
@@ -208,14 +219,17 @@ export function suggestions(decoded, plugins, state, reach) {
     const settings = suggestedSettings(entry, best);
     const input = inputAfter(entry, current.settings, settings);
     const card = input === 'receiver' && entry.reserves;
-    const at = best.f !== null ? ` at ${formatFrequency(best.f)} MHz` : '';
+    // A channel's frequency, a range's centre too; a receiver plugin's range names none.
+    const frequencyHz = input === 'channel' ? centreOf(best) : best.f;
+    const at = frequencyHz !== null ? ` at ${formatFrequency(frequencyHz)} MHz` : '';
     const where = input === 'audio' ? ' from the VFO' : input === 'channel' ? ` on its channel${at}` : '';
     found.push({
       audio: input === 'audio', distance: bestDistance,
       // A start names the frequency it takes, as it replaces a frequency typed or the VFO chosen.
-      suggestion: { id: entry.id, name: entry.name, press: card ? 'card' : 'start', frequencyHz: best.f,
+      suggestion: { id: entry.id, name: entry.name, press: card ? 'card' : 'start', frequencyHz,
         settings: card ? {} : settings,
-        label: !card && best.f !== null ? `Decode ${entry.name} ${formatFrequency(best.f)}` : `Decode ${entry.name}`,
+        label: !card && frequencyHz !== null ? `Decode ${entry.name} ${formatFrequency(frequencyHz)}`
+          : `Decode ${entry.name}`,
         title: card ? `Decode ${entry.name}: while listening, or reserving the receiver`
           : `Start ${entry.name}${where}` },
     });

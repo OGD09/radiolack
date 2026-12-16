@@ -672,6 +672,18 @@ class PluginTest(unittest.TestCase):
                          [("nmea", "NMEA", 10110), ("json", "JSON", 8435)])
         self.assertTrue(all(output.connect is core.discard for output in plugin.outputs))
 
+    def test_it_reserves_its_receiver_centred_on_its_channel(self):
+        # Between AIS 1 and AIS 2, at an RTL-SDR's 1.024 MS/s first, its analogue bandwidth the channel's
+        # (plugins.md, What AIS is: Reserved).
+        reservation = ais.PLUGIN.reserve({"frequency_hz": 162_000_000})
+        self.assertEqual((reservation.centre_hz, reservation.rates_hz[0], reservation.min_bandwidth_hz),
+                         (162_000_000.0, 1_024_000.0, 80_000.0))
+        self.assertEqual(list(reservation.rates_hz), sorted(reservation.rates_hz))
+        self.assertTrue(all(rate >= 1_000_000 for rate in reservation.rates_hz))
+        self.assertTrue(ais.PLUGIN.describe()["reserves"])
+        with self.assertRaisesRegex(ValueError, "^AIS cannot reserve the receiver: its Frequency is not set$"):
+            ais.PLUGIN.reserve({"frequency_hz": 0})
+
 
 if __name__ == "__main__":
     unittest.main()

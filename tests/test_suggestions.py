@@ -96,9 +96,12 @@ console.log(JSON.stringify({
     [null, 433920000 + 499500, 1024000]].map(([channel, centre, rate]) => g.suggestions(europe, [...plugins, ism],
     { ...state(), plugins: [...state().plugins, one('ism', { channel })] }, reach(centre, centre, rate))
     .map((s) => [s.id, s.press, s.frequencyHz, s.label])),
-  ais: [162000000, 162300000, 145000000].map((centre) => ids(g.suggestions(europe, [...plugins, ais],
-    { ...state(), plugins: [...state().plugins, one('ais', { channel: { widthHz: 80000, rateHz: 144000 } })] },
-    reach(centre)).filter((s) => s.id === 'ais'))),
+  ais: [[162000000, 2400000], [162300000, 1024000], [162000000 + 1200000 - 40000, 2400000],
+    [162000000 + 1200000 - 39999, 2400000], [162000000, 128000], [145000000, 2400000]]
+    .map(([centre, rate]) => g.suggestions(europe, [...plugins, ais],
+      { ...state(), plugins: [...state().plugins, one('ais', { channel: { widthHz: 80000, rateHz: 144000 } })] },
+      reach(centre, centre, rate)).filter((s) => s.id === 'ais')
+      .map((s) => [s.id, s.press, s.frequencyHz, s.settings, s.label, s.title])),
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
     .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
 }));
@@ -151,10 +154,13 @@ class SuggestionsTest(unittest.TestCase):
         # Without the field, from an older engine, the shared margin of 12.5 kHz.
         self.assertEqual(self.out["ism"], [start, [], [], start, [], start])
 
-    def test_ais_s_band_brings_no_suggestion_yet(self):
-        # A channel plugin's suggestion takes a known frequency, which AIS's band is not: neither while the span
-        # covers both channels nor elsewhere, until its pull request 8 (plugins.md, Where AIS stands).
-        self.assertEqual(self.out["ais"], [[], [], []])
+    def test_ais_s_band_brings_its_channel_at_its_centre_while_the_span_holds_it(self):
+        # A channel plugin on a range takes the range's centre, 162.000 MHz, the engine's planned frequency, while
+        # half its 80 kHz lies within the span's edges at a rate that takes 144 kS/s; a press starts it there, the
+        # VFO and the receiver untouched (plugins.md, AIS's band plan and suggestion).
+        start = [["ais", "start", 162_000_000, {"frequency_hz": 162_000_000}, "Decode AIS 162.000",
+                  "Start AIS on its channel at 162.000 MHz"]]
+        self.assertEqual(self.out["ais"], [start, start, start, [], [], []])
 
     def test_a_plugin_that_runs_waits_or_stopped_shows_its_chip_instead(self):
         self.assertEqual(self.out["running"], [[], [], []])

@@ -593,6 +593,35 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             self.assertIn(found["id"], sent)
             self.assertIn("temperature_C", found)
 
+    async def test_ais_reserves_the_receiver_on_its_channel_then_releases_it(self):
+        # From Start…'s second choice or --decode ais (plugins.md, What AIS is, Reserved): the receiver centred
+        # on 162.000 MHz, between AIS 1 and AIS 2, at 1.024 MS/s, the channel taken from it as before, then
+        # brought back at the release.
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ais"})
+        radio.configure({"centre_hz": 145_000_000})
+        source = await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+        home_rate_hz = source["sample_rate_hz"]
+        radio.configure_plugin({"id": "ais", "reserve": True}, subscription)
+        await message_where(subscription, state("source", lambda message: (
+            message["centre_hz"], message["sample_rate_hz"]) == (162_000_000, 1_024_000)))
+        plugins = await message_where(subscription, state("plugins", lambda message: message["holder"] == "ais" and any(
+            entry["id"] == "ais" and entry["state"] == "running" for entry in message["plugins"])))
+        ais_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ais")
+        self.assertEqual((ais_state["frequency_hz"], ais_state["input"]), (162_000_000.0, "channel"))
+        radio.configure_plugin({"results": ["ais"]}, subscription)
+        await message_where(subscription, lambda message: isinstance(message, dict)
+                            and message.get("type") == "plugin_results"
+                            and {"200000101", "200000102"} <= {entity["key"] for entity in message["entities"]},
+                            timeout=60)
+        radio.configure_plugin({"id": "ais", "reserve": False}, subscription)
+        await message_where(subscription, state("source", lambda message: (
+            message["centre_hz"], message["sample_rate_hz"]) == (145_000_000, home_rate_hz)))
+        # It runs on, waiting while its channel lies outside the span.
+        await message_where(subscription, state("plugins", lambda message: message["holder"] is None and any(
+            entry["id"] == "ais" and entry["state"] == "waiting" for entry in message["plugins"])))
+
     async def test_ais_saves_its_journal_in_nmea_from_its_process(self):
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
