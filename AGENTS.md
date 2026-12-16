@@ -134,8 +134,9 @@ the history under the tag `v0.1.0`.
   which they may not give, may not search for SoapySDR devices, and get
   lighter spectrum frames),
   `recordings` (the audio's WAV files, the plugins' saved journals,
-  text files of a line per frame, or JSON lines (`.jsonl`) with their
-  time inside, the plugins' saved images, PNG files
+  text files of a line per frame, or JSON lines (`.jsonl`) or NMEA
+  sentences (`.nmea`) with their time inside (`HEADLESS_SUFFIXES`), the
+  plugins' saved images, PNG files
   written at once from a worker thread (`save_image`), named after their
   start, plugin and label, and the raw I/Q's SigMF files, data
   and metadata, the I/Q in the receiver's format, `cu8`, `ci8`,
@@ -535,7 +536,7 @@ the history under the tag `v0.1.0`.
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
   (`track_s`), the format of its saved journal (`journal`), `JSON_LINES`
-  saved without the common head, the settings
+  and `NMEA` saved without the common head, the settings
   that a press on its suggestion sets by the band plan's type of the
   entry (`suggested`), its local outputs (`LocalOutput`: a format's
   name, label, default port, writer of a block's frames and maker of
@@ -895,8 +896,18 @@ the history under the tag `v0.1.0`.
   (`DRAWN_MAX`), a cancellation removing its own at once, the fields that a
   message marks not
   available cleared, a ship's sizes under keys that end in `_metres`,
-  never converted, kept 30 minutes, and a message per frame; received
-  only, no transmit function; `satellites`, the
+  never converted, kept 30 minutes, and a message per frame; its saved
+  journal, every frame's sentences by `aivdm`, each led by its tag
+  block (the core's `NMEA`, a `.nmea` file), and its local outputs, NMEA,
+  the bare sentences, on port 10110, and JSON, a line per message that
+  reads, gpsd's names where it has them (`json_line`, `GPSD_NAMES`), on
+  port 8435, both discarding what clients send, each frame handed to
+  them as a `Heard`; received
+  only, no transmit function; `aivdm`, AIS's NMEA sentences (plugins.md,
+  Where AIS stands, pull request 7): a frame's bits armoured six at a
+  time, cut into sentences of 60 characters of payload at most with a
+  sequential ID of 0 to 9 (`Sentences`), the fill bits on the last,
+  the checksum, and NMEA 4.10's tag block of time (`tagged`); `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1384,7 +1395,9 @@ the history under the tag `v0.1.0`.
   scenes: messages alone on both channels at once, a busy scene in
   free slots drawn at random, and noise alone (`alone`, `busy`,
   `quiet`); `tests/test_gmsk.py` and `tests/test_ais_link.py` test the
-  blocks against it. It also writes messages 4, 9, 11, 14, 19, 21, 24
+  blocks against it, and `tests/test_aivdm.py` reads `aivdm`'s
+  sentences of its messages back by their six-bit table and checksum,
+  apart from the writer. It also writes messages 4, 9, 11, 14, 19, 21, 24
   and 27, the dimensions from Figure 38, the meteorological and
   hydrographic data from SN.1/Circ.289, its fields' codes given
   (`weather`), and the circular's other broadcasts from its tables,
