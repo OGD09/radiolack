@@ -4356,12 +4356,48 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   code is ported: AIS-catcher was read for which DACs carry which
   layout in message 8. DAC 265's FI 1, a Swedish route that
   AIS-catcher reads, is named alone, no public table describing it.
-  The United States Coast Guard's broadcasts, DAC 367 (the
-  environmental message, FI 33, the geographic notice, FI 22, the
-  linked text, FI 29, and the waterways management, FI 35, all still
-  in testing), and the other drafts of IALA's collection (Denmark's
-  intended route, DAC 219, FI 1) are left for 6d-2, where their
-  specifications can be read.
+- Pull request 6d-2 (2026-12-16), the United States Coast Guard's
+  broadcasts and Denmark's intended route, in `plugins/ais_regional.py`,
+  each from its own document in IALA's collection:
+  - **The Geographic Notice**, DAC 367, FI 22, version 2: ES-RIS's FI
+    42 (6c-2) after a version of six bits, the same notices' table, the
+    same 96-bit sub-areas and rhumb lines, read and drawn by
+    `ais_inland`'s reader. Its polyline's point 0 is a rectangle of no
+    size, which `ais_inland` now takes as a point too, for both.
+  - **The Linked Text**, FI 29, version 1: up to 160 characters, to the
+    journal alone with the message linkage ID of the message that it
+    completes.
+  - **The Environmental Message**, FI 33, version 3: IMO's FI 26 (6b-2),
+    the same sites and readers where its tables are the same, its own
+    site location (the version, a signed altitude, more owners and a
+    5-minute timeout), 3D current (signed components), horizontal
+    current (one bearing), weather (no precipitation, and the dew point
+    above -20 °C), air gap (its data's description), and a second wind
+    report with its averaging time.
+  - **The Waterways Management message**, FI 35: a lock's, gate's,
+    bridge's or narrows' place and name (subtype 1, version 2) and the
+    vessels waiting there (subtype 0), each its MMSI or what stands for
+    one, direction, state, chamber, lockage and time, the same entity
+    under Traffic signals by its message linkage ID; a vessel's name
+    for its number (subtype 2) to the journal alone.
+  - **The Lock Status Report**, FI 19, version 0, under DAC 366 while
+    in testing and 367 once final: a lock or a chamber by its
+    navigation unit ID under Traffic signals, the table's alone as it
+    sends no position, its state, stoppage, instructions, queues and
+    waits, pools, temperatures, weather, and a planned stoppage and its
+    end. Its pools' 24-hour changes are read in 0.1 m steps, as their
+    range in metres says, where the table's text also names feet.
+  - **Denmark's intended route**, DAC 219, FI 1: the sender's route,
+    its next waypoint's ETA and up to 16 waypoints, drawn as FI 27's
+    route is, none cancelling it.
+  The US Coast Guard's messages name their version: another is named in
+  the journal ("version N, not read") and left unread, as their usage
+  notes ask, an Environmental Message's site location alone among its
+  reports. The test modulator writes each from its document apart from
+  the reader (`uscg_notice`, `linked_text`, `uscg_site_location`,
+  `uscg_sensor_report`, `uscg_environmental`, `waterway_place`,
+  `waterway_vessels`, `waterway_vessel_name`, `lock_status`,
+  `intended_route`). No code is ported.
 
 ### AIS's pull requests
 
@@ -4389,9 +4425,9 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
    notice drawn on the map, FI 42, the convoy, FI 11, and the control
    message, FI 1), and the regional ones (6d-1, the Saint Lawrence
    Seaway's, the GLA's monitoring of aids to navigation and the
-   national texts; 6d-2, the United States Coast Guard's and the other
-   drafts of IALA's collection, where their specifications can be
-   read).
+   national texts; 6d-2, the United States Coast Guard's notices,
+   linked texts, environmental sites, waterways and locks, and
+   Denmark's intended route).
 7. The saved journal in NMEA, and the NMEA and JSON local outputs.
 8. The suggestion, and the reservation from Start….
 
