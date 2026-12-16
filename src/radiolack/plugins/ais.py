@@ -25,17 +25,20 @@ giving its message alone; and each VTS target (FI 17, or FI 16
 broadcast) by its identifier, else its place in the message,
 hollow on the map; each environmental sensor site (FI 26) by its site
 ID; each area notice (FI 22) and route (FI 27) by its message linkage
-ID, a notice without one by its first place, its outline on the map
+ID, a notice without one by its first place, Inland AIS's geographic
+notices (DAC 200, FI 42) likewise, its outline on the map
 (the core's ``GEOMETRY_FIELD``), a cancellation removing it at once,
 ``DRAWN_MAX`` of them kept, the one heard longest ago leaving first.
 A ship's extended static data (FI 24) and its dangerous cargo's raw
 codes (FI 25 broadcast) join its own entity, as do Inland AIS's static
-data and persons on board (DAC 200, FI 10 and 55, ``ais_inland``).
+data, convoy and persons on board (DAC 200, FI 10, 11 and 55,
+``ais_inland``).
 Inland AIS's gauges (FI 26), each an entity under Weather, and its
 bridges (FI 25) and signal stations (FI 41), under Traffic signals, are
 told by their place on the waterway, without a position: the table's
 alone. Its signal status (FI 40) is placed as FI 19's; its waterway
-texts (FI 44) and weather warnings (FI 23) go to the journal alone
+texts (FI 44), weather warnings (FI 23) and control messages (FI 1) go
+to the journal alone
 (``JOURNAL_ONLY``), their sender heard. The map
 draws each station with the shape and the colour of its type
 (``look``, ``FAMILY_LOOKS``), shapes.js's names, a virtual aid to
@@ -80,7 +83,7 @@ FAMILY_LOOKS = {ais_messages.VESSEL: ("vessel", "default"), ais_messages.BASE: (
 # The families of the stations that a sender speaks for, which give no entity without their position.
 SPOKEN_FOR = frozenset({ais_messages.WEATHER, ais_messages.SIGNAL, ais_messages.AREA, ais_messages.ROUTE})
 # The applications whose fields speak of something else than their sender, to the journal alone.
-JOURNAL_ONLY = frozenset({ais_inland.ISRS_TEXT, ais_inland.EMMA_WARNING})
+JOURNAL_ONLY = frozenset({ais_inland.ISRS_TEXT, ais_inland.EMMA_WARNING, ais_inland.CONTROL})
 # The area notices and routes kept at most, each drawn on the map, those heard longest ago leaving first.
 DRAWN_MAX = 100
 # The types of ship whose code their tens do not class (Table 51): fishing, and tugs, pilots and service vessels.
@@ -252,10 +255,13 @@ APPLICATION_NAMES = {
     ais_inland.INLAND_PERSONS: "Persons on board", ais_inland.BRIDGE_CLEARANCE: "Bridge clearance",
     ais_inland.WATER_LEVELS: "Water levels", ais_inland.OLDER_WATER_LEVELS: "Water levels, older format",
     ais_inland.SIGNAL_STATION: "Signal station", ais_inland.SIGNAL_STATUS: "Signal status",
-    ais_inland.ISRS_TEXT: "Waterway text", ais_inland.EMMA_WARNING: "Weather warning"}
+    ais_inland.ISRS_TEXT: "Waterway text", ais_inland.EMMA_WARNING: "Weather warning",
+    ais_inland.CONVOY: "Convoy", ais_inland.CONTROL: "Control message",
+    ais_inland.GEOGRAPHIC_NOTICE: "Geographic notice"}
 # What an application's line says of its main values, in this order, speeds by their keys between braces.
 APPLICATION_SAYS = (
-    ("start_utc", "from {start_utc} UTC"), ("duration_min", "for {duration_min} min"),
+    ("notice_action", "{notice_action}"), ("start_utc", "from {start_utc} UTC"),
+    ("duration_min", "for {duration_min} min"),
     ("waypoints", "{waypoints} waypoints"),
     ("location", "{location}"), ("present_weather", "{present_weather}"), ("signal", "signal: {signal}"),
     ("next_signal", "next: {next_signal}"), ("next_shift", "at {next_shift} UTC"),
@@ -264,7 +270,10 @@ APPLICATION_SAYS = (
     ("eni", "ENI {eni}"), ("inland_type", "{inland_type}"), ("crew_on_board", "crew {crew_on_board}"),
     ("passengers_on_board", "{passengers_on_board} passengers"),
     ("shipboard_personnel_on_board", "{shipboard_personnel_on_board} shipboard personnel"),
-    ("isrs_code", "at {isrs_code}"), ("withdrawn", "withdrawn"),
+    ("convoy_formation", "formation {convoy_formation}"), ("barge_list", "barges {barge_list}"),
+    ("isrs_code", "at {isrs_code}"), ("withdrawn", "withdrawn"), ("fairway_km", "{fairway_km}"),
+    ("controlled_application", "{control} {controlled_application}"),
+    ("reporting_interval_min", "every {reporting_interval_min} min"), ("control_timeout", "{control_timeout}"),
     ("bridge_clearance_metres", "clearance {bridge_clearance_metres:g} m"), ("measured_utc", "at {measured_utc} UTC"),
     ("lights", "lights: {lights}"),
     ("emma_type", "{emma_type}"), ("emma_intensity", "{emma_intensity}"), ("from_utc", "from {from_utc} UTC"),

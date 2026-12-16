@@ -322,7 +322,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   equipment_operational: 'Equipment working', equipment_not_operational: 'Equipment out of order',
   start_utc: 'Start (UTC)', sender_class: 'Sent by',
   eni: 'ENI', un_country: 'UN country', gauge_id: 'Gauge ID', measured_utc: 'Measured (UTC)',
-  signal_impact: 'Direction of impact',
+  signal_impact: 'Direction of impact', barge_list: 'Barges by ENI', notice_action: 'Action',
 });
 
 /** Columns first and last whatever order the fields come in. */
@@ -348,13 +348,15 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'target_identifier', 'target_identifier_type', 'second', 'service', 'signal', 'next_shift', 'next_signal',
   // Inland AIS's (ES-RIS): a vessel's own, then a place on the waterway's, a bridge's, a signal station's.
   'eni', 'inland_type', 'dangerous_cargo_signal', 'speed_quality', 'course_quality', 'heading_quality',
-  'crew_on_board', 'passengers_on_board', 'shipboard_personnel_on_board', 'un_country', 'fairway_section',
+  'crew_on_board', 'passengers_on_board', 'shipboard_personnel_on_board', 'convoy_formation', 'barges',
+  'barge_list', 'un_country', 'fairway_section',
   'object_code', 'fairway_hectometre', 'gauge_id', 'bridge_clearance_metres', 'measured_utc', 'clearance_accuracy',
   'signal_form', 'orientation_deg', 'signal_impact', 'lights',
   // A dangerous cargo broadcast's raw codes (FI 25), as AIS-catcher reads them.
   'cargo_report_code', 'cargo_class_code', 'cargo_category_code', 'cargo_identifier_code', 'cargo_quantity',
   // An area notice's and a route's, then an environmental sensor site's own.
-  'sender_class', 'start_utc', 'duration_min', 'waypoints', 'text', 'sensor_owner', 'sensor_altitude_metres',
+  'sender_class', 'notice_action', 'start_utc', 'duration_min', 'waypoints', 'text', 'sensor_owner',
+  'sensor_altitude_metres',
   'data_timeout',
   // AIS's meteorological and hydrographic stations, in the circular's order, a ship's observation's own first.
   'location', 'present_weather', 'wind_speed_kt', 'wind_gust_kt', 'wind_from_deg', 'wind_gust_from_deg',

@@ -858,7 +858,10 @@ the history under the tag `v0.1.0`.
   board (FI 55), the bridge clearance (FI 25), the water levels (FI 26),
   a gauge each, and the signal station (FI 41), told by their ISRS
   place without a position, the table's alone, the waterway text
-  (FI 44), and VTT 1.2's older signal status (FI 40) and EMMA warning
+  (FI 44), the convoy (FI 11), the control message (FI 1), the
+  geographic notice (FI 42, 6c-2), drawn as FI 22's, its points linked
+  into polylines and polygons and its lines along rhumb lines
+  (`_rhumb`), and VTT 1.2's older signal status (FI 40) and EMMA warning
   (FI 23) from gpsd's layout, FI 24 named alone; `ais`, the AIS plugin
   (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
   144 kS/s, at its Frequency planned from the band plan's AIS band,
@@ -1379,7 +1382,9 @@ the history under the tag `v0.1.0`.
   `tests/test_ais_applications.py` reads, Inland AIS's from ES-RIS and
   gpsd's page (`inland_static`, `inland_persons`, `isrs_bits`,
   `bridge_clearance`, `water_levels`, `signal_station`, `isrs_text`,
-  `signal_status`, `emma_warning`), with places under the country code
+  `signal_status`, `emma_warning`, `convoy`, `control_message`,
+  `geographic_notice` with `inland_circle`, `inland_rectangle`,
+  `inland_sector`, `inland_chain` and `inland_text`), with places under the country code
   ZZ, which `tests/test_ais_inland.py` reads, and five stations' messages,
   the base station's area notice among them, a circle of 3 km
   (`fleet`), which `tests/test_ais_messages.py` reads,

@@ -501,6 +501,77 @@ def emma_warning(mmsi: int, start: tuple[int, int, int, int, int], end: tuple[in
     return application(mmsi, 23, data + field_bits(wind, 4) + field_bits(0, 6), dac=200)
 
 
+def convoy(mmsi: int, formation: int, barges: Sequence[tuple[int, int]], version: int = 0) -> list[int]:
+    """Message 8 with DAC 200 and FI 11 (Table 15-2): the formation code,
+    then each barge's ENI as a number of 27 bits and its load."""
+    data = field_bits(version, 3) + field_bits(formation, 9)
+    for eni, load in barges:
+        data += field_bits(eni, 27) + field_bits(load, 2)
+    return application(mmsi, 11, data, dac=200)
+
+
+def control_message(mmsi: int, country: str, section: str, start_km: int, end_km: int, dac: int, fi: int,
+                    timeout: int = 120, interval: int = 0, enable: int = 1, version: int = 1) -> list[int]:
+    """Message 8 with DAC 200 and FI 1 (Table 15-6): 168 bits."""
+    data = (field_bits(version, 3) + text_bits(country, 2) + text_bits(section, 5) + field_bits(start_km, 12)
+            + field_bits(end_km, 12) + field_bits(dac, 10) + field_bits(fi, 6) + field_bits(timeout, 11)
+            + field_bits(interval, 8) + field_bits(enable, 1) + field_bits(0, 7))
+    return application(mmsi, 1, data, dac=200)
+
+
+# Tables 15-16 to 15-20: a geographic notice's sub-areas, 96 bits each, a position in ten-thousandths of a minute,
+# 181° and 91° where None, its precision the default, 4.
+def inland_circle(latitude: float | None, longitude: float | None, radius: int, scale: int = 0, link: int = 0
+                  ) -> list[int]:
+    """A circle, or a point where ``radius`` is 0, its ``link`` 1 or 2 going
+    on to a polyline's or a polygon's next point (Table 15-16)."""
+    return (field_bits(0, 3) + field_bits(scale, 2) + position_bits(latitude, longitude) + field_bits(4, 3)
+            + field_bits(radius, 12) + field_bits(link, 2) + field_bits(0, 19))
+
+
+def inland_rectangle(latitude: float, longitude: float, east: int, north: int, orientation: int = 0,
+                     scale: int = 0) -> list[int]:
+    """A rectangle from its corner (Table 15-17)."""
+    return (field_bits(1, 3) + field_bits(scale, 2) + position_bits(latitude, longitude) + field_bits(4, 3)
+            + field_bits(east, 8) + field_bits(north, 8) + field_bits(orientation, 9) + field_bits(0, 8))
+
+
+def inland_sector(latitude: float, longitude: float, radius: int, left: int, right: int, scale: int = 0
+                  ) -> list[int]:
+    """A sector, clockwise from its left boundary to its right (Table 15-18)."""
+    return (field_bits(2, 3) + field_bits(scale, 2) + position_bits(latitude, longitude) + field_bits(4, 3)
+            + field_bits(radius, 12) + field_bits(left, 9) + field_bits(right, 9) + field_bits(0, 3))
+
+
+def inland_chain(points: Sequence[tuple[int, int]], polygon: bool = False, scale: int = 0, link: int = 0
+                 ) -> list[int]:
+    """A polyline's or a polygon's points (Table 15-19), each a bearing in
+    half degrees and a distance in 11 bits, up to four, the others "no
+    point"."""
+    bits = field_bits(4 if polygon else 3, 3) + field_bits(scale, 2)
+    for angle, distance in list(points) + [(720, 0)] * (4 - len(points)):
+        bits += field_bits(angle, 10) + field_bits(distance, 11)
+    return bits + field_bits(link, 2) + field_bits(0, 5)
+
+
+def inland_text(text: str) -> list[int]:
+    """Fifteen characters of associated text (Table 15-20)."""
+    return field_bits(5, 3) + text_bits(text, 15) + field_bits(0, 3)
+
+
+def geographic_notice(mmsi: int, linkage: int, notice: int, sub_areas: Sequence[list[int]], month: int = 12,
+                      day: int = 24, hour: int = 6, minute: int = 0, duration: int = 120, action: int = 0,
+                      version: int = 0) -> list[int]:
+    """Message 8 with DAC 200 and FI 42 (Table 15-12): its linkage ID,
+    notice description, start, duration and action, then its sub-areas."""
+    data = (field_bits(version, 3) + field_bits(0, 3) + field_bits(linkage, 10) + field_bits(notice, 7)
+            + field_bits(month, 4) + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6)
+            + field_bits(duration, 18) + field_bits(action, 1) + field_bits(0, 2))
+    for sub_area in sub_areas:
+        data += sub_area
+    return application(mmsi, 42, data, dac=200)
+
+
 # Tables 11.4 to 11.10: an area notice's sub-areas, 87 bits each, a position in thousandths of a minute, 181°
 # and 91° where None, its precision the default, 4.
 def circle(latitude: float | None, longitude: float | None, radius: int, scale: int = 0) -> list[int]:

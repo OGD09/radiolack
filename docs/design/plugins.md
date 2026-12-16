@@ -4298,6 +4298,31 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   `water_levels`, `signal_station`, `isrs_text`, `signal_status`,
   `emma_warning`), with fictitious places under the user-assigned
   country code ZZ.
+- Pull request 6c-2 (2026-12-16), the rest of ES-RIS's broadcasts,
+  in `plugins/ais_inland.py`:
+  - **FI 42, geographic notice** (version 0, Tables 15-12 to 15-21),
+    drawn on the map as FI 22's area notice is, under Area notices, by
+    the same key, its sender and message linkage ID, which ES-RIS makes
+    unique across a station's messages, and cancelled likewise. Its own
+    table of notice descriptions, its action (advisement or directive),
+    sub-areas of 96 bits with positions to the ten-thousandth of a
+    minute, and its accurate polylines and polygons, points of radius 0
+    linked one to the next, alone or mixed with the chains' sub-areas
+    (the table's notes i) to m)). The lines between points follow rhumb
+    lines, as its note n) asks; circles and sectors keep FI 22's
+    outlines. A notice without a start or a duration goes to the
+    journal alone, undrawn, as its note c) asks.
+  - **FI 11, convoy** (version 0), on the ship's own entity: the
+    formation's code as a number, since the XML file that gives its
+    meaning (Appendix 1) is distributed apart, and the barges, each
+    by its ENI, eight digits, with its load.
+  - **FI 1, control message** (version 1), to the journal alone: the
+    fairway, its kilometres, the application enabled or disabled, its
+    reporting interval and timeout.
+  The test modulator writes each from the same tables (`convoy`,
+  `control_message`, `geographic_notice` with `inland_circle`,
+  `inland_rectangle`, `inland_sector`, `inland_chain` and
+  `inland_text`). A message 6's content stays unread, whatever its FI.
 
 ### AIS's pull requests
 
