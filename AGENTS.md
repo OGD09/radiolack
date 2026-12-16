@@ -870,7 +870,16 @@ the history under the tag `v0.1.0`.
   Weather by its ID, its lockage order, the lock under Traffic signals,
   its lock times (FI 2) and version (FI 32), the GLA's monitoring data
   of an aid to navigation (DAC 235, 250 and 366, FI 10), on the aid's
-  own entity, and the national texts (DAC 210, 248 and 353, FI 0),
+  own entity, and the national texts (DAC 210, 248 and 353, FI 0), and
+  (6d-2) the US Coast Guard's, DAC 367, each message's version checked,
+  another named (`unexpected_version`) and left unread: the geographic
+  notice (FI 22), read and drawn by `ais_inland.notice`, the linked
+  text (FI 29), to the journal alone, the environmental message (FI
+  33), FI 26's readers with its own (`USCG_SENSOR_READERS`), the
+  waterways management (FI 35), a place and its vessels under Traffic
+  signals by its linkage ID, and the lock status (FI 19, DAC 366 and
+  367), a lock without a position, and Denmark's intended route (DAC
+  219, FI 1), drawn as FI 27's (`ais_applications._waypoints`),
   `ais_applications.REGIONAL_DACS` handed to it; `ais`, the AIS plugin
   (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
   144 kS/s, at its Frequency planned from the band plan's AIS band,
@@ -1397,7 +1406,11 @@ the history under the tag `v0.1.0`.
   ZZ, which `tests/test_ais_inland.py` reads, the regional ones from
   IALA's collection (`seaway`, `seaway_weather`, `seaway_wind`,
   `seaway_level`, `seaway_flow`, `lockage_order`, `lock_times`,
-  `seaway_version`, `aton_monitoring`), which
+  `seaway_version`, `aton_monitoring`, and the US Coast Guard's and
+  Denmark's, `uscg_notice`, `linked_text`, `uscg_site_location`,
+  `uscg_sensor_report`, `uscg_environmental`, `waterway_place`,
+  `waterway_vessels`, `waterway_vessel_name`, `lock_status` and
+  `intended_route`), which
   `tests/test_ais_regional.py` reads, and five stations' messages,
   the base station's area notice among them, a circle of 3 km
   (`fleet`), which `tests/test_ais_messages.py` reads,

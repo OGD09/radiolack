@@ -661,6 +661,130 @@ def aton_monitoring(mmsi: int, supply: int, external_1: int = 0, external_2: int
     return application(mmsi, 10, data, dac=dac)
 
 
+# The US Coast Guard's messages, DAC 367, from their documents in IALA's collection, and Denmark's intended route.
+def uscg_notice(mmsi: int, linkage: int, notice: int, sub_areas: Sequence[list[int]], month: int = 12,
+                day: int = 24, hour: int = 6, minute: int = 0, duration: int = 120, action: int = 0,
+                version: int = 2) -> list[int]:
+    """The Geographic Notice (FI 22, Table 4): its version, linkage ID,
+    notice, start, duration and action, then its sub-areas of 96 bits,
+    laid out as ES-RIS's (Tables 5 to 10), their spare bits zero."""
+    data = (field_bits(version, 6) + field_bits(linkage, 10) + field_bits(notice, 7) + field_bits(month, 4)
+            + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6) + field_bits(duration, 18)
+            + field_bits(action, 1) + field_bits(0, 2))
+    for sub_area in sub_areas:
+        data += sub_area
+    return application(mmsi, 22, data, dac=367)
+
+
+def linked_text(mmsi: int, linkage: int, text: str, version: int = 1) -> list[int]:
+    """The Linked Text (FI 29, Table 1): its version, linkage ID and text."""
+    return application(mmsi, 29, field_bits(version, 6) + field_bits(linkage, 10) + text_bits(text, len(text)),
+                       dac=367)
+
+
+# The Environmental Message's reports that differ from FI 26's (Tables 11, 12 and 16 to 18), as ``coded`` writes them.
+USCG_SENSOR_FIELDS = {
+    5: tuple((name, width, not_available) for number in (1, 2) for name, width, not_available in (
+        (f"north_{number}", 9, -256), (f"east_{number}", 9, -256), (f"up_{number}", 9, -256),
+        (f"level_{number}", 9, 362))) + (("data", 3, 0), ("spare", 10, 0)),
+    6: (("bearing", 9, 360),) + tuple((name, width, not_available) for number in (1, 2)
+                                      for name, width, not_available in (
+        (f"distance_{number}", 9, 362), (f"speed_{number}", 8, 247), (f"direction_{number}", 9, 360),
+        (f"level_{number}", 9, 362))) + (("data", 3, 0), ("spare", 3, 0)),
+    9: (("air_temperature", 11, -1024), ("temperature_data", 3, 0), ("precipitation", 2, 3), ("visibility", 8, 242),
+        ("dew_point", 10, 701), ("dew_point_data", 3, 0), ("pressure", 9, 403), ("pressure_trend", 2, 3),
+        ("pressure_data", 3, 0), ("salinity", 9, 511), ("spare", 25, 0)),
+    10: (("air_draught", 13, 0), ("air_gap", 13, 0), ("trend", 2, 3), ("forecast", 13, 0), ("forecast_day", 5, 0),
+         ("forecast_hour", 5, 24), ("forecast_minute", 6, 60), ("data", 3, 0), ("spare", 25, 0)),
+    11: (("speed", 7, 122), ("gust", 7, 122), ("direction", 9, 360), ("averaging", 6, 0), ("data", 3, 0),
+         ("forecast_speed", 7, 122), ("forecast_gust", 7, 122), ("forecast_direction", 9, 360),
+         ("forecast_hour", 5, 24), ("forecast_minute", 6, 60), ("forecast_duration", 8, 0), ("spare", 11, 0)),
+}
+
+
+def uscg_sensor_report(kind: int, site: int, **codes: int) -> list[int]:
+    """One of the Environmental Message's reports that differ from FI
+    26's, its fields as ``codes`` gives them; the others are FI 26's,
+    which ``sensor_report`` writes."""
+    return sensor_report(kind, site, coded(USCG_SENSOR_FIELDS[kind], codes))
+
+
+def uscg_site_location(site: int, latitude: float | None, longitude: float | None, altitude: int = 2002,
+                       owner: int = 0, timeout: int = 0, version: int = 3) -> list[int]:
+    """A site location report (Table 5): its version, position in
+    ten-thousandths of a minute and signed altitude in 0.1 m steps."""
+    return sensor_report(0, site, field_bits(version, 6) + position_bits(latitude, longitude, 600_000.0, 28)
+                         + field_bits(4, 3) + field_bits(altitude, 12) + field_bits(owner, 4) + field_bits(timeout, 3)
+                         + field_bits(0, 2))
+
+
+def uscg_environmental(mmsi: int, reports: Sequence[list[int]]) -> list[int]:
+    """The Environmental Message (FI 33, Table 3): its sensor reports."""
+    return application(mmsi, 33, [bit for report in reports for bit in report], dac=367)
+
+
+def waterway_header(linkage: int, kind: int, subtype: int) -> list[int]:
+    """The Waterways Management message's linkage ID, type and subtype."""
+    return field_bits(linkage, 10) + field_bits(kind, 4) + field_bits(subtype, 2)
+
+
+def waterway_place(mmsi: int, linkage: int, kind: int, latitude: float | None, longitude: float | None,
+                   name: str, version: int = 2) -> list[int]:
+    """The Waterways Management message's place (subtype 1): its version,
+    position, precision, orientation not available and description."""
+    data = (waterway_header(linkage, kind, 1) + field_bits(version, 6) + position_bits(latitude, longitude)
+            + field_bits(4, 3) + field_bits(360, 9) + text_bits(name, len(name)))
+    return application(mmsi, 35, data, dac=367)
+
+
+def waterway_vessels(mmsi: int, linkage: int, kind: int,
+                     vessels: Sequence[tuple[int, tuple[int, int, int], int, int, int, int]]) -> list[int]:
+    """The Waterways Management message's vessels (subtype 0): each its
+    MMSI or what stands for one, day, hour and minute, state, chamber,
+    direction (1 down) and lockage type."""
+    data = waterway_header(linkage, kind, 0)
+    for vessel, (day, hour, minute), state, chamber, direction, lockage in vessels:
+        data += (field_bits(vessel, 30) + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6)
+                 + field_bits(state, 2) + field_bits(chamber, 3) + field_bits(direction, 1) + field_bits(lockage, 4))
+    return application(mmsi, 35, data, dac=367)
+
+
+def waterway_vessel_name(mmsi: int, linkage: int, kind: int, number: int, descriptor: int, name: str) -> list[int]:
+    """The Waterways Management message's vessel name (subtype 2)."""
+    data = waterway_header(linkage, kind, 2) + field_bits(number, 10) + field_bits(descriptor, 3)
+    return application(mmsi, 35, data + text_bits(name, len(name)), dac=367)
+
+
+# The Lock Status Report's fields after its navigation unit ID (Table 1), as ``coded`` writes them.
+LOCK_STATUS_FIELDS = (
+    ("hour", 5, 24), ("minute", 6, 60), ("status", 3, 0), ("stoppage", 4, 0), ("instructions", 6, 0),
+    ("waiting_up", 4, 15), ("wait_up", 8, 242), ("waiting_down", 4, 15), ("wait_down", 8, 242), ("lockage", 8, 241),
+    ("upper_pool", 12, 0), ("upper_trend", 8, -127), ("lower_pool", 12, 0), ("lower_trend", 8, -127),
+    ("air_temperature", 11, -1024), ("water_temperature", 10, 601), ("weather", 4, 0),
+    ("stoppage_month", 4, 0), ("stoppage_day", 5, 0), ("stoppage_hour", 5, 24), ("stoppage_minute", 6, 60),
+    ("return_month", 4, 0), ("return_day", 5, 0), ("return_hour", 5, 24), ("return_minute", 6, 60))
+
+
+def lock_status(mmsi: int, unit: str, place: str, linkage: int = 0, version: int = 0, dac: int = 366,
+                **codes: int) -> list[int]:
+    """The Lock Status Report (FI 19, Table 1), its 272 bits: its version,
+    linkage ID, UN/LOCODE's last three characters and navigation unit ID,
+    then its fields as ``codes`` gives them."""
+    data = field_bits(version, 3) + field_bits(linkage, 10) + text_bits(place, 3) + text_bits(unit, 4)
+    return application(mmsi, 19, data + coded(LOCK_STATUS_FIELDS, codes), dac=dac)
+
+
+def intended_route(mmsi: int, waypoints: Sequence[tuple[float, float]], eta: Utc = SEAWAY_TIME,
+                   duration: int = 120) -> list[int]:
+    """Denmark's intended route (DAC 219, FI 1): the ETA at its next
+    waypoint, its duration and its waypoints, latitude and longitude
+    pairs in ten-thousandths of a minute, none cancelling it."""
+    data = seaway_time(eta) + field_bits(duration, 18) + field_bits(len(waypoints), 5)
+    for latitude, longitude in waypoints:
+        data += position_bits(latitude, longitude)
+    return application(mmsi, 1, data, dac=219)
+
+
 # Tables 11.4 to 11.10: an area notice's sub-areas, 87 bits each, a position in thousandths of a minute, 181°
 # and 91° where None, its precision the default, 4.
 def circle(latitude: float | None, longitude: float | None, radius: int, scale: int = 0) -> list[int]:

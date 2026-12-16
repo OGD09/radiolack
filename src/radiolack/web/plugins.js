@@ -327,6 +327,12 @@ const NAMES = /** @type {Record<string, string>} */ ({
   signal_impact: 'Direction of impact', barge_list: 'Barges by ENI', notice_action: 'Action',
   supply: 'Supply voltage', analogue_1: 'Analogue input 1', analogue_2: 'Analogue input 2',
   racon: 'RACON', aton_health: 'Health', inputs_on: 'Digital inputs on',
+  waterway_vessels: 'Vessels', locode_place: 'UN/LOCODE place', vessels_waiting_up: 'Vessels waiting upbound',
+  waiting_up: 'Wait upbound', vessels_waiting_down: 'Vessels waiting downbound', waiting_down: 'Wait downbound',
+  lockage: 'Average lockage time', upper_pool_change: 'Upper pool, change over 24 h',
+  lower_pool_change: 'Lower pool, change over 24 h', conditions: 'Weather',
+  stoppage_from_utc: 'Stoppage from (UTC)', full_operation_utc: 'Full operation from (UTC)',
+  waypoint_eta: 'Next waypoint ETA (UTC)',
 });
 
 /** Columns first and last whatever order the fields come in. */
@@ -358,16 +364,21 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'barge_list', 'un_country', 'fairway_section',
   'object_code', 'fairway_hectometre', 'gauge_id', 'bridge_clearance_metres', 'measured_utc', 'clearance_accuracy',
   'signal_form', 'orientation_deg', 'signal_impact', 'lights',
-  // The Saint Lawrence Seaway's lock.
+  // The Saint Lawrence Seaway's lock, then the US Coast Guard's waterways and locks.
   'lockage_order',
+  'waterway', 'waterway_vessels', 'locode_place', 'lock_status', 'stoppage', 'locking_instructions',
+  'vessels_waiting_up', 'waiting_up_min', 'vessels_waiting_down', 'waiting_down_min', 'lockage_min',
+  'upper_pool_metres', 'upper_pool_change_metres', 'lower_pool_metres', 'lower_pool_change_metres', 'conditions',
+  'stoppage_from_utc', 'full_operation_utc',
   // A dangerous cargo broadcast's raw codes (FI 25), as AIS-catcher reads them.
   'cargo_report_code', 'cargo_class_code', 'cargo_category_code', 'cargo_identifier_code', 'cargo_quantity',
   // An area notice's and a route's, then an environmental sensor site's own.
-  'sender_class', 'notice_action', 'start_utc', 'duration_min', 'waypoints', 'text', 'sensor_owner',
+  'sender_class', 'notice_action', 'start_utc', 'duration_min', 'waypoints', 'waypoint_eta', 'text', 'sensor_owner',
   'sensor_altitude_metres',
   'data_timeout',
   // AIS's meteorological and hydrographic stations, in the circular's order, a ship's observation's own first.
   'location', 'present_weather', 'wind_speed_kt', 'wind_gust_kt', 'wind_from_deg', 'wind_gust_from_deg',
+  'wind_averaging_min',
   'air_temperature_c', 'relative_humidity_pct', 'dew_point_c', 'pressure_hpa', 'pressure_tendency', 'visibility_nm',
   'visibility_beyond_range', 'water_level_metres', 'water_level_reference', 'water_level_trend', 'water_flow_m3_s',
   'current_speed_kt',

@@ -2633,8 +2633,16 @@ map, and each lock under Traffic signals with its lockage order, the
 vessels' lock times and the messages' version going to the journal; in
 the United Kingdom and Ireland, an aid to navigation's monitoring data
 (its supply voltage, its RACON's, light's and health's states, its
-digital inputs and whether it is off position) on its row; and a few
-countries' broadcast texts in the journal.
+digital inputs and whether it is off position) on its row; a few
+countries' broadcast texts in the journal; the United States Coast
+Guard's geographic notices, drawn on the map as Inland AIS's are, its
+environmental sensor sites as weather stations, each waterway's lock,
+gate, bridge or narrows under Traffic signals with the vessels waiting
+there, each lock's status (its state, stoppage, queues, waits and
+pools) as a row that the map does not place, and its linked texts in
+the journal; and Denmark's intended routes, drawn as routes. A US
+Coast Guard message of a version other than its document's says so in
+the journal ("version 1, not read") and is left unread.
 Another binary broadcast names its DAC and FI there. Its table has a
 section per family, Vessels, Base stations, Aids to navigation, SAR
 aircraft, Weather, VTS targets, Traffic signals, Area notices and
