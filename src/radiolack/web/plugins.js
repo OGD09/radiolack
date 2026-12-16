@@ -470,7 +470,8 @@ export function nameKey(plugin, entity) {
 
 /**
  * The entities with the names that the user gave them, each a `name` field
- * before its others, which the table shows first; the others as they come.
+ * before its others, which the table shows first, in place of the name
+ * that the entity sends, an AIS vessel's; the others as they come.
  * @param {string} plugin
  * @param {PluginEntity[]} entities
  * @param {Record<string, string>} names  by their key (nameKey)
@@ -480,7 +481,10 @@ export function namedEntities(plugin, entities, names) {
   return entities.map((entity) => {
     const key = nameKey(plugin, entity);
     const name = key === null ? undefined : names[key];
-    return name ? { ...entity, fields: { name, ...entity.fields } } : entity;
+    if (!name) return entity;
+    const fields = { name, ...entity.fields };
+    fields.name = name;
+    return { ...entity, fields };
   });
 }
 

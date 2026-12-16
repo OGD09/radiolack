@@ -4740,6 +4740,116 @@ class BrowserTest(unittest.TestCase):
                 expect(pick).to_have_attribute("aria-pressed", "true")
                 expect(row).to_have_class(re.compile(r"\bpicked\b"))
 
+    def ais_server(self) -> LocalServer:
+        """AIS on the fake receiver's fleet (tests/ais_modulator.py), its channel within the span: centred
+        off it, at a rate at which the fake keeps pace with the wall clock."""
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("ais", program=FAKE_RTL_TCP, centre_hz=162_300_000,
+                                                 sample_rate_hz=1_024_000))
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("ais")
+        return server
+
+    def test_ais_s_tab_groups_its_stations_by_family_and_names_one_in_its_card(self):
+        # Its head says where it decodes; its table has a section per family, without a Family column, a ship's
+        # sizes in metres; the switch under the map shows its journal, a line per message; a press on a vessel's
+        # row opens its card, whose Name every interface shows.
+        server = self.ais_server()
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 2) as [page, other]:
+                expect(page.locator('#pane-tabs [role="tab"]')).to_contain_text("AIS")
+                expect(page.locator("#pane-head")).to_contain_text("The 162.000 MHz channel of the span")
+
+                def section(shown, caption):
+                    return shown.locator("#pane-body table.results", has=shown.locator("caption", has_text=caption))
+
+                vessels = section(page, "Vessels")
+                expect(vessels.locator("tbody")).to_contain_text("TEST ALBATROSS", timeout=CALLSIGN_WAIT_MS)
+                expect(vessels.locator("tbody")).to_contain_text("TEST PETREL", timeout=CALLSIGN_WAIT_MS)
+                expect(vessels.locator("thead")).not_to_contain_text("Family")
+                for caption, station in (("Base stations", "002000103"), ("Aids to navigation", "TEST BUOY"),
+                                         ("SAR aircraft", "111200105")):
+                    expect(section(page, caption).locator("tbody")).to_contain_text(station,
+                                                                                    timeout=CALLSIGN_WAIT_MS)
+                # The yacht's length in metres, whatever the units chosen.
+                expect(vessels.locator("tbody tr", has_text="TEST PETREL")).to_contain_text("11 m")
+                stations = page.get_by_role("button", name="Stations", exact=True)
+                journal = page.get_by_role("button", name="Journal", exact=True)
+                expect(stations).to_have_attribute("aria-pressed", "true")
+                journal.click()
+                expect(page.locator("#pane-body tbody")).to_have_count(0)
+                expect(page.locator("#pane-body ol.journal")).to_contain_text("200000101, AIS 1: Position report",
+                                                                             timeout=CALLSIGN_WAIT_MS)
+                stations.click()
+                name = f"Albatross {browser}"
+                row = vessels.locator("tbody tr", has_text="TEST ALBATROSS")
+                row.locator("td").nth(1).click()
+                card = page.get_by_role("dialog", name="200000101")       # its MMSI, its key
+                expect(card).to_be_visible()
+                expect(card).to_contain_text("QTEST1")
+                field = card.get_by_label("Name")
+                expect(field).to_be_focused()
+                expect(field).to_have_value("TEST ALBATROSS")       # the name it sends, until given another
+                field.fill(name)
+                field.press("Enter")
+                expect(card).to_be_hidden()
+                for shown in (page, other):
+                    table = section(shown, "Vessels")
+                    expect(table.locator("thead th").first).to_have_text("Name")
+                    expect(table.locator("tbody")).to_contain_text(name)
+                    expect(table.locator("tbody")).not_to_contain_text("TEST ALBATROSS")
+                # An empty name forgets it: the name that the ship sends again, for the next browser too.
+                vessels.locator("tbody tr", has_text=name).locator(".pick").click()
+                expect(field).to_have_value(name)
+                field.fill("")
+                field.press("Enter")
+                for shown in (page, other):
+                    expect(section(shown, "Vessels").locator("tbody")).to_contain_text("TEST ALBATROSS")
+                    expect(section(shown, "Vessels").locator("tbody")).not_to_contain_text(name)
+
+    def test_ais_s_map_draws_each_vessel_in_its_type_s_colour(self):
+        # The cargo ship in green and the sailing yacht in pink, shapes.js's colours, and the station selected
+        # from its row, the base station, in the selection's blue.
+        server = self.ais_server()
+        colours = {"cargo": (0x5f, 0xd3, 0x8d), "pleasure": (0xff, 0x8f, 0xd0), "selected": (0x59, 0xa7, 0xff)}
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                expect(page.locator("#pane-body .map")).to_have_attribute("aria-label",
+                                                                          re.compile(r"^Map of the stations\."))
+                pick = page.get_by_role("button", name="002000103: select it on the map, its details and name")
+                expect(pick).to_be_visible(timeout=CALLSIGN_WAIT_MS)
+                expect(page.get_by_role("button", name="TEST PETREL: select it on the map, its details and name")
+                       ).to_be_visible(timeout=CALLSIGN_WAIT_MS)
+                # Its press opens its card too, which Escape closes, the station staying selected.
+                pick.click()
+                expect(page.get_by_role("dialog", name="002000103")).to_be_visible()
+                page.keyboard.press("Escape")
+                expect(page.get_by_role("dialog", name="002000103")).to_be_hidden()
+                expect(pick).to_have_attribute("aria-pressed", "true")
+
+                def counts() -> dict:
+                    # The pixels of each colour, give or take a little for the canvas' rounding.
+                    return page.locator("#pane-body .map canvas").evaluate("""(canvas, colours) => {
+                        const { data } = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height);
+                        const found = Object.fromEntries(Object.keys(colours).map((name) => [name, 0]));
+                        for (let i = 0; i < data.length; i += 4) {
+                          for (const [name, [r, g, b]] of Object.entries(colours)) {
+                            if (Math.abs(data[i] - r) <= 2 && Math.abs(data[i + 1] - g) <= 2
+                                && Math.abs(data[i + 2] - b) <= 2) found[name] += 1;
+                          }
+                        }
+                        return found;
+                      }""", colours)
+
+                # The map draws again as the fleet's messages come: each colour once drawn whole.
+                deadline = time.monotonic() + CALLSIGN_WAIT_MS / 1000
+                found = counts()
+                while not all(count >= 20 for count in found.values()) and time.monotonic() < deadline:
+                    page.wait_for_timeout(250)
+                    found = counts()
+                self.assertTrue(all(count >= 20 for count in found.values()), found)
+
     def test_ism_s_start_offers_its_channel_or_the_receiver_reserved(self):
         # Start… gives the receiver two lines (plugins.md, ISM sensors, pull request 10): its channel, which waits
         # outside the span, and the receiver reserved, centred on 433.920 MHz, where the probes come.
