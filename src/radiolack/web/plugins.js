@@ -304,6 +304,8 @@ const UNITS = [
   ['_deg_min', '°/min'], ['_metres', ' m'],
   // The meters' (the ISM sensors' plugin), the longer ends before those that they end with.
   ['_m3_min', ' m³/min'], ['_m3_h', ' m³/h'], ['_kg_h', ' kg/h'], ['_j_h', ' J/h'], ['_l_s', ' l/s'],
+  // AIS's regional broadcasts: a water flow and an aid to navigation's voltages.
+  ['_m3_s', ' m³/s'], ['_volts', ' V'],
   ['_kwh', ' kWh'], ['_mj', ' MJ'], ['_m3', ' m³'], ['_kg', ' kg'], ['_min', ' min'],
   ['_deg', '°'], ['_dbfs', ' dBFS'], ['_db', ' dB'], ['_hz', ' MHz'], ['_c', ' °C'], ['_pct', '%'], ['_s', ' s'],
   ['_mm', ' mm'], ['_hpa', ' hPa'], ['_w_m2', ' W/m²'], ['_ppt', ' ‰'], ['_cm', ' cm'], ['_hp', ' hp'],
@@ -323,6 +325,8 @@ const NAMES = /** @type {Record<string, string>} */ ({
   start_utc: 'Start (UTC)', sender_class: 'Sent by',
   eni: 'ENI', un_country: 'UN country', gauge_id: 'Gauge ID', measured_utc: 'Measured (UTC)',
   signal_impact: 'Direction of impact', barge_list: 'Barges by ENI', notice_action: 'Action',
+  supply: 'Supply voltage', analogue_1: 'Analogue input 1', analogue_2: 'Analogue input 2',
+  racon: 'RACON', aton_health: 'Health', inputs_on: 'Digital inputs on',
 });
 
 /** Columns first and last whatever order the fields come in. */
@@ -341,6 +345,8 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'mmsi', 'call_sign', 'imo', 'ship_type', 'aton_type', 'class', 'status', 'speed_kt', 'course_deg', 'heading_deg',
   'turn_deg_min', 'altitude_m', 'length_metres', 'beam_metres', 'draught_metres', 'destination', 'eta', 'utc',
   'virtual', 'off_position',
+  // An aid to navigation's monitoring data (the GLA's, DAC 235 and 250).
+  'supply_volts', 'analogue_1_volts', 'analogue_2_volts', 'racon', 'light', 'aton_health', 'inputs_on',
   // A vessel's extended static data, a VTS target's and a traffic signal's, in IMO SN.1/Circ.289's order.
   'air_draught_metres', 'last_port', 'next_port', 'second_port', 'equipment_operational',
   'equipment_not_operational', 'ice_class', 'shaft_power_hp', 'vhf_channel', 'lloyds_type', 'gross_tonnage',
@@ -352,6 +358,8 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'barge_list', 'un_country', 'fairway_section',
   'object_code', 'fairway_hectometre', 'gauge_id', 'bridge_clearance_metres', 'measured_utc', 'clearance_accuracy',
   'signal_form', 'orientation_deg', 'signal_impact', 'lights',
+  // The Saint Lawrence Seaway's lock.
+  'lockage_order',
   // A dangerous cargo broadcast's raw codes (FI 25), as AIS-catcher reads them.
   'cargo_report_code', 'cargo_class_code', 'cargo_category_code', 'cargo_identifier_code', 'cargo_quantity',
   // An area notice's and a route's, then an environmental sensor site's own.
@@ -361,7 +369,8 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   // AIS's meteorological and hydrographic stations, in the circular's order, a ship's observation's own first.
   'location', 'present_weather', 'wind_speed_kt', 'wind_gust_kt', 'wind_from_deg', 'wind_gust_from_deg',
   'air_temperature_c', 'relative_humidity_pct', 'dew_point_c', 'pressure_hpa', 'pressure_tendency', 'visibility_nm',
-  'visibility_beyond_range', 'water_level_metres', 'water_level_reference', 'water_level_trend', 'current_speed_kt',
+  'visibility_beyond_range', 'water_level_metres', 'water_level_reference', 'water_level_trend', 'water_flow_m3_s',
+  'current_speed_kt',
   'current_direction_deg',
   'current_2_speed_kt', 'current_2_direction_deg', 'current_2_depth_metres', 'current_3_speed_kt',
   'current_3_direction_deg', 'current_3_depth_metres', 'wave_height_metres', 'wave_period_s', 'wave_direction_deg',
