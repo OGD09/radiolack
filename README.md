@@ -2584,9 +2584,18 @@ beam, draught, destination and ETA, class A or B; a base station's
 time; an aid to navigation's type, name, and whether it is virtual or
 off its position; a SAR aircraft's altitude; the channel and the
 signal level of its latest message and the messages heard; it leaves
-after 30 minutes without a message. Its table has a section per family,
-Vessels, Base stations, Aids to navigation and SAR aircraft, a ship's
-sizes in metres whatever the units chosen, and a press on a row opens
+after 30 minutes without a message. A meteorological and hydrographic
+station, which a base station or an aid to navigation sends for (message
+8, IMO SN.1/Circ.289's), is an entity of its own, keyed by its sender
+and position: the time of its data, its wind, gusts and their
+directions, air temperature, relative humidity, dew point, pressure and
+its tendency, visibility, water level and its trend, currents at three
+depths, waves, swell, sea state, water temperature, precipitation,
+salinity and ice, whichever it sends; one without a position gives its
+journal line alone, and another binary broadcast names its DAC and FI
+there. Its table has a section per family, Vessels, Base stations, Aids
+to navigation, SAR aircraft and Weather, a ship's sizes and the water
+level in metres whatever the units chosen, and a press on a row opens
 the station's card, where Name gives it a name of yours, kept for its
 MMSI. Its journal has a line per message, its
 MMSI, its channel and what it says: "200000101, AIS 1: Position report,
@@ -2598,8 +2607,9 @@ a cargo ship, a tanker with a rounded bow, a passenger ship, a fishing
 vessel with its outriggers, a pleasure craft, a sailing vessel with its
 boom, a tug or service vessel, a high-speed craft, a hull for a vessel
 of no known type yet, a diamond for an aid to navigation, hollow when
-virtual, a mast for a base station and a light aircraft for SAR; each
-type has its colour too, never the only sign of it.
+virtual, a mast for a base station, a light aircraft for SAR and a
+cloud for a weather station; each type has its colour too, never the
+only sign of it.
 Started from Decode, or at start with `--decode ais`. `python3
 tools/watch_plugin.py 8080 ais` prints the stations heard. It transmits
 nothing, and shows no transmit function.

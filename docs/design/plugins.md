@@ -4124,6 +4124,31 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   5.2:1 against the halo composited over white, the worst background,
   which `tests/test_shapes.py` computes against 3:1 (WCAG 1.4.11). The
   direction is the heading, else the course over ground.
+- Pull request 6a, the meteorological and hydrographic data (8, DAC 1,
+  FI 31), written from IMO SN.1/Circ.289 itself (2 June 2010, Annex,
+  section 1, Tables 1.1 and 1.2, read in the IMO's PDF): 360 bits, the
+  position in thousandths of a minute, the time of the data as its day,
+  hour and minute, then each measure, a value "not available" or
+  reserved left out and cleared; a value at the top of its range
+  stands for that value or more, as the circular says (126 kt,
+  1,201 hPa, 25.1 kn or m, 50.1 per mille), and 799 hPa for 799 or
+  less; the visibility's most significant bit, the equipment's range
+  reached, as `visibility_beyond_range`. Its keys: speeds in knots and
+  the visibility in nautical miles, converted by the units chosen; the
+  temperatures in °C, the humidity in %, the pressure in hPa, the
+  salinity in per mille (`_ppt`), the water level, the currents'
+  depths and the waves' and swell's heights in metres (`_metres`),
+  never converted; `wind_from_deg` and `relative_humidity_pct`, which
+  keep the ISM sensors' columns in their order. Each station is an
+  entity keyed by its sender and position (`ais.weather_key`), as a
+  base station or an aid to navigation sends for several, under
+  Weather, drawn as APRS's cloud; one without a position, which the
+  circular says is not sent, gives its journal line alone. Its line
+  names the message and its main values, the wind and visibility by
+  their keys between braces. Another binary broadcast names its DAC
+  and FI in its line, its content left for 6b. The test modulator
+  writes the message from the same table, its fields' codes given
+  (`weather`); the fleet stays as it was.
 
 ### AIS's pull requests
 
@@ -4136,8 +4161,8 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
    band plan's `decoder` entries.
 4. Its tab: the grouped table, the journal, the card, the names.
 5. Its map: the silhouettes, the colours by type and their contrast.
-6. The meteorological and hydrological message on the map, then
-   AIS-catcher's other binary messages.
+6. The meteorological and hydrological message on the map (6a), then
+   AIS-catcher's other binary messages (6b).
 7. The saved journal in NMEA, and the NMEA and JSON local outputs.
 8. The suggestion, and the reservation from Start….
 

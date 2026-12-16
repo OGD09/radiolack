@@ -7,7 +7,11 @@ aircraft's position (9, Table 57), the broadcast safety text (14, Table
 61), class B's positions (18 and 19, Tables 68 and 69), the aid to
 navigation's report (21, Table 71), the static data report's two parts
 (24, Tables 76 and 77) and the long-range position (27, Table 83); the
-others by their type alone, with their addressee where they have one.
+binary broadcast's application (8, Table 55) by its DAC and FI, and the
+meteorological and hydrographic data (DAC 1, FI 31) written from IMO
+SN.1/Circ.289 (2 June 2010), Annex, section 1, Tables 1.1 and 1.2
+(``_weather``); the others by their type alone, with their addressee
+where they have one.
 
 Each message's fields come in their units, under keys whose end names
 the unit where the interface converts it (``speed_kt``, ``altitude_m``):
@@ -31,7 +35,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 # The station's family, by the message that it sends: the table's sections (plugins.md, AIS's results).
-VESSEL, BASE, ATON, SAR = "vessel", "base", "aton", "sar"
+VESSEL, BASE, ATON, SAR, WEATHER = "vessel", "base", "aton", "sar", "weather"
 CLASS_A, CLASS_B = "A", "B"
 
 SIX_BIT = "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_ !\"#$%&'()*+,-./0123456789:;<=>?"
@@ -84,7 +88,8 @@ class Report:
     the ``family`` of station that sends it, ``fields`` given, ``absent``
     the keys that it marks not available, ``text`` a safety text,
     ``addressee`` an addressed message's, ``ship_code`` the type of ship
-    and cargo's code where ``ship_type`` names it."""
+    and cargo's code where ``ship_type`` names it, ``application`` a
+    binary broadcast's DAC and FI."""
 
     kind: int
     mmsi: int
@@ -94,6 +99,7 @@ class Report:
     text: str | None = None
     addressee: int | None = None
     ship_code: int | None = None
+    application: tuple[int, int] | None = None
 
     def put(self, key: str, value: Any) -> None:
         """``value`` under ``key``, or ``key`` absent where it is None."""
@@ -325,6 +331,97 @@ def _long_range(bits: Bits, report: Report) -> None:
     report.put("course_deg", course if course < 360 else None)
 
 
+# SN.1/Circ.289's meteorological and hydrographic data (Table 1.1): its application, its length, the
+# trends' and precipitation's codes, and the highest value of each field that is not "not available".
+WEATHER_APPLICATION = (1, 31)
+WEATHER_BITS = 360
+TRENDS = {0: "Steady", 1: "Decreasing", 2: "Increasing"}
+PRECIPITATION = {1: "Rain", 2: "Thunderstorm", 3: "Freezing rain", 4: "Mixed or ice", 5: "Snow"}
+
+
+class _Fields:
+    """A message's fields read one after another from ``at``."""
+
+    def __init__(self, bits: Bits, at: int) -> None:
+        self.bits = bits
+        self.at = at
+
+    def unsigned(self, width: int) -> int:
+        value = self.bits.unsigned(self.at, width)
+        self.at += width
+        return value
+
+    def signed(self, width: int) -> int:
+        value = self.bits.signed(self.at, width)
+        self.at += width
+        return value
+
+
+def _binary_broadcast(bits: Bits, report: Report) -> None:
+    """Message 8, Table 55: its application's DAC and FI, and the
+    meteorological and hydrographic data's fields."""
+    report.application = (bits.unsigned(40, 10), bits.unsigned(50, 6))
+    if report.application == WEATHER_APPLICATION and bits.length >= WEATHER_BITS:
+        _weather(bits, report)
+
+
+def _weather(bits: Bits, report: Report) -> None:
+    """SN.1/Circ.289, Table 1.1: the station's position and the time of
+    its data, then each measure, a value "not available" or reserved left
+    out; a value at the top of its range stands for that value or more
+    (126 kt, 1201 hPa, 25.1 kn or m, 50.1 per mille), and a pressure of
+    799 hPa for 799 or less."""
+    report.family = WEATHER
+    read = _Fields(bits, 56)
+    longitude = read.signed(25) / 60_000
+    latitude = read.signed(24) / 60_000
+    if abs(longitude) <= 180 and abs(latitude) <= 90:
+        report.fields["latitude"] = round(latitude, 5)
+        report.fields["longitude"] = round(longitude, 5)
+    read.unsigned(1)            # the position's accuracy
+    day, hour, minute = read.unsigned(5), read.unsigned(5), read.unsigned(6)
+    report.put("utc", f"day {day}, {hour:02d}:{minute:02d}" if day and hour < 24 and minute < 60 else None)
+
+    def within(value: int, highest: int, scale: float = 1.0, lowest: int = 0) -> float | int | None:
+        if not lowest <= value <= highest:
+            return None
+        return value if scale == 1.0 else round(value * scale, 2)
+
+    report.put("wind_speed_kt", within(read.unsigned(7), 126))
+    report.put("wind_gust_kt", within(read.unsigned(7), 126))
+    report.put("wind_from_deg", within(read.unsigned(9), 359))
+    report.put("wind_gust_from_deg", within(read.unsigned(9), 359))
+    report.put("air_temperature_c", within(read.signed(11), 600, 0.1, -600))
+    report.put("relative_humidity_pct", within(read.unsigned(7), 100))
+    report.put("dew_point_c", within(read.signed(10), 500, 0.1, -200))
+    pressure = read.unsigned(9)
+    report.put("pressure_hpa", 799 + pressure if pressure <= 402 else None)
+    report.put("pressure_tendency", TRENDS.get(read.unsigned(2)))
+    visibility = read.unsigned(8)
+    # The most significant bit: the equipment's range reached, the reading a lower bound.
+    report.put("visibility_nm", within(visibility & 0x7F, 126, 0.1))
+    report.put("visibility_beyond_range", bool(visibility >> 7) if visibility & 0x7F <= 126 else None)
+    level = read.unsigned(12)
+    report.put("water_level_metres", round(level / 100 - 10, 2) if level <= 4000 else None)
+    report.put("water_level_trend", TRENDS.get(read.unsigned(2)))
+    report.put("current_speed_kt", within(read.unsigned(8), 251, 0.1))
+    report.put("current_direction_deg", within(read.unsigned(9), 359))
+    for number in (2, 3):
+        report.put(f"current_{number}_speed_kt", within(read.unsigned(8), 251, 0.1))
+        report.put(f"current_{number}_direction_deg", within(read.unsigned(9), 359))
+        report.put(f"current_{number}_depth_metres", within(read.unsigned(5), 30))
+    for name in ("wave", "swell"):
+        report.put(f"{name}_height_metres", within(read.unsigned(8), 251, 0.1))
+        report.put(f"{name}_period_s", within(read.unsigned(6), 60))
+        report.put(f"{name}_direction_deg", within(read.unsigned(9), 359))
+    report.put("sea_state", within(read.unsigned(4), 12))
+    report.put("water_temperature_c", within(read.signed(10), 500, 0.1, -100))
+    report.put("precipitation", PRECIPITATION.get(read.unsigned(3)))
+    report.put("salinity_ppt", within(read.unsigned(9), 501, 0.1))
+    ice = read.unsigned(2)
+    report.put("ice", bool(ice) if ice <= 1 else None)
+
+
 _READERS = {1: _position_report, 2: _position_report, 3: _position_report, 4: _base_station,
-            5: _static_voyage, 9: _sar_aircraft, 11: _base_station, 14: _safety_broadcast, 18: _class_b,
-            19: _class_b, 21: _aid_to_navigation, 24: _static_data, 27: _long_range}
+            5: _static_voyage, 8: _binary_broadcast, 9: _sar_aircraft, 11: _base_station, 14: _safety_broadcast,
+            18: _class_b, 19: _class_b, 21: _aid_to_navigation, 24: _static_data, 27: _long_range}

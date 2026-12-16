@@ -175,6 +175,49 @@ class ResultsTest(unittest.TestCase):
             with self.subTest(mmsi=mmsi):
                 self.assertEqual(output.entities[f"{mmsi:09d}"].get("family"), family)
 
+    def read_all(self, *messages):
+        decoder = ais.AisDecoder(144_000.0, {})
+        output = Output()
+        for bits in messages:
+            decoder._read(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0, output)
+        return output
+
+    def test_a_weather_station_is_an_entity_of_its_own_by_its_sender_and_position(self):
+        # A base station that sends two stations' data besides its own report: three entities.
+        output = self.read_all(modulator.base_station(2_000_107, -30.4, -120.3, (2026, 12, 15, 12, 0, 0)),
+                               modulator.weather(2_000_107, -30.6, -120.3, wind_speed=23, wind_direction=240,
+                                                 air_temperature=142, pressure=214),
+                               modulator.weather(2_000_107, -30.7, -120.4, water_level=1035))
+        self.assertEqual(sorted(output.entities), ["002000107", "002000107 -30.60000 -120.30000",
+                                                   "002000107 -30.70000 -120.40000"])
+        station = output.entities["002000107 -30.60000 -120.30000"]
+        self.assertEqual({key: station[key] for key in ("mmsi", "name_key", "family", "shape", "colour",
+                                                        "wind_speed_kt", "air_temperature_c", "pressure_hpa")},
+                         {"mmsi": "002000107", "name_key": "002000107 -30.60000 -120.30000", "family": "weather",
+                          "shape": "weather", "colour": "default", "wind_speed_kt": 23, "air_temperature_c": 14.2,
+                          "pressure_hpa": 1013})
+        self.assertEqual(output.entities["002000107"]["family"], "base")
+        # Its line: the message's name, the position, the time and the main values, a speed by its key.
+        self.assertEqual(output.messages[1]["says"],
+                         "002000107, AIS 1: Meteorological and hydrographic data, -30.60000, -120.30000, "
+                         "day 15, 14:30 UTC, wind {wind_speed_kt}, from 240°, air 14.2 °C, 1013 hPa")
+        self.assertEqual(output.messages[1]["wind_speed_kt"], 23)
+
+    def test_a_weather_station_without_a_position_gives_its_line_alone(self):
+        output = self.read_all(modulator.weather(2_000_107, None, None, wind_speed=10))
+        self.assertEqual(output.entities, {})
+        self.assertEqual(output.messages[0]["says"],
+                         "002000107, AIS 1: Meteorological and hydrographic data, day 15, 14:30 UTC, "
+                         "wind {wind_speed_kt}")
+
+    def test_another_binary_broadcast_names_its_dac_and_fi(self):
+        bits = (modulator.field_bits(8, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_108, 30)
+                + modulator.field_bits(0, 2) + modulator.field_bits(235, 10) + modulator.field_bits(10, 6)
+                + [1, 0] * 40)
+        output = self.read_all(bits)
+        self.assertEqual(output.messages[0]["says"], "200000108, AIS 1: Binary broadcast message, DAC 235, FI 10")
+        self.assertEqual(output.entities["200000108"]["family"], "vessel")
+
     def test_a_vessel_keeps_its_type_s_look_between_its_static_data(self):
         decoder = ais.AisDecoder(144_000.0, {})
         looks = []
@@ -223,7 +266,8 @@ class PluginTest(unittest.TestCase):
         self.assertEqual((plugin.entity_s, plugin.track_s), (1800.0, 3600.0))
         # Its table's sections, and its stations named by their MMSI.
         self.assertEqual(plugin.groups, (("vessel", "Vessels"), ("base", "Base stations"),
-                                         ("aton", "Aids to navigation"), ("sar", "SAR aircraft")))
+                                         ("aton", "Aids to navigation"), ("sar", "SAR aircraft"),
+                                         ("weather", "Weather")))
         self.assertTrue(plugin.names)
         # Received only (AGENTS.md, Safety rules).
         self.assertEqual(plugin.transmit, ())

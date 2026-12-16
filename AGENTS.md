@@ -829,14 +829,19 @@ the history under the tag `v0.1.0`.
   `ais_messages`, AIS's messages from M.1371-6's tables: 1 to 5, 9, 11,
   14, 18, 19, 21, 24 and 27 read field by field (`read`, `Report`),
   the values not available left out and named (`absent`), the
-  addressed messages' content never read; `ais`, the AIS plugin
+  addressed messages' content never read, a binary broadcast's DAC and
+  FI (`Report.application`) and the meteorological and hydrographic
+  data (8, DAC 1, FI 31) from IMO SN.1/Circ.289's Table 1.1
+  (`_weather`); `ais`, the AIS plugin
   (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
   144 kS/s, at its Frequency planned from the band plan's AIS band,
   162.000 MHz, both AIS channels through `ais_link`, an entity per
   MMSI, its family from its messages or its MMSI's digits
   (`family_of`), its table's section (`GROUPS`), named by its MMSI,
   with its AIS channel and level, its map's shape and colour by its
-  type (`look`, `FAMILY_LOOKS`), the fields that a message marks not
+  type (`look`, `FAMILY_LOOKS`), a weather station an entity of its
+  own by its sender and position (`weather_key`), the fields that a
+  message marks not
   available cleared, a ship's sizes under keys that end in `_metres`,
   never converted, kept 30 minutes, and a message per frame; received
   only, no transmit function; `satellites`, the
@@ -1325,7 +1330,9 @@ the history under the tag `v0.1.0`.
   free slots drawn at random, and noise alone (`alone`, `busy`,
   `quiet`); `tests/test_gmsk.py` and `tests/test_ais_link.py` test the
   blocks against it. It also writes messages 4, 9, 11, 14, 19, 21, 24
-  and 27, the dimensions from Figure 38, and five stations' messages
+  and 27, the dimensions from Figure 38, the meteorological and
+  hydrographic data from SN.1/Circ.289, its fields' codes given
+  (`weather`), and five stations' messages
   (`fleet`), which `tests/test_ais_messages.py` reads,
   `tests/test_ais.py` decodes through the plugin and the fake rtl_tcp
   program's `ais` device serves around 162.000 MHz, one every 0.4 s
