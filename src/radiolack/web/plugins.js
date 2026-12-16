@@ -355,7 +355,13 @@ export const NAME_MAX = 40;
 
 /** The entities' field that keys the name the user gives them, the core's ``NAME_KEY_FIELD``: never a column. */
 export const NAME_KEY_FIELD = 'name_key';
-const LEFT_OUT = [...MAP_ONLY, NAME_KEY_FIELD];
+/**
+ * The name that an entity sends, an AIS vessel's, which `namedEntities`
+ * keeps here once the user's replaces it: its card's first line alone,
+ * never a column of the table nor a line under the map.
+ */
+export const BROADCAST_NAME_FIELD = 'broadcast_name';
+const LEFT_OUT = [...MAP_ONLY, NAME_KEY_FIELD, BROADCAST_NAME_FIELD];
 
 /**
  * A field's unit, from its key's end, and the key without it.
@@ -480,7 +486,8 @@ export function nameKey(plugin, entity) {
 /**
  * The entities with the names that the user gave them, each a `name` field
  * before its others, which the table shows first, in place of the name
- * that the entity sends, an AIS vessel's; the others as they come.
+ * that the entity sends, an AIS vessel's, kept for its card under
+ * `BROADCAST_NAME_FIELD` where it differs; the others as they come.
  * @param {string} plugin
  * @param {PluginEntity[]} entities
  * @param {Record<string, string>} names  by their key (nameKey)
@@ -491,8 +498,11 @@ export function namedEntities(plugin, entities, names) {
     const key = nameKey(plugin, entity);
     const name = key === null ? undefined : names[key];
     if (!name) return entity;
+    /** @type {Record<string, unknown>} */
     const fields = { name, ...entity.fields };
+    const sent = entity.fields.name;
     fields.name = name;
+    if (typeof sent === 'string' && sent && sent !== name) fields[BROADCAST_NAME_FIELD] = sent;
     return { ...entity, fields };
   });
 }
@@ -508,6 +518,7 @@ export function namedEntities(plugin, entities, names) {
  */
 export function cardDetails(entity, nowS, units = DEFAULT_UNITS) {
   const keys = columns([entity]).filter((key) => key !== 'name' && key !== GROUP_FIELD);
+  if (typeof entity.fields[BROADCAST_NAME_FIELD] === 'string') keys.unshift(BROADCAST_NAME_FIELD);
   return entityDetails(entity, keys, nowS, units);
 }
 

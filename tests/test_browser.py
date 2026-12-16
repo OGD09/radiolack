@@ -4799,9 +4799,12 @@ class BrowserTest(unittest.TestCase):
                     expect(table.locator("thead th").first).to_have_text("Name")
                     expect(table.locator("tbody")).to_contain_text(name)
                     expect(table.locator("tbody")).not_to_contain_text("TEST ALBATROSS")
-                # An empty name forgets it: the name that the ship sends again, for the next browser too.
+                # The name that the ship sends stays in its card, on a line of its own.
                 vessels.locator("tbody tr", has_text=name).locator(".pick").click()
                 expect(field).to_have_value(name)
+                expect(card.locator("dt").first).to_have_text("Broadcast name")
+                expect(card.locator("dd").first).to_have_text("TEST ALBATROSS")
+                # An empty name forgets it: the name that the ship sends again, for the next browser too.
                 field.fill("")
                 field.press("Enter")
                 for shown in (page, other):

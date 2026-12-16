@@ -2597,7 +2597,9 @@ there. Its table has a section per family, Vessels, Base stations, Aids
 to navigation, SAR aircraft and Weather, a ship's sizes and the water
 level in metres whatever the units chosen, and a press on a row opens
 the station's card, where Name gives it a name of yours, kept for its
-MMSI. Its journal has a line per message, its
+MMSI, which the table and the map show in place of the name that the
+vessel sends; its card keeps that one as Broadcast name, and an empty
+Name gives it back. Its journal has a line per message, its
 MMSI, its channel and what it says: "200000101, AIS 1: Position report,
 Under way using engine, -30.50000, -120.25000, 12.3 kt, course 45°,
 heading 46°"; an addressed message names its addressee alone, its
