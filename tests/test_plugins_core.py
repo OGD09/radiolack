@@ -670,6 +670,47 @@ class RunTest(unittest.TestCase):
                 self.assertRegex(run.why, why)
                 self.assertEqual(run.results.version, 0)
 
+    def test_a_geometry_within_its_bounds_is_kept_and_one_beyond_stops_it(self) -> None:
+        line = {"kind": "line", "points": [[10.0, -30.0], [10.5, -29.5]]}
+        area = {"kind": "area", "points": [[10.0, -30.0], [10.5, -29.5], [10.0, -29.0]]}
+        core.check_geometry([])
+        core.check_geometry([line, area] * 5)
+        core.check_geometry([{"kind": "area", "points": [[89.9, 179.9]] * core.GEOMETRY_POINTS_MAX}])
+        bad = (
+            None, {"kind": "line"}, [line] * 11, [{"kind": "circle", "points": line["points"]}],
+            [{"kind": "line", "points": [[10.0, -30.0]]}], [{"kind": "area", "points": line["points"]}],
+            [{"kind": "line", "points": [[0.0, 0.0]] * 65}], [{**line, "colour": "red"}],
+            [{"kind": "line", "points": [[91.0, 0.0], [0.0, 0.0]]}],
+            [{"kind": "line", "points": [[0.0, 180.5], [0, 0]]}],
+            [{"kind": "line", "points": [[float("inf"), 0.0], [0.0, 0.0]]}],
+            [{"kind": "line", "points": [[True, 0.0], [0.0, 0.0]]}], [{"kind": "line", "points": [[0.0], [0.0, 0.0]]}],
+            [{"kind": "line", "points": [["1", 0.0], [0.0, 0.0]]}], [{"kind": "line", "points": [(0.0, 0.0), [0, 0]]}])
+        for shapes in bad:
+            with self.subTest(shapes=shapes):
+                with self.assertRaises(TypeError):
+                    core.check_geometry(shapes)
+
+        class Drawn:
+            def __init__(self, rate_hz, settings) -> None:
+                self.shapes = [line]
+
+            def process(self, block):
+                output = Output(entities={"a": {"latitude": 10.0, "longitude": -30.0, "geometry": self.shapes}})
+                self.shapes = [line] * 11
+                return output
+
+        run, _ = self.start(Plugin(id="drawn", name="Drawn", family="open", input="receiver", rates=(1.0, 1e9),
+                                   make=Drawn))
+        run.feed(np.zeros(10, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: run.results.version == 1)
+        self.assertEqual(run.results.since(0)[0][0]["fields"]["geometry"], [line])
+        # A plugin that gives a geometry beyond the bounds stops, the results kept as they were.
+        with self.assertLogs("radiolack.plugins.core", "ERROR"):
+            run.feed(np.zeros(10, np.complex64), RATE_HZ, CENTRE_HZ, 2.0)
+            eventually(lambda: run.state == "stopped")
+        self.assertRegex(run.why, "^TypeError: an entity's geometry is a list of 10 shapes at most$")
+        self.assertEqual(run.results.version, 1)
+
     def test_drops_the_oldest_beyond_a_second(self) -> None:
         clock = [0.0]
         run, _ = self.start(probe_plugins.HELD, clock=lambda: clock[0])

@@ -41,6 +41,7 @@ import { colourOf, shapeOf } from './shapes.js';
 /** @typedef {import('./map.js').MapLayer} MapLayer */
 /** @typedef {import('./map.js').MapPlace} MapPlace */
 /** @typedef {import('./map.js').Track} Track */
+/** @typedef {import('./map.js').MapShape} MapShape */
 /** @typedef {import('./map.js').Tile} Tile */
 /** @typedef {import('./map.js').View} View */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
@@ -58,6 +59,7 @@ import { colourOf, shapeOf } from './shapes.js';
  * @property {string | null} colour        the colour that its plugin names, shapes.js
  * @property {boolean} outlined            drawn hollow: an APRS object or item, which a station places
  * @property {boolean} dimmed              drawn fainter, unless selected: an aircraft on the ground
+ * @property {MapShape[]} [shapes]         drawn under it, in its colour: an AIS area notice's or route's outline
  */
 
 /** @typedef {{layers: MapLayer[], places: MapPlace[], airports: MapPlace[]}} MapData */
@@ -85,6 +87,7 @@ const TILES_KEPT = 400;       // the tiles kept in memory, those drawn longest a
 const TILE_RETRY_MS = 30000;  // a tile that failed is asked for again after this, once drawn
 const ANCESTOR_LEVELS = 5;    // a tile that loads shows its ancestor's part, at most this many zooms up
 const DIMMED_ALPHA = 0.45;     // an aircraft on the ground, drawn fainter than those in the air, unless selected
+const SHAPE_FILL_ALPHA = 0.12; // an area that an entity carries, filled faintly under the map's other marks
 const COLOURS = {
   coast: 'rgba(215, 221, 229, 0.42)',
   border: 'rgba(215, 221, 229, 0.22)',
@@ -1130,6 +1133,7 @@ export class MapView {
       });
       ctx.stroke();
     }
+    this.#drawShapes(ctx, at);
     /** @type {{key: string, px: number, py: number}[]} */
     const drawn = [];
     ctx.font = '11px system-ui, sans-serif';
@@ -1195,6 +1199,42 @@ export class MapView {
       ctx.fillText(text, px + 10, py);
     }
     this.#drawn = drawn;
+  }
+
+  /**
+   * The shapes that entities carry, under their marks, each in its entity's
+   * colour over a halo, an area faintly filled, the selected entity's last,
+   * in the selection's colour; a press selects them by their marks.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {(wx: number, wy: number) => number[]} at
+   */
+  #drawShapes(ctx, at) {
+    const order = this.#aircraft.filter((one) => one.shapes?.length)
+      .sort((a, b) => Number(a.key === this.#selected) - Number(b.key === this.#selected));
+    for (const one of order) {
+      const colour = one.key === this.#selected ? COLOURS.selected : colourOf(one.colour);
+      for (const shape of one.shapes ?? []) {
+        ctx.beginPath();
+        shape.points.forEach(([latitude, longitude], index) => {
+          const { x, y } = project(latitude, longitude);
+          const [px, py] = at(x, y);
+          if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        });
+        if (shape.kind === 'area') {
+          ctx.closePath();
+          ctx.globalAlpha = SHAPE_FILL_ALPHA;
+          ctx.fillStyle = colour;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        }
+        ctx.strokeStyle = COLOURS.halo;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    }
   }
 
   /**

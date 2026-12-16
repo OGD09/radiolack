@@ -37,6 +37,7 @@ from typing import Any
 # The station's family, by the message that it sends: the table's sections (plugins.md, AIS's results).
 VESSEL, BASE, ATON, SAR, WEATHER = "vessel", "base", "aton", "sar", "weather"
 VTS, SIGNAL = "vts", "signal"       # a shore station's synthetic targets, a traffic signal station
+AREA, ROUTE = "area", "route"       # an area notice, a route, which their sender broadcasts
 CLASS_A, CLASS_B = "A", "B"
 
 SIX_BIT = "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_ !\"#$%&'()*+,-./0123456789:;<=>?"
@@ -92,8 +93,11 @@ class Report:
     and cargo's code where ``ship_type`` names it, ``application`` a
     binary broadcast's DAC and FI, ``station`` what tells a station that
     the sender speaks for from the sender itself, a weather station's
-    position for one, and ``targets`` the reports of the targets that it
-    places, each with its own ``station``."""
+    position for one, ``targets`` the reports of the targets or the
+    sensor sites that it speaks for, each with its own ``station``,
+    ``geometry`` the shapes that the map draws of an area notice or a
+    route (the plugins' core's ``GEOMETRY_FIELD``), and ``cancels``
+    whether it cancels the station that its ``station`` names."""
 
     kind: int
     mmsi: int
@@ -106,6 +110,8 @@ class Report:
     application: tuple[int, int] | None = None
     station: str | None = None
     targets: list[Report] = field(default_factory=list)
+    geometry: list[dict[str, Any]] = field(default_factory=list)
+    cancels: bool = False
 
     def put(self, key: str, value: Any) -> None:
         """``value`` under ``key``, or ``key`` absent where it is None."""

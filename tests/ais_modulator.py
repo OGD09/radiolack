@@ -359,6 +359,132 @@ def text_description(mmsi: int, text: str) -> list[int]:
     return application(mmsi, 29, field_bits(0, 10) + text_bits(text, len(text)))
 
 
+# Tables 11.4 to 11.10: an area notice's sub-areas, 87 bits each, a position in thousandths of a minute, 181°
+# and 91° where None, its precision the default, 4.
+def circle(latitude: float | None, longitude: float | None, radius: int, scale: int = 0) -> list[int]:
+    """A circle, or a point where ``radius`` is 0 (Table 11.5)."""
+    return (field_bits(0, 3) + field_bits(scale, 2) + position_bits(latitude, longitude, 60_000.0, 25)
+            + field_bits(4, 3) + field_bits(radius, 12) + field_bits(0, 18))
+
+
+def rectangle(latitude: float, longitude: float, east: int, north: int, orientation: int = 0,
+              scale: int = 0) -> list[int]:
+    """A rectangle from its south-west corner (Table 11.6)."""
+    return (field_bits(1, 3) + field_bits(scale, 2) + position_bits(latitude, longitude, 60_000.0, 25)
+            + field_bits(4, 3) + field_bits(east, 8) + field_bits(north, 8) + field_bits(orientation, 9)
+            + field_bits(0, 5))
+
+
+def sector(latitude: float, longitude: float, radius: int, left: int, right: int, scale: int = 0) -> list[int]:
+    """A sector, clockwise from its left boundary to its right (Table 11.7)."""
+    return (field_bits(2, 3) + field_bits(scale, 2) + position_bits(latitude, longitude, 60_000.0, 25)
+            + field_bits(4, 3) + field_bits(radius, 12) + field_bits(left, 9) + field_bits(right, 9))
+
+
+def chain(points: Sequence[tuple[int, int]], polygon: bool = False, scale: int = 0, shape: int | None = None
+          ) -> list[int]:
+    """A polyline's or a polygon's points (Tables 11.8 and 11.9), each a
+    bearing in half degrees and a distance, up to four, the others "no
+    point"; ``shape`` another shape's code instead."""
+    code = shape if shape is not None else 4 if polygon else 3
+    bits = field_bits(code, 3) + field_bits(scale, 2)
+    for angle, distance in list(points) + [(720, 0)] * (4 - len(points)):
+        bits += field_bits(angle, 10) + field_bits(distance, 10)
+    return bits + field_bits(0, 2)
+
+
+def associated_text(text: str) -> list[int]:
+    """Fourteen characters of associated text (Table 11.10)."""
+    return field_bits(5, 3) + text_bits(text, 14)
+
+
+def area_notice(mmsi: int, linkage: int, notice: int, sub_areas: Sequence[list[int]], month: int = 12,
+                day: int = 24, hour: int = 6, minute: int = 0, duration: int = 120) -> list[int]:
+    """Message 8 with DAC 1 and FI 22 (Table 11.1): its linkage ID, notice
+    description, start and duration, then its sub-areas."""
+    data = (field_bits(linkage, 10) + field_bits(notice, 7) + field_bits(month, 4) + field_bits(day, 5)
+            + field_bits(hour, 5) + field_bits(minute, 6) + field_bits(duration, 18))
+    for sub_area in sub_areas:
+        data += sub_area
+    return application(mmsi, 22, data)
+
+
+def route(mmsi: int, linkage: int, waypoints: Sequence[tuple[float | None, float | None]], kind: int = 2,
+          sender: int = 1, month: int = 12, day: int = 24, hour: int = 6, minute: int = 0, duration: int = 600,
+          count: int | None = None) -> list[int]:
+    """Message 8 with DAC 1 and FI 27 (Tables 13.1 and 13.3): its waypoints
+    in ten-thousandths of a minute, 181° and 91° where None, their number
+    ``count`` unless given."""
+    data = (field_bits(linkage, 10) + field_bits(sender, 3) + field_bits(kind, 5) + field_bits(month, 4)
+            + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6) + field_bits(duration, 18)
+            + field_bits(len(waypoints) if count is None else count, 5))
+    for latitude, longitude in waypoints:
+        data += position_bits(latitude, longitude, 600_000.0, 28)
+    return application(mmsi, 27, data)
+
+
+# Tables 12.7 to 12.15: each sensor report's 85 bits of data, as coded, the default where not given.
+SENSOR_FIELDS = {
+    2: (("speed", 7, 122), ("gust", 7, 122), ("direction", 9, 360), ("gust_direction", 9, 360), ("data", 3, 0),
+        ("forecast_speed", 7, 122), ("forecast_gust", 7, 122), ("forecast_direction", 9, 360),
+        ("forecast_day", 5, 0), ("forecast_hour", 5, 24), ("forecast_minute", 6, 60), ("forecast_duration", 8, 0),
+        ("spare", 3, 0)),
+    3: (("type", 1, 0), ("level", 16, -32_768), ("trend", 2, 3), ("datum", 5, 14), ("data", 3, 0),
+        ("forecast_type", 1, 0), ("forecast_level", 16, -32_768), ("forecast_day", 5, 0), ("forecast_hour", 5, 24),
+        ("forecast_minute", 6, 60), ("forecast_duration", 8, 0), ("spare", 17, 0)),
+    4: tuple((name, width, not_available) for number in (1, 2, 3) for name, width, not_available in (
+        (f"speed_{number}", 8, 247), (f"direction_{number}", 9, 360), (f"level_{number}", 9, 362)))
+    + (("data", 3, 0), ("spare", 4, 0)),
+    5: tuple((name, width, not_available) for number in (1, 2) for name, width, not_available in (
+        (f"north_{number}", 8, 247), (f"east_{number}", 8, 247), (f"up_{number}", 8, 247),
+        (f"level_{number}", 9, 361))) + (("data", 3, 0), ("spare", 16, 0)),
+    6: tuple((name, width, not_available) for number in (1, 2) for name, width, not_available in (
+        (f"bearing_{number}", 9, 360), (f"distance_{number}", 7, 122), (f"speed_{number}", 8, 247),
+        (f"direction_{number}", 9, 360), (f"level_{number}", 9, 362))) + (("spare", 1, 0),),
+    7: (("swell_height", 8, 247), ("swell_period", 6, 61), ("swell_direction", 9, 360), ("sea_state", 4, 13),
+        ("swell_data", 3, 0), ("water_temperature", 10, 601), ("temperature_depth", 7, 122),
+        ("temperature_data", 3, 0), ("wave_height", 8, 247), ("wave_period", 6, 61), ("wave_direction", 9, 360),
+        ("wave_data", 3, 0), ("salinity", 9, 502)),
+    8: (("water_temperature", 10, 602), ("conductivity", 10, 703), ("pressure", 16, 60_003), ("salinity", 9, 502),
+        ("salinity_type", 2, 3), ("data", 3, 0), ("spare", 35, 0)),
+    9: (("air_temperature", 11, -1024), ("temperature_data", 3, 0), ("precipitation", 2, 3), ("visibility", 8, 243),
+        ("dew_point", 10, 501), ("dew_point_data", 3, 0), ("pressure", 9, 403), ("pressure_trend", 2, 3),
+        ("pressure_data", 3, 0), ("salinity", 9, 511), ("spare", 25, 0)),
+    10: (("air_draught", 13, 0), ("air_gap", 13, 0), ("trend", 2, 3), ("forecast", 13, 0), ("forecast_day", 5, 0),
+         ("forecast_hour", 5, 24), ("forecast_minute", 6, 60), ("spare", 28, 0)),
+}
+
+
+def sensor_report(kind: int, site: int, body: Sequence[int] = (), day: int = 24, hour: int = 6, minute: int = 0,
+                  **codes: int) -> list[int]:
+    """A sensor report (Table 12.3): its type, time and site, then its 85
+    bits, ``body`` where given, else its table's fields as ``codes``
+    gives them."""
+    body = list(body) if body else coded(SENSOR_FIELDS[kind], codes)
+    if len(body) != 85:
+        raise ValueError(f"a sensor report's data is 85 bits, not {len(body)}")
+    return (field_bits(kind, 4) + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6)
+            + field_bits(site, 7) + body)
+
+
+def site_location(site: int, latitude: float | None, longitude: float | None, altitude: int = 2002, owner: int = 0,
+                  timeout: int = 0) -> list[int]:
+    """A site location report (Table 12.5), its position in
+    ten-thousandths of a minute."""
+    return sensor_report(0, site, position_bits(latitude, longitude, 600_000.0, 28) + field_bits(altitude, 11)
+                         + field_bits(owner, 4) + field_bits(timeout, 3) + field_bits(0, 12))
+
+
+def station_id(site: int, name: str) -> list[int]:
+    """A station ID report (Table 12.6)."""
+    return sensor_report(1, site, text_bits(name, 14) + field_bits(0, 1))
+
+
+def environmental(mmsi: int, reports: Sequence[list[int]]) -> list[int]:
+    """Message 8 with DAC 1 and FI 26 (Table 12.1): its sensor reports."""
+    return application(mmsi, 26, [bit for report in reports for bit in report])
+
+
 def payload(bits: Sequence[int]) -> bytes:
     """A message's bits grouped in bytes from its first, the last byte's
     unused bits zero (Annex 2, A2-3.3.7)."""
@@ -648,7 +774,8 @@ def fleet() -> list[tuple[list[int], str]]:
     """What a few fictitious stations send, each message and its channel,
     far out at sea: a class A ship, its position and its static data; a
     class B yacht, its position and both parts of its static data; a base
-    station; an aid to navigation; a SAR aircraft."""
+    station, and an area notice that it sends, a circle of 3 km among
+    them; an aid to navigation; a SAR aircraft."""
     ship, yacht, base, aid, aircraft = 200_000_101, 200_000_102, 2_000_103, 992_000_104, 111_200_105
     return [
         (position_report(ship, -30.5, -120.25, 12.3, 45.0, 46, status=0), "A"),
@@ -659,6 +786,7 @@ def fleet() -> list[tuple[list[int], str]]:
         (base_station(base, -30.4, -120.3, (2026, 12, 15, 12, 0, 0)), "B"),
         (aid_to_navigation(aid, -30.45, -120.27, "TEST BUOY", aton_type=25), "A"),
         (sar_aircraft(aircraft, -30.6, -120.1, 450, 120, 300.0), "B"),
+        (area_notice(base, 1, 10, [circle(-30.48, -120.18, 300, scale=1)]), "A"),
     ]
 
 

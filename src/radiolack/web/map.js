@@ -287,6 +287,45 @@ export function ringPoints(centre, metres, steps = 96) {
 }
 
 /**
+ * A shape that an entity carries for the map, the plugins' core's
+ * ``GEOMETRY_FIELD``: a line or an area, closed back to its first point,
+ * its points [latitude, longitude].
+ * @typedef {{kind: 'line' | 'area', points: number[][]}} MapShape
+ */
+
+/**
+ * The shapes of an entity's ``geometry`` field as the map draws them,
+ * anything else left out: each with its longitudes made continuous, a step
+ * never wider than 180°, so that one that crosses the antimeridian goes on
+ * beyond ±180°, and then copied 360° back, so that its other part shows at
+ * the map's other edge.
+ * @param {unknown} geometry
+ * @returns {MapShape[]}
+ */
+export function shapeCopies(geometry) {
+  /** @type {MapShape[]} */
+  const copies = [];
+  if (!Array.isArray(geometry)) return copies;
+  for (const shape of geometry) {
+    if (!shape || (shape.kind !== 'line' && shape.kind !== 'area') || !Array.isArray(shape.points)) continue;
+    const valid = shape.points.every((/** @type {unknown} */ point) => Array.isArray(point) && point.length === 2
+      && point.every((value) => typeof value === 'number' && Number.isFinite(value)));
+    if (!valid || shape.points.length < 2) continue;
+    /** @type {number[][]} */
+    const points = [];
+    for (const [latitude, longitude] of shape.points) {
+      const before = points.length ? points[points.length - 1][1] : longitude;
+      points.push([latitude, longitude + 360 * Math.round((before - longitude) / 360)]);
+    }
+    copies.push({ kind: shape.kind, points });
+    const longitudes = points.map((point) => point[1]);
+    if (Math.max(...longitudes) > 180) copies.push({ kind: shape.kind, points: points.map(([a, o]) => [a, o - 360]) });
+    if (Math.min(...longitudes) < -180) copies.push({ kind: shape.kind, points: points.map(([a, o]) => [a, o + 360]) });
+  }
+  return copies;
+}
+
+/**
  * The scale bar: the round distance, in ``unit``, closest to ``targetPx``
  * pixels without exceeding it, and its length in pixels.
  * @param {number} latitude
