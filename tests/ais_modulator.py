@@ -210,6 +210,39 @@ def long_range(mmsi: int, latitude: float, longitude: float, speed_kn: int = 11,
             + field_bits(status, 4) + position_bits(latitude, longitude, 600.0, 18) + field_bits(speed_kn, 6)
             + field_bits(course_deg, 9) + field_bits(0, 1) + field_bits(0, 1))
 
+
+# IMO SN.1/Circ.289, Annex, Table 1.1: the meteorological and hydrographic data's measures after the time, in
+# order, each's width and the code that it sends when not available.
+WEATHER_FIELDS = (
+    ("wind_speed", 7, 127), ("wind_gust", 7, 127), ("wind_direction", 9, 360), ("wind_gust_direction", 9, 360),
+    ("air_temperature", 11, -1024), ("humidity", 7, 101), ("dew_point", 10, 501), ("pressure", 9, 511),
+    ("pressure_tendency", 2, 3), ("visibility", 8, 127), ("water_level", 12, 4001), ("water_level_trend", 2, 3),
+    ("current_speed", 8, 255), ("current_direction", 9, 360), ("current_2_speed", 8, 255),
+    ("current_2_direction", 9, 360), ("current_2_depth", 5, 31), ("current_3_speed", 8, 255),
+    ("current_3_direction", 9, 360), ("current_3_depth", 5, 31), ("wave_height", 8, 255), ("wave_period", 6, 63),
+    ("wave_direction", 9, 360), ("swell_height", 8, 255), ("swell_period", 6, 63), ("swell_direction", 9, 360),
+    ("sea_state", 4, 13), ("water_temperature", 10, 501), ("precipitation", 3, 7), ("salinity", 9, 510),
+    ("ice", 2, 3),
+)
+
+
+def weather(mmsi: int, latitude: float | None, longitude: float | None, day: int = 15, hour: int = 14,
+            minute: int = 30, **codes: int) -> list[int]:
+    """Message 8 with DAC 1 and FI 31 (SN.1/Circ.289, Annex, Table 1.1):
+    360 bits, the position in thousandths of a minute, 181° and 91° where
+    None, the time, then each measure as the code that ``codes`` gives in
+    the circular's units, else its code for "not available"."""
+    unknown = set(codes) - {name for name, _, _ in WEATHER_FIELDS}
+    if unknown:
+        raise ValueError(f"no such field: {sorted(unknown)}")
+    bits = (field_bits(8, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(0, 2) + field_bits(1, 10)
+            + field_bits(31, 6) + position_bits(latitude, longitude, 60_000.0, 25) + field_bits(1, 1)
+            + field_bits(day, 5) + field_bits(hour, 5) + field_bits(minute, 6))
+    for name, width, not_available in WEATHER_FIELDS:
+        bits += field_bits(codes.get(name, not_available), width)
+    return bits + field_bits(0, 10)
+
+
 def payload(bits: Sequence[int]) -> bytes:
     """A message's bits grouped in bytes from its first, the last byte's
     unused bits zero (Annex 2, A2-3.3.7)."""

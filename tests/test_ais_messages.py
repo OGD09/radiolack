@@ -87,7 +87,8 @@ class StaticTest(unittest.TestCase):
         part_a = read(modulator.static_data_a(200_000_010, "TEST PETREL"))
         self.assertEqual((part_a.family, part_a.fields), (None, {"name": "TEST PETREL"}))
         part_b = read(modulator.static_data_b(200_000_010, "QTEST2", 36))
-        self.assertEqual(part_b.fields, {"ship_type": "Sailing", "call_sign": "QTEST2", "length_metres": 11, "beam_metres": 3})
+        self.assertEqual(part_b.fields, {"ship_type": "Sailing", "call_sign": "QTEST2", "length_metres": 11,
+                                         "beam_metres": 3})
 
     def test_ship_types(self):
         self.assertEqual(ais_messages.ship_type(70), "Cargo")
@@ -137,6 +138,71 @@ class StationTest(unittest.TestCase):
 
     def test_data_too_short_is_refused(self):
         self.assertIsNone(ais_messages.read(b"\x04\x00\x00"))
+
+
+class WeatherTest(unittest.TestCase):
+    """The meteorological and hydrographic data (8, DAC 1, FI 31), from
+    IMO SN.1/Circ.289's Table 1.1 as the test modulator writes it."""
+
+    def test_every_measure_in_its_units(self):
+        # The circular's own example of a visibility beyond the equipment's range: 10110010, 5.0 NM or more.
+        report = read(modulator.weather(
+            2_000_107, -30.6, -120.3, day=15, hour=14, minute=30, wind_speed=23, wind_gust=31, wind_direction=240,
+            wind_gust_direction=250, air_temperature=-55, humidity=70, dew_point=-120, pressure=214,
+            pressure_tendency=1, visibility=0b10110010, water_level=1035, water_level_trend=2, current_speed=12,
+            current_direction=90, current_2_speed=251, current_2_direction=100, current_2_depth=10,
+            current_3_speed=0, current_3_direction=0, current_3_depth=30, wave_height=15, wave_period=6,
+            wave_direction=250, swell_height=20, swell_period=9, swell_direction=260, sea_state=4,
+            water_temperature=151, precipitation=1, salinity=385, ice=0))
+        self.assertEqual((report.kind, report.mmsi, report.family, report.application),
+                         (8, 2_000_107, ais_messages.WEATHER, (1, 31)))
+        self.assertEqual(report.fields, {
+            "latitude": -30.6, "longitude": -120.3, "utc": "day 15, 14:30", "wind_speed_kt": 23, "wind_gust_kt": 31,
+            "wind_from_deg": 240, "wind_gust_from_deg": 250, "air_temperature_c": -5.5,
+            "relative_humidity_pct": 70, "dew_point_c": -12.0, "pressure_hpa": 1013, "pressure_tendency": "Decreasing",
+            "visibility_nm": 5.0, "visibility_beyond_range": True, "water_level_metres": 0.35,
+            "water_level_trend": "Increasing", "current_speed_kt": 1.2, "current_direction_deg": 90,
+            "current_2_speed_kt": 25.1, "current_2_direction_deg": 100, "current_2_depth_metres": 10,
+            "current_3_speed_kt": 0, "current_3_direction_deg": 0, "current_3_depth_metres": 30,
+            "wave_height_metres": 1.5, "wave_period_s": 6, "wave_direction_deg": 250, "swell_height_metres": 2.0,
+            "swell_period_s": 9, "swell_direction_deg": 260, "sea_state": 4, "water_temperature_c": 15.1,
+            "precipitation": "Rain", "salinity_ppt": 38.5, "ice": False})
+        self.assertEqual(report.absent, [])
+
+    def test_values_not_available_or_reserved_are_left_out(self):
+        # The modulator sends every measure as "not available" but those given, here reserved codes.
+        report = read(modulator.weather(2_000_107, -30.6, -120.3, day=0, wind_direction=400, air_temperature=601,
+                                        humidity=102, pressure=403, water_level=4002, current_speed=252,
+                                        sea_state=14, precipitation=0, salinity=511, ice=2))
+        self.assertEqual(report.fields, {"latitude": -30.6, "longitude": -120.3})
+        self.assertIn("utc", report.absent)
+        self.assertIn("visibility_beyond_range", report.absent)
+        self.assertEqual(len(report.absent), 33)
+
+    def test_the_ends_of_their_ranges(self):
+        # A pressure of 799 hPa or less and 1201 or more, the warmest and coldest air, the highest current.
+        low = read(modulator.weather(2_000_107, -30.6, -120.3, pressure=0, air_temperature=-600, wind_speed=126,
+                                     current_speed=251, salinity=501, visibility=126)).fields
+        high = read(modulator.weather(2_000_107, -30.6, -120.3, pressure=402, air_temperature=600)).fields
+        self.assertEqual((low["pressure_hpa"], low["air_temperature_c"], low["wind_speed_kt"],
+                          low["current_speed_kt"], low["salinity_ppt"], low["visibility_nm"],
+                          low["visibility_beyond_range"]), (799, -60.0, 126, 25.1, 50.1, 12.6, False))
+        self.assertEqual((high["pressure_hpa"], high["air_temperature_c"]), (1201, 60.0))
+
+    def test_a_station_without_a_position(self):
+        report = read(modulator.weather(2_000_107, None, None, wind_speed=10))
+        self.assertEqual(report.fields, {"utc": "day 15, 14:30", "wind_speed_kt": 10})
+
+    def test_another_application_names_its_dac_and_fi_alone(self):
+        bits = (modulator.field_bits(8, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_108, 30)
+                + modulator.field_bits(0, 2) + modulator.field_bits(235, 10) + modulator.field_bits(10, 6)
+                + [1, 0] * 40)
+        report = read(bits)
+        self.assertEqual((report.application, report.family, report.fields, report.absent), ((235, 10), None, {}, []))
+
+    def test_a_weather_message_cut_short_gives_no_measure(self):
+        report = read(modulator.weather(2_000_107, -30.6, -120.3, wind_speed=10)[:300])
+        self.assertEqual((report.application, report.family, report.fields), ((1, 31), None, {}))
 
 
 if __name__ == "__main__":

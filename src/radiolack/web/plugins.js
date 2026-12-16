@@ -305,7 +305,7 @@ const UNITS = [
   ['_m3_min', ' m³/min'], ['_m3_h', ' m³/h'], ['_kg_h', ' kg/h'], ['_j_h', ' J/h'], ['_l_s', ' l/s'],
   ['_kwh', ' kWh'], ['_mj', ' MJ'], ['_m3', ' m³'], ['_kg', ' kg'], ['_min', ' min'],
   ['_deg', '°'], ['_dbfs', ' dBFS'], ['_db', ' dB'], ['_hz', ' MHz'], ['_c', ' °C'], ['_pct', '%'], ['_s', ' s'],
-  ['_mm', ' mm'], ['_hpa', ' hPa'], ['_w_m2', ' W/m²'],
+  ['_mm', ' mm'], ['_hpa', ' hPa'], ['_w_m2', ' W/m²'], ['_ppt', ' ‰'],
   ['_w', ' W'], ['_k', ' K'], ['_h', ' h'], ['_d', ' d'],
 ];
 
@@ -315,7 +315,8 @@ const NAMES = /** @type {Record<string, string>} */ ({
   tri_state: 'Tri-state', uv_index: 'UV index', hca: 'HCA units', date_time: 'Date and time',
   start_date_time: 'Start date and time',
   mmsi: 'MMSI', imo: 'IMO', eta: 'ETA', utc: 'UTC', ship_type: 'Type', aton_type: 'Type', turn: 'Rate of turn',
-  ais_channel: 'Channel',
+  ais_channel: 'Channel', sea_state: 'Sea state (Beaufort)', current_speed: 'Surface current speed',
+  current_direction: 'Surface current direction',
 });
 
 /** Columns first and last whatever order the fields come in. */
@@ -333,7 +334,15 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   // AIS's stations (plugins.md, AIS's results).
   'mmsi', 'call_sign', 'imo', 'ship_type', 'aton_type', 'class', 'status', 'speed_kt', 'course_deg', 'heading_deg',
   'turn_deg_min', 'altitude_m', 'length_metres', 'beam_metres', 'draught_metres', 'destination', 'eta', 'utc',
-  'virtual', 'off_position'];
+  'virtual', 'off_position',
+  // AIS's meteorological and hydrographic stations, in IMO SN.1/Circ.289's order.
+  'wind_speed_kt', 'wind_gust_kt', 'wind_from_deg', 'wind_gust_from_deg', 'air_temperature_c',
+  'relative_humidity_pct', 'dew_point_c', 'pressure_hpa', 'pressure_tendency', 'visibility_nm',
+  'visibility_beyond_range', 'water_level_metres', 'water_level_trend', 'current_speed_kt', 'current_direction_deg',
+  'current_2_speed_kt', 'current_2_direction_deg', 'current_2_depth_metres', 'current_3_speed_kt',
+  'current_3_direction_deg', 'current_3_depth_metres', 'wave_height_metres', 'wave_period_s', 'wave_direction_deg',
+  'swell_height_metres', 'swell_period_s', 'swell_direction_deg', 'sea_state', 'water_temperature_c',
+  'precipitation', 'salinity_ppt', 'ice'];
 const BATTERY = 'battery';
 /**
  * Fields for the map alone, which the table leaves out: the shape and the
