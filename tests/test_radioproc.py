@@ -595,7 +595,7 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_ais_reserves_the_receiver_on_its_channel_then_releases_it(self):
         # From Start…'s second choice or --decode ais (plugins.md, What AIS is, Reserved): the receiver centred
-        # on 162.000 MHz, between AIS 1 and AIS 2, at 1.024 MS/s, the channel taken from it as before, then
+        # 256 kHz above the channel at 162.000 MHz, at 1.024 MS/s, the channel taken from it as before, then
         # brought back at the release.
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
@@ -605,7 +605,7 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         home_rate_hz = source["sample_rate_hz"]
         radio.configure_plugin({"id": "ais", "reserve": True}, subscription)
         await message_where(subscription, state("source", lambda message: (
-            message["centre_hz"], message["sample_rate_hz"]) == (162_000_000, 1_024_000)))
+            message["centre_hz"], message["sample_rate_hz"]) == (162_256_000, 1_024_000)))
         plugins = await message_where(subscription, state("plugins", lambda message: message["holder"] == "ais" and any(
             entry["id"] == "ais" and entry["state"] == "running" for entry in message["plugins"])))
         ais_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ais")

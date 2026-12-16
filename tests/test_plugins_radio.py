@@ -639,10 +639,10 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
         self.radio.start_given_plugin("ism")
         self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ism", (433_920_000.0, 1_024_000.0)))
 
-    async def test_ais_given_at_start_reserves_between_its_two_channels(self):
+    async def test_ais_given_at_start_reserves_above_its_channel(self):
         self.engine.configure_band_plan({"plan": "americas"})       # its band is the same in the four plans
         self.radio.start_given_plugin("ais")
-        self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ais", (162_000_000.0, 1_024_000.0)))
+        self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ais", (162_256_000.0, 1_024_000.0)))
         self.assertEqual(plugin_entry(self.radio.plugins_state(), "ais")["input"], "channel")
 
 
