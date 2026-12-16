@@ -433,6 +433,35 @@ decodes is the user's responsibility.
   by every map and some each plugin's, its buttons and its satellite
   background: [`map-settings.md`](map-settings.md).
 
+### An entity's geometry
+
+Since AIS's pull request 6b-2 (2026-12-16), an entity may carry, beside
+its position, lines and areas that the map draws under its mark: an
+AIS area notice's circle, rectangle, sector, polyline or polygon, or a
+route's waypoints.
+
+- **The engine computes the shapes**, the interface draws them: a
+  plugin gives each as a `line` or an `area` of points, latitude and
+  longitude, in its `geometry` field (`core.GEOMETRY_FIELD`). A circle
+  is 36 points, a sector's arc a point every 10°, all on a sphere of
+  the Earth's mean radius.
+- **The core bounds them for every plugin** (`core.check_geometry`): 10
+  shapes at most, a line of 2 to 64 points, an area of 3 to 64, each a
+  pair of finite numbers within ±90° and ±180°. A plugin that gives any
+  other stops, as one that gives a result JSON cannot carry does,
+  rather than reach the interfaces with a shape that they cannot draw.
+  They cross a radio's own process unchanged.
+- **The map draws them** in the entity's colour over the map's halo,
+  an area faintly filled, the selected entity's last and in the
+  selection's colour; each step between two points the shorter way
+  round, so that a shape across the antimeridian goes on past ±180°,
+  copied 360° back to show its other part at the map's other edge
+  (`map.js`'s `shapeCopies`). The table leaves the field out.
+- **The mark selects**, as any entity's, by a press or a finger's tap
+  (24 px), and the list that asks which when a tap covers several: a
+  shape is never a target of its own, so that a large area never hides
+  the entities inside it.
+
 ### Tests
 
 - Each plugin comes with a modulator written for the tests, which makes
@@ -3923,6 +3952,9 @@ The building blocks of [Building blocks](#building-blocks), in
 - **Tracks an hour long**; the map's settings, background, rings,
   dimming, labels and tracks, AIS's own as every plugin's
   ([`map-settings.md`](map-settings.md)).
+- **Area notices and routes** drawn as their areas and lines under
+  their marks ([An entity's geometry](#an-entitys-geometry)), since
+  6b-2.
 
 ### AIS's saved journal and outputs
 
@@ -4175,6 +4207,34 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   (`_code`). The area notices (FI 22), the routes (FI 27) and the
   environmental sensors (FI 26) follow in 6b-2 with the map's geometry
   that they need.
+- Pull request 6b-2 (2026-12-16), the circular's area notices (FI 22),
+  routes (FI 27) and environmental sensors (FI 26), and the map's
+  geometry ([An entity's geometry](#an-entitys-geometry)). Each area
+  notice is an entity under Area notices, keyed by its sender and
+  linkage ID, else its first place (`<MMSI> notice <ID>`): its
+  description (Table 11.11's 126 codes, in Radiolack's words), start
+  and duration, its text sub-areas joined, and its sub-areas as
+  shapes, up to ten: a circle, a point where its radius is 0, a
+  rectangle turned about its south-west corner, a sector clockwise from
+  its left boundary, polylines and polygons chained from the sub-area
+  before them across sub-areas, as the circular lays them out, a chain
+  without a place to start from or a reserved shape left out. A
+  cancellation (description 126 or a duration of 0) removes its notice
+  at once, as one re-announced in the same block stays. Each route is
+  an entity under Routes (`<MMSI> route <ID>`): its type, sender,
+  start, duration and waypoints, up to 16, drawn as a line; one of
+  type 31 or a duration of 0 removes it. The plugin keeps 100 notices
+  and routes at most, the one heard longest ago leaving first. Each environmental sensor site is a
+  Weather entity of its own (`<MMSI> site <ID>`), from up to eight
+  reports a message: its place, owner and timeout, its name, wind,
+  water level (0.01 m, as the tables' ranges need), currents in two
+  and three dimensions and horizontal, sea state, salinity, weather and
+  air gap (0.01 m too), each with the report's time. A message cut
+  short, or whose lengths and counts disagree, gives what it holds and
+  nothing invented. The fake rtl_tcp's fleet adds the base station's
+  area notice, a circle of 3 km among the stations, which the browser
+  tests select by a tap on a phone. The protocol keeps version 9
+  ([`protocol.md`](protocol.md)).
 
 ### AIS's pull requests
 

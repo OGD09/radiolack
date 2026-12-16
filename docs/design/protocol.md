@@ -123,7 +123,16 @@ preferences apart from this computer's.
    virtual aid to navigation, which the table leaves out (the
    interface's `shapes.js`; an unknown shape draws an arrow, an unknown
    or missing colour the default one, AIS's types of vessel naming the
-   others). An
+   others), and `geometry`, the lines and areas drawn under the entity's
+   mark in its colour, such as an AIS area notice's circle or a route,
+   which the table leaves out too: a list of 10 shapes at most, each
+   `{"kind": "line" | "area", "points": [[latitude, longitude], ...]}`,
+   a line of 2 to 64 points, an area of 3 to 64 that closes back to its
+   first, each latitude within ±90° and longitude within ±180°, finite
+   numbers; the plugins' core stops a plugin that gives any other
+   (plugins.md, An entity's geometry). The interface draws a step
+   between two points as the shorter way round, across the antimeridian
+   where it is shorter, and an entity is still selected by its mark. An
    interface leaves out a view it does not know. `entity_names` says what
    its entities are called, one and several, ADS-B's `aircraft`, APRS's
    `station` and `stations`, and `track_s` how many seconds of their
@@ -2613,6 +2622,13 @@ and later.
   Start…, and the plugins state's `channel`, which an older
   interface ignores and a newer one reads as absent from an older
   engine.
+  On 2026-12-16, AIS's area notices and routes (plugins.md, Where AIS
+  stands, pull request 6b-2), without a new version: an entity's
+  `geometry` on the map. An older interface breaks nothing on it: it
+  draws the entity's mark alone and shows the field as a column of its
+  JSON, untidy but readable; a newer one reads its absence, from an older
+  engine, as an entity without shapes. A new version would refuse every
+  older interface for a field that it can still show.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

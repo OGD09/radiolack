@@ -527,7 +527,10 @@ the history under the tag `v0.1.0`.
   whether the user may name its entities, each by its `name_key`
   (`Plugin.names`, `NAME_KEY_FIELD`), the lines shown under its
   settings' headings (`Plugin.notes`), whether its map shows only while
-  an entity has a position (`Plugin.map_once_placed`), the inputs that a setting chooses
+  an entity has a position (`Plugin.map_once_placed`), an entity's lines
+  and areas for the map (`GEOMETRY_FIELD`), bounded for every plugin by
+  `check_geometry`, 10 shapes of 64 points at most, a plugin that gives
+  any other stopped (plugins.md, An entity's geometry), the inputs that a setting chooses
   among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
@@ -838,8 +841,11 @@ the history under the tag `v0.1.0`.
   (FI 24), the VTS targets (FI 17, `Report.targets`), the traffic
   signals (FI 19), a ship's weather observation in its own variant and
   WMO's, WMO's code tables' values as their codes (FI 21), and the
-  text description (FI 29), a station that the sender speaks for told
-  apart by `Report.station`; `ais`, the AIS plugin
+  text description (FI 29), the area notices (FI 22), their sub-areas
+  as lines and areas on a sphere (`Report.geometry`), and the routes
+  (FI 27), a cancellation of either `Report.cancels`, and the
+  environmental sensors (FI 26), a weather station per site, a station
+  that the sender speaks for told apart by `Report.station`; `ais`, the AIS plugin
   (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
   144 kS/s, at its Frequency planned from the band plan's AIS band,
   162.000 MHz, both AIS channels through `ais_link`, an entity per
@@ -847,9 +853,11 @@ the history under the tag `v0.1.0`.
   (`family_of`), its table's section (`GROUPS`), named by its MMSI,
   with its AIS channel and level, its map's shape and colour by its
   type (`look`, `FAMILY_LOOKS`), a station that its sender speaks for,
-  a weather station, a traffic signal or a ship's observation, and each
-  VTS target, drawn hollow, an entity of its own by its sender and
-  `Report.station`, the fields that a
+  a weather station, a traffic signal, a ship's observation, an area
+  notice or a route, and each VTS target, drawn hollow, an entity of its
+  own by its sender and `Report.station`, a notice's or route's shapes
+  in its `geometry` field, 100 notices and routes at most
+  (`DRAWN_MAX`), a cancellation removing its own at once, the fields that a
   message marks not
   available cleared, a ship's sizes under keys that end in `_metres`,
   never converted, kept 30 minutes, and a message per frame; received
@@ -976,7 +984,10 @@ the history under the tag `v0.1.0`.
   the aircraft under a press and the view fitted to them, the view
   during a pinch and the double tap, the glides of the zoom, the
   recentring and the arrow keys and a finger's flick, map-settings.md,
-  The buttons, the online tiles in view and a tile's ancestor),
+  The buttons, the online tiles in view and a tile's ancestor, and an
+  entity's shapes, their steps the shorter way round and copied across
+  the antimeridian, `shapeCopies`, which `mapview.js` draws under the
+  marks),
   `mapview.js`
   (the map drawn on a canvas, only when something changed or while it
   glides, its mouse, fingers, keys and buttons, + and − joined, Map
@@ -1345,8 +1356,12 @@ the history under the tag `v0.1.0`.
   message 8 carrying an application (`application`): FI 24, 17, 19, 21
   in both variants and 29 (`extended_static`, `vts_targets`,
   `traffic_signal`, `ship_weather`, `wmo_weather`,
-  `text_description`), which `tests/test_ais_applications.py` reads,
-  and five stations' messages
+  `text_description`), and FI 22, 27 and 26 (`area_notice` with its
+  sub-areas, `circle`, `rectangle`, `sector`, `chain` and
+  `associated_text`, `route`, `environmental` with `sensor_report`,
+  `site_location` and `station_id`), which
+  `tests/test_ais_applications.py` reads, and five stations' messages,
+  the base station's area notice among them, a circle of 3 km
   (`fleet`), which `tests/test_ais_messages.py` reads,
   `tests/test_ais.py` decodes through the plugin and the fake rtl_tcp
   program's `ais` device serves around 162.000 MHz, one every 0.4 s

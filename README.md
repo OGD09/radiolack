@@ -2602,9 +2602,20 @@ targets, drawn hollow; a traffic signal station, with its signal, the
 next one and when it changes, is one under Traffic signals; a ship's
 weather observation is one under Weather beside the ship, WMO's coded
 values shown as their codes; a text description goes to the journal.
+An area notice, such as a warning of divers down or an area to avoid,
+is an entity under Area notices with its start, duration and text,
+drawn on the map as its circles, rectangles, sectors, lines and
+polygons; a route, recommended or planned, is one under Routes, drawn
+as the line of its waypoints; a cancellation removes either at once,
+and 100 at most are kept. Each site of an environmental sensor message
+is a weather station of its own, with its name, wind, water level,
+currents, sea state, salinity, weather and air gap. Selecting an area
+notice or a route, from its row or by a press on its mark, draws its
+shapes in the selection's colour.
 Another binary broadcast names its DAC and FI there. Its table has a
 section per family, Vessels, Base stations, Aids to navigation, SAR
-aircraft, Weather, VTS targets and Traffic signals, a ship's sizes and
+aircraft, Weather, VTS targets, Traffic signals, Area notices and
+Routes, a ship's sizes and
 the water level in metres whatever the units chosen, and a press on a row opens
 the station's card, where Name gives it a name of yours, kept for its
 MMSI, which the table and the map show in place of the name that the
