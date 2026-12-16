@@ -48,7 +48,8 @@ table for, in message 8 alone, a message 6's content never read
   2026-12-16).
 
 Inland AIS's applications, DAC 200, are ``ais_inland``'s (pull requests
-6c-1 and 6c-2), and the regional ones ``ais_regional``'s (6d-1).
+6c-1 and 6c-2), and the regional ones ``ais_regional``'s (6d-1 and
+6d-2), which reuses the environmental reports' readers here.
 
 FI 0's, FI 16's and FI 25's bits' layout taken from AIS-catcher v0.71,
 commit 4257b45251e007bec56b2ec930ec997c8dc42c1e (``JSONAIS.cpp``), and
@@ -71,9 +72,12 @@ shapes stay within the plugins' core's bounds (``GEOMETRY_SHAPES_MAX``,
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from typing import Any
 
 from .ais_messages import AREA, ROUTE, SIGNAL, VESSEL, VTS, WEATHER, Bits, Fields, Report
+
+SensorReader = Callable[[Fields, Report], None]     # a sensor report's data onto its site's report
 
 WEATHER_APPLICATION = (1, 31)
 EXTENDED_STATIC = (1, 24)
@@ -89,7 +93,7 @@ LEGACY_WEATHER = (1, 11)
 LEGACY_VTS_TARGETS = (1, 16)
 DANGEROUS_CARGO = (1, 25)
 INLAND_DAC = 200                # Inland AIS's applications, which ``ais_inland`` reads
-REGIONAL_DACS = frozenset({210, 235, 248, 250, 316, 353, 366})   # those that ``ais_regional`` reads
+REGIONAL_DACS = frozenset({210, 219, 235, 248, 250, 316, 353, 366, 367})   # those that ``ais_regional`` reads
 
 # Where an application's data begins, after the header and the DAC and FI.
 DATA_START = 56
@@ -768,11 +772,19 @@ def _route(bits: Bits, report: Report) -> None:
     report.put("sender_class", ROUTE_SENDERS.get(sender))
     report.put("start_utc", start)
     report.put("duration_min", _duration(duration))
-    if not 1 <= count <= WAYPOINTS_MAX or bits.length < ROUTE_HEADER_BITS + count * WAYPOINT_BITS:
-        return                  # no waypoint, more than the circular allows, or cut short
+    _waypoints(bits, ROUTE_HEADER_BITS, count, report, station)
+
+
+def _waypoints(bits: Bits, at: int, count: int, report: Report, station: str) -> None:
+    """A route's ``count`` waypoints from ``at``, each a longitude and a
+    latitude in ten-thousandths of a minute, drawn as a line, the route
+    told as ``station``; nothing where none is, more than 16 are or the
+    message is cut short."""
+    if not 1 <= count <= WAYPOINTS_MAX or bits.length < at + count * WAYPOINT_BITS:
+        return
     points = []
     for index in range(count):
-        waypoint = Fields(bits, ROUTE_HEADER_BITS + index * WAYPOINT_BITS)
+        waypoint = Fields(bits, at + index * WAYPOINT_BITS)
         longitude, latitude = waypoint.signed(28) / 600_000, waypoint.signed(27) / 600_000
         if abs(longitude) <= 180 and abs(latitude) <= 90:
             points.append([round(latitude, 5), round(longitude, 5)])
@@ -787,10 +799,12 @@ def _route(bits: Bits, report: Report) -> None:
         report.absent.append("geometry")
 
 
-def _environmental(bits: Bits, report: Report) -> None:
+def _environmental(bits: Bits, report: Report, readers: dict[int, SensorReader] | None = None) -> None:
     """FI 26, Tables 12.1 to 12.16: up to eight sensor reports, each read
-    onto its site's report among ``report.targets``, a reserved type of
-    report left out."""
+    onto its site's report among ``report.targets`` by its type's reader
+    among ``readers``, IMO's by default, a reserved type of report left
+    out."""
+    readers = _SENSOR_READERS if readers is None else readers
     report.family = WEATHER
     sites: dict[int, Report] = {}
     for index in range(min(SENSOR_REPORTS_MAX, (bits.length - DATA_START) // SENSOR_BITS)):
@@ -798,7 +812,7 @@ def _environmental(bits: Bits, report: Report) -> None:
         kind = read.unsigned(4)
         time = _day_time(read.unsigned(5), read.unsigned(5), read.unsigned(6))
         site = read.unsigned(7)
-        reader = _SENSOR_READERS.get(kind)
+        reader = readers.get(kind)
         if reader is None:
             continue
         target = sites.get(site)

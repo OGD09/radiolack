@@ -435,6 +435,53 @@ class ResultsTest(unittest.TestCase):
             "992000101, AIS 1: Aid to navigation monitoring, supply 12.5 V, RACON: Operational, light: On, "
             "health: Good"])
 
+    def test_the_us_coast_guard_s_and_denmark_s_broadcasts(self):
+        # A notice drawn as Inland AIS's, a linked text to the journal alone, an environmental site, a waterway's
+        # place and vessels on one entity, a lock without a position and an intended route drawn as a line.
+        output = self.read_all(
+            modulator.uscg_notice(2_000_401, 7, 47, [modulator.inland_circle(40.5, -30.25, 250)]),
+            modulator.linked_text(2_000_401, 7, "TEST LINKED TEXT"),
+            modulator.uscg_environmental(2_000_401, [modulator.uscg_site_location(3, 40.6, -30.3),
+                                                     modulator.uscg_sensor_report(11, 3, speed=12, direction=270)]),
+            modulator.waterway_place(2_000_401, 12, 0, 40.7, -30.35, "ZZ TEST LOCK"),
+            modulator.waterway_vessels(2_000_401, 12, 0, [(200_000_301, (24, 6, 30), 0, 1, 0, 6)]),
+            modulator.lock_status(2_000_401, "ZZ01", "ZZT", hour=6, minute=30, status=1),
+            modulator.intended_route(2_000_401, [(40.5, -30.25), (40.6, -30.1)]))
+        self.assertEqual(sorted(output.entities), [
+            "002000401", "002000401 intended route", "002000401 lock ZZ01", "002000401 notice 7",
+            "002000401 site 3", "002000401 waterway 12"])
+        self.assertEqual(output.entities["002000401 notice 7"]["geometry"][0]["kind"], "area")
+        self.assertNotIn("linkage_id", output.entities["002000401"])
+        site = output.entities["002000401 site 3"]
+        self.assertEqual({key: site[key] for key in ("family", "latitude", "wind_speed_kt", "wind_from_deg")},
+                         {"family": "weather", "latitude": 40.6, "wind_speed_kt": 12, "wind_from_deg": 270})
+        waterway = output.entities["002000401 waterway 12"]
+        self.assertEqual({key: waterway[key] for key in ("family", "name", "waterway", "latitude", "waterway_vessels")},
+                         {"family": "signal", "name": "ZZ TEST LOCK", "waterway": "Lock", "latitude": 40.7,
+                          "waterway_vessels": "200000301 up, in the lock, chamber 1, straight, day 24, 06:30"})
+        lock = output.entities["002000401 lock ZZ01"]
+        self.assertEqual({key: lock[key] for key in ("family", "name", "lock_status")},
+                         {"family": "signal", "name": "Lock ZZ01", "lock_status": "Operating normally"})
+        self.assertNotIn("latitude", lock)
+        route = output.entities["002000401 intended route"]
+        self.assertEqual((route["family"], route["geometry"][0]["kind"]), ("route", "line"))
+        self.assertEqual([message["says"] for message in output.messages], [
+            "002000401, AIS 1: Geographic notice, Ice: ice edge, 40.50000, -30.25000, Advisement, "
+            "from 12-24 06:00 UTC, for 120 min",
+            '002000401, AIS 1: Linked text, for message 7, "TEST LINKED TEXT"',
+            "002000401, AIS 1: Environmental data, site 3",
+            "002000401, AIS 1: Waterways management, ZZ TEST LOCK, 40.70000, -30.35000, Lock",
+            "002000401, AIS 1: Waterways management, Lock, "
+            "vessels: 200000301 up, in the lock, chamber 1, straight, day 24, 06:30",
+            "002000401, AIS 1: Lock status, Lock ZZ01, 06:30 UTC, Operating normally",
+            "002000401, AIS 1: Route, Intended route, 40.50000, -30.25000, for 120 min, "
+            "next waypoint at 12-24 06:00 UTC, 2 waypoints"])
+
+    def test_another_version_of_a_us_coast_guard_s_message_is_named_in_the_journal(self):
+        output = self.read_all(modulator.uscg_notice(2_000_401, 7, 47, [], version=1))
+        self.assertEqual(list(output.entities), [])
+        self.assertEqual(output.messages[0]["says"], "002000401, AIS 1: Geographic notice, version 1, not read")
+
     NOTICE = "002000401 notice 7"
 
     def notice(self, linkage=7, notice=10, duration=120):

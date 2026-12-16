@@ -43,7 +43,11 @@ to the journal alone
 (``ais_regional``): the Saint Lawrence Seaway's stations, each an entity
 under Weather by its ID, its locks under Traffic signals with their
 lockage order, its lock times and version to the journal alone; the
-GLA's monitoring data on the sending aid's own entity. The map
+GLA's monitoring data on the sending aid's own entity; the US Coast
+Guard's geographic notices drawn as Inland AIS's, its environmental
+sites as FI 26's, its waterways' places and vessels and its locks'
+status under Traffic signals, a lock without a position, and its linked
+texts to the journal alone; Denmark's intended routes as FI 27's. The map
 draws each station with the shape and the colour of its type
 (``look``, ``FAMILY_LOOKS``), shapes.js's names, a virtual aid to
 navigation and a VTS target hollow. A message, the journal's line,
@@ -88,7 +92,7 @@ FAMILY_LOOKS = {ais_messages.VESSEL: ("vessel", "default"), ais_messages.BASE: (
 SPOKEN_FOR = frozenset({ais_messages.WEATHER, ais_messages.SIGNAL, ais_messages.AREA, ais_messages.ROUTE})
 # The applications whose fields speak of something else than their sender, to the journal alone.
 JOURNAL_ONLY = frozenset({ais_inland.ISRS_TEXT, ais_inland.EMMA_WARNING, ais_inland.CONTROL,
-                          *ais_regional.SEAWAY_LOCKS, *ais_regional.SEAWAY_VERSION})
+                          *ais_regional.SEAWAY_LOCKS, *ais_regional.SEAWAY_VERSION, ais_regional.LINKED_TEXT})
 # The area notices and routes kept at most, each drawn on the map, those heard longest ago leaving first.
 DRAWN_MAX = 100
 # The types of ship whose code their tens do not class (Table 51): fishing, and tugs, pilots and service vessels.
@@ -267,12 +271,19 @@ APPLICATION_NAMES = {
     **dict.fromkeys(ais_regional.SEAWAY_LOCKS, "Seaway locks"),
     **dict.fromkeys(ais_regional.SEAWAY_VERSION, "Seaway version"),
     **dict.fromkeys(ais_regional.ATON_MONITORING, "Aid to navigation monitoring"),
-    **dict.fromkeys(ais_regional.NATIONAL_TEXTS, "Text")}
+    **dict.fromkeys(ais_regional.NATIONAL_TEXTS, "Text"),
+    ais_regional.USCG_NOTICE: "Geographic notice", ais_regional.LINKED_TEXT: "Linked text",
+    ais_regional.USCG_ENVIRONMENTAL: "Environmental data", ais_regional.WATERWAYS: "Waterways management",
+    **dict.fromkeys(ais_regional.LOCK_STATUS, "Lock status"), ais_regional.INTENDED_ROUTE: "Route"}
 # What an application's line says of its main values, in this order, speeds by their keys between braces.
 APPLICATION_SAYS = (
+    ("unexpected_version", "version {unexpected_version}, not read"), ("linkage_id", "for message {linkage_id}"),
     ("notice_action", "{notice_action}"), ("start_utc", "from {start_utc} UTC"),
-    ("duration_min", "for {duration_min} min"),
+    ("duration_min", "for {duration_min} min"), ("waypoint_eta", "next waypoint at {waypoint_eta} UTC"),
     ("waypoints", "{waypoints} waypoints"),
+    ("waterway", "{waterway}"), ("waterway_vessel", "vessel {waterway_vessel}"),
+    ("waterway_vessels", "vessels: {waterway_vessels}"), ("lock_status", "{lock_status}"),
+    ("stoppage", "stoppage: {stoppage}"),
     ("location", "{location}"), ("present_weather", "{present_weather}"), ("signal", "signal: {signal}"),
     ("next_signal", "next: {next_signal}"), ("next_shift", "at {next_shift} UTC"),
     ("next_port", "next port {next_port}"), ("air_draught_metres", "air draught {air_draught_metres:g} m"),
@@ -335,7 +346,7 @@ def says(report: ais_messages.Report) -> str:
     parts += [text.format(**values) for key, text in APPLICATION_SAYS if key in values]
     if report.application in (ais_applications.VTS_TARGETS, ais_applications.LEGACY_VTS_TARGETS):
         parts.append(f"{len(report.targets)} target" + ("" if len(report.targets) == 1 else "s"))
-    if report.application == ais_applications.ENVIRONMENTAL and report.targets:
+    if report.application in (ais_applications.ENVIRONMENTAL, ais_regional.USCG_ENVIRONMENTAL) and report.targets:
         parts.append(", ".join(target.station or "" for target in report.targets))
     if report.application in ais_regional.SEAWAY_STATIONS:
         parts += [target.fields.get("name") or target.station or "" for target in report.targets]

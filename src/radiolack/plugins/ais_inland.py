@@ -504,6 +504,13 @@ def _geographic_notice(bits: Bits, report: Report) -> None:
     table's note c) asks."""
     if bits.length < NOTICE_HEADER_BITS or bits.unsigned(DATA_START, 3) != NOTICE_VERSION:
         return
+    notice(bits, report)
+
+
+def notice(bits: Bits, report: Report) -> None:
+    """A geographic notice after its version's six bits, ES-RIS's FI 42
+    or the US Coast Guard's FI 22 (``ais_regional``), which share their
+    layout and their notices' table."""
     report.family = AREA
     read = Fields(bits, DATA_START + 6)
     linkage, code = read.unsigned(10), read.unsigned(7)
@@ -534,7 +541,9 @@ def _notice_sub_areas(bits: Bits, report: Report) -> tuple[list[list[float]], li
     ``report.geometry``, and their places and texts. Points of radius 0
     with a link of 1 or 2 make a polyline or a polygon, the first with a
     link of 0 ending it, and shapes 3 and 4 go on from the point before or
-    from the chain that they follow (the table's notes i) to m))."""
+    from the chain that they follow (the table's notes i) to m)); a
+    rectangle of no size is a point too, the US Coast Guard's point 0 of
+    a polyline."""
     places: list[list[float]] = []
     texts: list[str] = []
     anchor: list[float] | None = None       # a lone point, from which a polyline or a polygon may start
@@ -555,6 +564,10 @@ def _notice_sub_areas(bits: Bits, report: Report) -> tuple[list[list[float]], li
             linked, anchor = bits.unsigned(at + 89, 2) in CHAIN_KINDS, None
             continue
         place = _notice_sub_area(bits, at, shape, report, texts)
+        if shape == 1 and place is not None and bits.unsigned(at + 63, 16) == 0:
+            places.append(place)    # a rectangle of no size: a point, from which a polyline may start
+            anchor, chain, linked = place, None, False
+            continue
         point = shape == 0 and place is not None and bits.unsigned(at + 63, 12) == 0
         if not point:
             anchor, chain, linked = None, None, False
