@@ -4107,6 +4107,23 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   and never converted, the rate of turn in °/min. Each frame's level is
   the mean power of its AIS channel's samples over its data, in dBFS
   (`ais_link._Power`).
+- Pull request 5, the map: each station's `shape` and `colour`,
+  shapes.js's names, from its type of ship's code (`ais.look`), else
+  its family's (`FAMILY_LOOKS`), kept between its static data; a
+  vessel of no known type a small hull, `vessel`. The silhouettes, bow
+  up: `ship`, cargo, long and pointed; `tanker`, its bow rounded, so
+  that a tanker is told from a cargo ship without its colour;
+  `passenger`; `fishing`, its outriggers; `pleasure`; `sailing`, its
+  boom; `tug`, tugs, pilots and service vessels; `high-speed`, wing in
+  ground craft too; `aton`, a diamond, hollow when virtual
+  (`outlined`); `tower`, the digipeaters' mast; SAR's `light`. The
+  colours (`COLOURS`, the entity's `colour` field, a field any plugin
+  may give): cargo green, tanker red, passenger violet, fishing orange,
+  pleasure and sailing pink, high-speed yellow, service cyan, the
+  others the aircraft's grey; blue stays the selection's. Each at least
+  5.2:1 against the halo composited over white, the worst background,
+  which `tests/test_shapes.py` computes against 3:1 (WCAG 1.4.11). The
+  direction is the heading, else the course over ground.
 
 ### AIS's pull requests
 

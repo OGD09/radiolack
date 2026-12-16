@@ -36,7 +36,7 @@ import {
   ringPoints, scaleBar, tileZoom, tilesInView, unproject, viewBetween, worldAt,
 } from './map.js';
 import { DEFAULT_RING_COLOUR, DEFAULT_UNITS, ringColour, ringDistances } from './units.js';
-import { shapeOf } from './shapes.js';
+import { colourOf, shapeOf } from './shapes.js';
 
 /** @typedef {import('./map.js').MapLayer} MapLayer */
 /** @typedef {import('./map.js').MapPlace} MapPlace */
@@ -55,6 +55,7 @@ import { shapeOf } from './shapes.js';
  * @property {string} label                its call sign, or its address
  * @property {string} detail               its altitude, or "ground", for the selected one
  * @property {string | null} shape         the shape that its plugin names, shapes.js
+ * @property {string | null} colour        the colour that its plugin names, shapes.js
  * @property {boolean} outlined            drawn hollow: an APRS object or item, which a station places
  * @property {boolean} dimmed              drawn fainter, unless selected: an aircraft on the ground
  */
@@ -91,7 +92,6 @@ const COLOURS = {
   airport: 'rgba(139, 149, 163, 0.85)',
   antenna: '#59a7ff',
   track: 'rgba(215, 221, 229, 0.35)',
-  aircraft: '#d7dde5',
   selected: '#59a7ff',
   label: '#d7dde5',
   halo: 'rgba(10, 12, 15, 0.85)',
@@ -1154,7 +1154,7 @@ export class MapView {
       const selected = one.key === this.#selected;
       ctx.save();
       ctx.translate(px, py);
-      const colour = selected ? COLOURS.selected : COLOURS.aircraft;
+      const colour = selected ? COLOURS.selected : colourOf(one.colour);
       if (one.dimmed && !selected) ctx.globalAlpha = DIMMED_ALPHA;
       ctx.fillStyle = colour;
       ctx.strokeStyle = COLOURS.halo;

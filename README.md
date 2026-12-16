@@ -2592,8 +2592,14 @@ MMSI. Its journal has a line per message, its
 MMSI, its channel and what it says: "200000101, AIS 1: Position report,
 Under way using engine, -30.50000, -120.25000, 12.3 kt, course 45°,
 heading 46°"; an addressed message names its addressee alone, its
-content never shown. Its map shows the stations as arrows turned to
-their heading for now.
+content never shown. Its map draws each station with a silhouette of
+its type, turned to its heading, else its course, a dot without either:
+a cargo ship, a tanker with a rounded bow, a passenger ship, a fishing
+vessel with its outriggers, a pleasure craft, a sailing vessel with its
+boom, a tug or service vessel, a high-speed craft, a hull for a vessel
+of no known type yet, a diamond for an aid to navigation, hollow when
+virtual, a mast for a base station and a light aircraft for SAR; each
+type has its colour too, never the only sign of it.
 Started from Decode, or at start with `--decode ais`. `python3
 tools/watch_plugin.py 8080 ais` prints the stations heard. It transmits
 nothing, and shows no transmit function.

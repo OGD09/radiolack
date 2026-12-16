@@ -15,7 +15,9 @@ puts it in a section of the table (``GROUPS``), the AIS channel and the
 level of its latest message and the messages heard, gone after 30
 minutes without one; a field that a later message marks not available
 is cleared. The user may name a station, the name following its MMSI
-(``NAME_KEY_FIELD``). A message, the journal's line, names its MMSI and its AIS
+(``NAME_KEY_FIELD``). The map draws each station with the shape and the
+colour of its type (``look``, ``FAMILY_LOOKS``), shapes.js's names, a
+virtual aid to navigation hollow. A message, the journal's line, names its MMSI and its AIS
 channel, then says what it carries: a position with its speed between
 braces, in the units chosen, static data, a safety text; an addressed
 message (6, 12) its addressee alone, its content never read
@@ -43,6 +45,15 @@ CHANNEL_NAMES = {"A": "AIS 1", "B": "AIS 2"}
 # The table's sections, by the family that ``family_of`` and the messages give (plugins.md, AIS's results).
 GROUPS = ((ais_messages.VESSEL, "Vessels"), (ais_messages.BASE, "Base stations"),
           (ais_messages.ATON, "Aids to navigation"), (ais_messages.SAR, "SAR aircraft"))
+# The map's shape and colour of each family of station, a vessel's until its type is known (plugins.md, AIS's map).
+FAMILY_LOOKS = {ais_messages.VESSEL: ("vessel", "default"), ais_messages.BASE: ("tower", "default"),
+                ais_messages.ATON: ("aton", "default"), ais_messages.SAR: ("light", "default")}
+# The types of ship whose code their tens do not class (Table 51): fishing, and tugs, pilots and service vessels.
+FISHING_CODES = frozenset({12, 13, 30, 38})
+SERVICE_CODES = frozenset({*range(1, 20), 31, 32, 33, 34, 35, 39, 50, 51, 52, 53, 54, 55, 58, 59, 86})
+# The others by their tens: wing in ground and high-speed craft, passenger ships, cargo ships, tankers.
+TENS_LOOKS = {2: ("high-speed", "high-speed"), 4: ("high-speed", "high-speed"), 6: ("passenger", "passenger"),
+              7: ("ship", "cargo"), 8: ("tanker", "tanker")}
 RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 144 kS/s
 
 
@@ -58,6 +69,7 @@ class AisDecoder:
         self._rate_hz = rate_hz
         self._read_s = 0.0      # the samples that the receiver took before the block, in seconds
         self._heard: dict[str, tuple[int, float]] = {}     # each station's messages and its latest's block time
+        self._looks: dict[str, tuple[str, str]] = {}       # each station's shape and colour on the map
 
     def process(self, block: Block) -> Output | None:
         before_s = self._read_s
@@ -67,6 +79,7 @@ class AisDecoder:
             return None
         # The counts of the stations that the results let go, after their time without a message.
         self._heard = {key: kept for key, kept in self._heard.items() if kept[1] > block.time_s - STATION_S}
+        self._looks = {key: kept for key, kept in self._looks.items() if key in self._heard}
         output = Output()
         for frame in frames:
             report = ais_messages.read(frame.data)
@@ -86,6 +99,19 @@ class AisDecoder:
         family = report.family or family_of(key)
         if family is not None:
             fields["family"] = family
+        # The type of ship given, else a family that the message names, else the latest look, else the MMSI's.
+        kept = self._looks.get(key)
+        if report.ship_code is not None:
+            kept = look(report.ship_code)
+        elif report.family is not None and report.family != ais_messages.VESSEL:
+            kept = FAMILY_LOOKS[report.family]
+        elif kept is None and family is not None:
+            kept = FAMILY_LOOKS[family]
+        if kept is not None:
+            self._looks[key] = kept
+            fields["shape"], fields["colour"] = kept
+        if "virtual" in report.fields:
+            fields["outlined"] = report.fields["virtual"]
         entity = output.entities.setdefault(key, {})
         entity.update(fields)
         for each in report.absent:
@@ -99,6 +125,23 @@ class AisDecoder:
             output.cleared.pop(key, None)
         output.messages.append({"says": f"{key}, {channel}: {says(report)}", "mmsi": key, "kind": report.kind,
                                 "ais_channel": channel, **report.fields})
+
+
+def look(code: int) -> tuple[str, str]:
+    """The map's shape and colour of a vessel whose type of ship and cargo
+    is ``code`` (Table 51), shapes.js's names: those of a vessel of no
+    known type for a code that names no type or the tens 9, Other."""
+    if code in FISHING_CODES:
+        return "fishing", "fishing"
+    if code in SERVICE_CODES:
+        return "tug", "service"
+    if code == 36:
+        return "sailing", "pleasure"
+    if code == 37:
+        return "pleasure", "pleasure"
+    if ais_messages.ship_type(code) is not None and code // 10 in TENS_LOOKS:
+        return TENS_LOOKS[code // 10]
+    return FAMILY_LOOKS[ais_messages.VESSEL]
 
 
 def family_of(mmsi: str) -> str | None:

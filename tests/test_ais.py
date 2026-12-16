@@ -89,9 +89,18 @@ class DecoderTest(unittest.TestCase):
                 self.assertLess(entity["level_dbfs"], -20.0)
                 self.assertGreater(entity["level_dbfs"], -60.0)
 
+    def test_each_station_s_shape_and_colour_on_the_map(self):
+        # The type of ship once its static data came, else its family's; an aid to navigation drawn solid.
+        looks = {key: (entity["shape"], entity["colour"]) for key, entity in self.entities.items()}
+        self.assertEqual(looks, {"200000101": ("ship", "cargo"), "200000102": ("sailing", "pleasure"),
+                                 "002000103": ("tower", "default"), "992000104": ("aton", "default"),
+                                 "111200105": ("light", "default")})
+        self.assertIs(self.entities["992000104"]["outlined"], False)
+
     def test_a_class_b_yacht_joins_its_static_data_s_parts(self):
         yacht = self.entities["200000102"]
-        self.assertEqual({key: yacht[key] for key in ("family", "class", "name", "call_sign", "ship_type", "length_metres")},
+        keys = ("family", "class", "name", "call_sign", "ship_type", "length_metres")
+        self.assertEqual({key: yacht[key] for key in keys},
                          {"family": "vessel", "class": "B", "name": "TEST PETREL", "call_sign": "QTEST2",
                           "ship_type": "Sailing", "length_metres": 11})
 
@@ -165,6 +174,37 @@ class ResultsTest(unittest.TestCase):
                                                 output)
             with self.subTest(mmsi=mmsi):
                 self.assertEqual(output.entities[f"{mmsi:09d}"].get("family"), family)
+
+    def test_a_vessel_keeps_its_type_s_look_between_its_static_data(self):
+        decoder = ais.AisDecoder(144_000.0, {})
+        looks = []
+        for bits in (modulator.position_report(200_000_210, -30.0, -120.0),
+                     modulator.static_voyage(200_000_210, "TEST TANKER", "QTEST3", "NOWHERE", ship_type=80),
+                     modulator.position_report(200_000_210, -30.0, -120.0)):
+            output = Output()
+            decoder._read(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0, output)
+            entity = output.entities["200000210"]
+            looks.append((entity["shape"], entity["colour"]))
+        self.assertEqual(looks, [("vessel", "default"), ("tanker", "tanker"), ("tanker", "tanker")])
+
+    def test_a_virtual_aid_to_navigation_is_drawn_hollow(self):
+        bits = modulator.aid_to_navigation(992_000_211, -30.0, -120.0, "TEST MARK", virtual=True)
+        output = Output()
+        ais.AisDecoder(144_000.0, {})._read(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0, output)
+        self.assertEqual({key: output.entities["992000211"][key] for key in ("shape", "colour", "outlined")},
+                         {"shape": "aton", "colour": "default", "outlined": True})
+
+    def test_each_type_of_ship_s_look(self):
+        # Table 51's codes by group; a reserved code, 0, and Other (the tens 9) as a vessel of no known type.
+        for codes, expected in (((30, 38, 12, 13), ("fishing", "fishing")),
+                                ((31, 32, 52, 86, 50, 51, 1, 19, 35, 59), ("tug", "service")),
+                                ((36,), ("sailing", "pleasure")), ((37,), ("pleasure", "pleasure")),
+                                ((20, 29, 40, 45, 49), ("high-speed", "high-speed")),
+                                ((60, 65, 69), ("passenger", "passenger")), ((70, 76, 79), ("ship", "cargo")),
+                                ((80, 85, 89), ("tanker", "tanker")), ((0, 90, 99, 100, 255), ("vessel", "default"))):
+            for code in codes:
+                with self.subTest(code=code):
+                    self.assertEqual(ais.look(code), expected)
 
 
 class PluginTest(unittest.TestCase):

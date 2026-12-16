@@ -336,10 +336,10 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'virtual', 'off_position'];
 const BATTERY = 'battery';
 /**
- * Fields for the map alone, which the table leaves out: the shape that
- * draws an entity (shapes.js), and whether it is drawn hollow.
+ * Fields for the map alone, which the table leaves out: the shape and the
+ * colour that draw an entity (shapes.js), and whether it is drawn hollow.
  */
-const MAP_ONLY = ['shape', 'outlined'];
+const MAP_ONLY = ['shape', 'colour', 'outlined'];
 
 /** The characters of an entity's name, the engine's ``devicenames.NAME_MAX``. */
 export const NAME_MAX = 40;
@@ -834,8 +834,9 @@ const ALTITUDES = ['altitude_ft', 'altitude_m'];
  * direction, its track over the ground, its heading or its course, its
  * call sign, or its name or address, as its label, its altitude for the
  * selected one's label, in the units chosen, or "ground" for one on the
- * ground (its `on_ground` field), which is drawn dimmed, the shape that
- * its plugin names, and whether it is drawn hollow, as an APRS object is.
+ * ground (its `on_ground` field), which is drawn dimmed, the shape and the
+ * colour that its plugin names, and whether it is drawn hollow, as an APRS
+ * object or a virtual aid to navigation is.
  * @param {PluginEntity[]} entities
  * @param {Units} [units]
  * @returns {import('./mapview.js').MapAircraft[]}
@@ -853,7 +854,8 @@ export function mapAircraft(entities, units = DEFAULT_UNITS) {
     const onGround = fields.on_ground === true;
     out.push({ key: entity.key, latitude, longitude, directionDeg: direction, label: entityName(entity),
       detail: altitudeKey !== undefined ? cellText(altitudeKey, fields[altitudeKey], units) : onGround ? 'ground' : '',
-      shape: typeof fields.shape === 'string' ? fields.shape : null, outlined: fields.outlined === true,
+      shape: typeof fields.shape === 'string' ? fields.shape : null,
+      colour: typeof fields.colour === 'string' ? fields.colour : null, outlined: fields.outlined === true,
       dimmed: onGround });
   }
   return out;

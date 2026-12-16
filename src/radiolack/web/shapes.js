@@ -7,7 +7,11 @@
  * stations); an entity without one, or with a shape unknown here, is drawn
  * with `DEFAULT_SHAPE`. A shape that `turns` is
  * rotated to the entity's direction, and drawn as a dot without one; the
- * others stand upright.
+ * others stand upright. A plugin may also name an entity's colour in its
+ * `colour` field among `COLOURS`, AIS's types of vessel (plugins.md, AIS's
+ * map), each at least 3:1 against the halo over any background, never the
+ * only sign of a type, which the shape and the table give too; an entity
+ * without one, or with one unknown here, takes `DEFAULT_COLOUR`.
  */
 
 /**
@@ -45,6 +49,11 @@ function round(value) {
 }
 
 // A swept-wing jet, which three sizes share.
+// A lattice mast with its antenna on top: APRS's digipeaters and AIS's base stations.
+const MAST = [bar(0, -7, -5, 8, 1.6), bar(5, 8, 0, -7, 1.6), bar(-3.2, 3, 3.2, 3, 1.4), circle(0, -8, 2.2)].join(' ');
+// A small hull: a pointed bow, a square stern.
+const HULL = 'M0 -9 L3 -5 L4 0 L4 7 L-4 7 L-4 0 L-3 -5 Z';
+
 const JET = 'M0 -10 L1.5 -7.5 L1.5 -2.5 L10 3 L10 4.5 L1.5 1.5 L1.2 6.5 L4 8.5 L4 9.5 L0 8.6 L-4 9.5 L-4 8.5 '
   + 'L-1.2 6.5 L-1.5 1.5 L-10 4.5 L-10 3 L-1.5 -2.5 L-1.5 -7.5 Z';
 
@@ -89,10 +98,32 @@ export const SHAPES = {
   weather: { path: [circle(-3.5, 1, 4), circle(3.5, 1, 4), circle(0, -2.5, 4.5), 'M-3.5 1 L3.5 1 L3.5 5 L-3.5 5 Z']
     .join(' '), turns: false, scale: 0.85 },
   // A digipeater or a gateway: a lattice mast with its antenna on top.
-  digipeater: { path: [bar(0, -7, -5, 8, 1.6), bar(5, 8, 0, -7, 1.6), bar(-3.2, 3, 3.2, 3, 1.4), circle(0, -8, 2.2)]
-    .join(' '), turns: false, scale: 0.85 },
+  digipeater: { path: MAST, turns: false, scale: 0.85 },
   // A boat seen from above: a pointed bow, a square stern.
-  boat: { path: 'M0 -9 L3 -5 L4 0 L4 7 L-4 7 L-4 0 L-3 -5 Z', turns: true, scale: 0.85 },
+  boat: { path: HULL, turns: true, scale: 0.85 },
+  // AIS's vessels, seen from above, their bow up (plugins.md, AIS's map). A cargo ship: a long, pointed hull.
+  ship: { path: 'M0 -11 L3 -7 L3 10 L-3 10 L-3 -7 Z', turns: true, scale: 1 },
+  // A tanker: a long hull, its bow rounded, told from a cargo ship without its colour.
+  tanker: { path: 'M-3 -7 A3 3 0 0 1 3 -7 L3 10 L-3 10 Z', turns: true, scale: 1 },
+  // A passenger ship: a long, wide hull, its bow blunter.
+  passenger: { path: 'M0 -10 L3.5 -7 L4 -3 L4 10 L-4 10 L-4 -3 L-3.5 -7 Z', turns: true, scale: 1 },
+  // A fishing vessel: a short hull with its outriggers across.
+  fishing: { path: ['M0 -7 L3 -3 L3 6 L-3 6 L-3 -3 Z', bar(-8, 1, 8, 1, 1.2)].join(' '), turns: true, scale: 0.85 },
+  // A pleasure craft: the small hull, smaller.
+  pleasure: { path: HULL, turns: true, scale: 0.7 },
+  // A sailing vessel: a narrow hull and its boom.
+  sailing: { path: ['M0 -9 L2.5 -4 L2.5 7 L-2.5 7 L-2.5 -4 Z', bar(0, -2, 5, 6, 1.2)].join(' '), turns: true,
+    scale: 0.8 },
+  // A tug, a pilot or a service vessel: a short, wide hull.
+  tug: { path: 'M0 -7 L4.5 -3 L4.5 7 L-4.5 7 L-4.5 -3 Z', turns: true, scale: 0.8 },
+  // A high-speed craft: a slender hull, its bow long and sharp.
+  'high-speed': { path: 'M0 -11 L2.5 -1 L2.5 9 L-2.5 9 L-2.5 -1 Z', turns: true, scale: 0.9 },
+  // A vessel of no known type: the small hull.
+  vessel: { path: HULL, turns: true, scale: 0.85 },
+  // An aid to navigation: a diamond.
+  aton: { path: 'M0 -7 L7 0 L0 7 L-7 0 Z', turns: false, scale: 0.8 },
+  // A base station: the lattice mast.
+  tower: { path: MAST, turns: false, scale: 0.85 },
   // A person: a head over a body.
   person: { path: [circle(0, -6, 2.6), 'M-4 -2 L4 -2 L3 8 L-3 8 Z'].join(' '), turns: false, scale: 0.8 },
   // An emergency: a cross.
@@ -105,10 +136,38 @@ export const SHAPES = {
 export const DEFAULT_SHAPE = 'arrow';
 
 /**
+ * The colours that an entity's `colour` field names, on the dark halo
+ * that outlines every shape: AIS's types of vessel. Blue is left to the
+ * selection (mapview.js).
+ * @type {Record<string, string>}
+ */
+export const COLOURS = {
+  default: '#d7dde5',
+  cargo: '#5fd38d',
+  tanker: '#ff7a7a',
+  passenger: '#c9a2ff',
+  fishing: '#ffa94d',
+  pleasure: '#ff8fd0',
+  'high-speed': '#f2d64b',
+  service: '#4fd6d6',
+};
+
+export const DEFAULT_COLOUR = 'default';
+
+/**
  * The shape that an entity's `shape` field names, or the default one.
  * @param {unknown} name
  * @returns {Shape}
  */
 export function shapeOf(name) {
   return typeof name === 'string' && Object.hasOwn(SHAPES, name) ? SHAPES[name] : SHAPES[DEFAULT_SHAPE];
+}
+
+/**
+ * The colour that an entity's `colour` field names, or the default one.
+ * @param {unknown} name
+ * @returns {string}
+ */
+export function colourOf(name) {
+  return typeof name === 'string' && Object.hasOwn(COLOURS, name) ? COLOURS[name] : COLOURS[DEFAULT_COLOUR];
 }

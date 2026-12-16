@@ -835,7 +835,8 @@ the history under the tag `v0.1.0`.
   162.000 MHz, both AIS channels through `ais_link`, an entity per
   MMSI, its family from its messages or its MMSI's digits
   (`family_of`), its table's section (`GROUPS`), named by its MMSI,
-  with its AIS channel and level, the fields that a message marks not
+  with its AIS channel and level, its map's shape and colour by its
+  type (`look`, `FAMILY_LOOKS`), the fields that a message marks not
   available cleared, a ship's sizes under keys that end in `_metres`,
   never converted, kept 30 minutes, and a message per frame; received
   only, no transmit function; `satellites`, the
@@ -1001,9 +1002,11 @@ the history under the tag `v0.1.0`.
   second press, the elements' file, CelesTrak's option and the
   antenna's position),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
-  APRS's tab stands: the maps' shapes, the aircraft's and APRS's
-  stations', which an entity's `shape` field names, the arrow by
-  default),
+  APRS's tab stands: the maps' shapes, the aircraft's, APRS's stations'
+  and AIS's vessels' and stations', which an entity's `shape` field
+  names, the arrow by default, and the colours that its `colour` field
+  names, AIS's types, `tests/test_shapes.py` computing their contrast
+  against the map's halo, the grey by default),
   `units.js` (plugins.md, Where the units stand: each quantity's units,
   a tyre's pressure among them, kPa, bar or psi,
   the interface's own, kept with its preferences, aviation's by default,

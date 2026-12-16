@@ -1,8 +1,9 @@
 """Checks of the maps' shapes (shapes.js), a typed module, without a
 browser: Node.js runs a script that imports it from the interface's folder
-and prints what it gives, as JSON; every shape that ADS-B names must be
-one of them. Skipped where Node.js is not installed; GitHub's runners and
-the type check's job have it."""
+and prints what it gives, as JSON; every shape that ADS-B and AIS name
+must be one of them, every colour that AIS names too, each at least 3:1
+against the map's halo over any background. Skipped where Node.js is not
+installed; GitHub's runners and the type check's job have it."""
 
 import json
 import re
@@ -10,7 +11,7 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb
+from radiolack.plugins import adsb, ais
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -20,6 +21,9 @@ const s = await import(process.argv[1]);
 console.log(JSON.stringify({
   shapes: s.SHAPES,
   fallback: s.DEFAULT_SHAPE,
+  colours: s.COLOURS,
+  defaultColour: s.DEFAULT_COLOUR,
+  colourOf: ['cargo', 'nothing', 7, null, 'toString'].map((name) => s.colourOf(name)),
   of: ['heavy', 'nothing', 7, null, 'toString'].map((name) => s.shapeOf(name) === s.SHAPES[name] ? name
     : s.shapeOf(name) === s.SHAPES[s.DEFAULT_SHAPE] ? 'default' : 'other'),
 }));
@@ -28,6 +32,23 @@ console.log(JSON.stringify({
 # The commands that the shapes' paths use, and the numbers between them.
 COMMAND = re.compile(r"[MLAZ]")
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
+# The halo that outlines every shape, mapview.js's, and the backgrounds that bound any other: white and black.
+HALO = re.compile(r"halo: 'rgba\((\d+), (\d+), (\d+), ([\d.]+)\)'")
+BACKGROUNDS = ((255, 255, 255), (0, 0, 0))
+
+
+def luminance(rgb):
+    """WCAG 2's relative luminance of an sRGB colour of 0 to 255."""
+    def linear(value):
+        value /= 255
+        return value / 12.92 if value <= 0.04045 else ((value + 0.055) / 1.055) ** 2.4
+    red, green, blue = (linear(each) for each in rgb)
+    return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+
+def contrast(first, second):
+    lighter, darker = sorted((luminance(first), luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
 
 
 @unittest.skipUnless(NODE, "Node.js runs the interface's modules")
@@ -44,6 +65,36 @@ class ShapesTest(unittest.TestCase):
         shapes = self.found["shapes"]
         for name, shape in adsb.CATEGORIES.values():
             self.assertIn(shape, shapes, name)
+
+    def test_every_look_of_ais_has_its_shape_and_colour(self):
+        looks = {ais.look(code) for code in range(256)} | set(ais.FAMILY_LOOKS.values())
+        for shape, colour in looks:
+            with self.subTest(shape=shape, colour=colour):
+                self.assertIn(shape, self.found["shapes"])
+                self.assertIn(colour, self.found["colours"])
+
+    def test_an_unknown_colour_draws_the_default_one(self):
+        # The default, the colour that every entity took before the colours, so that another plugin's entity
+        # without a colour, or with one unknown here, is drawn as it was.
+        colours = self.found["colours"]
+        self.assertEqual(colours[self.found["defaultColour"]], "#d7dde5")
+        self.assertEqual(self.found["colourOf"], [colours["cargo"]] + [colours[self.found["defaultColour"]]] * 4)
+
+    def test_each_colour_stands_out_of_its_halo_over_any_background(self):
+        # WCAG 1.4.11, 3:1 for graphics: the halo as mapview.js draws it, composited over the lightest and the
+        # darkest background. Natural Earth's dark background, OpenStreetMap's light tiles and the satellite's
+        # lie between them, and the halo over any of them is darker than every colour, so these two bound the
+        # contrast over each.
+        halo = HALO.search((WEB_DIR / "mapview.js").read_text())
+        self.assertIsNotNone(halo)
+        *rgb, alpha = (float(each) for each in halo.groups())
+        for name, colour in self.found["colours"].items():
+            fill = tuple(int(colour[index:index + 2], 16) for index in (1, 3, 5))
+            for background in BACKGROUNDS:
+                behind = tuple(alpha * each + (1 - alpha) * under for each, under in zip(rgb, background))
+                with self.subTest(colour=name, background=background):
+                    self.assertLess(luminance(behind), luminance(fill))
+                    self.assertGreaterEqual(contrast(fill, behind), 3.0)
 
     def test_an_unknown_shape_draws_the_default_one(self):
         self.assertIn(self.found["fallback"], self.found["shapes"])
