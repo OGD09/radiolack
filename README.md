@@ -2627,6 +2627,14 @@ waterway rather than a position; an older signal station on the map;
 a geographic notice drawn on the map as an area notice is; a convoy's
 formation code and barges, by ENI and load, on the vessel's row; and a
 waterway text, a weather warning or a control message in the journal.
+It also reads regional broadcasts: on the Saint Lawrence Seaway, each
+weather, wind, water level and water flow station under Weather, on the
+map, and each lock under Traffic signals with its lockage order, the
+vessels' lock times and the messages' version going to the journal; in
+the United Kingdom and Ireland, an aid to navigation's monitoring data
+(its supply voltage, its RACON's, light's and health's states, its
+digital inputs and whether it is off position) on its row; and a few
+countries' broadcast texts in the journal.
 Another binary broadcast names its DAC and FI there. Its table has a
 section per family, Vessels, Base stations, Aids to navigation, SAR
 aircraft, Weather, VTS targets, Traffic signals, Area notices and

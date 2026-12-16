@@ -862,7 +862,16 @@ the history under the tag `v0.1.0`.
   geographic notice (FI 42, 6c-2), drawn as FI 22's, its points linked
   into polylines and polygons and its lines along rhumb lines
   (`_rhumb`), and VTT 1.2's older signal status (FI 40) and EMMA warning
-  (FI 23) from gpsd's layout, FI 24 named alone; `ais`, the AIS plugin
+  (FI 23) from gpsd's layout, FI 24 named alone; `ais_regional`, the
+  regional broadcasts from IALA's collection of application specific
+  messages (plugins.md, Where AIS stands, 6d-1), message 8's alone:
+  the Saint Lawrence Seaway's, DAC 316 and 366, its weather, wind,
+  water level and water flow stations (FI 1), each a target under
+  Weather by its ID, its lockage order, the lock under Traffic signals,
+  its lock times (FI 2) and version (FI 32), the GLA's monitoring data
+  of an aid to navigation (DAC 235, 250 and 366, FI 10), on the aid's
+  own entity, and the national texts (DAC 210, 248 and 353, FI 0),
+  `ais_applications.REGIONAL_DACS` handed to it; `ais`, the AIS plugin
   (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
   144 kS/s, at its Frequency planned from the band plan's AIS band,
   162.000 MHz, both AIS channels through `ais_link`, an entity per
@@ -1385,7 +1394,11 @@ the history under the tag `v0.1.0`.
   `signal_status`, `emma_warning`, `convoy`, `control_message`,
   `geographic_notice` with `inland_circle`, `inland_rectangle`,
   `inland_sector`, `inland_chain` and `inland_text`), with places under the country code
-  ZZ, which `tests/test_ais_inland.py` reads, and five stations' messages,
+  ZZ, which `tests/test_ais_inland.py` reads, the regional ones from
+  IALA's collection (`seaway`, `seaway_weather`, `seaway_wind`,
+  `seaway_level`, `seaway_flow`, `lockage_order`, `lock_times`,
+  `seaway_version`, `aton_monitoring`), which
+  `tests/test_ais_regional.py` reads, and five stations' messages,
   the base station's area notice among them, a circle of 3 km
   (`fleet`), which `tests/test_ais_messages.py` reads,
   `tests/test_ais.py` decodes through the plugin and the fake rtl_tcp
