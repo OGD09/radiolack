@@ -311,6 +311,17 @@ console.log(JSON.stringify({
     return [named.map((e) => e.fields.name ?? null), v.columns(named), sensors.map((e) => v.nameKey('ism', e)),
       v.cardDetails(named[0], 130.4), Object.keys(sensors[0].fields)[0], v.NAME_MAX];
   })(),
+  // An AIS vessel's own name, which the one given replaces, first, kept for its card alone; the vessel
+  // itself unchanged; a name given that is the one sent, or a sensor without one, keeps none.
+  namedOver: (() => {
+    const vessel = entity('200000101', { mmsi: '200000101', name: 'TEST ALBATROSS', name_key: '200000101' });
+    const [named] = v.namedEntities('ais', [vessel], { 'ais:200000101': 'Mine' });
+    const [same] = v.namedEntities('ais', [vessel], { 'ais:200000101': 'TEST ALBATROSS' });
+    const [sensor] = v.namedEntities('ism', [entity('s', { model: 'M', name_key: 's' })], { 'ism:s': 'Garden' });
+    return [Object.entries(named.fields)[0], v.columns([named]), vessel.fields.name,
+      v.cardDetails(named, 130.4).slice(0, 2), v.BROADCAST_NAME_FIELD in same.fields,
+      v.BROADCAST_NAME_FIELD in sensor.fields, v.BROADCAST_NAME_FIELD];
+  })(),
   metric: [['altitude_ft', 32000], ['vertical_rate_ft_min', -1280], ['vertical_rate_ft_min', -5], ['speed_kt', 450],
     ['distance_nm', 12.34], ['track_deg', 211.5]].map(([k, value]) => v.cellText(k, value, METRIC)),
   imperial: [['speed_kt', 450], ['distance_nm', 12.34], ['distance_km', 10]]
@@ -831,6 +842,10 @@ class PluginsViewTest(unittest.TestCase):
                                 {"name": "Seen", "value": "30 s"}])
         self.assertEqual(first, "model")        # the entity itself unchanged
         self.assertEqual(most, NAME_MAX)
+        self.assertEqual(found["namedOver"], [
+            ["name", "Mine"], ["name", "mmsi"], "TEST ALBATROSS",
+            [{"name": "Broadcast name", "value": "TEST ALBATROSS"}, {"name": "MMSI", "value": "200000101"}],
+            False, False, "broadcast_name"])
         # The table's columns that it has, in the table's order and words, then when it was seen.
         self.assertEqual(found["details"], [
             {"name": "Call sign", "value": "TWO"}, {"name": "Address", "value": "B"},
