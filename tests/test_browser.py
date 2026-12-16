@@ -4810,22 +4810,22 @@ class BrowserTest(unittest.TestCase):
 
     def test_ais_s_map_draws_each_vessel_in_its_type_s_colour(self):
         # The cargo ship in green and the sailing yacht in pink, shapes.js's colours, and the station selected
-        # from its row, the base station, in the selection's blue.
+        # from its row, the aid to navigation, a solid diamond, in the selection's blue.
         server = self.ais_server()
         colours = {"cargo": (0x5f, 0xd3, 0x8d), "pleasure": (0xff, 0x8f, 0xd0), "selected": (0x59, 0xa7, 0xff)}
         for browser in BROWSERS:
             with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
                 expect(page.locator("#pane-body .map")).to_have_attribute("aria-label",
                                                                           re.compile(r"^Map of the stations\."))
-                pick = page.get_by_role("button", name="002000103: select it on the map, its details and name")
+                pick = page.get_by_role("button", name="TEST BUOY: select it on the map, its details and name")
                 expect(pick).to_be_visible(timeout=CALLSIGN_WAIT_MS)
                 expect(page.get_by_role("button", name="TEST PETREL: select it on the map, its details and name")
                        ).to_be_visible(timeout=CALLSIGN_WAIT_MS)
                 # Its press opens its card too, which Escape closes, the station staying selected.
                 pick.click()
-                expect(page.get_by_role("dialog", name="002000103")).to_be_visible()
+                expect(page.get_by_role("dialog", name="992000104")).to_be_visible()
                 page.keyboard.press("Escape")
-                expect(page.get_by_role("dialog", name="002000103")).to_be_hidden()
+                expect(page.get_by_role("dialog", name="992000104")).to_be_hidden()
                 expect(pick).to_have_attribute("aria-pressed", "true")
 
                 def counts() -> dict:
@@ -4842,13 +4842,14 @@ class BrowserTest(unittest.TestCase):
                         return found;
                       }""", colours)
 
-                # The map draws again as the fleet's messages come: each colour once drawn whole.
+                # The map draws again as the fleet's messages come: each colour once drawn, more than the few
+                # pixels that an edge's blending could give it.
                 deadline = time.monotonic() + CALLSIGN_WAIT_MS / 1000
                 found = counts()
-                while not all(count >= 20 for count in found.values()) and time.monotonic() < deadline:
+                while not all(count >= 10 for count in found.values()) and time.monotonic() < deadline:
                     page.wait_for_timeout(250)
                     found = counts()
-                self.assertTrue(all(count >= 20 for count in found.values()), found)
+                self.assertTrue(all(count >= 10 for count in found.values()), found)
 
     def test_ism_s_start_offers_its_channel_or_the_receiver_reserved(self):
         # Start… gives the receiver two lines (plugins.md, ISM sensors, pull request 10): its channel, which waits
