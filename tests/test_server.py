@@ -44,6 +44,8 @@ ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None,
                 {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
 APRS_OUTPUTS = [{"name": "kiss", "on": False, "port": 8001, "listening": None, "clients": 0, "why": None}]
 ISM_OUTPUTS = [{"name": "json", "on": False, "port": 8434, "listening": None, "clients": 0, "why": None}]
+AIS_OUTPUTS = [{"name": "nmea", "on": False, "port": 10110, "listening": None, "clients": 0, "why": None},
+               {"name": "json", "on": False, "port": 8435, "listening": None, "clients": 0, "why": None}]
 # The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
@@ -354,7 +356,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                  "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None},
                 {"id": "ais", "state": "off", "why": None, "settings": {"frequency_hz": 162_000_000}, "lost_s": 0.0,
                  "frequency_hz": 162_000_000.0, "input": "channel", "channel": AIS_CHANNEL,
-                 "from_plan": ["frequency_hz"], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
+                 "from_plan": ["frequency_hz"], "journal": None, "journal_stopped": None, "outputs": AIS_OUTPUTS, "refused": 0,
                  "image_problem": None}],
                 "holder": None})
             # No satellite followed, none ever.
@@ -1042,9 +1044,10 @@ class RecordingStreamTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_serves_a_saved_journal_as_text(self):
         self.folder.mkdir()
-        # The common head's lines, and JSON lines, the ISM sensors'.
+        # The common head's lines, JSON lines, the ISM sensors', and NMEA sentences, AIS's.
         for name, text in (("2026-11-06_21-20-00Z_aprs.txt", "2026-11-06T21:20:01.000Z QX0AA>APRS:>Status\n"),
-                           ("2026-11-06_21-20-00Z_ism.jsonl", '{"time": "2026-11-06T21:20:01.000Z", "id": "1"}\n')):
+                           ("2026-11-06_21-20-00Z_ism.jsonl", '{"time": "2026-11-06T21:20:01.000Z", "id": "1"}\n'),
+                           ("2026-11-06_21-20-00Z_ais.nmea", "\\c:1794000001*5C\\!AIVDM,1,1,,A,0,0*26\n")):
             with self.subTest(name=name):
                 path = self.folder / name
                 path.write_text(text, encoding="utf-8")
@@ -1062,6 +1065,7 @@ class RecordingStreamTest(unittest.IsolatedAsyncioTestCase):
         (self.folder / "notes.txt").write_text("not a recording")
         for path in (f"/recordings/{RECORDING_NAME}", f"/recordings/{meta_name(IQ_RECORDING_NAME)}",
                      "/recordings/notes.txt", "/recordings/notes.jsonl", "/recordings/2026-11-06_21-20-00Z_ism.json",
+                     "/recordings/notes.nmea",
                      "/recordings/../secret.txt",
                      "/recordings/%2E%2E%2Fsecret.txt", f"/recordings/{RECORDING_NAME.replace('.wav', '-2.wav')}",
                      "/recordings/", "/recordings"):

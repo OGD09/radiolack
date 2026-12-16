@@ -166,9 +166,10 @@ from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
 from .orbits import SPEED_OF_LIGHT_KM_S, PredictionError
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
-from .plugins.core import JSON_LINES, Plugin, Value
+from .plugins.core import JSON_LINES, NMEA, Plugin, Value
 from .plugins.host import PluginHost
-from .recordings import WAV_HEADER, AudioRecording, IQRecording, JournalRecording, Recording, meta_name, save_image
+from .recordings import (JOURNAL_SUFFIX, JSON_LINES_SUFFIX, NMEA_SUFFIX, WAV_HEADER, AudioRecording, IQRecording,
+                         JournalRecording, Recording, meta_name, save_image)
 from .report import Report, check_page, receiver_line
 from .rtldevices import RtlDevice, reads_as_index
 from .soapy import SoapySource, rtl_serial
@@ -198,6 +199,7 @@ MAX_REQUEST_ID = 2 ** 53 - 1    # the largest whole number JavaScript counts exa
 CHECK_POINT_TIMEOUT_S = 6.0     # a point of the driver's check whose carrier is not measured within this ends it
 CHECK_CLEARANCE_HZ = 1_000.0    # the VFO stays this far from the centre at every point of the driver's check
 STOPPED = "stopped"     # a driver's check that an interface's change, or the engine's stop, ended
+_JOURNAL_SUFFIXES = {JSON_LINES: JSON_LINES_SUFFIX, NMEA: NMEA_SUFFIX}   # the journals saved without the head
 STATION_TIMEOUT_S = 6.0     # a calibration's station whose carrier is not measured within this gives none
 # Source settings that leave a calibration running: they change what the
 # receiver hears, not where it tunes nor how its samples are labelled.
@@ -2062,12 +2064,13 @@ class Radio:
     def _open_journal(self, plugin_id: str, journal_format: str) -> JournalRecording:
         """Start saving a plugin's journal, for the plugins (plugins/host.py):
         into a file that its thread makes with the first frame, its lines
-        JSON objects alone in ``JSON_LINES``. Raises ValueError, starting
+        JSON objects alone in ``JSON_LINES``, NMEA sentences led by their
+        tag block in ``NMEA``. Raises ValueError, starting
         nothing, without a recordings folder and on the simulated band."""
         folder = self._recording_folder()
         journal = JournalRecording(folder, time.time(), plugin_id,
                                    make_folder=folder == self._engine.default_recordings, report=self._reporter(),
-                                   json_lines=journal_format == JSON_LINES)
+                                   suffix=_JOURNAL_SUFFIXES.get(journal_format, JOURNAL_SUFFIX))
         self._engine.unfinished.add(journal)
         journal.start()
         return journal

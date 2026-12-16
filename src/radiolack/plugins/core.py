@@ -141,6 +141,7 @@ TEXT_LIMIT = 65536              # characters of a text setting
 OUTPUTS_KEY = "outputs"         # where a plugin's outputs are saved among its settings: no setting takes it
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
 JSON_LINES = "JSON"             # a journal format whose line is a JSON object alone, its time inside (no common head)
+NMEA = "NMEA"                   # a journal format whose line is an NMEA sentence led by its tag block (no common head)
 LOSSES_REPORT_S = 60.0          # a plugin's losses are logged at most this often
 DEFAULT_ENTITY_S = 60.0         # an entity leaves after this long without news, unless the plugin says
 DEFAULT_MESSAGES = 1000         # the messages kept, unless the plugin says
@@ -491,7 +492,9 @@ class Plugin:
     standard format of its output's journal lines, "TNC2" for APRS, for a
     plugin that may save its journal; None for one that may not. A
     journal in ``JSON_LINES``, the ISM sensors', is saved without the
-    common head, each line a JSON object that holds its time.
+    common head, each line a JSON object that holds its time, and one in
+    ``NMEA``, AIS's, likewise, each line a sentence led by its tag block
+    of time.
     ``outputs`` are its local outputs, each a format of its frames.
     ``transmit`` are its transmit functions, shown greyed. ``suggested``
     gives the settings that a press on its suggestion sets, by the band

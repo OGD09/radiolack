@@ -57,19 +57,31 @@ data, a safety text or a broadcast text (FI 0, FI 29); an addressed
 message (6, 12) its addressee alone, its content never read
 (plugins.md, AIS's privacy).
 
+Its saved journal holds every frame's ``!AIVDM`` sentences as received
+(``aivdm``), each led by its tag block of time, in the core's ``NMEA``
+format, an addressed message's included, as AIS programs read them.
+Its local outputs (``Heard``, a frame's sentences and JSON line): NMEA,
+the bare sentences, on port 10110, and JSON, a line per message that
+reads (``json_line``), gpsd's names for its fields where it has them,
+on port 8435; both discard what their clients send.
+
 Received only: the plugin declares no transmit function, and no AIS
 transmission is built or shown (AGENTS.md, Safety rules).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 import numpy as np
 
-from . import ais_applications, ais_inland, ais_link, ais_messages, ais_regional
-from .core import GEOMETRY_FIELD, NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Setting, Value
+from . import ais_applications, ais_inland, ais_link, ais_messages, ais_regional, aivdm
+from .core import GEOMETRY_FIELD, NAME_KEY_FIELD, NMEA, Block, ChannelInput, LocalOutput, Output, Plugin, Setting, Value
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 STATION_S = 1800.0              # a station leaves after this long without a message
@@ -102,6 +114,22 @@ SERVICE_CODES = frozenset({*range(1, 20), 31, 32, 33, 34, 35, 39, 50, 51, 52, 53
 TENS_LOOKS = {2: ("high-speed", "high-speed"), 4: ("high-speed", "high-speed"), 6: ("passenger", "passenger"),
               7: ("ship", "cargo"), 8: ("tanker", "tanker")}
 RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 144 kS/s
+NMEA_PORT = 10110               # the NMEA output's, NMEA over IP's
+JSON_PORT = 8435                # the JSON output's, beside the ISM sensors' 8434
+# The JSON output's names for the messages' fields, gpsd's where it has one (plugins.md, AIS's outputs).
+GPSD_NAMES = {"latitude": "lat", "longitude": "lon", "speed_kt": "speed", "course_deg": "course",
+              "heading_deg": "heading", "turn_deg_min": "turn", "status": "status_text", "name": "shipname",
+              "call_sign": "callsign", "ship_type": "shiptype_text", "draught_metres": "draught",
+              "altitude_m": "alt", "aton_type": "aid_type_text", "virtual": "virtual_aid"}
+
+
+@dataclass(frozen=True)
+class Heard:
+    """A frame as the local outputs take it (``Output.frames``): its NMEA
+    sentences and its JSON line, None where its message does not read."""
+
+    sentences: tuple[str, ...]
+    json: str | None
 
 
 class AisDecoder:
@@ -118,6 +146,7 @@ class AisDecoder:
         self._heard: dict[str, tuple[int, float]] = {}     # each station's messages and its latest's block time
         self._looks: dict[str, tuple[str, str]] = {}       # each station's shape and colour on the map
         self._drawn: dict[str, None] = {}   # the area notices and routes, the one heard longest ago first
+        self._sentences = aivdm.Sentences()
 
     def process(self, block: Block) -> Output | None:
         before_s = self._read_s
@@ -131,9 +160,13 @@ class AisDecoder:
         self._drawn = {key: None for key in self._drawn if key in self._heard}
         output = Output()
         for frame in frames:
+            time_s = block.time_s + frame.time_s - before_s
+            sentences = tuple(self._sentences.write(frame.data, frame.channel))
+            output.journal.extend((time_s, aivdm.tagged(sentence, time_s)) for sentence in sentences)
             report = ais_messages.read(frame.data)
             if report is not None:
-                self._read(report, frame, block.time_s + frame.time_s - before_s, output)
+                self._read(report, frame, time_s, output)
+            output.frames.append(Heard(sentences, None if report is None else json_line(report, frame, time_s)))
         return output
 
     def _read(self, report: ais_messages.Report, frame: ais_link.Frame, time_s: float, output: Output) -> None:
@@ -359,6 +392,75 @@ def says(report: ais_messages.Report) -> str:
     return ", ".join(parts)
 
 
+def json_line(report: ais_messages.Report, frame: ais_link.Frame, time_s: float) -> str:
+    """A message's line of the JSON output: one JSON object, its ``time``
+    first, in UTC, ISO 8601 to the millisecond, then gpsd's ``type``,
+    ``mmsi`` and ``channel``, then its fields under gpsd's names where it
+    has them (``GPSD_NAMES``), Radiolack's keys otherwise, units and all,
+    an addressed message's addressee (``dest_mmsi``) alone, a binary
+    broadcast's ``dac`` and ``fi``, the stations that it speaks for
+    (``targets``), its shapes (``geometry``) and its text, then
+    ``level_dbfs``, its level; never a name that the user gave the
+    station."""
+    record: dict[str, Any] = {"time": _utc(time_s), "type": report.kind, "mmsi": report.mmsi,
+                              "channel": frame.channel}
+    if report.ship_code is not None:
+        record["shiptype"] = report.ship_code
+    record.update(_named(report.fields))
+    if report.addressee is not None:
+        record["dest_mmsi"] = report.addressee
+    if report.application is not None:
+        record["dac"], record["fi"] = report.application
+    if report.station is not None:
+        record["station"] = report.station
+    if report.cancels:
+        record["cancels"] = True
+    if report.targets:
+        record["targets"] = [{"station": target.station, **_named(target.fields)} for target in report.targets]
+    if report.geometry:
+        record["geometry"] = _plain(report.geometry)
+    if report.text:
+        record["text"] = report.text
+    if frame.level_dbfs is not None and math.isfinite(frame.level_dbfs):
+        record["level_dbfs"] = round(frame.level_dbfs, 1)
+    return json.dumps(record, allow_nan=False)
+
+
+def _named(fields: Mapping[str, Any]) -> dict[str, Any]:
+    """``fields`` under gpsd's names where it has them, each value JSON's."""
+    return {GPSD_NAMES.get(key, key): _plain(value) for key, value in fields.items()}
+
+
+def _plain(value: Any) -> Any:
+    """``value`` as JSON writes it: a number that is not finite as null,
+    a tuple as a list, anything else that JSON has no form for as text."""
+    if isinstance(value, float):
+        return value if math.isfinite(value) else None
+    if value is None or isinstance(value, (bool, int, str)):
+        return value
+    if isinstance(value, Mapping):
+        return {str(key): _plain(each) for key, each in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_plain(each) for each in value]
+    return str(value)
+
+
+def _utc(time_s: float) -> str:
+    """``time_s`` (Unix time) in UTC, ISO 8601 to the millisecond."""
+    return datetime.fromtimestamp(time_s, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def nmea(frames: Sequence[Heard]) -> bytes:
+    """The NMEA output's bytes of a block's frames: their bare sentences."""
+    return aivdm.lines([sentence for frame in frames for sentence in frame.sentences])
+
+
+def json_lines(frames: Sequence[Heard]) -> bytes:
+    """The JSON output's bytes of a block's frames: a line per message
+    that reads, each with its line feed."""
+    return "".join(f"{frame.json}\n" for frame in frames if frame.json is not None).encode()
+
+
 def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
     frequency_hz = float(settings.get("frequency_hz", 0))
     if frequency_hz <= 0:
@@ -370,4 +472,6 @@ PLUGIN = Plugin(
     id="ais", name="AIS", family="open", input="channel",
     rates=(ais_link.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), ais_link.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=AisDecoder, settings=(FREQUENCY,), views=("map", "table", "journal"), channel=_channel,
-    entity_s=STATION_S, entity_names=("station", "stations"), track_s=TRACK_S, groups=GROUPS, names=True)
+    entity_s=STATION_S, entity_names=("station", "stations"), track_s=TRACK_S, groups=GROUPS, names=True,
+    journal=NMEA,
+    outputs=(LocalOutput("nmea", "NMEA", NMEA_PORT, nmea), LocalOutput("json", "JSON", JSON_PORT, json_lines)))
