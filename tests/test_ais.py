@@ -370,6 +370,37 @@ class ResultsTest(unittest.TestCase):
             "002000401, AIS 1: Weather warning, Fog, Medium, from 2026-12-16 08:00 UTC, until 2026-12-17 18:30 UTC, "
             "from 40.50000, -30.25000, to 40.60000, -30.10000"])
 
+    def test_inland_convoy_control_and_geographic_notice(self):
+        # The convoy on the ship's own entity; the control message to the journal alone; the geographic notice drawn
+        # as an area notice is, and cancelled likewise.
+        output = self.read_all(
+            modulator.position_report(200_000_301, 40.5, -30.25),
+            modulator.convoy(200_000_301, 37, [(2_345_678, 1), (12_345_678, 3)]),
+            modulator.control_message(2_000_401, "ZZ", "ZZ001", 12, 34, 200, 11, interval=6),
+            modulator.geographic_notice(2_000_401, 8, 18, [modulator.inland_circle(40.5, -30.25, 300, scale=1),
+                                                           modulator.inland_text("TEST CLOSURE")], action=1))
+        self.assertEqual(sorted(output.entities), ["002000401", "002000401 notice 8", "200000301"])
+        ship = output.entities["200000301"]
+        self.assertEqual({key: ship[key] for key in ("convoy_formation", "barges", "barge_list", "family")},
+                         {"convoy_formation": 37, "barges": 2,
+                          "barge_list": "02345678 loaded, 12345678 loaded with dangerous cargo", "family": "vessel"})
+        self.assertNotIn("controlled_application", output.entities["002000401"])
+        notice = output.entities["002000401 notice 8"]
+        self.assertEqual({key: notice[key] for key in ("family", "shape", "name", "notice_action", "text")},
+                         {"family": "area", "shape": "obstacle", "name": "Caution: fairway closed",
+                          "notice_action": "Directive", "text": "TEST CLOSURE"})
+        core.check_geometry(notice["geometry"])
+        self.assertEqual([message["says"] for message in output.messages][1:], [
+            "200000301, AIS 1: Convoy, formation 37, barges 02345678 loaded, 12345678 loaded with dangerous cargo",
+            "002000401, AIS 1: Control message, at ZZ ZZ001, km 12 to 34, Enables DAC 200, FI 11, every 6 min, "
+            "for 120 min",
+            "002000401, AIS 1: Geographic notice, Caution: fairway closed, 40.50000, -30.25000, Directive, "
+            'from 12-24 06:00 UTC, for 120 min, "TEST CLOSURE"'])
+        cancelled = self.read_all(
+            modulator.geographic_notice(2_000_401, 8, 18, [modulator.inland_circle(40.5, -30.25, 300)]),
+            modulator.geographic_notice(2_000_401, 8, 126, [], duration=0))
+        self.assertEqual((list(cancelled.entities), cancelled.gone), ([], ["002000401 notice 8"]))
+
     NOTICE = "002000401 notice 7"
 
     def notice(self, linkage=7, notice=10, duration=120):
