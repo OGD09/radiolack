@@ -844,7 +844,12 @@ the history under the tag `v0.1.0`.
   text description (FI 29), the area notices (FI 22), their sub-areas
   as lines and areas on a sphere (`Report.geometry`), and the routes
   (FI 27), a cancellation of either `Report.cancels`, and the
-  environmental sensors (FI 26), a weather station per site, a station
+  environmental sensors (FI 26), a weather station per site, and the
+  international applications without a broadcast table in the
+  circular, message 8's alone: the text (FI 0), SN/Circ.236's
+  meteorological and hydrographic data (FI 11) from gpsd's layout, the
+  older VTS targets (FI 16) read as FI 17's, and the dangerous cargo
+  (FI 25) as AIS-catcher's raw codes, a station
   that the sender speaks for told apart by `Report.station`; `ais`, the AIS plugin
   (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
   144 kS/s, at its Frequency planned from the band plan's AIS band,
@@ -1359,7 +1364,9 @@ the history under the tag `v0.1.0`.
   `text_description`), and FI 22, 27 and 26 (`area_notice` with its
   sub-areas, `circle`, `rectangle`, `sector`, `chain` and
   `associated_text`, `route`, `environmental` with `sensor_report`,
-  `site_location` and `station_id`), which
+  `site_location` and `station_id`), FI 0, 11, 16 and 25
+  (`text_telegram`, `legacy_weather`, `vts_targets`' `fi`,
+  `dangerous_cargo`), which
   `tests/test_ais_applications.py` reads, and five stations' messages,
   the base station's area notice among them, a circle of 3 km
   (`fleet`), which `tests/test_ais_messages.py` reads,

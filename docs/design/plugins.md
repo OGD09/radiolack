@@ -4235,6 +4235,31 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   area notice, a circle of 3 km among the stations, which the browser
   tests select by a tap on a phone. The protocol keeps version 9
   ([`protocol.md`](protocol.md)).
+- Pull request 6b-3 (2026-12-16), the international applications that
+  the circular gives no broadcast table for, read in message 8 alone,
+  a message 6's content never read whatever its FI (FI 16 there being
+  a ship's persons on board):
+  - **FI 0, ITU-R M.1371's text in 6-bit ASCII**: its text, 154
+    characters at most, to the journal alone (`Text`), as AIS-catcher
+    reads it, gpsd's page giving none.
+  - **FI 11, SN/Circ.236's meteorological and hydrographic data**,
+    which FI 31 replaced, as gpsd's AIVDM page (1.58) and AIS-catcher
+    lay it out alike: the same station, under Weather and keyed by
+    its position, as FI 31's from the same place, its latitude read
+    before its longitude, its temperatures, dew point and water level
+    as tenths above their lowest value, its pressure above 800 hPa.
+  - **FI 16 broadcast**, the VTS targets that FI 17 replaced, read as
+    FI 17's, as AIS-catcher reads it.
+  - **FI 25 broadcast**, which the circular and gpsd give only
+    addressed: its 40 bits as AIS-catcher alone reads them (v0.71),
+    their meaning without a public table, kept as raw codes on the
+    ship's own entity, uninterpreted (`cargo_report_code`,
+    `cargo_class_code`, `cargo_category_code`,
+    `cargo_identifier_code`, `cargo_quantity` in tenths without a
+    unit), the owner's choice of 2026-12-16 over naming it alone.
+  The test modulator writes each from those layouts apart from the
+  reader (`text_telegram`, `legacy_weather`, `vts_targets`' `fi`,
+  `dangerous_cargo`).
 
 ### AIS's pull requests
 
