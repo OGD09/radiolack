@@ -43,10 +43,14 @@ table for, in message 8 alone, a message 6's content never read
   persons on board, addressed and never read);
 - the dangerous cargo broadcast under FI 25, which the circular and
   gpsd give only addressed: its 40 bits as AIS-catcher reads them, the
-  only source of that layout (its ``JSONAIS.cpp`` at v0.71, commit
-  4257b45251e007bec56b2ec930ec997c8dc42c1e), its values kept as raw
-  codes, uninterpreted, as no public table names them (the owner,
+  only source of that layout, its values kept as raw codes,
+  uninterpreted, as no public table names them (the owner,
   2026-12-16).
+
+FI 0's, FI 16's and FI 25's bits' layout taken from AIS-catcher v0.71,
+commit 4257b45251e007bec56b2ec930ec997c8dc42c1e (``JSONAIS.cpp``), and
+FI 11's from gpsd's AIVDM page, which AIS-catcher agrees with: the
+fields' widths, order and scales alone, no code ported.
 
 Every value that the circular marks "not available" or reserved is left
 out and named in ``absent``; a value at the top of its range stands for
