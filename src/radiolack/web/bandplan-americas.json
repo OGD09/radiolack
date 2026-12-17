@@ -705,7 +705,7 @@
     {"f": 144300000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
     {"f": 144390000, "name": "APRS", "type": "amateur-digital", "mode": "NFM", "decoder": "aprs"},
     {"f": 144490000, "name": "Space station FM uplink", "type": "satellite", "mode": "NFM"},
-    {"f": 145010000, "name": "APRS (protected)", "type": "amateur-digital", "mode": "NFM"},
+    {"f": 145010000, "name": "APRS (protected)", "type": "amateur-digital", "mode": "NFM", "decoder": "aprs"},
     {"f": 146520000, "name": "FM calling", "type": "amateur-fm", "mode": "NFM"},
     {"f": 151820000, "name": "MURS", "type": "licence-free", "mode": "NFM"},
     {"f": 151880000, "name": "MURS", "type": "licence-free", "mode": "NFM"},

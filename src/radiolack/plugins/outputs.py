@@ -15,7 +15,9 @@ client listens (``wanted``), and hands the bytes to the event loop
 (``put``), which writes them to every client. Each client gets
 ``CLIENT_BUFFER_BYTES`` at most waiting to be sent: one that does not take
 them in time is closed, never the decoder slowed; the clients closed so
-are logged at most once a minute. A port that another program holds, or
+are logged at most once a minute. An output serves ``MAX_CLIENTS`` at
+once: the next is closed as it connects, logged likewise, so that no
+program spends the process's file descriptors. A port that another program holds, or
 that the system refuses, leaves the output off with the reason
 (``why``), and the plugin goes on decoding.
 
@@ -55,6 +57,7 @@ log = logging.getLogger(__name__)
 
 HOST = "127.0.0.1"              # the outputs listen there alone
 CLIENT_BUFFER_BYTES = 256 * 1024    # a client that lets more wait is closed
+MAX_CLIENTS = 16                # an output's clients at once: the next is closed as it connects
 DROPS_REPORT_S = 60.0           # the clients closed for that are logged at most this often
 
 
@@ -80,6 +83,7 @@ class OutputListener:
         self._closed = False
         self._dropped = 0               # clients closed for not keeping up since the latest line
         self._refused = 0               # clients closed for a refused read since the latest line
+        self._turned_away = 0           # clients closed beyond MAX_CLIENTS since the latest line
         self._logged = -math.inf
         self.wanted = False             # whether a client listens: read from the plugin's thread
         self.port: int | None = None
@@ -156,6 +160,11 @@ class OutputListener:
         if self._closed:        # accepted as the listener closed
             client.abort()
             return
+        if len(self._clients) >= MAX_CLIENTS:
+            client.abort()
+            self._turned_away += 1
+            self._report()
+            return
         try:
             client.connection = self._output.connect(self._radio)
         except Exception:
@@ -174,11 +183,12 @@ class OutputListener:
                 self._on_change()
 
     def _report(self, flush: bool = False) -> None:
-        """Log the clients closed since the latest line, for not keeping up
-        and for a refused read, at most once every ``DROPS_REPORT_S``, or
-        at once when ``flush``."""
+        """Log the clients closed since the latest line, for not keeping up,
+        for a refused read and beyond ``MAX_CLIENTS``, at most once every
+        ``DROPS_REPORT_S``, or at once when ``flush``."""
         now = self._clock()
-        if not (self._dropped or self._refused) or not (flush or now - self._logged >= DROPS_REPORT_S):
+        if not (self._dropped or self._refused or self._turned_away) or not (
+                flush or now - self._logged >= DROPS_REPORT_S):
             return
         if self._dropped:
             log.warning("%s closed %d client%s that did not keep up", self.name, self._dropped,
@@ -186,7 +196,10 @@ class OutputListener:
         if self._refused:
             log.warning("%s closed %d client%s whose bytes it refused", self.name, self._refused,
                         "" if self._refused == 1 else "s")
-        self._dropped = self._refused = 0
+        if self._turned_away:
+            log.warning("%s closed %d client%s beyond its %d", self.name, self._turned_away,
+                        "" if self._turned_away == 1 else "s", MAX_CLIENTS)
+        self._dropped = self._refused = self._turned_away = 0
         self._logged = now
 
     def close(self) -> None:

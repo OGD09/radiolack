@@ -75,6 +75,7 @@ class AfskTest(unittest.TestCase):
             ends.append(position)
             position += 1000
         packets = demodulate(audio, 600)
+        self.assertEqual(len(packets), len(ends))
         for packet, end in zip(packets, ends):
             # The closing flag's last bit is decided a few samples before the tail's flags end.
             self.assertLess(abs(packet.end - (end - modulator.TAIL_FLAGS * 80 + 80)), 30)
