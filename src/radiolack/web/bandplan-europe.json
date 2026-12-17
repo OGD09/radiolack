@@ -1217,6 +1217,7 @@
     {"f": 434000000, "name": "Digital experiments centre", "type": "amateur-digital"},
     {"f": 434500000, "name": "Balloon telemetry centre", "type": "amateur-digital"},
     {"f": 437000000, "name": "DATV and data centre", "type": "amateur-digital"},
+    {"f": 439987500, "name": "POCSAG paging (national use)", "type": "amateur-digital", "mode": "NFM", "decoder": "pagers"},
     {"f": 868300000, "name": "Short-range sensors (868.3 MHz)", "type": "licence-free", "decoder": "ism"},
     {"f": 868950000, "name": "Wireless M-Bus meters (868.95 MHz)", "type": "licence-free", "decoder": "ism"},
     {"f": 1176450000, "name": "Galileo E5a", "type": "navigation"},

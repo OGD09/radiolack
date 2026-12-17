@@ -266,7 +266,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "frequency_hz": 162_000_000.0, "input": "channel", "channel": AIS_CHANNEL, "from_plan": ["frequency_hz"],
              "journal": None, "journal_stopped": None, "outputs": AIS_OUTPUTS, "refused": 0, "image_problem": None},
             {"id": "pagers", "state": "off", "why": None,
-             "settings": {"listen": "vfo", "frequency_hz": 0, "read_as": "automatic", "only": ""},
+             "settings": {"listen": "vfo", "frequency_hz": 439_987_500, "read_as": "automatic", "only": ""},
              "lost_s": 0.0, "frequency_hz": None, "input": "vfo", "channel": None, "from_plan": ["frequency_hz"],
              "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}],
             "holder": None})

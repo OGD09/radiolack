@@ -132,7 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
              "frequency, ism, the ISM sensors, reserving the receiver centred 200 kHz above their channel at the band "
              "plan's frequency, ais, AIS, reserving the receiver centred 256 kHz above its channel at the band plan's "
              "frequency, pagers, the pagers, reserving the receiver centred 256 kHz above its channel at the "
-             "Frequency set in its settings, "
+             "Frequency set in its settings or the band plan's, "
              "satellites, the satellites' passes and Doppler, which reads no samples, or sstv, "
              "SSTV's images in the VFO's audio; repeat it "
              "for several; when one cannot start, "

@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb, ais, aprs, ism, sstvplugin
+from radiolack.plugins import adsb, ais, aprs, ism, pagers, sstvplugin
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -33,6 +33,7 @@ const plugins = decodePlugins([ADSB_ENTRY, APRS_ENTRY]);
 const sstv = decodePlugins([SSTV_ENTRY])[0];
 const ism = decodePlugins([ISM_ENTRY])[0];
 const ais = decodePlugins([AIS_ENTRY])[0];
+const pagers = decodePlugins([PAGERS_ENTRY])[0];
 const one = (id, fields = {}) => ({ id, state: 'off', why: null, settings: {}, lostS: 0, frequencyHz: null,
   input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
 const state = (fields = {}, holder = null) => ({ holder, plugins: [one('adsb', fields.adsb),
@@ -102,6 +103,10 @@ console.log(JSON.stringify({
       { ...state(), plugins: [...state().plugins, one('ais', { channel: { widthHz: 80000, rateHz: 144000 } })] },
       reach(centre, centre, rate)).filter((s) => s.id === 'ais')
       .map((s) => [s.id, s.press, s.frequencyHz, s.settings, s.label, s.title])),
+  pagersEntries: ['europe', 'france', 'americas', 'asia-pacific'].map((id) => g.decodedEntries(plan(id))
+    .filter((d) => d.decoder === 'pagers').map((d) => [d.from, d.to])),
+  pagers: [439987500, 931500000].map((vfo) => ids(g.suggestions([...europe, ...g.decodedEntries(plan('americas'))],
+    [...plugins, pagers], { ...state(), plugins: [...state().plugins, one('pagers')] }, reach(vfo)))),
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
     .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
 }));
@@ -109,6 +114,7 @@ console.log(JSON.stringify({
     .replace("SSTV_ENTRY", json.dumps(sstvplugin.PLUGIN.describe())) \
     .replace("ISM_ENTRY", json.dumps(ism.PLUGIN.describe())) \
     .replace("AIS_ENTRY", json.dumps(ais.PLUGIN.describe())) \
+    .replace("PAGERS_ENTRY", json.dumps(pagers.PLUGIN.describe())) \
     .replace("ISM_CHANNEL", json.dumps(ISM_CHANNEL)).replace("ISM_WIDE", json.dumps(ISM_WIDE))
 
 
@@ -129,6 +135,7 @@ class SuggestionsTest(unittest.TestCase):
             ["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
             ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
             ["ism", 433_920_000, 433_920_000, 433_920_000, "licence-free"],
+            ["pagers", 439_987_500, 439_987_500, 439_987_500, "amateur-digital"],
             ["ism", 868_300_000, 868_300_000, 868_300_000, "licence-free"],
             ["ism", 868_950_000, 868_950_000, 868_950_000, "licence-free"],
             ["sstv", 1_296_500_000, 1_296_500_000, 1_296_500_000, "amateur-ssb"],
@@ -171,6 +178,18 @@ class SuggestionsTest(unittest.TestCase):
 
     def test_never_private_correspondence_nor_before_the_receiver_is_known(self):
         self.assertEqual(self.out["private"], [])
+        # The pagers' entries (plugins.md, Where Pagers stands, pull request 5) give their Frequency alone.
+        self.assertEqual(self.out["pagers"], [[], []])
+
+    def test_the_pagers_entries_of_each_plan(self):
+        # IARU Region 1's national usage note, in Europe's and France's plans; the FCC's paging channels and
+        # segment in the Americas'; none in Asia-Pacific's, whose sources name none.
+        amateur = [[439_987_500, 439_987_500]]
+        self.assertEqual(self.out["pagersEntries"], [amateur, amateur, [
+            [152_240_000, 152_240_000], [152_840_000, 152_840_000], [158_100_000, 158_100_000],
+            [158_700_000, 158_700_000], [929_037_500, 929_037_500], [929_062_500, 929_062_500],
+            [929_087_500, 929_087_500], [929_162_500, 929_162_500], [929_262_500, 929_262_500],
+            [931_000_000, 932_000_000]], []])
         self.assertEqual(self.out["none"], [[], [], []])
 
     def test_the_entry_nearest_the_vfo_and_a_satellite_s_wider_channel(self):
