@@ -56,8 +56,10 @@ def _decode(chips: np.ndarray, first: int, start_s: float) -> Reading | None:
 
 
 def read_hyundai_vdo(rows: list[Row]) -> list[Reading]:
-    # rtl_433 wants 80 chips from the preamble's start, fewer than the frame's 160, which the decoding checks.
-    return read_rows(rows, PREAMBLE, 2 * BITS, _decode)
+    # rtl_433 wants 80 chips from the preamble's start, fewer than the frame's 160, which the decoding checks:
+    # it reads a 0 past the row's end, so that a frame whose last chip, a 0, the carrier's end took, is read
+    # from 159 chips, as here, the CRC still checked.
+    return read_rows(rows, PREAMBLE, 2 * BITS - 1, _decode)
 
 
 HYUNDAI_VDO = Protocol("Hyundai-VDO TPMS", TYRES, FSK, Nrz(52e-6, spread=0.3), read_hyundai_vdo,

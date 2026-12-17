@@ -25,7 +25,9 @@ Wireless M-Bus's 3-of-6 coding from its table as the standard gives it.
   protocol gives them, sent 12 times by pulse position.
 - ``oregon_v3``: an Oregon Scientific THGR810's message, from Oregon
   Scientific's RF protocol description: Manchester at 1024 Hz, its
-  pulses 138 us short, the preamble, sync, nibbles and their sum.
+  pulses 138 us short, the preamble, sync, nibbles and their sum, the
+  channel's nibble its number, as rtl_433's oregon_scientific.c gives
+  it.
 - ``renault``: a Renault tyre sensor's frame, as rtl_433's description
   gives it: FSK, chips of 52 us, the preamble 55 55 55 56 and 72 bits in
   Manchester with their CRC-8.
@@ -405,16 +407,20 @@ def nexus(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...]
                  "humidity": humidity}), tuple(runs)
 
 
-def oregon_nibbles(rng: np.random.Generator) -> tuple[list[int], str, dict[str, Any]]:
+def oregon_nibbles(rng: np.random.Generator, channel: int | None = None,
+                   identifier: tuple[int, int, int, int] = (0xF, 0x8, 0x2, 0x4)) \
+        -> tuple[list[int], str, dict[str, Any]]:
     """A THGR810's 17 nibbles, the checksum last, as sent, its rolling
-    code and its values."""
-    channel = int(rng.choice([1, 2, 4]))
+    code and its values: its ID, F824 unless given, and its channel's
+    nibble, drawn from 1 to 10 unless given, the number of the channel as
+    rtl_433's oregon_scientific.c gives it."""
+    channel = int(rng.integers(1, 11)) if channel is None else channel
     rolling = int(rng.integers(0, 256))
     flags = 0x4 if rng.random() < 0.1 else 0x0
     tenths = int(round(abs(rng.uniform(-20.0, 40.0)) * 10))
     negative = rng.random() < 0.3
     humidity = int(rng.integers(10, 100))
-    values = [0xF, 0x8, 0x2, 0x4, channel, rolling & 0xF, rolling >> 4, flags,
+    values = [*identifier, channel, rolling & 0xF, rolling >> 4, flags,
               tenths % 10, tenths // 10 % 10, tenths // 100 % 10, 0x8 if negative and tenths else 0x0,
               humidity % 10, humidity // 10, 0x0]
     total = 0
@@ -422,7 +428,7 @@ def oregon_nibbles(rng: np.random.Generator) -> tuple[list[int], str, dict[str, 
         total = (total + value) % 256
     temperature = -tenths / 10 if negative and tenths else tenths / 10
     return (values + [total % 16, total // 16], f"{rolling:02x}",
-            {"channel": {1: 1, 2: 2, 4: 3}[channel], "battery_ok": int(not flags), "temperature_C": temperature,
+            {"channel": channel, "battery_ok": int(not flags), "temperature_C": temperature,
              "humidity": humidity})
 
 
@@ -1162,10 +1168,12 @@ def wh1080(rng: np.random.Generator) -> tuple[Sent, tuple[tuple[int, float], ...
 
 
 def wh1080_fsk(rng: np.random.Generator) -> tuple[Sent, tuple[int, ...]]:
-    """A WH1080 by FSK: 0xAA's preamble, the sync word 0x2DD4 and the
-    message's ten bytes after its 0xFF."""
+    """A WH1080 by FSK: 0xAA's preamble, the sync word 0x2DD4, the
+    message's ten bytes after its 0xFF and a byte drawn after its CRC, as
+    rtl_433's fineoffset_wh1080.c needs eleven bytes after the sync
+    word."""
     data, identifier, values = wh1080_bytes(rng, fsk=True)
-    bits = bits_of(bytes([0xAA, 0xAA, 0xAA, 0x2D, 0xD4]) + data[1:])
+    bits = bits_of(bytes([0xAA, 0xAA, 0xAA, 0x2D, 0xD4]) + data[1:] + bytes([int(rng.integers(0, 256))]))
     return Sent("Fine Offset WH1080 (FSK)", data, identifier, values), tuple(bits)
 
 

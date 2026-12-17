@@ -29,6 +29,10 @@ otherwise, in steps of 2.728 kPa, twice Citroen's. rtl_433 leaves it off
 by default for that reason; Radiolack gives it a box of its own, unticked
 as every tyre's, and a frame read by both boxes, when both are ticked,
 gives a sensor of each model (the owner's choice, 2026-12-15).
+
+rtl_433 gives the ninth byte, as Citroen's, as ``maybe_battery``, which
+the file's description calls "Battery?": the port leaves it out, as
+the file itself does not know what it says.
 """
 
 from __future__ import annotations
