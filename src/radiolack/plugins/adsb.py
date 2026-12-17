@@ -122,6 +122,9 @@ SLOW_PAIR_S = 50.0              # or this at SLOW_KT or less, or an unknown spee
 SLOW_KT = 25.0
 LOCAL_S = 60.0                  # a position this recent places the next frame alone; older, it is stale
 POSITION_FIELDS = ("latitude", "longitude")
+# The fields that a message tells and that, LOCAL_S after the latest that
+# told them, are stale and cleared as the position is.
+EXPIRING = ("altitude_ft", "vertical_rate_ft_min", "speed_kt", "speed_type", "track_deg", "heading_deg")
 GROUND_CLEARED = ("altitude_ft", "vertical_rate_ft_min")   # what an aircraft's first surface position clears
 FASTEST_KT = 1000.0             # a position farther than this allows is left out
 MARGIN_NM = 2.0
@@ -351,6 +354,7 @@ class _Aircraft:
     position_s: float = 0.0     # when the latest position was placed
     shown: bool = False         # whether its entity carries that position
     on_ground: bool = False     # whether its latest position frame was a surface one
+    told: dict[str, float] = field(default_factory=dict)   # EXPIRING's fields on its entity: when last told
 
 
 class Heard(NamedTuple):
@@ -398,13 +402,19 @@ class AdsbDecoder:
         return Output(entities=changed, cleared=cleared, journal=journal, frames=frames)
 
     def _stale(self, now_s: float) -> dict[str, list[str]]:
-        """The aircraft whose entity shows a position placed ``LOCAL_S``
-        or longer before ``now_s``, which loses it, by key."""
-        cleared = {}
+        """The fields that the aircraft's entities lose, by key: a
+        position placed ``LOCAL_S`` or longer before ``now_s``, and each
+        of ``EXPIRING``'s told that long before it."""
+        cleared: dict[str, list[str]] = {}
         for key, aircraft in self._aircraft.items():
+            names = [name for name, told_s in aircraft.told.items() if now_s - told_s >= LOCAL_S]
+            for name in names:
+                del aircraft.told[name]
             if aircraft.shown and now_s - aircraft.position_s >= LOCAL_S:
                 aircraft.shown = False
-                cleared[key] = list(POSITION_FIELDS)
+                names += POSITION_FIELDS
+            if names:
+                cleared[key] = names
         return cleared
 
     def _read_frames(self, frames: list[Frame], now_s: float) -> tuple[dict[str, dict[str, Any]],
@@ -413,9 +423,10 @@ class AdsbDecoder:
         """The fields that ``frames``, read at ``now_s``, change, by
         aircraft, each frame's SBS type, key and fields (``Heard``), 0 and
         none for a frame that tells nothing to keep, and the fields that
-        the aircraft that reached the ground lose, by aircraft, those that
-        a later frame gives again left; then the aircraft without a frame
-        for a minute leave."""
+        the aircraft lose, those of their approach as they reach the
+        ground and a direction that another kind of velocity replaces, by
+        aircraft, those that a later frame gives again left; then the
+        aircraft without a frame for a minute leave."""
         changed: dict[str, dict[str, Any]] = {}
         reads: list[tuple[int, str, dict[str, Any]]] = []
         cleared: dict[str, list[str]] = {}
@@ -425,10 +436,13 @@ class AdsbDecoder:
                 reads.append((0, "", {}))
                 continue
             _, key, values = read
-            if values.pop(_LANDED, False):
-                cleared[key] = list(GROUND_CLEARED)
-            elif key in cleared:
-                cleared[key] = [name for name in cleared[key] if name not in values]
+            lost = values.pop(_CLEARS, ())
+            names = [name for name in cleared.get(key, ()) if name not in values]
+            cleared[key] = names + [name for name in lost if name not in names]
+            told = self._aircraft[key].told
+            for name in lost:
+                told.pop(name, None)
+            told.update((name, now_s) for name in EXPIRING if name in values)
             changed.setdefault(key, {}).update(values)
             reads.append(read)
         self._aircraft = {key: aircraft for key, aircraft in self._aircraft.items()
@@ -478,6 +492,11 @@ class AdsbDecoder:
             return values
         if 5 <= type_code <= 8:
             return self._surface(aircraft, message, now_s)
+        if type_code == 0:
+            # No position: the barometric altitude alone, if any, which
+            # readsb reads too, unless the aircraft is on the ground.
+            altitude = None if aircraft.on_ground else altitude_ft((message >> 36) & 0xFFF)
+            return {} if altitude is None else {"altitude_ft": altitude}
         if 9 <= type_code <= 18 or 20 <= type_code <= 22:
             values = {"on_ground": False}
             aircraft.on_ground = False
@@ -490,17 +509,23 @@ class AdsbDecoder:
             self._show(aircraft, values, self._place(aircraft, cpr, odd, now_s))
             return values
         if type_code == 19:
-            return _velocity(message)
+            values = _velocity(message)
+            # The other kind's direction, a track over the ground or a
+            # heading, no longer stands beside this one.
+            kind = values.get("speed_type")
+            if kind is not None:
+                values[_CLEARS] = ("heading_deg",) if kind == "ground" else ("track_deg",)
+            return values
         return {}
 
     def _surface(self, aircraft: _Aircraft, message: int, now_s: float) -> dict[str, Any]:
         """Type codes 5 to 8: the aircraft on the ground, its movement, its
         track when valid and its position, if placed; and, at its first,
-        what it loses (``_LANDED``)."""
+        what it loses (``_CLEARS``)."""
         values: dict[str, Any] = {"on_ground": True}
         if not aircraft.on_ground:
             aircraft.on_ground = True
-            values[_LANDED] = True
+            values[_CLEARS] = GROUND_CLEARED
         speed = movement_kt((message >> 44) & 0x7F)
         if speed is not None:
             values["speed_kt"], values["speed_type"] = speed, "ground"
@@ -552,7 +577,7 @@ class AdsbDecoder:
         return position
 
 
-_LANDED = "_landed"     # among a surface frame's values: the aircraft's first, which clears GROUND_CLEARED
+_CLEARS = "_clears"     # among a message's values: the fields that its aircraft's entity loses
 
 
 def avr_line(data: bytes) -> str:
@@ -606,9 +631,9 @@ def sbs_line(heard: Heard) -> str | None:
     read, then the call sign, the altitude in feet, the speed over the
     ground in knots, the track, the latitude, the longitude, the vertical
     rate in feet per minute, the squawk, the alert, emergency and ident
-    flags, which no message read gives, and on the ground, -1 for a
-    surface message, 0 for an airborne one; None for a frame of no SBS
-    type, or an identification without a call sign."""
+    flags, which no message read gives, and on the ground (``sbs_ground``);
+    None for a frame of no SBS type, or an identification without a call
+    sign."""
     values = heard.values
     if not heard.sbs or (heard.sbs == 1 and "callsign" not in values):
         return None
@@ -630,9 +655,21 @@ def sbs_line(heard: Heard) -> str | None:
         f"{values['longitude']:.5f}" if position else "",
         number("vertical_rate_ft_min") if kind == 4 else "",
         "", "", "", "",
-        "-1" if kind == 2 else "0" if kind in (3, 4) else "",
+        sbs_ground(heard),
     ]
     return ",".join(fields)
+
+
+def sbs_ground(heard: Heard) -> str:
+    """SBS's on the ground, as readsb writes it: -1 for a surface
+    message, else from DF 11's and DF 17's capability, -1 for 4, on the
+    ground, 0 for 5, airborne, and empty for the others and DF 18,
+    which say neither."""
+    if heard.sbs == 2:
+        return "-1"
+    if heard.frame.downlink_format in (17, ALL_CALL_REPLY):
+        return {4: "-1", 5: "0"}.get(heard.frame.data[0] & 0x7, "")
+    return ""
 
 
 def sbs(frames: Sequence[Heard]) -> bytes:
