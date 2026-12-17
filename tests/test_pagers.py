@@ -270,8 +270,9 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(plugin.notes, (("Private correspondence", pagers.LAW),))
         self.assertEqual((pagers.ONLY.group, pagers.ONLY.hint), ("Private correspondence", "Every address"))
         self.assertIn(f"export const PRIVATE_LAW = '{pagers.LAW}';", (WEB_DIR / "plugins.js").read_text())
-        # Never suggested: no setting by the band plan's type; nothing transmitted yet.
-        self.assertEqual((dict(plugin.suggested), plugin.transmit), ({}, ()))
+        # Never suggested: no setting by the band plan's type; Send a page declared, greyed (pull request 8,
+        # tests/test_pagers_send.py).
+        self.assertEqual((dict(plugin.suggested), [function.id for function in plugin.transmit]), ({}, ["page"]))
         # Its journal saved in multimon-ng's lines with the common head, and its two local outputs (pull
         # request 7).
         self.assertEqual(plugin.journal, "multimon-ng")

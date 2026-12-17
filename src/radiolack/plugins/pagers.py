@@ -1,5 +1,5 @@
 """Pagers, the seventh plugin (docs/design/plugins.md, Pagers, the seventh
-plugin, pull requests 3 to 7): the pages that paging networks send to
+plugin, pull requests 3 to 8): the pages that paging networks send to
 pagers, POCSAG's (``pocsag``), at 512, 1200 and 2400 bauds at once, in
 either polarity, on a channel of the span 20 kHz wide at 38.4 kS/s, as
 Listen chooses: "The VFO", its default, the channel at the VFO's
@@ -45,6 +45,9 @@ JSON object per page, on port 8436 (``JSON_PORT``), beside the ISM
 sensors' 8434 and AIS's 8435 (pull request 7). Neither holds a name that
 the user gave an address, nor a page that Only these addresses drops.
 
+Its transmit function, Send a page (``pagersend``), is declared and
+shown greyed: Radiolack does not transmit (pull request 8).
+
 The plugin logs nothing: neither an address nor a content.
 """
 
@@ -58,8 +61,9 @@ from typing import Any
 
 import numpy as np
 
-from . import pocsag
-from .core import NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting, Value
+from . import pagersend, pocsag
+from .core import (NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting,
+                   TransmitFunction, Value)
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 ADDRESS_S = 3600.0              # an address leaves after an hour without a page
@@ -285,4 +289,10 @@ PLUGIN = Plugin(
     reserve=_reservation, entity_s=ADDRESS_S, entity_names=("address", "addresses"), notes=((PRIVATE, LAW),),
     views=("journal", "table"), journal_name="Messages", names=True, journal="multimon-ng",
     outputs=(LocalOutput("multimonng", "multimon-ng", MULTIMON_PORT, multimon_lines),
-             LocalOutput("json", "JSON", JSON_PORT, json_lines)))
+             LocalOutput("json", "JSON", JSON_PORT, json_lines)),
+    transmit=(TransmitFunction(pagersend.ID, "Send a page", "A page to a pager on the amateur paging frequency, "
+                               "with your call sign in an identification page",
+                               settings=(("Address", "None"), ("Function", str(pagersend.SETTINGS.function)),
+                                         ("Message", "Numeric, empty"),
+                                         ("Rate", f"{pagersend.SETTINGS.baud} bauds"),
+                                         ("Frequency", "The band plan's amateur paging frequency"))),))
