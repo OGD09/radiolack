@@ -109,6 +109,9 @@ export const TIMINGS = ['pulse_us', 'short_us', 'long_us', 'gap_us', 'bit_us'];
 /** @type {[string, string][]} */
 export const CHECKS = [['none', 'None: the frame sent twice'], ['sum8', 'Sum of the bytes'],
   ['xor8', 'XOR of the bytes'], ['crc8', 'CRC-8'], ['crc16', 'CRC-16']];
+/** Each check's bytes at the frame's end, as the engine's CHECKS. */
+/** @type {Record<string, number>} */
+export const CHECK_BYTES = { none: 0, sum8: 1, xor8: 1, crc8: 1, crc16: 2 };
 /** The units that end a value's key, as the engine's UNITS, with their names. */
 /** @type {[string, string][]} */
 export const UNITS = [['', 'None'], ['c', '°C'], ['pct', '%'], ['hpa', 'hPa'], ['kpa', 'kPa'], ['bar', 'bar'],
@@ -230,6 +233,8 @@ export function described(form, names) {
   if (bits === null || bits < 1) return { error: 'Frame: a number of bits' };
   result.bits = bits;
   if (!CHECKS.some(([value]) => value === form.check)) return { error: 'Check: one of its choices' };
+  // A frame of its check alone would read nothing.
+  if (bits <= 8 * CHECK_BYTES[form.check]) return { error: 'Frame: a byte at least before its check' };
   if (form.check === 'crc8' || form.check === 'crc16') {
     const poly = whole(form.poly);
     if (poly === null || poly < 1) return { error: 'Polynomial: a whole number, such as 0x31' };

@@ -53,9 +53,14 @@ humidity in BCD (moisture's index from 1 to 16 for the soil sensor), or
 the rain in inverted BCD tenths of a millimetre, a flag telling which;
 an inverted BCD UV index, and a byte that makes the sum of the 16 bytes
 from the ID 0xFF. The files say nothing of which tone stands for a 1:
-both are tried. One change from rtl_433: where the 6-in-1's flag says
-that the bytes hold the rain, they give no temperature, humidity or
-moisture, which rtl_433 reads from them whenever they look like BCD.
+both are tried. A row is read as the files read theirs, 248 to 440 bits
+long for the 5-in-1 and 160 to 440 for the 6-in-1, each row of the
+chain's slicer, where the files read a transmission of one row alone.
+One change from rtl_433: where the 6-in-1's flag says that the bytes
+hold the rain, they give no temperature, humidity or moisture, which
+rtl_433 reads from them whenever they look like BCD. The 6-in-1's
+``sensor_type``, ``startup`` and ``flags``, the sensor type, the startup
+bit and the last byte's low nibble, are left out.
 """
 
 from __future__ import annotations
@@ -69,7 +74,9 @@ SYNC_5IN1 = tuple(int(bit) for byte in (0xAA, 0xAA, 0xAA, 0x2D, 0xD4) for bit in
 SYNC_6IN1 = tuple(int(bit) for byte in (0xAA, 0xAA, 0x2D, 0xD4) for bit in f"{byte:08b}")
 BYTES_5IN1 = 26
 LEAST_BITS_5IN1 = 201       # its frame is 203 bits long: rtl_433 takes those that fill 26 bytes but 7 bits
+ROW_BITS_5IN1 = range(248, 441)
 BYTES_6IN1 = 18
+ROW_BITS_6IN1 = range(160, 441)
 RAIN_GAUGE_TYPES = range(0x39, 0x3C)
 MOISTURE = (0, 7, 13, 20, 27, 33, 40, 47, 53, 60, 67, 73, 80, 87, 93, 99)   # the soil sensor's index, 1 to 16
 
@@ -115,6 +122,8 @@ def _decode_5in1(m: bytes, start_s: float) -> Reading | None:
 def read_5in1(rows: list[Row]) -> list[Reading]:
     readings = []
     for row in rows:
+        if len(row) not in ROW_BITS_5IN1:
+            continue
         for m in _frames(row, SYNC_5IN1, BYTES_5IN1, LEAST_BITS_5IN1):
             if (reading := _decode_5in1(m, row.start_s)) is not None:
                 readings.append(reading)
@@ -161,6 +170,8 @@ def _decode_6in1(m: bytes, start_s: float) -> Reading | None:
 def read_6in1(rows: list[Row]) -> list[Reading]:
     readings = []
     for row in rows:
+        if len(row) not in ROW_BITS_6IN1:
+            continue
         for m in _frames(row, SYNC_6IN1, BYTES_6IN1, BYTES_6IN1 * 8):
             if (reading := _decode_6in1(m, row.start_s)) is not None:
                 readings.append(reading)

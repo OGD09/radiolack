@@ -30,7 +30,11 @@ bit and an unused one; the temperature in BCD tenths of a degree plus
 40 C; the low battery and the humidity, 0x6A without a sensor of it and
 0x7D for the TX25U's second probe, whose ID takes 0x40 more; and a
 CRC-8 (polynomial 0x31) of the four bytes before it. The file says
-nothing of which tone stands for a 1: both are tried.
+nothing of which tone stands for a 1: both are tried. One leniency, the
+CRC always checked: the port tries each place in a row where the
+preamble's end, the sync word and the model nibble are found, where the
+file reads its first alone. The file's ``newbattery``, the second byte's
+new battery bit, is left out.
 """
 
 from __future__ import annotations
