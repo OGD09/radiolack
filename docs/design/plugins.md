@@ -5167,7 +5167,7 @@ clock up to 50 ppm off.
   no thousands separator), type and message, and its count of pages,
   gone after an hour. A message per page, "1000003, function 3, 1200
   bauds, alphanumeric: TEST PAGE", "…: tone only", or "…, numeric,
-  empty" for a message without characters. The table and journal are
+  empty" for a message without characters. The table and journal were
   the shared ones until pull request 6.
 - The line on the law: `pagers.LAW`, under the settings' heading
   Private correspondence (`Plugin.notes`), and `plugins.js`'s
@@ -5206,6 +5206,17 @@ clock up to 50 ppm off.
   Europe and France, 152.240 MHz in the Americas, and none in
   Asia-Pacific. The entries give the Frequency alone: the suggestion
   leaves the private family out.
+- Pull request 6, the tab: Messages | Addresses, a switch at the head
+  of the results, Messages first, the journal under the name that the
+  core's `Plugin.journal_name` gives it, the protocol's `journal_name`;
+  views that begin with the journal, `("journal", "table")`, show one
+  at a time, never beside a map (the core refuses a map with them).
+  Addresses is the shared table, an address a row; a press on its row
+  opens its card, whose Name the user gives, as the ISM sensors', keyed
+  by the address (`NAME_KEY_FIELD`), the name shown in the first column
+  in place of the number, in every interface, the engine keeping the
+  names. A name never leaves the interfaces: no journal line nor output
+  will hold one.
 - The fake rtl_tcp's `pagers` device serves four pages at 439.9875 MHz,
   at 1200 bauds, 512 bauds inverted and 2400 bauds with a tone-only page
   before an alphanumeric one, round and round every 5.8 s

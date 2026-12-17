@@ -1,5 +1,5 @@
 """Pagers, the seventh plugin (docs/design/plugins.md, Pagers, the seventh
-plugin, pull requests 3 and 4): the pages that paging networks send to
+plugin, pull requests 3 to 6): the pages that paging networks send to
 pagers, POCSAG's (``pocsag``), at 512, 1200 and 2400 bauds at once, in
 either polarity, on a channel of the span 20 kHz wide at 38.4 kS/s, as
 Listen chooses: "The VFO", its default, the channel at the VFO's
@@ -33,7 +33,9 @@ decoded, never shown, kept, saved nor served.
 A page gives a message, its time, address, function, rate, type and
 content in its ``says`` and its fields, and its address's entity, keyed
 by the address (RIC), with its latest page and its count of pages, gone
-after an hour without one (``ADDRESS_S``).
+after an hour without one (``ADDRESS_S``), named by the user by its
+address (``NAME_KEY_FIELD``). Its tab shows Messages | Addresses, the
+messages first (the core's ``journal_name``).
 
 The plugin logs nothing: neither an address nor a content.
 """
@@ -46,7 +48,7 @@ from typing import Any
 import numpy as np
 
 from . import pocsag
-from .core import Block, ChannelInput, Output, Plugin, Reservation, Setting, Value
+from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Reservation, Setting, Value
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 ADDRESS_S = 3600.0              # an address leaves after an hour without a page
@@ -169,7 +171,8 @@ class PagersDecoder:
             output.messages.append({"says": says(address, page, kind, content), **fields})
             count = self._heard.get(address, (0, time_s))[0] + 1
             self._heard[address] = (count, time_s)
-            output.entities.setdefault(address, {}).update({**fields, "pages": count})
+            # Named by its address, which the user's name follows (pull request 6).
+            output.entities.setdefault(address, {}).update({**fields, "pages": count, NAME_KEY_FIELD: address})
         return output
 
     def _kept(self, address: int) -> bool:
@@ -215,4 +218,5 @@ PLUGIN = Plugin(
     id="pagers", name="Pagers", family="private", input="vfo", input_setting=LISTEN.key,
     rates=(pocsag.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), pocsag.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=PagersDecoder, settings=(LISTEN, FREQUENCY, READ_AS, ONLY), channel=_channel, vfo_channel=_vfo_channel,
-    reserve=_reservation, entity_s=ADDRESS_S, entity_names=("address", "addresses"), notes=((PRIVATE, LAW),))
+    reserve=_reservation, entity_s=ADDRESS_S, entity_names=("address", "addresses"), notes=((PRIVATE, LAW),),
+    views=("journal", "table"), journal_name="Messages", names=True)

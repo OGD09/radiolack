@@ -95,7 +95,8 @@ preferences apart from this computer's.
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                  {"name": "avr", "label": "AVR", "port": 30002},
                                  {"name": "sbs", "label": "SBS", "port": 30003}],
-    "transmit": [], "images": 0, "groups": [], "names": false, "notes": [], "map_once_placed": false}
+    "transmit": [], "images": 0, "groups": [], "names": false, "notes": [], "map_once_placed": false,
+    "journal_name": "Journal"}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -234,7 +235,14 @@ preferences apart from this computer's.
    `shape` `point`. False for the others; from an engine older than the
    field, whose ISM sensors had no map, false too. An interface older
    than the field shows the ISM sensors' map from the start, empty until
-   a sensor is placed: compatible.
+   a sensor is placed: compatible. `journal_name` is what the
+   interface calls the plugin's journal, `Journal`, the pagers'
+   `Messages`; `Journal` from an engine older than the field. A plugin
+   whose `views` begin with `journal`, the pagers' `["journal",
+   "table"]`, shows its journal and its table one at a time, its
+   journal first, a switch between them: Messages | Addresses. An
+   interface older than the field shows both, one under the other, and
+   calls the journal Journal: compatible.
    An engine older than the plugins sends no `plugins`: it offers none.
 
    `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:

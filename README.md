@@ -2769,12 +2769,16 @@ lowest rate of 1 MS/s or above, 1.024 MS/s on an RTL-SDR, so that
 neither its DC nor its image falls on the channel, until Release or
 Stop brings it back, as AIS's does; `--decode pagers` reserves it at
 start, with the Frequency saved. Reserved, it decodes its channel:
-Listen goes to Its channel, and The VFO waits for the Release. Each address that receives a page,
-from 0 to 2097151, is an entity: its latest page's function, rate,
-type and message, and its count of pages; it leaves after an hour
-without one. Each page is a line of its journal: "1000003, function 3,
-1200 bauds, alphanumeric: TEST PAGE", or "tone only" for a page
-without a message. **Read messages as**, Automatic by default, reads a
+Listen goes to Its channel, and The VFO waits for the Release. Its tab
+shows **Messages | Addresses**, one at a time, Messages first: each
+page a line, "1000003, function 3, 1200 bauds, alphanumeric: TEST
+PAGE", or "tone only" for a page without a message, the latest first.
+Addresses lists each address that receives a page, from 0 to 2097151:
+its latest page's function, rate, type and message, and its count of
+pages; it leaves after an hour without one. A press on an address's
+row opens its card, whose **Name** replaces its number in the first
+column, in every interface, as the ISM sensors' names do; a name stays
+on this computer and never goes into a saved journal or an output. **Read messages as**, Automatic by default, reads a
 message as numeric or alphanumeric: Automatic keeps the reading whose
 characters make text, digits, spaces, hyphens and a leading U for numeric,
 printable characters for alphanumeric, and where both or neither do,

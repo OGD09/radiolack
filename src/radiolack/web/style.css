@@ -659,8 +659,8 @@ table.results + table.results caption { padding-top: 16px; }
 table.results td { padding: 4px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .results-wrap .empty, .journal .empty { padding: 4px 12px; }
 /* A plugin's map above its table, beside it when the pane takes the whole window. */
-#pane-body.with-map { display: flex; flex-direction: column; overflow: hidden; }
-#pane-body.with-map .results-area { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#pane-body.with-map, #pane-body.with-switch { display: flex; flex-direction: column; overflow: hidden; }
+#pane-body.with-map .results-area, #pane-body.with-switch .results-area { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 html.pane-full:not(.one-view) #pane-body.with-map { flex-direction: row; }
 .map { position: relative; flex: 0 0 55%; min-height: 180px; overflow: hidden; border-bottom: 1px solid var(--line); }
 html.pane-full:not(.one-view) .map { flex: 1 1 62%; border-bottom: 0; border-right: 1px solid var(--line); }

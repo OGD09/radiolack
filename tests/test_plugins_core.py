@@ -217,7 +217,12 @@ class PluginTest(unittest.TestCase):
                                ({"groups": (("weather", "Weather"),), "views": ("journal",)},
                                 "its groups are its table's"),
                                ({"names": True, "views": ("journal",)}, "its entities are named in its table"),
-                               ({"map_once_placed": True, "views": ("table",)}, "a map shown once placed")):
+                               ({"map_once_placed": True, "views": ("table",)}, "a map shown once placed"),
+                               ({"journal_name": "Messages", "views": ("table",)}, "its journal's name"),
+                               ({"journal_name": " Messages"}, "its journal's name"),
+                               ({"journal_name": ""}, "its journal's name"),
+                               ({"journal_name": "M" * 21}, "its journal's name"),
+                               ({"views": ("journal", "map", "table")}, "a journal first goes without a map")):
             with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, message):
                 Plugin(**{**good, **wrong})
 
@@ -242,7 +247,7 @@ class PluginTest(unittest.TestCase):
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
                                      "journal": None, "settings": [], "suggested": {}, "outputs": [],
                                      "transmit": [], "images": 0, "groups": [], "names": False, "notes": [],
-                                     "map_once_placed": False})
+                                     "map_once_placed": False, "journal_name": "Journal"})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
         # The ISM sensors take names, in their table.
         self.assertTrue(ism.PLUGIN.describe()["names"])
