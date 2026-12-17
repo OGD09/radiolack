@@ -5218,7 +5218,10 @@ clock up to 50 ppm off.
   names. A name never leaves the interfaces: no journal line nor output
   will hold one.
 - Pull request 7, the saved journal and the local outputs, as
-  multimon-ng's `pocsag.c` prints them, read on 2026-12-17:
+  multimon-ng's `pocsag.c` prints them, read on 2026-12-17 at its
+  commit 0d0fdba (2026-09-21, after its tag 1.6.2), whose header says
+  GPL-2.0-or-later; its line format alone is matched, none of its code
+  or comments taken:
   `POCSAG1200: Address: 1000003  Function: 3  Alpha:   …`, the address
   right-aligned on seven characters, `Numeric: ` after two spaces for a
   numeric message, `Alpha:   ` for an alphanumeric one, and a single
