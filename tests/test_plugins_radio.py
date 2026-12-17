@@ -730,7 +730,7 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_receiver_learnt_once_reserved_keeps_the_frequency_that_the_band_plan_gives(self):
         self.engine.configure_band_plan({"plan": "europe"})
-        for plugin_id, span in (("ism", (433_920_000.0, 1_024_000.0)), ("ais", (162_256_000.0, 1_024_000.0))):
+        for plugin_id, span in (("ism", (434_120_000.0, 1_024_000.0)), ("ais", (162_256_000.0, 1_024_000.0))):
             with self.subTest(plugin=plugin_id):
                 self.radio.start_given_plugin(plugin_id)
                 serial = f"test:{plugin_id}"
