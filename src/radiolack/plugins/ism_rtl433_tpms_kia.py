@@ -28,6 +28,16 @@ pressure, 8 bits, in fifths of a psi; the temperature, 8 bits, in degrees
 Celsius plus 50; the ID, 32 bits; 12 bits that change from frame to
 frame; and the first 5 bits of the CRC-8 of the eight bytes before them,
 polynomial 0x07, initial value 0x76.
+
+The port follows the file's description of the check, not its code. The
+description says that the frame carries the CRC's first 5 bits, to which
+000 is appended; the code clears the last 3 bits of the byte received
+and compares it with the whole CRC computed, so that it refuses every
+frame whose CRC does not end in 000, 7 in 8 of those that a sensor
+sending its CRC's first 5 bits would send. The port compares the CRC's
+first 5 bits alone, as the description says, which lets 1 random frame
+in 32 through rather than 1 in 256. Which of the two real sensors follow
+is not known without their frames: none was at hand.
 """
 
 from __future__ import annotations
@@ -44,7 +54,9 @@ BITS = 69
 
 def _decode(chips: np.ndarray, first: int, start_s: float) -> Reading | None:
     bits, end = manchester(chips, first, 2 * BITS)
-    if end - first < 2 * BITS or len(bits) < BITS:
+    # As rtl_433, the 69th pair counted even when its chips are equal, its bit then a 0: a frame whose last
+    # chip what follows it took is read, the CRC still checked.
+    if end - first < 2 * BITS:
         return None
     b = pack(bits[:BITS])
     if crc8(b[:8], 0x07, 0x76) & 0xF8 != b[8]:

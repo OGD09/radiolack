@@ -652,7 +652,7 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
 class IsmSource(ReservableSource):
     """A fake receiver that takes the ISM sensors' first reserved rates."""
 
-    RATES_HZ = (FAKE_RATE_HZ, 1_024_000.0, 1_400_000.0)
+    RATES_HZ = (FAKE_RATE_HZ, 1_024_000.0, 2_000_000.0)
 
 
 class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
@@ -679,33 +679,34 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
     async def test_reserved_on_its_channel_it_follows_the_band_plan_and_comes_back(self):
         self.engine.configure_band_plan({"plan": "europe"})
         self.radio.configure_plugin({"id": "ism", "reserve": True})
-        self.assertEqual(self.span(), (433_920_000.0, 1_024_000.0))
-        self.assertEqual(self.source.min_bandwidth_hz, 220_000.0)
+        self.assertEqual(self.span(), (434_120_000.0, 1_024_000.0))
+        self.assertEqual(self.source.min_bandwidth_hz, 620_000.0)
         self.assertEqual((self.radio.plugins_state()["holder"], self.ism()["frequency_hz"]), ("ism", 433_920_000.0))
-        # Its own settings move it in place: the meters' width, at a rate that keeps its edges off the span's.
+        # Centred 200 kHz above its channel, its DC line off the sensors' frequency (ISM-04). Its own settings
+        # move it in place: the meters' width, at a rate that keeps its edges off the span's.
         self.radio.configure_plugin({"id": "ism", "settings": {"width": "1000"}})
-        self.assertEqual((self.span(), self.source.min_bandwidth_hz), ((433_920_000.0, 1_400_000.0), 880_000.0))
+        self.assertEqual((self.span(), self.source.min_bandwidth_hz), ((434_120_000.0, 2_000_000.0), 1_280_000.0))
         self.radio.configure_plugin({"id": "ism", "settings": {"width": "250"}})
-        self.assertEqual((self.span(), self.source.min_bandwidth_hz), ((433_920_000.0, 1_024_000.0), 220_000.0))
+        self.assertEqual((self.span(), self.source.min_bandwidth_hz), ((434_120_000.0, 1_024_000.0), 620_000.0))
         # The band plan's frequency, which it follows, moves the receiver too.
         self.engine.configure_band_plan({"plan": "americas"})
-        self.assertEqual(self.span(), (915_000_000.0, 1_024_000.0))
+        self.assertEqual(self.span(), (915_200_000.0, 1_024_000.0))
         # A plan that gives none leaves the receiver where it is, the plugin waiting, saying why.
         with self.assertLogs("radiolack.plugins.host", "INFO") as logs:
             self.engine.configure_band_plan({"plan": "asia-pacific"})
         self.assertIn("its Frequency is not set", logs.output[0])
-        self.assertEqual(self.span(), (915_000_000.0, 1_024_000.0))
+        self.assertEqual(self.span(), (915_200_000.0, 1_024_000.0))
         self.assertEqual(self.radio.plugins_state()["holder"], "ism")
         # Meanwhile a box changes as ever, and a plan that gives one moves it again.
         self.radio.configure_plugin({"id": "ism", "settings": {"protocol_keeloq": False}})
         self.assertFalse(self.ism()["settings"]["protocol_keeloq"])
         self.engine.configure_band_plan({"plan": "europe"})
-        self.assertEqual(self.span(), (433_920_000.0, 1_024_000.0))
+        self.assertEqual(self.span(), (434_120_000.0, 1_024_000.0))
         # A Frequency typed moves it; the plan's again, its default, moves it back.
         self.radio.configure_plugin({"id": "ism", "settings": {"frequency_hz": 868_300_000}})
-        self.assertEqual(self.span(), (868_300_000.0, 1_024_000.0))
+        self.assertEqual(self.span(), (868_500_000.0, 1_024_000.0))
         self.radio.configure_plugin({"id": "ism", "settings": {"frequency_hz": 0}})
-        self.assertEqual(self.span(), (433_920_000.0, 1_024_000.0))
+        self.assertEqual(self.span(), (434_120_000.0, 1_024_000.0))
         # Released, the receiver comes back and the plugin runs on.
         self.radio.configure_plugin({"id": "ism", "reserve": False})
         self.assertEqual(self.span(), (FAKE_CENTRE_HZ, FAKE_RATE_HZ))
@@ -719,7 +720,7 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
     async def test_given_at_start_it_reserves(self):
         self.engine.configure_band_plan({"plan": "europe"})
         self.radio.start_given_plugin("ism")
-        self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ism", (433_920_000.0, 1_024_000.0)))
+        self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ism", (434_120_000.0, 1_024_000.0)))
 
     async def test_ais_given_at_start_reserves_above_its_channel(self):
         self.engine.configure_band_plan({"plan": "americas"})       # its band is the same in the four plans
@@ -729,7 +730,7 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_a_receiver_learnt_once_reserved_keeps_the_frequency_that_the_band_plan_gives(self):
         self.engine.configure_band_plan({"plan": "europe"})
-        for plugin_id, span in (("ism", (433_920_000.0, 1_024_000.0)), ("ais", (162_256_000.0, 1_024_000.0))):
+        for plugin_id, span in (("ism", (434_120_000.0, 1_024_000.0)), ("ais", (162_256_000.0, 1_024_000.0))):
             with self.subTest(plugin=plugin_id):
                 self.radio.start_given_plugin(plugin_id)
                 serial = f"test:{plugin_id}"

@@ -4995,7 +4995,7 @@ class BrowserTest(unittest.TestCase):
 
     def test_ism_s_start_offers_its_channel_or_the_receiver_reserved(self):
         # Start… gives the receiver two lines (plugins.md, ISM sensors, pull request 10): its channel, which waits
-        # outside the span, and the receiver reserved, centred on 433.920 MHz, where the probes come.
+        # outside the span, and the receiver reserved, centred 200 kHz above 433.920 MHz, where the probes come.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         server = LocalServer(source=RtlSdrSource("ism", program=FAKE_RTL_TCP, centre_hz=145_000_000))
         server.start()

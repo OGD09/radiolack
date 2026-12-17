@@ -3311,8 +3311,10 @@ Taken with the owner, in this order:
   setting Frequency, which the band plan fills until the user types
   one, as APRS's ([Its input](#its-input)); filtered from the
   receiver's samples by the core (`ChannelInput`).
-- **Reserved**, from Start… or `--decode ism`: the receiver centred on
-  the frequency at its lowest rate of 1 MS/s or above, as the core's
+- **Reserved**, from Start… or `--decode ism`: the receiver centred
+  200 kHz above the frequency, its DC line off the sensors' frequency
+  (the audit's ISM-04, 2026-12-17), at its lowest rate of 1 MS/s or
+  above that keeps the channel off the span's edges, as the core's
   reservation sets it ([Reserved receivers](#reserved-receivers)); the
   channel then filtered from it as before.
 - **Its tab's head** says where it decodes, "the 433.920 MHz channel,
@@ -3337,8 +3339,12 @@ The building blocks of [Building blocks](#building-blocks), in
   next block. Two sensors that send at once at different frequencies
   give signals of their own (ISM's spike's result: a burst's single
   spectrum, the first design, merged a busy channel into one burst).
-- **Pulses and gaps**: OOK's from the envelope of a signal's busiest
-  36 kHz, brought to 0 Hz by a decimating filter, against a threshold
+- **Pulses and gaps**: OOK's from the envelope of the 36 kHz around a
+  signal's strongest bin, each bin's power over its own noise summed
+  over the signal's tiles (its busiest bins until the audit of
+  2026-12-17, ISM-01: above about 25 dB, the keying's splash made every
+  bin of the channel as busy as the carrier, and the band left it),
+  brought to 0 Hz by a decimating filter, against a threshold
   set between its level and the floor; FSK's from the phase's
   difference between samples over the band of a signal's solid pieces,
   where a carrier stays without a break, its two tones found in the
@@ -3431,7 +3437,9 @@ Pull request 9 comes in two:
   `check` (`none`, a frame then kept only when it comes twice in its
   transmission; `sum8`, `xor8`, `crc8` and `crc16` with `poly` and
   `init`, on the frame's last byte or two, over the bytes before them,
-  the frame then whole bytes), and `fields`, 1 to 32, each a `name`
+  the frame then whole bytes, a byte at least before its check, as a
+  check over none lets one frame alone pass: the audit's ISM-17,
+  2026-12-17), and `fields`, 1 to 32, each a `name`
   (lower case, 24 characters at most), its `first` bit and `bits`, 64
   at most, within the frame, `signed`, `scale`, not 0, `offset`, `unit`,
   the end of its key that the interface reads (`c`, `pct`, `hpa`,
@@ -3439,7 +3447,10 @@ Pull request 9 comes in two:
   `db`, or none) and `role`: `value`, `id`, `channel`, `latitude` or
   `longitude`, one field at most for each but `value`, a latitude and a
   longitude together. A value's key may not be one of the plugin's own
-  (`model`, `frequency_hz`, …); `battery_ok`, 1 or 0, gives the battery
+  (`model`, `frequency_hz`, …), nor one that the core or the interface
+  reads otherwise (`geometry`, which stopped the plugin, `shape`,
+  `colour`, `outlined`, `broadcast_name` and `name`, which the table
+  hid or took for the user's name: the audit's ISM-06); `battery_ok`, 1 or 0, gives the battery
   in words as the shipped sensors' do. An NRZ row ends at a run of 32
   bits, where the chain's protocols end it at 8, as a field of zeros or
   ones runs longer. Its frames: the Described family, its own section
@@ -3497,10 +3508,19 @@ Pull request 9 comes in two:
   does not tune; `--decode ism` reserves. Reserved, its own settings and
   the band plan's Frequency, which it follows until one is typed, move
   the receiver in place; a plan that gives none leaves it where it is,
-  the plugin waiting. The receiver centred on the channel puts the
+  the plugin waiting. The receiver centred on the channel put the
   RTL-SDR's DC line at its centre: the chain measures each bin against
-  its own noise, so a steady line raises its floor without making a
-  signal; the acceptance on the owner's receiver checks it. The shared
+  its own noise, so a steady line raised its floor without making a
+  signal, but the audit of 2026-12-17 (ISM-04) found that a line as
+  strong as the noise lost the weak sensors within a few kHz of it, on
+  synthetic samples. The receiver is therefore centred
+  `RESERVED_OFFSET_HZ`, 200 kHz, above the Frequency, as AIS's is, at
+  the first of `RESERVED_RATES_HZ` where the channel's far edge lies
+  within `RESERVED_SHARE` of half the span: 1.024 MS/s for 250 kHz,
+  its DC line and the channel's IQ image in its filter's stop band, and
+  2 MS/s for 1 MHz, its DC line still within the channel but 200 kHz
+  from its centre; its analogue bandwidth reaching that far edge on
+  either side, 620 kHz and 1.28 MHz. The shared
   suggestion asked 12.5 kHz within the span's edges of every channel,
   APRS's widest: the plugins state now gives each plugin's `channel`,
   its width and rate, and the suggestion asks half the width, ISM's
@@ -3675,7 +3695,8 @@ little; a second measure on an idle computer.
   probes at 433.92 MHz, one frame a second in turn
   (`ism_modulator.Probes`), and `tools/watch_plugin.py PORT ism` prints
   the sensors. The chain's track now takes the middle of its busiest
-  bins, rather than the lowest of them, for a sensor's frequency.
+  bins, rather than the lowest of them, for a sensor's frequency (since
+  the audit's ISM-01, its strongest bin).
 - 3b ports six weather protocols sent by on-off keying from rtl_433's
   files at commit 9abb1f4, each with its notice, which
   `packaging/copyright` repeats: Rubicson's, inFactory's, LaCrosse's
@@ -3775,7 +3796,9 @@ little; a second measure on an idle computer.
   bit aside, so that a key held is one frame; accepted on its preamble's
   row of pulses before exactly 66 bits, as no check exists without the
   key. A remote's count is its presses (`presses`), a key held counting
-  once every `SAME_FRAME_S`; its line says its button, and a rolling
+  once however long it is held, as each repeat within `SAME_FRAME_S` of
+  the one before it is that one (the audit's ISM-13, 2026-12-17); its
+  line says its button, and a rolling
   code's "rolling code". The fake rtl_tcp's probes are unchanged: the
   tests send remotes through `Probes`' codings, their codes drawn at
   random. Nothing of this is sent or replayable by Radiolack: the plugin
@@ -3866,7 +3889,9 @@ little; a second measure on an idle computer.
   values alone or one main value), its data records after the CI-fields
   72h, 7Ah and 78h, never an encrypted one's, each a field under a key
   of its function (`max_`, `min_`, `error_`), quantity, storage number
-  (`_storage_N`, the previous months' volumes `volume_month_N`) and
+  (`_storage_N`, the previous months' volumes `volume_month_N`), tariff
+  and subunit (`_tariff_N`, `_subunit_N`, where not 0, so that a tariff's
+  register never replaces the total; the audit's ISM-11, 2026-12-17) and
   unit, which the table shows by its key's end (`plugins.js`' units),
   a pressure in bar converted as the tyres'; C1's format B; the extended
   link layers 8Dh and 8Fh, encrypted by their session number's mode,
@@ -3876,7 +3901,15 @@ little; a second measure on an idle computer.
   thousand times too large and a variable length miscounted; the
   energy in kWh or MJ rather than a prefix chosen by the size; a
   meter's line says its total. KNX-RF's frames and the R and F modes
-  stay out: no meter of these channels.
+  stay out: no meter of these channels; KNX-RF's, which share S1's and
+  format A's link layer, are told by their M-field FF 03, as the file
+  does (the audit's ISM-03). A frame that carries a fragment of a
+  message, other than its first or followed by others, by the
+  authentication and fragmentation layer's fragment control, gives its
+  headers alone and its `fragment`, never values, as its content may be
+  encrypted under the first fragment's header (ISM-12). A real is
+  rounded as the file's `llround`, the FD 3A counter is signed and a
+  tenth extension ends the records, as in the file (ISM-19).
 - **Pull request 8, the saved journal in JSON and the local output**:
   the journal's format `JSON` (`core.JSON_LINES`), which the core saves
   without the common head, each line a frame's object alone, in a
@@ -3943,6 +3976,42 @@ the owner's own and sees its name follow a battery's change, sees a
 doorbell's or remote's press, ticks the tyres and sees a car's, saves a
 journal that a JSON program reads, on the desktop and the iPhone; and
 decodes a frame of a protocol described in the settings.
+
+### Where ISM's audit stands (2026-12-17)
+
+The plugin's audit found nineteen points; one pull request fixes them,
+but the clients of a local output, which APRS's audit had capped:
+
+- **The chain**: OOK is read around a signal's strongest bin, so that
+  a sensor 30 or 40 dB over the noise is read again (ISM-01); two
+  helpers only the tests called, gone.
+- **The reserved receiver** is centred 200 kHz above the channel, its
+  DC line off the sensors' frequency (ISM-04, the owner's go).
+- **Weather**: TX141TH-Bv2 keeps rtl_433's repeat rule, so that a row
+  whose errors pass its 8-bit digest no longer makes a sensor that does
+  not exist (ISM-02); the THGR810 reads its channel nibble as it comes
+  and its identifiers F?24 and F8B4, as rtl_433 does, a sensor that
+  sends 4 showing "ch 4" (ISM-05); Bresser's rows keep rtl_433's
+  lengths.
+- **Tyres**: SMD3MA4's window of 90 to 115 chips, rtl_433's without
+  its four trailing zeros (ISM-07); Renault's chips read as the other
+  tyres', its preamble found anywhere (ISM-08); Hyundai-VDO's and Kia's
+  frame read without its last chip, as rtl_433 does (ISM-09); Kia's
+  check, the CRC's first five bits, follows the file's comment rather
+  than its code until real frames decide (ISM-10); BMW's and Audi's
+  models named as rtl_433 names them, "BMW-GEN5" and
+  "Audi-PressureAlert", a name given to one lost once.
+- **Meters**: KNX-RF's frames left out (ISM-03); a tariff's and a
+  subunit's registers under keys of their own (ISM-11); a fragment of
+  a message gives its headers alone (ISM-12).
+- **Described protocols**: the names that the core or the interface
+  reads refused (ISM-06), and a byte at least before a check (ISM-17).
+- **The measure**: `--protocols`, the shipped protocols by default
+  (ISM-14); whether the cost accepted on 2026-12-14 holds for them
+  stays the owner's question.
+- **The texts**: a held key counts once (ISM-13); each port names the
+  rtl_433 fields it leaves out and the ways it reads more leniently
+  than its file (ISM-18, ISM-19).
 
 ## AIS, the sixth plugin
 

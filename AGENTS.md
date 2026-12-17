@@ -742,8 +742,9 @@ the history under the tag `v0.1.0`.
   chain), apart from the plugin: the channel's spectrogram in tiles of a
   quarter of a millisecond, each bin against its own noise, its active
   cells joined into tracks over time, each closed into a signal
-  (`SignalFinder`), each signal read as OOK over its busiest 36 kHz
-  (`Keyed`) and its solid pieces, gathered across signals, read as FSK
+  (`SignalFinder`), each signal read as OOK over the 36 kHz around its
+  strongest bin, by each bin's power over its noise summed over the
+  signal's tiles (`Keyed`) and its solid pieces, gathered across signals, read as FSK
   (`Piece`), by clusters of those that start together, then each alone
   where its cluster gives nothing, and its bursts, the stretches of its
   span without a gap of 5 ms (`Burst`), read as FSK sent in NRZ, whose
@@ -810,9 +811,10 @@ the history under the tag `v0.1.0`.
   bit, scale, offset, unit and role, a latitude and a longitude together
   the sensor's position; `ism`, the ISM sensors' plugin (plugins.md, Where
   ISM stands): a channel of the span, or the receiver reserved, centred
-  on it at the first of `RESERVED_RATES_HZ` that it takes where the
-  channel takes at most `RESERVED_SHARE` of the span, 1.024 MS/s for
-  250 kHz, 1.4 MS/s for 1 MHz (`_reservation`, pull request 10), its Frequency planned by the band
+  `RESERVED_OFFSET_HZ`, 200 kHz, above it, its DC line off the sensors'
+  frequency, at the first of `RESERVED_RATES_HZ` that it takes where the
+  channel's far edge lies within `RESERVED_SHARE` of half the span,
+  1.024 MS/s for 250 kHz, 2 MS/s for 1 MHz (`_reservation`, pull request 10), its Frequency planned by the band
   plan's `decoder: "ism"` entries and its Width, 250 kHz or 1 MHz, or
   Automatic, its default, 1 MHz while a ticked protocol needs it, the
   meters', 250 kHz otherwise, an unknown value counting as it
@@ -1605,7 +1607,9 @@ the history under the tag `v0.1.0`.
   open, and whole images of every mode at 20 dB with the clock 0.1% and
   the tuning 100 Hz off, their slant, colours' error and cast; with
   `--plugin ism`, the ISM sensors' spike (plugins.md, ISM's spike), on
-  the ISM test modulator's frames of five codings at C/N from 6 to
+  the protocols that `--protocols` chooses, `default` those ticked by
+  default, `spike` the spike's five, `all` every one, and the ISM test
+  modulator's frames of their codings at C/N from 6 to
   20 dB, on the sensors' channel, 250 kHz, and Wireless M-Bus's, 1 MHz:
   the processor time back to back on a busy channel of 20 transmissions
   a second, the channel's filter from 2.4 MS/s included, the frames found
@@ -1735,9 +1739,11 @@ the history under the tag `v0.1.0`.
   tools/measure_plugins.py --plugin sstv [--runs N] [--images I]
   [--image-s S] [--noise-s S] [--seed N] [--output FILE]`; about
   thirty-five minutes with its defaults. ISM's: `python3
-  tools/measure_plugins.py --plugin ism [--runs N] [--frames F]
-  [--pairs P] [--seconds S] [--noise-s S] [--seed N] [--output FILE]`;
-  about fifteen minutes with its defaults. AIS's: `python3
+  tools/measure_plugins.py --plugin ism [--protocols default|spike|all]
+  [--runs N] [--frames F] [--pairs P] [--seconds S] [--noise-s S]
+  [--seed N] [--output FILE]`; about fifteen minutes with
+  `--protocols spike`, longer with its defaults, the shipped protocols'
+  codings sending about three times as much. AIS's: `python3
   tools/measure_plugins.py --plugin ais [--runs N] [--messages M]
   [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
   six minutes with its defaults. The pagers': `python3

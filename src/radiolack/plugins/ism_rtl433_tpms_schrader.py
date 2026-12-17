@@ -35,9 +35,10 @@ The protocols, as the file describes them:
   of 2.5 kPa, the temperature in degrees Fahrenheit, and the sum of the
   nine bytes before it; a frame whose ID, flags', pressure and
   temperature bytes are all 0 is refused.
-- SMD3MA4: OOK in chips of 120 us, rows of 94 to 119 chips: the
-  preamble f5 55 55 55 e, its last two chips starting the frame, then 38
-  bits in Manchester, each bit its second chip, all of them inverted: a
+- SMD3MA4: OOK in chips of 120 us, rows of 94 to 119 chips, 90 to 115
+  here, as rtl_433 counts 4 zeros after the last pulse that the port does
+  not: the preamble f5 55 55 55 e, its last two chips starting the
+  frame, then 38 bits in Manchester, each bit its second chip, all of them inverted: a
   1, the flags, 3 bits, 0 when learning, 3 after a sudden change, 5 on
   waking, 7 while driving, the ID, 24 bits, the pressure in fifths of a
   psi, and 2 bits of check, the sum of the frame's 2-bit groups being 1
@@ -54,8 +55,13 @@ from .pulses import OOK, Manchester, Nrz, Protocol, Reading, Row, add_bytes, fin
 EG53MA4_BITS = 120
 SMD3MA4_TAIL = (0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1, 1, 0)    # 55 5e, the preamble's last 16 chips
 SMD3MA4_BITS = 38
-SMD3MA4_SHORTEST = 36 // 2 + 2 * SMD3MA4_BITS          # half the preamble at least, and the frame
-SMD3MA4_LONGEST = 36 + 2 * SMD3MA4_BITS + 8            # the whole preamble, the frame and a byte more, excluded
+# The file's window on a row's length, 94 to 120 chips excluded, less the 4 zeros that rtl_433's PCM
+# slicer adds after a row's last pulse (its reset limit over the chip, 480 / 120), which Nrz does not:
+# the same frames, a preamble cut by 16 to 19 chips included, are read as rtl_433 reads them.
+SMD3MA4_TRAILING = 4
+# Half the preamble at least and the frame; the whole preamble, the frame and a byte more, excluded.
+SMD3MA4_SHORTEST = 36 // 2 + 2 * SMD3MA4_BITS - SMD3MA4_TRAILING
+SMD3MA4_LONGEST = 36 + 2 * SMD3MA4_BITS + 8 - SMD3MA4_TRAILING
 SMD3MA4_STATES = {0: "learn", 3: "sudden change", 5: "wake up", 7: "driving"}
 
 

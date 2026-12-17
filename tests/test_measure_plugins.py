@@ -494,7 +494,7 @@ class IsmTallyTest(unittest.TestCase):
     def setUp(self):
         self.scene = ism_modulator.alone(plugins.ISM_RATE_HZ[plugins.SENSORS], ism_modulator.SENSORS_WIDTH_HZ,
                                          (ism_modulator.OOK_PWM, ism_modulator.OOK_PPM), 1, 3, levels=(10.0,))
-        self.protocols = {protocol.name: protocol for protocol in plugins.ISM_PROTOCOLS}
+        self.protocols = {protocol.name: protocol for protocol in plugins.ISM_SPIKE_PROTOCOLS}
 
     def frame(self, index, data=None, shift_s=0.0):
         each = self.scene.transmissions[index]
@@ -518,6 +518,13 @@ class IsmTallyTest(unittest.TestCase):
         tally.add_pairs(self.scene, [self.frame(0), self.frame(1)])
         self.assertEqual((tally.pairs, tally.pairs_found, tally.pair_frames_found), (2, 1, 3))
 
+    def test_a_busy_scene_counts_what_ended_and_matches_all(self):
+        # The second transmission ends after the scene's end: its frame was sent, and is not counted.
+        tally = plugins.IsmTally()
+        end = self.scene.transmissions[1].end(self.scene.rate_hz) - 1
+        tally.add_busy(self.scene, [self.frame(0), self.frame(1)], end)
+        self.assertEqual((tally.busy_sent, tally.busy_found, tally.not_sent), (1, 1, 0))
+
 
 class IsmVerdictTest(unittest.TestCase):
     """ISM's rules' arithmetic, on figures given."""
@@ -530,7 +537,7 @@ class IsmVerdictTest(unittest.TestCase):
                                     noise_s=3600.0)
         for channel in plugins.ISM_CHANNELS:
             tally = result.tallies[channel]
-            for number, coding in enumerate(plugins.ISM_CODINGS[channel]):
+            for number, coding in enumerate(result.protocols.codings[channel]):
                 tally.sent[(coding, plugins.ISM_RULE_DB)] = 20
                 tally.found[(coding, plugins.ISM_RULE_DB)] = found if number == 0 and channel == plugins.SENSORS else 20
             tally.pairs, tally.pairs_found = 20, pairs_found if channel == plugins.SENSORS else 20
@@ -562,17 +569,20 @@ class IsmRunTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             output = Path(folder) / "table.md"
             out, err = io.StringIO(), io.StringIO()
+            # The spike's few codings, to keep it short.
             status = plugins.main(["--plugin", "ism", "--runs", "1", "--frames", "1", "--pairs", "1",
-                                   "--seconds", "0.5", "--noise-s", "1", "--output", str(output)], out, err)
+                                   "--seconds", "0.5", "--noise-s", "1", "--protocols", "spike",
+                                   "--output", str(output)], out, err)
             self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
             text = output.read_text(encoding="utf-8")
         self.assertEqual(text, out.getvalue())
+        self.assertIn("(its spike's protocols)", text.splitlines()[0])
         for number in range(1, 4):
             self.assertRegex(text, rf"\n{number}\. .*: (within|over|passes|fails) ")
         tables = tables_of(text)
         self.assertEqual(len(tables), 4)
         self.assertEqual(tables[0][0], ["Run", *plugins.ISM_CHANNELS, "Load average"])
-        codings = sum(len(plugins.ISM_CODINGS[channel]) for channel in plugins.ISM_CHANNELS)
+        codings = sum(len(plugins.ISM_SPIKE_CODINGS[channel]) for channel in plugins.ISM_CHANNELS)
         self.assertEqual(len(tables[1]) - 1, codings)
         self.assertEqual(len(tables[2]) - 1, len(plugins.ISM_CHANNELS))
         returned = tables[3][1:]
@@ -581,13 +591,37 @@ class IsmRunTest(unittest.TestCase):
 
     def test_options_of_another_plugin_are_refused(self):
         for argv in (["--plugin", "ism", "--packets", "1"], ["--plugin", "ism", "--images", "1"],
-                     ["--plugin", "aprs", "--frames", "1"], ["--pairs", "2"], ["--plugin", "ism", "--frames", "0"]):
+                     ["--plugin", "aprs", "--frames", "1"], ["--pairs", "2"], ["--plugin", "ism", "--frames", "0"],
+                     ["--plugin", "aprs", "--protocols", "spike"], ["--plugin", "ism", "--protocols", "none"]):
             with self.subTest(argv=argv), self.assertRaises(SystemExit):
                 with mock.patch("sys.stderr", io.StringIO()):
                     plugins.parse_options(argv)
         options = plugins.parse_options(["--plugin", "ism"])
-        self.assertEqual((options.runs, options.frames, options.pairs, options.seconds, options.noise_s),
-                         (plugins.ISM_RUNS, plugins.ISM_FRAMES, plugins.ISM_PAIRS, 10.0, plugins.NOISE_S))
+        self.assertEqual((options.runs, options.frames, options.pairs, options.seconds, options.noise_s,
+                          options.protocols),
+                         (plugins.ISM_RUNS, plugins.ISM_FRAMES, plugins.ISM_PAIRS, 10.0, plugins.NOISE_S, "default"))
+
+    def test_the_protocols_chosen_and_their_codings(self):
+        sensors, meters = plugins.SENSORS, plugins.METERS
+        spike = plugins.ism_protocols("spike")
+        self.assertEqual((spike.protocols, spike.codings, spike.busy),
+                         (plugins.ISM_SPIKE_PROTOCOLS, plugins.ISM_SPIKE_CODINGS, plugins.ISM_SPIKE_BUSY_CODINGS))
+        # As the plugin ships: no tyre nor meter, every protocol ticked by default sent, and nothing else.
+        default = plugins.ism_protocols("default")
+        self.assertEqual(default.protocols, plugins.ism.ticked_protocols({}))
+        self.assertFalse({protocol.family for protocol in default.protocols} & {"tyres", "meters"})
+        self.assertEqual(default.codings[meters], ())
+        self.assertEqual(default.busy, {sensors: default.codings[sensors], meters: default.codings[sensors]})
+        rng = np.random.default_rng(1)
+        read = {ism_modulator.transmission(coding, rng, 0, 10.0).sent.protocol for coding in default.codings[sensors]}
+        self.assertEqual(read, {protocol.name for protocol in default.protocols})
+        # Every one: the meters' on their channel alone.
+        every = plugins.ism_protocols("all")
+        self.assertEqual(every.protocols, plugins.ism.PROTOCOLS)
+        self.assertEqual(every.codings[meters], ism_modulator.MBUS_CODINGS)
+        self.assertEqual(set(every.codings[sensors]) | set(every.codings[meters]), set(plugins.ISM_ALL_CODINGS))
+        with self.assertRaises(ValueError):
+            plugins.ism_protocols("none")
 
 
 ais_modulator = plugins.ais_modulator
