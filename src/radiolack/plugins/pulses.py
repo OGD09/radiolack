@@ -71,7 +71,7 @@ from __future__ import annotations
 
 import bisect
 import math
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -85,11 +85,11 @@ TILE_S = 256e-6             # the spectrogram's tiles, a power of two of samples
 CELL_DB = 10.0              # a cell this far above its bin's noise is active, with a neighbour in frequency
 SPLASH_DB = 25.0            # nor if this far under the strongest cell in groups of bins nearby,
 SPLASH_HZ = 40_000.0        # each this wide at most
-FLOOR_PERCENTILE = 20.0     # each bin's noise follows this percentile of a block's tiles
+FLOOR_PERCENTILE = 20.0     # each bin's noise follows this percentile of the tiles pooled
 FLOOR_SHARE = -math.log(1 - FLOOR_PERCENTILE / 100)     # that percentile's share of the mean, for noise
-FLOOR_RISE = 0.05           # the noise rises this share of the way at each block
+FLOOR_RISE = 0.05           # the noise rises this share of the way each time FLOOR_TILES tiles are pooled
 FLOOR_FALL = 0.5            # and falls this share
-FLOOR_TILES = 512           # the noise follows the tiles of the latest blocks, this many at least
+FLOOR_TILES = 512           # the tiles of the latest blocks pooled, this many at least: about 0.13 s
 SLOT_TILES = 32             # the tracks are followed over slots of this many tiles
 MIN_TILES = 3               # a signal is active in this many tiles at least
 CORE_SLOTS = 4              # a track's core is found again every so many slots
@@ -176,8 +176,8 @@ class Signal:
     included, at ``rate_hz``; its band's edges in hertz from the channel's
     centre; its strongest cell over its bin's noise, in decibels; the share
     of the tiles of its span where it was active; its span in tiles; its
-    busiest bin's centre; its solid pieces; where it would be read as
-    on-off keying; and its bursts."""
+    solid pieces; where it would be read as on-off keying; and its
+    bursts."""
 
     samples: np.ndarray
     start: int
@@ -188,7 +188,6 @@ class Signal:
     activity: float
     first_tile: int
     last_tile: int
-    peak_hz: float = 0.0
     pieces: tuple[Piece, ...] = ()
     keyed: Keyed | None = None
     bursts: tuple[Burst, ...] = ()
@@ -256,7 +255,6 @@ class _Track:
         self.counts = np.zeros(bins, np.int32)
         self.counts[low:high] = 1
         self.core_low, self.core_high = low, high
-        self.peak = (low + high) // 2
         self.first = self.last = slot
 
     def add(self, low: int, high: int, slot: int) -> None:
@@ -273,10 +271,6 @@ class _Track:
         above = np.flatnonzero(rare[peak:])
         self.core_low = int(below[-1]) + 1 if len(below) else 0
         self.core_high = peak + int(above[0]) if len(above) else len(self.counts)
-        # The middle of the bins as busy as the busiest next to it, which a keyed carrier often makes
-        # several: argmax alone takes the lowest of them.
-        lower = np.flatnonzero(self.counts[peak:] < self.counts[peak])
-        self.peak = (peak + peak + (int(lower[0]) if len(lower) else len(self.counts) - peak) - 1) // 2
 
 
 class SignalFinder:
@@ -453,9 +447,8 @@ class SignalFinder:
                       (low - half - 0.5) * self.bin_hz, (high - 1 - half + 0.5) * self.bin_hz,
                       10 * math.log10(max(level, 1e-12)),
                       float(active[tiles[0]:tiles[-1] + 1].mean()), first_tile, last_tile,
-                      (track.peak - half) * self.bin_hz,
                       self._pieces(tiles, first, track.first * SLOT_TILES, low, high),
-                      self._keyed(first, last, track.first * SLOT_TILES, low, high, track.peak),
+                      self._keyed(first, last, track.first * SLOT_TILES, low, high),
                       self._bursts(active, tiles, track.first * SLOT_TILES))
 
     def _bursts(self, active: np.ndarray, tiles: np.ndarray, origin: int) -> tuple[Burst, ...]:
@@ -473,15 +466,23 @@ class SignalFinder:
             bursts.append(Burst(origin + first, origin + last, float(active[first:last + 1].mean())))
         return tuple(bursts)
 
-    def _keyed(self, first: int, last: int, origin: int, low: int, high: int, peak: int) -> Keyed:
+    def _keyed(self, first: int, last: int, origin: int, low: int, high: int) -> Keyed:
         """Where a signal over the kept tiles ``first`` to ``last``, the
         first of which is tile ``origin``, and over the bins ``low`` to
         ``high`` would be read as on-off keying: ``OOK_WIDEST_HZ`` at most
-        around its busiest bin ``peak``, over the tiles where those bins
-        were active, as a long signal that a busy channel joins holds a
-        keyed carrier over a part of it alone."""
+        around its strongest bin, the one whose power over its own noise,
+        summed over those tiles, is the highest, over the tiles where
+        those bins were active, as a long signal that a busy channel joins
+        holds a keyed carrier over a part of it alone. Never around its
+        busiest bin: a strong keyed carrier's edges splash across the
+        whole channel, every bin of which is then active as often as the
+        carrier's own, but far weaker."""
         widest = max(1, round(OOK_WIDEST_HZ / self.bin_hz))
         if high - low > widest:
+            assert self.floor is not None
+            # In double precision, a floor of zeros, which stretches of zeros in the samples give, kept above zero.
+            noise = np.maximum(self.floor[low:high].astype(np.float64), np.finfo(np.float32).tiny)
+            peak = low + int(np.argmax((self._power.view()[first:last, low:high] / noise).sum(axis=0)))
             low = max(low, min(peak - widest // 2, high - widest))
             high = low + widest
         tiles = np.flatnonzero(self._active.view()[first:last, low:high].any(axis=1))
@@ -1106,11 +1107,6 @@ def add_bytes(data: bytes) -> int:
     return sum(data) & 0xFF
 
 
-def add_nibbles(data: Iterable[int]) -> int:
-    """The sum of nibbles, modulo 256."""
-    return sum(data) & 0xFF
-
-
 def xor_bytes(data: bytes) -> int:
     """The XOR of the bytes."""
     value = 0
@@ -1140,18 +1136,6 @@ def from_three_of_six(chips: np.ndarray) -> bytes | None:
     if (nibbles < 0).any():
         return None
     return bytes((nibbles[0::2].astype(np.int64) << 4 | nibbles[1::2]).astype(np.uint8))
-
-
-def three_of_six_valid(chips: np.ndarray) -> int:
-    """How many whole bytes of ``chips`` are valid 3-of-6 codes, from the
-    start."""
-    groups = len(chips) // 6
-    if not groups:
-        return 0
-    codes = chips[:groups * 6].reshape(groups, 6).astype(np.int64) @ (1 << np.arange(5, -1, -1))
-    bad = np.flatnonzero(_FROM_SIX[codes] < 0)
-    good = int(bad[0]) if len(bad) else groups
-    return good // 2
 
 
 def find_pattern(bits: np.ndarray, pattern: Sequence[int], start: int = 0) -> list[int]:
@@ -1217,7 +1201,13 @@ def _without_tones_keyed(frames: list[Frame]) -> list[Frame]:
 def repeated(rows: Sequence[Row], length: int, count: int, longest: int | None = None) -> list[Row]:
     """Rows of ``length`` bits (up to ``longest``, the rest left out) that
     appear at least ``count`` times, identical, each given once with the
-    first's start: the rule for a protocol without a check."""
+    first's start: the rule for a protocol without a check. It compares
+    the rows' first ``length`` bits whatever their lengths within those
+    bounds, so a row one bit longer repeats a row of ``length`` bits: more
+    lenient than rtl_433's nexus.c and rubicson.c, which need identical
+    rows of one length and give up when the first row repeated is too
+    long; it gives no other value, as the bits it returns are those
+    compared."""
     longest = length if longest is None else longest
     seen: dict[bytes, list[Row]] = {}
     for row in rows:
