@@ -53,6 +53,8 @@ SHIFTS = ("automatic", "none", "typed")
 MAX_SHIFT_HZ = 50_000_000                       # a typed shift's largest, as the band plan's
 MAX_RADIOS = 4                                  # the radios that Transmit through may name, as the engine's
 BURST_S = 3.0                                   # the 1750 Hz burst's longest
+IMAGE_AHEAD_S = 0.5                             # an image's audio modulated ahead of push to talk's clock
+IMAGE_SLICE_S = 0.25                            # and at most this much of it at once
 
 REMINDER_INTERVALS_MIN = (5, 10, 15, 30)
 REMINDER_FORMS = ("blink", "status", "both")    # the call sign blinking beside TX, a line in the status line
@@ -435,6 +437,9 @@ class Voice:
         self._burst = False
         self._function = "voice"            # the log's: the voice's, or an image's
         self._until: float | None = None    # an image's end, on the clock, while one is sent
+        self._image: np.ndarray | None = None   # its audio at 12 kHz, sent from ``_image_at``
+        self._image_at = 0
+        self._image_from = 0.0              # its start, on the clock
         self._started_s = 0.0
         self._pending = np.zeros(0)         # the identification's audio, in place of the voice's
 
@@ -478,9 +483,12 @@ class Voice:
         ``device`` to transmit ``where``: the refusal or None. Checked as
         the voice is, its function's switch its caller's, it takes push to
         talk's one transmission at a time for as long as it lasts, which
-        Longest transmission bounds, and goes whole through the mode's
-        modulator, without the voice's chain, to ``send``; ``tick`` ends
-        it, then the log names it ``sstv``."""
+        Longest transmission bounds, and goes through the mode's modulator,
+        without the voice's chain, to ``send``, ``IMAGE_SLICE_S`` at most
+        at once, each ``tick`` sending it up to ``IMAGE_AHEAD_S`` past the
+        clock, so that what it holds stays that small whatever the
+        image's length and the device's rate; the ``tick`` after its end
+        sends what is left and ends it, then the log names it ``sstv``."""
         now = self._clock()
         if self._push.session is not None:
             return f"Transmitting from {self._push.session.device}"
@@ -499,8 +507,24 @@ class Voice:
         self._started_s = self._wall()
         self._automatic.started(now)
         self._until = now + duration_s
-        self._send(self._modulator.process(np.asarray(audio, dtype=np.float64)))
+        self._image, self._image_at, self._image_from = np.asarray(audio, dtype=np.float64), 0, now
+        self._send_image(now)
         return None
+
+    def _send_image(self, now: float, whole: bool = False) -> None:
+        """An image's audio through the modulator to ``send``, a slice at
+        a time, up to ``IMAGE_AHEAD_S`` past ``now``, or to its end with
+        ``whole``."""
+        audio, modulator = self._image, self._modulator
+        if audio is None or modulator is None:
+            return
+        due = len(audio) if whole else min(len(audio), round(
+            (now - self._image_from + IMAGE_AHEAD_S) * modulate.AUDIO_RATE_HZ))
+        most = round(IMAGE_SLICE_S * modulate.AUDIO_RATE_HZ)
+        while self._image_at < due:
+            end = min(due, self._image_at + most)
+            self._send(modulator.process(audio[self._image_at:end]))
+            self._image_at = end
 
     def _check(self, station: transmit.Station, switch: bool, remote: bool, where: Planned,
                plan: BandPlan) -> str | None:
@@ -540,8 +564,10 @@ class Voice:
         session = self._push.session
         if self._until is not None and session is not None:
             if now >= self._until:
+                self._send_image(now, whole=True)
                 self._push.stop("sent", now)
             else:
+                self._send_image(now)
                 self._push.audio(session.device, now)     # its audio goes on: no silence
             return
         if self._burst and self._push.session is not None and now - self._push.session.started >= BURST_S:
@@ -563,7 +589,7 @@ class Voice:
 
     def _ended(self, session: transmit.Session, reason: str, now: float) -> None:
         modulator, planned, function = self._modulator, self._planned, self._function
-        self._modulator = self._chain = self._planned = self._until = None
+        self._modulator = self._chain = self._planned = self._until = self._image = None
         self._pending = np.zeros(0)
         if modulator is None or planned is None:
             return

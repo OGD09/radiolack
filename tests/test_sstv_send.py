@@ -331,6 +331,23 @@ class ThroughTheModulatorsTest(unittest.TestCase):
         self.assertEqual([(entry.function, entry.mode, entry.shift_hz, entry.ended) for entry in self.logged],
                          [("sstv", "USB", 0, "sent")])
 
+    def test_modulated_a_slice_at_a_time_ahead_of_the_clock(self):
+        # What it holds stays a slice, whatever the image's length and the
+        # device's rate: IMAGE_AHEAD_S at the start, then the clock's pace.
+        sender = self.sender()
+        where = voice.planned(145_500_000, "NFM", voice.VOICE, PLAN)
+        self.assertIsNone(sender.image("roamer", False, STATION, where, PLAN, self.audio))
+        slice_ = round(voice.IMAGE_SLICE_S * DEVICE_HZ)
+        sent_s = lambda: sum(len(block) for block in self.sent) / DEVICE_HZ  # noqa: E731
+        self.assertAlmostEqual(sent_s(), voice.IMAGE_AHEAD_S, delta=0.01)
+        self.clock.now += 2.0
+        sender.tick()
+        self.assertAlmostEqual(sent_s(), 2.0 + voice.IMAGE_AHEAD_S, delta=0.01)
+        self.run_to_end(sender, step_s=1.0)
+        self.assertLessEqual(max(len(block) for block in self.sent), slice_ + 1)
+        self.assertAlmostEqual(sent_s(), len(self.audio) / RATE_HZ, delta=0.05)
+        self.check(145_500_000, "NFM")
+
     def test_one_transmission_at_a_time(self):
         sender = self.sender()
         where = voice.planned(145_500_000, "NFM", voice.VOICE, PLAN)

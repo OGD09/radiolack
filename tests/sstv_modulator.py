@@ -211,12 +211,12 @@ def vis(code: int) -> list[tuple[float, float]]:
             + [(30.0, ONE_HZ if bit else ZERO_HZ) for bit in bits] + [(30.0, SYNC_HZ)])
 
 
-def fsk_id(call_sign: str, lsb_first: bool = False, lead: bool = True) -> list[tuple[float, float]]:
+def fsk_id(call_sign: str, msb_first: bool = False, lead: bool = True) -> list[tuple[float, float]]:
     """MMSSTV's FSK ID of ``call_sign``, as its author's fskid.txt describes
     it: 300 ms at 1500 Hz unless ``lead`` is False, 100 ms at 2100 Hz, a
     start bit of 22 ms at 1900 Hz, then symbols of six bits, 22 ms each,
-    1900 Hz for a one and 2100 Hz for a zero, B5 first (or B0 first,
-    ``lsb_first``): 0x2A, each character's ASCII code less 0x20, 0x01 and
+    1900 Hz for a one and 2100 Hz for a zero, B0 first as MMSSTV sends
+    them (or B5 first, as fskid.txt lists them, ``msb_first``): 0x2A, each character's ASCII code less 0x20, 0x01 and
     the characters' exclusive or."""
     characters = [ord(each) - 0x20 for each in call_sign.upper()]
     if any(not 0 <= each < 0x40 for each in characters):
@@ -226,7 +226,7 @@ def fsk_id(call_sign: str, lsb_first: bool = False, lead: bool = True) -> list[t
         checksum ^= each
     tones = ([(300.0, BLACK_HZ)] if lead else []) + [(100.0, FSK_ZERO_HZ), (22.0, FSK_ONE_HZ)]
     for symbol in [0x2A, *characters, 0x01, checksum]:
-        order = range(6) if lsb_first else range(5, -1, -1)
+        order = range(5, -1, -1) if msb_first else range(6)
         tones += [(22.0, FSK_ONE_HZ if (symbol >> bit) & 1 else FSK_ZERO_HZ) for bit in order]
     return tones
 

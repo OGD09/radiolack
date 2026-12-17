@@ -89,9 +89,10 @@ decoded so far:
    MMSSTV's format, which no standard fixes and which its author's
    fskid.txt describes: 100 ms at 2100 Hz, a start bit at 1900 Hz, then
    symbols of six bits, 22 ms each, 1900 Hz for a one and 2100 Hz for a
-   zero, B5 first as that text lists them (B0 first, as other programs'
-   notes say, read too: the start marker tells), 0x2A, the call sign's
-   characters, each its ASCII less 0x20, 0x01 and their exclusive or.
+   zero, B0 first as MMSSTV, QSSTV and slowrx send and read them (B5
+   first, as that text lists them, read too: the start marker tells),
+   0x2A, the call sign's characters, each its ASCII less 0x20, 0x01 and
+   their exclusive or.
    Sought as the VIS is, the guard's mean giving the tuning's error, each
    bit's mean within 70 Hz of its tone; read whole and its checksum right,
    it names the image being received, or else the latest that ended, if
@@ -104,8 +105,10 @@ header (300 ms at 1900 Hz, 10 ms at 1200 Hz, 300 ms at 1900 Hz), the VIS
 code, Scottie's first sync pulse, the lines laid out from ``Mode``, the
 porches at 1500 Hz and Robot's separators, each followed by its porch as
 the Dayton paper gives them, and the FSK ID after the image, its bits
-the most significant first, as fskid.txt lists them; continuous in phase,
-each sample's phase the integral of the frequency up to its time.
+the least significant first, as MMSSTV's code sends them (its
+``CSSTVMOD::WriteFSK``) and QSSTV's and slowrx's read them; continuous
+in phase, each sample's phase the integral of the frequency up to its
+time.
 plugins/sstvsend.py sends it, or would: the transmit gate refuses.
 
 ``Mode`` keeps where each mode's scans lie in its line; the tests'
@@ -374,8 +377,9 @@ class Image:
     ``sync``), its pixels (rows, columns, RGB), the rows decoded, whether
     it was received to its last line, where it started (the audio's sample
     where its first line began), the tuning's error corrected, in Hz, and
-    the clock's, the line's period fitted over the mode's, less one, and
-    the call sign that its FSK ID gave, if any."""
+    the clock's, the line's period fitted over the mode's, less one, the
+    call sign that its FSK ID gave, if any, and the seconds of silent
+    audio during it, the VFO's squelch closed, read as white."""
 
     mode: Mode
     found: str
@@ -386,6 +390,7 @@ class Image:
     tuning_hz: float = 0.0
     clock_error: float = 0.0
     fsk_id: str | None = None
+    muted_s: float = 0.0
 
 
 def ycbcr_to_rgb(y: np.ndarray, cb: np.ndarray, cr: np.ndarray) -> np.ndarray:
@@ -862,8 +867,12 @@ class Reception:
         if self.next_line < self.mode.lines:
             end = self.origin(self.next_line) + self._period + 2
             if self.next_line < self.next_sync - 1 or end <= track.end:
-                if self.origin(self.next_line) >= track.base:
+                origin = self.origin(self.next_line)
+                if origin >= track.base:
                     self._decode(track, self.next_line)
+                    # The line's silent audio, which reads exactly SILENT_HZ.
+                    line = track.span(round(origin), min(round(origin + self._period), track.end))
+                    self.image.muted_s += np.count_nonzero(line == SILENT_HZ) / self.rate_hz
                 self.next_line += 1
                 if self.next_line == self.mode.lines:
                     self._finish(True)
@@ -1148,6 +1157,13 @@ class SstvDecoder:
             self._identify(*heard, ended)
         return ended
 
+    def finish(self) -> list[Image]:
+        """End the image being received, if any, cut short: the audio
+        stops here. The image that ended, if a row came."""
+        ended: list[Image] = []
+        self._close(ended)
+        return ended
+
     def _identify(self, position: int, call_sign: str, ended: list[Image]) -> None:
         """An FSK ID read: the image being received takes it, or else the
         latest that ended, if it ended at most ``FSK_WITHIN_S`` before."""
@@ -1311,8 +1327,8 @@ def _line(mode: Mode, pixels: np.ndarray, line: int, tones: _Tones) -> None:
 def fsk_id_tones(call_sign: str, tones: _Tones) -> None:
     """MMSSTV's FSK ID (module docstring, step 7): the guard, the start
     bit, then the start marker, the call sign's characters, the end marker
-    and their checksum, six bits each, the most significant first as its
-    author's text lists them."""
+    and their checksum, six bits each, the least significant first as
+    MMSSTV sends them."""
     check_fsk_id(call_sign)
     characters = [ord(character) - 0x20 for character in call_sign]
     checksum = 0
@@ -1321,7 +1337,7 @@ def fsk_id_tones(call_sign: str, tones: _Tones) -> None:
     tones.add(FSK_ZERO_HZ, FSK_GUARD_SENT_MS)
     tones.add(FSK_ONE_HZ, FSK_BIT_MS)
     for symbol in (FSK_START, *characters, FSK_END, checksum):
-        tones.add([FSK_ONE_HZ if symbol >> bit & 1 else FSK_ZERO_HZ for bit in range(5, -1, -1)], FSK_BIT_MS)
+        tones.add([FSK_ONE_HZ if symbol >> bit & 1 else FSK_ZERO_HZ for bit in range(6)], FSK_BIT_MS)
 
 
 def check_fsk_id(call_sign: str) -> None:
