@@ -2571,6 +2571,33 @@ into a list, reads a frame back through the AFSK decoder, checks the
 band and, with SGP4, the Doppler of a fictitious pass, below the
 frequency while the satellite rises and above it as it sets.
 
+### Where the satellites' audit stands (2026-12-17)
+
+The plugins' audits of 2026-12-17 found twelve points in the
+satellites' plugin, fixed in one pull request on the owner's word:
+
+- A radio in a process of its own follows the band plan's changes
+  again (`radioproc`, the plan's copy calling `plan_changed`).
+- A satellite that SGP4 can no longer propagate, such as one past its
+  decay, leaves the table alone rather than making the plugin wait; a
+  pass cut short by SGP4's decay sets where SGP4 still places it
+  (`orbits._edge`, `_highest`); passes due are searched again within
+  `REFRESH_BUDGET_S` of each second, one at least, rather than all at
+  once every hour.
+- An XML elements file is read as a stream, an `omm` within another
+  and elements nested deeper than `MAX_XML_DEPTH`, 16, refused.
+- A set of elements dated more than 30 days after this computer's clock
+  (`elements.AHEAD_S`) is left out of an import, which says so in the
+  outcome's `ahead`, and of CelesTrak's fetch, which its problem says;
+  one kept that far ahead keeps no newer set out, and nothing is
+  forgotten at start, as the clock may be the one that is wrong. Their
+  age reads "dated ahead".
+- Follow searches its pass's set again each time it reaches the end of
+  the two hours that it searched (`Followed.search_set`).
+- Follow ended by its satellite names what may have changed; an APRS
+  uplink's path takes eight hops at most, each written as AX.25 writes
+  an address; the log names no satellite.
+
 ## SSTV, the fourth plugin
 
 Designed with the owner on 2026-12-08, one question at a time, right
