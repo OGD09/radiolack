@@ -4,6 +4,7 @@ on synthetic blocks."""
 
 from __future__ import annotations
 
+import dataclasses
 import threading
 import time
 import unittest
@@ -106,8 +107,12 @@ class SettingTest(unittest.TestCase):
         for wrong in (1, None, True, ["a"]):
             with self.assertRaisesRegex(ValueError, "Notes must be a text"):
                 text.checked(wrong)
-        with self.assertRaisesRegex(ValueError, "characters at most"):
-            text.checked("a" * 65537)
+        # Bounded in bytes as sent: its two quotes and each escape count.
+        self.assertEqual(len(text.checked("a" * 61438)), 61438)
+        for long in ("a" * 61439, "\\" * 30720, "\u00e9" * 10240):
+            with self.subTest(length=len(long)), self.assertRaisesRegex(ValueError, "^Notes must take 61440 bytes "
+                                                                                     "at most once sent$"):
+                text.checked(long)
         self.assertEqual(text.describe()["type"], "text")
         with self.assertRaisesRegex(ValueError, "finite limits"):
             Setting("x", "X", "number", 0)
@@ -425,6 +430,23 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(latest, 5)
         self.assertEqual([message["fields"]["n"] for message in results.since(4)[1]], [4])
 
+    def test_keeps_its_bound_of_entities_those_without_news_the_longest_leaving(self) -> None:
+        results = Results(entity_s=3600.0, entities=3, name="Probe")
+        results.add(Output(entities={"a": {}, "b": {}, "c": {}}), 1.0)
+        results.add(Output(entities={"a": {"x": 1}}), 2.0)      # "b" and "c" are without news the longest
+        with self.assertLogs("radiolack.plugins.core", "WARNING") as logs:
+            results.add(Output(entities={"d": {}, "e": {}}), 3.0)
+        self.assertEqual(sorted(entity["key"] for entity in results.since(0)[0]), ["a", "d", "e"])
+        self.assertEqual(logs.output, ["WARNING:radiolack.plugins.core:Probe keeps 3 entities at most: "
+                                       "2 without news the longest left"])
+        # At most once a minute: the next ones counted and logged once the minute passed.
+        with self.assertNoLogs("radiolack.plugins.core", "WARNING"):
+            results.add(Output(entities={"f": {}}), 30.0)
+        with self.assertLogs("radiolack.plugins.core", "WARNING") as logs:
+            results.add(Output(entities={"g": {}}), 63.0)
+        self.assertIn(": 2 without news", logs.output[0])
+        self.assertEqual(len(results.since(0)[0]), 3)
+
     def test_an_entity_leaves_at_once_when_gone(self) -> None:
         results = Results()
         results.add(Output(entities={"a": {"x": 1}, "b": {"x": 2}}), 1.0)
@@ -646,6 +668,19 @@ class RunTest(unittest.TestCase):
         self.assertTrue(run.join(5.0))
         self.assertEqual(changes.count, 1)
         run.feed(tone(1000, 0.0), RATE_HZ, CENTRE_HZ, 1.0)      # ignored: nothing decodes it
+
+    def test_a_private_plugin_s_exception_keeps_its_message_out_of_the_log_and_the_state(self) -> None:
+        private = dataclasses.replace(probe_plugins.PLUGIN, family="private")
+        run, _ = self.start(private, {"every": 1, "label": "one", "fail": True})
+        with self.assertLogs("radiolack.plugins.core", "ERROR") as logged:
+            run.feed(tone(1000, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+            eventually(lambda: run.state == "stopped")
+        self.assertEqual(run.why, "RuntimeError")
+        [record] = logged.records
+        self.assertIsNone(record.exc_info)
+        self.assertRegex(record.getMessage(), r"^plugin probe stopped \(RuntimeError at core\.py:\d+ in _run, "
+                                              r"probe_plugins\.py:\d+ in process\)$")
+        self.assertNotIn("asked to fail", record.getMessage())
 
     def test_results_that_are_not_json_stop_it_alone(self) -> None:
         class NumPyNumber:

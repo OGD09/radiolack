@@ -81,6 +81,7 @@ log = logging.getLogger(__name__)
 
 RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at most this often
 LIVE_INTERVAL_S = 0.25          # and what a plugin that gives images shows, at most this often
+ENDING_WAIT_S = 0.2             # a start waits this long, at most, for the block that a stopped run still decodes
 FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "save")
 OUTPUT_FIELDS = ("on", "port")
 # Why a journal stopped by itself, as the output tells it.
@@ -137,6 +138,7 @@ class PluginHost:
         self._release = release
         self.holder: Plugin | None = None       # the plugin that holds the receiver, if any
         self._runs: dict[str, PluginRun] = {}
+        self._ending: dict[str, PluginRun] = {}     # runs stopped whose thread may still decode a block
         # Each interface that follows results: by plugin, the run it heard
         # of last, its latest message's sequence and its results' version.
         self._followers: dict[Any, dict[str, tuple[PluginRun | None, int, int]]] = {}
@@ -357,7 +359,10 @@ class PluginHost:
             channel = plugin.channel(settings)
             return None if channel is None else channel.frequency_hz
         if plugin.reserve is not None:
-            return plugin.reserve(settings).centre_hz
+            try:
+                return plugin.reserve(settings).centre_hz
+            except ValueError:      # its settings give none yet: its start says why
+                return None
         return None
 
     def configure(self, changes: Mapping[str, object], subscription: Any) -> None:
@@ -499,6 +504,8 @@ class PluginHost:
         raises ValueError, saying why, when the receiver refuses, changing
         nothing."""
         run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
+        if run_asked is True or reserve_asked is True:
+            self._check_ended(plugin)       # may refuse: nothing changed yet
         if (self.holder is plugin and plugin.reserve is not None and reserve_asked is not False
                 and run_asked is not False):
             # Moves the receiver it holds, or refuses: nothing changed yet.
@@ -590,6 +597,7 @@ class PluginHost:
         for run in self._runs.values():
             run.stop()
         self._runs.clear()
+        self._ending.clear()
         for _, listener in self._listeners.values():
             listener.close()
         self._listeners.clear()
@@ -601,6 +609,19 @@ class PluginHost:
         self._timer = self._live_timer = None
 
     # Runs.
+
+    def _check_ended(self, plugin: Plugin) -> None:
+        """Before a start: raises ValueError while the thread of a run of
+        ``plugin`` that stopped still decodes its latest block, as a
+        decoder stuck in it would, so that its threads never pile up."""
+        run = self._runs.get(plugin.id)
+        ending = self._ending.get(plugin.id)
+        if (run is not None and run.active) or ending is None:
+            return
+        if not ending.join(ENDING_WAIT_S):
+            raise ValueError(f"{plugin.name} has not finished decoding its latest block: "
+                             "it starts once that block ends")
+        del self._ending[plugin.id]
 
     def _start(self, plugin: Plugin) -> None:
         run = self._runs.get(plugin.id)
@@ -632,6 +653,7 @@ class PluginHost:
         if run is None:
             return
         run.stop()
+        self._ending[plugin_id] = run
         self._listen(plugin_id)
         for subscription, followed in self._followers.items():
             if plugin_id in followed:
@@ -730,7 +752,8 @@ class PluginHost:
         changed = any(journal.bytes != self._journal_bytes.get(plugin_id)
                       for plugin_id, journal in self._journals.items())
         for plugin_id, run in list(self._runs.items()):
-            run.results.expire(now_s)
+            if run.active:      # one stopped by an error keeps its entities until it starts again
+                run.results.expire(now_s)
             self._save_every_image(plugin_id, run)
             self._send_results(plugin_id)
             changed = (changed or run.lost_s != self._lost_sent.get(plugin_id)
