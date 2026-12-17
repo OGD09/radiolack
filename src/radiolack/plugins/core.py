@@ -115,6 +115,7 @@ and a line of text alone: it neither builds nor transmits anything.
 from __future__ import annotations
 
 import collections
+import heapq
 import importlib
 import json
 import logging
@@ -145,6 +146,7 @@ NMEA = "NMEA"                   # a journal format whose line is an NMEA sentenc
 LOSSES_REPORT_S = 60.0          # a plugin's losses are logged at most this often
 DEFAULT_ENTITY_S = 60.0         # an entity leaves after this long without news, unless the plugin says
 DEFAULT_MESSAGES = 1000         # the messages kept, unless the plugin says
+DEFAULT_ENTITIES = 5000         # the entities kept at most, those without news the longest leaving first
 DEFAULT_TRACK_S = 120.0         # the map's tracks: the positions of the latest two minutes, unless the plugin says
 DEFAULT_ENTITY_NAMES = ("entity", "entities")       # what its entities are called, one and several
 MAX_IMAGES = 200                # the images that a plugin keeps, at most
@@ -485,7 +487,8 @@ class Plugin:
     ``modes`` it decodes, any mode when none; a "receiver" or "channel"
     plugin's ``reserve`` gives where it tunes a receiver reserved for it,
     if it may reserve one, raising ValueError, saying why, when its
-    settings give it nowhere to tune. ``entity_s`` and ``messages`` bound its results.
+    settings give it nowhere to tune. ``entity_s``, ``messages`` and ``entities`` bound its results,
+    the last whatever a sender within reach makes up.
     ``entity_names`` says what its entities are called, one and several,
     "station" and "stations", for the interface's words; ``track_s``, how
     long the map's tracks of its entities last. ``journal`` names the
@@ -526,6 +529,7 @@ class Plugin:
     reserve: Callable[[Mapping[str, Value]], Reservation] | None = None
     entity_s: float = DEFAULT_ENTITY_S
     messages: int = DEFAULT_MESSAGES
+    entities: int = DEFAULT_ENTITIES
     input_setting: str | None = None
     modes: tuple[str, ...] = ()
     entity_names: tuple[str, str] = DEFAULT_ENTITY_NAMES
@@ -601,7 +605,7 @@ class Plugin:
                 heading in {setting.group for setting in self.settings if setting.group}
                 and isinstance(text, str) and text.strip() == text and text for heading, text in self.notes):
             raise ValueError(f"plugin {self.id}: each note is a line under one of its settings' headings")
-        if not (self.entity_s > 0 and self.messages > 0):
+        if not (self.entity_s > 0 and self.messages > 0 and self.entities > 0):
             raise ValueError(f"plugin {self.id}: its results need limits above 0")
         if (len(self.entity_names) != 2
                 or not all(isinstance(name, str) and name.strip() == name and name for name in self.entity_names)):
@@ -712,15 +716,18 @@ class _Received:
 class Results:
     """A plugin's results (module docstring), which its thread adds and the
     radio reads: entities by key, which leave ``entity_s`` after their
-    latest news, and the latest ``messages``, each with a sequence number;
+    latest news, ``entities`` of them at most, those without news the
+    longest leaving first, and the latest ``messages``, each with a
+    sequence number;
     for a plugin that gives images, what it shows (``live``), and the
     latest ``images`` that ended. ``version`` grows at each change of the
     entities, the messages and the images that ended, ``live_version`` at
     each change of what it shows."""
 
     def __init__(self, entity_s: float = DEFAULT_ENTITY_S, messages: int = DEFAULT_MESSAGES,
-                 images: int = 0) -> None:
+                 images: int = 0, entities: int = DEFAULT_ENTITIES) -> None:
         self._entity_s = entity_s
+        self._entities_max = entities
         self._lock = threading.Lock()
         self._entities: dict[str, dict[str, Any]] = {}
         self._messages: collections.deque[dict[str, Any]] = collections.deque(maxlen=messages)
@@ -752,6 +759,10 @@ class Results:
                     entity["fields"].pop(name, None)
             for key in output.gone:
                 self._entities.pop(key, None)
+            excess = len(self._entities) - self._entities_max
+            if excess > 0:
+                for key, _ in heapq.nsmallest(excess, self._entities.items(), key=lambda item: item[1]["last_s"]):
+                    del self._entities[key]
             for fields in output.messages:
                 self._sequence += 1
                 self._messages.append({"sequence": self._sequence, "time_s": now_s, "fields": dict(fields)})
@@ -939,7 +950,7 @@ class PluginRun:
         self._settings = dict(settings)
         self._on_change = on_change
         self._queue_s = queue_s
-        self.results = Results(plugin.entity_s, plugin.messages, plugin.images)
+        self.results = Results(plugin.entity_s, plugin.messages, plugin.images, plugin.entities)
         self.losses = Losses(f"plugin {plugin.id}", LOSSES_REPORT_S, clock, log, behind="the plugin")
         self.lost_s = 0.0       # the input dropped since the start, in seconds
         self._status: tuple[str, str | None] = ("running", None)    # set at once: read from another thread

@@ -485,8 +485,10 @@ def _rhumb(origin: list[float], bearing_deg: float, distance_m: float) -> list[f
     """The point ``distance_m`` from ``origin``, a latitude and a
     longitude, along the rhumb line of ``bearing_deg``, as ES-RIS asks
     between a notice's points, on a sphere of the Earth's mean radius;
-    its longitude within ±180°."""
-    latitude, longitude = math.radians(origin[0]), math.radians(origin[1])
+    its longitude within ±180°. An origin on a pole is taken just short
+    of it, as the end is, where the projection is finite."""
+    latitude = max(-POLE_LIMIT, min(POLE_LIMIT, math.radians(origin[0])))
+    longitude = math.radians(origin[1])
     bearing, angle = math.radians(bearing_deg), distance_m / EARTH_RADIUS_M
     north = angle * math.cos(bearing)
     end = max(-POLE_LIMIT, min(POLE_LIMIT, latitude + north))

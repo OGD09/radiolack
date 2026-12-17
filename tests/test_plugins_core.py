@@ -425,6 +425,13 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(latest, 5)
         self.assertEqual([message["fields"]["n"] for message in results.since(4)[1]], [4])
 
+    def test_the_entities_kept_are_bounded_those_without_news_the_longest_leaving_first(self) -> None:
+        results = Results(entities=2)
+        results.add(Output(entities={"a": {"x": 1}, "b": {"x": 2}}), 1.0)
+        results.add(Output(entities={"a": {"x": 3}}), 2.0)
+        results.add(Output(entities={"c": {"x": 4}}), 3.0)       # "b" heard the longest ago
+        self.assertEqual(sorted(entity["key"] for entity in results.since(0)[0]), ["a", "c"])
+
     def test_an_entity_leaves_at_once_when_gone(self) -> None:
         results = Results()
         results.add(Output(entities={"a": {"x": 1}, "b": {"x": 2}}), 1.0)

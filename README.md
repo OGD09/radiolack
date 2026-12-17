@@ -2595,17 +2595,20 @@ both channels read at once. It waits while that channel lies outside
 the span. Decode's Start… also offers "Receiver 1, reserved", for a
 receiver given to the ships: reserved, the receiver is centred 256 kHz
 above the Frequency, at its lowest rate of 1 MS/s or above, 1.024 MS/s
-on an RTL-SDR, so that neither its DC nor its image of one AIS channel
+on an RTL-SDR, 2.5 MS/s on an Airspy R2, so that neither its DC nor its image of one AIS channel
 falls on the other, the channel filtered from it as before, and follows the Frequency and the band plan until Release or
 Stop brings it back, as the ISM sensors' does; `--decode ais` reserves
 it at start. Each station is an entity, keyed by its MMSI, with what its
 messages give: a ship's position, speed, course, heading, rate of turn
 and navigation status, its name, call sign, IMO number, type, length,
-beam, draught, destination and ETA, class A or B; a base station's
+beam, draught, destination and ETA, class A or B, an auxiliary craft its
+mothership's MMSI instead of a size; a ship that sends "position not
+available" leaves the map until it gives one again; a base station's
 time; an aid to navigation's type, name, and whether it is virtual or
 off its position; a SAR aircraft's altitude; the channel and the
 signal level of its latest message and the messages heard; it leaves
-after 30 minutes without a message. A meteorological and hydrographic
+after 30 minutes without a message, and the 5,000 stations heard most
+recently are kept at most. A meteorological and hydrographic
 station, which a base station or an aid to navigation sends for (message
 8, IMO SN.1/Circ.289's), is an entity of its own, keyed by its sender
 and position: the time of its data, its wind, gusts and their
