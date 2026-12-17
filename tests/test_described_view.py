@@ -11,6 +11,7 @@ import subprocess
 import unittest
 
 from radiolack.plugins import ism_described
+from radiolack.plugins.core import TEXT_LIMIT
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -59,6 +60,9 @@ console.log(JSON.stringify({
   ticked: d.tickedText(kept, kept[0].name, false),
   same: [d.sameDescription(kept[0], JSON.parse(JSON.stringify(kept[0]))), d.sameDescription(kept[0], garden)],
   summary: d.summary(garden),
+  tooLong: [d.tooLong('[]'), d.tooLong('['.padEnd(d.TEXT_BYTES - 3, ' ') + ']'),
+    d.tooLong('['.padEnd(d.TEXT_BYTES - 2, ' ') + ']'), d.tooLong('[' + '"",'.repeat(12500) + '""]')],
+  textBytes: d.TEXT_BYTES,
   lists: { checks: d.CHECKS.map(([v]) => v), units: d.UNITS.map(([v]) => v), roles: d.ROLES.map(([v]) => v),
     slicers: Object.fromEntries(Object.entries(d.SLICERS).map(([k, v]) => [k, v.timings])),
     modulations: d.MODULATIONS.map(([v]) => v), limit: d.LIMIT, fields: d.FIELDS, nameMax: d.NAME_MAX },
@@ -73,6 +77,11 @@ KEPT = [{"name": "Pool", "on": True, "modulation": "ook", "slicer": "ppm", "puls
 
 @unittest.skipUnless(NODE, "Node.js runs the interface's modules")
 class DescribedModuleTest(unittest.TestCase):
+    def test_a_text_too_long_to_send_is_told_before_it_goes(self):
+        self.assertEqual(self.out["textBytes"], TEXT_LIMIT)
+        refused = "Too long to send: remove a protocol or some of its fields"
+        self.assertEqual(self.out["tooLong"], [None, None, refused, refused])
+
     def setUp(self):
         kept = ism_described.checked(json.dumps(KEPT))
         done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "described.js").as_uri(), kept],

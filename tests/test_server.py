@@ -20,7 +20,7 @@ import aiohttp
 
 from radiolack import __version__, report, transmit, voice
 from radiolack.bandplan import PLANS
-from radiolack.plugins import adsb, ais, aprs, ism, sstvplugin, satellites as satellites_plugin
+from radiolack.plugins import adsb, ais, aprs, ism, pagers, sstvplugin, satellites as satellites_plugin
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
 from radiolack.server import LOOPBACK_HOST, PROTOCOL_VERSION, WEB_DIR, InterfaceUnreadable, LocalServer
@@ -300,7 +300,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
                                       satellites_plugin.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
-                                      ism.PLUGIN.describe(), ais.PLUGIN.describe()],
+                                      ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe()],
                           "transmit": False,
                           "voice": {"settings": voice.VOICE.describe(),
                                     "identification": voice.IDENTIFICATION.describe(),
@@ -357,7 +357,10 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                 {"id": "ais", "state": "off", "why": None, "settings": {"frequency_hz": 162_000_000}, "lost_s": 0.0,
                  "frequency_hz": 162_000_000.0, "input": "channel", "channel": AIS_CHANNEL,
                  "from_plan": ["frequency_hz"], "journal": None, "journal_stopped": None, "outputs": AIS_OUTPUTS, "refused": 0,
-                 "image_problem": None}],
+                 "image_problem": None},
+                {"id": "pagers", "state": "off", "why": None, "settings": {"frequency_hz": 0, "read_as": "automatic", "only": ""},
+                 "lost_s": 0.0, "frequency_hz": None, "input": "channel", "channel": None, "from_plan": ["frequency_hz"],
+                 "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}],
                 "holder": None})
             # No satellite followed, none ever.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "follow", "number": None, "ended": None})
@@ -886,8 +889,8 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
                 continue
             return message
 
-    async def tile(self, path: str):
-        async with self.session.get(f"{self.server.url}{path}") as response:
+    async def tile(self, path: str, headers: dict[str, str] | None = None):
+        async with self.session.get(f"{self.server.url}{path}", headers=headers) as response:
             return response.status, response.headers, await response.read()
 
     async def test_serves_the_tiles_of_the_background_in_use_alone(self):
@@ -898,12 +901,19 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
                          (200, "image/png", "no-store", TILE_PNG))
         self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
         self.assertEqual([request.path for request in self.tiles.requests], ["/3/1/2.png"])
-        # Another key, a tile outside the world or past the deepest zoom: none.
+        # Another key, a tile outside the world or past the deepest zoom: none. The key in capitals holds a
+        # letter, whatever digits the key has.
+        capitals = ("B" if key[0] == "a" else "A") + key[1:].upper()
         for path in (f"tiles/{'0' * 16}/3/1/2", f"tiles/{key}/3/8/2", f"tiles/{key}/3/1/8", f"tiles/{key}/20/0/0",
-                     f"tiles/{key}/3/1", f"tiles/{key.upper()}/3/1/2", f"tiles/{key}/3/-1/2"):
+                     f"tiles/{key}/3/1", f"tiles/{capitals}/3/1/2", f"tiles/{key}/3/-1/2"):
             with self.subTest(path=path):
                 self.assertEqual((await self.tile(path))[0], 404)
         self.assertEqual(len(self.tiles.requests), 1)
+        # Asked by another site's page, refused before any fetch; the interface's own and a typed address pass.
+        for site, status in (("cross-site", 403), ("same-site", 403), ("same-origin", 200), ("none", 200)):
+            with self.subTest(site=site):
+                self.assertEqual((await self.tile(f"tiles/{key}/3/1/2", {"Sec-Fetch-Site": site}))[0], status)
+        self.assertEqual(len(self.tiles.requests), 1)       # the cache served the two that passed
         # A server that refuses: the interface hears that the tile is unavailable.
         self.tiles.status = 503
         with self.assertLogs("radiolack", "WARNING"):

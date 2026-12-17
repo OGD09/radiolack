@@ -2,8 +2,8 @@
  * The offline map's geometry and data (docs/design/plugins.md, The map),
  * apart from the page so that the tests run it in Node: Web Mercator, the
  * lines file that tools/build_map.py writes from Natural Earth, the antenna's
- * position typed in Decode, the range rings and the scale, in the distance
- * unit chosen (units.js), which places get
+ * position typed in Map settings, the range rings and the scale, in the
+ * distance unit chosen (units.js), which places get
  * a label at each zoom, the aircraft's short tracks, which aircraft lie
  * under a press, the view during a pinch and the double tap, the glides of
  * the zoom, the recentring and the arrow keys, a finger's flick
@@ -202,26 +202,43 @@ export function airportShownAt(kind, zoom) {
 /**
  * Read a number of degrees typed by hand: a decimal number, its comma read
  * as a point when it holds no point, with an optional N, S, E or W after it
- * (S and W negative) instead of a sign. NaN for anything else.
+ * (S and W negative) instead of a sign, and the axis that its letter names,
+ * null without one. NaN for anything else.
  * @param {string} text
- * @returns {number}
+ * @returns {{degrees: number, axis: 'latitude' | 'longitude' | null}}
  */
-export function parseDegrees(text) {
+function readDegrees(text) {
   let value = text.trim().replace(/\s+/g, '').replace(/°/g, '').toUpperCase();
   let sign = 1;
+  /** @type {'latitude' | 'longitude' | null} */
+  let axis = null;
   const hemisphere = value.match(/[NSEW]$/);
   if (hemisphere) {
     if (hemisphere[0] === 'S' || hemisphere[0] === 'W') sign = -1;
+    axis = hemisphere[0] === 'N' || hemisphere[0] === 'S' ? 'latitude' : 'longitude';
     value = value.slice(0, -1);
-    if (/^[+-]/.test(value)) return NaN;      // "-30 W": a sign and a hemisphere
+    if (/^[+-]/.test(value)) return { degrees: NaN, axis };      // "-30 W": a sign and a hemisphere
   }
   if (!value.includes('.')) value = value.replace(',', '.');
-  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(value)) return NaN;
-  return sign * Number(value);
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(value)) return { degrees: NaN, axis };
+  return { degrees: sign * Number(value), axis };
 }
 
 /**
- * The position that Decode's two fields give, or why none.
+ * Read a number of degrees typed by hand (readDegrees), NaN for anything
+ * else, or, for an ``axis``, with the other axis's letters: E or W in a
+ * latitude, N or S in a longitude.
+ * @param {string} text
+ * @param {'latitude' | 'longitude'} [axis]
+ * @returns {number}
+ */
+export function parseDegrees(text, axis) {
+  const read = readDegrees(text);
+  return axis && read.axis && read.axis !== axis ? NaN : read.degrees;
+}
+
+/**
+ * The position that Map settings' two fields give, or why none.
  * @param {string} latitudeText
  * @param {string} longitudeText
  * @returns {{position: AntennaPosition | null, error: string}}
@@ -229,8 +246,10 @@ export function parseDegrees(text) {
  */
 export function readPosition(latitudeText, longitudeText) {
   if (!latitudeText.trim() && !longitudeText.trim()) return { position: null, error: '' };
-  const latitude = parseDegrees(latitudeText);
-  const longitude = parseDegrees(longitudeText);
+  const { degrees: latitude, axis: latitudeAxis } = readDegrees(latitudeText);
+  const { degrees: longitude, axis: longitudeAxis } = readDegrees(longitudeText);
+  if (latitudeAxis === 'longitude') return { position: null, error: 'The latitude takes N or S, not E or W.' };
+  if (longitudeAxis === 'latitude') return { position: null, error: 'The longitude takes E or W, not N or S.' };
   if (!Number.isFinite(latitude) || Math.abs(latitude) > 90) {
     return { position: null, error: 'The latitude is a number of degrees from -90 to 90.' };
   }
@@ -243,19 +262,23 @@ export function readPosition(latitudeText, longitudeText) {
 
 /**
  * A pasted "latitude, longitude" (or the two separated by a space or a
- * semicolon), split in two; null for a text that is not one.
+ * semicolon), split in two, latitude first: a pair whose letters put the
+ * longitude first, "7.26E, 43.70N", comes back in that order; null for a
+ * text that is not one, or whose letters name one axis twice.
  * @param {string} text
  * @returns {[string, string] | null}
  */
 export function splitPair(text) {
   const parts = text.trim().split(/\s*[;,]\s*|\s+/).filter(Boolean);
   if (parts.length !== 2) return null;
-  if (!parts.every((part) => Number.isFinite(parseDegrees(part)))) return null;
-  return [parts[0], parts[1]];
+  const [first, second] = parts.map(readDegrees);
+  if (!Number.isFinite(first.degrees) || !Number.isFinite(second.degrees)) return null;
+  if (first.axis && first.axis === second.axis) return null;
+  return first.axis === 'longitude' || second.axis === 'latitude' ? [parts[1], parts[0]] : [parts[0], parts[1]];
 }
 
 /**
- * A position's text in Decode's fields.
+ * A position's text in Map settings' fields.
  * @param {number} degrees
  */
 export function degreesText(degrees) {
@@ -338,7 +361,7 @@ export function scaleBar(latitude, zoom, unit = 'nm', targetPx = 100) {
   const { si, label } = UNIT_CHOICES.distance[unit];
   const perPx = metresPerPixel(latitude, zoom) / si;
   const most = targetPx * perPx;
-  const steps = [0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+  const steps = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
   let distance = steps[0];
   for (const step of steps) if (step <= most) distance = step;
   return { distance, px: distance / perPx, text: `${distance} ${label}` };

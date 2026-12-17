@@ -42,12 +42,12 @@ import {
   isActive, isFrequency, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort, outputText,
   refusedText, resultsCount, saveButton, seenText, showsMap, tableColumns, tableSections, NAME_MAX,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
-  possessive, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
+  possessive, GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import {
   DESCRIBED_KEY, LIMIT as DESCRIBED_LIMIT, blankField, changedText, described, formOf, nextBit, readDescriptions,
-  sameDescription, summary, tickedText,
+  sameDescription, summary, tickedText, tooLong,
 } from './described.js';
 import { drawForm, readForm } from './describedform.js';
 import { keepTracks } from './map.js';
@@ -262,6 +262,9 @@ export class PluginsPane {
   #full = false;
   #widthPx = 0;             // 0: the default share of the window
   #settingsOpen = false;
+  #settingsSkipped = false; // the settings' draw waits for the text field typed in to lose the focus
+  /** @type {string | null} */
+  #focusChoices = null;     // the plugin whose Start… opened its choices, the first of which takes the focus
   /** @type {{column: string | null, ascending: boolean}} */
   #sort = { column: null, ascending: true };
   #keys = { decode: '', layout: '', tabs: '', head: '', body: '', chips: '', handle: '', settings: '', foot: '' };
@@ -394,6 +397,7 @@ export class PluginsPane {
       if (press) window.setTimeout(() => { if (this.#pressTimer === press) this.#endPress(); }, 0);
     }, true);
     this.#tabs.addEventListener('click', (event) => this.#onTabsClick(event));
+    this.#tabs.addEventListener('keydown', (event) => this.#onTabsKey(event));
     this.#head.addEventListener('click', (event) => this.#onHeadClick(event));
     this.#body.addEventListener('click', (event) => this.#onBodyClick(event));
     this.#body.addEventListener('change', (event) => this.#onBodyChange(event));
@@ -406,9 +410,18 @@ export class PluginsPane {
       const describe = /** @type {HTMLElement | null} */ (target.closest('[data-describe]'));
       if (why) this.#toggleWhy(why);
       else if (describe) this.#openDescribed(describe);
-      else if (target.closest('[data-close]')) this.#toggleSettings(false);
+      else if (target.closest('[data-close]')) this.#closeSettings();
     });
-    this.#handle.addEventListener('click', () => this.#fold(false));
+    // A draw skipped while a text field was typed in comes once the focus has left it, a turn later, when the
+    // control that takes the focus next has it, so that the draw gives it back to that control.
+    this.#panel.addEventListener('focusout', () => {
+      if (!this.#settingsSkipped) return;
+      window.setTimeout(() => { if (this.#settingsSkipped) this.#drawSettings(); }, 0);
+    });
+    this.#handle.addEventListener('click', () => {
+      this.#fold(false);
+      /** @type {HTMLElement | null} */ (this.#tabs.querySelector('[aria-selected="true"]'))?.focus();
+    });
     this.#chips.addEventListener('click', (event) => this.#onChipClick(event));
     this.#card.addEventListener('click', (event) => this.#onCardClick(event));
     this.#card.addEventListener('change', (event) => {
@@ -423,18 +436,19 @@ export class PluginsPane {
         this.#saveEntityName();
       }
     });
+    // Escape closes the card or the settings only from the pane, the card, the chips or the page itself: the
+    // menus, the dialogs and the other cards keep theirs, and so does Map settings' card in the map, which stops
+    // its keys before they reach the document.
     document.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;
+      const target = event.target;
+      if (target instanceof Element && target !== document.body
+        && !target.closest('#pane, #plugin-card, #plugin-chips')) return;
       if (!this.#card.hidden) {
-        const kind = this.#card.dataset.kind;
-        const opener = kind === 'why' ? this.#whyOpener : kind === 'describe' ? this.#describedOpener() : null;
-        const carded = this.#carded;
-        this.#closeCard();
-        if (carded !== null) this.#focusPick(carded);
-        else opener?.focus();
+        this.#closeCardToOpener();
         event.stopPropagation();
-      } else if (this.#settingsOpen) { this.#toggleSettings(false); event.stopPropagation(); }
-    }, true);
+      } else if (this.#settingsOpen) { this.#closeSettings(); event.stopPropagation(); }
+    });
     document.addEventListener('pointerdown', (event) => {
       const target = /** @type {Element} */ (event.target);
       // A described protocol's card closes by its Cancel or Escape alone: a press elsewhere keeps what was typed.
@@ -443,6 +457,7 @@ export class PluginsPane {
         this.#closeCard();
       }
     });
+    this.#divider.setAttribute('aria-valuemin', String(PANE_MIN_PX));
     this.#divider.addEventListener('pointerdown', (event) => this.#dragStart(event));
     this.#divider.addEventListener('pointermove', (event) => this.#dragMove(event));
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
@@ -460,8 +475,8 @@ export class PluginsPane {
     for (const scrim of [this.#paneScrim, this.#cardScrim]) {
       scrim.addEventListener('pointerdown', (event) => event.preventDefault());
     }
-    this.#paneScrim.addEventListener('click', () => this.#toggleSettings(false));
-    this.#cardScrim.addEventListener('click', () => this.#closeCard());
+    this.#paneScrim.addEventListener('click', () => this.#closeSettings());
+    this.#cardScrim.addEventListener('click', () => this.#closeCardToOpener());
     window.addEventListener('resize', () => { this.#applyLayout(); this.#drawTabs(); });
     // The card placed under its chip, or risen from the bottom edge, is placed again at its next opening.
     ONE_VIEW.addEventListener('change', () => {
@@ -484,6 +499,7 @@ export class PluginsPane {
     this.#dropImages();
     this.#order = [];
     this.#choosing = null;
+    this.#pending = null;
     this.#note.hidden = true;
     this.#redraw();
   }
@@ -660,6 +676,8 @@ export class PluginsPane {
   refused(message) {
     this.#note.textContent = `Refused: ${message}`;
     this.#note.hidden = false;
+    // A start refused opens no tab: a start made later elsewhere leaves this interface's screen as it is.
+    this.#pending = null;
     if (this.#describing?.sentFrom != null) {
       // The described protocol that Save sent: its card stays, with what was typed, and says why.
       this.#describing.sentFrom = null;
@@ -1002,12 +1020,19 @@ export class PluginsPane {
     });
     const key = JSON.stringify(lines.map((line) => [line.entry.id, line.words, line.elsewhere, line.choices,
       line.state ? line.state.frequencyHz : null]));
+    const choicesOf = this.#focusChoices;
+    this.#focusChoices = null;
     if (key === this.#keys.decode) return;
     this.#keys.decode = key;
     if (!this.#entries.length) {
       this.#list.replaceChildren(el('li', 'note', 'This engine offers no decoder.'));
       return;
     }
+    // The button that has the focus keeps it as the lines are drawn again, by its plugin and action.
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.#list.contains(active) && active.dataset.action
+      ? { plugin: active.closest('li[data-plugin]')?.getAttribute('data-plugin'), action: active.dataset.action,
+        how: active.dataset.how, radio: active.dataset.radio } : null;
     /** @type {HTMLElement[]} */
     const items = [];
     let privateHead = false;
@@ -1019,6 +1044,14 @@ export class PluginsPane {
       items.push(this.#decodeLine(line));
     }
     this.#list.replaceChildren(...items);
+    const opened = choicesOf === null ? null
+      : this.#list.querySelector(`li[data-plugin="${CSS.escape(choicesOf)}"] [data-action="start"]:not(:disabled)`);
+    if (opened instanceof HTMLElement) { opened.focus(); return; }
+    if (!focused?.plugin) return;
+    const line = this.#list.querySelector(`li[data-plugin="${CSS.escape(focused.plugin)}"]`);
+    const same = [...(line?.querySelectorAll('button[data-action]') ?? [])].find((b) => b instanceof HTMLElement
+      && b.dataset.action === focused.action && b.dataset.how === focused.how && b.dataset.radio === focused.radio);
+    if (same instanceof HTMLElement) same.focus();
   }
 
   /**
@@ -1080,6 +1113,7 @@ export class PluginsPane {
     const action = button.dataset.action;
     if (action === 'choose') {
       this.#choosing = this.#choosing === id ? null : id;
+      this.#focusChoices = this.#choosing;      // the choices that open take the focus
       this.#drawDecode();
     } else if (action === 'stop') {
       this.#stop(id);
@@ -1181,6 +1215,9 @@ export class PluginsPane {
     const oneView = ONE_VIEW.matches;
     const full = open && (this.#full || oneView);
     const width = !open ? 0 : full ? window.innerWidth : this.#currentWidth();
+    // The divider's range, the pane's width in pixels, follows the window's.
+    const widest = String(Math.max(PANE_MIN_PX, window.innerWidth - PANE_MIN_PX));
+    if (this.#divider.getAttribute('aria-valuemax') !== widest) this.#divider.setAttribute('aria-valuemax', widest);
     const key = `${open} ${full} ${width} ${oneView}`;
     if (key === this.#keys.layout) return;
     this.#keys.layout = key;
@@ -1241,9 +1278,12 @@ export class PluginsPane {
       back.setAttribute('aria-label', 'Back to the spectrum');
       nodes.push(back);
     }
-    const list = el('div', 'pane-tablist');
+    // The tabs, then "+" beside them, outside the tab list.
+    const bar = el('div', 'pane-tablist');
+    const list = el('div');
     list.setAttribute('role', 'tablist');
     list.setAttribute('aria-label', 'Decoders');
+    Object.assign(list.style, { display: 'flex', alignItems: 'center', gap: '4px', flex: 'none' });
     for (const { tab, other } of all) {
       if (tab) {
         const b = el('button', 'pane-tab');
@@ -1251,6 +1291,7 @@ export class PluginsPane {
         b.setAttribute('role', 'tab');
         b.setAttribute('aria-selected', String(tab.shown));
         b.setAttribute('aria-controls', 'pane-body');
+        if (tab.shown) b.id = 'pane-tab-shown';      // names the tab panel (index.html)
         b.dataset.tab = tab.id;
         b.append(el('span', '', tab.name), el('span', 'count', String(tab.count)));
         list.append(b);
@@ -1269,10 +1310,14 @@ export class PluginsPane {
       b.append(el('span', '', other.name), el('span', 'where', `Receiver ${other.radio}`));
       list.append(b);
     }
+    // One tab in the Tab key's order, the one shown, and the arrow keys among them (#onTabsKey).
+    const tabs = /** @type {HTMLElement[]} */ ([...list.children]);
+    const current = tabs.find((b) => b.getAttribute('aria-selected') === 'true') ?? tabs[0];
+    for (const b of tabs) b.tabIndex = b === current ? 0 : -1;
     const add = iconButton('plus', 'Start a decoder', 'pane-icon add');
     add.dataset.act = 'decode';
-    list.append(add);
-    nodes.push(list);
+    bar.append(list, add);
+    nodes.push(bar);
     if (!oneView) {
       const tools = el('div', 'pane-tools');
       const whole = iconButton(this.#full ? 'restore' : 'maximize',
@@ -1283,7 +1328,34 @@ export class PluginsPane {
       tools.append(whole, fold);
       nodes.push(tools);
     }
+    // The tab or button that has the focus keeps it as the bar is drawn again, as the head's do (#drawHead); a
+    // tab gone gives it to the tab shown.
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.#tabs.contains(active) ? active : null;
     this.#tabs.replaceChildren(...nodes);
+    if (!focused) return;
+    const again = focused.dataset.tab !== undefined
+      ? tabs.find((b) => b.dataset.tab === focused.dataset.tab && b.dataset.radio === focused.dataset.radio) ?? current
+      : this.#tabs.querySelector(`[data-act="${CSS.escape(focused.dataset.act ?? '')}"]`);
+    if (again instanceof HTMLElement) again.focus();
+  }
+
+  /**
+   * The arrow keys, Home and End move the focus among the tabs, as a tab
+   * list's do; Enter or Space then shows the tab focused.
+   * @param {KeyboardEvent} event
+   */
+  #onTabsKey(event) {
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || target.getAttribute('role') !== 'tab') return;
+    const tabs = /** @type {HTMLElement[]} */ ([...this.#tabs.querySelectorAll('[role="tab"]')]);
+    const at = tabs.indexOf(target);
+    const to = event.key === 'ArrowRight' ? (at + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (at - 1 + tabs.length) % tabs.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+    if (at < 0 || to < 0) return;
+    event.preventDefault();
+    tabs[to].focus();
   }
 
   /** @param {Event} event */
@@ -1302,7 +1374,10 @@ export class PluginsPane {
     const act = /** @type {HTMLElement | null} */ (target.closest('[data-act]'))?.dataset.act;
     if (act === 'decode') this.#host.openMenu('decode');
     else if (act === 'full') { this.#full = !this.#full; this.#redraw(); }
-    else if (act === 'fold') this.#fold(true);
+    else if (act === 'fold') {
+      this.#fold(true);
+      if (!this.#handle.hidden) this.#handle.focus();       // the pane went: the handle that brings it back
+    }
   }
 
   #drawHead() {
@@ -1624,6 +1699,12 @@ export class PluginsPane {
     }
   }
 
+  /** Close the settings: the focus goes back to the head's button that opened them. */
+  #closeSettings() {
+    this.#toggleSettings(false);
+    /** @type {HTMLElement | null} */ (this.#head.querySelector('[data-act="settings"]'))?.focus();
+  }
+
   #drawBody() {
     this.#mapShown = false;
     if (this.#tab === DRM_TAB && !this.#pane.hidden) { this.#drawDrmBody(); return; }
@@ -1684,18 +1765,22 @@ export class PluginsPane {
     // The entities that a tap's list offers, those still there: one left is the one meant.
     this.#choices = this.#choices.filter((key) => entities.some((entity) => entity.key === key));
     if (this.#choices.length === 1) this.#selected = this.#choices.pop() ?? null;
-    const nodes = [];
+    /** @type {(() => HTMLElement)[]} */
+    const parts = [];         // the tables and the journal, made only when they are drawn again
     /** @type {unknown[]} */
     const keyParts = [entry.id, withMap, this.#selected, this.#carded, shows];
+    /** @type {Map<string, string>} */
+    const seen = new Map();   // each row's "Seen", which moves on in place every second
     if (showsTable) {
       // A table per group that the plugin declares, each with its own columns, or one table.
       for (const section of tableSections(entry.groups, entities)) {
-        const rows = sortEntities(section.entities, this.#sort.column, this.#sort.ascending).map((entity) => [
-          entity.key, ...section.keys.map((k) => cellText(k, entity.fields[k], this.#units)),
-          seenText(entity.lastS, now)]);
+        const sorted = sortEntities(section.entities, this.#sort.column, this.#sort.ascending);
+        const rows = sorted.map((entity) => [entity.key,
+          ...section.keys.map((k) => cellText(k, entity.fields[k], this.#units))]);
+        for (const entity of sorted) seen.set(entity.key, seenText(entity.lastS, now));
         keyParts.push(section.name, section.keys, rows);
         const press = withMap ? (entry.names ? 'both' : 'map') : entry.names ? 'card' : null;
-        nodes.push(this.#table(section.keys, rows, press, section.name));
+        parts.push(() => this.#table(section.keys, rows, seen, press, section.name));
       }
       keyParts.push(this.#sort);
     }
@@ -1703,7 +1788,7 @@ export class PluginsPane {
       const lines = (kept ? kept.messages : []).slice(-200).reverse()
         .map((message) => journalLine(message, this.#units));
       keyParts.push(lines);
-      nodes.push(this.#journal(lines, entry.id));
+      parts.push(() => this.#journal(lines, entry.id));
     }
     if (withMap) {
       const map = this.#mapView();
@@ -1746,9 +1831,17 @@ export class PluginsPane {
     }
     this.#drawEntityCard(entry, entities, now);
     const key = JSON.stringify(keyParts);
-    if (key === this.#keys.body) return;
-    this.#keys.body = key;
     const scroller = withMap ? this.#resultsArea : this.#body;
+    if (key === this.#keys.body) {
+      // The rows as they were: their "Seen" alone moves on, written only where it changed.
+      for (const td of /** @type {NodeListOf<HTMLElement>} */ (scroller.querySelectorAll('td[data-seen]'))) {
+        const text = seen.get(td.dataset.seen ?? '') ?? '';
+        if (td.textContent !== text) td.textContent = text;
+      }
+      return;
+    }
+    this.#keys.body = key;
+    const nodes = parts.map((part) => part());
     const scroll = scroller.scrollTop;
     // A Follow button pressed keeps the focus as the table is drawn again, every second.
     const active = document.activeElement;
@@ -1758,6 +1851,9 @@ export class PluginsPane {
     // And a row's button, which selects its entity or opens its card.
     const picked = active instanceof HTMLElement && scroller.contains(active) && active.classList.contains('pick')
       ? active.closest('tr')?.dataset.key : undefined;
+    // And a column's sort button, in the table of its group.
+    const sorting = active instanceof HTMLElement && scroller.contains(active) ? active.dataset.sort : undefined;
+    const sortedIn = sorting === undefined ? '' : active?.closest('table')?.querySelector('caption')?.textContent ?? '';
     const opened = this.#whyOpener?.dataset.reply;
     if (withMap) this.#resultsArea.replaceChildren(...nodes);
     else this.#body.replaceChildren(...nodes);
@@ -1775,6 +1871,12 @@ export class PluginsPane {
     }
     if (picked !== undefined) {
       /** @type {HTMLElement | null} */ (scroller.querySelector(`tr[data-key="${CSS.escape(picked)}"] .pick`))?.focus();
+    }
+    if (sorting !== undefined) {
+      const table = [...scroller.querySelectorAll('table')]
+        .find((one) => (one.querySelector('caption')?.textContent ?? '') === sortedIn);
+      /** @type {HTMLElement | null} */ ((table ?? scroller).querySelector(`[data-sort="${CSS.escape(sorting)}"]`))
+        ?.focus();
     }
   }
 
@@ -2210,7 +2312,8 @@ export class PluginsPane {
     } else if (selected) {
       const name = entityName(selected);
       shown = { title: name, close: 'Close the details', choices: [],
-        details: entityDetails(selected, tableColumns(entry.groups, entities), now, this.#units) };
+        details: entityDetails(selected, tableColumns(entry.groups, entities).filter((key) => key !== GROUP_FIELD),
+          now, this.#units) };
     }
     const text = JSON.stringify(shown);
     if (text === this.#keys.foot) return;
@@ -2271,13 +2374,14 @@ export class PluginsPane {
 
   /**
    * @param {string[]} keys
-   * @param {string[][]} rows  each entity's key, its cells and when it was seen
+   * @param {string[][]} rows  each entity's key and its cells
+   * @param {Map<string, string>} seen  when each was last seen, by its key, a cell that moves on in place
    * @param {'map' | 'card' | 'both' | null} press  what a press on a row does: select its entity, on the map too,
    *   open its card, with its name, or both, for the ISM sensors' map; nothing for null
    * @param {string} heading  its group's, "" for a table in one piece
    * @returns {HTMLElement}
    */
-  #table(keys, rows, press, heading) {
+  #table(keys, rows, seen, press, heading) {
     const table = el('table', 'results');
     if (heading) table.createCaption().textContent = heading;
     const head = el('tr');
@@ -2324,6 +2428,9 @@ export class PluginsPane {
           tr.append(td);
         } else tr.append(el('td', '', cell));
       });
+      const when = el('td', '', seen.get(key) ?? '');
+      when.dataset.seen = key;
+      tr.append(when);
       if (press) {
         tr.dataset.key = key;
         tr.classList.toggle('picked', key === (press === 'card' ? this.#carded : this.#selected));
@@ -2509,18 +2616,27 @@ export class PluginsPane {
     const entry = id === null ? undefined : this.#entry(id);
     const state = id === null ? undefined : this.#pluginState(id);
     const open = this.#settingsOpen && !!entry && !!state && !this.#pane.hidden;
-    this.#paneScrim.hidden = !(open && ONE_VIEW.matches);      // a sheet: the results behind it take no press
+    const sheet = open && ONE_VIEW.matches;
+    this.#paneScrim.hidden = !sheet;      // a sheet: the results behind it take no press
+    if ((this.#panel.getAttribute('aria-modal') === 'true') !== sheet) {
+      if (sheet) this.#panel.setAttribute('aria-modal', 'true');
+      else this.#panel.removeAttribute('aria-modal');
+    }
     const remote = this.#host.stream.remote;
     const key = open && entry && state
       ? JSON.stringify([entry.id, state.settings, state.fromPlan, state.outputs, state.refused, remote]) : '';
-    if (this.#panel.hidden === !open && key === this.#keys.settings) return;
-    // A text field being typed in keeps its text while another interface changes a setting: it comes on
-    // blur. A box or a list follows at once, and keeps the focus.
+    if (this.#panel.hidden === !open && key === this.#keys.settings) { this.#settingsSkipped = false; return; }
+    // A text field being typed in keeps its text while another interface changes a setting: the panel is drawn
+    // again once the focus leaves it (the panel's focusout). A box or a list follows at once, and keeps the focus.
     const focused = /** @type {HTMLElement | null} */ (this.#panel.querySelector(':focus'));
     const typing = focused instanceof HTMLInputElement && focused.type === 'text'
       && (!!focused.dataset.setting || !!focused.dataset.port || !!focused.closest('.sat-settings'));
     if (open && !this.#panel.hidden && typing
-      && entry?.id === this.#panel.querySelector('[data-plugin]')?.getAttribute('data-plugin')) return;
+      && entry?.id === this.#panel.querySelector('[data-plugin]')?.getAttribute('data-plugin')) {
+      this.#settingsSkipped = true;
+      return;
+    }
+    this.#settingsSkipped = false;
     this.#keys.settings = key;
     this.#panel.hidden = !open;
     // Why?'s card goes with the settings it explains.
@@ -2624,7 +2740,13 @@ export class PluginsPane {
       this.#whyOpener = this.#panel.querySelector('[data-why]');
       this.#whyOpener?.setAttribute('aria-expanded', 'true');
     }
-    const again = focused?.id ? this.#panel.querySelector(`#${CSS.escape(focused.id)}`) : null;
+    // The control that had the focus has it again: by its id, or a described protocol's box or Edit, × or Why?.
+    const data = focused?.dataset;
+    const selector = !focused || !data ? '' : focused.id ? `#${CSS.escape(focused.id)}`
+      : data.described !== undefined ? `[data-described="${CSS.escape(data.described)}"]`
+        : data.describe !== undefined ? `[data-describe="${CSS.escape(data.describe)}"]`
+          : data.close !== undefined ? '[data-close]' : data.why !== undefined ? '[data-why]' : '';
+    const again = selector ? this.#panel.querySelector(selector) : null;
     if (again instanceof HTMLElement) again.focus();
   }
 
@@ -2777,7 +2899,8 @@ export class PluginsPane {
       return;
     }
     if (note) note.hidden = true;
-    input.blur();
+    // A text field typed in lets go, so that the engine's value shows in it; a box or a list keeps the focus.
+    if (input instanceof HTMLInputElement && input.type === 'text') input.blur();
     this.#host.stream.sendPlugin(id, { settings: { [setting.key]: checked.value } });
   }
 
@@ -2835,6 +2958,9 @@ export class PluginsPane {
     this.#keys.chips = key;
     this.#suggested = suggested;
     const open = this.#card.hidden ? null : this.#card.dataset.plugin;
+    const active = document.activeElement;
+    const focused = active instanceof HTMLElement && this.#chips.contains(active)
+      ? { plugin: active.dataset.plugin, suggest: active.dataset.suggest } : null;
     this.#chips.replaceChildren(...list.map((chip) => {
       const b = el('button', chip.lock ? 'plugin-chip lock' : 'plugin-chip');
       b.type = 'button';
@@ -2853,6 +2979,9 @@ export class PluginsPane {
     // The suggestion's buttons, outlined in blue with Decode's icon, nothing moving or blinking, in a box of
     // their own that never moves the readout's lines (style.css).
     if (suggested.length) this.#chips.append(this.#suggestionButtons(suggested, open));
+    // The chip or suggestion that had the focus keeps it; once gone, its plugin's tab takes it.
+    const id = focused?.plugin ?? focused?.suggest;
+    if (id) this.#chipOrTab(id, focused?.suggest !== undefined ? 'suggest' : 'plugin')?.focus();
     // A chip's card, the lock's or a suggestion's, whose chip or button is gone closes. The other cards, Why?'s,
     // an entity's and a described protocol's, follow their own settings and rows, not the chips.
     const kind = this.#card.dataset.kind;
@@ -3005,21 +3134,49 @@ export class PluginsPane {
       ?.dataset.act;
     const id = this.#card.dataset.plugin;
     if (!id) return;
-    if (act === 'show') { this.#closeCard(); this.#showPlugin(id); }
-    else if (act?.startsWith('described-')) this.#onDescribedAct(act, /** @type {Element} */ (event.target));
-    else if (act === 'close') {
-      const opener = this.#card.dataset.kind === 'describe' ? this.#describedOpener() : this.#whyOpener;
-      const carded = this.#carded;
+    if (act === 'show') {
       this.#closeCard();
-      if (carded !== null) this.#focusPick(carded);
-      else opener?.focus();
+      this.#showPlugin(id);
+      /** @type {HTMLElement | null} */ (this.#tabs.querySelector(`[data-tab="${CSS.escape(id)}"]:not([data-radio])`))
+        ?.focus();
     }
+    else if (act?.startsWith('described-')) this.#onDescribedAct(act, /** @type {Element} */ (event.target));
+    else if (act === 'close') this.#closeCardToOpener();
     else if (act === 'name') this.#saveEntityName();
-    else if (act === 'release') { this.#closeCard(); this.#host.stream.sendPlugin(id, { reserve: false }); }
+    else if (act === 'release') {
+      this.#closeCardToOpener();
+      this.#host.stream.sendPlugin(id, { reserve: false });
+    }
     else if (act === 'run' || act === 'reserve') {
-      this.#closeCard();
+      this.#closeCardToOpener();
       this.#start(id, act === 'reserve' ? { reserve: true } : { run: true });
     }
+  }
+
+  /**
+   * Close the card, the focus going back to what opened it: an entity's row, Why?'s or Reply's button, a
+   * described protocol's Edit, the lock's chip or the suggestion's button, or the plugin's tab once they are gone.
+   */
+  #closeCardToOpener() {
+    const kind = this.#card.dataset.kind;
+    const id = this.#card.dataset.plugin ?? '';
+    const carded = this.#carded;
+    const opener = kind === 'why' ? this.#whyOpener : kind === 'describe' ? this.#describedOpener()
+      : kind === 'lock' ? this.#chipOrTab(id, 'plugin') : kind === 'suggest' ? this.#chipOrTab(id, 'suggest') : null;
+    this.#closeCard();
+    if (carded !== null) this.#focusPick(carded);
+    else opener?.focus();
+  }
+
+  /**
+   * A plugin's chip or suggestion's button under the frequency, or else its tab.
+   * @param {string} id
+   * @param {'plugin' | 'suggest'} kind
+   * @returns {HTMLElement | null}
+   */
+  #chipOrTab(id, kind) {
+    return /** @type {HTMLElement | null} */ (this.#chips.querySelector(`[data-${kind}="${CSS.escape(id)}"]`)
+      ?? this.#tabs.querySelector(`[data-tab="${CSS.escape(id)}"]:not([data-radio])`));
   }
 
   #closeCard() {
@@ -3083,7 +3240,10 @@ export class PluginsPane {
     save.type = 'button';
     save.dataset.act = 'name';
     actions.append(close, save);
-    card.append(field, list, actions);
+    const status = el('p', 'note entity-status');
+    status.setAttribute('role', 'status');
+    status.hidden = true;
+    card.append(field, list, status, actions);
     this.#openCard(opener, entry.id, 'entity', card);
     this.#card.dataset.nameKey = nameKey;
     this.#carded = key;
@@ -3123,7 +3283,6 @@ export class PluginsPane {
     }
   }
 
-  /** Send the open card's name for its entity, "" forgetting it, then close the card. */
   /**
    * The settings' described protocols, under their heading: a box each,
    * which reads it or not, its line and its Edit, then "Describe a
@@ -3178,8 +3337,16 @@ export class PluginsPane {
     const id = /** @type {HTMLElement | null} */ (box.closest('[data-plugin]'))?.dataset.plugin;
     const name = box.dataset.described;
     if (!id || name === undefined) return;
-    this.#host.stream.sendPlugin(id, { settings: { [DESCRIBED_KEY]: tickedText(this.#descriptions(id), name,
-      box.checked) } });
+    const text = tickedText(this.#descriptions(id), name, box.checked);
+    // A text beyond what a command carries is not sent: the server would close the stream.
+    const why = tooLong(text);
+    if (why) {
+      box.checked = !box.checked;
+      const note = /** @type {HTMLElement | null} */ (this.#panel.querySelector('#pane-settings-note'));
+      if (note) { note.textContent = why; note.hidden = false; }
+      return;
+    }
+    this.#host.stream.sendPlugin(id, { settings: { [DESCRIBED_KEY]: text } });
   }
 
   /**
@@ -3306,6 +3473,13 @@ export class PluginsPane {
   #sendDescribed(text) {
     const describing = this.#describing;
     if (!describing) return;
+    // A text beyond what a command carries is not sent: the server would close the stream.
+    const why = tooLong(text);
+    if (why) {
+      describing.saved = null;
+      this.#describedStatus(why);
+      return;
+    }
     describing.sentFrom = String(this.#pluginState(describing.id)?.settings[DESCRIBED_KEY] ?? '');
     this.#describedStatus('Saving…');
     this.#host.stream.sendPlugin(describing.id, { settings: { [DESCRIBED_KEY]: text } });
@@ -3337,13 +3511,24 @@ export class PluginsPane {
     status.hidden = false;
   }
 
+  /**
+   * Send the open card's name for its entity, "" forgetting it, then close the card; while the stream is
+   * closed, nothing goes: the card stays, with what was typed, and says so.
+   */
   #saveEntityName() {
     const id = this.#card.dataset.plugin;
     const nameKey = this.#card.dataset.nameKey;
     const carded = this.#carded;
     const input = this.#card.querySelector('input[data-entity-name]');
     if (!id || !nameKey || carded === null || !(input instanceof HTMLInputElement)) return;
-    this.#host.stream.setEntityName(id, nameKey, input.value.trim());
+    if (!this.#host.stream.setEntityName(id, nameKey, input.value.trim())) {
+      const status = /** @type {HTMLElement | null} */ (this.#card.querySelector('.entity-status'));
+      if (status) {
+        status.textContent = 'Not saved: no connection to the engine. Save again once it is back.';
+        status.hidden = false;
+      }
+      return;
+    }
     this.#closeCard();
     this.#focusPick(carded);
   }
