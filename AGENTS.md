@@ -2038,6 +2038,11 @@ the history under the tag `v0.1.0`.
   key (decided 2026-11-15).
 - The interface's intuitiveness comes first, across the whole project
   (the owner, 2026-11-13).
+- Mock-ups before any change to the interface's look or layout (the owner,
+  2026-12-17). A session shows the owner mock-ups of what it proposes: a
+  page they can open, outside the repository, unless the owner asks for one
+  inside. It builds nothing, and records no decision, until the owner
+  approves what the mock-ups show.
 - Security as infallible as it can be, and CI as complete as it can be
   (the owner, 2026-11-10).
 
