@@ -2665,7 +2665,7 @@ class Radio:
                     log.warning("the %s stopped: %s", SCAN_NAMES[scan], error)
             if holder is not None:
                 try:
-                    self._reserve_receiver(holder, self._plugins.settings()[holder.id])
+                    self._reserve_receiver(holder, self._plugins.values(holder.id))
                 except ValueError as error:
                     log.warning("the receiver is no longer reserved: %s", error)
                     self._plugins.release()     # the plugin runs on, passive

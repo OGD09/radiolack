@@ -423,7 +423,9 @@ voice of private networks and the like) keep these defaults:
 
 - they start only from the menu: never suggested, never by themselves;
 - their results stay in memory unless the user saves them, never go to
-  the network, and never appear in the log or in a problem report;
+  the network, and never appear in the log or in a problem report: a
+  decoder's error is logged and shown by its type and code lines alone,
+  as its message may quote what was received;
 - their description says, in one factual line, that intercepting, using
   or disclosing private correspondence is an offence in many countries;
 - nothing encrypted is decrypted.
@@ -845,6 +847,42 @@ period; the second asks 95% of the frames 15 dB over the noise at
 losing samples; ADS-B's first step keeps the correction; the decoder
 stays Python. So read, the spike passes its three rules.
 
+### Where the core's audit stands (2026-12-17)
+
+The audit of the plugins' shared core (pull request `fix/socle-audit`)
+changed what follows; the owner chose the bound and the map's fit.
+
+- **Entities**: 5,000 at most per plugin (`core.ENTITIES_MAX`), those
+  without news the longest leaving first, the log saying how many at
+  most once a minute, never which: a flood of made-up stations, AIS's
+  random MMSIs for one, no longer grows the results past what a radio's
+  process may send (16 MiB), which ended that process. A message beyond
+  that bound is now left out and logged by its sender rather than
+  ending the channel.
+- **An interface behind**: the results and what a plugin shows that
+  wait to go out merge into one message per plugin
+  (`engine.Subscription`), never dropped as the eight replies kept are:
+  no journal line, reset or image row is lost.
+- **A stopped plugin**: one stopped by an error keeps its entities until
+  it starts again; a start waits a fifth of a second at most for the
+  block that a stopped run still decodes, and is refused, saying so,
+  while a decoder stuck in it holds its thread, so that threads never
+  pile up.
+- **A reservation**: kept, with the band plan's frequency, once the
+  source learns which receiver it reads; a plugin whose settings give
+  no frequency waits, saying why, and the plugins state stays whole.
+- **A text setting**: 61,440 bytes at most written in JSON, so that the
+  command that carries it fits a client's message; the described
+  protocols' card says so before sending.
+- **Private plugins**: a decoder's error logged and shown by its type and
+  code lines alone ([Private correspondence](#private-correspondence)).
+- **Tiles**: refused to another site's page (`Sec-Fetch-Site`).
+- **The map**: drawn again only when what it shows changes; fitted to
+  the entities until the user moves it, as the map's design says; a
+  position's letters tie each number to its axis, a pair given longitude
+  first read in order; its data loaded again after a failure; focus,
+  keys, contrast and the pane's Escape and focus fixed.
+
 ### Where the core stands (2026-12-04)
 
 - `plugins/core.py` declares a plugin (`Plugin`, its `Setting`s, the
@@ -854,7 +892,7 @@ stays Python. So read, the spike passes its three rules.
   `rtltcp.Losses`, its decoder made again for a new rate or new settings,
   a channel's `dsp.FftFilter` in the plugin's thread, its states, and its
   results (`Results`): entities by key, gone after the plugin's time
-  without news, and its latest messages.
+  without news, 5,000 at most, and its latest messages.
 - `plugins/host.py` holds a radio's plugins: the plugins state, the
   `plugin` message and its refusals, the settings saved with the radio,
   and the results sent to the interfaces that follow them, at once, then
@@ -1196,7 +1234,9 @@ in two pull requests, this one first:
   first bytes whatever the server calls them, 2 MiB each at most, under
   `/tiles/KEY/Z/X/Y` on both listeners, a paired device's only, for the
   background in use alone, zoom 19 at most: never an SVG, which could
-  carry a script.
+  carry a script. Never to another site's page, which its browser's
+  `Sec-Fetch-Site` names: a page elsewhere cannot have Radiolack fetch
+  tiles for it, against the servers' usage policies.
 - **The drawing**: the tiles over Natural Earth's lines, which show
   where a tile is missing, an ancestor's part enlarged while a tile
   loads, five zooms up at most; the tiles dimmed so that the aircraft
@@ -4542,9 +4582,8 @@ one pull request, the owner choosing where a choice was theirs:
   still journalled and served, the frames left so logged at most once
   a minute by the exception's type alone (`ais.UNREAD_LOG_S`), never
   their content.
-- **The entities are bounded**: every plugin keeps 5,000 entities at
-  most (`Plugin.entities`, the core's `DEFAULT_ENTITIES`), those
-  without news the longest leaving first, and AIS's decoder its
+- **The entities are bounded**: the core keeps 5,000 entities at most
+  (`ENTITIES_MAX`, the shared code's audit), and AIS's decoder its
   stations alike (`STATIONS_MAX`), whatever a sender within reach
   makes up. Sending only what changed, rather than every entity each
   second, is left to the shared code's audit.

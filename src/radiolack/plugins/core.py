@@ -122,6 +122,7 @@ import logging
 import math
 import threading
 import time
+import traceback
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -138,7 +139,7 @@ INPUTS = ("audio", "channel", "receiver", "none")
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
 VIEWS = ("table", "journal", "map", "images")  # the shared views: entities, messages, entities with a position, images
 SETTING_KINDS = ("bool", "choice", "number", "text")
-TEXT_LIMIT = 65536              # characters of a text setting
+TEXT_LIMIT = 61440              # bytes of a text setting written in JSON: its command fits a client's message
 OUTPUTS_KEY = "outputs"         # where a plugin's outputs are saved among its settings: no setting takes it
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
 JSON_LINES = "JSON"             # a journal format whose line is a JSON object alone, its time inside (no common head)
@@ -146,7 +147,7 @@ NMEA = "NMEA"                   # a journal format whose line is an NMEA sentenc
 LOSSES_REPORT_S = 60.0          # a plugin's losses are logged at most this often
 DEFAULT_ENTITY_S = 60.0         # an entity leaves after this long without news, unless the plugin says
 DEFAULT_MESSAGES = 1000         # the messages kept, unless the plugin says
-DEFAULT_ENTITIES = 5000         # the entities kept at most, those without news the longest leaving first
+ENTITIES_MAX = 5000             # a plugin's entities, at most: those without news the longest leave first
 DEFAULT_TRACK_S = 120.0         # the map's tracks: the positions of the latest two minutes, unless the plugin says
 DEFAULT_ENTITY_NAMES = ("entity", "entities")       # what its entities are called, one and several
 MAX_IMAGES = 200                # the images that a plugin keeps, at most
@@ -175,7 +176,9 @@ class Setting:
     (module docstring), ``default`` where the plan names none. A setting
     with a ``group`` shows under that heading, with the settings beside it
     that share it, such as the ISM sensors' protocols by family. A
-    "text", ``TEXT_LIMIT`` characters at most, is what ``check`` makes of
+    "text", ``TEXT_LIMIT`` bytes at most once written in JSON, escaped,
+    so that the command that carries it fits within a client's message
+    (server.py), is what ``check`` makes of
     it, which raises ValueError, saying why, for one it refuses: the ISM
     sensors' described protocols, a JSON text, which an interface shows
     as a form of its own."""
@@ -228,8 +231,8 @@ class Setting:
         if self.kind == "text":
             if not isinstance(value, str):
                 raise ValueError(f"{self.name} must be a text")
-            if len(value) > TEXT_LIMIT:
-                raise ValueError(f"{self.name} must be {TEXT_LIMIT} characters at most")
+            if len(json.dumps(value)) > TEXT_LIMIT:     # escaped as ASCII: never fewer bytes than a client sends
+                raise ValueError(f"{self.name} must take {TEXT_LIMIT} bytes at most once sent")
             assert self.check is not None
             return self.check(value)
         number = finite_number(value, self.name)
@@ -487,8 +490,7 @@ class Plugin:
     ``modes`` it decodes, any mode when none; a "receiver" or "channel"
     plugin's ``reserve`` gives where it tunes a receiver reserved for it,
     if it may reserve one, raising ValueError, saying why, when its
-    settings give it nowhere to tune. ``entity_s``, ``messages`` and ``entities`` bound its results,
-    the last whatever a sender within reach makes up.
+    settings give it nowhere to tune. ``entity_s`` and ``messages`` bound its results.
     ``entity_names`` says what its entities are called, one and several,
     "station" and "stations", for the interface's words; ``track_s``, how
     long the map's tracks of its entities last. ``journal`` names the
@@ -529,7 +531,6 @@ class Plugin:
     reserve: Callable[[Mapping[str, Value]], Reservation] | None = None
     entity_s: float = DEFAULT_ENTITY_S
     messages: int = DEFAULT_MESSAGES
-    entities: int = DEFAULT_ENTITIES
     input_setting: str | None = None
     modes: tuple[str, ...] = ()
     entity_names: tuple[str, str] = DEFAULT_ENTITY_NAMES
@@ -605,7 +606,7 @@ class Plugin:
                 heading in {setting.group for setting in self.settings if setting.group}
                 and isinstance(text, str) and text.strip() == text and text for heading, text in self.notes):
             raise ValueError(f"plugin {self.id}: each note is a line under one of its settings' headings")
-        if not (self.entity_s > 0 and self.messages > 0 and self.entities > 0):
+        if not (self.entity_s > 0 and self.messages > 0):
             raise ValueError(f"plugin {self.id}: its results need limits above 0")
         if (len(self.entity_names) != 2
                 or not all(isinstance(name, str) and name.strip() == name and name for name in self.entity_names)):
@@ -716,18 +717,19 @@ class _Received:
 class Results:
     """A plugin's results (module docstring), which its thread adds and the
     radio reads: entities by key, which leave ``entity_s`` after their
-    latest news, ``entities`` of them at most, those without news the
-    longest leaving first, and the latest ``messages``, each with a
-    sequence number;
+    latest news, and the latest ``messages``, each with a sequence number;
     for a plugin that gives images, what it shows (``live``), and the
     latest ``images`` that ended. ``version`` grows at each change of the
     entities, the messages and the images that ended, ``live_version`` at
     each change of what it shows."""
 
     def __init__(self, entity_s: float = DEFAULT_ENTITY_S, messages: int = DEFAULT_MESSAGES,
-                 images: int = 0, entities: int = DEFAULT_ENTITIES) -> None:
+                 images: int = 0, entities: int = ENTITIES_MAX, name: str = "a plugin") -> None:
         self._entity_s = entity_s
         self._entities_max = entities
+        self._name = name
+        self._crowded = 0       # entities that left for the bound since the latest line logged
+        self._crowded_logged_s: float | None = None
         self._lock = threading.Lock()
         self._entities: dict[str, dict[str, Any]] = {}
         self._messages: collections.deque[dict[str, Any]] = collections.deque(maxlen=messages)
@@ -759,14 +761,24 @@ class Results:
                     entity["fields"].pop(name, None)
             for key in output.gone:
                 self._entities.pop(key, None)
-            excess = len(self._entities) - self._entities_max
-            if excess > 0:
-                for key, _ in heapq.nsmallest(excess, self._entities.items(), key=lambda item: item[1]["last_s"]):
-                    del self._entities[key]
             for fields in output.messages:
                 self._sequence += 1
                 self._messages.append({"sequence": self._sequence, "time_s": now_s, "fields": dict(fields)})
+            self._bound(now_s)
             self.version += 1
+
+    def _bound(self, now_s: float) -> None:
+        """Beyond ``entities``, those without news the longest leave, at most
+        once a minute a line saying how many, never which; under the lock."""
+        excess = len(self._entities) - self._entities_max
+        if excess > 0:
+            for key in heapq.nsmallest(excess, self._entities, key=lambda key: self._entities[key]["last_s"]):
+                del self._entities[key]
+            self._crowded += excess
+        if self._crowded and (self._crowded_logged_s is None or now_s - self._crowded_logged_s >= LOSSES_REPORT_S):
+            log.warning("%s keeps %d entities at most: %d without news the longest left", self._name,
+                        self._entities_max, self._crowded)
+            self._crowded, self._crowded_logged_s = 0, now_s
 
     def expire(self, now_s: float) -> None:
         """The entities without news for ``entity_s`` leave."""
@@ -950,7 +962,7 @@ class PluginRun:
         self._settings = dict(settings)
         self._on_change = on_change
         self._queue_s = queue_s
-        self.results = Results(plugin.entity_s, plugin.messages, plugin.images, plugin.entities)
+        self.results = Results(plugin.entity_s, plugin.messages, plugin.images, name=plugin.name)
         self.losses = Losses(f"plugin {plugin.id}", LOSSES_REPORT_S, clock, log, behind="the plugin")
         self.lost_s = 0.0       # the input dropped since the start, in seconds
         self._status: tuple[str, str | None] = ("running", None)    # set at once: read from another thread
@@ -1129,7 +1141,10 @@ class PluginRun:
                     samples = samples.astype(np.float32) / 32768.0
                 elif plugin.reserve is not None:
                     # Released, or never reserved: it decodes the span while it holds its frequency.
-                    why = frequency_waits(plugin.reserve(settings).centre_hz, frequency_hz, rate_hz)
+                    try:
+                        why = frequency_waits(plugin.reserve(settings).centre_hz, frequency_hz, rate_hz)
+                    except ValueError as error:     # its settings give no frequency yet
+                        why = str(error)
                     if why is not None:
                         decoder = None
                         self._set_state("waiting", why)
@@ -1171,11 +1186,22 @@ class PluginRun:
                     self._save(output)
                     self._publish(output)
         except Exception as error:
-            log.exception("plugin %s stopped", plugin.id)
-            text = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
+            if plugin.family == "private":      # its message may quote what was received (plugins.md)
+                log.error("plugin %s stopped (%s at %s)", plugin.id, type(error).__name__, _code_lines(error))
+                text = type(error).__name__
+            else:
+                log.exception("plugin %s stopped", plugin.id)
+                text = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
             self._set_state("stopped", text[:MAX_WHY])
         finally:
             self.losses.check(flush=True)
+
+
+def _code_lines(error: BaseException) -> str:
+    """Where ``error`` was raised, the files' names, lines and functions
+    alone, without its message or the values in play."""
+    frames = traceback.extract_tb(error.__traceback__)
+    return ", ".join(f"{frame.filename.rsplit('/', 1)[-1]}:{frame.lineno} in {frame.name}" for frame in frames)
 
 
 def _rgb(pixels: object, what: str) -> np.ndarray:

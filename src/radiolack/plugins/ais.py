@@ -86,14 +86,14 @@ from typing import Any
 import numpy as np
 
 from . import ais_applications, ais_inland, ais_link, ais_messages, ais_regional, aivdm
-from .core import (DEFAULT_ENTITIES, GEOMETRY_FIELD, NAME_KEY_FIELD, NMEA, Block, ChannelInput, LocalOutput, Output,
+from .core import (ENTITIES_MAX, GEOMETRY_FIELD, NAME_KEY_FIELD, NMEA, Block, ChannelInput, LocalOutput, Output,
                    Plugin, Reservation, Setting, Value)
 
 log = logging.getLogger(__name__)
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 STATION_S = 1800.0              # a station leaves after this long without a message
-STATIONS_MAX = DEFAULT_ENTITIES  # the stations kept at most, the one silent longest leaving first
+STATIONS_MAX = ENTITIES_MAX      # the stations kept at most, as the results keep them
 TRACK_S = 3600.0
 UNREAD_LOG_S = 60.0             # a line at most this often for the frames that no reader could read
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
@@ -527,6 +527,6 @@ PLUGIN = Plugin(
     id="ais", name="AIS", family="open", input="channel",
     rates=(ais_link.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), ais_link.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=AisDecoder, settings=(FREQUENCY,), views=("map", "table", "journal"), channel=_channel, reserve=_reservation,
-    entity_s=STATION_S, entities=STATIONS_MAX, entity_names=("station", "stations"), track_s=TRACK_S, groups=GROUPS,
+    entity_s=STATION_S, entity_names=("station", "stations"), track_s=TRACK_S, groups=GROUPS,
     names=True, journal=NMEA,
     outputs=(LocalOutput("nmea", "NMEA", NMEA_PORT, nmea), LocalOutput("json", "JSON", JSON_PORT, json_lines)))

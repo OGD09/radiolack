@@ -43,7 +43,7 @@ import { DEFAULT_RING_COLOUR, RING_CHOICES, RING_COLOURS, ringChoiceText } from 
 /** @typedef {'full' | 'quarter' | 'none'} Tracks */
 
 /** The preferences' name of a plugin's map is this, then the plugin's id. */
-export const MAP_PREFERENCE = 'map.';
+const MAP_PREFERENCE = 'map.';
 // A plugin's id as the preferences' names hold it, 40 characters at most with the prefix (preferences.py).
 const PLUGIN_ID = /^[a-z][a-z0-9_]{0,35}$/;
 // The longest text that a preference holds (preferences.py, MAX_TEXT).
@@ -284,6 +284,8 @@ export class AntennaFields {
         }
       });
       input.addEventListener('paste', (event) => {
+        // A remote device's fields are read-only: a paste changes nothing there, the position in use staying shown.
+        if (this.#stream.remote || input.readOnly) return;
         const pair = splitPair(event.clipboardData?.getData('text') ?? '');
         if (!pair) return;
         event.preventDefault();
@@ -343,7 +345,8 @@ export class AntennaFields {
    */
   #holdsPosition(input) {
     if (!this.#position) return false;
-    const typed = Math.round(parseDegrees(input.value) * 1e5) / 1e5;
+    const axis = input === this.latitude ? 'latitude' : 'longitude';
+    const typed = Math.round(parseDegrees(input.value, axis) * 1e5) / 1e5;
     return typed === (input === this.latitude ? this.#position.latitude : this.#position.longitude);
   }
 

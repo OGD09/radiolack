@@ -158,7 +158,8 @@ the history under the tag `v0.1.0`.
   process runs the unchanged `Radio` against copies of what the radios
   share, sent again when they change, and sends back its states, frames,
   refusals, settings, kept scan, observations and log records; framed
-  JSON headers with binary data, the frames dropped for a parent behind;
+  JSON headers with binary data, the frames dropped for a parent behind,
+  a message beyond the bounds left out and logged by its sender;
   closed, it releases its receiver, killed after 10 s; its socket closed,
   as when Radiolack's process ends however it ends, it releases its
   receiver too, ending itself 10 s later whatever a call stuck in a
@@ -390,7 +391,8 @@ the history under the tag `v0.1.0`.
   refused, the server and the file kept once for every map, chosen
   from this computer alone; the tiles of every background that a map
   shows served, fetched under OpenStreetMap's tile usage policy for every server, only
-  those that a map asks for, honouring their caching headers, and kept in
+  those that a map asks for, never for another site's page
+  (`Sec-Fetch-Site`), honouring their caching headers, and kept in
   `$XDG_CACHE_HOME/radiolack/tiles`, 200 MiB at most, served stale when
   the server cannot be reached; PNG, JPEG and WebP alone), `spectrum`
   (display FFT with NumPy, in double precision, noise estimate around the
@@ -549,16 +551,18 @@ the history under the tag `v0.1.0`.
   analogue bandwidth, loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
   oldest, its losses logged at most once a minute, an exception stopping
-  it alone, one that may reserve its receiver waiting while it does not
+  it alone, a private plugin's logged and shown by its type and code
+  lines alone, its start refused while a stopped run's thread still
+  decodes a block (`host._check_ended`), one that may reserve its receiver waiting while it does not
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
   blocks of an input no longer chosen left out, a plugin without input
   (`none`) called once a second with an empty block that carries the
   engine's sky, `Waiting` raised by its decoder its waiting state, a
   channel moved by the Doppler that its radio's Follow gives its
   frequency, and keeps its results,
-  entities by key that leave after its time without news or when the
-  plugin says so (`Output.gone`), 5,000 at most (`Plugin.entities`),
-  those without news the longest leaving first, their fields that it clears
+  entities by key that leave after its time without news, while it runs,
+  5,000 at most (`ENTITIES_MAX`), or when the
+  plugin says so (`Output.gone`), their fields that it clears
   (`Output.cleared`), and its latest
   messages, handing each block's journal lines (`Output.journal`),
   never kept nor sent to clients, to its journal's writer in one batch
@@ -590,7 +594,8 @@ the history under the tag `v0.1.0`.
   waits, the requests to transmit refused since each plugin started
   (`refused`, from `transmit`), and the
   results sent at most once a second to the
-  clients that follow them, through a radio's process too, and what a
+  clients that follow them, through a radio's process too, merged for
+  a client behind rather than dropped (`engine.Subscription`), and what a
   plugin that gives images shows four times a second at most, each
   client the rows it lacks (`plugin_live`), one of its images to the
   client that asks (`plugin_image`), and its images saved by any client

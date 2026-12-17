@@ -228,7 +228,7 @@ class ResultsTest(unittest.TestCase):
             decoder.process(Block(np.zeros(10, np.complex64), 144_000.0, FREQUENCY_HZ, 1.0))
             decoder.process(Block(np.zeros(10, np.complex64), 144_000.0, FREQUENCY_HZ, 2.0))
         self.assertEqual(len(decoder._heard), 3)
-        self.assertEqual(ais.PLUGIN.entities, ais.STATIONS_MAX)
+        self.assertEqual(ais.STATIONS_MAX, core.ENTITIES_MAX)
 
     def test_an_addressed_message_names_its_addressee_alone(self):
         bits = (modulator.field_bits(12, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_202, 30)
