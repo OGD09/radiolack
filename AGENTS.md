@@ -984,7 +984,23 @@ the history under the tag `v0.1.0`.
   port 8436 (`JSON_PORT`), each page handed to them as a `Heard`; the
   line on the law under its settings' heading (`LAW`, `PRIVATE`, the
   core's `Plugin.notes`), as Decode's under the family's; it logs
-  nothing; received only, no transmit function yet;
+  nothing; Send a page declared, shown greyed (`pagersend`);
+  `pagersend`, the pagers' transmit function, Send a page, behind the
+  gate (plugins.md, Sending a page, greyed): POCSAG's bits written from
+  ITU-R M.584-2 (`encode`), the preamble, the batches, each address in
+  its frame, BCH(31,21) by the generator's division and the parity, a
+  numeric or alphanumeric message, then 2-FSK of ±4.5 kHz through
+  `modulate.fm` as I/Q at a device's rate and an offset (`iq`); its
+  settings' defaults (`SETTINGS`), off, no address, function 0,
+  numeric, empty, 1200 bauds, the band plan's amateur paging frequency
+  (`paging_frequency`), never changed nor saved; and `send`, which
+  refuses while off, without a call sign, an address or a frequency, or
+  where the channel lies outside the licence's bands, then hands the
+  page and an identification page to the same address carrying the call
+  sign to `transmit.request`, which refuses them, nothing calling it;
+  `tests/test_pagers_send.py` compares its codewords with the test
+  modulator's and reads its I/Q back through the plugin's channel and
+  decoder;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look

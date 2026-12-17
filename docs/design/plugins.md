@@ -5231,6 +5231,24 @@ clock up to 50 ppm off.
   `type` and `message`, on 8436. A page that Only these addresses
   drops reaches neither. multimon-ng's Skyper reading, its certainty and
   its `<LOST SYNC>` are left out: Radiolack returns only whole pages.
+- Pull request 8, Send a page, greyed (`plugins/pagersend.py`): the
+  encoder writes M.584-2's preamble and batches, each address codeword
+  in the first free codeword of its frame, as the test modulator does,
+  whose codewords the tests compare; an alphanumeric message ends with
+  End of Transmission, a numeric one with spaces, an empty one makes a
+  tone-only page; 80 characters at most. The identification page is an
+  alphanumeric page with function 3 to the same address, carrying the
+  call sign, in the same transmission, so that whoever reads the page
+  reads who sent it. The frequency is the one typed, else the band
+  plan's pagers frequency where it lies within an amateur band:
+  439.9875 MHz in Europe and France, none in the Americas, whose
+  paging channels are not amateur, nor in Asia-Pacific. The channel
+  checked against the licence's bands is the shift plus half the rate
+  on each side. Past its own checks, `send` hands the bits to
+  `transmit.request`, origin `page`, which refuses and logs "the
+  pagers' Send a page" at most once a minute, never the address nor
+  the text. Its I/Q is read back through the plugin's channel and
+  decoder at the three rates.
 - The fake rtl_tcp's `pagers` device serves four pages at 439.9875 MHz,
   at 1200 bauds, 512 bauds inverted and 2400 bauds with a tone-only page
   before an alphanumeric one, round and round every 5.8 s
