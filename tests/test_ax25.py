@@ -193,6 +193,12 @@ class KissTest(unittest.TestCase):
         stream = b"\xc0\xc0\xc0\x00one\xc0\x00two\xc0\xc0\xc0\x01\x32\xc0"
         self.assertEqual(ax25.KissDecoder().push(stream), [b"\x00one", b"\x00two", b"\x01\x32"])
 
+    def test_it_stops_beyond_the_most_asked(self):
+        stream = b"".join(b"\xc0\x00%d" % n for n in range(10)) + b"\xc0"
+        self.assertEqual(ax25.KissDecoder().push(stream, most=3), [b"\x00%d" % n for n in range(4)])
+        self.assertEqual(len(ax25.KissDecoder().push(stream, most=10)), 10)
+        self.assertEqual(ax25.KissDecoder().push(stream, most=0), [b"\x000"])
+
     def test_what_is_dropped(self):
         decoder = ax25.KissDecoder(limit=8)
         cases = {
