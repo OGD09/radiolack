@@ -890,6 +890,9 @@ changed what follows; the owner chose the bound and the map's fit.
   each a module whose `PLUGIN` declares it, and runs one
   (`PluginRun`): its thread, its queue of a second, its losses through
   `rtltcp.Losses`, its decoder made again for a new rate or new settings,
+  but Save every image, which the host alone reads, a decoder dropped
+  while its plugin runs giving what it still holds through its `finish`
+  (SSTV's image being received, cut short),
   a channel's `dsp.FftFilter` in the plugin's thread, its states, and its
   results (`Results`): entities by key, gone after the plugin's time
   without news, 5,000 at most, and its latest messages.
@@ -1288,7 +1291,9 @@ speed included. The units leave the plugins for the interface:
   `_km_h`, `_mph`, `_ft_min` and `_m_s`, a plugin giving its values in
   any of them; a value in the unit chosen shows as it is, another
   converted and rounded, a distance to a tenth, an altitude and a speed
-  to the unit, a vertical rate to the unit in ft/min and a tenth in m/s.
+  to the unit, a speed under 10 to a tenth since AIS's audit (a
+  current's, `smallDecimals`), a vertical rate to the unit in ft/min
+  and a tenth in m/s.
   The table, the journal, the details and the map's labels convert; the
   sort keeps the values as the plugin gave them. A journal's line that a
   plugin writes itself (`says`) names such a value by its key between
@@ -2778,7 +2783,8 @@ Taken with the owner, in this order:
   its image, when it does.
 - **What it never does**: it touches neither the VFO nor the squelch.
   In NFM, the info line says when the VFO's squelch cuts the audio
-  during an image.
+  during an image (since the plugins' audit, SSTV-03: "squelch cut the
+  audio for 0.6 s").
 
 ### SSTV's images
 
@@ -3100,9 +3106,10 @@ their published descriptions, no other program's code:
   laid out from the decoder's table of each mode, the porches at 1500
   Hz and Robot's separators and porches as the Dayton paper gives them,
   continuous in phase, each sample's phase the frequency's integral up
-  to its time, and the FSK ID after the image, its bits the most
-  significant first, as fskid.txt lists them (the decoder reads both
-  orders; which one MMSSTV reads is to check before the enabling).
+  to its time, and the FSK ID after the image, its bits the least
+  significant first, as MMSSTV's code sends them and MMSSTV, QSSTV and
+  slowrx read them (the plugins' audit, SSTV-04: fskid.txt lists them
+  the other way; the decoder reads both orders).
   `plugins/sstvsend.py`, the function: the image fitted to the mode
   (`fit`, covered and cut about its centre), the call sign over it,
   white on a black box in its top left corner, in a font of its own,
@@ -3119,6 +3126,36 @@ their published descriptions, no other program's code:
   of each family with their FSK ID, their errors within a tenth of the
   tests' modulator's plus a level, and checks the refusals;
   `tests/test_browser.py` the greyed function in SSTV's settings.
+
+### Where SSTV's audit stands (2026-12-17)
+
+The plugins' audit of 2026-12-17 found five points in SSTV, fixed at
+the owner's request the same day:
+
+- **An image survives the settings** (`core.PluginRun`): Save every
+  image, which the host alone reads, no longer makes the decoder again,
+  and the image being received stays whole. A decoder made again for
+  another Mode, or dropped as the VFO leaves NFM, AM, SAM, USB and LSB,
+  gives its image through its `finish`, cut short and marked
+  incomplete in the gallery, as the decisions keep it; meanwhile
+  nothing shows as being received.
+- **One key per image** (`sstvplugin.py`): the fit moved the image's
+  start at every pulse, and with it its key, which sent the whole image
+  again to every interface and drew the gallery anew, up to eight times
+  an image's size under 15 dB; the key and the start are now fixed at
+  the image's first sight.
+- **The squelch's cut said**: the decoder counts the silent audio
+  within the image's lines (`Image.muted_s`), which reads as white; the
+  info line says "squelch cut the audio for 0.6 s" in NFM, "audio
+  silent" in the other modes, for the image being received and those
+  that ended.
+- **The FSK ID sent B0 first**, as MMSSTV's code sends it and MMSSTV,
+  QSSTV and slowrx read it, rather than as fskid.txt lists it; behind
+  the gate, the decoder reading both orders.
+- **An image sent a slice at a time** (`voice.Voice.image`): a quarter
+  of a second at once, half a second ahead of push to talk's clock,
+  rather than whole, which took 650 MB at 96 kS/s for Robot 36; behind
+  the gate.
 
 ### SSTV's tests
 
@@ -3962,7 +3999,9 @@ Taken with the owner, in this order:
   the discriminator alone otherwise. No bit is corrected: a frame
   passes on its CRC or not at all. Set aside: the discriminator alone
   without measuring; both always, whatever their cost.
-- **The map beside a grouped table**: Vessels | Journal, the map
+- **The map beside a grouped table**: Vessels | Journal (built as
+  Stations | Journal, its entities named stations, which the owner kept
+  on 2026-12-17), the map
   beside them as ADS-B's, the table grouped by family as ISM's
   (Vessels, Base stations, Aids to navigation, SAR aircraft, Weather),
   each family's columns, a press opening all its fields; an entity per
@@ -4000,15 +4039,16 @@ Taken with the owner, in this order:
 
 ### What AIS is
 
-- **A plugin, `ais`**, of a channel of the span: about 100 kHz wide,
+- **A plugin, `ais`**, of a channel of the span: 80 kHz wide,
   at the setting Frequency, AIS 1 and AIS 2 25 kHz on either side of
   its centre;
   filtered from the receiver's samples by the core (`ChannelInput`),
   then each AIS channel shifted to zero and filtered by the plugin at
   a few samples per bit.
 - **Reserved**, from Start… or `--decode ais`: the receiver centred
-  256 kHz above the frequency, a quarter of 1.024 MS/s, at its lowest
-  rate of 1 MS/s or above, the channel then filtered from it as before,
+  256 kHz above the frequency, a quarter of 1.024 MS/s, at the first
+  of `RESERVED_RATES_HZ` that it takes, 1.024 to 2.4 MS/s, then 2.5, 3
+  and 6 MS/s, an Airspy's, the channel then filtered from it as before,
   as ISM's. Centred on the channel, as first designed, a receiver's IQ
   image would put each AIS channel on the other: on the test
   modulator, with a ship at a C/N of 40 dB on one channel, the other
@@ -4052,8 +4092,10 @@ The building blocks of [Building blocks](#building-blocks), in
   available" left out rather than shown, message 24's parts A and B
   joined by MMSI, the six-bit ASCII of names and texts, the binary
   messages by DAC and FI: SN.1/Circ.289's meteorological and
-  hydrological message written from the circular, the others ported
-  from AIS-catcher; any other kept raw with its DAC and FI.
+  hydrological message written from the circular, the others from
+  their public documents, ES-RIS and IALA's collection, AIS-catcher read
+  for which DACs carry which layout, none of its code ported but
+  `gmsk`'s; any other kept raw with its DAC and FI.
 - **The NMEA sentences** (`aivdm`): each frame's payload armoured in
   six bits, cut into sentences of 82 characters at most with their
   count, number, sequence, channel A or B and fill bits, and the
@@ -4258,10 +4300,11 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   Figure 38 (A and B 9 bits, C and D 6), the others by their type
   alone, 6, 7, 12 and 13 with their addressee and never their content.
   The values that mean "not available" are left out and named, and the
-  plugin clears them from its entity (`Output.cleared`). A ship's
-  length, beam and draught come in metres under keys without a unit's
-  end, `length`, `beam`, `draught`, which the interface does not
-  convert; a SAR aircraft's `altitude_m` is converted as an aircraft's.
+  plugin clears them from its entity (`Output.cleared`), a position
+  not available included since AIS's audit, the station then leaving
+  the map. A ship's length, beam and draught come in metres under keys
+  that end in `_metres`, which the interface does not convert; a SAR
+  aircraft's `altitude_m` is converted as an aircraft's.
 - An entity per MMSI, its family read from its messages, else from the
   MMSI's digits (`family_of`): a station heard by its message 24 alone
   stands under its MID's family; its fields, its latest AIS channel and
@@ -4351,7 +4394,8 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   drawn as a signal on its post; a ship's observation an entity under
   Weather beside the ship (`<MMSI> observation`); the text to the
   journal alone. The circular's misprints read as their fields' widths
-  say: FI 24's air draught in 0.1 m steps over its 13 bits, WMO's
+  say: FI 24's air draught in 0.01 m steps over its 13 bits, as FI 26's
+  and gpsd read it (since AIS's audit, 0.1 m before), WMO's
   latitude as an offset of 90° like its integer range. WMO's code
   tables, which the circular names without giving, stay as their codes
   (`_code`). The area notices (FI 22), the routes (FI 27) and the
@@ -4587,6 +4631,38 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   entity's card or a described protocol's when the chips under the
   frequency change: only the chips' own cards, the lock's and a
   suggestion's, go with their chip.
+
+### Where AIS's audit stands (2026-12-17)
+
+The plugins' audit of 2026-12-17 found twelve points in AIS, fixed in
+one pull request, the owner choosing where a choice was theirs:
+
+- **No frame stops the plugin**: an area notice's point on a pole no
+  longer takes the great circle's arcsine out of its domain, nor a
+  rhumb line from 90° S divides by zero; and a reader that raises on a
+  frame that passed its FCS leaves that frame unread, its sentences
+  still journalled and served, the frames left so logged at most once
+  a minute by the exception's type alone (`ais.UNREAD_LOG_S`), never
+  their content.
+- **The entities are bounded**: the core keeps 5,000 entities at most
+  (`ENTITIES_MAX`, the shared code's audit), and AIS's decoder its
+  stations alike (`STATIONS_MAX`), whatever a sender within reach
+  makes up. Sending only what changed, rather than every entity each
+  second, is left to the shared code's audit.
+- **The fields**: a position not available clears the station's, which
+  leaves the map (the owner's choice over keeping it marked as old); an
+  auxiliary craft's message 24 B, its MMSI 98MIDXXXX, gives its
+  mothership's MMSI (`mothership_mmsi`) instead of a size; FI 24's air
+  draught in 0.01 m (the owner's choice, as gpsd reads it); FI 26's
+  3D current keeps 361, 361 m or more, as the 2D one.
+- **The reservation** also takes 2.5, 3 and 6 MS/s, an Airspy's.
+- **The units**: a speed converted to km/h or mph keeps its tenth
+  under 10, a current's or a drifting ship's.
+- **The tests**: `test_ais_robustness.py` reads the poles' shapes and
+  random data of every message and application, from a fixed seed, as
+  the core checks them.
+- **The design** says 80 kHz, what is ported and the `_metres` keys;
+  the view's switch stays Stations | Journal (the owner's choice).
 
 ### AIS's pull requests
 

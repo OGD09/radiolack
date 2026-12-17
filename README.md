@@ -2438,7 +2438,9 @@ black-and-white modes, by the VIS code that starts an image or, when
 its start was missed, by its sync pulses, correcting the slant and, in
 SSB, the tuning; its setting Mode imposes one. Started from Decode, or
 at start with `--decode sstv`, it touches neither the VFO nor the
-squelch. Its journal has a line per image, its mode, how it was found
+squelch. Changing its Mode, or the VFO's mode to one that carries no
+image, ends the image being received, kept as incomplete; Save every
+image changes nothing in it. Its journal has a line per image, its mode, how it was found
 and whether it is complete, and the call sign of its FSK ID when the
 station sends one after it. It keeps the latest 50 images in memory,
 until it stops; its setting Save every image, off by default, saves each
@@ -2446,7 +2448,10 @@ image into the recordings folder as it ends, complete or not, as a PNG
 file that the Record menu lists and downloads. Its tab shows the image
 being received, large, its lines drawn as they come, with Live, then
 the info line, its mode and how it was found, its line, the time left
-and the tuning and slant corrected, and the tuning indicator, the
+and the tuning and slant corrected, and, in NFM, how long the squelch
+cut the audio during the image (or "audio silent" in another mode),
+whose rows read as white: open the squelch for a weak image. Then the
+tuning indicator, the
 audio's spectrum from 1000 to 2500 Hz with the sync's 1200 Hz, black's
 1500 Hz and white's 2300 Hz marked, so that a tuning by hand in SSB
 puts the sync on its mark. Gallery | Journal at its foot shows the
@@ -2615,17 +2620,20 @@ both channels read at once. It waits while that channel lies outside
 the span. Decode's Start… also offers "Receiver 1, reserved", for a
 receiver given to the ships: reserved, the receiver is centred 256 kHz
 above the Frequency, at its lowest rate of 1 MS/s or above, 1.024 MS/s
-on an RTL-SDR, so that neither its DC nor its image of one AIS channel
+on an RTL-SDR, 2.5 MS/s on an Airspy R2, so that neither its DC nor its image of one AIS channel
 falls on the other, the channel filtered from it as before, and follows the Frequency and the band plan until Release or
 Stop brings it back, as the ISM sensors' does; `--decode ais` reserves
 it at start. Each station is an entity, keyed by its MMSI, with what its
 messages give: a ship's position, speed, course, heading, rate of turn
 and navigation status, its name, call sign, IMO number, type, length,
-beam, draught, destination and ETA, class A or B; a base station's
+beam, draught, destination and ETA, class A or B, an auxiliary craft its
+mothership's MMSI instead of a size; a ship that sends "position not
+available" leaves the map until it gives one again; a base station's
 time; an aid to navigation's type, name, and whether it is virtual or
 off its position; a SAR aircraft's altitude; the channel and the
 signal level of its latest message and the messages heard; it leaves
-after 30 minutes without a message. A meteorological and hydrographic
+after 30 minutes without a message, and the 5,000 stations heard most
+recently are kept at most. A meteorological and hydrographic
 station, which a base station or an aid to navigation sends for (message
 8, IMO SN.1/Circ.289's), is an entity of its own, keyed by its sender
 and position: the time of its data, its wind, gusts and their

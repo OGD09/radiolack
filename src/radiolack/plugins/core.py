@@ -7,7 +7,10 @@ settings with their limits, each under a group's heading where it has
 one, the views that show its results, with the groups that its table
 shows its entities in and whether the user may name them, and how to make
 its decoder. A decoder receives blocks and returns results; it never
-touches the radio, the source, the files or the network.
+touches the radio, the source, the files or the network. It is made again
+for new settings, but the one that saves the images, which the host
+alone reads, and for a new rate; dropped while its plugin runs, it gives
+what it still holds through its ``finish``, if it has one (``Decoder``).
 
 Four inputs so far, one per plugin, or one among several that a choice
 among its settings names (``Plugin.input_setting``), as APRS's Listen:
@@ -474,6 +477,12 @@ class JournalWriter(Protocol):
 
 
 class Decoder(Protocol):
+    """A plugin's decoder. One may also have ``finish() -> Output | None``,
+    which the core calls when it drops the decoder while its plugin runs:
+    settings that it reads changed, the VFO left the plugin's modes, the
+    input's rate or frequency left its reach; it returns what the decoder
+    still holds, SSTV's image being received ended, cut short."""
+
     def process(self, block: Block) -> Output | None:
         """The results of one block, if any."""
 
@@ -993,7 +1002,8 @@ class PluginRun:
         return self.state != "stopped"
 
     def configure(self, settings: Mapping[str, Value]) -> None:
-        """New settings, which a new decoder takes from the next block."""
+        """New settings, which a new decoder takes from the next block,
+        unless only the one that saves the images changed."""
         with self._condition:
             self._settings = dict(settings)
             self._settings_changed = True
@@ -1097,6 +1107,45 @@ class PluginRun:
                 if data:
                     deliver(sink, data)
 
+    def _keep_output(self, output: Output, time_s: float) -> None:
+        """Check ``output``, here, where an error stops this plugin alone,
+        not the interfaces' streams, then keep, save and publish it."""
+        plugin = self.plugin
+        json.dumps([output.entities, output.messages, output.gone, output.cleared,
+                    None if output.live is None else output.live.fields,
+                    [picture.fields for picture in output.pictures],
+                    None if output.live is None or output.live.picture is None
+                    else output.live.picture.fields, output.amended], allow_nan=False)
+        if (output.live is not None or output.pictures or output.amended) and not plugin.images:
+            raise TypeError("a plugin that gives no images returned one")
+        _check_journal(output.journal)
+        for fields in output.entities.values():
+            if GEOMETRY_FIELD in fields:
+                check_geometry(fields[GEOMETRY_FIELD])
+        if not isinstance(output.frames, list):
+            raise TypeError("an output's frames are a list")
+        self.results.add(output, time_s)
+        self._save(output)
+        self._publish(output)
+
+    def _drop(self, decoder: Decoder | None, time_s: float) -> None:
+        """Drop ``decoder`` while the plugin runs (``Decoder``): deliver
+        what its ``finish`` still gives, if it has one, and, for a plugin
+        that gives images, show nothing being received until a new one
+        decodes. Always None, the decoder that follows."""
+        if decoder is None:
+            return None
+        finish = getattr(decoder, "finish", None)
+        output = finish() if callable(finish) else None
+        if output is not None and not isinstance(output, Output):
+            raise TypeError(f"a decoder's finish gave {type(output).__name__}, not an Output")
+        if self.plugin.images:
+            output = output or Output()
+            output.live = Live({}, None)
+        if output is not None:
+            self._keep_output(output, time_s)
+        return None
+
     def _set_state(self, state: str, why: str | None) -> None:
         if (state, why) != self._status:
             self._status = (state, why)
@@ -1106,12 +1155,13 @@ class PluginRun:
         plugin = self.plugin
         decoder: Decoder | None = None
         decoder_rate: float | None = None
+        decoder_settings: Mapping[str, Value] = {}
         channel: _Channel | None = None
         try:
             while (taken := self._take()) is not None:
                 queued, settings, changed = taken
-                if changed:
-                    decoder = None      # made again for the new settings
+                if changed and _decoded(plugin, settings) != _decoded(plugin, decoder_settings):
+                    decoder = self._drop(decoder, queued.time_s)    # made again for the new settings
                 samples, rate_hz, frequency_hz = queued.samples, queued.rate_hz, queued.frequency_hz
                 taken_input = plugin.input_for(settings)
                 if taken_input != "none" and (taken_input == "audio") == np.iscomplexobj(samples):
@@ -1133,7 +1183,7 @@ class PluginRun:
                     rate_hz, frequency_hz = channel.rate_hz, wanted.frequency_hz
                 elif taken_input == "audio":
                     if plugin.modes and queued.mode not in plugin.modes:
-                        decoder = None
+                        decoder = self._drop(decoder, queued.time_s)
                         modes = ", ".join(plugin.modes[:-1]) + " or " if len(plugin.modes) > 1 else ""
                         self._set_state("waiting", f"it decodes {modes}{plugin.modes[-1]}: "
                                                    f"the VFO is in {queued.mode}")
@@ -1146,17 +1196,19 @@ class PluginRun:
                     except ValueError as error:     # its settings give no frequency yet
                         why = str(error)
                     if why is not None:
-                        decoder = None
+                        decoder = self._drop(decoder, queued.time_s)
                         self._set_state("waiting", why)
                         continue
                 low, high = plugin.rates
                 if taken_input != "none" and not low <= rate_hz <= high:
-                    decoder = None
+                    decoder = self._drop(decoder, queued.time_s)
                     self._set_state("waiting", f"it takes {_rate(low)} to {_rate(high)}: "
                                                f"its input comes at {_rate(rate_hz)}")
                     continue
-                if decoder is None or rate_hz != decoder_rate:
-                    decoder, decoder_rate = plugin.make(rate_hz, settings), rate_hz
+                if decoder is not None and rate_hz != decoder_rate:
+                    decoder = self._drop(decoder, queued.time_s)
+                if decoder is None:
+                    decoder, decoder_rate, decoder_settings = plugin.make(rate_hz, settings), rate_hz, settings
                 if not len(samples) and taken_input != "none":
                     self._set_state("running", None)        # nothing to decode in this block
                     continue
@@ -1168,23 +1220,7 @@ class PluginRun:
                     continue
                 self._set_state("running", None)
                 if output is not None:
-                    # Checked here, where an error stops this plugin alone, not the interfaces' streams.
-                    json.dumps([output.entities, output.messages, output.gone, output.cleared,
-                                None if output.live is None else output.live.fields,
-                                [picture.fields for picture in output.pictures],
-                                None if output.live is None or output.live.picture is None
-                                else output.live.picture.fields, output.amended], allow_nan=False)
-                    if (output.live is not None or output.pictures or output.amended) and not plugin.images:
-                        raise TypeError("a plugin that gives no images returned one")
-                    _check_journal(output.journal)
-                    for fields in output.entities.values():
-                        if GEOMETRY_FIELD in fields:
-                            check_geometry(fields[GEOMETRY_FIELD])
-                    if not isinstance(output.frames, list):
-                        raise TypeError("an output's frames are a list")
-                    self.results.add(output, queued.time_s)
-                    self._save(output)
-                    self._publish(output)
+                    self._keep_output(output, queued.time_s)
         except Exception as error:
             if plugin.family == "private":      # its message may quote what was received (plugins.md)
                 log.error("plugin %s stopped (%s at %s)", plugin.id, type(error).__name__, _code_lines(error))
@@ -1195,6 +1231,12 @@ class PluginRun:
             self._set_state("stopped", text[:MAX_WHY])
         finally:
             self.losses.check(flush=True)
+
+
+def _decoded(plugin: Plugin, settings: Mapping[str, Value]) -> dict[str, Value]:
+    """The settings that a plugin's decoder reads: all but the one that
+    saves its images, which the host alone reads."""
+    return {key: value for key, value in settings.items() if key != plugin.save_images}
 
 
 def _code_lines(error: BaseException) -> str:

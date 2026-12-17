@@ -8,10 +8,11 @@ from __future__ import annotations
 
 import json
 import unittest
+from unittest import mock
 
 import numpy as np
 
-from radiolack.plugins import ais, ais_messages, core
+from radiolack.plugins import ais, ais_link, ais_messages, core
 from radiolack.plugins.core import Block, Output, _Channel
 from tests import ais_modulator as modulator
 from tests import test_aivdm
@@ -195,6 +196,40 @@ class ResultsTest(unittest.TestCase):
         self.assertEqual(output.cleared, {})
         self.assertEqual(output.entities["200000201"]["heading_deg"], 90)
 
+    def test_a_position_not_available_takes_the_station_off_the_map(self):
+        decoder = ais.AisDecoder(144_000.0, {})
+        placed = modulator.position_report(200_000_204, -30.0, -120.0)
+        lost = modulator.position_report(200_000_204, 91.0, 181.0)
+        output = Output()
+        for bits in (placed, lost):
+            decoder._read(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0, output)
+        self.assertLessEqual({"latitude", "longitude"}, set(output.cleared["200000204"]))
+        self.assertNotIn("latitude", output.entities["200000204"])
+
+    def test_a_frame_whose_reader_raises_is_left_unread_and_logged_once_a_minute(self):
+        decoder = ais.AisDecoder(144_000.0, {})
+        data = modulator.payload(modulator.position_report(200_000_205, -30.0, -120.0))
+        with mock.patch.object(ais_messages, "read", side_effect=ValueError("math domain error")):
+            with self.assertLogs("radiolack.plugins.ais", "WARNING") as logged:
+                self.assertIsNone(decoder._report(data, 100.0))
+                self.assertIsNone(decoder._report(data, 130.0))     # counted, not logged
+                self.assertIsNone(decoder._report(data, 160.0))
+        self.assertEqual(len(logged.output), 2)
+        self.assertIn("2 frame(s) unread", logged.output[1])
+        self.assertNotIn(data.hex(), " ".join(logged.output))
+        self.assertIsNotNone(decoder._report(data, 200.0))
+
+    def test_the_stations_kept_are_bounded_as_the_results_are(self):
+        decoder = ais.AisDecoder(144_000.0, {})
+        frames = [ais_link.Frame(modulator.payload(modulator.position_report(200_000_300 + index, -30.0, -120.0)),
+                                 "A", index / 100, "coherent", 0) for index in range(5)]
+        decoder._receiver = mock.Mock(process=mock.Mock(return_value=frames))
+        with mock.patch.object(ais, "STATIONS_MAX", 3):
+            decoder.process(Block(np.zeros(10, np.complex64), 144_000.0, FREQUENCY_HZ, 1.0))
+            decoder.process(Block(np.zeros(10, np.complex64), 144_000.0, FREQUENCY_HZ, 2.0))
+        self.assertEqual(len(decoder._heard), 3)
+        self.assertEqual(ais.STATIONS_MAX, core.ENTITIES_MAX)
+
     def test_an_addressed_message_names_its_addressee_alone(self):
         bits = (modulator.field_bits(12, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_202, 30)
                 + modulator.field_bits(0, 2) + modulator.field_bits(200_000_203, 30) + modulator.field_bits(0, 2)
@@ -334,7 +369,7 @@ class ResultsTest(unittest.TestCase):
 
     def test_extended_static_data_joins_the_vessel(self):
         output = self.read_all(modulator.position_report(200_000_101, 42.0, -31.5),
-                               modulator.extended_static(200_000_101, air_draught_dm=455,
+                               modulator.extended_static(200_000_101, air_draught_cm=4_550,
                                                          ports=("ZZAAA", "ZZBBB", ""), persons=24))
         self.assertEqual(list(output.entities), ["200000101"])
         vessel = output.entities["200000101"]
@@ -650,6 +685,15 @@ class PluginTest(unittest.TestCase):
         channel = ais._channel({"frequency_hz": FREQUENCY_HZ})
         self.assertEqual((channel.frequency_hz, channel.width_hz, channel.rate_hz),
                          (FREQUENCY_HZ, 80_000.0, 144_000.0))
+
+    def test_each_reserved_rate_brings_its_channel_to_144_kS_s(self):
+        self.assertEqual(ais.RESERVED_RATES_HZ, tuple(sorted(ais.RESERVED_RATES_HZ)))
+        self.assertLessEqual(ais.RESERVED_RATES_HZ[-1], 8e6)        # a SoapySDR source's highest
+        channel = ais._channel({"frequency_hz": FREQUENCY_HZ})
+        for rate_hz in ais.RESERVED_RATES_HZ:
+            with self.subTest(rate_hz=rate_hz):
+                taken = _Channel(channel, FREQUENCY_HZ + ais.RESERVED_OFFSET_HZ, rate_hz, 1.0)
+                self.assertEqual(taken.rate_hz, 144_000.0)
 
     def test_its_declaration(self):
         plugin = ais.PLUGIN

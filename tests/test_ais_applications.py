@@ -28,7 +28,7 @@ def read(bits):
 class ExtendedStaticTest(unittest.TestCase):
     def test_every_field_in_its_units(self):
         report = read(modulator.extended_static(
-            200_000_101, air_draught_dm=455, ports=("ZZAAA", "ZZBBB", ""), equipment=(1, 1, 2, 3),
+            200_000_101, air_draught_cm=4_550, ports=("ZZAAA", "ZZBBB", ""), equipment=(1, 1, 2, 3),
             lloyds_type="TSTTYPE", ice_class=1, shaft_power=12_000, vhf_channel=16, gross_tonnage=35_000,
             loading=1, heavy_fuel_oil=2, light_fuel_oil=1, diesel=3, bunker=1_500, persons=24))
         self.assertEqual((report.application, report.family, report.station), ((1, 24), ais_messages.VESSEL, None))
@@ -488,6 +488,9 @@ class EnvironmentalTest(unittest.TestCase):
         self.assertEqual({key: solid.fields.get(key) for key in (
             "current_north_kt", "current_east_kt", "current_up_kt", "current_depth_metres")},
             {"current_north_kt": 1.0, "current_east_kt": 2.0, "current_up_kt": 0.3, "current_depth_metres": 15})
+        deep = self.site(modulator.sensor_report(5, 5, north_1=10, level_1=361, level_2=362))
+        self.assertEqual(deep.fields["current_depth_metres"], 361)       # 361 m or deeper, as in the 2D current
+        self.assertIn("current_2_depth_metres", deep.absent)
         away = self.site(modulator.sensor_report(6, 5, bearing_1=45, distance_1=121, speed_1=8, direction_1=180,
                                                  level_1=2, bearing_2=361))
         self.assertEqual({key: away.fields.get(key) for key in (
