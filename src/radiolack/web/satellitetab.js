@@ -114,6 +114,16 @@ export function ageText(s) {
 }
 
 /**
+ * How old elements are, "5 min old", or "dated ahead" when their epoch
+ * lies after this computer's clock.
+ * @param {number} s  this computer's clock less their epoch
+ * @returns {string}
+ */
+export function elementsAgeText(s) {
+  return s < 0 ? 'dated ahead' : `${ageText(s)} old`;
+}
+
+/**
  * The compass point nearest an azimuth.
  * @param {number} azimuthDeg
  * @returns {string}
@@ -306,7 +316,7 @@ export function headText(satellites, entities, nowS) {
     : entities.flatMap((entity) => { const s = num(entity.fields.elements_s); return s === null ? [] : [s]; });
   if (epochs.length) {
     const age = nowS - Math.min(...epochs);
-    parts.push(`${epochs.length > 1 ? 'oldest elements' : 'elements'} ${ageText(age)} old`
+    parts.push(`${epochs.length > 1 ? 'oldest elements' : 'elements'} ${elementsAgeText(age)}`
       + (age > STALE_ELEMENTS_S ? ', worth replacing' : ''));
   }
   return parts.join(', ');
@@ -369,7 +379,8 @@ export function endedText(ended) {
   switch (ended) {
     case 'set': return 'Follow ended: the pass set';
     case 'plugin': return "Follow ended: the satellites' plugin stopped";
-    case 'satellite': return 'Follow ended: the satellite lost its elements or the antenna\'s position';
+    case 'satellite':
+      return 'Follow ended: the satellite, its downlink, its elements or the antenna\'s position changed';
     case 'receiver': return 'Follow ended: the receiver moved';
     case 'tuned': return 'Follow ended: the VFO was tuned';
     case 'scan': return 'Follow ended: a scan started';

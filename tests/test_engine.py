@@ -8,6 +8,7 @@ import base64
 import asyncio
 import functools
 import contextlib
+import datetime
 import errno
 import json
 import logging
@@ -1977,7 +1978,8 @@ class SatellitesTest(unittest.IsolatedAsyncioTestCase):
         path.write_text(f"ISS (ZARYA)\n{ISS_LINE1}\n{ISS_LINE2}\n", encoding="ascii")
         engine.configure_satellite_elements({"path": str(path)}, local)
         self.assertEqual(await self.reply_to(local),
-                         {"type": "satellite_elements", "imported": 1, "unlisted": 0, "older": 0, "invalid": 0})
+                         {"type": "satellite_elements", "imported": 1, "unlisted": 0, "older": 0, "ahead": 0,
+                          "invalid": 0})
         [state] = of_type(waiting(remote), "satellites")
         [iss] = [each for each in state["satellites"] if each["number"] == 25544]
         self.assertEqual(iss["elements"], {"epoch": "2019-12-09T16:38:29.363424Z", "source": "file"})
@@ -1987,7 +1989,8 @@ class SatellitesTest(unittest.IsolatedAsyncioTestCase):
         # The same file again: nothing newer, which its interface alone learns.
         engine.configure_satellite_elements({"path": str(path)}, local)
         self.assertEqual(await self.reply_to(local),
-                         {"type": "satellite_elements", "imported": 0, "unlisted": 0, "older": 1, "invalid": 0})
+                         {"type": "satellite_elements", "imported": 0, "unlisted": 0, "older": 1, "ahead": 0,
+                          "invalid": 0})
         self.assertEqual(waiting(remote), [])
         # A satellite not listed is not kept; removing the user's forgets its elements.
         unlisted = self.folder / "unlisted.json"
@@ -2000,6 +2003,15 @@ class SatellitesTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn(90001, engine.elements)
         engine.edit_satellites({"action": "remove", "number": 90001})
         self.assertNotIn(90001, engine.elements)
+        # A set dated more than 30 days after this computer's clock is left out.
+        ahead = self.folder / "ahead.json"
+        epoch = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=31)
+        ahead.write_text(json.dumps([{**ISS_OMM, "EPOCH": epoch.strftime("%Y-%m-%dT%H:%M:%S")}]), encoding="utf-8")
+        engine.configure_satellite_elements({"path": str(ahead)}, local)
+        self.assertEqual(await self.reply_to(local),
+                         {"type": "satellite_elements", "imported": 0, "unlisted": 0, "older": 0, "ahead": 1,
+                          "invalid": 0})
+        self.assertEqual(engine.elements.get(25544).elements.epoch.year, 2019)
 
     async def test_an_import_that_fails_says_why_to_its_interface(self):
         engine = self.engine()

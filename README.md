@@ -2343,7 +2343,8 @@ rise, each with its pass's time and highest elevation, the downlink
 that Follow takes, named by its use (Voice 145.800 NFM), and its
 Doppler, and a Follow button; the line above
 the table counts the satellites, those up and those without elements,
-and says how old the oldest elements are, worth replacing past a week.
+and says how old the oldest elements are, worth replacing past a week,
+or that they are dated ahead of this computer's clock.
 A satellite with several downlinks, such as the ISS, shows them in a
 list, voice first, then the repeater, APRS, SSTV, a beacon and
 telemetry, whatever their order in its file: the one you choose is the
@@ -2354,7 +2355,9 @@ that list, on a line of its own under the satellite's. When a
 pass rises within five minutes, its notice shows above the table and at
 the start of the status line, each with a Follow button. The plugin
 waits, saying why, without the antenna's position, without any
-satellite's elements, or without SGP4. Its settings hold the Minimum
+satellite's elements, or without SGP4; a satellite whose elements SGP4
+can no longer propagate, such as one that reentered, alone leaves the
+table. Its settings hold the Minimum
 elevation of the passes, 5° by default, the satellites and their
 orbital elements, and the antenna's position, which every map shares.
 
@@ -2394,7 +2397,9 @@ is off. `python3 tools/watch_plugin.py 8080 satellites` prints the
 satellites and the one followed. A channel that APRS takes on one of
 the satellite's downlinks follows that downlink's
 Doppler; tuning the VFO another way, by a typed frequency, a bookmark
-or the band plan, ends it, and so do a scan and the pass's set. It
+or the band plan, ends it, and so do a scan and the pass's set, which
+Radiolack searches two hours ahead, and again as that time comes for a
+pass that lasts longer. It
 ships the ISS's frequencies, as
 ARISS gives them (voice on 145.800 MHz, the repeater, APRS on
 437.825 MHz and SSTV on 437.550 MHz), and those of the FM satellites
@@ -2406,7 +2411,8 @@ satellite's catalogue number replaces it, so that a frequency that
 changed is fixed before a release brings it: the settings' Add a
 satellite, and each satellite's Change, open a form with its catalogue
 number, name and frequencies, each with its direction, mode, use, an
-uplink's CTCSS tone and APRS's uplink's path, checked as you save;
+uplink's CTCSS tone and APRS's uplink's path, up to eight call signs
+or aliases, each with an SSID from 0 to 15 or none, checked as you save;
 Remove takes one of yours away, and Restore brings a shipped one back,
 each at a second press. Their orbital elements come from a file that
 this computer's interfaces import by its path, under the settings' File
@@ -2414,7 +2420,9 @@ of elements: OMM in
 JSON or XML, as CelesTrak writes them (`FORMAT=json` or `FORMAT=xml`),
 or two-line elements, which cannot write the catalogue numbers above
 339999; Radiolack keeps the latest elements of each satellite it lists,
-with their age. Fetching them from CelesTrak, once a day at most and for
+with their age, and leaves out those dated more than 30 days after this
+computer's clock, which the import says, as CelesTrak's status does;
+elements kept that far ahead give way to the next ones. Fetching them from CelesTrak, once a day at most and for
 the listed satellites alone, is an option of this computer, off by
 default (the settings' Fetch them from CelesTrak once a day), which a problem report mentions without the satellites:
 while it is on and the satellites' plugin runs, Radiolack asks CelesTrak

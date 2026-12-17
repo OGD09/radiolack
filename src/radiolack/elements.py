@@ -12,7 +12,8 @@ A file holds one or more element sets in one of three formats, which
   values numbers or numbers written as text, as Space-Track writes them;
 - OMM in XML, CCSDS's NDM/XML, as CelesTrak writes it (``FORMAT=xml``):
   every ``omm`` element, namespaces ignored, a document type refused so
-  that no entity is ever expanded;
+  that no entity is ever expanded, read as a stream, an ``omm`` within
+  another and elements nested deeper than ``MAX_XML_DEPTH`` refused;
 - two-line elements, each pair with its checksums, a name line before it
   or not, catalogue numbers in the Alpha-5 form too. Two-line elements
   cannot write a number above 339,999 (Alpha-5's last), which OMM can.
@@ -26,7 +27,8 @@ raises ValueError when none is valid.
 
 The engine keeps the latest set of each listed satellite (satellites.py):
 ``Kept`` holds them with their source, ``file`` or ``celestrak``, and
-their saved form, an older epoch never replacing a newer one.
+their saved form, an older epoch never replacing a newer one, a set dated
+more than 30 days after this computer's clock (``AHEAD_S``) left out.
 """
 
 from __future__ import annotations
@@ -38,12 +40,15 @@ import logging
 import math
 import xml.etree.ElementTree as ElementTree
 from collections.abc import Iterable, Mapping, Sequence
-from typing import Any
+from typing import Any, NamedTuple
 
 MAX_FILE_BYTES = 16 * 1024 * 1024       # CelesTrak's whole active catalogue in JSON is about 7 MiB
 MAX_NUMBER = 999_999_999                # OMM's catalogue numbers have up to nine digits
+MAX_XML_DEPTH = 16                      # CelesTrak's OMM in XML nests 7 deep
+_XML_CHUNK = 1024 * 1024                # the characters handed to the XML parser at a time
 SOURCES = ("file", "celestrak")
 STALE_S = 7 * 86_400                    # elements older than a week are worth replacing (the table warns)
+AHEAD_S = 30 * 86_400                   # a set dated further after this computer's clock is refused
 _EARLIEST = datetime.datetime(1957, 1, 1, tzinfo=datetime.timezone.utc)    # Sputnik's year
 _LATEST = datetime.datetime(2100, 1, 1, tzinfo=datetime.timezone.utc)
 _OMM_FIELDS = {     # OMM's key: the Elements field it gives
@@ -88,6 +93,15 @@ class Elements:
                 "raan_deg": self.raan_deg, "arg_perigee_deg": self.arg_perigee_deg,
                 "mean_anomaly_deg": self.mean_anomaly_deg, "bstar": self.bstar,
                 "mean_motion_dot": self.mean_motion_dot, "mean_motion_ddot": self.mean_motion_ddot}
+
+
+class Taken(NamedTuple):
+    """What ``Kept.take`` did with a file's or a fetch's sets."""
+
+    imported: int       # the satellites that got newer elements
+    unlisted: int       # the sets of satellites not listed
+    older: int          # the sets no newer than those kept
+    ahead: int          # the sets dated more than AHEAD_S after this computer's clock
 
 
 @dataclasses.dataclass(frozen=True)
@@ -245,7 +259,7 @@ class Kept:
                     raise ValueError(f"unknown source: {str(entry['source'])[:40]}")
                 elements = from_saved(entry["elements"])
                 if elements.number in self._items:
-                    raise ValueError(f"satellite {elements.number} already has elements")
+                    raise ValueError("a satellite's elements appear twice")      # the log names none
                 self._items[elements.number] = KeptElements(elements, entry["source"])
             except ValueError as error:
                 log.warning("saved orbital elements are left out: %s", error)
@@ -264,20 +278,25 @@ class Kept:
         """The satellites that have elements."""
         return set(self._items)
 
-    def take(self, found: Iterable[Elements], source: str, listed: Iterable[int]) -> tuple[int, int, int]:
+    def take(self, found: Iterable[Elements], source: str, listed: Iterable[int], now_s: float) -> Taken:
         """Keep the sets of ``found`` whose satellites ``listed`` names, from
         ``source``, unless a newer or as recent a set is kept; a file's
-        latest set of a satellite wins over its others. Returns how many
-        satellites got new elements, how many sets named no listed
-        satellite, and how many were older than those kept."""
+        latest set of a satellite wins over its others. A set dated more
+        than ``AHEAD_S`` after ``now_s``, this computer's clock, is left out,
+        and a kept one dated so far ahead keeps no other out, so that a set
+        of a wrong date never stops the satellite's next ones; none is
+        forgotten for it, as the clock may be the one that is wrong."""
         if source not in SOURCES:
             raise ValueError(f"unknown source of elements: {source}")
         wanted = set(listed)
+        latest_s = now_s + AHEAD_S
         latest: dict[int, Elements] = {}
-        unlisted = older = 0
+        unlisted = older = ahead = 0
         for elements in found:
             if elements.number not in wanted:
                 unlisted += 1
+            elif elements.epoch_s > latest_s:
+                ahead += 1
             elif elements.number in latest and latest[elements.number].epoch >= elements.epoch:
                 older += 1
             else:
@@ -287,12 +306,12 @@ class Kept:
         taken = 0
         for number, elements in latest.items():
             kept = self._items.get(number)
-            if kept is not None and kept.elements.epoch >= elements.epoch:
+            if kept is not None and kept.elements.epoch >= elements.epoch and kept.elements.epoch_s <= latest_s:
                 older += 1
                 continue
             self._items[number] = KeptElements(elements, source)
             taken += 1
-        return taken, unlisted, older
+        return Taken(taken, unlisted, older, ahead)
 
     def keep_only(self, listed: Iterable[int]) -> bool:
         """Forget the elements of the satellites that ``listed`` leaves out:
@@ -355,17 +374,43 @@ def _from_xml(text: str) -> tuple[list[Elements], int]:
     # No document type, hence no entity, ever expanded or fetched.
     if "<!DOCTYPE" in text.upper() or "<!ENTITY" in text.upper():
         raise ValueError("the file's XML declares a document type, which Radiolack does not read")
+    # Read as a stream, each omm's fields taken once it ends and every element
+    # let go once read, so that neither the time nor the memory grows faster
+    # than the file, however its elements nest.
+    parser = ElementTree.XMLPullParser(events=("start", "end"))
+    found: list[Elements] = []
+    invalid = 0
+    depth = 0
+    omm_depth = 0       # the depth of the omm being read, 0 outside any
     try:
-        root = ElementTree.fromstring(text)
+        for start in range(0, len(text), _XML_CHUNK):
+            parser.feed(text[start:start + _XML_CHUNK])
+            for event, node in parser.read_events():
+                if event == "start":
+                    depth += 1
+                    if depth > MAX_XML_DEPTH:
+                        raise ValueError(f"the file's XML nests deeper than {MAX_XML_DEPTH} elements")
+                    if _local(node.tag) == "omm":
+                        if omm_depth:
+                            raise ValueError("the file's XML holds an OMM within another")
+                        omm_depth = depth
+                    continue
+                if depth == omm_depth:
+                    record = {_local(each.tag): (each.text or "").strip() for each in node.iter()}
+                    try:
+                        found.append(from_omm(record))
+                    except ValueError:
+                        invalid += 1
+                    omm_depth = 0
+                if not omm_depth:
+                    node.clear()        # read, or outside any omm
+                depth -= 1
+        parser.close()
     except ElementTree.ParseError:
         raise ValueError("the file is not valid XML") from None
-    records = []
-    for node in root.iter():
-        if _local(node.tag) == "omm":
-            records.append({_local(each.tag): (each.text or "").strip() for each in node.iter()})
-    if not records:
+    if not found and not invalid:
         raise ValueError("the file's XML holds no OMM")
-    return _gathered(records)
+    return found, invalid
 
 
 def _gathered(records: Sequence[object]) -> tuple[list[Elements], int]:

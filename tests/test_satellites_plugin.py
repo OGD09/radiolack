@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import datetime
 import json
+import math
 import tempfile
 import threading
 import time
@@ -20,9 +22,12 @@ from unittest import mock
 
 import numpy as np
 
+from radiolack import orbits
 from radiolack import sky as sky_module
 from radiolack.demod import MODE_BANDWIDTHS_HZ
+from radiolack.elements import Elements, from_tle
 from radiolack.engine import Engine
+from radiolack.orbits import PredictionError
 from radiolack.plugins import PLUGINS
 from radiolack.plugins.core import Block, Output, Plugin, PluginRun, Setting, Waiting
 from radiolack.plugins import satellites as satellites_plugin
@@ -33,6 +38,7 @@ from radiolack.sky import DOWNLINK_USES, NO_ELEMENTS, NO_POSITION, Sky, Tracker,
 from tests import probe_plugins, satellite_sky
 from tests.fakes import LOOPBACK, FakeRtlTcp
 from tests.test_celestrak import StandInGp
+from tests.test_elements import ISS_LINE1, ISS_LINE2
 from tests.test_engine import eventually, of_type, waiting
 
 try:
@@ -163,6 +169,29 @@ class SkyTest(unittest.TestCase):
         self.assertEqual(followed.frequency_hz, satellite_sky.DOWNLINK_HZ)
         self.assertIsNotNone(followed.set_s)
         self.assertGreater(followed.set_s, now_s + 60)
+
+    def test_follow_searches_a_long_pass_s_set_again(self):
+        # A high orbit, two revolutions a day: its passes last hours.
+        high = dataclasses.replace(from_tle(ISS_LINE1, ISS_LINE2), number=99_998, mean_motion=2.005,
+                                   eccentricity=0.001, bstar=0.0)
+        entry = checked_satellite({"number": 99_998, "name": "High", "frequencies": [
+            {"frequency_hz": 435_000_000, "direction": "downlink", "mode": "NFM", "use": "beacon"}]})
+        sky = Sky([entry], {99_998: high}, (40.0, 10.0))
+        tracker = Tracker()
+        [long] = [each for each in tracker.propagator(high).passes(sky.observer, high.epoch_s, 48, 5.0)
+                  if each.rise_s is not None and each.set_s is not None
+                  and each.set_s - each.rise_s > 2.5 * 3600][:1]
+        now_s = long.rise_s + 60
+        followed = start(sky, tracker, 99_998, None, 5.0, now_s)
+        self.assertIsNone(followed.set_s)       # beyond the first search
+        self.assertEqual(followed.searched_s, now_s + sky_module.SET_SEARCH_HOURS * 3600)
+        searches = 0
+        while followed.set_s is None:       # each time Follow reaches the search's end
+            self.assertTrue(followed.search_set(followed.searched_s))
+            searches += 1
+        self.assertEqual(searches, math.ceil((long.set_s - now_s) / 7200) - 1)
+        self.assertAlmostEqual(followed.set_s, long.set_s, delta=0.1)
+        self.assertFalse(followed.search_set(long.set_s + 1))
 
     def test_the_default_downlink_goes_by_use_then_by_the_file_s_order(self):
         self.assertEqual(sorted(DOWNLINK_USES), sorted(USES))
@@ -319,6 +348,66 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(output.gone, [str(satellite_sky.NUMBER)])
         self.assertEqual(list(output.entities), [str(UPLINK_ONLY.number)])
         self.assertEqual(output.entities[str(UPLINK_ONLY.number)]["downlinks"], [])
+
+    def two_satellites(self, now_s: float, other: Elements) -> Sky:
+        """The fictitious satellite, up at ``now_s``, and another listed
+        with ``other``'s elements."""
+        entry = checked_satellite({"number": other.number, "name": "Other", "frequencies": [
+            {"frequency_hz": 435_000_000, "direction": "downlink", "mode": "NFM", "use": "beacon"}]})
+        return Sky([SATELLITE, entry], {satellite_sky.NUMBER: satellite_sky.overhead(now_s + 60),
+                                        other.number: other}, satellite_sky.POSITION)
+
+    def test_a_satellite_that_sgp4_cannot_place_leaves_unsearched(self):
+        # Elements whose drag SGP4 brings down 18 days after their epoch, a month on.
+        decayed = dataclasses.replace(from_tle(ISS_LINE1, ISS_LINE2), number=99_998, bstar=0.02)
+        now_s = time.time()
+        decayed = dataclasses.replace(decayed, epoch=datetime.datetime.fromtimestamp(
+            now_s - 30 * 86_400, datetime.timezone.utc))
+        decoder = SatellitesDecoder(1.0, {"min_elevation_deg": 5})
+        with mock.patch.object(orbits.Propagator, "passes", autospec=True,
+                               side_effect=orbits.Propagator.passes) as searched:
+            for second in range(3):
+                output = self.decoded(self.two_satellites(now_s, decayed), now_s + second, decoder)
+                self.assertEqual(list(output.entities), [str(satellite_sky.NUMBER)])
+        self.assertEqual(searched.call_count, 1)      # the fictitious satellite's, once
+
+    def test_a_satellite_whose_passes_sgp4_cannot_propagate_leaves_alone(self):
+        now_s = time.time()
+        other = dataclasses.replace(satellite_sky.overhead(now_s + 3600), number=99_997)
+        original = orbits.Propagator.passes
+
+        def failing(found, *args, **kwargs):
+            if found.elements.number == other.number:
+                raise PredictionError("SGP4 cannot propagate satellite 99997 to that time")
+            return original(found, *args, **kwargs)
+
+        with mock.patch.object(orbits.Propagator, "passes", autospec=True, side_effect=failing):
+            output = self.decoded(self.two_satellites(now_s, other), now_s)
+        self.assertEqual(list(output.entities), [str(satellite_sky.NUMBER)])
+
+    def test_the_passes_due_are_searched_again_a_few_at_a_time(self):
+        now_s = time.time()
+        sky = self.two_satellites(now_s, dataclasses.replace(satellite_sky.overhead(now_s + 3600), number=99_997))
+        decoder = SatellitesDecoder(1.0, {"min_elevation_deg": 5})
+        with mock.patch.object(orbits.Propagator, "passes", autospec=True,
+                               side_effect=orbits.Propagator.passes) as searched:
+            self.decoded(sky, now_s, decoder)
+            self.assertEqual(searched.call_count, 2)      # both lacked passes: both searched at once
+            with mock.patch.object(satellites_plugin, "REFRESH_BUDGET_S", 0.0):
+                counts = []
+                for second in range(3):
+                    searched.reset_mock()
+                    output = self.decoded(sky, now_s + satellites_plugin.PASSES_REFRESH_S + second, decoder)
+                    counts.append(searched.call_count)
+                    self.assertEqual(len(output.entities), 2)
+        self.assertEqual(counts, [1, 1, 0])     # one due a call at least, then none
+        # Another antenna position: every satellite at once, whatever the time.
+        moved = Sky(sky.satellites, sky.elements, (satellite_sky.POSITION[0] + 1, satellite_sky.POSITION[1]))
+        with mock.patch.object(orbits.Propagator, "passes", autospec=True,
+                               side_effect=orbits.Propagator.passes) as searched, \
+                mock.patch.object(satellites_plugin, "REFRESH_BUDGET_S", 0.0):
+            self.decoded(moved, now_s + satellites_plugin.PASSES_REFRESH_S + 3, decoder)
+        self.assertEqual(searched.call_count, 2)
 
     def test_its_declaration(self):
         self.assertIn("radiolack.plugins.satellites", PLUGINS)
@@ -478,6 +567,16 @@ class FollowTest(FollowCase):
         await eventually(lambda: self.follow()["number"] is None)
         self.assertEqual(self.follow()["ended"], "set")
         self.assertEqual(self.radio.demod_state()["frequency_hz"], satellite_sky.DOWNLINK_HZ)
+        # A set beyond the search, searched again as the search's end comes:
+        # found under way, Follow goes on; found set, it ends.
+        self.radio.configure_follow({"number": satellite_sky.NUMBER})
+        self.radio._followed.set_s, self.radio._followed.searched_s = None, time.time() - 1
+        with mock.patch.object(sky_module.Followed, "search_set", autospec=True, return_value=True) as search:
+            await eventually(lambda: search.call_count > 1)
+        self.assertIsNotNone(self.follow()["number"])
+        with mock.patch.object(sky_module.Followed, "search_set", autospec=True, return_value=False):
+            await eventually(lambda: self.follow()["number"] is None)
+        self.assertEqual(self.follow()["ended"], "set")
         # A scan.
         self.radio.configure_follow({"number": satellite_sky.NUMBER})
         self.radio.configure_scanner({"scan": "signals"})
@@ -550,7 +649,10 @@ class CelestrakTest(unittest.IsolatedAsyncioTestCase):
         self.gp = StandInGp()
         await self.gp.start()
         self.addAsyncCleanup(self.gp.stop)
-        source = RtlTcpSource(LOOPBACK, 9, centre_hz=145_500_000, sample_rate_hz=1_024_000)
+        self.fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004)
+        await self.fake.__aenter__()
+        self.addAsyncCleanup(self.fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, self.fake.port, centre_hz=145_500_000, sample_rate_hz=1_024_000)
         self.engine = Engine(source, celestrak_url=self.gp.url)
         self.radio = self.engine.radios[0]
         self.addCleanup(self.engine.close)

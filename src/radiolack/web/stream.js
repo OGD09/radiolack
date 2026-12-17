@@ -1369,12 +1369,14 @@ export function decodeFollow(message) {
 
 /**
  * The outcome of an import of orbital elements: how many satellites got
- * newer elements, how many sets named none listed, were no newer, or
- * were not valid.
+ * newer elements, how many sets named none listed, were no newer, were
+ * dated more than 30 days after this computer's clock (none from an
+ * older engine), or were not valid.
  * @typedef {object} ElementsImport
  * @property {number} imported
  * @property {number} unlisted
  * @property {number} older
+ * @property {number} ahead
  * @property {number} invalid
  */
 
@@ -1422,10 +1424,10 @@ export function decodeSatellites(message) {
  * @returns {ElementsImport | null}
  */
 export function decodeElementsImport(message) {
-  const counts = [message.imported, message.unlisted, message.older, message.invalid];
+  const counts = [message.imported, message.unlisted, message.older, message.ahead ?? 0, message.invalid];
   if (!counts.every((count) => Number.isInteger(count) && count >= 0)) return null;
-  const [imported, unlisted, older, invalid] = counts;
-  return { imported, unlisted, older, invalid };
+  const [imported, unlisted, older, ahead, invalid] = counts;
+  return { imported, unlisted, older, ahead, invalid };
 }
 
 /**

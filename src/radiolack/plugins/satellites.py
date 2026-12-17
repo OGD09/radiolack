@@ -20,7 +20,9 @@ satellites' views stand), the pass under way or the next one is seen from
 the antenna along its way, ``path``, for the sky plot, and the point under
 the satellite along one orbit, from half an orbit before to half an orbit
 after, ``ground_track``, for the map. A satellite whose elements SGP4 cannot propagate now,
-a decayed one for instance, or that leaves the list, leaves the results.
+a decayed one for instance, or that leaves the list, leaves the results, and its passes are not
+searched while SGP4 cannot place it; one whose passes or track SGP4 cannot propagate leaves them
+too, the others staying.
 
 Its transmit function, the APRS uplink, shows greyed below its settings:
 APRS's functions through the satellite followed (aprsfunctions.py),
@@ -30,12 +32,15 @@ Its one setting is the minimum elevation, 5° by default, above which a
 satellite is up and its passes are counted. The passes of a satellite are
 computed again when its elements, the antenna's position or that setting
 change, once its first pass has set, and every PASSES_REFRESH_S, so that
-the 24 hours move on.
+the 24 hours move on: a few satellites a call, within REFRESH_BUDGET_S,
+the others keeping their passes until a next call, but all at once for
+another antenna position.
 """
 
 from __future__ import annotations
 
 import math
+import time
 from collections.abc import Mapping
 from typing import Any
 
@@ -48,6 +53,10 @@ from .core import Block, Output, Plugin, Setting, TransmitFunction, Value, Waiti
 
 PASSES_HOURS = 24.0
 PASSES_REFRESH_S = 3600.0
+# A call searches the passes that it lacks, then searches again those that are due until this long
+# went by, the others keeping theirs until a next call: the satellites, their passes all found at
+# the same second, do not all search again in one call each hour, nor after new elements.
+REFRESH_BUDGET_S = 0.2
 PATH_POINTS = 40        # a pass's way across the sky: at most this many steps from its rise to its set
 PATH_STEP_S = 10.0      # and steps of this long at least
 TRACK_POINTS = 120      # one orbit's ground track: at most this many steps
@@ -102,6 +111,7 @@ class SatellitesDecoder:
         self._tracker = Tracker()
         # Each satellite's passes: what they were computed for, when, and the passes.
         self._passes: dict[int, tuple[tuple[Elements, Observer], float, list[Pass]]] = {}
+        self._refreshed = False            # whether this call searched again passes that were due
         self._shown: set[str] = set()      # the entities that the latest block gave
         # Each satellite's pass's way and ground track, with what they were computed for.
         self._paths: dict[int, tuple[tuple[Elements, Observer, float | None, float], list[list[float]]]] = {}
@@ -116,22 +126,29 @@ class SatellitesDecoder:
             raise Waiting(why)
         assert sky.observer is not None
         now_s = block.time_s
+        deadline = time.perf_counter() + REFRESH_BUDGET_S
+        self._refreshed = False
         entities: dict[str, dict[str, Any]] = {}
+        predicted: set[int] = set()
         for satellite in sky.satellites:
             elements = sky.elements.get(satellite.number)
             if elements is None:
                 continue
+            predicted.add(satellite.number)
             try:
                 found = self._tracker.propagator(elements)
+            except PredictionError as error:
+                raise Waiting(str(error)) from None     # without SGP4, no satellite can be predicted
+            try:
                 look = found.looks(sky.observer, [now_s])[0]
-                passes = self._passes_of(satellite.number, elements, sky.observer, now_s)
                 if look is None:
-                    continue        # SGP4 cannot place it now: no figures to give
+                    continue        # SGP4 cannot place it now: no figures to give, nor passes to search
+                passes = self._passes_of(satellite.number, elements, sky.observer, now_s, deadline)
                 under_way = current_pass(passes, now_s)
                 path = self._path_of(satellite.number, elements, sky.observer, under_way, now_s)
                 ground_track = self._track_of(satellite.number, elements, now_s)
-            except PredictionError as error:
-                raise Waiting(str(error)) from None
+            except PredictionError:
+                continue            # SGP4 failed along its passes or its track: this satellite alone leaves
             up = look.elevation_deg > self._min_elevation_deg
             notice = noticed(under_way, now_s)
             entities[str(satellite.number)] = {
@@ -148,25 +165,33 @@ class SatellitesDecoder:
                 "notice": notice, "followable": up or notice, "elements_s": elements.epoch_s,
                 "path": path, "ground_track": ground_track}
         self._tracker.keep(sky.elements.values())
+        # Kept while the satellite is listed with elements, even while SGP4 cannot place it, so that
+        # nothing is searched again each second.
         for kept in (self._passes, self._paths, self._tracks):
-            for number in [number for number in kept if str(number) not in entities]:
+            for number in [number for number in kept if number not in predicted]:
                 del kept[number]
         gone = sorted(self._shown - set(entities))
         self._shown = set(entities)
         return Output(entities=entities, gone=gone)
 
-    def _passes_of(self, number: int, elements: Elements, observer: Observer, now_s: float) -> list[Pass]:
+    def _passes_of(self, number: int, elements: Elements, observer: Observer, now_s: float,
+                   deadline: float) -> list[Pass]:
         """A satellite's passes over the next 24 hours, computed again when
-        needed (module docstring)."""
+        needed (module docstring); those it had meanwhile once this call's
+        searches went past ``deadline`` (``time.perf_counter``'s)."""
         key = (elements, observer)
         kept = self._passes.get(number)
         if kept is not None:
             kept_key, computed_s, passes = kept
             first = passes[0] if passes else None
-            stale = (now_s - computed_s >= PASSES_REFRESH_S or now_s < computed_s
+            stale = (kept_key != key or now_s - computed_s >= PASSES_REFRESH_S or now_s < computed_s
                      or (first is not None and first.set_s is not None and first.set_s <= now_s))
-            if kept_key == key and not stale:
+            if not stale:
                 return passes
+            # Those of older elements stay near enough until a next call; another position's never do.
+            if kept_key[1] == observer and self._refreshed and time.perf_counter() >= deadline:
+                return passes
+            self._refreshed = True      # one each call at least, whatever the time
         passes = self._tracker.propagator(elements).passes(observer, now_s, PASSES_HOURS, self._min_elevation_deg)
         self._passes[number] = (key, now_s, passes)
         return passes
