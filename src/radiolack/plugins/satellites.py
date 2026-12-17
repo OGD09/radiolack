@@ -33,7 +33,8 @@ satellite is up and its passes are counted. The passes of a satellite are
 computed again when its elements, the antenna's position or that setting
 change, once its first pass has set, and every PASSES_REFRESH_S, so that
 the 24 hours move on: a few satellites a call, within REFRESH_BUDGET_S,
-the others keeping their passes until a next call.
+the others keeping their passes until a next call, but all at once for
+another antenna position.
 """
 
 from __future__ import annotations
@@ -185,7 +186,10 @@ class SatellitesDecoder:
             first = passes[0] if passes else None
             stale = (kept_key != key or now_s - computed_s >= PASSES_REFRESH_S or now_s < computed_s
                      or (first is not None and first.set_s is not None and first.set_s <= now_s))
-            if not stale or (self._refreshed and time.perf_counter() >= deadline):
+            if not stale:
+                return passes
+            # Those of older elements stay near enough until a next call; another position's never do.
+            if kept_key[1] == observer and self._refreshed and time.perf_counter() >= deadline:
                 return passes
             self._refreshed = True      # one each call at least, whatever the time
         passes = self._tracker.propagator(elements).passes(observer, now_s, PASSES_HOURS, self._min_elevation_deg)

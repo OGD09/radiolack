@@ -17,8 +17,9 @@ user, as a propagator is not shared across threads.
 ``Followed`` is a satellite that the radio follows: one of its downlinks,
 its mode, the offset that the user added, and its pass's set, after which
 Follow ends, searched SET_SEARCH_HOURS ahead, and again each time Follow
-reaches the end of a search that did not find it (``search_set``). Without a downlink named, Follow takes the satellite's first
-by its use, in DOWNLINK_USES' order, voice first, and in the file's order
+reaches the end of a search that did not find it (``search_set``).
+Without a downlink named, Follow takes the satellite's first by its use,
+in DOWNLINK_USES' order, voice first, and in the file's order
 among those of one use (``default_downlink``), as the satellites' table
 does. ``start`` checks that it may follow: the satellite listed, its
 elements and the antenna's position known, SGP4 at hand, a downlink, and

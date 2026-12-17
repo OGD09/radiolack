@@ -401,6 +401,13 @@ class DecoderTest(unittest.TestCase):
                     counts.append(searched.call_count)
                     self.assertEqual(len(output.entities), 2)
         self.assertEqual(counts, [1, 1, 0])     # one due a call at least, then none
+        # Another antenna position: every satellite at once, whatever the time.
+        moved = Sky(sky.satellites, sky.elements, (satellite_sky.POSITION[0] + 1, satellite_sky.POSITION[1]))
+        with mock.patch.object(orbits.Propagator, "passes", autospec=True,
+                               side_effect=orbits.Propagator.passes) as searched, \
+                mock.patch.object(satellites_plugin, "REFRESH_BUDGET_S", 0.0):
+            self.decoded(moved, now_s + satellites_plugin.PASSES_REFRESH_S + 3, decoder)
+        self.assertEqual(searched.call_count, 2)
 
     def test_its_declaration(self):
         self.assertIn("radiolack.plugins.satellites", PLUGINS)
