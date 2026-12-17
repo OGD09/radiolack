@@ -102,14 +102,17 @@ preferences apart from this computer's.
    message; `name` is what an interface shows. `family` is `open`, or
    `private` for a plugin that decodes private correspondence. `input` is
    what it decodes: `audio`, the VFO's audio; `channel`, a channel of the
-   span, which the plugin's settings place; `receiver`, the receiver's
+   span, which the plugin's settings place; `vfo`, the VFO's channel, a
+   channel of the span at the VFO's frequency wherever it moves, whatever
+   its mode (the pagers' Listen's "The VFO"); `receiver`, the receiver's
    samples; `none`, nothing of the radio, the plugin computing from what
    Radiolack keeps, once a second (the satellites' plugin, which predicts
    from the satellites listed, their orbital elements, the antenna's
    position and the clock). `inputs` lists every input that it may take: one, its
    `input`, unless one of its settings, a `choice` whose options' values
    are inputs, chooses among them (APRS's Listen: its channel or the
-   VFO's audio); the plugins state's `input` then says which it takes.
+   VFO's audio; the pagers' Listen: the VFO's channel or its channel);
+   the plugins state's `input` then says which it takes.
    `modes` lists the VFO's modes whose audio it decodes, for an `audio`
    input, APRS's `["NFM"]`, or none for any mode.
    `reserves` is true for a `receiver` or `channel` plugin that may reserve
@@ -948,11 +951,11 @@ preferences apart from this computer's.
 
     | Field | Meaning |
     | --- | --- |
-    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, its channel's frequency not set ("its channel's frequency is not set": APRS's, with a band plan that has none), the VFO in a mode that it does not decode, for an `audio` input ("it decodes NFM: the VFO is in USB"), or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"), or, for a plugin without input, what it lacks (the satellites' plugin: the antenna's position, or every listed satellite's orbital elements); `stopped`, its decoder failed, and `why` gives the error. |
+    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, the VFO's channel likewise, for a `vfo` input ("the VFO's channel, 466.075000 MHz, lies outside the span"), its channel's frequency not set ("its channel's frequency is not set": APRS's, with a band plan that has none), the VFO in a mode that it does not decode, for an `audio` input ("it decodes NFM: the VFO is in USB"), or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"), or, for a plugin without input, what it lacks (the satellites' plugin: the antenna's position, or every listed satellite's orbital elements); `stopped`, its decoder failed, and `why` gives the error. |
     | `why` | Null when off or running. |
     | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default; a `planned` setting that the user has not given, the band plan's, which is not saved. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
-    | `frequency_hz` | Where it decodes, for its settings: its channel's centre, for a plugin that takes a `channel`, reserved or not, or the centre frequency of the receiver it reserves, for another plugin that the hello says `reserves`; null for the others, which decode the receiver's span or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
+    | `frequency_hz` | Where it decodes, for its settings: its channel's centre, for a plugin that takes a `channel`, reserved or not, or the centre frequency of the receiver it reserves, for another plugin that the hello says `reserves`; null for the others, which decode the receiver's span, the VFO's channel or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
     | `input` | The input it takes, among the hello's `inputs`: the one its settings choose. An engine older than the field does not send it: the hello's `input`. |
     | `channel` | The channel of the span that its settings choose, its `width_hz`, the filter's passband, and its `rate_hz`, for a plugin that takes a `channel`: an interface's suggestion shows only while it fits within the span (plugins.md, ISM sensors, pull request 10). Null for another input and while its frequency is not set. An engine older than the field (2026-12-15) does not send it: null, the suggestion then asking 12.5 kHz within the span's edges. |
     | `from_plan` | The keys of its `planned` settings that the band plan gives, those that the user has not given, or gave their default: an interface shows them as the plan's rather than as typed. An engine older than the field does not send it: none. |
@@ -2685,6 +2688,12 @@ and later.
   under Decode's private heading as it would any private plugin, and
   leaves out `only`, whose value, every address by default, it keeps; a
   newer one reads the hint's absence as none.
+  On 2026-12-17, the pagers' Listen (plugins.md, Where Pagers stands,
+  pull request 4), without a new version: the input `vfo`, the pagers'
+  default, and their choice `listen`. An older interface names that
+  input "Its own input", says that Start… "Decodes its input" and offers
+  no reservation from Start… for it, which `--decode pagers` still
+  makes, and shows Listen as any choice.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

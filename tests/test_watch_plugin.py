@@ -190,7 +190,7 @@ class PagersTest(unittest.IsolatedAsyncioTestCase):
                 session.ws_connect(f"{origin}/stream", origin=origin) as operator:
             # On its channel at the Frequency typed: the band plan names none yet.
             await operator.send_json({"type": "plugin", "id": "pagers", "run": True,
-                                      "settings": {"frequency_hz": PAGERS_HZ}})
+                                      "settings": {"listen": "channel", "frequency_hz": PAGERS_HZ}})
             out, err = io.StringIO(), io.StringIO()
             code = await tool.run([str(server.port), "pagers", "--seconds", "10", "--no-clear"], out, err)
         self.assertEqual((code, err.getvalue()), (0, ""))

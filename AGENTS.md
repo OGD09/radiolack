@@ -530,7 +530,8 @@ the history under the tag `v0.1.0`.
   the satellites', SSTV's, the ISM sensors', AIS's and the pagers'; `core`
   declares a plugin, its settings, a text among them checked by the
   plugin (`Setting.check`, `TEXT_LIMIT`), what a number's or a text's
-  field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, a setting's group,
+  field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, the VFO's channel
+  (`vfo`, `Plugin.vfo_channel`), its filter shifted as the VFO moves, a setting's group,
   the heading that it shows under (`Setting.group`), the sections of its
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
   whether the user may name its entities, each by its `name_key`
@@ -960,8 +961,10 @@ the history under the tag `v0.1.0`.
   passing and an address or idle codeword ending it (`Page`);
   `pagers`, the pagers' plugin (plugins.md, Where Pagers stands), the
   first of the private family: a channel of the span, 20 kHz wide at
-  38.4 kS/s, at its Frequency, waiting while none is typed, or the
-  receiver reserved, centred `RESERVED_OFFSET_HZ` above it at the first
+  38.4 kS/s, as Listen chooses, the VFO's, its default, the core's
+  `vfo` input (`_vfo_channel`), or its own at its Frequency, waiting
+  while none is typed, or the receiver reserved, its channel then taken
+  whatever Listen said, centred `RESERVED_OFFSET_HZ` above it at the first
   of `RESERVED_RATES_HZ` that it takes (`_reservation`), through
   `pocsag.Receiver`; Read messages as (`reading`), Automatic keeping the
   reading whose characters make text, the function breaking a tie, an

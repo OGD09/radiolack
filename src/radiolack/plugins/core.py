@@ -12,7 +12,7 @@ for new settings, but the one that saves the images, which the host
 alone reads, and for a new rate; dropped while its plugin runs, it gives
 what it still holds through its ``finish``, if it has one (``Decoder``).
 
-Four inputs so far, one per plugin, or one among several that a choice
+Five inputs so far, one per plugin, or one among several that a choice
 among its settings names (``Plugin.input_setting``), as APRS's Listen:
 
 - "audio": the VFO's audio, 16-bit samples given as floats from -1 to 1,
@@ -25,6 +25,13 @@ among its settings names (``Plugin.input_setting``), as APRS's Listen:
   settings name no frequency; such a plugin may also reserve the receiver,
   tuning it where its channel lies (``Reservation``), as the ISM sensors
   do, then decodes that channel from it as before;
+- "vfo": the VFO's channel, a channel of the span filtered as a
+  "channel" plugin's is, at the VFO's frequency wherever it moves, the
+  filter shifted rather than made again; the plugin names its width and
+  rate from its settings (``Plugin.vfo_channel``), and the VFO's mode
+  and filter change nothing, so that the user listens while it decodes,
+  as the pagers' Listen's "The VFO". A plugin that reserves its receiver
+  for its channel takes its channel while it holds it (host.py);
 - "receiver": the receiver's samples as the radio reads them, at its rate.
   Such a plugin may take the receiver as it is, passive, or reserve it,
   when it declares where it tunes the receiver (``Reservation``); one that
@@ -127,7 +134,7 @@ import threading
 import time
 import traceback
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
 import numpy as np
@@ -138,7 +145,7 @@ from ..rtltcp import Losses, finite_number
 
 log = logging.getLogger(__name__)
 
-INPUTS = ("audio", "channel", "receiver", "none")
+INPUTS = ("audio", "channel", "receiver", "vfo", "none")
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
 VIEWS = ("table", "journal", "map", "images")  # the shared views: entities, messages, entities with a position, images
 SETTING_KINDS = ("bool", "choice", "number", "text")
@@ -503,7 +510,10 @@ class Plugin:
     when ``input_setting`` names a choice among its settings whose values
     are inputs, the input of that choice's default. A plugin that may take
     a channel names it for the settings with ``channel``, None while they
-    give it no frequency; one that takes the audio may name the VFO's
+    give it no frequency; one that may take the VFO's channel names its
+    width and rate with ``vfo_channel``, a ``ChannelInput`` whose
+    frequency is its offset from the VFO's, 0 to centre it there; one
+    that takes the audio may name the VFO's
     ``modes`` it decodes, any mode when none; a "receiver" or "channel"
     plugin's ``reserve`` gives where it tunes a receiver reserved for it,
     if it may reserve one, raising ValueError, saying why, when its
@@ -545,6 +555,7 @@ class Plugin:
     settings: tuple[Setting, ...] = ()
     views: tuple[str, ...] = ("table", "journal")
     channel: Callable[[Mapping[str, Value]], ChannelInput | None] | None = None
+    vfo_channel: Callable[[Mapping[str, Value]], ChannelInput] | None = None
     reserve: Callable[[Mapping[str, Value]], Reservation] | None = None
     entity_s: float = DEFAULT_ENTITY_S
     messages: int = DEFAULT_MESSAGES
@@ -583,7 +594,10 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: its rates are the lowest then the highest, above 0")
         if (self.channel is None) == ("channel" in self.inputs):
             raise ValueError(f"plugin {self.id}: a plugin that may take a channel alone names its channel")
-        if self.reserve is not None and self.inputs not in (("receiver",), ("channel",)):
+        if (self.vfo_channel is None) == ("vfo" in self.inputs):
+            raise ValueError(f"plugin {self.id}: a plugin that may take the VFO's channel alone names it")
+        if self.reserve is not None and self.inputs != ("receiver",) and (
+                "channel" not in self.inputs or not set(self.inputs) <= {"channel", "vfo"}):
             raise ValueError(f"plugin {self.id}: a receiver or channel plugin alone reserves its receiver")
         if self.modes and ("audio" not in self.inputs or not all(isinstance(mode, str) for mode in self.modes)):
             raise ValueError(f"plugin {self.id}: a plugin that may take the audio alone names its modes")
@@ -955,6 +969,7 @@ class _Queued:
     rate_scale: float
     time_s: float
     mode: str | None        # the VFO's, for the audio, when the radio gives it
+    vfo_hz: float | None = None     # the VFO's frequency, with the receiver's samples, for the VFO's channel
 
 
 class PluginRun:
@@ -1017,15 +1032,16 @@ class PluginRun:
             self._settings_changed = True
 
     def feed(self, samples: np.ndarray, rate_hz: float, frequency_hz: float, time_s: float,
-             rate_scale: float = 1.0, mode: str | None = None) -> None:
+             rate_scale: float = 1.0, mode: str | None = None, vfo_hz: float | None = None) -> None:
         """Queue a block, the oldest going when a second waits already; it
-        never waits for the plugin. The receiver's samples are complex, the
-        VFO's audio real, with the VFO's ``mode``."""
+        never waits for the plugin. The receiver's samples are complex, with
+        the VFO's frequency ``vfo_hz`` for the VFO's channel, the VFO's
+        audio real, with the VFO's ``mode``."""
         length_s = len(samples) / rate_hz
         with self._condition:
             if self._stopping:
                 return
-            self._queue.append(_Queued(samples, rate_hz, frequency_hz, rate_scale, time_s, mode))
+            self._queue.append(_Queued(samples, rate_hz, frequency_hz, rate_scale, time_s, mode, vfo_hz))
             self._queued_s += length_s
             while self._queued_s > self._queue_s and len(self._queue) > 1:
                 dropped = self._queue.popleft()
@@ -1189,6 +1205,22 @@ class PluginRun:
                     channel.follow(self._shift(wanted.frequency_hz))
                     samples = channel.filter.process(samples)
                     rate_hz, frequency_hz = channel.rate_hz, wanted.frequency_hz
+                elif taken_input == "vfo":
+                    # The VFO's channel: the filter made at 0 Hz, then shifted to the VFO wherever it moves.
+                    assert plugin.vfo_channel is not None
+                    shape = plugin.vfo_channel(settings)
+                    vfo_hz = frequency_hz if queued.vfo_hz is None else queued.vfo_hz
+                    why = channel_waits(replace(shape, frequency_hz=shape.frequency_hz + vfo_hz), frequency_hz,
+                                        rate_hz)
+                    if why is not None:
+                        channel = None
+                        self._set_state("waiting", why.replace("its channel", "the VFO's channel"))
+                        continue
+                    if channel is None or channel.key != (shape, frequency_hz, rate_hz, queued.rate_scale):
+                        channel = _Channel(shape, frequency_hz, rate_hz, queued.rate_scale)
+                    channel.follow(vfo_hz)
+                    samples = channel.filter.process(samples)
+                    rate_hz, frequency_hz = channel.rate_hz, shape.frequency_hz + vfo_hz
                 elif taken_input == "audio":
                     if plugin.modes and queued.mode not in plugin.modes:
                         decoder = self._drop(decoder, queued.time_s)

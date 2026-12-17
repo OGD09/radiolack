@@ -284,7 +284,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, or `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, or `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings and decodes that channel: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, or `ais:json`, AIS's messages as JSON lines on port 8435, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -2753,14 +2753,19 @@ plugin), received only. Pages are private correspondence: Decode lists
 Pagers under its own heading, Private correspondence, with the line
 "Intercepting, using or disclosing private correspondence is an
 offence in many countries.", which its settings repeat; it is never
-suggested. It takes a channel of the span, 20 kHz wide, at the
-Frequency typed in its settings, and waits while none is typed or the
+suggested. It takes a channel of the span, 20 kHz wide, as its
+**Listen** setting chooses: **The VFO**, the default, the channel at
+the VFO's frequency, which it follows as the VFO moves, whatever the
+VFO's mode, so that you hear the channel while it decodes, waiting
+while the channel lies outside the span; or **Its channel**, at the
+Frequency typed in its settings, waiting while none is typed or the
 channel lies outside the span. Decode's Start… also offers "Receiver
 1, reserved": the receiver centred 256 kHz above the Frequency, at its
 lowest rate of 1 MS/s or above, 1.024 MS/s on an RTL-SDR, so that
 neither its DC nor its image falls on the channel, until Release or
 Stop brings it back, as AIS's does; `--decode pagers` reserves it at
-start, with the Frequency saved. Each address that receives a page,
+start, with the Frequency saved. Reserved, it decodes its channel:
+Listen goes to Its channel, and The VFO waits for the Release. Each address that receives a page,
 from 0 to 2097151, is an entity: its latest page's function, rate,
 type and message, and its count of pages; it leaves after an hour
 without one. Each page is a line of its journal: "1000003, function 3,

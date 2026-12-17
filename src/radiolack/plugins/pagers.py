@@ -1,11 +1,15 @@
 """Pagers, the seventh plugin (docs/design/plugins.md, Pagers, the seventh
-plugin, pull request 3): the pages that paging networks send to pagers,
-POCSAG's (``pocsag``), at 512, 1200 and 2400 bauds at once, in either
-polarity, on a channel of the span 20 kHz wide at 38.4 kS/s, at its
-Frequency, which the band plan gives until the user types one; or the
-receiver reserved, from Start… or ``--decode pagers``, centred
-``RESERVED_OFFSET_HZ`` above that channel at its lowest rate of 1 MS/s or
-above (``_reservation``), the channel then filtered from it alike.
+plugin, pull requests 3 and 4): the pages that paging networks send to
+pagers, POCSAG's (``pocsag``), at 512, 1200 and 2400 bauds at once, in
+either polarity, on a channel of the span 20 kHz wide at 38.4 kS/s, as
+Listen chooses: "The VFO", its default, the channel at the VFO's
+frequency wherever it moves, whatever the VFO's mode (``_vfo_channel``,
+the core's "vfo" input), or "Its channel", at its Frequency, which the
+band plan gives until the user types one; or the receiver reserved, from
+Start… or ``--decode pagers``, centred ``RESERVED_OFFSET_HZ`` above that
+channel at its lowest rate of 1 MS/s or above (``_reservation``), the
+channel then filtered from it alike, Listen set to "Its channel" while
+it holds the receiver (host.py).
 
 The first plugin of private correspondence (docs/design/plugins.md,
 Private correspondence, Pagers' privacy): never suggested nor started by
@@ -173,7 +177,15 @@ class PagersDecoder:
         return not self._only or any(low <= address <= high for low, high in self._only)
 
 
+def _vfo_channel(settings: Mapping[str, Value]) -> ChannelInput:
+    """The VFO's channel, Listen's "The VFO": the channel's width and rate,
+    centred on the VFO wherever it moves."""
+    return ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, pocsag.CHANNEL_RATE_HZ)
+
+
 def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
+    """Its channel, Listen's "Its channel", at its Frequency; None while
+    none is set."""
     frequency_hz = float(settings.get(FREQUENCY.key, 0))
     if frequency_hz <= 0:
         return None
@@ -192,6 +204,7 @@ def _reservation(settings: Mapping[str, Value]) -> Reservation:
                        2 * (RESERVED_OFFSET_HZ + channel.width_hz / 2))
 
 
+LISTEN = Setting("listen", "Listen", "choice", "vfo", options=(("vfo", "The VFO"), ("channel", "Its channel")))
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 READ_AS = Setting("read_as", "Read messages as", "choice", AUTOMATIC,
                   options=((AUTOMATIC, "Automatic"), (NUMERIC, "Numeric"), (ALPHANUMERIC, "Alphanumeric")))
@@ -199,6 +212,7 @@ ONLY = Setting("only", "Only these addresses", "text", "", group=PRIVATE, check=
                hint="Every address")
 
 PLUGIN = Plugin(
-    id="pagers", name="Pagers", family="private", input="channel",
+    id="pagers", name="Pagers", family="private", input="vfo", input_setting=LISTEN.key,
     rates=(pocsag.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), pocsag.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
-    make=PagersDecoder, settings=(FREQUENCY, READ_AS, ONLY), channel=_channel, reserve=_reservation, entity_s=ADDRESS_S, entity_names=("address", "addresses"), notes=((PRIVATE, LAW),))
+    make=PagersDecoder, settings=(LISTEN, FREQUENCY, READ_AS, ONLY), channel=_channel, vfo_channel=_vfo_channel,
+    reserve=_reservation, entity_s=ADDRESS_S, entity_names=("address", "addresses"), notes=((PRIVATE, LAW),))

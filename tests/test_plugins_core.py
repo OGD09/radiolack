@@ -185,6 +185,12 @@ class PluginTest(unittest.TestCase):
                                ({"input": "recording"}, "input"), ({"rates": (2.0, 1.0)}, "rates"),
                                ({"rates": (0.0, 1.0)}, "rates"), ({"views": ("gallery",)}, "view"),
                                ({"input": "channel"}, "channel"), ({"messages": 0}, "limits"),
+                               ({"input": "vfo"}, "the VFO's channel alone names it"),
+                               ({"vfo_channel": lambda settings: ChannelInput(0.0, 1e4, 2.5e4)},
+                                "the VFO's channel alone names it"),
+                               ({"input": "vfo", "vfo_channel": lambda settings: ChannelInput(0.0, 1e4, 2.5e4),
+                                 "reserve": lambda settings: Reservation(1e6, (1e6,))},
+                                "a receiver or channel plugin alone reserves its receiver"),
                                ({"settings": (Setting("a", "A", "bool", False),) * 2}, "share a key"),
                                ({"input": "audio", "reserve": lambda settings: Reservation(1e6, (1e6,))},
                                 "a receiver or channel plugin alone reserves its receiver"),
@@ -634,6 +640,32 @@ class RunTest(unittest.TestCase):
         eventually(lambda: run.state == "waiting")
         self.assertEqual(run.why, "its channel, 146.000000 MHz, lies outside the span")
         run.feed(tone(8192, 0.0), RATE_HZ, 146_000_000.0, 1.0)
+        eventually(lambda: run.state == "running")
+
+    def test_the_vfo_s_channel_follows_the_vfo_whatever_its_mode(self) -> None:
+        # The pagers' Listen's "The VFO" (plugins.md, Where Pagers stands, pull request 4): a tone 2 kHz above the
+        # VFO, wherever it moves, the filter shifted rather than made again.
+        run, _ = self.start(probe_plugins.TUNED)
+        for _ in range(12):
+            run.feed(tone(8192, 52_000.0), RATE_HZ, CENTRE_HZ, 1.0, vfo_hz=145_050_000.0)
+        fields = self.entity(run, "channel")["fields"]
+        self.assertAlmostEqual(fields["strongest_hz"], 145_052_000.0, delta=20.0)
+        self.assertAlmostEqual(fields["rate_hz"], 25_000.0, delta=100.0)
+        for _ in range(12):
+            run.feed(tone(8192, -31_000.0), RATE_HZ, CENTRE_HZ, 2.0, vfo_hz=144_970_000.0)
+        eventually(lambda: abs(self.entity(run, "channel")["fields"]["strongest_hz"] - 144_969_000.0) < 20.0)
+        # Its channel instead, at its Frequency, whatever the VFO.
+        run.configure({"listen": "channel", "frequency_hz": 145_050_000.0})
+        for _ in range(12):
+            run.feed(tone(8192, 52_000.0), RATE_HZ, CENTRE_HZ, 3.0, vfo_hz=144_970_000.0)
+        eventually(lambda: abs(self.entity(run, "channel")["fields"]["strongest_hz"] - 145_052_000.0) < 20.0)
+
+    def test_the_vfo_s_channel_at_the_span_s_edge_waits(self) -> None:
+        run, _ = self.start(probe_plugins.TUNED)
+        run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0, vfo_hz=CENTRE_HZ + RATE_HZ / 2 - 1_000.0)
+        eventually(lambda: run.state == "waiting")
+        self.assertEqual(run.why, "the VFO's channel, 145.121880 MHz, lies outside the span")
+        run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 2.0, vfo_hz=CENTRE_HZ)
         eventually(lambda: run.state == "running")
 
     def test_its_settings_choose_its_input(self) -> None:

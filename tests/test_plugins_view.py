@@ -170,7 +170,8 @@ console.log(JSON.stringify({
     v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 433920000 })), v.inputText(entry({ input: 'x' })),
     v.inputText(entry({ input: 'channel' }), state({ frequencyHz: null, input: 'audio' })),
     v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 144800000, input: null })),
-    v.inputText(entry({ input: 'audio', modes: ['NFM'] }), undefined)],
+    v.inputText(entry({ input: 'audio', modes: ['NFM'] }), undefined),
+    v.inputText(entry({ input: 'vfo', inputs: ['vfo', 'channel'] }), state({ frequencyHz: null, input: 'vfo' }))],
   states: [v.stateText(undefined, null, false), v.stateText(state({}), 2, true), v.stateText(state({}), null, false),
     v.stateText(state({ state: 'waiting', why: '1090.000 MHz lies outside the span' }), null, false),
     v.stateText(state({ state: 'stopped', why: 'boom' }), 1, false)],
@@ -191,7 +192,13 @@ console.log(JSON.stringify({
       [radio(1, { reserved: 'aprs' }), radio(2, { kind: 'synthetic', device: null }), radio(3, { plugins: ['adsb'] })],
       true, plugins, label),
     v.startChoices(entry({ input: 'audio', reserves: false, modes: ['NFM', 'AM'] }), state({ state: 'off' }), [],
-      true, plugins, label)],
+      true, plugins, label),
+    v.startChoices(entry({ input: 'vfo', inputs: ['vfo', 'channel'], reserves: true, settings: [
+      { key: 'frequency_hz', type: 'number', planned: true }] }), state({ state: 'off', frequencyHz: null, input: 'vfo',
+      settings: { frequency_hz: 439987500 } }), [], true, plugins, label),
+    v.startChoices(entry({ input: 'vfo', inputs: ['vfo', 'channel'], reserves: true, settings: [
+      { key: 'frequency_hz', type: 'number', planned: true }] }), state({ state: 'off', frequencyHz: null, input: 'vfo',
+      settings: { frequency_hz: 0 } }), [], true, plugins, label)],
   kept: [added.entities.map((e) => e.key), added.messages.map((m) => m.sequence), many.messages.length,
     many.messages[0].sequence],
   counts: [v.resultsCount(entry({}), added), v.resultsCount(entry({ views: ['journal'] }), added),
@@ -641,7 +648,8 @@ class PluginsViewTest(unittest.TestCase):
         # The input that the state names before the hello's.
         self.assertEqual(out["inputs"], ["A whole receiver · 1090.000 MHz", "A whole receiver", "The VFO's audio",
                                          "The 433.920 MHz channel of the span", "Its own input", "The VFO's audio",
-                                         "The 144.800 MHz channel of the span", "The VFO's audio in NFM"])
+                                         "The 144.800 MHz channel of the span", "The VFO's audio in NFM",
+                                         "The VFO's channel"])
         self.assertEqual(out["states"], [
             {"text": "Off", "kind": "off"}, {"text": "Running on receiver 2, reserved", "kind": "ok"},
             {"text": "Running", "kind": "ok"},
@@ -649,7 +657,7 @@ class PluginsViewTest(unittest.TestCase):
             {"text": "Stopped by an error on receiver 1: boom", "kind": "error"}])
 
     def test_start_says_what_happens_to_each_receiver(self):
-        alone, fixed, running, several, audio, channel, chosen, reserving, reserving_several, modes = \
+        alone, fixed, running, several, audio, channel, chosen, reserving, reserving_several, modes, vfo, unset = \
             self.run_script(VIEW_SCRIPT, "plugins.js")["choices"]
         self.assertEqual(alone, [{"radio": None, "label": "This receiver", "action": "reserve",
                                   "text": "Reserved and set to 1090.000 MHz."}])
@@ -682,6 +690,13 @@ class PluginsViewTest(unittest.TestCase):
             (3, "Receiver 3", None, "It runs there already.")])
         # The VFO's modes that it decodes.
         self.assertEqual(modes[0]["text"], "Decodes its VFO's audio in NFM or AM, wherever the VFO is.")
+        # The VFO's channel, the pagers' Listen's default: reserved, the receiver is tuned for its own channel.
+        self.assertEqual(vfo, [
+            {"radio": None, "label": "This receiver", "action": "run",
+             "text": "Decodes the VFO's channel, wherever the VFO is, in any mode."},
+            {"radio": None, "label": "This receiver, reserved", "action": "reserve",
+             "text": "Reserved and set to 439.9875 MHz."}])
+        self.assertEqual(unset[1]["text"], "Reserved and set to its frequency.")
 
     def test_the_results_kept_and_counted(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")

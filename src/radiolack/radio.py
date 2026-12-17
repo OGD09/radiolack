@@ -494,7 +494,7 @@ class Radio:
                         self._keep_vfo_in(*label)
                     self.watch_bookmarks()      # in case the source retuned by itself, as when it connects
                 # The plugins take the samples as read, which nothing changes, in their own threads.
-                self._plugins.feed_samples(samples, *label, source.rate_scale, read_s)
+                self._plugins.feed_samples(samples, *label, source.rate_scale, read_s, self._demod.frequency_hz)
                 audio = (self._audio is not None or self._plugins.wants_audio
                          or any(subscription.audio for subscription in self.clients))
                 threshold_db = self._threshold_db if self._detection else None
