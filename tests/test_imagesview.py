@@ -58,6 +58,10 @@ console.log(JSON.stringify({
       fsk_id: 'QX0AB' }) }, {}, null),
     cut: v.infoParts({ kind: 'chosen', image: image(1, { found: 'sync', complete: false, line: 148, lines: 256,
       frequency_hz: 145800000 }) }, {}, 'the recordings folder is missing'),
+    squelch: v.infoParts({ kind: 'live', image: { ...live, fields: { found: 'VIS', muted_s: 0.6, vfo_mode: 'NFM' } } },
+      {}, null),
+    silent: v.infoParts({ kind: 'latest', image: image(1, { muted_s: 2, vfo_mode: 'USB' }) }, {}, null),
+    unheard: v.infoParts({ kind: 'latest', image: image(1, { muted_s: 0.04, vfo_mode: 'NFM' }) }, {}, null),
   },
   captions: [v.caption(image(1)), v.caption({ ...image(2, { complete: false }), saved: true })],
   labels: LABELS.map(v.imageLabel),
@@ -119,6 +123,11 @@ class ImagesViewTest(unittest.TestCase):
             {"text": "145.800 MHz"}, {"text": "by its sync pulses"},
             {"text": "incomplete, 148 of 256 lines", "warn": True},
             {"text": "Not saved: the recordings folder is missing", "warn": True}])
+        # The silent audio during an image: NFM's squelch, which cut it, or silence in another mode.
+        self.assertEqual(info["squelch"], [{"text": "Receiving Martin 1, by its VIS", "strong": True},
+                                           {"text": "squelch cut the audio for 0.6 s", "warn": True}])
+        self.assertEqual(info["silent"][-1], {"text": "audio silent for 2.0 s", "warn": True})
+        self.assertNotIn("warn", info["unheard"][-1])
 
     def test_times_durations_and_captions(self):
         self.assertEqual(self.found["times"], ["13:50:45", "13:50"])

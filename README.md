@@ -2433,7 +2433,9 @@ black-and-white modes, by the VIS code that starts an image or, when
 its start was missed, by its sync pulses, correcting the slant and, in
 SSB, the tuning; its setting Mode imposes one. Started from Decode, or
 at start with `--decode sstv`, it touches neither the VFO nor the
-squelch. Its journal has a line per image, its mode, how it was found
+squelch. Changing its Mode, or the VFO's mode to one that carries no
+image, ends the image being received, kept as incomplete; Save every
+image changes nothing in it. Its journal has a line per image, its mode, how it was found
 and whether it is complete, and the call sign of its FSK ID when the
 station sends one after it. It keeps the latest 50 images in memory,
 until it stops; its setting Save every image, off by default, saves each
@@ -2441,7 +2443,10 @@ image into the recordings folder as it ends, complete or not, as a PNG
 file that the Record menu lists and downloads. Its tab shows the image
 being received, large, its lines drawn as they come, with Live, then
 the info line, its mode and how it was found, its line, the time left
-and the tuning and slant corrected, and the tuning indicator, the
+and the tuning and slant corrected, and, in NFM, how long the squelch
+cut the audio during the image (or "audio silent" in another mode),
+whose rows read as white: open the squelch for a weak image. Then the
+tuning indicator, the
 audio's spectrum from 1000 to 2500 Hz with the sync's 1200 Hz, black's
 1500 Hz and white's 2300 Hz marked, so that a tuning by hand in SSB
 puts the sync on its mark. Gallery | Journal at its foot shows the
