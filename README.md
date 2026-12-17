@@ -2807,6 +2807,16 @@ turn them on at start. The plugin logs neither an address nor a
 message, and decrypts nothing. `python3 tools/watch_plugin.py 8080
 pagers` prints the addresses paged.
 
+Below Pagers' settings, their **Transmit** part shows **Send a page**,
+greyed and off, with the note and Why?: a page that you write, numeric
+or alphanumeric, to an address, on the amateur paging frequency that
+the band plan names, 439.9875 MHz in Europe's and France's plans, or
+one typed within your licence's bands, followed by an identification
+page to the same address that carries your call sign. Never through
+DAPNET, and never outside the amateur bands. Radiolack does not
+transmit: nothing there can be turned on
+([docs/design/outputs-and-transmit.md](docs/design/outputs-and-transmit.md)).
+
 Below the satellites' settings, their **Transmit** part shows the APRS
 uplink, greyed and off, with the note and Why?: APRS's beacon, messages
 and KISS programs' frames sent through the satellite followed, at its

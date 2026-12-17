@@ -4722,6 +4722,16 @@ class BrowserTest(unittest.TestCase):
                 only.fill(" 1000014 ,1000020 - 1000030 ")
                 only.press("Enter")
                 expect(only).to_have_value("1000014, 1000020-1000030")
+                # Send a page, greyed (pull request 8): its switch off and its settings read-only.
+                send = settings.get_by_role("checkbox", name="Send a page")
+                expect(send).to_have_attribute("aria-disabled", "true")
+                send.click(force=True)       # Playwright waits for an aria-disabled box otherwise
+                expect(send).not_to_be_checked()
+                address = settings.get_by_role("textbox", name="Address", exact=True)
+                expect(address).to_have_value("None")
+                expect(address).not_to_be_editable()
+                expect(settings.get_by_role("textbox", name="Frequency", exact=True)).to_have_value(
+                    "The band plan's amateur paging frequency")
                 page.get_by_role("button", name="Close the settings").click()
                 expect(settings).to_be_hidden()
                 page.locator('#pane-body [data-shows="table"]').click()
