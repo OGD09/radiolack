@@ -155,7 +155,8 @@ function foundText(found) {
  * image being received, its mode and how it was found, its line and lines,
  * the time left, the tuning's error and the slant corrected; for an image
  * that ended, its mode, size, time, frequency, FSK ID and whether it was
- * cut short; while none comes, what the plugin waits for and its Mode;
+ * cut short; for both, the silent audio during the image, which NFM's
+ * squelch cuts; while none comes, what the plugin waits for and its Mode;
  * and why the latest image was not saved, if it was not.
  * @param {Shown} shown
  * @param {Record<string, unknown>} liveFields  what the plugin shows, its Mode imposed among them
@@ -177,6 +178,7 @@ export function infoParts(shown, liveFields, problem) {
     }
     const clock = /** @type {number} */ (fields.clock_error);
     if (finite(clock) && Math.abs(clock) >= 5e-5) parts.push({ text: 'slant corrected' });
+    pushMuted(parts, fields);
   } else if (shown.kind === 'none') {
     const sstv = 'mode' in liveFields;
     parts.push({ text: sstv ? 'Waiting for an image: VIS or sync' : 'Waiting for an image', strong: true });
@@ -195,9 +197,24 @@ export function infoParts(shown, liveFields, problem) {
       parts.push({ text: finite(fields.line) && finite(fields.lines)
         ? `incomplete, ${fields.line} of ${fields.lines} lines` : 'incomplete', warn: true });
     }
+    pushMuted(parts, fields);
   }
   if (problem) parts.push({ text: `Not saved: ${problem}`, warn: true });
   return parts;
+}
+
+/**
+ * The silent audio during an image, read as white, if a tenth of a second
+ * or more: in NFM, the squelch that cut it (plugins.md, SSTV's tab).
+ * @param {InfoPart[]} parts
+ * @param {Record<string, unknown>} fields
+ */
+function pushMuted(parts, fields) {
+  const muted = /** @type {number} */ (fields.muted_s);
+  if (!finite(muted) || muted < 0.1) return;
+  const seconds = `${muted.toFixed(1)} s`;
+  parts.push({ text: fields.vfo_mode === 'NFM' ? `squelch cut the audio for ${seconds}`
+    : `audio silent for ${seconds}`, warn: true });
 }
 
 /**

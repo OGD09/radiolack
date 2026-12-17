@@ -839,8 +839,11 @@ Part 2's, and brings the half-duplex switch that the voice uses.
   length, an image longer than Longest transmission refused rather than
   cut, TX's press and release left out meanwhile, the mode's modulator
   without the voice's chain, which an image's steady tones need not,
-  the CTCSS tone kept, the automatic identification at its end, and the
-  log's `sstv`, ended "the image sent". `tests/test_sstv_send.py` reads
+  the CTCSS tone kept, its audio modulated a quarter of a second at a
+  time, half a second ahead of push to talk's clock, so that what it
+  holds stays small whatever the image's length and the device's rate
+  (the plugins' audit, SSTV-05), the automatic identification at its
+  end, and the log's `sstv`, ended "the image sent". `tests/test_sstv_send.py` reads
   Robot 36 back through `demod`'s NFM, a repeater's input with its
   tone, and USB on 20 m, then `SstvDecoder`, the FSK ID included.
 

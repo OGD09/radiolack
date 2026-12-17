@@ -890,6 +890,9 @@ changed what follows; the owner chose the bound and the map's fit.
   each a module whose `PLUGIN` declares it, and runs one
   (`PluginRun`): its thread, its queue of a second, its losses through
   `rtltcp.Losses`, its decoder made again for a new rate or new settings,
+  but Save every image, which the host alone reads, a decoder dropped
+  while its plugin runs giving what it still holds through its `finish`
+  (SSTV's image being received, cut short),
   a channel's `dsp.FftFilter` in the plugin's thread, its states, and its
   results (`Results`): entities by key, gone after the plugin's time
   without news, 5,000 at most, and its latest messages.
@@ -2751,7 +2754,8 @@ Taken with the owner, in this order:
   its image, when it does.
 - **What it never does**: it touches neither the VFO nor the squelch.
   In NFM, the info line says when the VFO's squelch cuts the audio
-  during an image.
+  during an image (since the plugins' audit, SSTV-03: "squelch cut the
+  audio for 0.6 s").
 
 ### SSTV's images
 
@@ -3073,9 +3077,10 @@ their published descriptions, no other program's code:
   laid out from the decoder's table of each mode, the porches at 1500
   Hz and Robot's separators and porches as the Dayton paper gives them,
   continuous in phase, each sample's phase the frequency's integral up
-  to its time, and the FSK ID after the image, its bits the most
-  significant first, as fskid.txt lists them (the decoder reads both
-  orders; which one MMSSTV reads is to check before the enabling).
+  to its time, and the FSK ID after the image, its bits the least
+  significant first, as MMSSTV's code sends them and MMSSTV, QSSTV and
+  slowrx read them (the plugins' audit, SSTV-04: fskid.txt lists them
+  the other way; the decoder reads both orders).
   `plugins/sstvsend.py`, the function: the image fitted to the mode
   (`fit`, covered and cut about its centre), the call sign over it,
   white on a black box in its top left corner, in a font of its own,
@@ -3092,6 +3097,36 @@ their published descriptions, no other program's code:
   of each family with their FSK ID, their errors within a tenth of the
   tests' modulator's plus a level, and checks the refusals;
   `tests/test_browser.py` the greyed function in SSTV's settings.
+
+### Where SSTV's audit stands (2026-12-17)
+
+The plugins' audit of 2026-12-17 found five points in SSTV, fixed at
+the owner's request the same day:
+
+- **An image survives the settings** (`core.PluginRun`): Save every
+  image, which the host alone reads, no longer makes the decoder again,
+  and the image being received stays whole. A decoder made again for
+  another Mode, or dropped as the VFO leaves NFM, AM, SAM, USB and LSB,
+  gives its image through its `finish`, cut short and marked
+  incomplete in the gallery, as the decisions keep it; meanwhile
+  nothing shows as being received.
+- **One key per image** (`sstvplugin.py`): the fit moved the image's
+  start at every pulse, and with it its key, which sent the whole image
+  again to every interface and drew the gallery anew, up to eight times
+  an image's size under 15 dB; the key and the start are now fixed at
+  the image's first sight.
+- **The squelch's cut said**: the decoder counts the silent audio
+  within the image's lines (`Image.muted_s`), which reads as white; the
+  info line says "squelch cut the audio for 0.6 s" in NFM, "audio
+  silent" in the other modes, for the image being received and those
+  that ended.
+- **The FSK ID sent B0 first**, as MMSSTV's code sends it and MMSSTV,
+  QSSTV and slowrx read it, rather than as fskid.txt lists it; behind
+  the gate, the decoder reading both orders.
+- **An image sent a slice at a time** (`voice.Voice.image`): a quarter
+  of a second at once, half a second ahead of push to talk's clock,
+  rather than whole, which took 650 MB at 96 kS/s for Robot 36; behind
+  the gate.
 
 ### SSTV's tests
 

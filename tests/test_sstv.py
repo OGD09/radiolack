@@ -123,6 +123,41 @@ class SstvPluginTest(unittest.TestCase):
         # Nothing shown once it ended.
         self.assertIsNone(outputs[-1].live.picture)
 
+    def test_keeps_one_key_while_the_fit_moves_the_image_s_start(self) -> None:
+        # At 10 dB with the clock and the tuning off, each pulse found moves
+        # the start that the fit gives; the key, the start's time and the
+        # rows sent to the interfaces stay those of the first sight.
+        mode = sstv_modulator.MODES["Martin 1"]
+        picture = sstv_modulator.picture(mode.width, mode.height, "QX0KEY")
+        audio = sstv_modulator.audio("Martin 1", picture, 10.0, seed=2, clock_error=0.0005, tuning_hz=50.0)
+        outputs = decoded(np.concatenate((audio, np.zeros(round(RATE_HZ)))))
+        receiving = [output.live.picture for output in outputs if output.live.picture is not None]
+        [ended] = [each for output in outputs for each in output.pictures]
+        self.assertEqual({(each.key, each.started_s) for each in receiving}, {(ended.key, ended.started_s)})
+        # An interface that follows it gets each row once, the one before
+        # the latest it holds again, never the whole image again.
+        results = Results(images=PLUGIN.images)
+        held: tuple[str | None, int] = (None, 0)
+        rows_sent = asked = 0
+        for output in outputs:
+            results.add(output, START_S)
+            _, image, pixels = results.live(*held)
+            if image is not None:
+                self.assertEqual(image["first_row"], max(0, held[1] - 1))
+                asked += 1
+                rows_sent += len(pixels) // (3 * image["width"])
+                held = (image["key"], image["rows"])
+        self.assertLessEqual(rows_sent, mode.height + asked)
+
+    def test_gives_each_image_a_key_of_its_own(self) -> None:
+        mode = sstv_modulator.MODES["Robot 36"]
+        picture = sstv_modulator.picture(mode.width, mode.height, "QX0TWO")
+        audio = sstv_modulator.audio("Robot 36", picture, 30.0)
+        keys = [each.key for _ in range(2)
+                for output in decoded(audio) for each in output.pictures]
+        self.assertEqual(len(keys), 2)
+        self.assertNotEqual(*keys)
+
     def test_a_mode_imposed_receives_an_image_without_its_vis(self) -> None:
         mode = sstv_modulator.MODES["Robot B&W 8"]
         picture = sstv_modulator.picture(mode.width, mode.height, "QX0BW")
@@ -141,6 +176,46 @@ class SstvPluginTest(unittest.TestCase):
         while run.state != "waiting" and time.monotonic() < deadline:
             time.sleep(0.01)
         self.assertEqual((run.state, run.why), ("waiting", "it decodes NFM, AM, SAM, USB or LSB: the VFO is in WFM"))
+
+    def test_its_finish_keeps_the_image_being_received_cut_short(self) -> None:
+        # The core calls it when it drops the decoder: Mode changed, the
+        # VFO out of the plugin's modes.
+        mode = sstv_modulator.MODES["Robot 36"]
+        picture = sstv_modulator.picture(mode.width, mode.height, "QX0CUT")
+        audio = sstv_modulator.audio("Robot 36", picture, 30.0)
+        plugin = SstvPlugin(RATE_HZ, PLUGIN.defaults())
+        half = len(audio) // 2 // BLOCK * BLOCK
+        for start in range(0, half, BLOCK):
+            output = plugin.process(Block(audio[start:start + BLOCK].astype(np.float32), RATE_HZ, FREQUENCY_HZ,
+                                          START_S + start / RATE_HZ, "NFM"))
+        receiving = output.live.picture
+        finished = plugin.finish()
+        [ended] = finished.pictures
+        self.assertEqual((ended.key, ended.started_s), (receiving.key, receiving.started_s))
+        self.assertEqual({key: ended.fields[key] for key in ("complete", "frequency_hz", "vfo_mode")},
+                         {"complete": False, "frequency_hz": FREQUENCY_HZ, "vfo_mode": "NFM"})
+        self.assertTrue(mode.height / 3 < ended.fields["rows"] < mode.height)
+        self.assertEqual([message["says"] for message in finished.messages],
+                         [f"Robot 36, by its VIS, incomplete, {ended.fields['rows']} of 240 rows"])
+        self.assertEqual(plugin.finish().pictures, [])
+
+    def test_tells_the_silent_audio_during_an_image(self) -> None:
+        # NFM's squelch closed for 0.6 s within the image, its rows white:
+        # the image says it, the silence before and after it counting none.
+        mode = sstv_modulator.MODES["Robot 36"]
+        picture = sstv_modulator.picture(mode.width, mode.height, "QX0MUTE")
+        audio = sstv_modulator.audio("Robot 36", picture, 25.0)
+        half = len(audio) // 2
+        cut = np.concatenate((np.zeros(round(RATE_HZ)), audio[:half], np.zeros(round(0.6 * RATE_HZ)),
+                              audio[half:], np.zeros(round(RATE_HZ))))
+        for sent, muted_s in ((cut, 0.6), (np.concatenate((audio, np.zeros(round(RATE_HZ)))), 0.0)):
+            outputs = decoded(sent, mode="NFM")
+            [ended] = [each for output in outputs for each in output.pictures]
+            self.assertAlmostEqual(ended.fields["muted_s"], muted_s, delta=0.1)
+            self.assertEqual(ended.fields["vfo_mode"], "NFM")
+            receiving = [output.live.picture.fields for output in outputs if output.live.picture is not None]
+            self.assertAlmostEqual(receiving[-1]["muted_s"], muted_s, delta=0.1)
+            self.assertEqual(receiving[0]["muted_s"], 0.0)
 
     def test_its_tuning_indicator_shows_the_audio_s_spectrum(self) -> None:
         times = np.arange(round(RATE_HZ)) / RATE_HZ
