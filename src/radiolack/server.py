@@ -499,8 +499,12 @@ async def _tile(request: web.Request, engine: Engine, tiles: TileFetcher | None)
     """The map tile that the request names, of a background that a map
     shows: HTTPNotFound for another background's, a tile outside the world
     or the zooms of the tile file or the satellite, a tile that the file lacks, or without a
-    fetcher; HTTPBadGateway when neither its server nor the cache gives
+    fetcher; HTTPForbidden when another site's page asks for it
+    (``Sec-Fetch-Site``); HTTPBadGateway when neither its server nor the cache gives
     it, or the file cannot."""
+    if request.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+        # Another site's page: never fetched for it, nor its tiles in the cache shown.
+        raise web.HTTPForbidden(text="A map tile for another site.\n")
     key = request.match_info["key"]
     background = engine.map_tiles
     source = background.served(key)
