@@ -1449,8 +1449,8 @@ the owner's request the same day:
 - **Tracks across the antimeridian** (`map.js`, `trackCopies`): drawn
   beyond the edge and copied a world's width back, as the shapes are,
   never across the map.
-- **The table's columns** in a fixed order, ADS-B's included: APRS's
-  audit, APRS-03.
+- **The table's columns** in a fixed order, ADS-B's included:
+  [Where APRS's audit stands](#where-aprss-audit-stands-2026-12-17).
 
 ## APRS, the second plugin
 
