@@ -180,8 +180,11 @@ class ChecksTest(unittest.TestCase):
         self.assertEqual(json.loads(settings["described"])[0]["name"], "Garden probe")
         with self.assertRaises(ValueError):
             ism.PLUGIN.changed(ism.PLUGIN.defaults(), {"described": "[1]"})
-        with self.assertRaisesRegex(ValueError, "65536 characters at most"):
-            ism.PLUGIN.changed(ism.PLUGIN.defaults(), {"described": "[" + " " * 65536 + "]"})
+        with self.assertRaisesRegex(ValueError, "61440 bytes at most once sent"):
+            ism.PLUGIN.changed(ism.PLUGIN.defaults(), {"described": "[" + " " * 61440 + "]"})
+        # Its quotes count as sent, escaped: a text of fewer characters may take too many bytes.
+        with self.assertRaisesRegex(ValueError, "61440 bytes at most once sent"):
+            ism.PLUGIN.changed(ism.PLUGIN.defaults(), {"described": "[" + '"",' * 12500 + '""]'})
         with self.assertRaisesRegex(ValueError, "must be a text"):
             ism.PLUGIN.changed(ism.PLUGIN.defaults(), {"described": [PWM]})
         # A saved text that is no longer right is left at its default.

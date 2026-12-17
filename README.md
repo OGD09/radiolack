@@ -931,7 +931,14 @@ the channel's filter included, the messages found alone with the FM
 discriminator, the coherent demodulation and both, the one its rule
 keeps, and any message returned that was not sent, over an hour of noise
 alone too; `--messages` sets how many each run sends at each C/N; about
-six minutes. None of them needs a receiver.
+six minutes. With `--plugin pagers`, POCSAG's decoding, on fictitious
+pages at 512, 1200 and 2400 bauds in both polarities, at C/N from 6 to
+20 dB: the processor time on a busy channel, the channel's filter
+included, the pages found with a codeword corrected of no bit, of one
+and of two at most, the most that its rule keeps, and any page returned
+that was not sent, over an hour of noise alone too; `--pages` sets how
+many each run sends at each C/N and rate; about ten minutes. None of
+them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts
@@ -1834,6 +1841,8 @@ that starts elsewhere leaves the spectrum, and the handle under the
 speaker counts its results; the handle, a start from Decode, Show or a
 plugin's chip open them over the whole screen, and "‹ Spectrum", at the
 start of the tabs, goes back; + gives the screen back to Decode. A
+plugin keeps 5,000 results at most, such as stations, the oldest
+without news leaving first beyond them, which its log says. A
 plugin's tab shows its state, its receiver and, while it holds it, the
 centre frequency and the sample rate, Stop, and the icon that opens its
 settings over the results, rising from the bottom edge on a phone, where
@@ -1935,12 +1944,15 @@ any map may show, below.
 **The antenna's position**, under Map settings, centres the maps and
 draws five range rings around the antenna. Type its latitude and longitude in decimal degrees, north
 and east positive (a comma counts as a decimal point, and a trailing N,
-S, E or W gives the sign), or paste "latitude, longitude" into either
-field to fill both; Escape brings back the position in use, and Forget
+S, E or W gives the sign, N or S for the latitude alone, E or W for the
+longitude), or paste "latitude, longitude" into either field to fill
+both, a pair whose letters name the longitude first, such as "7.26E,
+43.70N", read in order; Escape brings back the position in use, and Forget
 removes it. Radiolack keeps it, to about a metre, in its settings on this
 computer, and sends it only to its own interfaces, never in a problem
 report: it is set from this computer alone, and a remote device shows it
-read-only.
+read-only. Without it, the map follows the aircraft or stations as they
+come until you move it.
 
 **The background**, each plugin's map's own, is Natural Earth
 (offline), by default, OpenStreetMap (online), Satellite (online), a

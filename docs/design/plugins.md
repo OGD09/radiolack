@@ -423,7 +423,9 @@ voice of private networks and the like) keep these defaults:
 
 - they start only from the menu: never suggested, never by themselves;
 - their results stay in memory unless the user saves them, never go to
-  the network, and never appear in the log or in a problem report;
+  the network, and never appear in the log or in a problem report: a
+  decoder's error is logged and shown by its type and code lines alone,
+  as its message may quote what was received;
 - their description says, in one factual line, that intercepting, using
   or disclosing private correspondence is an offence in many countries;
 - nothing encrypted is decrypted.
@@ -845,6 +847,42 @@ period; the second asks 95% of the frames 15 dB over the noise at
 losing samples; ADS-B's first step keeps the correction; the decoder
 stays Python. So read, the spike passes its three rules.
 
+### Where the core's audit stands (2026-12-17)
+
+The audit of the plugins' shared core (pull request `fix/socle-audit`)
+changed what follows; the owner chose the bound and the map's fit.
+
+- **Entities**: 5,000 at most per plugin (`core.ENTITIES_MAX`), those
+  without news the longest leaving first, the log saying how many at
+  most once a minute, never which: a flood of made-up stations, AIS's
+  random MMSIs for one, no longer grows the results past what a radio's
+  process may send (16 MiB), which ended that process. A message beyond
+  that bound is now left out and logged by its sender rather than
+  ending the channel.
+- **An interface behind**: the results and what a plugin shows that
+  wait to go out merge into one message per plugin
+  (`engine.Subscription`), never dropped as the eight replies kept are:
+  no journal line, reset or image row is lost.
+- **A stopped plugin**: one stopped by an error keeps its entities until
+  it starts again; a start waits a fifth of a second at most for the
+  block that a stopped run still decodes, and is refused, saying so,
+  while a decoder stuck in it holds its thread, so that threads never
+  pile up.
+- **A reservation**: kept, with the band plan's frequency, once the
+  source learns which receiver it reads; a plugin whose settings give
+  no frequency waits, saying why, and the plugins state stays whole.
+- **A text setting**: 61,440 bytes at most written in JSON, so that the
+  command that carries it fits a client's message; the described
+  protocols' card says so before sending.
+- **Private plugins**: a decoder's error logged and shown by its type and
+  code lines alone ([Private correspondence](#private-correspondence)).
+- **Tiles**: refused to another site's page (`Sec-Fetch-Site`).
+- **The map**: drawn again only when what it shows changes; fitted to
+  the entities until the user moves it, as the map's design says; a
+  position's letters tie each number to its axis, a pair given longitude
+  first read in order; its data loaded again after a failure; focus,
+  keys, contrast and the pane's Escape and focus fixed.
+
 ### Where the core stands (2026-12-04)
 
 - `plugins/core.py` declares a plugin (`Plugin`, its `Setting`s, the
@@ -854,7 +892,7 @@ stays Python. So read, the spike passes its three rules.
   `rtltcp.Losses`, its decoder made again for a new rate or new settings,
   a channel's `dsp.FftFilter` in the plugin's thread, its states, and its
   results (`Results`): entities by key, gone after the plugin's time
-  without news, and its latest messages.
+  without news, 5,000 at most, and its latest messages.
 - `plugins/host.py` holds a radio's plugins: the plugins state, the
   `plugin` message and its refusals, the settings saved with the radio,
   and the results sent to the interfaces that follow them, at once, then
@@ -1196,7 +1234,9 @@ in two pull requests, this one first:
   first bytes whatever the server calls them, 2 MiB each at most, under
   `/tiles/KEY/Z/X/Y` on both listeners, a paired device's only, for the
   background in use alone, zoom 19 at most: never an SVG, which could
-  carry a script.
+  carry a script. Never to another site's page, which its browser's
+  `Sec-Fetch-Site` names: a page elsewhere cannot have Radiolack fetch
+  tiles for it, against the servers' usage policies.
 - **The drawing**: the tiles over Natural Earth's lines, which show
   where a tile is missing, an ancestor's part enlarged while a tile
   loads, five zooms up at most; the tiles dimmed so that the aircraft
@@ -4931,6 +4971,58 @@ on 2026-12-17 before the measure:
 | Does Python hold it? | Back to back, under 10% of one core, the three rates and both polarities at once, the channel's filter from 2.4 MS/s included. | The blocks are vectorised further, twice at most; then the owner chooses between a compiled part, as DRM's, and less demanding rules. |
 | Does it find the pages? | At least 95% of the pages at 12 dB of C/N in 12.5 kHz at each rate, up to 2.5 kHz off, the curve from 6 to 20 dB reported. | The demodulation is reworked within the spike, twice at most; then the owner decides. |
 | Does it decode anything that was not sent? | No page passes that the modulator did not send, over the whole measure and an hour of noise alone; the bits corrected a codeword, 0, 1 or 2, the most that this rule allows. | The checks are tightened until none passes. |
+
+### Pagers' spike's result (2026-12-17)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin pagers` at its defaults, in ten
+minutes, the computer otherwise idle (a load of about 1): three runs,
+each sending 40 pages at each C/N from 6 to 20 dB at each rate, one to
+four a transmission, in both polarities, and 60 s of a busy channel,
+then an hour of noise alone. The blocks are
+`src/radiolack/plugins/pocsag.py`; the modulator,
+`tests/pocsag_modulator.py`, sends numeric, alphanumeric and tone-only
+pages to fictitious addresses, each carrier up to 2.5 kHz and each
+clock up to 50 ppm off.
+
+- **Processor time**: 6.3% of one core with a bit corrected, back to
+  back, the three rates and both polarities at once, the core's channel
+  filter from 2.4 MS/s included, 4.1% of it: within the rule's 10%. The
+  bits corrected hardly change it, 6.6% without, 6.2% with two.
+- **Pages found**: with a bit corrected, 100% at 12 dB at each rate,
+  and already at 6 dB at 512 and 1200 bauds; 2400 bauds reaches 95% at
+  7.4 dB, 84.2% at 6 dB. Two bits find 99.2% at 6 dB at 2400 bauds;
+  none, 33.3% at 6 dB and 88.3% at 8 dB. On the busy channel, all of
+  the 214 pages that ended within it, in each configuration, without a
+  rule.
+- **Nothing that was not sent**: none of the 2,722 pages returned with
+  a bit corrected, nor of the 2,638 without or the 2,740 with two, none
+  twice. Over an hour of noise alone, the search found 98
+  synchronisation codewords, which neither a preamble nor the next
+  batch's codeword confirmed: no transmission opened.
+- **The owner's choice**: the third rule keeps two bits corrected, the
+  most that passes it; the owner chose one (2026-12-17), for a margin on
+  the air that the measure does not simulate. With one bit, a codeword
+  received four bits wrong, by a burst or a fade, is never taken for
+  another, and a random word passes for a codeword one time in 62
+  rather than about one in four, should a transmission be opened
+  wrongly. The cost: 84% rather than 99% of the pages at 2400 bauds at
+  6 dB, the same from 8 dB. `pocsag.CORRECTIONS` is the receiver's.
+- **A fault found by the measure, fixed**: a first measure returned
+  three pages that were not sent with two bits corrected, none with one
+  or none: tone-only pages at 1200 bauds, each from a transmission that
+  the 1200-baud receiver had opened without a preamble inside one at
+  2400 bauds, three of about 345 such transmissions. A bit at 1200
+  bauds sums two at 2400, and where they differ, the sum is near zero
+  and the noise decides it: without noise, a transmission at 2400 bauds
+  comes within five or six bits of the synchronisation codeword in many
+  places, and its codewords there come back a 1200-baud batch later,
+  which confirmed it. A codeword found alone now opens no transmission
+  while another rate follows one (`others_follow`), as a channel
+  carries one at a time; the same measure then returned none.
+- **Where the time goes**: the core's channel filter, two thirds of it;
+  then the search for the synchronisation codeword at every sample, at
+  each rate and in both polarities.
 
 ### Pagers' pull requests
 

@@ -3,7 +3,7 @@
 Tests, and spike 11 of scoping.md. ADS-B's decoding core
 (radiolack/plugins/mode_s.py) is the first, measured by default; each
 plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's,
-SSTV's and the ISM sensors' follow ADS-B's below.
+SSTV's, the ISM sensors', AIS's and the pagers' follow ADS-B's below.
 
 The scene is the test modulator's (tests/mode_s_modulator.py, loaded from
 its file): a busy sky of ``--frames-per-s`` frames a second on average,
@@ -152,6 +152,32 @@ against its rule as the owner set it on 2026-12-15, before the measure:
    then carries, over the whole measure and over ``--noise-s`` of noise
    alone.
 
+``--plugin pagers`` measures POCSAG's decoding (radiolack/plugins/
+pocsag.py; docs/design/plugins.md, Pagers' spike) on the pages of its
+test modulator (tests/pocsag_modulator.py, loaded from its file):
+fictitious addresses' pages, numeric, alphanumeric and tone-only, at 512,
+1200 and 2400 bauds, in both polarities, at C/N from 6 to 20 dB in
+12.5 kHz, their carriers within 2.5 kHz of the channel's centre and their
+clocks within 50 ppm, over white noise, through the core's channel
+filter, 20 kHz wide at 38.4 kS/s. Each measure runs three
+configurations, a codeword corrected of no bit, of one at most and of
+two at most. The measure answers the spike's three questions, each
+against its rule as the owner set it on 2026-12-17, before the measure:
+
+1. Processor time, back to back, as a percentage of one core per second
+   of signal, the three rates and both polarities at once, the core's
+   channel filter from 2.4 MS/s included, on a busy channel, one
+   transmission after another, ``--seconds`` each run: under 10%.
+2. Pages found: at least 95% of each rate's pages at 12 dB with the
+   configuration kept, each run ``--pages`` at each C/N at each rate. A
+   page is found when one returned carries its address, function and
+   message, at its rate and in its polarity, while its transmission is
+   on the air.
+3. Pages not sent: none returned that no transmission on the air then
+   carries, over the whole measure and over ``--noise-s`` of noise
+   alone. The configuration kept is the one that corrects the most bits
+   among those that pass.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -184,7 +210,7 @@ from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTH
                               Demodulator, DemodSettings)
 from radiolack.dsp import FftFilter, shaped  # noqa: E402
 from radiolack.plugins import (afsk, ais_link, ax25, gmsk, ism, ism_meters, ism_remotes,  # noqa: E402
-                                ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, pulses, sstv)
+                                ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, pocsag, pulses, sstv)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
 from radiolack.radio import FRAME_RATE  # noqa: E402
@@ -195,6 +221,7 @@ AFSK_MODULATOR = REPOSITORY / "tests" / "afsk_modulator.py"
 SSTV_MODULATOR = REPOSITORY / "tests" / "sstv_modulator.py"
 ISM_MODULATOR = REPOSITORY / "tests" / "ism_modulator.py"
 AIS_MODULATOR = REPOSITORY / "tests" / "ais_modulator.py"
+PAGERS_MODULATOR = REPOSITORY / "tests" / "pocsag_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -225,6 +252,7 @@ afsk_modulator = load_modulator(AFSK_MODULATOR, "afsk_modulator")
 sstv_modulator = load_modulator(SSTV_MODULATOR, "sstv_modulator")
 ism_modulator = load_modulator(ISM_MODULATOR, "ism_modulator")
 ais_modulator = load_modulator(AIS_MODULATOR, "ais_modulator")
+pagers_modulator = load_modulator(PAGERS_MODULATOR, "pocsag_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -1969,6 +1997,362 @@ def ais_report(result: AisMeasure, options: argparse.Namespace, started: datetim
     return lines
 
 
+# Pagers (docs/design/plugins.md, Pagers, the seventh plugin, Pagers' spike) -----------------------------
+
+PAGERS_CORRECTIONS = (0, 1, 2)          # each configuration: the bits that a codeword may have corrected
+PAGERS_BAUDS = tuple(pocsag.BAUDS)
+PAGERS_RUNS = 3
+PAGERS_PAGES = 40
+PAGERS_SECONDS = 60.0
+PAGERS_LIMIT_PCT = 10.0                 # rule 1: of one core, back to back, the channel's filter included
+PAGERS_FOUND_PCT = 95.0                 # rule 2: of each rate's pages
+PAGERS_RULE_DB = 12.0                   # at this C/N in 12.5 kHz
+PAGERS_MATCH_S = 0.01                   # a page returned is one sent when its transmission is on the air then
+PAGERS_TAIL_S = 1.0                     # noise after a scene, which lets its last transmission end
+PAGERS_CHANNEL = ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, pocsag.CHANNEL_RATE_HZ)
+
+
+def corrected_name(corrections: int) -> str:
+    return f"{corrections} bit{'' if corrections == 1 else 's'} corrected"
+
+
+@dataclass
+class PagersTally:
+    """What the pages returned with one configuration tell: each rate's
+    pages sent and found at each C/N; the pages returned, those that no
+    transmission on the air then carries, and those returned twice; over
+    the busy scene, the pages sent and found; and the pages found by the
+    bits corrected among their codewords."""
+
+    sent: Counter = field(default_factory=Counter)
+    found: Counter = field(default_factory=Counter)
+    returned: int = 0
+    not_sent: int = 0
+    twice: int = 0
+    busy_sent: int = 0
+    busy_found: int = 0
+    corrected: Counter = field(default_factory=Counter)
+    wrong: list[str] = field(default_factory=list)
+
+    def match(self, scene: Any, pages: Sequence[pocsag.Page]) -> set[tuple[int, int]]:
+        """The pages of ``scene`` that ``pages`` carry, by their
+        transmission's index and their own; the others counted as not
+        sent or twice. The scene's transmissions come one at a time."""
+        starts = [each.start / scene.rate_hz for each in scene.transmissions]
+        found: set[tuple[int, int]] = set()
+        for page in pages:
+            self.returned += 1
+            hits = []
+            index = bisect.bisect_right(starts, page.time_s + PAGERS_MATCH_S) - 1
+            if index >= 0:
+                each = scene.transmissions[index]
+                if (each.baud, each.inverted) == (page.baud, page.inverted) \
+                        and page.time_s <= each.end(scene.rate_hz) / scene.rate_hz + PAGERS_MATCH_S:
+                    hits = [(index, number) for number, sent in enumerate(each.pages)
+                            if (sent.address, sent.function, sent.words) == (page.address, page.function, page.words)]
+            fresh = [hit for hit in hits if hit not in found]
+            if fresh:
+                found.add(fresh[0])
+                self.corrected[page.corrected] += 1
+            elif hits:
+                self.twice += 1
+            else:
+                self.not_sent += 1
+                if len(self.wrong) < 10:
+                    self.wrong.append(f"{page.baud} bauds{', inverted' if page.inverted else ''}, address"
+                                      f" {page.address}, function {page.function}, {len(page.words)} words,"
+                                      f" {page.corrected} bits corrected, at {page.time_s:.3f} s")
+        return found
+
+    def add_alone(self, scene: Any, pages: Sequence[pocsag.Page]) -> None:
+        found = self.match(scene, pages)
+        for index, each in enumerate(scene.transmissions):
+            for number in range(len(each.pages)):
+                self.sent[(each.baud, each.level_db)] += 1
+                self.found[(each.baud, each.level_db)] += (index, number) in found
+
+    def add_busy(self, scene: Any, pages: Sequence[pocsag.Page], end: int) -> None:
+        """The busy scene's pages, those whose transmission ended before
+        sample ``end`` counted as sent, all of them matched."""
+        found = self.match(scene, pages)
+        for index, each in enumerate(scene.transmissions):
+            if each.end(scene.rate_hz) < end:
+                self.busy_sent += len(each.pages)
+                self.busy_found += sum((index, number) in found for number in range(len(each.pages)))
+
+    def at(self, baud: int, level_db: float) -> tuple[int, int]:
+        return self.found[(baud, level_db)], self.sent[(baud, level_db)]
+
+    def threshold_db(self, baud: int) -> float | None:
+        """The C/N at which the rate's pages are found at
+        ``PAGERS_FOUND_PCT``, between the levels measured: None when they
+        never are, the lowest level when they are there already."""
+        levels = pagers_modulator.LEVELS_DB
+        shares = []
+        for level in levels:
+            found, sent = self.at(baud, level)
+            shares.append(100 * found / sent if sent else 0.0)
+        if shares[0] >= PAGERS_FOUND_PCT:
+            return levels[0]
+        for low in range(len(levels) - 1, 0, -1):
+            if shares[low - 1] < PAGERS_FOUND_PCT <= shares[low]:
+                if all(share >= PAGERS_FOUND_PCT for share in shares[low:]):
+                    fraction = (PAGERS_FOUND_PCT - shares[low - 1]) / (shares[low] - shares[low - 1])
+                    return levels[low - 1] + fraction * (levels[low] - levels[low - 1])
+                break
+        return None
+
+
+def decode_pagers(scene: Any, progress: Callable[[str], None] | None = None
+                  ) -> tuple[dict[int, list[pocsag.Page]], dict[int, pocsag.Receiver]]:
+    """The pages that each configuration's receiver returns over a whole
+    scene at the channel's rate, through the core's channel filter, block
+    after block of the engine's size, then noise that lets the last
+    transmission end; and the receivers."""
+    filtering = _Channel(PAGERS_CHANNEL, 0.0, scene.rate_hz, 1.0)
+    receivers = {corrections: pocsag.Receiver(filtering.rate_hz, corrections) for corrections in PAGERS_CORRECTIONS}
+    pages: dict[int, list[pocsag.Page]] = {corrections: [] for corrections in PAGERS_CORRECTIONS}
+    step = round(scene.rate_hz / FRAME_RATE)
+    end = scene.end + round(PAGERS_TAIL_S * scene.rate_hz)
+    for start in range(0, end, step):
+        samples = filtering.filter.process(scene.block(start, min(step, end - start)))
+        for corrections, receiver in receivers.items():
+            pages[corrections] += receiver.process(samples)
+        if progress is not None and start and start // step % round(600 * FRAME_RATE) == 0:
+            progress(f"  {start / scene.rate_hz / 60:.0f} min of noise")
+    return pages, receivers
+
+
+@dataclass
+class PagersRun:
+    """A run's processor time with each configuration, in % of one core,
+    the channel's filter included, the filter's alone, and the load
+    average at its end."""
+
+    percent: dict[int, float]
+    filter_percent: float
+    load: str
+
+
+def time_pagers(seconds: float, seed: int, tallies: dict[int, PagersTally],
+                progress: Callable[[str], None]) -> tuple[dict[int, float], float]:
+    """The channel from a receiver's samples at 2.4 MS/s on the busy
+    scene: the core's filter, then each configuration's receiver on its
+    output, in the engine's blocks, the samples made beforehand each
+    block: % of one core for each, the filter included, and the filter's
+    alone. The pages returned are checked against the scene."""
+    size = block_size(RECEIVER_RATE_HZ)
+    blocks = max(1, round(seconds * FRAME_RATE))
+    scene = pagers_modulator.busy(RECEIVER_RATE_HZ, blocks * size / RECEIVER_RATE_HZ + 1, seed)
+    filtering = _Channel(PAGERS_CHANNEL, 0.0, RECEIVER_RATE_HZ, 1.0)
+    receivers = {corrections: pocsag.Receiver(filtering.rate_hz, corrections) for corrections in PAGERS_CORRECTIONS}
+    spent = Counter()
+    filtered = 0
+    pages: dict[int, list[pocsag.Page]] = {corrections: [] for corrections in PAGERS_CORRECTIONS}
+    for index in range(blocks):
+        samples = scene.block(index * size, size)
+        began = time.thread_time_ns()
+        channel_samples = filtering.filter.process(samples)
+        filtered += time.thread_time_ns() - began
+        for corrections, receiver in receivers.items():
+            began = time.thread_time_ns()
+            pages[corrections] += receiver.process(channel_samples)
+            spent[corrections] += time.thread_time_ns() - began
+        if (index + 1) % round(10 * FRAME_RATE) == 0:
+            progress(f"  {(index + 1) / FRAME_RATE:.0f} s of the busy scene")
+    # A transmission's last pages come once the next codeword's time has passed, well within this.
+    end = blocks * size - round(0.2 * scene.rate_hz)
+    for corrections in PAGERS_CORRECTIONS:
+        tallies[corrections].add_busy(scene, pages[corrections], end)
+    period = blocks * size / RECEIVER_RATE_HZ
+    return ({corrections: (spent[corrections] + filtered) / 1e9 / period * 100 for corrections in PAGERS_CORRECTIONS},
+            filtered / 1e9 / period * 100)
+
+
+@dataclass
+class PagersMeasure:
+    """Every run's figures, each configuration's tally, and the noise
+    alone: the pages returned by each configuration, the synchronisation
+    codewords that the search found and the transmissions opened."""
+
+    runs: list[PagersRun] = field(default_factory=list)
+    tallies: dict[int, PagersTally] = field(
+        default_factory=lambda: {corrections: PagersTally() for corrections in PAGERS_CORRECTIONS})
+    noise: dict[int, int] = field(default_factory=dict)
+    noise_s: float = 0.0
+    noise_candidates: int = 0
+    noise_opened: int = 0
+
+
+def measure_pagers(options: argparse.Namespace, progress: Callable[[str], None]) -> PagersMeasure:
+    result = PagersMeasure()
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        progress("  pages at each C/N and rate")
+        scene = pagers_modulator.alone(pocsag.CHANNEL_RATE_HZ, options.pages, seed)
+        pages, _ = decode_pagers(scene)
+        for corrections in PAGERS_CORRECTIONS:
+            result.tallies[corrections].add_alone(scene, pages[corrections])
+        progress("  processor time on the busy scene")
+        percent, filter_percent = time_pagers(options.seconds, seed + 10_000, result.tallies, progress)
+        result.runs.append(PagersRun(percent, filter_percent, load()))
+    result.noise_s = options.noise_s
+    progress(f"Noise alone, {options.noise_s:g} s")
+    quiet = pagers_modulator.quiet(pocsag.CHANNEL_RATE_HZ, options.noise_s, options.seed)
+    pages, receivers = decode_pagers(quiet, progress)
+    result.noise = {corrections: len(pages[corrections]) for corrections in PAGERS_CORRECTIONS}
+    # The search and the transmissions do not depend on the corrections.
+    result.noise_candidates = receivers[pocsag.MAX_CORRECTIONS].candidates
+    result.noise_opened = receivers[pocsag.MAX_CORRECTIONS].opened
+    return result
+
+
+def pagers_costs(result: PagersMeasure) -> dict[int, float]:
+    return {corrections: statistics.median(run.percent[corrections] for run in result.runs)
+            for corrections in PAGERS_CORRECTIONS}
+
+
+def pagers_wrong(result: PagersMeasure) -> dict[int, int]:
+    """Each configuration's pages returned that were not sent, over the
+    whole measure and the noise alone."""
+    return {corrections: result.tallies[corrections].not_sent + result.noise.get(corrections, 0)
+            for corrections in PAGERS_CORRECTIONS}
+
+
+def pagers_kept(result: PagersMeasure) -> int | None:
+    """The most bits corrected a codeword among the configurations that
+    return no page that was not sent: None when none passes."""
+    passing = [corrections for corrections, wrong in pagers_wrong(result).items() if not wrong]
+    return max(passing) if passing else None
+
+
+def pagers_verdicts(result: PagersMeasure) -> list[str]:
+    """Each rule's outcome, the second with the configuration kept, or the
+    one that corrects the most where none is."""
+    costs = pagers_costs(result)
+    kept = pagers_kept(result)
+    shown = pocsag.MAX_CORRECTIONS if kept is None else kept
+    lowest_db = pagers_modulator.LEVELS_DB[0]
+
+    def reached_at(value: float | None) -> str:
+        if value is None:
+            return "never"
+        return f"{value:.1f} dB" + (" or below" if value <= lowest_db else "")
+
+    lines = [f"1. Processor time, back to back, the three rates and both polarities at once, the channel's filter"
+             f" from {megas(RECEIVER_RATE_HZ)} MS/s included: "
+             + ", ".join(f"{costs[corrections]:.2f}% of one core with {corrected_name(corrections)}"
+                         for corrections in PAGERS_CORRECTIONS)
+             + f"; with {corrected_name(shown)}, {'within' if costs[shown] < PAGERS_LIMIT_PCT else 'over'} the"
+             f" rule's {PAGERS_LIMIT_PCT:g}%."]
+    tally = result.tallies[shown]
+    shares = []
+    for baud in PAGERS_BAUDS:
+        found, sent = tally.at(baud, PAGERS_RULE_DB)
+        shares.append((100 * found / sent if sent else 0.0, baud))
+    lowest, where = min(shares)
+    reached = ", ".join(f"{baud} bauds {reached_at(tally.threshold_db(baud))}" for baud in PAGERS_BAUDS)
+    lines.append(f"2. Pages found at {PAGERS_RULE_DB:g} dB of C/N in 12.5 kHz with {corrected_name(shown)}, at the"
+                 f" rate that found fewer ({where} bauds): {lowest:.1f}%:"
+                 f" {'passes' if lowest >= PAGERS_FOUND_PCT else 'fails'} the rule's {PAGERS_FOUND_PCT:g}%;"
+                 f" {PAGERS_FOUND_PCT:g}% of the pages reached at: {reached}.")
+    wrong = pagers_wrong(result)
+    lines.append(f"3. Pages not sent, over the whole measure and {result.noise_s:g} s of noise alone: "
+                 + ", ".join(f"{wrong[corrections]} with {corrected_name(corrections)}"
+                             for corrections in PAGERS_CORRECTIONS)
+                 + (f"; kept: {corrected_name(kept)}, the most that passes the rule, which allows none."
+                    if kept is not None else "; none passes the rule, which allows none: the checks are to be"
+                                             " tightened."))
+    return lines
+
+
+def pagers_report(result: PagersMeasure, options: argparse.Namespace, started: datetime,
+                  first_load: str) -> list[str]:
+    """The tables and what they were measured on, in Markdown."""
+    levels = pagers_modulator.LEVELS_DB
+    lines = [
+        "# POCSAG's decoding: processor time and pages found (the pagers' spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {len(result.runs)} runs; seeds {options.seed} to"
+        f" {options.seed + len(result.runs) - 1}; then {result.noise_s:g} s of noise alone.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- The channel: {pocsag.CHANNEL_WIDTH_HZ / 1e3:g} kHz at {pocsag.CHANNEL_RATE_HZ / 1e3:g} kS/s through the"
+        " core's channel filter; each rate's bits summed from the FM discriminator at every sample, the three"
+        f" rates, {', '.join(str(baud) for baud in PAGERS_BAUDS)} bauds, and both polarities at once.",
+        "- The configurations: a codeword corrected of no bit, of one at most and of two at most, its parity bit"
+        " counted.",
+        f"- Pages: each run, {options.pages} pages at each C/N of {', '.join(f'{level:g}' for level in levels)} dB"
+        " at each rate, one to four in a transmission, the transmissions one after another in a random order,"
+        " each after a preamble of 576 bits, inverted or not; numeric, alphanumeric and tone-only pages to"
+        f" fictitious addresses; each carrier within {pagers_modulator.OFFSET_HZ / 1e3:g} kHz of the channel's"
+        f" centre, each clock within {pagers_modulator.CLOCK_PPM:g} ppm, at the channel's rate. A C/N is measured"
+        " in 12.5 kHz.",
+        f"- Processor time: each run, {options.seconds:g} s of a busy channel, one transmission of one to eight"
+        " pages after another, 50 to 500 ms apart, at a rate drawn among the three and C/N of"
+        f" {pagers_modulator.LEVELS_DB[3]:g} dB and above, as a receiver's samples at {megas(RECEIVER_RATE_HZ)}"
+        " MS/s; the core's channel filter, then each configuration's receiver on its output, in the engine's"
+        " blocks.",
+        "",
+        "## Verdicts",
+        "",
+        *pagers_verdicts(result),
+        "",
+        "## Processor time",
+        "",
+        "Back to back, in % of one core per second of signal, the channel's filter included, which takes the"
+        " last column's share.",
+        "",
+        "| Run | " + " | ".join(corrected_name(corrections) for corrections in PAGERS_CORRECTIONS)
+        + " | Filter | Load average |",
+        "| --- | " + " | ".join("---" for _ in PAGERS_CORRECTIONS) + " | --- | --- |",
+    ]
+    for number, run in enumerate(result.runs, 1):
+        lines.append(f"| {number} | " + " | ".join(f"{run.percent[corrections]:.2f}"
+                                                   for corrections in PAGERS_CORRECTIONS)
+                     + f" | {run.filter_percent:.2f} | {run.load} |")
+    lines += [
+        "",
+        "## Pages found",
+        "",
+        "Each rate's pages sent at each C/N, and those found.",
+        "",
+        "| Configuration | Rate | " + " | ".join(f"{level:g} dB" for level in levels) + " |",
+        "| --- | --- | " + " | ".join("---" for _ in levels) + " |",
+    ]
+    for corrections in PAGERS_CORRECTIONS:
+        tally = result.tallies[corrections]
+        for baud in PAGERS_BAUDS:
+            lines.append(f"| {corrected_name(corrections)} | {baud} bauds | " + " | ".join(
+                f"{share(*tally.at(baud, level))} of {tally.at(baud, level)[1]}" for level in levels) + " |")
+    lines += [
+        "",
+        "## Pages returned",
+        "",
+        "The busy scene's pages found are those of transmissions that ended within it, without a rule; the"
+        " last column gives the pages found by the bits corrected among their codewords.",
+        "",
+        "| Signal | Returned | Not sent | Returned twice | Busy scene: sent | Busy scene: found | Bits corrected |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for corrections in PAGERS_CORRECTIONS:
+        tally = result.tallies[corrections]
+        bits = ", ".join(f"{count}: {tally.corrected[count]}" for count in sorted(tally.corrected))
+        lines.append(f"| {corrected_name(corrections)} | {tally.returned} | {tally.not_sent} | {tally.twice}"
+                     f" | {tally.busy_sent} | {share(tally.busy_found, tally.busy_sent)} | {bits} |")
+    for corrections in PAGERS_CORRECTIONS:
+        count = result.noise.get(corrections, 0)
+        lines.append(f"| Noise alone, {corrected_name(corrections)}, {result.noise_s:g} s | {count} | {count} | 0"
+                     " | | | |")
+    lines += ["", f"Over the noise alone, the search found {result.noise_candidates} synchronisation codewords and"
+                  f" opened {result.noise_opened} transmissions."]
+    wrong = [line for tally in result.tallies.values() for line in tally.wrong]
+    if wrong:
+        lines += ["", "Pages returned that were not sent, the first ones:", ""] + [f"- {line}" for line in wrong]
+    return lines
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -1997,6 +2381,7 @@ OWN = {
     "ism": {"runs": ISM_RUNS, "seconds": 10.0, "noise_s": NOISE_S, "frames": ISM_FRAMES, "pairs": ISM_PAIRS,
             "protocols": ISM_DEFAULT},
     "ais": {"runs": AIS_RUNS, "seconds": AIS_SECONDS, "noise_s": NOISE_S, "messages": AIS_MESSAGES},
+    "pagers": {"runs": PAGERS_RUNS, "seconds": PAGERS_SECONDS, "noise_s": NOISE_S, "pages": PAGERS_PAGES},
 }
 
 
@@ -2016,14 +2401,18 @@ def build_parser() -> argparse.ArgumentParser:
                     " over the noise alone too. AIS's,"
                     " on fictitious vessels' messages on both channels: the processor time of each demodulation"
                     " on a busy pair of channels, the messages found at each C/N, and any message returned that"
-                    " was not sent, over the noise alone too. No receiver, no network.")
+                    " was not sent, over the noise alone too. The pagers', on fictitious POCSAG pages at three"
+                    " rates in both polarities: the processor time on a busy channel, the pages found at each"
+                    " C/N with no bit, one and two corrected a codeword, and any page returned that was not sent,"
+                    " over the noise alone too. No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
-                        help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS}, AIS {AIS_RUNS})")
+                        help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
+                             f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
-                        help="ADS-B, APRS, ISM and AIS: seconds of signal timed at each rate in each run and"
-                             f" each measure (default 10, AIS {AIS_SECONDS:g})")
+                        help="ADS-B, APRS, ISM, AIS and pagers: seconds of signal timed at each rate in each run and"
+                             f" each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g})")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -2034,8 +2423,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS, SSTV, ISM and AIS: seconds of noise alone decoded after the runs, on each of"
-                             f" ISM's channels (default {NOISE_S:g})")
+                        help=f"APRS, SSTV, ISM, AIS and pagers: seconds of noise alone decoded after the runs, on"
+                             f" each of ISM's channels (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
                         help=f"SSTV: images of each family with their VIS at each level, each way and each run"
                              f" (default {IMAGES})")
@@ -2050,6 +2439,8 @@ def build_parser() -> argparse.ArgumentParser:
                              f" the plugin ships, the spike's, or all (default {ISM_DEFAULT})")
     parser.add_argument("--messages", type=positive(int),
                         help=f"AIS: messages at each C/N on each channel in each run (default {AIS_MESSAGES})")
+    parser.add_argument("--pages", type=positive(int),
+                        help=f"pagers: pages at each C/N at each rate in each run (default {PAGERS_PAGES})")
     parser.add_argument("--seed", type=int, default=1, help="the first run's seed (default 1)")
     parser.add_argument("--output", type=Path, help="also write the tables to this file")
     return parser
@@ -2085,6 +2476,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_ism(options, out, err, started, first_load)
     if options.plugin == "ais":
         return main_ais(options, out, err, started, first_load)
+    if options.plugin == "pagers":
+        return main_pagers(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}
@@ -2159,6 +2552,19 @@ def main_ais(options: argparse.Namespace, out: TextIO, err: TextIO, started: dat
         print("Interrupted: no table.", file=err)
         return EXIT_INTERRUPTED
     return write_tables("\n".join(ais_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
+def main_pagers(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """The pagers' measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_pagers(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(pagers_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
 def write_tables(text: str, options: argparse.Namespace, out: TextIO, err: TextIO) -> int:

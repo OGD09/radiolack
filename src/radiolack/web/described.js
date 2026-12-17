@@ -12,6 +12,12 @@ export const LIMIT = 20;
 export const FIELDS = 32;
 /** The characters of a description's name at most: the engine's NAME_MAX. */
 export const NAME_MAX = 32;
+/**
+ * The setting's text at most, in bytes once written in JSON as the command
+ * that carries it: the engine's TEXT_LIMIT, which keeps that command within
+ * a client's message. Beyond, the server would close the stream.
+ */
+export const TEXT_BYTES = 61440;
 
 /** @typedef {'pwm' | 'ppm' | 'manchester' | 'nrz'} Slicer */
 /** @typedef {'short_us' | 'long_us' | 'gap_us' | 'pulse_us' | 'bit_us'} Timing */
@@ -313,6 +319,17 @@ export function changedText(list, description, replacing) {
   } else if (description) result.splice(index, 1, description);
   else result.splice(index, 1);
   return JSON.stringify(result);
+}
+
+/**
+ * Why the setting's text cannot be sent, or null when it can: beyond
+ * `TEXT_BYTES`, as the command carries it.
+ * @param {string} text
+ * @returns {string | null}
+ */
+export function tooLong(text) {
+  return new TextEncoder().encode(JSON.stringify(text)).length > TEXT_BYTES
+    ? 'Too long to send: remove a protocol or some of its fields' : null;
 }
 
 /**

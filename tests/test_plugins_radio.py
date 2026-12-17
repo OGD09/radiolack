@@ -11,6 +11,7 @@ import asyncio
 import base64
 import json
 import tempfile
+import time
 import unittest
 from collections.abc import Callable
 from pathlib import Path
@@ -107,6 +108,76 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         run = self.radio._plugins._runs["probe"]
         self.radio.configure_plugin({"id": "probe", "run": True})
         self.assertIs(self.radio._plugins._runs["probe"], run)
+
+    async def test_a_plugin_stopped_by_an_error_keeps_its_entities_until_it_starts_again(self):
+        self.radio.configure_plugin({"id": "probe", "run": True})
+        run = self.radio._plugins._runs["probe"]
+        await eventually(lambda: bool(run.results.since(0)[0]))
+        with self.assertLogs("radiolack.plugins.core", "ERROR"):
+            self.radio.configure_plugin({"id": "probe", "settings": {"fail": True}})
+            await eventually(lambda: self.state()["state"] == "stopped")
+        later = time.time() + 3600.0
+        with mock.patch("radiolack.plugins.host.time.time", lambda: later):
+            await asyncio.sleep(INTERVAL_S * 3)
+        self.assertEqual([entity["key"] for entity in run.results.since(0)[0]], ["receiver"])
+
+    async def test_a_stopped_plugin_still_decoding_its_block_starts_again_once_it_ends(self):
+        probe_plugins.RELEASE.clear()       # "probe_held" decodes its first block until released
+        made = len(probe_plugins.MADE)
+        self.radio.configure_plugin({"id": "probe_held", "run": True})
+        held = self.radio._plugins._runs["probe_held"]
+        await eventually(lambda: len(probe_plugins.MADE) > made)
+        self.radio.configure_plugin({"id": "probe_held", "run": False})
+        with self.assertRaisesRegex(ValueError, "^Held probe has not finished decoding its latest block: "
+                                                "it starts once that block ends$"):
+            self.radio.configure_plugin({"id": "probe_held", "run": True})
+        self.assertEqual(self.state("probe_held")["state"], "off")
+        probe_plugins.RELEASE.set()
+        self.assertTrue(held.join(5.0))
+        self.radio.configure_plugin({"id": "probe_held", "run": True})
+        self.assertEqual(self.state("probe_held")["state"], "running")
+
+    async def test_a_follower_behind_loses_no_results(self):
+        follower = self.engine.subscribe()
+        waiting(follower)
+        self.radio.configure_plugin({"id": "probe", "run": True})
+        self.radio.configure_plugin({"results": ["probe"]}, follower)
+        # Unread for many intervals, the waiting results merge into one, the first's reset kept.
+        await asyncio.sleep(INTERVAL_S * 30)
+        results = of_type(waiting(follower), "plugin_results")
+        self.assertEqual(len(results), 1)
+        self.assertTrue(results[0]["reset"])
+        sequences = [message["sequence"] for message in results[0]["messages"]]
+        self.assertGreater(len(sequences), 8)
+        self.assertEqual(sequences, list(range(sequences[0], sequences[0] + len(sequences))))
+        # A stop that waits behind them wins: the client hears the reset.
+        await asyncio.sleep(INTERVAL_S * 3)
+        self.radio.configure_plugin({"id": "probe", "run": False})
+        [stopped] = of_type(waiting(follower), "plugin_results")
+        self.assertEqual((stopped["reset"], stopped["entities"], stopped["messages"]), (True, [], []))
+
+    def test_the_rows_of_the_image_being_received_that_wait_merge(self):
+        client = Subscription({}, frames=4)
+        rows = [bytes([row]) * 6 for row in range(5)]      # two pixels a row
+
+        def live(first: int, last: int, key: str = "a") -> dict:
+            return {"type": "plugin_live", "id": "imaging", "fields": {"lines": last},
+                    "image": {"key": key, "width": 2, "height": 5, "rows": last, "first_row": first,
+                              "pixels": base64.b64encode(b"".join(rows[first:last])).decode("ascii")}}
+        client.reply(live(0, 2))
+        client.reply(live(1, 4))
+        client.reply({"type": "error", "command": "plugin", "message": "refused"})
+        self.assertEqual(client.get_nowait()["type"], "error")
+        merged = client.get_nowait()
+        self.assertEqual((merged["fields"], merged["image"]["first_row"], merged["image"]["rows"]),
+                         ({"lines": 4}, 0, 4))
+        self.assertEqual(base64.b64decode(merged["image"]["pixels"]), b"".join(rows[:4]))
+        # Another image replaces the one that waits.
+        client.reply(live(0, 2))
+        client.reply(live(0, 1, key="b"))
+        self.assertEqual(client.get_nowait()["image"]["key"], "b")
+        with self.assertRaises(asyncio.QueueEmpty):
+            client.get_nowait()
 
     async def test_every_client_learns_the_state_and_the_follower_alone_the_results(self):
         follower, other = self.engine.subscribe(), self.engine.subscribe()
@@ -491,6 +562,17 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
             await eventually(lambda: self.radio.plugins_state()["holder"] is None)
         self.assert_home()
 
+    async def test_settings_that_give_no_frequency_leave_it_waiting_and_the_states_whole(self):
+        client = self.engine.subscribe()
+        waiting(client)
+        self.radio.configure_plugin({"id": "probe_reserving", "settings": {"centre_hz": 0.0}})
+        self.assertIsNone(self.state_of("probe_reserving")["frequency_hz"])
+        self.assertEqual(of_type(waiting(client), "plugins")[0]["holder"], None)
+        self.radio.configure_plugin({"id": "probe_reserving", "run": True})     # passive: it waits, saying why
+        await eventually(lambda: self.state_of("probe_reserving")["state"] == "waiting")
+        self.assertIn("a reservation needs a centre frequency", self.state_of("probe_reserving")["why"])
+        self.assert_home()
+
     async def test_closing_the_engine_releases_the_receiver(self):
         self.reserve()
         self.engine.close()
@@ -645,6 +727,18 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
         self.radio.start_given_plugin("ais")
         self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ais", (162_256_000.0, 1_024_000.0)))
         self.assertEqual(plugin_entry(self.radio.plugins_state(), "ais")["input"], "channel")
+
+    async def test_a_receiver_learnt_once_reserved_keeps_the_frequency_that_the_band_plan_gives(self):
+        self.engine.configure_band_plan({"plan": "europe"})
+        for plugin_id, span in (("ism", (433_920_000.0, 1_024_000.0)), ("ais", (162_256_000.0, 1_024_000.0))):
+            with self.subTest(plugin=plugin_id):
+                self.radio.start_given_plugin(plugin_id)
+                serial = f"test:{plugin_id}"
+                self.engine.receivers[serial] = {"source": {"centre_hz": 146e6, "gain_db": 30.0},
+                                                 "demod": {"frequency_hz": 146.1e6, "mode": "AM"}}
+                self.source.learn(serial)
+                self.assertEqual((self.radio.plugins_state()["holder"], self.span()), (plugin_id, span))
+                self.radio.configure_plugin({"id": plugin_id, "run": False})
 
 
 class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):

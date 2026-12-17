@@ -753,5 +753,141 @@ class AisRunTest(unittest.TestCase):
                          (plugins.AIS_RUNS, plugins.AIS_MESSAGES, plugins.AIS_SECONDS, plugins.NOISE_S))
 
 
+pagers_modulator = plugins.pagers_modulator
+
+
+class PagersTallyTest(unittest.TestCase):
+    """What a page returned counts for, against the transmissions sent."""
+
+    def setUp(self):
+        self.scene = pagers_modulator.alone(plugins.pocsag.CHANNEL_RATE_HZ, 1, 3, levels=(10.0, 20.0))
+
+    def page(self, index, shift_s=0.2, **changes):
+        each = self.scene.transmissions[index]
+        sent = each.pages[0]
+        fields = {"time_s": each.start / self.scene.rate_hz + shift_s, "baud": each.baud, "inverted": each.inverted,
+                  "address": sent.address, "function": sent.function, "words": sent.words, "corrected": 0}
+        return plugins.pocsag.Page(**{**fields, **changes})
+
+    def test_pages_found_twice_elsewhere_and_not_sent(self):
+        tally = plugins.PagersTally()
+        second = self.scene.transmissions[1]
+        tally.add_alone(self.scene, [self.page(0, corrected=2), self.page(0), self.page(1, words=(0x33333,)),
+                                     self.page(1, inverted=not second.inverted),
+                                     self.page(1, baud=512 if second.baud != 512 else 1200)])
+        self.assertEqual((tally.returned, tally.twice, tally.not_sent), (5, 1, 3))
+        first = self.scene.transmissions[0]
+        # Each rate and level sends one page here, so the two transmissions differ by one of them.
+        self.assertEqual(tally.at(first.baud, first.level_db), (1, 1))
+        self.assertEqual(tally.at(second.baud, second.level_db), (0, 1))
+        self.assertEqual(tally.corrected, {2: 1})
+        self.assertEqual(len(tally.wrong), 3)
+
+    def test_a_page_after_its_transmission_is_not_sent(self):
+        tally = plugins.PagersTally()
+        last = len(self.scene.transmissions) - 1
+        tally.add_alone(self.scene, [self.page(last, shift_s=100.0)])
+        self.assertEqual((tally.returned, tally.not_sent), (1, 1))
+
+    def test_the_busy_scene_counts_the_pages_that_ended(self):
+        tally = plugins.PagersTally()
+        last = self.scene.transmissions[-1]
+        tally.add_busy(self.scene, [self.page(0), self.page(len(self.scene.transmissions) - 1)], last.start + 1)
+        sent = sum(len(each.pages) for each in self.scene.transmissions)
+        self.assertEqual((tally.busy_sent, tally.busy_found, tally.not_sent), (sent - len(last.pages), 1, 0))
+
+    def test_the_threshold_between_levels(self):
+        tally = plugins.PagersTally()
+        levels = pagers_modulator.LEVELS_DB
+        for number, level in enumerate(levels):
+            tally.sent[(1200, level)] = 10
+            tally.found[(1200, level)] = min(10, 4 + 2 * number)
+        # 80% at the third level, 100% at the fourth: 95% three quarters of the way.
+        self.assertAlmostEqual(tally.threshold_db(1200), levels[2] + 0.75 * (levels[3] - levels[2]))
+        tally.found[(1200, levels[0])] = 10
+        self.assertEqual(tally.threshold_db(1200), levels[0])
+        self.assertIsNone(tally.threshold_db(512))
+
+
+class PagersVerdictTest(unittest.TestCase):
+    """The pagers' rules' arithmetic, on figures given."""
+
+    @staticmethod
+    def measure(found=20, not_sent=(0, 0, 0), noise=(0, 0, 0), cost=8.5):
+        """Each configuration's pages found, 20 of 20 from 8 dB on, none
+        below, but ``found`` at the rule's C/N at 1200 bauds with every
+        configuration; the configuration that corrects two bits costs
+        ``cost``."""
+        percent = {0: 8.0, 1: 8.2, 2: cost}
+        result = plugins.PagersMeasure(runs=[plugins.PagersRun(percent, 5.5, "0 0 0")], noise_s=3600.0)
+        for corrections, tally in result.tallies.items():
+            for level in pagers_modulator.LEVELS_DB:
+                for baud in plugins.PAGERS_BAUDS:
+                    tally.sent[(baud, level)] = 20
+                    tally.found[(baud, level)] = 20 if level >= 8.0 else 0
+            tally.found[(1200, plugins.PAGERS_RULE_DB)] = found
+            tally.not_sent = not_sent[corrections]
+        result.noise = dict(enumerate(noise))
+        return result
+
+    def verdicts(self, **figures):
+        return "\n".join(plugins.pagers_verdicts(self.measure(**figures)))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertRegex(text, r"1\. .*8\.50% of one core with 2 bits corrected; with 2 bits corrected, within the"
+                               r" rule's 10%\.")
+        self.assertRegex(text, r"\n2\. .*with 2 bits corrected, .*\(512 bauds\): 100\.0%: passes the rule's 95%;"
+                               r" 95% of the pages reached at: 512 bauds 7\.9 dB")
+        self.assertRegex(text, r"\n3\. Pages not sent, .*: 0 with 0 bits corrected, 0 with 1 bit corrected, 0 with 2"
+                               r" bits corrected; kept: 2 bits corrected, the most that passes")
+
+    def test_the_most_corrections_that_pass_are_kept(self):
+        self.assertIn("kept: 1 bit corrected", self.verdicts(not_sent=(0, 0, 1)))
+        self.assertIn("kept: 0 bits corrected", self.verdicts(not_sent=(0, 0, 1), noise=(0, 2, 0)))
+        text = self.verdicts(not_sent=(1, 1, 1))
+        self.assertIn("none passes the rule, which allows none: the checks are to be tightened", text)
+        # Without a configuration kept, the others' verdicts take the one that corrects the most.
+        self.assertIn("2. Pages found at 12 dB of C/N in 12.5 kHz with 2 bits corrected", text)
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertRegex(self.verdicts(found=19), r"\(1200 bauds\): 95\.0%: passes")
+        self.assertRegex(self.verdicts(found=18), r"\(1200 bauds\): 90\.0%: fails")
+        self.assertIn("with 2 bits corrected, over the rule's 10%", self.verdicts(cost=10.0))
+
+
+class PagersRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "pagers", "--runs", "1", "--pages", "1", "--seconds", "0.5",
+                                   "--noise-s", "1", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*(within|over|passes|fails|kept|none passes)")
+        tables = tables_of(text)
+        self.assertEqual(len(tables), 3)
+        self.assertEqual(tables[0][0], ["Run", *map(plugins.corrected_name, plugins.PAGERS_CORRECTIONS), "Filter",
+                                        "Load average"])
+        self.assertEqual(len(tables[1]) - 1, len(plugins.PAGERS_CORRECTIONS) * len(plugins.PAGERS_BAUDS))
+        returned = tables[2][1:]
+        self.assertEqual(len(returned), 2 * len(plugins.PAGERS_CORRECTIONS))
+        # No page that was not sent, the short measure's noise included.
+        self.assertEqual({row[2] for row in returned}, {"0"})
+
+    def test_options_of_another_plugin_are_refused(self):
+        for argv in (["--plugin", "pagers", "--messages", "1"], ["--plugin", "ais", "--pages", "1"],
+                     ["--pages", "2"], ["--plugin", "pagers", "--pages", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "pagers"])
+        self.assertEqual((options.runs, options.pages, options.seconds, options.noise_s),
+                         (plugins.PAGERS_RUNS, plugins.PAGERS_PAGES, plugins.PAGERS_SECONDS, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()
