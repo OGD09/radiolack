@@ -48,12 +48,12 @@ function round(value) {
   return Math.round(value * 100) / 100;
 }
 
-// A swept-wing jet, which three sizes share.
 // A lattice mast with its antenna on top: APRS's digipeaters and AIS's base stations.
 const MAST = [bar(0, -7, -5, 8, 1.6), bar(5, 8, 0, -7, 1.6), bar(-3.2, 3, 3.2, 3, 1.4), circle(0, -8, 2.2)].join(' ');
 // A small hull: a pointed bow, a square stern.
 const HULL = 'M0 -9 L3 -5 L4 0 L4 7 L-4 7 L-4 0 L-3 -5 Z';
 
+// A swept-wing jet, which three sizes share.
 const JET = 'M0 -10 L1.5 -7.5 L1.5 -2.5 L10 3 L10 4.5 L1.5 1.5 L1.2 6.5 L4 8.5 L4 9.5 L0 8.6 L-4 9.5 L-4 8.5 '
   + 'L-1.2 6.5 L-1.5 1.5 L-10 4.5 L-10 3 L-1.5 -2.5 L-1.5 -7.5 Z';
 

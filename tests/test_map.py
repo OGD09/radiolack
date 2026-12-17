@@ -111,6 +111,12 @@ console.log(JSON.stringify({
     m.shapeCopies([null, { kind: 'circle', points: [[0, 0], [1, 1]] }, { kind: 'line', points: [[0, 0]] },
       { kind: 'area', points: [[0, 0], [1, 'x'], [2, 2]] }, { kind: 'line' }]),
     m.shapeCopies(undefined), m.shapeCopies('geometry')],
+  // A track within the map's edges, one across the antimeridian eastward and back, one westward.
+  trackCopies: [
+    m.trackCopies([{ x: 0.2, y: 0.3, s: 0 }, { x: 0.25, y: 0.3, s: 1 }]),
+    m.trackCopies([{ x: 0.99, y: 0.5, s: 0 }, { x: 0.01, y: 0.5, s: 1 }, { x: 0.99, y: 0.5, s: 2 }]),
+    m.trackCopies([{ x: 0.02, y: 0.4, s: 0 }, { x: 0.98, y: 0.4, s: 1 }]),
+    m.trackCopies([])],
   under: [m.aircraftUnder([{ key: 'b', px: 10, py: 0 }, { key: 'a', px: 0, py: 10 }, { key: 'c', px: 50, py: 50 }],
     0, 0, 12), m.aircraftUnder([{ key: 'c', px: 50, py: 50 }], 0, 0, 24)],
   fit: [m.fitView([], 800, 600), m.fitView([m.project(50, -30)], 800, 600),
@@ -334,6 +340,20 @@ class MapTest(unittest.TestCase):
             {"kind": "line", "points": [[-40, 180.5], [-40.5, 179.5]]}])
         # Anything else is left out.
         self.assertEqual((malformed, missing, text), ([], [], []))
+
+    def test_tracks_across_the_antimeridian(self):
+        within, east, west, empty = self.found["trackCopies"]
+        # A track within the map's edges stays as it is.
+        self.assertEqual(within, [[{"x": 0.2, "y": 0.3, "s": 0}, {"x": 0.25, "y": 0.3, "s": 1}]])
+        # One that crosses eastward and back goes on beyond the edge, never across the map, and a copy a world's
+        # width back shows its other part.
+        [(first, east_copy)] = [east]
+        self.assertEqual([point["x"] for point in first], [0.99, 1.01, 0.99])
+        self.assertEqual([round(point["x"], 9) for point in east_copy], [-0.01, 0.01, -0.01])
+        self.assertEqual([point["s"] for point in east_copy], [0, 1, 2])
+        # Westward, beyond the other edge, and its copy a world's width on.
+        self.assertEqual([[round(point["x"], 9) for point in copy] for copy in west], [[0.02, -0.02], [1.02, 0.98]])
+        self.assertEqual(empty, [[]])
 
     def test_aircraft_under_a_press(self) -> None:
         self.assertEqual(self.found["under"], [["a", "b"], []])

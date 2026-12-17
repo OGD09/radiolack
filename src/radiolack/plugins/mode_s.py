@@ -46,9 +46,9 @@ samples or not, in four steps:
    squitter whose remainder is that of one bit is accepted too, that bit
    flipped, if the bit is among the frame's three closest decisions and
    the address it then carries was heard, without correction, in the last
-   minute. Mode S's parity has no word of fewer than five bits over 112
-   bits, so that a frame read with two or three errors is never
-   corrected into another; it takes four.
+   minute. Mode S's parity has no word of fewer than six bits over 112
+   bits, so that a frame read with up to four errors is never
+   corrected into another; it takes five.
 
 What each step's geometry holds for each tenth of a sample, the samples a
 bit touches and the time each spends in its halves and its neighbours',
@@ -243,6 +243,11 @@ class FrameFinder:
         magnitude = np.abs(np.asarray(samples)).astype(np.float32, copy=False)
         if magnitude.ndim != 1:
             raise ValueError("the samples come as one row")
+        finite = np.isfinite(magnitude)
+        if not finite.all():
+            # A sample that is not a number would poison the noise, the
+            # sums and the next block's tail: it counts as silence.
+            magnitude = np.where(finite, magnitude, np.float32(0.0))
         self.activity.samples += magnitude.size
         latest = np.concatenate((self._latest, magnitude))[-max(NOISE_SAMPLES, magnitude.size):]
         self._latest = latest[-NOISE_SAMPLES:].copy()
@@ -310,7 +315,8 @@ class FrameFinder:
         positions = np.repeat(low, lengths) + np.arange(run.size) - np.repeat(np.cumsum(lengths) - lengths, lengths)
         self.activity.runs += low.size
         preambles = buffer[positions[:, None] + self._window]
-        match = (preambles @ self._pattern).ravel()
+        # A sum that overflows is no preamble: never the highest of its run.
+        match = np.nan_to_num((preambles @ self._pattern).ravel(), nan=-np.inf)
         # Each run's entries follow one another: its best is the first
         # that reaches its highest.
         peaks = np.maximum.reduceat(match, (np.cumsum(lengths) - lengths) * PHASES)
@@ -331,21 +337,25 @@ class FrameFinder:
         magnitude = buffer[positions[:, None, None] + self._bit_index[phases]]
         before, first, second, after = self._bit_shares[:, phases]
         ones = ((first - second) * magnitude).sum(axis=-1) > 0
+        # A format below 16, its first bit a zero, takes 56 bits: those
+        # after them are another frame's or the noise's.
+        inside = (np.arange(ones.shape[1]) < np.where(ones[:, :1], LONG_BITS, SHORT_BITS)).astype(np.float32)
         # The neighbours' halves beside each bit: the previous bit's second
         # half carries a pulse for a zero, the next bit's first half for a
         # one; the preamble's quiet and the frame's end, none.
         pulse_before = np.zeros(ones.shape, dtype=np.float32)
         pulse_before[:, 1:] = ~ones[:, :-1]
         pulse_after = np.zeros(ones.shape, dtype=np.float32)
-        pulse_after[:, :-1] = ones[:, 1:]
+        pulse_after[:, :-1] = ones[:, 1:] * inside[:, 1:]
         neighbours = before * pulse_before[..., None] + after * pulse_after[..., None]
         if_one = neighbours + first
         if_zero = neighbours + second
         noise_floor = np.float32(math.pi / 4 * noise ** 2 / math.log(2))     # the noise's mean magnitude, squared
         read = np.where(ones[..., None], if_one, if_zero)
         signal = np.sqrt(np.maximum(magnitude * magnitude - noise_floor, 0.0))
-        amplitude = (np.einsum("ijk,ijk->i", signal, read)
-                     / np.maximum(np.einsum("ijk,ijk->i", read, read), 1e-12))[:, None, None]
+        weighed = read * inside[..., None]     # the amplitude from the frame's own bits
+        amplitude = (np.einsum("ijk,ijk->i", signal, weighed)
+                     / np.maximum(np.einsum("ijk,ijk->i", weighed, read), 1e-12))[:, None, None]
         miss_one = ((magnitude - np.sqrt(np.square(amplitude * if_one) + noise_floor)) ** 2).sum(axis=-1)
         miss_zero = ((magnitude - np.sqrt(np.square(amplitude * if_zero) + noise_floor)) ** 2).sum(axis=-1)
         return np.packbits(miss_one < miss_zero, axis=1), np.abs(miss_one - miss_zero), amplitude[:, 0, 0]

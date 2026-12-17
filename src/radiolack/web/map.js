@@ -374,6 +374,28 @@ export function keepTracks(tracks, positions, nowS, trackS = TRACK_S) {
 }
 
 /**
+ * A track as the map draws it: its x made continuous, a step never wider
+ * than half the world, so that one that crosses the antimeridian goes on
+ * beyond the world's edge rather than across the map, and then copied a
+ * world's width back, so that its other part shows at the other edge.
+ * @param {Track} track
+ * @returns {Track[]}
+ */
+export function trackCopies(track) {
+  /** @type {Track} */
+  const points = [];
+  for (const point of track) {
+    const before = points.length ? points[points.length - 1].x : point.x;
+    points.push({ ...point, x: point.x + Math.round(before - point.x) });
+  }
+  const copies = [points];
+  const xs = points.map((point) => point.x);
+  if (Math.max(...xs) > 1) copies.push(points.map((point) => ({ ...point, x: point.x - 1 })));
+  if (Math.min(...xs) < 0) copies.push(points.map((point) => ({ ...point, x: point.x + 1 })));
+  return copies;
+}
+
+/**
  * The text that each aircraft's label shows, by its index among the texts
  * that the aircraft offers, the one it prefers first: each label sits right
  * of its aircraft, ``heightPx`` high, and shows the first of its texts that

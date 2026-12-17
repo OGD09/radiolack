@@ -179,6 +179,12 @@ def airborne_position(latitude: float, longitude: float, altitude_ft: int, odd: 
                           (lat, CPR_BITS), (lon, CPR_BITS)))
 
 
+def no_position(altitude_ft: int | None) -> bytes:
+    """Type code 0: no position, the barometric altitude alone, or none."""
+    altitude = 0 if altitude_ft is None else altitude_q(altitude_ft)
+    return _message(_bits((0, 5), (0, 2), (0, 1), (altitude, 12), (0, 1), (0, 1), (0, CPR_BITS), (0, CPR_BITS)))
+
+
 # The surface movement's quantization, as DO-260B's table gives it: each
 # band's lowest speed in knots, its step and its first code; slower than
 # 0.125 kt is code 1, stopped, and 175 kt or more code 124.
