@@ -19,8 +19,8 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
-from tests import ais_modulator, ism_modulator, satellite_sky, sstv_modulator
-from tests.fake_rtl_tcp import ADSB_HZ, AIS_HZ, APRS_HZ, FLIGHTS, ISM_HZ, SSTV_HZ, aprs_beacons
+from tests import ais_modulator, ism_modulator, pocsag_modulator, satellite_sky, sstv_modulator
+from tests.fake_rtl_tcp import ADSB_HZ, AIS_HZ, APRS_HZ, FLIGHTS, ISM_HZ, PAGERS_HZ, SSTV_HZ, aprs_beacons
 from tests.fakes import LOOPBACK, FakeRtlTcp
 from tests.mode_s_modulator import Traffic
 from tests.test_satellites_plugin import needs_sgp4
@@ -106,7 +106,7 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
         code, out, err = await self.run_tool("nothing", "--seconds", "5")
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' "
-                              "(it offers: adsb, aprs, satellites, sstv, ism, ais)\n")
+                              "(it offers: adsb, aprs, satellites, sstv, ism, ais, pagers)\n")
 
 
 class AprsTest(unittest.IsolatedAsyncioTestCase):
@@ -173,6 +173,30 @@ class AisTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((code, err.getvalue()), (0, ""))
         self.assertIn("AIS: running", out.getvalue())
         self.assertRegex(out.getvalue(), r"(?m)^200000101 +200000101 ")
+
+
+class PagersTest(unittest.IsolatedAsyncioTestCase):
+    async def test_prints_the_addresses_paged(self):
+        fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004,
+                          sky=(PAGERS_HZ, pocsag_modulator.Pagers()))
+        await fake.__aenter__()
+        self.addAsyncCleanup(fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=440_100_000, sample_rate_hz=1_024_000, settle_s=0.1)
+        server = LocalServer(source=source)
+        server.start()
+        self.addCleanup(server.stop)
+        origin = f"http://{LOOPBACK}:{server.port}"
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            # On its channel at the Frequency typed: the band plan names none yet.
+            await operator.send_json({"type": "plugin", "id": "pagers", "run": True,
+                                      "settings": {"frequency_hz": PAGERS_HZ}})
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(server.port), "pagers", "--seconds", "10", "--no-clear"], out, err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("Pagers: running", out.getvalue())
+        self.assertRegex(out.getvalue(), r"(?m)^1000003 +1000003 +3 +1200 bauds +alphanumeric +"
+                                         r"TEST PAGE AT 1200 BAUDS +\d+ *$")
 
 
 class SstvTest(unittest.IsolatedAsyncioTestCase):

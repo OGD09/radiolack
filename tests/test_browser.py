@@ -39,6 +39,7 @@ import numpy as np
 import radiolack
 from radiolack import PROJECT_URL, __version__, drmlib, r82xx
 from radiolack.radio import Radio
+from radiolack.plugins import pagers
 from radiolack.recordings import recording_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
 from radiolack.report import ISSUES_URL
@@ -4664,6 +4665,54 @@ class BrowserTest(unittest.TestCase):
                 expect(frequency).to_have_value("")
                 expect(frequency).to_have_attribute("placeholder", "144.800, the band plan's")
                 expect(page.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
+
+    def test_pagers_start_under_decode_s_private_heading_and_keep_only_the_addresses_typed(self):
+        # The pagers (plugins.md, Where Pagers stands): Decode lists them under Private correspondence, with its
+        # line on the law; started on their channel, they wait until their Frequency is typed, then show each
+        # address paged; Only these addresses, empty with its hint, keeps the addresses typed, written alike, and
+        # refuses what is not one, saying why.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        # Centred off the channel, at a rate at which the fake keeps pace with the wall clock.
+        server = LocalServer(source=RtlSdrSource("pagers", program=FAKE_RTL_TCP, centre_hz=440_100_000,
+                                                 sample_rate_hz=1_024_000))
+        server.start()
+        self.addCleanup(server.stop)
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                page.keyboard.press("5")
+                expect(page.locator("#menu-title")).to_have_text("Decode")
+                heading = page.locator("#decode-list li.decode-section", has_text="Private correspondence")
+                expect(heading).to_be_visible()
+                expect(heading.locator("+ li")).to_have_text(pagers.LAW)
+                line = page.locator('#decode-list li[data-plugin="pagers"]')
+                expect(line).to_contain_text("Off")
+                line.get_by_role("button", name="Start Pagers").click()
+                line.locator('button[data-action="start"][data-how="run"]').click()
+                expect(page.locator("#pane-head")).to_contain_text("its channel's frequency is not set")
+                page.get_by_role("button", name="Pagers' settings").click()
+                settings = page.locator("#pane-settings")
+                expect(settings).to_contain_text(pagers.LAW)
+                frequency = page.get_by_label("Frequency (MHz)", exact=True)       # not the centre frequency
+                frequency.fill("439.9875")
+                frequency.press("Enter")
+                expect(page.locator("#pane-head")).to_contain_text("Running")
+                expect(page.locator("#pane-head")).to_contain_text("The 439.9875 MHz channel of the span")
+                expect(page.locator("#pane-body tbody")).to_contain_text("TEST PAGE AT 1200 BAUDS",
+                                                                        timeout=CALLSIGN_WAIT_MS)
+                only = page.get_by_label("Only these addresses", exact=True)
+                expect(only).to_have_value("")
+                expect(only).to_have_attribute("placeholder", "Every address")
+                only.fill("abc")
+                only.press("Enter")
+                expect(page.locator("#pane-settings-note")).to_have_text(
+                    "Refused: Only these addresses: 'abc' is not an address from 0 to 2097151, "
+                    "nor two joined by a hyphen")
+                expect(only).to_have_value("")
+                only.fill(" 1000014 ,1000020 - 1000030 ")
+                only.press("Enter")
+                expect(only).to_have_value("1000014, 1000020-1000030")
+                page.get_by_role("button", name="Stop Pagers").click()
+                expect(page.locator("#pane")).to_be_hidden()
 
     def test_ism_s_tab_groups_its_sensors_by_family_and_lists_its_protocols(self):
         # The ISM sensors on the fake receiver's probes at 433.92 MHz: their table under its family's heading,

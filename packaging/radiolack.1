@@ -149,7 +149,11 @@ which reserves the receiver, centred on the band plan's ISM frequency,
 its channel from it, 250 kHz wide, and shows the weather stations and probes within reach; or \fIais\fR, AIS,
 which reserves the receiver, centred 256 kHz above the band plan's AIS frequency,
 162.000 MHz between AIS 1 and AIS 2, at its lowest rate of 1 MS/s or above,
-and decodes its channel from it, 80 kHz wide, and shows the ships, base stations and aids to navigation within reach; or \fIsatellites\fR, the
+and decodes its channel from it, 80 kHz wide, and shows the ships, base stations and aids to navigation within reach; or \fIpagers\fR,
+the pagers, which reserves the receiver, centred 256 kHz above the Frequency set
+in its settings, at its lowest rate of 1 MS/s or above, decodes POCSAG's pages at
+512, 1200 and 2400 bauds from its channel, 20 kHz wide, and shows them with their
+addresses, those that Only these addresses lists alone when it lists some; or \fIsatellites\fR, the
 satellites, which reads no samples and predicts, from their orbital
 elements and the antenna's position, where each listed satellite stands,
 its Doppler and its passes over the next 24 hours, with the python3\-sgp4

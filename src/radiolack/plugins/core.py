@@ -138,6 +138,7 @@ FAMILIES = ("open", "private")      # private correspondence is never suggested 
 VIEWS = ("table", "journal", "map", "images")  # the shared views: entities, messages, entities with a position, images
 SETTING_KINDS = ("bool", "choice", "number", "text")
 TEXT_LIMIT = 65536              # characters of a text setting
+HINT_LIMIT = 40                 # characters of a setting's hint
 OUTPUTS_KEY = "outputs"         # where a plugin's outputs are saved among its settings: no setting takes it
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
 JSON_LINES = "JSON"             # a journal format whose line is a JSON object alone, its time inside (no common head)
@@ -176,7 +177,9 @@ class Setting:
     "text", ``TEXT_LIMIT`` characters at most, is what ``check`` makes of
     it, which raises ValueError, saying why, for one it refuses: the ISM
     sensors' described protocols, a JSON text, which an interface shows
-    as a form of its own."""
+    as a form of its own. A number's or a text's ``hint``, a few words, is
+    what its field shows while empty, the pagers' "Every address" for
+    their Only these addresses; a planned number's says the band plan's."""
 
     key: str
     name: str
@@ -190,6 +193,7 @@ class Setting:
     planned: bool = False
     group: str = ""
     check: Callable[[str], str] | None = field(default=None, compare=False)
+    hint: str = ""
 
     def __post_init__(self) -> None:
         if self.group.strip() != self.group:
@@ -205,6 +209,10 @@ class Setting:
             raise ValueError(f"setting {self.key}: a choice needs options")
         if (self.kind == "text") != (self.check is not None):
             raise ValueError(f"setting {self.key}: a text, and it alone, is checked by its plugin")
+        if self.hint and (self.kind not in ("number", "text") or self.planned or self.hint.strip() != self.hint
+                          or not self.hint.isprintable() or len(self.hint) > HINT_LIMIT):
+            raise ValueError(f"setting {self.key}: a hint is a few words on one line, for a field that the band"
+                             " plan does not fill")
         try:
             default = self.checked(self.default)
         except ValueError:
@@ -242,7 +250,7 @@ class Setting:
         return {"key": self.key, "name": self.name, "type": self.kind, "default": self.default,
                 "options": [{"value": value, "name": name} for value, name in self.options],
                 "range": [self.low, self.high, self.step] if self.kind == "number" else None,
-                "integer": self.integer, "planned": self.planned, "group": self.group}
+                "integer": self.integer, "planned": self.planned, "group": self.group, "hint": self.hint}
 
 
 class Waiting(Exception):

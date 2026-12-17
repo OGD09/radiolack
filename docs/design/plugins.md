@@ -4915,6 +4915,58 @@ clock up to 50 ppm off.
   then the search for the synchronisation codeword at every sample, at
   each rate and in both polarities.
 
+### Where Pagers stands (2026-12-17)
+
+- Pull request 2, the spike, brought `pocsag`, a bit corrected by the
+  owner's choice, the test modulator and the measure
+  ([Pagers' spike's result](#pagers-spikes-result-2026-12-17)).
+- Pull request 3, the plugin: `plugins/pagers.py`, in `PLUGINS` and
+  `--decode pagers`, of the private family; its channel of the span,
+  20 kHz at 38.4 kS/s, at its Frequency, planned, which no band plan
+  names until pull request 5: it waits, "its channel's frequency is not
+  set", until one is typed, and `--decode pagers` reserves with the
+  Frequency saved, or says that none is. Reserved, the receiver is
+  centred 256 kHz above the channel at the first of AIS's rates that it
+  takes, 1.024 MS/s on an RTL-SDR (`RESERVED_RATES_HZ`), the channel's
+  20 kHz within 65% of its half band, as AIS's 80 kHz.
+- Read messages as, Automatic by default, reads a message's words both
+  ways and keeps the reading whose characters make text: the
+  alphanumeric one when every character is printable ASCII, a line feed
+  or a carriage return; the numeric one when its characters are digits,
+  spaces, hyphens and a U only first, its brackets and the codes that
+  networks leave unassigned counting against it. Where both or neither
+  do, the function decides, 0 numeric and the others alphanumeric. On
+  the modulator's pages, this rule read 99 to 100% of them right with
+  the usual functions; a numeric reading that took the brackets too
+  read only 81% of the alphanumeric pages sent with function 0, hence
+  their leaving out. The ties left are short pages with an unusual
+  function. An alphanumeric message's control characters show by their
+  names, `<CR><LF>`, so that a page stays one line.
+- Only these addresses, a setting of type `text`, is the first that the
+  pane shows as a field of its own: its plugin checks it, keeps it
+  written alike, `1000003, 1000010-1000020`, and refuses anything else,
+  naming the part it could not read. The core's `Setting.hint`, the
+  protocol's `hint`, shows "Every address" in the field while empty, a
+  number's or a text's, never a planned frequency's, which shows the
+  band plan's. A page to another address gives no message nor entity:
+  no journal line and no output will hold it either.
+- An entity per address, keyed by its decimal address, with its latest
+  page's function, rate ("1200 bauds", text, so that the table writes
+  no thousands separator), type and message, and its count of pages,
+  gone after an hour. A message per page, "1000003, function 3, 1200
+  bauds, alphanumeric: TEST PAGE", "…: tone only", or "…, numeric,
+  empty" for a message without characters. The table and journal are
+  the shared ones until pull request 6.
+- The line on the law: `pagers.LAW`, under the settings' heading
+  Private correspondence (`Plugin.notes`), and `plugins.js`'s
+  `PRIVATE_LAW`, under Decode's heading of the family, the same text,
+  which `tests/test_pagers.py` compares.
+- The fake rtl_tcp's `pagers` device serves four pages at 439.9875 MHz,
+  at 1200 bauds, 512 bauds inverted and 2400 bauds with a tone-only page
+  before an alphanumeric one, round and round every 5.8 s
+  (`pocsag_modulator.Pagers`); `tools/watch_plugin.py PORT pagers`
+  prints the addresses.
+
 ### Pagers' pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md).

@@ -1,0 +1,234 @@
+"""Tests for the pagers' plugin (radiolack/plugins/pagers.py) on its
+channel of the span, on the test modulator's fictitious pagers
+(tests/pocsag_modulator.py's ``Pagers``): a message per page and an
+entity per address, Read messages as, Only these addresses, the
+reservation, and the declaration of the first plugin of private
+correspondence."""
+
+from __future__ import annotations
+
+import logging
+import unittest
+
+import numpy as np
+
+from radiolack.plugins import pagers, pocsag
+from radiolack.plugins.core import Block, Output, Setting, _Channel
+from radiolack.server import WEB_DIR
+from tests import pocsag_modulator as modulator
+
+RECEIVER_RATE_HZ = 2_400_000.0
+FREQUENCY_HZ = 439_987_500.0
+CENTRE_HZ = 440_100_000.0
+BLOCK = 80_000
+NOISE_RMS = 0.05
+
+
+def decoded(seconds: float, settings: dict | None = None) -> list[Output]:
+    """The outputs of the plugin's decoder on the fake band's pagers at
+    FREQUENCY_HZ, read by a receiver centred at CENTRE_HZ, over noise."""
+    settings = {"frequency_hz": FREQUENCY_HZ, **(settings or {})}
+    channel_input = pagers._channel(settings)
+    assert channel_input is not None
+    channel = _Channel(channel_input, CENTRE_HZ, RECEIVER_RATE_HZ, 1.0)
+    decoder = pagers.PagersDecoder(channel.rate_hz, pagers.PLUGIN.restored(settings))
+    sent = modulator.Pagers()
+    rng = np.random.default_rng(3)
+    outputs = []
+    for start in range(0, int(seconds * RECEIVER_RATE_HZ), BLOCK):
+        start_s = start / RECEIVER_RATE_HZ
+        samples = (rng.normal(0, NOISE_RMS / np.sqrt(2), BLOCK)
+                   + 1j * rng.normal(0, NOISE_RMS / np.sqrt(2), BLOCK)).astype(np.complex64)
+        samples += sent.samples(start_s, RECEIVER_RATE_HZ, BLOCK, NOISE_RMS, FREQUENCY_HZ - CENTRE_HZ)
+        output = decoder.process(Block(channel.filter.process(samples), channel.rate_hz, FREQUENCY_HZ,
+                                       1_800_000_000.0 + start_s))
+        if output is not None:
+            outputs.append(output)
+    return outputs
+
+
+def merged(outputs: list[Output]) -> dict[str, dict]:
+    """The entities as the core keeps them: each output's fields over the
+    earlier ones."""
+    entities: dict[str, dict] = {}
+    for output in outputs:
+        for key, fields in output.entities.items():
+            entities.setdefault(key, {}).update(fields)
+    return entities
+
+
+def page(words: tuple[int, ...], function: int = 3, address: int = 1_000_003) -> pocsag.Page:
+    return pocsag.Page(0.0, 1200, False, address, function, words)
+
+
+class DecoderTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # Two rounds of the fake band's transmissions, at 1200, 512 and 2400 bauds.
+        cls.outputs = decoded(2 * modulator.Pagers().period_s + 0.2)
+        cls.entities = merged(cls.outputs)
+        cls.messages = [message for output in cls.outputs for message in output.messages]
+
+    def test_every_page_is_a_message_that_says_it(self):
+        self.assertEqual([message["says"] for message in self.messages], 2 * [
+            "1000003, function 3, 1200 bauds, alphanumeric: TEST PAGE AT 1200 BAUDS",
+            "1000014, function 0, 512 bauds, numeric: 0123456789",
+            "1000025, function 1, 2400 bauds: tone only",
+            "1000036, function 3, 2400 bauds, alphanumeric: TEST PAGE AT 2400 BAUDS"])
+        self.assertEqual({key: self.messages[0][key] for key in ("address", "function", "rate", "type", "message")},
+                         {"address": "1000003", "function": 3, "rate": "1200 bauds", "type": "alphanumeric",
+                          "message": "TEST PAGE AT 1200 BAUDS"})
+
+    def test_each_address_is_an_entity_with_its_latest_page_and_its_count(self):
+        self.assertEqual(sorted(self.entities), ["1000003", "1000014", "1000025", "1000036"])
+        self.assertEqual(self.entities["1000014"], {"address": "1000014", "function": 0, "rate": "512 bauds",
+                                                    "type": "numeric", "message": "0123456789", "pages": 2})
+        self.assertEqual(self.entities["1000025"], {"address": "1000025", "function": 1, "rate": "2400 bauds",
+                                                    "type": "tone only", "message": "", "pages": 2})
+
+    def test_the_pages_sent_are_those_found(self):
+        sent = sorted((str(each.address), baud) for baud, each in modulator.Pagers().sent)
+        found = sorted((message["address"], int(message["rate"].split()[0])) for message in self.messages)
+        self.assertEqual(found, sorted(2 * sent))
+
+    def test_noise_alone_gives_nothing(self):
+        decoder = pagers.PagersDecoder(pocsag.CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
+        rng = np.random.default_rng(4)
+        for index in range(60):
+            samples = (rng.normal(0, 1, 38_400) + 1j * rng.normal(0, 1, 38_400)).astype(np.complex64)
+            self.assertIsNone(decoder.process(Block(samples, pocsag.CHANNEL_RATE_HZ, FREQUENCY_HZ, float(index))))
+
+    def test_a_rate_other_than_the_channel_s_is_refused(self):
+        with self.assertRaisesRegex(ValueError, "^its channel comes at 48000 Hz rather than 38400 Hz$"):
+            pagers.PagersDecoder(48_000.0, pagers.PLUGIN.defaults())
+        # The core's rate, a hair off, is taken.
+        pagers.PagersDecoder(pocsag.CHANNEL_RATE_HZ * (1 + 1e-7), pagers.PLUGIN.defaults())
+
+    def test_the_plugin_logs_nothing(self):
+        # Neither an address nor a content in the log (plugins.md, Pagers' privacy).
+        with self.assertNoLogs("radiolack", logging.DEBUG):
+            decoded(modulator.Pagers().period_s)
+
+
+class OnlyTheseAddressesTest(unittest.TestCase):
+    def test_the_others_are_dropped_where_they_are_decoded(self):
+        outputs = decoded(modulator.Pagers().period_s + 0.2, {"only": "1000003, 1000020-1000030"})
+        self.assertEqual(sorted(merged(outputs)), ["1000003", "1000025"])
+        self.assertEqual([message["address"] for output in outputs for message in output.messages],
+                         ["1000003", "1000025"])
+
+    def test_none_kept_gives_no_output(self):
+        self.assertEqual(decoded(modulator.Pagers().period_s + 0.2, {"only": "7"}), [])
+
+    def test_the_setting_keeps_its_addresses_and_ranges_written_alike(self):
+        only = pagers.ONLY
+        self.assertEqual(only.checked(" 1000003 ,1000010 - 1000020,, 0, 2097151"),
+                         "1000003, 1000010-1000020, 0, 2097151")
+        self.assertEqual((only.checked(""), only.checked(" , ")), ("", ""))
+        self.assertEqual(pagers.address_ranges("1000003, 1000010-1000020"), ((1_000_003, 1_000_003),
+                                                                            (1_000_010, 1_000_020)))
+        self.assertEqual(only.checked("0012"), "12")
+
+    def test_the_setting_refuses_anything_else_saying_why(self):
+        for text in ("abc", "1-", "-5", "2097152", "1 2", "1.5", "1;2", "١٢", "²"):
+            with self.subTest(text=text), self.assertRaisesRegex(
+                    ValueError, r"^Only these addresses: '.*' is not an address from 0 to 2097151, "
+                                r"nor two joined by a hyphen$"):
+                only = pagers.ONLY.checked(text)
+                self.fail(only)
+        with self.assertRaisesRegex(ValueError, "^Only these addresses: 20-10 runs backwards$"):
+            pagers.ONLY.checked("20-10")
+
+
+class ReadingTest(unittest.TestCase):
+    """Read messages as (plugins.md, Pagers' decoding): Automatic keeps the
+    reading whose characters make text, the function bits breaking a tie;
+    Numeric or Alphanumeric imposes one."""
+
+    def test_a_tone_only_page(self):
+        for read_as in (pagers.AUTOMATIC, pagers.NUMERIC, pagers.ALPHANUMERIC):
+            self.assertEqual(pagers.reading(page(()), read_as), ("tone only", ""))
+
+    def test_automatic_keeps_the_reading_that_makes_text(self):
+        text = modulator.alphanumeric_page(1, "Call back at the office", function=0)
+        number = modulator.numeric_page(1, "U0612345678", function=3)
+        self.assertEqual(pagers.reading(page(text.words, 0), pagers.AUTOMATIC),
+                         ("alphanumeric", "Call back at the office"))
+        self.assertEqual(pagers.reading(page(number.words, 3), pagers.AUTOMATIC), ("numeric", "U0612345678"))
+
+    def test_the_function_bits_break_a_tie(self):
+        # "140" read as an alphanumeric message is "A": both readings make text.
+        words = modulator.numeric_page(1, "140").words
+        self.assertEqual(pocsag.alphanumeric(words), "A")
+        self.assertEqual(pagers.reading(page(words, 0), pagers.AUTOMATIC), ("numeric", "140"))
+        self.assertEqual(pagers.reading(page(words, 3), pagers.AUTOMATIC), ("alphanumeric", "A"))
+
+    def test_numeric_or_alphanumeric_imposes_its_reading(self):
+        words = modulator.alphanumeric_page(1, "OK").words
+        self.assertEqual(pagers.reading(page(words), pagers.NUMERIC), ("numeric", pocsag.numeric(words)))
+        number = modulator.numeric_page(1, "123").words
+        self.assertEqual(pagers.reading(page(number, 0), pagers.ALPHANUMERIC),
+                         ("alphanumeric", pagers.shown(pocsag.alphanumeric(number))))
+
+    def test_control_characters_are_written_by_their_names(self):
+        words = modulator.alphanumeric_page(1, "LINE ONE\r\nLINE\tTWO\x7f").words
+        self.assertEqual(pagers.reading(page(words), pagers.AUTOMATIC),
+                         ("alphanumeric", "LINE ONE<CR><LF>LINE<HT>TWO<DEL>"))
+
+    def test_a_message_s_line(self):
+        sent = page(modulator.numeric_page(1, "123").words, 0)
+        self.assertEqual(pagers.says("1000003", sent, "numeric", "123"), "1000003, function 0, 1200 bauds, numeric: 123")
+        self.assertEqual(pagers.says("1000003", sent, "numeric", ""), "1000003, function 0, 1200 bauds, numeric, empty")
+        self.assertEqual(pagers.says("1000003", page(()), "tone only", ""), "1000003, function 3, 1200 bauds: tone only")
+
+
+class PluginTest(unittest.TestCase):
+    def test_its_channel_follows_its_frequency(self):
+        self.assertIsNone(pagers._channel({}))
+        self.assertIsNone(pagers._channel({"frequency_hz": 0}))
+        channel = pagers._channel({"frequency_hz": FREQUENCY_HZ})
+        self.assertEqual((channel.frequency_hz, channel.width_hz, channel.rate_hz),
+                         (FREQUENCY_HZ, 20_000.0, 38_400.0))
+
+    def test_its_declaration(self):
+        plugin = pagers.PLUGIN
+        self.assertEqual((plugin.id, plugin.name, plugin.input, plugin.family), ("pagers", "Pagers", "channel",
+                                                                                  "private"))
+        self.assertEqual([setting.key for setting in plugin.settings], ["frequency_hz", "read_as", "only"])
+        self.assertTrue(plugin.settings[0].planned)
+        self.assertEqual(plugin.defaults(), {"frequency_hz": 0, "read_as": "automatic", "only": ""})
+        self.assertEqual([name for _, name in pagers.READ_AS.options], ["Automatic", "Numeric", "Alphanumeric"])
+        self.assertEqual((plugin.entity_s, plugin.entity_names), (3600.0, ("address", "addresses")))
+        # The line on the law under the settings' heading of private correspondence, as Decode's under the
+        # family's (plugins.js' PRIVATE_LAW), and Only these addresses' hint while empty.
+        self.assertEqual(plugin.notes, (("Private correspondence", pagers.LAW),))
+        self.assertEqual((pagers.ONLY.group, pagers.ONLY.hint), ("Private correspondence", "Every address"))
+        self.assertIn(f"export const PRIVATE_LAW = '{pagers.LAW}';", (WEB_DIR / "plugins.js").read_text())
+        # Never suggested: no setting by the band plan's type; nothing saved nor served yet, nothing transmitted.
+        self.assertEqual((dict(plugin.suggested), plugin.journal, plugin.outputs, plugin.transmit), ({}, None, (), ()))
+        self.assertIsInstance(pagers.ONLY, Setting)
+
+    def test_it_reserves_its_receiver_with_the_channel_its_image_and_the_dc_apart(self):
+        # 256 kHz above the channel, at an RTL-SDR's 1.024 MS/s first, as AIS's (plugins.md, What Pagers is).
+        reservation = pagers.PLUGIN.reserve({"frequency_hz": FREQUENCY_HZ})
+        self.assertEqual((reservation.centre_hz, reservation.rates_hz[0]), (440_243_500.0, 1_024_000.0))
+        self.assertEqual(list(reservation.rates_hz), sorted(reservation.rates_hz))
+        low, high = FREQUENCY_HZ - 10_000 - reservation.centre_hz, FREQUENCY_HZ + 10_000 - reservation.centre_hz
+        self.assertLess(high, 0)        # all below the centre: its image, from -high to -low, lies apart
+        self.assertLessEqual(-low, 0.65 * reservation.rates_hz[0] / 2)
+        self.assertEqual(reservation.min_bandwidth_hz, 2 * -low)
+        self.assertTrue(pagers.PLUGIN.describe()["reserves"])
+        with self.assertRaisesRegex(ValueError, "^Pagers cannot reserve the receiver: its Frequency is not set$"):
+            pagers.PLUGIN.reserve({"frequency_hz": 0})
+
+    def test_every_reserved_rate_brings_the_channel_to_38_4_khz(self):
+        for rate_hz in pagers.RESERVED_RATES_HZ:
+            channel = _Channel(pagers._channel({"frequency_hz": FREQUENCY_HZ}), FREQUENCY_HZ + 256_000.0, rate_hz,
+                               1.0)
+            with self.subTest(rate_hz=rate_hz):
+                low, high = pagers.PLUGIN.rates
+                self.assertTrue(low <= channel.rate_hz <= high)
+
+
+if __name__ == "__main__":
+    unittest.main()

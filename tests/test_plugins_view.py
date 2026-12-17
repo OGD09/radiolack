@@ -12,7 +12,7 @@ import subprocess
 import unittest
 
 from radiolack.devicenames import NAME_MAX
-from radiolack.plugins import adsb, aprs, ism
+from radiolack.plugins import adsb, aprs, ism, pagers
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -21,12 +21,14 @@ NODE = shutil.which("node")
 ADSB_ENTRY = json.dumps(adsb.PLUGIN.describe())
 APRS_ENTRY = json.dumps(aprs.PLUGIN.describe())
 ISM_ENTRY = json.dumps(ism.PLUGIN.describe())
+PAGERS_ENTRY = json.dumps(pagers.PLUGIN.describe())
 
 DECODE_SCRIPT = """
 const s = await import(process.argv[1]);
 const adsb = ADSB_ENTRY;
 const aprs = APRS_ENTRY;
 const ism = ISM_ENTRY;
+const pagers = PAGERS_ENTRY;
 const setting = (fields) => ({ key: 'k', name: 'K', type: 'number', default: 1, options: [], range: [0, 10, 1],
   integer: true, ...fields });
 const state = (fields) => ({ type: 'plugins', holder: null, plugins: [{ id: 'adsb', state: 'running', why: null,
@@ -49,6 +51,10 @@ console.log(JSON.stringify({
       setting({ type: 'choice', default: 'b', options: [{ value: 'a', name: 'A' }] }), setting({ type: 'text' })] }]),
   aprs: s.decodePlugins([aprs])[0],
   ism: s.decodePlugins([ism])[0],
+  pagers: s.decodePlugins([pagers])[0],
+  hints: [setting({ hint: 'Automatic' }), setting({ hint: 3 }), setting({ planned: true, hint: 'x' }),
+    setting({ type: 'text', default: '', hint: 'Every address' }), setting({ type: 'bool', default: true, hint: 'x' }),
+    setting({})].map((one) => s.decodePlugins([{ ...adsb, settings: [one] }])[0].settings[0].hint),
   describedValue: s.decodePluginsState({ type: 'plugins', holder: null, plugins: [{ id: 'ism', state: 'off', why: null,
     settings: { width: 'automatic', described: '[{"name":"Pool"}]' }, lost_s: 0 }] })?.plugins[0].settings.described,
   groups: [[{ value: 'weather', name: 'Weather' }, { value: '', name: 'X' }, { value: 'y', name: 3 }, null], 'x',
@@ -124,7 +130,8 @@ console.log(JSON.stringify({
     { id: 'sstv', number: 4, data: btoa('GIF89a') }, { id: 'sstv', number: 4, data: '%%' }]
     .map((message) => { const got = s.decodePluginImage(message); return got && { ...got, png: got.png.length }; }),
 }));
-""".replace("ADSB_ENTRY", ADSB_ENTRY).replace("APRS_ENTRY", APRS_ENTRY).replace("ISM_ENTRY", ISM_ENTRY)
+""".replace("ADSB_ENTRY", ADSB_ENTRY).replace("APRS_ENTRY", APRS_ENTRY).replace("ISM_ENTRY", ISM_ENTRY) \
+    .replace("PAGERS_ENTRY", PAGERS_ENTRY)
 
 VIEW_SCRIPT = """
 const v = await import(process.argv[1]);
@@ -445,12 +452,13 @@ class PluginsViewTest(unittest.TestCase):
                                   "journal": "AVR", "settings": [
                                       {"key": "correct", "name": "Correct one bit", "type": "bool",
                                        "default": True, "options": [], "range": None, "integer": False,
-                                       "planned": False, "group": ""},
+                                       "planned": False, "group": "", "hint": ""},
                                       {"key": "rate", "name": "Sample rate when reserved", "type": "choice",
                                        "default": "2.4", "options": [
                                            {"value": "2.4", "name": "2.4 MS/s"},
                                            {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
-                                       "range": None, "integer": False, "planned": False, "group": ""}],
+                                       "range": None, "integer": False, "planned": False, "group": "",
+                                       "hint": ""}],
                                   "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                                                {"name": "avr", "label": "AVR", "port": 30002},
                                                                {"name": "sbs", "label": "SBS", "port": 30003}],
@@ -463,7 +471,22 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual((out[1]["entityNames"], out[1]["trackS"]), ({"one": "entity", "several": "entities"}, 120))
         self.assertEqual(out[1]["settings"], [{"key": "k", "name": "K", "type": "number", "default": 1,
                                                "options": [], "range": [0, 10, 1], "integer": True,
-                                               "planned": False, "group": ""}])
+                                               "planned": False, "group": "", "hint": ""}])
+
+    def test_decodes_a_field_s_hint_and_the_pagers_settings(self):
+        out = self.run_script(DECODE_SCRIPT, "stream.js")
+        # A number's or a text's hint, shown while its field is empty; none for a field that the band plan fills,
+        # a box, a malformed one, or from an engine older than them.
+        self.assertEqual(out["hints"], ["Automatic", "", "", "Every address", "", ""])
+        # The pagers: of private correspondence, their Only these addresses under the family's heading, with the
+        # line on the law (plugins.md, What Pagers is).
+        entry = out["pagers"]
+        self.assertEqual((entry["family"], entry["reserves"]), ("private", True))
+        self.assertEqual(entry["settings"][-1], {"key": "only", "name": "Only these addresses", "type": "text",
+                                                  "default": "", "options": [], "range": None, "integer": False,
+                                                  "planned": False, "group": "Private correspondence",
+                                                  "hint": "Every address"})
+        self.assertEqual(entry["notes"], [{"group": "Private correspondence", "text": pagers.LAW}])
 
     def test_decodes_the_groups_of_a_plugin_s_settings_and_table(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
@@ -483,7 +506,7 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["ism"]["settings"][-1], {"key": "described", "name": "Described protocols",
                                                       "type": "text", "default": "[]", "options": [],
                                                       "range": None, "integer": False, "planned": False,
-                                                      "group": "Described protocols"})
+                                                      "group": "Described protocols", "hint": ""})
         self.assertEqual(len(out["ism"]["settings"]), len(ism.PLUGIN.settings))
         self.assertEqual(out["describedValue"], '[{"name":"Pool"}]')
         # Their map shows once a sensor gives its position.

@@ -851,6 +851,13 @@ export function refusedText(state) {
 export const TRANSMIT_NOTE = 'Off: Radiolack does not transmit.';
 
 /**
+ * The line under Decode's heading of the private family, its plugins'
+ * settings repeating it (docs/design/plugins.md, What Pagers is): the
+ * pagers' ``LAW``.
+ */
+export const PRIVATE_LAW = 'Intercepting, using or disclosing private correspondence is an offence in many countries.';
+
+/**
  * What Why?'s card says, its heading and its paragraphs: the device's line
  * comes with the keying point (outputs-and-transmit.md, Pull requests, 5).
  */

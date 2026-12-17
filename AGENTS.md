@@ -520,9 +520,10 @@ the history under the tag `v0.1.0`.
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
-  the satellites', SSTV's, the ISM sensors' and AIS's; `core`
+  the satellites', SSTV's, the ISM sensors', AIS's and the pagers'; `core`
   declares a plugin, its settings, a text among them checked by the
-  plugin (`Setting.check`, `TEXT_LIMIT`), input and rates, a setting's group,
+  plugin (`Setting.check`, `TEXT_LIMIT`), what a number's or a text's
+  field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, a setting's group,
   the heading that it shows under (`Setting.group`), the sections of its
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
   whether the user may name its entities, each by its `name_key`
@@ -935,6 +936,21 @@ the history under the tag `v0.1.0`.
   codeword corrected of one bit at most, the owner's choice at the
   spike (`CORRECTIONS`), a page returned only whole, every codeword
   passing and an address or idle codeword ending it (`Page`);
+  `pagers`, the pagers' plugin (plugins.md, Where Pagers stands), the
+  first of the private family: a channel of the span, 20 kHz wide at
+  38.4 kS/s, at its Frequency, waiting while none is typed, or the
+  receiver reserved, centred `RESERVED_OFFSET_HZ` above it at the first
+  of `RESERVED_RATES_HZ` that it takes (`_reservation`), through
+  `pocsag.Receiver`; Read messages as (`reading`), Automatic keeping the
+  reading whose characters make text, the function breaking a tie, an
+  alphanumeric message's control characters written by their names
+  (`shown`); Only these addresses, a text setting of addresses and
+  ranges written alike (`address_ranges`, `addresses_text`), the others'
+  pages dropped where they are decoded; an entity per address, its
+  latest page and count, kept an hour, a message per page (`says`); the
+  line on the law under its settings' heading (`LAW`, `PRIVATE`, the
+  core's `Plugin.notes`), as Decode's under the family's; it logs
+  nothing; received only, no transmit function yet;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1025,14 +1041,16 @@ the history under the tag `v0.1.0`.
   output's status and the port typed for it, the frames to transmit
   refused, the Transmit part's note and Why?'s card, the chips,
   an entity's name and details, the entities that a map draws, whether
-  a tab shows its map (`showsMap`), and the
+  a tab shows its map (`showsMap`), the line on the law under Decode's
+  heading of private correspondence (`PRIVATE_LAW`), and the
   Save button of a plugin's journal, its size and why it stopped) and
   `pane.js` (the plugins' pane,
   plugins.md, Where the pane stands: the Decode menu's lines, the pane
   beside the spectrum or the whole window, its tabs, head, results, a
   table per group, an entity's card, its fields and its Name, which a
   press on its row opens for a plugin whose entities take names, and
-  settings, under their group's heading with its note, the ISM sensors'
+  settings, under their group's heading with its note, a text setting's
+  field with its hint while empty, the ISM sensors'
   described protocols and their card, their Transmit part, each function's switch and settings
   greyed and Why?'s card, which a message's Reply in the journal opens
   too, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
@@ -1471,8 +1489,12 @@ the history under the tag `v0.1.0`.
   off, its phase computed at each sample's time, at a C/N in 12.5 kHz
   over white noise (`Transmission`, `Scene`), and the measure's
   scenes: pages at each C/N and rate one transmission after another, a
-  busy channel and noise alone (`alone`, `busy`, `quiet`);
-  `tests/test_pocsag.py` tests the blocks against it.
+  busy channel and noise alone (`alone`, `busy`, `quiet`), and four
+  pages at the three rates sent round and round (`Pagers`), which the
+  fake rtl_tcp program's `pagers` device serves at 439.9875 MHz;
+  `tests/test_pocsag.py` tests the blocks against it, and
+  `tests/test_pagers.py` the plugin (`tests/test_radioproc.py` runs it
+  on the device, on its channel and reserved).
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -1605,14 +1627,14 @@ the history under the tag `v0.1.0`.
   needing no receiver; `tests/test_measure_plugins.py` runs the
   six briefly, never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
-  ISM sensors or AIS's stations, or its
+  ISM sensors, AIS's stations or the pagers' addresses, or its
   images, such as SSTV's, with the one being received, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
   and sets nothing, a list or an object as the number of its items, and
   the satellite that the radio follows; `tests/test_watch_plugin.py`
   runs it against a Radiolack on the fake rtl_tcp's sky, its APRS
   packets, the fictitious satellite, SSTV's test pictures, the ISM
-  probes and AIS's fictitious stations. `build_map.py` (plugins.md, Where
+  probes, AIS's fictitious stations and the fictitious pagers. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same
