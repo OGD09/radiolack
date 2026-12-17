@@ -86,6 +86,7 @@ const TILES_LOADING = 6;      // the tiles asked for at once, as a browser asks 
 const TILES_KEPT = 400;       // the tiles kept in memory, those drawn longest ago leaving first
 const TILE_RETRY_MS = 30000;  // a tile that failed is asked for again after this, once drawn
 const ANCESTOR_LEVELS = 5;    // a tile that loads shows its ancestor's part, at most this many zooms up
+const DATA_RETRY_MS = 10000;  // the map's data that failed to load is asked for again after this, once the map shows
 const DIMMED_ALPHA = 0.45;     // an aircraft on the ground, drawn fainter than those in the air, unless selected
 const SHAPE_FILL_ALPHA = 0.12; // an area that an entity carries, filled faintly under the map's other marks
 const COLOURS = {
@@ -116,7 +117,7 @@ const ICON_PATHS = {
 let loading = null;
 
 /**
- * The map's data, fetched once for every map of the page.
+ * The map's data, fetched once for every map of the page, and again after a failure.
  * @returns {Promise<MapData>}
  */
 function loadMapData() {
@@ -131,7 +132,7 @@ function loadMapData() {
         return response.json();
       }),
     ]).then(([lines, places]) => ({ layers: decodeLines(lines), ...decodePlaces(places) }));
-    loading.catch(() => { loading = null; });       // the next map tries again
+    loading.catch(() => { loading = null; });       // the next call fetches it again
   }
   return loading;
 }
@@ -186,6 +187,7 @@ export class MapView {
   #tilesLoading = 0;
   /** @type {MapData | null} */
   #data = null;
+  #dataRetry = false;       // the map's data failed to load a while ago: the next drawing asks for it again
   /** @type {AntennaPosition | null} */
   #antenna = null;
   /** @type {import('./units.js').DistanceUnit} */
@@ -200,6 +202,7 @@ export class MapView {
   #trackS = Infinity;       // how long the tracks drawn last, in seconds
   /** @type {MapAircraft[]} */
   #aircraft = [];
+  #aircraftDrawn = '';      // what the aircraft and their tracks draw: setAircraft draws again when it changes
   /** @type {number[][][]} */
   #orbitTrack = [];         // the selected satellite's ground track, its parts between the antimeridian's crossings
   /** @type {number[][][]} */
@@ -216,7 +219,7 @@ export class MapView {
   #selected = null;
   /** @type {{x: number, y: number, zoom: number}} */
   #view = { x: 0.5, y: 0.5, zoom: MIN_ZOOM };
-  #placed = false;          // the view was placed on the antenna or the aircraft, or moved by the user
+  #placed = false;          // the view was placed on the antenna, or moved by the user: until then it fits the aircraft
   #frame = 0;
   /** @type {{key: string, px: number, py: number}[]} */
   #drawn = [];
@@ -285,6 +288,8 @@ export class MapView {
     this.#canvas.addEventListener('pointermove', (event) => this.#pointerMove(event));
     this.#canvas.addEventListener('pointerup', (event) => this.#pointerUp(event));
     this.#canvas.addEventListener('pointercancel', (event) => this.#pointerCancel(event));
+    // After a pointerup, which forgot the pointer already, or when the browser took it back without a pointercancel.
+    this.#canvas.addEventListener('lostpointercapture', (event) => this.#pointerCancel(event));
     this.#canvas.addEventListener('wheel', (event) => this.#wheel(event), { passive: false });
     this.#canvas.addEventListener('dblclick', (event) => {
       event.preventDefault();
@@ -295,13 +300,24 @@ export class MapView {
     this.element.addEventListener('keydown', (event) => this.#key(event));
     new ResizeObserver(() => this.#redraw()).observe(this.element);
     this.#syncAntennaButton();
+    this.#loadData();
+  }
 
+  /**
+   * Fetch the map's data; after a failure, which the note says, the first drawing once DATA_RETRY_MS have passed
+   * asks for it again: the page has one map, which would otherwise stay without its lines until it loads again.
+   */
+  #loadData() {
     loadMapData().then((data) => {
       this.#data = data;
       this.#note.hidden = true;
       this.#redraw();
     }, (error) => {
       this.#note.textContent = `The map could not load: ${error instanceof Error ? error.message : error}`;
+      setTimeout(() => {
+        this.#dataRetry = true;
+        this.#redraw();
+      }, DATA_RETRY_MS);
     });
   }
 
@@ -368,9 +384,18 @@ export class MapView {
       && before?.minZoom === background?.minZoom && before?.maxZoom === background?.maxZoom) return;
     if (before?.key !== background?.key) this.#tileImages.clear();
     this.#background = background;
-    this.#credit.textContent = background ? background.attribution : 'Natural Earth';
-    this.#credit.classList.toggle('over-tiles', Boolean(background));
+    this.#syncCredit();
     this.#redraw();
+  }
+
+  /** The attribution of what the view draws: Natural Earth's in a view wider than a tile file's zooms. */
+  #syncCredit() {
+    const background = this.#tileZoom(this.#view.zoom) === null ? null : this.#background;
+    const credit = background ? background.attribution : 'Natural Earth';
+    if (this.#credit.textContent !== credit) this.#credit.textContent = credit;
+    if (this.#credit.classList.contains('over-tiles') !== Boolean(background)) {
+      this.#credit.classList.toggle('over-tiles', Boolean(background));
+    }
   }
 
   /**
@@ -397,13 +422,18 @@ export class MapView {
 
   /**
    * The entities to draw, and their tracks, which their owner keeps for each
-   * plugin (map.js, keepTracks).
+   * plugin (map.js, keepTracks): drawn again only when what they draw
+   * changed, a track's oldest point leaving its time included.
    * @param {MapAircraft[]} aircraft  those with a position
    * @param {Map<string, Track>} tracks
    */
   setAircraft(aircraft, tracks) {
     this.#aircraft = aircraft;
     this.#tracks = tracks;
+    const ends = this.#tracksShown().map((track) => [track.length, track[track.length - 1].s]);
+    const drawn = JSON.stringify([aircraft, ends]);
+    if (drawn === this.#aircraftDrawn) return;
+    this.#aircraftDrawn = drawn;
     if (!this.#placed && !this.#antenna) this.#fit();
     this.#redraw();
   }
@@ -623,7 +653,10 @@ export class MapView {
     return this.#glide !== null || this.#flick !== null;
   }
 
-  /** The view that shows every aircraft, before the user moved it. */
+  /**
+   * The view that shows every aircraft, until the user moves it: no glide runs then, as each starts from a move of
+   * the user's, or from the antenna, which places the view.
+   */
   #fit() {
     const width = this.element.clientWidth;
     const height = this.element.clientHeight;
@@ -633,9 +666,7 @@ export class MapView {
       return;
     }
     const view = fitView(this.#aircraft.map((one) => project(one.latitude, one.longitude)), width, height);
-    if (!view) return;
-    this.#view = view;
-    this.#placed = true;
+    if (view) this.#view = view;
   }
 
   /** The satellites' map's first view: the world's width, centred on the antenna, or on the equator without it. */
@@ -704,6 +735,15 @@ export class MapView {
 
   /** @param {PointerEvent} event */
   #pointerDown(event) {
+    // A pointer that the canvas no longer captures lifted unseen, its canvas taken out of the page for instance, where
+    // its lostpointercapture went to the document: forgotten, with its gesture.
+    for (const id of [...this.#pointers.keys()]) {
+      if (this.#canvas.hasPointerCapture(id)) continue;
+      this.#pointers.delete(id);
+      this.#press = null;
+      this.#pinch = null;
+      this.#trail = [];
+    }
     // A mouse's other buttons, and a third finger, do nothing.
     if (event.button !== 0 || this.#pointers.has(event.pointerId) || this.#pointers.size >= 2) return;
     this.#lastPointerType = event.pointerType;
@@ -792,7 +832,7 @@ export class MapView {
 
   /** @param {PointerEvent} event  the browser took the pointer back: what it did stays, and nothing picks */
   #pointerCancel(event) {
-    this.#pointers.delete(event.pointerId);
+    if (!this.#pointers.delete(event.pointerId)) return;
     this.#press = null;
     this.#pinch = null;
     this.#trail = [];
@@ -808,7 +848,11 @@ export class MapView {
 
   /** @param {KeyboardEvent} event */
   #key(event) {
-    if (event.target !== this.element || event.altKey || event.ctrlKey || event.metaKey) return;
+    // The map's keys, there and on its buttons, which a click focuses; the settings' card keeps its own keys.
+    const buttons = [this.#zoomIn, this.#zoomOut, this.#antennaButton, this.#settingsButton];
+    const target = /** @type {HTMLElement} */ (event.target);
+    if ((target !== this.element && !buttons.includes(/** @type {HTMLButtonElement} */ (target)))
+      || event.altKey || event.ctrlKey || event.metaKey) return;
     const width = this.element.clientWidth;
     const height = this.element.clientHeight;
     const moves = /** @type {Record<string, [number, number]>} */ ({
@@ -835,8 +879,13 @@ export class MapView {
     const height = this.element.clientHeight;
     if (!width || !height) {                // hidden: drawn again once shown, where its glide ended
       if (this.#glide) this.#view = this.#glide.to;
-      this.#stopMotion();
+      this.#glide = null;
+      this.#flick = null;
       return;
+    }
+    if (this.#dataRetry) {
+      this.#dataRetry = false;
+      this.#loadData();
     }
     const moving = this.#advance(performance.now());
     if (this.#world && !this.#placed) this.#placeWorld();
@@ -900,6 +949,7 @@ export class MapView {
       if (tileZ === null) this.#drawPlaces(ctx, at, left, top, right, bottom, zoom, width, height);
     }
     const overTiles = tileZ !== null && this.#background !== null;
+    this.#syncCredit();
     if (tileZ !== null && this.#background) {
       this.#drawTiles(ctx, this.#background.key, tileZ, left, top, right, bottom, scale, !moving);
     }
@@ -1115,6 +1165,14 @@ export class MapView {
     ctx.fill();
   }
 
+  /** The tracks drawn now: their points of the latest trackS seconds, those of two points at least. */
+  #tracksShown() {
+    if (this.#trackS <= 0) return [];
+    const since = Date.now() / 1000 - this.#trackS;
+    return [...this.#tracks.values()].map((kept) => kept.filter((point) => point.s >= since))
+      .filter((track) => track.length >= 2);
+  }
+
   /**
    * @param {CanvasRenderingContext2D} ctx
    * @param {(wx: number, wy: number) => number[]} at
@@ -1122,10 +1180,7 @@ export class MapView {
   #drawAircraft(ctx, at) {
     ctx.lineWidth = 1.5;
     ctx.strokeStyle = COLOURS.track;
-    const since = Date.now() / 1000 - this.#trackS;
-    for (const [, kept] of this.#tracks) {
-      const track = this.#trackS > 0 ? kept.filter((point) => point.s >= since) : [];
-      if (track.length < 2) continue;
+    for (const track of this.#tracksShown()) {
       ctx.beginPath();
       for (const copy of trackCopies(track)) {
         copy.forEach((point, index) => {
