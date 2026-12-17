@@ -48,7 +48,12 @@ console.log(JSON.stringify({
     wrong({ check: 'crc8', poly: '0x31', init: '-1' }), wrong({ fields: [] }),
     wrong({}, { name: 'Temp' }), wrong({}, { bits: '65' }), wrong({}, { first: '38', bits: '8' }),
     wrong({}, { scale: '0' }), wrong({}, { offset: 'x' }), wrong({}, { role: 'key' }), wrong({}, { unit: 'x' }),
+    wrong({ bits: '8', check: 'sum8' }, { bits: '8' }), wrong({ bits: '16', check: 'crc16', poly: '0x1021' },
+      { bits: '8' }),
   ],
+  // A byte of data before its check is enough.
+  smallest: [wrong({ bits: '16', check: 'xor8' }, { bits: '8' }),
+    wrong({ bits: '24', check: 'crc16', poly: '0x1021' }, { bits: '8' })],
   // The new form's text, the form of a kept description given back as it was.
   roundTrip: d.described(d.formOf(kept[0]), []).value,
   read: [d.readDescriptions(JSON.stringify(kept)).length, d.readDescriptions('{').length,
@@ -61,7 +66,8 @@ console.log(JSON.stringify({
   summary: d.summary(garden),
   lists: { checks: d.CHECKS.map(([v]) => v), units: d.UNITS.map(([v]) => v), roles: d.ROLES.map(([v]) => v),
     slicers: Object.fromEntries(Object.entries(d.SLICERS).map(([k, v]) => [k, v.timings])),
-    modulations: d.MODULATIONS.map(([v]) => v), limit: d.LIMIT, fields: d.FIELDS, nameMax: d.NAME_MAX },
+    modulations: d.MODULATIONS.map(([v]) => v), limit: d.LIMIT, fields: d.FIELDS, nameMax: d.NAME_MAX,
+    checkBytes: d.CHECK_BYTES },
 }));
 """
 
@@ -118,7 +124,10 @@ class DescribedModuleTest(unittest.TestCase):
             "Field 1: an offset",
             "Field 1: a role among its choices",
             "Field 1: a unit among its choices",
+            "Frame: a byte at least before its check",
+            "Frame: a byte at least before its check",
         ])
+        self.assertEqual(self.out["smallest"], ["accepted", "accepted"])
 
     def test_the_texts_that_a_box_save_and_remove_send(self):
         garden = self.out["garden"]
@@ -135,6 +144,7 @@ class DescribedModuleTest(unittest.TestCase):
     def test_its_choices_are_the_engine_s(self):
         lists = self.out["lists"]
         self.assertEqual(lists["checks"], list(ism_described.CHECKS))
+        self.assertEqual(lists["checkBytes"], ism_described.CHECKS)
         self.assertEqual(lists["units"], list(ism_described.UNITS))
         self.assertEqual(lists["roles"], list(ism_described.ROLES))
         self.assertEqual({key: tuple(value) for key, value in lists["slicers"].items()}, ism_described.SLICERS)

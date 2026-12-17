@@ -21,22 +21,28 @@ FREQUENCY_HZ = 433_920_000.0
 BLOCK = 68_266          # about 1/30 s at the receiver's rate, as the engine's blocks
 
 
-def decoded(probes: modulator.Probes, seconds: float, width: str = "250", ticked: dict | None = None) -> list:
+def decoded(probes: modulator.Probes, seconds: float, width: str = "250", ticked: dict | None = None,
+            centre_hz: float = CENTRE_HZ, rate_hz: float = RECEIVER_RATE_HZ, dc_db: float | None = None) -> list:
     """The outputs of the plugin's decoder on ``probes`` sending at
-    FREQUENCY_HZ, read by a receiver centred at CENTRE_HZ, over noise,
-    with the protocols' boxes of ``ticked``, the others ticked."""
+    FREQUENCY_HZ, read by a receiver centred at ``centre_hz`` at
+    ``rate_hz``, over noise, with the protocols' boxes of ``ticked``, the
+    others ticked; with ``dc_db``, a receiver's DC line at its centre, that
+    much above the noise in the sensors' 250 kHz."""
     channel_input = ism._channel({"frequency_hz": FREQUENCY_HZ, "width": width, **(ticked or {})})
     assert channel_input is not None
-    channel = _Channel(channel_input, CENTRE_HZ, RECEIVER_RATE_HZ, 1.0)
+    channel = _Channel(channel_input, centre_hz, rate_hz, 1.0)
     decoder = ism.IsmDecoder(channel.rate_hz, ticked or {})
     rng = np.random.default_rng(5)
     noise_rms = 0.05
+    dc = 0j if dc_db is None else np.sqrt(10 ** (dc_db / 10) * noise_rms ** 2 / rate_hz
+                                          * modulator.SENSORS_WIDTH_HZ) * np.exp(0.4j)
+    block = round(BLOCK * rate_hz / RECEIVER_RATE_HZ)
     outputs = []
-    for start in range(0, int(seconds * RECEIVER_RATE_HZ), BLOCK):
-        start_s = start / RECEIVER_RATE_HZ
-        samples = (rng.normal(0, noise_rms / np.sqrt(2), BLOCK) + 1j * rng.normal(0, noise_rms / np.sqrt(2), BLOCK))
-        samples = samples.astype(np.complex64) + probes.samples(start_s, RECEIVER_RATE_HZ, BLOCK, noise_rms,
-                                                                FREQUENCY_HZ - CENTRE_HZ)
+    for start in range(0, int(seconds * rate_hz), block):
+        start_s = start / rate_hz
+        samples = (rng.normal(0, noise_rms / np.sqrt(2), block) + 1j * rng.normal(0, noise_rms / np.sqrt(2), block))
+        samples = (samples + dc).astype(np.complex64) + probes.samples(start_s, rate_hz, block, noise_rms,
+                                                                       FREQUENCY_HZ - centre_hz)
         output = decoder.process(Block(channel.filter.process(samples), channel.rate_hz, FREQUENCY_HZ,
                                        1_800_000_000.0 + start_s))
         if output is not None:
@@ -356,15 +362,16 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(ism._channel({"frequency_hz": 868_950_000, "width": "250", **meter}), narrow)
         self.assertEqual(ism._channel({"frequency_hz": 868_950_000, "width": "1000"}), wide)
 
-    def test_its_reservation_centres_the_receiver_on_its_channel(self):
-        # The lowest rate of 1 MS/s or above that the receiver takes, an RTL-SDR's 1.024 MS/s first for the sensors'
-        # 250 kHz; the meters' 1 MHz from 1.4 MS/s, its 880 kHz kept off the span's edges, where the receiver's own
-        # filter attenuates and aliases; the analogue bandwidth the channel's.
+    def test_its_reservation_centres_the_receiver_above_its_channel(self):
+        # 200 kHz above the channel, its DC line off the sensors' nominal frequency, at the lowest rate of 1 MS/s or
+        # above that the receiver takes, an RTL-SDR's 1.024 MS/s first for the sensors' 250 kHz; the meters' 1 MHz
+        # from 2 MS/s, its 880 kHz kept off the span's edges, where the receiver's own filter attenuates and
+        # aliases; the analogue bandwidth reaching the channel's far edge on either side.
+        self.assertEqual(ism.RESERVED_OFFSET_HZ, 200_000.0)
         self.assertEqual(ism._reservation({"frequency_hz": 433_920_000, "width": "250"}),
-                         Reservation(433_920_000.0, ism.RESERVED_RATES_HZ, 220_000.0))
+                         Reservation(434_120_000.0, ism.RESERVED_RATES_HZ, 620_000.0))
         wide = ism._reservation({"frequency_hz": 868_950_000, "width": "1000"})
-        self.assertEqual(wide, Reservation(868_950_000.0, (1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0,
-                                                           2_400_000.0), 880_000.0))
+        self.assertEqual(wide, Reservation(869_150_000.0, (2_000_000.0, 2_048_000.0, 2_400_000.0), 1_280_000.0))
         # Automatic is 1 MHz while a meter is ticked.
         meter = {ism.protocol_key(ism_meters.WMBUS_C1): True}
         self.assertEqual(ism._reservation({"frequency_hz": 868_950_000, **meter}), wide)
@@ -373,11 +380,36 @@ class PluginTest(unittest.TestCase):
         for width in ("250", "1000"):
             reservation = ism._reservation({"frequency_hz": 433_920_000, "width": width})
             channel = ism._channel({"frequency_hz": 433_920_000, "width": width})
+            far_hz = reservation.centre_hz - channel.frequency_hz + channel.width_hz / 2
+            self.assertEqual(reservation.min_bandwidth_hz, 2 * far_hz)
             for rate_hz in reservation.rates_hz:
-                self.assertLessEqual(channel.width_hz / rate_hz, ism.RESERVED_SHARE)
-                self.assertIsNone(channel_waits(channel, 433_920_000.0, rate_hz))
+                self.assertLessEqual(far_hz / (rate_hz / 2), ism.RESERVED_SHARE)
+                self.assertIsNone(channel_waits(channel, reservation.centre_hz, rate_hz))
+            # The rates left out are those that would bring the channel's far edge nearer the span's.
+            for rate_hz in set(ism.RESERVED_RATES_HZ) - set(reservation.rates_hz):
+                self.assertGreater(far_hz / (rate_hz / 2), ism.RESERVED_SHARE)
+        # The sensors' channel keeps its DC and IQ image in its filter's stopband, from 125 kHz off its centre.
+        channel = ism._channel({"frequency_hz": 433_920_000, "width": "250"})
+        self.assertGreaterEqual(ism.RESERVED_OFFSET_HZ, channel.rate_hz / 2)
+        self.assertGreaterEqual(2 * ism.RESERVED_OFFSET_HZ - channel.width_hz / 2, channel.rate_hz / 2)
         with self.assertRaisesRegex(ValueError, "^ISM sensors cannot reserve the receiver: its Frequency is not set$"):
             ism._reservation({"frequency_hz": 0, "width": "250"})
+
+    def test_a_reserved_receiver_s_dc_line_spares_a_weak_sensor_at_the_nominal_frequency(self):
+        # A weak probe on the channel's Frequency, 12 dB over the noise, beside a DC line 30 dB over it at the
+        # reserved receiver's centre, as some receivers show: centred on the channel, the line lost every frame
+        # (plugins.md, Where ISM stands); 200 kHz away, each frame comes, in either width.
+        for width, seconds, frames in (("250", 6.2, 3), ("1000", 4.2, 2)):
+            with self.subTest(width=width):
+                reservation = ism._reservation({"frequency_hz": FREQUENCY_HZ, "width": width})
+                probe = modulator.Probes(interval_s=2.0, level_db=12.0, codings=((modulator.OOK_PPM, 0.0),))
+                outputs = decoded(probe, seconds, width=width, centre_hz=reservation.centre_hz,
+                                  rate_hz=reservation.rates_hz[0], dc_db=30.0)
+                messages = [message for output in outputs for message in output.messages]
+                self.assertEqual([message["identifier"] for message in messages], [probe.sent[0].id] * frames)
+                self.assertAlmostEqual(outputs[-1].entities[messages[0]["model"] + f" {probe.sent[0].id} ch "
+                                                            f"{probe.sent[0].values['channel']}"]["frequency_hz"],
+                                       FREQUENCY_HZ, delta=5_000.0)
 
     def test_its_declaration(self):
         described = ism.PLUGIN.describe()

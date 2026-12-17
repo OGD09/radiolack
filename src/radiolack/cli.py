@@ -129,7 +129,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--decode", action="append", default=[], metavar="PLUGIN",
         help="start a plugin at start, on the first radio, which goes on without any interface: adsb, "
              "ADS-B, reserving the receiver at 1090 MHz, aprs, APRS, on its channel at the band plan's "
-             "frequency, ism, the ISM sensors, reserving the receiver centred on their channel at the band "
+             "frequency, ism, the ISM sensors, reserving the receiver centred 200 kHz above their channel at the band "
              "plan's frequency, ais, AIS, reserving the receiver centred 256 kHz above its channel at the band plan's "
              "frequency, "
              "satellites, the satellites' passes and Doppler, which reads no samples, or sstv, "

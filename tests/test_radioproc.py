@@ -396,7 +396,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_ism_reserves_the_receiver_on_its_channel_then_releases_it(self):
         # From Start…'s second choice or --decode ism (plugins.md, What ISM is, Reserved): the receiver centred
-        # on its Frequency at 1.024 MS/s, the channel taken from it as before, then brought back at the release.
+        # 200 kHz above its Frequency at 1.024 MS/s, the channel taken from it as before, then brought back at the
+        # release.
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
         radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ism"})
@@ -405,8 +406,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         home_rate_hz = source["sample_rate_hz"]
         radio.configure_plugin({"id": "ism", "reserve": True}, subscription)
         reserved = await message_where(subscription, state("source", lambda message: (
-            message["centre_hz"], message["sample_rate_hz"]) == (433_920_000, 1_024_000)))
-        self.assertGreaterEqual(reserved["sample_rate_hz"], ism.RESERVED_RATES_HZ[0])
+            message["centre_hz"], message["sample_rate_hz"]) == (434_120_000, 1_024_000)))
+        self.assertEqual(reserved["centre_hz"], 433_920_000 + ism.RESERVED_OFFSET_HZ)
         plugins = await message_where(subscription, state("plugins", lambda message: message["holder"] == "ism" and any(
             entry["id"] == "ism" and entry["state"] == "running" for entry in message["plugins"])))
         ism_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ism")
