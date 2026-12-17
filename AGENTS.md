@@ -2038,6 +2038,11 @@ the history under the tag `v0.1.0`.
   key (decided 2026-11-15).
 - The interface's intuitiveness comes first, across the whole project
   (the owner, 2026-11-13).
+- Mock-ups before any change to the interface's look or layout (the owner,
+  2026-12-17). A session shows the owner mock-ups of what it proposes: a
+  page they can open, outside the repository, unless the owner asks for one
+  inside. It builds nothing, and records no decision, until the owner
+  approves what the mock-ups show.
 - Security as infallible as it can be, and CI as complete as it can be
   (the owner, 2026-11-10).
 
@@ -2057,7 +2062,12 @@ Decided by the owner on 2026-12-08 (scoping.md):
   is done and its results handed over (its pull requests merged, its
   acceptance tests sent to the orchestrator, its findings in files). It
   archives no other session, nor one still waiting on the owner or on
-  work to come.
+  work to come. It archives a session only when doing so makes sense,
+  never by force (the owner, 2026-12-17). The session must be idle, its
+  work truly finished, and nothing left for it to do. While it still
+  works, the orchestrator does not try to archive it, and it does not
+  retry in a loop. A session that the owner says must wait for their
+  satisfaction stays until they say they are satisfied.
 - Fixes found during acceptance (the owner, 2026-12-09): the session that
   runs the acceptance tests with the owner starts a session of its own
   for each fix, follows it until it ends, and checks the result itself:
