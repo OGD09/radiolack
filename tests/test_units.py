@@ -48,7 +48,9 @@ console.log(JSON.stringify({
     u.quantityText(-640, 'verticalRate', 'ft_min', METRIC), u.quantityText(-5, 'verticalRate', 'ft_min', METRIC),
     u.quantityText(-0.004, 'distance', 'nm', METRIC), u.quantityText(1, 'distance', 'mi', METRIC),
     u.quantityText(230, 'pressure', 'kpa', u.DEFAULT_UNITS), u.quantityText(230, 'pressure', 'kpa', METRIC),
-    u.quantityText(230, 'pressure', 'kpa', { ...METRIC, pressure: 'psi' })],
+    u.quantityText(230, 'pressure', 'kpa', { ...METRIC, pressure: 'psi' }),
+    u.quantityText(0.4, 'speed', 'kt', METRIC), u.quantityText(1.3, 'speed', 'kt', { ...METRIC, speed: 'mph' }),
+    u.quantityText(12.3, 'speed', 'kt', METRIC)],
   ringTexts: u.RING_CHOICES.map((c) => u.ringChoiceText(c, 'km')),
   ringDistances: [
     u.ringDistances('auto', 'nm', 100000), u.ringDistances('auto', 'km', 3000), u.ringDistances('auto', 'km', 50),
@@ -99,7 +101,9 @@ class UnitsTest(unittest.TestCase):
         # As it is in its own unit; converted and rounded otherwise, a rounded zero without its sign.
         self.assertEqual(self.found["texts"], [
             "32,000 ft", "12.25 NM", "9,754 m", "3,281 ft", "185 km/h", "54 kt", "-3.3 m/s", "0 m/s", "0 km",
-            "1.6 km", "230 kPa", "2.3 bar", "33.4 psi"])
+            "1.6 km", "230 kPa", "2.3 bar", "33.4 psi",
+            # A slow speed, a current's or a drifting ship's, keeps its tenth.
+            "0.7 km/h", "1.5 mph", "23 km/h"])
 
     def test_the_range_rings(self):
         self.assertEqual(self.found["ringTexts"],

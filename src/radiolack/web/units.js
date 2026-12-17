@@ -34,9 +34,11 @@
 /**
  * Each quantity's units: how each reads, its size in the SI unit, metres,
  * metres a second or pascals, and the decimals that a value converted to
- * it keeps. The pressure is a tyre's (the ISM sensors' tyres), a weather
- * station's staying in hPa.
- * @type {Record<Quantity, Record<string, {label: string, si: number, decimals: number}>>}
+ * it keeps, and those that a value under 10 keeps where that differs, a
+ * current's or a drifting ship's speed (AIS) read to the tenth. The
+ * pressure is a tyre's (the ISM sensors' tyres), a weather station's
+ * staying in hPa.
+ * @type {Record<Quantity, Record<string, {label: string, si: number, decimals: number, smallDecimals?: number}>>}
  */
 export const UNIT_CHOICES = {
   distance: {
@@ -49,9 +51,9 @@ export const UNIT_CHOICES = {
     m: { label: 'm', si: 1, decimals: 0 },
   },
   speed: {
-    kt: { label: 'kt', si: 1852 / 3600, decimals: 0 },
-    km_h: { label: 'km/h', si: 1 / 3.6, decimals: 0 },
-    mph: { label: 'mph', si: 0.44704, decimals: 0 },
+    kt: { label: 'kt', si: 1852 / 3600, decimals: 0, smallDecimals: 1 },
+    km_h: { label: 'km/h', si: 1 / 3.6, decimals: 0, smallDecimals: 1 },
+    mph: { label: 'mph', si: 0.44704, decimals: 0, smallDecimals: 1 },
   },
   verticalRate: {
     ft_min: { label: 'ft/min', si: 0.3048 / 60, decimals: 0 },
@@ -136,7 +138,8 @@ function numberText(value, decimals) {
 /**
  * A value of ``quantity`` in ``unit``, as text in the unit that ``units``
  * chooses, with that unit's label: as it is when the units are the same,
- * otherwise converted and rounded to the chosen unit's decimals.
+ * otherwise converted and rounded to the chosen unit's decimals, its
+ * ``smallDecimals`` under 10.
  * @param {number} value
  * @param {Quantity} quantity
  * @param {string} unit
@@ -151,7 +154,8 @@ export function quantityText(value, quantity, unit, units) {
   }
   const converted = value * UNIT_CHOICES[quantity][unit].si / to.si;
   // A rounded zero keeps no sign: "-0 m/s" would read oddly.
-  const text = numberText(converted, to.decimals);
+  const decimals = Math.abs(converted) < 10 ? to.smallDecimals ?? to.decimals : to.decimals;
+  const text = numberText(converted, decimals);
   return `${/^-0(\.0+)?$/.test(text) ? text.slice(1) : text} ${to.label}`;
 }
 
