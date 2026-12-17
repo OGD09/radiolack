@@ -329,7 +329,9 @@
       {"from": 927075000, "to": 927125000, "name": "FM simplex", "type": "amateur-fm", "mode": "NFM"},
       {"from": 927125000, "to": 928000000, "name": "Repeater outputs", "type": "amateur-repeater-output", "mode": "NFM", "step": 12500, "shift_hz": -25000000}
     ]},
-    {"from": 928000000, "to": 960000000, "name": "Mobile networks (900 MHz)", "type": "cellular"},
+    {"from": 928000000, "to": 960000000, "name": "Mobile networks (900 MHz)", "type": "cellular", "segments": [
+      {"from": 931000000, "to": 932000000, "name": "Paging (931 MHz)", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"}
+    ]},
     {"from": 960000000, "to": 1164000000, "name": "Aeronautical navigation and mobile", "type": "navigation", "segments": [
       {"from": 1087700000, "to": 1092300000, "name": "ADS-B (1090 MHz)", "type": "aeronautical", "decoder": "adsb"}
     ]},
@@ -710,8 +712,12 @@
     {"f": 151820000, "name": "MURS", "type": "licence-free", "mode": "NFM"},
     {"f": 151880000, "name": "MURS", "type": "licence-free", "mode": "NFM"},
     {"f": 151940000, "name": "MURS", "type": "licence-free", "mode": "NFM"},
+    {"f": 152240000, "name": "Paging", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
+    {"f": 152840000, "name": "Paging", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
     {"f": 154570000, "name": "MURS", "type": "licence-free", "mode": "NFM"},
     {"f": 154600000, "name": "MURS", "type": "licence-free", "mode": "NFM"},
+    {"f": 158100000, "name": "Paging", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
+    {"f": 158700000, "name": "Paging", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
     {"f": 162400000, "name": "Weather radio", "type": "broadcast", "mode": "NFM"},
     {"f": 162425000, "name": "Weather radio", "type": "broadcast", "mode": "NFM"},
     {"f": 162450000, "name": "Weather radio", "type": "broadcast", "mode": "NFM"},
@@ -726,6 +732,11 @@
     {"f": 902100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
     {"f": 903100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
     {"f": 915000000, "name": "ISM sensors (915 MHz)", "type": "licence-free", "decoder": "ism"},
+    {"f": 929037500, "name": "Paging (shared)", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
+    {"f": 929062500, "name": "Paging (shared)", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
+    {"f": 929087500, "name": "Paging (shared)", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
+    {"f": 929162500, "name": "Paging (shared)", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
+    {"f": 929262500, "name": "Paging (shared)", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
     {"f": 1176450000, "name": "Galileo E5a", "type": "navigation"},
     {"f": 1191795000, "name": "Galileo E5", "type": "navigation"},
     {"f": 1207140000, "name": "Galileo E5b", "type": "navigation"},

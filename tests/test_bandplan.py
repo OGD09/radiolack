@@ -589,6 +589,14 @@ class EnginePlanTest(unittest.TestCase):
                                "spots": [{"f": 390, "name": "K", "type": "t", "decoder": "q"}]})
         self.assertEqual((plan.decoder_frequency("p"), plan.decoder_frequency("q")), (150, 390))
 
+    def test_each_plan_names_a_frequency_for_the_pagers_but_asia_pacific_s(self):
+        # Pagers' Frequency (plugins.md, Where Pagers stands, pull request 5): IARU Region 1's national usage
+        # note at 439.9875 MHz, the lowest of the FCC's paging channels in the Americas, none in Asia-Pacific.
+        expected = {"europe": 439_987_500, "france": 439_987_500, "americas": 152_240_000, "asia-pacific": None}
+        for plan, frequency in expected.items():
+            with self.subTest(plan=plan):
+                self.assertEqual(bandplan.load_plan(plan).decoder_frequency("pagers"), frequency)
+
     def test_each_plan_names_a_frequency_for_ism_but_asia_pacific_s(self):
         # Footnote 5.138's centre and ERC Recommendation 70-03's 868.0-868.6 MHz in Region 1, with Wireless
         # M-Bus's T and C modes at 868.95 MHz (TI's AN067 and SWRA522E), footnote 5.150's 915 MHz in Region 2;

@@ -962,8 +962,9 @@ the history under the tag `v0.1.0`.
   `pagers`, the pagers' plugin (plugins.md, Where Pagers stands), the
   first of the private family: a channel of the span, 20 kHz wide at
   38.4 kS/s, as Listen chooses, the VFO's, its default, the core's
-  `vfo` input (`_vfo_channel`), or its own at its Frequency, waiting
-  while none is typed, or the receiver reserved, its channel then taken
+  `vfo` input (`_vfo_channel`), or its own at its Frequency, planned, the
+  band plan's `decoder: "pagers"` entries' until one is typed, waiting
+  while none is, or the receiver reserved, its channel then taken
   whatever Listen said, centred `RESERVED_OFFSET_HZ` above it at the first
   of `RESERVED_RATES_HZ` that it takes (`_reservation`), through
   `pocsag.Receiver`; Read messages as (`reading`), Automatic keeping the

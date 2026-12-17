@@ -5189,6 +5189,23 @@ clock up to 50 ppm off.
   receiver, "The VFO" refused meanwhile ("Pagers decodes its channel
   while it holds the receiver: release it first"); released, it keeps
   "Its channel" until the user chooses again.
+- Pull request 5, the band plan's entries, read on 2026-12-17: the
+  design's sources did not all say what it expected. IARU Region 1's
+  VHF Handbook 10.03 names 439.9875 MHz, "POCSAG (Paging)", among the
+  430 MHz band's national usages, a known frequency in Europe's and
+  France's plans; Regions 2 and 3's plans name no paging. ECC Decision
+  (05)02 leaves the existing paging systems out of its plan for 169.4
+  to 169.8125 MHz, letting them remain while their licences run, and
+  ERMES's designation was withdrawn: no entry there. The FCC's paging
+  channels are 22.531's, 20 kHz wide: 152.24, 152.84, 158.10 and
+  158.70 MHz, and 931.0125 to 931.9875 MHz, a segment of 931 to
+  932 MHz, with 90.494's five shared channels at 929 MHz; 454 and
+  459 MHz are not paging's there, and the 32 channels at 35 and 43 MHz
+  stay out ([band-plan.md](band-plan.md), Americas, Left out). Neither
+  document names a format. Frequency's default is then 439.9875 MHz in
+  Europe and France, 152.240 MHz in the Americas, and none in
+  Asia-Pacific. The entries give the Frequency alone: the suggestion
+  leaves the private family out.
 - The fake rtl_tcp's `pagers` device serves four pages at 439.9875 MHz,
   at 1200 bauds, 512 bauds inverted and 2400 bauds with a tone-only page
   before an alphanumeric one, round and round every 5.8 s

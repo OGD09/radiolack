@@ -4668,9 +4668,10 @@ class BrowserTest(unittest.TestCase):
 
     def test_pagers_start_under_decode_s_private_heading_and_keep_only_the_addresses_typed(self):
         # The pagers (plugins.md, Where Pagers stands): Decode lists them under Private correspondence, with its
-        # line on the law; started, they listen to the VFO's channel (pull request 4); set to their channel, they
-        # wait until their Frequency is typed, then show each address paged; Only these addresses, empty with its
-        # hint, keeps the addresses typed, written alike, and refuses what is not one, saying why.
+        # line on the law; started, they listen to the VFO's channel (pull request 4); set to their channel, at
+        # the Frequency that the band plan gives (pull request 5), they show each address paged; Only these
+        # addresses, empty with its hint, keeps the addresses typed, written alike, and refuses what is not one,
+        # saying why.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         # Centred off the channel, at a rate at which the fake keeps pace with the wall clock.
         server = LocalServer(source=RtlSdrSource("pagers", program=FAKE_RTL_TCP, centre_hz=440_100_000,
@@ -4696,12 +4697,11 @@ class BrowserTest(unittest.TestCase):
                 listen = page.get_by_label("Listen", exact=True)
                 expect(listen).to_have_value("vfo")
                 listen.select_option("channel")
-                expect(page.locator("#pane-head")).to_contain_text("its channel's frequency is not set")
                 settings = page.locator("#pane-settings")
                 expect(settings).to_contain_text(pagers.LAW)
+                # Its Frequency, Europe's band plan's (pull request 5): empty, as the plan gives it.
                 frequency = page.get_by_label("Frequency (MHz)", exact=True)       # not the centre frequency
-                frequency.fill("439.9875")
-                frequency.press("Enter")
+                expect(frequency).to_have_value("")
                 expect(page.locator("#pane-head")).to_contain_text("Running")
                 expect(page.locator("#pane-head")).to_contain_text("The 439.9875 MHz channel of the span")
                 expect(page.locator("#pane-body tbody")).to_contain_text("TEST PAGE AT 1200 BAUDS",

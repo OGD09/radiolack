@@ -188,9 +188,8 @@ class PagersTest(unittest.IsolatedAsyncioTestCase):
         origin = f"http://{LOOPBACK}:{server.port}"
         async with aiohttp.ClientSession() as session, \
                 session.ws_connect(f"{origin}/stream", origin=origin) as operator:
-            # On its channel at the Frequency typed: the band plan names none yet.
-            await operator.send_json({"type": "plugin", "id": "pagers", "run": True,
-                                      "settings": {"listen": "channel", "frequency_hz": PAGERS_HZ}})
+            # On its channel at the Frequency that Europe's band plan gives, the fake's 439.9875 MHz.
+            await operator.send_json({"type": "plugin", "id": "pagers", "run": True, "settings": {"listen": "channel"}})
             out, err = io.StringIO(), io.StringIO()
             code = await tool.run([str(server.port), "pagers", "--seconds", "10", "--no-clear"], out, err)
         self.assertEqual((code, err.getvalue()), (0, ""))
