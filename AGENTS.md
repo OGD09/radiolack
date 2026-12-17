@@ -977,7 +977,11 @@ the history under the tag `v0.1.0`.
   pages dropped where they are decoded; an entity per address, its
   latest page and count, kept an hour, named by its address
   (`NAME_KEY_FIELD`), a message per page (`says`), shown as Messages |
-  Addresses, the messages first (`journal_name`); the
+  Addresses, the messages first (`journal_name`); its saved journal
+  in multimon-ng's lines with the common head (`multimon_line`), and its
+  local outputs, multimon-ng, the same lines, on port 8437
+  (`MULTIMON_PORT`), and JSON, an object per page (`json_line`), on
+  port 8436 (`JSON_PORT`), each page handed to them as a `Heard`; the
   line on the law under its settings' heading (`LAW`, `PRIVATE`, the
   core's `Plugin.notes`), as Decode's under the family's; it logs
   nothing; received only, no transmit function yet;

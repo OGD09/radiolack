@@ -1,5 +1,5 @@
 """Pagers, the seventh plugin (docs/design/plugins.md, Pagers, the seventh
-plugin, pull requests 3 to 6): the pages that paging networks send to
+plugin, pull requests 3 to 7): the pages that paging networks send to
 pagers, POCSAG's (``pocsag``), at 512, 1200 and 2400 bauds at once, in
 either polarity, on a channel of the span 20 kHz wide at 38.4 kS/s, as
 Listen chooses: "The VFO", its default, the channel at the VFO's
@@ -37,21 +37,34 @@ after an hour without one (``ADDRESS_S``), named by the user by its
 address (``NAME_KEY_FIELD``). Its tab shows Messages | Addresses, the
 messages first (the core's ``journal_name``).
 
+Its saved journal holds multimon-ng's lines (``multimon_line``), each
+led by the common head, as pager programs such as PagerMon and BOSWatch
+read them once the head is cut; its local outputs give the same lines
+without the head, multimon-ng's, on port 8437 (``MULTIMON_PORT``), and a
+JSON object per page, on port 8436 (``JSON_PORT``), beside the ISM
+sensors' 8434 and AIS's 8435 (pull request 7). Neither holds a name that
+the user gave an address, nor a page that Only these addresses drops.
+
 The plugin logs nothing: neither an address nor a content.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 import numpy as np
 
 from . import pocsag
-from .core import NAME_KEY_FIELD, Block, ChannelInput, Output, Plugin, Reservation, Setting, Value
+from .core import NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting, Value
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 ADDRESS_S = 3600.0              # an address leaves after an hour without a page
+MULTIMON_PORT = 8437            # the multimon-ng output's
+JSON_PORT = 8436                # the JSON output's, beside the ISM sensors' 8434 and AIS's 8435
 HIGHEST_ADDRESS = (1 << 21) - 1     # 21 bits
 RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 38.4 kS/s
 # The rates of a receiver reserved for the pagers, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then those
@@ -138,6 +151,54 @@ def says(address: str, page: pocsag.Page, kind: str, content: str) -> str:
     return f"{head}, {kind}: {content}" if content else f"{head}, {kind}, empty"
 
 
+def multimon_line(page: pocsag.Page, kind: str, content: str) -> str:
+    """A page as multimon-ng's POCSAG decoder prints it (its ``pocsag.c``):
+    ``POCSAG1200: Address: 1000003  Function: 3  Alpha:   TEST PAGE``, the
+    address right-aligned on seven characters, ``Numeric:`` for a
+    numeric message, and a single space after the function for a
+    tone-only page; control characters by their names, as ``shown``
+    writes them, as multimon-ng does."""
+    head = f"POCSAG{page.baud}: Address: {page.address:7d}  Function: {page.function}"
+    if kind == TONE_ONLY:
+        return f"{head} "
+    if kind == NUMERIC:
+        return f"{head}  Numeric: {content}"
+    return f"{head}  Alpha:   {content}"
+
+
+def json_line(page: pocsag.Page, kind: str, content: str, time_s: float) -> str:
+    """A page's line of the JSON output: one JSON object, its ``time``
+    first, in UTC, ISO 8601 to the millisecond, then ``protocol``,
+    ``rate`` in bauds, ``address``, ``function``, ``type`` and
+    ``message``; never a name that the user gave the address."""
+    return json.dumps({"time": _utc(time_s), "protocol": "POCSAG", "rate": page.baud, "address": page.address,
+                       "function": page.function, "type": kind, "message": content})
+
+
+def _utc(time_s: float) -> str:
+    """``time_s`` (Unix time) in UTC, ISO 8601 to the millisecond."""
+    return datetime.fromtimestamp(time_s, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+@dataclass(frozen=True)
+class Heard:
+    """A page as the local outputs take it (``Output.frames``): its
+    multimon-ng line and its JSON line."""
+
+    line: str
+    json: str
+
+
+def multimon_lines(frames: Sequence[Heard]) -> bytes:
+    """The multimon-ng output's bytes of a block's pages: a line each."""
+    return "".join(f"{frame.line}\n" for frame in frames).encode()
+
+
+def json_lines(frames: Sequence[Heard]) -> bytes:
+    """The JSON output's bytes of a block's pages: a line each."""
+    return "".join(f"{frame.json}\n" for frame in frames).encode()
+
+
 class PagersDecoder:
     """The plugin's decoder (module docstring): POCSAG's receiver on the
     channel's samples, each address's pages counted while it stays."""
@@ -169,6 +230,9 @@ class PagersDecoder:
             fields: dict[str, Any] = {"address": address, "function": page.function, "rate": f"{page.baud} bauds",
                                       "type": kind, "message": content}
             output.messages.append({"says": says(address, page, kind, content), **fields})
+            line = multimon_line(page, kind, content)
+            output.journal.append((time_s, line))
+            output.frames.append(Heard(line, json_line(page, kind, content, time_s)))
             count = self._heard.get(address, (0, time_s))[0] + 1
             self._heard[address] = (count, time_s)
             # Named by its address, which the user's name follows (pull request 6).
@@ -219,4 +283,6 @@ PLUGIN = Plugin(
     rates=(pocsag.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), pocsag.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=PagersDecoder, settings=(LISTEN, FREQUENCY, READ_AS, ONLY), channel=_channel, vfo_channel=_vfo_channel,
     reserve=_reservation, entity_s=ADDRESS_S, entity_names=("address", "addresses"), notes=((PRIVATE, LAW),),
-    views=("journal", "table"), journal_name="Messages", names=True)
+    views=("journal", "table"), journal_name="Messages", names=True, journal="multimon-ng",
+    outputs=(LocalOutput("multimonng", "multimon-ng", MULTIMON_PORT, multimon_lines),
+             LocalOutput("json", "JSON", JSON_PORT, json_lines)))

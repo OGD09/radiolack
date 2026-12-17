@@ -194,7 +194,8 @@ preferences apart from this computer's.
    `plugin` message name it by, its `label` and its default `port`:
    ADS-B's Beast, AVR and SBS, APRS's KISS, the ISM sensors' JSON (on
    8434, a value of its own that an older interface lists as any), AIS's NMEA (on 10110) and JSON (on
-   8435) likewise, none from an engine older
+   8435) likewise, the pagers' multimon-ng (`multimonng`, on 8437) and
+   JSON (on 8436) likewise, none from an engine older
    than the field. `transmit` lists its transmit functions
    (docs/design/outputs-and-transmit.md, The interface), each its `id`,
    its `name`, its `line`, what it does, and its `settings`, each a

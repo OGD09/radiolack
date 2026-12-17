@@ -847,7 +847,8 @@ class DeleteAndReadTest(TemporaryFolder):
         formats = {plugin.id: plugin.journal for plugin in load_plugins(PLUGINS).values() if plugin.journal}
         self.assertEqual({plugin_id: _JOURNAL_SUFFIXES.get(journal, recordings.JOURNAL_SUFFIX)
                           for plugin_id, journal in formats.items()},
-                         {"adsb": ".txt", "aprs": ".txt", "ism": ".jsonl", "ais": ".nmea"})
+                         {"adsb": ".txt", "aprs": ".txt", "ism": ".jsonl", "ais": ".nmea",
+                          "pagers": ".txt"})
         self.assertEqual(journal_name(STARTED, "adsb"), "2026-11-06_21-20-00Z_adsb.txt")
 
     def test_deletes_and_reads_an_image(self):
