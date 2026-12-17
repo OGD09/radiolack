@@ -16,8 +16,10 @@ user, as a propagator is not shared across threads.
 
 ``Followed`` is a satellite that the radio follows: one of its downlinks,
 its mode, the offset that the user added, and its pass's set, after which
-Follow ends. Without a downlink named, Follow takes the satellite's first
-by its use, in DOWNLINK_USES' order, voice first, and in the file's order
+Follow ends, searched SET_SEARCH_HOURS ahead, and again each time Follow
+reaches the end of a search that did not find it (``search_set``).
+Without a downlink named, Follow takes the satellite's first by its use,
+in DOWNLINK_USES' order, voice first, and in the file's order
 among those of one use (``default_downlink``), as the satellites' table
 does. ``start`` checks that it may follow: the satellite listed, its
 elements and the antenna's position known, SGP4 at hand, a downlink, and
@@ -45,7 +47,7 @@ DOWNLINK_USES = ("voice", "repeater", "aprs", "sstv", "beacon", "telemetry")
 NOTICE_S = 300.0                # the notice comes five minutes before a pass rises
 FOLLOW_STEP_S = 0.1             # Follow computes the Doppler ten times a second
 MAX_OFFSET_HZ = 50_000.0        # what the wheel or a drag adds during Follow, at most
-SET_SEARCH_HOURS = 2.0          # a pass's set is searched this far ahead as Follow starts
+SET_SEARCH_HOURS = 2.0          # a pass's set is searched this far ahead, again once reached
 NO_POSITION = "it needs the antenna's position: set it in the satellites' settings or a map's"
 NO_ELEMENTS = "it needs the satellites' orbital elements: import a file of them, or turn on CelesTrak's"
 
@@ -144,11 +146,25 @@ class Followed:
     observer: Observer
     propagator: Propagator
     set_s: float | None             # its pass's set, after which Follow ends; None beyond the search
+    searched_s: float               # how far ahead the set was searched, again once reached while None
+    min_elevation_deg: float        # where the pass sets
     offset_hz: float = 0.0
 
     @property
     def frequency_hz(self) -> float:
         return float(self.downlink.frequency_hz)
+
+    def search_set(self, now_s: float) -> bool:
+        """Search the pass's set again over SET_SEARCH_HOURS from ``now_s``,
+        the search reached while it had not found it: returns whether the
+        pass is still under way. Raises PredictionError where SGP4 cannot
+        propagate."""
+        passes = self.propagator.passes(self.observer, now_s, SET_SEARCH_HOURS, self.min_elevation_deg)
+        under_way = current_pass(passes, now_s)
+        if under_way is None or (under_way.rise_s is not None and under_way.rise_s > now_s):
+            return False        # it set at the search's end
+        self.set_s, self.searched_s = under_way.set_s, now_s + SET_SEARCH_HOURS * 3600
+        return True
 
     def range_rate(self, time_s: float) -> float:
         """How fast it moves away at ``time_s``, km/s; raises
@@ -225,4 +241,5 @@ def start(sky: Sky, tracker: Tracker, number: object, frequency_hz: object,
     under_way = current_pass(passes, now_s)
     if under_way is None or not (under_way.rise_s is None or under_way.rise_s <= now_s + NOTICE_S):
         raise ValueError(f"{satellite.name} is not up, and does not rise within {NOTICE_S / 60:g} minutes")
-    return Followed(satellite, downlink, elements, sky.observer, found_propagator, under_way.set_s)
+    return Followed(satellite, downlink, elements, sky.observer, found_propagator, under_way.set_s,
+                    now_s + SET_SEARCH_HOURS * 3600, min_elevation_deg)

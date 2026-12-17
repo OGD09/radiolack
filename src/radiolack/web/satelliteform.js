@@ -10,7 +10,7 @@
 
 import { formatFrequency, parseFrequency } from './frequency.js';
 import { AntennaFields } from './mapsettings.js';
-import { ageText } from './satellitetab.js';
+import { ageText, elementsAgeText } from './satellitetab.js';
 
 /** @typedef {import('./stream.js').EngineStream} Stream */
 /** @typedef {import('./stream.js').Satellite} Satellite */
@@ -29,7 +29,7 @@ export const DIRECTIONS = [['downlink', 'Downlink'], ['uplink', 'Uplink']];
 export const MODES = [['NFM', 'NFM'], ['USB', 'USB'], ['LSB', 'LSB'], ['CW', 'CW']];
 export const USES = [['voice', 'Voice'], ['aprs', 'APRS'], ['repeater', 'Repeater'], ['beacon', 'Beacon'],
   ['telemetry', 'Telemetry'], ['sstv', 'SSTV']];
-const PATH = /^[A-Z0-9]{1,6}(-[0-9]{1,2})?(,[A-Z0-9]{1,6}(-[0-9]{1,2})?)*$/;
+const PATH = /^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?(,[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?){0,7}$/;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Cs}]/u;
 const WHERE_LOCAL = 'Where the satellites are seen from, in decimal degrees; a pasted "latitude, longitude" fills '
   + "both. Every map's antenna too. Kept on this computer and sent nowhere else than to Radiolack's own interfaces.";
@@ -107,7 +107,8 @@ function checkedFrequency(form, index) {
   if (path) {
     if (form.direction !== 'uplink' || form.use !== 'aprs') return { error: `${which}: only APRS's uplink has a path` };
     if (path.length > MAX_PATH_CHARS || !PATH.test(path)) {
-      return { error: `${which}: a path is call signs or aliases separated by commas, such as ARISS` };
+      return { error: `${which}: a path is up to eight call signs or aliases separated by commas, such as ARISS, `
+        + 'each with an SSID from 0 to 15 or none' };
     }
     value.path = path;
   }
@@ -182,7 +183,7 @@ export function satelliteCommand(form, listed, editing) {
 export function satelliteNote(satellite, nowS) {
   const whose = satellite.own ? (satellite.shipped ? 'yours, in place of the shipped one' : 'yours') : 'shipped';
   const elements = satellite.elements
-    ? `elements ${ageText(nowS - satellite.elements.epochS)} old${satellite.elements.source === 'celestrak'
+    ? `elements ${elementsAgeText(nowS - satellite.elements.epochS)}${satellite.elements.source === 'celestrak'
       ? ', from CelesTrak' : ''}`
     : 'no elements';
   return `${satellite.number} · ${whose} · ${elements}`;
@@ -224,6 +225,7 @@ export function importText(outcome) {
   const parts = [`${outcome.imported} ${outcome.imported === 1 ? 'satellite' : 'satellites'} got newer elements`];
   if (outcome.older) parts.push(`${outcome.older} no newer than those kept`);
   if (outcome.unlisted) parts.push(`${outcome.unlisted} for satellites not listed`);
+  if (outcome.ahead) parts.push(`${outcome.ahead} dated more than 30 days after this computer's clock`);
   if (outcome.invalid) parts.push(`${outcome.invalid} not valid`);
   return `${parts.join(', ')}.`;
 }

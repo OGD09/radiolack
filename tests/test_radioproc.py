@@ -845,3 +845,22 @@ class MainTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ShareTest(unittest.TestCase):
+    """What a radio's process does with the copies the engine sends."""
+
+    def test_the_band_plan_alone_makes_the_plugins_follow_it(self):
+        class Radio:
+            calls = 0
+
+            def plan_changed(self):
+                self.calls += 1
+
+        child = radioproc.ChildEngine.__new__(radioproc.ChildEngine)
+        child.radio = Radio()
+        child.receivers = {}
+        child.share({"band_plan": "americas"})
+        self.assertEqual(child.radio.calls, 1)
+        child.share({"sky": {"satellites": [], "elements": [], "position": None}})
+        self.assertEqual(child.radio.calls, 1)      # the sky gives no plugin's setting

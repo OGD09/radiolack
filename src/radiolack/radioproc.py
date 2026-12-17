@@ -369,13 +369,13 @@ class ChildEngine:
             self.bookmarks = TickedBookmarks(shared["bookmarks"])
         if "band_plan" in shared:
             self.plan = load_plan(str(shared["band_plan"]))
+            if self.radio is not None:
+                self.radio.plan_changed()       # its plugins' settings that the plan gives
         if "sky" in shared:
             try:
                 self.sky = Sky.from_copy(shared["sky"])
             except ValueError as error:
                 log.warning("the satellites' sky could not be read: %s", error)
-            if self.radio is not None:
-                self.radio.plan_changed()
         if "receivers" in shared:
             dict.update(self.receivers, shared["receivers"])
         if "radios" in shared:

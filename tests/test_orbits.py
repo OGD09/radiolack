@@ -5,6 +5,7 @@ over a fictitious position at sea. Skipped where the sgp4 module is
 missing (pip's extra ``satellites``, python3-sgp4), but for what it says
 then."""
 
+import dataclasses
 import datetime
 import importlib
 import json
@@ -227,6 +228,25 @@ class PassesTest(unittest.TestCase):
         [only] = found.passes(under, self.start_s, hours=2)
         self.assertEqual((only.rise_s, only.set_s), (None, None))
         self.assertGreater(only.highest_elevation_deg, 50)
+
+    def test_a_pass_cut_short_by_sgp4_s_decay(self):
+        # Elements whose drag SGP4 brings down 18 days after their epoch, seen
+        # from under their track a second before: SGP4 fails just after the
+        # pass's last moments, which the search must still place.
+        decaying = propagator(dataclasses.replace(self.iss.elements, number=99998, bstar=0.02))
+        coarse = self.start_s + np.arange(0, 30 * 86_400, 60.0)
+        first = coarse[int(np.argmax(decaying.teme(coarse)[2] != 0))]
+        fine = first - 60 + np.arange(0, 61, 0.05)
+        decay_s = float(fine[int(np.argmax(decaying.teme(fine)[2] != 0))])
+        under = decaying.look(AT_SEA, decay_s - 1)
+        observer = Observer(round(under.latitude_deg, 5), round(under.longitude_deg, 5))
+        for offset_s in np.arange(0.0, 10.0, 0.37):      # the search's grid, shifted across a step
+            with self.subTest(offset_s=offset_s):
+                found = decaying.passes(observer, decay_s - 3 * 3600 + offset_s)
+                last = found[-1]
+                self.assertLess(last.set_s, decay_s)
+                self.assertGreater(decaying.look(observer, last.set_s).elevation_deg, 5)
+                self.assertLess(last.highest_s, decay_s)
 
     def test_the_window_s_limits(self):
         for hours, elevation in ((0, 5), (24 * 8, 5), (24, -1), (24, 90)):

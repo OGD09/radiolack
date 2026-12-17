@@ -4,6 +4,7 @@ satellite kept with its source."""
 
 import datetime
 import json
+import time
 import unittest
 
 from radiolack import elements
@@ -113,6 +114,28 @@ class OmmTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "document type"):
             parse(bomb.encode())
 
+    def test_xml_nested_too_deep_or_an_omm_within_another_is_refused(self):
+        deep = "<a>" * (elements.MAX_XML_DEPTH + 1) + "</a>" * (elements.MAX_XML_DEPTH + 1)
+        with self.assertRaisesRegex(ValueError, "deeper than 16"):
+            parse(deep.encode())
+        nested = ISS_XML.replace("<header/>", "<header><omm/></header>")
+        with self.assertRaisesRegex(ValueError, "an OMM within another"):
+            parse(nested.encode())
+        # Thousands of omm nested: refused at once, where reading every omm's
+        # descendants took a time that grew as their square.
+        started = time.perf_counter()
+        with self.assertRaisesRegex(ValueError, "an OMM within another"):
+            parse(("<omm>" * 200_000 + "</omm>" * 200_000).encode())
+        self.assertLess(time.perf_counter() - started, 1.0)
+
+    def test_many_omm_in_xml_beside_other_elements(self):
+        body = ISS_XML.split("\n", 2)[2].rsplit("</ndm>", 1)[0]       # the omm alone
+        others = [body.replace("<NORAD_CAT_ID>25544<", f"<NORAD_CAT_ID>{number}<") for number in range(1, 2001)]
+        text = '<?xml version="1.0"?><ndm><note>a</note>' + "<skip/>".join(others) + "<omm><bad/></omm></ndm>"
+        found = parse(text.encode())
+        self.assertEqual((len(found.elements), found.invalid), (2000, 1))
+        self.assertEqual([each.number for each in found.elements], list(range(1, 2001)))
+
     def test_the_epoch_s_forms(self):
         for text in ("2019-12-09T16:38:29.363424", "2019-12-09T16:38:29.363424Z", "2019-343T16:38:29.363424"):
             with self.subTest(text=text):
@@ -158,6 +181,9 @@ class FileTest(unittest.TestCase):
         self.assertEqual((len(found.elements), found.invalid), (1, 2))
 
 
+NOW_S = ISS.epoch_s      # this computer's clock, for the tests that keep sets
+
+
 class KeptTest(unittest.TestCase):
 
     def newer(self, days: float, number: int = 25544) -> Elements:
@@ -166,21 +192,36 @@ class KeptTest(unittest.TestCase):
 
     def test_the_latest_set_of_each_listed_satellite(self):
         kept = Kept()
-        self.assertEqual(kept.take([ISS, self.newer(1), self.newer(0.5), self.newer(1, 27607)], "file", {25544}),
-                         (1, 1, 2))
+        self.assertEqual(kept.take([ISS, self.newer(1), self.newer(0.5), self.newer(1, 27607)], "file", {25544},
+                                   NOW_S),
+                         (1, 1, 2, 0))
         self.assertEqual(kept.get(25544).elements.epoch, self.newer(1).epoch)
         self.assertEqual(kept.get(25544).source, "file")
         # An older set, or as recent, keeps the one kept.
-        self.assertEqual(kept.take([self.newer(1), ISS], "celestrak", {25544}), (0, 0, 2))
+        self.assertEqual(kept.take([self.newer(1), ISS], "celestrak", {25544}, NOW_S), (0, 0, 2, 0))
         self.assertEqual(kept.get(25544).source, "file")
-        self.assertEqual(kept.take([self.newer(2)], "celestrak", {25544}), (1, 0, 0))
+        self.assertEqual(kept.take([self.newer(2)], "celestrak", {25544}, NOW_S), (1, 0, 0, 0))
         self.assertEqual(kept.get(25544).describe(), {"epoch": "2019-12-11T16:38:29.363424Z", "source": "celestrak"})
         with self.assertRaises(ValueError):
-            kept.take([ISS], "somewhere", {25544})
+            kept.take([ISS], "somewhere", {25544}, NOW_S)
+
+    def test_a_set_dated_more_than_30_days_ahead(self):
+        kept = Kept()
+        ahead = self.newer(31)
+        self.assertEqual(kept.take([ISS, ahead], "file", {25544}, NOW_S), (1, 0, 0, 1))
+        self.assertEqual(kept.get(25544).elements.epoch, ISS.epoch)
+        self.assertEqual(kept.take([self.newer(29)], "file", {25544}, NOW_S), (1, 0, 0, 0))
+        # One kept that far ahead, by a clock that was wrong then, keeps no
+        # newer set out, and stays until another comes.
+        saved = Kept([{"elements": ahead.saved(), "source": "file"}])
+        self.assertEqual(saved.take([self.newer(1)], "celestrak", {25544}, NOW_S), (1, 0, 0, 0))
+        self.assertEqual(saved.get(25544).elements.epoch, self.newer(1).epoch)
+        later = Kept([{"elements": ahead.saved(), "source": "file"}])
+        self.assertEqual(later.take([self.newer(1)], "celestrak", {25544}, NOW_S + 2 * 86_400), (0, 0, 1, 0))
 
     def test_kept_and_read_back(self):
         kept = Kept()
-        kept.take([ISS, self.newer(0, 101101)], "file", {25544, 101101})
+        kept.take([ISS, self.newer(0, 101101)], "file", {25544, 101101}, NOW_S)
         stored = kept.stored()
         self.assertEqual([entry["elements"]["number"] for entry in stored], [25544, 101101])
         again = Kept(json.loads(json.dumps(stored)))
@@ -199,9 +240,16 @@ class KeptTest(unittest.TestCase):
         with self.assertLogs("radiolack", "WARNING"):
             self.assertEqual(len(Kept({"elements": []})), 0)
 
+    def test_the_log_names_no_satellite(self):
+        # A problem report repeats the log's warnings.
+        good = {"elements": ISS.saved(), "source": "file"}
+        with self.assertLogs("radiolack", "WARNING") as logged:
+            Kept([good, good])
+        self.assertNotIn("25544", "\n".join(logged.output))
+
     def test_forgetting_the_satellites_no_longer_listed(self):
         kept = Kept()
-        kept.take([ISS, self.newer(0, 27607)], "file", {25544, 27607})
+        kept.take([ISS, self.newer(0, 27607)], "file", {25544, 27607}, NOW_S)
         self.assertFalse(kept.keep_only({25544, 27607}))
         self.assertTrue(kept.keep_only({27607}))
         self.assertEqual((kept.numbers(), 25544 in kept), ({27607}, False))

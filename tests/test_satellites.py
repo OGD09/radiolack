@@ -157,7 +157,8 @@ class UsersSatellitesTest(unittest.TestCase):
         kept = Kept()
         epoch = datetime.datetime(2026, 12, 8, 11, 56, 35, 123456, tzinfo=datetime.timezone.utc)
         kept.take([Elements(number=90001, epoch=epoch, mean_motion=15.5, eccentricity=0.001, inclination_deg=51.6,
-                            raan_deg=10.0, arg_perigee_deg=20.0, mean_anomaly_deg=30.0)], "file", {90001})
+                            raan_deg=10.0, arg_perigee_deg=20.0, mean_anomaly_deg=30.0)], "file", {90001},
+                  epoch.timestamp())
         described = self.listed.describe(kept)
         self.assertEqual(described[0], {**checked_satellite({**MINE, "name": "aaa"}).stored(), "own": True,
                                         "shipped": False,
@@ -176,8 +177,9 @@ class UsersSatellitesTest(unittest.TestCase):
 
     def test_saved_entries_that_are_not_valid_are_left_out(self):
         for stored in ([MINE, MINE], [MINE, {**MINE, "number": 90002, "name": ""}], [MINE, "text"]):
-            with self.subTest(stored=stored), self.assertLogs("radiolack", "WARNING"):
+            with self.subTest(stored=stored), self.assertLogs("radiolack", "WARNING") as logged:
                 self.assertEqual(len(Satellites(self.shipped, stored).stored()), 1)
+            self.assertNotIn(str(MINE["number"]), "\n".join(logged.output))     # a problem report repeats it
         with self.assertLogs("radiolack", "WARNING"):
             self.assertEqual(Satellites(self.shipped, {"satellites": []}).stored(), [])
         with self.assertLogs("radiolack", "WARNING"):

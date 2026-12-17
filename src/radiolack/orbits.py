@@ -275,18 +275,25 @@ class Propagator:
 
     def _edge(self, observer: Observer, below_s: float, above_s: float, limit_deg: float) -> float:
         """Where the elevation crosses ``limit_deg`` between ``below_s``, under
-        it, and ``above_s``, over it, by bisection."""
-        while abs(above_s - below_s) > EDGE_S:
+        it, and ``above_s``, over it, by bisection: the time over it nearest
+        the crossing, where SGP4 propagated, so that a satellite that SGP4
+        sees decay during a pass sets where it could still place it. Within
+        half EDGE_S, as close as the bracket's middle would be at EDGE_S."""
+        while abs(above_s - below_s) > EDGE_S / 2:
             middle = (below_s + above_s) / 2
             if self.elevations(observer, np.array([middle]))[0] > limit_deg:
                 above_s = middle
             else:
                 below_s = middle
-        return round(float(below_s + above_s) / 2, 3)
+        # To the millisecond, rounded away from the side under the limit.
+        rounded = math.ceil if above_s > below_s else math.floor
+        return rounded(float(above_s) * 1000) / 1000
 
     def _highest(self, observer: Observer, low_s: float, high_s: float) -> float:
         """The time of the highest elevation between ``low_s`` and ``high_s``:
-        a dense look, then a golden-section search around its best."""
+        a dense look, then a golden-section search around its best, which
+        ends on the highest of its last three times, one where SGP4
+        propagated."""
         times = np.linspace(low_s, high_s, max(int((high_s - low_s) / STEP_S) * 4 + 1, 3))
         best = int(np.argmax(self.elevations(observer, times)))
         low, high = times[max(best - 1, 0)], times[min(best + 1, len(times) - 1)]
@@ -298,7 +305,12 @@ class Propagator:
                 high = b
             else:
                 low = a
-        return round(float(low + high) / 2, 3)
+        ends = np.array([low, (low + high) / 2, high])
+        best_s = float(ends[int(np.argmax(self.elevations(observer, ends)))])
+        rounded = round(best_s, 3)
+        # SGP4's failures count as -90°: the best end propagated, and so does its rounding unless an
+        # error starts within half a millisecond of it.
+        return rounded if self.elevations(observer, np.array([rounded]))[0] > -90 else best_s
 
 
 def propagator(elements: Elements) -> Propagator:

@@ -349,10 +349,14 @@ the history under the tag `v0.1.0`.
   shipped one's catalogue number replacing it until removed; their
   checks: names, frequencies, directions, modes, uses, an uplink's tone
   and APRS's uplink's path), `elements` (the satellites' orbital
-  elements: OMM in JSON and in XML, a document type refused, and
+  elements: OMM in JSON and in XML, a document type refused, the XML
+  read as a stream, an `omm` within another and a depth beyond
+  `MAX_XML_DEPTH` refused, and
   two-line elements with their checksums and Alpha-5 numbers, read
   alike, 16 MiB at most; the latest set of each listed satellite kept
-  with its source, `file` or `celestrak`, saved as `elements.json`),
+  with its source, `file` or `celestrak`, saved as `elements.json`, a
+  set dated more than `AHEAD_S` after the clock left out and one kept
+  that far ahead giving way to the next),
   `orbits` (SGP4 through `python3-sgp4`, which the package recommends,
   imported when first used, `SGP4_MISSING` naming it, propagated in
   minutes from the epoch kept to the microsecond; TEME to Earth-fixed by
@@ -960,7 +964,8 @@ the history under the tag `v0.1.0`.
   the next 24 hours' passes above its Minimum elevation, the way
   across the sky of its current or next pass and its ground track for
   one orbit, each computed again only at a new pass or a new step of
-  90 s, the notice
+  90 s, the passes due within `REFRESH_BUDGET_S` of each call, one at
+  least, a satellite that SGP4 cannot propagate left out alone, the notice
   five minutes before a rise and whether it may be followed, its APRS
   uplink, a transmit function shown greyed, waiting
   without the antenna's position, the elements or SGP4; Follow itself
@@ -969,7 +974,8 @@ the history under the tag `v0.1.0`.
   clients told without a save, the receiver tuned once when the
   downlink would leave the span, ended by another tuning of the VFO, a
   scan, the receiver moved, the plugin's stop, the satellite lost or the
-  pass's set)).
+  pass's set, searched again at the end of each two hours' search that
+  did not find it)).
 - `src/radiolack/web/`: interface files, served as they are: ES modules, no
   build step. `stream.js` (stream client, which decodes the fine frames it
   asks for, and the plugins' states and results, following every

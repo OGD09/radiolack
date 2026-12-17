@@ -73,6 +73,7 @@ console.log(JSON.stringify({
   clamped: [t.clampOffset(60000), t.clampOffset(-60000), t.clampOffset(123.4)],
   durations: [0, 45, 270, 599, 600, 3599, 7500].map(t.durationText),
   ages: [30, 600, 7200, 86400, 9 * 86400].map(t.ageText),
+  elementsAges: [-3600, -1, 0, 600].map(t.elementsAgeText),
   points: [0, 22, 23, 318, 359, -45].map(t.compassPoint),
   signed: [2150, -600, 0, 4].map(t.signedKhz),
   follow: [{ type: 'follow', number: 25544, name: 'ISS', frequency_hz: 145800000, mode: 'NFM', doppler_hz: -2150,
@@ -90,7 +91,9 @@ console.log(JSON.stringify({
     { number: 'x', name: 'Bad', frequencies: [] }] },
   { type: 'satellites', celestrak: false, satellites: [] }, { type: 'satellites', satellites: [] }]
     .map((message) => s.decodeSatellites(message)),
-  imported: [{ imported: 3, unlisted: 120, older: 0, invalid: 1 }, { imported: -1, unlisted: 0, older: 0, invalid: 0 }]
+  imported: [{ imported: 3, unlisted: 120, older: 0, invalid: 1 }, { imported: -1, unlisted: 0, older: 0, invalid: 0 },
+    { imported: 0, unlisted: 0, older: 0, ahead: 2, invalid: 0 },
+    { imported: 0, unlisted: 0, older: 0, ahead: -1, invalid: 0 }]
     .map((message) => s.decodeElementsImport({ type: 'satellite_elements', ...message })),
 }));
 """.replace("NOW_S", str(NOW_S))
@@ -166,7 +169,7 @@ class SatelliteTabTest(unittest.TestCase):
         self.assertEqual(self.found["status"], ["Following ISS until it sets at 08:06", "Following ISS", ""])
         self.assertEqual(self.found["ended"], [
             "", "Follow ended: the pass set", "Follow ended: the satellites' plugin stopped",
-            "Follow ended: the satellite lost its elements or the antenna's position",
+            "Follow ended: the satellite, its downlink, its elements or the antenna's position changed",
             "Follow ended: the receiver moved", "Follow ended: the VFO was tuned", "Follow ended: a scan started", ""])
 
     def test_the_offset_s_step_and_bounds(self):
@@ -177,6 +180,7 @@ class SatelliteTabTest(unittest.TestCase):
         self.assertEqual(self.found["durations"],
                          ["0 s", "45 s", "4 min 30 s", "9 min 59 s", "10 min", "59 min", "2 h 05"])
         self.assertEqual(self.found["ages"], ["1 min", "10 min", "2 h", "1 day", "9 days"])
+        self.assertEqual(self.found["elementsAges"], ["dated ahead", "dated ahead", "1 min old", "10 min old"])
         self.assertEqual(self.found["points"], ["N", "N", "NE", "NW", "N", "NW"])
         self.assertEqual(self.found["signed"], ["+2.15", "−0.60", "0.00", "0.00"])
 
@@ -202,7 +206,9 @@ class SatelliteTabTest(unittest.TestCase):
         self.assertEqual((mine["own"], mine["shipped"], mine["elements"]), (True, False, None))
         self.assertEqual(empty, {"celestrak": False, "celestrakS": None, "celestrakProblem": None, "satellites": []})
         self.assertIsNone(malformed)
-        self.assertEqual(self.found["imported"], [{"imported": 3, "unlisted": 120, "older": 0, "invalid": 1}, None])
+        self.assertEqual(self.found["imported"], [
+            {"imported": 3, "unlisted": 120, "older": 0, "ahead": 0, "invalid": 1}, None,
+            {"imported": 0, "unlisted": 0, "older": 0, "ahead": 2, "invalid": 0}, None])
 
 
 if __name__ == "__main__":
