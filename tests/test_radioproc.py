@@ -32,7 +32,8 @@ from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests import afsk_modulator, ais_modulator, fake_rtl_tcp, ism_modulator, probe_plugins, satellite_sky, test_aivdm
+from tests import (afsk_modulator, ais_modulator, fake_rtl_tcp, ism_modulator, pocsag_modulator, probe_plugins,
+                   satellite_sky, test_aivdm)
 from tests.test_adsb import beast_frames
 from tests.test_satellites_plugin import needs_sgp4
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
@@ -622,6 +623,79 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         # It runs on, waiting while its channel lies outside the span.
         await message_where(subscription, state("plugins", lambda message: message["holder"] is None and any(
             entry["id"] == "ais" and entry["state"] == "waiting" for entry in message["plugins"])))
+
+    async def test_pagers_decode_the_fake_band_s_pages_on_their_channel(self):
+        # Pagers on its channel at the Frequency typed (plugins.md, Where Pagers stands): an entity per address,
+        # with its latest page, and Only these addresses, which drops the others where they are decoded.
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "pagers"})
+        radio.configure({"centre_hz": 440_100_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 440_100_000))
+        radio.configure_plugin({"id": "pagers", "run": True, "settings": {"frequency_hz": fake_rtl_tcp.PAGERS_HZ}},
+                               subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: any(
+            entry["id"] == "pagers" and entry["state"] == "running" for entry in message["plugins"])))
+        pagers_state = next(entry for entry in plugins["plugins"] if entry["id"] == "pagers")
+        self.assertEqual((pagers_state["frequency_hz"], pagers_state["input"]), (439_987_500.0, "channel"))
+        radio.configure_plugin({"results": ["pagers"]}, subscription)
+        sent = {str(page.address): page for _, page in pocsag_modulator.Pagers().sent}
+        seen: dict[str, dict] = {}
+
+        def all_heard(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "pagers":
+                for entity in message["entities"]:
+                    seen[entity["key"]] = entity["fields"]
+            return set(sent) <= set(seen)
+        await message_where(subscription, all_heard, timeout=60)
+        self.assertEqual(set(seen), set(sent))
+        self.assertEqual((seen["1000003"]["type"], seen["1000003"]["message"]), ("alphanumeric",
+                                                                                 "TEST PAGE AT 1200 BAUDS"))
+        self.assertEqual((seen["1000014"]["rate"], seen["1000014"]["message"]), ("512 bauds", "0123456789"))
+        # Only these addresses: one address kept, the others' pages dropped.
+        radio.configure_plugin({"id": "pagers", "settings": {"only": " 1000014 "}}, subscription)
+        await message_where(subscription, state("plugins", lambda message: any(
+            entry["id"] == "pagers" and entry["settings"]["only"] == "1000014" for entry in message["plugins"])))
+        after: list[str] = []
+
+        def two_pages_of_1000014(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "pagers":
+                after.extend(each["fields"]["address"] for each in message["messages"])
+            return after.count("1000014") >= 2
+        await message_where(subscription, two_pages_of_1000014, timeout=60)
+        self.assertEqual(set(after), {"1000014"})
+        # The settings given are saved with the radio.
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["pagers"],
+                         {"frequency_hz": 439_987_500, "read_as": "automatic", "only": "1000014"})
+
+    async def test_pagers_reserve_the_receiver_on_their_channel_then_release_it(self):
+        # From Start…'s second choice or --decode pagers (plugins.md, What Pagers is, Reserved): the receiver centred
+        # 256 kHz above the channel at 1.024 MS/s, the channel taken from it, then brought back at the release.
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "pagers"})
+        radio.configure({"centre_hz": 145_000_000})
+        source = await message_where(subscription, state("source", lambda message: message["centre_hz"] == 145_000_000))
+        home_rate_hz = source["sample_rate_hz"]
+        radio.configure_plugin({"id": "pagers", "settings": {"frequency_hz": fake_rtl_tcp.PAGERS_HZ}}, subscription)
+        radio.configure_plugin({"id": "pagers", "reserve": True}, subscription)
+        await message_where(subscription, state("source", lambda message: (
+            message["centre_hz"], message["sample_rate_hz"]) == (440_243_500, 1_024_000)))
+        await message_where(subscription, state("plugins", lambda message: message["holder"] == "pagers" and any(
+            entry["id"] == "pagers" and entry["state"] == "running" for entry in message["plugins"])))
+        radio.configure_plugin({"results": ["pagers"]}, subscription)
+        await message_where(subscription, lambda message: isinstance(message, dict)
+                            and message.get("type") == "plugin_results" and message["id"] == "pagers"
+                            and {"1000003", "1000014"} <= {entity["key"] for entity in message["entities"]},
+                            timeout=60)
+        radio.configure_plugin({"id": "pagers", "reserve": False}, subscription)
+        await message_where(subscription, state("source", lambda message: (
+            message["centre_hz"], message["sample_rate_hz"]) == (145_000_000, home_rate_hz)))
+        # It runs on, waiting while its channel lies outside the span.
+        await message_where(subscription, state("plugins", lambda message: message["holder"] is None and any(
+            entry["id"] == "pagers" and entry["state"] == "waiting" for entry in message["plugins"])))
 
     async def test_ais_saves_its_journal_in_nmea_from_its_process(self):
         self.engine.close()

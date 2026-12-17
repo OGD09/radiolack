@@ -166,6 +166,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {boolean} integer
  * @property {boolean} planned
  * @property {string} group
+ * @property {string} hint  what its empty field shows, a number's or a text's
  */
 
 /**
@@ -1697,12 +1698,13 @@ const isPort = (value) => Number.isInteger(value) && /** @type {number} */ (valu
  */
 function decodePluginSetting(s) {
   if (!s || typeof s !== 'object' || typeof s.key !== 'string' || !s.key || typeof s.name !== 'string') return null;
-  // An engine older than the groups: none.
+  // An engine older than the groups, or the hints: none.
   const group = typeof s.group === 'string' ? s.group : '';
+  const hint = typeof s.hint === 'string' ? s.hint : '';
   if (s.type === 'bool') {
     if (typeof s.default !== 'boolean') return null;
     return { key: s.key, name: s.name, type: 'bool', default: s.default, options: [], range: null, integer: false,
-      planned: false, group };
+      planned: false, group, hint: '' };
   }
   if (s.type === 'choice') {
     if (!Array.isArray(s.options)) return null;
@@ -1710,20 +1712,21 @@ function decodePluginSetting(s) {
       && typeof o.name === 'string').map((/** @type {any} */ o) => ({ value: o.value, name: o.name }));
     if (!options.length || !options.some((/** @type {{value: string}} */ o) => o.value === s.default)) return null;
     return { key: s.key, name: s.name, type: 'choice', default: s.default, options, range: null, integer: false,
-      planned: false, group };
+      planned: false, group, hint: '' };
   }
   if (s.type === 'text') {
     // A text that its plugin checks, such as the ISM sensors' described protocols, which a form of its own shows.
     if (typeof s.default !== 'string') return null;
     return { key: s.key, name: s.name, type: 'text', default: s.default, options: [], range: null, integer: false,
-      planned: false, group };
+      planned: false, group, hint };
   }
   if (s.type === 'number') {
     const range = s.range;
     if (!isFiniteNumber(s.default) || !Array.isArray(range) || range.length !== 3 || !range.every(isFiniteNumber)
       || range[0] > range[1] || range[2] < 0) return null;
     return { key: s.key, name: s.name, type: 'number', default: s.default, options: [],
-      range: [range[0], range[1], range[2]], integer: s.integer === true, planned: s.planned === true, group };
+      range: [range[0], range[1], range[2]], integer: s.integer === true, planned: s.planned === true, group,
+      hint: s.planned === true ? '' : hint };
   }
   return null;
 }

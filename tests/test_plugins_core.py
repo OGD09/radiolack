@@ -125,10 +125,26 @@ class SettingTest(unittest.TestCase):
         number = Setting("gain", "Gain", "number", 2.0, low=0, high=10, step=0.5)
         self.assertEqual(number.describe(), {"key": "gain", "name": "Gain", "type": "number", "default": 2.0,
                                              "options": [], "range": [0, 10, 0.5], "integer": False,
-                                             "planned": False, "group": ""})
+                                             "planned": False, "group": "", "hint": ""})
         choice = Setting("mode", "Mode", "choice", "a", options=(("a", "A"),))
         self.assertEqual(choice.describe()["options"], [{"value": "a", "name": "A"}])
         self.assertIsNone(choice.describe()["range"])
+
+    def test_a_number_s_or_a_text_s_field_may_show_a_hint_while_empty(self) -> None:
+        # The pagers' Only these addresses: "Every address" while empty (plugins.md, Where Pagers stands).
+        text = Setting("only", "Only", "text", "", check=str, hint="Every address")
+        self.assertEqual(text.describe()["hint"], "Every address")
+        self.assertEqual(Setting("gain", "Gain", "number", 2, low=0, high=10, hint="Automatic").describe()["hint"],
+                         "Automatic")
+        # Not a box's nor a list's, nor a field that the band plan fills, which says so; a few words on one line.
+        for kind, extra in (("bool", {}), ("choice", {"options": (("a", "A"),)})):
+            with self.assertRaisesRegex(ValueError, "a hint is a few words on one line"):
+                Setting("x", "X", kind, True if kind == "bool" else "a", hint="Hint", **extra)
+        with self.assertRaisesRegex(ValueError, "a hint is a few words on one line"):
+            Setting("frequency_hz", "Frequency", "number", 0, low=0, high=10, planned=True, hint="Hint")
+        for hint in (" Hint", "Two\nlines", "x" * 41):
+            with self.subTest(hint=hint), self.assertRaisesRegex(ValueError, "a hint is a few words on one line"):
+                Setting("only", "Only", "text", "", check=str, hint=hint)
 
     def test_a_setting_may_show_under_its_group_s_heading(self) -> None:
         box = Setting("protocol_nexus", "Nexus", "bool", True, group="Weather protocols")
@@ -294,11 +310,11 @@ class LoadTest(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 load_plugins(names)
 
-    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_and_ais(self) -> None:
-        from radiolack.plugins import PLUGINS, adsb, ais, aprs, ism, satellites, sstvplugin
+    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_ais_and_the_pagers(self) -> None:
+        from radiolack.plugins import PLUGINS, adsb, ais, aprs, ism, pagers, satellites, sstvplugin
         self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN, "aprs": aprs.PLUGIN,
                                                  "satellites": satellites.PLUGIN, "sstv": sstvplugin.PLUGIN,
-                                                 "ism": ism.PLUGIN, "ais": ais.PLUGIN})
+                                                 "ism": ism.PLUGIN, "ais": ais.PLUGIN, "pagers": pagers.PLUGIN})
 
 
 class ImagesTest(unittest.TestCase):

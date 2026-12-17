@@ -1,0 +1,204 @@
+"""Pagers, the seventh plugin (docs/design/plugins.md, Pagers, the seventh
+plugin, pull request 3): the pages that paging networks send to pagers,
+POCSAG's (``pocsag``), at 512, 1200 and 2400 bauds at once, in either
+polarity, on a channel of the span 20 kHz wide at 38.4 kS/s, at its
+Frequency, which the band plan gives until the user types one; or the
+receiver reserved, from Start… or ``--decode pagers``, centred
+``RESERVED_OFFSET_HZ`` above that channel at its lowest rate of 1 MS/s or
+above (``_reservation``), the channel then filtered from it alike.
+
+The first plugin of private correspondence (docs/design/plugins.md,
+Private correspondence, Pagers' privacy): never suggested nor started by
+itself, its results kept in memory and sent to Radiolack's own clients
+alone, never in the log or a problem report; its settings repeat the line
+on the law under their heading (``LAW``, ``PRIVATE``), as Decode does
+under the family's.
+
+Each page that passes its checks is read whole: a tone-only page, an
+address without a message, or its message's words read as Read messages
+as says (``reading``): Numeric or Alphanumeric imposes one; Automatic,
+its default, keeps the reading whose characters make text, the function
+bits breaking a tie, function 0 numeric and the others alphanumeric, as
+networks use them most. An alphanumeric message's control characters are
+written by their names between angle brackets, ``<LF>``, so that a page
+stays one line (``shown``). Only these addresses (``address_ranges``)
+keeps the pages of the addresses that it lists, a range written with a
+hyphen, every address while empty: the others are dropped where they are
+decoded, never shown, kept, saved nor served.
+
+A page gives a message, its time, address, function, rate, type and
+content in its ``says`` and its fields, and its address's entity, keyed
+by the address (RIC), with its latest page and its count of pages, gone
+after an hour without one (``ADDRESS_S``).
+
+The plugin logs nothing: neither an address nor a content.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+import numpy as np
+
+from . import pocsag
+from .core import Block, ChannelInput, Output, Plugin, Reservation, Setting, Value
+
+HIGHEST_HZ = 10_500_000_000     # the band plan's end
+ADDRESS_S = 3600.0              # an address leaves after an hour without a page
+HIGHEST_ADDRESS = (1 << 21) - 1     # 21 bits
+RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 38.4 kS/s
+# The rates of a receiver reserved for the pagers, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then those
+# that other receivers start at; and how far above the channel it is centred, so that the channel, its image and
+# the DC lie apart, as AIS's (docs/design/plugins.md, What AIS is).
+RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0)
+RESERVED_OFFSET_HZ = 256_000.0
+AUTOMATIC, NUMERIC, ALPHANUMERIC = "automatic", "numeric", "alphanumeric"
+TONE_ONLY = "tone only"
+PRIVATE = "Private correspondence"      # the settings' heading, as Decode's for the family
+LAW = "Intercepting, using or disclosing private correspondence is an offence in many countries."
+# International Alphabet No. 5's control characters, by code, and DEL.
+CONTROL_NAMES = {**dict(enumerate((
+    "NUL", "SOH", "STX", "ETX", "EOT", "ENQ", "ACK", "BEL", "BS", "HT", "LF", "VT", "FF", "CR", "SO", "SI",
+    "DLE", "DC1", "DC2", "DC3", "DC4", "NAK", "SYN", "ETB", "CAN", "EM", "SUB", "ESC", "FS", "GS", "RS", "US"))),
+    0x7F: "DEL"}
+TEXT = frozenset(map(chr, range(0x20, 0x7F))) | {"\n", "\r"}     # what an alphanumeric message that reads holds
+NUMBERS = frozenset("0123456789 -U")    # what a numeric one holds, U first alone; Table 3's brackets seldom
+
+
+def address_ranges(text: str) -> tuple[tuple[int, int], ...]:
+    """The addresses that Only these addresses keeps, as ranges from the
+    lowest to the highest, none for every address: addresses from 0 to
+    2,097,151 separated by commas, a range written with a hyphen. Raises
+    ValueError, saying why, for anything else."""
+    ranges = []
+    for part in text.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        low, hyphen, high = (each.strip() for each in part.partition("-"))
+        if not hyphen:
+            high = low
+        if not all(each.isascii() and each.isdigit() and int(each) <= HIGHEST_ADDRESS for each in (low, high)):
+            raise ValueError(f"Only these addresses: {part[:24]!r} is not an address from 0 to {HIGHEST_ADDRESS}, "
+                             "nor two joined by a hyphen")
+        if int(low) > int(high):
+            raise ValueError(f"Only these addresses: {int(low)}-{int(high)} runs backwards")
+        ranges.append((int(low), int(high)))
+    return tuple(ranges)
+
+
+def addresses_text(text: str) -> str:
+    """Only these addresses as the setting keeps it: its addresses and
+    ranges, a comma and a space between them, empty for every address.
+    Raises ValueError, saying why, as ``address_ranges`` does."""
+    return ", ".join(str(low) if low == high else f"{low}-{high}" for low, high in address_ranges(text))
+
+
+def shown(text: str) -> str:
+    """An alphanumeric message's characters, each control character by
+    its name between angle brackets."""
+    return "".join(f"<{CONTROL_NAMES[ord(character)]}>" if ord(character) in CONTROL_NAMES else character
+                   for character in text)
+
+
+def reading(page: pocsag.Page, read_as: str) -> tuple[str, str]:
+    """A page's type and content: tone only without words; else numeric or
+    alphanumeric, as ``read_as`` imposes, or, Automatic, the reading whose
+    characters make text, the function bits breaking a tie, function 0
+    numeric and the others alphanumeric."""
+    if page.tone_only:
+        return TONE_ONLY, ""
+    if read_as == AUTOMATIC:
+        alphanumeric = pocsag.alphanumeric(page.words)
+        numeric = pocsag.numeric(page.words)
+        reads_alphanumeric = bool(alphanumeric) and set(alphanumeric) <= TEXT
+        reads_numeric = bool(numeric) and set(numeric) <= NUMBERS and "U" not in numeric[1:]
+        if reads_alphanumeric != reads_numeric:
+            read_as = ALPHANUMERIC if reads_alphanumeric else NUMERIC
+        else:
+            read_as = NUMERIC if page.function == 0 else ALPHANUMERIC
+    if read_as == NUMERIC:
+        return NUMERIC, pocsag.numeric(page.words)
+    return ALPHANUMERIC, shown(pocsag.alphanumeric(page.words))
+
+
+def says(address: str, page: pocsag.Page, kind: str, content: str) -> str:
+    """A message's line: the address, the function and rate, the type and
+    the content."""
+    head = f"{address}, function {page.function}, {page.baud} bauds"
+    if kind == TONE_ONLY:
+        return f"{head}: tone only"
+    return f"{head}, {kind}: {content}" if content else f"{head}, {kind}, empty"
+
+
+class PagersDecoder:
+    """The plugin's decoder (module docstring): POCSAG's receiver on the
+    channel's samples, each address's pages counted while it stays."""
+
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        if abs(rate_hz / pocsag.CHANNEL_RATE_HZ - 1) > RATE_TOLERANCE:
+            raise ValueError(f"its channel comes at {rate_hz:g} Hz rather than {pocsag.CHANNEL_RATE_HZ:g} Hz")
+        self._receiver = pocsag.Receiver(pocsag.CHANNEL_RATE_HZ)
+        self._rate_hz = rate_hz
+        self._read_s = 0.0      # the samples that the receiver took before the block, in seconds
+        self._read_as = str(settings.get(READ_AS.key, READ_AS.default))
+        self._only = address_ranges(str(settings.get(ONLY.key, ONLY.default)))
+        self._heard: dict[str, tuple[int, float]] = {}     # each address's pages and its latest's time
+
+    def process(self, block: Block) -> Output | None:
+        before_s = self._read_s
+        self._read_s += len(block.samples) / self._rate_hz
+        pages = [page for page in self._receiver.process(np.asarray(block.samples, np.complex64))
+                 if self._kept(page.address)]
+        if not pages:
+            return None
+        # The counts of the addresses that the results let go, after their time without a page.
+        self._heard = {key: kept for key, kept in self._heard.items() if kept[1] > block.time_s - ADDRESS_S}
+        output = Output()
+        for page in pages:
+            time_s = block.time_s + page.time_s - before_s
+            address = str(page.address)
+            kind, content = reading(page, self._read_as)
+            fields: dict[str, Any] = {"address": address, "function": page.function, "rate": f"{page.baud} bauds",
+                                      "type": kind, "message": content}
+            output.messages.append({"says": says(address, page, kind, content), **fields})
+            count = self._heard.get(address, (0, time_s))[0] + 1
+            self._heard[address] = (count, time_s)
+            output.entities.setdefault(address, {}).update({**fields, "pages": count})
+        return output
+
+    def _kept(self, address: int) -> bool:
+        """Whether Only these addresses keeps a page to ``address``."""
+        return not self._only or any(low <= address <= high for low, high in self._only)
+
+
+def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
+    frequency_hz = float(settings.get(FREQUENCY.key, 0))
+    if frequency_hz <= 0:
+        return None
+    return ChannelInput(frequency_hz, pocsag.CHANNEL_WIDTH_HZ, pocsag.CHANNEL_RATE_HZ)
+
+
+def _reservation(settings: Mapping[str, Value]) -> Reservation:
+    """Where the receiver reserved for the pagers tunes: centred
+    ``RESERVED_OFFSET_HZ`` above the channel's Frequency, at the lowest of
+    ``RESERVED_RATES_HZ`` that it takes, its analogue bandwidth reaching
+    the channel's far edge on either side."""
+    channel = _channel(settings)
+    if channel is None:
+        raise ValueError("Pagers cannot reserve the receiver: its Frequency is not set")
+    return Reservation(channel.frequency_hz + RESERVED_OFFSET_HZ, RESERVED_RATES_HZ,
+                       2 * (RESERVED_OFFSET_HZ + channel.width_hz / 2))
+
+
+FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
+READ_AS = Setting("read_as", "Read messages as", "choice", AUTOMATIC,
+                  options=((AUTOMATIC, "Automatic"), (NUMERIC, "Numeric"), (ALPHANUMERIC, "Alphanumeric")))
+ONLY = Setting("only", "Only these addresses", "text", "", group=PRIVATE, check=addresses_text,
+               hint="Every address")
+
+PLUGIN = Plugin(
+    id="pagers", name="Pagers", family="private", input="channel",
+    rates=(pocsag.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), pocsag.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
+    make=PagersDecoder, settings=(FREQUENCY, READ_AS, ONLY), channel=_channel, reserve=_reservation, entity_s=ADDRESS_S, entity_names=("address", "addresses"), notes=((PRIVATE, LAW),))

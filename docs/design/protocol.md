@@ -86,11 +86,12 @@ preferences apart from this computer's.
    {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"], "modes": [],
     "reserves": true, "views": ["map", "table"], "entity_names": ["aircraft", "aircraft"], "track_s": 120.0,
     "journal": "AVR", "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
-                  "options": [], "range": null, "integer": false, "planned": false, "group": ""},
+                  "options": [], "range": null, "integer": false, "planned": false, "group": "",
+                  "hint": ""},
                  {"key": "rate", "name": "Sample rate when reserved", "type": "choice", "default": "2.4",
                   "options": [{"value": "2.4", "name": "2.4 MS/s"},
                               {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
-                  "range": null, "integer": false, "planned": false, "group": ""}],
+                  "range": null, "integer": false, "planned": false, "group": "", "hint": ""}],
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                  {"name": "avr", "label": "AVR", "port": 30002},
                                  {"name": "sbs", "label": "SBS", "port": 30003}],
@@ -167,10 +168,16 @@ preferences apart from this computer's.
    the ISM sensors' `described`, "Described protocols", a JSON list of
    the protocols that the user describes
    ([plugins.md, The described decoder](plugins.md#the-described-decoder)),
-   whose `default` is `"[]"`, under "Described protocols". A new type,
+   whose `default` is `"[]"`, under "Described protocols", and the
+   pagers' `only`, "Only these addresses", the addresses and ranges that
+   they keep, `"1000003, 1000010-1000020"`, `""` for every address,
+   under "Private correspondence". A new type,
    compatible: an interface older than it leaves the setting out, as any
    setting of a type it does not know, and keeps its value in the
-   plugins state, a string. `suggested`
+   plugins state, a string. A number's or a text's `hint`, `""` for
+   none, is what its field shows while empty, 40 characters at most:
+   the pagers' "Every address"; never a `planned` number's, which shows
+   the band plan's frequency, nor a box's or a choice's. `suggested`
    gives the settings that a press on the plugin's suggestion sets, by the
    band plan's `type` of the entry that it suggests the plugin on, `""`
    for any other type: APRS's `{"": {"listen": "channel", "width":
@@ -2671,6 +2678,13 @@ and later.
   engine; and the follow state's `set_s`, null while the pass sets more
   than two hours ahead, as an older engine already sent it, now searched
   again every two hours.
+  On 2026-12-17, the pagers (plugins.md, Where Pagers stands, pull
+  request 3), without a new version: a setting's `hint`, the pagers'
+  `family` `private`, and their text setting `only`, which an interface
+  shows as a field. An older interface ignores `hint`, lists the pagers
+  under Decode's private heading as it would any private plugin, and
+  leaves out `only`, whose value, every address by default, it keeps; a
+  newer one reads the hint's absence as none.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

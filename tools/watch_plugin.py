@@ -218,7 +218,7 @@ def build_parser() -> argparse.ArgumentParser:
                "Radiolack answers, the plugin is unknown or the stream closes.")
     parser.add_argument("port", type=port_number,
                         help="the port of that Radiolack on 127.0.0.1 (its address http://127.0.0.1:PORT/)")
-    parser.add_argument("plugin", help="the plugin's id, such as adsb, aprs, ism, satellites or sstv")
+    parser.add_argument("plugin", help="the plugin's id, such as adsb, aprs, ism, ais, pagers, satellites or sstv")
     parser.add_argument("--radio", type=positive(int), metavar="ID",
                         help="the radio whose plugin to watch, by its number (default: the first)")
     parser.add_argument("--seconds", type=positive(float), metavar="S", help="stop after S seconds")

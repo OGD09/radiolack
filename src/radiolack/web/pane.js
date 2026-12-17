@@ -42,7 +42,7 @@ import {
   isActive, isFrequency, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort, outputText,
   refusedText, resultsCount, saveButton, seenText, showsMap, tableColumns, tableSections, NAME_MAX,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
-  possessive, GROUP_FIELD, OUTPUT_HOST, TRANSMIT_NOTE, WHY_CARD,
+  possessive, GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import {
@@ -1039,7 +1039,7 @@ export class PluginsPane {
     for (const line of lines) {
       if (line.entry.family === 'private' && !privateHead) {
         privateHead = true;
-        items.push(el('li', 'decode-section', 'Private correspondence'));
+        items.push(el('li', 'decode-section', 'Private correspondence'), el('li', 'note decode-note', PRIVATE_LAW));
       }
       items.push(this.#decodeLine(line));
     }
@@ -2667,9 +2667,9 @@ export class PluginsPane {
       } else if (!setting.group) into = form;
       const value = state.settings[setting.key] ?? setting.default;
       const inputId = `ps-${entry.id}-${setting.key}`;
-      if (setting.type === 'text') {
+      if (setting.type === 'text' && setting.key === DESCRIBED_KEY) {
         // A text that its plugin checks shows as a form of its own: the ISM sensors' described protocols.
-        if (setting.key === DESCRIBED_KEY) into.append(...this.#describedPart(value));
+        into.append(...this.#describedPart(value));
         continue;
       }
       if (setting.type === 'bool') {
@@ -2699,13 +2699,16 @@ export class PluginsPane {
         }
         field.append(select);
       } else {
+        // A number, or a text that its plugin checks, as the pagers' Only these addresses: its hint while empty.
         const input = el('input');
         input.type = 'text';
-        input.inputMode = 'decimal';
+        if (setting.type === 'number') input.inputMode = 'decimal';
+        else input.spellcheck = false;
         input.id = inputId;
         input.dataset.setting = setting.key;
         input.value = settingText(setting, value, state);
         input.autocomplete = 'off';
+        if (setting.hint) input.placeholder = setting.hint;
         if (setting.planned) {
           // The band plan's, until typed: its value shows in the empty field's place.
           const planned = state.fromPlan.includes(setting.key) && typeof value === 'number'

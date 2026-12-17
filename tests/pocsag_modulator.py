@@ -370,3 +370,64 @@ def busy(rate_hz: float, seconds: float, seed: int, levels: Sequence[float] = LE
 def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
     """Noise alone."""
     return Scene(rate_hz, [], seed, round(seconds * rate_hz))
+
+
+# The fake band's pagers (tests/fake_rtl_tcp.py's "pagers" device).
+
+PAGERS_LEVEL_DB = 20.0
+PAGERS_GAP_S = 0.5
+
+
+def pagers() -> list[tuple[int, bool, list[Page]]]:
+    """The fake band's transmissions, each its rate, its polarity and its
+    pages to fictitious addresses: an alphanumeric page at 1200 bauds, a
+    numeric one at 512 bauds, inverted, and a tone-only page then an
+    alphanumeric one at 2400 bauds."""
+    return [(1200, False, [alphanumeric_page(1_000_003, "TEST PAGE AT 1200 BAUDS")]),
+            (512, True, [numeric_page(1_000_014, "0123456789")]),
+            (2400, False, [Page(1_000_025, 1), alphanumeric_page(1_000_036, "TEST PAGE AT 2400 BAUDS")])]
+
+
+class Pagers:
+    """``pagers``' transmissions sent one after another, ``gap_s`` apart,
+    from time 0, round and round, each at ``level_db`` of C/N in 12.5 kHz,
+    as the fake rtl_tcp's ``sky`` takes them (tests/fakes.py): their
+    ``samples`` alone for a span of time, at a rate and an offset of the
+    channel, over a noise whose RMS the caller gives. ``sent`` are the
+    pages with their rate, the same every round."""
+
+    def __init__(self, level_db: float = PAGERS_LEVEL_DB, gap_s: float = PAGERS_GAP_S) -> None:
+        self._planned = pagers()
+        self.sent = [(baud, page) for baud, _, pages in self._planned for page in pages]
+        self._level_db = level_db
+        self._starts_s: list[float] = []
+        time_s = 0.0
+        for baud, inverted, pages in self._planned:
+            self._starts_s.append(time_s)
+            sent = Transmission(pages, baud, 0, 0.0, inverted=inverted)
+            time_s += len(sent.bits()) * sent.bit_s + gap_s
+        self.period_s = time_s
+        self._sent: dict[tuple[int, float], Transmission] = {}     # each transmission at an offset, the latest few
+
+    def _transmission(self, index: int, offset_hz: float) -> Transmission:
+        key = (index, offset_hz)
+        if key not in self._sent:
+            if len(self._sent) > 2 * len(self._planned):
+                self._sent.clear()
+            baud, inverted, pages = self._planned[index]
+            self._sent[key] = Transmission(pages, baud, 0, 0.0, offset_hz, inverted)
+        return self._sent[key]
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        amplitude = math.sqrt(10 ** (self._level_db / 10) * noise_rms ** 2 / rate_hz * NOISE_BANDWIDTH_HZ)
+        unit = math.sqrt(NOISE_DENSITY * NOISE_BANDWIDTH_HZ)       # a level of 0 dB's amplitude, divided out
+        end_s = start_s + count / rate_hz
+        for cycle in range(max(0, math.floor(start_s / self.period_s) - 1), math.floor(end_s / self.period_s) + 1):
+            for index, begin_s in enumerate(self._starts_s):
+                sent = self._transmission(index, offset_hz)
+                first_s = cycle * self.period_s + begin_s
+                if first_s < end_s and first_s + len(sent.bits()) * sent.bit_s > start_s:
+                    out += amplitude / unit * sent.samples(round((start_s - first_s) * rate_hz), count, rate_hz)
+        return out
