@@ -56,6 +56,9 @@ APRS_OUTPUTS = [{"name": "kiss", "on": False, "port": 8001, "listening": None, "
 ISM_OUTPUTS = [{"name": "json", "on": False, "port": 8434, "listening": None, "clients": 0, "why": None}]
 AIS_OUTPUTS = [{"name": "nmea", "on": False, "port": 10110, "listening": None, "clients": 0, "why": None},
                {"name": "json", "on": False, "port": 8435, "listening": None, "clients": 0, "why": None}]
+PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening": None, "clients": 0,
+                   "why": None},
+                  {"name": "json", "on": False, "port": 8436, "listening": None, "clients": 0, "why": None}]
 # The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
@@ -268,7 +271,8 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
             {"id": "pagers", "state": "off", "why": None,
              "settings": {"listen": "vfo", "frequency_hz": 439_987_500, "read_as": "automatic", "only": ""},
              "lost_s": 0.0, "frequency_hz": None, "input": "vfo", "channel": None, "from_plan": ["frequency_hz"],
-             "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None}],
+             "journal": None, "journal_stopped": None, "outputs": PAGERS_OUTPUTS, "refused": 0,
+                 "image_problem": None}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})
