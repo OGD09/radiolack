@@ -17,7 +17,8 @@ and their interface, with what adding one takes (Adding a plugin), docs/design/m
 set from each map, their buttons and the satellite background, and
 docs/design/outputs-and-transmit.md the transmit functions built behind
 one gate and shown greyed, the VFO's voice among them (its Part 3).
-docs/design/ui-mockup.html is the visual reference, and docs/design/lessons.md
+docs/design/ui-mockup.html is the layout's first reference (the look's
+is Conventions' Visual direction), and docs/design/lessons.md
 keeps what the rewrite reuses from the airband explorer, whose code stays in
 the history under the tag `v0.1.0`.
 
@@ -1058,7 +1059,9 @@ the history under the tag `v0.1.0`.
   hello's `transmit` is false; past the gate, mono audio at 12 kHz sent
   as the protocol's kind 4, `voiceFrame`), `antenna.js` (antenna lengths for the VFO's
   frequency), `frequency.js` (the one formatter and the one reader of
-  exact frequencies), `shortwave.js` (the Receivers menu's shortwave
+  exact frequencies), `icons.js` (the icons that the modules build, a
+  close button's cross and a back button's chevron, the menu's),
+  `shortwave.js` (the Receivers menu's shortwave
   input), `power.js` (the antenna power's second press), `converter.js`
   (the Receivers menu's converter, and the view that follows its change), `tunerpll.js` (the
   Receivers menu's rtl-sdr driver, the centre in use, and the grid's point
@@ -1107,7 +1110,7 @@ the history under the tag `v0.1.0`.
   greyed and Why?'s card, which a message's Reply in the journal opens
   too, outputs-and-transmit.md, The interface, the handle that folds it, the chips and the lock's card that
   releases a reserved receiver; on a phone or in a narrow window, one
-  view at a time, `ONE_VIEW`, "‹ Spectrum" and the settings and the
+  view at a time, `ONE_VIEW`, Spectrum with its back chevron and the settings and the
   card rising from the bottom edge over a scrim, Where the iPhone's pane
   stands; a plugin's map beside its results and the selection they
   share, the ISM sensors' once one is placed, where a row's press also
@@ -1289,7 +1292,8 @@ the history under the tag `v0.1.0`.
   `tests/test_journaline_view.py` `journaline.js` on the engine's pages,
   `tests/test_slideshow_view.py` `slideshow.js` on the engine's answers,
   `tests/test_imagesview.py` `imagesview.js`, its names against the engine's, skipped
-  where Node is missing. `bandplan-europe.json`, `bandplan-france.json`,
+  where Node is missing. `tests/test_style.py` computes the contrast of
+  style.css's colour tokens. `bandplan-europe.json`, `bandplan-france.json`,
   `bandplan-americas.json` and `bandplan-asia-pacific.json` are the band
   plans' data, Europe's, France's, Europe's changed where France's
   national table differs, the Americas', ITU Region 2's, and
@@ -2003,7 +2007,24 @@ the history under the tag `v0.1.0`.
 - Radiolack is used anywhere in the world: never narrow a choice (a
   decoder's messages, a band plan, a default, a scope) to the owner's
   region (the owner, during AIS's pull request 6b).
-- No emoji in the interface; extend the mockup's visual style.
+- Visual direction (scoping.md, 2026-12-18): a night studio, the warm
+  graphite console of the interface's chrome around its screens (the
+  spectrum, the waterfall, the band plan strip, the overview bar, the
+  maps, the sky plot, the timeline and the images), which keep their own
+  palette. One accent on the chrome, cream; the VFO's blue on the screens
+  alone. Panels set apart by their tone, without outlines; buttons raised
+  with a fine outline and a soft shadow, the primary one cream; tags
+  tonal; tabular figures for numbers. Its tokens are style.css's `:root`
+  variables; a new colour reuses one of them, at another opacity at most.
+  Local fonts alone, Nimbus Sans first, none from the network. No emoji,
+  and no character drawn as an icon: the interface's SVG icons
+  (`web/icons.js` and the menu's in `index.html`), stroked in
+  `currentColor` on a 24-unit grid, a close button's cross and a back
+  button's chevron among them. Text at 4.5:1 at least against its
+  background, large text and a component that its outline alone shows at
+  3:1: compute it, as `tests/test_style.py` does for the tokens. UI copy
+  short and factual, never an assistant's voice; a note two short
+  sentences at most, saying what would surprise, the rest in README.md.
 - The interface's Content-Security-Policy forbids inline scripts and inline
   style attributes: style through classes or `element.style`.
 - Code that runs every animation frame writes to the DOM only when a value

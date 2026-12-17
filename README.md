@@ -1456,7 +1456,7 @@ pane, beside the spectrum, or on its own view on a phone: its handle
 under the speaker appears once the first pages come, and "Show the
 pages" in the chip's details opens it; the pane never opens by itself.
 The tab opens on the station's main menu; pressing an entry opens its
-page, "‹ Back" goes back, and an entry whose page has not come yet shows
+page, Back goes back, and an entry whose page has not come yet shows
 in brackets until the station sends it again. The pages are kept until
 the VFO moves.
 A station's slideshow, the images that it sends beside its audio, shows
@@ -1840,7 +1840,7 @@ the results and opens it again. On a phone, and in a window narrower
 than 720 px, the results and the spectrum show one at a time: a plugin
 that starts elsewhere leaves the spectrum, and the handle under the
 speaker counts its results; the handle, a start from Decode, Show or a
-plugin's chip open them over the whole screen, and "‹ Spectrum", at the
+plugin's chip open them over the whole screen, and Spectrum, at the
 start of the tabs, goes back; + gives the screen back to Decode. A
 plugin keeps 5,000 results at most, such as stations, the oldest
 without news leaving first beyond them, which its log says. A
@@ -1911,12 +1911,12 @@ a window narrower than 720 px, the map fills the results and Map |
 Aircraft, above it, shows its table instead (Map | Stations | Journal
 for APRS): a call sign's press there
 brings the map back, centred on that aircraft, with its details at the
-map's foot, as a tap on an aircraft opens them; × or a tap elsewhere on
-the map closes them.
+map's foot, as a tap on an aircraft opens them; the close button or a
+tap elsewhere on the map closes them.
 
 **Map settings**, the map's last button, opens its settings in a card
-beside the buttons, or rising from the bottom edge on a phone; ×,
-Escape or the button again closes it, and the keys pressed in it never
+beside the buttons, or rising from the bottom edge on a phone; the close
+button, Escape or the button again closes it, and the keys pressed in it never
 tune, zoom or change the mode behind it. Its first part is the map shown's
 own, such as ADS-B's map: Background, below, chooses what the map draws
 under the aircraft, Range rings spaces its five rings, Automatic,
@@ -2598,8 +2598,8 @@ the Frame's length in bits; and its Check: none, a frame then counting
 once it comes twice, the sum or XOR of its bytes, or a CRC-8 or CRC-16
 with its Polynomial and Initial value, on its last byte or two, a byte
 of the frame at least before it. Then a
-row per field, "Add a field" adding one and × removing it: its Name, in
-lower case, its First bit and Bits, Signed, a Scale and an Offset that
+row per field, "Add a field" adding one and its close button removing
+it: its Name, in lower case, its First bit and Bits, Signed, a Scale and an Offset that
 turn the number read into its value, its Unit, which the table and
 Decode's Units show, and its Role: a Value, the sensor's Identifier or
 Channel, or its Latitude or Longitude, which go together. Save checks

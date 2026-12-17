@@ -18,6 +18,7 @@
 
 import { rangeAt } from './bandplan.js';
 import { formatFrequency } from './frequency.js';
+import { closeButton } from './icons.js';
 import { TRANSMIT_NOTE, WHY_CARD } from './plugins.js';
 
 /** @typedef {import('./bandplan.js').BandPlan} BandPlan */
@@ -27,7 +28,6 @@ import { TRANSMIT_NOTE, WHY_CARD } from './plugins.js';
 /** The VFO's modes that transmit, as the engine's (modulate.MODES). */
 export const VOICE_MODES = ['NFM', 'USB', 'LSB', 'AM'];
 export const REPEATER_OUTPUT = 'amateur-repeater-output';
-const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
  * What TX's note says: transmission is off, and, in a mode that does not
@@ -283,17 +283,7 @@ export class VoiceControls {
     this.#why.title = 'Why transmission is off';
     this.#why.setAttribute('aria-expanded', 'false');
     this.#why.setAttribute('aria-controls', 'voice-why-card');
-    const close = el('button', 'close');
-    close.type = 'button';
-    close.setAttribute('aria-label', 'Close the Voice card');
-    const cross = document.createElementNS(SVG_NS, 'svg');
-    cross.setAttribute('class', 'ico');
-    cross.setAttribute('viewBox', '0 0 24 24');
-    cross.setAttribute('aria-hidden', 'true');
-    const path = document.createElementNS(SVG_NS, 'path');
-    path.setAttribute('d', 'M6.5 6.5l11 11M17.5 6.5l-11 11');
-    cross.append(path);
-    close.append(cross);
+    const close = closeButton('Close the Voice card');
     close.addEventListener('click', () => this.close(true));
     head.append(heading, this.#why, close);
     this.#whyCard = el('div', 'transmit-card');

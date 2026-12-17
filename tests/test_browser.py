@@ -4273,7 +4273,7 @@ class BrowserTest(unittest.TestCase):
                 card.get_by_label("Antenna latitude (°)").press("Escape")
                 expect(card.get_by_label("Antenna latitude (°)")).to_have_value("48.85837")
                 expect(card).to_be_visible()      # that Escape restored the field alone
-                # ×, or Map settings again, closes the card too.
+                # Its close button, or Map settings again, closes the card too.
                 card.get_by_role("button", name="Close the map settings").click()
                 expect(card).to_be_hidden()
                 second.get_by_role("button", name=MAP_SETTINGS).click()
@@ -4539,8 +4539,9 @@ class BrowserTest(unittest.TestCase):
 
     def test_on_a_phone_the_results_and_the_spectrum_show_one_at_a_time(self):
         # ADS-B, started elsewhere, leaves a phone on its spectrum: the handle counts the aircraft and
-        # opens them over the whole screen, "‹ Spectrum" goes back, and the settings and the lock's card
-        # rise from the bottom edge over a scrim that closes them; + gives the screen back to the menu.
+        # opens them over the whole screen, Spectrum, with its back chevron, goes back, and the settings
+        # and the lock's card rise from the bottom edge over a scrim that closes them; + gives the screen
+        # back to the menu.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
         server.start()
@@ -5484,8 +5485,8 @@ class BrowserTest(unittest.TestCase):
 
     def test_on_a_phone_the_map_and_its_aircraft_show_one_at_a_time(self):
         # On a phone, ADS-B's map fills the results and its table is one press away (Map | Aircraft); a
-        # call sign's press there brings the map back with that aircraft's details at its foot, which ×
-        # closes. A tap that covers several aircraft asks which; a double tap zooms in where it lands.
+        # call sign's press there brings the map back with that aircraft's details at its foot, which its close
+        # button closes. A tap that covers several aircraft asks which; a double tap zooms in where it lands.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         server = LocalServer(source=RtlSdrSource("adsb", program=FAKE_RTL_TCP))
         server.start()
