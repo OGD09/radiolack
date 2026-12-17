@@ -922,7 +922,24 @@ the history under the tag `v0.1.0`.
   Where AIS stands, pull request 7): a frame's bits armoured six at a
   time, cut into sentences of 60 characters of payload at most with a
   sequential ID of 0 to 9 (`Sentences`), the fill bits on the last,
-  the checksum, and NMEA 4.10's tag block of time (`tagged`); `satellites`, the
+  the checksum, and NMEA 4.10's tag block of time (`tagged`); `pocsag`,
+  POCSAG's blocks from the pagers' spike (plugins.md, Pagers' decoding
+  and Pagers' spike), apart from the plugin, written from ITU-R
+  M.584-2: the codewords' BCH code from byte tables of syndromes, one
+  or two bits corrected, the parity bit counted, three never taken for
+  another codeword (`correct`), the numeric and alphanumeric contents
+  (`numeric`, `alphanumeric`), and `Receiver`, a channel at 38.4 kS/s,
+  20 kHz wide, its FM discriminator summed over each rate's bit at
+  every sample, 512, 1200 and 2400 bauds and both polarities at once,
+  the synchronisation codeword found a few bits wrong at most, a
+  transmission opened by the preamble before it or by the next batch's
+  codeword after it while no other rate follows one (`others_follow`,
+  as a transmission at twice a rate comes close to its codeword), each
+  batch read and the next codeword found where it should come, each
+  codeword corrected of one bit at most, the owner's choice at the
+  spike (`CORRECTIONS`), a page returned only whole, every codeword
+  passing and an address or idle codeword ending it (`Page`);
+  `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
   from the antenna, each downlink's Doppler, its current or next pass and
@@ -1449,7 +1466,20 @@ the history under the tag `v0.1.0`.
   `tests/test_ais.py` decodes through the plugin and the fake rtl_tcp
   program's `ais` device serves around 162.000 MHz, one every 0.4 s
   (`Fleet`, through `FakeRtlTcp`'s `sky`; `tests/test_radioproc.py`
-  runs the plugin on it). `tests/drm_modulator.py` is DRM's test
+  runs the plugin on it). `tests/pocsag_modulator.py` makes POCSAG's
+  pages to fictitious addresses, numeric, alphanumeric and tone-only,
+  importing NumPy alone, as the measure loads it from its file,
+  written from ITU-R M.584-2 and M.539-3 apart from the decoder: the
+  check bits from a shift register, the parity, each address codeword
+  in its frame, idle codewords between and after, the preamble and the
+  batches, 2-FSK of ±4.5 kHz, NRZ, a binary 1 a negative shift or the
+  opposite, at a carrier offset up to 2.5 kHz and a clock up to 50 ppm
+  off, its phase computed at each sample's time, at a C/N in 12.5 kHz
+  over white noise (`Transmission`, `Scene`), and the measure's
+  scenes: pages at each C/N and rate one transmission after another, a
+  busy channel and noise alone (`alone`, `busy`, `quiet`);
+  `tests/test_pocsag.py` tests the blocks against it.
+  `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
   `Service.occupancy`, `ROBUSTNESS`, `frame_map`), one
@@ -1570,8 +1600,16 @@ the history under the tag `v0.1.0`.
   a second, the channel's filter from 2.4 MS/s included, the messages
   found alone at each C/N, the configuration that the rule keeps, and
   any message returned that was not sent, over an hour of noise alone
-  too; needing no receiver; `tests/test_measure_plugins.py` runs the
-  five briefly, never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
+  too; with `--plugin pagers`, the pagers' spike (plugins.md, Pagers'
+  spike), on the POCSAG test modulator's pages at 512, 1200 and 2400
+  bauds in both polarities, at C/N from 6 to 20 dB in 12.5 kHz,
+  through the core's channel filter, a codeword corrected of no bit, of
+  one and of two at most: the processor time back to back on a busy
+  channel, the channel's filter from 2.4 MS/s included, the pages found
+  at each C/N and rate, the configuration that the rule keeps, and any
+  page returned that was not sent, over an hour of noise alone too;
+  needing no receiver; `tests/test_measure_plugins.py` runs the
+  six briefly, never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors or AIS's stations, or its
   images, such as SSTV's, with the one being received, from a Radiolack that
@@ -1684,7 +1722,10 @@ the history under the tag `v0.1.0`.
   about fifteen minutes with its defaults. AIS's: `python3
   tools/measure_plugins.py --plugin ais [--runs N] [--messages M]
   [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
-  six minutes with its defaults.
+  six minutes with its defaults. The pagers': `python3
+  tools/measure_plugins.py --plugin pagers [--runs N] [--pages P]
+  [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
+  ten minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay
