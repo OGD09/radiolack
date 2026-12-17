@@ -368,13 +368,16 @@ account or key: the user installs, configures and runs the feeder.
   line per message that the decoder reads, ended by a carriage return
   and a line feed: `MSG,1` the identification's call sign, `MSG,2` the
   surface position's speed and track over the ground and, once placed,
-  its position, its on-the-ground flag `-1`, `MSG,3` the
+  its position, `MSG,3` the
   airborne position's barometric altitude and, once placed, its
   position, `MSG,4` the airborne velocity's speed and track over the
   ground and vertical rate, an airspeed and a heading left out as readsb
   leaves them, `MSG,8` DF 11's all-call reply; each with when it was
-  heard and when its block was read, in UTC, and `~` before an address
-  that is not ICAO's. The other types, the
+  heard and when its block was read, in UTC, `~` before an address
+  that is not ICAO's, and its on-the-ground flag as readsb writes it:
+  `-1` for a surface position, else from DF 11's and DF 17's
+  capability, `-1` on the ground, `0` airborne, and empty where it says
+  neither and for DF 18. The other types, the
   surveillance replies (`MSG,5` to `MSG,7`), which the decoder does not
   read, are not written, nor are TIS-B's and ADS-R's frames, which the
   table leaves out. A frame reaches the outputs as a `Heard`, its ticks,
@@ -704,7 +707,9 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
 - **Results**: one entity per aircraft (address, call sign, altitude,
   speed, heading, vertical rate, position, signal level, frames, last
   seen), gone after 60 s without a frame; the positions on the map with a
-  short track.
+  short track. Since 2026-12-17, each of its fields a minute after the
+  latest message that told it
+  ([Where ADS-B's audit stands](#where-ads-bs-audit-stands-2026-12-17)).
 - **Not in it**: no database of registrations and types, whose data
   would need a licence and a size of their own; no feeding.
 - **Tests**: a modulator of Mode S frames, written for the tests, with
@@ -1410,6 +1415,36 @@ Decided with the owner one question at a time on 2026-12-10:
   aircraft, pairs within the times allowed, finds a taxiing aircraft in
   a sky whose airborne aircraft give the reference, and writes `MSG,2`.
   The fake rtl_tcp's sky is unchanged.
+
+### Where ADS-B's audit stands (2026-12-17)
+
+The plugins' audit of 2026-12-17 found what follows in ADS-B, fixed at
+the owner's request the same day:
+
+- **Stale fields** (`adsb.py`): the altitude, vertical rate, speed and
+  its type, track and heading stayed on an aircraft as long as it was
+  heard. Each now goes stale `LOCAL_S`, a minute, after the latest
+  message that told it, as the position does, and is cleared
+  (`EXPIRING`); a velocity over the ground clears the heading, one
+  through the air the track, so that the map's direction is never
+  another kind's older one.
+- **Type code 0**: its barometric altitude, without a position, is
+  read unless the aircraft is on the ground, as readsb reads it; no SBS
+  line, as readsb writes none.
+- **DF 11's level** (`mode_s.py`): an acquisition squitter's amplitude
+  took in the 56 bit periods after its end and read about 6 dB low; it
+  now fits its own 56 bits, and weak DF 11 frames are found a little
+  more often.
+- **Samples that are not numbers**: they count as silence, never
+  poisoning the noise, the sums or the next block.
+- **SBS's on the ground**: from DF 11's and DF 17's capability, `-1`
+  for 4, `0` for 5, empty for the others and DF 18, and `-1` for a
+  surface message, as readsb writes it.
+- **Tracks across the antimeridian** (`map.js`, `trackCopies`): drawn
+  beyond the edge and copied a world's width back, as the shapes are,
+  never across the map.
+- **The table's columns** in a fixed order, ADS-B's included: APRS's
+  audit, APRS-03.
 
 ## APRS, the second plugin
 

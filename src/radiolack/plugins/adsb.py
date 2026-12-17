@@ -49,6 +49,9 @@ extended squitter carries after its address:
   heading and the indicated or true airspeed (3 and 4); supersonic
   subtypes in 4 kt steps; the vertical rate.
 
+- 0, no position: the barometric altitude alone, read as readsb reads
+  it, unless the aircraft is on the ground.
+
 The single frame placed near the antenna, Comm-B and the other type
 codes come later.
 
@@ -59,8 +62,11 @@ digits, whose fields change as frames come: ``address``, ``callsign``,
 ground or ``heading_deg``,
 ``vertical_rate_ft_min``, ``on_ground``, ``latitude`` and ``longitude``, ``level_dbfs``,
 the latest frame's pulses in decibels below the receiver's full scale,
-and ``frames``, those heard since it was first. An aircraft leaves after
-60 s without a frame. The plugin sends no message: a busy sky brings
+and ``frames``, those heard since it was first. The position and each
+of ``EXPIRING``'s fields are cleared ``LOCAL_S`` after the latest
+message that told them, and a velocity of one kind clears the other
+kind's direction, a track over the ground or a heading, at once. An
+aircraft leaves after 60 s without a frame. The plugin sends no message: a busy sky brings
 hundreds of frames a second. Its views are the map and the table.
 
 Its saved journal (plugins.md, Saved journals) holds every frame that
@@ -82,7 +88,8 @@ that the decoder took (``ticks``), steady from frame to frame but tied
 to no clock, which multilateration (MLAT) cannot use, and, for SBS, when
 it was heard and what it told of its aircraft. SBS writes a line for
 each message that the decoder reads, of the transmission type that
-readsb gives it: MSG,1 the identification, the call sign; MSG,2 the
+readsb gives it, its last field, on the ground, as readsb writes it
+(``sbs_ground``): MSG,1 the identification, the call sign; MSG,2 the
 surface position, its speed and track over the ground and its position
 once placed, on the ground; MSG,3 the airborne position with the
 barometric altitude, type codes 9 to 18, its altitude, and its position

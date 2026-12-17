@@ -1875,7 +1875,8 @@ light aircraft, a small, large or heavy jet, a fast jet, a helicopter, a
 glider, a balloon, a parachutist, a drone, a space vehicle, a vehicle on
 the ground or an obstacle; an aircraft that declares none is an arrow.
 It points along its track, or its heading, with its call sign and its
-track over the latest two minutes; a balloon, a parachutist, a drone and
+track over the latest two minutes, which goes on beyond the map's edge
+where it crosses the antimeridian; a balloon, a parachutist, a drone and
 an obstacle stand upright. The mouse drags the map, the wheel zooms at the pointer and
 a double click zooms in; + and −, joined, the antenna's button and Map
 settings, at the right, zoom, centre the map on the antenna and open the
@@ -2050,9 +2051,12 @@ address, call sign, category (such as Light, Heavy, Rotorcraft or
 Glider), barometric altitude, speed over the ground or
 through the air, track or heading, vertical rate, position, signal
 level and frames heard, each aircraft gone after a minute without a
-frame. It reads the extended squitters that aircraft and other
+frame; its altitude, speed, track or heading and vertical rate are each
+cleared a minute after the latest frame that told them, as its position
+is. It reads the extended squitters that aircraft and other
 transmitters send unasked (DF 17, and DF 18 with an ICAO or another
-address), and the acquisition squitters (DF 11) for the addresses heard,
+address), the altitude of those without a position among them, and the
+acquisition squitters (DF 11) for the addresses heard,
 and corrects one wrong bit of an extended squitter from an aircraft
 heard in the last minute. A position needs two frames, an even and an
 odd one, within ten seconds; then each frame places the aircraft on its
@@ -2162,7 +2166,9 @@ under Local outputs, each with its box and its port, off by default:
   the position, `MSG,4` the speed and track over the ground and the
   vertical rate, `MSG,8` an all-call reply, the address alone. An
   address that is not the aircraft's own, from a DF 18 frame, starts
-  with `~`. Radiolack writes no squawks, which its decoder does not
+  with `~`. The last field, on the ground, reads `-1` on the ground, `0`
+  airborne, and stays empty where the frame says neither, as readsb
+  writes it. Radiolack writes no squawks, which its decoder does not
   read.
 
 An output turned on listens on 127.0.0.1 alone, never on the network,
