@@ -5217,6 +5217,20 @@ clock up to 50 ppm off.
   in place of the number, in every interface, the engine keeping the
   names. A name never leaves the interfaces: no journal line nor output
   will hold one.
+- Pull request 7, the saved journal and the local outputs, as
+  multimon-ng's `pocsag.c` prints them, read on 2026-12-17:
+  `POCSAG1200: Address: 1000003  Function: 3  Alpha:   …`, the address
+  right-aligned on seven characters, `Numeric: ` after two spaces for a
+  numeric message, `Alpha:   ` for an alphanumeric one, and a single
+  space after the function for a tone-only page; its control characters
+  by the names that multimon-ng writes too, `<CR>`, `<LF>`. The journal,
+  `journal="multimon-ng"`, has the common head (`_pagers.txt`); the
+  multimon-ng output, named `multimonng`, the core's names being letters
+  and digits alone, gives the lines on 8437; the JSON output, an object
+  per page, `time`, `protocol`, `rate` in bauds, `address`, `function`,
+  `type` and `message`, on 8436. A page that Only these addresses
+  drops reaches neither. multimon-ng's Skyper reading, its certainty and
+  its `<LOST SYNC>` are left out: Radiolack returns only whole pages.
 - The fake rtl_tcp's `pagers` device serves four pages at 439.9875 MHz,
   at 1200 bauds, 512 bauds inverted and 2400 bauds with a tone-only page
   before an alphanumeric one, round and round every 5.8 s

@@ -1,12 +1,13 @@
 """Tests for the pagers' plugin (radiolack/plugins/pagers.py) on its
 channel of the span, on the test modulator's fictitious pagers
 (tests/pocsag_modulator.py's ``Pagers``): a message per page and an
-entity per address, Read messages as, Only these addresses, the
-reservation, and the declaration of the first plugin of private
-correspondence."""
+entity per address, Read messages as, Only these addresses, the saved
+journal's multimon-ng lines and the local outputs, the reservation, and
+the declaration of the first plugin of private correspondence."""
 
 from __future__ import annotations
 
+import json
 import logging
 import unittest
 
@@ -122,6 +123,13 @@ class OnlyTheseAddressesTest(unittest.TestCase):
     def test_none_kept_gives_no_output(self):
         self.assertEqual(decoded(modulator.Pagers().period_s + 0.2, {"only": "7"}), [])
 
+    def test_the_others_reach_neither_the_journal_nor_the_outputs(self):
+        outputs = decoded(modulator.Pagers().period_s + 0.2, {"only": "1000014"})
+        self.assertEqual([line for output in outputs for _, line in output.journal],
+                         ["POCSAG512: Address: 1000014  Function: 0  Numeric: 0123456789"])
+        self.assertEqual([frame.line for output in outputs for frame in output.frames],
+                         ["POCSAG512: Address: 1000014  Function: 0  Numeric: 0123456789"])
+
     def test_the_setting_keeps_its_addresses_and_ranges_written_alike(self):
         only = pagers.ONLY
         self.assertEqual(only.checked(" 1000003 ,1000010 - 1000020,, 0, 2097151"),
@@ -184,6 +192,55 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(pagers.says("1000003", page(()), "tone only", ""), "1000003, function 3, 1200 bauds: tone only")
 
 
+class JournalAndOutputsTest(unittest.TestCase):
+    """The saved journal's multimon-ng lines and the two local outputs (pull request 7)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.outputs = decoded(modulator.Pagers().period_s + 0.2)
+
+    def test_the_journal_holds_multimon_ng_s_lines_at_each_page_s_time(self):
+        journal = [entry for output in self.outputs for entry in output.journal]
+        self.assertEqual([line for _, line in journal], [
+            "POCSAG1200: Address: 1000003  Function: 3  Alpha:   TEST PAGE AT 1200 BAUDS",
+            "POCSAG512: Address: 1000014  Function: 0  Numeric: 0123456789",
+            "POCSAG2400: Address: 1000025  Function: 1 ",
+            "POCSAG2400: Address: 1000036  Function: 3  Alpha:   TEST PAGE AT 2400 BAUDS"])
+        # Each line at its page's time, within the blocks' times, in order.
+        times = [time_s for time_s, _ in journal]
+        self.assertEqual(times, sorted(times))
+        self.assertTrue(all(1_800_000_000.0 <= time_s < 1_800_000_000.0 + modulator.Pagers().period_s + 0.2
+                            for time_s in times))
+
+    def test_the_outputs_give_the_lines_and_a_json_object_per_page(self):
+        frames = [frame for output in self.outputs for frame in output.frames]
+        self.assertEqual(pagers.multimon_lines(frames).decode().splitlines(),
+                         [line for output in self.outputs for _, line in output.journal])
+        objects = [json.loads(line) for line in pagers.json_lines(frames).decode().splitlines()]
+        self.assertEqual([{key: value for key, value in one.items() if key != "time"} for one in objects], [
+            {"protocol": "POCSAG", "rate": 1200, "address": 1000003, "function": 3, "type": "alphanumeric",
+             "message": "TEST PAGE AT 1200 BAUDS"},
+            {"protocol": "POCSAG", "rate": 512, "address": 1000014, "function": 0, "type": "numeric",
+             "message": "0123456789"},
+            {"protocol": "POCSAG", "rate": 2400, "address": 1000025, "function": 1, "type": "tone only",
+             "message": ""},
+            {"protocol": "POCSAG", "rate": 2400, "address": 1000036, "function": 3, "type": "alphanumeric",
+             "message": "TEST PAGE AT 2400 BAUDS"}])
+        self.assertRegex(objects[0]["time"], r"^2027-01-15T08:0\d:\d\d\.\d{3}Z$")
+        self.assertEqual(list(objects[0])[0], "time")
+        self.assertEqual((pagers.multimon_lines([]), pagers.json_lines([])), (b"", b""))
+
+    def test_a_line_writes_the_address_on_seven_characters_and_control_characters_by_their_names(self):
+        short = pocsag.Page(0.0, 512, True, 42, 2, ())
+        self.assertEqual(pagers.multimon_line(short, pagers.TONE_ONLY, ""), "POCSAG512: Address:      42  Function: 2 ")
+        self.assertEqual(pagers.multimon_line(short, "numeric", ""), "POCSAG512: Address:      42  Function: 2  Numeric: ")
+        sent = page(modulator.alphanumeric_page(1, "A\r\nB").words)
+        kind, content = pagers.reading(sent, "automatic")
+        self.assertEqual(pagers.multimon_line(sent, kind, content),
+                         "POCSAG1200: Address: 1000003  Function: 3  Alpha:   A<CR><LF>B")
+        self.assertEqual(json.loads(pagers.json_line(sent, kind, content, 0.0))["message"], "A<CR><LF>B")
+
+
 class PluginTest(unittest.TestCase):
     def test_the_vfo_s_channel_is_its_channel_s_width_and_rate_centred_on_the_vfo(self):
         self.assertEqual(pagers.PLUGIN.vfo_channel({"frequency_hz": FREQUENCY_HZ}), pagers.ChannelInput(0.0, 20_000.0,
@@ -213,8 +270,13 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(plugin.notes, (("Private correspondence", pagers.LAW),))
         self.assertEqual((pagers.ONLY.group, pagers.ONLY.hint), ("Private correspondence", "Every address"))
         self.assertIn(f"export const PRIVATE_LAW = '{pagers.LAW}';", (WEB_DIR / "plugins.js").read_text())
-        # Never suggested: no setting by the band plan's type; nothing saved nor served yet, nothing transmitted.
-        self.assertEqual((dict(plugin.suggested), plugin.journal, plugin.outputs, plugin.transmit), ({}, None, (), ()))
+        # Never suggested: no setting by the band plan's type; nothing transmitted yet.
+        self.assertEqual((dict(plugin.suggested), plugin.transmit), ({}, ()))
+        # Its journal saved in multimon-ng's lines with the common head, and its two local outputs (pull
+        # request 7).
+        self.assertEqual(plugin.journal, "multimon-ng")
+        self.assertEqual([(output.name, output.label, output.port) for output in plugin.outputs],
+                         [("multimonng", "multimon-ng", 8437), ("json", "JSON", 8436)])
         self.assertIsInstance(pagers.ONLY, Setting)
 
     def test_it_reserves_its_receiver_with_the_channel_its_image_and_the_dc_apart(self):

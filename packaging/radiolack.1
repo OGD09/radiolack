@@ -177,8 +177,12 @@ serves them, on port 8001, for APRS programs such as YAAC, Xastir or
 aprx, \fIism:json\fR, the frames that the ISM sensors decode, one
 JSON object a line, as rtl_433's programs read them, on port 8434,
 \fIais:nmea\fR, the frames that AIS decodes as !AIVDM sentences, as
-NMEA over IP gives them to OpenCPN, on port 10110, or \fIais:json\fR,
+NMEA over IP gives them to OpenCPN, on port 10110, \fIais:json\fR,
 the messages that AIS decodes, one JSON object a line, on port 8435,
+\fIpagers:multimonng\fR, the pages that the pagers' decoder reads, as
+multimon-ng's lines, which pager programs such as PagerMon read, on
+port 8437, or \fIpagers:json\fR, those pages, one JSON object a line,
+on port 8436,
 unless \fIPORT\fR or a port saved before says otherwise. The output
 listens on 127.0.0.1 alone, while its plugin runs, for programs on this
 computer such as a feeder of a site that gathers ADS-B; Radiolack itself

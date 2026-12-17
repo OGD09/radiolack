@@ -285,7 +285,7 @@ stops Radiolack.
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
 | `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, or `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
-| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, or `ais:json`, AIS's messages as JSON lines on port 8435, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
+| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, or `pagers:json`, the pagers' pages as JSON lines on port 8436, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -2787,9 +2787,25 @@ Alphanumeric imposes one. A control character shows by its name, such
 as `<CR>` or `<LF>`. **Only these addresses**, empty for every address,
 keeps the addresses and ranges listed, separated by commas, such as
 `1000003, 1000010-1000020`: a page to another address is dropped where
-it is decoded, and shows nowhere. The plugin logs neither an address
-nor a message, and decrypts nothing. `python3 tools/watch_plugin.py
-8080 pagers` prints the addresses paged.
+it is decoded, and shows nowhere, neither in a saved journal nor in an
+output. **Save**, under Messages, saves the pages into the recordings
+folder as multimon-ng's lines, each led by its time in UTC,
+`2026-12-17_14-30-00Z_pagers.txt`, so that pager programs such as
+PagerMon and BOSWatch read them once the time is cut:
+`POCSAG1200: Address: 1000003  Function: 3  Alpha:   TEST PAGE`,
+`Numeric:` for a numeric message, and nothing after the function for a
+tone-only page. Its **Local outputs**, off by default, on 127.0.0.1
+alone while it runs, discarding what clients send: **multimon-ng**,
+the same lines without the time, on port 8437, as pager programs read
+multimon-ng's output (`nc 127.0.0.1 8437 | your-program`); and
+**JSON**, an object a line, on port 8436:
+`{"time": "2026-12-17T14:30:05.123Z", "protocol": "POCSAG", "rate":
+1200, "address": 1000003, "function": 3, "type": "alphanumeric",
+"message": "TEST PAGE"}`. Neither ever holds the names given to the
+addresses. `--output pagers:multimonng` and `--output pagers:json`
+turn them on at start. The plugin logs neither an address nor a
+message, and decrypts nothing. `python3 tools/watch_plugin.py 8080
+pagers` prints the addresses paged.
 
 Below the satellites' settings, their **Transmit** part shows the APRS
 uplink, greyed and off, with the note and Why?: APRS's beacon, messages
