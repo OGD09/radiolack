@@ -986,7 +986,7 @@ preferences apart from this computer's.
     | `mode` | The downlink's mode, which the VFO took as Follow started. |
     | `doppler_hz` | The downlink's Doppler shift now, as the antenna receives it, a whole number of Hz. |
     | `offset_hz` | What the user added to it, by the wheel, a drag or the arrow keys, within ±50 kHz, scaled to each other downlink by its frequency. |
-    | `set_s` | When the pass sets below the satellites' plugin's minimum elevation, in seconds since 1970, which ends Follow. |
+    | `set_s` | When the pass sets below the satellites' plugin's minimum elevation, in seconds since 1970, which ends Follow; null while it sets more than two hours ahead, the engine searching it again every two hours, or never, as a geostationary satellite. |
     | `ended` | Why the latest Follow ended, while none runs: `stopped` (a `follow` message), `set` (the pass set), `plugin` (the satellites' plugin stopped), `satellite` (it is no longer listed, or lost its elements or the antenna's position), `receiver` (the receiver moved for another reason: a plugin reserved it, a calibration, a driver's check, another receiver), `tuned` (the VFO tuned by hand: a typed frequency, a bookmark, the band plan) or `scan` (a scan started); null when none ended since the radio started, or while one runs. All but `tuned` and `scan` bring the VFO back to the downlink's frequency; those two leave it where it went. |
 
 14. Then, to this computer's interfaces only, the storage state, a JSON text
@@ -2640,7 +2640,9 @@ and later.
   On 2026-12-17, the satellites' audit, without a new version: the
   import's outcome's `ahead`, which an older interface ignores, leaving
   those sets out of its count, and a newer one reads as 0 from an older
-  engine.
+  engine; and the follow state's `set_s`, null while the pass sets more
+  than two hours ahead, as an older engine already sent it, now searched
+  again every two hours.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

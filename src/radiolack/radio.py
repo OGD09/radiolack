@@ -857,6 +857,10 @@ class Radio:
                 followed.elements, followed.observer = elements, current.observer
                 self._tracker.keep([elements])
             followed.satellite = satellite
+            if followed.set_s is None and now_s >= followed.searched_s:
+                if not followed.search_set(now_s):
+                    self._end_follow("set")
+                    return
             rate = followed.range_rate(now_s)
         except PredictionError:
             self._end_follow("satellite")

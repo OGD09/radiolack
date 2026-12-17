@@ -12,6 +12,7 @@ import asyncio
 import dataclasses
 import datetime
 import json
+import math
 import tempfile
 import threading
 import time
@@ -168,6 +169,29 @@ class SkyTest(unittest.TestCase):
         self.assertEqual(followed.frequency_hz, satellite_sky.DOWNLINK_HZ)
         self.assertIsNotNone(followed.set_s)
         self.assertGreater(followed.set_s, now_s + 60)
+
+    def test_follow_searches_a_long_pass_s_set_again(self):
+        # A high orbit, two revolutions a day: its passes last hours.
+        high = dataclasses.replace(from_tle(ISS_LINE1, ISS_LINE2), number=99_998, mean_motion=2.005,
+                                   eccentricity=0.001, bstar=0.0)
+        entry = checked_satellite({"number": 99_998, "name": "High", "frequencies": [
+            {"frequency_hz": 435_000_000, "direction": "downlink", "mode": "NFM", "use": "beacon"}]})
+        sky = Sky([entry], {99_998: high}, (40.0, 10.0))
+        tracker = Tracker()
+        [long] = [each for each in tracker.propagator(high).passes(sky.observer, high.epoch_s, 48, 5.0)
+                  if each.rise_s is not None and each.set_s is not None
+                  and each.set_s - each.rise_s > 2.5 * 3600][:1]
+        now_s = long.rise_s + 60
+        followed = start(sky, tracker, 99_998, None, 5.0, now_s)
+        self.assertIsNone(followed.set_s)       # beyond the first search
+        self.assertEqual(followed.searched_s, now_s + sky_module.SET_SEARCH_HOURS * 3600)
+        searches = 0
+        while followed.set_s is None:       # each time Follow reaches the search's end
+            self.assertTrue(followed.search_set(followed.searched_s))
+            searches += 1
+        self.assertEqual(searches, math.ceil((long.set_s - now_s) / 7200) - 1)
+        self.assertAlmostEqual(followed.set_s, long.set_s, delta=0.1)
+        self.assertFalse(followed.search_set(long.set_s + 1))
 
     def test_the_default_downlink_goes_by_use_then_by_the_file_s_order(self):
         self.assertEqual(sorted(DOWNLINK_USES), sorted(USES))
@@ -536,6 +560,16 @@ class FollowTest(FollowCase):
         await eventually(lambda: self.follow()["number"] is None)
         self.assertEqual(self.follow()["ended"], "set")
         self.assertEqual(self.radio.demod_state()["frequency_hz"], satellite_sky.DOWNLINK_HZ)
+        # A set beyond the search, searched again as the search's end comes:
+        # found under way, Follow goes on; found set, it ends.
+        self.radio.configure_follow({"number": satellite_sky.NUMBER})
+        self.radio._followed.set_s, self.radio._followed.searched_s = None, time.time() - 1
+        with mock.patch.object(sky_module.Followed, "search_set", autospec=True, return_value=True) as search:
+            await eventually(lambda: search.call_count > 1)
+        self.assertIsNotNone(self.follow()["number"])
+        with mock.patch.object(sky_module.Followed, "search_set", autospec=True, return_value=False):
+            await eventually(lambda: self.follow()["number"] is None)
+        self.assertEqual(self.follow()["ended"], "set")
         # A scan.
         self.radio.configure_follow({"number": satellite_sky.NUMBER})
         self.radio.configure_scanner({"scan": "signals"})
