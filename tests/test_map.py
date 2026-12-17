@@ -87,12 +87,21 @@ console.log(JSON.stringify({
     ['-90', '180'], ['-0.000001', '0']].map(([a, b]) => m.readPosition(a, b)),
   pairs: ['48.85837, 2.29448', '48.85837;2.29448', '48.85837 2.29448', '48,85837, 2,29448', '1', '1, 2, 3',
     'a, b', '50N 30W'].map(m.splitPair),
+  letteredPairs: ['7.26E, 43.70N', '7.26E 43.70', '7.26, 43.70N', '43.70N; 7.26E', '43.70 7.26W', '50N 30N',
+    '7E, 30W', '50S, 30'].map(m.splitPair),
+  axisDegrees: [['12.5N', 'latitude'], ['12.5E', 'latitude'], ['12.5W', 'longitude'], ['12.5S', 'longitude'],
+    ['12.5', 'latitude'], ['-12.5', 'longitude'], ['12.5E', undefined]]
+    .map(([t, axis]) => { const v = m.parseDegrees(t, axis); return Number.isNaN(v) ? 'NaN' : v; }),
+  letteredPositions: [['43.70N', '7.26E'], ['7.26E', '43.70N'], ['43.7E', '7.26N'], ['43.7S', '7.26N'],
+    ['43.7', '7.26W'], ['91N', '7E']].map(([a, b]) => m.readPosition(a, b)),
   texts: [48.858374999, -30, 0, 2.5].map(m.degreesText),
   ring: [ring.length, ring.map((q) => [round(q.latitude, 6), round(q.longitude, 6)])],
   pole: nearPole.every((q) => Math.abs(q.longitude) <= 180 && Math.abs(q.latitude) <= 90),
   scales: [[0, 7], [50, 7], [50, 2], [50, 14], [0, 0]].map(([lat, z]) => {
     const s = m.scaleBar(lat, z); return [s.distance, round(s.px, 3), s.text]; }),
   otherScales: ['km', 'mi'].map((unit) => { const s = m.scaleBar(50, 7, unit); return [unit, s.distance, round(s.px, 3), s.text]; }),
+  deepScales: ['nm', 'km', 'mi'].flatMap((unit) => [0, 45, 60, 70, 78].map((lat) => {
+    const s = m.scaleBar(lat, 17, unit); return [unit, lat, s.distance, round(s.px, 3), s.text]; })),
   tracks: [...tracks].map(([k, t]) => [k, t.length, t.map((q) => q.s)]),
   long: [long.get('a').length, long.get('a')[0].s],
   hour: [hour.get('a').length, hour.get('a')[0].s],
@@ -281,6 +290,25 @@ class MapTest(unittest.TestCase):
             None, None, None, None, ["50N", "30W"]])
         self.assertEqual(self.found["texts"], ["48.85837", "-30", "0", "2.5"])
 
+    def test_pasted_pair_with_letters(self) -> None:
+        # Latitude first, whatever order the letters give: a longitude's E or W, or a latitude's N or S, first or
+        # second, puts the other part in its field; one axis named twice is no pair.
+        self.assertEqual(self.found["letteredPairs"], [
+            ["43.70N", "7.26E"], ["43.70", "7.26E"], ["43.70N", "7.26"], ["43.70N", "7.26E"], ["43.70", "7.26W"],
+            None, None, ["50S", "30"]])
+
+    def test_letters_name_their_axis(self) -> None:
+        self.assertEqual(self.found["axisDegrees"], [12.5, "NaN", -12.5, "NaN", 12.5, -12.5, 12.5])
+        latitude = "The latitude takes N or S, not E or W."
+        longitude = "The longitude takes E or W, not N or S."
+        self.assertEqual(self.found["letteredPositions"], [
+            {"position": {"latitude": 43.7, "longitude": 7.26}, "error": ""},
+            {"position": None, "error": latitude},
+            {"position": None, "error": latitude},
+            {"position": None, "error": longitude},
+            {"position": {"latitude": 43.7, "longitude": -7.26}, "error": ""},
+            {"position": None, "error": "The latitude is a number of degrees from -90 to 90."}])
+
     def test_range_ring(self) -> None:
         count, points = self.found["ring"]
         self.assertEqual(count, 9)
@@ -308,6 +336,19 @@ class MapTest(unittest.TestCase):
             metres_per_px = 156543.03392804097 * math.cos(math.radians(50)) / 2 ** 7
             self.assertAlmostEqual(px * metres_per_px / size, distance, delta=0.0005 * metres_per_px / size)
             self.assertLessEqual(px, 100)
+
+    def test_scale_bar_at_deep_zooms(self) -> None:
+        # At zoom 17, over tiles, up to high latitudes: the bar stays within its target, never shorter than 40 px,
+        # through the steps below 0.1.
+        sizes = {"nm": 1852, "km": 1000, "mi": 1609.344}
+        for unit, latitude, distance, px, text in self.found["deepScales"]:
+            self.assertLessEqual(px, 100)
+            self.assertGreaterEqual(px, 40)
+            self.assertEqual(text, f"{distance} {'NM' if unit == 'nm' else unit}")
+            unit_per_px = 156543.03392804097 * math.cos(math.radians(latitude)) / 2 ** 17 / sizes[unit]
+            self.assertAlmostEqual(px * unit_per_px, distance, delta=0.0005 * unit_per_px)   # px rounded to 3 decimals
+        self.assertEqual([distance for unit, _, distance, _, _ in self.found["deepScales"] if unit == "nm"],
+                         [0.05, 0.02, 0.02, 0.02, 0.01])
 
     def test_tracks(self) -> None:
         # a: a repeated position adds nothing; a move 200 s later leaves the older position out. b: gone once
