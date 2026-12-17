@@ -5275,7 +5275,7 @@ clock up to 50 ppm off.
    JSON local outputs.
 8. Send a page, greyed.
 
-FLEX follows, designed apart with the owner.
+FLEX follows, designed apart with the owner ([FLEX in Pagers](#flex-in-pagers-decided-2026-12-18)).
 
 ### Pagers' done when
 
@@ -5287,6 +5287,73 @@ Addresses, keeps one address with Only these addresses, saves a
 journal whose lines a pager program reads and reads the JSON output,
 on the desktop and the iPhone; or the spike's report closes the step
 and says why.
+
+### FLEX in Pagers (decided 2026-12-18)
+
+Designed with the owner one question at a time on 2026-12-18, after
+Pagers' eight pull requests.
+
+- **Without a FLEX signal known to be in reach**: the owner does not
+  know whether FLEX transmitters can be heard where the owner listens,
+  and wants FLEX anyway. Its test transmitter therefore carries the
+  whole validation; the acceptance on the owner's laptop may check only
+  the interface unless a FLEX signal turns up. How to tell one on the
+  waterfall: bursts on a steady 1.875 s rhythm (a frame), often
+  simulcast, four tones in 4-FSK, where Pagers finds no POCSAG.
+- **Ported from multimon-ng's `demod_flex.c`**, at its commit 1885e75
+  (2026-09-27), whose header gives GPL-3.0-or-later, adapted from GNU
+  Radio's decoder: its structure (the synchronisation, the frame
+  information word, the BCH code, 4-FSK's symbols, the phases'
+  deinterleaving, the messages and their fragments), named in the
+  module's docstring and in `packaging/copyright`, as AIS-catcher's
+  coherent demodulation was. FLEX's specification, Motorola's, is not
+  public. The test transmitter is written apart, from public
+  descriptions, so that it does not share the port's mistakes. Set
+  aside: public sources alone, whose gaps nothing would catch without
+  a real signal; GNU Radio's older decoder.
+- **Every mode, by itself**: 1600 bit/s in 2-FSK, 3200 bit/s in 2-FSK
+  or 4-FSK and 6400 bit/s in 4-FSK, which each frame's
+  synchronisation names, every phase, A to D, read; on Pagers' channel,
+  20 kHz at 38.4 kS/s, POCSAG and FLEX searched at once, no setting.
+  Set aside: 2-FSK alone; 1600 bit/s alone.
+- **The same tab**: Messages | Addresses unchanged, a field Protocol,
+  POCSAG or FLEX, and FLEX's mode, such as 3200/4. A message split
+  across frames is shown once whole, as POCSAG's pages are; a group
+  message is one line naming its capcodes, each counted in Addresses;
+  a binary message in hexadecimal; Only these addresses holds for both
+  protocols. Any change to the interface's look is shown to the owner
+  as mock-ups first. Set aside: a view per protocol; binary messages
+  left out.
+- **The same journal and outputs**: FLEX's messages in multimon-ng's
+  own FLEX lines (`FLEX|time|1600/2/K/A|frame|capcode|ALN|message`),
+  which pager programs read, in the saved journal and on the
+  multimon-ng output, port 8437; on the JSON output, port 8436,
+  `"protocol": "FLEX"` with the mode, phase and frame. No new port.
+  Set aside: FLEX in JSON alone; ports of FLEX's own.
+- **Nothing sent in FLEX**: Send a page stays POCSAG's, as the amateur
+  pager networks send POCSAG.
+- **The private family's rules unchanged**: nothing decrypted, nothing
+  logged, nothing on the network.
+
+### FLEX's pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md).
+2. The spike: the blocks ported from `demod_flex.c`, the FLEX test
+   transmitter written apart (the four modes, noise, a carrier offset
+   and a clock a little off), and `tools/measure_plugins.py`'s measure,
+   its rules set with the owner before it.
+3. FLEX in Pagers' decoder; the fake rtl_tcp's `pagers` device sending
+   FLEX too.
+4. The Protocol field in the views, mock-ups first.
+5. FLEX's lines in the saved journal and the local outputs.
+
+### FLEX's done when
+
+FLEX's step is done when the test transmitter's messages of every mode
+are read whole through Pagers' channel, end to end, and the owner, on
+the owner's laptop, sees the interface's Protocol field and FLEX's
+lines from the fake rtl_tcp's device in the journal and outputs; or,
+should a FLEX signal be in reach, its messages in Messages.
 
 ## Adding a plugin
 
@@ -5430,7 +5497,8 @@ pagers' in [theirs](#pagers-done-when).
   writes or ports and those that the user describes; it decrypts
   nothing, neither a meter's content nor a rolling code, and transmits
   nothing, not even greyed.
-- Pagers decodes POCSAG on one channel per radio until FLEX's design,
+- Pagers decodes POCSAG on one channel per radio, FLEX designed to
+  follow (FLEX in Pagers),
   shows only the addresses that the user keeps when the user names
   some, decrypts nothing, and sends a page only as a greyed function
   on the amateur bands.
