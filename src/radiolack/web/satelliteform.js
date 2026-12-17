@@ -10,7 +10,7 @@
 
 import { formatFrequency, parseFrequency } from './frequency.js';
 import { AntennaFields } from './mapsettings.js';
-import { ageText } from './satellitetab.js';
+import { ageText, elementsAgeText } from './satellitetab.js';
 
 /** @typedef {import('./stream.js').EngineStream} Stream */
 /** @typedef {import('./stream.js').Satellite} Satellite */
@@ -182,7 +182,7 @@ export function satelliteCommand(form, listed, editing) {
 export function satelliteNote(satellite, nowS) {
   const whose = satellite.own ? (satellite.shipped ? 'yours, in place of the shipped one' : 'yours') : 'shipped';
   const elements = satellite.elements
-    ? `elements ${ageText(nowS - satellite.elements.epochS)} old${satellite.elements.source === 'celestrak'
+    ? `elements ${elementsAgeText(nowS - satellite.elements.epochS)}${satellite.elements.source === 'celestrak'
       ? ', from CelesTrak' : ''}`
     : 'no elements';
   return `${satellite.number} · ${whose} · ${elements}`;
@@ -224,6 +224,7 @@ export function importText(outcome) {
   const parts = [`${outcome.imported} ${outcome.imported === 1 ? 'satellite' : 'satellites'} got newer elements`];
   if (outcome.older) parts.push(`${outcome.older} no newer than those kept`);
   if (outcome.unlisted) parts.push(`${outcome.unlisted} for satellites not listed`);
+  if (outcome.ahead) parts.push(`${outcome.ahead} dated more than 30 days after this computer's clock`);
   if (outcome.invalid) parts.push(`${outcome.invalid} not valid`);
   return `${parts.join(', ')}.`;
 }

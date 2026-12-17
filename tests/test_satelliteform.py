@@ -66,7 +66,8 @@ console.log(JSON.stringify({
       satellites: [] }, NOW)],
   removeWords: [false, true].flatMap((confirming) => [{ ...iss, own: true }, { ...iss, own: true, shipped: false }]
     .map((one) => f.removeWords(one, confirming))),
-  imports: [{ imported: 1, unlisted: 0, older: 0, invalid: 0 }, { imported: 3, unlisted: 120, older: 2, invalid: 1 }]
+  imports: [{ imported: 1, unlisted: 0, older: 0, invalid: 0 }, { imported: 3, unlisted: 120, older: 2, invalid: 1 },
+    { imported: 0, unlisted: 0, older: 0, ahead: 2, invalid: 0 }]
     .map(f.importText),
 }));
 """.replace("FORMS", json.dumps(FORMS)).replace("NOW", str(NOW_S))
@@ -135,7 +136,8 @@ class SatelliteFormTest(unittest.TestCase):
             "No fetch yet.", "Latest fetch 2 h ago. CelesTrak answered 403."])
         self.assertEqual(self.found["imports"], [
             "1 satellite got newer elements.",
-            "3 satellites got newer elements, 2 no newer than those kept, 120 for satellites not listed, 1 not valid."])
+            "3 satellites got newer elements, 2 no newer than those kept, 120 for satellites not listed, 1 not valid.",
+            "0 satellites got newer elements, 2 dated more than 30 days after this computer's clock."])
 
     def test_remove_and_restore_say_what_their_second_press_does(self):
         self.assertEqual(self.found["removeWords"], [

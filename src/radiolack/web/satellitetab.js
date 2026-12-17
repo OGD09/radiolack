@@ -114,6 +114,16 @@ export function ageText(s) {
 }
 
 /**
+ * How old elements are, "5 min old", or "dated ahead" when their epoch
+ * lies after this computer's clock.
+ * @param {number} s  this computer's clock less their epoch
+ * @returns {string}
+ */
+export function elementsAgeText(s) {
+  return s < 0 ? 'dated ahead' : `${ageText(s)} old`;
+}
+
+/**
  * The compass point nearest an azimuth.
  * @param {number} azimuthDeg
  * @returns {string}
@@ -306,7 +316,7 @@ export function headText(satellites, entities, nowS) {
     : entities.flatMap((entity) => { const s = num(entity.fields.elements_s); return s === null ? [] : [s]; });
   if (epochs.length) {
     const age = nowS - Math.min(...epochs);
-    parts.push(`${epochs.length > 1 ? 'oldest elements' : 'elements'} ${ageText(age)} old`
+    parts.push(`${epochs.length > 1 ? 'oldest elements' : 'elements'} ${elementsAgeText(age)}`
       + (age > STALE_ELEMENTS_S ? ', worth replacing' : ''));
   }
   return parts.join(', ');

@@ -993,11 +993,10 @@ class Engine:
             if subscription is not None:
                 subscription.reply({"type": "error", "command": "satellite_elements", "message": str(error)})
             return
-        taken, unlisted, older = self.elements.take(parsed.elements, "file", self.satellites.numbers())
+        taken = self.elements.take(parsed.elements, "file", self.satellites.numbers(), time.time())
         if subscription is not None:
-            subscription.reply({"type": "satellite_elements", "imported": taken, "unlisted": unlisted,
-                                "older": older, "invalid": parsed.invalid})
-        if taken:
+            subscription.reply({"type": "satellite_elements", **taken._asdict(), "invalid": parsed.invalid})
+        if taken.imported:
             self._satellites_changed()
 
     def _satellites_changed(self) -> None:
@@ -1053,10 +1052,13 @@ class Engine:
             self._fetching = False
         if self._closed:
             return      # its settings were saved as it closed
-        self.elements.take(fetched.elements, "celestrak", self.satellites.numbers())
+        taken = self.elements.take(fetched.elements, "celestrak", self.satellites.numbers(), time.time())
         self._celestrak_problem = fetched.problem
         if fetched.problem is None and fetched.missing:
             self._celestrak_problem = f"CelesTrak gave no elements for {fetched.missing} of the satellites listed"
+        if fetched.problem is None and taken.ahead:
+            self._celestrak_problem = (f"CelesTrak's elements for {taken.ahead} of the satellites listed are dated "
+                                       "more than 30 days after this computer's clock")
         self._satellites_changed()
 
     def observations_state(self) -> dict[str, Any]:
