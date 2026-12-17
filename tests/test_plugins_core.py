@@ -739,6 +739,53 @@ class RunTest(unittest.TestCase):
         self.assertEqual(probe_plugins.MADE, [(RATE_HZ, {"label": "one"}), (RATE_HZ, {"label": "two"}),
                                               (2 * RATE_HZ, {"label": "two"})])
 
+    def test_a_decoder_dropped_while_it_runs_finishes_what_it_holds(self) -> None:
+        made: list[dict] = []
+
+        class Finishing:
+            """Shows a row of an image at each block; its finish ends it."""
+
+            def __init__(self, rate_hz: float, settings) -> None:
+                made.append(dict(settings))
+                self.rows = 0
+
+            def process(self, block) -> Output:
+                self.rows += 1
+                return Output(live=Live({"seen": self.rows},
+                                        Picture("one", 1.0, "Probe", np.zeros((self.rows, 2, 3), np.uint8), 4)))
+
+            def finish(self) -> Output:
+                return Output(pictures=[Picture("one", 1.0, "Probe", np.zeros((self.rows, 2, 3), np.uint8), 4)],
+                              messages=[{"says": f"cut short at {self.rows} rows"}])
+
+        plugin = Plugin(id="probe_finishing", name="Finishing probe", family="open", input="audio",
+                        rates=(1e3, 1e5), make=Finishing, modes=("USB",), views=("images",), images=4,
+                        save_images="save", settings=(Setting("save", "Save every image", "bool", False),
+                                                      Setting("label", "Label", "choice", "one",
+                                                              options=(("one", "One"), ("two", "Two")))))
+        run, _ = self.start(plugin)
+        audio = np.zeros(100, np.int16)
+        says = lambda: [message["fields"]["says"] for message in run.results.since(0)[1]]  # noqa: E731
+        run.feed(audio, 12e3, CENTRE_HZ, 1.0, mode="USB")
+        eventually(lambda: run.results.live(None, 0)[1] is not None)
+        # The setting that the host alone reads keeps the decoder and its image.
+        run.configure({"save": True, "label": "one"})
+        run.feed(audio, 12e3, CENTRE_HZ, 1.0, mode="USB")
+        eventually(lambda: run.results.live(None, 0)[0] == {"seen": 2})
+        self.assertEqual((len(made), says()), (1, []))
+        # Another finishes it: its image kept, nothing shown being received.
+        run.configure({"save": True, "label": "two"})
+        run.feed(audio, 12e3, CENTRE_HZ, 1.0, mode="USB")
+        eventually(lambda: says() == ["cut short at 2 rows"])
+        eventually(lambda: run.results.live(None, 0)[0] == {"seen": 1})
+        self.assertEqual([image["height"] for image in run.results.images()], [2])
+        # The VFO out of its modes likewise, the image being received cleared while it waits.
+        run.feed(audio, 12e3, CENTRE_HZ, 1.0, mode="WFM")
+        eventually(lambda: says() == ["cut short at 2 rows", "cut short at 1 rows"])
+        self.assertEqual(run.results.live(None, 0)[:2], ({}, None))
+        self.assertEqual(run.state, "waiting")
+        self.assertEqual(len(made), 2)
+
     def test_stops_with_blocks_waiting(self) -> None:
         run, _ = self.start(probe_plugins.HELD)
         for _ in range(3):

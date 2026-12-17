@@ -1451,7 +1451,7 @@ preferences apart from this computer's.
     | `reset` | True when these results replace those the interface kept: in the first message after it follows the plugin, after the plugin starts again, and as the plugin stops, with no entity and no message. False when they add to them. |
     | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own; a field may leave, as an aircraft's position once stale, and is then missing from the next results. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another, or as soon as the plugin says it is gone (an APRS object killed): it is then missing from the next results. |
     | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, where a field's key between braces that the message carries as a number, such as `{speed_km_h}` beside `"speed_km_h": 77.8`, shows that value in the units the interface chooses, as the table converts it (protocol 8; other braces show as they are), and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. APRS's message from one station to another carries `reply`, its sender, such as `"QX0AA-9"`, the station that the journal's Reply, greyed, would answer; no other line does. |
-    | `images` | For a plugin whose hello's `images` is above 0 alone (protocol 9), in every message: the images that ended that it keeps, its latest `images` at most, the newest first, each with its `number`, which grows by one from the plugin's start, `started_s`, when its first row's samples were read, its `label`, such as SSTV's mode, its `width` and `height` in pixels, its `fields`, the plugin's own, which may change after it ended, as SSTV's FSK ID heard after its image, the size in `bytes` of its PNG file, which the `plugin` message's `image` gives, and whether it was `saved` into the recordings folder. SSTV's fields: `mode`, `found` (`VIS` or `sync`), `rows`, the rows received, `lines`, the mode's lines, and `line`, those received, `complete`, `tuning_hz` and `clock_error`, the tuning's and the clock's errors that the decoder corrected, `fsk_id`, the call sign of its FSK ID or null, and `frequency_hz` and `vfo_mode`, the VFO's as it ended. Kept in memory alone, and emptied as the plugin stops. |
+    | `images` | For a plugin whose hello's `images` is above 0 alone (protocol 9), in every message: the images that ended that it keeps, its latest `images` at most, the newest first, each with its `number`, which grows by one from the plugin's start, `started_s`, when its first row's samples were read, its `label`, such as SSTV's mode, its `width` and `height` in pixels, its `fields`, the plugin's own, which may change after it ended, as SSTV's FSK ID heard after its image, the size in `bytes` of its PNG file, which the `plugin` message's `image` gives, and whether it was `saved` into the recordings folder. SSTV's fields: `mode`, `found` (`VIS` or `sync`), `rows`, the rows received, `lines`, the mode's lines, and `line`, those received, `complete`, `tuning_hz` and `clock_error`, the tuning's and the clock's errors that the decoder corrected, `fsk_id`, the call sign of its FSK ID or null, `muted_s`, the seconds of silent audio within its lines, which NFM's squelch cuts, and `frequency_hz` and `vfo_mode`, the VFO's as it ended. Kept in memory alone, and emptied as the plugin stops. |
 
     A plugin that the user stops takes its results away; one stopped by
     an error keeps them until it starts again. An interface that shows
@@ -1476,7 +1476,8 @@ preferences apart from this computer's.
     in dB from `spectrum_hz`'s first frequency to its last, about 12 Hz
     apart, for the tuning indicator, and `mode`, the one imposed by its
     Mode setting, or null in Automatic. `image` is null while none is
-    being received; otherwise its `key`, which changes with each image,
+    being received; otherwise its `key`, which changes with each image
+    and stays the same while it is received,
     `started_s`, `label`, `width` and `height` as the results' images
     give them, `rows`, those received so far, and `pixels`, in base64,
     the rows from `first_row` to `rows`, RGB, 8 bits a colour, row after
@@ -1484,8 +1485,11 @@ preferences apart from this computer's.
     before the latest it received, which a mode may finish with its next
     line, or every row of an image it has not received. Its `fields`, the
     plugin's own, are those of the results' images, SSTV's with
-    `left_s`, the seconds the image has left. As the plugin stops, an
-    empty `fields` and a null `image` go to the interfaces that follow it.
+    `left_s`, the seconds the image has left, and `vfo_mode`, the VFO's.
+    As the plugin stops, an empty `fields` and a null `image` go to the
+    interfaces that follow it; likewise as its decoder is made again
+    (its Mode changed, the VFO out of its modes), the image being
+    received then ending cut short among the results' images.
 
     One of a plugin's images, a JSON text message, to one interface only,
     when it asks for it (the `plugin` message's `image`, below; protocol
