@@ -49,6 +49,7 @@ class PositionTest(unittest.TestCase):
         report = read(bits)
         self.assertNotIn("latitude", report.fields)
         self.assertNotIn("longitude", report.fields)
+        self.assertLessEqual({"latitude", "longitude"}, set(report.absent))     # cleared from the entity
 
     def test_a_class_b_position(self):
         report = read(modulator.class_b_position(200_000_005, 10.25, 150.5, 5.4, 210.0, 211))
@@ -89,6 +90,11 @@ class StaticTest(unittest.TestCase):
         part_b = read(modulator.static_data_b(200_000_010, "QTEST2", 36))
         self.assertEqual(part_b.fields, {"ship_type": "Sailing", "call_sign": "QTEST2", "length_metres": 11,
                                          "beam_metres": 3})
+
+    def test_an_auxiliary_craft_names_its_mothership_rather_than_its_size(self):
+        report = read(modulator.static_data_b(982_000_101, "QTEST3", 52, mothership=200_000_101))
+        self.assertEqual(report.fields, {"ship_type": "Tug", "call_sign": "QTEST3", "mothership_mmsi": "200000101"})
+        self.assertIn("mothership_mmsi", read(modulator.static_data_b(982_000_101, "QTEST3", 52, mothership=0)).absent)
 
     def test_ship_types(self):
         self.assertEqual(ais_messages.ship_type(70), "Cargo")

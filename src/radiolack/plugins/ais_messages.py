@@ -39,6 +39,7 @@ VESSEL, BASE, ATON, SAR, WEATHER = "vessel", "base", "aton", "sar", "weather"
 VTS, SIGNAL = "vts", "signal"       # a shore station's synthetic targets, a traffic signal station
 AREA, ROUTE = "area", "route"       # an area notice, a route, which their sender broadcasts
 CLASS_A, CLASS_B = "A", "B"
+AUXILIARY_PREFIX = "98"     # an auxiliary craft's MMSI, 98MIDXXXX, tied to a mothership (M.585; M.1371, Table 77)
 
 SIX_BIT = "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_ !\"#$%&'()*+,-./0123456789:;<=>?"
 
@@ -175,12 +176,15 @@ def ship_type(code: int) -> str | None:
 def _position(bits: Bits, report: Report, longitude_at: int, scale: float = 600_000.0, width: int = 28) -> None:
     """The longitude at ``longitude_at`` then the latitude, one bit
     narrower, in units of ``scale`` a degree; 181° and 91° not available,
-    as any value beyond ±180° and ±90°."""
+    as any value beyond ±180° and ±90°, both then named absent, so that
+    the station leaves the map until it gives a position again."""
     longitude = bits.signed(longitude_at, width) / scale
     latitude = bits.signed(longitude_at + width, width - 1) / scale
     if abs(longitude) <= 180 and abs(latitude) <= 90:
         report.fields["latitude"] = round(latitude, 5)
         report.fields["longitude"] = round(longitude, 5)
+    else:
+        report.absent += ["latitude", "longitude"]
 
 
 def _course(bits: Bits, report: Report, at: int) -> None:
@@ -320,15 +324,21 @@ def _aid_to_navigation(bits: Bits, report: Report) -> None:
 
 def _static_data(bits: Bits, report: Report) -> None:
     """Message 24, Tables 76 and 77: part A the name, part B the type,
-    the call sign and the dimensions; the station's family left to its
-    other messages, as a SAR aircraft or an aid may send it too."""
+    the call sign and the dimensions, or for an auxiliary craft, whose
+    MMSI starts with 98, its mothership's MMSI in their place; the
+    station's family left to its other messages, as a SAR aircraft or an
+    aid may send it too."""
     part = bits.unsigned(38, 2)
     if part == 0:
         report.put("name", bits.text(40, 20))
     elif part == 1:
         _ship_type(bits, report, 40)
         report.put("call_sign", bits.text(90, 7))
-        _dimensions(bits, report, 132)
+        if f"{report.mmsi:09d}".startswith(AUXILIARY_PREFIX):
+            mothership = bits.unsigned(132, 30)
+            report.put("mothership_mmsi", f"{mothership:09d}" if mothership else None)
+        else:
+            _dimensions(bits, report, 132)
 
 
 def _long_range(bits: Bits, report: Report) -> None:

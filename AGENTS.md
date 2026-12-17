@@ -921,8 +921,11 @@ the history under the tag `v0.1.0`.
   in its `geometry` field, 100 notices and routes at most
   (`DRAWN_MAX`), a cancellation removing its own at once, the fields that a
   message marks not
-  available cleared, a ship's sizes under keys that end in `_metres`,
-  never converted, kept 30 minutes, and a message per frame; its saved
+  available cleared, a position's included, an auxiliary craft's
+  mothership (`mothership_mmsi`), a ship's sizes under keys that end in `_metres`,
+  never converted, kept 30 minutes, `STATIONS_MAX` at most, a frame whose
+  reader raises left unread and logged at most once a minute
+  (`UNREAD_LOG_S`), and a message per frame; its saved
   journal, every frame's sentences by `aivdm`, each led by its tag
   block (the core's `NMEA`, a `.nmea` file), and its local outputs, NMEA,
   the bare sentences, on port 10110, and JSON, a line per message that
@@ -1475,7 +1478,9 @@ the history under the tag `v0.1.0`.
   `tests/test_ais.py` decodes through the plugin and the fake rtl_tcp
   program's `ais` device serves around 162.000 MHz, one every 0.4 s
   (`Fleet`, through `FakeRtlTcp`'s `sky`; `tests/test_radioproc.py`
-  runs the plugin on it). `tests/pocsag_modulator.py` makes POCSAG's
+  runs the plugin on it); `tests/test_ais_robustness.py` reads the area
+  notices' shapes at the poles, and random data of every message and
+  application from a fixed seed, as the core checks them. `tests/pocsag_modulator.py` makes POCSAG's
   pages to fictitious addresses, numeric, alphanumeric and tone-only,
   importing NumPy alone, as the measure loads it from its file,
   written from ITU-R M.584-2 and M.539-3 apart from the decoder: the
