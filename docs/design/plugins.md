@@ -333,7 +333,9 @@ account or key: the user installs, configures and runs the feeder.
   their count. The core keeps none of what clients send, each read
   going straight to the connection: the design's 64 KiB bound on a
   client's unread bytes is the connection's own, APRS's KISS connection
-  refusing a read past 64 KiB pending or a frame past 1 KiB. The plugin hands the block's frames to the core in one batch
+  refusing a read past 64 KiB pending, a frame past 1 KiB or more than
+  100 frames within a second, reading no further in that read. The
+  plugin hands the block's frames to the core in one batch
   (`Output.frames`), which writes them only while a client listens, in
   the plugin's thread.
 - **Its listener** (`plugins/outputs.py`): a TCP listener per output
@@ -341,7 +343,10 @@ account or key: the user installs, configures and runs the feeder.
   loop, so in a radio's own process too, while its plugin runs or
   waits, however it started. Each client may let 256 KiB wait at most:
   one that does not keep up is closed, never the decoder slowed, and the
-  clients closed so are logged at most once a minute. A port that
+  clients closed so are logged at most once a minute. An output serves
+  16 clients at once (`MAX_CLIENTS`): the next is closed as it connects,
+  logged likewise, so that no program spends the process's file
+  descriptors. A port that
   another program holds, or that the system refuses, leaves the output
   off with the reason in its state, and the plugin decodes on.
 - **Its settings**: off by default; on or off and the port, per output,
@@ -392,7 +397,8 @@ account or key: the user installs, configures and runs the feeder.
   plugin started, which the settings show under KISS, and logs it at
   most once a minute, by `Losses`, without its content; a client that
   keeps to KISS stays connected, one that sends a frame beyond 1 KiB,
-  escaped, or 64 KiB without an FEND is closed. `connect` takes the
+  escaped, 64 KiB without an FEND or more than 100 frames within a
+  second (`KISS_FRAMES_PER_S`) is closed. `connect` takes the
   radio's id, which the seam counts by.
 - `tests/test_plugin_outputs.py` serves real sockets on port 0: every
   client served, a slow one closed and logged once a minute, what
@@ -1638,8 +1644,8 @@ APRS and taken up by ADS-B:
 
 - `decoder: "aprs"` on the plans' APRS entries: 144.800 MHz in Europe's,
   France's and Asia-Pacific's, 432.500 MHz in Europe's and France's,
-  144.390 MHz in the Americas', and Asia-Pacific's satellite APRS on
-  145.825 MHz; `decoder: "adsb"` on the ADS-B band. No entry is added:
+  144.390 MHz and 145.010 MHz in the Americas', and Asia-Pacific's
+  satellite APRS on 145.825 MHz; `decoder: "adsb"` on the ADS-B band. No entry is added:
   the ISS's 145.825 MHz in the other plans waits for its source to be
   read (band-plan.md). `tests/test_bandplan.py` checks that each names a
   plugin that exists.
@@ -1841,6 +1847,29 @@ Its pull request 4, the tab and the map's stations:
   and Frequency typed and given back to the plan.
 - The map does not fit its view again when another plugin's tab shows:
   it keeps the view the user left.
+
+### Where APRS's audit stands (2026-12-17)
+
+The plugin's audit found ten points, all fixed in one pull request:
+
+- **What a station sends never stops the plugin**: a telemetry `BITS.`
+  of other than eight bits leaves the default senses.
+- **A KISS program cannot hold the radio's loop**: more than 100 frames
+  within a second (`KISS_FRAMES_PER_S`) close the client, and the
+  decoder stops reading past them (`KissDecoder.push`'s `most`); every
+  local output serves 16 clients at once (`outputs.MAX_CLIENTS`).
+- **The table's columns** no longer depend on which station came first:
+  a table without groups, APRS's and ADS-B's, has its own fixed order
+  (`plugins.js`' `PLAIN_VALUES`).
+- **The formats**: `s` is the wind's speed only right after `c` without
+  a position, the snowfall elsewhere; a weather value that is not digits
+  (`nan`, `inf`, `1e3`) ends the weather; a DAO whose digits are neither
+  digits nor base 91 adds nothing; minutes beyond 59 make a position
+  unreadable.
+- **The band plan**: 145.010 MHz, the Americas' second APRS frequency,
+  names the plugin; Frequency's default stays 144.390 MHz.
+- **The tests**: the AFSK modulator's test counts the packets found, and
+  the check against aprslib, run nowhere, is gone.
 
 ### Where the saved journals stand (2026-12-06)
 
@@ -3568,7 +3597,8 @@ little; a second measure on an idle computer.
   per family that has a sensor, Weather, Tyres, Meters, Remotes, each
   under its heading with its own columns, the family's column left out,
   in an order that does not depend on which sensor came first (`plugins.js`'
-  `columns`, fixed for a table of groups after 0.44.0's acceptance: the model,
+  `columns`, fixed for a table of groups after 0.44.0's acceptance, and
+  for every table since APRS's audit (`tableColumns`): the model,
   identifier and channel, the known values in a fixed order, the others
   by name, the battery, then Frequency, Signal and Frames),
   a family that the plugin does not name under Other (the core's
