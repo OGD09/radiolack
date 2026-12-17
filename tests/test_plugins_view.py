@@ -470,7 +470,7 @@ class PluginsViewTest(unittest.TestCase):
                                                                {"name": "avr", "label": "AVR", "port": 30002},
                                                                {"name": "sbs", "label": "SBS", "port": 30003}],
                                   "transmit": [], "groups": [], "names": False, "notes": [],
-                                  "mapOncePlaced": False})
+                                  "mapOncePlaced": False, "journalName": "Journal"})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))
@@ -494,6 +494,8 @@ class PluginsViewTest(unittest.TestCase):
                                                   "planned": False, "group": "Private correspondence",
                                                   "hint": "Every address"})
         self.assertEqual(entry["notes"], [{"group": "Private correspondence", "text": pagers.LAW}])
+        # Messages | Addresses, the messages first, the addresses named (pull request 6).
+        self.assertEqual((entry["views"], entry["journalName"], entry["names"]), (["journal", "table"], "Messages", True))
 
     def test_decodes_the_groups_of_a_plugin_s_settings_and_table(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")

@@ -82,9 +82,11 @@ class DecoderTest(unittest.TestCase):
     def test_each_address_is_an_entity_with_its_latest_page_and_its_count(self):
         self.assertEqual(sorted(self.entities), ["1000003", "1000014", "1000025", "1000036"])
         self.assertEqual(self.entities["1000014"], {"address": "1000014", "function": 0, "rate": "512 bauds",
-                                                    "type": "numeric", "message": "0123456789", "pages": 2})
+                                                    "type": "numeric", "message": "0123456789", "pages": 2,
+                                                    "name_key": "1000014"})
         self.assertEqual(self.entities["1000025"], {"address": "1000025", "function": 1, "rate": "2400 bauds",
-                                                    "type": "tone only", "message": "", "pages": 2})
+                                                    "type": "tone only", "message": "", "pages": 2,
+                                                    "name_key": "1000025"})
 
     def test_the_pages_sent_are_those_found(self):
         sent = sorted((str(each.address), baud) for baud, each in modulator.Pagers().sent)

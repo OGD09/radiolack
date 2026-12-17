@@ -210,14 +210,15 @@ function iconButton(icon, label, className = 'pane-icon') {
  */
 function viewName(entry, view) {
   if (view === 'map') return 'Map';
-  if (view === 'journal') return 'Journal';
+  if (view === 'journal') return entry.journalName;
   const name = entry.entityNames.several;
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 /**
  * The switch among a plugin's views, which shows one at a time: Map |
- * Aircraft on one view, Stations | Journal under a map.
+ * Aircraft on one view, Stations | Journal under a map, and the pagers'
+ * Messages | Addresses without one.
  * @param {PluginEntry} entry
  * @param {View[]} views
  * @returns {HTMLElement}
@@ -641,7 +642,7 @@ export class PluginsPane {
       foot: (foot) => { this.#imagesFoot = foot; this.#drawBody(); },
     });
     if (!this.#body.classList.contains('with-images') || this.#body.firstChild !== view.element) {
-      this.#body.classList.remove('with-map', 'sat-views');
+      this.#body.classList.remove('with-map', 'sat-views', 'with-switch');
       this.#body.classList.add('with-images');
       this.#body.replaceChildren(view.element);
       this.#keys.body = 'images';
@@ -1583,8 +1584,8 @@ export class PluginsPane {
 
   #drawDrmBody() {
     this.#leaveImages();
-    if (this.#body.classList.contains('sat-views') || this.#body.classList.contains('with-map')) {
-      this.#body.classList.remove('sat-views', 'with-map');
+    if (['sat-views', 'with-map', 'with-switch'].some((one) => this.#body.classList.contains(one))) {
+      this.#body.classList.remove('sat-views', 'with-map', 'with-switch');
       this.#body.replaceChildren();
       this.#keys.body = '';
     }
@@ -1755,6 +1756,8 @@ export class PluginsPane {
       if (hasTable) choices.push('table');
       if (hasJournal) choices.push('journal');
     }
+    // A plugin whose views name its journal first, the pagers': its journal or its table, a switch between them.
+    if (!withMap && hasTable && hasJournal && entry.views[0] === 'journal') choices.push('journal', 'table');
     if (choices.length && !choices.includes(this.#shows)) this.#shows = choices[0];
     const shows = choices.length ? this.#shows : null;
     // The list under the map, hidden while the map shows alone: its table, as ever, unless its journal shows.
@@ -1813,6 +1816,7 @@ export class PluginsPane {
       const current = this.#body.children;
       if (!this.#body.classList.contains('with-map') || current.length !== children.length
         || children.some((child, index) => current[index] !== child)) {
+        this.#body.classList.remove('with-switch');
         this.#body.classList.add('with-map');
         this.#body.replaceChildren(...children);
       }
@@ -1830,8 +1834,28 @@ export class PluginsPane {
       this.#body.replaceChildren();
     }
     this.#drawEntityCard(entry, entities, now);
+    // Without a map, the switch heads the results, which scroll under it.
+    const plainSwitch = withMap ? null : this.#viewSwitch(entry, choices);
+    if (plainSwitch) {
+      const current = this.#body.children;
+      if (!this.#body.classList.contains('with-switch') || current.length !== 2 || current[0] !== plainSwitch
+        || current[1] !== this.#resultsArea) {
+        this.#body.classList.add('with-switch');
+        this.#body.replaceChildren(plainSwitch, this.#resultsArea);
+        this.#keys.body = '';
+      }
+      this.#resultsArea.hidden = false;
+      for (const b of plainSwitch.querySelectorAll('button')) {
+        const pressed = String(b.dataset.shows === shows);
+        if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+      }
+    } else if (this.#body.classList.contains('with-switch')) {
+      this.#body.classList.remove('with-switch');
+      this.#body.replaceChildren();
+      this.#keys.body = '';
+    }
     const key = JSON.stringify(keyParts);
-    const scroller = withMap ? this.#resultsArea : this.#body;
+    const scroller = withMap || plainSwitch ? this.#resultsArea : this.#body;
     if (key === this.#keys.body) {
       // The rows as they were: their "Seen" alone moves on, written only where it changed.
       for (const td of /** @type {NodeListOf<HTMLElement>} */ (scroller.querySelectorAll('td[data-seen]'))) {
@@ -1855,7 +1879,7 @@ export class PluginsPane {
     const sorting = active instanceof HTMLElement && scroller.contains(active) ? active.dataset.sort : undefined;
     const sortedIn = sorting === undefined ? '' : active?.closest('table')?.querySelector('caption')?.textContent ?? '';
     const opened = this.#whyOpener?.dataset.reply;
-    if (withMap) this.#resultsArea.replaceChildren(...nodes);
+    if (withMap || plainSwitch) this.#resultsArea.replaceChildren(...nodes);
     else this.#body.replaceChildren(...nodes);
     scroller.scrollTop = scroll;
     if (focused !== undefined) {
@@ -2131,7 +2155,7 @@ export class PluginsPane {
         timeline.element, this.#satArea];
     }
     if (map.element.hidden) map.element.hidden = false;
-    this.#body.classList.remove('with-map');
+    this.#body.classList.remove('with-map', 'with-switch');
     this.#body.classList.add('sat-views');
     const current = this.#body.children;
     if (current.length !== children.length || children.some((child, index) => current[index] !== child)) {

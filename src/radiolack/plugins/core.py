@@ -544,7 +544,12 @@ class Plugin:
     heading and its line: the ISM sensors' privacy line under their tyres'
     and meters' boxes. ``map_once_placed``, for a plugin whose views name
     "map", shows its map only while one of its entities has a position:
-    the ISM sensors', whose described protocols alone give one."""
+    the ISM sensors', whose described protocols alone give one.
+    ``journal_name`` is what its journal's view is called, Journal by
+    default, the pagers' Messages. A plugin whose views name its journal
+    first, the pagers', shows its journal and its table one at a time, a
+    switch between them, its journal first, as a map's plugin shows its
+    table or its journal under its map: Messages | Addresses."""
 
     id: str
     name: str
@@ -573,6 +578,7 @@ class Plugin:
     names: bool = False
     notes: tuple[tuple[str, str], ...] = ()
     map_once_placed: bool = False
+    journal_name: str = "Journal"
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -630,6 +636,12 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: its groups are its table's")
         if self.names and "table" not in self.views:
             raise ValueError(f"plugin {self.id}: its entities are named in its table")
+        if not (isinstance(self.journal_name, str) and self.journal_name.isascii() and self.journal_name.isprintable()
+                and self.journal_name.strip() == self.journal_name and 0 < len(self.journal_name) <= 20) \
+                or (self.journal_name != "Journal" and "journal" not in self.views):
+            raise ValueError(f"plugin {self.id}: its journal's name is a short text, for a journal among its views")
+        if self.views[:1] == ("journal",) and "map" in self.views:
+            raise ValueError(f"plugin {self.id}: a journal first goes without a map")
         if self.map_once_placed and "map" not in self.views:
             raise ValueError(f"plugin {self.id}: a map shown once placed is among its views")
         headings = [heading for heading, _ in self.notes]
@@ -680,7 +692,7 @@ class Plugin:
                 "transmit": [function.describe() for function in self.transmit], "images": self.images,
                 "groups": [{"value": value, "name": heading} for value, heading in self.groups],
                 "names": self.names, "notes": [{"group": heading, "text": text} for heading, text in self.notes],
-                "map_once_placed": self.map_once_placed}
+                "map_once_placed": self.map_once_placed, "journal_name": self.journal_name}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}

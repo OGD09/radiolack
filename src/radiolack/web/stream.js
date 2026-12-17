@@ -209,6 +209,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {boolean} names
  * @property {{group: string, text: string}[]} notes
  * @property {boolean} mapOncePlaced  its map shows only while one of its entities has a position
+ * @property {string} journalName  what its journal's view is called: Journal, the pagers' Messages
  */
 
 /**
@@ -1651,6 +1652,8 @@ export function decodePlugins(list) {
           .map((/** @type {any} */ n) => ({ group: n.group, text: n.text })) : [],
         // An engine older than the map once placed: its map from the start.
         mapOncePlaced: entry.map_once_placed === true,
+        // An engine older than the journal's name: Journal.
+        journalName: typeof entry.journal_name === 'string' && entry.journal_name ? entry.journal_name : 'Journal',
       };
     });
 }

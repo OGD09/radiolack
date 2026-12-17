@@ -537,7 +537,9 @@ the history under the tag `v0.1.0`.
   whether the user may name its entities, each by its `name_key`
   (`Plugin.names`, `NAME_KEY_FIELD`), the lines shown under its
   settings' headings (`Plugin.notes`), whether its map shows only while
-  an entity has a position (`Plugin.map_once_placed`), an entity's lines
+  an entity has a position (`Plugin.map_once_placed`), what its
+  journal's view is called (`Plugin.journal_name`), views that begin
+  with the journal shown one at a time, without a map, an entity's lines
   and areas for the map (`GEOMETRY_FIELD`), bounded for every plugin by
   `check_geometry`, 10 shapes of 64 points at most, a plugin that gives
   any other stopped (plugins.md, An entity's geometry), the inputs that a setting chooses
@@ -973,7 +975,9 @@ the history under the tag `v0.1.0`.
   (`shown`); Only these addresses, a text setting of addresses and
   ranges written alike (`address_ranges`, `addresses_text`), the others'
   pages dropped where they are decoded; an entity per address, its
-  latest page and count, kept an hour, a message per page (`says`); the
+  latest page and count, kept an hour, named by its address
+  (`NAME_KEY_FIELD`), a message per page (`says`), shown as Messages |
+  Addresses, the messages first (`journal_name`); the
   line on the law under its settings' heading (`LAW`, `PRIVATE`, the
   core's `Plugin.notes`), as Decode's under the family's; it logs
   nothing; received only, no transmit function yet;
@@ -1089,7 +1093,7 @@ the history under the tag `v0.1.0`.
   share, the ISM sensors' once one is placed, where a row's press also
   opens its card, the map's tracks kept for each plugin while its results come,
   the switch of its views, named after its entities, Stations | Journal
-  under APRS's map, the map's foot that asks which entity a finger
+  under APRS's map, Messages | Addresses at the pagers' results' head, the map's foot that asks which entity a finger
   meant, and on one view Map | Aircraft, or Map | Stations | Journal,
   and the selected entity's details at the map's foot, Where the map's
   touch screens stand and Where APRS's tab stands; the satellites' tab,

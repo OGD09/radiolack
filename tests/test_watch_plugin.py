@@ -195,7 +195,7 @@ class PagersTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((code, err.getvalue()), (0, ""))
         self.assertIn("Pagers: running", out.getvalue())
         self.assertRegex(out.getvalue(), r"(?m)^1000003 +1000003 +3 +1200 bauds +alphanumeric +"
-                                         r"TEST PAGE AT 1200 BAUDS +\d+ *$")
+                                         r"TEST PAGE AT 1200 BAUDS +\d+ +1000003 *$")
 
 
 class SstvTest(unittest.IsolatedAsyncioTestCase):

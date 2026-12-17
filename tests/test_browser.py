@@ -4704,8 +4704,12 @@ class BrowserTest(unittest.TestCase):
                 expect(frequency).to_have_value("")
                 expect(page.locator("#pane-head")).to_contain_text("Running")
                 expect(page.locator("#pane-head")).to_contain_text("The 439.9875 MHz channel of the span")
-                expect(page.locator("#pane-body tbody")).to_contain_text("TEST PAGE AT 1200 BAUDS",
-                                                                        timeout=CALLSIGN_WAIT_MS)
+                # Messages | Addresses, the messages first (pull request 6).
+                messages = page.locator('#pane-body [data-shows="journal"]')
+                expect(messages).to_have_text("Messages")
+                expect(messages).to_have_attribute("aria-pressed", "true")
+                expect(page.locator("#pane-body")).to_contain_text("TEST PAGE AT 1200 BAUDS", timeout=CALLSIGN_WAIT_MS)
+                expect(page.locator("#pane-body table.results")).to_have_count(0)
                 only = page.get_by_label("Only these addresses", exact=True)
                 expect(only).to_have_value("")
                 expect(only).to_have_attribute("placeholder", "Every address")
@@ -4718,6 +4722,21 @@ class BrowserTest(unittest.TestCase):
                 only.fill(" 1000014 ,1000020 - 1000030 ")
                 only.press("Enter")
                 expect(only).to_have_value("1000014, 1000020-1000030")
+                page.get_by_role("button", name="Close the settings").click()
+                expect(settings).to_be_hidden()
+                page.locator('#pane-body [data-shows="table"]').click()
+                row = page.locator("#pane-body table.results tbody tr", has_text="1000014").first
+                expect(row).to_be_visible()
+                # An address takes the name that the user gives it, in place of its number in the first column.
+                row.locator("td").nth(1).click()
+                card = page.get_by_role("dialog")
+                field = card.get_by_label("Name")
+                expect(field).to_be_focused()
+                field.fill(f"Test pager {browser}")
+                field.press("Enter")
+                expect(card).to_be_hidden()
+                expect(page.locator("#pane-body table.results thead th").first).to_have_text("Name")
+                expect(page.locator("#pane-body table.results tbody")).to_contain_text(f"Test pager {browser}")
                 page.get_by_role("button", name="Stop Pagers").click()
                 expect(page.locator("#pane")).to_be_hidden()
 
