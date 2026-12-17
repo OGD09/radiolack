@@ -8,7 +8,10 @@ its third, on 2026-12-08
 ([Satellites, the third plugin](#satellites-the-third-plugin)); SSTV,
 its fourth, the same day ([SSTV, the fourth plugin](#sstv-the-fourth-plugin));
 the ISM sensors, its fifth, on 2026-12-14
-([ISM sensors, the fifth plugin](#ism-sensors-the-fifth-plugin)).
+([ISM sensors, the fifth plugin](#ism-sensors-the-fifth-plugin)); AIS,
+its sixth, on 2026-12-15 ([AIS, the sixth plugin](#ais-the-sixth-plugin));
+the pagers, its seventh, on 2026-12-17
+([Pagers, the seventh plugin](#pagers-the-seventh-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
 
@@ -745,8 +748,10 @@ with its own pull requests, and a spike first where a cost is unknown:
    9600 bauds; the ships on the map, coloured by type; NMEA and JSON
    outputs. Designed on 2026-12-15
    ([AIS, the sixth plugin](#ais-the-sixth-plugin)).
-7. **POCSAG**: the first plugin of private correspondence, with its
-   defaults.
+7. **Pagers**: POCSAG, the first plugin of private correspondence,
+   with its defaults; a flat channel that follows the VFO; FLEX after
+   it in the same plugin, designed apart. Designed on 2026-12-17
+   ([Pagers, the seventh plugin](#pagers-the-seventh-plugin)).
 8. **Scheduling and Meteor-M**: the schedules and Follow by itself, on
    the satellites' passes, each pass's I/Q recorded and then decoded
    into images (QPSK, Viterbi, Reed-Solomon, the image's
@@ -4493,6 +4498,336 @@ that an AIS program reads and sees OpenCPN show the ships from the
 NMEA output, on the desktop and the iPhone; or the spike's report
 closes the step and says why.
 
+## Pagers, the seventh plugin
+
+Designed with the owner on 2026-12-17, one question at a time, after
+AIS: the pages that paging networks send to pagers, POCSAG first, the
+first plugin of private correspondence
+([Private correspondence](#private-correspondence)). It brings what no
+plugin needed yet: the private family's defaults, a channel that
+follows the VFO, an error-correcting code that noise can satisfy, and
+a filter that keeps only the addresses the user names.
+
+### Pagers' decisions (2026-12-17)
+
+Taken with the owner, in this order:
+
+- **The content in the clear**, with the defaults of private
+  correspondence decided on 2026-12-03 and nothing more: started from
+  Decode alone, never suggested nor started by itself, the results in
+  memory unless the user saves them, never on the network, in the log
+  or in a problem report, the line on the law, nothing decrypted
+  ([Pagers' privacy](#pagers-privacy)). Pages carry medical, fire and
+  personal messages: what is decoded is the user's responsibility, as
+  decided. Set aside: the content hidden by default behind a setting,
+  one press that protects nothing; the addresses alone, never the
+  content.
+- **Every message, every rate**: numeric, alphanumeric and tone-only
+  pages (an address without content), at 512, 1200 and 2400 bauds
+  decoded at once, both polarities tried, as transmitters invert them.
+  Whether a page is numeric or alphanumeric is read from its function
+  bits, which networks use as they please: a setting, Read messages
+  as, settles it, Automatic by default (from the content), Numeric or
+  Alphanumeric. Set aside: one rate chosen in the settings; the
+  alphanumeric pages alone.
+- **A plugin named Pagers**, id `pagers`, POCSAG in these pull
+  requests, FLEX after them in the same plugin, designed apart, so
+  that the user need not know which protocol a channel carries.
+  FLEX is Motorola's, its specification (FLEX-93001) not public;
+  multimon-ng's `demod_flex.c`, under GPL-3.0-or-later as Debian's
+  copyright file gives it, may be ported as AIS-catcher was, its
+  header read first. Set aside: a plugin for POCSAG alone, FLEX left a
+  candidate; FLEX in these pull requests, which would about double
+  them.
+- **Two ways to listen, a setting, Listen**: "The VFO", the default, a
+  flat channel at the VFO's frequency that follows the VFO, demodulated
+  by the plugin's own FM discriminator whatever the VFO's mode, never
+  the audio heard, whose NFM de-emphasis of 750 µs and high-pass at
+  280 Hz spoil POCSAG's NRZ, at 512 bauds above all; or "Its channel",
+  at a setting, Frequency, which the band plan fills until the user
+  types one, as APRS's. Start… also offers to reserve the receiver,
+  for a receiver given to a pager, and `--decode pagers` starts it, a
+  command that the user gives, as "never by itself" names the
+  suggestion and Start by itself. The reason: pagers' frequencies are
+  mostly national and found by ear, seldom in a band plan. Set aside:
+  its channel or the receiver alone, as ISM's and AIS's; its channel or
+  the VFO's audio as heard, as APRS's.
+- **The band plan's entries, sourced only**, read in their pull
+  request: the amateur paging frequency, 439.9875 MHz, which DAPNET's
+  transmitters use, where a regional amateur plan names it (IARU
+  Region 1's gave it as a national usage, whose deletion was proposed
+  in 2013: its current handbook is read again), and the paging bands
+  that each region's documents name (in Europe 169.4 to 169.8125 MHz,
+  ECC Decision (05)02; in the Americas the FCC's paging channels at
+  152, 158, 454 and 459 MHz and 929 to 932 MHz; in Asia-Pacific what
+  its sources name), each with `decoder: "pagers"`, which never
+  suggests a plugin of the private family and gives Frequency its
+  default. What no document names stays out, as 315 MHz did for ISM.
+  Set aside: the amateur frequency alone; no entry, Frequency always
+  typed.
+- **Messages | Addresses, without a map**: the messages first, each
+  with its time, address, function, rate, type and content, 1,000
+  kept; an entity per address (RIC), with the name that the user gives
+  it, as ISM's, its latest message, its count and when it was last
+  heard, gone after an hour without a page. A setting, Only these
+  addresses, a list of addresses, empty by default for all: the pages
+  of the others are dropped as they are decoded, never shown, kept,
+  saved or served, which serves a receiver given to the user's own
+  pager and the others' privacy. Set aside: the views without the
+  filter; the messages alone, without addresses or names.
+- **multimon-ng's lines, and JSON beside them**: the saved journal
+  holds multimon-ng's lines, which pager programs such as PagerMon and
+  BOSWatch read (`POCSAG1200: Address: 1234567  Function: 3  Alpha:
+  …`), each led by the common UTC time (`_pagers.txt`); a local output,
+  multimon-ng, gives those lines on port 8437, and a second, JSON, an
+  object per page on port 8436, beside ISM's 8434 and AIS's 8435; both
+  off by default, on 127.0.0.1 alone; never the names given to the
+  addresses. Set aside: the JSON output alone; the journal alone.
+- **One transmit function, Send a page, greyed**
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), Inventory):
+  the POCSAG encoder and the FSK modulator built behind the gate, pure,
+  read back by the plugin's own decoder in the tests; its form (the
+  address, the function, the text, numeric or alphanumeric, the rate,
+  1200 bauds by default, and the frequency, the band plan's amateur
+  paging frequency or one typed); the checks of every function (the
+  call sign, the licence's bands, the channel within them, an
+  identification page that carries the call sign), then the refusal
+  at `transmit.request`. Never a DAPNET transmitter, which would need
+  the network and an account, and nothing outside the amateur bands,
+  not even greyed. Set aside: a DAPNET transmitter greyed beside it;
+  the function declared without its encoder, against the decision of
+  2026-12-06.
+- **A spike first, its rules set before the measure**
+  ([Pagers' spike](#pagers-spike)): its risk is less the processor
+  than the code, whose correction of two bits a codeword lets noise
+  pass for a page.
+- **Eight pull requests**, FLEX after them
+  ([Pagers' pull requests](#pagers-pull-requests)).
+
+### What Pagers is
+
+- **A plugin, `pagers`, of the private family** (`core.FAMILIES`):
+  never suggested, without Start by itself, listed in Decode under the
+  heading Private correspondence, which gains its line on the law with
+  this first plugin of the family: "Intercepting, using or disclosing
+  private correspondence is an offence in many countries." The tab's
+  settings repeat it (`Plugin.notes`).
+- **The VFO** (Listen's default): a channel of the span at the VFO's
+  frequency, filtered from the receiver's samples by the core as
+  `ChannelInput` filters any channel, which moves with the VFO as a
+  channel moves with Follow's Doppler; the core's change of pull
+  request 4. The VFO's mode and filter change nothing: the user
+  listens in NFM, or in any mode, while the plugin decodes.
+- **Its channel**: at the setting Frequency, waiting while it lies
+  outside the span, as APRS's.
+- **The channel**: about 20 kHz wide, as POCSAG's deviation is
+  ±4.5 kHz, its rate at a whole number of samples per bit at 2400
+  bauds; the spike settles both.
+- **Reserved**, from Start… or `--decode pagers`: the receiver centred
+  near Frequency, the channel clear of its DC and of its image, as
+  AIS's; it decodes its channel, The VFO needing no reservation, as
+  the VFO lies within the span.
+- **Its tab's head** says where it decodes, "the VFO, 466.075 MHz" or
+  "the 439.9875 MHz channel", and Decode's line and Start… the same,
+  with "waits: 439.9875 MHz lies outside the span".
+
+### Pagers' decoding
+
+The building blocks of [Building blocks](#building-blocks), in
+`plugins/`, apart from the plugin and tested alone, written from
+Recommendation ITU-R M.584-2, Codes and formats for radio paging,
+whose Radiopaging Code No. 1 is POCSAG, a public document:
+
+- **2-FSK at 512, 1200 and 2400 bauds**: the channel's FM
+  discriminator, flat, its offset followed, and a bit clock per rate,
+  each rate's bits decided in both polarities.
+- **The batches**: the synchronisation codeword found in each stream
+  of bits, a few bits wrong at most, then its 16 codewords, eight
+  frames of two; each codeword's BCH(31,21) code and its even parity,
+  one or two bits corrected as the spike decides; an address codeword's
+  18 bits and its frame's three making the 21 bits of the address
+  (RIC), its two function bits (0 to 3); the message codewords that
+  follow it, across batches, until an idle codeword or the next
+  address.
+- **The content**: numeric, four bits a character (digits, space,
+  hyphen, brackets, U for urgent); alphanumeric, seven bits a
+  character, ITU-T T.50's; tone-only, an address without message
+  codewords. Read messages as: Automatic keeps the reading whose
+  characters make text, the function bits breaking a tie; Numeric or
+  Alphanumeric imposes one.
+- **Nothing that was not sent**: the checks that keep noise from
+  passing for a page, the number of bits corrected first, are the
+  spike's ([Pagers' spike](#pagers-spike)).
+
+### Pagers' results
+
+- **An entity per address**, keyed by its RIC: its name, which the user
+  gives in its details, kept with this computer's settings as the
+  devices' names are (`devicenames`), never in a problem report, sent to
+  every client; its latest page, its function, rate and type, its count
+  of pages and when it was last heard; gone after an hour without a
+  page.
+- **A message per page**, the journal's line: its time, address,
+  function, rate, type and content; a tone-only page says "tone only".
+  1,000 kept, the core's default.
+- **Its views**: Messages | Addresses, the messages first; on one view
+  the same two. No map: a page's content may hold a place, never a
+  position that the plugin reads.
+- **Only these addresses**: addresses from 0 to 2,097,151, separated by
+  commas, a range written with a hyphen; empty, every address. A page
+  to another address is dropped where it is decoded: no message, no
+  entity, no journal line, no output.
+
+### Pagers' saved journal and outputs
+
+- **The saved journal** ([Saved journals](#saved-journals)): multimon-ng's
+  lines, `POCSAG1200: Address: 1234567  Function: 3  Alpha:   …`, each
+  led by the common UTC head, `2026-12-17_14-30-00Z_pagers.txt`, so
+  that pager programs read them once the head is cut.
+- **A local output, multimon-ng** ([Local outputs](#local-outputs)):
+  the same lines without the head, over TCP on 127.0.0.1, port 8437 by
+  default, as pager programs read multimon-ng's output; off by
+  default; what clients send discarded.
+- **A local output, JSON**: an object per page and per line, its time
+  inside, `protocol`, `rate`, `address`, `function`, `type` and
+  `message`, on port 8436 by default; off by default.
+- Neither ever holds the names given to the addresses, nor the pages
+  that Only these addresses drops.
+
+### Pagers' band plan
+
+- **`decoder: "pagers"`** on the entries that the band plan's pull
+  request reads in primary documents
+  ([Pagers' decisions](#pagers-decisions-2026-12-17)), each source
+  named in [`band-plan.md`](band-plan.md), names written for Radiolack,
+  no operator or network named.
+- **Frequency planned**, for "Its channel": the lowest known frequency
+  that names the plugin, else the centre of the lowest band that does,
+  as for every plugin.
+- **Never suggested**: `suggestions.js` leaves the private family out,
+  whatever the plan says.
+
+### Pagers' privacy
+
+- **The private family's defaults**
+  ([Private correspondence](#private-correspondence)): started from
+  Decode or `--decode` alone, never suggested nor started by itself;
+  the line on the law in Decode and in the tab's settings.
+- **In memory unless saved**: the messages and entities stay in the
+  plugin's memory and go only to Radiolack's own clients; the saved
+  journal and the local outputs, on 127.0.0.1 alone, are the user's to
+  turn on, each off by default.
+- **Never in the log or a problem report**: the plugin logs neither an
+  address nor a content, its errors neither; the names given to the
+  addresses stay out of the report as the devices' names do.
+- **Only these addresses** keeps what the user does not ask for out of
+  every view, file and output.
+- **Nothing encrypted is decrypted**: a page whose sender encrypted its
+  content shows as the characters received, and no setting takes a key.
+
+### Sending a page, greyed
+
+- **Declared** (`Plugin.transmit`): Send a page, "A page to a pager on
+  the amateur paging frequency", in the Transmit section of Pagers'
+  settings, greyed with its note and Why?'s card, as every transmit
+  function ([`outputs-and-transmit.md`](outputs-and-transmit.md), The
+  interface).
+- **Behind the gate, pure**: the POCSAG encoder, the preamble of 576
+  bits, the batches, the address and message codewords with their BCH
+  code and parity, idle codewords to fill; then 2-FSK of ±4.5 kHz, the
+  NRZ bits through FM without pre-emphasis (`modulate.fm`), as I/Q at
+  the device's rate and an offset.
+- **Its settings**, never changed nor saved while the gate is shut,
+  their defaults generic: Address (none), Function (0), Message
+  (empty), Rate (1200 bauds), Frequency (the band plan's amateur paging
+  frequency, else empty).
+- **Its checks**, `transmit.check`'s: the call sign, the function's
+  switch, the frequency's channel within the licence's bands among the
+  band plan's amateur bands, and identification, the call sign sent in
+  an alphanumeric page with each transmission; then `transmit.request`,
+  which refuses, counts and logs at most once a minute, never the
+  page's content.
+- **The tests read it back**: the modulator's I/Q through the plugin's
+  channel and decoder, into a collecting sink, never through the seam
+  or the keying point.
+
+### Pagers' limits
+
+- POCSAG alone until FLEX's design; no ERMES, Golay (GSC) or two-way
+  paging.
+- One channel per radio.
+- Transmitting only as greyed: Send a page on the amateur bands, never
+  a page outside them, never a DAPNET transmitter, nothing enabled.
+- No database of addresses or networks, no lookup online, no feeding.
+- Nothing encrypted is decrypted.
+- A modulator for the simulated band: only the tests make pages.
+
+### Pagers' tests
+
+- **A modulator written for the tests** (`tests/pocsag_modulator.py`),
+  importing NumPy alone, written from ITU-R M.584-2 apart from the
+  plugin's code: fictitious addresses and made-up content, numeric,
+  alphanumeric and tone-only; the BCH code bit after bit, by the
+  generator polynomial's division, apart from the decoder's tables;
+  the preamble, batches and idle codewords; 2-FSK of ±4.5 kHz at each
+  rate, in both polarities, a carrier offset up to 2.5 kHz, a clock a
+  little off, noise at a C/N in 12.5 kHz; a channel or a receiver's
+  samples.
+- **The blocks alone**: the code's correction and its refusals, the
+  batches, each type's content, both polarities and the three rates.
+- **End to end**: a device of the fake rtl_tcp program, `pagers`,
+  serving fictitious pages at each rate around 439.9875 MHz while its
+  band holds them; `--decode pagers`, The VFO, its channel and its
+  reservation, a radio's own process too; Only these addresses; the
+  journal and both outputs read back; nothing in the log.
+- **The views** in Node and in the three browsers.
+- **Send a page** read back through the decoder, into a collecting
+  sink; the gate's tests unchanged.
+
+### Pagers' spike
+
+The first pull request after this design: the POCSAG blocks, the test
+modulator and `tools/measure_plugins.py --plugin pagers`, on the
+owner's laptop, roamer, on the modulator's pages at the three rates,
+in both polarities, up to 2.5 kHz off. Its rules, set with the owner
+on 2026-12-17 before the measure:
+
+| Question | Passes when | If it fails |
+| --- | --- | --- |
+| Does Python hold it? | Back to back, under 10% of one core, the three rates and both polarities at once, the channel's filter from 2.4 MS/s included. | The blocks are vectorised further, twice at most; then the owner chooses between a compiled part, as DRM's, and less demanding rules. |
+| Does it find the pages? | At least 95% of the pages at 12 dB of C/N in 12.5 kHz at each rate, up to 2.5 kHz off, the curve from 6 to 20 dB reported. | The demodulation is reworked within the spike, twice at most; then the owner decides. |
+| Does it decode anything that was not sent? | No page passes that the modulator did not send, over the whole measure and an hour of noise alone; the bits corrected a codeword, 0, 1 or 2, the most that this rule allows. | The checks are tightened until none passes. |
+
+### Pagers' pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md).
+2. The spike: the POCSAG blocks, the test modulator, the measure and
+   the owner's decisions.
+3. The plugin: `plugins/pagers.py`, the private family's line on the
+   law, Its channel at Frequency, the reservation from Start…, Read
+   messages as, Only these addresses, an entity per address and a
+   message per page, `--decode pagers`, the fake rtl_tcp's `pagers`
+   device, `tools/watch_plugin.py`.
+4. Listen's "The VFO": the core's channel that follows the VFO.
+5. The band plan's entries, read in their sources.
+6. Its tab: Messages | Addresses, the names.
+7. The saved journal in multimon-ng's lines, and the multimon-ng and
+   JSON local outputs.
+8. Send a page, greyed.
+
+FLEX follows, designed apart with the owner.
+
+### Pagers' done when
+
+Pagers' step is done when the owner, on the owner's laptop with an
+antenna for the band, starts Pagers from Decode with the VFO on a
+paging frequency within reach, the owner's choice, sees its pages in
+Messages with their addresses, names an address and sees the name in
+Addresses, keeps one address with Only these addresses, saves a
+journal whose lines a pager program reads and reads the JSON output,
+on the desktop and the iPhone; or the spike's report closes the step
+and says why.
+
 ## Adding a plugin
 
 What ADS-B's and APRS's pull requests took, as a checklist for the next
@@ -4613,7 +4948,8 @@ gets its own "done when", written when its turn comes: APRS's is in
 [its section](#aprss-done-when), the satellites' in
 [theirs](#the-satellites-done-when), SSTV's in
 [its own](#sstvs-done-when), ISM's in
-[its own](#isms-done-when).
+[its own](#isms-done-when), AIS's in [its own](#aiss-done-when), the
+pagers' in [theirs](#pagers-done-when).
 
 ## Limits
 
@@ -4634,6 +4970,10 @@ gets its own "done when", written when its turn comes: APRS's is in
   writes or ports and those that the user describes; it decrypts
   nothing, neither a meter's content nor a rolling code, and transmits
   nothing, not even greyed.
+- Pagers decodes POCSAG on one channel per radio until FLEX's design,
+  shows only the addresses that the user keeps when the user names
+  some, decrypts nothing, and sends a page only as a greyed function
+  on the amateur bands.
 - SSTV decodes the VFO's audio alone, one image at a time per radio,
   and keeps no audio to decode an image again; its gallery holds the
   latest 50 images until the plugin stops.
