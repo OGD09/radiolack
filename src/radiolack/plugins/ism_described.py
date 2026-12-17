@@ -19,7 +19,8 @@ A description, one of ``LIMIT`` at most, gives:
   transmission, as the chain's protocols without a check, or one of the
   chain's on the frame's last byte or bytes, over the bytes before them:
   ``sum8``, ``xor8``, ``crc8`` and ``crc16`` with their ``poly`` and
-  ``init``, the frame then a whole number of bytes;
+  ``init``, the frame then a whole number of bytes, a byte at least
+  before its check;
 - ``fields``, ``FIELDS`` at most, each its ``name``, its ``first`` bit
   in the frame and its ``bits``, most significant first, ``signed`` in
   two's complement or not, then multiplied by ``scale`` and added
@@ -27,7 +28,9 @@ A description, one of ``LIMIT`` at most, gives:
   interface reads it (``temperature`` in ``c``, ``temperature_c``), and
   its ``role``: a ``value``, the sensor's ``id`` or ``channel``, both as
   read, or its ``latitude`` or ``longitude`` in degrees, the two
-  together, which give the sensor a position.
+  together, which give the sensor a position; a value's key is never
+  one that the plugin, the core or the interface reads otherwise
+  (``RESERVED``), such as ``geometry``, ``shape`` or ``name``.
 
 ``checked`` makes of a description's JSON text the setting's value, the
 same text written alike, or refuses it, saying why; ``protocols`` gives
@@ -46,6 +49,7 @@ from typing import Any
 
 import numpy as np
 
+from .core import GEOMETRY_FIELD, NAME_KEY_FIELD
 from .pulses import (FSK, OOK, Manchester, Nrz, Ppm, Protocol, Pwm, Reading, Row, add_bytes, crc8, crc16,
                      find_pattern, xor_bytes)
 
@@ -71,10 +75,13 @@ UNITS = ("", "c", "pct", "hpa", "kpa", "bar", "psi", "mm", "km_h", "deg", "m", "
 CONVERTED = ("kpa", "bar", "psi", "km_h", "m")      # those that the interface converts to the units chosen
 UNIT_TEXT = {"c": " °C", "pct": " %", "hpa": " hPa", "mm": " mm", "deg": "°", "s": " s", "w": " W", "kwh": " kWh",
              "m3": " m³", "db": " dB"}
-# The keys that the plugin gives its entities itself, or that its results read otherwise.
-RESERVED = frozenset({"model", "identifier", "channel", "family", "name_key", "frequency_hz", "level_db", "frames",
+# The keys that the plugin gives its entities itself, or that its results read otherwise: the core's
+# geometry, which it checks and would stop the plugin for (core.GEOMETRY_FIELD), the map's shape, colour and
+# outline, and the name that an entity sends, which the table and card leave out (web/plugins.js, MAP_ONLY,
+# LEFT_OUT), and the name that the user gives, which takes the entity's ``name`` field (namedEntities).
+RESERVED = frozenset({"model", "identifier", "channel", "family", NAME_KEY_FIELD, "frequency_hz", "level_db", "frames",
                       "presses", "battery", "latitude", "longitude", "id", "time", "freq", "snr",
-                      "says", "protocol"})
+                      "says", "protocol", GEOMETRY_FIELD, "shape", "colour", "outlined", "broadcast_name", "name"})
 KEYS = {"name", "on", "modulation", "slicer", *TIMINGS, "invert", "preamble", "bits", "check", "poly", "init",
         "fields"}
 FIELD_KEYS = {"name", "first", "bits", "signed", "scale", "offset", "unit", "role"}
@@ -141,6 +148,9 @@ def description(value: object) -> dict[str, Any]:
     result["check"] = check
     if CHECKS[check] and bits % 8:
         raise ValueError(f"{where}: a frame with a check is a whole number of bytes")
+    if CHECKS[check] and bits <= 8 * CHECKS[check]:
+        # A frame of its check alone passes one value, or none that is not constant: it would read nothing.
+        raise ValueError(f"{where}: a frame with a check holds a byte at least before it")
     if check in ("crc8", "crc16"):
         top = 0xFF if check == "crc8" else 0xFFFF
         result["poly"] = _integer(value.get("poly"), f"{where}: poly", 1, top)

@@ -49,21 +49,40 @@ gives as an energy in J; a volume flow in m3/s counted in l/s, which the
 file gives a thousand times larger; a value of variable length skipped
 whole, its length byte included, where the file counts its BCD digits as
 bytes; a record without data, or of variable length, gives no value,
-where the file gives 0; a record that runs past the frame ends the
-records, which the file reads beyond. The years of a date count from
-2000, as the file's two digits leave them. The units: energy in kWh or
-MJ, rather than the file's prefix chosen by the size; the reserved VIFs
-say nothing, where the file says "unknown". KNX-RF's frames, which the
-file reads under the same synchronisation word, and the R and F modes,
-at other frequencies, are not meters of this plugin's channels and stay
-out.
+where the file gives 0; a special function, a selection for readout or a
+reserved variable length ends the records without a value, where the
+file first gives that record the value 0, or "unknown" for a time
+point; a time point in a coding other than a date's or a date and
+time's gives nothing, where the file says "unknown"; a record that runs
+past the frame ends the records, which the file reads beyond. A record's
+key carries its first DIFE's tariff and subunit when they are not 0
+(``Register``), so that a tariff's or a subunit's register never takes
+the total's place, where the file's keys leave them out. The years of a
+date count from 2000, as the file's two digits leave them. The units:
+energy in kWh or MJ, rather than the file's prefix chosen by the size;
+the reserved VIFs say nothing, where the file says "unknown". The
+layers: format B's third block follows the second's CRC, as EN 13757-4
+lays it out, where the file's copy moves it two bytes back over the
+second block's end; a format A frame's layers and headers are read
+without its blocks' CRCs, where the file reads them from the bytes as
+received, the second block's CRC among them beyond its 16 bytes;
+Qundis's walk-by values lie at their places from the CI-field 78h,
+after an extended link layer too, where the file counts them from the
+link layer's end; and an authentication and fragmentation layer that
+carries a part of a message (``fragment_of``), a fragment other than
+the first or a first that others follow, ends the reading there, its
+content never read as records, where the file reads what follows it as
+a whole message's. KNX-RF's frames, which the file reads under the same
+synchronisation words and tells by their M-field FF 03, and the R and F
+modes, at other frequencies, are not meters of this plugin's channels
+and stay out (``ism_meters``).
 """
 
 from __future__ import annotations
 
 import math
 import struct
-from typing import Any
+from typing import Any, NamedTuple
 
 from .pulses import crc16
 
@@ -133,30 +152,48 @@ def _crc_valid(data: bytes, start: int, count: int) -> bool:
     return len(check) == 2 and crc16(data[start:start + count], CRC_POLY) ^ 0xFFFF == check[0] << 8 | check[1]
 
 
-def link_layers(frame: bytes, position: int) -> tuple[int, int | None]:
+def link_layers(frame: bytes, position: int) -> tuple[int, int | None, int | None]:
     """Past the extended link layers with a session number and the
     authentication and fragmentation layer from ``position``: where the
-    next CI-field lies, and an extended link layer's security mode when
-    it is not 0, the content after it encrypted; past the frame's end when
-    a layer is cut short."""
+    next CI-field lies, an extended link layer's security mode when it is
+    not 0, the content after it encrypted, and the fragment ID of an
+    authentication and fragmentation layer that carries a part of a
+    message, the content after it never a whole message's (``fragment``);
+    past the frame's end when a layer is cut short."""
     while position < len(frame):
         ci = frame[position]
         if ci in SESSION_LINK:
             length, at = SESSION_LINK[ci]
             session = frame[position + at:position + at + 4]
             if len(frame) < position + 1 + length or len(session) < 4:
-                return len(frame), None
+                return len(frame), None, None
             mode = int.from_bytes(session, "little") >> 29 & 0x7
             position += 1 + length
             if mode:
-                return position, mode
+                return position, mode, None
         elif ci == AFL:
-            if position + 1 >= len(frame) or position + 2 + frame[position + 1] > len(frame):
-                return len(frame), None
-            position += 2 + frame[position + 1]
+            # Its length counts the bytes after it, its fragmentation control field's two first.
+            length = frame[position + 1] if position + 1 < len(frame) else 0
+            if length < 2 or position + 2 + length > len(frame):
+                return len(frame), None, None
+            fragment = fragment_of(frame[position + 2] | frame[position + 3] << 8)
+            position += 2 + length
+            if fragment is not None:
+                return position, None, fragment
         else:
             break
-    return position, None
+    return position, None, None
+
+
+def fragment_of(control: int) -> int | None:
+    """The fragment ID of an authentication and fragmentation layer's
+    fragmentation control field (EN 13757-7, 6.3.2), little-endian, when
+    it carries a part of a message: its bits 0 to 7 the fragment ID, 0 for
+    a message whole, 1 for a message's first fragment and one more for each
+    of the others, its bit 14 set while more fragments follow; None for a
+    message whole, or a first fragment that no other follows."""
+    fragment = control & 0xFF
+    return fragment if fragment > 1 or control & 0x4000 else None
 
 
 def walk_by(frame: bytes, position: int) -> bytes | None:
@@ -190,13 +227,13 @@ def _walk_by_records(block: bytes, device_type: int) -> dict[str, Any]:
         return fields
     for at, coding, vif, storage in ((17, 12, quantity, 0), (21, 2, 0x6C, 1), (23, 12, quantity, 1),
                                      (27, 2, 0x6C, 17), (29, 12, quantity, 17)):
-        _record(fields, block[at:], coding, 0, vif, 0, storage, 0, 0)
+        _record(fields, block[at:], coding, 0, vif, 0, Register(0, storage, 0, 0))
     return fields
 
 
 def records(payload: bytes) -> dict[str, Any]:
     """The data records' values by their keys, until a special function,
-    an unknown coding or the payload's end."""
+    an unknown coding, a tenth DIFE or VIFE or the payload's end."""
     fields: dict[str, Any] = {}
     position = 0
     for _ in range(2):                  # two idle fillers may come first
@@ -207,12 +244,16 @@ def records(payload: bytes) -> dict[str, Any]:
         difes = []
         while payload[position] & 0x80:
             position += 1
-            if position >= len(payload) or len(difes) >= 10:
+            if position >= len(payload):
                 return fields
             difes.append(payload[position])
+            if len(difes) >= 10:        # a tenth DIFE ends the records, as in the file
+                return fields
         position += 1
+        # Only the first DIFE, as the file reads it: its storage number's bits, tariff and subunit.
         first = difes[0] if difes else 0
-        storage = (first & 0x0F) << 1 | (dif & 0x40) >> 6       # only the first DIFE, as the file reads it
+        storage = (first & 0x0F) << 1 | (dif & 0x40) >> 6
+        tariff = (first & 0x30) >> 4
         subunit = (first & 0x40) >> 6
         if position >= len(payload):
             return fields
@@ -220,17 +261,19 @@ def records(payload: bytes) -> dict[str, Any]:
         vifes = []
         while payload[position] & 0x80:
             position += 1
-            if position >= len(payload) or len(vifes) >= 10:
+            if position >= len(payload):
                 return fields
             vifes.append(payload[position] & 0x7F)
+            if len(vifes) >= 10:        # a tenth VIFE likewise
+                return fields
         position += 1
         extension = vifes[0] if vifes else 0
         if vif in (0xFB, 0xFD, 0xFF):
             table, quantity, combinable = vif & 0x7F, extension, 0
         else:
             table, quantity, combinable = 0, vif & 0x7F, extension
-        consumed = _record(fields, payload[position:], dif & 0x0F, table, quantity, combinable, storage,
-                           (dif & 0x30) >> 4, subunit)
+        consumed = _record(fields, payload[position:], dif & 0x0F, table, quantity, combinable,
+                           Register((dif & 0x30) >> 4, storage, tariff, subunit))
         if consumed is None:
             return fields
         position += consumed
@@ -254,9 +297,10 @@ def value_of(data: bytes, coding: int) -> tuple[int | None, int] | None:
     if coding == 0:
         return None, 0
     if coding == 5:
-        # A float, rounded to an integer as the file does, the VIF's exponent scaling it.
+        # A float, rounded to an integer as the file's llround does, a half away from zero, the VIF's exponent
+        # scaling it.
         number = struct.unpack("<f", raw)[0]
-        return (round(number) if math.isfinite(number) else None), 4
+        return (math.trunc(number + math.copysign(0.5, number)) if math.isfinite(number) else None), 4
     if coding >= 9:
         value = 0
         for byte in reversed(raw):
@@ -265,8 +309,33 @@ def value_of(data: bytes, coding: int) -> tuple[int | None, int] | None:
     return int.from_bytes(raw, "little", signed=True), size
 
 
+class Register(NamedTuple):
+    """Which of a meter's registers a record gives, from its DIF and its
+    first DIFE: its function, storage number, tariff and subunit."""
+
+    function: int
+    storage: int
+    tariff: int
+    subunit: int
+
+    def key(self, base: str, unit: str, function: bool = True, storage: bool = True) -> str:
+        """A record's key: its function and its quantity, its storage
+        number, tariff and subunit when not 0, so that a tariff's or a
+        subunit's register never takes the place of the total, and its unit
+        last, for the interface; the function or the storage number left
+        out where ``base`` names them already."""
+        key = (FUNCTIONS[self.function] if function else "") + base
+        if storage and self.storage:
+            key += f"_storage_{self.storage}"
+        if self.tariff:
+            key += f"_tariff_{self.tariff}"
+        if self.subunit:
+            key += f"_subunit_{self.subunit}"
+        return f"{key}_{unit}" if unit else key
+
+
 def _record(fields: dict[str, Any], data: bytes, coding: int, table: int, quantity: int, combinable: int,
-            storage: int, function: int, subunit: int) -> int | None:
+            register: Register) -> int | None:
     """One record's value into ``fields``, under its key; the bytes it
     took, or None to end the records."""
     decoded = value_of(data, coding)
@@ -274,22 +343,25 @@ def _record(fields: dict[str, Any], data: bytes, coding: int, table: int, quanti
         return None
     value, consumed = decoded
     if table == 0:
-        _primary(fields, data, coding, value, quantity, combinable, storage, function)
+        _primary(fields, data, coding, value, quantity, combinable, register)
     elif table == 0x7B and quantity >> 1 == 0x0D and value is not None:
+        # The humidity's names carry its function and storage number already.
         factor = 1.0 if quantity & 1 else 0.1
-        fields[f"{HUMIDITY[function][storage & 0x3]}_pct"] = round(value * factor, 1)
+        name = HUMIDITY[register.function][register.storage & 0x3]
+        fields[register.key(name, "pct", function=False, storage=False)] = round(value * factor, 1)
     elif table == 0x7D and quantity in VERSIONS and value is not None:
         fields[VERSIONS[quantity]] = value
     elif table == 0x7D and quantity == 0x1B and data:
         # Tamper sets bits 0 and 4; open sets bits 2 and 6, closed clears them.
         fields["switch"] = "open" if data[0] & 0x44 == 0x44 else "closed"
     elif table == 0x7D and quantity == 0x3A and len(data) >= 4:
-        fields[f"counter_{subunit}"] = int.from_bytes(data[:4], "little")      # 32 bits of the 48
+        # 32 bits of the 48, signed as the file's int gives them.
+        fields[f"counter_{register.subunit}"] = int.from_bytes(data[:4], "little", signed=True)
     return consumed
 
 
 def _primary(fields: dict[str, Any], data: bytes, coding: int, value: int | None, quantity: int,
-             combinable: int, storage: int, function: int) -> None:
+             combinable: int, register: Register) -> None:
     """A record of the primary VIF's table into ``fields``."""
     n = quantity & 0x07
     if quantity & 0x7E == 0x6C:
@@ -297,37 +369,30 @@ def _primary(fields: dict[str, Any], data: bytes, coding: int, value: int | None
         text = time_point(data, coding)
         if text is not None:
             base = "date" if quantity & 1 == 0 else "start_date_time" if combinable == 0x39 else "date_time"
-            fields[_key(base, function, storage, "")] = text
+            fields[register.key(base, "")] = text
         return
     if value is None:
         return
     if quantity & 0xF8 == 0x10:
         # A volume, 10^(n-6) m3: the storage numbers 8 to 19 the previous months'.
-        if storage < 8:
-            fields[_key("volume", function, storage, "m3")] = scaled(value, n - 6)
-        elif storage <= 19:
-            fields[f"{FUNCTIONS[function]}volume_month_{storage - 7}_m3"] = scaled(value, n - 6)
+        if register.storage < 8:
+            fields[register.key("volume", "m3")] = scaled(value, n - 6)
+        elif register.storage <= 19:
+            fields[register.key(f"volume_month_{register.storage - 7}", "m3", storage=False)] = scaled(value, n - 6)
         return
     if quantity & 0xFC in (0x20, 0x24):
         # On time and operating time, in seconds, minutes, hours or days.
         base = "on_time" if quantity & 0xFC == 0x20 else "operating_time"
-        fields[_key(base, function, storage, TIMES[quantity & 0x3])] = value
+        fields[register.key(base, TIMES[quantity & 0x3])] = value
         return
     if quantity == 0x6E:
-        fields[_key("hca", function, storage, "")] = value
+        fields[register.key("hca", "")] = value
         return
     for mask, code, base, unit, offset in LINEAR:
         if quantity & mask == code:
             low = quantity & (0x07 if mask == 0xF8 else 0x03)
-            fields[_key(base, function, storage, unit)] = scaled(value, low + offset)
+            fields[register.key(base, unit)] = scaled(value, low + offset)
             return
-
-
-def _key(base: str, function: int, storage: int, unit: str) -> str:
-    """A record's key: its function, its quantity, its storage number when
-    not 0, and its unit last, for the interface."""
-    key = FUNCTIONS[function] + base + (f"_storage_{storage}" if storage else "")
-    return f"{key}_{unit}" if unit else key
 
 
 def scaled(value: int, exponent: int) -> int | float:

@@ -33,7 +33,10 @@ channel, 0 to 7 for channels 1 to 8, and the temperature, 12 bits in
 tenths of a degree Fahrenheit plus 40 F; the humidity; and an LFSR
 digest of 8 bits (generator 0x98, key 0x3E) of the five bytes before it,
 XORed with 0x64. A humidity above 100 % and a temperature outside -40 to
-344 F are refused.
+344 F are refused. One leniency, the checks all made: the port tries
+each place where the preamble is found, where the file, after a frame
+that fails, searches again 16 bits further (15 for the preamble the
+other way round), so that a preamble found within them is not tried.
 """
 
 from __future__ import annotations

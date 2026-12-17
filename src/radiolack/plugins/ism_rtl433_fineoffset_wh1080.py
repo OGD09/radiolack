@@ -36,7 +36,10 @@ and the gust in steps of 0.34 m/s; the rain, 12 bits in steps of
 0.3 mm; the low battery and the wind's direction in 16 steps; and a
 CRC-8 (polynomial 0x31) that makes the eleven bytes' CRC, from 0xFF, 0.
 The file says nothing of which tone stands for a 1 in FSK: both are
-tried.
+tried. One leniency in FSK, the checks all made: the port needs the 80
+bits up to the CRC after the sync word, where the file needs 88, eight
+more that it never reads, as the slicer may lose the last bits before
+the carrier stops.
 """
 
 from __future__ import annotations

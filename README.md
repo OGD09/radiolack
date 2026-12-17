@@ -284,7 +284,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred on the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, or `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, or `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, or `ais:json`, AIS's messages as JSON lines on port 8435, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -914,15 +914,18 @@ time, the images found at S/N and C/N from 6 to 15 dB as SSB's audio and
 through the NFM demodulator, any image started over an hour of noise
 alone, and how straight and true to their colours whole images come out
 with the transmitter's clock and tuning off; about thirty-five minutes.
-With `--plugin ism`, the ISM sensors' chain, on fictitious sensors'
-frames of five codings (a remote's OOK by pulse width, a probe's by
-pulse position, a weather station's Manchester, a tyre's FSK and a
-meter's Wireless M-Bus T1) at C/N from 6 to 20 dB: the processor time on
+With `--plugin ism`, the ISM sensors' chain, with the protocols that
+`--protocols` chooses, `default`, those ticked at first, `spike`, the
+spike's five (a remote's OOK by pulse width, a probe's by pulse
+position, a weather station's Manchester, a tyre's FSK and a meter's
+Wireless M-Bus T1), or `all`, on fictitious sensors' frames of their
+codings at C/N from 6 to 20 dB: the processor time on
 a busy channel of 20 transmissions a second, 250 kHz and 1 MHz wide, the
 channel's filter included, the frames found alone and two at once at
 different frequencies, and any frame returned that was not sent, over an
 hour of noise alone too; `--frames` and `--pairs` set how many each run
-sends; about fifteen minutes. With `--plugin ais`, AIS's decoding, on
+sends; about fifteen minutes with `--protocols spike`, longer with the
+default. With `--plugin ais`, AIS's decoding, on
 fictitious vessels' messages on both AIS channels at once, at C/N from
 6 to 20 dB: the processor time on a busy scene of 40 messages a second,
 the channel's filter included, the messages found alone with the FM
@@ -2480,10 +2483,10 @@ sensors' cheap crystals stray up to 100 kHz, or one of the two chosen,
 which then stays whatever is ticked. It waits
 while that channel lies outside the span. Decode's Start… also offers,
 under each receiver's own line, "Receiver 1, reserved", for a receiver
-given to the sensors: reserved, the receiver is centred on the Frequency
-at its lowest rate of 1 MS/s or above that keeps the channel off the
-span's edges, 1.024 MS/s for 250 kHz on an RTL-SDR and 1.4 MS/s for
-1 MHz, the
+given to the sensors: reserved, the receiver is centred 200 kHz above
+the Frequency, so that its DC line leaves the sensors' frequency, at its
+lowest rate of 1 MS/s or above that keeps the channel off the span's
+edges, 1.024 MS/s for 250 kHz on an RTL-SDR and 2 MS/s for 1 MHz, the
 channel filtered from it as before, and follows the Frequency, the
 Width and the band plan until Release or Stop brings it back, as ADS-B's
 does; `--decode ism` reserves it at start. So far it reads weather
@@ -2501,7 +2504,7 @@ identifier the remote's 20-bit code, the button, and the PT2262 code in
 rolling code, KeeLoq's (Microchip's HCS200 to HCS301 and their copies),
 their serial number, buttons and battery alone: the encrypted part of a
 rolling code is never read, kept, shown nor saved. A remote's count is
-its presses, a key held counting once every 1.5 s. It reads the tyres'
+its presses, a key held counting once however long it is held. It reads the tyres'
 pressure sensors (TPMS), at 433.92 MHz, or 315 MHz typed in
 Frequency in the Americas: Renault's, Citroen's and Peugeot's, Ford's,
 Toyota's, the PMV-107J of Toyota's in the Americas, Hyundai's of VDO,
@@ -2525,8 +2528,10 @@ with its unit: its volume in m³, energy in kWh or MJ, power, flows,
 flow, return and external temperatures, pressure, a heat cost
 allocator's units, on and operating times, humidity, its date and time,
 its versions, and the stored values, the due date's (Storage 1) and the
-previous months' (Volume month 1 to 12), maxima and minima among them.
-Its line says "Water meter, T1, encrypted" or "Water meter, C1, in the
+previous months' (Volume month 1 to 12), maxima and minima among them,
+and a tariff's or subunit's registers in columns of their own (Volume
+tariff 1). A frame that holds only a fragment of a meter's message
+shows its headers and its Fragment alone. Its line says "Water meter, T1, encrypted" or "Water meter, C1, in the
 clear, 123.456 m³".
 Its table has a section per family of sensors, Weather, Tyres, Meters
 and Remotes, each under its heading with its own columns, in the same
@@ -2583,7 +2588,8 @@ their times in µs and the gap that ends a row; whether its bits are
 inverted; a Preamble, the bits after which the frame starts, or none;
 the Frame's length in bits; and its Check: none, a frame then counting
 once it comes twice, the sum or XOR of its bytes, or a CRC-8 or CRC-16
-with its Polynomial and Initial value, on its last byte or two. Then a
+with its Polynomial and Initial value, on its last byte or two, a byte
+of the frame at least before it. Then a
 row per field, "Add a field" adding one and × removing it: its Name, in
 lower case, its First bit and Bits, Signed, a Scale and an Offset that
 turn the number read into its value, its Unit, which the table and

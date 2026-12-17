@@ -30,7 +30,10 @@ No check: a row is kept when it repeats identically three times within
 the transmission, its constant nibble right and its channel one of
 three; a row whose last byte is the CRC-8 of the Rubicson family's
 identical layout (polynomial 0x31, initial value 0x6C) is left to that
-family, and a humidity above 100 % refused.
+family, and a humidity above 100 % refused. The file's other decoder,
+the Nexus sauna sensor's (``nexus_sauna_decode``, "Nexus-Sauna"), is not
+ported: its frames, whose channel bits are both set, are refused by the
+channel's check above, as rtl_433's Nexus decoder refuses them.
 """
 
 from __future__ import annotations

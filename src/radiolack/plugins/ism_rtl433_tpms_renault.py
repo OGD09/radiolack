@@ -28,38 +28,54 @@ pressure's top two bits, its low byte, 10 bits in steps of 0.75 kPa; the
 temperature in degrees Celsius plus 30; the ID, 24 bits little-endian;
 two bytes not understood; the CRC-8 of the eight before it, polynomial
 0x07, initial value 0.
+
+As rtl_433 reads it, from FSK_PULSE_PCM's chips of 52 us, the preamble
+is sought anywhere among the chips, and the frame decoded in Manchester
+after it: a few chips before the preamble that no Manchester pair
+explains, the carrier's settling for instance, cost nothing, where a
+Manchester slicer's row would end at them. A tone held after the frame
+for longer than ``Nrz`` takes a run, which ends its row without it,
+takes the frame's last chip with it when that chip has its tone, where
+rtl_433's slicer keeps the chip: a row one chip short of the frame is
+read with its last pair completed, the only valid pair that its first
+chip leaves, the CRC checking the bit.
 """
 
 from __future__ import annotations
 
-from .ism_tyres import TYRES
-from .pulses import FSK, Manchester, Protocol, Reading, Row, crc8, find_pattern
+import numpy as np
 
-RENAULT_PREAMBLE = (0, 0, 0, 0, 0, 0, 0, 1)    # the preamble's last two bytes, 55 56, as Manchester bits
-RENAULT_BITS = 72
+from .ism_rtl433_bitbuffer import manchester, pack
+from .ism_tyres import TYRES, read_rows
+from .pulses import FSK, Nrz, Protocol, Reading, Row, crc8
+
+PREAMBLE = (1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 0, 1)    # aa a9: 55 56 in the other tone
+BITS = 72
+
+
+def _decode(chips: np.ndarray, first: int, start_s: float) -> Reading | None:
+    if len(chips) == first + 2 * BITS - 1:
+        chips = np.append(chips, 1 - chips[-1]).astype(chips.dtype)
+    bits, _ = manchester(chips, first, 160)
+    if len(bits) < BITS:
+        return None
+    b = pack(bits[:BITS])
+    if crc8(b[:8], 0x07, 0x00) != b[8]:
+        return None
+    identifier = b[5] << 16 | b[4] << 8 | b[3]
+    pressure = ((b[0] & 0x03) << 8 | b[1]) * 0.75
+    return Reading("Renault", f"{identifier:06x}", None,
+                   {"pressure_kPa": pressure, "temperature_C": b[2] - 30, "state": f"flags {b[0] >> 2:02x}"},
+                   b, start_s)
 
 
 def read_renault(rows: list[Row]) -> list[Reading]:
-    readings = []
-    for row in rows:
-        for start in find_pattern(row.bits, RENAULT_PREAMBLE):
-            first = start + len(RENAULT_PREAMBLE)
-            if len(row.bits) - first < RENAULT_BITS:
-                break
-            b = row.bytes(first, RENAULT_BITS)
-            if crc8(b[:8], 0x07, 0x00) != b[8]:
-                continue
-            identifier = b[5] << 16 | b[4] << 8 | b[3]
-            pressure = ((b[0] & 0x03) << 8 | b[1]) * 0.75
-            readings.append(Reading("Renault", f"{identifier:06x}", None,
-                                    {"pressure_kPa": pressure, "temperature_C": b[2] - 30,
-                                     "state": f"flags {b[0] >> 2:02x}"},
-                                    b, row.start_s))
-            break
-    return readings
+    # rtl_433 wants 160 chips from the preamble's start: its 16 and the frame's 144, the last one that its slicer
+    # keeps completed here.
+    return read_rows(rows, PREAMBLE, 2 * BITS - 1, _decode)
 
 
-RENAULT = Protocol("Renault TPMS", TYRES, FSK, Manchester(52e-6), read_renault,
+RENAULT = Protocol("Renault TPMS", TYRES, FSK, Nrz(52e-6, spread=0.3), read_renault,
                    "rtl_433's src/devices/tpms_renault.c, commit 9abb1f4")
 
 PROTOCOLS = (RENAULT,)

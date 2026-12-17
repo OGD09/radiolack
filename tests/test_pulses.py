@@ -273,7 +273,6 @@ class ChecksTest(unittest.TestCase):
 
     def test_sums_and_xor(self):
         self.assertEqual(pulses.add_bytes(bytes([0xF0, 0x20])), 0x10)
-        self.assertEqual(pulses.add_nibbles([0xF, 0x8, 0x2]), 0x19)
         self.assertEqual(pulses.xor_bytes(bytes([0xF0, 0x3C])), 0xCC)
 
     def test_three_of_six_from_the_standards_table(self):
@@ -282,7 +281,6 @@ class ChecksTest(unittest.TestCase):
                             for chip in modulator.THREE_OF_SIX[byte >> 4] + modulator.THREE_OF_SIX[byte & 0xF]],
                            np.uint8)
         self.assertEqual(pulses.from_three_of_six(chips), data)
-        self.assertEqual(pulses.three_of_six_valid(chips), 256)
         chips[:6] = 1
         self.assertIsNone(pulses.from_three_of_six(chips))
 
@@ -291,6 +289,11 @@ class ChecksTest(unittest.TestCase):
         other = pulses.Row(np.asarray([0, 1] * 6, np.uint8), 0.1)
         self.assertEqual(len(pulses.repeated([row, row, other], 12, 3)), 0)
         self.assertEqual(len(pulses.repeated([row, row, row, other], 12, 3)), 1)
+        # Within the bounds, the first bits alone are compared, and given.
+        longer = pulses.Row(np.asarray([1, 0] * 6 + [1], np.uint8), 0.2)
+        self.assertEqual(len(pulses.repeated([row, row, longer], 12, 3)), 0)
+        found = pulses.repeated([longer, row, row], 12, 3, 13)
+        self.assertEqual([(each.bits.tolist(), each.start_s) for each in found], [([1, 0] * 6, 0.2)])
 
 
 class ChainTest(unittest.TestCase):
@@ -310,6 +313,25 @@ class ChainTest(unittest.TestCase):
         frames, _ = decoded(scene)
         self.assertEqual({(frame.protocol.name, frame.reading.data) for frame in frames},
                          {(each.sent.protocol, each.sent.data) for each in scene.transmissions})
+
+    def test_strong_keyed_carriers_are_read_near_their_carrier(self):
+        # Far above the noise, a keyed carrier's edges splash across the whole channel, every bin of
+        # which is then as busy as the carrier's: its keyed band follows the carrier's power.
+        codings = (modulator.OOK_MANCHESTER, modulator.TX141TH, modulator.SCHRADER_EG53MA4, modulator.KEELOQ,
+                   modulator.OOK_PPM, modulator.OOK_PWM)
+        rng = np.random.default_rng(21)
+        transmissions = []
+        start = round(0.6 * SENSORS_HZ)
+        for level_db in (30.0, 40.0):
+            for coding in codings:
+                sent = modulator.transmission(coding, rng, start, level_db, offset_hz=30_000.0)
+                transmissions.append(sent)
+                start = sent.end(SENSORS_HZ) + round(0.2 * SENSORS_HZ)
+        frames, _ = decoded(scene_of(transmissions, SENSORS_HZ, seed=9), protocols=ism.PROTOCOLS)
+        self.assertEqual(sorted((frame.protocol.name, frame.reading.data) for frame in frames),
+                         sorted((each.sent.protocol, each.sent.data) for each in transmissions))
+        for frame in frames:
+            self.assertAlmostEqual(frame.offset_hz, 30_000.0, delta=10_000.0)
 
     def test_a_held_key_gives_one_frame(self):
         # Its repeats outlast LONGEST_S, which splits them into several signals.

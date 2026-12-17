@@ -14,7 +14,11 @@ their link and transport layers' headers, an encrypted meter's content
 never decrypted, and since pull request 7b what one in the clear says,
 its values under keys of their units (``ism_rtl433_m_bus``). Width's Automatic, its default, takes the 1 MHz channel
 while a ticked protocol needs it, the meters', and the 250 kHz one
-otherwise.
+otherwise. Or the receiver reserved, from Start… or ``--decode ism``
+(pull request 10, ``_reservation``), centred ``RESERVED_OFFSET_HZ``,
+200 kHz, above the channel, so that its DC line leaves the sensors'
+nominal frequency, at 1.024 MS/s for 250 kHz and 2 MS/s for 1 MHz on an
+RTL-SDR, the channel then filtered from it alike.
 
 Each frame accepted becomes its sensor's news, one entity per sensor,
 keyed by its model, its identifier and its channel where it has one
@@ -41,9 +45,10 @@ ticked, the plugin waits. The table shows
 the sensors in a section per family, Weather first, a family without a
 sensor hidden.
 
-A remote's count is its presses: a key held counts once every
-``pulses.SAME_FRAME_S``, as the chain gives a frame read again within it
-once; its message says its button ("button 2").
+A remote's count is its presses: a key held counts once however long,
+as the chain gives a frame read again within ``pulses.SAME_FRAME_S`` of
+its latest reading once, and a held key's frames follow each other
+closer than that; its message says its button ("button 2").
 
 The user may name a sensor (pull request 4b): its name follows the key
 that each entity carries (``name_key``), the model and the channel for a
@@ -80,11 +85,19 @@ HIGHEST_HZ = 10_500_000_000     # the band plan's end
 WIDTHS = {"250": (250_000.0, 220_000.0), "1000": (1_000_000.0, 880_000.0)}
 RATE_TOLERANCE = 0.01           # a channel this close to its rate is taken at it
 # The rates of a receiver reserved for the sensors, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then
-# those that other receivers start at. A channel takes at most RESERVED_SHARE of the span, its edges kept
-# out of the receiver's own decimating filter and aliasing at the span's edges: the meters' 880 kHz from
-# 1.4 MS/s.
+# those that other receivers start at. The channel's far edge stays within RESERVED_SHARE of half the span,
+# kept out of the receiver's own decimating filter and aliasing at the span's edges: the sensors' 220 kHz,
+# RESERVED_OFFSET_HZ off, from 1.024 MS/s, the meters' 880 kHz from 2 MS/s.
 RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0)
 RESERVED_SHARE = 0.65
+# How far above the channel a reserved receiver is centred: centred on the channel, the receiver's DC line
+# would lie on its centre, the nominal frequency of most sensors, and lose the weak ones within a few kHz of
+# it (plugins.md, Where ISM stands). Here the 250 kHz channel's DC and IQ image fall in its filter's stopband,
+# from 125 kHz off its centre, which takes 117.5 kHz at least, and the channel stays at 1.024 MS/s, which
+# takes 222.8 kHz at most, 200 + 110 kHz within 65% of 512 kHz. The 1 MHz channel, 880 kHz, then needs
+# 2 MS/s, its DC 200 kHz from its centre, within it but off the frequency that its sensors, the meters, use:
+# no rate up to 2.4 MS/s takes the DC off that channel.
+RESERVED_OFFSET_HZ = 200_000.0
 SENSOR_S = 3600.0               # a sensor leaves after this long without a frame
 JSON_PORT = 8434                # the JSON output's, rtl_433's HTTP server keeping its 8433
 PROTOCOLS: tuple[pulses.Protocol, ...] = (
@@ -363,16 +376,20 @@ def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
 
 
 def _reservation(settings: Mapping[str, Value]) -> Reservation:
-    """Where the receiver reserved for the sensors tunes: centred on the
-    channel's Frequency, at its lowest rate of 1 MS/s or above that it
-    takes and where the channel takes at most ``RESERVED_SHARE`` of the
-    span, 1.024 MS/s for 250 kHz, 1.4 MS/s for 1 MHz, its analogue
-    bandwidth the channel's."""
+    """Where the receiver reserved for the sensors tunes: centred
+    ``RESERVED_OFFSET_HZ`` above the channel's Frequency, its DC line and
+    IQ image off the channel's centre, at its lowest rate of 1 MS/s or
+    above that it takes and where the channel's far edge lies within
+    ``RESERVED_SHARE`` of half the span, 1.024 MS/s for 250 kHz, 2 MS/s
+    for 1 MHz, its analogue bandwidth reaching that edge on either side.
+    The channel is then filtered from it at its Frequency, as from any
+    span."""
     channel = _channel(settings)
     if channel is None:
         raise ValueError("ISM sensors cannot reserve the receiver: its Frequency is not set")
-    rates = tuple(rate_hz for rate_hz in RESERVED_RATES_HZ if channel.width_hz <= RESERVED_SHARE * rate_hz)
-    return Reservation(channel.frequency_hz, rates, channel.width_hz)
+    reach_hz = RESERVED_OFFSET_HZ + channel.width_hz / 2
+    rates = tuple(rate_hz for rate_hz in RESERVED_RATES_HZ if reach_hz <= RESERVED_SHARE * rate_hz / 2)
+    return Reservation(channel.frequency_hz + RESERVED_OFFSET_HZ, rates, 2 * reach_hz)
 
 
 PLUGIN = Plugin(

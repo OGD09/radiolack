@@ -150,6 +150,31 @@ class ChecksTest(unittest.TestCase):
             with self.subTest(why=why), self.assertRaisesRegex(ValueError, why):
                 checked(text)
 
+    def test_refuses_a_key_that_the_core_or_the_interface_reads_otherwise(self):
+        # A field named geometry would stop the whole plugin at its first frame (core.check_geometry); shape,
+        # colour, outlined and broadcast_name would never show in the table nor the card, and name is the one that
+        # the user gives (web/plugins.js).
+        def named(name: str, unit: str = "") -> str:
+            return json.dumps([{**PWM, "fields": [{**PWM["fields"][3], "name": name, "unit": unit}]}])
+
+        for name in ("geometry", "shape", "colour", "outlined", "broadcast_name", "name", "name_key"):
+            with self.subTest(name=name), self.assertRaisesRegex(ValueError, f"field {name}: {name} is the plugin's"):
+                checked(named(name))
+        # With a unit, the key differs and is the user's.
+        self.assertEqual(json.loads(checked(named("shape", "m")))[0]["fields"][0]["name"], "shape")
+
+    def test_refuses_a_frame_of_its_check_alone(self):
+        # Such a frame passes one value of its check, or only the constant one, which is no frame: it would read
+        # nothing, saying nothing. A byte of data before the check is enough.
+        field = {"name": "level", "first": 0, "bits": 8}
+        for check, bits, extra in (("sum8", 8, {}), ("xor8", 8, {}), ("crc8", 8, {"poly": 0x31}),
+                                   ("crc16", 16, {"poly": 0x1021, "init": 0x1D0F})):
+            alone = {**MANCHESTER, "check": check, "bits": bits, **extra, "fields": [field]}
+            with self.subTest(check=check), self.assertRaisesRegex(ValueError, "holds a byte at least before it"):
+                checked(json.dumps([alone]))
+            kept = json.loads(checked(json.dumps([{**alone, "bits": bits + 8}])))
+            self.assertEqual(kept[0]["bits"], bits + 8)
+
     def test_the_plugin_s_setting_checks_and_restores_it(self):
         settings = ism.PLUGIN.changed(ism.PLUGIN.defaults(), {"described": json.dumps([PWM])})
         self.assertEqual(json.loads(settings["described"])[0]["name"], "Garden probe")

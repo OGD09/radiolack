@@ -54,9 +54,9 @@ def _decode(chips: np.ndarray, first: int, start_s: float) -> Reading | None:
     if crc8(b, 0x2F, 0xAA) != 0:
         return None
     if length == BITS:
-        model, state = "BMW", f"brand {b[0]:02x}, flags {b[7]:02x} {b[8]:02x} {b[9]:02x}"
+        model, state = "BMW-GEN5", f"brand {b[0]:02x}, flags {b[7]:02x} {b[8]:02x} {b[9]:02x}"
     else:
-        model, state = "Audi", f"brand {b[0]:02x}, pressure alert"
+        model, state = "Audi-PressureAlert", f"brand {b[0]:02x}, pressure alert"
     identifier = b[1] << 24 | b[2] << 16 | b[3] << 8 | b[4]
     return Reading(model, f"{identifier:08x}", None,
                    {"pressure_kPa": round(b[5] * 2.45, 2), "temperature_C": b[6] - 52, "state": state}, b, start_s)

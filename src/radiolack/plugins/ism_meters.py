@@ -49,10 +49,14 @@ layer OMS does not list. The device types are tables 2 to
 
 Since pull request 7b, ported from rtl_433's file (``ism_rtl433_m_bus``):
 the extended link layers with a session number, encrypted by their own
-security mode, and the authentication and fragmentation layer; the
-CI-field 78h without a header, with Qundis's walk-by frames; and what a
-frame in the clear says after the CI-fields 72h, 7Ah and 78h, its data
-records, never those of an encrypted one.
+security mode, and the authentication and fragmentation layer, a frame
+that carries a part of a message keeping its headers alone, said by its
+fragment ID; the CI-field 78h without a header, with Qundis's walk-by
+frames; and what a frame in the clear says after the CI-fields 72h, 7Ah
+and 78h, its data records, never those of an encrypted one. KNX-RF's
+frames, which share the meters' frames and synchronisation words, are
+left out in every mode and format by their M-field, FF 03, as rtl_433's
+file tells them (``KNX_RF``).
 """
 
 from __future__ import annotations
@@ -76,6 +80,7 @@ C1_LONGEST = 64                         # bits of one run that a row keeps: eigh
 S1_SYNC = (0, 1, 0, 1) + tuple(int(chip) for chip in "000111011010010110")
 S1_CHIP_S = 1 / 32_768
 LONGEST_FRAME = 255 + 1 + 2 * 17       # the bytes of the longest format A frame on the air, CRCs included
+KNX_RF = bytes((0xFF, 0x03))           # where a meter's M-field lies, KNX-RF's frames as rtl_433's file tells them
 
 # OMS volume 2, table 1: the uplink's CI-fields by their transport layer's header.
 NO_HEADER = frozenset((0x66, 0x70, 0x71))
@@ -143,8 +148,10 @@ def device(code: int) -> str:
 def transport(frame: bytes) -> dict[str, Any]:
     """The fields of a frame's transport layer, after its link layer's ten
     bytes: the meter behind a radio adapter, from a long header, its access
-    number, status, security mode and whether its content is encrypted; no
-    field for a CI-field that neither OMS nor rtl_433's file lists."""
+    number, status, security mode and whether its content is encrypted;
+    the fragment ID alone of a frame that carries a part of a message,
+    whose content is never read (``m_bus.fragment_of``); no field for a
+    CI-field that neither OMS nor rtl_433's file lists."""
     return _transport(frame)[0]
 
 
@@ -159,9 +166,12 @@ def _transport(frame: bytes) -> tuple[dict[str, Any], int, int | None]:
             position += 1 + EXTENDED_LINK[frame[position]]
             continue
         # The layers that OMS's volume 2 leaves out, as rtl_433's file reads them.
-        moved, mode = m_bus.link_layers(frame, position)
+        moved, mode, fragment = m_bus.link_layers(frame, position)
         if mode is not None:
             return {"security": f"link layer, mode {mode}", "encrypted": True}, moved, None
+        if fragment is not None:
+            # A part of a message, its content perhaps encrypted under the first fragment's header: never read.
+            return {"fragment": fragment}, moved, None
         if moved == position:
             break
         position = moved
@@ -193,8 +203,9 @@ def _transport(frame: bytes) -> tuple[dict[str, Any], int, int | None]:
 
 def kept(frame: bytes) -> bytes:
     """The bytes of a frame that its reading keeps: all of a frame in the
-    clear, and only the headers of one whose content is encrypted, or
-    unknown, which no reading, journal or client ever holds."""
+    clear, and only the headers of one whose content is encrypted, unknown
+    or a fragment of a message, which no reading, journal or client ever
+    holds."""
     fields, content, _ = _transport(frame)
     return frame if fields.get("encrypted") is False else frame[:min(content, len(frame))]
 
@@ -218,12 +229,25 @@ def _reading(frame: bytes, mode: str, start_s: float) -> Reading:
 
 
 def _format_a(data: bytes) -> bytes | None:
-    """A format A frame from its bytes on the air, without its CRCs, or
-    None."""
+    """A meter's format A frame from its bytes on the air, without its
+    CRCs, or None."""
     if len(data) < 12 or data[0] < 9:
         return None
     count = frame_length(data[0])
-    return unblock(data[:count]) if len(data) >= count else None
+    return _meter(unblock(data[:count])) if len(data) >= count else None
+
+
+def _format_b(data: bytes) -> bytes | None:
+    """A meter's format B frame from its bytes on the air, without its
+    CRCs, or None."""
+    return _meter(m_bus.unblock_b(data))
+
+
+def _meter(frame: bytes | None) -> bytes | None:
+    """``frame``, or None for KNX-RF's, which share the meters' frames and
+    synchronisation words and carry FF 03 where a meter's M-field lies, no
+    manufacturer's letters, as rtl_433's file tells them."""
+    return None if frame is None or frame[2:4] == KNX_RF else frame
 
 
 def read_t1(rows: list[Row]) -> list[Reading]:
@@ -253,7 +277,7 @@ def read_c1(rows: list[Row]) -> list[Reading]:
         frame = None
         for bits in (row.bits, 1 - row.bits):
             # Format A, then format B, which rtl_433's file reads (``m_bus.unblock_b``).
-            for sync, unblocked in ((C1_SYNC_A, _format_a), (C1_SYNC_B, m_bus.unblock_b)):
+            for sync, unblocked in ((C1_SYNC_A, _format_a), (C1_SYNC_B, _format_b)):
                 for start in find_pattern(bits, sync):
                     body = bits[start + len(sync):start + len(sync) + 8 * LONGEST_FRAME]
                     frame = unblocked(np.packbits(body[:len(body) // 8 * 8].astype(np.uint8)).tobytes())

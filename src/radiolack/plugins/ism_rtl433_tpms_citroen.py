@@ -29,6 +29,10 @@ nibble each, the pressure in steps of 1.364 kPa, the temperature in
 degrees Celsius plus 50, a byte perhaps the battery's, and a check byte,
 the XOR of bytes 1 to 9 being 0. A pressure or temperature byte of 0 is
 refused.
+
+rtl_433 gives the byte perhaps the battery's, the ninth, as
+``maybe_battery``, which the file's description calls "Battery?": the
+port leaves it out, as the file itself does not know what it says.
 """
 
 from __future__ import annotations
