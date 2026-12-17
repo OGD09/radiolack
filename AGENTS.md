@@ -604,7 +604,8 @@ the history under the tag `v0.1.0`.
   plugins' spike: Mode S frames found by their preamble in the samples'
   magnitude, against the median of the latest magnitudes, placed to a
   tenth of a sample, their bits read in two passes, the second with the
-  neighbours' pulses and the frame's amplitude, the extended and
+  neighbours' pulses and the frame's amplitude, fitted to a short
+  frame's 56 bits alone, samples that are not numbers read as silence, the extended and
   acquisition squitters accepted on their parity, from byte tables, and,
   on request, one bit of an extended squitter corrected within the limits
   that its docstring gives, each frame with its pulses' amplitude;
@@ -614,7 +615,10 @@ the history under the tag `v0.1.0`.
   and the map's shape for it, the altitude in 25 ft steps or
   Gillham's code, the airborne position by CPR from an even and an odd
   frame within 10 s, then near the latest within a minute, a jump beyond
-  1,000 kt starting a pair again, cleared once a minute old, the longitude zones from a table of
+  1,000 kt starting a pair again, cleared once a minute old, as is each
+  field a minute after the latest message that told it (`EXPIRING`), a
+  velocity of the other kind clearing the track or heading at once,
+  type code 0's altitude, the longitude zones from a table of
   their edges, the surface position (plugins.md, Where ADS-B's surface
   positions stand), `on_ground`, the altitude and vertical rate cleared
   at the first, the movement's table and the track, by surface CPR near
@@ -628,7 +632,8 @@ the history under the tag `v0.1.0`.
   30005, each frame with a 12 MHz count of the samples since its start,
   which serves no MLAT, and its pulses' amplitude as the signal level,
   AVR on port 30002, and SBS on port 30003, a line per message read,
-  MSG,1, 2, 3, 4 and 8, as readsb writes them, in UTC, each frame handed to
+  MSG,1, 2, 3, 4 and 8, as readsb writes them, in UTC, on the ground
+  from the capability (`sbs_ground`), each frame handed to
   the outputs as a `Heard`; `ax25`, from APRS's
   spike (plugins.md, APRS, the second plugin), HDLC's frames from tones
   decided one bit period after another, NRZI, flags, stuffed bits and
@@ -1046,7 +1051,7 @@ the history under the tag `v0.1.0`.
   The buttons, the online tiles in view and a tile's ancestor, and an
   entity's shapes, their steps the shorter way round and copied across
   the antimeridian, `shapeCopies`, which `mapview.js` draws under the
-  marks),
+  marks, and the tracks likewise, `trackCopies`),
   `mapview.js`
   (the map drawn on a canvas, only when something changed or while it
   glides, its mouse, fingers, keys and buttons, + and − joined, Map

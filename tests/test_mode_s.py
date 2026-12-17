@@ -2,6 +2,7 @@
 core, on the test modulator's frames (tests/mode_s_modulator.py): fictitious
 aircraft, synthetic samples only."""
 
+import dataclasses
 import itertools
 import unittest
 
@@ -79,9 +80,10 @@ class ParityTest(unittest.TestCase):
         self.assertEqual(mode_s.syndromes(rows).tolist()[:3], [0, 0, 0])
         self.assertNotEqual(int(mode_s.syndromes(rows)[3]), 0)
 
-    def test_no_parity_word_of_fewer_than_five_bits(self):
-        # What makes correcting one bit safe: no error of two, three or
-        # four bits leaves the remainder of one bit, or none.
+    def test_no_parity_word_of_fewer_than_six_bits(self):
+        # What makes correcting one bit safe: no error of two to four bits
+        # leaves the remainder of one bit, or none, nor does one of five:
+        # no three bits' remainder is a pair's.
         for bits in (mode_s.LONG_BITS, mode_s.SHORT_BITS):
             single = mode_s._remainders(bits)
             self.assertEqual(len(set(single)), bits)
@@ -90,6 +92,9 @@ class ParityTest(unittest.TestCase):
             self.assertEqual(len(set(pairs)), len(pairs))
             self.assertFalse(set(pairs) & set(single))
             self.assertNotIn(0, pairs)
+            pair_set = set(pairs)
+            self.assertFalse(any(a ^ b ^ c in pair_set or a ^ b ^ c in (0, *single)
+                                 for a, b, c in itertools.combinations(single, 3)))
 
     def test_a_frame_has_7_or_14_bytes(self):
         with self.assertRaises(ValueError):
@@ -148,6 +153,33 @@ class FinderTest(unittest.TestCase):
 
     def test_silence(self):
         self.assertEqual(FrameFinder(RATE_HZ).process(np.zeros(BLOCK, dtype=np.complex64)), [])
+
+    def test_samples_that_are_not_numbers(self):
+        # A block of them, or a few among the frames: silence, the frames
+        # around them still found, the next blocks unharmed.
+        rng = np.random.default_rng(17)
+        sent = spaced(rng, squitters(rng, 12), gap=1200.0)
+        scene = Scene(RATE_HZ, sent, seed=18)
+        samples = scene.block(0, round(sent[-1].start) + 3000)
+        samples[round(sent[5].start) - 200:round(sent[5].start) - 150] = np.nan
+        samples[round(sent[8].start) - 100] = complex(np.inf, 0.0)
+        finder = FrameFinder(RATE_HZ)
+        self.assertEqual(finder.process(np.full(BLOCK, np.nan, dtype=np.complex64)), [])
+        found = finder.process(samples)
+        self.assertFound([dataclasses.replace(frame, start=frame.start - BLOCK) for frame in found], sent)
+
+    def test_short_and_long_frames_at_one_level(self):
+        # An acquisition squitter's amplitude from its own 56 bits, never
+        # from what follows them.
+        for rate_hz in (2_400_000.0, 3_200_000.0):
+            with self.subTest(rate_hz=rate_hz):
+                rng = np.random.default_rng(19)
+                sent = spaced(rng, squitters(rng, 30), gap=900.0 * rate_hz / RATE_HZ)
+                frames = decode(Scene(rate_hz, sent, seed=20), round(sent[-1].start) + 3000)
+                self.assertEqual({frame.downlink_format for frame in frames}, {11, 17, 18})
+                for frame in frames:
+                    self.assertAlmostEqual(20 * np.log10(frame.amplitude / modulator.amplitude(LEVEL_DB)), 0.0,
+                                           delta=0.5)
 
     def test_sets_aside_other_formats(self):
         rng = np.random.default_rng(10)

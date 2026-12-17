@@ -376,6 +376,66 @@ class DecoderTest(unittest.TestCase):
         self.assertAlmostEqual(changed["longitude"], flight.position(152.5)[1], delta=2e-3)
         self.assertEqual(decoder._stale(153.0), {})
 
+    def test_type_code_0_s_altitude(self):
+        # No position, an altitude: read, as readsb reads it; none, nothing.
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        changed = decoder._read_frames([self.frame(modulator.extended_squitter(0x0A0A0A, modulator.no_position(
+            31_000)))], 0.0)[0]["0a0a0a"]
+        self.assertEqual(changed["altitude_ft"], 31_000)
+        self.assertNotIn("on_ground", changed)
+        changed = decoder._read_frames([self.frame(modulator.extended_squitter(0x0A0A0A, modulator.no_position(
+            None)))], 1.0)[0]["0a0a0a"]
+        self.assertNotIn("altitude_ft", changed)
+        # On the ground, its altitude is left out, as readsb leaves it.
+        decoder._read_frames([self.frame(modulator.extended_squitter(0x0A0A0A, modulator.surface_position(
+            50, -30, False, 5.0, 90.0)))], 2.0)
+        changed = decoder._read_frames([self.frame(modulator.extended_squitter(0x0A0A0A, modulator.no_position(
+            500)))], 3.0)[0]["0a0a0a"]
+        self.assertNotIn("altitude_ft", changed)
+        # No SBS line, as readsb writes none.
+        self.assertEqual(adsb.sbs_type(0), 0)
+
+    def test_each_field_stale_a_minute_after_it_was_told(self):
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        address = 0x0B0B0B
+
+        def heard(data: bytes, at_s: float) -> tuple[dict, dict]:
+            changed, _, cleared = decoder._read_frames([self.frame(modulator.extended_squitter(address, data))],
+                                                       at_s)
+            return changed.get("0b0b0b", {}), cleared.get("0b0b0b", [])
+
+        heard(modulator.airborne_position(50, -30, 20_000, False), 0.0)
+        heard(modulator.ground_velocity(300, 400, -640), 10.0)
+        heard(modulator.airborne_position(50, -30, 20_100, False), 20.0)
+        self.assertEqual(decoder._stale(10.0 + adsb.LOCAL_S - 0.1), {})
+        # The altitude, told again at 20 s, stays; the velocity's fields go.
+        self.assertEqual(sorted(decoder._stale(10.0 + adsb.LOCAL_S)["0b0b0b"]),
+                         ["speed_kt", "speed_type", "track_deg", "vertical_rate_ft_min"])
+        self.assertEqual(decoder._stale(20.0 + adsb.LOCAL_S - 0.1), {})
+        self.assertEqual(decoder._stale(20.0 + adsb.LOCAL_S), {"0b0b0b": ["altitude_ft"]})
+        self.assertEqual(decoder._stale(100.0), {})
+        # Told again, stale again a minute later.
+        heard(modulator.air_velocity(200.0, 250, 0), 100.0)
+        self.assertEqual(sorted(decoder._stale(100.0 + adsb.LOCAL_S)["0b0b0b"]),
+                         ["heading_deg", "speed_kt", "speed_type", "vertical_rate_ft_min"])
+
+    def test_one_kind_of_direction_at_a_time(self):
+        # A heading through the air clears the track over the ground, and
+        # the other way round, unless the same block tells it again.
+        decoder = adsb.AdsbDecoder(2_400_000.0, {})
+        ground = self.frame(modulator.extended_squitter(0x0C0C0C, modulator.ground_velocity(300, 400, 0)))
+        air = self.frame(modulator.extended_squitter(0x0C0C0C, modulator.air_velocity(200.0, 250, 0)))
+        changed, _, cleared = decoder._read_frames([ground], 0.0)
+        self.assertEqual((changed["0c0c0c"]["track_deg"], cleared), (36.9, {"0c0c0c": ["heading_deg"]}))
+        changed, _, cleared = decoder._read_frames([air], 1.0)
+        self.assertEqual((changed["0c0c0c"]["heading_deg"], cleared), (200.0, {"0c0c0c": ["track_deg"]}))
+        self.assertEqual(decoder._read_frames([ground, air], 2.0)[2], {"0c0c0c": ["track_deg"]})
+        changed, _, cleared = decoder._read_frames([air, ground], 3.0)
+        self.assertEqual(cleared, {"0c0c0c": ["heading_deg"]})
+        self.assertNotIn("track_deg", cleared["0c0c0c"])
+        # The track cleared no longer goes stale later.
+        self.assertNotIn("heading_deg", decoder._stale(3.0 + adsb.LOCAL_S).get("0c0c0c", []))
+
     def test_a_block_without_frames_clears_a_stale_position(self):
         address = 0x0F0F0F
         decoder = adsb.AdsbDecoder(2_400_000.0, {})
@@ -386,7 +446,7 @@ class DecoderTest(unittest.TestCase):
         quiet = np.zeros(80_000, dtype=np.complex64)
         self.assertIsNone(decoder.process(Block(quiet, 2_400_000.0, adsb.FREQUENCY_HZ, 1.0 + adsb.LOCAL_S - 0.1)))
         output = decoder.process(Block(quiet, 2_400_000.0, adsb.FREQUENCY_HZ, 1.0 + adsb.LOCAL_S))
-        self.assertEqual(output.cleared, {"0f0f0f": ["latitude", "longitude"]})
+        self.assertEqual(output.cleared, {"0f0f0f": ["altitude_ft", "latitude", "longitude"]})
         self.assertEqual((output.entities, output.journal, output.frames), ({}, [], []))
         self.assertIsNone(decoder.process(Block(quiet, 2_400_000.0, adsb.FREQUENCY_HZ, 2.0 + adsb.LOCAL_S)))
 
@@ -567,11 +627,14 @@ class OutputsTest(unittest.TestCase):
                 self.assertEqual(ticks, sorted(ticks))
                 for (first, _), (second, _), before, after in zip(journal, journal[1:], ticks, ticks[1:]):
                     self.assertAlmostEqual(after - before, (second - first) * 12e6, delta=2)
-                # Each frame's level: none silent, the strongest at full
-                # scale, and as many levels as the scene's aircraft give.
-                levels = [level for _, level, _ in beast]
-                self.assertTrue(all(level > 0 for level in levels))
-                self.assertGreater(len(set(levels)), 10)
+                # Each frame's level its aircraft's, within a decibel,
+                # its all-call replies' as its squitters'.
+                sent = {flight.address: adsb.signal_level(modulator.amplitude(flight.level_db))
+                        for flight in FLIGHTS}
+                for _, level, data in beast:
+                    expected = sent[int.from_bytes(data[1:4], "big")]
+                    self.assertLessEqual(abs(20 * math.log10(level / expected)), 1.0)
+                self.assertTrue({data[0] >> 3 for _, _, data in beast} >= {11, 17, 18})
 
     def test_an_escape_byte_is_doubled_wherever_it_falls(self):
         frame = Frame(start=0.0, data=bytes.fromhex("1a") * 7, amplitude=0x1A / 255)
@@ -643,8 +706,12 @@ class SbsTest(unittest.TestCase):
     def test_msg_1_the_identification(self):
         decoder = adsb.AdsbDecoder(2_400_000.0, {})
         heard = self.heard(decoder, modulator.extended_squitter(0x3C6DD5, modulator.identification("TEST101")))
-        self.assertEqual(self.line(heard), sbs_row(1, "3C6DD5", callsign="TEST101"))
-        # DF 18 with an address that is not ICAO's: ``~`` before it.
+        self.assertEqual(self.line(heard), sbs_row(1, "3C6DD5", callsign="TEST101", ground="0"))
+        heard = self.heard(decoder, modulator.extended_squitter(0x3C6DD6, modulator.identification("TEST102"),
+                                                                capability=4))
+        self.assertEqual(self.line(heard), sbs_row(1, "3C6DD6", callsign="TEST102", ground="-1"))
+        # DF 18 with an address that is not ICAO's: ``~`` before it, and
+        # neither on the ground nor airborne, as readsb.
         heard = self.heard(decoder, modulator.extended_squitter(0x123456, modulator.identification("ABC"), 18, 1))
         self.assertEqual(self.line(heard), sbs_row(1, "~123456", callsign="ABC"))
 
@@ -696,7 +763,13 @@ class SbsTest(unittest.TestCase):
     def test_msg_8_the_all_call_reply(self):
         decoder = adsb.AdsbDecoder(2_400_000.0, {})
         heard = self.heard(decoder, modulator.all_call_reply(0xABCDEF))
-        self.assertEqual(self.line(heard), sbs_row(8, "ABCDEF"))
+        self.assertEqual(self.line(heard), sbs_row(8, "ABCDEF", ground="0"))
+        # On the ground from the capability, as readsb: 4 on the ground,
+        # 5 airborne, the others neither.
+        for capability, ground in ((4, "-1"), (5, "0"), (0, ""), (6, ""), (7, "")):
+            with self.subTest(capability=capability):
+                heard = self.heard(decoder, modulator.all_call_reply(0xABCDEF, capability))
+                self.assertEqual(self.line(heard), sbs_row(8, "ABCDEF", ground=ground))
 
     def test_frames_of_no_sbs_type_write_nothing(self):
         decoder = adsb.AdsbDecoder(2_400_000.0, {})
@@ -719,8 +792,8 @@ class SbsTest(unittest.TestCase):
                   self.heard(decoder, modulator.extended_squitter(0x111111, modulator.identification("ABC"), 18, 2)),
                   self.heard(decoder, modulator.extended_squitter(0x3C6DD5, modulator.identification("TEST101")))]
         self.assertEqual(adsb.sbs(frames).decode("ascii"),
-                         ",".join(sbs_row(8, "ABCDEF")) + "\r\n" + ",".join(sbs_row(1, "3C6DD5", callsign="TEST101"))
-                         + "\r\n")
+                         ",".join(sbs_row(8, "ABCDEF", ground="0")) + "\r\n"
+                         + ",".join(sbs_row(1, "3C6DD5", callsign="TEST101", ground="0")) + "\r\n")
         self.assertEqual(adsb.sbs([]), b"")
 
     def test_times_in_utc_to_the_millisecond(self):
@@ -753,7 +826,9 @@ class SbsTest(unittest.TestCase):
                                        str(flight.vertical_fpm))})
                     placed = [fields for fields in mine if fields[1] == "3" and fields[14]]
                     self.assertGreater(len(placed), 10)
-                    self.assertTrue(all(fields[11] and fields[21] == "0" for fields in mine if fields[1] == "3"))
+                    # On the ground as readsb writes it: DF 17's capability, 5, airborne; DF 18, none.
+                    self.assertTrue(all(fields[11] and fields[21] == ("" if flight.df18 else "0")
+                                        for fields in mine if fields[1] == "3"))
 
 
 class AvrTest(unittest.TestCase):

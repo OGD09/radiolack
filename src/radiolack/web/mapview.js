@@ -33,7 +33,7 @@ import {
   MIN_ZOOM, PAN_GLIDE_MS, TILES_MAX_ZOOM, TILE_PX, WHEEL_GLIDE_MS, ZOOM_GLIDE_MS,
   airportShownAt, aircraftUnder, anchoredView, ancestorTile, decodeLines, decodePlaces, easeOut, fitView, flickSpeed,
   flickStep, gatheredZoom, isDoubleTap, labelsPlaced, metresPerPixel, pinchView, placeRankAt, project, recentringGlides,
-  ringPoints, scaleBar, tileZoom, tilesInView, unproject, viewBetween, worldAt,
+  ringPoints, scaleBar, tileZoom, tilesInView, trackCopies, unproject, viewBetween, worldAt,
 } from './map.js';
 import { DEFAULT_RING_COLOUR, DEFAULT_UNITS, ringColour, ringDistances } from './units.js';
 import { colourOf, shapeOf } from './shapes.js';
@@ -1127,10 +1127,12 @@ export class MapView {
       const track = this.#trackS > 0 ? kept.filter((point) => point.s >= since) : [];
       if (track.length < 2) continue;
       ctx.beginPath();
-      track.forEach((point, index) => {
-        const [px, py] = at(point.x, point.y);
-        if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
-      });
+      for (const copy of trackCopies(track)) {
+        copy.forEach((point, index) => {
+          const [px, py] = at(point.x, point.y);
+          if (index) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        });
+      }
       ctx.stroke();
     }
     this.#drawShapes(ctx, at);
