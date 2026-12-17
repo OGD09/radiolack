@@ -89,13 +89,18 @@ class Channel:
 
     def post(self, header: Mapping[str, Any], data: bytes = b"", *, droppable: bool = False) -> None:
         """Send one message, unless the channel is closing, or ``droppable``
-        while the other end is behind."""
+        while the other end is behind, or beyond the bounds that the other
+        end's ``receive`` refuses, logged."""
         if self._writer.is_closing():
             return
         if droppable and self._writer.transport.get_write_buffer_size() > BEHIND_BYTES:
             self.left_out += 1
             return
         text = json.dumps(header, separators=(",", ":")).encode()
+        if len(text) > MAX_HEADER or len(data) > MAX_DATA:     # the other end would end the channel
+            log.error("a radio's %s message left out: %d bytes, beyond the channel's bound",
+                      str(header.get("op"))[:40], len(text) + len(data))
+            return
         self._writer.write(FRAME.pack(len(text), len(data)) + text + data)
 
     async def receive(self) -> tuple[dict[str, Any], bytes] | None:

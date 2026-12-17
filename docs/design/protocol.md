@@ -1,6 +1,7 @@
 # Interface protocol
 
-How the engine and the interface talk. Protocol version 6, 2026-11-11.
+How the engine and the interface talk. Protocol version 9; a change names
+the version that brought it.
 
 The interface opens one WebSocket to `/stream` on the server that served it.
 The server accepts the connection only when its `Host` header names the
@@ -84,7 +85,7 @@ preferences apart from this computer's.
    ```json
    {"id": "adsb", "name": "ADS-B", "family": "open", "input": "receiver", "inputs": ["receiver"], "modes": [],
     "reserves": true, "views": ["map", "table"], "entity_names": ["aircraft", "aircraft"], "track_s": 120.0,
-    "journal": null, "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
+    "journal": "AVR", "settings": [{"key": "correct", "name": "Correct one bit", "type": "bool", "default": true,
                   "options": [], "range": null, "integer": false, "planned": false, "group": ""},
                  {"key": "rate", "name": "Sample rate when reserved", "type": "choice", "default": "2.4",
                   "options": [{"value": "2.4", "name": "2.4 MS/s"},
@@ -93,7 +94,7 @@ preferences apart from this computer's.
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
                                  {"name": "avr", "label": "AVR", "port": 30002},
                                  {"name": "sbs", "label": "SBS", "port": 30003}],
-    "transmit": [], "groups": [], "names": false, "notes": [], "map_once_placed": false}
+    "transmit": [], "images": 0, "groups": [], "names": false, "notes": [], "map_once_placed": false}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -159,7 +160,9 @@ preferences apart from this computer's.
    `group`, "" for none, is the heading that it shows under, with the
    settings beside it that share it: the ISM sensors' protocols, a box
    each, under "Weather protocols"; none from an engine older than the
-   field. A `text`, 65,536 characters at most, is checked by its plugin,
+   field. A `text`, 61,440 bytes at most once written in JSON, so that
+   the `plugin` command that carries it fits within a client's message,
+   is checked by its plugin,
    which refuses it whole, saying why, or keeps it written its own way:
    the ISM sensors' `described`, "Described protocols", a JSON list of
    the protocols that the user describes
@@ -200,12 +203,13 @@ preferences apart from this computer's.
    `save` take them. `groups` names the sections of its table, in their
    order, each the `value` of its entities' `family` field and its
    `name`, the heading: the ISM sensors' `[{"value": "weather", "name":
-   "Weather"}, {"value": "tyres", "name": "Tyres"}, ...]`; an interface
+   "Weather"}, {"value": "tyres", "name": "Tyres"}, ...]`, and AIS's by
+   the kind of station; an interface
    shows a table per group that has an entity, without the `family`
    column, then the entities of no group under "Other"; none, a table in
    one piece, for the other plugins and from an engine older than the
    field. `names` is true for a plugin whose entities the user may name,
-   the ISM sensors', each by its `name_key` field, a text that the plugin
+   the ISM sensors' and AIS's, each by its `name_key` field, a text that the plugin
    chooses so that a name follows its entity, which the table and an
    entity's details leave out (the entity names message, below); false
    for the others and from an engine older than the field. `notes` are
@@ -1426,8 +1430,12 @@ preferences apart from this computer's.
     once none waits, the check stops.
 
 27. A plugin's results, a JSON text message, to the interfaces that
-    follow them only (the `plugin` message's `results`, below): at once,
-    then at most once a second, when they changed.
+    follow them only (the `plugin` message's `results`, below): at once
+    for a plugin that runs, waits or stopped on an error, then at most
+    once a second, when they changed. For an interface that falls behind,
+    a plugin's results that wait to go out merge into one message, never
+    dropped: their messages added up, the latest thousand alone, sent
+    then with `reset`, beyond them; a `reset` among them wins.
 
     ```json
     {"type": "plugin_results", "id": "adsb", "reset": false,
@@ -1453,8 +1461,11 @@ preferences apart from this computer's.
     | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, where a field's key between braces that the message carries as a number, such as `{speed_km_h}` beside `"speed_km_h": 77.8`, shows that value in the units the interface chooses, as the table converts it (protocol 8; other braces show as they are), and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. APRS's message from one station to another carries `reply`, its sender, such as `"QX0AA-9"`, the station that the journal's Reply, greyed, would answer; no other line does. |
     | `images` | For a plugin whose hello's `images` is above 0 alone (protocol 9), in every message: the images that ended that it keeps, its latest `images` at most, the newest first, each with its `number`, which grows by one from the plugin's start, `started_s`, when its first row's samples were read, its `label`, such as SSTV's mode, its `width` and `height` in pixels, its `fields`, the plugin's own, which may change after it ended, as SSTV's FSK ID heard after its image, the size in `bytes` of its PNG file, which the `plugin` message's `image` gives, and whether it was `saved` into the recordings folder. SSTV's fields: `mode`, `found` (`VIS` or `sync`), `rows`, the rows received, `lines`, the mode's lines, and `line`, those received, `complete`, `tuning_hz` and `clock_error`, the tuning's and the clock's errors that the decoder corrected, `fsk_id`, the call sign of its FSK ID or null, and `frequency_hz` and `vfo_mode`, the VFO's as it ended. Kept in memory alone, and emptied as the plugin stops. |
 
-    A plugin that the user stops takes its results away; one stopped by
-    an error keeps them until it starts again. An interface that shows
+    A plugin keeps 5,000 entities at most: beyond them, those without
+    news the longest leave first, which the log says at most once a
+    minute, never naming them. A plugin that the user stops takes its
+    results away; one stopped by an error keeps them, its entities
+    leaving no more, until it starts again. An interface that shows
     another radio follows nothing until it asks again.
 
     What a plugin that gives images shows, a JSON text message, to the
@@ -1486,6 +1497,8 @@ preferences apart from this computer's.
     plugin's own, are those of the results' images, SSTV's with
     `left_s`, the seconds the image has left. As the plugin stops, an
     empty `fields` and a null `image` go to the interfaces that follow it.
+    For an interface that falls behind, what waits to go out merges into
+    one message, the rows of the same image that each carries joined.
 
     One of a plugin's images, a JSON text message, to one interface only,
     when it asks for it (the `plugin` message's `image`, below; protocol
@@ -1904,7 +1917,9 @@ server through its cache, or reads it from the tile file, its row
 counted from the south there as MBTiles does (tiles.py). It answers 404
 offline, for another key, a tile outside the world, outside a file's
 or the satellite's zooms, or that the file lacks, 502 when neither the server nor the cache
-gives the tile, or the file cannot be read, and 405 for `HEAD`. One
+gives the tile, or the file cannot be read, 403 when another site's
+page asks for it (`Sec-Fetch-Site` neither `same-origin` nor `none`),
+never fetched for it, and 405 for `HEAD`. One
 map's choice keeps the tiles of the others' backgrounds served. Remote access answers paired
 devices alone: 403 for the others.
 
@@ -2209,8 +2224,11 @@ waiting state, which holds the reservation. `journal`, true or false,
 starts or stops saving the plugin's journal into the recordings folder,
 one file per saving named after its start and the plugin
 (`2026-12-06_14-30-00Z_aprs.txt`), a line per frame decoded from then
-on, its UTC time to the millisecond, a space and the frame in the format
-that the hello's `journal` names; any client's, remote devices'
+on in the format that the hello's `journal` names: its UTC time to the
+millisecond, a space and the frame, or, for `JSON` and `NMEA`, the line
+alone with its time inside, a JSON object in a `.jsonl` file (the ISM
+sensors') or NMEA sentences led by their tag block in a `.nmea` file
+(AIS's); any client's, remote devices'
 included, as for the recordings. The engine refuses it, changing
 nothing, for a plugin whose `journal` is null, one that neither runs,
 waits nor starts with the same message ("APRS does not run: start it to
@@ -2367,14 +2385,20 @@ stopped", as the interface calls the radios receivers, then show the
 first radio, and every interface receives the radios' summary without
 it.
 
-A remote client may send `source`, `demod`, `bookmark`, `scanner`,
-`scans`, `observations`, `preferences`, `recording`, `recordings`, `carrier`,
-`audio`, `fine`, `devices`, `rtl_devices` and `radio` messages, but neither `update` nor `remote` messages,
-nor a `source` message that names `address`, nor a `recording` message that names
-`folder`, nor a `devices` message that names `search` or `args`, nor a
-`radio` message that adds a device by its `args`: the
-engine refuses them with the error "only Radiolack's
-interface on the computer may change this". It may choose among the
+A remote client may send `source`, `demod`, `bookmark`, `band_plan`,
+`scanner`, `scans`, `observations`, `preferences`, `recording`,
+`recordings`, `carrier`, `calibration`, `audio`, `fine`, `devices`,
+`rtl_devices`, `radio`, `plugin`, `entity_names`, `satellite`, `follow`
+and `drm` messages, and `ptt` and `voice`, which the transmit gate
+refuses as it does from this computer, but neither `update`, `remote`,
+`report`, `antenna_position`, `map_tiles`, `satellite_elements` nor
+`transmit` messages, nor a `source` message that names `address`, nor a
+`recording` message that names `folder`, nor a `devices` message that
+names `search` or `args`, nor a `radio` message that adds a device by
+its `args`: the engine refuses them with the error "only Radiolack's
+interface on the computer may change this". Nor may it send a `plugin`
+message that names `outputs`, which the engine refuses with "a plugin's
+local outputs are changed on this computer alone". It may choose among the
 SoapySDR devices found, as it may switch to another kind of source. Its `preferences` are its
 device's own: they change neither this computer's nor another device's.
 Its recording state comes without `folder` and `default_folder`, and its

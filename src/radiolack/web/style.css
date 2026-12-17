@@ -695,13 +695,13 @@ html.pane-full:not(.one-view) #pane-body.with-map .results-area { flex: 1 1 38%;
 .map-settings-head { display: flex; align-items: center; justify-content: space-between; }
 .map-settings-head h3 { margin: 10px 0 2px; font-size: 13px; font-weight: 600; }
 .map-settings-part { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.map-settings-part .scope { margin-left: 6px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--faint); }
+.map-settings-part .scope { margin-left: 6px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
 .map-settings #map-custom[hidden], .map-settings #map-file[hidden], .map-settings .note[hidden] { display: none; }
 /* Ring colour's swatches: a radio group, each named by its colour; the one chosen ringed. */
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .swatch {
   appearance: none; -webkit-appearance: none; width: 22px; height: 22px; margin: 0; border-radius: 50%; cursor: pointer;
-  background: var(--swatch); border: 1px solid rgba(255, 255, 255, 0.3); touch-action: manipulation;
+  background: var(--swatch); border: 1px solid rgba(255, 255, 255, 0.4); touch-action: manipulation;
 }
 .swatch:checked { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--text); }
 .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
@@ -709,7 +709,7 @@ html:not(.one-view) .map-scrim { display: none; }
 .map-scrim { z-index: 4; }
 .map-note { position: absolute; left: 12px; top: 8px; margin: 0; }
 .map-note[hidden] { display: none; }
-.map-credit { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 10.5px; color: var(--faint); pointer-events: none; }
+.map-credit { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 10.5px; color: var(--muted); pointer-events: none; }
 /* An online background's attribution, legible over its tiles and clear of the map's foot: at the top right. */
 .map-credit.over-tiles {
   top: 6px; bottom: auto; max-width: calc(100% - 24px); padding: 1px 6px; border-radius: 4px; text-align: right;
@@ -846,12 +846,12 @@ figure.drm-slide p.note { color: var(--muted); }
 .transmit-part .transmit-card { margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--control); }
 .transmit-part .transmit-card h4 { margin: 0 0 4px; color: var(--text); }
 .transmit-part .transmit-card p { margin: 0 0 6px; color: var(--muted); }
-/* A message's Reply, greyed as the transmit switches: it opens Why?'s card. */
+/* A message's Reply, greyed by its colour as the transmit switches: it opens Why?'s card. */
 ol.journal .reply {
   flex: none; align-self: flex-start; margin-left: auto; padding: 1px 8px; border-radius: 6px; font: inherit; font-size: 12px;
-  color: var(--muted); background: transparent; border: 1px solid var(--line); opacity: 0.6; cursor: pointer;
+  color: var(--muted); background: transparent; border: 1px solid var(--line); cursor: pointer;
 }
-ol.journal .reply[aria-expanded="true"] { border-color: rgba(89, 167, 255, 0.55); opacity: 1; }
+ol.journal .reply[aria-expanded="true"] { border-color: rgba(89, 167, 255, 0.55); }
 /* The frame as its standard format writes it, such as APRS's TNC2 line, under what it says. */
 ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 11px/1.4 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; overflow-wrap: anywhere; }
 #pane-settings {

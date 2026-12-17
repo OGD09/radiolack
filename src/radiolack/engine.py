@@ -72,6 +72,8 @@ most every 10 minutes, unless a client cleared some, and when it stops.
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import contextlib
 import logging
 import math
@@ -112,6 +114,8 @@ from .updates import UpdateResult
 
 CLIENT_QUEUE = 4        # frames kept for a client that falls behind
 CLIENT_REPLIES = 8      # replies kept for a client that falls behind
+CLIENT_PLUGIN_MESSAGES = 1000   # a plugin's journal messages that wait for a client behind, at most
+PLUGIN_REPLIES = ("plugin_results", "plugin_live")      # never dropped: those that wait are merged
 CLIENT_AUDIO = 15       # audio frames (half a second) kept for a client that falls behind
 CLIENT_FINE = 2         # fine frames (a fifth of a second) kept for a client that falls behind
 SAVE_DELAY_S = 1.0      # changes are saved this long after the first of a burst
@@ -323,7 +327,10 @@ class UpdateChecker(Protocol):
 class Subscription:
     """What the engine has for one client, in the order it goes out: the
     states that changed (all of them at the start, in the order of
-    ``states``), replies to the client's commands, audio frames if the client
+    ``states``), replies to the client's commands, the plugins' results and
+    what they show, each plugin's merged into one while it waits
+    (``_coalesced``), as the radio sends each client what changed since the
+    one before, audio frames if the client
     asked for audio, the latest fine frames if it asked for the fine
     spectrum, then the latest display frames. A remote client is a paired
     ``device`` that remote access serves, named by its id."""
@@ -334,6 +341,7 @@ class Subscription:
         self._states = dict(states)     # each gives its message for this client
         self._due = set(self._states)
         self._replies: deque[dict[str, Any]] = deque(maxlen=replies)
+        self._plugins: dict[tuple[str, str], dict[str, Any]] = {}     # by type and plugin, in order
         self._audio: deque[bytes] = deque(maxlen=audio)
         self._fine: deque[bytes] = deque(maxlen=fine)
         self._frames: deque[bytes] = deque(maxlen=frames)
@@ -364,6 +372,8 @@ class Subscription:
                     return message
         if self._replies:
             return self._replies.popleft()
+        if self._plugins:
+            return self._plugins.pop(next(iter(self._plugins)))
         if self._audio:
             return self._audio.popleft()
         if self._fine:
@@ -422,6 +432,7 @@ class Subscription:
         and fine frames that wait go, and the client receives its new
         radio's states again."""
         self.radio = radio
+        self._plugins.clear()
         self._frames.clear()
         self._audio.clear()
         self._fine.clear()
@@ -429,13 +440,21 @@ class Subscription:
             self.changed(kind)
 
     def reply(self, message: dict[str, Any]) -> None:
-        """Answer this client only, such as with the reason for a refused change."""
-        self._replies.append(message)
+        """Answer this client only, such as with the reason for a refused
+        change. A plugin's results, or what it shows, merge with those of
+        the same plugin that still wait, never dropped."""
+        kind, plugin_id = message.get("type"), message.get("id")
+        if kind in PLUGIN_REPLIES and isinstance(plugin_id, str):
+            waiting = self._plugins.pop((kind, plugin_id), None)
+            self._plugins[(kind, plugin_id)] = message if waiting is None else _coalesced(waiting, message)
+        else:
+            self._replies.append(message)
         self._ready.set()
 
     def end(self) -> None:
         self._ended = True
         self._replies.clear()
+        self._plugins.clear()
         self._audio.clear()
         self._fine.clear()
         self._frames.clear()
@@ -1712,6 +1731,33 @@ class Engine:
         if self.storage_state() != before:
             for subscription in self._clients:
                 subscription.changed("storage")
+
+
+def _coalesced(waiting: dict[str, Any], message: dict[str, Any]) -> dict[str, Any]:
+    """A plugin's reply that waits for its client and the next one, of the
+    same type and plugin, as one: the results' entities and images are
+    whole in each, their messages added up, the latest
+    ``CLIENT_PLUGIN_MESSAGES`` alone, as after a reset, beyond them; the
+    rows of the image being received that the first carries before the
+    second's."""
+    if message["type"] == "plugin_results":
+        if message.get("reset"):
+            return message
+        messages = [*waiting.get("messages", ()), *message.get("messages", ())]
+        reset = bool(waiting.get("reset")) or len(messages) > CLIENT_PLUGIN_MESSAGES
+        return {**message, "reset": reset, "messages": messages[-CLIENT_PLUGIN_MESSAGES:]}
+    before, image = waiting.get("image"), message.get("image")
+    if not isinstance(before, dict) or not isinstance(image, dict) or before.get("key") != image.get("key"):
+        return message
+    try:
+        first, gap = before["first_row"], image["first_row"] - before["first_row"]
+        if gap <= 0 or image["first_row"] > before["rows"]:
+            return message      # the second carries every row the first did, or neither has some
+        kept = base64.b64decode(before["pixels"], validate=True)[:gap * image["width"] * 3]
+        pixels = kept + base64.b64decode(image["pixels"], validate=True)
+    except (KeyError, TypeError, binascii.Error):
+        return message
+    return {**message, "image": {**image, "first_row": first, "pixels": base64.b64encode(pixels).decode("ascii")}}
 
 
 def _given_differ(state: Mapping[str, Any], saved: object, given: frozenset[str]) -> bool:
