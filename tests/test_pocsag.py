@@ -1,0 +1,218 @@
+"""Tests for POCSAG's blocks (radiolack/plugins/pocsag.py), on the test
+modulator's pages (tests/pocsag_modulator.py): the BCH code's check bits
+against the modulator's shift register, the idle and synchronisation
+codewords, the correction of one and two bits and the refusal of three,
+the numeric and alphanumeric contents, and the receiver on its channel at
+each rate and in both polarities, up to 2.5 kHz off, whatever the blocks,
+without the preamble, a codeword beyond correction, a transmission cut
+short, and the noise alone."""
+
+import itertools
+import unittest
+
+import numpy as np
+
+from radiolack.plugins import pocsag
+from radiolack.plugins.core import ChannelInput, _Channel
+from tests import pocsag_modulator as modulator
+
+RATE_HZ = pocsag.CHANNEL_RATE_HZ
+
+
+def receive(scene, size=1280, corrections=None):
+    """The pages that the receiver returns from the scene, through the
+    core's channel filter, then half a second of noise; its corrections
+    its own by default."""
+    filtering = _Channel(ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, RATE_HZ), 0.0, scene.rate_hz, 1.0)
+    receiver = (pocsag.Receiver(filtering.rate_hz) if corrections is None
+                else pocsag.Receiver(filtering.rate_hz, corrections))
+    end = scene.end + round(0.5 * scene.rate_hz)
+    pages = []
+    for start in range(0, end, size):
+        pages += receiver.process(filtering.filter.process(scene.block(start, min(size, end - start))))
+    return pages
+
+
+def carried(pages):
+    return [(page.address, page.function, page.words) for page in pages]
+
+
+def sent(pages):
+    return [(page.address, page.function, page.words) for page in pages]
+
+
+def address_times(transmission, rate_hz):
+    """When each page's address codeword starts, in seconds, from the
+    codewords' places."""
+    stream = transmission.codewords()
+    places = [place for place, word in enumerate(stream) if word >> 31 == 0 and word != modulator.IDLE]
+    bits = [transmission.preamble_bits + place // 16 * 544 + 32 + place % 16 * 32 for place in places]
+    return [transmission.start / rate_hz + transmission.delay_s + bit * transmission.bit_s for bit in bits]
+
+
+def some_pages():
+    return [modulator.numeric_page(123_456, "0123 456-789 U[]"),
+            modulator.Page(654_321, 2),
+            modulator.alphanumeric_page(1_048_575, "TEST PAGE, a few words", end=modulator.END_OF_TRANSMISSION),
+            modulator.alphanumeric_page(2_000_001, "TEST " + "LONGER " * 12)]
+
+
+class CodeTest(unittest.TestCase):
+    def test_the_modulator_s_codewords_pass(self):
+        rng = np.random.default_rng(1)
+        for _ in range(500):
+            flag, content = int(rng.integers(0, 2)), int(rng.integers(0, 1 << 20))
+            word = modulator.codeword(flag, content)
+            with self.subTest(word=hex(word)):
+                self.assertEqual(pocsag.syndrome(word >> 1), 0)
+                self.assertEqual(pocsag.correct(word), (word, 0))
+
+    def test_idle_and_synchronisation_codewords_are_codewords(self):
+        self.assertEqual(pocsag.correct(pocsag.IDLE), (pocsag.IDLE, 0))
+        self.assertEqual(modulator.codeword(0, pocsag.IDLE >> 11 & 0xFFFFF), pocsag.IDLE)
+        # The synchronisation codeword is an address codeword's, which the modulator never sends.
+        self.assertEqual(pocsag.correct(pocsag.SYNC), (pocsag.SYNC, 0))
+        self.assertIn(pocsag.SYNC >> 13 & 0x3FFFF, modulator.RESERVED_PREFIXES)
+
+    def test_a_codeword_s_complement_is_a_codeword(self):
+        # Hence the polarity comes from the synchronisation codeword alone.
+        word = modulator.codeword(1, 0x12345)
+        self.assertEqual(pocsag.correct(word ^ 0xFFFFFFFF), (word ^ 0xFFFFFFFF, 0))
+
+    def test_corrects_one_and_two_bits_parity_counted(self):
+        for word in (modulator.codeword(0, 0x5A5A5), modulator.codeword(1, 0xFFFFF), pocsag.IDLE):
+            for count in (1, 2):
+                for places in itertools.combinations(range(32), count):
+                    received = word ^ sum(1 << place for place in places)
+                    with self.subTest(word=hex(word), places=places):
+                        self.assertEqual(pocsag.correct(received), (word, count))
+                        self.assertEqual(pocsag.correct(received, count), (word, count))
+                        self.assertIsNone(pocsag.correct(received, count - 1))
+
+    def test_never_takes_three_bits_for_another_codeword(self):
+        for word in (modulator.codeword(0, 0x00001), modulator.codeword(1, 0xABCDE)):
+            for places in itertools.combinations(range(32), 3):
+                with self.subTest(word=hex(word), places=places):
+                    self.assertIsNone(pocsag.correct(word ^ sum(1 << place for place in places)))
+
+
+class ContentTest(unittest.TestCase):
+    def test_numeric(self):
+        for text in ("0123456789", " -U[]", "12345", "1", "999 123-4567 U"):
+            with self.subTest(text=text):
+                self.assertEqual(pocsag.numeric(modulator.numeric_page(8, text).words), text.rstrip(" "))
+        # The spare character, 1010, sent bit 1 first, then spaces.
+        self.assertEqual(pocsag.numeric((0b0101_0011_0011_0011_0011,)), ".")
+
+    def test_alphanumeric(self):
+        for text, end in (("TEST PAGE", None), ("Seven characters x 20 = 140 bits.ab", None),
+                          ("Ends with EOT", modulator.END_OF_TRANSMISSION), ("Two\nlines", None), ("", 0x03)):
+            with self.subTest(text=text, end=end):
+                self.assertEqual(pocsag.alphanumeric(modulator.alphanumeric_page(8, text, end=end).words), text)
+
+    def test_tone_only(self):
+        page = pocsag.Page(0.0, 1200, False, 8, 1, ())
+        self.assertTrue(page.tone_only)
+        self.assertFalse(pocsag.Page(0.0, 1200, False, 8, 0, (0x33333,)).tone_only)
+
+
+class ReceiverTest(unittest.TestCase):
+    def test_each_rate_and_polarity(self):
+        for (baud, inverted), offset_hz in zip(itertools.product(pocsag.BAUDS, (False, True)),
+                                               itertools.cycle((2_500.0, -2_500.0, 900.0))):
+            with self.subTest(baud=baud, inverted=inverted, offset_hz=offset_hz):
+                transmission = modulator.Transmission(some_pages(), baud, 1_000, 20.0, offset_hz, inverted,
+                                                      delay_s=1e-5, clock_ppm=-45.0 if inverted else 45.0,
+                                                      phase=1.0)
+                scene = modulator.Scene(RATE_HZ, [transmission], baud, transmission.end(RATE_HZ))
+                pages = receive(scene)
+                self.assertEqual(carried(pages), sent(transmission.pages))
+                self.assertEqual({(page.baud, page.inverted, page.corrected) for page in pages}, {(baud, inverted, 0)})
+                for page, expected in zip(pages, address_times(transmission, RATE_HZ)):
+                    self.assertAlmostEqual(page.time_s, expected, delta=0.5 / baud + 5e-4)
+
+    def test_whatever_the_blocks(self):
+        rng = np.random.default_rng(2)
+        transmissions = []
+        start = 2_000
+        for baud in (2400, 1200, 512):
+            transmissions.append(modulator.Transmission([modulator.page(rng) for _ in range(3)], baud, start, 20.0,
+                                                        -1_000.0, baud == 1200))
+            start = transmissions[-1].end(RATE_HZ) + 10_000
+        scene = modulator.Scene(RATE_HZ, transmissions, 3, transmissions[-1].end(RATE_HZ))
+        expected = carried(receive(scene))
+        self.assertEqual(sorted(expected), sorted(page for each in transmissions for page in sent(each.pages)))
+        for size in (97, 4_096, 50_000, scene.end + RATE_HZ):
+            with self.subTest(size=size):
+                self.assertEqual(carried(receive(scene, int(size))), expected)
+
+    def test_found_without_the_preamble_from_the_second_batch_s_codeword(self):
+        pages = some_pages()
+        long = modulator.Transmission(pages, 1200, 500, 20.0, preamble_bits=0)
+        self.assertGreater(len(long.codewords()), 16)
+        scene = modulator.Scene(RATE_HZ, [long], 4, long.end(RATE_HZ))
+        self.assertEqual(carried(receive(scene)), sent(pages))
+        # A single batch without a preamble: nothing confirms its codeword.
+        short = modulator.Transmission([pages[0]], 1200, 500, 20.0, preamble_bits=0)
+        self.assertEqual(len(short.codewords()), 16)
+        scene = modulator.Scene(RATE_HZ, [short], 4, short.end(RATE_HZ))
+        self.assertEqual(receive(scene), [])
+
+    def test_a_codeword_found_alone_opens_nothing_while_another_rate_follows(self):
+        filtering = _Channel(ChannelInput(0.0, pocsag.CHANNEL_WIDTH_HZ, RATE_HZ), 0.0, RATE_HZ, 1.0)
+        pages = some_pages()
+        for preamble_bits, found in ((0, []), (576, sent(pages))):
+            with self.subTest(preamble_bits=preamble_bits):
+                transmission = modulator.Transmission(pages, 1200, 500, 20.0, preamble_bits=preamble_bits)
+                scene = modulator.Scene(RATE_HZ, [transmission], 4, transmission.end(RATE_HZ) + 20_000)
+                receiver = pocsag.Receiver()
+                # 2400 bauds follows a transmission whose next batch never comes.
+                receiver._rates[pocsag.BAUDS.index(2400)].track = (10 ** 12, False, 0.0)
+                self.assertEqual(carried(receiver.process(filtering.filter.process(scene.block(0, scene.end)))),
+                                 found)
+
+    def test_a_codeword_beyond_correction_drops_its_page_alone(self):
+        pages = some_pages()
+        stream = modulator.codewords(pages)
+        third = [place for place, word in enumerate(stream) if word == modulator.address_codeword(1_048_575, 3)][0]
+        # One bit corrected by default, the owner's choice at the spike; two when asked; never three.
+        for flips, corrections, kept in ((0b100 << 12, None, True), (0b101 << 12, None, False),
+                                         (0b101 << 12, 2, True), (0b10101 << 3, 2, False)):
+            with self.subTest(flips=bin(flips), corrections=corrections):
+                transmission = modulator.Transmission(pages, 2400, 700, 20.0, errors={third + 1: flips})
+                scene = modulator.Scene(RATE_HZ, [transmission], 5, transmission.end(RATE_HZ))
+                found = receive(scene, corrections=corrections)
+                self.assertEqual(carried(found), sent(pages if kept else pages[:2] + pages[3:]))
+                if kept:
+                    self.assertEqual([page.corrected for page in found], [0, 0, bin(flips).count("1"), 0])
+
+    def test_a_page_that_no_codeword_ends_is_dropped(self):
+        first = modulator.numeric_page(8 * 1_000 + 1, "123")
+        cut = modulator.alphanumeric_page(8 * 2_000, "A" * 42)       # frame 0, 15 message codewords
+        self.assertEqual(len(cut.words), 15)
+        stream = modulator.codewords([first])[:16] + [modulator.address_codeword(cut.address, cut.function)]
+        stream += [modulator.message_codeword(word) for word in cut.words]
+        transmission = modulator.Transmission([first, cut], 1200, 300, 20.0, stream=stream)
+        scene = modulator.Scene(RATE_HZ, [transmission], 6, transmission.end(RATE_HZ))
+        self.assertEqual(carried(receive(scene)), sent([first]))
+
+    def test_the_measure_s_scene(self):
+        scene = modulator.alone(RATE_HZ, 3, 7, levels=(20.0,))
+        pages = receive(scene)
+        self.assertEqual(sorted(carried(pages)),
+                         sorted(page for each in scene.transmissions for page in sent(each.pages)))
+
+    def test_noise_alone(self):
+        receiver = pocsag.Receiver()
+        self.assertEqual(receiver.process(np.zeros(0, np.complex64)), [])
+        self.assertEqual(receive(modulator.quiet(RATE_HZ, 30.0, 8), size=38_400), [])
+
+    def test_refuses_what_it_cannot_decode(self):
+        with self.assertRaises(ValueError):
+            pocsag.Receiver(48_000.0)
+        with self.assertRaises(ValueError):
+            pocsag.Receiver(corrections=3)
+
+
+if __name__ == "__main__":
+    unittest.main()
