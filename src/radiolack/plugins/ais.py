@@ -74,7 +74,9 @@ transmission is built or shown (AGENTS.md, Safety rules).
 
 from __future__ import annotations
 
+import heapq
 import json
+import logging
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -84,17 +86,23 @@ from typing import Any
 import numpy as np
 
 from . import ais_applications, ais_inland, ais_link, ais_messages, ais_regional, aivdm
-from .core import (GEOMETRY_FIELD, NAME_KEY_FIELD, NMEA, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation,
-                   Setting, Value)
+from .core import (ENTITIES_MAX, GEOMETRY_FIELD, NAME_KEY_FIELD, NMEA, Block, ChannelInput, LocalOutput, Output,
+                   Plugin, Reservation, Setting, Value)
+
+log = logging.getLogger(__name__)
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 STATION_S = 1800.0              # a station leaves after this long without a message
+STATIONS_MAX = ENTITIES_MAX      # the stations kept at most, as the results keep them
 TRACK_S = 3600.0
+UNREAD_LOG_S = 60.0             # a line at most this often for the frames that no reader could read
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 CHANNEL_NAMES = {"A": "AIS 1", "B": "AIS 2"}
 # The rates of a receiver reserved for AIS, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then those that
-# other receivers start at.
-RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0)
+# other receivers start at, an Airspy's among them (2.5, 3 and 6 MS/s), each of which brings the channel to
+# 144 kS/s exactly; beyond 8 MS/s a SoapySDR source refuses.
+RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0,
+                     2_500_000.0, 3_000_000.0, 6_000_000.0)
 # How far above the channel a reserved receiver is centred, a quarter of 1.024 MS/s: centred on the channel, a
 # receiver's IQ image would put each AIS channel on the other, a strong ship masking the weak ones there, and its DC
 # between them; here the channel, its image and the DC lie apart, the channel within 65% of the narrowest span
@@ -159,6 +167,8 @@ class AisDecoder:
         self._looks: dict[str, tuple[str, str]] = {}       # each station's shape and colour on the map
         self._drawn: dict[str, None] = {}   # the area notices and routes, the one heard longest ago first
         self._sentences = aivdm.Sentences()
+        self._unread = 0                    # frames whose message raised in its reader, since the latest line
+        self._unread_logged_s = -math.inf
 
     def process(self, block: Block) -> Output | None:
         before_s = self._read_s
@@ -175,11 +185,32 @@ class AisDecoder:
             time_s = block.time_s + frame.time_s - before_s
             sentences = tuple(self._sentences.write(frame.data, frame.channel))
             output.journal.extend((time_s, aivdm.tagged(sentence, time_s)) for sentence in sentences)
-            report = ais_messages.read(frame.data)
+            report = self._report(frame.data, block.time_s)
             if report is not None:
                 self._read(report, frame, time_s, output)
             output.frames.append(Heard(sentences, None if report is None else json_line(report, frame, time_s)))
+        if len(self._heard) > STATIONS_MAX:     # as the results keep them, whatever a sender makes up
+            self._heard = dict(heapq.nlargest(STATIONS_MAX, self._heard.items(), key=lambda item: item[1][1]))
+            self._looks = {key: kept for key, kept in self._looks.items() if key in self._heard}
+            self._drawn = {key: None for key in self._drawn if key in self._heard}
         return output
+
+    def _report(self, data: bytes, time_s: float) -> ais_messages.Report | None:
+        """A frame's message, or None where it does not read. A reader that
+        raises on a frame that passed its FCS, a sender's fault or a reader's,
+        leaves that frame unread rather than stopping the plugin: its
+        sentences still go to the journal and the outputs, and the frames
+        left so are logged at most every ``UNREAD_LOG_S``, by the exception's
+        type alone, never their content."""
+        try:
+            return ais_messages.read(data)
+        except Exception as error:  # noqa: BLE001 - one frame never stops the plugin
+            self._unread += 1
+            if time_s - self._unread_logged_s >= UNREAD_LOG_S:
+                log.warning("AIS left %d frame(s) unread since its previous line: %s", self._unread,
+                            type(error).__name__)
+                self._unread, self._unread_logged_s = 0, time_s
+            return None
 
     def _read(self, report: ais_messages.Report, frame: ais_link.Frame, time_s: float, output: Output) -> None:
         mmsi = f"{report.mmsi:09d}"
@@ -496,6 +527,6 @@ PLUGIN = Plugin(
     id="ais", name="AIS", family="open", input="channel",
     rates=(ais_link.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), ais_link.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
     make=AisDecoder, settings=(FREQUENCY,), views=("map", "table", "journal"), channel=_channel, reserve=_reservation,
-    entity_s=STATION_S, entity_names=("station", "stations"), track_s=TRACK_S, groups=GROUPS, names=True,
-    journal=NMEA,
+    entity_s=STATION_S, entity_names=("station", "stations"), track_s=TRACK_S, groups=GROUPS,
+    names=True, journal=NMEA,
     outputs=(LocalOutput("nmea", "NMEA", NMEA_PORT, nmea), LocalOutput("json", "JSON", JSON_PORT, json_lines)))

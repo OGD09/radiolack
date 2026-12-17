@@ -91,7 +91,8 @@ class ModulatorTest(unittest.TestCase):
         tones = modulator.fsk_id("QX0AB", lead=False)
         self.assertEqual(tones[:2], [(100.0, 2100.0), (22.0, 1900.0)])
         symbols = [tones[2 + 6 * index:8 + 6 * index] for index in range(len(tones[2:]) // 6)]
-        values = [sum((hz == 1900.0) << (5 - bit) for bit, (_, hz) in enumerate(each)) for each in symbols]
+        # B0 first, as MMSSTV sends them (CSSTVMOD::WriteFSK).
+        values = [sum((hz == 1900.0) << bit for bit, (_, hz) in enumerate(each)) for each in symbols]
         characters = [ord(each) - 0x20 for each in "QX0AB"]
         self.assertEqual(values[0], 0x2A)
         self.assertEqual(values[1:-2], characters)
@@ -399,10 +400,10 @@ class FskIdTest(unittest.TestCase):
         return images, identified, decoder
 
     def test_the_call_sign_names_the_image_before_it(self):
-        for lsb_first in (False, True):
+        for msb_first in (False, True):
             for snr_db, tuning in ((30.0, 0.0), (6.0, 100.0), (10.0, -100.0)):
-                with self.subTest(lsb_first=lsb_first, snr_db=snr_db, tuning=tuning):
-                    images, identified, _ = self.received(modulator.fsk_id("QX0ABC", lsb_first), snr_db, tuning)
+                with self.subTest(msb_first=msb_first, snr_db=snr_db, tuning=tuning):
+                    images, identified, _ = self.received(modulator.fsk_id("QX0ABC", msb_first), snr_db, tuning)
                     self.assertEqual([(image.complete, image.fsk_id) for image in images], [(True, "QX0ABC")])
                     self.assertEqual(len(identified), 1)
                     self.assertIs(identified[0], images[0])

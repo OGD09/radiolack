@@ -318,7 +318,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   callsign: 'Call sign', level: 'Signal', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight',
   tri_state: 'Tri-state', uv_index: 'UV index', hca: 'HCA units', date_time: 'Date and time',
   start_date_time: 'Start date and time',
-  mmsi: 'MMSI', imo: 'IMO', eta: 'ETA', utc: 'UTC', ship_type: 'Type', aton_type: 'Type', turn: 'Rate of turn',
+  mmsi: 'MMSI', mothership_mmsi: 'Mothership MMSI', imo: 'IMO', eta: 'ETA', utc: 'UTC', ship_type: 'Type', aton_type: 'Type', turn: 'Rate of turn',
   ais_channel: 'Channel', sea_state: 'Sea state (Beaufort)', current_speed: 'Surface current speed',
   current_direction: 'Surface current direction', lloyds_type: "Lloyd's ship type", vhf_channel: 'VHF working channel',
   equipment_operational: 'Equipment working', equipment_not_operational: 'Equipment out of order',
@@ -349,7 +349,7 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'tri_state', 'code',
   // AIS's stations (plugins.md, AIS's results).
   'mmsi', 'call_sign', 'imo', 'ship_type', 'aton_type', 'class', 'status', 'speed_kt', 'course_deg', 'heading_deg',
-  'turn_deg_min', 'altitude_m', 'length_metres', 'beam_metres', 'draught_metres', 'destination', 'eta', 'utc',
+  'turn_deg_min', 'altitude_m', 'length_metres', 'beam_metres', 'draught_metres', 'mothership_mmsi', 'destination', 'eta', 'utc',
   'virtual', 'off_position',
   // An aid to navigation's monitoring data (the GLA's, DAC 235 and 250).
   'supply_volts', 'analogue_1_volts', 'analogue_2_volts', 'racon', 'light', 'aton_health', 'inputs_on',

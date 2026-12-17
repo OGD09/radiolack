@@ -194,12 +194,14 @@ def static_data_a(mmsi: int, name: str) -> list[int]:
     return field_bits(24, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(0, 2) + text_bits(name, 20)
 
 
-def static_data_b(mmsi: int, call_sign: str, ship_type: int = 36) -> list[int]:
+def static_data_b(mmsi: int, call_sign: str, ship_type: int = 36, mothership: int | None = None) -> list[int]:
     """Message 24, part B (Annex 8, Tables 77 and 78): 168 bits, a sailing
-    yacht 11 m long and 3 m wide, its unit's maker "TST"."""
+    yacht 11 m long and 3 m wide, its unit's maker "TST"; or, for an
+    auxiliary craft, ``mothership``'s MMSI in the dimensions' 30 bits."""
+    sizes = dimension_bits(7, 4, 1, 2) if mothership is None else field_bits(mothership, 30)
     return (field_bits(24, 6) + field_bits(0, 2) + field_bits(mmsi, 30) + field_bits(1, 2)
             + field_bits(ship_type, 8) + text_bits("TST", 3) + field_bits(1, 4) + field_bits(12345, 20)
-            + text_bits(call_sign, 7) + dimension_bits(7, 4, 1, 2) + field_bits(1, 4) + field_bits(0, 2))
+            + text_bits(call_sign, 7) + sizes + field_bits(1, 4) + field_bits(0, 2))
 
 
 def long_range(mmsi: int, latitude: float, longitude: float, speed_kn: int = 11, course_deg: int = 95,
@@ -271,14 +273,14 @@ EXTENDED_AFTER = (("gross_tonnage", 18, 262_143), ("loading", 2, 0), ("heavy_fue
                   ("light_fuel_oil", 2, 0), ("diesel", 2, 0), ("bunker", 14, 16_383), ("persons", 13, 0))
 
 
-def extended_static(mmsi: int, air_draught_dm: int = 0, ports: tuple[str, str, str] = ("", "", ""),
+def extended_static(mmsi: int, air_draught_cm: int = 0, ports: tuple[str, str, str] = ("", "", ""),
                     equipment: Sequence[int] = (), lloyds_type: str = "", **codes: int) -> list[int]:
     """Message 8 with DAC 1 and FI 24 (Table 4.1): 360 bits, the air
-    draught in decimetres, the last, next and second ports of call, the
+    draught in centimetres, the last, next and second ports of call, the
     SOLAS equipment's 26 states, 0 for those that ``equipment`` leaves
     out, then the other fields as ``codes`` gives them."""
     states = list(equipment) + [0] * (26 - len(equipment))
-    data = field_bits(0, 10) + field_bits(air_draught_dm, 13)
+    data = field_bits(0, 10) + field_bits(air_draught_cm, 13)
     data += [bit for port in ports for bit in text_bits(port, 5)]
     data += [bit for state in states for bit in field_bits(state, 2)]
     before = {name for name, _, _ in EXTENDED_BEFORE}
@@ -863,7 +865,7 @@ SENSOR_FIELDS = {
     + (("data", 3, 0), ("spare", 4, 0)),
     5: tuple((name, width, not_available) for number in (1, 2) for name, width, not_available in (
         (f"north_{number}", 8, 247), (f"east_{number}", 8, 247), (f"up_{number}", 8, 247),
-        (f"level_{number}", 9, 361))) + (("data", 3, 0), ("spare", 16, 0)),
+        (f"level_{number}", 9, 362))) + (("data", 3, 0), ("spare", 16, 0)),
     6: tuple((name, width, not_available) for number in (1, 2) for name, width, not_available in (
         (f"bearing_{number}", 9, 360), (f"distance_{number}", 7, 122), (f"speed_{number}", 8, 247),
         (f"direction_{number}", 9, 360), (f"level_{number}", 9, 362))) + (("spare", 1, 0),),

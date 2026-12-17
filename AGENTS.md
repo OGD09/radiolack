@@ -227,7 +227,8 @@ the history under the tag `v0.1.0`.
   I/Q to a `send` of its caller's, and SSTV's images (`image`): the
   same checks, push to talk's one transmission at a time for the
   image's length, which Longest transmission bounds, the modulator
-  without the chain, and the log's `sstv`, which nothing builds while
+  without the chain, a slice at a time ahead of the clock
+  (`IMAGE_AHEAD_S`, `IMAGE_SLICE_S`), and the log's `sstv`, which nothing builds while
   the gate is shut; `tests/test_voice.py` drives it on its own clock into a list,
   read back through `demod`'s NFM), `drmlib` (DRM's compiled component,
   later-milestones.md, section 6: radiolack-drm's library,
@@ -554,7 +555,11 @@ the history under the tag `v0.1.0`.
   oldest, its losses logged at most once a minute, an exception stopping
   it alone, a private plugin's logged and shown by its type and code
   lines alone, its start refused while a stopped run's thread still
-  decodes a block (`host._check_ended`), one that may reserve its receiver waiting while it does not
+  decodes a block (`host._check_ended`), its decoder made again for new
+  settings but the one that saves its images, and for a new rate, a
+  decoder dropped while it runs giving what it holds through its
+  `finish` (`Decoder`), its image being received cleared, one that may
+  reserve its receiver waiting while it does not
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
   blocks of an input no longer chosen left out, a plugin without input
   (`none`) called once a second with an empty block that carries the
@@ -704,11 +709,12 @@ the history under the tag `v0.1.0`.
   chains name a mode without its VIS (`SyncFinder`), the line's period
   and the tuning's error fitted to them (`Reception`), MMSSTV's FSK ID
   (`FskReader`), and `SstvDecoder`, a mode imposed or not, an image cut
-  short kept incomplete, the call sign sent after it attached
-  (`Image.fsk_id`), and the writer, behind the transmit gate
+  short kept incomplete, its `finish` too, the call sign sent after it
+  attached (`Image.fsk_id`), the silent audio within its lines
+  (`Image.muted_s`), and the writer, behind the transmit gate
   (plugins.md, Sending an image, greyed): `encode`, an image into
-  SSTV's audio at any rate, its header, VIS, lines and FSK ID,
-  continuous in phase; `sstvsend`, SSTV's transmit function, Send an
+  SSTV's audio at any rate, its header, VIS, lines and FSK ID, B0
+  first as MMSSTV sends it, continuous in phase; `sstvsend`, SSTV's transmit function, Send an
   image: the image fitted to the mode, the call sign over it in a font
   of its own and in its FSK ID, its settings' defaults, off and Robot
   36, never changed nor saved, and `send`, which refuses while off,
@@ -724,7 +730,8 @@ the history under the tag `v0.1.0`.
   SSTV stands): the VFO's audio in NFM, AM, SAM, USB or LSB through
   `SstvDecoder`, its Mode and Save every image settings, what it shows,
   the audio's spectrum from 1000 to 2500 Hz for the tuning indicator
-  and the image being received with its mode, lines and time left, the
+  and the image being received with its mode, lines, time left and
+  silent audio, its key and start fixed at its first sight, the
   images that ended, the latest 50, with the VFO's frequency and mode,
   a late FSK ID amending its image, a message per image and per
   FSK ID, and Send an image declared, shown greyed; `pulses`, the ISM
@@ -913,8 +920,11 @@ the history under the tag `v0.1.0`.
   in its `geometry` field, 100 notices and routes at most
   (`DRAWN_MAX`), a cancellation removing its own at once, the fields that a
   message marks not
-  available cleared, a ship's sizes under keys that end in `_metres`,
-  never converted, kept 30 minutes, and a message per frame; its saved
+  available cleared, a position's included, an auxiliary craft's
+  mothership (`mothership_mmsi`), a ship's sizes under keys that end in `_metres`,
+  never converted, kept 30 minutes, `STATIONS_MAX` at most, a frame whose
+  reader raises left unread and logged at most once a minute
+  (`UNREAD_LOG_S`), and a message per frame; its saved
   journal, every frame's sentences by `aivdm`, each led by its tag
   block (the core's `NMEA`, a `.nmea` file), and its local outputs, NMEA,
   the bare sentences, on port 10110, and JSON, a line per message that
@@ -1484,7 +1494,9 @@ the history under the tag `v0.1.0`.
   `tests/test_ais.py` decodes through the plugin and the fake rtl_tcp
   program's `ais` device serves around 162.000 MHz, one every 0.4 s
   (`Fleet`, through `FakeRtlTcp`'s `sky`; `tests/test_radioproc.py`
-  runs the plugin on it). `tests/pocsag_modulator.py` makes POCSAG's
+  runs the plugin on it); `tests/test_ais_robustness.py` reads the area
+  notices' shapes at the poles, and random data of every message and
+  application from a fixed seed, as the core checks them. `tests/pocsag_modulator.py` makes POCSAG's
   pages to fictitious addresses, numeric, alphanumeric and tone-only,
   importing NumPy alone, as the measure loads it from its file,
   written from ITU-R M.584-2 and M.539-3 apart from the decoder: the

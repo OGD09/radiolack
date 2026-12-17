@@ -326,15 +326,17 @@ def _extended_static(bits: Bits, report: Report) -> None:
     """FI 24, Table 4.1: the sender's air draught, ports of call, SOLAS
     equipment, ice class, power, VHF working channel, Lloyd's ship type,
     gross tonnage, loading, bunkers and persons on board. The air
-    draught is read in 0.1 m steps, 0 not available, as the field's
-    width allows, where the circular's range says 81.9 m."""
+    draught is read in 0.01 m steps, 0 not available, 81.91 m standing
+    for that or more, as its 13 bits, the circular's range and FI 26's
+    air draught say, where the circular's unit says 0.1 m (the owner's
+    choice, 2026-12-17, as gpsd reads it)."""
     if bits.length < EXTENDED_BITS:
         return
     report.family = VESSEL
     read = Fields(bits, DATA_START)
     read.unsigned(10)           # the message linkage ID
     draught = read.unsigned(13)
-    report.put("air_draught_metres", round(draught * 0.1, 1) if draught else None)
+    report.put("air_draught_metres", _centimetres(draught))
     for key in ("last_port", "next_port", "second_port"):
         report.put(key, bits.text(read.at, 5))
         read.at += 30
@@ -628,10 +630,13 @@ def _duration(code: int) -> int | None:
 def _destination(origin: list[float], bearing_deg: float, distance_m: float) -> list[float]:
     """The point ``distance_m`` from ``origin``, a latitude and a
     longitude, on the great circle that leaves it at ``bearing_deg``, on
-    a sphere of the Earth's mean radius; its longitude within ±180°."""
+    a sphere of the Earth's mean radius; its longitude within ±180°. A
+    point that lands on a pole stays there, rounding kept within the
+    arcsine's domain."""
     latitude, longitude = math.radians(origin[0]), math.radians(origin[1])
     bearing, angle = math.radians(bearing_deg), distance_m / EARTH_RADIUS_M
-    end = math.asin(math.sin(latitude) * math.cos(angle) + math.cos(latitude) * math.sin(angle) * math.cos(bearing))
+    sine = math.sin(latitude) * math.cos(angle) + math.cos(latitude) * math.sin(angle) * math.cos(bearing)
+    end = math.asin(max(-1.0, min(1.0, sine)))
     east = longitude + math.atan2(math.sin(bearing) * math.sin(angle) * math.cos(latitude),
                                   math.cos(angle) - math.sin(latitude) * math.sin(end))
     return [round(math.degrees(end), 5), round((math.degrees(east) + 540) % 360 - 180, 5)]
@@ -903,7 +908,7 @@ def _current_3d(read: Fields, target: Report) -> None:
     for prefix in ("current", "current_2"):
         for part in ("north", "east", "up"):
             target.put(f"{prefix}_{part}_kt", _current_speed(read.unsigned(8)))
-        target.put(f"{prefix}_depth_metres", _within(read.unsigned(9), 360))
+        target.put(f"{prefix}_depth_metres", _within(read.unsigned(9), 361))
     _description(target, "current_data", read.unsigned(3))
 
 

@@ -797,14 +797,14 @@ class PluginsViewTest(unittest.TestCase):
 
     def test_the_units_chosen(self):
         out = self.run_script(VIEW_SCRIPT, "plugins.js")
-        # Converted and rounded to the unit's decimals; a rounded zero without its sign; a unit that
-        # converts none kept.
+        # Converted and rounded to the unit's decimals, a speed under 10 to a tenth; a rounded zero without
+        # its sign; a unit that converts none kept.
         self.assertEqual(out["metric"], ["9,754 m", "-6.5 m/s", "0 m/s", "833 km/h", "22.9 km", "211.5°"])
         self.assertEqual(out["imperial"], ["518 mph", "14.2 mi", "6.2 mi"])
         self.assertEqual(out["metricJournal"], "Altitude: 30 m · Text: hi")
         # A line's values between braces, in the units chosen: aviation's, then metric's as they came.
         self.assertEqual(out["saysUnits"], [
-            ["Position -30.50000, -120.00000, 42 kt, 1,234 ft", "Weather 20 °C, wind 9 kt, gusts 13 kt",
+            ["Position -30.50000, -120.00000, 42 kt, 1,234 ft", "Weather 20 °C, wind 8.7 kt, gusts 13 kt",
              "Status: {speed_km_h} and {altitude_m}", "Odd {speed_km_h} {altitude_m} {constructor} {frame}"],
             ["Position -30.50000, -120.00000, 77.8 km/h, 376 m", "Weather 20 °C, wind 16.1 km/h, gusts 24.1 km/h",
              "Status: {speed_km_h} and {altitude_m}", "Odd {speed_km_h} {altitude_m} {constructor} {frame}"]])
