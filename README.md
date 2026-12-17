@@ -928,7 +928,14 @@ the channel's filter included, the messages found alone with the FM
 discriminator, the coherent demodulation and both, the one its rule
 keeps, and any message returned that was not sent, over an hour of noise
 alone too; `--messages` sets how many each run sends at each C/N; about
-six minutes. None of them needs a receiver.
+six minutes. With `--plugin pagers`, POCSAG's decoding, on fictitious
+pages at 512, 1200 and 2400 bauds in both polarities, at C/N from 6 to
+20 dB: the processor time on a busy channel, the channel's filter
+included, the pages found with a codeword corrected of no bit, of one
+and of two at most, the most that its rule keeps, and any page returned
+that was not sent, over an hour of noise alone too; `--pages` sets how
+many each run sends at each C/N and rate; about ten minutes. None of
+them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts

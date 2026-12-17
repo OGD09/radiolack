@@ -8,7 +8,8 @@ samples; ``sstv`` decodes SSTV's images, which ``sstvplugin`` gives;
 ``pulses`` finds the ISM sensors' frames, with each family's protocols
 (``ism_*``), which ``ism`` reads; ``gmsk`` and ``ais_link`` find AIS's
 frames, whose messages ``ais_messages`` reads, which ``ais`` gives, and
-``aivdm`` writes as NMEA sentences.
+``aivdm`` writes as NMEA sentences; ``pocsag`` finds POCSAG's pages, the
+pagers' first protocol, ahead of their plugin.
 
 ``PLUGINS`` names the plugins that the engine offers, each a module whose
 ``PLUGIN`` declares it (``core.load_plugins``): ADS-B (``adsb``), the
