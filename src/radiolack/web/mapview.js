@@ -848,8 +848,9 @@ export class MapView {
 
   /** @param {KeyboardEvent} event */
   #key(event) {
-    // The map's keys, there and on its buttons, which a click focuses; the settings' card keeps its own keys.
-    const buttons = [this.#zoomIn, this.#zoomOut, this.#antennaButton, this.#settingsButton];
+    // The map's keys, there and on the buttons that move it, which a click focuses; on Map settings, as after its
+    // card closes, the window's shortcuts work, and the card keeps its own keys.
+    const buttons = [this.#zoomIn, this.#zoomOut, this.#antennaButton];
     const target = /** @type {HTMLElement} */ (event.target);
     if ((target !== this.element && !buttons.includes(/** @type {HTMLButtonElement} */ (target)))
       || event.altKey || event.ctrlKey || event.metaKey) return;
