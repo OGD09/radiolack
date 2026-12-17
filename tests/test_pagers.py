@@ -183,6 +183,10 @@ class ReadingTest(unittest.TestCase):
 
 
 class PluginTest(unittest.TestCase):
+    def test_the_vfo_s_channel_is_its_channel_s_width_and_rate_centred_on_the_vfo(self):
+        self.assertEqual(pagers.PLUGIN.vfo_channel({"frequency_hz": FREQUENCY_HZ}), pagers.ChannelInput(0.0, 20_000.0,
+                                                                                                      38_400.0))
+
     def test_its_channel_follows_its_frequency(self):
         self.assertIsNone(pagers._channel({}))
         self.assertIsNone(pagers._channel({"frequency_hz": 0}))
@@ -192,11 +196,14 @@ class PluginTest(unittest.TestCase):
 
     def test_its_declaration(self):
         plugin = pagers.PLUGIN
-        self.assertEqual((plugin.id, plugin.name, plugin.input, plugin.family), ("pagers", "Pagers", "channel",
+        self.assertEqual((plugin.id, plugin.name, plugin.input, plugin.family), ("pagers", "Pagers", "vfo",
                                                                                   "private"))
-        self.assertEqual([setting.key for setting in plugin.settings], ["frequency_hz", "read_as", "only"])
-        self.assertTrue(plugin.settings[0].planned)
-        self.assertEqual(plugin.defaults(), {"frequency_hz": 0, "read_as": "automatic", "only": ""})
+        self.assertEqual([setting.key for setting in plugin.settings], ["listen", "frequency_hz", "read_as", "only"])
+        self.assertTrue(pagers.FREQUENCY.planned)
+        self.assertEqual(plugin.defaults(), {"listen": "vfo", "frequency_hz": 0, "read_as": "automatic", "only": ""})
+        # Listen: the VFO's channel by default, or its channel at its Frequency (pull request 4).
+        self.assertEqual(pagers.LISTEN.options, (("vfo", "The VFO"), ("channel", "Its channel")))
+        self.assertEqual((plugin.input_setting, plugin.inputs), ("listen", ("vfo", "channel")))
         self.assertEqual([name for _, name in pagers.READ_AS.options], ["Automatic", "Numeric", "Alphanumeric"])
         self.assertEqual((plugin.entity_s, plugin.entity_names), (3600.0, ("address", "addresses")))
         # The line on the law under the settings' heading of private correspondence, as Decode's under the

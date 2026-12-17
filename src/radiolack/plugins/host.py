@@ -351,9 +351,11 @@ class PluginHost:
     def _frequency(self, plugin_id: str) -> float | None:
         """Where a plugin decodes, for its settings: the centre frequency
         of the receiver it reserves, or its channel's; None for the
-        others, which decode wherever the receiver or the VFO is, and for a
-        channel without a frequency."""
+        others, which decode wherever the receiver or the VFO is, the VFO's
+        channel among them, and for a channel without a frequency."""
         plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
+        if plugin.input_for(settings) == "vfo":
+            return None
         if plugin.channel is not None and plugin.input_for(settings) == "channel":
             # Reserved or not, the channel's: the ISM sensors' receiver is centred on it.
             channel = plugin.channel(settings)
@@ -424,6 +426,14 @@ class PluginHost:
                     else:
                         from_plan.discard(setting.key)
             settings = self._with_plan(plugin.id, settings, from_plan)
+        holds = reserve_asked is True or (self.holder is plugin and reserve_asked is not False
+                                          and run_asked is not False)
+        if holds and plugin.input_setting is not None and plugin.input_for(settings) == "vfo":
+            # A receiver reserved for a plugin is tuned for its channel, which it decodes while it holds it: the
+            # pagers' Listen goes to "Its channel" (core module docstring).
+            if reserve_asked is not True:
+                raise ValueError(f"{plugin.name} decodes its channel while it holds the receiver: release it first")
+            settings = {**settings, plugin.input_setting: "channel"}
         if self._closed:
             raise ValueError("the receiver is closing")
         # Opened before anything changes, as the radio may refuse it; let go
@@ -535,12 +545,12 @@ class PluginHost:
             self._stop(plugin.id)
 
     def feed_samples(self, samples: np.ndarray, centre_hz: float, rate_hz: float, rate_scale: float,
-                     time_s: float) -> None:
+                     time_s: float, vfo_hz: float | None = None) -> None:
         """A block of the receiver's samples, as read, for the plugins that
-        take the receiver or a channel."""
+        take the receiver, a channel or the VFO's channel, at ``vfo_hz``."""
         for plugin_id, run in self._runs.items():
-            if run.active and self._input(plugin_id) in ("receiver", "channel"):
-                run.feed(samples, rate_hz, centre_hz, time_s, rate_scale)
+            if run.active and self._input(plugin_id) in ("receiver", "channel", "vfo"):
+                run.feed(samples, rate_hz, centre_hz, time_s, rate_scale, vfo_hz=vfo_hz)
 
     def feed_audio(self, pcm: np.ndarray, rate_hz: float, vfo_hz: float, mode: str, time_s: float) -> None:
         """A block of the VFO's audio, in ``mode``, for the plugins that

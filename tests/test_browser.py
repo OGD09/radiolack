@@ -4668,9 +4668,9 @@ class BrowserTest(unittest.TestCase):
 
     def test_pagers_start_under_decode_s_private_heading_and_keep_only_the_addresses_typed(self):
         # The pagers (plugins.md, Where Pagers stands): Decode lists them under Private correspondence, with its
-        # line on the law; started on their channel, they wait until their Frequency is typed, then show each
-        # address paged; Only these addresses, empty with its hint, keeps the addresses typed, written alike, and
-        # refuses what is not one, saying why.
+        # line on the law; started, they listen to the VFO's channel (pull request 4); set to their channel, they
+        # wait until their Frequency is typed, then show each address paged; Only these addresses, empty with its
+        # hint, keeps the addresses typed, written alike, and refuses what is not one, saying why.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         # Centred off the channel, at a rate at which the fake keeps pace with the wall clock.
         server = LocalServer(source=RtlSdrSource("pagers", program=FAKE_RTL_TCP, centre_hz=440_100_000,
@@ -4687,9 +4687,16 @@ class BrowserTest(unittest.TestCase):
                 line = page.locator('#decode-list li[data-plugin="pagers"]')
                 expect(line).to_contain_text("Off")
                 line.get_by_role("button", name="Start Pagers").click()
-                line.locator('button[data-action="start"][data-how="run"]').click()
-                expect(page.locator("#pane-head")).to_contain_text("its channel's frequency is not set")
+                start = line.locator('button[data-action="start"][data-how="run"]')
+                expect(line.locator(".start-choices")).to_contain_text(
+                    "Decodes the VFO's channel, wherever the VFO is, in any mode.")
+                start.click()
+                expect(page.locator("#pane-head")).to_contain_text("The VFO's channel")
                 page.get_by_role("button", name="Pagers' settings").click()
+                listen = page.get_by_label("Listen", exact=True)
+                expect(listen).to_have_value("vfo")
+                listen.select_option("channel")
+                expect(page.locator("#pane-head")).to_contain_text("its channel's frequency is not set")
                 settings = page.locator("#pane-settings")
                 expect(settings).to_contain_text(pagers.LAW)
                 frequency = page.get_by_label("Frequency (MHz)", exact=True)       # not the centre frequency

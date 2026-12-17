@@ -78,6 +78,7 @@ export function inputText(entry, state) {
   if (input === 'receiver') return `A whole receiver${at === null ? '' : ` · ${at} MHz`}`;
   if (input === 'audio') return `The VFO's audio${inModes(entry)}`;
   if (input === 'channel') return at === null ? 'A channel of the span' : `The ${at} MHz channel of the span`;
+  if (input === 'vfo') return "The VFO's channel";
   if (input === 'none') return 'Predictions, no samples';
   return 'Its own input';
 }
@@ -97,6 +98,20 @@ export function stateText(state, radio, holds) {
   if (state.state === 'running') return { text: `Running${on}${reserved}`, kind: 'ok' };
   if (state.state === 'waiting') return { text: `Waiting${on}${reserved}: ${state.why ?? ''}`, kind: 'wait' };
   return { text: `Stopped by an error${on}: ${state.why ?? ''}`, kind: 'error' };
+}
+
+/**
+ * Where a plugin's own channel lies, for the reservation of one that
+ * listens to the VFO: its planned frequency setting's value in MHz, or
+ * "its frequency" while none is set.
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state
+ * @returns {string}
+ */
+function channelAt(entry, state) {
+  const setting = entry.settings.find((one) => one.type === 'number' && one.planned);
+  const value = setting && state ? state.settings[setting.key] : undefined;
+  return typeof value === 'number' && value > 0 ? `${formatFrequency(value)} MHz` : 'its frequency';
 }
 
 /**
@@ -121,8 +136,9 @@ export function stateText(state, radio, holds) {
  * @returns {StartChoice[]}
  */
 export function startChoices(entry, state, radios, shownTunes, plugins, label) {
-  const at = state && state.frequencyHz !== null ? `${formatFrequency(state.frequencyHz)} MHz` : 'its frequency';
   const input = takenInput(entry, state);
+  const at = state && state.frequencyHz !== null ? `${formatFrequency(state.frequencyHz)} MHz`
+    : input === 'vfo' ? channelAt(entry, state) : 'its frequency';
   /**
    * The receiver reserved: refused while another plugin holds it.
    * @param {boolean} tunes  the receiver tunes, which the simulated band does not
@@ -154,6 +170,7 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
     if (input === 'channel') {
       return { action: 'run', text: `Decodes the channel at ${at}, waiting while it lies outside the span.` };
     }
+    if (input === 'vfo') return { action: 'run', text: "Decodes the VFO's channel, wherever the VFO is, in any mode." };
     return { action: 'run', text: 'Decodes its input.' };
   };
   /**
@@ -167,7 +184,10 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
    */
   const on = (radio, name, tunes, holder, runs) => {
     const first = { radio, label: name, ...what(tunes, holder, runs) };
-    if (input !== 'channel' || !entry.reserves || runs) return [first];
+    // Listening to the VFO, the reservation tunes for its channel, which it then takes (the pagers').
+    if (!(input === 'channel' || (input === 'vfo' && entry.inputs.includes('channel'))) || !entry.reserves || runs) {
+      return [first];
+    }
     // The simulated band does not tune: its choice says so rather than leave the reservation out unexplained.
     const reserved = reserving(tunes, holder) ?? { action: null, text: 'This receiver does not tune.' };
     return [first, { radio, label: `${name}, reserved`, ...reserved }];

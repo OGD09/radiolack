@@ -24,6 +24,11 @@ receiver.
   gives what reaches it, the rate, the mode and the samples' kind, and a
   block read at time 0 says "gone" and removes it. ``NAMES`` leaves it
   out: the tests that take it name it.
+- ``TUNED`` ("probe_tuned") takes the VFO's channel, 10 kHz at 25 kHz, or
+  its channel at ``frequency_hz``, as its ``listen`` setting chooses, the
+  VFO's by default, and reserves its receiver 100 kHz above that channel:
+  its entity "channel" gives the strongest frequency there, as
+  ``CHANNEL``'s. ``NAMES`` leaves it out too.
 - ``JOURNALING`` ("probe_journaling") takes the receiver and gives
   ``lines`` journal lines a block, "line N", a millisecond apart from the
   block's time, as ADS-B's busy sky would, and no other result; with
@@ -181,6 +186,17 @@ LISTENING = Plugin(
               Setting("frequency_hz", "Frequency", "number", 0, low=0, high=10.5e9, integer=True, planned=True)),
     channel=lambda settings: (ChannelInput(float(settings["frequency_hz"]), 10_000.0, 25_000.0)
                               if settings["frequency_hz"] else None))
+
+TUNED = Plugin(
+    id="probe_tuned", name="Tuned probe", family="open", input="vfo", rates=(20e3, 30e3),
+    make=_ChannelProbe, views=("table",), input_setting="listen",
+    settings=(Setting("listen", "Listen", "choice", "vfo", options=(("vfo", "The VFO"), ("channel", "Its channel"))),
+              Setting("frequency_hz", "Frequency", "number", 145_050_000.0, low=0.0, high=10.5e9)),
+    channel=lambda settings: ChannelInput(float(settings["frequency_hz"]), 10_000.0, 25_000.0),
+    vfo_channel=lambda settings: ChannelInput(0.0, 10_000.0, 25_000.0),
+    reserve=lambda settings: Reservation(float(settings["frequency_hz"]) + 100_000.0, RESERVED_RATES_HZ,
+                                         RESERVED_BANDWIDTH_HZ))
+
 
 class _Journaling:
     def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:

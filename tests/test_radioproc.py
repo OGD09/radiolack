@@ -632,8 +632,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "pagers"})
         radio.configure({"centre_hz": 440_100_000})
         await message_where(subscription, state("source", lambda message: message["centre_hz"] == 440_100_000))
-        radio.configure_plugin({"id": "pagers", "run": True, "settings": {"frequency_hz": fake_rtl_tcp.PAGERS_HZ}},
-                               subscription)
+        radio.configure_plugin({"id": "pagers", "run": True,
+                                "settings": {"listen": "channel", "frequency_hz": fake_rtl_tcp.PAGERS_HZ}}, subscription)
         plugins = await message_where(subscription, state("plugins", lambda message: any(
             entry["id"] == "pagers" and entry["state"] == "running" for entry in message["plugins"])))
         pagers_state = next(entry for entry in plugins["plugins"] if entry["id"] == "pagers")
@@ -668,7 +668,32 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.engine.close()
         await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
         self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["pagers"],
-                         {"frequency_hz": 439_987_500, "read_as": "automatic", "only": "1000014"})
+                         {"listen": "channel", "frequency_hz": 439_987_500, "read_as": "automatic",
+                          "only": "1000014"})
+
+    async def test_pagers_decode_the_vfo_s_channel_whatever_its_mode(self):
+        # Listen's default, "The VFO" (plugins.md, Where Pagers stands, pull request 4): the channel at the VFO's
+        # frequency, in AM as in any mode, without a Frequency typed.
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "pagers"})
+        radio.configure({"centre_hz": 440_100_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 440_100_000))
+        radio.configure_demod({"frequency_hz": fake_rtl_tcp.PAGERS_HZ, "mode": "AM"}, subscription, 1)
+        radio.configure_plugin({"id": "pagers", "run": True}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: any(
+            entry["id"] == "pagers" and entry["state"] == "running" for entry in message["plugins"])))
+        pagers_state = next(entry for entry in plugins["plugins"] if entry["id"] == "pagers")
+        self.assertEqual((pagers_state["frequency_hz"], pagers_state["input"]), (None, "vfo"))
+        radio.configure_plugin({"results": ["pagers"]}, subscription)
+        sent = {str(page.address) for _, page in pocsag_modulator.Pagers().sent}
+        seen: set[str] = set()
+
+        def all_heard(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "pagers":
+                seen.update(entity["key"] for entity in message["entities"])
+            return sent <= seen
+        await message_where(subscription, all_heard, timeout=60)
 
     async def test_pagers_reserve_the_receiver_on_their_channel_then_release_it(self):
         # From Start…'s second choice or --decode pagers (plugins.md, What Pagers is, Reserved): the receiver centred

@@ -661,7 +661,8 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
 
     async def asyncSetUp(self):
         self.source = IsmSource()
-        self.engine = Engine(self.source, queue_size=4, plugins=("radiolack.plugins.ism", "radiolack.plugins.ais"))
+        self.engine = Engine(self.source, queue_size=4, plugins=("radiolack.plugins.ism", "radiolack.plugins.ais",
+                                                                 "radiolack.plugins.pagers"))
         self.radio = self.engine.radios[0]
         self.task = asyncio.ensure_future(self.engine.run())
 
@@ -727,6 +728,25 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
         self.radio.start_given_plugin("ais")
         self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ais", (162_256_000.0, 1_024_000.0)))
         self.assertEqual(plugin_entry(self.radio.plugins_state(), "ais")["input"], "channel")
+
+    async def test_the_pagers_reserved_take_their_channel_whatever_listen_said(self):
+        # The pagers listen to the VFO by default; reserved (plugins.md, Where Pagers stands, pull request 4), the
+        # receiver is tuned for their channel, which they take while they hold it: Listen goes to "Its channel".
+        pagers = lambda: plugin_entry(self.radio.plugins_state(), "pagers")
+        self.assertEqual((pagers()["settings"]["listen"], pagers()["input"]), ("vfo", "vfo"))
+        self.radio.configure_plugin({"id": "pagers", "settings": {"frequency_hz": 439_987_500}})
+        self.radio.start_given_plugin("pagers")
+        self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("pagers", (440_243_500.0, 1_024_000.0)))
+        self.assertEqual((pagers()["settings"]["listen"], pagers()["input"]), ("channel", "channel"))
+        # While they hold it, the VFO's channel is refused, saying why, changing nothing.
+        with self.assertRaisesRegex(ValueError, "^Pagers decodes its channel while it holds the receiver: "
+                                                "release it first$"):
+            self.radio.configure_plugin({"id": "pagers", "settings": {"listen": "vfo"}})
+        self.assertEqual(pagers()["settings"]["listen"], "channel")
+        # Released, they run on on their channel, and the VFO's may be chosen again.
+        self.radio.configure_plugin({"id": "pagers", "reserve": False})
+        self.radio.configure_plugin({"id": "pagers", "settings": {"listen": "vfo"}})
+        self.assertEqual((pagers()["input"], pagers()["frequency_hz"], pagers()["channel"]), ("vfo", None, None))
 
     async def test_a_receiver_learnt_once_reserved_keeps_the_frequency_that_the_band_plan_gives(self):
         self.engine.configure_band_plan({"plan": "europe"})

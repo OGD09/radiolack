@@ -5173,6 +5173,22 @@ clock up to 50 ppm off.
   Private correspondence (`Plugin.notes`), and `plugins.js`'s
   `PRIVATE_LAW`, under Decode's heading of the family, the same text,
   which `tests/test_pagers.py` compares.
+- Pull request 4, Listen: "The VFO", its default, or "Its channel" at
+  its Frequency. The core's input `vfo`, the VFO's channel
+  (`Plugin.vfo_channel`): the same 20 kHz at 38.4 kS/s, filtered from
+  the receiver's samples, the filter made once and shifted to the VFO
+  at each block, so that moving the VFO or changing its mode, filter or
+  squelch neither stops nor restarts the decoding, and the user hears
+  the channel while it decodes. It waits while the VFO's channel lies
+  outside the span ("the VFO's channel, 466.075000 MHz, lies outside
+  the span"); the Decode menu's line and the pane's head say "The VFO's
+  channel", and its state gives no `frequency_hz`. Start… still offers
+  the receiver reserved, tuned for its channel at its Frequency, or
+  says that none is set: reserved, by Start… or `--decode pagers`,
+  Listen goes to "Its channel", which it decodes while it holds the
+  receiver, "The VFO" refused meanwhile ("Pagers decodes its channel
+  while it holds the receiver: release it first"); released, it keeps
+  "Its channel" until the user chooses again.
 - The fake rtl_tcp's `pagers` device serves four pages at 439.9875 MHz,
   at 1200 bauds, 512 bauds inverted and 2400 bauds with a tone-only page
   before an alphanumeric one, round and round every 5.8 s
