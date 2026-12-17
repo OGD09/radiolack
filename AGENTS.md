@@ -2062,7 +2062,12 @@ Decided by the owner on 2026-12-08 (scoping.md):
   is done and its results handed over (its pull requests merged, its
   acceptance tests sent to the orchestrator, its findings in files). It
   archives no other session, nor one still waiting on the owner or on
-  work to come.
+  work to come. It archives a session only when doing so makes sense,
+  never by force (the owner, 2026-12-17). The session must be idle, its
+  work truly finished, and nothing left for it to do. While it still
+  works, the orchestrator does not try to archive it, and it does not
+  retry in a loop. A session that the owner says must wait for their
+  satisfaction stays until they say they are satisfied.
 - Fixes found during acceptance (the owner, 2026-12-09): the session that
   runs the acceptance tests with the owner starts a session of its own
   for each fix, follows it until it ends, and checks the result itself:
