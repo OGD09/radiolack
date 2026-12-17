@@ -259,7 +259,7 @@ class Kept:
                     raise ValueError(f"unknown source: {str(entry['source'])[:40]}")
                 elements = from_saved(entry["elements"])
                 if elements.number in self._items:
-                    raise ValueError(f"satellite {elements.number} already has elements")
+                    raise ValueError("a satellite's elements appear twice")      # the log names none
                 self._items[elements.number] = KeptElements(elements, entry["source"])
             except ValueError as error:
                 log.warning("saved orbital elements are left out: %s", error)

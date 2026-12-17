@@ -379,7 +379,8 @@ export function endedText(ended) {
   switch (ended) {
     case 'set': return 'Follow ended: the pass set';
     case 'plugin': return "Follow ended: the satellites' plugin stopped";
-    case 'satellite': return 'Follow ended: the satellite lost its elements or the antenna\'s position';
+    case 'satellite':
+      return 'Follow ended: the satellite, its downlink, its elements or the antenna\'s position changed';
     case 'receiver': return 'Follow ended: the receiver moved';
     case 'tuned': return 'Follow ended: the VFO was tuned';
     case 'scan': return 'Follow ended: a scan started';

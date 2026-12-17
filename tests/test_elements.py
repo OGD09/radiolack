@@ -240,6 +240,13 @@ class KeptTest(unittest.TestCase):
         with self.assertLogs("radiolack", "WARNING"):
             self.assertEqual(len(Kept({"elements": []})), 0)
 
+    def test_the_log_names_no_satellite(self):
+        # A problem report repeats the log's warnings.
+        good = {"elements": ISS.saved(), "source": "file"}
+        with self.assertLogs("radiolack", "WARNING") as logged:
+            Kept([good, good])
+        self.assertNotIn("25544", "\n".join(logged.output))
+
     def test_forgetting_the_satellites_no_longer_listed(self):
         kept = Kept()
         kept.take([ISS, self.newer(0, 27607)], "file", {25544, 27607}, NOW_S)

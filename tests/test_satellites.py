@@ -177,8 +177,9 @@ class UsersSatellitesTest(unittest.TestCase):
 
     def test_saved_entries_that_are_not_valid_are_left_out(self):
         for stored in ([MINE, MINE], [MINE, {**MINE, "number": 90002, "name": ""}], [MINE, "text"]):
-            with self.subTest(stored=stored), self.assertLogs("radiolack", "WARNING"):
+            with self.subTest(stored=stored), self.assertLogs("radiolack", "WARNING") as logged:
                 self.assertEqual(len(Satellites(self.shipped, stored).stored()), 1)
+            self.assertNotIn(str(MINE["number"]), "\n".join(logged.output))     # a problem report repeats it
         with self.assertLogs("radiolack", "WARNING"):
             self.assertEqual(Satellites(self.shipped, {"satellites": []}).stored(), [])
         with self.assertLogs("radiolack", "WARNING"):

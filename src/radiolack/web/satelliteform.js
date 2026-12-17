@@ -29,7 +29,7 @@ export const DIRECTIONS = [['downlink', 'Downlink'], ['uplink', 'Uplink']];
 export const MODES = [['NFM', 'NFM'], ['USB', 'USB'], ['LSB', 'LSB'], ['CW', 'CW']];
 export const USES = [['voice', 'Voice'], ['aprs', 'APRS'], ['repeater', 'Repeater'], ['beacon', 'Beacon'],
   ['telemetry', 'Telemetry'], ['sstv', 'SSTV']];
-const PATH = /^[A-Z0-9]{1,6}(-[0-9]{1,2})?(,[A-Z0-9]{1,6}(-[0-9]{1,2})?)*$/;
+const PATH = /^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?(,[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?){0,7}$/;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Cs}]/u;
 const WHERE_LOCAL = 'Where the satellites are seen from, in decimal degrees; a pasted "latitude, longitude" fills '
   + "both. Every map's antenna too. Kept on this computer and sent nowhere else than to Radiolack's own interfaces.";
@@ -107,7 +107,8 @@ function checkedFrequency(form, index) {
   if (path) {
     if (form.direction !== 'uplink' || form.use !== 'aprs') return { error: `${which}: only APRS's uplink has a path` };
     if (path.length > MAX_PATH_CHARS || !PATH.test(path)) {
-      return { error: `${which}: a path is call signs or aliases separated by commas, such as ARISS` };
+      return { error: `${which}: a path is up to eight call signs or aliases separated by commas, such as ARISS, `
+        + 'each with an SSID from 0 to 15 or none' };
     }
     value.path = path;
   }

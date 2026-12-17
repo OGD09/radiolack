@@ -169,7 +169,7 @@ class SatelliteTabTest(unittest.TestCase):
         self.assertEqual(self.found["status"], ["Following ISS until it sets at 08:06", "Following ISS", ""])
         self.assertEqual(self.found["ended"], [
             "", "Follow ended: the pass set", "Follow ended: the satellites' plugin stopped",
-            "Follow ended: the satellite lost its elements or the antenna's position",
+            "Follow ended: the satellite, its downlink, its elements or the antenna's position changed",
             "Follow ended: the receiver moved", "Follow ended: the VFO was tuned", "Follow ended: a scan started", ""])
 
     def test_the_offset_s_step_and_bounds(self):

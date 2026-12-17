@@ -49,7 +49,10 @@ MODES = ("NFM", "USB", "LSB", "CW")
 USES = ("voice", "aprs", "repeater", "beacon", "telemetry", "sstv")
 TONE_RANGE_HZ = (67.0, 254.1)   # CTCSS's tones
 MAX_PATH_CHARS = 40
-_PATH = re.compile(r"[A-Z0-9]{1,6}(-[0-9]{1,2})?(,[A-Z0-9]{1,6}(-[0-9]{1,2})?)*")    # APRS's path: ARISS, WIDE2-1
+# APRS's path, such as ARISS or WIDE2-1: eight hops at most, each as AX.25 writes an
+# address (ax25.address), one to six capitals and digits and an SSID from 0 to 15.
+_HOP = r"[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?"
+_PATH = re.compile(rf"{_HOP}(,{_HOP}){{0,7}}")
 _FREQUENCY_FIELDS = ("frequency_hz", "direction", "mode", "use", "tone_hz", "path")
 _FIELDS = ("number", "name", "frequencies")
 
@@ -133,7 +136,7 @@ class Satellites:
                     raise ValueError(f"more than {MAX_OWN} satellites")
                 satellite = checked_satellite(entry)
                 if satellite.number in self._own:
-                    raise ValueError(f"satellite {satellite.number} appears twice")
+                    raise ValueError("a satellite appears twice")       # the log names none
                 self._own[satellite.number] = satellite
             except ValueError as error:
                 log.warning("a saved satellite is left out: %s", error)
@@ -257,5 +260,6 @@ def _frequency(entry: object) -> Frequency:
         if direction != "uplink" or use != "aprs":
             raise ValueError("only APRS's uplink has a path")
         if not isinstance(path, str) or len(path) > MAX_PATH_CHARS or not _PATH.fullmatch(path):
-            raise ValueError("an APRS path is call signs or aliases separated by commas, such as ARISS")
+            raise ValueError("an APRS path is up to eight call signs or aliases separated by commas, such as "
+                             "ARISS, each with an SSID from 0 to 15 or none")
     return Frequency(hz, direction, mode, use, tone, path)

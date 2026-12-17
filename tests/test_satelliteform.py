@@ -11,6 +11,7 @@ import subprocess
 import unittest
 
 from radiolack import satellites
+from radiolack.plugins import ax25
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -40,6 +41,9 @@ FORMS = [
         {**FREQUENCY, "direction": "uplink", "use": "aprs", "path": "WIDE2-1,"}]},
     {"number": "7", "name": "Mode", "frequencies": [{**FREQUENCY, "mode": "AM"}]},
 ]
+# APRS paths that AX.25 writes or refuses (ax25.address, eight digipeaters at most).
+PATHS = ["ARISS", "WIDE2-1", "ARISS,WIDE2-2", "N0CALL-15", "N0CALL-0", "N0CALL-16", "N0CALL-05", "N0CALL-",
+         "TOOLONG", ",".join(["WIDE"] * 8), ",".join(["WIDE"] * 9), "A-1,B-2,C-3,D-4,E-5,F-6,G-7,H-15"]
 
 SCRIPT = """
 const f = await import(process.argv[1]);
@@ -52,6 +56,8 @@ const iss = { number: 25544, name: 'ISS', own: false, shipped: true, elements: {
 const own50 = Array.from({ length: 50 }, (_, i) => shipped(i + 1, true));
 console.log(JSON.stringify({
   checked: forms.map(f.checkedSatellite),
+  paths: PATHS.map((path) => f.checkedSatellite({ number: '7', name: 'P', frequencies: [{ mhz: '145.825',
+    direction: 'uplink', mode: 'NFM', use: 'aprs', tone: '', path }] })),
   add: f.satelliteCommand(forms[1], [iss], null),
   copy: f.satelliteCommand(forms[0], [iss], null),
   change: f.satelliteCommand(forms[1], [shipped(90001, true)], 90001),
@@ -70,7 +76,7 @@ console.log(JSON.stringify({
     { imported: 0, unlisted: 0, older: 0, ahead: 2, invalid: 0 }]
     .map(f.importText),
 }));
-""".replace("FORMS", json.dumps(FORMS)).replace("NOW", str(NOW_S))
+""".replace("FORMS", json.dumps(FORMS)).replace("PATHS", json.dumps(PATHS)).replace("NOW", str(NOW_S))
 
 
 @unittest.skipUnless(NODE, "Node.js runs the interface's modules")
@@ -108,8 +114,29 @@ class SatelliteFormTest(unittest.TestCase):
             "A satellite has 1 to 16 frequencies", "Frequency 2 appears twice",
             "Frequency 1: type it in MHz, such as 145.800", "Frequency 1: only an uplink has a tone",
             "Frequency 1: a tone lies from 67 to 254.1 Hz", "Frequency 1: only APRS's uplink has a path",
-            "Frequency 1: a path is call signs or aliases separated by commas, such as ARISS",
+            "Frequency 1: a path is up to eight call signs or aliases separated by commas, such as ARISS, "
+            "each with an SSID from 0 to 15 or none",
             "Frequency 1: choose its direction, mode and use"])
+
+    def test_an_aprs_path_as_ax25_writes_it(self):
+        for path, checked in zip(PATHS, self.found["paths"]):
+            with self.subTest(path=path):
+                hops = path.split(",")
+                try:
+                    for hop in hops:
+                        ax25.address(hop)
+                    written = len(hops) <= ax25.MAX_ADDRESSES - ax25.MIN_ADDRESSES
+                except ValueError:
+                    written = False
+                try:
+                    satellites.checked_satellite({"number": 7, "name": "P", "frequencies": [{
+                        "frequency_hz": 145_825_000, "direction": "uplink", "mode": "NFM", "use": "aprs",
+                        "path": path}]})
+                    engine = True
+                except ValueError:
+                    engine = False
+                self.assertEqual(("error" not in checked, engine), (written, written))
+        self.assertEqual(sum("error" not in one for one in self.found["paths"]), 7)
 
     def test_the_command_that_saves_it(self):
         self.assertEqual(self.found["add"]["command"]["action"], "add")

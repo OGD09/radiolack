@@ -642,7 +642,10 @@ class CelestrakTest(unittest.IsolatedAsyncioTestCase):
         self.gp = StandInGp()
         await self.gp.start()
         self.addAsyncCleanup(self.gp.stop)
-        source = RtlTcpSource(LOOPBACK, 9, centre_hz=145_500_000, sample_rate_hz=1_024_000)
+        self.fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004)
+        await self.fake.__aenter__()
+        self.addAsyncCleanup(self.fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, self.fake.port, centre_hz=145_500_000, sample_rate_hz=1_024_000)
         self.engine = Engine(source, celestrak_url=self.gp.url)
         self.radio = self.engine.radios[0]
         self.addCleanup(self.engine.close)
