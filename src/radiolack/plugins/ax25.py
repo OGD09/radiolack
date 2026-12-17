@@ -380,11 +380,16 @@ class KissDecoder:
         self._too_long = False      # the frame being read went beyond the limit
         self.too_long = False       # a frame went beyond the limit, since the decoder began
 
-    def push(self, data: bytes) -> list[bytes]:
+    def push(self, data: bytes, most: int | None = None) -> list[bytes]:
+        """The frames that ``data`` completes; with ``most``, it stops once
+        it holds more than ``most`` of them, the rest of ``data`` unread, for
+        a caller that then drops the program."""
         frames: list[bytes] = []
         for index, part in enumerate(data.split(_FEND)):
             if index > 0:
                 self._close(frames)
+                if most is not None and len(frames) > most:
+                    break
                 self._open = True
             if not self._open or self._too_long:
                 continue

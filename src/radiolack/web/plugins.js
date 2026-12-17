@@ -387,6 +387,17 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'current_3_direction_deg', 'current_3_depth_metres', 'wave_height_metres', 'wave_period_s', 'wave_direction_deg',
   'swell_height_metres', 'swell_period_s', 'swell_direction_deg', 'sea_state', 'water_temperature_c',
   'precipitation', 'salinity_ppt', 'ice'];
+/**
+ * In a table without groups, ADS-B's and APRS's: the values in this order
+ * after the first columns, the others by name, whatever entity came first.
+ */
+const PLAIN_VALUES = ['category', 'kind', 'by', 'symbol', 'latitude', 'longitude',
+  // ADS-B's aircraft.
+  'altitude_ft', 'on_ground', 'speed_kt', 'speed_type', 'track_deg', 'heading_deg', 'vertical_rate_ft_min',
+  // APRS's stations, objects and items, then their weather and telemetry.
+  'altitude_m', 'speed_km_h', 'course_deg', 'mic_e', 'comment', 'status',
+  'wind_direction_deg', 'wind_speed_km_h', 'wind_gust_km_h', 'temperature_c', 'rain_1h_mm', 'rain_24h_mm',
+  'rain_midnight_mm', 'humidity_pct', 'pressure_hpa', 'luminosity_w_m2', 'telemetry', 'path'];
 const BATTERY = 'battery';
 /**
  * Fields for the map alone, which the table leaves out: the shape and the
@@ -464,23 +475,24 @@ export function cellText(key, value, units = DEFAULT_UNITS) {
  * the call sign or name, the address, the model, identifier and channel
  * first, the frequency, the signal and the frames last, the others in the
  * order they come; or, ``fixed``, the others in an order that does not
- * depend on which entity came first: the known values, the rest by name,
- * then the battery.
+ * depend on which entity came first: the known ``values``, the rest by
+ * name, then the battery.
  * @param {PluginEntity[]} entities
  * @param {boolean} [fixed]
+ * @param {string[]} [values]
  * @returns {string[]}
  */
-export function columns(entities, fixed = false) {
+export function columns(entities, fixed = false, values = VALUES) {
   /** @type {string[]} */
   const keys = [];
   for (const entity of entities) {
     for (const key of Object.keys(entity.fields)) if (!keys.includes(key) && !LEFT_OUT.includes(key)) keys.push(key);
   }
   const rank = (/** @type {string} */ key) => {
-    if (FIRST.includes(key)) return FIRST.indexOf(key) - FIRST.length - VALUES.length - 1;
+    if (FIRST.includes(key)) return FIRST.indexOf(key) - FIRST.length - values.length - 1;
     if (LAST.includes(key)) return 2 + LAST.indexOf(key);
     if (!fixed) return 0;
-    if (VALUES.includes(key)) return VALUES.indexOf(key) - VALUES.length - 1;
+    if (values.includes(key)) return values.indexOf(key) - values.length - 1;
     return key === BATTERY ? 1 : 0;
   };
   const order = (/** @type {{key: string, index: number}} */ a, /** @type {{key: string, index: number}} */ b) =>
@@ -492,18 +504,29 @@ export function columns(entities, fixed = false) {
 export const GROUP_FIELD = 'family';
 
 /**
+ * A plugin's table's columns in their fixed order, whatever entity came
+ * first: a table of groups' values, or a table without groups' own.
+ * @param {{value: string, name: string}[]} groups
+ * @param {PluginEntity[]} entities
+ * @returns {string[]}
+ */
+export function tableColumns(groups, entities) {
+  return columns(entities, true, groups.length ? VALUES : PLAIN_VALUES);
+}
+
+/**
  * The table's sections: the entities in one piece, without a heading, for
  * a plugin that declares no groups; otherwise a section per group that has
  * an entity, in the order declared, under its heading, then "Other" for
- * those whose group is none of them, each with its columns in their fixed
- * order, the group's field left out; one section without a heading while
- * there is no entity.
+ * those whose group is none of them, the group's field left out; each
+ * with its columns in their fixed order; one section without a heading
+ * while there is no entity.
  * @param {{value: string, name: string}[]} groups
  * @param {PluginEntity[]} entities
  * @returns {{name: string, entities: PluginEntity[], keys: string[]}[]}
  */
 export function tableSections(groups, entities) {
-  if (!groups.length || !entities.length) return [{ name: '', entities, keys: columns(entities) }];
+  if (!groups.length || !entities.length) return [{ name: '', entities, keys: tableColumns(groups, entities) }];
   /** @type {Map<string, PluginEntity[]>} */
   const byGroup = new Map(groups.map((group) => [group.value, []]));
   /** @type {PluginEntity[]} */
@@ -512,7 +535,9 @@ export function tableSections(groups, entities) {
   return [...groups.map((group) => ({ name: group.name, entities: byGroup.get(group.value) ?? [] })),
     { name: 'Other', entities: other }]
     .filter((section) => section.entities.length)
-    .map((section) => ({ ...section, keys: columns(section.entities, true).filter((key) => key !== GROUP_FIELD) }));
+    .map((section) => ({
+      ...section, keys: tableColumns(groups, section.entities).filter((key) => key !== GROUP_FIELD),
+    }));
 }
 
 /**

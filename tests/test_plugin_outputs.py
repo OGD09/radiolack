@@ -19,7 +19,7 @@ from unittest import mock
 from radiolack.engine import Engine
 from radiolack.plugins import PLUGINS as PLUGINS_SHIPPED, core, outputs
 from radiolack.plugins.core import LocalOutput
-from radiolack.plugins.outputs import CLIENT_BUFFER_BYTES, HOST, OutputListener
+from radiolack.plugins.outputs import CLIENT_BUFFER_BYTES, HOST, MAX_CLIENTS, OutputListener
 from radiolack.store import SETTINGS_FILE, Store
 from tests import probe_plugins
 from tests.fakes import FakeSource
@@ -145,6 +145,24 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
         with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
             listener.close()
         self.assertIn("closed 1 client", logged.output[0])
+
+    async def test_clients_beyond_the_most_are_closed_as_they_connect_and_logged(self):
+        listener = self.listener(connect=self.lines)
+        kept = [await self.connected(listener, count) for count in range(1, MAX_CLIENTS + 1)]
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
+            extra, extra_writer = await asyncio.open_connection(HOST, listener.port)
+            self.addCleanup(extra_writer.close)
+            self.assertEqual(await extra.read(), b"")       # closed at once, before any line
+        self.assertEqual(len(logged.records), 1)
+        self.assertIn(f"closed 1 client beyond its {MAX_CLIENTS}", logged.output[0])
+        self.assertEqual((listener.clients, len(self.connections)), (MAX_CLIENTS, MAX_CLIENTS))
+        listener.put(b"one\n")
+        for reader, _ in kept:
+            self.assertEqual(await read_lines(reader, 1), ["one\n"])
+        # One that leaves makes room for another.
+        kept[0][1].close()
+        await eventually(lambda: listener.clients == MAX_CLIENTS - 1)
+        await self.connected(listener, MAX_CLIENTS)
 
     async def _port(self, listener: OutputListener) -> int:
         await eventually(lambda: listener.listening)
