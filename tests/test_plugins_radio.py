@@ -575,11 +575,11 @@ class IsmSource(ReservableSource):
 
 class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
     """A plugin of a channel that reserves its receiver, the ISM sensors'
-    (plugins.md, What ISM is, Reserved)."""
+    (plugins.md, What ISM is, Reserved), and AIS's (What AIS is, Reserved)."""
 
     async def asyncSetUp(self):
         self.source = IsmSource()
-        self.engine = Engine(self.source, queue_size=4, plugins=("radiolack.plugins.ism",))
+        self.engine = Engine(self.source, queue_size=4, plugins=("radiolack.plugins.ism", "radiolack.plugins.ais"))
         self.radio = self.engine.radios[0]
         self.task = asyncio.ensure_future(self.engine.run())
 
@@ -638,6 +638,12 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
         self.engine.configure_band_plan({"plan": "europe"})
         self.radio.start_given_plugin("ism")
         self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ism", (433_920_000.0, 1_024_000.0)))
+
+    async def test_ais_given_at_start_reserves_above_its_channel(self):
+        self.engine.configure_band_plan({"plan": "americas"})       # its band is the same in the four plans
+        self.radio.start_given_plugin("ais")
+        self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("ais", (162_256_000.0, 1_024_000.0)))
+        self.assertEqual(plugin_entry(self.radio.plugins_state(), "ais")["input"], "channel")
 
 
 class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):

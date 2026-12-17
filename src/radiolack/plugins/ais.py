@@ -3,7 +3,10 @@ pull request 3): a channel of the span, 80 kHz at 144 kS/s, centred
 between AIS 1 and AIS 2, at the band plan's frequency until the user
 types one, both AIS channels decoded at once by ``ais_link`` with both
 demodulations, as AIS's spike kept them, each frame's message read by
-``ais_messages``.
+``ais_messages``; or the receiver reserved, from Start… or ``--decode
+ais``, centred ``RESERVED_OFFSET_HZ`` above that channel at its lowest
+rate of 1 MS/s or above (pull request 8, ``_reservation``), the channel
+then filtered from it alike.
 
 Each message is its station's news, one entity per MMSI, keyed by it,
 with the fields that its messages give (a ship's position, speed,
@@ -81,13 +84,22 @@ from typing import Any
 import numpy as np
 
 from . import ais_applications, ais_inland, ais_link, ais_messages, ais_regional, aivdm
-from .core import GEOMETRY_FIELD, NAME_KEY_FIELD, NMEA, Block, ChannelInput, LocalOutput, Output, Plugin, Setting, Value
+from .core import (GEOMETRY_FIELD, NAME_KEY_FIELD, NMEA, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation,
+                   Setting, Value)
 
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 STATION_S = 1800.0              # a station leaves after this long without a message
 TRACK_S = 3600.0
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
 CHANNEL_NAMES = {"A": "AIS 1", "B": "AIS 2"}
+# The rates of a receiver reserved for AIS, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then those that
+# other receivers start at.
+RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0)
+# How far above the channel a reserved receiver is centred, a quarter of 1.024 MS/s: centred on the channel, a
+# receiver's IQ image would put each AIS channel on the other, a strong ship masking the weak ones there, and its DC
+# between them; here the channel, its image and the DC lie apart, the channel within 65% of the narrowest span
+# (the owner's choice, 2026-12-17, plugins.md, What AIS is).
+RESERVED_OFFSET_HZ = 256_000.0
 # The table's sections, by the family that ``family_of`` and the messages give (plugins.md, AIS's results).
 GROUPS = ((ais_messages.VESSEL, "Vessels"), (ais_messages.BASE, "Base stations"),
           (ais_messages.ATON, "Aids to navigation"), (ais_messages.SAR, "SAR aircraft"),
@@ -468,10 +480,22 @@ def _channel(settings: Mapping[str, Value]) -> ChannelInput | None:
     return ChannelInput(frequency_hz, ais_link.CHANNEL_WIDTH_HZ, ais_link.CHANNEL_RATE_HZ)
 
 
+def _reservation(settings: Mapping[str, Value]) -> Reservation:
+    """Where the receiver reserved for AIS tunes: centred
+    ``RESERVED_OFFSET_HZ`` above the channel's Frequency, at the lowest of
+    ``RESERVED_RATES_HZ`` that it takes, its analogue bandwidth reaching
+    the channel's far edge on either side."""
+    channel = _channel(settings)
+    if channel is None:
+        raise ValueError("AIS cannot reserve the receiver: its Frequency is not set")
+    return Reservation(channel.frequency_hz + RESERVED_OFFSET_HZ, RESERVED_RATES_HZ,
+                       2 * (RESERVED_OFFSET_HZ + channel.width_hz / 2))
+
+
 PLUGIN = Plugin(
     id="ais", name="AIS", family="open", input="channel",
     rates=(ais_link.CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), ais_link.CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
-    make=AisDecoder, settings=(FREQUENCY,), views=("map", "table", "journal"), channel=_channel,
+    make=AisDecoder, settings=(FREQUENCY,), views=("map", "table", "journal"), channel=_channel, reserve=_reservation,
     entity_s=STATION_S, entity_names=("station", "stations"), track_s=TRACK_S, groups=GROUPS, names=True,
     journal=NMEA,
     outputs=(LocalOutput("nmea", "NMEA", NMEA_PORT, nmea), LocalOutput("json", "JSON", JSON_PORT, json_lines)))

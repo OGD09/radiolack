@@ -3786,8 +3786,9 @@ Taken with the owner, in this order:
   channel about 100 kHz wide, centred between AIS 1 (161.975 MHz) and
   AIS 2 (162.025 MHz), both decoded at once, waiting while they lie
   outside the span; Start… also offers to reserve the receiver,
-  centred on that channel, as ISM's, for a receiver given to the ships
-  or the service with `--decode ais`. Set aside: the channel alone, as
+  as ISM's, for a receiver given to the ships or the service with
+  `--decode ais`, centred on that channel at first, 256 kHz above it
+  since pull request 8 ([What AIS is](#what-ais-is)). Set aside: the channel alone, as
   APRS's; the reservation alone, which forbids listening elsewhere on
   that receiver; the VFO's audio, whose NFM filter and de-emphasis
   spoil GMSK at 9600 bauds and which would hold one channel of the two.
@@ -3864,13 +3865,23 @@ Taken with the owner, in this order:
 
 - **A plugin, `ais`**, of a channel of the span: about 100 kHz wide,
   at the setting Frequency, AIS 1 and AIS 2 25 kHz on either side of
-  its centre, the receiver's DC 25 kHz from each when reserved;
+  its centre;
   filtered from the receiver's samples by the core (`ChannelInput`),
   then each AIS channel shifted to zero and filtered by the plugin at
   a few samples per bit.
-- **Reserved**, from Start… or `--decode ais`: the receiver centred on
-  the frequency at its lowest rate of 1 MS/s or above, the channel
-  then filtered from it as before, as ISM's.
+- **Reserved**, from Start… or `--decode ais`: the receiver centred
+  256 kHz above the frequency, a quarter of 1.024 MS/s, at its lowest
+  rate of 1 MS/s or above, the channel then filtered from it as before,
+  as ISM's. Centred on the channel, as first designed, a receiver's IQ
+  image would put each AIS channel on the other: on the test
+  modulator, with a ship at a C/N of 40 dB on one channel, the other
+  channel's ships at 6 to 20 dB were all decoded without the image,
+  none up to 12 dB with an image rejection of 30 dB, a zero-IF
+  receiver's, and a few at 6 dB with 40 dB; the DC itself, 30 dB over
+  the noise in 25 kHz with flicker noise around it, cost none, 25 kHz
+  from each channel beyond its filter. 256 kHz above, the channel, 216
+  to 296 kHz below the centre, keeps within 65% of the span, its image
+  apart and the DC clear of its edge (the owner's choice, 2026-12-17).
 - **Its tab's head** says where it decodes, "AIS 1 and 2, 162.000 MHz",
   and Decode's line and Start… the same, with "waits: 162.000 MHz lies
   outside the span".
@@ -4103,8 +4114,8 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   decoder_frequency` gives the centre of the lowest band or segment
   that names a plugin where no known frequency names it: 162.000 MHz
   for AIS, and 1090 MHz for ADS-B, which plans no setting. A channel
-  plugin's suggestion needs a known frequency (`suggestions.js`), so
-  that AIS's band brings none yet: pull request 8's.
+  plugin's suggestion needed a known frequency (`suggestions.js`), so
+  that AIS's band brought none until pull request 8.
 - `ais_messages` reads messages 1, 2, 3, 4, 5, 9, 11, 14, 18, 19, 21,
   24 and 27 from M.1371-6's tables, the dimensions' split from its
   Figure 38 (A and B 9 bits, C and D 6), the others by their type
@@ -4422,6 +4433,23 @@ static data, each carrier up to 1 kHz and each clock up to 50 ppm off.
   never a name that the user gave. Both outputs are off by default and
   discard what their clients send; no shipped plugin's default port is
   another's (`tests/test_plugin_outputs.py`).
+- Pull request 8 (2026-12-16), the suggestion and the reservation
+  ([AIS's band plan and suggestion](#aiss-band-plan-and-suggestion),
+  [What AIS is](#what-ais-is)): a channel plugin's suggestion on a range
+  takes the range's centre, as the engine plans its Frequency
+  (`suggestions.js`' `centreOf`), so that "Decode AIS 162.000" shows
+  while half the channel's 80 kHz lies within the span's edges at a
+  rate of 144 kS/s or above, and a press starts AIS there, the VFO and
+  the receiver untouched; ADS-B's range, a receiver plugin's, still
+  names no frequency. `ais._reservation` centres the receiver reserved
+  from Start… or `--decode ais` `RESERVED_OFFSET_HZ`, 256 kHz, above
+  the Frequency ([What AIS is](#what-ais-is)), at the first of
+  `RESERVED_RATES_HZ` that it takes, 1.024 MS/s on an RTL-SDR, its
+  analogue bandwidth reaching the channel's far edge, 592 kHz;
+  `--decode ais` now reserves, as `--decode ism` does. The pane no longer closes an
+  entity's card or a described protocol's when the chips under the
+  frequency change: only the chips' own cards, the lock's and a
+  suggestion's, go with their chip.
 
 ### AIS's pull requests
 

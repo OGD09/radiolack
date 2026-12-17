@@ -2850,9 +2850,11 @@ export class PluginsPane {
     // The suggestion's buttons, outlined in blue with Decode's icon, nothing moving or blinking, in a box of
     // their own that never moves the readout's lines (style.css).
     if (suggested.length) this.#chips.append(this.#suggestionButtons(suggested, open));
-    // A card whose chip or button is gone closes.
-    if (open !== null && this.#card.dataset.kind !== 'why') {      // Why?'s goes with the settings
-      const kept = this.#card.dataset.kind === 'lock' ? list.some((chip) => chip.lock && chip.id === open)
+    // A chip's card, the lock's or a suggestion's, whose chip or button is gone closes. The other cards, Why?'s,
+    // an entity's and a described protocol's, follow their own settings and rows, not the chips.
+    const kind = this.#card.dataset.kind;
+    if (open !== null && (kind === 'lock' || kind === 'suggest')) {
+      const kept = kind === 'lock' ? list.some((chip) => chip.lock && chip.id === open)
         : suggested.some((suggestion) => suggestion.id === open && suggestion.press === 'card');
       if (!kept) this.#closeCard();
     }

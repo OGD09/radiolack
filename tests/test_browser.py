@@ -121,6 +121,29 @@ BOOKMARK_FREQUENCY_NOTE = "Not a frequency: type it in MHz, or with Hz, kHz, MHz
 STEPS = ["Automatic", "1 Hz", "10 Hz", "50 Hz", "100 Hz", "500 Hz", "1 kHz", "5 kHz", "6.25 kHz", "8.33 kHz",
          "9 kHz", "10 kHz", "12.5 kHz", "25 kHz", "50 kHz", "100 kHz"]
 MAP_SETTINGS = re.compile("^Map settings$")      # the map's button, apart from "… in Map settings first"
+# A record of what a page receives, for a test that failed now and then: each press, click and key, its target
+# and the element focused, the plugins' card shown or hidden and the chips drawn again; the listeners and observers
+# only note, cancelling and stopping nothing, and ``recorded`` adds the notes to the failure alone.
+RECORD_SCRIPT = """() => {
+  const notes = [];
+  window.radiolackRecord = notes;
+  const named = (node) => {
+    if (!(node instanceof Element)) return String(node && node.nodeName);
+    const label = (node.getAttribute('aria-label') || node.textContent || '').replace(/\\s+/g, ' ').trim().slice(0, 40);
+    return `${node.tagName.toLowerCase()}${node.id ? '#' + node.id : ''}`
+      + `${node.classList.length ? '.' + [...node.classList].join('.') : ''} "${label}"`;
+  };
+  const note = (text) => notes.push(`${performance.now().toFixed(0)} ms ${text}`);
+  for (const type of ['pointerdown', 'click', 'keydown', 'keyup']) {
+    document.addEventListener(type, (event) => note(`${type}${event.key ? ' ' + event.key : ''} on `
+      + `${named(event.target)}, focus on ${named(document.activeElement)}`), true);
+  }
+  const card = document.getElementById('plugin-card');
+  new MutationObserver(() => note(`card ${card.hidden ? 'hidden' : 'shown'} (${card.dataset.kind || ''})`))
+    .observe(card, { attributes: true, attributeFilter: ['hidden'] });
+  const chips = document.getElementById('plugin-chips');
+  new MutationObserver(() => note(`chips drawn: ${chips.textContent}`)).observe(chips, { childList: true });
+}"""
 PHONE = {"viewport": {"width": 390, "height": 844}, "has_touch": True}     # a phone in portrait, with touch input
 PHONE_ON_ITS_SIDE = {"viewport": {"width": 844, "height": 390}, "has_touch": True}    # the same, in landscape
 NARROW = {"viewport": {"width": 500, "height": 800}}       # a narrow window, with a mouse: the menu in one column
@@ -681,6 +704,23 @@ class BrowserTest(unittest.TestCase):
                 pages.append(page)
             yield pages
         self.assertEqual(errors, [], "errors in the interface")
+
+    @staticmethod
+    @contextlib.contextmanager
+    def recorded(page: Page) -> Iterator[None]:
+        """Record what ``page`` receives (``RECORD_SCRIPT``) while the
+        block runs; a failure carries the record as a note, and a pass
+        shows nothing."""
+        page.evaluate(RECORD_SCRIPT)
+        try:
+            yield
+        except Exception as error:      # an expectation unmet, or an action that timed out
+            try:
+                notes = page.evaluate("() => window.radiolackRecord")
+            except Exception as unread:     # a page closed or crashed: the failure itself still shows
+                notes = [f"the record could not be read: {unread}"]
+            error.add_note("What the page received:\n" + "\n".join(notes))
+            raise
 
     @staticmethod
     def open_menu(page: Page, name: str) -> None:
@@ -4782,34 +4822,56 @@ class BrowserTest(unittest.TestCase):
                 expect(page.locator("#pane-body ol.journal")).to_contain_text("200000101, AIS 1: Position report",
                                                                              timeout=CALLSIGN_WAIT_MS)
                 stations.click()
-                name = f"Albatross {browser}"
-                row = vessels.locator("tbody tr", has_text="TEST ALBATROSS")
+                # Recorded, as it failed once on Firefox in CI, the card gone after the press on its row.
+                with self.recorded(page):
+                    name = f"Albatross {browser}"
+                    row = vessels.locator("tbody tr", has_text="TEST ALBATROSS")
+                    row.locator("td").nth(1).click()
+                    card = page.get_by_role("dialog", name="200000101")       # its MMSI, its key
+                    expect(card).to_be_visible()
+                    expect(card).to_contain_text("QTEST1")
+                    field = card.get_by_label("Name")
+                    expect(field).to_be_focused()
+                    expect(field).to_have_value("TEST ALBATROSS")       # the name it sends, until given another
+                    field.fill(name)
+                    field.press("Enter")
+                    expect(card).to_be_hidden()
+                    for shown in (page, other):
+                        table = section(shown, "Vessels")
+                        expect(table.locator("thead th").first).to_have_text("Name")
+                        expect(table.locator("tbody")).to_contain_text(name)
+                        expect(table.locator("tbody")).not_to_contain_text("TEST ALBATROSS")
+                    # The name that the ship sends stays in its card, on a line of its own.
+                    vessels.locator("tbody tr", has_text=name).locator(".pick").click()
+                    expect(field).to_have_value(name)
+                    expect(card.locator("dt").first).to_have_text("Broadcast name")
+                    expect(card.locator("dd").first).to_have_text("TEST ALBATROSS")
+                    # An empty name forgets it: the name that the ship sends again, for the next browser too.
+                    field.fill("")
+                    field.press("Enter")
+                    for shown in (page, other):
+                        expect(section(shown, "Vessels").locator("tbody")).to_contain_text("TEST ALBATROSS")
+                        expect(section(shown, "Vessels").locator("tbody")).not_to_contain_text(name)
+
+    def test_a_vessel_s_card_stays_open_while_another_plugin_starts(self):
+        # The chips under the frequency change as SSTV starts; the card of a vessel being named stays, with what
+        # was typed in it: only the chips' own cards, the lock's and a suggestion's, go with their chip.
+        for browser in BROWSERS:
+            server = self.ais_server()
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                row = page.locator("#pane-body tbody tr", has_text="TEST ALBATROSS")
+                expect(row).to_be_visible(timeout=CALLSIGN_WAIT_MS)
                 row.locator("td").nth(1).click()
-                card = page.get_by_role("dialog", name="200000101")       # its MMSI, its key
-                expect(card).to_be_visible()
-                expect(card).to_contain_text("QTEST1")
+                card = page.get_by_role("dialog", name="200000101")
                 field = card.get_by_label("Name")
                 expect(field).to_be_focused()
-                expect(field).to_have_value("TEST ALBATROSS")       # the name it sends, until given another
-                field.fill(name)
-                field.press("Enter")
-                expect(card).to_be_hidden()
-                for shown in (page, other):
-                    table = section(shown, "Vessels")
-                    expect(table.locator("thead th").first).to_have_text("Name")
-                    expect(table.locator("tbody")).to_contain_text(name)
-                    expect(table.locator("tbody")).not_to_contain_text("TEST ALBATROSS")
-                # The name that the ship sends stays in its card, on a line of its own.
-                vessels.locator("tbody tr", has_text=name).locator(".pick").click()
-                expect(field).to_have_value(name)
-                expect(card.locator("dt").first).to_have_text("Broadcast name")
-                expect(card.locator("dd").first).to_have_text("TEST ALBATROSS")
-                # An empty name forgets it: the name that the ship sends again, for the next browser too.
-                field.fill("")
-                field.press("Enter")
-                for shown in (page, other):
-                    expect(section(shown, "Vessels").locator("tbody")).to_contain_text("TEST ALBATROSS")
-                    expect(section(shown, "Vessels").locator("tbody")).not_to_contain_text(name)
+                field.fill("Being typed")
+                server.start_plugin("sstv")
+                expect(page.locator("#plugin-chips")).to_contain_text("SSTV")
+                expect(card).to_be_visible()
+                expect(field).to_be_focused()
+                expect(field).to_have_value("Being typed")
+            server.stop()
 
     def test_ais_s_map_draws_each_vessel_in_its_type_s_colour(self):
         # The cargo ship in green and the sailing yacht in pink, shapes.js's colours, and the station selected
@@ -5254,10 +5316,13 @@ class BrowserTest(unittest.TestCase):
     def test_the_suggestion_starts_aprs_on_its_channel_and_opens_ads_b_s_card(self):
         # Where the band plan names a decoder within the span, a button follows the chips: APRS's starts it at
         # once on its channel, for every interface, and comes back after Stop; Decode's Suggestions switch
-        # turns it off on its own interface alone. ADS-B's opens a card that decodes while listening.
+        # turns it off on its own interface alone. ADS-B's opens a card that decodes while listening. AIS's, on
+        # its band's centre, starts it on its channel too, the receiver left where it was.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
-        for device, name, button in (("aprs", "APRS", "Decode APRS 144.800"), ("adsb", "ADS-B", "Decode ADS-B")):
-            server = LocalServer(source=RtlSdrSource(device, program=FAKE_RTL_TCP))
+        for device, name, button, source in (
+                ("aprs", "APRS", "Decode APRS 144.800", {}), ("adsb", "ADS-B", "Decode ADS-B", {}),
+                ("ais", "AIS", "Decode AIS 162.000", {"centre_hz": 162_300_000, "sample_rate_hz": 1_024_000})):
+            server = LocalServer(source=RtlSdrSource(device, program=FAKE_RTL_TCP, **source))
             server.start()
             self.addCleanup(server.stop)
             for browser in BROWSERS:
@@ -5288,6 +5353,10 @@ class BrowserTest(unittest.TestCase):
                         # Given by the press, its frequency stays as typed would.
                         expect(first.get_by_label("Frequency (MHz)", exact=True)).to_have_value("144.800")
                         expect(first.get_by_label("Width", exact=True)).to_have_value("12.5")
+                    elif device == "ais":
+                        expect(first.locator("#pane-head")).to_contain_text("The 162.000 MHz channel of the span")
+                        first.get_by_role("button", name="AIS's settings").click()
+                        expect(first.get_by_label("Frequency (MHz)", exact=True)).to_have_value("162.000")
                     else:
                         expect(first.locator("#pane-head")).not_to_contain_text("reserved")
                     first.get_by_role("button", name=f"Stop {name}").click()

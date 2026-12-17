@@ -283,7 +283,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred on the ISM sensors' channel at the band plan's frequency, or `ais`, which decodes its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred on the ISM sensors' channel at the band plan's frequency, or `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, or `ais:json`, AIS's messages as JSON lines on port 8435, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -2034,6 +2034,10 @@ such as "Decode ISM sensors 433.920" in Europe, lies within the span: a
 press starts them on their channel; the button shows only while the
 whole channel fits within the span, 220 kHz or a meter's 880 kHz at a
 rate of 1 MS/s or above, so that a press never starts them waiting.
+AIS's, "Decode AIS 162.000", shows while its channel, the centre of the
+plan's AIS band between AIS 1 and AIS 2, lies within the span, 40 kHz
+from its edges, at a rate of 144 kS/s or above: a press starts it on
+that channel, touching neither the VFO nor the receiver.
 With several plugins within reach, each has its button, on its frequency nearest the VFO. Once the
 plugin runs, its chip takes the button's place; after Stop, the button
 comes back. A start from it opens the pane beside the spectrum on a
@@ -2577,7 +2581,13 @@ sixth plugin), received only. It takes a channel of the span, as APRS
 does, without tuning the receiver: 80 kHz wide at its Frequency, the
 band plan's 162.000 MHz between the two channels until one is typed,
 both channels read at once. It waits while that channel lies outside
-the span. Each station is an entity, keyed by its MMSI, with what its
+the span. Decode's Start… also offers "Receiver 1, reserved", for a
+receiver given to the ships: reserved, the receiver is centred 256 kHz
+above the Frequency, at its lowest rate of 1 MS/s or above, 1.024 MS/s
+on an RTL-SDR, so that neither its DC nor its image of one AIS channel
+falls on the other, the channel filtered from it as before, and follows the Frequency and the band plan until Release or
+Stop brings it back, as the ISM sensors' does; `--decode ais` reserves
+it at start. Each station is an entity, keyed by its MMSI, with what its
 messages give: a ship's position, speed, course, heading, rate of turn
 and navigation status, its name, call sign, IMO number, type, length,
 beam, draught, destination and ETA, class A or B; a base station's
@@ -2665,7 +2675,7 @@ virtual, a mast for a base station, a light aircraft for SAR, a
 cloud for a weather station and a signal on its post for a traffic
 signal station; each type has its colour too, never the
 only sign of it.
-Started from Decode, or at start with `--decode ais`. `python3
+Started from Decode or its suggestion, or at start with `--decode ais`. `python3
 tools/watch_plugin.py 8080 ais` prints the stations heard. It transmits
 nothing, and shows no transmit function.
 

@@ -672,6 +672,26 @@ class PluginTest(unittest.TestCase):
                          [("nmea", "NMEA", 10110), ("json", "JSON", 8435)])
         self.assertTrue(all(output.connect is core.discard for output in plugin.outputs))
 
+    def test_it_reserves_its_receiver_with_the_channel_its_image_and_the_dc_apart(self):
+        # 256 kHz above the channel, at an RTL-SDR's 1.024 MS/s first (plugins.md, What AIS is: Reserved): the
+        # channel, 80 kHz, within 65% of the narrowest span, as the ISM sensors' share, its IQ image, mirrored
+        # about the centre, clear of it, and the DC beyond its edge by more than AIS's channel filter's own
+        # band and transition, 8.5 and 5 kHz.
+        reservation = ais.PLUGIN.reserve({"frequency_hz": 162_000_000})
+        self.assertEqual((reservation.centre_hz, reservation.rates_hz[0]), (162_256_000.0, 1_024_000.0))
+        self.assertEqual(list(reservation.rates_hz), sorted(reservation.rates_hz))
+        self.assertTrue(all(rate >= 1_000_000 for rate in reservation.rates_hz))
+        low, high = 162_000_000 - 40_000 - reservation.centre_hz, 162_000_000 + 40_000 - reservation.centre_hz
+        self.assertLessEqual(-low, 0.65 * reservation.rates_hz[0] / 2)          # within the narrowest span
+        self.assertLess(high, 0)        # all below the centre: its image, from -high to -low, lies apart
+        self.assertGreater(-high, 8_500 + 5_000)                                # the DC beyond its edge
+        # The analogue bandwidth reaches the channel's far edge on either side of the centre.
+        self.assertEqual(reservation.min_bandwidth_hz, 2 * -low)
+        # It follows the Frequency.
+        self.assertEqual(ais.PLUGIN.reserve({"frequency_hz": 161_000_000}).centre_hz, 161_256_000.0)
+        self.assertTrue(ais.PLUGIN.describe()["reserves"])
+        with self.assertRaisesRegex(ValueError, "^AIS cannot reserve the receiver: its Frequency is not set$"):
+            ais.PLUGIN.reserve({"frequency_hz": 0})
 
 if __name__ == "__main__":
     unittest.main()

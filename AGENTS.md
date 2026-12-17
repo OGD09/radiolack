@@ -884,7 +884,10 @@ the history under the tag `v0.1.0`.
   `ais_applications.REGIONAL_DACS` handed to it; `ais`, the AIS plugin
   (plugins.md, Where AIS stands): a channel of the span, 80 kHz at
   144 kS/s, at its Frequency planned from the band plan's AIS band,
-  162.000 MHz, both AIS channels through `ais_link`, an entity per
+  162.000 MHz, or the receiver reserved, centred `RESERVED_OFFSET_HZ`
+  above it, its image and DC off the channel, at the first of
+  `RESERVED_RATES_HZ` that it takes (`_reservation`), both AIS
+  channels through `ais_link`, an entity per
   MMSI, its family from its messages or its MMSI's digits
   (`family_of`), its table's section (`GROUPS`), named by its MMSI,
   with its AIS channel and level, its map's shape and colour by its
@@ -1099,7 +1102,8 @@ the history under the tag `v0.1.0`.
   stands: the band plan's entries that name a plugin, the buttons under
   the frequency for the receiver shown, one per plugin within reach, on
   its entry nearest the VFO, a channel's by the width and rate that the
-  plugins state gives (`channel`), what a press sets, and ADS-B's card),
+  plugins state gives (`channel`), on a known frequency or a range's
+  centre, AIS's (`centreOf`), what a press sets, and ADS-B's card),
   `channels.js` (the band plan's channels and known
   frequencies: what the VFO is on, the Automatic step along a set's
   channels, what the band strip draws of them and what a press there lands
