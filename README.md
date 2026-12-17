@@ -1839,7 +1839,8 @@ on every interface, and the settings stay saved with the receiver. A
 frequency there is typed in MHz; one that the band plan gives shows
 empty, the plan's value in its place, and emptied it goes back to the
 plan. Its results show as a table, one
-row per entity, such as an aircraft, sorted by a press on a column's
+row per entity, such as an aircraft, its columns in an order that does
+not depend on which entity came first, sorted by a press on a column's
 heading, with how long ago each was heard, or as a journal of messages,
 the latest first, each with the frame as its standard format writes it
 under it, such as APRS's TNC2 line. A plugin with a map, a table and a
@@ -2175,7 +2176,9 @@ An output turned on listens on 127.0.0.1 alone, never on the network,
 while ADS-B runs, however it started; the line under it says where,
 "Serves 127.0.0.1:30005 · 1 program connected", or why it does not, such
 as a port that another program, a readsb or a dump1090 already running,
-holds: choose another port, ADS-B decoding on meanwhile. The outputs are
+holds: choose another port, ADS-B decoding on meanwhile. Each output
+serves 16 programs at once: the next is closed as it connects, and
+Radiolack's output says so at most once a minute. The outputs are
 saved with the receiver, and set on this computer alone: a remote device
 shows them and cannot change them. `--output adsb:beast` turns one on at
 start, and saves it, `--output adsb:beast:40005` on another port; it
@@ -2233,7 +2236,8 @@ span". Its settings, saved with its receiver, change in its tab:
 Listen, its channel or the VFO's audio, which it decodes in NFM alone,
 waiting in any other mode, the automatic squelch losing no packet; Frequency, the
 band plan's APRS frequency until you give one, 144.800 MHz in Europe's
-and France's plans, 144.390 MHz in the Americas' and 144.800 MHz in
+and France's plans, 144.390 MHz in the Americas', whose 145.010 MHz
+APRS frequency a suggestion offers too, and 144.800 MHz in
 Asia-Pacific's, following the plan when it changes, typed in MHz, and empty
 while the plan gives it, which emptying it again brings back; and Width, 12.5 kHz, or 20 kHz, which holds a satellite's
 Doppler, about 2 dB less sensitive near the centre. Its tab's head says
@@ -2262,7 +2266,8 @@ configuration, an `<interface>` with `tcp-device 127.0.0.1 8001 KISS`.
 Radiolack does not transmit: a frame that one of them sends to the TNC
 to transmit, a beacon or a message, and the TNC's parameters, such as
 TXDELAY, are refused, never sent on the air, and the program stays
-connected, still receiving. The settings count them under KISS, "Frames
+connected, still receiving, unless it sends more than 100 frames in a
+second, which closes it. The settings count them under KISS, "Frames
 to transmit refused: 3 · Radiolack does not transmit", and Radiolack's
 output says so at most once a minute. Turn off the beacons and the
 transmission in the program to keep them out. `--output aprs:kiss` turns

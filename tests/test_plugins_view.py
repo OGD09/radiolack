@@ -228,6 +228,19 @@ console.log(JSON.stringify({
     const keys = (list) => v.tableSections(groups, list).map((section) => section.keys);
     return [keys(sensors), keys([...sensors].reverse()), keys([sensors[1], sensors[0], sensors[3], sensors[2]])];
   })(),
+  plain: (() => {
+    // APRS's stations as its plugin gives them, each with the fields its packets gave, in no group: the columns
+    // whichever came first (APRS-03).
+    const station = (key, values) => entity(key, { callsign: key, ...values, path: 'WIDE1-1', packets: 2 });
+    const stations = [
+      station('QX0AA-9', { symbol: 'Car', latitude: -1, longitude: -30, speed_km_h: 40, course_deg: 90,
+        mic_e: 'En route' }),
+      station('QX0BB', { symbol: 'Weather station', latitude: -2, longitude: -31, temperature_c: 12, wind_speed_km_h: 9,
+        humidity_pct: 80 }),
+      station('QX0CC', { symbol: 'House', status: 'On air', comment: 'Testing' })];
+    const keys = (list) => v.tableSections([], list)[0].keys;
+    return [keys(stations), keys([...stations].reverse()), keys([stations[1], stations[2], stations[0]])];
+  })(),
   ais: (() => {
     // AIS's stations as its plugin gives them (plugins/ais.py): a section per family, the values in their order.
     const groups = [{ value: 'vessel', name: 'Vessels' }, { value: 'base', name: 'Base stations' },
@@ -670,12 +683,12 @@ class PluginsViewTest(unittest.TestCase):
             ["Pressure", "200 kPa"], ["HCA units", "9"], ["Date and time", "2026-07-15T14:30:00"]])
         self.assertEqual(out["columns"], ["callsign", "address", "altitude_ft", "speed_kt", "level_dbfs", "frames"])
         # A table per group that has an entity, in the order declared, each with its own columns, the group's
-        # field left out, then Other; one table, as it was, without groups or without entities.
+        # field left out, then Other; one table without groups or without entities.
         grouped, whole, empty = out["sections"]
         self.assertEqual(grouped, [["Weather", ["w1", "w2"], ["model", "temperature_c", "humidity_pct"]],
                                    ["Remotes", ["r1"], ["model", "button", "tri_state", "presses"]],
                                    ["Other", ["x1", "n1"], ["model"]]])
-        self.assertEqual(whole, [["", ["w1", "r1"], ["model", "family", "temperature_c", "button", "tri_state",
+        self.assertEqual(whole, [["", ["w1", "r1"], ["model", "temperature_c", "button", "family", "tri_state",
                                                       "presses"]]])
         self.assertEqual(empty, [["", [], []]])
         # A group's columns whatever order its entities came in (acceptance on 0.44.0, 2026-12-15): what names
@@ -687,6 +700,13 @@ class PluginsViewTest(unittest.TestCase):
              "level_db", "frames"],
             ["model", "identifier", "channel", "device", "mode", "encrypted", "energy_kwh", "volume_m3",
              "frequency_hz", "level_db", "frames"]])
+        for keys in others:
+            self.assertEqual(keys, first)
+        # A table without groups too, APRS's: its columns whichever station came first.
+        first, *others = out["plain"]
+        self.assertEqual(first, ["callsign", "symbol", "latitude", "longitude", "speed_km_h", "course_deg", "mic_e",
+                                 "comment", "status", "wind_speed_km_h", "temperature_c", "humidity_pct", "path",
+                                 "packets"])
         for keys in others:
             self.assertEqual(keys, first)
         # AIS's stations (its pull request 4): a section per family, the station's name, then its MMSI and values

@@ -166,7 +166,8 @@ never into the keying point.
   frames to transmit; Radiolack does not transmit"), by `Losses`, and
   returns the refusal. Nothing after it runs.
 - The KISS output's reader keeps the stream's framing, bounds a frame to
-  1 KiB and a client's unread bytes to 64 KiB, drops a client beyond,
+  1 KiB, a client's unread bytes to 64 KiB and its frames to 100 within
+  a second, which 1200 bauds never reach, drops a client beyond,
   and keeps a well-behaved client connected, so that an iGate that
   beacons goes on receiving. The TNC's parameters (TXDELAY,
   persistence, slot time, TX tail, full duplex, hardware) are refused at

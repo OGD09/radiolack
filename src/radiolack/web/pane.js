@@ -38,9 +38,9 @@
  */
 
 import {
-  cardDetails, cellText, chips, columnName, columns, elsewhereTabs, entityDetails, entityName, holdsText, inputText,
+  cardDetails, cellText, chips, columnName, elsewhereTabs, entityDetails, entityName, holdsText, inputText,
   isActive, isFrequency, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort, outputText,
-  refusedText, resultsCount, saveButton, seenText, showsMap, tableSections, NAME_MAX,
+  refusedText, resultsCount, saveButton, seenText, showsMap, tableColumns, tableSections, NAME_MAX,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
   possessive, OUTPUT_HOST, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
@@ -2210,7 +2210,7 @@ export class PluginsPane {
     } else if (selected) {
       const name = entityName(selected);
       shown = { title: name, close: 'Close the details', choices: [],
-        details: entityDetails(selected, columns(entities, entry.groups.length > 0), now, this.#units) };
+        details: entityDetails(selected, tableColumns(entry.groups, entities), now, this.#units) };
     }
     const text = JSON.stringify(shown);
     if (text === this.#keys.foot) return;

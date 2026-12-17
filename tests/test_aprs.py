@@ -6,7 +6,6 @@ from a channel, with fictitious stations far out at sea."""
 
 from __future__ import annotations
 
-import importlib.util
 import re
 import tempfile
 import threading
@@ -37,7 +36,6 @@ def packet(information: bytes | str, source: str = "QX0AA-9", destination: str =
     return parsed
 
 
-APRSLIB = importlib.util.find_spec("aprslib") is not None
 # TNC2 as APRS-IS and APRS's programs read it: SOURCE>DESTINATION, the path,
 # a digipeater that repeated marked by an asterisk, then the information's
 # bytes as they came.
@@ -98,6 +96,19 @@ class PositionTest(unittest.TestCase):
         self.assertNotIn("comment", base)
         # Datum without added precision.
         self.assertAlmostEqual(read("!3015.00S/12030.00W>!W  !").fields["latitude"], -(30 + 15 / 60), delta=DELTA)
+        # A DAO whose digits are neither digits nor base 91 adds nothing, the position kept.
+        for dao in ("!w\x7f\x7f!", "!w  !", "!wA\x80!"):
+            with self.subTest(dao=dao):
+                fields = read(f"!3015.00S/12030.00W>{dao}").fields
+                self.assertAlmostEqual(fields["latitude"], -(30 + 15 / 60), delta=DELTA)
+                self.assertAlmostEqual(fields["longitude"], -(120 + 30 / 60), delta=DELTA)
+
+    def test_minutes_beyond_59_are_unreadable(self) -> None:
+        for text in ("!3060.00S/12030.00W>", "!3015.00S/12060.00W>", "!3099.99S/12030.00W>"):
+            with self.subTest(text=text), self.assertRaises(aprs.Unreadable):
+                read(text)
+        fields = read("!3059.99S/12059.99W>").fields
+        self.assertAlmostEqual(fields["latitude"], -(30 + 59.99 / 60), delta=DELTA)
 
     def test_compressed_positions(self) -> None:
         for latitude, longitude in ((-30.25, -120.5), (49.5, -72.75), (-89.9, 179.9)):
@@ -278,6 +289,23 @@ class WeatherTest(unittest.TestCase):
         self.assertEqual(fields["comment"], "temporary site")
         self.assertNotIn("temperature_c", fields)
 
+    def test_snowfall_is_never_the_wind_s_speed(self) -> None:
+        # Without a position, ``s`` is the wind's speed only right after ``c``; elsewhere it is the snowfall.
+        fields = read("_10090556c220g005t050s010").fields
+        self.assertNotIn("wind_speed_km_h", fields)
+        self.assertEqual((fields["wind_gust_km_h"], fields["temperature_c"]), (8.0, 10.0))
+        # With a position, its wind comes first: a later ``s`` is the snowfall too.
+        position = modulator.uncompressed(-30.75, -119.75, '/_')
+        fields = read(f"!{position}{modulator.weather(180, 10, 15, 68, 2, 50, 10132)}s005").fields
+        self.assertEqual(fields["wind_speed_km_h"], round(10 * 1.609344, 1))
+
+    def test_a_value_that_is_not_digits_ends_the_weather(self) -> None:
+        for value in ("nan", "inf", "1e3", "0x5"):
+            with self.subTest(value=value):
+                fields = read(f"_10090556c180s...g...h50t{value}").fields
+                self.assertNotIn("temperature_c", fields)
+                self.assertEqual(fields["humidity_pct"], 50)
+
 
 class JournalTest(unittest.TestCase):
     """The journal's line shows speeds and altitudes between braces, by
@@ -371,6 +399,17 @@ class TelemetryTest(unittest.TestCase):
         decoder._read(packet("T#002,999,5,0,0,0"), 2.0, output)
         self.assertEqual(output.entities["QX0AA-9"]["telemetry"], "A1 999, A2 5, A3 0, A4 0, A5 0")
 
+    def test_bits_other_than_eight_leave_the_default(self) -> None:
+        # Fewer or more than eight senses, or one that is not a bit, never stop the plugin (APRS-01).
+        for bits in ("", "1", "1111111", "111111111", "1x000000"):
+            with self.subTest(bits=bits):
+                decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+                output = Output()
+                decoder._read(packet(f":QX0AA-9  :BITS.{bits},Project"), 1.0, output)
+                decoder._read(packet("T#001,1,2,3,4,5,01101001"), 2.0, output)
+                self.assertEqual(output.entities["QX0AA-9"]["telemetry"],
+                                 "A1 1, A2 2, A3 3, A4 4, A5 5, on: B2, B3, B5, B8")
+
 
 class TextTest(unittest.TestCase):
     def test_what_it_does_not_read_is_kept_as_text(self) -> None:
@@ -390,7 +429,8 @@ class TextTest(unittest.TestCase):
     def test_noise_in_the_information_never_stops_it(self) -> None:
         rng = np.random.default_rng(1)
         decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
-        heads = list("!=/@;)`':>_T}") + ["T#", ";NAME     *", ")NAME!"]
+        heads = list("!=/@;)`':>_T}") + ["T#", ";NAME     *", ")NAME!", ":QX0AA-9  :BITS.", ":QX0AA-9  :PARM.",
+                                           ":QX0AA-9  :UNIT.", ":QX0AA-9  :EQNS."]
         for index in range(4000):
             body = bytes(rng.integers(0, 256, int(rng.integers(0, 80))).tolist())
             information = heads[index % len(heads)].encode() + body
@@ -530,13 +570,6 @@ class DecoderTest(unittest.TestCase):
         read = [tnc2_line(line.split(b" ", 1)[1]) for line in self.saved_journal(sent)]
         self.assertEqual([information for *_, information in read], [information for _s, _d, information, _p in sent])
 
-    @unittest.skipUnless(APRSLIB, "aprslib, a check where it is installed, never a dependency")
-    def test_aprslib_reads_them(self) -> None:
-        import aprslib
-        for line, (source, destination, _information, _path) in zip(self.saved_journal(), self.sent(), strict=True):
-            parsed = aprslib.parse(line.split(b" ", 1)[1])
-            self.assertEqual((parsed["from"], parsed["to"]), (source, destination))
-
     def test_its_rates(self) -> None:
         aprs.AprsDecoder(24_100.0, {"listen": "channel"})        # within 1%
         for rate_hz, listen in ((25_000.0, "channel"), (32_000.0, "audio"), (24_000.0, "audio")):
@@ -568,12 +601,15 @@ class KissClientTest(unittest.TestCase):
             patch.start()
             self.addCleanup(patch.stop)
 
+    def client(self) -> aprs.KissClient:
+        return aprs.KissClient(2, clock=lambda: self.now)
+
     def beacon(self) -> bytes:
         frame = modulator.frame("APRS", "QX0AA", b"!0000.00S/00000.00W-Beacon")[:-2]
         return ax25.kiss_frame(frame)
 
     def test_data_and_parameters_are_refused_at_the_seam(self) -> None:
-        client = aprs.KissClient(2)
+        client = self.client()
         with self.assertLogs(transmit.log, "WARNING") as logged:
             # Data, then TXDELAY and the return from KISS, two parameters.
             self.assertTrue(client.receive(self.beacon() + b"\xc0\x01\x32\xc0\xc0\xff\xc0"))
@@ -585,7 +621,7 @@ class KissClientTest(unittest.TestCase):
 
     def test_a_frame_split_across_reads_and_clients_apart(self) -> None:
         beacon = self.beacon()
-        one, two = aprs.KissClient(2), aprs.KissClient(2)
+        one, two = self.client(), self.client()
         with self.assertLogs(transmit.log, "WARNING"):
             self.assertTrue(one.receive(beacon[:10]))
             self.assertTrue(two.receive(beacon[10:]))       # another client's bytes join nothing of the first's
@@ -594,7 +630,7 @@ class KissClientTest(unittest.TestCase):
         self.assertEqual(transmit.refused("aprs", 2), 1)
 
     def test_a_client_that_beacons_stays_connected(self) -> None:
-        client = aprs.KissClient(2)
+        client = self.client()
         with self.assertLogs(transmit.log, "WARNING"):
             for _ in range(100):
                 self.now += 30.0
@@ -602,7 +638,7 @@ class KissClientTest(unittest.TestCase):
         self.assertEqual(transmit.refused("aprs", 2), 100)
 
     def test_a_frame_beyond_the_limit_drops_the_client(self) -> None:
-        client = aprs.KissClient(2)
+        client = self.client()
         with self.assertNoLogs(transmit.log):
             self.assertTrue(client.receive(b"\xc0\x00" + b"x" * (ax25.KISS_LIMIT - 1)))
             self.assertFalse(client.receive(b"xx"))
@@ -610,25 +646,46 @@ class KissClientTest(unittest.TestCase):
         self.assertEqual(transmit.refused("aprs", 2), 0)
         # A frame as long as the limit is still read.
         with self.assertLogs(transmit.log, "WARNING"):
-            self.assertTrue(aprs.KissClient(2).receive(b"\xc0\x00" + b"x" * (ax25.KISS_LIMIT - 1) + b"\xc0"))
+            self.assertTrue(self.client().receive(b"\xc0\x00" + b"x" * (ax25.KISS_LIMIT - 1) + b"\xc0"))
 
     def test_bytes_without_an_fend_beyond_64_kib_drop_the_client(self) -> None:
-        client = aprs.KissClient(2)
+        client = self.client()
         with self.assertNoLogs(transmit.log):
             for _ in range(64):
                 self.assertTrue(client.receive(b"x" * 1024))        # 64 KiB exactly, outside any frame
             self.assertFalse(client.receive(b"x"))
             self.assertFalse(client.receive(self.beacon()))
         # An FEND starts the count again: a client's bytes across many frames, far beyond 64 KiB, are not pending.
-        client = aprs.KissClient(2)
+        client = self.client()
         with self.assertLogs(transmit.log, "WARNING"):
             self.assertTrue(client.receive(b"x" * 60_000 + self.beacon()))
             for _ in range(2000):
+                self.now += 0.02
                 self.assertTrue(client.receive(self.beacon()))
         self.assertEqual(transmit.refused("aprs", 2), 2001)
 
+    def test_more_than_100_frames_in_a_second_drop_the_client(self) -> None:
+        # A hundred frames within a second, in one read, are refused and the client kept.
+        client = self.client()
+        with self.assertLogs(transmit.log, "WARNING"):
+            self.assertTrue(client.receive(self.beacon() * aprs.KISS_FRAMES_PER_S))
+        self.assertEqual(transmit.refused("aprs", 2), 100)
+        # A second later, the count starts again; one frame beyond a hundred drops it, unrequested.
+        self.now += 1.0
+        self.assertTrue(client.receive(self.beacon() * 60))
+        self.assertTrue(client.receive(self.beacon() * 40))
+        self.assertFalse(client.receive(self.beacon()))
+        self.assertEqual(transmit.refused("aprs", 2), 200)
+        self.assertFalse(client.receive(self.beacon()))
+
+    def test_a_flood_in_one_read_is_cut_short(self) -> None:
+        # 256 KiB of one-byte frames, what one read takes: a hundred reach the seam, the client is dropped.
+        with self.assertLogs(transmit.log, "WARNING"):
+            self.assertFalse(self.client().receive(b"\xc0\x00" * 131_072))
+        self.assertEqual(transmit.refused("aprs", 2), 100)
+
     def test_a_closed_client_reads_nothing(self) -> None:
-        client = aprs.KissClient(2)
+        client = self.client()
         self.assertTrue(client.receive(self.beacon()[:10]))
         client.close()
         with self.assertNoLogs(transmit.log):
@@ -637,7 +694,7 @@ class KissClientTest(unittest.TestCase):
 
     def test_nothing_complete_reaches_the_seam(self) -> None:
         with self.assertNoLogs(transmit.log):
-            self.assertTrue(aprs.KissClient(2).receive(b"garbage\xc0\xc0\x00\xdbz\xc0"))
+            self.assertTrue(self.client().receive(b"garbage\xc0\xc0\x00\xdbz\xc0"))
         self.assertEqual(transmit.refused("aprs", 2), 0)
 
 

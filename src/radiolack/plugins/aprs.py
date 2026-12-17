@@ -79,7 +79,8 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -109,6 +110,7 @@ PRESSURE_HPA = (1.0, 1100.0)
 JOURNAL_UNITS = ("speed_km_h", "altitude_m", "wind_speed_km_h", "wind_gust_km_h")
 KISS_PORT = 8001                # where Direwolf serves KISS over TCP, and APRS's programs look for it
 KISS_PENDING_LIMIT = 64 * 1024  # a KISS client's bytes since its latest FEND, at most (outputs-and-transmit.md)
+KISS_FRAMES_PER_S = 100         # a KISS client's frames within a second, at most: 1200 bauds carry fewer than 10
 
 LISTEN = Setting("listen", "Listen", "choice", "channel", options=(("channel", "Its channel"), ("audio", "The VFO")))
 FREQUENCY = Setting("frequency_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True, planned=True)
@@ -199,6 +201,7 @@ DAO = re.compile(r"!([A-Za-z])(.)(.)!")
 BASE91_TELEMETRY = re.compile(r"\|((?:[!-{]{2}){2,7})\|")
 COURSE_SPEED = re.compile(r"(\d{3})/(\d{3})")
 TELEMETRY_VALUE = re.compile(r"-?(?:\d+\.?\d*|\.\d+)")
+WEATHER_VALUE = re.compile(r" *-?\d+(?:\.\d*)?")     # a weather field's digits: never nan, inf nor an exponent
 
 
 class Unreadable(ValueError):
@@ -253,10 +256,13 @@ def symbol(table: str, code: str) -> tuple[str, str]:
     return (f"{name} ({table})" if overlaid else name), shape
 
 
+BASE91_FIRST, BASE91_LAST = "!", "{"     # the digits 0 and 90 of base 91
+
+
 def base91(characters: str) -> int:
     value = 0
     for character in characters:
-        digit = ord(character) - 33
+        digit = ord(character) - ord(BASE91_FIRST)
         if not 0 <= digit <= 90:
             raise Unreadable("not base 91")
         value = value * 91 + digit
@@ -287,8 +293,11 @@ def uncompressed(text: str) -> tuple[float, float, str, str, int, str]:
     lon_digits = longitude[:8].replace(" ", "0")
     if not (lon_digits[:5] + lon_digits[6:]).isdigit():
         raise Unreadable("not a position")
-    lat = int(digits[:2]) + _centred(float(digits[2:]), ambiguity) / 60
-    lon = int(lon_digits[:3]) + _centred(float(lon_digits[3:]), ambiguity) / 60
+    lat_minutes, lon_minutes = float(digits[2:]), float(lon_digits[3:])
+    if lat_minutes >= 60 or lon_minutes >= 60:
+        raise Unreadable("minutes beyond 59")
+    lat = int(digits[:2]) + _centred(lat_minutes, ambiguity) / 60
+    lon = int(lon_digits[:3]) + _centred(lon_minutes, ambiguity) / 60
     lat, lon = (-lat if hemisphere in "Ss" else lat), (-lon if side in "Ww" else lon)
     _check_position(lat, lon)
     return lat, lon, text[8], text[18], ambiguity, text[19:]
@@ -326,7 +335,8 @@ def compressed(text: str) -> tuple[float, float, str, str, dict[str, float], str
 
 
 def with_dao(lat: float, lon: float, comment: str) -> tuple[float, float, str]:
-    """The DAO extension's extra digits added, and taken out of the comment."""
+    """The DAO extension's extra digits added, and taken out of the comment;
+    a DAO whose digits are neither digits nor base 91 adds nothing."""
     found = DAO.search(comment)
     if found is None:
         return lat, lon, comment
@@ -334,7 +344,7 @@ def with_dao(lat: float, lon: float, comment: str) -> tuple[float, float, str]:
     comment = comment[:found.start()] + comment[found.end():]
     if datum.isupper() and a.isdigit() and o.isdigit():
         extra_lat, extra_lon = int(a) * 0.001, int(o) * 0.001         # thousandths of a minute
-    elif datum.islower() and a != " " and o != " ":
+    elif datum.islower() and all(BASE91_FIRST <= character <= BASE91_LAST for character in a + o):
         extra_lat, extra_lon = (base91(a) / 91 * 0.01), (base91(o) / 91 * 0.01)    # up to a hundredth
     else:
         return lat, lon, comment
@@ -353,13 +363,15 @@ def altitude(comment: str) -> tuple[float | None, str]:
 
 def weather(text: str, wind_given: bool) -> tuple[dict[str, float], str]:
     """A weather report's fields, in metric units, read until a letter it
-    does not know, and the rest. After a position's wind, ``s`` is the
-    snowfall, which is left out."""
+    does not know, and the rest. ``s`` is the wind's speed only right
+    after ``c`` in a report without a position; after a position's wind,
+    or anywhere else, it is the snowfall, which is left out."""
     fields: dict[str, float] = {}
     index = 0
+    previous = ""
     while index < len(text):
         letter = text[index]
-        if letter == "s" and wind_given:
+        if letter == "s" and (wind_given or previous != "c"):
             width, key, convert = 3, None, None
         elif letter in WEATHER_FIELDS:
             width, key, convert = WEATHER_FIELDS[letter]
@@ -369,13 +381,12 @@ def weather(text: str, wind_given: bool) -> tuple[dict[str, float], str]:
         if len(value) < width:
             break
         if key is not None and not set(value) <= {".", " "}:      # else unknown, or left out
-            try:
-                number = float(value)
-            except ValueError:
+            if not WEATHER_VALUE.fullmatch(value):
                 break
-            converted = convert(number)
+            converted = convert(float(value))
             if converted is not None:
                 fields[key] = round(converted, 1)
+        previous = letter
         index += 1 + width
     return fields, text[index:]
 
@@ -952,7 +963,9 @@ class AprsDecoder:
                 coefficients.append(number if math.isfinite(number) else math.nan)
             station.equations = coefficients
         elif kind == "BITS":
-            station.bits = values[0][:8] if values and set(values[0][:8]) <= {"0", "1"} else ""
+            # Eight bits' senses, or none: anything else leaves the default.
+            sense = values[0][:8] if values else ""
+            station.bits = sense if len(sense) == 8 and set(sense) <= {"0", "1"} else ""
 
     @staticmethod
     def _telemetry_text(station: _Station, values: list[float], bits: int | None) -> str:
@@ -992,25 +1005,37 @@ class KissClient:
     Radiolack does not transmit, counts it for APRS's state and logs it at
     most once a minute; none is transmitted nor queued here. A client that
     keeps to KISS stays connected, whatever it asks; one that sends a frame
-    beyond ``ax25.KISS_LIMIT``, or more than ``KISS_PENDING_LIMIT`` bytes
-    without an FEND, is to be dropped: the core hands every read here at
-    once and holds none, so these are the client's bounds."""
+    beyond ``ax25.KISS_LIMIT``, more than ``KISS_PENDING_LIMIT`` bytes
+    without an FEND, or more than ``KISS_FRAMES_PER_S`` frames within a
+    second, is to be dropped: the core hands every read here at once, on
+    the radio's event loop, and holds none, so these are the client's
+    bounds, the last one keeping a flood of frames from holding that loop.
+    ``clock`` gives the time in seconds, the tests' own."""
 
-    def __init__(self, radio: int) -> None:
+    def __init__(self, radio: int, *, clock: Callable[[], float] = time.monotonic) -> None:
         self._radio = radio
+        self._clock = clock
         self._decoder: ax25.KissDecoder | None = ax25.KissDecoder()
         self._pending = 0           # bytes since the latest FEND, kept or dropped
+        self._second_s = -math.inf  # when the latest second of frames began
+        self._frames = 0            # the frames completed within it
 
     def receive(self, data: bytes) -> bool:
         """The client's bytes as they came; False once it is to be
         dropped, and then nothing more read."""
         if self._decoder is None:
             return False
+        now_s = self._clock()
+        if now_s - self._second_s >= 1.0:
+            self._second_s, self._frames = now_s, 0
         end = data.rfind(ax25.FEND)
         self._pending = self._pending + len(data) if end < 0 else len(data) - end - 1
-        for frame in self._decoder.push(data):
+        allowed = KISS_FRAMES_PER_S - self._frames
+        frames = self._decoder.push(data, most=allowed)
+        self._frames += len(frames)
+        for frame in frames[:allowed]:
             transmit.request("kiss", PLUGIN.id, self._radio, frame)
-        if self._decoder.too_long or self._pending > KISS_PENDING_LIMIT:
+        if self._decoder.too_long or self._pending > KISS_PENDING_LIMIT or self._frames > KISS_FRAMES_PER_S:
             self._decoder = None
             return False
         return True

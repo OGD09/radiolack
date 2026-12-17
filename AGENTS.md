@@ -571,7 +571,8 @@ the history under the tag `v0.1.0`.
   outputs (plugins.md, Local outputs): a TCP listener per output turned
   on, on 127.0.0.1 alone and the port chosen, on the radio's event loop,
   each client let 256 KiB wait at most, one behind closed and logged at
-  most once a minute, a refused port the output's `why`, each client's
+  most once a minute, 16 clients at once (`MAX_CLIENTS`), the next
+  closed as it connects and logged likewise, a refused port the output's `why`, each client's
   bytes taken by a connection of its own, which the output's `connect`
   makes, which may refuse a read to have the client closed, logged at
   most once a minute, the 64 KiB bound on unread bytes its own, closed once
@@ -637,7 +638,8 @@ the history under the tag `v0.1.0`.
   TNC2 line and its frame's bytes as received, and KISS's framing: a
   frame written on port 0 (`kiss_frame`), and the frames that a program
   sends read back (`KissDecoder`), a frame beyond 1 KiB escaped dropped
-  and said, and the transmit path's writers (outputs-and-transmit.md,
+  and said, the rest of a read unread past the frames asked (`most`),
+  and the transmit path's writers (outputs-and-transmit.md,
   The path, step 4), which reach no device: an address read
   (`address`), a UI frame laid out (`ui_frame`), HDLC's bits with flags
   and FCS (`hdlc_bits`), NRZI (`nrzi`) and the frame that a digipeater
@@ -667,8 +669,9 @@ the history under the tag `v0.1.0`.
   came, and its local output, a KISS TNC over TCP on port 8001, every
   frame heard as received, each client's frames, data and the TNC's
   parameters, handed to `transmit.request`, which refuses them, a client
-  that keeps to KISS kept connected, one that sends a frame beyond 1 KiB
-  or 64 KiB without an FEND closed (`KissClient`), and the transmit
+  that keeps to KISS kept connected, one that sends a frame beyond 1 KiB,
+  64 KiB without an FEND or more than 100 frames within a second
+  (`KISS_FRAMES_PER_S`) closed (`KissClient`), and the transmit
   path's information fields, an uncompressed position, a message and
   an acknowledgement, checked as APRS allows (`position_field`,
   `message_field`, `ack_field`); `tests/test_transmit_path.py` reads
@@ -994,7 +997,8 @@ the history under the tag `v0.1.0`.
   `plugins.js` (what the Decode menu and the plugins' pane say: a
   plugin's state, the input its settings choose, the choices of its Start, a channel's and its reservation's on each receiver, the tabs of the
   plugins that run on other receivers, the order that the tabs keep
-  and the tab that a Stop shows, its results' columns, cells,
+  and the tab that a Stop shows, its results' columns, in an order
+  whatever entity came first (`tableColumns`), cells,
   order and journal, the table's sections by group
   (`tableSections`), the entities with the names the user gave them and
   what an entity's card shows (`namedEntities`, `nameKey`,
