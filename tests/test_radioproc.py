@@ -660,13 +660,13 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         radio.configure_plugin({"id": "pagers", "settings": {"only": " 1000014 "}}, subscription)
         await message_where(subscription, state("plugins", lambda message: any(
             entry["id"] == "pagers" and entry["settings"]["only"] == "1000014" for entry in message["plugins"])))
-        after: list[str] = []
+        after: list[str] = []      # two rounds of the fake band, POCSAG's and FLEX's, take about 43 s
 
         def two_pages_of_1000014(message: object) -> bool:
             if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "pagers":
                 after.extend(each["fields"]["address"] for each in message["messages"])
             return after.count("1000014") >= 2
-        await message_where(subscription, two_pages_of_1000014, timeout=60)
+        await message_where(subscription, two_pages_of_1000014, timeout=90)
         self.assertEqual(set(after), {"1000014"})
         # The settings given are saved with the radio.
         self.engine.close()
