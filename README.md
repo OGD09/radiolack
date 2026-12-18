@@ -70,8 +70,11 @@ English, with no translations.
 - For the desktop window on Linux: PyGObject with GTK 3 and WebKitGTK 2.30 or
   later. Debian and Ubuntu: `sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1`.
   Without them, Radiolack shows its interface in a web browser instead.
-- The interface draws with WebGL2. Without it, its status line says so and
-  the spectrum and the waterfall stay empty.
+- The interface draws with WebGL2, which WebKitGTK has from 2.40 on.
+  Without it, its status line says so and the spectrum and the waterfall
+  stay empty. Its translucent colours need CSS's `color-mix()`: in a web
+  browser, and on a paired device, Safari 16.2 (iOS 16.2), Chrome 111,
+  Firefox 113 or a later version.
 - The interface writes in the fonts installed on the computer, and loads none
   from the network: Nimbus Sans (Debian and Ubuntu: `fonts-urw-base35`),
   else Liberation Sans, Helvetica or Arial.

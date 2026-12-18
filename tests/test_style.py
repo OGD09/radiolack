@@ -1,13 +1,16 @@
 """Checks of the interface's look (AGENTS.md, Conventions, Visual direction;
 scoping.md, 2026-12-18), its contrast computed as WCAG 2 does, a
 translucent colour laid over the ground under it: every token that colours
-text stands at 4.5:1 at least against each ground that it sits on; every
-other colour of style.css and pair.css is a token's, at another opacity at
-most, or black or white; palette.js, the canvases' palette, repeats the
-screens' tokens and the font, checked in Node.js where it is installed;
-nothing else names a font; and each page's theme colour is the ground that
-it shows."""
+text stands at 4.5:1 at least against each ground that it sits on; colours
+are written in style.css's tokens alone, which its rules and pair.css take
+by var() or color-mix(), and in palette.js, the canvases' palette, which
+repeats the screens' tokens and the font, checked in Node.js where it is
+installed, and in the files whose colours are their data, each named here
+with its reason; nothing else names a font; no emoji, and no character
+drawn as an icon; and each page's theme colour is the ground that it
+shows."""
 
+import fnmatch
 import json
 import re
 import shutil
@@ -23,13 +26,58 @@ PAIR_STYLE = WEB_DIR / "pair.css"
 TOKEN = re.compile(r"^\s*--([a-z-]+):\s*([^;]+);", re.MULTILINE)
 HEX = re.compile(r"#([0-9a-f]{6})$")
 RGBA = re.compile(r"rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$")
-RGB_ANY = re.compile(r"rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*[\d.]+)?\)$")
+# A token at another opacity, as the rules and the tokens write it, and any color-mix() as a rule may write it.
+MIX = re.compile(r"color-mix\(in srgb, var\(--([a-z-]+)\) ([\d.]+)%, transparent\)$")
+ANY_MIX = re.compile(r"color-mix\([^()]*(?:\([^()]*\)[^()]*)*\)")
 COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
-# A colour written out: a hex value, which no selector's id is, or a functional notation.
-LITERAL = re.compile(r"#[0-9a-fA-F]{3,8}(?![\w-])|(?:rgba?|hsla?)\([^)]*\)")
-BLACK_AND_WHITE = {(0, 0, 0), (255, 255, 255)}
+# A colour written out: a hex value after a delimiter, which no id, private name or character reference is, or
+# a functional notation with its numbers, which a template's ${…} and palette.js's rgba(SCREEN.text, …) are not.
+HEX_LITERAL = re.compile(r"(?<![\w&#.-])#(?:[0-9a-fA-F]{3,4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})(?![\w-])")
+FUNCTION_LITERAL = re.compile(
+    r"\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\(\s*[-+\d.][^)]*\)|\bcolor\(\s*[a-z-]+\s+[-+\d.][^)]*\)")
+# CSS's named colours, which no rule names: a rule takes var(), as transparent and currentColor alone are not colours.
+NAMED_COLOURS = frozenset("""
+aliceblue antiquewhite aqua aquamarine azure beige bisque black blanchedalmond blue blueviolet brown burlywood
+cadetblue chartreuse chocolate coral cornflowerblue cornsilk crimson cyan darkblue darkcyan darkgoldenrod darkgray
+darkgreen darkgrey darkkhaki darkmagenta darkolivegreen darkorange darkorchid darkred darksalmon darkseagreen
+darkslateblue darkslategray darkslategrey darkturquoise darkviolet deeppink deepskyblue dimgray dimgrey dodgerblue
+firebrick floralwhite forestgreen fuchsia gainsboro ghostwhite gold goldenrod gray green greenyellow grey honeydew
+hotpink indianred indigo ivory khaki lavender lavenderblush lawngreen lemonchiffon lightblue lightcoral lightcyan
+lightgoldenrodyellow lightgray lightgreen lightgrey lightpink lightsalmon lightseagreen lightskyblue lightslategray
+lightslategrey lightsteelblue lightyellow lime limegreen linen magenta maroon mediumaquamarine mediumblue
+mediumorchid mediumpurple mediumseagreen mediumslateblue mediumspringgreen mediumturquoise mediumvioletred
+midnightblue mintcream mistyrose moccasin navajowhite navy oldlace olive olivedrab orange orangered orchid
+palegoldenrod palegreen paleturquoise palevioletred papayawhip peachpuff peru pink plum powderblue purple
+rebeccapurple red rosybrown royalblue saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue
+slategray slategrey snow springgreen steelblue tan teal thistle tomato turquoise violet wheat white whitesmoke
+yellow yellowgreen""".split())
+RULE_BODY = re.compile(r"\{([^{}]*)\}")
+STRING = re.compile(r"\"[^\"]*\"|'[^']*'")
+VARIABLE = re.compile(r"var\(--[\w-]+")
+WORD = re.compile(r"[A-Za-z]+")
+# The one rule that writes a colour out: custom properties do not reach ::backdrop in older engines.
+BACKDROP_RULE = re.compile(r"[^{}]*::backdrop[^{}]*\{[^}]*\}")
+# The files whose colours are their data, each with its reason.
+DATA_COLOURS = {
+    "palette.js": "the screens' colours and the waterfall's palettes, which the canvases and the shaders draw with;"
+                  " PaletteTest checks those that repeat style.css's tokens",
+    "shapes.js": "AIS's types' colours on the maps; tests/test_shapes.py computes their contrast against the halo",
+    "units.js": "the range rings' colours, which Map settings chooses among; tests/test_units.py computes their"
+                " contrast against their casing",
+    "bandplan-*.json": "the band plans' colours of each type of band, on the band plan strip and the overview bar",
+    "favicon.svg": "the identity's icon, which packaging/identity.py draws; tests/test_identity.py checks it",
+}
+TEXT_FILES = {".css", ".html", ".js", ".json", ".svg"}
 FONT_NAMES = re.compile(r"\b(?:serif|sans-serif|monospace|system-ui|ui-monospace)\b")
 THEME = re.compile(r'<meta name="theme-color" content="([^"]+)">')
+# Emoji and pictographs, and the characters that stand for icons in other programs, which a string or an
+# element's text would begin or end with, or be made of: the interface's icons are SVG (icons.js).
+PICTOGRAPH = re.compile("[\u2600-\u27bf\u2b00-\u2bff\U0001f000-\U0001faff\ufe0f]")
+ICON_CHARACTERS = "\u00d7\u2039\u203a\u00ab\u00bb\u2190-\u2195\u25b2-\u25c2\u2630\u22ee\u22ef\u27f3\u21bb\u21ba\u25cb\u25cf\u25c9"
+ICON_STRING = re.compile(f"[\"'`]\\s*[{ICON_CHARACTERS}][{ICON_CHARACTERS}\\s]*[\"'`]|[\"'`][{ICON_CHARACTERS}]\\s|\\s[{ICON_CHARACTERS}][\"'`]")
+ICON_TEXT = re.compile(f">\\s*[{ICON_CHARACTERS}]|[{ICON_CHARACTERS}]\\s*<")
+# The keyboard help names the arrow keys by their arrows.
+KEYS_NAMED = re.compile(r"<dt>[^<]*</dt>")
 
 # The grounds that text sits on: the chrome's, from its ground to a tag's tone, and the screens'.
 GROUNDS = ("bg", "sheet", "raised", "well", "control", "control-hover", "control-down", "tone", "screen")
@@ -71,55 +119,62 @@ def tokens():
     return {name: value.strip() for name, value in TOKEN.findall(root_block(STYLE.read_text(encoding="utf-8")))}
 
 
-def colour(value):
-    """An opaque token's RGB and alpha 1, or a translucent one's RGB and alpha."""
+def colour(value, found):
+    """A token's RGB and alpha: written out, or another token's at an opacity."""
     if match := HEX.match(value):
-        digits = match[1]
-        return tuple(int(digits[i:i + 2], 16) for i in (0, 2, 4)), 1.0
+        return tuple(int(match[1][i:i + 2], 16) for i in (0, 2, 4)), 1.0
     if match := RGBA.match(value):
         return (int(match[1]), int(match[2]), int(match[3])), float(match[4])
+    if match := MIX.match(value):
+        rgb, alpha = colour(found[match[1]], found)
+        return rgb, alpha * float(match[2]) / 100
     raise ValueError(f"not a colour: {value}")
 
 
-def is_colour(value):
-    return bool(HEX.match(value) or RGBA.match(value))
-
-
-def over(value, behind):
-    """A colour laid over an opaque ground."""
-    rgb, alpha = colour(value)
+def over(painted, behind):
+    """A colour, its RGB and alpha, laid over an opaque ground."""
+    rgb, alpha = painted
     return tuple(round(each * alpha + under * (1 - alpha)) for each, under in zip(rgb, behind))
 
 
 def grounds(found):
     """Every ground by name: the opaque tokens, and each tint over a panel and a card."""
-    named = {name: colour(found[name])[0] for name in GROUNDS}
+    named = {name: colour(found[name], found)[0] for name in GROUNDS}
     for tint in TINTS:
-        rgb = colour(found[tint])[0]
         for under in TINTED:
-            named[f"{tint} on {under}"] = over(tint_literal(rgb), named[under])
+            named[f"{tint} on {under}"] = over(colour(found[f"{tint}-tint"], found), named[under])
     return named
 
 
-def tint_literal(rgb):
-    """A tint as style.css writes it."""
-    return f"rgba({rgb[0]}, {rgb[1]}, {rgb[2]}, {TINT_ALPHA})"
+def literals(text):
+    """The colours that a text writes out."""
+    return HEX_LITERAL.findall(text) + FUNCTION_LITERAL.findall(text)
 
 
-def literal_rgb(literal):
-    """A colour literal's RGB, or None for a notation that the tokens never take."""
-    if literal.startswith("#"):
-        digits = literal[1:].lower()
-        if len(digits) == 3:
-            digits = "".join(each * 2 for each in digits)
-        return tuple(int(digits[i:i + 2], 16) for i in (0, 2, 4)) if len(digits) == 6 else None
-    if match := RGB_ANY.match(literal):
-        return int(match[1]), int(match[2]), int(match[3])
-    return None
+def named_colours(css):
+    """The named colours that a style sheet's declarations take, their strings and variables' names aside."""
+    named = []
+    for body in RULE_BODY.findall(css):
+        for declaration in body.split(";"):
+            if ":" in declaration:
+                value = VARIABLE.sub("", STRING.sub("", declaration.split(":", 1)[1]))
+                named += [word for word in WORD.findall(value) if word.lower() in NAMED_COLOURS]
+    return named
+
+
+def rules(path):
+    """A style sheet without its comments, and style.css without its tokens."""
+    text = COMMENT.sub("", path.read_text(encoding="utf-8"))
+    return text.replace(root_block(text), "") if path == STYLE else text
+
+
+def data_colours(path):
+    """Whether a file's colours are its data, which DATA_COLOURS names."""
+    return any(fnmatch.fnmatch(path.name, pattern) for pattern in DATA_COLOURS)
 
 
 class TokensTest(unittest.TestCase):
-    """style.css's colour tokens and the colours written out beside them."""
+    """style.css's colour tokens, and the colours that the rest of the interface takes from them."""
 
     def test_every_text_token_stands_out_of_every_ground_it_sits_on(self):
         found = tokens()
@@ -128,42 +183,82 @@ class TokensTest(unittest.TestCase):
             for name in under:
                 behind = named[name]
                 with self.subTest(text=text, ground=name):
-                    self.assertGreaterEqual(contrast(over(found[text], behind), behind), 4.5)
+                    self.assertGreaterEqual(contrast(over(colour(found[text], found), behind), behind), 4.5)
 
     def test_the_text_on_the_cream_and_on_the_green(self):
         found = tokens()
-        ink = colour(found["accent-ink"])[0]
+        ink = colour(found["accent-ink"], found)[0]
         for name in ("accent", "ok"):
             with self.subTest(ground=name):
-                self.assertGreaterEqual(contrast(ink, colour(found[name])[0]), 4.5)
+                self.assertGreaterEqual(contrast(ink, colour(found[name], found)[0]), 4.5)
 
     def test_the_faint_text_over_the_screens(self):
         found = tokens()
-        screen = colour(found["screen"])[0]
-        self.assertGreaterEqual(contrast(over(found["faint"], screen), screen), 4.5)
+        screen = colour(found["screen"], found)[0]
+        self.assertGreaterEqual(contrast(over(colour(found["faint"], found), screen), screen), 4.5)
 
-    def test_the_tints_are_those_that_style_css_writes(self):
+    def test_each_tint_is_its_status_colour_faint(self):
         found = tokens()
-        style = STYLE.read_text(encoding="utf-8")
         for tint in TINTS:
             with self.subTest(tint=tint):
-                self.assertIn(tint_literal(colour(found[tint])[0]), style)
+                self.assertEqual(found[f"{tint}-tint"],
+                                 f"color-mix(in srgb, var(--{tint}) {TINT_ALPHA * 100:g}%, transparent)")
 
-    def test_every_other_colour_is_a_token_s_or_black_or_white(self):
+    def test_the_rules_take_their_colours_from_the_tokens(self):
+        # A token by var(), or at another opacity by color-mix(), never a colour written out nor a named one.
+        sheets = sorted(WEB_DIR.glob("*.css"))
+        self.assertLessEqual({STYLE, PAIR_STYLE}, set(sheets))
+        for path in sheets:
+            text = rules(path)
+            with self.subTest(file=path.name):
+                backdrop = BACKDROP_RULE.search(text)
+                if path == STYLE:
+                    self.assertIsNotNone(backdrop)
+                    for literal in literals(backdrop[0]):
+                        self.assertRegex(literal, r"^rgba\(0, 0, 0, [\d.]+\)$")    # black at an opacity
+                    text = text.replace(backdrop[0], "")
+                declarations = " ".join(RULE_BODY.findall(text))     # an id in a selector is no colour
+                self.assertTrue(declarations)
+                self.assertEqual(literals(declarations), [])
+                self.assertEqual(named_colours(text), [])
+
+    def test_each_color_mix_takes_a_token_at_an_opacity(self):
         found = tokens()
-        allowed = {colour(value)[0] for value in found.values() if is_colour(value)} | BLACK_AND_WHITE
-        for path in (STYLE, PAIR_STYLE):
+        mixes = [mix for path in sorted(WEB_DIR.glob("*.css")) for mix in ANY_MIX.findall(rules(path))]
+        self.assertTrue(mixes)
+        for mix in mixes:
+            with self.subTest(colour=mix):
+                match = MIX.match(mix)
+                self.assertIsNotNone(match)
+                self.assertIn(match[1], found)
+
+    def test_the_other_files_take_their_colours_from_palette_js_or_the_tokens(self):
+        # A page's theme colour, which a meta element takes without a variable, is checked below.
+        for path in sorted(WEB_DIR.iterdir()):
+            if path.suffix not in TEXT_FILES or path.suffix == ".css" or data_colours(path):
+                continue
+            with self.subTest(file=path.name):
+                self.assertEqual(literals(THEME.sub("", path.read_text(encoding="utf-8"))), [])
+
+    def test_each_file_whose_colours_are_data_holds_some(self):
+        # So that the list stays the list of what it lets through.
+        for pattern in DATA_COLOURS:
+            paths = [path for path in sorted(WEB_DIR.iterdir()) if fnmatch.fnmatch(path.name, pattern)]
+            with self.subTest(files=pattern):
+                self.assertTrue(paths)
+                for path in paths:
+                    self.assertTrue(literals(path.read_text(encoding="utf-8")), path.name)
+
+    def test_no_emoji_and_no_character_drawn_as_an_icon(self):
+        for path in sorted(WEB_DIR.iterdir()):
+            if path.suffix not in TEXT_FILES:
+                continue
             text = path.read_text(encoding="utf-8")
-            if path == STYLE:
-                text = text.replace(root_block(text), "")
-            for literal in LITERAL.findall(COMMENT.sub("", text)):
-                with self.subTest(file=path.name, colour=literal):
-                    rgb = literal_rgb(literal)
-                    self.assertIsNotNone(rgb)
-                    self.assertIn(rgb, allowed)
-                    if literal.startswith("#"):
-                        # A token's own colour is written var(--name).
-                        self.assertIn(rgb, BLACK_AND_WHITE)
+            with self.subTest(file=path.name):
+                self.assertEqual(PICTOGRAPH.findall(text), [])
+                self.assertEqual(ICON_STRING.findall(text), [])
+                if path.suffix == ".html":
+                    self.assertEqual(ICON_TEXT.findall(KEYS_NAMED.sub("", text)), [])
 
     def test_only_the_tokens_and_palette_js_name_a_font(self):
         for path in sorted(WEB_DIR.iterdir()):
@@ -203,6 +298,7 @@ class PaletteTest(unittest.TestCase):
         self.assertEqual(screen["text"], found["screen-text"])
         self.assertEqual(screen["label"], found["screen-label"])
         self.assertEqual(screen["blue"], found["vfo"])
+        self.assertEqual(screen["white"], found["white"])
         self.assertEqual(self.found["family"], found["font"])
         self.assertEqual(self.found["font"], f"10.5px {found['font']}")
         self.assertEqual(self.found["halo"], "rgba(10, 12, 15, 0.85)")
