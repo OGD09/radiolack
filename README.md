@@ -67,8 +67,8 @@ English, with no translations.
 
 - Python 3.11 or later, aiohttp 3.8 or later, NumPy 1.24 or later and, for
   remote access, cryptography 38 or later.
-- For the desktop window on Linux: PyGObject with GTK 3 and WebKitGTK 2.30 or
-  later. Debian and Ubuntu: `sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1`.
+- For the desktop window on Linux: PyGObject with GTK 3 and WebKitGTK 2.40 or
+  later, the first to draw WebGL2. Debian and Ubuntu: `sudo apt install python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1`.
   Without them, Radiolack shows its interface in a web browser instead.
 - The interface draws with WebGL2. Without it, its status line says so and
   the spectrum and the waterfall stay empty.

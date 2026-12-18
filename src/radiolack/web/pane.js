@@ -119,7 +119,7 @@ import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, toAsk } from './imagesvi
 
 const PANE_MIN_PX = 320;          // the pane's narrowest, and the spectrum's
 const SATELLITES_WIDE_PX = 520;   // the satellites' table shows the look and the downlink from this width
-const PRESS_HOLD_MS = 3000;       // the longest that a press on Decode's list keeps its lines, should its end never come
+const PRESS_HOLD_MS = 3000;       // the longest that a press keeps what it lands on, should its end never come
 // Where the results and the spectrum show one at a time: a window narrower than 720 px, or a phone on its side.
 const ONE_VIEW = window.matchMedia('(max-width: 719.98px), (pointer: coarse) and (max-height: 500px)');
 const COARSE = window.matchMedia('(pointer: coarse)');
@@ -260,7 +260,7 @@ export class PluginsPane {
   #choosing = null;         // the plugin whose Start… asks where
   /** @type {string | null} */
   #pending = null;          // a plugin started or shown from here, whose tab opens once it runs
-  #pressTimer = 0;          // while a press on Decode's list lasts, until its click: its lines wait
+  #pressTimer = 0;          // while a press on Decode's list or the results lasts, until its click: they wait
   #folded = ONE_VIEW.matches;   // on one view, the results come only when this interface asks for them
   #full = false;
   #widthPx = 0;             // 0: the default share of the window
@@ -387,12 +387,13 @@ export class PluginsPane {
     this.#host = host;
     this.#satSettings = new SatelliteSettings(host.stream);
     this.#list.addEventListener('click', (event) => this.#onDecodeClick(event));
-    // A button drawn again under a press loses it: Firefox and WebKit then send no click. The lines wait for the
-    // press's click, which the window sees first, its cancel, the turn after its release, which brings its click
-    // first, or PRESS_HOLD_MS.
-    this.#list.addEventListener('pointerdown', () => {
-      window.clearTimeout(this.#pressTimer);
-      this.#pressTimer = window.setTimeout(() => this.#endPress(), PRESS_HOLD_MS);
+    // A button drawn again under a press loses it: Firefox and WebKit then send no click. Decode's lines, and the
+    // results' tables and journal, drawn again whole as results come every second, wait for the press's click,
+    // which the window sees first, its cancel, the turn after its release, which brings its click first, or
+    // PRESS_HOLD_MS.
+    this.#list.addEventListener('pointerdown', () => this.#startPress());
+    this.#body.addEventListener('pointerdown', (event) => {
+      if (/** @type {Element} */ (event.target).closest('table.results, ol.journal')) this.#startPress();
     });
     for (const type of ['click', 'pointercancel']) window.addEventListener(type, () => this.#endPress(), true);
     window.addEventListener('pointerup', () => {
@@ -997,12 +998,18 @@ export class PluginsPane {
 
   // Decode.
 
-  /** A press on Decode's list ended: its lines are drawn again, after its click's own drawing. */
+  /** A press on Decode's list or the results began: what it lands on stays until it ends. */
+  #startPress() {
+    window.clearTimeout(this.#pressTimer);
+    this.#pressTimer = window.setTimeout(() => this.#endPress(), PRESS_HOLD_MS);
+  }
+
+  /** The press ended: Decode's lines and the results are drawn again, after its click's own drawing. */
   #endPress() {
     if (!this.#pressTimer) return;
     window.clearTimeout(this.#pressTimer);
     this.#pressTimer = 0;
-    window.setTimeout(() => this.#drawDecode(), 0);
+    window.setTimeout(() => { this.#drawDecode(); this.#drawBody(); }, 0);
   }
 
   #drawDecode() {
@@ -1862,6 +1869,7 @@ export class PluginsPane {
       }
       return;
     }
+    if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     this.#keys.body = key;
     const nodes = parts.map((part) => part());
     const scroll = scroller.scrollTop;
