@@ -77,6 +77,7 @@ function onMediaChange(query, listener) {
 const HIST_ROWS = 1400;             // waterfall lines kept for re-rendering, in each spectrum's history
 const S_ZERO = -104;                // S-meter bar range (mock calibration: S9 = -50 dB)
 const S_TOP = -10;
+const METER_DOTS = 20;            // the S-meter's dots, each a twentieth of its range (style.css draws them)
 const METER_FLOOR = -140;           // reading when the VFO's channel lies outside the received band
 const AXIS_H = 18;                  // frequency scale under the spectrum, CSS px (#spec-axis in style.css)
 const PIXEL_BUDGET = 3.4e6;         // GPU drawing buffers WebKitGTK redraws at full rate (scoping.md, spike 1)
@@ -1893,14 +1894,19 @@ function sUnits(db) {
 let lastMeterText = 0, shownFill = '', shownOpen = null, shownSql;
 function updateMeterUi(ts) {
   // Written only when they change: in WebKitGTK, rewriting a style still repaints.
-  const fill = `scaleX(${clamp((meterDb - S_ZERO) / (S_TOP - S_ZERO), 0, 1).toFixed(3)})`;
-  if (fill !== shownFill) { shownFill = fill; meterFill.style.transform = fill; }
+  // Whole dots: a dot lights once the level reaches its centre.
+  const lit = Math.round(clamp((meterDb - S_ZERO) / (S_TOP - S_ZERO), 0, 1) * METER_DOTS);
+  const fill = `inset(0 ${(100 - (lit * 100) / METER_DOTS).toFixed(1)}% 0 0)`;
+  if (fill !== shownFill) { shownFill = fill; meterFill.style.clipPath = fill; }
   if (sqlOpen !== shownOpen) {
     shownOpen = sqlOpen;
     meterFill.classList.toggle('open', sqlOpen);
     vfoEl.classList.toggle('open', sqlOpen);
   }
-  const sql = meterSqlDb === null ? null : `${(clamp((meterSqlDb - S_ZERO) / (S_TOP - S_ZERO), 0, 1) * 100).toFixed(1)}%`;
+  // The threshold's dot, the one whose part of the range holds it, ringed at its centre.
+  const sqlDot = meterSqlDb === null ? null
+    : Math.min(Math.floor(clamp((meterSqlDb - S_ZERO) / (S_TOP - S_ZERO), 0, 1) * METER_DOTS), METER_DOTS - 1);
+  const sql = sqlDot === null ? null : `${(((sqlDot + 0.5) * 100) / METER_DOTS).toFixed(1)}%`;
   if (sql !== shownSql) {
     shownSql = sql;
     meterSql.hidden = sql === null;

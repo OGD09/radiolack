@@ -17,6 +17,7 @@ from __future__ import annotations
 import contextlib
 import dataclasses
 import http.server
+import itertools
 import json
 import math
 import os
@@ -487,6 +488,14 @@ ICONS_PROBE = """async () => {
     image.src = link.href;
   }))));
 }"""
+# DejaVu Sans in place of the fonts that the stack names, as Debian and Ubuntu
+# show the interface without them, named: Chromium's sans-serif is Arial's,
+# which fontconfig gives Liberation Sans where it is installed. Then a frame,
+# for the readout's backdrop and what follows the readout's size.
+FALLBACK_FONT = """() => new Promise((resolve) => {
+  document.documentElement.style.setProperty('--font', '"DejaVu Sans", sans-serif');
+  requestAnimationFrame(() => requestAnimationFrame(resolve));
+})"""
 # What is wider than the window, and which of the menu's parts that show are
 # wider than their place in it: none should be.
 MENU_OVERFLOW = """() => {
@@ -904,15 +913,19 @@ class BrowserTest(unittest.TestCase):
         # window or than the menu, on a computer, in narrow windows, on a
         # phone and on a phone on its side. On a touch screen the icon lies
         # between the step buttons. The antenna icon's target, a finger's on
-        # a touch screen, stays below the window's top edge.
+        # a touch screen, stays below the window's top edge. All of it holds
+        # in the fonts that the stack names and in DejaVu Sans, wider, which
+        # Debian and Ubuntu show without them.
         url = self.serve()
         readout = ("#freq", "#antenna", "#meta", "#smeter")
         for browser in BROWSERS:
-            for options in ({}, NARROW, NARROWEST, PHONE, PHONE_ON_ITS_SIDE):
-                with (self.subTest(browser=browser, viewport=options.get("viewport")),
+            for options, fallback in itertools.product(({}, NARROW, NARROWEST, PHONE, PHONE_ON_ITS_SIDE), (False, True)):
+                with (self.subTest(browser=browser, viewport=options.get("viewport"), fallback=fallback),
                       self.interfaces(browser, url, 1, **options) as [page]):
                     expect(page).to_have_title("Radiolack")
                     expect(page.get_by_role("heading", name="Radiolack")).to_have_count(0)
+                    if fallback:
+                        page.evaluate(FALLBACK_FONT)
                     width = page.viewport_size["width"]
                     for key, name in enumerate(MENUS, start=1):
                         page.keyboard.press(str(key))
@@ -946,7 +959,7 @@ class BrowserTest(unittest.TestCase):
                             for got, wanted in zip((speaker["x"], speaker["y"], speaker["width"], speaker["height"]),
                                                    (*corner, 34, 32)):
                                 self.assertAlmostEqual(got, wanted, delta=0.5)
-                    if not options:
+                    if not options and not fallback:
                         self.assertEqual(page.evaluate(ICONS_PROBE),
                                          {"favicon.svg": "loaded", "apple-touch-icon.png": [180, 180]})
 
@@ -2386,13 +2399,20 @@ class BrowserTest(unittest.TestCase):
                 meter, bar = first.locator("#smeter"), first.locator("#smeter .bar")
                 expect(meter).to_have_attribute("title", "Squelch: wheel or click")
                 bar.hover()
-                # The automatic threshold in use, where the S-meter marks it: it follows the noise.
+                # The automatic threshold in use, where the S-meter marks it, on the centre of its dot: it
+                # follows the noise.
                 noise_based = S_ZERO + bar.locator(".sql").evaluate(
                     "(mark) => parseFloat(mark.style.left)") / 100 * (S_TOP - S_ZERO)
                 first.mouse.wheel(0, -100)      # a notch up
                 expect(automatic).not_to_be_checked()
                 by_hand = int(threshold.input_value())
-                self.assertAlmostEqual(by_hand, noise_based + 1, delta=1.5)    # not from the threshold by hand
+                half_dot = (S_TOP - S_ZERO) / 20 / 2
+                # Whole dots: the ring on a dot's centre, the level lighting a whole number of them.
+                ring, lit = meter.evaluate("""(meter) => [parseFloat(meter.querySelector('.sql').style.left),
+                    parseFloat(meter.querySelector('.fill').style.clipPath.split(' ')[1])]""")
+                self.assertAlmostEqual(ring / 5 % 1, 0.5, delta=0.01)
+                self.assertEqual(lit % 5, 0)
+                self.assertAlmostEqual(by_hand, noise_based + 1, delta=half_dot + 1.5)    # not from the threshold by hand
                 first.mouse.wheel(0, -100)
                 expect(threshold).to_have_value(str(by_hand + 1))
                 first.mouse.wheel(0, 100)       # a notch down

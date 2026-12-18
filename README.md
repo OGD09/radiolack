@@ -1383,12 +1383,16 @@ the VFO, which the engine estimates from the spectrum, and closes 3 dB
 lower. In WFM, whose station fills the spectrum around the VFO, the engine
 reads the noise beyond the channel's edges, on the side that a neighbouring
 station leaves quieter. Unticking "Automatic" sets the threshold by hand, starting from where
-the automatic one stood. The S-meter shows the channel's level in dBFS and
-the threshold, and its bar changes colour while the squelch is open. It
+the automatic one stood. The S-meter shows the channel's level in dBFS as
+a row of twenty dots, each 4.7 dB of its scale and in the colour of its
+strength, green, then amber from about S9, red from about S9+25: the dots
+that the level reaches light up, at half their light while the squelch is
+closed. A cream ring marks the dot that holds the threshold. The S-meter
 sets the threshold too: a notch of the wheel over it moves the threshold
-1 dB, up raising it, and a click or a tap on its bar puts the threshold at
-that point of its scale, from -104 dB at the left end to -10 dB at the
-right, within the threshold's range of -130 to -20 dB. Either sets the
+1 dB, up raising it, so the ring moves once every few notches, and a click
+or a tap on its dots puts the threshold at that point of its scale, from
+-104 dB at the left end to -10 dB at the right, within the threshold's
+range of -130 to -20 dB. Either sets the
 threshold by hand, the wheel starting from the automatic one in use. In
 SSB, whose level follows the voice, the squelch closes between words: a
 threshold set by hand below the noise keeps it open.
