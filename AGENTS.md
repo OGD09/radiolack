@@ -567,7 +567,7 @@ the history under the tag `v0.1.0`.
   settings but the one that saves its images, and for a new rate, a
   decoder dropped while it runs giving what it holds through its
   `finish` (`Decoder`), and the next one taking from it through its
-  `carry`, the pagers' counts, its image being received cleared, one that may
+  `carry`, the counts of ADS-B, APRS, ISM, AIS and the pagers, its image being received cleared, one that may
   reserve its receiver waiting while it does not
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
   blocks of an input no longer chosen left out, a plugin without input

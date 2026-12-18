@@ -886,6 +886,13 @@ class AprsDecoder:
         self._demodulator = AfskDemodulator()
         self._stations: dict[str, _Station] = {}
 
+    def carry(self, previous: AprsDecoder) -> None:
+        """Keep what ``previous``, the decoder that new settings or a new
+        rate replaced while the plugin runs (the core's ``Decoder``), knew
+        of the stations: their counts of packets, which restart only with
+        the plugin, and their telemetry's names, units, equations and bits."""
+        self._stations = previous._stations
+
     def process(self, block: Block) -> Output | None:
         if self._fm is not None:
             audio = self._fm.process(np.asarray(block.samples, np.complex64))

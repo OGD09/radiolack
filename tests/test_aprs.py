@@ -371,6 +371,27 @@ class TelemetryTest(unittest.TestCase):
                          "Battery 13.2 V, Temp 22 C, A3 7, A4 0, A5 0, on: Door")     # the named bits alone
         self.assertEqual(output.messages[-1]["says"], "Telemetry 001")
 
+    def test_a_decoder_made_again_keeps_the_stations_counts_and_names_until_the_plugin_stops(self) -> None:
+        # A decoder made again for new settings, as the core makes it: the station's packets counted on, and
+        # its telemetry still named, as it sends its names once in a while.
+        first = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        output = Output()
+        for information in (":QX0TLM   :PARM.Battery", ":QX0TLM   :UNIT.V", ":QX0TLM   :EQNS.0,0.1,0"):
+            first._read(packet(information, source="QX0TLM"), 100.0, output)
+        self.assertEqual(output.entities["QX0TLM"]["packets"], 3)
+        carried = aprs.AprsDecoder(aprs.CHANNEL_RATE_HZ, {"listen": "channel"})
+        carried.carry(first)
+        output = Output()
+        carried._read(packet("T#001,132,0,0,0,0", source="QX0TLM"), 101.0, output)
+        self.assertEqual((output.entities["QX0TLM"]["packets"], output.entities["QX0TLM"]["telemetry"]),
+                         (4, "Battery 13.2 V, A2 0, A3 0, A4 0, A5 0"))
+        # A start begins without.
+        output = Output()
+        aprs.AprsDecoder(12_000.0, {"listen": "audio"})._read(packet("T#001,132,0,0,0,0", source="QX0TLM"), 102.0,
+                                                               output)
+        self.assertEqual((output.entities["QX0TLM"]["packets"], output.entities["QX0TLM"]["telemetry"]),
+                         (1, "A1 132, A2 0, A3 0, A4 0, A5 0"))
+
     def test_without_names_and_the_mic_e_sequence(self) -> None:
         decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
         output = Output()

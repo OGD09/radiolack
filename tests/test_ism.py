@@ -11,8 +11,8 @@ import unittest
 import numpy as np
 
 from radiolack.plugins import ism, ism_meters
-from radiolack.plugins.core import Block, ChannelInput, Reservation, Waiting, _Channel, channel_waits
-from radiolack.plugins.pulses import Reading
+from radiolack.plugins.core import Block, ChannelInput, Output, Reservation, Waiting, _Channel, channel_waits
+from radiolack.plugins.pulses import Frame, Reading
 from tests import ism_modulator as modulator
 
 RECEIVER_RATE_HZ = 2_048_000.0
@@ -294,6 +294,24 @@ class ResultsTest(unittest.TestCase):
                                            "gusts {wind_gust_km_h}, rain total 423.3 mm, UV 7.7")
         in_km_h = ism.values_of({"wind_avg_km_h": 8.57, "wind_max_km_h": 22.03, "wind_dir_deg": 135})
         self.assertEqual(in_km_h, {"wind_speed_km_h": 8.57, "wind_gust_km_h": 22.03, "wind_direction_deg": 135})
+
+    def test_a_decoder_made_again_counts_on_until_the_plugin_stops(self):
+        # A decoder made again for new settings, as the core makes it: the sensor's frames counted on.
+        protocol = next(each for each in ism.PROTOCOLS if each.family == "weather")
+        frame = Frame(protocol, Reading("Nexus-TH", "90", 2, {}, b"", 0.0), 0.0, 0.0, 12.0)
+
+        def frames(decoder: ism.IsmDecoder, *times_s: float) -> int:
+            output = Output()
+            for time_s in times_s:
+                decoder._read(frame, time_s, FREQUENCY_HZ, output)
+            return output.entities["Nexus-TH 90 ch 2"]["frames"]
+
+        first = ism.IsmDecoder(250_000.0, {})
+        self.assertEqual(frames(first, 1.0, 2.0), 2)
+        carried = ism.IsmDecoder(1_000_000.0, {"width": "1000"})
+        carried.carry(first)
+        self.assertEqual(frames(carried, 3.0), 3)
+        self.assertEqual(frames(ism.IsmDecoder(250_000.0, {}), 4.0), 1)     # a start begins without
 
     def test_a_remote_counts_its_presses(self):
         self.assertEqual((ism.counted("remotes"), ism.counted("weather")), ("presses", "frames"))
