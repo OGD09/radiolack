@@ -261,9 +261,10 @@ table.peaks tr.apart td { color: var(--muted); }
    those the level reaches lit, the others faint, the lit ones at half their light while the squelch is closed
    (main.js lights whole dots). The squelch's threshold: its dot ringed in cream. The wheel over the meter moves the
    threshold, a click or a tap on the dots sets it there. They take the pointer, unlike the rest of the readout,
-   the dots over a wider strip than they draw. */
+   the dots over a wider strip than they draw, 20 px high, as high as the bar's before them: the spectrum under it
+   keeps the pointer. */
 #smeter .bar { position: relative; width: 160px; height: 10px; pointer-events: auto; cursor: pointer; touch-action: manipulation; }
-#smeter .bar::after { content: ""; position: absolute; inset: -8px -4px; }
+#smeter .bar::after { content: ""; position: absolute; inset: -5px -4px; }
 #smeter .dots {
   position: absolute; left: 0; right: 0; top: 2px; height: 6px;
   -webkit-mask: radial-gradient(circle at 3px 3px, #000 2.9px, transparent 3.1px) 0 0 / 8px 6px repeat-x;
@@ -1253,7 +1254,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
   .mark, #vfo-return { font-size: 12px; padding: 3px 8px; }
   #span-fit { width: 40px; height: 40px; border-radius: 8px; }
   #antenna { width: 40px; height: 40px; margin-left: 0; justify-content: flex-start; padding-left: 7px; }   /* the target grows away from the digits */
-  #smeter .bar::after { inset: -12px -6px; }
+  #smeter .bar::after { inset: -9px -6px; }     /* 28 px high */
   #status-line, #hoverinfo { display: none; }
   #tunepad { display: block; }
   #sound {
