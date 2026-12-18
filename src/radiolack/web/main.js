@@ -55,7 +55,8 @@ import { MEASURE_EVERY_MS, calibrateEntry, calibrationView, driverCheckAgain, dr
   runView, startingTrueText, tunerNoteShown } from './calibration.js';
 import { axisDecimals, bandsInView, beyondReachNote, planEnd, spanMarker, viewExtent, withinReach } from './view.js';
 import { bandUnder, overviewDrawing, overviewHeight, overviewScale, overviewTitle } from './overview.js';
-import { HALO, SCREEN, font, rgba } from './palette.js';
+import { HALO, SCREEN, WATERFALL, channels as hexChannels, font, rgba } from './palette.js';
+import { sideArrow } from './icons.js';
 
 // ------------------------------------------------------------------ helpers
 const $ = (sel) => document.querySelector(sel);
@@ -104,13 +105,6 @@ const MODES = {
 // The modes' names in full, which their buttons' tooltips give.
 const MODE_TITLES = { SAM: 'Synchronous AM', DRM: 'Digital Radio Mondiale' };
 const MODE_ORDER = Object.keys(MODES);
-const PALETTES = {
-  classic: ['#000000', '#00007a', '#0050ff', '#00d0ff', '#40ff80', '#ffff00', '#ff7000', '#ff0000'],
-  viridis: ['#440154', '#414487', '#2a788e', '#22a884', '#7ad151', '#fde725'],
-  amber: ['#000000', '#2a1200', '#7a3600', '#d97b00', '#ffc04d', '#fff4d6'],
-  ice: ['#000000', '#06142e', '#12407a', '#2a86c8', '#7fd3f5', '#f2fbff'],
-  gray: ['#000000', '#ffffff'],
-};
 const DEFAULT_BAND_PLAN = 'europe';     // the plan of an engine that offers no choice
 const VOLUME_WHEEL_PX = 50;         // wheel travel over the speaker that moves the volume one step, as one notch does
 const SQL_WHEEL_PX = 50;            // wheel travel over the S-meter that moves the squelch by 1 dB, as one notch does
@@ -1175,7 +1169,7 @@ function autoAdjust() {
 const paletteCache = {};
 function paletteRgb(name) {
   if (paletteCache[name]) return paletteCache[name];
-  const stops = PALETTES[name].map((h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)));
+  const stops = WATERFALL[name].map(hexChannels);
   const out = new Uint8Array(768);
   for (let i = 0; i < 256; i += 1) {
     const x = (i / 255) * (stops.length - 1);
@@ -1977,17 +1971,21 @@ function outline(el) {
 
 // When the VFO lies outside the view, a label at that edge of the spectrum
 // gives its frequency; clicking it brings the view back to it, at the same zoom.
-let vfoReturnText = '';
+// An arrow on that side points to it.
+let vfoReturnShown = '';
 function syncVfoReturn(vfo) {
   const side = vfo < view.f0 ? 'left' : vfo > view.f1 ? 'right' : '';
-  const text = side === 'left' ? `← ${formatFrequency(vfo)} MHz` : side === 'right' ? `${formatFrequency(vfo)} MHz →` : '';
-  if (text === vfoReturnText) return;
-  vfoReturnText = text;
+  const text = side ? `${formatFrequency(vfo)} MHz` : '';
+  const shown = side && `${side} ${text}`;
+  if (shown === vfoReturnShown) return;
+  vfoReturnShown = shown;
   vfoReturnEl.hidden = !side;
   if (!side) return;
-  vfoReturnEl.textContent = text;
+  const arrow = sideArrow(side);
+  if (side === 'left') vfoReturnEl.replaceChildren(arrow, text);
+  else vfoReturnEl.replaceChildren(text, arrow);
   vfoReturnEl.classList.toggle('right', side === 'right');
-  vfoReturnEl.setAttribute('aria-label', `Show the VFO, at ${formatFrequency(vfo)} MHz`);
+  vfoReturnEl.setAttribute('aria-label', `Show the VFO, at ${text}`);
 }
 vfoReturnEl.addEventListener('click', () => {
   const span = view.f1 - view.f0, f = shownVfo();
@@ -4079,7 +4077,7 @@ bindRange('dm-vol', 'volume', (v) => `${v}%`, () => {
 
 // Display
 const avgLabel = (v) => (v === 0 ? 'none' : v < 0.4 ? `light (${v.toFixed(2)})` : v < 0.75 ? `medium (${v.toFixed(2)})` : `strong (${v.toFixed(2)})`);
-function drawPalettePreview() { $('#wf-pal-preview').style.background = `linear-gradient(90deg, ${PALETTES[S.palette].join(', ')})`; }
+function drawPalettePreview() { $('#wf-pal-preview').style.background = `linear-gradient(90deg, ${WATERFALL[S.palette].join(', ')})`; }
 function syncDisplay() {
   for (const s of syncers) s();
   syncResolution();

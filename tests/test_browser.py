@@ -5993,7 +5993,8 @@ class BrowserTest(unittest.TestCase):
                 page.mouse.up()
                 vfo = int(page.locator("#freq").get_attribute("aria-valuenow"))
                 back = page.locator("#vfo-return")
-                expect(back).to_have_text(f"{mhz(vfo)} MHz \N{RIGHTWARDS ARROW}")
+                expect(back).to_have_text(f"{mhz(vfo)} MHz")
+                self.assertEqual(back.evaluate("(back) => back.lastChild.nodeName"), "svg")    # its arrow, on the right
                 expect(back).to_have_attribute("aria-label", f"Show the VFO, at {mhz(vfo)} MHz")
                 back.click()
                 expect(back).to_be_hidden()

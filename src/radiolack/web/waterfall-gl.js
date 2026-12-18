@@ -32,6 +32,7 @@ uniform vec2 u_marker;              // x of the edges of the marker that stands 
 out vec4 colour;
 
 const vec4 MARKER = vec4(${vec3(SCREEN.trace)} * 0.5, 1.0);    // the spectrum's marker, over black
+const vec4 BLACK = vec4(${vec3(SCREEN.black)}, 1.0);           // where the history holds no line
 
 const int MAX_TAPS = 64;            // texel reads per pixel; wider columns skip texels evenly
 
@@ -43,7 +44,7 @@ void main() {
   ivec2 size = textureSize(u_history, 0);
   int age = int(floor(floor(u_height - gl_FragCoord.y) * u_scale));
   if (age >= u_lines) {
-    colour = vec4(0.0, 0.0, 0.0, 1.0);
+    colour = BLACK;
     return;
   }
   int row = (u_head - age + size.y) % size.y;
@@ -57,7 +58,7 @@ void main() {
   a = max(a, max(first, int(ceil(u_window.x - shift - 0.5))));
   b = min(b, min(end, int(ceil(u_window.y - shift - 0.5))));
   if (b <= a) {
-    colour = vec4(0.0, 0.0, 0.0, 1.0);
+    colour = BLACK;
     return;
   }
   int stride = (b - a + MAX_TAPS - 1) / MAX_TAPS;

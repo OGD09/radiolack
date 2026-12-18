@@ -1076,10 +1076,12 @@ the history under the tag `v0.1.0`.
   as the protocol's kind 4, `voiceFrame`), `antenna.js` (antenna lengths for the VFO's
   frequency), `frequency.js` (the one formatter and the one reader of
   exact frequencies), `icons.js` (the icons that the modules build, a
-  close button's cross and a back button's chevron, the menu's, and a
-  sorted column's arrows), `palette.js` (the screens' palette for the
+  close button's cross and a back button's chevron, the menu's, a
+  sorted column's arrows and the arrow of the VFO's marker at the view's
+  edge), `palette.js` (the screens' palette for the
   canvases and the shaders, scoping.md, 2026-12-18: their colours,
-  `SCREEN`, which repeat style.css's tokens of the screens, the maps'
+  `SCREEN`, which repeat style.css's tokens of the screens, the
+  waterfall's palettes, `WATERFALL`, the maps'
   halo, `HALO`, and the font, `FONT_FAMILY` and `font`, a colour written
   for a canvas, `rgba`, or for a shader, `vec3` and `unitRgba`),
   `shortwave.js` (the Receivers menu's shortwave
@@ -1315,10 +1317,18 @@ the history under the tag `v0.1.0`.
   `tests/test_imagesview.py` `imagesview.js`, its names against the engine's, skipped
   where Node is missing. `tests/test_style.py` computes the contrast of
   style.css's colour tokens on the grounds that they sit on, checks that
-  every other colour of style.css and pair.css is a token's at another
-  opacity, or black or white, that nothing but the tokens and
-  `palette.js` names a font, and the pages' theme colours, and, in Node,
-  that `palette.js` repeats the screens' tokens and the font.
+  the rules of style.css and pair.css take their colours from the tokens
+  alone, through `var()`, or at another opacity through `rgba()` of a
+  token's `-rgb` twin, which must repeat the token's channels, the
+  dialogs' `::backdrop` excepted, that no other file of `web/` writes a
+  colour out, or names one where a colour goes, but `palette.js` and the
+  files whose colours are data, which it lists with their reasons
+  (`DATA_COLOURS`), that no file uses `color-mix()`, that nothing but the
+  tokens and `palette.js` names a font, that no file holds an emoji or a
+  character drawn as an icon, its escapes and character references read,
+  and the pages' theme colours, and, in Node, that `palette.js` repeats
+  the screens' tokens and the font; `ReadersTest` tries its readers on
+  samples.
   `bandplan-europe.json`, `bandplan-france.json`,
   `bandplan-americas.json` and `bandplan-asia-pacific.json` are the band
   plans' data, Europe's, France's, Europe's changed where France's
@@ -2064,11 +2074,20 @@ the history under the tag `v0.1.0`.
   alone. Panels set apart by their tone, without outlines; buttons raised
   with a fine outline and a soft shadow, the primary one cream; tags
   tonal; tabular figures for numbers. Its tokens are style.css's `:root`
-  variables; a new colour reuses one of them, at another opacity at most,
-  and the canvases and the shaders take the screens' colours and the font
-  from `web/palette.js`, which repeats them.
+  variables, where alone colours are written: a rule takes a token by
+  `var(--name)`, or at another opacity by `rgba(var(--name-rgb),
+  opacity)`, `--name-rgb` repeating the token's channels in `:root`,
+  never by `color-mix()`, which needs Safari 16.2. The canvases and the
+  shaders take the screens' colours, the waterfall's palettes and the
+  font from `web/palette.js`, which repeats them, a shader through
+  `vec3()`: no test tells a colour among a shader's other vectors.
+  `tests/test_style.py` fails on any other colour written out in `web/`,
+  or named where a colour goes, but in the files whose colours are data,
+  which it lists with their reasons (`DATA_COLOURS`): a new one is a
+  deliberate change.
   Local fonts alone, Nimbus Sans first, none from the network. No emoji,
-  and no character drawn as an icon: the interface's SVG icons
+  and no character drawn as an icon, which `tests/test_style.py` checks
+  too: the interface's SVG icons
   (`web/icons.js` and the menu's in `index.html`), stroked in
   `currentColor` on a 24-unit grid, a close button's cross and a back
   button's chevron among them. Text at 4.5:1 at least against its

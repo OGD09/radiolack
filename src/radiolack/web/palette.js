@@ -18,6 +18,20 @@ export const SCREEN = Object.freeze({
   blue: '#59a7ff',        // --vfo: the VFO, and the antenna and the selection on the maps
   green: '#3ccf9a',       // the peaks' markers, the time now on the timeline, SSTV's sync
   amber: '#f2b33d',       // the peak hold
+  white: '#ffffff',       // --white: at an opacity, a faint highlight: the spectrum's grid, SSTV's tuning indicator
+  black: '#000000',       // --black: the waterfall where it holds no line yet
+});
+
+/**
+ * The waterfall's palettes, which Display chooses among: each from the weakest
+ * level to the strongest.
+ */
+export const WATERFALL = Object.freeze({
+  classic: ['#000000', '#00007a', '#0050ff', '#00d0ff', '#40ff80', '#ffff00', '#ff7000', '#ff0000'],
+  viridis: ['#440154', '#414487', '#2a788e', '#22a884', '#7ad151', '#fde725'],
+  amber: ['#000000', '#2a1200', '#7a3600', '#d97b00', '#ffc04d', '#fff4d6'],
+  ice: ['#000000', '#06142e', '#12407a', '#2a86c8', '#7fd3f5', '#f2fbff'],
+  gray: ['#000000', '#ffffff'],
 });
 
 /** --font: local fonts alone, none from the network. */

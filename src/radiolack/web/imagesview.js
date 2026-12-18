@@ -17,7 +17,7 @@
  * asks for them.
  */
 
-import { SCREEN, font } from './palette.js';
+import { SCREEN, font, rgba } from './palette.js';
 
 /** @typedef {import('./stream.js').PluginImage} PluginImage */
 /** @typedef {import('./stream.js').LiveRows} LiveRows */
@@ -494,7 +494,7 @@ export class ImagesView {
     const labelPx = 12 * ratio;
     const area = height - labelPx;
     g.clearRect(0, 0, width, height);
-    g.fillStyle = 'rgba(255, 255, 255, 0.03)';
+    g.fillStyle = rgba(SCREEN.white, 0.03);
     g.fillRect(0, 0, width, area);
     const span = Array.isArray(fields.spectrum_hz) ? fields.spectrum_hz : [1000, 2500];
     const scene = tuneScene({ ...fields, spectrum_hz: span }, width, area)
