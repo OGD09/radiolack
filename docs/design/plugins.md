@@ -5446,6 +5446,21 @@ words, which no public document gives, are the port's in both.
   pagers' keys join ADS-B's and APRS's, and a column that `AFTER_SEEN`
   names comes after Seen (`seenAt`). The ISM sensors' `protocol`,
   ordered by their groups' `VALUES`, keeps its place.
+- Pull request 5, FLEX's lines: the saved journal and the multimon-ng
+  output write a FLEX message as multimon-ng's FLEX decoder prints it by
+  default (`flex_multimon_lines`), its own time in UTC to the second
+  inside the line, as the design wrote: an alphanumeric message on
+  multimon-ng's newer line, `FLEX|time|1600/2/K/A|00.005|001200001|ALN|TEXT`,
+  a group's capcodes one after another, separated by spaces; a numeric,
+  short, tone or binary message on the older line that multimon-ng keeps
+  for them, `FLEX: time 1600/2/A 00.005 [001200002] NUM 0123`, `TON` or
+  `UNK`, a line per capcode. Two differences, the message coming whole:
+  the fragment flag is always `K`, and a group's line names its capcodes
+  alone, without the temporary address that multimon-ng prints first.
+  The JSON output gives an object per message, `"protocol": "FLEX"`,
+  with its `mode`, `phase`, `cycle`, `frame`, `capcodes`, `type` and
+  `message` (`flex_json_line`). Only these addresses holds there too:
+  a group's line names its capcodes kept alone.
 
 ## Adding a plugin
 

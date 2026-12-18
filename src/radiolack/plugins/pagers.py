@@ -43,16 +43,16 @@ capcodes, its protocol and mode, "FLEX 3200/4", its type, read from its vector, 
 content (``flex_reading``), without a function, and an entity for each
 of its capcodes, a group's message one for each, keyed and named apart
 from POCSAG's addresses (``flex_key``); Only these addresses keeps its
-capcodes that it lists, and drops it when it keeps none. FLEX's messages
-stay out of the saved journal and the local outputs until FLEX's pull
-request 5 (docs/design/plugins.md, FLEX's pull requests). Its tab shows
+capcodes that it lists, and drops it when it keeps none. Its tab shows
 Messages | Addresses, the messages first (the core's ``journal_name``).
 
-Its saved journal holds multimon-ng's lines (``multimon_line``), each
-led by the common head, as pager programs such as PagerMon and BOSWatch
+Its saved journal holds multimon-ng's lines (``multimon_line``, and
+``flex_multimon_lines`` since FLEX's pull request 5), each led by the
+common head, as pager programs such as PagerMon and BOSWatch
 read them once the head is cut; its local outputs give the same lines
 without the head, multimon-ng's, on port 8437 (``MULTIMON_PORT``), and a
-JSON object per page, on port 8436 (``JSON_PORT``), beside the ISM
+JSON object per page or FLEX message (``json_line``, ``flex_json_line``),
+on port 8436 (``JSON_PORT``), beside the ISM
 sensors' 8434 and AIS's 8435 (pull request 7). Neither holds a name that
 the user gave an address, nor a page that Only these addresses drops.
 
@@ -224,6 +224,41 @@ def json_line(page: pocsag.Page, kind: str, content: str, time_s: float) -> str:
                        "function": page.function, "type": kind, "message": content})
 
 
+def flex_multimon_lines(message: flex.Message, kind: str, content: str, time_s: float) -> list[str]:
+    """A FLEX message as multimon-ng's FLEX decoder prints it by default
+    (its ``demod_flex.c``, at the commit that ``flex`` names), its time in
+    UTC to the second: an alphanumeric message on one line,
+    ``FLEX|2026-12-18 10:30:00|1600/2/K/A|00.005|001200001|ALN|TEXT``, a
+    group's capcodes one after another, separated by spaces; a numeric,
+    short, tone or binary message in the older form that multimon-ng keeps
+    for them, ``FLEX: 2026-12-18 10:30:00 1600/2/A 00.005 [001200002] NUM
+    0123``, ``TON`` for a short message or a tone, ``UNK`` for a binary
+    message's words, a line per capcode, a single space after the word
+    for a tone alone, as multimon-ng writes it. The message comes whole: its
+    fragment flag is always ``K``, complete, and a group's line names its
+    capcodes alone, without the temporary address that multimon-ng prints
+    first; control characters by their names, as ``shown`` writes them."""
+    stamp = datetime.fromtimestamp(time_s, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    frame = f"{message.cycle:02d}.{message.frame:03d}"
+    if kind == ALPHANUMERIC:
+        capcodes = " ".join(f"{capcode:09d}" for capcode in message.capcodes)
+        return [f"FLEX|{stamp}|{message.mode}/K/{message.phase}|{frame}|{capcodes}|ALN|{content}"]
+    word = "NUM" if message.kind == "numeric" else "UNK" if kind == BINARY else "TON"
+    return [f"FLEX: {stamp} {message.mode}/{message.phase} {frame} [{capcode:09d}] {word} {content}"
+            for capcode in message.capcodes]
+
+
+def flex_json_line(message: flex.Message, kind: str, content: str, time_s: float) -> str:
+    """A FLEX message's line of the JSON output: ``time`` first, as
+    POCSAG's, then ``protocol``, ``mode``, multimon-ng's "3200/4",
+    ``phase``, ``cycle``, ``frame``, ``capcodes``, several for a group's
+    message, ``type`` and ``message``; never a name that the user gave a
+    capcode."""
+    return json.dumps({"time": _utc(time_s), "protocol": "FLEX", "mode": message.mode, "phase": message.phase,
+                       "cycle": message.cycle, "frame": message.frame, "capcodes": list(message.capcodes),
+                       "type": kind, "message": content})
+
+
 def _utc(time_s: float) -> str:
     """``time_s`` (Unix time) in UTC, ISO 8601 to the millisecond."""
     return datetime.fromtimestamp(time_s, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -231,8 +266,9 @@ def _utc(time_s: float) -> str:
 
 @dataclass(frozen=True)
 class Heard:
-    """A page as the local outputs take it (``Output.frames``): its
-    multimon-ng line and its JSON line."""
+    """A page or a FLEX message as the local outputs take it
+    (``Output.frames``): its multimon-ng lines, one or more joined by line
+    feeds, and its JSON line."""
 
     line: str
     json: str
@@ -299,14 +335,16 @@ class PagersDecoder:
         return output
 
     def _flex_message(self, output: Output, message: flex.Message, time_s: float) -> None:
-        """A FLEX message's message, and an entity for each of its
-        capcodes; neither journal line nor frame until FLEX's pull
-        request 5."""
+        """A FLEX message's message, its journal lines and frame, and an
+        entity for each of its capcodes."""
         kind, content = flex_reading(message)
         capcodes = ", ".join(map(str, message.capcodes))
         fields: dict[str, Any] = {"address": capcodes, "protocol": protocol(message), "type": kind,
                                   "message": content}
         output.messages.append({"says": flex_says(capcodes, message, kind, content), **fields})
+        lines = flex_multimon_lines(message, kind, content, time_s)
+        output.journal.extend((time_s, line) for line in lines)
+        output.frames.append(Heard("\n".join(lines), flex_json_line(message, kind, content, time_s)))
         for capcode in message.capcodes:
             self._count(output, flex_key(capcode), {**fields, "address": str(capcode)}, time_s)
 
