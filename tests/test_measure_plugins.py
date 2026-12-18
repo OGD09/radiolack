@@ -889,5 +889,147 @@ class PagersRunTest(unittest.TestCase):
                          (plugins.PAGERS_RUNS, plugins.PAGERS_PAGES, plugins.PAGERS_SECONDS, plugins.NOISE_S))
 
 
+flex_modulator = plugins.flex_modulator
+
+
+class FlexTallyTest(unittest.TestCase):
+    """What a FLEX message returned counts for, against the transmissions
+    sent."""
+
+    def setUp(self):
+        self.scene = flex_modulator.alone(plugins.flex.CHANNEL_RATE_HZ, 1, 3, levels=(10.0, 20.0),
+                                          modes=((1600, 2), (3200, 4)))
+
+    def message(self, index, shift_s=0.2, **changes):
+        each = self.scene.transmissions[index]
+        sent = each.messages[0]
+        baud, levels = each.frames[0].mode
+        fields = {"time_s": each.start / self.scene.rate_hz + shift_s, "baud": baud, "levels": levels, "phase": "A",
+                  "cycle": 0, "frame": 0, "capcodes": sent.capcodes, "kind": sent.kind, "text": sent.text,
+                  "corrected": 0}
+        return plugins.flex.Message(**{**fields, **changes})
+
+    def test_messages_found_twice_elsewhere_and_not_sent(self):
+        tally = plugins.FlexTally()
+        second = self.scene.transmissions[1]
+        other = (3200, 4) if second.frames[0].mode == (1600, 2) else (1600, 2)
+        tally.add_alone(self.scene, [self.message(0), self.message(0), self.message(1, text="NOT SENT"),
+                                     self.message(1, baud=other[0], levels=other[1])])
+        self.assertEqual((tally.returned, tally.twice, tally.not_sent), (4, 1, 2))
+        first = self.scene.transmissions[0]
+        self.assertEqual(tally.at(first.frames[0].mode, first.level_db)[0], 1)
+        self.assertEqual(tally.at(second.frames[0].mode, second.level_db)[0], 0)
+        self.assertEqual(len(tally.wrong), 2)
+
+    def test_a_groups_message_to_some_of_its_capcodes(self):
+        rng = flex_modulator.np.random.default_rng(2)
+        message, frames = flex_modulator.group(rng, (1600, 2), 0, 0)
+        transmission = flex_modulator.Transmission(frames, 0, 20.0, messages=[message])
+        scene = flex_modulator.Scene(plugins.flex.CHANNEL_RATE_HZ, [transmission])
+        tally = plugins.FlexTally()
+        fields = {"time_s": 0.5, "baud": 1600, "levels": 2, "phase": "A", "cycle": 0, "frame": 1,
+                  "kind": message.kind, "corrected": 0}
+        tally.add_alone(scene, [plugins.flex.Message(capcodes=message.capcodes[:2], text=message.text, **fields),
+                                plugins.flex.Message(capcodes=(), text=message.text, **fields),
+                                plugins.flex.Message(capcodes=message.capcodes[:2], text="OTHER", **fields)])
+        self.assertEqual((tally.returned, tally.partial, tally.not_sent), (3, 1, 2))
+        self.assertEqual(tally.at((1600, 2), 20.0), (0, 1))
+
+    def test_a_message_after_its_transmission_is_not_sent(self):
+        tally = plugins.FlexTally()
+        tally.add_alone(self.scene, [self.message(len(self.scene.transmissions) - 1, shift_s=100.0)])
+        self.assertEqual((tally.returned, tally.not_sent), (1, 1))
+
+    def test_the_busy_scene_counts_the_messages_that_ended(self):
+        tally = plugins.FlexTally()
+        last = self.scene.transmissions[-1]
+        tally.add_busy(self.scene, [self.message(0)], last.start + 1)
+        sent = sum(len(each.messages) for each in self.scene.transmissions)
+        self.assertEqual((tally.busy_sent, tally.busy_found, tally.not_sent), (sent - len(last.messages), 1, 0))
+
+    def test_the_threshold_between_levels(self):
+        tally = plugins.FlexTally()
+        levels = flex_modulator.LEVELS_DB
+        for number, level in enumerate(levels):
+            tally.sent[((1600, 2), level)] = 10
+            tally.found[((1600, 2), level)] = min(10, 4 + 2 * number)
+        self.assertAlmostEqual(tally.threshold_db((1600, 2)), levels[2] + 0.75 * (levels[3] - levels[2]))
+        self.assertIsNone(tally.threshold_db((3200, 4)))
+
+
+class FlexVerdictTest(unittest.TestCase):
+    """FLEX's rules' arithmetic, on figures given."""
+
+    @staticmethod
+    def measure(found=20, not_sent=(0, 0, 0), noise=(0, 0, 0), cost=8.5):
+        """Each configuration's messages found, 20 of 20 in every mode at
+        every level, but ``found`` at 18 dB in 3200 bit/s 4-FSK; the
+        configuration that corrects two bits costs ``cost``."""
+        percent = {0: 8.0, 1: 8.2, 2: cost}
+        result = plugins.FlexMeasure(runs=[plugins.FlexRun(percent, 4.0, 2.8, "0 0 0")], noise_s=3600.0)
+        for corrections, tally in result.tallies.items():
+            for level in flex_modulator.LEVELS_DB:
+                for mode in plugins.FLEX_MODES:
+                    tally.sent[(mode, level)] = 20
+                    tally.found[(mode, level)] = 20
+            tally.found[((1600, 4), plugins.FLEX_RULE_DB[4])] = found
+            tally.not_sent = not_sent[corrections]
+        result.noise = dict(enumerate(noise))
+        return result
+
+    def verdicts(self, **figures):
+        return "\n".join(plugins.flex_verdicts(self.measure(**figures)))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertRegex(text, r"1\. .*8\.50% of one core with 2 bits corrected in FLEX; with 2 bits corrected,"
+                               r" within the rule's 10%\.")
+        self.assertRegex(text, r"\n2\. Messages found at 12 dB .* and 18 dB in 4-FSK with 2 bits corrected, .*"
+                               r"100\.0%: passes the rule's 95%; 95% of the messages reached at: 1600 bit/s, 2-FSK"
+                               r" 6\.0 dB or below")
+        self.assertRegex(text, r"\n3\. Messages not sent, .*: 0 with 0 bits corrected, .*; kept: 2 bits corrected")
+
+    def test_the_most_corrections_that_pass_are_kept(self):
+        self.assertIn("kept: 1 bit corrected", self.verdicts(not_sent=(0, 0, 1)))
+        self.assertIn("kept: 0 bits corrected", self.verdicts(noise=(0, 2, 1)))
+        self.assertIn("none passes the rule", self.verdicts(not_sent=(1, 1, 1)))
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertRegex(self.verdicts(found=19), r"\(3200 bit/s, 4-FSK\): 95\.0%: passes")
+        self.assertRegex(self.verdicts(found=18), r"\(3200 bit/s, 4-FSK\): 90\.0%: fails")
+        self.assertIn("with 2 bits corrected, over the rule's 10%", self.verdicts(cost=10.0))
+
+
+class FlexRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        with tempfile.TemporaryDirectory() as folder:
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "flex", "--runs", "1", "--messages", "1", "--seconds", "0.5",
+                                   "--noise-s", "1", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*(within|over|passes|fails|kept|none passes)")
+        tables = tables_of(text)
+        self.assertEqual(len(tables), 3)
+        self.assertEqual(tables[0][0], ["Run", *map(plugins.corrected_name, plugins.PAGERS_CORRECTIONS), "Filter",
+                                        "POCSAG", "Load average"])
+        self.assertEqual(len(tables[1]) - 1, len(plugins.PAGERS_CORRECTIONS) * len(plugins.FLEX_MODES))
+        returned = tables[2][1:]
+        self.assertEqual(len(returned), 2 * len(plugins.PAGERS_CORRECTIONS))
+        self.assertEqual({row[2] for row in returned}, {"0"})
+
+    def test_its_options(self):
+        for argv in (["--plugin", "flex", "--pages", "1"], ["--plugin", "flex", "--messages", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "flex"])
+        self.assertEqual((options.runs, options.messages, options.seconds, options.noise_s),
+                         (plugins.FLEX_RUNS, plugins.FLEX_MESSAGES, plugins.FLEX_SECONDS, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()

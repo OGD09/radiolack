@@ -5361,6 +5361,54 @@ the owner's laptop, sees the interface's Protocol field and FLEX's
 lines from the fake rtl_tcp's device in the journal and outputs; or,
 should a FLEX signal be in reach, its messages in Messages.
 
+### FLEX's spike's result (2026-12-18)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin flex` at its defaults, in about
+eleven minutes, at a load of about 1.2: three runs, each sending 30
+messages at each C/N from 6 to 24 dB in each mode, in both polarities,
+and 60 s of a busy channel, then an hour of noise alone. The blocks are
+`src/radiolack/plugins/flex.py`, ported from `demod_flex.c`; the test
+transmitter, `tests/flex_modulator.py`, written apart from ITU-R
+M.584-2's Annex 2, TI's SPRA193, McCulley's thesis and US patent
+6,396,411, sends alphanumeric, numeric, short, tone-only and binary
+messages, some in fragments and some to groups, to fictitious capcodes,
+each carrier up to 2.5 kHz and each clock up to 50 ppm off. The rate
+words, which no public document gives, are the port's in both.
+
+- **Processor time**: 8.5% of one core, back to back, POCSAG's and
+  FLEX's receivers together, the core's channel filter from 2.4 MS/s
+  included, 4.2% of it, and POCSAG's 3.0%: within the rule's 10%. FLEX
+  takes about 1.3%; the bits corrected do not change it. A first
+  measure, while another session's browser tests loaded the laptop to
+  about 5, gave 12%: the figure holds on an otherwise idle computer.
+- **Messages found**: with a bit corrected, 100% at 12 dB in 2-FSK and
+  at 18 dB in 4-FSK, and already at 12 dB in every mode; 95% reached
+  at 6 dB or below at 1600 bit/s, 7.4 dB at 3200 bit/s in 2-FSK, 9.6 dB
+  at 3200 bit/s in 4-FSK and 9.7 dB at 6400 bit/s, 4-FSK needing about
+  3 dB more. Two bits find 95% 1 to 2 dB lower in 4-FSK; none, about
+  2 dB higher. On the busy channel, all of the 445 messages that ended
+  within it, in each configuration.
+- **Nothing that was not sent**: none of the 3,519 messages returned
+  with a bit corrected, nor of the 3,286 without; four of the 3,628
+  with two, at 3200 bit/s in 4-FSK, each a codeword four bits wrong
+  taken for another. Over an hour of noise alone, the search found 318
+  markers, none whose Frame Information Word passed. The third rule
+  keeps a bit corrected, the most that passes it, as POCSAG's
+  `CORRECTIONS`, which `flex.CORRECTIONS` follows.
+- **A group's message to some of its capcodes**: once in each of the
+  configurations that pass, a group's message came back whole to two of
+  its three capcodes, the short instruction to the third lost. The
+  decoder returns it so, its text being the one sent; the measure counts
+  it apart, neither found nor not sent.
+- **A fault found by the tests, fixed**: with small blocks, the search
+  chose a frame's timing among those that had arrived, before the best
+  one came, and the frame's information word then failed; it now waits
+  for a bit's timings beyond the first that passes.
+- **Where the time goes**: the core's channel filter, half of it, then
+  POCSAG's search; FLEX's search for its marker at every sample, in
+  both polarities, is the rest.
+
 ## Adding a plugin
 
 What ADS-B's and APRS's pull requests took, as a checklist for the next
