@@ -2799,7 +2799,8 @@ as numeric and a binary message's words in hexadecimal.
 Addresses lists each address that receives a page, from 0 to 2097151,
 and each FLEX capcode, apart from a POCSAG address of the same number:
 its latest page's **Protocol**, "POCSAG 1200" or "FLEX 3200/4",
-function, type and count of pages, when it was last seen, then the
+function, type and count of pages since the decoder started, kept
+through a change of its settings, when it was last seen, then the
 message, last as the widest; it leaves after an hour without one. A press on an address's
 row opens its card, whose **Name** replaces its number in the first
 column, in every interface, as the ISM sensors' names do; a name stays

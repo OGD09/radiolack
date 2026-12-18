@@ -35,7 +35,8 @@ decoded, never shown, kept, saved nor served.
 A page gives a message, its time, address, protocol and rate, "POCSAG
 1200" (``protocol``, FLEX's pull request 4), function, type and content
 in its ``says`` and its fields, and its address's entity, keyed
-by the address (RIC), with its latest page and its count of pages, gone
+by the address (RIC), with its latest page and its count of pages,
+counted on through new settings until the plugin stops (``carry``), gone
 after an hour without one (``ADDRESS_S``), named by the user by its
 address (``NAME_KEY_FIELD``). A FLEX message, which ``flex`` returns
 whole, its fragments put back together, gives a message likewise, its
@@ -299,6 +300,12 @@ class PagersDecoder:
         self._read_as = str(settings.get(READ_AS.key, READ_AS.default))
         self._only = address_ranges(str(settings.get(ONLY.key, ONLY.default)))
         self._heard: dict[str, tuple[int, float]] = {}     # each address's pages and its latest's time
+
+    def carry(self, previous: PagersDecoder) -> None:
+        """Count on from ``previous``, the decoder that new settings or a
+        new rate replaced while the plugin runs (the core's ``Decoder``):
+        the counts restart only with the plugin."""
+        self._heard = dict(previous._heard)
 
     def process(self, block: Block) -> Output | None:
         before_s = self._read_s

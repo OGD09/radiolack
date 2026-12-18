@@ -496,7 +496,12 @@ class Decoder(Protocol):
     which the core calls when it drops the decoder while its plugin runs:
     settings that it reads changed, the VFO left the plugin's modes, the
     input's rate or frequency left its reach; it returns what the decoder
-    still holds, SSTV's image being received ended, cut short."""
+    still holds, SSTV's image being received ended, cut short. One may
+    have ``carry(previous) -> None`` too, which the core calls, in the
+    plugin's thread, on the decoder that it makes next while the plugin
+    runs, with the one that it dropped, finished, of the same class: it
+    takes what outlasts its decoder, the pagers' counts of pages, until
+    the plugin stops; a start begins without."""
 
     def process(self, block: Block) -> Output | None:
         """The results of one block, if any."""
@@ -1016,6 +1021,7 @@ class PluginRun:
         self._stopping = False
         self._settings_changed = False
         self._ticks = 0         # the blocks without samples given so far
+        self._dropped: Decoder | None = None    # the decoder dropped that the next one carries from (Decoder)
         self._journal: JournalWriter | None = None
         self.journal_behind = False     # its journal's writer let go, as it could not take more
         self._sinks: dict[str, OutputSink] = {}     # by output's name
@@ -1168,13 +1174,16 @@ class PluginRun:
         """Drop ``decoder`` while the plugin runs (``Decoder``): deliver
         what its ``finish`` still gives, if it has one, and, for a plugin
         that gives images, show nothing being received until a new one
-        decodes. Always None, the decoder that follows."""
+        decodes; once finished, keep it for the next one's ``carry``, if
+        it has one. Always None, the decoder that follows."""
         if decoder is None:
             return None
         finish = getattr(decoder, "finish", None)
         output = finish() if callable(finish) else None
         if output is not None and not isinstance(output, Output):
             raise TypeError(f"a decoder's finish gave {type(output).__name__}, not an Output")
+        if callable(getattr(decoder, "carry", None)):
+            self._dropped = decoder
         if self.plugin.images:
             output = output or Output()
             output.live = Live({}, None)
@@ -1261,6 +1270,9 @@ class PluginRun:
                     decoder = self._drop(decoder, queued.time_s)
                 if decoder is None:
                     decoder, decoder_rate, decoder_settings = plugin.make(rate_hz, settings), rate_hz, settings
+                    if self._dropped is not None:
+                        decoder.carry(self._dropped)    # type: ignore[attr-defined]  # as the one dropped has
+                        self._dropped = None
                 if not len(samples) and taken_input != "none":
                     self._set_state("running", None)        # nothing to decode in this block
                     continue
