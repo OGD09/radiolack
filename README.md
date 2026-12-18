@@ -42,7 +42,7 @@ weather stations, probes, remotes, tyres and meters of the ISM bands,
 433.920 MHz in Europe,
 with `--decode ism`, the ships, base stations and aids to
 navigation that AIS shows around 162 MHz, with `--decode ais`, and
-the pages that POCSAG's pagers receive, with `--decode pagers`
+the pages that POCSAG's and FLEX's pagers receive, with `--decode pagers`
 ([Decoding](#decoding)). Any interface records the
 audio into WAV files and the receiver's raw I/Q into SigMF files, and lists
 the recordings, which it downloads or deletes ([Recording](#recording)).
@@ -2763,9 +2763,11 @@ dBFS, on port 8435, never the name given to a station:
 them on at start. Radiolack feeds no online service.
 
 **Pagers**, the seventh plugin, decodes POCSAG, the pages that pagers
-receive, at 512, 1200 and 2400 bauds at once, in either polarity
+receive, at 512, 1200 and 2400 bauds at once, and FLEX, at 1600 and
+3200 bit/s in 2-FSK and 3200 and 6400 bit/s in 4-FSK, all of them at
+once, in either polarity, without a setting
 ([docs/design/plugins.md](docs/design/plugins.md), Pagers, the seventh
-plugin), received only. Pages are private correspondence: Decode lists
+plugin, and FLEX in Pagers), received only. Pages are private correspondence: Decode lists
 Pagers under its own heading, Private correspondence, with the line
 "Intercepting, using or disclosing private correspondence is an
 offence in many countries.", which its settings repeat; it is never
@@ -2788,8 +2790,14 @@ start, with the Frequency saved. Reserved, it decodes its channel:
 Listen goes to Its channel, and The VFO waits for the Release. Its tab
 shows **Messages | Addresses**, one at a time, Messages first: each
 page a line, "1000003, function 3, 1200 bauds, alphanumeric: TEST
-PAGE", or "tone only" for a page without a message, the latest first.
-Addresses lists each address that receives a page, from 0 to 2097151:
+PAGE", or "tone only" for a page without a message, the latest first;
+a FLEX message, its fragments put back together, shows its capcodes
+and its mode, "1200001, FLEX 1600/2, alphanumeric: TEST", a group's
+message one line naming each capcode, a short message's three digits
+as numeric and a binary message's words in hexadecimal. FLEX's
+messages do not yet go into a saved journal nor an output.
+Addresses lists each address that receives a page, from 0 to 2097151,
+and each FLEX capcode, apart from a POCSAG address of the same number:
 its latest page's function, rate, type and message, and its count of
 pages; it leaves after an hour without one. A press on an address's
 row opens its card, whose **Name** replaces its number in the first
@@ -2802,8 +2810,9 @@ the function, 0 for numeric, any other for alphanumeric; Numeric or
 Alphanumeric imposes one. A control character shows by its name, such
 as `<CR>` or `<LF>`. **Only these addresses**, empty for every address,
 keeps the addresses and ranges listed, separated by commas, such as
-`1000003, 1000010-1000020`: a page to another address is dropped where
-it is decoded, and shows nowhere, neither in a saved journal nor in an
+`1000003, 1000010-1000020`, POCSAG's addresses and FLEX's capcodes
+alike: a page to another address is dropped where it is decoded, a
+group's FLEX message kept for its capcodes listed alone, and shows nowhere, neither in a saved journal nor in an
 output. **Save**, under Messages, saves the pages into the recordings
 folder as multimon-ng's lines, each led by its time in UTC,
 `2026-12-17_14-30-00Z_pagers.txt`, so that pager programs such as

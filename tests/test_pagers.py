@@ -1,7 +1,8 @@
 """Tests for the pagers' plugin (radiolack/plugins/pagers.py) on its
-channel of the span, on the test modulator's fictitious pagers
-(tests/pocsag_modulator.py's ``Pagers``): a message per page and an
-entity per address, Read messages as, Only these addresses, the saved
+channel of the span, on the test modulators' fictitious pagers
+(tests/pocsag_modulator.py's ``Pagers`` then tests/flex_modulator.py's,
+taking turns as the fake band's): a message per page, POCSAG's and
+FLEX's, and an entity per address, Read messages as, Only these addresses, the saved
 journal's multimon-ng lines and the local outputs, the reservation, and
 the declaration of the first plugin of private correspondence."""
 
@@ -13,16 +14,33 @@ import unittest
 
 import numpy as np
 
-from radiolack.plugins import pagers, pocsag
+from radiolack.plugins import flex, pagers, pocsag
 from radiolack.plugins.core import Block, Output, Setting, _Channel
 from radiolack.server import WEB_DIR
+from tests import flex_modulator
 from tests import pocsag_modulator as modulator
+from tests.fakes import Turns
 
 RECEIVER_RATE_HZ = 2_400_000.0
 FREQUENCY_HZ = 439_987_500.0
 CENTRE_HZ = 440_100_000.0
 BLOCK = 80_000
 NOISE_RMS = 0.05
+
+
+def band() -> Turns:
+    """The fake band's pagers: POCSAG's round, then FLEX's."""
+    return Turns(modulator.Pagers(), flex_modulator.Pagers())
+
+
+PERIOD_S = band().period_s
+FLEX_SAYS = [
+    "1200001, FLEX 1600/2, alphanumeric: FLEX TEST AT 1600/2",
+    "1200002, FLEX 3200/2, numeric: 0123456789",
+    "1200003, 1200004, 1200005, FLEX 3200/4, alphanumeric: FLEX GROUP TEST",
+    "1200006, FLEX 1600/4, numeric: 042",
+    "1200007, FLEX 1600/4: tone only",
+    "1200008, FLEX 3200/4, alphanumeric: FLEX TEST IN TWO FRAGMENTS, EACH IN A FRAME OF ITS OWN"]
 
 
 def decoded(seconds: float, settings: dict | None = None) -> list[Output]:
@@ -33,7 +51,7 @@ def decoded(seconds: float, settings: dict | None = None) -> list[Output]:
     assert channel_input is not None
     channel = _Channel(channel_input, CENTRE_HZ, RECEIVER_RATE_HZ, 1.0)
     decoder = pagers.PagersDecoder(channel.rate_hz, pagers.PLUGIN.restored(settings))
-    sent = modulator.Pagers()
+    sent = band()
     rng = np.random.default_rng(3)
     outputs = []
     for start in range(0, int(seconds * RECEIVER_RATE_HZ), BLOCK):
@@ -65,8 +83,8 @@ def page(words: tuple[int, ...], function: int = 3, address: int = 1_000_003) ->
 class DecoderTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        # Two rounds of the fake band's transmissions, at 1200, 512 and 2400 bauds.
-        cls.outputs = decoded(2 * modulator.Pagers().period_s + 0.2)
+        # Two rounds of the fake band's transmissions, at 1200, 512 and 2400 bauds, then FLEX's.
+        cls.outputs = decoded(2 * PERIOD_S + 0.2)
         cls.entities = merged(cls.outputs)
         cls.messages = [message for output in cls.outputs for message in output.messages]
 
@@ -75,13 +93,14 @@ class DecoderTest(unittest.TestCase):
             "1000003, function 3, 1200 bauds, alphanumeric: TEST PAGE AT 1200 BAUDS",
             "1000014, function 0, 512 bauds, numeric: 0123456789",
             "1000025, function 1, 2400 bauds: tone only",
-            "1000036, function 3, 2400 bauds, alphanumeric: TEST PAGE AT 2400 BAUDS"])
+            "1000036, function 3, 2400 bauds, alphanumeric: TEST PAGE AT 2400 BAUDS", *FLEX_SAYS])
         self.assertEqual({key: self.messages[0][key] for key in ("address", "function", "rate", "type", "message")},
                          {"address": "1000003", "function": 3, "rate": "1200 bauds", "type": "alphanumeric",
                           "message": "TEST PAGE AT 1200 BAUDS"})
 
     def test_each_address_is_an_entity_with_its_latest_page_and_its_count(self):
-        self.assertEqual(sorted(self.entities), ["1000003", "1000014", "1000025", "1000036"])
+        self.assertEqual(sorted(self.entities), ["1000003", "1000014", "1000025", "1000036",
+                                                 *(f"FLEX {capcode}" for capcode in range(1_200_001, 1_200_009))])
         self.assertEqual(self.entities["1000014"], {"address": "1000014", "function": 0, "rate": "512 bauds",
                                                     "type": "numeric", "message": "0123456789", "pages": 2,
                                                     "name_key": "1000014"})
@@ -91,8 +110,25 @@ class DecoderTest(unittest.TestCase):
 
     def test_the_pages_sent_are_those_found(self):
         sent = sorted((str(each.address), baud) for baud, each in modulator.Pagers().sent)
-        found = sorted((message["address"], int(message["rate"].split()[0])) for message in self.messages)
+        found = sorted((message["address"], int(message["rate"].split()[0])) for message in self.messages
+                       if "function" in message)
         self.assertEqual(found, sorted(2 * sent))
+        sent_flex = sorted((", ".join(map(str, each.capcodes)), each.text) for each in flex_modulator.Pagers().sent)
+        found_flex = sorted((message["address"], message["message"]) for message in self.messages
+                            if message["rate"].startswith("FLEX "))
+        self.assertEqual(found_flex, sorted(2 * sent_flex))
+
+    def test_a_flex_message_s_fields_and_its_capcodes_entities(self):
+        group = next(message for message in self.messages if message["message"] == "FLEX GROUP TEST")
+        self.assertEqual({key: value for key, value in group.items() if key != "says"},
+                         {"address": "1200003, 1200004, 1200005", "rate": "FLEX 3200/4", "type": "alphanumeric",
+                          "message": "FLEX GROUP TEST"})
+        # Each capcode of a group's message its own entity, keyed and named apart from POCSAG's addresses.
+        for capcode in ("1200003", "1200004", "1200005"):
+            self.assertEqual(self.entities[f"FLEX {capcode}"],
+                             {"address": capcode, "rate": "FLEX 3200/4", "type": "alphanumeric",
+                              "message": "FLEX GROUP TEST", "pages": 2, "name_key": f"FLEX {capcode}"})
+        self.assertEqual(self.entities["FLEX 1200007"]["type"], "tone only")
 
     def test_noise_alone_gives_nothing(self):
         decoder = pagers.PagersDecoder(pocsag.CHANNEL_RATE_HZ, pagers.PLUGIN.defaults())
@@ -110,21 +146,28 @@ class DecoderTest(unittest.TestCase):
     def test_the_plugin_logs_nothing(self):
         # Neither an address nor a content in the log (plugins.md, Pagers' privacy).
         with self.assertNoLogs("radiolack", logging.DEBUG):
-            decoded(modulator.Pagers().period_s)
+            decoded(PERIOD_S)
 
 
 class OnlyTheseAddressesTest(unittest.TestCase):
     def test_the_others_are_dropped_where_they_are_decoded(self):
-        outputs = decoded(modulator.Pagers().period_s + 0.2, {"only": "1000003, 1000020-1000030"})
+        outputs = decoded(PERIOD_S + 0.2, {"only": "1000003, 1000020-1000030"})
         self.assertEqual(sorted(merged(outputs)), ["1000003", "1000025"])
         self.assertEqual([message["address"] for output in outputs for message in output.messages],
                          ["1000003", "1000025"])
 
+    def test_a_flex_group_s_message_keeps_the_capcodes_listed(self):
+        outputs = decoded(PERIOD_S + 0.2, {"only": "1200004-1200006"})
+        self.assertEqual(sorted(merged(outputs)), ["FLEX 1200004", "FLEX 1200005", "FLEX 1200006"])
+        self.assertEqual([message["says"] for output in outputs for message in output.messages],
+                         ["1200004, 1200005, FLEX 3200/4, alphanumeric: FLEX GROUP TEST",
+                          "1200006, FLEX 1600/4, numeric: 042"])
+
     def test_none_kept_gives_no_output(self):
-        self.assertEqual(decoded(modulator.Pagers().period_s + 0.2, {"only": "7"}), [])
+        self.assertEqual(decoded(PERIOD_S + 0.2, {"only": "7"}), [])
 
     def test_the_others_reach_neither_the_journal_nor_the_outputs(self):
-        outputs = decoded(modulator.Pagers().period_s + 0.2, {"only": "1000014"})
+        outputs = decoded(PERIOD_S + 0.2, {"only": "1000014"})
         self.assertEqual([line for output in outputs for _, line in output.journal],
                          ["POCSAG512: Address: 1000014  Function: 0  Numeric: 0123456789"])
         self.assertEqual([frame.line for output in outputs for frame in output.frames],
@@ -192,12 +235,28 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(pagers.says("1000003", page(()), "tone only", ""), "1000003, function 3, 1200 bauds: tone only")
 
 
+    def test_a_flex_message_s_type_and_line(self):
+        def message(kind, text):
+            return flex.Message(0.0, 3200, 4, "A", 0, 0, (1200001,), kind, text, 0)
+
+        self.assertEqual(pagers.flex_reading(message("alphanumeric", "A\r\nB")), ("alphanumeric", "A<CR><LF>B"))
+        self.assertEqual(pagers.flex_reading(message("numeric", "123")), ("numeric", "123"))
+        self.assertEqual(pagers.flex_reading(message("tone", "042")), ("numeric", "042"))
+        self.assertEqual(pagers.flex_reading(message("tone", "")), ("tone only", ""))
+        self.assertEqual(pagers.flex_reading(message("binary", "0abcde")), ("binary", "0abcde"))
+        sent = message("numeric", "")
+        self.assertEqual(pagers.flex_says("1200001", sent, "numeric", "1"), "1200001, FLEX 3200/4, numeric: 1")
+        self.assertEqual(pagers.flex_says("1200001", sent, "numeric", ""), "1200001, FLEX 3200/4, numeric, empty")
+        self.assertEqual(pagers.flex_says("1200001", sent, "tone only", ""), "1200001, FLEX 3200/4: tone only")
+        self.assertEqual(pagers.flex_key(1200001), "FLEX 1200001")
+
+
 class JournalAndOutputsTest(unittest.TestCase):
     """The saved journal's multimon-ng lines and the two local outputs (pull request 7)."""
 
     @classmethod
     def setUpClass(cls):
-        cls.outputs = decoded(modulator.Pagers().period_s + 0.2)
+        cls.outputs = decoded(PERIOD_S + 0.2)
 
     def test_the_journal_holds_multimon_ng_s_lines_at_each_page_s_time(self):
         journal = [entry for output in self.outputs for entry in output.journal]
@@ -209,7 +268,7 @@ class JournalAndOutputsTest(unittest.TestCase):
         # Each line at its page's time, within the blocks' times, in order.
         times = [time_s for time_s, _ in journal]
         self.assertEqual(times, sorted(times))
-        self.assertTrue(all(1_800_000_000.0 <= time_s < 1_800_000_000.0 + modulator.Pagers().period_s + 0.2
+        self.assertTrue(all(1_800_000_000.0 <= time_s < 1_800_000_000.0 + PERIOD_S + 0.2
                             for time_s in times))
 
     def test_the_outputs_give_the_lines_and_a_json_object_per_page(self):

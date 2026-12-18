@@ -32,8 +32,8 @@ from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests import (afsk_modulator, ais_modulator, fake_rtl_tcp, ism_modulator, pocsag_modulator, probe_plugins,
-                   satellite_sky, test_aivdm)
+from tests import (afsk_modulator, ais_modulator, fake_rtl_tcp, flex_modulator, ism_modulator, pocsag_modulator,
+                   probe_plugins, satellite_sky, test_aivdm)
 from tests.test_adsb import beast_frames
 from tests.test_satellites_plugin import needs_sgp4
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
@@ -626,7 +626,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_pagers_decode_the_fake_band_s_pages_on_their_channel(self):
         # Pagers on its channel at the Frequency typed (plugins.md, Where Pagers stands): an entity per address,
-        # with its latest page, and Only these addresses, which drops the others where they are decoded.
+        # POCSAG's and FLEX's capcodes', with its latest page, and Only these addresses, which drops the others where
+        # they are decoded.
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
         radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "pagers"})
@@ -639,7 +640,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         pagers_state = next(entry for entry in plugins["plugins"] if entry["id"] == "pagers")
         self.assertEqual((pagers_state["frequency_hz"], pagers_state["input"]), (439_987_500.0, "channel"))
         radio.configure_plugin({"results": ["pagers"]}, subscription)
-        sent = {str(page.address): page for _, page in pocsag_modulator.Pagers().sent}
+        sent = {str(page.address) for _, page in pocsag_modulator.Pagers().sent}
+        sent |= {f"FLEX {capcode}" for message in flex_modulator.Pagers().sent for capcode in message.capcodes}
         seen: dict[str, dict] = {}
 
         def all_heard(message: object) -> bool:
@@ -647,8 +649,10 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                 for entity in message["entities"]:
                     seen[entity["key"]] = entity["fields"]
             return set(sent) <= set(seen)
-        await message_where(subscription, all_heard, timeout=60)
-        self.assertEqual(set(seen), set(sent))
+        await message_where(subscription, all_heard, timeout=90)
+        self.assertEqual(set(seen), sent)
+        self.assertEqual((seen["FLEX 1200004"]["rate"], seen["FLEX 1200004"]["message"]),
+                         ("FLEX 3200/4", "FLEX GROUP TEST"))
         self.assertEqual((seen["1000003"]["type"], seen["1000003"]["message"]), ("alphanumeric",
                                                                                  "TEST PAGE AT 1200 BAUDS"))
         self.assertEqual((seen["1000014"]["rate"], seen["1000014"]["message"]), ("512 bauds", "0123456789"))
