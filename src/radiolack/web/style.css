@@ -33,6 +33,7 @@
   --screen-strip: #0d1015;    /* the band plan strip's and the overview bar's ground */
   --screen-veil: #040608;     /* the readout's backdrop, at the veil's opacity */
   --screen-text: #d7dde5;
+  --screen-label: #e6ebf0;    /* the band plan strip's, the overview bar's and the waterfall's words */
   --screen-line: rgba(215, 221, 229, 0.1);
   --vfo: #59a7ff;
   --faint: rgba(238, 235, 230, 0.55);   /* 5.4:1 on --screen: text over the screens at its least */
@@ -65,7 +66,7 @@ html, body {
 #wf-stamps { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
 .wf-stamp {
   position: absolute; left: 0; top: 0; padding: 1px 0 0 10px; white-space: nowrap; will-change: transform;
-  font: 10px/12px var(--font); color: rgba(215, 221, 229, 0.8); text-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
+  font: 10px/12px var(--font); color: rgba(230, 235, 240, 0.75); text-shadow: 0 0 3px rgba(0, 0, 0, 0.9);
 }
 .wf-stamp::before { content: ""; position: absolute; left: 0; top: 0; width: 7px; height: 1px; background: rgba(255, 255, 255, 0.6); }
 /* The waterfall's time scale, along its right edge: a drag up or down or the wheel sets the time it shows. */

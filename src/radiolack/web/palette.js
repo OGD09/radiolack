@@ -13,7 +13,7 @@ export const SCREEN = Object.freeze({
   dark: '#030405',        // the spectrum far from the span
   text: '#d7dde5',        // --screen-text
   muted: '#8b95a3',       // the places on the maps, the sky plot's and the timeline's lesser words
-  label: '#e6ebf0',       // the band plan strip's and the overview bar's words
+  label: '#e6ebf0',       // --screen-label: the band plan strip's and the overview bar's words
   trace: '#d6dee8',       // the spectrum's trace
   blue: '#59a7ff',        // --vfo: the VFO, and the antenna and the selection on the maps
   green: '#3ccf9a',       // the peaks' markers, the time now on the timeline, SSTV's sync

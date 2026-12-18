@@ -201,6 +201,7 @@ class PaletteTest(unittest.TestCase):
         screen = self.found["screen"]
         self.assertEqual(screen["background"], found["screen"])
         self.assertEqual(screen["text"], found["screen-text"])
+        self.assertEqual(screen["label"], found["screen-label"])
         self.assertEqual(screen["blue"], found["vfo"])
         self.assertEqual(self.found["family"], found["font"])
         self.assertEqual(self.found["font"], f"10.5px {found['font']}")
