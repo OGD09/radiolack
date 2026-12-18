@@ -1,7 +1,9 @@
 """Pagers, the seventh plugin (docs/design/plugins.md, Pagers, the seventh
-plugin, pull requests 3 to 8): the pages that paging networks send to
-pagers, POCSAG's (``pocsag``), at 512, 1200 and 2400 bauds at once, in
-either polarity, on a channel of the span 20 kHz wide at 38.4 kS/s, as
+plugin, pull requests 3 to 8, and FLEX in Pagers): the pages that paging
+networks send to pagers, POCSAG's (``pocsag``), at 512, 1200 and 2400
+bauds at once, and FLEX's (``flex``), at 1600 and 3200 symbols a second
+in two or four levels, all of them searched at once, in either polarity,
+on a channel of the span 20 kHz wide at 38.4 kS/s, as
 Listen chooses: "The VFO", its default, the channel at the VFO's
 frequency wherever it moves, whatever the VFO's mode (``_vfo_channel``,
 the core's "vfo" input), or "Its channel", at its Frequency, which the
@@ -34,8 +36,16 @@ A page gives a message, its time, address, function, rate, type and
 content in its ``says`` and its fields, and its address's entity, keyed
 by the address (RIC), with its latest page and its count of pages, gone
 after an hour without one (``ADDRESS_S``), named by the user by its
-address (``NAME_KEY_FIELD``). Its tab shows Messages | Addresses, the
-messages first (the core's ``journal_name``).
+address (``NAME_KEY_FIELD``). A FLEX message, which ``flex`` returns
+whole, its fragments put back together, gives a message likewise, its
+capcodes, its mode as its rate, its type, read from its vector, and its
+content (``flex_reading``), without a function, and an entity for each
+of its capcodes, a group's message one for each, keyed and named apart
+from POCSAG's addresses (``flex_key``); Only these addresses keeps its
+capcodes that it lists, and drops it when it keeps none. FLEX's messages
+stay out of the saved journal and the local outputs until FLEX's pull
+request 5 (docs/design/plugins.md, FLEX's pull requests). Its tab shows
+Messages | Addresses, the messages first (the core's ``journal_name``).
 
 Its saved journal holds multimon-ng's lines (``multimon_line``), each
 led by the common head, as pager programs such as PagerMon and BOSWatch
@@ -55,13 +65,13 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Any
 
 import numpy as np
 
-from . import pagersend, pocsag
+from . import flex, pagersend, pocsag
 from .core import (NAME_KEY_FIELD, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting,
                    TransmitFunction, Value)
 
@@ -78,6 +88,7 @@ RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_0
 RESERVED_OFFSET_HZ = 256_000.0
 AUTOMATIC, NUMERIC, ALPHANUMERIC = "automatic", "numeric", "alphanumeric"
 TONE_ONLY = "tone only"
+BINARY = "binary"
 PRIVATE = "Private correspondence"      # the settings' heading, as Decode's for the family
 LAW = "Intercepting, using or disclosing private correspondence is an offence in many countries."
 # International Alphabet No. 5's control characters, by code, and DEL.
@@ -155,6 +166,33 @@ def says(address: str, page: pocsag.Page, kind: str, content: str) -> str:
     return f"{head}, {kind}: {content}" if content else f"{head}, {kind}, empty"
 
 
+def flex_key(capcode: int) -> str:
+    """A FLEX capcode's entity key and name key, apart from POCSAG's
+    addresses, which a capcode's number may share."""
+    return f"FLEX {capcode}"
+
+
+def flex_reading(message: flex.Message) -> tuple[str, str]:
+    """A FLEX message's type and content, as its vector names them: a
+    short message's three digits as numeric, a tone alone as tone only, a
+    binary message's words in hexadecimal, an alphanumeric message's
+    control characters by their names."""
+    if message.kind == "tone":
+        return (NUMERIC, message.text) if message.text else (TONE_ONLY, "")
+    if message.kind == "alphanumeric":
+        return ALPHANUMERIC, shown(message.text)
+    return (BINARY if message.kind == "binary" else NUMERIC), message.text
+
+
+def flex_says(capcodes: str, message: flex.Message, kind: str, content: str) -> str:
+    """A FLEX message's line: its capcodes, its mode, its type and its
+    content."""
+    head = f"{capcodes}, FLEX {message.mode}"
+    if kind == TONE_ONLY:
+        return f"{head}: tone only"
+    return f"{head}, {kind}: {content}" if content else f"{head}, {kind}, empty"
+
+
 def multimon_line(page: pocsag.Page, kind: str, content: str) -> str:
     """A page as multimon-ng's POCSAG decoder prints it (its ``pocsag.c``):
     ``POCSAG1200: Address: 1000003  Function: 3  Alpha:   TEST PAGE``, the
@@ -204,13 +242,15 @@ def json_lines(frames: Sequence[Heard]) -> bytes:
 
 
 class PagersDecoder:
-    """The plugin's decoder (module docstring): POCSAG's receiver on the
-    channel's samples, each address's pages counted while it stays."""
+    """The plugin's decoder (module docstring): POCSAG's and FLEX's
+    receivers on the channel's samples, each address's pages counted
+    while it stays."""
 
     def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
         if abs(rate_hz / pocsag.CHANNEL_RATE_HZ - 1) > RATE_TOLERANCE:
             raise ValueError(f"its channel comes at {rate_hz:g} Hz rather than {pocsag.CHANNEL_RATE_HZ:g} Hz")
         self._receiver = pocsag.Receiver(pocsag.CHANNEL_RATE_HZ)
+        self._flex = flex.Receiver(pocsag.CHANNEL_RATE_HZ)
         self._rate_hz = rate_hz
         self._read_s = 0.0      # the samples that the receiver took before the block, in seconds
         self._read_as = str(settings.get(READ_AS.key, READ_AS.default))
@@ -220,28 +260,55 @@ class PagersDecoder:
     def process(self, block: Block) -> Output | None:
         before_s = self._read_s
         self._read_s += len(block.samples) / self._rate_hz
-        pages = [page for page in self._receiver.process(np.asarray(block.samples, np.complex64))
-                 if self._kept(page.address)]
-        if not pages:
+        samples = np.asarray(block.samples, np.complex64)
+        pages = [page for page in self._receiver.process(samples) if self._kept(page.address)]
+        messages = []
+        for message in self._flex.process(samples):
+            capcodes = tuple(capcode for capcode in message.capcodes if self._kept(capcode))
+            if capcodes:
+                messages.append(replace(message, capcodes=capcodes))
+        if not pages and not messages:
             return None
         # The counts of the addresses that the results let go, after their time without a page.
         self._heard = {key: kept for key, kept in self._heard.items() if kept[1] > block.time_s - ADDRESS_S}
         output = Output()
-        for page in pages:
-            time_s = block.time_s + page.time_s - before_s
-            address = str(page.address)
-            kind, content = reading(page, self._read_as)
-            fields: dict[str, Any] = {"address": address, "function": page.function, "rate": f"{page.baud} bauds",
+        heard: list[tuple[float, pocsag.Page | flex.Message]] = [(page.time_s, page) for page in pages]
+        heard += [(message.time_s, message) for message in messages]
+        for read_s, each in sorted(heard, key=lambda pair: pair[0]):
+            time_s = block.time_s + read_s - before_s
+            if isinstance(each, flex.Message):
+                self._flex_message(output, each, time_s)
+                continue
+            address = str(each.address)
+            kind, content = reading(each, self._read_as)
+            fields: dict[str, Any] = {"address": address, "function": each.function, "rate": f"{each.baud} bauds",
                                       "type": kind, "message": content}
-            output.messages.append({"says": says(address, page, kind, content), **fields})
-            line = multimon_line(page, kind, content)
+            output.messages.append({"says": says(address, each, kind, content), **fields})
+            line = multimon_line(each, kind, content)
             output.journal.append((time_s, line))
-            output.frames.append(Heard(line, json_line(page, kind, content, time_s)))
-            count = self._heard.get(address, (0, time_s))[0] + 1
-            self._heard[address] = (count, time_s)
+            output.frames.append(Heard(line, json_line(each, kind, content, time_s)))
             # Named by its address, which the user's name follows (pull request 6).
-            output.entities.setdefault(address, {}).update({**fields, "pages": count, NAME_KEY_FIELD: address})
+            self._count(output, address, fields, time_s)
         return output
+
+    def _flex_message(self, output: Output, message: flex.Message, time_s: float) -> None:
+        """A FLEX message's message, and an entity for each of its
+        capcodes; neither journal line nor frame until FLEX's pull
+        request 5."""
+        kind, content = flex_reading(message)
+        capcodes = ", ".join(map(str, message.capcodes))
+        fields: dict[str, Any] = {"address": capcodes, "rate": f"FLEX {message.mode}", "type": kind,
+                                  "message": content}
+        output.messages.append({"says": flex_says(capcodes, message, kind, content), **fields})
+        for capcode in message.capcodes:
+            self._count(output, flex_key(capcode), {**fields, "address": str(capcode)}, time_s)
+
+    def _count(self, output: Output, key: str, fields: dict[str, Any], time_s: float) -> None:
+        """An address's entity, keyed and named by ``key``, its pages
+        counted."""
+        count = self._heard.get(key, (0, time_s))[0] + 1
+        self._heard[key] = (count, time_s)
+        output.entities.setdefault(key, {}).update({**fields, "pages": count, NAME_KEY_FIELD: key})
 
     def _kept(self, address: int) -> bool:
         """Whether Only these addresses keeps a page to ``address``."""

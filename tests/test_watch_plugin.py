@@ -19,9 +19,9 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
-from tests import ais_modulator, ism_modulator, pocsag_modulator, satellite_sky, sstv_modulator
+from tests import ais_modulator, flex_modulator, ism_modulator, pocsag_modulator, satellite_sky, sstv_modulator
 from tests.fake_rtl_tcp import ADSB_HZ, AIS_HZ, APRS_HZ, FLIGHTS, ISM_HZ, PAGERS_HZ, SSTV_HZ, aprs_beacons
-from tests.fakes import LOOPBACK, FakeRtlTcp
+from tests.fakes import LOOPBACK, FakeRtlTcp, Turns
 from tests.mode_s_modulator import Traffic
 from tests.test_satellites_plugin import needs_sgp4
 
@@ -178,7 +178,7 @@ class AisTest(unittest.IsolatedAsyncioTestCase):
 class PagersTest(unittest.IsolatedAsyncioTestCase):
     async def test_prints_the_addresses_paged(self):
         fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004,
-                          sky=(PAGERS_HZ, pocsag_modulator.Pagers()))
+                          sky=(PAGERS_HZ, Turns(pocsag_modulator.Pagers(), flex_modulator.Pagers())))
         await fake.__aenter__()
         self.addAsyncCleanup(fake.__aexit__, None, None, None)
         source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=440_100_000, sample_rate_hz=1_024_000, settle_s=0.1)
