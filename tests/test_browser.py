@@ -2386,13 +2386,20 @@ class BrowserTest(unittest.TestCase):
                 meter, bar = first.locator("#smeter"), first.locator("#smeter .bar")
                 expect(meter).to_have_attribute("title", "Squelch: wheel or click")
                 bar.hover()
-                # The automatic threshold in use, where the S-meter marks it: it follows the noise.
+                # The automatic threshold in use, where the S-meter marks it, on the centre of its dot: it
+                # follows the noise.
                 noise_based = S_ZERO + bar.locator(".sql").evaluate(
                     "(mark) => parseFloat(mark.style.left)") / 100 * (S_TOP - S_ZERO)
                 first.mouse.wheel(0, -100)      # a notch up
                 expect(automatic).not_to_be_checked()
                 by_hand = int(threshold.input_value())
-                self.assertAlmostEqual(by_hand, noise_based + 1, delta=1.5)    # not from the threshold by hand
+                half_dot = (S_TOP - S_ZERO) / 20 / 2
+                # Whole dots: the ring on a dot's centre, the level lighting a whole number of them.
+                ring, lit = meter.evaluate("""(meter) => [parseFloat(meter.querySelector('.sql').style.left),
+                    parseFloat(meter.querySelector('.fill').style.clipPath.split(' ')[1])]""")
+                self.assertAlmostEqual(ring / 5 % 1, 0.5, delta=0.01)
+                self.assertEqual(lit % 5, 0)
+                self.assertAlmostEqual(by_hand, noise_based + 1, delta=half_dot + 1.5)    # not from the threshold by hand
                 first.mouse.wheel(0, -100)
                 expect(threshold).to_have_value(str(by_hand + 1))
                 first.mouse.wheel(0, 100)       # a notch down

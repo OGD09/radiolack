@@ -154,7 +154,7 @@ html, body {
 #freq {
   display: inline-block; pointer-events: auto; padding: 0 4px; border-radius: 6px; cursor: ns-resize; touch-action: none;
   -webkit-user-select: none; user-select: none;
-  font-size: 28px; font-weight: 500; line-height: 1.15; letter-spacing: 0.01em; font-variant-numeric: tabular-nums;
+  font-size: 32px; font-weight: 300; line-height: 1; letter-spacing: 0.01em; font-variant-numeric: tabular-nums;   /* a line no higher than the menu, under the readout, leaves room for */
 }
 #freq .d { border-radius: 3px; }
 #freq .d.lo { color: var(--muted); }
@@ -257,16 +257,28 @@ table.peaks tr.apart td { color: var(--muted); }
 #drm-card .drm-services { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 #drm-card .drm-pages { margin-top: 8px; }
 #smeter { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 5px; }
-/* The squelch on the S-meter: the wheel over it moves the threshold, a click or a tap on the bar sets it
-   there. They take the pointer, unlike the rest of the readout, the bar over a wider strip than it draws. */
-#smeter .bar {
-  position: relative; width: 150px; height: 4px; background: rgba(255, 255, 255, 0.12); border-radius: 2px;
-  pointer-events: auto; cursor: pointer; touch-action: manipulation;
-}
+/* The S-meter: a row of twenty dots, each in the colour of its strength, green, then amber from S9, red from S9+25;
+   those the level reaches lit, the others faint, the lit ones at half their light while the squelch is closed
+   (main.js lights whole dots). The squelch's threshold: its dot ringed in cream. The wheel over the meter moves the
+   threshold, a click or a tap on the dots sets it there. They take the pointer, unlike the rest of the readout,
+   the dots over a wider strip than they draw. */
+#smeter .bar { position: relative; width: 160px; height: 10px; pointer-events: auto; cursor: pointer; touch-action: manipulation; }
 #smeter .bar::after { content: ""; position: absolute; inset: -8px -4px; }
-#smeter .fill { position: absolute; inset: 0; transform-origin: left center; transform: scaleX(0); background: var(--muted); border-radius: 2px; }
-#smeter .fill.open { background: var(--accent); }
-#smeter .sql { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--warn); border-radius: 1px; }
+#smeter .dots {
+  position: absolute; left: 0; right: 0; top: 2px; height: 6px;
+  -webkit-mask: radial-gradient(circle at 3px 3px, #000 2.9px, transparent 3.1px) 0 0 / 8px 6px repeat-x;
+  mask: radial-gradient(circle at 3px 3px, #000 2.9px, transparent 3.1px) 0 0 / 8px 6px repeat-x;
+}
+#smeter .dots::before, #smeter .fill {
+  position: absolute; inset: 0; background: linear-gradient(90deg, var(--ok) 0 60%, var(--warn) 60% 85%, var(--rec) 85%);
+}
+#smeter .dots::before { content: ""; opacity: 0.2; }
+#smeter .fill { clip-path: inset(0 100% 0 0); opacity: 0.55; }
+#smeter .fill.open { opacity: 1; }
+#smeter .sql {
+  position: absolute; top: 0; width: 10px; height: 10px; margin-left: -5px; box-sizing: border-box;
+  border: 1.5px solid var(--accent); border-radius: 50%;
+}
 #s-text { min-width: 92px; text-align: left; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: auto; }
 
 /* The menus' line icons. */
@@ -1146,7 +1158,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
 /* Short viewports (phones in landscape): compact readout, and the menu under it. */
 @media (max-height: 500px) {
   #readout { top: calc(4px + var(--antenna-room) + env(safe-area-inset-top)); }
-  #freq { font-size: 20px; }
+  #freq { font-size: 22px; }
   #meta { font-size: 11px; }
   #smeter { margin-top: 2px; }
   #menu { top: calc(66px + var(--antenna-room) + env(safe-area-inset-top)); }
@@ -1154,7 +1166,7 @@ html.one-view #pane-settings, html.one-view #plugin-card {
 
 /* Narrow windows: a smaller frequency, which stays centred on the first line with a mouse. */
 @media (max-width: 760px) {
-  #freq { font-size: 24px; }
+  #freq { font-size: 26px; }
   #hint { white-space: normal; text-align: center; width: max-content; max-width: calc(100% - 24px); }
 }
 /* Narrower: one column, the list of menus first, then the chosen menu with a back arrow. */
