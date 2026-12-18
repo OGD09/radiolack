@@ -5,7 +5,7 @@
   --bg: #0a0c0f;
   --text: #d7dde5;
   --muted: #8b95a3;
-  --faint: rgba(215, 221, 229, 0.45);
+  --faint: rgba(215, 221, 229, 0.55);   /* 4.8:1 on --bg: the least that text takes */
   --line: rgba(255, 255, 255, 0.09);
   --panel: rgba(15, 18, 23, 0.95);
   --sheet: #0f1217;    /* --panel, opaque: the menu, over views that redraw every frame */
@@ -368,8 +368,6 @@ body.idle #hoverinfo { opacity: 0; }
 #menu nav hr { flex: none; align-self: stretch; margin: 6px 10px; border: 0; border-top: 1px solid var(--line); }
 .menu-content { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .menu-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 12px 10px 6px 18px; }
-.menu-head .close { display: flex; align-items: center; justify-content: center; }
-.menu-head .close .ico { width: 18px; height: 18px; }
 .menu-head .back { display: none; }
 #menu section { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .menu-scroll { flex: 1; min-height: 0; overflow: auto; padding: 4px 18px 18px; overscroll-behavior: contain; }
@@ -383,7 +381,11 @@ body.idle #hoverinfo { opacity: 0; }
 /* The device's own gestures first: the mouse's and the keys', or a touch screen's (below). */
 .keys-lists { display: flex; flex-direction: column; }
 .dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
-.close { background: transparent; border: 0; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+.close { display: flex; align-items: center; justify-content: center; background: transparent; border: 0; color: var(--muted); padding: 2px 6px; border-radius: 6px; cursor: pointer; }
+.close .ico { width: 18px; height: 18px; }
+/* A back button: the chevron before its text (icons.js). */
+.has-ico { display: inline-flex; align-items: center; gap: 2px; }
+.has-ico .ico { flex: none; width: 16px; height: 16px; margin-left: -4px; }
 .field { margin: 8px 0; }
 .field > label, .field > .label { display: flex; justify-content: space-between; gap: 8px; margin-bottom: 4px; font-size: 12px; color: var(--muted); }
 .field output { color: var(--text); font-variant-numeric: tabular-nums; }
@@ -576,8 +578,6 @@ table.peaks tr.listening .seen { color: var(--accent); }
   background: var(--sheet); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
 }
 #voice-card .voice-head { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
-#voice-card .voice-head .close { display: flex; align-items: center; justify-content: center; }
-#voice-card .voice-head .close .ico { width: 18px; height: 18px; }
 #voice-card .voice-head h3 { flex: 1; margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 #voice-card .transmit-card { margin: 4px 0 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--control); }
 #voice-card .transmit-card h4 { margin: 0 0 4px; color: var(--text); }

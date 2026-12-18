@@ -144,8 +144,8 @@ browser, a card inside the map, at its top right beside the buttons,
 290 px wide at most and as tall as the map leaves, scrolling within; on
 one view, a sheet from the bottom edge over a scrim, as the plugin's
 settings are ([`plugins.md`](plugins.md), Where the iPhone's pane
-stands). ×, Escape, a press on Map settings again, or on the scrim,
-closes it, and the focus goes back to the button; a press on its text
+stands). The close button, Escape, a press on Map settings again, or on
+the scrim, closes it, and the focus goes back to the button; a press on its text
 keeps the focus in it, so that Escape still closes it, and no key
 pressed in it, on its text or its buttons, reaches the window's
 shortcuts behind it: the arrows tune nothing, + and − zoom nothing.

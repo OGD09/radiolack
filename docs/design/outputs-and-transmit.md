@@ -602,9 +602,12 @@ level left to the gain:
 - **1750 Hz**: a button in the Voice card that transmits the burst
   while held, 3 s at most, through the same checks and push to talk.
 - **The readout** shows, while TX is held and in the Voice card, the
-  frequency transmitted on, `TX 145.000.000`, in the readout's red with
-  the letters TX, so that colour alone never says it, and the time left
-  before the longest transmission ends it.
+  frequency transmitted on, `TX 145.000.000`, and the time left before
+  the longest transmission ends it. While the engine transmits, its
+  lamp shows at the frequency's left: a red dot with the letters TX, so
+  that colour alone never says it, appearing in 0.12 s and leaving in
+  0.25 s (the owner, 2026-12-18, among five lamps). The engine's
+  transmit state alone lights it, never a press on TX.
 - **Satellites**: during Follow of a satellite whose list gives an FM
   repeater's uplink, TX takes that uplink, corrected for the Doppler as
   `orbits.uplink_correction_hz` gives it, and its tone, in place of the
@@ -696,7 +699,7 @@ settings are:
   the Voice card a sheet rising from the bottom edge over a scrim, as
   the pane's settings do.
 - **While transmitting** (once enabled): TX lit with its label, the
-  readout's `TX` frequency and the time left; on this computer, a
+  readout's lamp, its `TX` frequency and the time left; on this computer, a
   banner "Transmitting from iPhone" with Stop when a remote device
   transmits; on every other device, "Transmitting from …".
 - **The meter**: the microphone's level beside Mic level, empty while
@@ -723,6 +726,11 @@ Part 2's seven hold; added:
 5. **The voice identification's recording** is the user's own call
    sign, recorded from the Voice card alone, greyed with the rest while
    the gate is shut.
+6. **The readout's lamp lights from the engine's transmit state
+   alone**, never from TX pressed or held. Nothing carries that state
+   while the gate is shut, so the lamp is built with it, once the owner
+   enables transmission. A browser test then presses and holds TX with
+   the gate shut and finds the lamp off.
 
 ## The voice's pull requests
 

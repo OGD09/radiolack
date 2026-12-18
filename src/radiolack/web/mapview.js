@@ -505,10 +505,10 @@ export class MapView {
   }
 
   /**
-   * The card that Map settings opens, placed in the map, hidden until then: × in it, marked ``data-close``, Escape, a
-   * press on Map settings again or on the scrim close it, and the focus goes back to the button. A press on its text
-   * keeps the focus in it, which would otherwise go to the map behind, deaf to Escape for the card, and no key pressed
-   * in it reaches the window's shortcuts.
+   * The card that Map settings opens, placed in the map, hidden until then: its close button, marked ``data-close``,
+   * Escape, a press on Map settings again or on the scrim close it, and the focus goes back to the button. A press on
+   * its text keeps the focus in it, which would otherwise go to the map behind, deaf to Escape for the card, and no
+   * key pressed in it reaches the window's shortcuts.
    * @param {HTMLElement} card
    */
   setSettings(card) {

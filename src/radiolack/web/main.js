@@ -1568,7 +1568,7 @@ function renderScales() {
   ctx.lineWidth = 3 * d;
   ctx.lineJoin = 'round';
   ctx.strokeStyle = 'rgba(10,12,15,0.85)';
-  ctx.fillStyle = 'rgba(215,221,229,0.5)';
+  ctx.fillStyle = 'rgba(215,221,229,0.55)';
   for (let db = Math.ceil((top - S.range) / dbStep) * dbStep; db <= top; db += dbStep) {
     const y = Math.round(yOf(db)) + 0.5;
     if (y <= labelTop || y >= H - 4 * d) continue;
