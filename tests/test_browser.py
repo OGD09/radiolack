@@ -680,14 +680,16 @@ class BrowserTest(unittest.TestCase):
         clicks, which let the audio start. ``self.audio[page]`` counts the
         audio frames each one receives, ``self.signals[page]`` the lists of
         signals found, ``self.fine[page]`` the centres of the fine frames,
-        in Hz, and ``self.sent[page]`` lists the messages each one sends, as
-        text. ``options`` go to each browser context, such as a phone's
+        in Hz, ``self.sent[page]`` lists the messages each one sends, as
+        text, and ``self.results[page]`` the plugins whose results each one
+        receives, a plugin's id each time. ``options`` go to each browser context, such as a phone's
         viewport and touch input."""
         errors: list[str] = []
         self.audio: dict[Page, list[int]] = {}
         self.signals: dict[Page, list[int]] = {}
         self.fine: dict[Page, list[float]] = {}
         self.sent: dict[Page, list[str]] = {}
+        self.results: dict[Page, list[str]] = {}
         with contextlib.ExitStack() as stack:
             pages = []
             for _ in range(count):
@@ -698,6 +700,13 @@ class BrowserTest(unittest.TestCase):
                 self.signals[page] = lists = []
                 self.fine[page] = fine = []
                 self.sent[page] = sent = []
+                self.results[page] = results = []
+
+                def plugin_results(payload, results=results) -> None:
+                    if isinstance(payload, str):
+                        message = json.loads(payload)
+                        if message.get("type") == "plugin_results":
+                            results.append(message.get("id"))
 
                 def watch(socket, received=received, lists=lists, fine=fine, sent=sent) -> None:
                     socket.on("framereceived", lambda payload: received.append(1) if isinstance(
@@ -707,6 +716,7 @@ class BrowserTest(unittest.TestCase):
                     socket.on("framereceived", lambda payload: lists.append(1) if isinstance(
                         payload, str) and json.loads(payload).get("type") == "peaks" else None)
                     socket.on("framesent", lambda payload: sent.append(payload) if isinstance(payload, str) else None)
+                    socket.on("framereceived", plugin_results)
 
                 page.on("websocket", watch)
                 page.goto(url)
@@ -4958,6 +4968,27 @@ class BrowserTest(unittest.TestCase):
                     for shown in (page, other):
                         expect(section(shown, "Vessels").locator("tbody")).to_contain_text("TEST ALBATROSS")
                         expect(section(shown, "Vessels").locator("tbody")).not_to_contain_text(name)
+
+    def test_a_press_on_a_vessel_s_row_holds_while_its_results_come(self):
+        # The table is drawn again whole as results come, every second: a row replaced between a press and its
+        # release would lose the press, Firefox and WebKit sending no click. The rows wait for the press's end.
+        server = self.ais_server()
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                row = page.locator("#pane-body tbody tr", has_text="TEST ALBATROSS")
+                expect(row).to_be_visible(timeout=CALLSIGN_WAIT_MS)
+                box = row.locator("td").nth(1).bounding_box()
+                page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                page.mouse.down()
+                # Two results during the press: the fleet's counters move on between them.
+                results = self.results[page]
+                held = results.count("ais")
+                deadline = time.monotonic() + CALLSIGN_WAIT_MS / 1000
+                while results.count("ais") < held + 2 and time.monotonic() < deadline:
+                    page.wait_for_timeout(100)
+                self.assertGreaterEqual(results.count("ais"), held + 2, "results during the press")
+                page.mouse.up()
+                expect(page.get_by_role("dialog", name="200000101")).to_be_visible()
 
     def test_a_vessel_s_card_stays_open_while_another_plugin_starts(self):
         # The chips under the frequency change as SSTV starts; the card of a vessel being named stays, with what
