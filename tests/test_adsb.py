@@ -333,6 +333,23 @@ class DecoderTest(unittest.TestCase):
         self.assertNotIn("latitude", decode(frames, [0.0, adsb.PAIR_S + 1])["0f0f0f"])
         self.assertIn("latitude", decode(frames, [0.0, adsb.PAIR_S])["0f0f0f"])
 
+    def test_a_decoder_made_again_keeps_the_aircraft_until_the_plugin_stops(self):
+        # An even frame, then a decoder made again for new settings and a new rate, as the core makes it,
+        # and the odd one: its frames counted on, and the pair places it.
+        address = 0x0E0E0E
+        even, odd = (self.frame(modulator.extended_squitter(address, modulator.airborne_position(50, -30, 1000, half)))
+                     for half in (False, True))
+        first = adsb.AdsbDecoder(2_400_000.0, {})
+        self.assertEqual(first._read_frames([even], 0.0)[0]["0e0e0e"]["frames"], 1)
+        carried = adsb.AdsbDecoder(2_000_000.0, {"correct": False, "rate": "2"})
+        carried.carry(first)
+        fields = carried._read_frames([odd], 1.0)[0]["0e0e0e"]
+        self.assertEqual((fields["frames"], round(fields["latitude"], 3)), (2, 50.0))
+        # A start begins without: the odd frame alone, nothing to pair it with.
+        fields = adsb.AdsbDecoder(2_400_000.0, {})._read_frames([odd], 1.0)[0]["0e0e0e"]
+        self.assertEqual(fields["frames"], 1)
+        self.assertNotIn("latitude", fields)
+
     def test_a_position_too_far_from_the_latest_is_left_out(self):
         address = 0x0F0F0F
         frames = [self.frame(modulator.extended_squitter(address, modulator.airborne_position(*where, 1000, odd)))

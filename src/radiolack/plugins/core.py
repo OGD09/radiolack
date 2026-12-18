@@ -500,8 +500,10 @@ class Decoder(Protocol):
     have ``carry(previous) -> None`` too, which the core calls, in the
     plugin's thread, on the decoder that it makes next while the plugin
     runs, with the one that it dropped, finished, of the same class: it
-    takes what outlasts its decoder, the pagers' counts of pages, until
-    the plugin stops; a start begins without."""
+    takes what outlasts its decoder, the counts of ADS-B's frames, APRS's
+    packets, the ISM sensors' frames, AIS's messages and the pagers'
+    pages and what they know of each entity, until the plugin stops; a
+    start begins without."""
 
     def process(self, block: Block) -> Output | None:
         """The results of one block, if any."""

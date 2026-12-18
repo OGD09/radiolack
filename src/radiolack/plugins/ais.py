@@ -170,6 +170,13 @@ class AisDecoder:
         self._unread = 0                    # frames whose message raised in its reader, since the latest line
         self._unread_logged_s = -math.inf
 
+    def carry(self, previous: AisDecoder) -> None:
+        """Keep what ``previous``, the decoder that new settings or a new
+        rate replaced while the plugin runs (the core's ``Decoder``), knew
+        of the stations: their counts, which restart only with the plugin,
+        their looks and the area notices and routes drawn."""
+        self._heard, self._looks, self._drawn = previous._heard, previous._looks, previous._drawn
+
     def process(self, block: Block) -> Output | None:
         before_s = self._read_s
         self._read_s += len(block.samples) / self._rate_hz

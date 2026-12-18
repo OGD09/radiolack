@@ -219,6 +219,31 @@ class ResultsTest(unittest.TestCase):
         self.assertNotIn(data.hex(), " ".join(logged.output))
         self.assertIsNotNone(decoder._report(data, 200.0))
 
+    def test_a_decoder_made_again_keeps_the_stations_counts_and_looks_until_the_plugin_stops(self):
+        # A tanker's type from its static data, then a decoder made again for new settings, as the core
+        # makes it: its count goes on and its position keeps the tanker's look, not a vessel's.
+        static = modulator.static_voyage(200_000_206, "QX TANKER", "QX0TK", "NOWHERE", ship_type=80)
+        position = modulator.position_report(200_000_206, -30.0, -120.0)
+
+        def read(decoder: ais.AisDecoder, *messages: list[int]) -> dict:
+            output = Output()
+            for bits in messages:
+                decoder._read(ais_messages.read(modulator.payload(bits)), self.frame(bits), 1.0, output)
+            return output.entities["200000206"]
+
+        first = ais.AisDecoder(144_000.0, {})
+        before = read(first, static, position)
+        self.assertEqual(before["messages"], 2)
+        carried = ais.AisDecoder(144_000.0, {"frequency_hz": 161_975_000})
+        carried.carry(first)
+        after = read(carried, position)
+        self.assertEqual((after["messages"], after["shape"], after["colour"]),
+                         (3, before["shape"], before["colour"]))
+        # A start begins without: a vessel's look from its MMSI alone.
+        anew = read(ais.AisDecoder(144_000.0, {}), position)
+        self.assertEqual(anew["messages"], 1)
+        self.assertNotEqual((anew["shape"], anew["colour"]), (before["shape"], before["colour"]))
+
     def test_the_stations_kept_are_bounded_as_the_results_are(self):
         decoder = ais.AisDecoder(144_000.0, {})
         frames = [ais_link.Frame(modulator.payload(modulator.position_report(200_000_300 + index, -30.0, -120.0)),
@@ -229,6 +254,18 @@ class ResultsTest(unittest.TestCase):
             decoder.process(Block(np.zeros(10, np.complex64), 144_000.0, FREQUENCY_HZ, 2.0))
         self.assertEqual(len(decoder._heard), 3)
         self.assertEqual(ais.STATIONS_MAX, core.ENTITIES_MAX)
+        # A decoder made again keeps the stations within the same bound and lets them go after their time.
+        carried = ais.AisDecoder(144_000.0, {})
+        carried.carry(decoder)
+        others = [ais_link.Frame(modulator.payload(modulator.position_report(200_000_400 + index, -30.0, -120.0)),
+                                 "A", index / 100, "coherent", 0) for index in range(2)]
+        carried._receiver = mock.Mock(process=mock.Mock(return_value=others))
+        with mock.patch.object(ais, "STATIONS_MAX", 3):
+            carried.process(Block(np.zeros(10, np.complex64), 144_000.0, FREQUENCY_HZ, 3.0))
+        self.assertEqual(len(carried._heard), 3)
+        self.assertLessEqual({"200000400", "200000401"}, set(carried._heard))
+        carried.process(Block(np.zeros(10, np.complex64), 144_000.0, FREQUENCY_HZ, 4.0 + ais.STATION_S))
+        self.assertEqual(set(carried._heard), {"200000400", "200000401"})
 
     def test_an_addressed_message_names_its_addressee_alone(self):
         bits = (modulator.field_bits(12, 6) + modulator.field_bits(0, 2) + modulator.field_bits(200_000_202, 30)

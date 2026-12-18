@@ -391,6 +391,14 @@ class AdsbDecoder:
         self._antenna: tuple[float, float] | None = None    # the antenna's position, from the block's sky
         self._latest: tuple[float, float] | None = None     # the latest position placed, of any aircraft
 
+    def carry(self, previous: AdsbDecoder) -> None:
+        """Keep what ``previous``, the decoder that new settings or a new
+        rate replaced while the plugin runs (the core's ``Decoder``), knew
+        of the aircraft: their counts of frames, which restart only with
+        the plugin, their positions, frames to pair and fields to clear,
+        and the latest position placed."""
+        self._aircraft, self._latest = previous._aircraft, previous._latest
+
     def process(self, block: Block) -> Output | None:
         found = self._finder.process(block.samples)
         self._samples += len(block.samples)

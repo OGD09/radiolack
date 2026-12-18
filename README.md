@@ -1849,7 +1849,9 @@ that receiver's number and no count: a press on it shows that receiver
 and the plugin's tab, as Show does; + opens Decode. The tabs keep the
 order they opened in, as a browser's do, whichever receiver is shown. Stop
 stops the plugin shown alone and shows the next tab, on its receiver. The divider between the spectrum and the pane
-drags to share the width, or takes the arrow keys. In the pane's head,
+drags to share the width, or takes the arrow keys. A row's count of
+frames, packets, messages or pages goes on through a change of its
+plugin's settings, and starts again when the plugin starts. In the pane's head,
 the next button gives the whole window to the pane, or shares it again,
 and the arrow folds the pane under the speaker into a handle that counts
 the results and opens it again. On a phone, and in a window narrower

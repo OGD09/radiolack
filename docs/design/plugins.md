@@ -894,8 +894,17 @@ changed what follows; the owner chose the bound and the map's fit.
   while its plugin runs giving what it still holds through its `finish`
   (SSTV's image being received, cut short), and the next one made while
   it runs taking, once that one is finished, what outlasts a decoder
-  through its own `carry`, an opt-in (the pagers' counts of pages, which
-  restart only with the plugin),
+  through its own `carry`, an opt-in (the counts of ADS-B's frames,
+  APRS's packets, the ISM sensors' frames, AIS's messages and the
+  pagers' pages, which restart only with the plugin, with what they know
+  of each entity: an aircraft's positions and frames to pair, a
+  station's telemetry names and a vessel's look, within the same bounds
+  and times, an aircraft's frames to pair at their times, which a new
+  rate leaves right; what serves the decoding alone starts again: SSTV's
+  image that ended, which an FSK ID after a change of Mode no longer
+  amends, AIS's NMEA sequential ID and its unread frames' log line,
+  ADS-B's count of samples for Beast's ticks, and the ISM chain's frames
+  read again within `SAME_FRAME_S`),
   a channel's `dsp.FftFilter` in the plugin's thread, its states, and its
   results (`Results`): entities by key, gone after the plugin's time
   without news, 5,000 at most, and its latest messages.

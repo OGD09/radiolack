@@ -184,6 +184,12 @@ class IsmDecoder:
         self._read_s = 0.0      # the samples that the chain took before the block, in seconds
         self._frames: dict[str, tuple[int, float]] = {}     # each sensor's frames and its latest's block time
 
+    def carry(self, previous: IsmDecoder) -> None:
+        """Count on from ``previous``, the decoder that new settings or a
+        new rate replaced while the plugin runs (the core's ``Decoder``):
+        the counts restart only with the plugin."""
+        self._frames = previous._frames
+
     def process(self, block: Block) -> Output | None:
         if self._chain is None:
             raise Waiting("no protocol is ticked in its settings")
