@@ -991,8 +991,9 @@ the history under the tag `v0.1.0`.
   3200/4"), a FLEX message on POCSAG's fields, its capcodes as its
   address, without a function, its type from its vector (`flex_reading`, `flex_says`), an
   entity per capcode keyed and named apart from POCSAG's addresses
-  (`flex_key`), neither journal line nor frame until FLEX's pull
-  request 5; Read messages as (`reading`), Automatic keeping the
+  (`flex_key`), its journal lines and frame as multimon-ng's FLEX
+  decoder writes them by default (`flex_multimon_lines`) and a JSON
+  object (`flex_json_line`), since FLEX's pull request 5; Read messages as (`reading`), Automatic keeping the
   reading whose characters make text, the function breaking a tie, an
   alphanumeric message's control characters written by their names
   (`shown`); Only these addresses, a text setting of addresses and

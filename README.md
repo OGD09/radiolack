@@ -2795,8 +2795,7 @@ message, the latest first; a FLEX message, its fragments put back
 together, shows its capcodes, its protocol and its mode, "1200001,
 FLEX 1600/2, alphanumeric: TEST", without a function, a group's
 message one line naming each capcode, a short message's three digits
-as numeric and a binary message's words in hexadecimal. FLEX's
-messages do not yet go into a saved journal nor an output.
+as numeric and a binary message's words in hexadecimal.
 Addresses lists each address that receives a page, from 0 to 2097151,
 and each FLEX capcode, apart from a POCSAG address of the same number:
 its latest page's **Protocol**, "POCSAG 1200" or "FLEX 3200/4",
@@ -2821,14 +2820,23 @@ folder as multimon-ng's lines, each led by its time in UTC,
 PagerMon and BOSWatch read them once the time is cut:
 `POCSAG1200: Address: 1000003  Function: 3  Alpha:   TEST PAGE`,
 `Numeric:` for a numeric message, and nothing after the function for a
-tone-only page. Its **Local outputs**, off by default, on 127.0.0.1
+tone-only page; a FLEX message as multimon-ng writes it by default,
+with its own time in UTC, mode, fragment flag, always `K` as the
+message comes whole, phase, cycle and frame:
+`FLEX|2026-12-17 14:30:05|1600/2/K/A|00.005|001200001|ALN|TEST`, a
+group's capcodes one after another, and
+`FLEX: 2026-12-17 14:30:05 1600/2/A 00.005 [001200002] NUM 0123` for
+a numeric message, `TON` for a short message or a tone, `UNK` for a
+binary one. Its **Local outputs**, off by default, on 127.0.0.1
 alone while it runs, discarding what clients send: **multimon-ng**,
 the same lines without the time, on port 8437, as pager programs read
 multimon-ng's output (`nc 127.0.0.1 8437 | your-program`); and
 **JSON**, an object a line, on port 8436:
 `{"time": "2026-12-17T14:30:05.123Z", "protocol": "POCSAG", "rate":
 1200, "address": 1000003, "function": 3, "type": "alphanumeric",
-"message": "TEST PAGE"}`. Neither ever holds the names given to the
+"message": "TEST PAGE"}`, or for FLEX `{"time": …, "protocol": "FLEX",
+"mode": "1600/2", "phase": "A", "cycle": 0, "frame": 5, "capcodes":
+[1200001], "type": "alphanumeric", "message": "TEST"}`. Neither ever holds the names given to the
 addresses. `--output pagers:multimonng` and `--output pagers:json`
 turn them on at start. The plugin logs neither an address nor a
 message, and decrypts nothing. `python3 tools/watch_plugin.py 8080

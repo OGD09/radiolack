@@ -162,6 +162,12 @@ class OnlyTheseAddressesTest(unittest.TestCase):
         self.assertEqual([message["says"] for output in outputs for message in output.messages],
                          ["1200004, 1200005, FLEX 3200/4, alphanumeric: FLEX GROUP TEST",
                           "1200006, FLEX 1600/4, numeric: 042"])
+        # The journal and the outputs name the capcodes kept alone.
+        self.assertEqual([line for output in outputs for _, line in output.journal], [
+            "FLEX|2027-01-15 08:00:12|3200/4/K/A|00.003|001200004 001200005|ALN|FLEX GROUP TEST",
+            "FLEX: 2027-01-15 08:00:14 1600/4/B 00.004 [001200006] TON 042"])
+        self.assertEqual([json.loads(frame.json)["capcodes"] for output in outputs for frame in output.frames],
+                         [[1200004, 1200005], [1200006]])
 
     def test_none_kept_gives_no_output(self):
         self.assertEqual(decoded(PERIOD_S + 0.2, {"only": "7"}), [])
@@ -254,7 +260,8 @@ class ReadingTest(unittest.TestCase):
 
 
 class JournalAndOutputsTest(unittest.TestCase):
-    """The saved journal's multimon-ng lines and the two local outputs (pull request 7)."""
+    """The saved journal's multimon-ng lines and the two local outputs (pull request 7), FLEX's since FLEX's pull
+    request 5."""
 
     @classmethod
     def setUpClass(cls):
@@ -266,7 +273,14 @@ class JournalAndOutputsTest(unittest.TestCase):
             "POCSAG1200: Address: 1000003  Function: 3  Alpha:   TEST PAGE AT 1200 BAUDS",
             "POCSAG512: Address: 1000014  Function: 0  Numeric: 0123456789",
             "POCSAG2400: Address: 1000025  Function: 1 ",
-            "POCSAG2400: Address: 1000036  Function: 3  Alpha:   TEST PAGE AT 2400 BAUDS"])
+            "POCSAG2400: Address: 1000036  Function: 3  Alpha:   TEST PAGE AT 2400 BAUDS",
+            "FLEX|2027-01-15 08:00:05|1600/2/K/A|00.000|001200001|ALN|FLEX TEST AT 1600/2",
+            "FLEX: 2027-01-15 08:00:08 3200/2/C 00.001 [001200002] NUM 0123456789",
+            "FLEX|2027-01-15 08:00:12|3200/4/K/A|00.003|001200003 001200004 001200005|ALN|FLEX GROUP TEST",
+            "FLEX: 2027-01-15 08:00:14 1600/4/B 00.004 [001200006] TON 042",
+            "FLEX: 2027-01-15 08:00:14 1600/4/B 00.004 [001200007] TON ",
+            "FLEX|2027-01-15 08:00:19|3200/4/K/D|00.006|001200008|ALN|"
+            "FLEX TEST IN TWO FRAGMENTS, EACH IN A FRAME OF ITS OWN"])
         # Each line at its page's time, within the blocks' times, in order.
         times = [time_s for time_s, _ in journal]
         self.assertEqual(times, sorted(times))
@@ -286,7 +300,19 @@ class JournalAndOutputsTest(unittest.TestCase):
             {"protocol": "POCSAG", "rate": 2400, "address": 1000025, "function": 1, "type": "tone only",
              "message": ""},
             {"protocol": "POCSAG", "rate": 2400, "address": 1000036, "function": 3, "type": "alphanumeric",
-             "message": "TEST PAGE AT 2400 BAUDS"}])
+             "message": "TEST PAGE AT 2400 BAUDS"},
+            {"protocol": "FLEX", "mode": "1600/2", "phase": "A", "cycle": 0, "frame": 0, "capcodes": [1200001],
+             "type": "alphanumeric", "message": "FLEX TEST AT 1600/2"},
+            {"protocol": "FLEX", "mode": "3200/2", "phase": "C", "cycle": 0, "frame": 1, "capcodes": [1200002],
+             "type": "numeric", "message": "0123456789"},
+            {"protocol": "FLEX", "mode": "3200/4", "phase": "A", "cycle": 0, "frame": 3,
+             "capcodes": [1200003, 1200004, 1200005], "type": "alphanumeric", "message": "FLEX GROUP TEST"},
+            {"protocol": "FLEX", "mode": "1600/4", "phase": "B", "cycle": 0, "frame": 4, "capcodes": [1200006],
+             "type": "numeric", "message": "042"},
+            {"protocol": "FLEX", "mode": "1600/4", "phase": "B", "cycle": 0, "frame": 4, "capcodes": [1200007],
+             "type": "tone only", "message": ""},
+            {"protocol": "FLEX", "mode": "3200/4", "phase": "D", "cycle": 0, "frame": 6, "capcodes": [1200008],
+             "type": "alphanumeric", "message": "FLEX TEST IN TWO FRAGMENTS, EACH IN A FRAME OF ITS OWN"}])
         self.assertRegex(objects[0]["time"], r"^2027-01-15T08:0\d:\d\d\.\d{3}Z$")
         self.assertEqual(list(objects[0])[0], "time")
         self.assertEqual((pagers.multimon_lines([]), pagers.json_lines([])), (b"", b""))
@@ -300,6 +326,27 @@ class JournalAndOutputsTest(unittest.TestCase):
         self.assertEqual(pagers.multimon_line(sent, kind, content),
                          "POCSAG1200: Address: 1000003  Function: 3  Alpha:   A<CR><LF>B")
         self.assertEqual(json.loads(pagers.json_line(sent, kind, content, 0.0))["message"], "A<CR><LF>B")
+
+    def test_a_flex_message_s_lines(self):
+        def message(kind, text, capcodes=(1200001,)):
+            return flex.Message(0.0, 3200, 4, "C", 14, 127, capcodes, kind, text, 0)
+
+        def lines(sent):
+            return pagers.flex_multimon_lines(sent, *pagers.flex_reading(sent), 1_800_000_000.0)
+
+        # An alphanumeric message's control characters by their names; a group's other messages a line per capcode.
+        self.assertEqual(lines(message("alphanumeric", "A\r\nB")),
+                         ["FLEX|2027-01-15 08:00:00|3200/4/K/C|14.127|001200001|ALN|A<CR><LF>B"])
+        self.assertEqual(lines(message("numeric", "123", (1, 1200002))),
+                         ["FLEX: 2027-01-15 08:00:00 3200/4/C 14.127 [000000001] NUM 123",
+                          "FLEX: 2027-01-15 08:00:00 3200/4/C 14.127 [001200002] NUM 123"])
+        self.assertEqual(lines(message("binary", "0abcde 1fffff")),
+                         ["FLEX: 2027-01-15 08:00:00 3200/4/C 14.127 [001200001] UNK 0abcde 1fffff"])
+        sent = message("alphanumeric", "A\nB", (1200003, 1200004))
+        heard = json.loads(pagers.flex_json_line(sent, *pagers.flex_reading(sent), 1_800_000_000.0))
+        self.assertEqual(heard, {"time": "2027-01-15T08:00:00.000Z", "protocol": "FLEX", "mode": "3200/4",
+                                 "phase": "C", "cycle": 14, "frame": 127, "capcodes": [1200003, 1200004],
+                                 "type": "alphanumeric", "message": "A<LF>B"})
 
 
 class PluginTest(unittest.TestCase):
