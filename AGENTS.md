@@ -962,6 +962,22 @@ the history under the tag `v0.1.0`.
   codeword corrected of one bit at most, the owner's choice at the
   spike (`CORRECTIONS`), a page returned only whole, every codeword
   passing and an address or idle codeword ending it (`Page`);
+  `flex`, FLEX's blocks from its spike (plugins.md, FLEX in Pagers),
+  apart from the plugin until its pull request 3, ported from
+  multimon-ng's demod_flex.c, GPL-3.0-or-later, at the commit that its
+  docstring names, with the notice that `packaging/copyright` repeats,
+  and from ITU-R M.584-2's Annex 2: the codewords through `pocsag`'s
+  correction, bit-reversed, the Frame Information Word's checksum, a
+  phase's pages from its Block Information Word, addresses and vectors,
+  short and temporary addresses alone (`phase_pages`, `Page`), the
+  numeric, short, alphanumeric and binary contents, `Assembler`, a
+  message's fragments put back together and a group's message sent to
+  the capcodes that short instructions assigned to its temporary
+  address, a message returned only whole (`Message`), and `Receiver`,
+  Pagers' channel at 38.4 kS/s, the marker sought at every sample in
+  both polarities, the rate words naming 1600 or 3200 symbols a second
+  in two or four levels, the symbols summed from the FM discriminator,
+  their timing followed block after block, the phases' bits;
   `pagers`, the pagers' plugin (plugins.md, Where Pagers stands), the
   first of the private family: a channel of the span, 20 kHz wide at
   38.4 kS/s, as Listen chooses, the VFO's, its default, the core's
@@ -1562,7 +1578,19 @@ the history under the tag `v0.1.0`.
   fake rtl_tcp program's `pagers` device serves at 439.9875 MHz;
   `tests/test_pocsag.py` tests the blocks against it, and
   `tests/test_pagers.py` the plugin (`tests/test_radioproc.py` runs it
-  on the device, on its channel and reserved).
+  on the device, on its channel and reserved). `tests/flex_modulator.py`
+  makes FLEX's frames of fictitious capcodes' messages, alphanumeric,
+  numeric, short, tone-only and binary, in fragments and to groups,
+  importing NumPy alone, as the measure loads it from its file, written
+  from ITU-R M.584-2's Annex 2, TI's SPRA193, McCulley's thesis and US
+  patent 6,396,411 apart from the decoder: the check bits from a shift
+  register, the words' checksums, the phases' words and interleaving,
+  the synchronisation with the rate words that the port gives
+  (`RATE_WORDS`), the four modes' 2-FSK and 4-FSK of ±4.8 kHz and
+  ±1.6 kHz, at a carrier offset up to 2.5 kHz and a clock up to 50 ppm
+  off, at a C/N in 12.5 kHz over white noise (`Transmission`, `Scene`),
+  and the measure's scenes (`alone`, `busy`, `quiet`);
+  `tests/test_flex.py` tests the blocks against it.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -1694,8 +1722,16 @@ the history under the tag `v0.1.0`.
   channel, the channel's filter from 2.4 MS/s included, the pages found
   at each C/N and rate, the configuration that the rule keeps, and any
   page returned that was not sent, over an hour of noise alone too;
-  needing no receiver; `tests/test_measure_plugins.py` runs the
-  six briefly, never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
+  with `--plugin flex`, FLEX's spike (plugins.md, FLEX in Pagers), on
+  the FLEX test modulator's messages in its four modes, in both
+  polarities, at C/N from 6 to 24 dB in 12.5 kHz, through Pagers'
+  channel, a codeword corrected of no bit, of one and of two at most:
+  the processor time back to back with POCSAG's receiver on a busy
+  channel, the channel's filter from 2.4 MS/s included, the messages
+  found at each C/N and mode, the configuration that the rule keeps,
+  and any message returned that was not sent, over an hour of noise
+  alone too; needing no receiver; `tests/test_measure_plugins.py` runs
+  the seven briefly, never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations or the pagers' addresses, or its
   images, such as SSTV's, with the one being received, from a Radiolack that
@@ -1813,7 +1849,10 @@ the history under the tag `v0.1.0`.
   six minutes with its defaults. The pagers': `python3
   tools/measure_plugins.py --plugin pagers [--runs N] [--pages P]
   [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
-  ten minutes with its defaults.
+  ten minutes with its defaults. FLEX's: `python3
+  tools/measure_plugins.py --plugin flex [--runs N] [--messages M]
+  [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
+  eleven minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay
