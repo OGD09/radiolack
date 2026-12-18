@@ -47,8 +47,8 @@ DOCS_DIR = ROOT / "docs" / "identity"
 
 NAME = "Radiolack"
 TAGLINE = "Receive-only SDR receiver"
-INK = "#0a0c0f"                 # the interface's background
-SIGNAL = "#59a7ff"              # the interface's accent
+INK = "#0a0c0f"                 # the interface's screens' black (style.css's --screen)
+SIGNAL = "#59a7ff"              # the VFO's blue on the screens (--vfo)
 LIGHT_THEME_TEXT = "#1f2328"    # GitHub's text colour, light theme
 DARK_THEME_TEXT = "#e6edf3"     # GitHub's text colour, dark theme
 SOCIAL_TEXT = "#e9edf2"

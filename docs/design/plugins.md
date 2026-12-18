@@ -612,7 +612,7 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
 ### The suggestion
 
 - The button sits at the end of the line under the frequency, after the
-  receiver's chip, outlined in blue with Decode's icon; nothing moves or
+  receiver's chip, outlined in cream with Decode's icon; nothing moves or
   blinks. On an iPhone it takes a line of its own.
 - It shows on the VFO's frequency for a plugin of the VFO's audio, and
   as soon as the span covers the entry for a plugin of a channel of the
@@ -659,7 +659,7 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
   today for a frequency typed beyond a receiver's reach.
 - In Receivers, the receiver's card carries an amber tag with a lock and
   the plugin's name, and Release, even while another receiver is shown;
-  a plugin that decodes while listening gets a green tag there.
+  a plugin that decodes while listening gets a tag there.
 - Release keeps the plugin running while listening, waiting when the
   span leaves its frequency; Stop, in its tab or in Decode, stops it.
   Both bring back the receiver's settings.
@@ -1015,7 +1015,7 @@ changed what follows; the owner chose the bound and the map's fit.
   scans among the refusals, as a greyed control that says why is
   plainer than a refusal after a press.
 - Each card carries the holder's amber tag with its lock and Release,
-  and a green tag per plugin that runs without holding it; Remove's
+  and a tag per plugin that runs without holding it; Remove's
   second press names the plugins it stops. Release on another
   receiver's card needed the protocol: the `radio` message's `release`,
   which the engine passes to that radio as the plugin message's

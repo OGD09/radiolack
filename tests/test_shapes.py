@@ -2,8 +2,9 @@
 browser: Node.js runs a script that imports it from the interface's folder
 and prints what it gives, as JSON; every shape that ADS-B and AIS name
 must be one of them, every colour that AIS names too, each at least 3:1
-against the map's halo over any background. Skipped where Node.js is not
-installed; GitHub's runners and the type check's job have it."""
+against the map's halo, palette.js's, over any background. Skipped where
+Node.js is not installed; GitHub's runners and the type check's job have
+it."""
 
 import json
 import re
@@ -18,7 +19,10 @@ NODE = shutil.which("node")
 
 SCRIPT = """
 const s = await import(process.argv[1]);
+const palette = await import(process.argv[2]);
 console.log(JSON.stringify({
+  halo: palette.HALO,
+  screenText: palette.SCREEN.text,
   shapes: s.SHAPES,
   fallback: s.DEFAULT_SHAPE,
   colours: s.COLOURS,
@@ -32,8 +36,9 @@ console.log(JSON.stringify({
 # The commands that the shapes' paths use, and the numbers between them.
 COMMAND = re.compile(r"[MLAZ]")
 NUMBER = re.compile(r"-?\d+(?:\.\d+)?")
-# The halo that outlines every shape, mapview.js's, and the backgrounds that bound any other: white and black.
-HALO = re.compile(r"halo: 'rgba\((\d+), (\d+), (\d+), ([\d.]+)\)'")
+# The halo that outlines every shape, palette.js's, which mapview.js draws, and the backgrounds that bound any
+# other: white and black.
+HALO = re.compile(r"rgba\((\d+), (\d+), (\d+), ([\d.]+)\)")
 BACKGROUNDS = ((255, 255, 255), (0, 0, 0))
 
 
@@ -57,7 +62,8 @@ class ShapesTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "shapes.js").as_uri()],
+        done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "shapes.js").as_uri(),
+                               (WEB_DIR / "palette.js").as_uri()],
                               capture_output=True, text=True, timeout=60, check=True)
         cls.found = json.loads(done.stdout)
 
@@ -74,10 +80,11 @@ class ShapesTest(unittest.TestCase):
                 self.assertIn(colour, self.found["colours"])
 
     def test_an_unknown_colour_draws_the_default_one(self):
-        # The default, the colour that every entity took before the colours, so that another plugin's entity
-        # without a colour, or with one unknown here, is drawn as it was.
+        # The default, the colour that every entity took before the colours, the screens' text, so that another
+        # plugin's entity without a colour, or with one unknown here, is drawn as it was.
         colours = self.found["colours"]
         self.assertEqual(colours[self.found["defaultColour"]], "#d7dde5")
+        self.assertEqual(self.found["screenText"], "#d7dde5")
         self.assertEqual(self.found["colourOf"], [colours["cargo"]] + [colours[self.found["defaultColour"]]] * 4)
 
     def test_each_colour_stands_out_of_its_halo_over_any_background(self):
@@ -85,7 +92,8 @@ class ShapesTest(unittest.TestCase):
         # darkest background. Natural Earth's dark background, OpenStreetMap's light tiles and the satellite's
         # lie between them, and the halo over any of them is darker than every colour, so these two bound the
         # contrast over each.
-        halo = HALO.search((WEB_DIR / "mapview.js").read_text())
+        self.assertIn("halo: HALO,", (WEB_DIR / "mapview.js").read_text())
+        halo = HALO.fullmatch(self.found["halo"])
         self.assertIsNotNone(halo)
         *rgb, alpha = (float(each) for each in halo.groups())
         for name, colour in self.found["colours"].items():

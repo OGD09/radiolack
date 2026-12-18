@@ -55,6 +55,7 @@ import { MEASURE_EVERY_MS, calibrateEntry, calibrationView, driverCheckAgain, dr
   runView, startingTrueText, tunerNoteShown } from './calibration.js';
 import { axisDecimals, bandsInView, beyondReachNote, planEnd, spanMarker, viewExtent, withinReach } from './view.js';
 import { bandUnder, overviewDrawing, overviewHeight, overviewScale, overviewTitle } from './overview.js';
+import { HALO, SCREEN, font, rgba } from './palette.js';
 
 // ------------------------------------------------------------------ helpers
 const $ = (sel) => document.querySelector(sel);
@@ -1535,6 +1536,11 @@ function renderSpectrum() {
 
 // Frequency scale under the spectrum and level scale along its left edge:
 // 2D text, drawn again only when it changes.
+// The screens' words and marks, in their palette (palette.js): the scales', the band plan strip's and the overview
+// bar's.
+const SCALE_TEXT = rgba(SCREEN.text, 0.55);
+const STRIP_TEXT = rgba(SCREEN.label, 0.85), STRIP_FAINT = rgba(SCREEN.label, 0.6);
+const OVERVIEW_FAINT = rgba(SCREEN.label, 0.5), OVERVIEW_VIEW = rgba(SCREEN.label, 0.95);
 let axisKey = '', levelKey = '';
 function renderScales() {
   const d = DPR, span = view.f1 - view.f0;
@@ -1544,10 +1550,10 @@ function renderScales() {
     const ctx = axisCtx, W = axisCanvas.width, H = axisCanvas.height;
     ctx.clearRect(0, 0, W, H);
     const step = freqStep(), dec = axisDecimals(step);
-    ctx.font = `${10 * d}px system-ui, sans-serif`;
+    ctx.font = font(10 * d);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(215,221,229,0.55)';
+    ctx.fillStyle = SCALE_TEXT;
     for (let f = Math.ceil(view.f0 / step) * step; f <= view.f1; f += step) {
       ctx.fillText((f / 1e6).toFixed(dec), Math.round(((f - view.f0) / span) * W) + 0.5, H / 2);
     }
@@ -1562,13 +1568,13 @@ function renderScales() {
   const dbStep = levelStep(), yOf = (db) => ((top - db) / S.range) * H;
   const labelTop = labelTopCss * d;
   const markBand = markBandCss && [markBandCss[0] * d, markBandCss[1] * d];
-  ctx.font = `${10 * d}px system-ui, sans-serif`;
+  ctx.font = font(10 * d);
   ctx.textAlign = 'left';
   ctx.textBaseline = 'bottom';
   ctx.lineWidth = 3 * d;
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(10,12,15,0.85)';
-  ctx.fillStyle = 'rgba(215,221,229,0.55)';
+  ctx.strokeStyle = HALO;
+  ctx.fillStyle = SCALE_TEXT;
   for (let db = Math.ceil((top - S.range) / dbStep) * dbStep; db <= top; db += dbStep) {
     const y = Math.round(yOf(db)) + 0.5;
     if (y <= labelTop || y >= H - 4 * d) continue;
@@ -1603,7 +1609,7 @@ function drawStripLabel(ctx, a, b, names) {
   const name = names.find((n) => n && ctx.measureText(n).width + 8 * DPR < b - a);
   if (!name) return false;
   const w = ctx.measureText(name).width;
-  ctx.fillStyle = 'rgba(230,235,240,0.85)';
+  ctx.fillStyle = STRIP_TEXT;
   ctx.fillText(name, (a + b) / 2, bandCanvas.height / 2 - DPR);
   stripTaken.push([(a + b - w) / 2, (a + b + w) / 2]);
   return true;
@@ -1622,7 +1628,7 @@ function drawBandStrip() {
   stripTaken = [];
   stripMarks = null;
   if (!S.showPlan) return;
-  ctx.font = `${10 * DPR}px system-ui, sans-serif`;
+  ctx.font = font(10 * DPR);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   const [first, end] = bandsInView(plan.bands, view.f0, view.f1);
@@ -1645,7 +1651,7 @@ function drawBandStrip() {
 function drawStripChannels(ctx) {
   const H = bandCanvas.height, d = DPR;
   stripMarks = stripLayout(plan, view.f0, view.f1, bandCanvas.width, d, (text) => ctx.measureText(text).width, stripTaken);
-  ctx.fillStyle = 'rgba(230,235,240,0.6)';
+  ctx.fillStyle = STRIP_FAINT;
   for (const { x } of stripMarks.ticks) ctx.fillRect(Math.round(x - d / 2), H - 5 * d, d, 3 * d);   // under the names' baseline
   for (const { x, spot } of stripMarks.spots) {
     ctx.fillStyle = `rgb(${spot.rgb})`;
@@ -1656,9 +1662,9 @@ function drawStripChannels(ctx) {
     ctx.closePath();
     ctx.fill();
   }
-  ctx.fillStyle = 'rgba(230,235,240,0.85)';
+  ctx.fillStyle = STRIP_TEXT;
   for (const { x, item } of stripMarks.names) ctx.fillText(item.spot.name, x, H / 2 - d);
-  ctx.fillStyle = 'rgba(230,235,240,0.6)';
+  ctx.fillStyle = STRIP_FAINT;
   for (const { x, item } of stripMarks.numbers) ctx.fillText(item.channel.n, x, H / 2 - d);
 }
 // The spot or channel a press lands on, if the strip shows one there: marks
@@ -1689,15 +1695,14 @@ function renderOverview() {
     ctx.fillStyle = `rgba(${piece.rgb},${piece.reach ? 0.9 : 0.3})`;
     ctx.fillRect(piece.x0, 0, piece.x1 - piece.x0, H);
   }
-  ctx.fillStyle = 'rgba(230,235,240,0.5)';
+  ctx.fillStyle = OVERVIEW_FAINT;    // the decades' ticks and the span
   for (const x of drawn.ticks) ctx.fillRect(edge(x), Math.round(H * 0.55), line, H);
-  ctx.fillStyle = 'rgba(235,240,245,0.5)';
   ctx.fillRect(drawn.span[0], 0, drawn.span[1] - drawn.span[0], H);
-  ctx.fillStyle = 'rgb(89,167,255)';
+  ctx.fillStyle = SCREEN.blue;
   ctx.fillRect(edge(drawn.vfo), 0, line, H);
   // The view's bracket: its edges, with arms along the bar's top and bottom.
   const [a, b] = [edge(drawn.view[0]), edge(drawn.view[1])], arm = Math.max(line, Math.min(3 * d, (b - a) / 2));
-  ctx.fillStyle = 'rgba(235,240,245,0.95)';
+  ctx.fillStyle = OVERVIEW_VIEW;
   for (const [x, w] of [[a, arm], [b + line - arm, arm]]) {
     ctx.fillRect(x, 0, w, line);
     ctx.fillRect(x, H - line, w, line);
