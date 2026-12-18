@@ -1060,7 +1060,12 @@ the history under the tag `v0.1.0`.
   as the protocol's kind 4, `voiceFrame`), `antenna.js` (antenna lengths for the VFO's
   frequency), `frequency.js` (the one formatter and the one reader of
   exact frequencies), `icons.js` (the icons that the modules build, a
-  close button's cross and a back button's chevron, the menu's),
+  close button's cross and a back button's chevron, the menu's, and a
+  sorted column's arrows), `palette.js` (the screens' palette for the
+  canvases and the shaders, scoping.md, 2026-12-18: their colours,
+  `SCREEN`, which repeat style.css's tokens of the screens, the maps'
+  halo, `HALO`, and the font, `FONT_FAMILY` and `font`, a colour written
+  for a canvas, `rgba`, or for a shader, `vec3` and `unitRgba`),
   `shortwave.js` (the Receivers menu's shortwave
   input), `power.js` (the antenna power's second press), `converter.js`
   (the Receivers menu's converter, and the view that follows its change), `tunerpll.js` (the
@@ -1293,7 +1298,12 @@ the history under the tag `v0.1.0`.
   `tests/test_slideshow_view.py` `slideshow.js` on the engine's answers,
   `tests/test_imagesview.py` `imagesview.js`, its names against the engine's, skipped
   where Node is missing. `tests/test_style.py` computes the contrast of
-  style.css's colour tokens. `bandplan-europe.json`, `bandplan-france.json`,
+  style.css's colour tokens on the grounds that they sit on, checks that
+  every other colour of style.css and pair.css is a token's at another
+  opacity, or black or white, that nothing but the tokens and
+  `palette.js` names a font, and the pages' theme colours, and, in Node,
+  that `palette.js` repeats the screens' tokens and the font.
+  `bandplan-europe.json`, `bandplan-france.json`,
   `bandplan-americas.json` and `bandplan-asia-pacific.json` are the band
   plans' data, Europe's, France's, Europe's changed where France's
   national table differs, the Americas', ITU Region 2's, and
@@ -2015,7 +2025,9 @@ the history under the tag `v0.1.0`.
   alone. Panels set apart by their tone, without outlines; buttons raised
   with a fine outline and a soft shadow, the primary one cream; tags
   tonal; tabular figures for numbers. Its tokens are style.css's `:root`
-  variables; a new colour reuses one of them, at another opacity at most.
+  variables; a new colour reuses one of them, at another opacity at most,
+  and the canvases and the shaders take the screens' colours and the font
+  from `web/palette.js`, which repeats them.
   Local fonts alone, Nimbus Sans first, none from the network. No emoji,
   and no character drawn as an icon: the interface's SVG icons
   (`web/icons.js` and the menu's in `index.html`), stroked in

@@ -14,6 +14,9 @@ const CLOSE = 'M6.5 6.5l11 11M17.5 6.5l-11 11';
 /** A back button's chevron, the menu's. */
 const BACK = 'M14.5 6l-6 6 6 6';
 
+/** The arrows of a column sorted up or down, its heading's aria-sort saying which. */
+const SORTED = { ascending: 'M12 19V5M6 11l6-6 6 6', descending: 'M12 5v14M6 13l6 6 6-6' };
+
 /**
  * An icon of one path, hidden from assistive technologies: its button says
  * what it does through its text or its label.
@@ -60,4 +63,13 @@ export function backButton(text, label, className) {
   button.setAttribute('aria-label', label);
   button.append(icon(BACK), text);
   return button;
+}
+
+/**
+ * The arrow after a sorted column's heading.
+ * @param {boolean} ascending
+ * @returns {SVGSVGElement}
+ */
+export function sortArrow(ascending) {
+  return icon(ascending ? SORTED.ascending : SORTED.descending);
 }

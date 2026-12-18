@@ -46,7 +46,7 @@ import {
   possessive, GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
-import { backButton, closeButton } from './icons.js';
+import { backButton, closeButton, sortArrow } from './icons.js';
 import {
   DESCRIBED_KEY, LIMIT as DESCRIBED_LIMIT, blankField, changedText, described, formOf, nextBit, readDescriptions,
   sameDescription, summary, tickedText, tooLong,
@@ -2413,7 +2413,7 @@ export class PluginsPane {
       const b = el('button', 'sort', column === 'seen' ? 'Seen' : columnName(column));
       b.type = 'button';
       b.dataset.sort = column;
-      if (sorted) b.append(el('span', 'arrow', this.#sort.ascending ? ' ↑' : ' ↓'));
+      if (sorted) b.append(sortArrow(this.#sort.ascending));
       th.append(b);
       head.append(th);
     }

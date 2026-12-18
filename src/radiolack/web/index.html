@@ -316,7 +316,7 @@
           <!-- From an engine with several receivers (the protocol's radios): one card each, then the settings of the one shown. -->
           <div id="radio-cards-part" hidden>
             <ul class="list receiver-cards" id="radio-cards" aria-label="Receivers"></ul>
-            <button type="button" class="add-receiver" id="radio-add" aria-expanded="false" aria-controls="radio-add-list" disabled><span>+ Add a receiver</span><span class="note" id="radio-add-detail"></span></button>
+            <button type="button" class="add-receiver" id="radio-add" aria-expanded="false" aria-controls="radio-add-list" disabled><span class="add-label"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a receiver</span><span class="note" id="radio-add-detail"></span></button>
             <ul class="list" id="radio-add-list" aria-label="Devices to add" hidden></ul>
             <p class="note" id="radio-note" role="status"></p>
             <div class="receiver-title" id="receiver-title"><b id="receiver-title-text"></b><span class="note">settings</span></div>
@@ -550,8 +550,8 @@
   </div>
 
   <div id="tunepad">
-    <button type="button" id="tune-down" aria-label="One step down">−</button>
-    <button type="button" id="tune-up" aria-label="One step up">+</button>
+    <button type="button" id="tune-down" aria-label="One step down"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button type="button" id="tune-up" aria-label="One step up"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <!-- TX within the thumb's reach, on a touch screen. -->
     <button type="button" id="tx-pad" class="tx-button">TX</button>
   </div>
