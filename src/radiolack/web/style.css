@@ -2,7 +2,7 @@
 
 /* The look (scoping.md, 2026-12-18): a night studio, the warm graphite console of the chrome around the screens,
    which keep their own palette. Colours are written here, in :root, alone: a rule takes a token, var(--name), or a
-   token at another opacity, color-mix(in srgb, var(--name) N%, transparent). tests/test_style.py checks it, computes
+   token at another opacity by its channels, rgba(var(--name-rgb), opacity). tests/test_style.py checks it, computes
    the text's contrast and checks that palette.js, the canvases' palette, repeats the screens' tokens. */
 :root {
   color-scheme: dark;
@@ -30,9 +30,9 @@
   --glow: 0 0 0 1px rgba(0, 0, 0, 0.55), 0 0 14px rgba(239, 231, 212, 0.22);   /* the primary button's */
   --shadow-down: inset 0 1px 2px rgba(0, 0, 0, 0.35);   /* a key that stays down, a choice made */
   /* The tags' and notices' tints: a status colour over a panel or a card. */
-  --ok-tint: color-mix(in srgb, var(--ok) 24%, transparent);
-  --warn-tint: color-mix(in srgb, var(--warn) 24%, transparent);
-  --rec-tint: color-mix(in srgb, var(--rec) 24%, transparent);
+  --ok-tint: rgba(var(--ok-rgb), 0.24);
+  --warn-tint: rgba(var(--warn-rgb), 0.24);
+  --rec-tint: rgba(var(--rec-rgb), 0.24);
   /* Black and white, at an opacity most often: the shadows, the halos of the words over the screens, the masks
      and the faint highlights over the screens; black under the waterfall and the images. */
   --black: #000000;
@@ -48,6 +48,18 @@
   --screen-line: rgba(215, 221, 229, 0.1);
   --vfo: #59a7ff;
   --faint: rgba(238, 235, 230, 0.55);   /* 5.4:1 on --screen: text over the screens at its least */
+  /* The channels of the tokens that the rules take at another opacity, rgba(var(--name-rgb), opacity), which every
+     engine reads, where color-mix() needs Safari 16.2. Each repeats its token, as tests/test_style.py checks. */
+  --black-rgb: 0, 0, 0;
+  --white-rgb: 255, 255, 255;
+  --accent-rgb: 239, 231, 212;
+  --ok-rgb: 109, 187, 134;
+  --warn-rgb: 224, 169, 78;
+  --rec-rgb: 238, 130, 121;
+  --screen-rgb: 10, 12, 15;
+  --screen-text-rgb: 215, 221, 229;
+  --screen-label-rgb: 230, 235, 240;
+  --vfo-rgb: 89, 167, 255;
   /* Local fonts alone; palette.js repeats --font for the canvases. */
   --font: "Nimbus Sans", "Liberation Sans", Helvetica, Arial, sans-serif;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -77,17 +89,17 @@ html, body {
 #wf-stamps { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
 .wf-stamp {
   position: absolute; left: 0; top: 0; padding: 1px 0 0 10px; white-space: nowrap; will-change: transform;
-  font: 10px/12px var(--font); color: color-mix(in srgb, var(--screen-label) 75%, transparent); text-shadow: 0 0 3px color-mix(in srgb, var(--black) 90%, transparent);
+  font: 10px/12px var(--font); color: rgba(var(--screen-label-rgb), 0.75); text-shadow: 0 0 3px rgba(var(--black-rgb), 0.9);
 }
-.wf-stamp::before { content: ""; position: absolute; left: 0; top: 0; width: 7px; height: 1px; background: color-mix(in srgb, var(--white) 60%, transparent); }
+.wf-stamp::before { content: ""; position: absolute; left: 0; top: 0; width: 7px; height: 1px; background: rgba(var(--white-rgb), 0.6); }
 /* The waterfall's time scale, along its right edge: a drag up or down or the wheel sets the time it shows. */
 #wf-scale {
   position: absolute; z-index: 2; top: 0; right: 0; bottom: 0; width: 28px; cursor: ns-resize; touch-action: none;
-  background: linear-gradient(270deg, color-mix(in srgb, var(--screen) 55%, transparent), transparent); transition: opacity 0.4s;
+  background: linear-gradient(270deg, rgba(var(--screen-rgb), 0.55), rgba(var(--screen-rgb), 0)); transition: opacity 0.4s;
 }
 #wf-scale .grip {
   position: absolute; right: 6px; top: 50%; width: 16px; height: 44px; margin-top: -22px; display: grid; place-items: center;
-  border: 1px solid var(--screen-line); border-radius: 8px; background: color-mix(in srgb, var(--screen) 90%, transparent); color: var(--muted);
+  border: 1px solid var(--screen-line); border-radius: 8px; background: rgba(var(--screen-rgb), 0.9); color: var(--muted);
 }
 #wf-scale .grip svg { width: 10px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
 #wf-scale:focus-visible { outline: none; }
@@ -95,7 +107,7 @@ html, body {
 /* The pads over the screens, as the readout's veil: the screens' black, a little transparent. */
 #wf-scale-tip {
   position: absolute; right: 34px; top: 50%; transform: translateY(-50%); white-space: nowrap; pointer-events: none;
-  font-size: 12px; padding: 3px 8px; color: var(--text); background: color-mix(in srgb, var(--screen) 88%, transparent);
+  font-size: 12px; padding: 3px 8px; color: var(--text); background: rgba(var(--screen-rgb), 0.88);
   border-radius: 6px; opacity: 0; transition: opacity 0.3s; font-variant-numeric: tabular-nums;
 }
 #wf-scale-tip.shown { opacity: 1; }
@@ -108,28 +120,28 @@ html, body {
 #overview[hidden] { display: none; }
 
 #vfo, #vfo-line, #xline { position: absolute; top: 0; bottom: 0; left: 0; pointer-events: none; z-index: 2; will-change: transform; }
-#vfo { background: color-mix(in srgb, var(--vfo) 11%, transparent); border-left: 1px solid color-mix(in srgb, var(--vfo) 50%, transparent); border-right: 1px solid color-mix(in srgb, var(--vfo) 50%, transparent); }
-#vfo.open { background: color-mix(in srgb, var(--vfo) 19%, transparent); }
-#vfo-line { width: 1px; background: color-mix(in srgb, var(--vfo) 95%, transparent); }
-#xline { width: 1px; background: color-mix(in srgb, var(--white) 16%, transparent); }
+#vfo { background: rgba(var(--vfo-rgb), 0.11); border-left: 1px solid rgba(var(--vfo-rgb), 0.5); border-right: 1px solid rgba(var(--vfo-rgb), 0.5); }
+#vfo.open { background: rgba(var(--vfo-rgb), 0.19); }
+#vfo-line { width: 1px; background: rgba(var(--vfo-rgb), 0.95); }
+#xline { width: 1px; background: rgba(var(--white-rgb), 0.16); }
 /* The span that a click outside it would bring, and the one a retune on its way brings. */
 .span-outline {
   position: absolute; top: 0; bottom: 0; left: 0; pointer-events: none; z-index: 2; will-change: transform;
-  border-left: 1px solid color-mix(in srgb, var(--screen-text) 45%, transparent); border-right: 1px solid color-mix(in srgb, var(--screen-text) 45%, transparent);
+  border-left: 1px solid rgba(var(--screen-text-rgb), 0.45); border-right: 1px solid rgba(var(--screen-text-rgb), 0.45);
 }
-#span-preview { background: color-mix(in srgb, var(--screen-text) 3.5%, transparent); }
-#span-next { border-left-style: dashed; border-right-style: dashed; border-color: color-mix(in srgb, var(--screen-text) 60%, transparent); }
+#span-preview { background: rgba(var(--screen-text-rgb), 0.035); }
+#span-next { border-left-style: dashed; border-right-style: dashed; border-color: rgba(var(--screen-text-rgb), 0.6); }
 /* At the edge of the spectrum on the VFO's side, when the VFO lies outside the view. */
 #vfo-return {
   position: absolute; left: 44px; z-index: 3; transform: translateY(-50%); white-space: nowrap; cursor: pointer;
   font: 11px/1.5 var(--font); font-variant-numeric: tabular-nums; color: var(--text);
-  background: color-mix(in srgb, var(--screen) 78%, transparent); border: 1px solid var(--screen-line); border-radius: 4px; padding: 0 6px;
+  background: rgba(var(--screen-rgb), 0.78); border: 1px solid var(--screen-line); border-radius: 4px; padding: 0 6px;
 }
 #vfo-return.right { left: auto; right: 8px; }
 /* Its arrow, an icon on the VFO's side of its frequency. */
 #vfo-return:not([hidden]) { display: inline-flex; align-items: center; gap: 4px; }
 #vfo-return .ico { flex: none; width: 12px; height: 12px; stroke-width: 2; }
-#vfo-return:hover { border-color: color-mix(in srgb, var(--screen-text) 35%, transparent); }
+#vfo-return:hover { border-color: rgba(var(--screen-text-rgb), 0.35); }
 /* At the bottom right of the spectrum, above its scale, while the view does not frame the span: a key. */
 #span-fit {
   position: absolute; right: calc(8px + env(safe-area-inset-right)); z-index: 3; transform: translateY(-100%);
@@ -143,7 +155,7 @@ html, body {
 #span-fit svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1; }   /* drawn on its pixel grid */
 #tune-tip {
   position: absolute; left: 0; top: 0; z-index: 4; pointer-events: none; white-space: nowrap;
-  font-size: 11px; padding: 2px 7px; color: var(--text); background: color-mix(in srgb, var(--screen) 85%, transparent); border-radius: 5px;
+  font-size: 11px; padding: 2px 7px; color: var(--text); background: rgba(var(--screen-rgb), 0.85); border-radius: 5px;
 }
 
 /* The readout's backdrop (veil.js, which sets its sizes): under each line of the readout, a piece of the spectrum
@@ -163,7 +175,7 @@ html, body {
 /* Centred on the first line, clear of the menu's icon on its left and the speaker on its right. */
 #readout {
   position: absolute; top: calc(6px + var(--antenna-room) + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 5;
-  width: max-content; max-width: calc(100% - 128px); text-align: center; text-shadow: 0 1px 3px color-mix(in srgb, var(--black) 85%, transparent); pointer-events: none;
+  width: max-content; max-width: calc(100% - 128px); text-align: center; text-shadow: 0 1px 3px rgba(var(--black-rgb), 0.85); pointer-events: none;
 }
 #freq {
   display: inline-block; pointer-events: auto; padding: 0 4px; border-radius: 6px; cursor: ns-resize; touch-action: none;
@@ -173,7 +185,7 @@ html, body {
 #freq .d { border-radius: 3px; }
 #freq .d.lo { color: var(--muted); }
 #freq .sep { color: var(--muted); margin: 0 1px; }
-#freq .freq-input { width: 9em; font: inherit; font-size: 22px; text-align: center; color: var(--text); background: color-mix(in srgb, var(--black) 60%, transparent); border: 1px solid var(--accent); border-radius: 6px; padding: 0 6px; }
+#freq .freq-input { width: 9em; font: inherit; font-size: 22px; text-align: center; color: var(--text); background: rgba(var(--black-rgb), 0.6); border: 1px solid var(--accent); border-radius: 6px; padding: 0 6px; }
 /* Beside the frequency, off the line so that the digits stay centred: the antenna lengths for it. */
 .freq-line { position: relative; display: inline-block; }
 #antenna {
@@ -184,7 +196,7 @@ html, body {
 }
 #antenna svg {
   width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1;
-  stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px color-mix(in srgb, var(--black) 85%, transparent));
+  stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 2px rgba(var(--black-rgb), 0.85));
 }
 /* The lengths themselves, the calibration, the problem report, the legal notice and the questions that ask to confirm, in modal dialogs dressed as the menu,
    centred within the safe area and at least 16 px inside it: a Home Screen app on iOS draws the page under the status bar. */
@@ -318,14 +330,14 @@ table.peaks tr.apart td { color: var(--muted); }
 #marks { position: absolute; left: 0; right: 0; bottom: 18px; height: 0; z-index: 3; }
 .mark {
   position: absolute; bottom: 7px; transform: translateX(-50%); white-space: nowrap; cursor: pointer;
-  font: 11px/1.5 var(--font); color: var(--text); background: color-mix(in srgb, var(--screen) 78%, transparent);
+  font: 11px/1.5 var(--font); color: var(--text); background: rgba(var(--screen-rgb), 0.78);
   border: 1px solid var(--screen-line); border-radius: 4px; padding: 0 6px;
 }
-.mark::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 7px; background: color-mix(in srgb, var(--white) 30%, transparent); }
+.mark::after { content: ""; position: absolute; left: 50%; top: 100%; width: 1px; height: 7px; background: rgba(var(--white-rgb), 0.3); }
 
 #status-line, #hoverinfo {
   position: absolute; bottom: 6px; z-index: 4; pointer-events: none; font-size: 11px; padding: 2px 7px;
-  background: color-mix(in srgb, var(--screen) 72%, transparent); border-radius: 5px; font-variant-numeric: tabular-nums; transition: opacity 0.4s;
+  background: rgba(var(--screen-rgb), 0.72); border-radius: 5px; font-variant-numeric: tabular-nums; transition: opacity 0.4s;
 }
 #status-line { left: 6px; color: var(--faint); display: flex; align-items: center; gap: 8px; }
 #status-line.notice { color: var(--warn); }
@@ -335,7 +347,7 @@ table.peaks tr.apart td { color: var(--muted); }
 #hoverinfo:empty { display: none; }
 #hint {
   position: absolute; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 4; pointer-events: none; white-space: nowrap;
-  background: color-mix(in srgb, var(--screen) 85%, transparent); border: 1px solid var(--screen-line); border-radius: 8px; padding: 6px 12px;
+  background: rgba(var(--screen-rgb), 0.85); border: 1px solid var(--screen-line); border-radius: 8px; padding: 6px 12px;
   color: var(--muted); font-size: 12px; transition: opacity 1s;
 }
 #hint.gone { opacity: 0; }
@@ -499,7 +511,7 @@ input:disabled, select:disabled { opacity: 0.45; }
 .bm-ghost {
   position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; max-width: 240px; padding: 3px 8px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--text);
-  background: var(--raised); border-radius: 5px; box-shadow: 0 4px 12px color-mix(in srgb, var(--black) 40%, transparent);
+  background: var(--raised); border-radius: 5px; box-shadow: 0 4px 12px rgba(var(--black-rgb), 0.4);
 }
 body.dragging, body.dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
 /* A key that stays down: lit by the cream, faint. */
@@ -521,7 +533,7 @@ input[aria-invalid="true"] { border-color: var(--warn); }
 /* A text button: the cream, underlined, as the cream alone would not tell it from the text. */
 .link {
   background: transparent; border: 0; color: var(--accent); font: inherit; font-size: 12px; padding: 2px 4px; border-radius: 4px; cursor: pointer;
-  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 3px;
+  text-decoration: underline; text-decoration-color: rgba(var(--accent-rgb), 0.4); text-underline-offset: 3px;
 }
 a.link, a.btn { display: inline-flex; align-items: center; }
 a.btn { text-decoration: none; }
@@ -533,7 +545,7 @@ a.btn { text-decoration: none; }
 .btn:active:not(:disabled) { background: var(--control-down); box-shadow: none; }
 .btn:disabled { opacity: 0.4; cursor: default; }
 .btn.primary { color: var(--accent-ink); background: var(--accent); border-color: var(--accent); box-shadow: var(--glow); }
-.btn.primary:active:not(:disabled) { background: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--black) 55%, transparent); }
+.btn.primary:active:not(:disabled) { background: var(--accent); box-shadow: 0 0 0 1px rgba(var(--black-rgb), 0.55); }
 .row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
 #src-power-row { justify-content: space-between; font-size: 12.5px; }
 .value { flex: 1 1 auto; min-width: 0; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -668,7 +680,7 @@ table.peaks tr.listening .seen { color: var(--accent); }
 #voice-card .check { margin-top: 10px; color: var(--muted); }
 .voice-advanced { margin-top: 12px; }
 .voice-advanced summary { cursor: pointer; color: var(--muted); font-size: 12px; }
-.voice-meter { height: 6px; margin-top: 6px; border-radius: 3px; background: color-mix(in srgb, var(--white) 12%, transparent); overflow: hidden; }
+.voice-meter { height: 6px; margin-top: 6px; border-radius: 3px; background: rgba(var(--white-rgb), 0.12); overflow: hidden; }
 .voice-meter .fill { width: 0; height: 100%; background: var(--ok); }
 .transmit-voice { margin-top: 8px; }
 .transmit-voice[hidden] { display: none; }
@@ -689,7 +701,7 @@ html.pane-full #app { visibility: hidden; }
 }
 #pane[hidden] { display: none; }
 #pane-divider { position: absolute; left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; touch-action: none; z-index: 1; }
-#pane-divider:hover, #pane-divider:focus-visible { background: color-mix(in srgb, var(--accent) 25%, transparent); outline: none; }
+#pane-divider:hover, #pane-divider:focus-visible { background: rgba(var(--accent-rgb), 0.25); outline: none; }
 #pane-divider[hidden] { display: none; }
 /* The tabs on a rule, the one shown underlined in cream. */
 #pane-tabs { display: flex; align-items: center; gap: 4px; padding: 0 8px; border-bottom: 1px solid var(--line); }
@@ -788,7 +800,7 @@ html.pane-full:not(.one-view) #pane-body.with-map .results-area { flex: 1 1 38%;
 .swatches { display: flex; flex-wrap: wrap; gap: 8px; }
 .swatch {
   appearance: none; -webkit-appearance: none; width: 22px; height: 22px; margin: 0; border-radius: 50%; cursor: pointer;
-  background: var(--swatch); border: 1px solid color-mix(in srgb, var(--white) 40%, transparent); touch-action: manipulation;
+  background: var(--swatch); border: 1px solid rgba(var(--white-rgb), 0.4); touch-action: manipulation;
 }
 .swatch:checked { box-shadow: 0 0 0 2px var(--sheet), 0 0 0 4px var(--text); }
 .swatch:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
@@ -800,7 +812,7 @@ html:not(.one-view) .map-scrim { display: none; }
 /* An online background's attribution, legible over its tiles and clear of the map's foot: at the top right. */
 .map-credit.over-tiles {
   top: 6px; bottom: auto; max-width: calc(100% - 24px); padding: 1px 6px; border-radius: 4px; text-align: right;
-  color: var(--text); background: color-mix(in srgb, var(--screen) 72%, transparent);
+  color: var(--text); background: rgba(var(--screen-rgb), 0.72);
 }
 /* On one view, Map | Aircraft or Map | Stations | Journal above the one shown, which takes the rest; under a map,
    Stations | Journal above the one shown. */
@@ -821,7 +833,7 @@ html.one-view #pane-body.with-map .map { flex: 1 1 auto; border-bottom: 0; }
 .images-viewer .images-empty { position: absolute; inset: 0; display: grid; place-items: center; margin: 0; color: var(--muted); }
 .images-label {
   position: absolute; left: 12px; top: 12px; padding: 1px 8px; border-radius: 6px; font-size: 11.5px;
-  background: color-mix(in srgb, var(--screen) 80%, transparent); font-variant-numeric: tabular-nums;
+  background: rgba(var(--screen-rgb), 0.8); font-variant-numeric: tabular-nums;
 }
 .images-label.live::before {
   content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: var(--rec);
@@ -972,7 +984,7 @@ ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 
 .why {
   flex: none; padding: 2px 6px; background: transparent; border: 1px solid transparent; border-radius: 6px;
   color: var(--accent); font: inherit; font-size: 12px; cursor: pointer;
-  text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent); text-underline-offset: 3px;
+  text-decoration: underline; text-decoration-color: rgba(var(--accent-rgb), 0.4); text-underline-offset: 3px;
 }
 .why[aria-expanded="true"] { background: var(--tone); }
 /* The pane's handle over the spectrum while the pane is folded: a key, its plugins' count beside its icon. */
@@ -1064,7 +1076,7 @@ table.results.sat-table .num { text-align: right; }
 .sat-freq input:disabled { opacity: 0.45; }
 .sat-import { display: flex; gap: 6px; }
 .sat-import input { flex: 1; }
-@keyframes chip-pulse { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warn) 70%, transparent); } 100% { box-shadow: 0 0 0 8px transparent; } }
+@keyframes chip-pulse { 0% { box-shadow: 0 0 0 0 rgba(var(--warn-rgb), 0.7); } 100% { box-shadow: 0 0 0 8px rgba(var(--warn-rgb), 0); } }
 @media (prefers-reduced-motion: reduce) { .plugin-chip.pulse { animation: none; outline: 2px solid var(--warn); } }
 #plugin-card {
   position: fixed; z-index: 10; width: 300px; max-width: calc(100% - 16px); padding: 4px 14px 12px;
@@ -1114,7 +1126,7 @@ html.one-view .described-field .close { grid-column: 4; justify-self: end; }
 .plugin-suggest {
   display: inline-flex; align-items: center; gap: 5px; margin: -2px 0 -2px 6px; padding: 1px 8px; vertical-align: middle;
   line-height: 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent); border-radius: 5px; background: transparent; color: var(--accent);
+  border: 1px solid rgba(var(--accent-rgb), 0.55); border-radius: 5px; background: transparent; color: var(--accent);
   font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; pointer-events: auto; touch-action: manipulation;
 }
 .plugin-suggest .ico { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
@@ -1149,20 +1161,20 @@ html.one-view #pane-settings, html.one-view #plugin-card {
 @media (hover: hover) {
   .map-button:not(:disabled):not([aria-disabled="true"]):hover { background: var(--control-hover); }
   .map-choices button:hover { background: var(--control-hover); }
-  #freq .d:hover { background: color-mix(in srgb, var(--white) 10%, transparent); }
-  #antenna:hover { color: var(--text); background: color-mix(in srgb, var(--white) 7%, transparent); }
+  #freq .d:hover { background: rgba(var(--white-rgb), 0.1); }
+  #antenna:hover { color: var(--text); background: rgba(var(--white-rgb), 0.07); }
   #menu-button:not([aria-expanded="true"]):hover, #sound:hover, #pane-handle:hover { background: var(--control-hover); }
-  #wf-scale:hover .grip { color: var(--text); border-color: color-mix(in srgb, var(--screen-text) 35%, transparent); }
-  #menu nav button:hover:not([aria-current="true"]) { color: var(--text); background: color-mix(in srgb, var(--accent) 5%, transparent); }
-  .mark:hover { border-color: color-mix(in srgb, var(--screen-text) 35%, transparent); }
+  #wf-scale:hover .grip { color: var(--text); border-color: rgba(var(--screen-text-rgb), 0.35); }
+  #menu nav button:hover:not([aria-current="true"]) { color: var(--text); background: rgba(var(--accent-rgb), 0.05); }
+  .mark:hover { border-color: rgba(var(--screen-text-rgb), 0.35); }
   .close:hover { color: var(--text); background: var(--control-hover); }
   .segmented button:hover:not(:disabled) { color: var(--text); }
   .list .item:hover { background: var(--control-hover); }
   .link:hover { background: var(--control-hover); }
   .btn:hover:not(:disabled):not(.primary):not([aria-pressed="true"]) { background: var(--control-hover); }
-  .btn.primary:hover:not(:disabled) { box-shadow: 0 0 0 1px color-mix(in srgb, var(--black) 55%, transparent), 0 0 18px color-mix(in srgb, var(--accent) 34%, transparent); }
+  .btn.primary:hover:not(:disabled) { box-shadow: 0 0 0 1px rgba(var(--black-rgb), 0.55), 0 0 18px rgba(var(--accent-rgb), 0.34); }
   .add-receiver:hover:not(:disabled) { background: var(--control-hover); }
-  button.plugin-chip:hover, #radio-chip:hover, .plugin-suggest:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent); }
+  button.plugin-chip:hover, #radio-chip:hover, .plugin-suggest:hover { box-shadow: inset 0 0 0 1px rgba(var(--accent-rgb), 0.35); }
   .freq-link:hover { text-decoration: underline; }
   #ctx button:hover:not(:disabled) { background: var(--control-hover); }
   .meta-button:hover { background: var(--sheet); }

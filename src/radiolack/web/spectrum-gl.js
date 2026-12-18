@@ -51,6 +51,7 @@ const float GLOW_ALPHA = 0.08;
 const vec3 AREA = ${vec3(SCREEN.blue)};
 const vec4 PEAK = vec4(${vec3(SCREEN.amber)}, 0.55);
 const vec3 TRACE = ${vec3(SCREEN.trace)};
+const vec3 WHITE = ${vec3(SCREEN.white)};   // the grid, the hatch, the span's edges and the baseline, at their opacities
 const float MARKER_ALPHA = 0.5;     // the marker: the trace's colour over the decor
 
 int lastColumn() { return textureSize(u_columns, 0).x - 1; }
@@ -82,7 +83,7 @@ float lineDistance(float p, float first, float spacing) {
 }
 
 vec3 plot(float x, float y, vec3 c) {
-  if (onLine(x, u_grid.x, u_grid.y) || onLine(y, u_grid.z, u_grid.w)) c = mix(c, vec3(1.0), GRID_ALPHA);
+  if (onLine(x, u_grid.x, u_grid.y) || onLine(y, u_grid.z, u_grid.w)) c = mix(c, WHITE, GRID_ALPHA);
   int column = int(x);
   // The trace ends flat at the span's edges: the columns past them hold no data.
   vec2 here = columnAt(column);
@@ -100,11 +101,11 @@ vec3 decor(float x, float y) {
   vec4 band = texelFetch(u_glow, ivec2(clamp(int(x), 0, lastColumn()), 0), 0);
   c = mix(c, band.rgb, band.a * GLOW_ALPHA * y / u_plotHeight);
   float sigma = 1.6 * u_scale, soft = SOFT_GRID_ALPHA * (0.35 + 0.65 * light);
-  if (u_grid.y > 0.0) c = mix(c, vec3(1.0), soft * blur(lineDistance(x, u_grid.x, u_grid.y), sigma));
-  if (u_grid.w > 0.0) c = mix(c, vec3(1.0), soft * blur(lineDistance(y, u_grid.z, u_grid.w), sigma));
+  if (u_grid.y > 0.0) c = mix(c, WHITE, soft * blur(lineDistance(x, u_grid.x, u_grid.y), sigma));
+  if (u_grid.w > 0.0) c = mix(c, WHITE, soft * blur(lineDistance(y, u_grid.z, u_grid.w), sigma));
   if (x < u_reach.x || x >= u_reach.y) {
     float period = max(4.0, floor(8.0 * u_scale));
-    if (mod(floor(x) + floor(y), period) < 1.0) c = mix(c, vec3(1.0), HATCH_ALPHA);
+    if (mod(floor(x) + floor(y), period) < 1.0) c = mix(c, WHITE, HATCH_ALPHA);
   }
   return c;
 }
@@ -114,7 +115,7 @@ vec3 edges(float x, vec3 c) {
   float width = float(lastColumn() + 1), extent = 0.5 * u_scale + 0.5, cover = 0.0;   // half the line, plus half a pixel
   if (u_span.x > 0.5) cover = clamp(extent - abs(x - u_span.x), 0.0, 1.0);
   if (u_span.y < width - 0.5) cover = max(cover, clamp(extent - abs(x - u_span.y), 0.0, 1.0));
-  return mix(c, vec3(1.0), EDGE_ALPHA * cover);
+  return mix(c, WHITE, EDGE_ALPHA * cover);
 }
 
 void main() {
@@ -122,7 +123,7 @@ void main() {
   bool inside = x >= u_span.x && x < u_span.y;
   vec3 c = inside ? BACKGROUND : OUTSIDE;
   if (y >= u_plotHeight) {
-    if (floor(y) == u_plotHeight) c = mix(c, vec3(1.0), BASELINE_ALPHA);
+    if (floor(y) == u_plotHeight) c = mix(c, WHITE, BASELINE_ALPHA);
   } else {
     c = edges(x, inside ? plot(x, y, c) : decor(x, y));
     if (x >= u_marker.x && x < u_marker.y) c = mix(c, TRACE, MARKER_ALPHA);
