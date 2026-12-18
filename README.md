@@ -2789,17 +2789,19 @@ Stop brings it back, as AIS's does; `--decode pagers` reserves it at
 start, with the Frequency saved. Reserved, it decodes its channel:
 Listen goes to Its channel, and The VFO waits for the Release. Its tab
 shows **Messages | Addresses**, one at a time, Messages first: each
-page a line, "1000003, function 3, 1200 bauds, alphanumeric: TEST
-PAGE", or "tone only" for a page without a message, the latest first;
-a FLEX message, its fragments put back together, shows its capcodes
-and its mode, "1200001, FLEX 1600/2, alphanumeric: TEST", a group's
+page a line, its protocol and rate, "1000003, POCSAG 1200, function
+3, alphanumeric: TEST PAGE", or "tone only" for a page without a
+message, the latest first; a FLEX message, its fragments put back
+together, shows its capcodes, its protocol and its mode, "1200001,
+FLEX 1600/2, alphanumeric: TEST", without a function, a group's
 message one line naming each capcode, a short message's three digits
 as numeric and a binary message's words in hexadecimal. FLEX's
 messages do not yet go into a saved journal nor an output.
 Addresses lists each address that receives a page, from 0 to 2097151,
 and each FLEX capcode, apart from a POCSAG address of the same number:
-its latest page's function, rate, type and message, and its count of
-pages; it leaves after an hour without one. A press on an address's
+its latest page's **Protocol**, "POCSAG 1200" or "FLEX 3200/4",
+function, type and count of pages, when it was last seen, then the
+message, last as the widest; it leaves after an hour without one. A press on an address's
 row opens its card, whose **Name** replaces its number in the first
 column, in every interface, as the ISM sensors' names do; a name stays
 on this computer and never goes into a saved journal or an output. **Read messages as**, Automatic by default, reads a

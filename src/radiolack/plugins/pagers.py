@@ -32,13 +32,14 @@ keeps the pages of the addresses that it lists, a range written with a
 hyphen, every address while empty: the others are dropped where they are
 decoded, never shown, kept, saved nor served.
 
-A page gives a message, its time, address, function, rate, type and
-content in its ``says`` and its fields, and its address's entity, keyed
+A page gives a message, its time, address, protocol and rate, "POCSAG
+1200" (``protocol``, FLEX's pull request 4), function, type and content
+in its ``says`` and its fields, and its address's entity, keyed
 by the address (RIC), with its latest page and its count of pages, gone
 after an hour without one (``ADDRESS_S``), named by the user by its
 address (``NAME_KEY_FIELD``). A FLEX message, which ``flex`` returns
 whole, its fragments put back together, gives a message likewise, its
-capcodes, its mode as its rate, its type, read from its vector, and its
+capcodes, its protocol and mode, "FLEX 3200/4", its type, read from its vector, and its
 content (``flex_reading``), without a function, and an entity for each
 of its capcodes, a group's message one for each, keyed and named apart
 from POCSAG's addresses (``flex_key``); Only these addresses keeps its
@@ -158,12 +159,18 @@ def reading(page: pocsag.Page, read_as: str) -> tuple[str, str]:
 
 
 def says(address: str, page: pocsag.Page, kind: str, content: str) -> str:
-    """A message's line: the address, the function and rate, the type and
-    the content."""
-    head = f"{address}, function {page.function}, {page.baud} bauds"
+    """A message's line: the address, the protocol and rate, the function,
+    the type and the content."""
+    head = f"{address}, {protocol(page)}, function {page.function}"
     if kind == TONE_ONLY:
         return f"{head}: tone only"
     return f"{head}, {kind}: {content}" if content else f"{head}, {kind}, empty"
+
+
+def protocol(heard: pocsag.Page | flex.Message) -> str:
+    """The protocol field: a page's protocol and rate, "POCSAG 1200", or a
+    FLEX message's protocol and mode, "FLEX 3200/4"."""
+    return f"FLEX {heard.mode}" if isinstance(heard, flex.Message) else f"POCSAG {heard.baud}"
 
 
 def flex_key(capcode: int) -> str:
@@ -187,7 +194,7 @@ def flex_reading(message: flex.Message) -> tuple[str, str]:
 def flex_says(capcodes: str, message: flex.Message, kind: str, content: str) -> str:
     """A FLEX message's line: its capcodes, its mode, its type and its
     content."""
-    head = f"{capcodes}, FLEX {message.mode}"
+    head = f"{capcodes}, {protocol(message)}"
     if kind == TONE_ONLY:
         return f"{head}: tone only"
     return f"{head}, {kind}: {content}" if content else f"{head}, {kind}, empty"
@@ -281,7 +288,7 @@ class PagersDecoder:
                 continue
             address = str(each.address)
             kind, content = reading(each, self._read_as)
-            fields: dict[str, Any] = {"address": address, "function": each.function, "rate": f"{each.baud} bauds",
+            fields: dict[str, Any] = {"address": address, "protocol": protocol(each), "function": each.function,
                                       "type": kind, "message": content}
             output.messages.append({"says": says(address, each, kind, content), **fields})
             line = multimon_line(each, kind, content)
@@ -297,7 +304,7 @@ class PagersDecoder:
         request 5."""
         kind, content = flex_reading(message)
         capcodes = ", ".join(map(str, message.capcodes))
-        fields: dict[str, Any] = {"address": capcodes, "rate": f"FLEX {message.mode}", "type": kind,
+        fields: dict[str, Any] = {"address": capcodes, "protocol": protocol(message), "type": kind,
                                   "message": content}
         output.messages.append({"says": flex_says(capcodes, message, kind, content), **fields})
         for capcode in message.capcodes:

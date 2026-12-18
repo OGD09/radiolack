@@ -357,7 +357,9 @@ const NAMES = /** @type {Record<string, string>} */ ({
 
 /** Columns first and last whatever order the fields come in. */
 const FIRST = ['callsign', 'name', 'address', 'model', 'identifier', 'channel'];
-const LAST = ['frequency_hz', 'ais_channel', 'level_db', 'level_dbfs', 'frames', 'presses', 'packets', 'messages'];
+const LAST = ['frequency_hz', 'ais_channel', 'level_db', 'level_dbfs', 'frames', 'presses', 'packets', 'messages',
+  // The pagers' message, the widest, after Seen (`AFTER_SEEN`).
+  'message'];
 /**
  * In a table of groups, the ISM sensors' and AIS's, whose entities of one
  * group give different fields: the values in this order after the first
@@ -408,7 +410,7 @@ const VALUES = ['temperature_c', 'humidity_pct', 'moisture_pct', 'pressure_kpa',
   'swell_height_metres', 'swell_period_s', 'swell_direction_deg', 'sea_state', 'water_temperature_c',
   'precipitation', 'salinity_ppt', 'ice'];
 /**
- * In a table without groups, ADS-B's and APRS's: the values in this order
+ * In a table without groups, ADS-B's, APRS's and the pagers': the values in this order
  * after the first columns, the others by name, whatever entity came first.
  */
 const PLAIN_VALUES = ['category', 'kind', 'by', 'symbol', 'latitude', 'longitude',
@@ -417,8 +419,23 @@ const PLAIN_VALUES = ['category', 'kind', 'by', 'symbol', 'latitude', 'longitude
   // APRS's stations, objects and items, then their weather and telemetry.
   'altitude_m', 'speed_km_h', 'course_deg', 'mic_e', 'comment', 'status',
   'wind_direction_deg', 'wind_speed_km_h', 'wind_gust_km_h', 'temperature_c', 'rain_1h_mm', 'rain_24h_mm',
-  'rain_midnight_mm', 'humidity_pct', 'pressure_hpa', 'luminosity_w_m2', 'telemetry', 'path'];
+  'rain_midnight_mm', 'humidity_pct', 'pressure_hpa', 'luminosity_w_m2', 'telemetry', 'path',
+  // The pagers' addresses (plugins.md, Where FLEX stands, pull request 4).
+  'protocol', 'function', 'type', 'pages'];
 const BATTERY = 'battery';
+/** The columns that come after Seen, the last of a table's keys: the pagers' message, the widest. */
+const AFTER_SEEN = ['message'];
+
+/**
+ * Where a table's Seen column goes among its keys: before the first that
+ * `AFTER_SEEN` names, else after them all.
+ * @param {string[]} keys  the table's columns, in their order
+ * @returns {number}
+ */
+export function seenAt(keys) {
+  const index = keys.findIndex((key) => AFTER_SEEN.includes(key));
+  return index < 0 ? keys.length : index;
+}
 /**
  * Fields for the map alone, which the table leaves out: the shape and the
  * colour that draw an entity (shapes.js), whether it is drawn hollow, and

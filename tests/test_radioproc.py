@@ -651,11 +651,11 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             return set(sent) <= set(seen)
         await message_where(subscription, all_heard, timeout=90)
         self.assertEqual(set(seen), sent)
-        self.assertEqual((seen["FLEX 1200004"]["rate"], seen["FLEX 1200004"]["message"]),
+        self.assertEqual((seen["FLEX 1200004"]["protocol"], seen["FLEX 1200004"]["message"]),
                          ("FLEX 3200/4", "FLEX GROUP TEST"))
         self.assertEqual((seen["1000003"]["type"], seen["1000003"]["message"]), ("alphanumeric",
                                                                                  "TEST PAGE AT 1200 BAUDS"))
-        self.assertEqual((seen["1000014"]["rate"], seen["1000014"]["message"]), ("512 bauds", "0123456789"))
+        self.assertEqual((seen["1000014"]["protocol"], seen["1000014"]["message"]), ("POCSAG 512", "0123456789"))
         # Only these addresses: one address kept, the others' pages dropped.
         radio.configure_plugin({"id": "pagers", "settings": {"only": " 1000014 "}}, subscription)
         await message_where(subscription, state("plugins", lambda message: any(

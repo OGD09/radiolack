@@ -986,9 +986,10 @@ the history under the tag `v0.1.0`.
   while none is, or the receiver reserved, its channel then taken
   whatever Listen said, centred `RESERVED_OFFSET_HZ` above it at the first
   of `RESERVED_RATES_HZ` that it takes (`_reservation`), through
-  `pocsag.Receiver` and `flex.Receiver` at once, a FLEX message on
-  POCSAG's fields, its capcodes as its address, "FLEX" and its mode as
-  its rate, its type from its vector (`flex_reading`, `flex_says`), an
+  `pocsag.Receiver` and `flex.Receiver` at once, each page's protocol
+  and rate, or mode, one field (`protocol`, "POCSAG 1200", "FLEX
+  3200/4"), a FLEX message on POCSAG's fields, its capcodes as its
+  address, without a function, its type from its vector (`flex_reading`, `flex_says`), an
   entity per capcode keyed and named apart from POCSAG's addresses
   (`flex_key`), neither journal line nor frame until FLEX's pull
   request 5; Read messages as (`reading`), Automatic keeping the
@@ -1114,7 +1115,8 @@ the history under the tag `v0.1.0`.
   plugin's state, the input its settings choose, the choices of its Start, a channel's and its reservation's on each receiver, the tabs of the
   plugins that run on other receivers, the order that the tabs keep
   and the tab that a Stop shows, its results' columns, in an order
-  whatever entity came first (`tableColumns`), cells,
+  whatever entity came first (`tableColumns`), where Seen goes among
+  them (`seenAt`), cells,
   order and journal, the table's sections by group
   (`tableSections`), the entities with the names the user gave them and
   what an entity's card shows (`namedEntities`, `nameKey`,

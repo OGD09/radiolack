@@ -5433,6 +5433,19 @@ words, which no public document gives, are the port's in both.
   phase C, inverted, a group's message to three capcodes at 6400 bit/s,
   a short message and a tone at 3200 bit/s in 4-FSK, and a message in
   two fragments, inverted (`flex_modulator.Pagers`).
+- Pull request 4, the Protocol field, from the owner's choice among
+  three mock-ups on 2026-12-18 (a Protocol column beside Rate, the
+  columns' order kept, or one column): one field, `protocol`, the
+  protocol and its rate or mode, "POCSAG 1200" or "FLEX 3200/4"
+  (`pagers.protocol`), in place of the rate, in Messages' lines,
+  "1000003, POCSAG 1200, function 3, alphanumeric: TEST PAGE", and in
+  Addresses' table, whose columns come Address, Protocol, Function,
+  Type, Pages, Seen and Message, last as the widest, so that the narrow
+  ones show in the pane's default width. A table without groups takes
+  its columns' order from `plugins.js`'s `PLAIN_VALUES`, where the
+  pagers' keys join ADS-B's and APRS's, and a column that `AFTER_SEEN`
+  names comes after Seen (`seenAt`). The ISM sensors' `protocol`,
+  ordered by their groups' `VALUES`, keeps its place.
 
 ## Adding a plugin
 
