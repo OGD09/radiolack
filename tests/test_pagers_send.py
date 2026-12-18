@@ -89,8 +89,8 @@ class EncoderTest(unittest.TestCase):
                     messages = read_back(pagersend.transmission(settings, SIGN), baud)
                     separator = ": " if says == "tone only" else ", "
                     self.assertEqual([one["says"] for one in messages], [
-                        f"2000001, function {function}, {baud} bauds{separator}{says}",
-                        f"2000001, function 3, {baud} bauds, alphanumeric: {SIGN}"])
+                        f"2000001, POCSAG {baud}, function {function}{separator}{says}",
+                        f"2000001, POCSAG {baud}, function 3, alphanumeric: {SIGN}"])
 
     def test_a_message_s_checks(self):
         for kind, message in (("numeric", "12A"), ("numeric", "1.2"), ("alphanumeric", "café"),
