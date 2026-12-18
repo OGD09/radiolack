@@ -17,6 +17,8 @@
  * asks for them.
  */
 
+import { SCREEN, font } from './palette.js';
+
 /** @typedef {import('./stream.js').PluginImage} PluginImage */
 /** @typedef {import('./stream.js').LiveRows} LiveRows */
 
@@ -498,16 +500,16 @@ export class ImagesView {
     const scene = tuneScene({ ...fields, spectrum_hz: span }, width, area)
       ?? tuneScene({ spectrum: [0], spectrum_hz: [1000, 2500] }, width, area);
     if (!scene) return;
-    g.fillStyle = '#59a7ff';
+    g.fillStyle = SCREEN.blue;
     if (Array.isArray(fields.spectrum)) {
       for (const bar of scene.bars) g.fillRect(bar.x, area - bar.h, Math.max(1, bar.w - ratio), bar.h);
     }
-    g.font = `${10 * ratio}px system-ui, sans-serif`;
+    g.font = font(10 * ratio);
     g.textAlign = 'center';
     g.textBaseline = 'bottom';
     g.lineWidth = ratio;
     for (const mark of scene.marks) {
-      const colour = mark.sync ? '#3ccf9a' : '#8b95a3';
+      const colour = mark.sync ? SCREEN.green : SCREEN.muted;
       g.strokeStyle = colour;
       g.setLineDash(mark.sync ? [] : [3 * ratio, 3 * ratio]);
       g.beginPath();

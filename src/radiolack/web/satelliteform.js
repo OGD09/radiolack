@@ -9,6 +9,7 @@
  */
 
 import { formatFrequency, parseFrequency } from './frequency.js';
+import { closeButton } from './icons.js';
 import { AntennaFields } from './mapsettings.js';
 import { ageText, elementsAgeText } from './satellitetab.js';
 
@@ -571,7 +572,9 @@ export class SatelliteSettings {
     path.placeholder = 'Path';
     path.title = "APRS's path, such as ARISS";
     path.setAttribute('aria-label', "APRS's path");
-    const drop = button('×', 'drop-frequency', 'close');
+    // Its label, which names the row's number, comes with #numberRows.
+    const drop = closeButton('Remove the frequency');
+    drop.dataset.sat = 'drop-frequency';
     row.append(legend, mhz, direction, mode, use, tone, path, drop);
     rows.append(row);
     this.#numberRows();

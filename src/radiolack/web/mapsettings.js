@@ -19,6 +19,7 @@
  * card, as it holds one map.
  */
 
+import { closeButton } from './icons.js';
 import { degreesText, parseDegrees, readPosition, splitPair } from './map.js';
 import { possessive } from './plugins.js';
 import { mapBackgroundOf } from './stream.js';
@@ -472,10 +473,8 @@ export class MapSettings {
     card.setAttribute('role', 'dialog');
     card.setAttribute('aria-label', 'Map settings');
     const head = el('div', 'map-settings-head');
-    const close = el('button', 'close', '×');
-    close.type = 'button';
+    const close = closeButton('Close the map settings');
     close.dataset.close = '';
-    close.setAttribute('aria-label', 'Close the map settings');
     head.append(el('h3', '', 'Map settings'), close);
 
     for (const choice of RING_CHOICES) {

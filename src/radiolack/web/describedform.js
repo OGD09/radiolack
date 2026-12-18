@@ -5,6 +5,7 @@
 // again when its slicer, its check or its rows change, and sends what Save
 // checks.
 
+import { closeButton } from './icons.js';
 import { CHECKS, FIELDS, MODULATIONS, NAME_MAX, ROLES, SLICERS, TIMINGS, TIMING_NAMES, UNITS } from './described.js';
 
 /** @typedef {import('./described.js').DescriptionForm} DescriptionForm */
@@ -223,10 +224,8 @@ function fieldRow(field, index) {
   box.checked = field.signed;
   box.setAttribute('aria-label', `Field ${number}: Signed`);
   signed.append(box);
-  const remove = el('button', 'close', '×');
-  remove.type = 'button';
+  const remove = closeButton(`Remove field ${number}`);
   remove.dataset.act = 'described-drop';
-  remove.setAttribute('aria-label', `Remove field ${number}`);
   row.append(text('name', 'Name', field.name), text('first', 'First bit', field.first, true),
     text('bits', 'Bits', field.bits, true), signed, text('scale', 'Scale', field.scale, true),
     text('offset', 'Offset', field.offset, true), choice('unit', 'Unit', UNITS, field.unit),

@@ -72,6 +72,9 @@ English, with no translations.
   Without them, Radiolack shows its interface in a web browser instead.
 - The interface draws with WebGL2. Without it, its status line says so and
   the spectrum and the waterfall stay empty.
+- The interface writes in the fonts installed on the computer, and loads none
+  from the network: Nimbus Sans (Debian and Ubuntu: `fonts-urw-base35`),
+  else Liberation Sans, Helvetica or Arial.
 - For an RTL-SDR receiver: rtl_tcp, which comes with librtlsdr. Debian and
   Ubuntu: `sudo apt install rtl-sdr`.
 - For the satellites' predictions, optional: SGP4's Python module, `sgp4`
@@ -417,10 +420,11 @@ menu opens on one card per receiver, numbered from 1:
   "Recording audio" or "ADS-B"; an amber tag with a lock, the plugin that
   holds its receiver, beside Release, which lets it go
   ([Decoding](#decoding)).
-- The card of the receiver this window shows is framed in blue and says
+- The card of the receiver this window shows has a cream bar along its
+  left edge and its number in cream, and says
   "Shown here"; the others have "Show here", which shows that receiver in
   this window alone; the others go on with their scans and recordings.
-- "+ Add a receiver", under the cards, says how many more devices are
+- "Add a receiver", under the cards, says how many more devices are
   plugged in, up to four receivers, and lists the devices that no
   receiver reads: the simulated band, each RTL-SDR receiver plugged in,
   an rtl_tcp server and the SoapySDR devices found. Choosing one opens it
@@ -1379,12 +1383,16 @@ the VFO, which the engine estimates from the spectrum, and closes 3 dB
 lower. In WFM, whose station fills the spectrum around the VFO, the engine
 reads the noise beyond the channel's edges, on the side that a neighbouring
 station leaves quieter. Unticking "Automatic" sets the threshold by hand, starting from where
-the automatic one stood. The S-meter shows the channel's level in dBFS and
-the threshold, and its bar changes colour while the squelch is open. It
+the automatic one stood. The S-meter shows the channel's level in dBFS as
+a row of twenty dots, each 4.7 dB of its scale and in the colour of its
+strength, green, then amber from about S9, red from about S9+25: the dots
+that the level reaches light up, at half their light while the squelch is
+closed. A cream ring marks the dot that holds the threshold. The S-meter
 sets the threshold too: a notch of the wheel over it moves the threshold
-1 dB, up raising it, and a click or a tap on its bar puts the threshold at
-that point of its scale, from -104 dB at the left end to -10 dB at the
-right, within the threshold's range of -130 to -20 dB. Either sets the
+1 dB, up raising it, so the ring moves once every few notches, and a click
+or a tap on its dots puts the threshold at that point of its scale, from
+-104 dB at the left end to -10 dB at the right, within the threshold's
+range of -130 to -20 dB. Either sets the
 threshold by hand, the wheel starting from the automatic one in use. In
 SSB, whose level follows the voice, the squelch closes between words: a
 threshold set by hand below the noise keeps it open.
@@ -1456,7 +1464,7 @@ pane, beside the spectrum, or on its own view on a phone: its handle
 under the speaker appears once the first pages come, and "Show the
 pages" in the chip's details opens it; the pane never opens by itself.
 The tab opens on the station's main menu; pressing an entry opens its
-page, "‹ Back" goes back, and an entry whose page has not come yet shows
+page, Back goes back, and an entry whose page has not come yet shows
 in brackets until the station sends it again. The pages are kept until
 the VFO moves.
 A station's slideshow, the images that it sends beside its audio, shows
@@ -1840,7 +1848,7 @@ the results and opens it again. On a phone, and in a window narrower
 than 720 px, the results and the spectrum show one at a time: a plugin
 that starts elsewhere leaves the spectrum, and the handle under the
 speaker counts its results; the handle, a start from Decode, Show or a
-plugin's chip open them over the whole screen, and "‹ Spectrum", at the
+plugin's chip open them over the whole screen, and Spectrum, at the
 start of the tabs, goes back; + gives the screen back to Decode. A
 plugin keeps 5,000 results at most, such as stations, the oldest
 without news leaving first beyond them, which its log says. A
@@ -1911,12 +1919,12 @@ a window narrower than 720 px, the map fills the results and Map |
 Aircraft, above it, shows its table instead (Map | Stations | Journal
 for APRS): a call sign's press there
 brings the map back, centred on that aircraft, with its details at the
-map's foot, as a tap on an aircraft opens them; × or a tap elsewhere on
-the map closes them.
+map's foot, as a tap on an aircraft opens them; the close button or a
+tap elsewhere on the map closes them.
 
 **Map settings**, the map's last button, opens its settings in a card
-beside the buttons, or rising from the bottom edge on a phone; ×,
-Escape or the button again closes it, and the keys pressed in it never
+beside the buttons, or rising from the bottom edge on a phone; the close
+button, Escape or the button again closes it, and the keys pressed in it never
 tune, zoom or change the mode behind it. Its first part is the map shown's
 own, such as ADS-B's map: Background, below, chooses what the map draws
 under the aircraft, Range rings spaces its five rings, Automatic,
@@ -2029,7 +2037,7 @@ and Release, rising from the bottom edge on a phone, and the chip pulses
 when a gesture is refused because of it.
 
 **The suggestion**: where the band plan names a decoder within reach of
-the receiver shown, a button outlined in blue follows the chips, such as
+the receiver shown, a button outlined in cream follows the chips, such as
 "Decode APRS 144.800", on a line of its own under the S-meter on a phone. APRS's shows while one of
 the plan's APRS frequencies, such as 144.800 MHz in Europe, lies within
 the span, its channel 12.5 kHz from the span's edges; a press starts it
@@ -2121,7 +2129,7 @@ release it to …". The receiver's card carries an amber tag with a lock,
 "ADS-B", and Release, from any interface, whichever receiver it shows,
 as does the lock's card under the frequency: Release lets the receiver go
 and keeps ADS-B running while you listen, as below. A plugin that runs without holding its receiver gives its card a
-green tag, and the dot on the menu's icon is green while any plugin
+tag, and the dot on the menu's icon is green while any plugin
 runs. The
 receiver must tune and reach 1090 MHz, as an RTL-SDR does; otherwise
 Radiolack says why and runs on without ADS-B. Stopping ADS-B, or
@@ -2598,8 +2606,8 @@ the Frame's length in bits; and its Check: none, a frame then counting
 once it comes twice, the sum or XOR of its bytes, or a CRC-8 or CRC-16
 with its Polynomial and Initial value, on its last byte or two, a byte
 of the frame at least before it. Then a
-row per field, "Add a field" adding one and × removing it: its Name, in
-lower case, its First bit and Bits, Signed, a Scale and an Offset that
+row per field, "Add a field" adding one and its close button removing
+it: its Name, in lower case, its First bit and Bits, Signed, a Scale and an Offset that
 turn the number read into its value, its Unit, which the table and
 Decode's Units show, and its Role: a Value, the sensor's Identifier or
 Channel, or its Latitude or Longitude, which go together. Save checks
@@ -3798,7 +3806,7 @@ Radiolack's logo is the Peak, a signal's trace that rises from a flat floor
 to a sharp peak, and the name in Saira Italic (Copyright 2020 The Saira
 Project Authors, SIL Open Font License 1.1), drawn as outlines: no font
 ships with Radiolack or loads in its interface. The icons show the Peak in
-the interface's blue on a dark tile: the favicon, the Home Screen icon of
+the VFO's blue on the screens' black: the favicon, the Home Screen icon of
 an iPhone or iPad, the menu entry's and the window's icon, and the social
 preview. Beside the name, the logo takes the text's colour: on the pairing
 page and at the top of this README, in GitHub's light or dark theme. The

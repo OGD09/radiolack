@@ -48,8 +48,8 @@
       <svg viewBox="0 0 15 15" aria-hidden="true"><path d="M3 1.5c1.7 0 2.7.8 3.4 2.4l5.1 9.6M7.5 6 3 13.5"/></svg>
     </button></div>
     <div id="meta"><button type="button" id="mode-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><b id="m-mode"></b><svg class="ico chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5 6 7.5 8.5 5"/></svg></button><span id="tx-group" role="group" aria-label="Transmit"><button type="button" id="tx" class="tx-button">TX</button><button type="button" id="tx-arrow" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="voice-card" aria-label="Voice settings" title="Voice settings"><svg class="ico chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M3.5 5 6 7.5 8.5 5"/></svg></button></span><span id="tx-note" hidden></span><span id="m-lock" hidden></span><button type="button" id="m-drm" class="plugin-chip drm-chip" aria-expanded="false" aria-controls="drm-card" hidden></button><span class="dot">·</span><button type="button" id="bw-button" class="meta-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="mode-panel" title="Mode and filter width"><span id="m-bw"></span></button><span class="dot">·</span><span id="m-seg"></span><button type="button" id="radio-chip" aria-haspopup="dialog" aria-controls="menu" hidden></button><span id="plugin-chips"></span><span id="follow-chip" class="plugin-chip follow-chip" role="group" aria-label="Follow" hidden><span class="dot"></span><span id="follow-text"></span><button type="button" id="follow-stop" aria-label="Stop following">Stop</button></span></div>
-    <!-- The wheel over the S-meter, or a click or a tap on its bar, sets the squelch; the Radio menu sets it too. -->
-    <div id="smeter" aria-hidden="true" title="Squelch: wheel or click"><div class="bar"><div class="fill"></div><div class="sql"></div></div><span id="s-text"></span></div>
+    <!-- The wheel over the S-meter, or a click or a tap on its dots, sets the squelch; the Radio menu sets it too. -->
+    <div id="smeter" aria-hidden="true" title="Squelch: wheel or click"><div class="bar"><div class="dots"><div class="fill"></div></div><div class="sql"></div></div><span id="s-text"></span></div>
   </div>
 
   <!-- The mode and the filter width under the frequency open this panel, the Radio menu's mode and filter width at hand. -->
@@ -316,7 +316,7 @@
           <!-- From an engine with several receivers (the protocol's radios): one card each, then the settings of the one shown. -->
           <div id="radio-cards-part" hidden>
             <ul class="list receiver-cards" id="radio-cards" aria-label="Receivers"></ul>
-            <button type="button" class="add-receiver" id="radio-add" aria-expanded="false" aria-controls="radio-add-list" disabled><span>+ Add a receiver</span><span class="note" id="radio-add-detail"></span></button>
+            <button type="button" class="add-receiver" id="radio-add" aria-expanded="false" aria-controls="radio-add-list" disabled><span class="add-label"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Add a receiver</span><span class="note" id="radio-add-detail"></span></button>
             <ul class="list" id="radio-add-list" aria-label="Devices to add" hidden></ul>
             <p class="note" id="radio-note" role="status"></p>
             <div class="receiver-title" id="receiver-title"><b id="receiver-title-text"></b><span class="note">settings</span></div>
@@ -550,8 +550,8 @@
   </div>
 
   <div id="tunepad">
-    <button type="button" id="tune-down" aria-label="One step down">−</button>
-    <button type="button" id="tune-up" aria-label="One step up">+</button>
+    <button type="button" id="tune-down" aria-label="One step down"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+    <button type="button" id="tune-up" aria-label="One step up"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
     <!-- TX within the thumb's reach, on a touch screen. -->
     <button type="button" id="tx-pad" class="tx-button">TX</button>
   </div>
@@ -566,11 +566,11 @@
   <div id="status-line"><span id="status"></span><button type="button" id="status-follow" class="btn" hidden>Follow</button></div>
   <div id="hoverinfo"></div>
   <div id="hint"></div>
-  <div id="notice" hidden><span id="notice-text" role="status"></span><button type="button" class="close" id="notice-close" aria-label="Dismiss the update notice">×</button></div>
+  <div id="notice" hidden><span id="notice-text" role="status"></span><button type="button" class="close" id="notice-close" aria-label="Dismiss the update notice"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
 
   <dialog id="antenna-dialog" aria-labelledby="antenna-title" aria-describedby="antenna-for">
     <div class="dialog-body">
-      <div class="dialog-head"><h2 id="antenna-title">Antenna length</h2><button type="button" class="close" aria-label="Close the antenna lengths">×</button></div>
+      <div class="dialog-head"><h2 id="antenna-title">Antenna length</h2><button type="button" class="close" aria-label="Close the antenna lengths"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
       <p class="dialog-sub" id="antenna-for"></p>
       <dl class="lengths">
         <dt>Wavelength (λ)</dt><dd id="antenna-wave"></dd>
@@ -586,7 +586,7 @@
 
   <dialog id="calibrate-dialog" aria-labelledby="calibrate-title" aria-describedby="calibrate-run-about">
     <div class="dialog-body">
-      <div class="dialog-head"><h2 id="calibrate-title">Calibrate</h2><button type="button" class="close" aria-label="Close the calibration">×</button></div>
+      <div class="dialog-head"><h2 id="calibrate-title">Calibrate</h2><button type="button" class="close" aria-label="Close the calibration"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
       <h3>On the stations</h3>
       <p class="note" id="calibrate-run-about">Radiolack tunes to each standard-frequency station within reach, measures its carrier and proposes the correction they agree on; the receiver and the VFO then come back. Which stations come in depends on the hour.</p>
       <div class="row"><button type="button" class="btn" id="calibrate-run" disabled>Calibrate on the stations</button></div>
@@ -616,7 +616,7 @@
 
   <dialog id="report-dialog" aria-labelledby="report-title" aria-describedby="report-about">
     <div class="dialog-body">
-      <div class="dialog-head"><h2 id="report-title">Report a problem</h2><button type="button" class="close" aria-label="Close the report">×</button></div>
+      <div class="dialog-head"><h2 id="report-title">Report a problem</h2><button type="button" class="close" aria-label="Close the report"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
       <p class="note" id="report-about">Read the report first: its warnings may name files, folders, frequencies or addresses. On GitHub, describe the problem above it, then submit the issue.</p>
       <textarea id="report-text" readonly spellcheck="false" aria-label="Report"></textarea>
       <div class="row"><a class="btn primary" id="report-issue" href="#" target="_blank" rel="noopener noreferrer">Open a GitHub issue</a><button type="button" class="btn" id="report-copy">Copy</button><span class="note" id="report-msg" role="status"></span></div>
@@ -632,7 +632,7 @@
 
   <dialog id="legal-dialog" aria-labelledby="legal-title">
     <div class="dialog-body">
-      <div class="dialog-head"><h2 id="legal-title">Legal notice</h2><button type="button" class="close" aria-label="Close the legal notice">×</button></div>
+      <div class="dialog-head"><h2 id="legal-title">Legal notice</h2><button type="button" class="close" aria-label="Close the legal notice"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button></div>
       <!-- README.md's Legal notice says the same: tests/test_legal_notice.py checks that they agree. -->
       <div class="legal-text" id="legal-text" tabindex="0">
         <h3>Licence</h3>

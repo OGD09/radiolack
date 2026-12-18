@@ -16,8 +16,9 @@
  * map on it; when a finger's tap covers several, a list at the map's foot
  * asks which. On a phone, or
  * in a narrow window, one view shows at a time: the handle opens the
- * results over the whole window, "‹ Spectrum" goes back, the settings
- * and the lock's card rise from the bottom edge, and Map | Aircraft, or
+ * results over the whole window, Spectrum, with its back chevron, goes
+ * back, the settings and the lock's card rise from the bottom edge, and
+ * Map | Aircraft, or
  * Map | Stations | Journal, shows one of them, the selected entity's
  * details at the map's foot. The views' names come from the plugin. The
  * satellites' tab has views of its own (satelliteviews.js): Sky | Map
@@ -45,6 +46,7 @@ import {
   possessive, GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
+import { backButton, closeButton, sortArrow } from './icons.js';
 import {
   DESCRIBED_KEY, LIMIT as DESCRIBED_LIMIT, blankField, changedText, described, formOf, nextBit, readDescriptions,
   sameDescription, summary, tickedText, tooLong,
@@ -1273,10 +1275,8 @@ export class PluginsPane {
     /** @type {HTMLElement[]} */
     const nodes = [];
     if (oneView) {
-      const back = el('button', 'pane-back', '‹ Spectrum');
-      back.type = 'button';
+      const back = backButton('Spectrum', 'Back to the spectrum', 'pane-back');
       back.dataset.act = 'fold';
-      back.setAttribute('aria-label', 'Back to the spectrum');
       nodes.push(back);
     }
     // The tabs, then "+" beside them, outside the tab list.
@@ -1570,10 +1570,8 @@ export class PluginsPane {
       nodes.push(group);
     }
     if (shows === 'pages' && this.#drmPath.length > 1) {
-      const button = el('button', 'btn', '‹ Back');
-      button.type = 'button';
+      const button = backButton('Back', 'Back to the page before', 'btn');
       button.dataset.act = 'drm-back';
-      button.setAttribute('aria-label', 'Back to the page before');
       nodes.push(button);
     }
     const active = document.activeElement;
@@ -2253,7 +2251,8 @@ export class PluginsPane {
 
   /**
    * On one view while the map shows, the selected satellite's figures at
-   * the map's foot, which × closes until another is selected.
+   * the map's foot, which its close button closes until another is
+   * selected.
    * @param {MapView} map
    * @param {SatelliteRow[]} rows
    * @param {string | null} selected
@@ -2275,10 +2274,8 @@ export class PluginsPane {
     }
     if (!before || JSON.parse(before)?.[0] !== row.name) {
       const head = el('div', 'map-foot-head');
-      const close = el('button', 'close', '×');
-      close.type = 'button';
+      const close = closeButton('Close the details');
       close.dataset.satFootClose = '';
-      close.setAttribute('aria-label', 'Close the details');
       head.append(el('h3', '', row.name), close);
       foot.replaceChildren(head);
       foot.setAttribute('role', 'group');
@@ -2313,8 +2310,8 @@ export class PluginsPane {
 
   /**
    * The map's foot: the list that asks which entity a finger meant, or, on
-   * one view while the map shows, the selected one's details; × or a press
-   * on the map elsewhere closes either.
+   * one view while the map shows, the selected one's details; its close
+   * button or a press on the map elsewhere closes either.
    * @param {PluginEntry} entry
    * @param {MapView} map
    * @param {import('./stream.js').PluginEntity[]} entities
@@ -2349,15 +2346,14 @@ export class PluginsPane {
       foot.replaceChildren();
       return;
     }
-    // The head, and its × with the focus that it may have, stay while their words do: "Seen" moves every second.
+    // The head, and its close button with the focus that it may have, stay while their words do: "Seen" moves every
+    // second.
     const label = shown.choices.length ? shown.title : `${shown.title}'s details`;
     if (!before || before.title !== shown.title || before.close !== shown.close
       || before.choices.length > 0 !== shown.choices.length > 0) {
       const head = el('div', 'map-foot-head');
-      const close = el('button', 'close', '×');
-      close.type = 'button';
+      const close = closeButton(shown.close);
       close.dataset.footClose = '';
-      close.setAttribute('aria-label', shown.close);
       head.append(el('h3', '', shown.title), close);
       foot.replaceChildren(head);
       foot.setAttribute('role', 'group');
@@ -2417,7 +2413,7 @@ export class PluginsPane {
       const b = el('button', 'sort', column === 'seen' ? 'Seen' : columnName(column));
       b.type = 'button';
       b.dataset.sort = column;
-      if (sorted) b.append(el('span', 'arrow', this.#sort.ascending ? ' ↑' : ' ↓'));
+      if (sorted) b.append(sortArrow(this.#sort.ascending));
       th.append(b);
       head.append(th);
     }
@@ -2580,7 +2576,7 @@ export class PluginsPane {
     const chosen = /** @type {HTMLElement | null} */ (target.closest('[data-choose]'))?.dataset.choose;
     if (chosen !== undefined && this.#map) {
       this.#pick(chosen);
-      // The list went: the focus goes to the details' × on one view, or else to the map.
+      // The list went: the focus goes to the details' close button on one view, or else to the map.
       (this.#map.foot.querySelector('button') ?? this.#map.element).focus();
       return;
     }
@@ -2669,10 +2665,8 @@ export class PluginsPane {
     if (!open || !entry || !state) { this.#panel.replaceChildren(); return; }
     const head = el('div', 'pane-settings-head');
     head.append(el('h3', '', `${possessive(entry.name)} settings`));
-    const close = el('button', 'close', '×');
-    close.type = 'button';
+    const close = closeButton('Close the settings');
     close.dataset.close = '';
-    close.setAttribute('aria-label', 'Close the settings');
     head.append(close);
     const form = el('div', 'pane-settings-body');
     form.dataset.plugin = entry.id;
@@ -2764,7 +2758,8 @@ export class PluginsPane {
       this.#whyOpener = this.#panel.querySelector('[data-why]');
       this.#whyOpener?.setAttribute('aria-expanded', 'true');
     }
-    // The control that had the focus has it again: by its id, or a described protocol's box or Edit, × or Why?.
+    // The control that had the focus has it again: by its id, or a described protocol's box or Edit, a close button
+    // or Why?.
     const data = focused?.dataset;
     const selector = !focused || !data ? '' : focused.id ? `#${CSS.escape(focused.id)}`
       : data.described !== undefined ? `[data-described="${CSS.escape(data.described)}"]`
