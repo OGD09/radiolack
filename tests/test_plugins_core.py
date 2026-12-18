@@ -874,6 +874,60 @@ class RunTest(unittest.TestCase):
         self.assertEqual(run.state, "waiting")
         self.assertEqual(len(made), 2)
 
+    def test_a_decoder_made_again_carries_from_the_one_dropped_until_the_plugin_stops(self) -> None:
+        events: list[str] = []
+
+        class Counting:
+            """Counts its blocks."""
+
+            def __init__(self, rate_hz: float, settings) -> None:
+                self.blocks = 0
+
+            def process(self, block) -> Output:
+                self.blocks += 1
+                return Output(entities={"count": {"blocks": self.blocks}})
+
+            def finish(self) -> None:
+                events.append(f"finish at {self.blocks}")
+
+        class Carrying(Counting):
+            def carry(self, previous: Carrying) -> None:
+                events.append(f"carry from {previous.blocks}")
+                self.blocks = previous.blocks
+
+        settings = (Setting("label", "Label", "choice", "one", options=(("one", "One"), ("two", "Two"))),)
+        for decoder, counts in ((Carrying, [1, 2, 3, 4]), (Counting, [1, 1, 1, 2])):
+            with self.subTest(decoder=decoder.__name__):
+                events.clear()
+                plugin = Plugin(id="probe_counting", name="Counting probe", family="open", input="receiver",
+                                rates=(1.0, 1e9), make=decoder, settings=settings)
+                run, _ = self.start(plugin)
+                blocks = lambda: self.entity(run, "count")["fields"]["blocks"]  # noqa: E731
+                feed = lambda rate_hz: run.feed(np.zeros(100, np.complex64), rate_hz, CENTRE_HZ, 1.0)  # noqa: E731
+                feed(RATE_HZ)
+                eventually(lambda: blocks() == counts[0])
+                # New settings, then a new rate: each a new decoder, which counts on when it carries.
+                run.configure({"label": "two"})
+                feed(RATE_HZ)
+                eventually(lambda: run.results.version == 2)
+                self.assertEqual(blocks(), counts[1])
+                feed(2 * RATE_HZ)
+                eventually(lambda: run.results.version == 3)
+                self.assertEqual(blocks(), counts[2])
+                feed(2 * RATE_HZ)       # the same decoder
+                eventually(lambda: run.results.version == 4)
+                self.assertEqual(blocks(), counts[3])
+                # Carried once finished, from the decoder dropped; never without a carry of its own.
+                self.assertEqual(events, ["finish at 1", "carry from 1", "finish at 2", "carry from 2"]
+                                 if decoder is Carrying else ["finish at 1", "finish at 1"])
+                self.assertIsNone(run._dropped)
+                # A start begins without: another run counts from its first block.
+                run.stop()
+                self.assertTrue(run.join(5.0))
+                again, _ = self.start(plugin)
+                again.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+                eventually(lambda: self.entity(again, "count")["fields"]["blocks"] == 1)
+
     def test_stops_with_blocks_waiting(self) -> None:
         run, _ = self.start(probe_plugins.HELD)
         for _ in range(3):

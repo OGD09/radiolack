@@ -46,11 +46,20 @@ FLEX_SAYS = [
 def decoded(seconds: float, settings: dict | None = None) -> list[Output]:
     """The outputs of the plugin's decoder on the fake band's pagers at
     FREQUENCY_HZ, read by a receiver centred at CENTRE_HZ, over noise."""
+    return decoding(seconds, settings)[0]
+
+
+def decoding(seconds: float, settings: dict | None = None,
+             previous: pagers.PagersDecoder | None = None) -> tuple[list[Output], pagers.PagersDecoder]:
+    """``decoded``'s outputs and its decoder, which carries from
+    ``previous``, if given, as the core has it carry."""
     settings = {"frequency_hz": FREQUENCY_HZ, **(settings or {})}
     channel_input = pagers._channel(settings)
     assert channel_input is not None
     channel = _Channel(channel_input, CENTRE_HZ, RECEIVER_RATE_HZ, 1.0)
     decoder = pagers.PagersDecoder(channel.rate_hz, pagers.PLUGIN.restored(settings))
+    if previous is not None:
+        decoder.carry(previous)
     sent = band()
     rng = np.random.default_rng(3)
     outputs = []
@@ -63,7 +72,7 @@ def decoded(seconds: float, settings: dict | None = None) -> list[Output]:
                                        1_800_000_000.0 + start_s))
         if output is not None:
             outputs.append(output)
-    return outputs
+    return outputs, decoder
 
 
 def merged(outputs: list[Output]) -> dict[str, dict]:
@@ -147,6 +156,21 @@ class DecoderTest(unittest.TestCase):
         # Neither an address nor a content in the log (plugins.md, Pagers' privacy).
         with self.assertNoLogs("radiolack", logging.DEBUG):
             decoded(PERIOD_S)
+
+
+class CountTest(unittest.TestCase):
+    def test_the_counts_go_on_through_new_settings_until_the_plugin_stops(self):
+        # A round, then the decoder made again for new settings, as the core makes it, for another.
+        first, decoder = decoding(PERIOD_S + 0.2)
+        self.assertEqual({key: fields["pages"] for key, fields in merged(first).items()}["1000014"], 1)
+        settings = {pagers.READ_AS.key: pagers.NUMERIC}
+        carried, _ = decoding(PERIOD_S + 0.2, settings, decoder)
+        counts = {key: fields["pages"] for key, fields in merged(carried).items()}
+        self.assertEqual(sorted(set(counts.values())), [2])
+        self.assertEqual(len(counts), 12)
+        # A start begins without.
+        anew, _ = decoding(PERIOD_S + 0.2, settings)
+        self.assertEqual(sorted({fields["pages"] for fields in merged(anew).values()}), [1])
 
 
 class OnlyTheseAddressesTest(unittest.TestCase):

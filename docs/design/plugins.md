@@ -892,7 +892,10 @@ changed what follows; the owner chose the bound and the map's fit.
   `rtltcp.Losses`, its decoder made again for a new rate or new settings,
   but Save every image, which the host alone reads, a decoder dropped
   while its plugin runs giving what it still holds through its `finish`
-  (SSTV's image being received, cut short),
+  (SSTV's image being received, cut short), and the next one made while
+  it runs taking, once that one is finished, what outlasts a decoder
+  through its own `carry`, an opt-in (the pagers' counts of pages, which
+  restart only with the plugin),
   a channel's `dsp.FftFilter` in the plugin's thread, its states, and its
   results (`Results`): entities by key, gone after the plugin's time
   without news, 5,000 at most, and its latest messages.
@@ -4942,8 +4945,8 @@ whose Radiopaging Code No. 1 is POCSAG, a public document:
   gives in its details, kept with this computer's settings as the
   devices' names are (`devicenames`), never in a problem report, sent to
   every client; its latest page, its function, rate and type, its count
-  of pages and when it was last heard; gone after an hour without a
-  page.
+  of pages, which new settings keep and a start begins again, and when
+  it was last heard; gone after an hour without a page.
 - **A message per page**, the journal's line: its time, address,
   function, rate, type and content; a tone-only page says "tone only".
   1,000 kept, the core's default.
