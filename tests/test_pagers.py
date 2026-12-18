@@ -90,43 +90,43 @@ class DecoderTest(unittest.TestCase):
 
     def test_every_page_is_a_message_that_says_it(self):
         self.assertEqual([message["says"] for message in self.messages], 2 * [
-            "1000003, function 3, 1200 bauds, alphanumeric: TEST PAGE AT 1200 BAUDS",
-            "1000014, function 0, 512 bauds, numeric: 0123456789",
-            "1000025, function 1, 2400 bauds: tone only",
-            "1000036, function 3, 2400 bauds, alphanumeric: TEST PAGE AT 2400 BAUDS", *FLEX_SAYS])
-        self.assertEqual({key: self.messages[0][key] for key in ("address", "function", "rate", "type", "message")},
-                         {"address": "1000003", "function": 3, "rate": "1200 bauds", "type": "alphanumeric",
+            "1000003, POCSAG 1200, function 3, alphanumeric: TEST PAGE AT 1200 BAUDS",
+            "1000014, POCSAG 512, function 0, numeric: 0123456789",
+            "1000025, POCSAG 2400, function 1: tone only",
+            "1000036, POCSAG 2400, function 3, alphanumeric: TEST PAGE AT 2400 BAUDS", *FLEX_SAYS])
+        self.assertEqual({key: self.messages[0][key] for key in ("address", "protocol", "function", "type", "message")},
+                         {"address": "1000003", "protocol": "POCSAG 1200", "function": 3, "type": "alphanumeric",
                           "message": "TEST PAGE AT 1200 BAUDS"})
 
     def test_each_address_is_an_entity_with_its_latest_page_and_its_count(self):
         self.assertEqual(sorted(self.entities), ["1000003", "1000014", "1000025", "1000036",
                                                  *(f"FLEX {capcode}" for capcode in range(1_200_001, 1_200_009))])
-        self.assertEqual(self.entities["1000014"], {"address": "1000014", "function": 0, "rate": "512 bauds",
+        self.assertEqual(self.entities["1000014"], {"address": "1000014", "protocol": "POCSAG 512", "function": 0,
                                                     "type": "numeric", "message": "0123456789", "pages": 2,
                                                     "name_key": "1000014"})
-        self.assertEqual(self.entities["1000025"], {"address": "1000025", "function": 1, "rate": "2400 bauds",
+        self.assertEqual(self.entities["1000025"], {"address": "1000025", "protocol": "POCSAG 2400", "function": 1,
                                                     "type": "tone only", "message": "", "pages": 2,
                                                     "name_key": "1000025"})
 
     def test_the_pages_sent_are_those_found(self):
         sent = sorted((str(each.address), baud) for baud, each in modulator.Pagers().sent)
-        found = sorted((message["address"], int(message["rate"].split()[0])) for message in self.messages
-                       if "function" in message)
+        found = sorted((message["address"], int(message["protocol"].removeprefix("POCSAG ")))
+                       for message in self.messages if "function" in message)
         self.assertEqual(found, sorted(2 * sent))
         sent_flex = sorted((", ".join(map(str, each.capcodes)), each.text) for each in flex_modulator.Pagers().sent)
         found_flex = sorted((message["address"], message["message"]) for message in self.messages
-                            if message["rate"].startswith("FLEX "))
+                            if message["protocol"].startswith("FLEX "))
         self.assertEqual(found_flex, sorted(2 * sent_flex))
 
     def test_a_flex_message_s_fields_and_its_capcodes_entities(self):
         group = next(message for message in self.messages if message["message"] == "FLEX GROUP TEST")
         self.assertEqual({key: value for key, value in group.items() if key != "says"},
-                         {"address": "1200003, 1200004, 1200005", "rate": "FLEX 3200/4", "type": "alphanumeric",
+                         {"address": "1200003, 1200004, 1200005", "protocol": "FLEX 3200/4", "type": "alphanumeric",
                           "message": "FLEX GROUP TEST"})
         # Each capcode of a group's message its own entity, keyed and named apart from POCSAG's addresses.
         for capcode in ("1200003", "1200004", "1200005"):
             self.assertEqual(self.entities[f"FLEX {capcode}"],
-                             {"address": capcode, "rate": "FLEX 3200/4", "type": "alphanumeric",
+                             {"address": capcode, "protocol": "FLEX 3200/4", "type": "alphanumeric",
                               "message": "FLEX GROUP TEST", "pages": 2, "name_key": f"FLEX {capcode}"})
         self.assertEqual(self.entities["FLEX 1200007"]["type"], "tone only")
 
@@ -230,9 +230,9 @@ class ReadingTest(unittest.TestCase):
 
     def test_a_message_s_line(self):
         sent = page(modulator.numeric_page(1, "123").words, 0)
-        self.assertEqual(pagers.says("1000003", sent, "numeric", "123"), "1000003, function 0, 1200 bauds, numeric: 123")
-        self.assertEqual(pagers.says("1000003", sent, "numeric", ""), "1000003, function 0, 1200 bauds, numeric, empty")
-        self.assertEqual(pagers.says("1000003", page(()), "tone only", ""), "1000003, function 3, 1200 bauds: tone only")
+        self.assertEqual(pagers.says("1000003", sent, "numeric", "123"), "1000003, POCSAG 1200, function 0, numeric: 123")
+        self.assertEqual(pagers.says("1000003", sent, "numeric", ""), "1000003, POCSAG 1200, function 0, numeric, empty")
+        self.assertEqual(pagers.says("1000003", page(()), "tone only", ""), "1000003, POCSAG 1200, function 3: tone only")
 
 
     def test_a_flex_message_s_type_and_line(self):
@@ -249,6 +249,8 @@ class ReadingTest(unittest.TestCase):
         self.assertEqual(pagers.flex_says("1200001", sent, "numeric", ""), "1200001, FLEX 3200/4, numeric, empty")
         self.assertEqual(pagers.flex_says("1200001", sent, "tone only", ""), "1200001, FLEX 3200/4: tone only")
         self.assertEqual(pagers.flex_key(1200001), "FLEX 1200001")
+        self.assertEqual(pagers.protocol(sent), "FLEX 3200/4")
+        self.assertEqual(pagers.protocol(page(())), "POCSAG 1200")
 
 
 class JournalAndOutputsTest(unittest.TestCase):

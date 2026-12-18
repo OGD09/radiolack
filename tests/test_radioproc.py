@@ -651,22 +651,22 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             return set(sent) <= set(seen)
         await message_where(subscription, all_heard, timeout=90)
         self.assertEqual(set(seen), sent)
-        self.assertEqual((seen["FLEX 1200004"]["rate"], seen["FLEX 1200004"]["message"]),
+        self.assertEqual((seen["FLEX 1200004"]["protocol"], seen["FLEX 1200004"]["message"]),
                          ("FLEX 3200/4", "FLEX GROUP TEST"))
         self.assertEqual((seen["1000003"]["type"], seen["1000003"]["message"]), ("alphanumeric",
                                                                                  "TEST PAGE AT 1200 BAUDS"))
-        self.assertEqual((seen["1000014"]["rate"], seen["1000014"]["message"]), ("512 bauds", "0123456789"))
+        self.assertEqual((seen["1000014"]["protocol"], seen["1000014"]["message"]), ("POCSAG 512", "0123456789"))
         # Only these addresses: one address kept, the others' pages dropped.
         radio.configure_plugin({"id": "pagers", "settings": {"only": " 1000014 "}}, subscription)
         await message_where(subscription, state("plugins", lambda message: any(
             entry["id"] == "pagers" and entry["settings"]["only"] == "1000014" for entry in message["plugins"])))
-        after: list[str] = []
+        after: list[str] = []      # two rounds of the fake band, POCSAG's and FLEX's, take about 43 s
 
         def two_pages_of_1000014(message: object) -> bool:
             if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "pagers":
                 after.extend(each["fields"]["address"] for each in message["messages"])
             return after.count("1000014") >= 2
-        await message_where(subscription, two_pages_of_1000014, timeout=60)
+        await message_where(subscription, two_pages_of_1000014, timeout=90)
         self.assertEqual(set(after), {"1000014"})
         # The settings given are saved with the radio.
         self.engine.close()

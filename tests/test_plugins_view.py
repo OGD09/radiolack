@@ -255,6 +255,17 @@ console.log(JSON.stringify({
     const keys = (list) => v.tableSections([], list)[0].keys;
     return [keys(stations), keys([...stations].reverse()), keys([stations[1], stations[2], stations[0]])];
   })(),
+  pagers: (() => {
+    // The pagers' addresses as their plugin gives them (plugins/pagers.py), POCSAG's with a function, FLEX's
+    // without: their columns whichever came first, and Seen before the message, the widest.
+    const pocsag = entity('1000003', { address: '1000003', protocol: 'POCSAG 1200', function: 3, type: 'alphanumeric',
+      message: 'TEST PAGE', pages: 2, name_key: '1000003' });
+    const flex = entity('FLEX 1200001', { address: '1200001', protocol: 'FLEX 3200/4', type: 'numeric',
+      message: '042', pages: 1, name_key: 'FLEX 1200001' });
+    const keys = (list) => v.tableSections([], list)[0].keys;
+    return { keys: [keys([pocsag, flex]), keys([flex, pocsag])], seenAt: [v.seenAt(keys([pocsag, flex])),
+      v.seenAt(['callsign', 'packets']), v.seenAt([])] };
+  })(),
   ais: (() => {
     // AIS's stations as its plugin gives them (plugins/ais.py): a section per family, the values in their order.
     const groups = [{ value: 'vessel', name: 'Vessels' }, { value: 'base', name: 'Base stations' },
@@ -743,6 +754,9 @@ class PluginsViewTest(unittest.TestCase):
         for keys in others:
             self.assertEqual(keys, first)
         # A table without groups too, APRS's: its columns whichever station came first.
+        # The pagers' (FLEX's pull request 4): Address, Protocol, Function, Type, Pages, then Seen and the message.
+        self.assertEqual(out["pagers"]["keys"], 2 * [["address", "protocol", "function", "type", "pages", "message"]])
+        self.assertEqual(out["pagers"]["seenAt"], [5, 2, 0])
         first, *others = out["plain"]
         self.assertEqual(first, ["callsign", "symbol", "latitude", "longitude", "speed_km_h", "course_deg", "mic_e",
                                  "comment", "status", "wind_speed_km_h", "temperature_c", "humidity_pct", "path",

@@ -194,7 +194,7 @@ class PagersTest(unittest.IsolatedAsyncioTestCase):
             code = await tool.run([str(server.port), "pagers", "--seconds", "10", "--no-clear"], out, err)
         self.assertEqual((code, err.getvalue()), (0, ""))
         self.assertIn("Pagers: running", out.getvalue())
-        self.assertRegex(out.getvalue(), r"(?m)^1000003 +1000003 +3 +1200 bauds +alphanumeric +"
+        self.assertRegex(out.getvalue(), r"(?m)^1000003 +1000003 +POCSAG 1200 +3 +alphanumeric +"
                                          r"TEST PAGE AT 1200 BAUDS +\d+ +1000003 *$")
 
 

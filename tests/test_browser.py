@@ -4739,7 +4739,8 @@ class BrowserTest(unittest.TestCase):
                 messages = page.locator('#pane-body [data-shows="journal"]')
                 expect(messages).to_have_text("Messages")
                 expect(messages).to_have_attribute("aria-pressed", "true")
-                expect(page.locator("#pane-body")).to_contain_text("TEST PAGE AT 1200 BAUDS", timeout=CALLSIGN_WAIT_MS)
+                expect(page.locator("#pane-body")).to_contain_text(
+                    "1000003, POCSAG 1200, function 3, alphanumeric: TEST PAGE AT 1200 BAUDS", timeout=CALLSIGN_WAIT_MS)
                 expect(page.locator("#pane-body table.results")).to_have_count(0)
                 only = page.get_by_label("Only these addresses", exact=True)
                 expect(only).to_have_value("")
@@ -4768,6 +4769,11 @@ class BrowserTest(unittest.TestCase):
                 page.locator('#pane-body [data-shows="table"]').click()
                 row = page.locator("#pane-body table.results tbody tr", has_text="1000014").first
                 expect(row).to_be_visible()
+                # One Protocol column, the message last after Seen (FLEX's pull request 4).
+                expect(page.locator("#pane-body table.results thead th")).to_have_text(
+                    ["Address", "Protocol", "Function", "Type", "Pages", "Seen", "Message"])
+                expect(row.locator("td").nth(1)).to_have_text("POCSAG 512")
+                expect(row.locator("td").nth(6)).to_have_text("0123456789")
                 # An address takes the name that the user gives it, in place of its number in the first column.
                 row.locator("td").nth(1).click()
                 card = page.get_by_role("dialog")

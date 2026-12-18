@@ -41,7 +41,7 @@
 import {
   cardDetails, cellText, chips, columnName, elsewhereTabs, entityDetails, entityName, holdsText, inputText,
   isActive, isFrequency, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort, outputText,
-  refusedText, resultsCount, saveButton, seenText, showsMap, tableColumns, tableSections, NAME_MAX,
+  refusedText, resultsCount, saveButton, seenAt, seenText, showsMap, tableColumns, tableSections, NAME_MAX,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
   possessive, GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
@@ -2413,7 +2413,9 @@ export class PluginsPane {
     const table = el('table', 'results');
     if (heading) table.createCaption().textContent = heading;
     const head = el('tr');
-    for (const column of [...keys, 'seen']) {
+    // Seen after the keys, or before a column that comes after it, the pagers' message (`seenAt`).
+    const at = seenAt(keys);
+    for (const column of [...keys.slice(0, at), 'seen', ...keys.slice(at)]) {
       const th = el('th');
       th.scope = 'col';
       const sorted = this.#sort.column === column;
@@ -2430,7 +2432,10 @@ export class PluginsPane {
     const body = el('tbody');
     for (const [key, ...cells] of rows) {
       const tr = el('tr');
+      const when = el('td', '', seen.get(key) ?? '');
+      when.dataset.seen = key;
       cells.forEach((cell, index) => {
+        if (index === at) tr.append(when);
         if (press && index === 0) {
           // The first cell's button selects the row's entity, or opens its card: a press anywhere on the row
           // does it too.
@@ -2456,9 +2461,7 @@ export class PluginsPane {
           tr.append(td);
         } else tr.append(el('td', '', cell));
       });
-      const when = el('td', '', seen.get(key) ?? '');
-      when.dataset.seen = key;
-      tr.append(when);
+      if (at >= cells.length) tr.append(when);
       if (press) {
         tr.dataset.key = key;
         tr.classList.toggle('picked', key === (press === 'card' ? this.#carded : this.#selected));
