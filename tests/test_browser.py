@@ -3992,6 +3992,37 @@ class BrowserTest(unittest.TestCase):
                 expect(cards).to_have_count(1)
                 server.start_plugin("aprs")      # for the next browser
 
+    def test_the_arrows_on_the_pane_s_tabs_and_divider_leave_the_vfo_where_it_is(self):
+        # The arrow keys that the tabs and the divider take move among the tabs and widen the pane alone:
+        # the window's shortcuts, which would tune the VFO a step, never see them. Elsewhere they still tune.
+        server = LocalServer()
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("aprs")
+        server.start_plugin("sstv")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                tabs = page.locator('#pane-tabs [role="tab"]')
+                expect(tabs).to_have_count(2)
+                freq = page.locator("#freq")
+                vfo = freq.get_attribute("aria-valuenow")
+                divider = page.locator("#pane-divider")
+                width = divider.get_attribute("aria-valuenow")
+                # Each press alone, as a pair of opposite steps would bring the VFO back.
+                for control, key, done in (
+                        (tabs.nth(0), "ArrowRight", lambda: expect(tabs.nth(1)).to_be_focused()),
+                        (tabs.nth(1), "ArrowLeft", lambda: expect(tabs.nth(0)).to_be_focused()),
+                        (divider, "ArrowLeft", lambda: expect(divider).not_to_have_attribute("aria-valuenow", width))):
+                    control.focus()
+                    page.keyboard.press(key)
+                    done()
+                    page.wait_for_timeout(500)      # the interface shows a change within its 400 ms refresh
+                    expect(freq).to_have_attribute("aria-valuenow", vfo)
+                freq.focus()
+                page.keyboard.press("ArrowRight")   # the window's shortcut, which tunes
+                expect(freq).not_to_have_attribute("aria-valuenow", vfo)
+
     @unittest.skipUnless(HAVE_SGP4, "the sgp4 module is missing (pip's satellites extra)")
     def test_the_satellites_tab_lists_a_satellite_added_in_its_settings_and_follows_it(self):
         # The satellites' plugin waits for what it needs: a satellite added with the settings' form, its
