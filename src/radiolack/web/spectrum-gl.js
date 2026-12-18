@@ -5,6 +5,7 @@
  * on small 2D canvases that change only with the view.
  */
 import { COVER_VERTEX_SHADER, createDataTexture, createProgram, getContext, uniformLocations, watchContext } from './gl.js';
+import { SCREEN, unitRgba, vec3 } from './palette.js';
 
 // One fragment per pixel. Lines use the column-span technique: inside its
 // column, a line through the column centres runs from the midpoint with the
@@ -37,9 +38,9 @@ uniform float u_fade;               // 0 to 1: how far the span's data fades whi
 uniform vec2 u_marker;              // x of the edges of the marker that stands for a narrow span, px; empty without one
 out vec4 colour;
 
-const vec3 BACKGROUND = vec3(10.0, 12.0, 15.0) / 255.0;
-const vec3 OUTSIDE = vec3(6.0, 7.0, 9.0) / 255.0;
-const vec3 DARK = vec3(3.0, 4.0, 5.0) / 255.0;      // the background far from the span
+const vec3 BACKGROUND = ${vec3(SCREEN.background)};
+const vec3 OUTSIDE = ${vec3(SCREEN.outside)};
+const vec3 DARK = ${vec3(SCREEN.dark)};      // the background far from the span
 const float LIGHT_FALLOFF = 90.0;   // CSS px from the span's edge over which its light falls to 1/e
 const float GRID_ALPHA = 0.055;
 const float SOFT_GRID_ALPHA = 0.026;
@@ -47,9 +48,9 @@ const float BASELINE_ALPHA = 0.08;
 const float EDGE_ALPHA = 0.22;
 const float HATCH_ALPHA = 0.05;
 const float GLOW_ALPHA = 0.08;
-const vec3 AREA = vec3(89.0, 167.0, 255.0) / 255.0;
-const vec4 PEAK = vec4(242.0 / 255.0, 179.0 / 255.0, 61.0 / 255.0, 0.55);
-const vec3 TRACE = vec3(214.0, 222.0, 232.0) / 255.0;
+const vec3 AREA = ${vec3(SCREEN.blue)};
+const vec4 PEAK = vec4(${vec3(SCREEN.amber)}, 0.55);
+const vec3 TRACE = ${vec3(SCREEN.trace)};
 const float MARKER_ALPHA = 0.5;     // the marker: the trace's colour over the decor
 
 int lastColumn() { return textureSize(u_columns, 0).x - 1; }
@@ -145,7 +146,7 @@ void main() { colour = u_colour; }`;
 /** Most peak markers drawn at once. */
 export const MAX_MARKERS = 256;
 const NO_MARKER = [0, 0];
-const MARKER_COLOUR = [60 / 255, 207 / 255, 154 / 255, 0.9];
+const MARKER_COLOUR = unitRgba(SCREEN.green, 0.9);
 const PLOT_UNIFORMS = /** @type {const} */ (['u_columns', 'u_glow', 'u_height', 'u_plotHeight', 'u_traceWidth', 'u_peakWidth', 'u_fill',
   'u_grid', 'u_span', 'u_reach', 'u_scale', 'u_fade', 'u_marker']);
 const MARKER_UNIFORMS = /** @type {const} */ (['u_size', 'u_colour']);

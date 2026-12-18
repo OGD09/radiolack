@@ -18,6 +18,7 @@
 /** @typedef {import('./stream.js').FollowState} FollowState */
 
 import { clockText, compassPoint } from './satellitetab.js';
+import { HALO, SCREEN, font, rgba } from './palette.js';
 
 /** The timeline's span, s. */
 export const SPAN_S = 24 * 3600;
@@ -26,16 +27,17 @@ export const TICK_HOURS = 3;
 export const TIMELINE = Object.freeze({ labelPx: 64, rowPx: 18, axisPx: 18, padPx: 8, rowsShown: 8 });
 const EARTH_RADIUS_KM = 6371.0;
 const DEG = Math.PI / 180;
+// The sky plot's and the timeline's colours and fonts, the screens' (palette.js).
 const COLOURS = {
-  ring: 'rgba(215, 221, 229, 0.14)',
-  muted: '#8b95a3',
-  text: '#d7dde5',
-  selected: '#59a7ff',
-  other: 'rgba(215, 221, 229, 0.42)',
-  now: '#3ccf9a',
-  halo: 'rgba(10, 12, 15, 0.85)',
+  ring: rgba(SCREEN.text, 0.14),
+  muted: SCREEN.muted,
+  text: SCREEN.text,
+  selected: SCREEN.blue,
+  other: rgba(SCREEN.text, 0.42),
+  now: SCREEN.green,
+  halo: HALO,
 };
-const FONT = '11px system-ui, sans-serif';
+const FONT = font(11), TIMELINE_FONT = font(10.5);
 
 /**
  * @param {unknown} value
@@ -594,7 +596,7 @@ export class PassTimeline {
     const ctx = sized(this.#canvas, width, heightPx);
     const nowS = this.#nowS;
     const rowsPx = this.#rows.length * TIMELINE.rowPx + 2;
-    ctx.font = '10.5px system-ui, sans-serif';
+    ctx.font = TIMELINE_FONT;
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 1;
     for (const tick of hourTicks(nowS)) {

@@ -14,6 +14,8 @@
  * without one, or with one unknown here, takes `DEFAULT_COLOUR`.
  */
 
+import { SCREEN } from './palette.js';
+
 /**
  * @typedef {object} Shape
  * @property {string} path    SVG path data, every part clockwise so that they join when filled
@@ -145,7 +147,7 @@ export const DEFAULT_SHAPE = 'arrow';
  * @type {Record<string, string>}
  */
 export const COLOURS = {
-  default: '#d7dde5',
+  default: SCREEN.text,      // the screens' text, as every entity was drawn before the colours
   cargo: '#5fd38d',
   tanker: '#ff7a7a',
   passenger: '#c9a2ff',

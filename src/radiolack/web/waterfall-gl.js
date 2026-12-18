@@ -11,6 +11,7 @@
  * until the history is drawn again at the new speed.
  */
 import { COVER_VERTEX_SHADER, createDataTexture, createProgram, getContext, uniformLocations, watchContext } from './gl.js';
+import { SCREEN, vec3 } from './palette.js';
 
 const WATERFALL_SHADER = `#version 300 es
 precision highp float;
@@ -30,7 +31,7 @@ uniform vec2 u_window;              // the texels of a line that show the air, f
 uniform vec2 u_marker;              // x of the edges of the marker that stands for a narrow span, px; empty without one
 out vec4 colour;
 
-const vec4 MARKER = vec4(vec3(214.0, 222.0, 232.0) / 255.0 * 0.5, 1.0);    // the spectrum's marker, over black
+const vec4 MARKER = vec4(${vec3(SCREEN.trace)} * 0.5, 1.0);    // the spectrum's marker, over black
 
 const int MAX_TAPS = 64;            // texel reads per pixel; wider columns skip texels evenly
 

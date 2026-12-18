@@ -37,6 +37,7 @@ import {
 } from './map.js';
 import { DEFAULT_RING_COLOUR, DEFAULT_UNITS, ringColour, ringDistances } from './units.js';
 import { colourOf, shapeOf } from './shapes.js';
+import { HALO, SCREEN, font, rgba } from './palette.js';
 
 /** @typedef {import('./map.js').MapLayer} MapLayer */
 /** @typedef {import('./map.js').MapPlace} MapPlace */
@@ -89,22 +90,24 @@ const ANCESTOR_LEVELS = 5;    // a tile that loads shows its ancestor's part, at
 const DATA_RETRY_MS = 10000;  // the map's data that failed to load is asked for again after this, once the map shows
 const DIMMED_ALPHA = 0.45;     // an aircraft on the ground, drawn fainter than those in the air, unless selected
 const SHAPE_FILL_ALPHA = 0.12; // an area that an entity carries, filled faintly under the map's other marks
+// The map's colours, the screens' (palette.js).
 const COLOURS = {
-  coast: 'rgba(215, 221, 229, 0.42)',
-  border: 'rgba(215, 221, 229, 0.22)',
-  place: '#8b95a3',
-  airport: 'rgba(139, 149, 163, 0.85)',
-  antenna: '#59a7ff',
-  track: 'rgba(215, 221, 229, 0.35)',
-  selected: '#59a7ff',
-  label: '#d7dde5',
-  halo: 'rgba(10, 12, 15, 0.85)',
-  lightHalo: 'rgba(215, 221, 229, 0.85)',    // a dark ring colour's casing (units.js ringColour)
-  scale: '#d7dde5',
-  orbitTrack: 'rgba(89, 167, 255, 0.75)',     // the selected satellite's ground track, in the selection's colour
-  orbitCircle: 'rgba(89, 167, 255, 0.6)',
-  orbitFill: 'rgba(89, 167, 255, 0.07)',
+  coast: rgba(SCREEN.text, 0.42),
+  border: rgba(SCREEN.text, 0.22),
+  place: SCREEN.muted,
+  airport: rgba(SCREEN.muted, 0.85),
+  antenna: SCREEN.blue,
+  track: rgba(SCREEN.text, 0.35),
+  selected: SCREEN.blue,
+  label: SCREEN.text,
+  halo: HALO,
+  lightHalo: rgba(SCREEN.text, 0.85),    // a dark ring colour's casing (units.js ringColour)
+  scale: SCREEN.text,
+  orbitTrack: rgba(SCREEN.blue, 0.75),   // the selected satellite's ground track, in the selection's colour
+  orbitCircle: rgba(SCREEN.blue, 0.6),
+  orbitFill: rgba(SCREEN.blue, 0.07),
 };
+const LABEL_FONT = font(11), RING_FONT = font(10.5);
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const ICON_PATHS = {
   plus: ['M12 5v14', 'M5 12h14'],
@@ -979,7 +982,7 @@ export class MapView {
   #drawTiles(ctx, key, z, left, top, right, bottom, scale, ask) {
     const n = 2 ** z;
     const wanted = tilesInView(left, top, right, bottom, z);
-    ctx.fillStyle = `rgba(10, 12, 15, ${this.#dim})`;
+    ctx.fillStyle = rgba(SCREEN.background, this.#dim);
     for (const tile of wanted) {
       const px = Math.round((tile.x / n - left) * scale);
       const py = Math.round((tile.y / n - top) * scale);
@@ -1065,7 +1068,7 @@ export class MapView {
     const taken = [];
     const free = (/** @type {number[]} */ box) => !taken.some((other) => box[0] < other[2] && box[2] > other[0]
       && box[1] < other[3] && box[3] > other[1]);
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = LABEL_FONT;
     ctx.textBaseline = 'middle';
     const inView = (/** @type {MapPlace} */ place) => place.x >= left && place.x <= right
       && place.y >= top && place.y <= bottom;
@@ -1118,7 +1121,7 @@ export class MapView {
     const casing = dark ? COLOURS.lightHalo : COLOURS.halo;
     const line = `rgba(${rgb.join(', ')}, ${cased ? RING_ALPHA.casedLine : RING_ALPHA.line})`;
     const label = `rgba(${rgb.join(', ')}, ${cased ? RING_ALPHA.casedLabel : RING_ALPHA.label})`;
-    ctx.font = '10.5px system-ui, sans-serif';
+    ctx.font = RING_FONT;
     ctx.textBaseline = 'bottom';
     ctx.textAlign = 'center';
     let labelY = Infinity;      // the latest ring's label: a ring's shows only clear of it, as the view widens
@@ -1194,7 +1197,7 @@ export class MapView {
     this.#drawShapes(ctx, at);
     /** @type {{key: string, px: number, py: number}[]} */
     const drawn = [];
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = LABEL_FONT;
     ctx.textBaseline = 'middle';
     // The selected aircraft last, over the others.
     const order = [...this.#aircraft].sort((a, b) => Number(a.key === this.#selected) - Number(b.key === this.#selected));
@@ -1361,7 +1364,7 @@ export class MapView {
     ctx.strokeStyle = COLOURS.scale;
     ctx.lineWidth = 1.5;
     ctx.stroke();
-    ctx.font = '11px system-ui, sans-serif';
+    ctx.font = LABEL_FONT;
     ctx.textBaseline = 'bottom';
     ctx.lineWidth = 3;
     ctx.strokeStyle = COLOURS.halo;
