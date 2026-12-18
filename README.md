@@ -942,8 +942,16 @@ pages at 512, 1200 and 2400 bauds in both polarities, at C/N from 6 to
 included, the pages found with a codeword corrected of no bit, of one
 and of two at most, the most that its rule keeps, and any page returned
 that was not sent, over an hour of noise alone too; `--pages` sets how
-many each run sends at each C/N and rate; about ten minutes. None of
-them needs a receiver.
+many each run sends at each C/N and rate; about ten minutes. With
+`--plugin flex`, FLEX's decoding, on fictitious messages at 1600 and
+3200 bit/s in 2-FSK and 3200 and 6400 bit/s in 4-FSK, in both
+polarities, at C/N from 6 to 24 dB: the processor time with POCSAG's
+decoding on a busy channel, the channel's filter included, the messages
+found with a codeword corrected of no bit, of one and of two at most,
+the most that its rule keeps, and any message returned that was not
+sent, over an hour of noise alone too; `--messages` sets how many each
+run sends at each C/N and mode; about eleven minutes. None of them
+needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts

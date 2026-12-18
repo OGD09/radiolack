@@ -3,7 +3,7 @@
 Tests, and spike 11 of scoping.md. ADS-B's decoding core
 (radiolack/plugins/mode_s.py) is the first, measured by default; each
 plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's,
-SSTV's, the ISM sensors', AIS's and the pagers' follow ADS-B's below.
+SSTV's, the ISM sensors', AIS's, the pagers' and FLEX's follow ADS-B's below.
 
 The scene is the test modulator's (tests/mode_s_modulator.py, loaded from
 its file): a busy sky of ``--frames-per-s`` frames a second on average,
@@ -178,6 +178,35 @@ against its rule as the owner set it on 2026-12-17, before the measure:
    alone. The configuration kept is the one that corrects the most bits
    among those that pass.
 
+``--plugin flex`` measures FLEX's decoding (radiolack/plugins/flex.py;
+docs/design/plugins.md, FLEX in Pagers) on the messages of its test
+modulator (tests/flex_modulator.py, loaded from its file): fictitious
+capcodes' messages, alphanumeric, numeric, short, tone-only, binary, in
+fragments and to groups, at 1600 and 3200 bit/s in 2-FSK and 3200 and
+6400 bit/s in 4-FSK, in both polarities, at C/N from 6 to 24 dB in
+12.5 kHz, their carriers within 2.5 kHz of the channel's centre and their
+clocks within 50 ppm, over white noise, through Pagers' channel. Each
+measure runs three configurations, a codeword corrected of no bit, of one
+at most and of two at most. The measure answers the spike's three
+questions, each against its rule as the owner set it on 2026-12-18,
+before the measure:
+
+1. Processor time, back to back, as a percentage of one core per second
+   of signal, POCSAG's receiver and FLEX's together, the core's channel
+   filter from 2.4 MS/s included, on a busy channel, ``--seconds`` each
+   run: under 10%.
+2. Messages found: at least 95% of each mode's messages at 12 dB in
+   2-FSK and 18 dB in 4-FSK with the configuration kept, each run
+   ``--messages`` at each C/N in each mode. A message is found when one
+   returned carries its capcodes, type and text, in its mode, while its
+   transmission is on the air.
+3. Messages not sent: none returned that no transmission on the air then
+   carries, over the whole measure and over ``--noise-s`` of noise
+   alone; a group's message returned to some of its capcodes alone, the
+   short instructions to the others lost, its text whole, counted apart.
+   The configuration kept is the one that corrects the most bits among
+   those that pass.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -209,7 +238,7 @@ from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
                               Demodulator, DemodSettings)
 from radiolack.dsp import FftFilter, shaped  # noqa: E402
-from radiolack.plugins import (afsk, ais_link, ax25, gmsk, ism, ism_meters, ism_remotes,  # noqa: E402
+from radiolack.plugins import (afsk, ais_link, ax25, flex, gmsk, ism, ism_meters, ism_remotes,  # noqa: E402
                                 ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, pocsag, pulses, sstv)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
@@ -222,6 +251,7 @@ SSTV_MODULATOR = REPOSITORY / "tests" / "sstv_modulator.py"
 ISM_MODULATOR = REPOSITORY / "tests" / "ism_modulator.py"
 AIS_MODULATOR = REPOSITORY / "tests" / "ais_modulator.py"
 PAGERS_MODULATOR = REPOSITORY / "tests" / "pocsag_modulator.py"
+FLEX_MODULATOR = REPOSITORY / "tests" / "flex_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -253,6 +283,7 @@ sstv_modulator = load_modulator(SSTV_MODULATOR, "sstv_modulator")
 ism_modulator = load_modulator(ISM_MODULATOR, "ism_modulator")
 ais_modulator = load_modulator(AIS_MODULATOR, "ais_modulator")
 pagers_modulator = load_modulator(PAGERS_MODULATOR, "pocsag_modulator")
+flex_modulator = load_modulator(FLEX_MODULATOR, "flex_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -2353,6 +2384,366 @@ def pagers_report(result: PagersMeasure, options: argparse.Namespace, started: d
     return lines
 
 
+# FLEX (docs/design/plugins.md, FLEX in Pagers) ---------------------------------------------------------
+
+FLEX_MODES = tuple(flex_modulator.MODES)
+FLEX_RUNS = 3
+FLEX_MESSAGES = 30
+FLEX_SECONDS = 60.0
+FLEX_LIMIT_PCT = 10.0                   # rule 1: POCSAG and FLEX together, the channel's filter included
+FLEX_FOUND_PCT = 95.0                   # rule 2: of each mode's messages
+FLEX_RULE_DB = {2: 12.0, 4: 18.0}       # at this C/N in 12.5 kHz, by the mode's levels
+FLEX_MATCH_S = 0.01
+
+
+def mode_name(mode: tuple[int, int]) -> str:
+    baud, levels = mode
+    return f"{baud * (2 if levels == 4 else 1)} bit/s, {levels}-FSK"
+
+
+@dataclass
+class FlexTally:
+    """What the messages returned with one configuration tell: each
+    mode's messages sent and found at each C/N; the messages returned,
+    those that no transmission on the air then carries, those returned
+    twice, and a group's messages returned to some of its capcodes alone,
+    whose short instructions to the others were lost, its text whole;
+    over the busy scene, the messages sent and found."""
+
+    sent: Counter = field(default_factory=Counter)
+    found: Counter = field(default_factory=Counter)
+    returned: int = 0
+    not_sent: int = 0
+    twice: int = 0
+    partial: int = 0
+    busy_sent: int = 0
+    busy_found: int = 0
+    wrong: list[str] = field(default_factory=list)
+
+    def match(self, scene: Any, messages: Sequence[flex.Message]) -> set[tuple[int, int]]:
+        """The messages of ``scene`` that ``messages`` carry, by their
+        transmission's index and their own; the others counted as not
+        sent or twice. The scene's transmissions come one at a time."""
+        starts = [each.start / scene.rate_hz for each in scene.transmissions]
+        found: set[tuple[int, int]] = set()
+        for message in messages:
+            self.returned += 1
+            hits = []
+            partial = False
+            index = bisect.bisect_right(starts, message.time_s + FLEX_MATCH_S) - 1
+            if index >= 0:
+                each = scene.transmissions[index]
+                if each.frames[0].mode == (message.baud, message.levels) \
+                        and message.time_s <= each.end(scene.rate_hz) / scene.rate_hz + FLEX_MATCH_S:
+                    hits = [(index, number) for number, sent in enumerate(each.messages)
+                            if (sent.capcodes, sent.kind, sent.text) == (message.capcodes, message.kind, message.text)]
+                    partial = any((sent.kind, sent.text) == (message.kind, message.text)
+                                  and set(message.capcodes) < set(sent.capcodes) for sent in each.messages)
+            fresh = [hit for hit in hits if hit not in found]
+            if fresh:
+                found.add(fresh[0])
+            elif hits:
+                self.twice += 1
+            elif partial and message.capcodes:
+                self.partial += 1
+            else:
+                self.not_sent += 1
+                if len(self.wrong) < 10:
+                    self.wrong.append(f"{message.mode}, phase {message.phase}, capcodes {message.capcodes},"
+                                      f" {message.kind}, {len(message.text)} characters, {message.corrected} bits"
+                                      f" corrected, at {message.time_s:.3f} s")
+        return found
+
+    def add_alone(self, scene: Any, messages: Sequence[flex.Message]) -> None:
+        found = self.match(scene, messages)
+        for index, each in enumerate(scene.transmissions):
+            for number in range(len(each.messages)):
+                self.sent[(each.frames[0].mode, each.level_db)] += 1
+                self.found[(each.frames[0].mode, each.level_db)] += (index, number) in found
+
+    def add_busy(self, scene: Any, messages: Sequence[flex.Message], end: int) -> None:
+        found = self.match(scene, messages)
+        for index, each in enumerate(scene.transmissions):
+            if each.end(scene.rate_hz) < end:
+                self.busy_sent += len(each.messages)
+                self.busy_found += sum((index, number) in found for number in range(len(each.messages)))
+
+    def at(self, mode: tuple[int, int], level_db: float) -> tuple[int, int]:
+        return self.found[(mode, level_db)], self.sent[(mode, level_db)]
+
+    def threshold_db(self, mode: tuple[int, int]) -> float | None:
+        """The C/N at which the mode's messages are found at
+        ``FLEX_FOUND_PCT``, between the levels measured, as the pagers'."""
+        levels = flex_modulator.LEVELS_DB
+        shares = []
+        for level in levels:
+            found, sent = self.at(mode, level)
+            shares.append(100 * found / sent if sent else 0.0)
+        if shares[0] >= FLEX_FOUND_PCT:
+            return levels[0]
+        for low in range(len(levels) - 1, 0, -1):
+            if shares[low - 1] < FLEX_FOUND_PCT <= shares[low]:
+                if all(value >= FLEX_FOUND_PCT for value in shares[low:]):
+                    fraction = (FLEX_FOUND_PCT - shares[low - 1]) / (shares[low] - shares[low - 1])
+                    return levels[low - 1] + fraction * (levels[low] - levels[low - 1])
+                break
+        return None
+
+
+def decode_flex(scene: Any, progress: Callable[[str], None] | None = None
+                ) -> tuple[dict[int, list[flex.Message]], dict[int, flex.Receiver]]:
+    """The messages that each configuration's receiver returns over a
+    whole scene at the channel's rate, through the core's channel filter,
+    block after block of the engine's size, then noise that lets the last
+    frame end; and the receivers."""
+    filtering = _Channel(PAGERS_CHANNEL, 0.0, scene.rate_hz, 1.0)
+    receivers = {corrections: flex.Receiver(filtering.rate_hz, corrections) for corrections in PAGERS_CORRECTIONS}
+    messages: dict[int, list[flex.Message]] = {corrections: [] for corrections in PAGERS_CORRECTIONS}
+    step = round(scene.rate_hz / FRAME_RATE)
+    end = scene.end + round(2 * flex_modulator.FRAME_S * scene.rate_hz)
+    for start in range(0, end, step):
+        samples = filtering.filter.process(scene.block(start, min(step, end - start)))
+        for corrections, receiver in receivers.items():
+            messages[corrections] += receiver.process(samples)
+        if progress is not None and start and start // step % round(600 * FRAME_RATE) == 0:
+            progress(f"  {start / scene.rate_hz / 60:.0f} min of noise")
+    return messages, receivers
+
+
+@dataclass
+class FlexRun:
+    """A run's processor time, in % of one core, the channel's filter
+    and POCSAG's receiver included, with each FLEX configuration; the
+    filter's alone and POCSAG's alone; and the load average at its end."""
+
+    percent: dict[int, float]
+    filter_percent: float
+    pocsag_percent: float
+    load: str
+
+
+def time_flex(seconds: float, seed: int, tallies: dict[int, FlexTally],
+              progress: Callable[[str], None]) -> tuple[dict[int, float], float, float]:
+    """The channel from a receiver's samples at 2.4 MS/s on the busy
+    scene: the core's filter, POCSAG's receiver, as Pagers runs it, and
+    each FLEX configuration's receiver on its output, in the engine's
+    blocks: % of one core for each with the filter and POCSAG's, the
+    filter's alone and POCSAG's alone. The messages returned are checked
+    against the scene."""
+    size = block_size(RECEIVER_RATE_HZ)
+    blocks = max(1, round(seconds * FRAME_RATE))
+    scene = flex_modulator.busy(RECEIVER_RATE_HZ, blocks * size / RECEIVER_RATE_HZ + 1, seed)
+    filtering = _Channel(PAGERS_CHANNEL, 0.0, RECEIVER_RATE_HZ, 1.0)
+    pagers = pocsag.Receiver(filtering.rate_hz)
+    receivers = {corrections: flex.Receiver(filtering.rate_hz, corrections) for corrections in PAGERS_CORRECTIONS}
+    spent = Counter()
+    filtered = paged = 0
+    messages: dict[int, list[flex.Message]] = {corrections: [] for corrections in PAGERS_CORRECTIONS}
+    for index in range(blocks):
+        samples = scene.block(index * size, size)
+        began = time.thread_time_ns()
+        channel_samples = filtering.filter.process(samples)
+        filtered += time.thread_time_ns() - began
+        began = time.thread_time_ns()
+        pagers.process(channel_samples)
+        paged += time.thread_time_ns() - began
+        for corrections, receiver in receivers.items():
+            began = time.thread_time_ns()
+            messages[corrections] += receiver.process(channel_samples)
+            spent[corrections] += time.thread_time_ns() - began
+        if (index + 1) % round(10 * FRAME_RATE) == 0:
+            progress(f"  {(index + 1) / FRAME_RATE:.0f} s of the busy scene")
+    end = blocks * size - round(2 * flex_modulator.FRAME_S * scene.rate_hz)
+    for corrections in PAGERS_CORRECTIONS:
+        tallies[corrections].add_busy(scene, messages[corrections], end)
+    period = blocks * size / RECEIVER_RATE_HZ
+    return ({corrections: (spent[corrections] + filtered + paged) / 1e9 / period * 100
+             for corrections in PAGERS_CORRECTIONS},
+            filtered / 1e9 / period * 100, paged / 1e9 / period * 100)
+
+
+@dataclass
+class FlexMeasure:
+    """Every run's figures, each configuration's tally, and the noise
+    alone: the messages returned by each configuration, the markers that
+    the search found and the frames whose Frame Information Word passed."""
+
+    runs: list[FlexRun] = field(default_factory=list)
+    tallies: dict[int, FlexTally] = field(
+        default_factory=lambda: {corrections: FlexTally() for corrections in PAGERS_CORRECTIONS})
+    noise: dict[int, int] = field(default_factory=dict)
+    noise_s: float = 0.0
+    noise_candidates: int = 0
+    noise_frames: int = 0
+
+
+def measure_flex(options: argparse.Namespace, progress: Callable[[str], None]) -> FlexMeasure:
+    result = FlexMeasure()
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        progress("  messages at each C/N in each mode")
+        scene = flex_modulator.alone(flex.CHANNEL_RATE_HZ, options.messages, seed)
+        messages, _ = decode_flex(scene)
+        for corrections in PAGERS_CORRECTIONS:
+            result.tallies[corrections].add_alone(scene, messages[corrections])
+        progress("  processor time on the busy scene")
+        percent, filter_percent, pocsag_percent = time_flex(options.seconds, seed + 10_000, result.tallies, progress)
+        result.runs.append(FlexRun(percent, filter_percent, pocsag_percent, load()))
+    result.noise_s = options.noise_s
+    progress(f"Noise alone, {options.noise_s:g} s")
+    quiet = flex_modulator.quiet(flex.CHANNEL_RATE_HZ, options.noise_s, options.seed)
+    messages, receivers = decode_flex(quiet, progress)
+    result.noise = {corrections: len(messages[corrections]) for corrections in PAGERS_CORRECTIONS}
+    # The search does not depend on the corrections; the frames found do, through the Frame Information Word.
+    result.noise_candidates = receivers[flex.MAX_CORRECTIONS].candidates
+    result.noise_frames = receivers[flex.MAX_CORRECTIONS].frames
+    return result
+
+
+def flex_costs(result: FlexMeasure) -> dict[int, float]:
+    return {corrections: statistics.median(run.percent[corrections] for run in result.runs)
+            for corrections in PAGERS_CORRECTIONS}
+
+
+def flex_wrong(result: FlexMeasure) -> dict[int, int]:
+    return {corrections: result.tallies[corrections].not_sent + result.noise.get(corrections, 0)
+            for corrections in PAGERS_CORRECTIONS}
+
+
+def flex_kept(result: FlexMeasure) -> int | None:
+    """The most bits corrected a codeword among the configurations that
+    return no message that was not sent: None when none passes."""
+    passing = [corrections for corrections, wrong in flex_wrong(result).items() if not wrong]
+    return max(passing) if passing else None
+
+
+def flex_verdicts(result: FlexMeasure) -> list[str]:
+    """Each rule's outcome, the second with the configuration kept, or the
+    one that corrects the most where none is."""
+    costs = flex_costs(result)
+    kept = flex_kept(result)
+    shown = flex.MAX_CORRECTIONS if kept is None else kept
+    lowest_db = flex_modulator.LEVELS_DB[0]
+
+    def reached_at(value: float | None) -> str:
+        if value is None:
+            return "never"
+        return f"{value:.1f} dB" + (" or below" if value <= lowest_db else "")
+
+    lines = [f"1. Processor time, back to back, POCSAG's and FLEX's receivers together, the channel's filter from"
+             f" {megas(RECEIVER_RATE_HZ)} MS/s included: "
+             + ", ".join(f"{costs[corrections]:.2f}% of one core with {corrected_name(corrections)} in FLEX"
+                         for corrections in PAGERS_CORRECTIONS)
+             + f"; with {corrected_name(shown)}, {'within' if costs[shown] < FLEX_LIMIT_PCT else 'over'} the"
+             f" rule's {FLEX_LIMIT_PCT:g}%."]
+    tally = result.tallies[shown]
+    shares = []
+    for mode in FLEX_MODES:
+        found, sent = tally.at(mode, FLEX_RULE_DB[mode[1]])
+        shares.append((100 * found / sent if sent else 0.0, mode))
+    lowest, where = min(shares)
+    reached = ", ".join(f"{mode_name(mode)} {reached_at(tally.threshold_db(mode))}" for mode in FLEX_MODES)
+    lines.append(f"2. Messages found at {FLEX_RULE_DB[2]:g} dB of C/N in 12.5 kHz in 2-FSK and"
+                 f" {FLEX_RULE_DB[4]:g} dB in 4-FSK with {corrected_name(shown)}, in the mode that found fewer"
+                 f" ({mode_name(where)}): {lowest:.1f}%:"
+                 f" {'passes' if lowest >= FLEX_FOUND_PCT else 'fails'} the rule's {FLEX_FOUND_PCT:g}%;"
+                 f" {FLEX_FOUND_PCT:g}% of the messages reached at: {reached}.")
+    wrong = flex_wrong(result)
+    lines.append(f"3. Messages not sent, over the whole measure and {result.noise_s:g} s of noise alone: "
+                 + ", ".join(f"{wrong[corrections]} with {corrected_name(corrections)}"
+                             for corrections in PAGERS_CORRECTIONS)
+                 + (f"; kept: {corrected_name(kept)}, the most that passes the rule, which allows none."
+                    if kept is not None else "; none passes the rule, which allows none: the checks are to be"
+                                             " tightened."))
+    return lines
+
+
+def flex_report(result: FlexMeasure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    """The tables and what they were measured on, in Markdown."""
+    levels = flex_modulator.LEVELS_DB
+    lines = [
+        "# FLEX's decoding: processor time and messages found (FLEX's spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {len(result.runs)} runs; seeds {options.seed} to"
+        f" {options.seed + len(result.runs) - 1}; then {result.noise_s:g} s of noise alone.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- The channel: Pagers', {pocsag.CHANNEL_WIDTH_HZ / 1e3:g} kHz at {flex.CHANNEL_RATE_HZ / 1e3:g} kS/s"
+        " through the core's channel filter; the synchronisation sought at every sample in both polarities, the"
+        " frame's symbols summed from the FM discriminator, its timing followed block after block.",
+        "- The configurations: a codeword corrected of no bit, of one at most and of two at most, its parity bit"
+        " counted.",
+        f"- Messages: each run, {options.messages} messages at each C/N of"
+        f" {', '.join(f'{level:g}' for level in levels)} dB in each mode, one to four in a transmission of as"
+        " many frames as they take, a fragmented message or a group's in some, the transmissions one after"
+        " another in a random order, inverted or not; alphanumeric, numeric, short, tone-only and binary"
+        f" messages to fictitious capcodes; each carrier within {flex_modulator.OFFSET_HZ / 1e3:g} kHz of the"
+        f" channel's centre, each clock within {flex_modulator.CLOCK_PPM:g} ppm. A C/N is measured in 12.5 kHz.",
+        f"- Processor time: each run, {options.seconds:g} s of a busy channel, one transmission after another,"
+        f" 50 to 500 ms apart, in a mode drawn among the four and at C/N of {flex_modulator.LEVELS_DB[3]:g} dB and"
+        f" above, as a receiver's samples at {megas(RECEIVER_RATE_HZ)} MS/s; the core's channel filter, POCSAG's"
+        " receiver and each configuration's FLEX receiver on its output, in the engine's blocks.",
+        "",
+        "## Verdicts",
+        "",
+        *flex_verdicts(result),
+        "",
+        "## Processor time",
+        "",
+        "Back to back, in % of one core per second of signal, the channel's filter and POCSAG's receiver"
+        " included, which take the last columns' shares.",
+        "",
+        "| Run | " + " | ".join(corrected_name(corrections) for corrections in PAGERS_CORRECTIONS)
+        + " | Filter | POCSAG | Load average |",
+        "| --- | " + " | ".join("---" for _ in PAGERS_CORRECTIONS) + " | --- | --- | --- |",
+    ]
+    for number, run in enumerate(result.runs, 1):
+        lines.append(f"| {number} | " + " | ".join(f"{run.percent[corrections]:.2f}"
+                                                   for corrections in PAGERS_CORRECTIONS)
+                     + f" | {run.filter_percent:.2f} | {run.pocsag_percent:.2f} | {run.load} |")
+    lines += [
+        "",
+        "## Messages found",
+        "",
+        "Each mode's messages sent at each C/N, and those found.",
+        "",
+        "| Configuration | Mode | " + " | ".join(f"{level:g} dB" for level in levels) + " |",
+        "| --- | --- | " + " | ".join("---" for _ in levels) + " |",
+    ]
+    for corrections in PAGERS_CORRECTIONS:
+        tally = result.tallies[corrections]
+        for mode in FLEX_MODES:
+            lines.append(f"| {corrected_name(corrections)} | {mode_name(mode)} | " + " | ".join(
+                f"{share(*tally.at(mode, level))} of {tally.at(mode, level)[1]}" for level in levels) + " |")
+    lines += [
+        "",
+        "## Messages returned",
+        "",
+        "The busy scene's messages found are those of transmissions that ended within it, without a rule. A"
+        " group's message to some of its capcodes alone, the short instructions to the others lost, its text"
+        " whole, is neither found nor not sent.",
+        "",
+        "| Signal | Returned | Not sent | Returned twice | A group's, capcodes missing | Busy scene: sent"
+        " | Busy scene: found |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for corrections in PAGERS_CORRECTIONS:
+        tally = result.tallies[corrections]
+        lines.append(f"| {corrected_name(corrections)} | {tally.returned} | {tally.not_sent} | {tally.twice}"
+                     f" | {tally.partial} | {tally.busy_sent} | {share(tally.busy_found, tally.busy_sent)} |")
+    for corrections in PAGERS_CORRECTIONS:
+        count = result.noise.get(corrections, 0)
+        lines.append(f"| Noise alone, {corrected_name(corrections)}, {result.noise_s:g} s | {count} | {count} | 0"
+                     " | 0 | | |")
+    lines += ["", f"Over the noise alone, the search found {result.noise_candidates} markers, and"
+                  f" {result.noise_frames} frames passed their Frame Information Word."]
+    wrong = [line for tally in result.tallies.values() for line in tally.wrong]
+    if wrong:
+        lines += ["", "Messages returned that were not sent, the first ones:", ""] + [f"- {line}" for line in wrong]
+    return lines
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -2382,6 +2773,7 @@ OWN = {
             "protocols": ISM_DEFAULT},
     "ais": {"runs": AIS_RUNS, "seconds": AIS_SECONDS, "noise_s": NOISE_S, "messages": AIS_MESSAGES},
     "pagers": {"runs": PAGERS_RUNS, "seconds": PAGERS_SECONDS, "noise_s": NOISE_S, "pages": PAGERS_PAGES},
+    "flex": {"runs": FLEX_RUNS, "seconds": FLEX_SECONDS, "noise_s": NOISE_S, "messages": FLEX_MESSAGES},
 }
 
 
@@ -2404,15 +2796,19 @@ def build_parser() -> argparse.ArgumentParser:
                     " was not sent, over the noise alone too. The pagers', on fictitious POCSAG pages at three"
                     " rates in both polarities: the processor time on a busy channel, the pages found at each"
                     " C/N with no bit, one and two corrected a codeword, and any page returned that was not sent,"
-                    " over the noise alone too. No receiver, no network.")
+                    " over the noise alone too. FLEX's, on fictitious messages in its four modes: the processor"
+                    " time with POCSAG's receiver on a busy channel, the messages found at each C/N with no bit, one"
+                    " and two corrected a codeword, and any message returned that was not sent, over the noise"
+                    " alone too. No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
                         help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
-                             f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS})")
+                             f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
-                        help="ADS-B, APRS, ISM, AIS and pagers: seconds of signal timed at each rate in each run and"
-                             f" each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g})")
+                        help="ADS-B, APRS, ISM, AIS, pagers and FLEX: seconds of signal timed at each rate in each"
+                             f" run and each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g},"
+                             f" FLEX {FLEX_SECONDS:g})")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -2423,7 +2819,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS, SSTV, ISM, AIS and pagers: seconds of noise alone decoded after the runs, on"
+                        help=f"APRS, SSTV, ISM, AIS, pagers and FLEX: seconds of noise alone decoded after the runs, on"
                              f" each of ISM's channels (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
                         help=f"SSTV: images of each family with their VIS at each level, each way and each run"
@@ -2438,7 +2834,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"ISM: the protocols ticked, and the codings sent for them: those ticked by default, as"
                              f" the plugin ships, the spike's, or all (default {ISM_DEFAULT})")
     parser.add_argument("--messages", type=positive(int),
-                        help=f"AIS: messages at each C/N on each channel in each run (default {AIS_MESSAGES})")
+                        help=f"AIS: messages at each C/N on each channel in each run (default {AIS_MESSAGES});"
+                             f" FLEX: at each C/N in each mode (default {FLEX_MESSAGES})")
     parser.add_argument("--pages", type=positive(int),
                         help=f"pagers: pages at each C/N at each rate in each run (default {PAGERS_PAGES})")
     parser.add_argument("--seed", type=int, default=1, help="the first run's seed (default 1)")
@@ -2478,6 +2875,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_ais(options, out, err, started, first_load)
     if options.plugin == "pagers":
         return main_pagers(options, out, err, started, first_load)
+    if options.plugin == "flex":
+        return main_flex(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}
@@ -2565,6 +2964,19 @@ def main_pagers(options: argparse.Namespace, out: TextIO, err: TextIO, started: 
         print("Interrupted: no table.", file=err)
         return EXIT_INTERRUPTED
     return write_tables("\n".join(pagers_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
+def main_flex(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """FLEX's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_flex(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(flex_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
 def write_tables(text: str, options: argparse.Namespace, out: TextIO, err: TextIO) -> int:
