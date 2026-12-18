@@ -5330,6 +5330,12 @@ Pagers' eight pull requests.
   multimon-ng output, port 8437; on the JSON output, port 8436,
   `"protocol": "FLEX"` with the mode, phase and frame. No new port.
   Set aside: FLEX in JSON alone; ports of FLEX's own.
+- **The spike's rules**, set before the measure: POCSAG and FLEX
+  searched together under 10% of a core, the core's channel filter
+  included; 95% of the messages read whole at 12 dB of C/N in 12.5 kHz
+  in 1600/2 and 3200/2, and at 18 dB in 3200/4 and 6400/4, 4-FSK
+  needing about 6 dB more; nothing that was not sent, over the measure
+  and an hour of noise. Set aside: 12 dB for every mode; no rule.
 - **Nothing sent in FLEX**: Send a page stays POCSAG's, as the amateur
   pager networks send POCSAG.
 - **The private family's rules unchanged**: nothing decrypted, nothing
