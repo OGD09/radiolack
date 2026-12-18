@@ -5971,6 +5971,8 @@ bindStepButton($('#tune-up'), 1);
 
 window.addEventListener('keydown', (e) => {
   poke();
+  // A key that a focused control took, a pane tab's arrows or its divider's, tunes nothing behind it.
+  if (e.defaultPrevented) return;
   // A dialog keeps its keys: Escape closes it alone, and nothing tunes behind it.
   if (antennaDialog.open || calibrateDialog.open || reportDialog.open || legalDialog.open || confirmDialog.open) return;
   if (e.key === 'Escape') {
