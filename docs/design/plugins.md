@@ -5409,6 +5409,31 @@ words, which no public document gives, are the port's in both.
   POCSAG's search; FLEX's search for its marker at every sample, in
   both polarities, is the rest.
 
+### Where FLEX stands (2026-12-18)
+
+- Pull request 2, the spike, brought `flex`, the FLEX test transmitter
+  and the measure ([FLEX's spike's result](#flexs-spikes-result-2026-12-18)).
+- Pull request 3, FLEX in Pagers' decoder: `PagersDecoder` runs
+  `flex.Receiver` beside POCSAG's on the same channel, a bit corrected a
+  codeword, as the spike kept. A FLEX message gives a message on the
+  fields that POCSAG's pages give, its capcodes as its address, "FLEX"
+  and its mode, multimon-ng's "3200/4", as its rate, without a function,
+  so that the views' look waits for pull request 4's mock-ups; its type
+  from its vector: alphanumeric, its control characters by their names
+  as POCSAG's; numeric; a short message's three digits as numeric and a
+  tone alone as tone only; binary, its words in hexadecimal. A group's
+  message is one message naming its capcodes. Each capcode is an entity
+  keyed and named "FLEX 1200001" (`flex_key`), so that a POCSAG address
+  of the same number, another pager, keeps its own row and name. Only
+  these addresses holds for both, a group's message kept for its
+  capcodes listed alone. FLEX's messages give neither a journal line nor
+  a frame until pull request 5. The fake rtl_tcp's `pagers` device
+  sends FLEX's round after POCSAG's (`tests/fakes.py`'s `Turns`): an
+  alphanumeric message at 1600 bit/s, a numeric one at 3200 bit/s in
+  phase C, inverted, a group's message to three capcodes at 6400 bit/s,
+  a short message and a tone at 3200 bit/s in 4-FSK, and a message in
+  two fragments, inverted (`flex_modulator.Pagers`).
+
 ## Adding a plugin
 
 What ADS-B's and APRS's pull requests took, as a checklist for the next

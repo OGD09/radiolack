@@ -41,8 +41,10 @@ port given. The device decides what it does:
   ais_modulator.FLEET_INTERVAL_S, round and round, until SIGTERM.
 - "pagers": serves noise and, at PAGERS_HZ, the pages of fictitious
   pagers at 512, 1200 and 2400 bauds (tests/pocsag_modulator.py's
-  ``Pagers``), one transmission after another, round and round, until
-  SIGTERM.
+  ``Pagers``), then FLEX's messages to fictitious capcodes in its four
+  modes (tests/flex_modulator.py's ``Pagers``), taking turns
+  (tests/fakes.py's ``Turns``), one transmission after another, round and
+  round, until SIGTERM.
 - "satellite": serves noise and, at satellite_sky.DOWNLINK_HZ, the NFM
   downlink of a fictitious satellite (tests/satellite_sky.py), off by its
   Doppler, its pass highest over satellite_sky.POSITION at the time that
@@ -66,8 +68,9 @@ import sys
 import time
 
 from radiolack import r82xx
-from tests import afsk_modulator, ais_modulator, ism_modulator, pocsag_modulator, satellite_sky, sstv_modulator
-from tests.fakes import FakeRtlTcp, reference_carriers
+from tests import (afsk_modulator, ais_modulator, flex_modulator, ism_modulator, pocsag_modulator, satellite_sky,
+                   sstv_modulator)
+from tests.fakes import FakeRtlTcp, Turns, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
 OPEN_S = 0.2    # rtl_tcp opens the receiver before it listens
@@ -152,7 +155,7 @@ async def serve(port: int, device: str) -> None:
     elif device == "ais":
         scene = {"carriers": {}, "sky": (AIS_HZ, ais_modulator.Fleet())}
     elif device == "pagers":
-        scene = {"carriers": {}, "sky": (PAGERS_HZ, pocsag_modulator.Pagers())}
+        scene = {"carriers": {}, "sky": (PAGERS_HZ, Turns(pocsag_modulator.Pagers(), flex_modulator.Pagers()))}
     elif device == "satellite":
         scene = {"carriers": {}, "sky": (satellite_sky.DOWNLINK_HZ, satellite_sky.Downlink(
             satellite_sky.overhead(satellite_highest_s())))}

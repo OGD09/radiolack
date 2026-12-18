@@ -159,6 +159,36 @@ def sample_codes(samples: np.ndarray) -> tuple[set[int], set[int]]:
     return set(codes[0::2].tolist()), set(codes[1::2].tolist())
 
 
+class Turns:
+    """Skies that take turns on one frequency, as ``FakeRtlTcp``'s
+    ``sky`` takes them: each one's round, its ``period_s``, then the
+    next's, round and round, such as the pagers' POCSAG then FLEX. Each
+    sky's transmissions end before its round does, so that none spills
+    into the next's."""
+
+    def __init__(self, *skies: Any) -> None:
+        self.skies = skies
+        self.period_s = sum(sky.period_s for sky in skies)
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        done = 0
+        while done < count:
+            time_s = start_s + done / rate_hz
+            within_s = time_s % self.period_s
+            for sky in self.skies:
+                if within_s < sky.period_s:
+                    break
+                within_s -= sky.period_s
+            # Up to the end of this sky's round, at the sample where it ends.
+            left = max(1, math.ceil((sky.period_s - within_s) * rate_hz - 1e-9))
+            part = min(count - done, left)
+            out[done:done + part] = sky.samples(within_s, rate_hz, part, noise_rms, offset_hz)
+            done += part
+        return out
+
+
 class FakeRtlTcp:
     """An rtl_tcp stand-in on an ephemeral loopback port.
 

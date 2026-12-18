@@ -963,7 +963,7 @@ the history under the tag `v0.1.0`.
   spike (`CORRECTIONS`), a page returned only whole, every codeword
   passing and an address or idle codeword ending it (`Page`);
   `flex`, FLEX's blocks from its spike (plugins.md, FLEX in Pagers),
-  apart from the plugin until its pull request 3, ported from
+  which `pagers` reads since FLEX's pull request 3, ported from
   multimon-ng's demod_flex.c, GPL-3.0-or-later, at the commit that its
   docstring names, with the notice that `packaging/copyright` repeats,
   and from ITU-R M.584-2's Annex 2: the codewords through `pocsag`'s
@@ -986,7 +986,12 @@ the history under the tag `v0.1.0`.
   while none is, or the receiver reserved, its channel then taken
   whatever Listen said, centred `RESERVED_OFFSET_HZ` above it at the first
   of `RESERVED_RATES_HZ` that it takes (`_reservation`), through
-  `pocsag.Receiver`; Read messages as (`reading`), Automatic keeping the
+  `pocsag.Receiver` and `flex.Receiver` at once, a FLEX message on
+  POCSAG's fields, its capcodes as its address, "FLEX" and its mode as
+  its rate, its type from its vector (`flex_reading`, `flex_says`), an
+  entity per capcode keyed and named apart from POCSAG's addresses
+  (`flex_key`), neither journal line nor frame until FLEX's pull
+  request 5; Read messages as (`reading`), Automatic keeping the
   reading whose characters make text, the function breaking a tie, an
   alphanumeric message's control characters written by their names
   (`shown`); Only these addresses, a text setting of addresses and
@@ -1585,7 +1590,9 @@ the history under the tag `v0.1.0`.
   scenes: pages at each C/N and rate one transmission after another, a
   busy channel and noise alone (`alone`, `busy`, `quiet`), and four
   pages at the three rates sent round and round (`Pagers`), which the
-  fake rtl_tcp program's `pagers` device serves at 439.9875 MHz;
+  fake rtl_tcp program's `pagers` device serves at 439.9875 MHz,
+  taking turns with FLEX's (`tests.fakes.Turns`, each sky's round then
+  the next's);
   `tests/test_pocsag.py` tests the blocks against it, and
   `tests/test_pagers.py` the plugin (`tests/test_radioproc.py` runs it
   on the device, on its channel and reserved). `tests/flex_modulator.py`
@@ -1599,8 +1606,11 @@ the history under the tag `v0.1.0`.
   (`RATE_WORDS`), the four modes' 2-FSK and 4-FSK of ±4.8 kHz and
   ±1.6 kHz, at a carrier offset up to 2.5 kHz and a clock up to 50 ppm
   off, at a C/N in 12.5 kHz over white noise (`Transmission`, `Scene`),
-  and the measure's scenes (`alone`, `busy`, `quiet`);
-  `tests/test_flex.py` tests the blocks against it.
+  and the measure's scenes (`alone`, `busy`, `quiet`), and six
+  messages of every mode, a group's and one in two fragments among them,
+  sent round and round (`Pagers`), which the fake rtl_tcp program's
+  `pagers` device serves after POCSAG's; `tests/test_flex.py` tests the
+  blocks against it, and `tests/test_pagers.py` the plugin's FLEX.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,

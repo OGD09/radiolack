@@ -569,3 +569,89 @@ def busy(rate_hz: float, seconds: float, seed: int, levels: Sequence[float] = LE
 def quiet(rate_hz: float, seconds: float, seed: int) -> Scene:
     """Noise alone."""
     return Scene(rate_hz, [], seed, round(seconds * rate_hz))
+
+
+# The fake rtl_tcp's pagers.
+
+PAGERS_LEVEL_DB = 20.0
+PAGERS_GAP_S = 0.5
+FIRST_CAPCODE = 1_200_001
+
+
+def pagers() -> list[tuple[list[Frame], bool, list[Message]]]:
+    """The fake band's FLEX transmissions, each its frames, its polarity
+    and its messages to fictitious capcodes: an alphanumeric message at
+    1600 bit/s, a numeric one at 3200 bit/s, inverted, in phase C, a
+    group's message at 6400 bit/s, a short message and a tone at 3200
+    bit/s in 4-FSK, and a message in two fragments, inverted."""
+    capcode = FIRST_CAPCODE
+    first = alphanumeric_fragments("FLEX TEST AT 1600/2")[0]
+    digits, check = numeric_words("0123456789")
+    group_capcodes = (capcode + 2, capcode + 3, capcode + 4)
+    temporary = 5
+    instruction = 3 << 3 | temporary << 10                  # bits 7 to 20: kind 000, frame 3, the address
+    long_text = "FLEX TEST IN TWO FRAGMENTS, EACH IN A FRAME OF ITS OWN"
+    fragments = alphanumeric_fragments(long_text, 30, 9)
+    return [
+        ([Frame((1600, 2), 0, 0, {"A": [Entry(capcode + SHORT_OFFSET, ALPHANUMERIC, first)]})], False,
+         [Message((capcode,), "alphanumeric", "FLEX TEST AT 1600/2")]),
+        ([Frame((3200, 2), 0, 1, {"C": [Entry(capcode + 1 + SHORT_OFFSET, NUMERIC, digits, check)]})], True,
+         [Message((capcode + 1,), "numeric", "0123456789")]),
+        ([Frame((3200, 4), 0, 2, {"A": [Entry(each + SHORT_OFFSET, INSTRUCTION, extra=instruction)
+                                        for each in group_capcodes]}),
+          Frame((3200, 4), 0, 3, {"A": [Entry(TEMPORARY + temporary, ALPHANUMERIC,
+                                              alphanumeric_fragments("FLEX GROUP TEST")[0])]})], False,
+         [Message(group_capcodes, "alphanumeric", "FLEX GROUP TEST")]),
+        ([Frame((1600, 4), 0, 4, {"B": [Entry(capcode + 5 + SHORT_OFFSET, SHORT, extra=short_extra("042")),
+                                        Entry(capcode + 6 + SHORT_OFFSET, SHORT, extra=short_extra(""))]})], False,
+         [Message((capcode + 5,), "tone", "042"), Message((capcode + 6,), "tone", "")]),
+        ([Frame((3200, 4), 0, 5 + index, {"D": [Entry(capcode + 7 + SHORT_OFFSET, ALPHANUMERIC, words)]})
+          for index, words in enumerate(fragments)], True,
+         [Message((capcode + 7,), "alphanumeric", long_text, len(fragments))]),
+    ]
+
+
+class Pagers:
+    """``pagers``' transmissions sent one after another, ``gap_s`` apart,
+    from time 0, round and round, each at ``level_db`` of C/N in 12.5 kHz,
+    as the fake rtl_tcp's ``sky`` takes them (tests/fakes.py): their
+    ``samples`` alone for a span of time, at a rate and an offset of the
+    channel, over a noise whose RMS the caller gives. ``sent`` are the
+    messages, the same every round."""
+
+    def __init__(self, level_db: float = PAGERS_LEVEL_DB, gap_s: float = PAGERS_GAP_S) -> None:
+        self._planned = pagers()
+        self.sent = [message for _, _, messages in self._planned for message in messages]
+        self._level_db = level_db
+        self._starts_s: list[float] = []
+        self._lengths_s: list[float] = []
+        time_s = 0.0
+        for frames, inverted, _ in self._planned:
+            self._starts_s.append(time_s)
+            self._lengths_s.append(Transmission(frames, 0, 0.0, inverted=inverted).duration_s())
+            time_s += self._lengths_s[-1] + gap_s
+        self.period_s = time_s
+        self._sent: dict[tuple[int, float], Transmission] = {}     # each transmission at an offset, the latest few
+
+    def _transmission(self, index: int, offset_hz: float) -> Transmission:
+        key = (index, offset_hz)
+        if key not in self._sent:
+            if len(self._sent) > 2 * len(self._planned):
+                self._sent.clear()
+            frames, inverted, messages = self._planned[index]
+            self._sent[key] = Transmission(frames, 0, 0.0, offset_hz, inverted, messages=messages)
+        return self._sent[key]
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        amplitude = math.sqrt(10 ** (self._level_db / 10) * noise_rms ** 2 / rate_hz * NOISE_BANDWIDTH_HZ)
+        unit = math.sqrt(NOISE_DENSITY * NOISE_BANDWIDTH_HZ)       # a level of 0 dB's amplitude, divided out
+        end_s = start_s + count / rate_hz
+        for cycle in range(max(0, math.floor(start_s / self.period_s) - 1), math.floor(end_s / self.period_s) + 1):
+            for index, begin_s in enumerate(self._starts_s):
+                first_s = cycle * self.period_s + begin_s
+                if first_s < end_s and first_s + self._lengths_s[index] > start_s:
+                    sent = self._transmission(index, offset_hz)
+                    out += amplitude / unit * sent.samples(round((start_s - first_s) * rate_hz), count, rate_hz)
+        return out
