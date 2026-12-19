@@ -1085,8 +1085,9 @@ the history under the tag `v0.1.0`.
   frequency), `frequency.js` (the one formatter and the one reader of
   exact frequencies), `icons.js` (the icons that the modules build, a
   close button's cross and a back button's chevron, the menu's, a
-  sorted column's arrows and the arrow of the VFO's marker at the view's
-  edge), `palette.js` (the screens' palette for the
+  sorted column's arrows, the arrow of the VFO's marker at the view's
+  edge and each decoder's, `decoderIcon`, the object that it decodes,
+  which Decode's lines show), `palette.js` (the screens' palette for the
   canvases and the shaders, scoping.md, 2026-12-18: their colours,
   `SCREEN`, which repeat style.css's tokens of the screens, the
   waterfall's palettes, `WATERFALL`, the maps'
@@ -2112,7 +2113,10 @@ the history under the tag `v0.1.0`.
   sentences at most, saying what would surprise, the rest in README.md.
   A card or dialog that closes keeps its head, with its close button, in
   sight while its body scrolls under it (`.pinned-scroll`, scoping.md,
-  2026-12-19), and every scroll bar takes style.css's one look.
+  2026-12-19), and every scroll bar takes style.css's one look. A menu
+  that holds several kinds of things splits them into tabs, a
+  `.segmented` row at its head, as Scan's and Decode's (the owner,
+  2026-12-19): take it up as each menu's next change comes.
 - The interface's Content-Security-Policy forbids inline scripts and inline
   style attributes: style through classes or `element.style`.
 - Code that runs every animation frame writes to the DOM only when a value

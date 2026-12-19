@@ -376,8 +376,9 @@ nine menus beside the one it shows:
   ([Scanners](#scanners)).
 - Record: the recordings and, on this computer, their folder
   ([Recording](#recording)).
-- Decode: the decoders that ship with Radiolack, each one's state, Start…,
-  Show and Stop, and the Suggestions switch ([Decoding](#decoding)).
+- Decode: two tabs, Decoders, the decoders that ship with Radiolack, each
+  one's icon, state, Show and switch, and Options, the Suggestions switch
+  and the Units ([Decoding](#decoding)).
 - Receivers: one card per receiver ([Several receivers](#several-receivers)),
   then the settings of the one this window shows, under Device (its
   device, its name, "Change device…" and Remove), Tuning, Gain, Input and Advanced
@@ -1830,16 +1831,24 @@ and none runs at start unless `--decode` starts it, or an interface's
 Decode menu. Its results show in a pane beside the spectrum, on every
 interface, remote devices included, ADS-B's and APRS's on a map too.
 
-**The Decode menu** (key 5) has a line per plugin: its state (Off;
-Running, and Reserved when it holds its receiver; Waiting, and why; or
-Stopped by an error, and why), what it takes, such as "A whole receiver ·
-1090.000 MHz" or "The 144.800 MHz channel of the span", then Start…, or Show and Stop once it runs. Start… says
-first, for each receiver, what will happen there, such as "Reserved and
-set to 1090.000 MHz.", or why it cannot start there, a receiver that
-another plugin holds for instance; a press on a receiver starts the
-plugin there, shows that receiver if this window showed another, closes
-the menu and opens the plugin's tab. A plugin that runs on a receiver
-this window does not show says where, and Show goes there.
+**The Decode menu** (key 5) has two tabs: Decoders, and Options, which
+holds the Suggestions switch and the Units. Decoders has a line per
+plugin: its icon, its name, its state while it runs (Running, and
+Reserved when it holds its receiver; Waiting, and why; or Stopped by an
+error, and why), what it takes, such as "A whole receiver · 1090.000 MHz"
+or "The 144.800 MHz channel of the span", Show once it runs, and its
+switch, green while it runs and amber while it waits. Turned on, the
+switch starts the plugin at once where it has one way to start, on the
+receiver this window shows, that reserves nothing, as SSTV on the VFO's
+audio; otherwise it waits half way and says first, for each receiver,
+what will happen there, such as "Reserved and set to 1090.000 MHz.", or
+why it cannot start there, a receiver that another plugin holds for
+instance, with Cancel. A press on a receiver starts the plugin there,
+shows that receiver if this window showed another, closes the menu and
+opens the plugin's tab; once the plugin starts, the menu closes and its
+tab opens likewise. Turned off, the switch stops the plugin. A plugin
+that runs on a receiver this window does not show says where, its switch
+greyed, and Show goes there.
 
 **The pane** comes at the right of the spectrum and waterfall with the
 first plugin that runs on the receiver this window shows, and goes with
@@ -2029,7 +2038,7 @@ Natural Earth and Map settings says why, until Use this file reads it again. A
 file replaced under the same path shows once chosen again. The path
 stays on this computer, as a custom server's address does.
 
-**The units**, under Units at the foot of the Decode menu, are each
+**The units**, under Units on the Decode menu's Options tab, are each
 interface's own, kept with its other preferences: Distance (nautical
 miles, kilometres or miles), Altitude (feet or metres), Speed (knots,
 km/h or mph), Vertical rate (feet a minute or metres a second) and
@@ -2057,8 +2066,8 @@ Listen, Frequency and Width settings so: the button names the frequency
 it starts on, as it replaces a frequency typed there or "The VFO". ADS-B's shows while the span
 overlaps the ADS-B segment, 1087.7 to 1092.3 MHz: a press opens a card
 that decodes while listening, which takes nothing and waits while
-1090 MHz lies outside the span, or reserves the receiver, as Start…
-does; Reserve is greyed while another plugin holds the receiver, and
+1090 MHz lies outside the span, or reserves the receiver, as Decode's
+switch does; Reserve is greyed while another plugin holds the receiver, and
 absent where the receiver does not tune. SSTV's shows, first, while the
 VFO is within 50 Hz of one of the plan's image modes' centres, such as
 "Decode SSTV 14.230" in USB on 20 m or 144.500 MHz in Europe, and while
@@ -2078,7 +2087,7 @@ With several plugins within reach, each has its button, on its frequency nearest
 plugin runs, its chip takes the button's place; after Stop, the button
 comes back. A start from it opens the pane beside the spectrum on a
 computer, and leaves the spectrum on a phone, the handle counting the
-results. The Suggestions switch in Decode, on by default and kept for
+results. The Suggestions switch, on Decode's Options tab, on by default and kept for
 each device, turns the buttons off.
 
 **ADS-B** shows the aircraft that a receiver at 1090 MHz hears: their
@@ -2507,7 +2516,7 @@ until one is typed, none in Asia-Pacific's, and its Width: Automatic at
 first, 1 MHz while a meter's box is ticked and 250 kHz otherwise, as the
 sensors' cheap crystals stray up to 100 kHz, or one of the two chosen,
 which then stays whatever is ticked. It waits
-while that channel lies outside the span. Decode's Start… also offers,
+while that channel lies outside the span. Decode's switch also offers,
 under each receiver's own line, "Receiver 1, reserved", for a receiver
 given to the sensors: reserved, the receiver is centred 200 kHz above
 the Frequency, so that its DC line leaves the sensors' frequency, at its
@@ -2642,7 +2651,7 @@ sixth plugin), received only. It takes a channel of the span, as APRS
 does, without tuning the receiver: 80 kHz wide at its Frequency, the
 band plan's 162.000 MHz between the two channels until one is typed,
 both channels read at once. It waits while that channel lies outside
-the span. Decode's Start… also offers "Receiver 1, reserved", for a
+the span. Decode's switch also offers "Receiver 1, reserved", for a
 receiver given to the ships: reserved, the receiver is centred 256 kHz
 above the Frequency, at its lowest rate of 1 MS/s or above, 1.024 MS/s
 on an RTL-SDR, 2.5 MS/s on an Airspy R2, so that neither its DC nor its image of one AIS channel
@@ -2783,7 +2792,7 @@ lies outside the span. The band plan gives the Frequency until you
 type one: 439.9875 MHz, the amateur paging frequency that IARU Region
 1's plan names as a national usage, in Europe's and France's plans,
 and 152.240 MHz, the lowest of the FCC's paging channels, in the
-Americas'; Asia-Pacific's names none. Decode's Start… also offers "Receiver
+Americas'; Asia-Pacific's names none. Decode's switch also offers "Receiver
 1, reserved": the receiver centred 256 kHz above the Frequency, at its
 lowest rate of 1 MS/s or above, 1.024 MS/s on an RTL-SDR, so that
 neither its DC nor its image falls on the channel, until Release or

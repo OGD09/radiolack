@@ -273,40 +273,49 @@
 
       <section data-menu="decode" hidden>
         <div class="menu-scroll">
-          <p class="note">Decoders that ship with Radiolack. Each one that runs gets a tab beside the spectrum, or in its place on a phone, with its results and its settings.</p>
-          <ul class="decode-lines" id="decode-list"></ul>
-          <p class="note" id="decode-note" role="status" hidden></p>
-          <p class="note">A decoder goes on without any interface, and its results reach every interface, remote devices included.</p>
-          <label class="check"><input id="decode-suggest" type="checkbox" aria-describedby="decode-suggest-note"> Suggestions</label>
-          <p class="note" id="decode-suggest-note">Where the band plan names a decoder within reach, a button at the end of the line under the frequency starts it. Kept for this device.</p>
-          <div id="decode-units">
-            <h3>Units</h3>
-            <div class="grid2">
-              <div class="field"><label for="unit-distance">Distance</label><select id="unit-distance">
-                <option value="nm">Nautical miles (NM)</option>
-                <option value="km">Kilometres (km)</option>
-                <option value="mi">Miles (mi)</option>
-              </select></div>
-              <div class="field"><label for="unit-altitude">Altitude</label><select id="unit-altitude">
-                <option value="ft">Feet (ft)</option>
-                <option value="m">Metres (m)</option>
-              </select></div>
-              <div class="field"><label for="unit-speed">Speed</label><select id="unit-speed">
-                <option value="kt">Knots (kt)</option>
-                <option value="km_h">Kilometres an hour (km/h)</option>
-                <option value="mph">Miles an hour (mph)</option>
-              </select></div>
-              <div class="field"><label for="unit-vertical-rate">Vertical rate</label><select id="unit-vertical-rate">
-                <option value="ft_min">Feet a minute (ft/min)</option>
-                <option value="m_s">Metres a second (m/s)</option>
-              </select></div>
-              <div class="field"><label for="unit-pressure">Tyre pressure</label><select id="unit-pressure">
-                <option value="kpa">Kilopascals (kPa)</option>
-                <option value="bar">Bars (bar)</option>
-                <option value="psi">Pounds per square inch (psi)</option>
-              </select></div>
+          <!-- The decoders, then their options on a tab of their own (scoping.md, 2026-12-19). -->
+          <div class="segmented" id="decode-tabs">
+            <button type="button" data-decode-tab="decoders" aria-pressed="true">Decoders</button>
+            <button type="button" data-decode-tab="options" aria-pressed="false">Options</button>
+          </div>
+          <div data-decode-panel="decoders">
+            <p class="note">Decoders that ship with Radiolack. Each one that runs gets a tab beside the spectrum, or in its place on a phone, with its results and its settings.</p>
+            <ul class="decode-lines" id="decode-list"></ul>
+            <p class="note" id="decode-note" role="status" hidden></p>
+            <p class="note">A decoder goes on without any interface, and its results reach every interface, remote devices included.</p>
+          </div>
+          <div data-decode-panel="options" hidden>
+            <label class="check"><input id="decode-suggest" type="checkbox" aria-describedby="decode-suggest-note"> Suggestions</label>
+            <p class="note" id="decode-suggest-note">Where the band plan names a decoder within reach, a button at the end of the line under the frequency starts it. Kept for this device.</p>
+            <div id="decode-units">
+              <h3>Units</h3>
+              <div class="grid2">
+                <div class="field"><label for="unit-distance">Distance</label><select id="unit-distance">
+                  <option value="nm">Nautical miles (NM)</option>
+                  <option value="km">Kilometres (km)</option>
+                  <option value="mi">Miles (mi)</option>
+                </select></div>
+                <div class="field"><label for="unit-altitude">Altitude</label><select id="unit-altitude">
+                  <option value="ft">Feet (ft)</option>
+                  <option value="m">Metres (m)</option>
+                </select></div>
+                <div class="field"><label for="unit-speed">Speed</label><select id="unit-speed">
+                  <option value="kt">Knots (kt)</option>
+                  <option value="km_h">Kilometres an hour (km/h)</option>
+                  <option value="mph">Miles an hour (mph)</option>
+                </select></div>
+                <div class="field"><label for="unit-vertical-rate">Vertical rate</label><select id="unit-vertical-rate">
+                  <option value="ft_min">Feet a minute (ft/min)</option>
+                  <option value="m_s">Metres a second (m/s)</option>
+                </select></div>
+                <div class="field"><label for="unit-pressure">Tyre pressure</label><select id="unit-pressure">
+                  <option value="kpa">Kilopascals (kPa)</option>
+                  <option value="bar">Bars (bar)</option>
+                  <option value="psi">Pounds per square inch (psi)</option>
+                </select></div>
+              </div>
+              <p class="note">This interface's own, for the decoders' results, their journals and the maps: aviation's units at first. Each map's background, range rings and the antenna's position are set from the map itself, under Map settings.</p>
             </div>
-            <p class="note">This interface's own, for the decoders' results, their journals and the maps: aviation's units at first. Each map's background, range rings and the antenna's position are set from the map itself, under Map settings.</p>
           </div>
         </div>
       </section>
