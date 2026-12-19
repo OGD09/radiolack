@@ -37,6 +37,18 @@ temporary name then renamed, with the first samples, then after the
 captures change, at most every META_INTERVAL_S, and at the end: a crash
 leaves a recording that reads.
 
+A plugin's channel recorded (docs/design/plugins.md, Inputs) is an I/Q
+recording too, its samples as the plugin's channel filter gives them, in
+32-bit floats, at that filter's rate, named after the channel's
+frequency (``ChannelRecording``); a channel that follows a satellite's
+Doppler keeps its own frequency in the captures, and the metadata notes
+the Doppler that it followed in annotations of Radiolack's namespace,
+``radiolack:doppler_hz``, from their first sample, once a second at most
+while it changes. An I/Q recording of the folder, whatever program wrote
+it, is read back for a plugin to decode (``IQReader``): its metadata
+whole, its format, rate and captures, and its samples as the sources
+give theirs.
+
 A saved journal (docs/design/plugins.md, Saved journals) holds a line per
 frame that a plugin decoded while it was saved, in the plugin's own
 standard format, such as APRS's TNC2, each led by the UTC time its samples
@@ -95,10 +107,12 @@ import struct
 import tempfile
 import threading
 import time
-from collections.abc import Callable, Collection, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, BinaryIO, NamedTuple
+
+import numpy as np
 
 from . import __version__
 from .demod import MODES
@@ -124,6 +138,15 @@ SIGMF_VERSION = "1.0.0"             # the SigMF version the metadata follows, it
 IQ_DATATYPES = {"cu8": 2, "ci8": 2, "ci16_le": 4, "ci16_be": 4, "cf32_le": 8, "cf32_be": 8}
 EXTENSION = {"name": "radiolack", "version": "1.0.0", "optional": True}   # Radiolack's namespace, for SigMF
 FULL_SCALE_FIELD = "radiolack:full_scale"   # an integer format's full scale, where it is not its type's
+DOPPLER_FIELD = "radiolack:doppler_hz"      # an annotation's: the Doppler shift that a channel followed from it
+DOPPLER_INTERVAL_S = 1.0            # a channel's recording notes the Doppler it follows this often at most
+CHANNEL_DATATYPE = "cf32_le"        # a plugin's channel recorded: its complex64 samples as they come
+READ_BLOCK_S = 0.1                  # a recording that a plugin decodes is read this much at a time
+META_READ_LIMIT_BYTES = 16 * 1024 * 1024    # an I/Q recording's metadata, read whole for a plugin to decode
+# Each format's component and full scale, as the sources give them, but rtl_tcp's unsigned bytes.
+_COMPONENTS = {"ci8": (np.dtype(np.int8), 128.0), "ci16_le": (np.dtype("<i2"), 32768.0),
+               "ci16_be": (np.dtype(">i2"), 32768.0), "cf32_le": (np.dtype("<f4"), 1.0),
+               "cf32_be": (np.dtype(">f4"), 1.0)}
 META_HEAD_BYTES = 65536             # of an I/Q recording's metadata, read for its format in the list
 IQ_MODE = "I/Q"                     # an I/Q recording's mode in the list
 JOURNAL_SUFFIX = ".txt"
@@ -681,6 +704,8 @@ class IQRecording(Recording):
         self._centre_hz: float | None = None    # that of the latest capture
         self._meta_due = False                  # the captures changed since the metadata was written
         self._meta_next_s = 0.0                 # when it may be written again
+        self._annotations: list[dict[str, Any]] = []    # the Doppler that a channel followed (DOPPLER_FIELD)
+        self._doppler: tuple[int, int] | None = None    # the latest noted: its first sample and its shift
 
     @property
     def pair_bytes(self) -> int | None:
@@ -703,22 +728,26 @@ class IQRecording(Recording):
                 return True
             return (self.datatype, self.full_scale) == (datatype, full_scale)
 
-    def write(self, data: bytes, centre_hz: float, when_s: float, joined: bool) -> bool:
+    def write(self, data: bytes, centre_hz: float, when_s: float, joined: bool,
+              doppler_hz: float | None = None) -> bool:
         """Hand over raw samples: whole I/Q pairs in the recording's format,
         I first, taken on ``centre_hz``, which came at ``when_s`` (Unix
-        time), and whether they follow those handed before without a gap.
+        time), and whether they follow those handed before without a gap;
+        for a plugin's channel that follows a satellite, the Doppler shift
+        it followed from ``centre_hz``, which the metadata notes, rounded to
+        the hertz, every DOPPLER_INTERVAL_S at most while it changes.
         Returns False, taking nothing, when too much already waits for the
         disk. Raises ValueError before the format is known."""
         pair_bytes = self.pair_bytes
         if pair_bytes is None:
             raise ValueError("an I/Q recording's format comes before its samples")
         limit = max(IQ_PENDING_LIMIT_BYTES, round(IQ_PENDING_S * self.rate_hz * pair_bytes))
-        return self._queue((data, centre_hz, when_s, joined), len(data), limit)
+        return self._queue((data, centre_hz, when_s, joined, doppler_hz), len(data), limit)
 
-    def _consume(self, items: list[tuple[bytes, float, float, bool]]) -> str | None:
+    def _consume(self, items: list[tuple[bytes, float, float, bool, float | None]]) -> str | None:
         pair_bytes = self.pair_bytes
         assert pair_bytes is not None       # set before the first samples
-        for data, centre_hz, when_s, joined in items:
+        for data, centre_hz, when_s, joined, doppler_hz in items:
             if self._descriptor is None:
                 self._create()
             if not joined or centre_hz != self._centre_hz:
@@ -728,11 +757,24 @@ class IQRecording(Recording):
                                        "core:datetime": _utc(first_s)})
                 self._centre_hz = centre_hz
                 self._meta_due = True
+            if doppler_hz is not None:
+                self._note_doppler(round(doppler_hz))
             _write_all(self._descriptor, data)
             self._samples += len(data) // pair_bytes
         if self._meta_due and time.monotonic() >= self._meta_next_s:
             self._write_meta()
         return None
+
+    def _note_doppler(self, shift_hz: int) -> None:
+        """Note the Doppler that the samples to come followed, when it
+        changed and the latest note is DOPPLER_INTERVAL_S old."""
+        if self._doppler is not None:
+            first, latest = self._doppler
+            if latest == shift_hz or self._samples - first < DOPPLER_INTERVAL_S * self.rate_hz:
+                return
+        self._doppler = (self._samples, shift_hz)
+        self._annotations.append({"core:sample_start": self._samples, DOPPLER_FIELD: shift_hz})
+        self._meta_due = True
 
     def _create(self) -> None:
         """Make the data file, under the first name not taken by either file."""
@@ -758,10 +800,11 @@ class IQRecording(Recording):
             "core:hw": self.hardware,
             "core:recorder": f"Radiolack {__version__}",
         }
-        if self.full_scale is not None:
+        if self.full_scale is not None or self._annotations:
             description["core:extensions"] = [EXTENSION]
+        if self.full_scale is not None:
             description[FULL_SCALE_FIELD] = _number(self.full_scale)
-        metadata = {"global": description, "captures": self._captures, "annotations": []}
+        metadata = {"global": description, "captures": self._captures, "annotations": self._annotations}
         text = json.dumps(metadata, indent=2) + "\n"
         descriptor, temporary = tempfile.mkstemp(prefix=f".{self._meta}.", suffix=".tmp", dir=self.folder)
         try:
@@ -787,6 +830,210 @@ class IQRecording(Recording):
             except OSError as error:
                 problem = problem or _reason(error)
         return problem
+
+
+class Capture(NamedTuple):
+    """A stretch of an I/Q recording read back: its first sample, its
+    centre frequency and the Unix time of its first sample."""
+
+    sample_start: int
+    frequency_hz: float
+    time_s: float
+
+
+class IQReader:
+    """An I/Q recording of ``folder`` read back for a plugin to decode
+    (docs/design/plugins.md, Inputs): its data file ``name``, named as
+    Radiolack names them, and its metadata, read whole, whatever program
+    wrote it. Raises ValueError, saying why, for a name that is not an I/Q
+    recording's data, a file that is not there or not regular, metadata
+    that does not read, a format or rate that it does not give, or
+    captures out of order. ``blocks`` gives its samples in READ_BLOCK_S at
+    a time, as complex64 at full scale 1, as the sources give theirs, each
+    within one capture, with its centre frequency and the Unix time of its
+    last sample; ``read`` counts the samples given, which another thread
+    may read for the progress. ``close`` lets the file go."""
+
+    def __init__(self, folder: Path, name: str) -> None:
+        named = _named(name)
+        if named is None or named.part != "sigmf-data":
+            raise ValueError("only an I/Q recording of the recordings folder is decoded")
+        self.name = name
+        try:
+            meta = _read_regular(folder / meta_name(name), META_READ_LIMIT_BYTES)
+        except FileNotFoundError:
+            raise ValueError("this I/Q recording has no metadata") from None
+        except OSError as error:
+            raise ValueError(f"this I/Q recording's metadata cannot be read: {_reason(error)}") from None
+        if meta is None:
+            raise ValueError("this I/Q recording's metadata is not a file that Radiolack reads")
+        self.datatype, self.rate_hz, self.full_scale, described = _read_meta(meta, named.started)
+        try:
+            descriptor = os.open(folder / name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+        except FileNotFoundError:
+            raise ValueError("this I/Q recording is no longer there") from None
+        except OSError as error:
+            raise ValueError(f"this I/Q recording cannot be read: {_reason(error)}") from None
+        try:
+            info = os.fstat(descriptor)
+            if not stat.S_ISREG(info.st_mode):
+                raise ValueError("this I/Q recording is not a regular file")
+        except BaseException:
+            os.close(descriptor)
+            raise
+        self._file = os.fdopen(descriptor, "rb")
+        self.samples = info.st_size // IQ_DATATYPES[self.datatype]
+        self.captures = tuple(capture for capture in described if capture.sample_start < self.samples)
+        if not self.captures:
+            self.close()
+            raise ValueError("this I/Q recording holds no samples")
+        self.read = 0
+
+    @property
+    def frequencies_hz(self) -> tuple[float, ...]:
+        """The centre frequencies its stretches were taken on, each once."""
+        return tuple(dict.fromkeys(capture.frequency_hz for capture in self.captures))
+
+    def blocks(self) -> Iterator[tuple[np.ndarray, float, float]]:
+        """Each block: its samples, the centre frequency they were taken on
+        and the Unix time of the last."""
+        pair_bytes = IQ_DATATYPES[self.datatype]
+        length = max(1, round(READ_BLOCK_S * self.rate_hz))
+        ends = [capture.sample_start for capture in self.captures[1:]] + [self.samples]
+        for capture, end in zip(self.captures, ends):
+            self._file.seek(capture.sample_start * pair_bytes)
+            position = capture.sample_start
+            while position < end:
+                count = min(length, end - position)
+                data = self._file.read(count * pair_bytes)
+                count = len(data) // pair_bytes
+                if not count:
+                    return      # the file shrank meanwhile
+                position += count
+                self.read = position
+                when_s = capture.time_s + (position - capture.sample_start) / self.rate_hz
+                yield iq_samples(data[:count * pair_bytes], self.datatype, self.full_scale), \
+                    capture.frequency_hz, when_s
+
+    def close(self) -> None:
+        self._file.close()
+
+
+def iq_samples(data: bytes, datatype: str, full_scale: float | None = None) -> np.ndarray:
+    """Whole I/Q pairs in ``datatype``, one of IQ_DATATYPES, as complex64
+    at full scale 1, as the sources give them: rtl_tcp's unsigned bytes
+    around 127.5 (rtltcp.py), and a SoapySDR device's integers by
+    ``full_scale``, if given, otherwise their type's (soapy.py)."""
+    if datatype == "cu8":
+        levels = np.frombuffer(data, np.uint8).astype(np.float32)
+        levels -= np.float32(127.5)
+        levels /= np.float32(127.5)
+        return levels.view(np.complex64)
+    component, scale = _COMPONENTS[datatype]
+    levels = np.frombuffer(data, component).astype(np.float32)
+    scale = scale if full_scale is None else full_scale
+    if scale != 1.0:
+        levels *= np.float32(1 / scale)
+    return levels.view(np.complex64)
+
+
+def _read_meta(text: bytes, started: int) -> tuple[str, float, float | None, list[Capture]]:
+    """An I/Q recording's metadata: its format, sample rate, full scale
+    where it gives one, and captures, each with its time, from the
+    previous one's, or from the file's name for the first, where it gives
+    none. Raises ValueError, saying why."""
+    try:
+        metadata = json.loads(text)
+    except (ValueError, RecursionError):
+        raise ValueError("this I/Q recording's metadata is not JSON") from None
+    described = metadata.get("global") if isinstance(metadata, dict) else None
+    captures = metadata.get("captures") if isinstance(metadata, dict) else None
+    if not isinstance(described, dict) or not isinstance(captures, list) or not captures:
+        raise ValueError("this I/Q recording's metadata gives no format or no captures")
+    datatype = described.get("core:datatype")
+    if datatype not in IQ_DATATYPES:
+        raise ValueError(f"Radiolack does not read I/Q in {str(datatype)[:20]}")
+    rate_hz = _positive(described.get("core:sample_rate"))
+    if rate_hz is None:
+        raise ValueError("this I/Q recording's metadata gives no sample rate")
+    full_scale = None
+    if FULL_SCALE_FIELD in described and not datatype.startswith("cf"):
+        full_scale = _positive(described[FULL_SCALE_FIELD])
+        if full_scale is None:
+            raise ValueError("this I/Q recording's full scale is not a number above 0")
+    read: list[Capture] = []
+    for capture in captures:
+        start = capture.get("core:sample_start", 0) if isinstance(capture, dict) else None
+        frequency_hz = _positive(capture.get("core:frequency")) if isinstance(capture, dict) else None
+        if isinstance(start, bool) or not isinstance(start, int) or start < 0 or frequency_hz is None:
+            raise ValueError("each capture of this I/Q recording needs its first sample and frequency")
+        if read and start <= read[-1].sample_start:
+            raise ValueError("this I/Q recording's captures are out of order")
+        when = capture.get("core:datetime")
+        time_s = _parsed_time(when) if isinstance(when, str) else None
+        if time_s is None:
+            time_s = float(started) if not read else read[-1].time_s + (start - read[-1].sample_start) / rate_hz
+        read.append(Capture(start, frequency_hz, time_s))
+    if read[0].sample_start:
+        read[0] = read[0]._replace(sample_start=0)      # the samples before the first capture are its own
+    return datatype, rate_hz, full_scale, read
+
+
+def _positive(value: object) -> float | None:
+    """``value`` as a finite number above 0, or None."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    number = float(value)
+    return number if math.isfinite(number) and number > 0 else None
+
+
+def _parsed_time(text: str) -> float | None:
+    """SigMF's ISO 8601 time as Unix time; None when it does not read."""
+    try:
+        when = datetime.fromisoformat(text[:40].replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when.timestamp()
+
+
+def _read_regular(path: Path, limit: int) -> bytes | None:
+    """The bytes of the regular file at ``path``, ``limit`` at most; None
+    for anything else, or a longer file. Raises OSError."""
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        info = os.fstat(descriptor)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > limit:
+            return None
+        with os.fdopen(os.dup(descriptor), "rb") as file:
+            return file.read(limit + 1)[:limit]
+    finally:
+        os.close(descriptor)
+
+
+class ChannelRecording(IQRecording):
+    """A plugin's channel recorded (docs/design/plugins.md, Inputs): an I/Q
+    recording in CHANNEL_DATATYPE, its samples as the plugin's channel
+    filter gives them, which its run hands over (plugins/core.py), named
+    after ``started``, the channel's ``frequency_hz`` and ``rate_hz``.
+    ``plugin_id`` names its plugin; ``bytes`` is what it wrote, the
+    thread's own, which the engine reads for the interfaces."""
+
+    kind = "channel"
+    description = "a plugin's channel recording"
+
+    def __init__(self, folder: Path, started: float, plugin_id: str, frequency_hz: float, rate_hz: float, *,
+                 hardware: str, make_folder: bool, report: Report) -> None:
+        super().__init__(folder, started, frequency_hz, rate_hz, hardware=hardware, make_folder=make_folder,
+                         report=report, datatype=CHANNEL_DATATYPE)
+        self.plugin_id = plugin_id
+        self.bytes = 0
+
+    def _consume(self, items: list[tuple[bytes, float, float, bool, float | None]]) -> str | None:
+        reason = super()._consume(items)
+        self.bytes += sum(len(item[0]) for item in items)
+        return reason
 
 
 class JournalRecording(Recording):

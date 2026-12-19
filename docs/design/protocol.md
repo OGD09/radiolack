@@ -796,7 +796,7 @@ preferences apart from this computer's.
    | `device` | Which receiver it reads: an `rtl_sdr` source's index or serial number, an `rtl_tcp` source's address, a `soapy` source's driver and serial number, or its device arguments until known; null for the simulated band. |
    | `centre_hz` | The centre frequency that its source state gives, in whole hertz, or null when it gives none. |
    | `scan` | The scan that runs on it, as the scanner state's `scan`. |
-   | `recording` | The recordings that run on it: `audio`, `iq`, and `journal` while a plugin's journal is saved, or none. |
+   | `recording` | The recordings that run on it: `audio`, `iq`, `journal` while a plugin's journal is saved, and `channel` while a plugin's channel is recorded, or none. An older interface names `channel` by its kind. |
    | `plugins` | The plugins that run or wait on it, by `id`, in the hello's order. |
    | `reserved` | The `id` of the plugin that holds its receiver, as the plugins state's `holder`, or null. |
    | `shown` | The `id` of the radio that this interface shows. |
@@ -932,9 +932,10 @@ preferences apart from this computer's.
 
 13. Then the plugins state, a JSON text message, sent again whenever it
     changes: as a plugin starts, stops, waits, or stops after an error, as
-    its settings change, as its journal starts or stops, and, at most once
-    a second, as its losses, its requests to transmit refused or its
-    journal grow.
+    its settings change, as its journal or its channel's recording starts
+    or stops, and, at most once a second, as its losses, its requests to
+    transmit refused, its journal, its channel's recording or the share
+    read of the recording it decodes grow.
     Each plugin that the hello lists, on the radio that the interface
     shows, in the hello's order:
 
@@ -960,7 +961,7 @@ preferences apart from this computer's.
 
     | Field | Meaning |
     | --- | --- |
-    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, the VFO's channel likewise, for a `vfo` input ("the VFO's channel, 466.075000 MHz, lies outside the span"), its channel's frequency not set ("its channel's frequency is not set": APRS's, with a band plan that has none), the VFO in a mode that it does not decode, for an `audio` input ("it decodes NFM: the VFO is in USB"), or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"), or, for a plugin without input, what it lacks (the satellites' plugin: the antenna's position, or every listed satellite's orbital elements); `stopped`, its decoder failed, and `why` gives the error. |
+    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, the VFO's channel likewise, for a `vfo` input ("the VFO's channel, 466.075000 MHz, lies outside the span"), its channel's frequency not set ("its channel's frequency is not set": APRS's, with a band plan that has none), the VFO in a mode that it does not decode, for an `audio` input ("it decodes NFM: the VFO is in USB"), or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"), or, for a plugin without input, what it lacks (the satellites' plugin: the antenna's position, or every listed satellite's orbital elements); `stopped`, its decoder failed, and `why` gives the error, or it read the whole recording that it decoded, and `why` says "it decoded the recording to its end". |
     | `why` | Null when off or running. |
     | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default; a `planned` setting that the user has not given, the band plan's, which is not saved. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
@@ -972,6 +973,9 @@ preferences apart from this computer's.
     | `journal_stopped` | Why its latest journal stopped by itself, until another starts: `reason`, `plugin` (it stopped after an error), `source` (the simulated band was chosen), `space` (less than 2 GiB free) or `disk` (a disk error, or a disk that did not keep up), and `detail`, a sentence for the user with `disk`, otherwise empty. Null when an interface stopped it, its plugin was stopped, or none stopped by itself since the radio started. |
     | `outputs` | Each of its local outputs that the hello lists, in the hello's order: its `name`; `on`, true when it is turned on; its `port` on 127.0.0.1, saved with the radio; `listening`, the port it listens on, which only `port` 0 makes differ, or null when it does not listen: turned off, its plugin neither running nor waiting, or its port refused; `clients`, the programs connected to it; and `why`, null, or why it does not listen although on and its plugin running, such as "port 30005 is in use by another program: decoding goes on without this output". It is sent again as clients come and go. An engine older than the field does not send it: none. |
     | `refused` | The requests to transmit that it made since it started, all refused, as Radiolack does not transmit (docs/design/outputs-and-transmit.md, The seam): the frames and the TNC's parameters that APRS's KISS clients sent; 0 while it is off. An engine older than the field does not send it: 0. |
+    | `recording` | The I/Q recording that it decodes (the `plugin` message's `recording`, below), until it starts again: its file's `name`, its length in `seconds`, to the tenth, the share of it `read`, from 0 to 1, and `ended`, true once read whole; null while it decodes its radio's samples, or is off. An engine older than the field (2026-12-19) does not send it: null. |
+    | `channel_iq` | Its channel's recording (the `plugin` message's `channel_iq`, below): its `file`, the data file, null until its first samples, its start (`started`, in Unix time) and its data's size in `bytes`; null when it records none. An engine older than the field (2026-12-19) does not send it: null. |
+    | `channel_iq_stopped` | Why its channel's latest recording stopped by itself, until another starts, as `journal_stopped` says it, and `rate`: its channel's rate changed, with the receiver's or its settings. An engine older than the field does not send it: null. |
     | `image_problem` | Why its latest image was not saved, by the `plugin` message's `save` or by its setting that saves each image, such as "less than 2 GiB would stay free on its disk" or "the simulated band is not recorded", naming no file; null once one is saved, when it starts again, and for a plugin that gives no images. An engine older than the field (protocol 9) does not send it: null. |
     | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
@@ -2201,6 +2205,8 @@ above):
 {"type": "plugin", "id": "adsb", "reserve": false}
 {"type": "plugin", "id": "aprs", "journal": true}
 {"type": "plugin", "id": "aprs", "run": true, "journal": true}
+{"type": "plugin", "id": "ais", "run": true, "recording": "2026-12-19_10-00-00Z_162.000000MHz_2.400000MSps.sigmf-data"}
+{"type": "plugin", "id": "ais", "channel_iq": true}
 {"type": "plugin", "id": "adsb", "outputs": {"beast": {"on": true}}}
 {"type": "plugin", "id": "adsb", "outputs": {"avr": {"on": true, "port": 40002}}}
 {"type": "plugin", "id": "sstv", "image": 3}
@@ -2263,7 +2269,42 @@ after an error, when its radio goes or the engine closes, and by itself
 on the simulated band and as a recording does on the disk (the plugins
 state's `journal_stopped`). While one is saved, the recordings folder
 may not change, as while a recording runs, and the radios message's
-`recording` says `journal`. `outputs` turns on or off, or moves, the
+`recording` says `journal`. `recording`, with `run` true, starts the
+plugin on an I/Q recording of the recordings folder, named by its data
+file as the recordings list names it, in place of its radio's samples
+(plugins.md, Inputs): the engine reads it as fast as the decoder takes
+it, each stretch with its centre frequency and each block at its time,
+on which the plugin's entities age, the receiver neither read for it
+nor reserved; a plugin whose settings choose the VFO's channel or audio
+takes its channel, which its `settings` say. Read whole, the plugin
+stops, `why` saying so, its results kept until it starts again; `run`
+false stops it before. The engine refuses it, changing nothing, from a
+remote device ("a recording is decoded from this computer alone"), with
+`reserve` or without `run` true, for a plugin that runs or waits ("ADS-B
+runs: stop it to decode a recording"), that takes the VFO's audio or no
+samples, for a file that is not an I/Q recording of the folder or does
+not read, saying why, at a rate that the plugin does not take, and for
+a recording that holds the plugin's channel or frequency nowhere ("the
+recording does not hold AIS's channel, 162.000000 MHz"). Its journal
+may be saved meanwhile, each line at its frame's time. `channel_iq`,
+true or false, starts or stops recording the plugin's channel into the
+recordings folder as an I/Q recording, its samples as the plugin's
+channel filter gives them, in `cf32_le`, at that filter's rate, named
+after its start, the channel's frequency and that rate
+(`2026-12-19_10-00-00Z_162.000000MHz_0.144000MSps.sigmf-data`): a
+channel that follows a satellite's Doppler is labelled with its own
+frequency, the Doppler that it followed noted beside, in annotations
+of Radiolack's namespace, `radiolack:doppler_hz`, once a second at
+most while it changes. Any client's, remote devices' included, as for
+the journal. The engine refuses it, changing nothing, for a plugin that
+takes no channel, its own or the VFO's ("ADS-B takes no channel: it
+decodes the receiver's samples"), one that neither runs, waits nor starts with the
+same message, one that decodes a recording, on the simulated band and
+without a recordings folder. It stops as the journal does, and by
+itself when the channel's rate changes (the plugins state's
+`channel_iq_stopped`); while one runs, the recordings folder may not
+change and the radios message's `recording` says `channel`. The
+recordings list shows it as any I/Q recording. `outputs` turns on or off, or moves, the
 local outputs that it names, each by the hello's `name`, with `on`, true
 or false, and `port`, a whole number from 1 to 65535, or 0 for any free
 port, and saves them with the radio: an output that is on listens on
@@ -2703,6 +2744,14 @@ and later.
   input "Its own input", says that Start… "Decodes its input" and offers
   no reservation from Start… for it, which `--decode pagers` still
   makes, and shows Listen as any choice.
+  On 2026-12-19, the plugins' recordings (plugins.md, Inputs and
+  Meteor-M's pull request 3a), without a new version: the `plugin`
+  message's `recording` and `channel_iq`, the plugins state's
+  `recording`, `channel_iq` and `channel_iq_stopped`, and the radios
+  message's `recording` `channel`. An older interface ignores the
+  fields and names `channel` by its kind; an older engine refuses the
+  `plugin` message's new fields as unknown ones, which an interface
+  sends only to an engine that gives the plugins state's `recording`.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

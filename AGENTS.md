@@ -124,7 +124,10 @@ the history under the tag `v0.1.0`.
   and sends their results to the clients that follow them, and saves a
   plugin's journal while it runs, when a client asks, never on the
   simulated band, until a client, the plugin's stop or the disk stops
-  it, the recordings folder unchanged meanwhile; reserves a
+  it, the recordings folder unchanged meanwhile, and a plugin's channel
+  likewise, until its rate changes too; runs a plugin on an I/Q
+  recording of the folder in place of its radio's samples, for this
+  computer's interfaces alone, whatever the source; reserves a
   radio's receiver for a plugin, tuning it where the plugin asks, then
   refuses from every client, naming the plugin, whatever would move it,
   but the plugin's own settings, which move it in place, and brings the receiver and the VFO back at the release, the settings
@@ -151,7 +154,14 @@ the history under the tag `v0.1.0`.
   unless the user chose another, its checks and its list; opening a
   recording's file to download it, and deleting a recording, with an I/Q
   recording's metadata, only for the files named as recordings; an I/Q
-  recording's length from the format its metadata names),
+  recording's length from the format its metadata names; an I/Q
+  recording of the folder read back for a plugin, whatever program
+  wrote it, its metadata read whole, 16 MiB at most, its stretches'
+  centres and times, its samples as the sources give theirs
+  (`IQReader`, `iq_samples`); and a plugin's channel recorded, in
+  `cf32_le`, a channel that follows a satellite labelled with its own
+  frequency, the Doppler that it followed noted in annotations,
+  `radiolack:doppler_hz`, once a second at most (`ChannelRecording`)),
   `radioproxy` and `radioproc` (a radio in a process of its own,
   later-milestones.md, section 5: `RadioProcess`, the engine's stand-in
   for the radio, starts `python3 -m radiolack.radioproc` over a socket
@@ -563,7 +573,15 @@ the history under the tag `v0.1.0`.
   oldest, its losses logged at most once a minute, an exception stopping
   it alone, a private plugin's logged and shown by its type and code
   lines alone, its start refused while a stopped run's thread still
-  decodes a block (`host._check_ended`), its decoder made again for new
+  decodes a block (`host._check_ended`), or on an I/Q recording, read in
+  its thread as fast as its decoder takes it, the entities ageing on the
+  recording's clock, a plugin whose settings choose the VFO's channel
+  or audio taking its channel, one that takes the audio alone or none
+  refused, as one whose channel or frequency the recording holds
+  nowhere, and stopping once read whole, its decoder's `finish` given,
+  its results kept (`RECORDING_ENDED`), its channel handed while asked
+  to a writer at its rate, with the Doppler it followed
+  (`PluginRun.record_channel`), its decoder made again for new
   settings but the one that saves its images, and for a new rate, a
   decoder dropped while it runs giving what it holds through its
   `finish` (`Decoder`), and the next one taking from it through its

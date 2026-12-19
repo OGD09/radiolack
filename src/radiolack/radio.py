@@ -166,10 +166,10 @@ from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
 from .orbits import SPEED_OF_LIGHT_KM_S, PredictionError
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
-from .plugins.core import JSON_LINES, NMEA, Plugin, Value
+from .plugins.core import JSON_LINES, NMEA, Plugin, Value, channel_rate
 from .plugins.host import PluginHost
-from .recordings import (JOURNAL_SUFFIX, JSON_LINES_SUFFIX, NMEA_SUFFIX, WAV_HEADER, AudioRecording, IQRecording,
-                         JournalRecording, Recording, meta_name, save_image)
+from .recordings import (JOURNAL_SUFFIX, JSON_LINES_SUFFIX, NMEA_SUFFIX, WAV_HEADER, AudioRecording, ChannelRecording,
+                         IQReader, IQRecording, JournalRecording, Recording, meta_name, save_image)
 from .report import Report, check_page, receiver_line
 from .rtldevices import RtlDevice, reads_as_index
 from .soapy import SoapySource, rtl_serial
@@ -359,7 +359,8 @@ class Radio:
                                    open_journal=self._open_journal, radio=self.id,
                                    context=lambda: self._engine.sky,
                                    shift=lambda frequency_hz: self._follow_shifts.get(round(frequency_hz), 0.0),
-                                   save_image=self._save_image)
+                                   save_image=self._save_image, open_recording=self._open_recording,
+                                   open_channel_iq=self._open_channel_iq)
         self._adopt()
         self.watch_bookmarks()
 
@@ -372,12 +373,14 @@ class Radio:
 
     def summary(self) -> dict[str, Any]:
         """What the radios message says of this radio: what it reads, and
-        the scan and the recordings that run, a journal saved among them."""
+        the scan and the recordings that run, a journal saved and a
+        plugin's channel recorded among them."""
         holder = self._plugins.holder
         return {"id": self.id, **source_summary(self.source), "scan": self._running_scan(),
                 "recording": [kind for kind, running in (("audio", self._audio is not None),
                                                          ("iq", self._iq is not None),
-                                                         ("journal", self._plugins.journals_run)) if running],
+                                                         ("journal", self._plugins.journals_run),
+                                                         ("channel", self._plugins.channels_recorded)) if running],
                 "plugins": self._plugins.running_ids(), "reserved": None if holder is None else holder.id}
 
     @property
@@ -2023,12 +2026,13 @@ class Radio:
         return self._audio is not None or self._iq is not None
 
     def recording_runs(self) -> bool:
-        """Whether a recording runs, or a journal is saved."""
-        return self._audio is not None or self._iq is not None or self._plugins.journals_run
+        """Whether a recording runs, a journal is saved or a plugin's channel recorded."""
+        return (self._audio is not None or self._iq is not None or self._plugins.journals_run
+                or self._plugins.channels_recorded)
 
     def running_files(self) -> set[str]:
-        """The files of the recordings that run and the journals saved, which
-        their threads write."""
+        """The files of the recordings that run, the journals saved and the
+        plugins' channels recorded, which their threads write."""
         files = self._plugins.journal_files()
         if self._audio is not None and self._audio.file is not None:
             files.add(self._audio.file)
@@ -2079,6 +2083,38 @@ class Radio:
         journal.start()
         return journal
 
+    def _open_recording(self, name: str) -> IQReader:
+        """Open an I/Q recording of the recordings folder for a plugin to
+        decode (plugins/host.py), whatever the source, the simulated band
+        included. Raises ValueError, saying why, without a recordings
+        folder or for a file that does not read."""
+        folder = self._engine.recordings_folder()
+        if folder is None:
+            raise ValueError("this Radiolack keeps no recordings")
+        return IQReader(folder, name)
+
+    def _open_channel_iq(self, plugin_id: str, frequency_hz: float | None, rate_hz: float) -> ChannelRecording:
+        """Start recording a plugin's channel, for the plugins
+        (plugins/host.py): at ``frequency_hz``, the VFO's for None, at the
+        rate that its filter gives from the receiver's for ``rate_hz``,
+        into files that its thread makes with the first samples. Raises
+        ValueError, starting nothing, without a recordings folder, on the
+        simulated band and for a channel faster than the receiver."""
+        folder = self._recording_folder()
+        _, source_rate_hz = self._span()
+        try:
+            channel_rate_hz = channel_rate(source_rate_hz, rate_hz)
+        except ValueError:
+            raise ValueError(f"the channel needs {rate_hz / 1e3:g} kHz of samples: "
+                             f"the receiver gives {source_rate_hz / 1e3:g} kHz") from None
+        recording = ChannelRecording(folder, time.time(), plugin_id,
+                                     self._demod.frequency_hz if frequency_hz is None else frequency_hz,
+                                     channel_rate_hz, hardware=self.source.hardware,
+                                     make_folder=folder == self._engine.default_recordings, report=self._reporter())
+        self._engine.unfinished.add(recording)
+        recording.start()
+        return recording
+
     def _save_image(self, plugin_id: str, started_s: float, label: str, data: bytes) -> asyncio.Future[str]:
         """Save a plugin's image, a PNG file's bytes, for the plugins
         (plugins/host.py): from a worker thread, into the recordings folder,
@@ -2095,7 +2131,7 @@ class Radio:
         journal's goes to the plugins."""
         if event != "opened":
             self._engine.unfinished.discard(recording)
-        if isinstance(recording, JournalRecording):
+        if isinstance(recording, (JournalRecording, ChannelRecording)):
             self._plugins.journal_event(recording, event, value)
             return
         running = recording is self._audio or recording is self._iq
