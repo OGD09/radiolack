@@ -194,7 +194,7 @@ class SkyTest(unittest.TestCase):
         self.assertFalse(followed.search_set(long.set_s + 1))
 
     def test_the_default_downlink_goes_by_use_then_by_the_file_s_order(self):
-        self.assertEqual(sorted(DOWNLINK_USES), sorted(USES))
+        self.assertEqual(sorted(DOWNLINK_USES), sorted(set(USES) - {"lrpt"}))     # Follow never takes LRPT
         voice, aprs = (each for each in SATELLITE.frequencies if each.direction == "downlink")
         sstv = dataclasses.replace(aprs, frequency_hz=437_550_000, use="sstv")
         first = dataclasses.replace(aprs, frequency_hz=437_800_000, use="repeater")
@@ -230,6 +230,10 @@ class SkyTest(unittest.TestCase):
             start(sky, tracker, satellite_sky.NUMBER, 145_000_000, 5.0, now_s)
         with self.assertRaisesRegex(ValueError, "no downlink to follow"):
             start(Sky([UPLINK_ONLY], {}, satellite_sky.POSITION), tracker, UPLINK_ONLY.number, None, 5.0, now_s)
+        weather = dataclasses.replace(SATELLITE, frequencies=(dataclasses.replace(
+            SATELLITE.frequencies[0], frequency_hz=137_900_000, mode="OQPSK", use="lrpt"),))
+        with self.assertRaisesRegex(ValueError, "no downlink to follow"):      # LRPT, which no VFO's mode plays
+            start(Sky([weather], {}, satellite_sky.POSITION), tracker, weather.number, None, 5.0, now_s)
         with self.assertRaisesRegex(ValueError, "antenna's position"):
             start(sky_at(now_s + 60, position=False), tracker, satellite_sky.NUMBER, None, 5.0, now_s)
         with self.assertRaisesRegex(ValueError, "no orbital elements"):
@@ -259,6 +263,14 @@ class DecoderTest(unittest.TestCase):
         self.assertTrue(fields["followable"])
         self.assertFalse(fields["notice"])
         self.assertGreater(fields["elevation_deg"], 30)
+        # A weather satellite's LRPT is shown with its Doppler, never followed.
+        weather = dataclasses.replace(SATELLITE, frequencies=(dataclasses.replace(
+            SATELLITE.frequencies[0], frequency_hz=137_900_000, mode="OQPSK", use="lrpt"),))
+        sky = sky_at(now_s + 60)
+        lrpt = self.decoded(Sky([weather], sky.elements, sky.position), now_s).entities[str(satellite_sky.NUMBER)]
+        self.assertTrue(lrpt["up"])
+        self.assertFalse(lrpt["followable"])
+        self.assertEqual([each["use"] for each in lrpt["downlinks"]], ["lrpt"])
         self.assertLess(fields["range_rate_km_s"], 0)
         self.assertEqual([each["frequency_hz"] for each in fields["downlinks"]], list(satellite_sky.DOWNLINKS))
         self.assertGreater(fields["downlinks"][0]["doppler_hz"], 1000)

@@ -17,6 +17,7 @@ from radiolack.plugins import adsb, aprs, core, ism
 from radiolack.plugins.core import (ChannelInput, Live, Output, Picture, Plugin, PluginRun, Reservation, Results,
                                     Setting, TransmitFunction, channel_waits, load_plugins)
 from tests import probe_plugins
+from tests.test_sstv import png_pixels
 
 RATE_HZ = 245_760.0
 CENTRE_HZ = 145_000_000.0
@@ -399,9 +400,43 @@ class ImagesTest(unittest.TestCase):
         for output in (Output(pictures=[Picture("a", 1.0, "x", np.zeros((2, 3), np.uint8), 2)]),
                        Output(pictures=[Picture("a", 1.0, "x", np.zeros((2, 3, 3), np.float32), 2)]),
                        Output(live=Live({}, self.picture("a", 5, height=4))),
-                       Output(live=Live({}, self.picture("a", 1, height=5000)))):
+                       Output(live=Live({}, self.picture("a", 1, height=pngfile.MAX_SIDE + 1)))):
             with self.subTest(output=output), self.assertRaises((TypeError, ValueError)):
                 results.add(output, 1.0)
+
+    def test_an_image_seen_several_ways_keeps_each_view(self) -> None:
+        results = Results(images=2)
+        colour = np.full((3, 4, 3), 200, np.uint8)
+        grey = np.full((3, 4), 50, np.uint8)
+        results.add(Output(pictures=[Picture("p", 1.0, "n24", colour, 3, {"lines": 3}, "colour",
+                                             {"ch1": grey, "ch2": grey})]), 1.0)
+        [listed] = results.images()
+        self.assertEqual(listed["views"], ["colour", "ch1", "ch2"])
+        image = results.image(1)
+        assert image is not None
+        self.assertEqual(image["view"], "colour")
+        self.assertEqual(png_pixels(image["views"]["ch1"], colour=0), (4, 3, grey.tobytes()))
+        self.assertEqual(listed["views_bytes"], [len(image["png"]), len(image["views"]["ch1"]),
+                                                 len(image["views"]["ch2"])])
+        # An image of one view says none.
+        results.add(Output(pictures=[self.picture("q", 2)]), 2.0)
+        self.assertNotIn("views", results.images()[0])
+        for views, view in (({"CH1": grey}, "colour"), ({"ch1": grey}, ""), ({"colour": grey}, "colour"),
+                            ({"ch1": grey[:2]}, "colour"), ({"ch1": grey.astype(np.int16)}, "colour"),
+                            ({"ch1": np.zeros((3, 4, 4), np.uint8)}, "colour"), ({"1ch": grey}, "colour")):
+            with self.subTest(views=list(views), view=view), self.assertRaises(TypeError):
+                results.add(Output(pictures=[Picture("r", 3.0, "x", colour, 3, {}, view, views)]), 3.0)
+
+    def test_the_images_kept_weigh_a_bound_at_most(self) -> None:
+        results = Results(images=10)
+        noise = np.random.default_rng(3).integers(0, 256, (200, 300, 3), dtype=np.uint8)
+        with mock.patch.object(core, "MAX_IMAGE_BYTES", 3 * len(pngfile.encode(noise)) + 10):
+            for number in range(5):
+                results.add(Output(pictures=[Picture(str(number), 1.0, "x", noise, 200)]), 1.0)
+            self.assertEqual([image["number"] for image in results.images()], [5, 4, 3])
+            # The newest stays, whatever its size.
+            results.add(Output(pictures=[Picture("big", 1.0, "x", np.concatenate([noise] * 4), 800)]), 1.0)
+            self.assertEqual([image["number"] for image in results.images()], [6])
 
     def test_a_plugin_that_gives_images_shows_and_saves_them_by_a_box(self) -> None:
         make = probe_plugins.IMAGING.make

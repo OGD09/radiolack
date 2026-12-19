@@ -27,9 +27,9 @@ export const MAX_NUMBER = 999_999_999;
 export const TONE_RANGE_HZ = [67, 254.1];
 export const MAX_PATH_CHARS = 40;
 export const DIRECTIONS = [['downlink', 'Downlink'], ['uplink', 'Uplink']];
-export const MODES = [['NFM', 'NFM'], ['USB', 'USB'], ['LSB', 'LSB'], ['CW', 'CW']];
+export const MODES = [['NFM', 'NFM'], ['USB', 'USB'], ['LSB', 'LSB'], ['CW', 'CW'], ['OQPSK', 'OQPSK']];
 export const USES = [['voice', 'Voice'], ['aprs', 'APRS'], ['repeater', 'Repeater'], ['beacon', 'Beacon'],
-  ['telemetry', 'Telemetry'], ['sstv', 'SSTV']];
+  ['telemetry', 'Telemetry'], ['sstv', 'SSTV'], ['lrpt', 'LRPT']];
 const PATH = /^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?(,[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?){0,7}$/;
 const CONTROL = /[\p{Cc}\p{Cf}\p{Cs}]/u;
 const WHERE_LOCAL = 'Where the satellites are seen from, in decimal degrees; a pasted "latitude, longitude" fills '
@@ -92,6 +92,9 @@ function checkedFrequency(form, index) {
   if (hz === null) return { error: `${which}: type it in MHz, such as 145.800` };
   if (!among(form.direction, DIRECTIONS) || !among(form.mode, MODES) || !among(form.use, USES)) {
     return { error: `${which}: choose its direction, mode and use` };
+  }
+  if ((form.mode === 'OQPSK') !== (form.use === 'lrpt') || (form.use === 'lrpt' && form.direction !== 'downlink')) {
+    return { error: `${which}: LRPT is a downlink in OQPSK, and OQPSK is LRPT's alone` };
   }
   /** @type {Record<string, string | number>} */
   const value = { frequency_hz: hz, direction: form.direction, mode: form.mode, use: form.use };

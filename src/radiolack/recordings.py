@@ -169,7 +169,7 @@ _JOURNAL_NAME = re.compile(r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P
                            + _COUNT + r"\.(?P<part>txt|jsonl|nmea)")
 # A plugin's image: its plugin's id, then its label, lower-case letters and digits.
 _IMAGE_NAME = re.compile(r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P<plugin>[A-Za-z][A-Za-z0-9_]{0,63})"
-                         r"_(?P<label>[a-z0-9]{1,32})" + _COUNT + r"\.png")
+                         r"_(?P<label>[a-z0-9]{1,32})(?:-(?P<view>[a-z][a-z0-9]{0,15}))?" + _COUNT + r"\.png")
 # SigMF's datatype: in the global object alone, which comes first in the metadata Radiolack writes.
 _DATATYPE = re.compile(rb'"core:datatype"\s*:\s*"([a-z0-9_]{1,16})"')
 
@@ -218,11 +218,13 @@ def image_label(text: str) -> str:
     return label[:32] or "image"
 
 
-def image_name(started: float, plugin_id: str, label: str, count: int = 1) -> str:
+def image_name(started: float, plugin_id: str, label: str, count: int = 1, view: str = "") -> str:
     """The name of the image of the plugin ``plugin_id`` started at
-    ``started`` (Unix time), labelled ``label`` (``image_label``): the
-    ``count``-th of that name."""
-    return f"{_stamp(started)}_{plugin_id}_{label}{_suffix(count)}{IMAGE_SUFFIX}"
+    ``started`` (Unix time), labelled ``label`` (``image_label``), and
+    ``view``, if any, for one of an image's views, such as a Meteor-M
+    pass's channel, "n24-ch1": the ``count``-th of that name."""
+    viewed = f"-{view}" if view else ""
+    return f"{_stamp(started)}_{plugin_id}_{label}{viewed}{_suffix(count)}{IMAGE_SUFFIX}"
 
 
 def journal_line(time_s: float, frame: str) -> str:
@@ -434,25 +436,27 @@ def open_recording(folder: Path, name: str) -> tuple[BinaryIO, int]:
 
 
 def save_image(folder: Path, started: float, plugin_id: str, label: str, data: bytes, *,
-               make_folder: bool) -> str:
+               make_folder: bool, view: str = "") -> str:
     """Write the image ``data``, a PNG file's bytes, of the plugin
     ``plugin_id``, started at ``started`` (Unix time), its name labelled
-    after ``label``, such as its mode (``image_label``), into ``folder``,
+    after ``label``, such as its mode (``image_label``), and ``view``, one
+    of an image's views, such as "ch1", into ``folder``,
     which it makes first if ``make_folder``, under the first name not
     taken, readable by the user only; returns its name. Raises ValueError, saying why, when less than
     MIN_FREE_BYTES would stay free on its disk or for a plugin's id that
     no name takes, and OSError on a disk error, leaving no file. For a
     worker thread."""
-    label = image_label(label)
-    if _IMAGE_NAME.fullmatch(image_name(started, plugin_id, label)) is None:
-        raise ValueError(f"no image named after a plugin named {plugin_id!r}")
+    label, view = image_label(label), image_label(view) if view else ""
+    if _IMAGE_NAME.fullmatch(image_name(started, plugin_id, label, view=view)) is None:
+        raise ValueError(f"no image named after a plugin named {plugin_id!r}"
+                         + (f" and a view named {view!r}" if view else ""))
     if make_folder:
         _make_folders(folder)
     info = os.statvfs(folder)
     if info.f_bavail * info.f_frsize - len(data) < MIN_FREE_BYTES:
         raise ValueError("less than 2 GiB would stay free on its disk")
     for count in range(1, MAX_COUNT + 1):
-        name = image_name(started, plugin_id, label, count)
+        name = image_name(started, plugin_id, label, count, view)
         descriptor = _new_file(folder / name)
         if descriptor is None:
             continue

@@ -120,7 +120,8 @@ class PluginHost:
     ``context`` gives the blocks' context, and ``shift`` a channel's
     Doppler shift for its frequency while the radio follows a satellite
     (core.py), both read from the plugins' threads. ``save_image`` saves
-    a plugin's image, by its id, start, label and PNG's bytes: it raises
+    a plugin's image, by its id, start, label and PNG's bytes, and the
+    view's name for one of an image's other views: it raises
     ValueError, saying why, or gives a future of the file's name, which
     raises ValueError or OSError should the writing fail.
     ``open_recording`` opens an I/Q recording of the recordings folder,
@@ -138,7 +139,7 @@ class PluginHost:
                  open_journal: Callable[[str, str], Any] | None = None, radio: int = 1,
                  context: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
-                 save_image: Callable[[str, float, str, bytes], Any] | None = None,
+                 save_image: Callable[..., Any] | None = None,
                  open_recording: Callable[[str], RecordingSource] | None = None,
                  open_channel_iq: Callable[[str, float | None, float], Any] | None = None) -> None:
         self._catalogue = dict(catalogue)
@@ -640,28 +641,45 @@ class PluginHost:
         number = changes.get("image", changes.get("save"))
         if isinstance(number, bool) or not isinstance(number, int) or number < 1:
             raise ValueError("an image is named by its number, from 1")
+        view = changes.get("view")
+        if view is not None and ("image" not in changes or not isinstance(view, str)):
+            raise ValueError("a view is named by its name, for an image asked for")
         run = self._runs.get(plugin.id)
         image = None if run is None or not plugin.images else run.results.image(number)
         if image is None:
             raise ValueError(f"{plugin.name} no longer keeps that image")
         if "image" in changes:
+            if view is None or view == image["view"]:
+                png = image["png"]
+            elif view in image["views"]:
+                png = image["views"][view]
+            else:
+                raise ValueError(f"that image of {plugin.name} has no such view")
             if subscription is not None:
                 subscription.reply({"type": "plugin_image", "id": plugin.id, "number": number,
-                                    "data": base64.b64encode(image["png"]).decode("ascii")})
+                                    **({"view": view} if view is not None else {}),
+                                    "data": base64.b64encode(png).decode("ascii")})
             return
         assert run is not None
         self._save(plugin, run, image, subscription)
 
     def _save(self, plugin: Plugin, run: PluginRun, image: Mapping[str, Any], subscription: Any = None) -> None:
-        """Save a plugin's image into the recordings folder, once: the
-        radio writes it from a worker thread. Raises ValueError, saying
-        why, when it refuses at once; a failure later goes to the plugins
-        state, and to ``subscription``, which asked, if any."""
+        """Save a plugin's image into the recordings folder, once, each of
+        its views into a file of its own: the radio writes them from a
+        worker thread. Raises ValueError, saying why, when it refuses at
+        once; a failure later goes to the plugins state, and to
+        ``subscription``, which asked, if any."""
         if image["saved"] or (id(run), image["number"]) in self._saving:
             return
         if self._save_image is None or self._closed:
             raise ValueError(f"{plugin.name}'s images are not saved here")
-        future = self._save_image(plugin.id, image["started_s"], image["label"], image["png"])
+        if image["views"]:
+            future = asyncio.gather(
+                self._save_image(plugin.id, image["started_s"], image["label"], image["png"], image["view"]),
+                *(self._save_image(plugin.id, image["started_s"], image["label"], png, name)
+                  for name, png in image["views"].items()))
+        else:
+            future = self._save_image(plugin.id, image["started_s"], image["label"], image["png"])
         key = (id(run), image["number"])
         self._saving.add(key)
 

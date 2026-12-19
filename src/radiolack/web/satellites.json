@@ -24,6 +24,14 @@
     {"number": 101101, "name": "SO-131 (UNNE-1B)", "frequencies": [
       {"frequency_hz": 436888000, "direction": "downlink", "mode": "NFM", "use": "repeater"},
       {"frequency_hz": 145925000, "direction": "uplink", "mode": "NFM", "use": "repeater"}
+    ]},
+    {"number": 57166, "name": "Meteor-M N2-3", "frequencies": [
+      {"frequency_hz": 137900000, "direction": "downlink", "mode": "OQPSK", "use": "lrpt"},
+      {"frequency_hz": 137100000, "direction": "downlink", "mode": "OQPSK", "use": "lrpt"}
+    ]},
+    {"number": 59051, "name": "Meteor-M N2-4", "frequencies": [
+      {"frequency_hz": 137900000, "direction": "downlink", "mode": "OQPSK", "use": "lrpt"},
+      {"frequency_hz": 137100000, "direction": "downlink", "mode": "OQPSK", "use": "lrpt"}
     ]}
   ]
 }

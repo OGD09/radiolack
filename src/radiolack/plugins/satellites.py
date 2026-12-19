@@ -48,7 +48,7 @@ import numpy as np
 
 from ..elements import Elements
 from ..orbits import Observer, Pass, PredictionError, doppler_hz, geodetic, teme_to_ecef
-from ..sky import NOTICE_S, Sky, Tracker, current_pass, downlinks, noticed
+from ..sky import NOTICE_S, Sky, Tracker, current_pass, downlinks, followable, noticed
 from .core import Block, Output, Plugin, Setting, TransmitFunction, Value, Waiting
 
 PASSES_HOURS = 24.0
@@ -162,7 +162,7 @@ class SatellitesDecoder:
                               for each in downlinks(satellite)],
                 **pass_fields(under_way),
                 "passes": [pass_fields(each) for each in passes if each.set_s is None or each.set_s > now_s],
-                "notice": notice, "followable": up or notice, "elements_s": elements.epoch_s,
+                "notice": notice, "followable": (up or notice) and bool(followable(satellite)), "elements_s": elements.epoch_s,
                 "path": path, "ground_track": ground_track}
         self._tracker.keep(sky.elements.values())
         # Kept while the satellite is listed with elements, even while SGP4 cannot place it, so that

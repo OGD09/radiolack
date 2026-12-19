@@ -14,7 +14,9 @@ A satellite is its NORAD catalogue number, its name, 1 to MAX_NAME_CHARS
 characters on one line, and its frequencies, 1 to MAX_FREQUENCIES: each a
 whole number of Hz, a ``downlink`` or an ``uplink``, its mode (MODES), its
 use (USES), and for an uplink a CTCSS tone, and for APRS's uplink the path
-that the satellite's operators give. Clients change the user's
+that the satellite's operators give. A weather satellite's LRPT
+(docs/design/plugins.md, Meteor-M) is a downlink in OQPSK, the one use of
+that mode, which no VFO's mode plays: Follow never takes it (sky.py). Clients change the user's
 satellites with commands (docs/design/protocol.md):
 ``{"action": "add", "number", "name", "frequencies"}``,
 ``{"action": "change", "number", ...the fields that change}`` and
@@ -45,8 +47,8 @@ MAX_FREQUENCIES = 16            # a few each
 MAX_NAME_CHARS = 40
 FREQUENCY_RANGE_HZ = (1, 100_000_000_000)    # as the VFO's
 DIRECTIONS = ("downlink", "uplink")
-MODES = ("NFM", "USB", "LSB", "CW")
-USES = ("voice", "aprs", "repeater", "beacon", "telemetry", "sstv")
+MODES = ("NFM", "USB", "LSB", "CW", "OQPSK")
+USES = ("voice", "aprs", "repeater", "beacon", "telemetry", "sstv", "lrpt")
 TONE_RANGE_HZ = (67.0, 254.1)   # CTCSS's tones
 MAX_PATH_CHARS = 40
 # APRS's path, such as ARISS or WIDE2-1: eight hops at most, each as AX.25 writes an
@@ -247,6 +249,8 @@ def _frequency(entry: object) -> Frequency:
         raise ValueError(f"a satellite's mode is one of {', '.join(MODES)}")
     if use not in USES:
         raise ValueError(f"a frequency's use is one of {', '.join(USES)}")
+    if (mode == "OQPSK") != (use == "lrpt") or (use == "lrpt" and direction != "downlink"):
+        raise ValueError("LRPT is a downlink in OQPSK, and OQPSK is LRPT's alone")
     tone = entry.get("tone_hz")
     if tone is not None:
         if direction != "uplink":

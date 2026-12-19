@@ -32,7 +32,7 @@ export const DOWNLINKS_PREFERENCE = 'downlinks';
 const MAX_PREFERENCE_TEXT = 100;
 /** @type {Record<string, string>} */
 const USE_NAMES = { voice: 'Voice', repeater: 'Repeater', aprs: 'APRS', sstv: 'SSTV', beacon: 'Beacon',
-  telemetry: 'Telemetry' };
+  telemetry: 'Telemetry', lrpt: 'LRPT' };
 const MINUS = '−';
 const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
 

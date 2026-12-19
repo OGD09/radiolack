@@ -26,9 +26,10 @@ START_S = 1_797_000_000.0   # the first block's time
 FREQUENCY_HZ = 14_230_000.0
 
 
-def png_pixels(data: bytes) -> tuple[int, int, bytes]:
-    """A PNG's width, height and RGB rows, as pngfile.py writes them: its
-    chunks' CRCs checked, its rows unfiltered."""
+def png_pixels(data: bytes, colour: int = 2) -> tuple[int, int, bytes]:
+    """A PNG's width, height and RGB rows, or grey ones for ``colour`` 0,
+    as pngfile.py writes them: its chunks' CRCs checked, its rows
+    unfiltered."""
     assert data.startswith(pngfile.SIGNATURE)
     chunks: dict[bytes, bytes] = {}
     at = len(pngfile.SIGNATURE)
@@ -39,10 +40,11 @@ def png_pixels(data: bytes) -> tuple[int, int, bytes]:
         chunks[kind] = body
         at += 12 + length
     assert list(chunks) == [b"IHDR", b"IDAT", b"IEND"]
+    colour_wanted = colour == 2
     width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", chunks[b"IHDR"])
-    assert (depth, colour, interlace) == (8, 2, 0)
+    assert (depth, interlace) == (8, 0) and colour == (2 if colour_wanted else 0)
     raw = zlib.decompress(chunks[b"IDAT"])
-    stride = 1 + 3 * width
+    stride = 1 + (3 if colour_wanted else 1) * width
     assert len(raw) == height * stride and all(raw[row * stride] == 0 for row in range(height))
     return width, height, b"".join(raw[row * stride + 1:(row + 1) * stride] for row in range(height))
 
@@ -60,8 +62,13 @@ class PngTest(unittest.TestCase):
         pixels = np.random.default_rng(1).integers(0, 256, (7, 5, 3), dtype=np.uint8)
         self.assertEqual(png_pixels(pngfile.encode(pixels)), (5, 7, pixels.tobytes()))
 
-    def test_refuses_what_is_no_rgb_image(self) -> None:
-        for shape in ((0, 4, 3), (4, 0, 3), (4, 4), (4, 4, 4), (pngfile.MAX_SIDE + 1, 1, 3)):
+    def test_writes_grey_rows_that_a_reader_reads_back(self) -> None:
+        pixels = np.random.default_rng(2).integers(0, 256, (6, 9), dtype=np.uint8)
+        self.assertEqual(png_pixels(pngfile.encode(pixels), colour=0), (9, 6, pixels.tobytes()))
+
+    def test_refuses_what_is_no_rgb_or_grey_image(self) -> None:
+        for shape in ((0, 4, 3), (4, 0, 3), (0, 4), (4, 4, 4), (4,), (pngfile.MAX_SIDE + 1, 1, 3),
+                      (1, pngfile.MAX_SIDE + 1)):
             with self.subTest(shape=shape), self.assertRaises(ValueError):
                 pngfile.encode(np.zeros(shape, np.uint8))
 
