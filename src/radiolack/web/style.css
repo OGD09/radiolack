@@ -599,7 +599,7 @@ a.btn { text-decoration: none; }
 .btn.danger { color: var(--rec); }
 /* Beside the frequency, with several receivers: the one this window shows; a press opens the Receivers menu. */
 #radio-chip {
-  display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 1px 8px; vertical-align: 1px;
+  display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; padding: 1px 8px; vertical-align: middle;
   border: 0; border-radius: 5px; background: var(--tone); color: var(--text);
   font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; pointer-events: auto; touch-action: manipulation;
 }
@@ -1007,10 +1007,11 @@ ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 
 .start-choice { display: flex; align-items: baseline; gap: 10px; margin: 6px 0; }
 .start-choice .note { margin: 0; }
 /* Beside the frequency, a chip per plugin that runs on the receiver shown: tonal, a green dot while it decodes, a
-   lock in amber while it holds the receiver. */
+   lock in amber while it holds the receiver. Centred on the line, as the receiver's chip and the suggestion: their
+   first item, a lock or a dot, has no baseline, which would raise a chip above the others. */
 #plugin-chips { display: inline; }
 .plugin-chip {
-  display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 1px 8px; vertical-align: 1px;
+  display: inline-flex; align-items: center; gap: 5px; margin-left: 6px; padding: 1px 8px; vertical-align: middle;
   border: 0; border-radius: 5px; background: var(--tone); color: var(--text);
   font: inherit; font-size: 11px; white-space: nowrap; cursor: pointer; pointer-events: auto; touch-action: manipulation;
 }

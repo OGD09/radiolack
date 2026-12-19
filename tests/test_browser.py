@@ -3752,6 +3752,11 @@ class BrowserTest(unittest.TestCase):
                         "Receiver 1 is reserved for ADS-B: release it to change its settings.")
                     expect(page.locator(MENU_BUTTON)).to_have_class(SCANNING)
                 first.keyboard.press("Escape")      # the Receivers menu lies over the frequency
+                # The lock's chip stands centred on the readout's line, level with the filter's width beside it:
+                # the lock, its first item, has no baseline, which raised the chip above the others.
+                chip = first.locator("#plugin-chips .plugin-chip.lock").bounding_box()
+                width = first.locator("#m-bw").bounding_box()
+                self.assertAlmostEqual(chip["y"] + chip["height"] / 2, width["y"] + width["height"] / 2, delta=1.5)
                 first.locator("#freq").dblclick()
                 first.locator("#freq input").fill("145.5")
                 first.locator("#freq input").press("Enter")
