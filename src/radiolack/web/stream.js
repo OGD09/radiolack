@@ -3385,7 +3385,9 @@ export class EngineStream {
 
   /**
    * Start or stop a plugin of the radio shown, reserve its receiver for it
-   * or let it go, change its settings, start or stop saving its journal, or
+   * or let it go, change its settings, start or stop saving its journal or
+   * its channel's I/Q (`channel_iq`), start it on an I/Q recording of the
+   * folder (`recording`, with `run`, this computer's interfaces only), or
    * turn its local outputs on or off or move them, this computer's
    * interfaces only, as the plugin message takes them: every interface
    * receives the plugins state again, or this one an error; or ask for one
@@ -3393,7 +3395,7 @@ export class EngineStream {
    * alone, or save one into the recordings folder (`save`), each alone.
    * Sends nothing to an engine without plugins.
    * @param {string} id
-   * @param {{run?: boolean, reserve?: boolean, journal?: boolean,
+   * @param {{run?: boolean, reserve?: boolean, journal?: boolean, channel_iq?: boolean, recording?: string,
    *   settings?: Record<string, boolean | string | number>,
    *   outputs?: Record<string, {on?: boolean, port?: number}>, image?: number, save?: number}} changes
    * @returns {boolean}

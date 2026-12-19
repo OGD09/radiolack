@@ -5918,8 +5918,9 @@ differentially coded.
 3. The core's recording input, the channel's I/Q recorded while it
    follows the Doppler, and Decode on a recording, in two (the owner,
    2026-12-19): 3a, the engine, for every plugin that takes the
-   receiver or a channel, and the protocol; 3b, the interface,
-   Decode's Start… on a recording and the channel's Save, on mock-ups.
+   receiver or a channel, and the protocol (#340); 3b, the interface,
+   Decode's Start… on a recording and the channel's Save, on mock-ups
+   ([Where decoding a recording stands](#where-decoding-a-recording-stands-2026-12-19)).
 4. The plugin: the channels and the composite, the gallery of passes,
    Save every pass and Keep the pass's I/Q, its tab (layout A),
    `--decode meteor`, the satellites' file's Meteor-M entries and the
@@ -5931,6 +5932,41 @@ differentially coded.
    notice, the conflicts, Follow by itself and the recorded audio, the
    protocol; 7b, its interface in the satellites' tab and on the
    iPhone.
+
+### Where decoding a recording stands (2026-12-19)
+
+Pull request 3b, on mock-ups that the owner approved on 2026-12-19,
+variants A and A, kept outside the repository:
+
+- **The start**: a decoder's start, in Decode, ends with "On a
+  recording…" on this computer's interface while the recordings folder
+  holds an I/Q recording that it may decode, which lists them under "I/Q
+  recordings that hold 144.800 MHz", newest first, each with its start,
+  centre, rate, length, size and Decode, and counts the others. Its
+  switch then opens its choices even where one alone is open: one more
+  press, the owner's choice over a link of its own beside the switch.
+  `plugins.js`' `recordingsHeld` reads the list as the engine checks a
+  recording, from the centre and rate that its name gives: a channel
+  that its rate and span hold, from the plugins state's `channel`, or
+  the frequency of a receiver that the plugin reserves, any span for one
+  that does not; the engine checks again, each stretch included, and
+  says why it refuses. A plugin that listens to the VFO's channel or
+  audio and has a channel of its own takes that channel, at its planned
+  frequency. The interface asks for the recordings list as Decode shows,
+  as Record does.
+- **The tab**: tagged Recording; its head names the recording by its
+  name's start, centre and rate, says "17 of 44 s" and draws a cream bar
+  of the share read over its rule, both moved in place; "Decoded to its
+  end" once read whole, with Decode again and Close, the results kept.
+  Seen, the entity's card and the map's tracks count on the recording's
+  clock, the latest entity or message that it gave (`resultsClock`).
+- **Save I/Q**: beside Save, then called Save journal, for a plugin that
+  runs on its radio's samples and takes a channel, its own or the VFO's;
+  its tooltip gives the channel's rate and the size a minute, its stop by
+  itself the head's "I/Q saving stopped: …", the journal's then
+  "Journal saving stopped: …". On one view the head's words take their
+  own row above the buttons. The Record menu lists the channel's
+  recording as it grows.
 
 ### Meteor-M's done when
 

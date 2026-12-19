@@ -4744,6 +4744,58 @@ class BrowserTest(unittest.TestCase):
                 expect(frequency).to_have_attribute("placeholder", "144.800, the band plan's")
                 expect(page.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
 
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_aprs_s_channel_saved_as_i_q_is_decoded_again_from_decode(self):
+        # APRS on the fake receiver's packets: Save I/Q, beside Save journal, records its channel into the
+        # recordings folder. Stopped, its start in Decode offers that recording under "On a recording…",
+        # which decodes it to its end in a tab tagged Recording, its stations kept until Close.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            folder = Path(self.enterContext(tempfile.TemporaryDirectory())) / "recordings"
+            server = LocalServer(source=RtlSdrSource("aprs", program=FAKE_RTL_TCP), recordings=folder)
+            server.start()
+            self.addCleanup(server.stop)
+            server.start_plugin("aprs")
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                head = page.locator("#pane-head")
+                expect(head.get_by_role("button", name="Save APRS's journal")).to_have_text("Save journal")
+                head.get_by_role("button", name="Save APRS's channel as I/Q").click()
+                saving = head.get_by_role("button", name="Stop saving APRS's channel")
+                expect(saving).to_have_attribute("aria-pressed", "true")
+                expect(saving.locator(".pane-save-size")).to_have_text(re.compile(r"^[\d.]+ (B|KiB|MiB)$"))
+                expect(page.locator("#pane-body tbody")).to_contain_text("QX0WX", timeout=CALLSIGN_WAIT_MS)
+                page.wait_for_timeout(9000)     # every station's packet once more, one every 0.8 s
+                saving.click()
+                expect(head.get_by_role("button", name="Save APRS's channel as I/Q")).to_have_attribute(
+                    "aria-pressed", "false")
+                head.get_by_role("button", name="Stop APRS").click()
+                expect(page.locator("#pane")).to_be_hidden()
+                # The Record menu lists it; Decode's start finds it among the recordings that hold 144.800 MHz.
+                self.open_menu(page, "record")
+                expect(page.locator("#rec-list li.rec", has_text="I/Q")).to_contain_text("144.800 MHz")
+                self.open_menu(page, "decode")
+                line = page.locator('#decode-list li[data-plugin="aprs"]')
+                line.get_by_role("switch", name="Run APRS").click()
+                line.get_by_role("button", name="On a recording…").click()
+                expect(line).to_contain_text("I/Q recordings that hold 144.800 MHz")
+                rows = line.locator(".start-recordings li")
+                expect(rows).to_have_count(1)
+                expect(rows).to_contain_text(f"144.800 MHz {DOT} 24 kS/s")
+                rows.get_by_role("button", name=re.compile(r"^Decode the recording of ")).click()
+                expect(page.locator("#menu")).to_be_hidden()
+                expect(page.locator('#pane-tabs [role="tab"] .tag')).to_have_text("Recording")
+                expect(head).to_contain_text("Decoded to its end", timeout=CALLSIGN_WAIT_MS)
+                expect(head).to_contain_text(re.compile(rf"Recording of .* {DOT} 144\.800 MHz {DOT} 24 kS/s"))
+                expect(head.locator(".pane-progress")).to_have_attribute("aria-valuenow", "100")
+                expect(head.get_by_role("button", name="Save APRS's channel as I/Q")).to_have_count(0)
+                expect(page.locator("#pane-body tbody")).to_contain_text("QX0WX")
+                # Seen counts on the recording's clock, not the wall clock's.
+                expect(page.locator("#pane-body tbody")).not_to_contain_text(" min")
+                head.get_by_role("button", name="Decode the recording again with APRS").click()
+                expect(head).to_contain_text("Decoded to its end", timeout=CALLSIGN_WAIT_MS)
+                head.get_by_role("button", name="Close APRS").click()
+                expect(page.locator("#pane")).to_be_hidden()
+
     def test_pagers_start_under_decode_s_private_heading_and_keep_only_the_addresses_typed(self):
         # The pagers (plugins.md, Where Pagers stands): Decode lists them under Private correspondence, with its
         # line on the law; started, they listen to the VFO's channel (pull request 4); set to their channel, at

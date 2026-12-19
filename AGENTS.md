@@ -1182,10 +1182,16 @@ the history under the tag `v0.1.0`.
   refused, the Transmit part's note and Why?'s card, the chips,
   an entity's name and details, the entities that a map draws, whether
   a tab shows its map (`showsMap`), the line on the law under Decode's
-  heading of private correspondence (`PRIVATE_LAW`), and the
-  Save button of a plugin's journal, its size and why it stopped) and
+  heading of private correspondence (`PRIVATE_LAW`), the
+  Save button of a plugin's journal, its size and why it stopped, and
+  Save I/Q's, its channel's (`iqButton`), and, plugins.md, Where
+  decoding a recording stands, the I/Q recordings of the folder that a
+  plugin may decode (`recordingsHeld`), what its tab says of the one it
+  decodes (`decodedText`) and the clock of its results meanwhile
+  (`resultsClock`)) and
   `pane.js` (the plugins' pane,
-  plugins.md, Where the pane stands: the Decode menu's lines, the pane
+  plugins.md, Where the pane stands: the Decode menu's lines, a
+  decoder's start on a recording of the folder, the pane
   beside the spectrum or the whole window, its tabs, head, results, a
   table per group, an entity's card, its fields and its Name, which a
   press on its row opens for a plugin whose entities take names, and

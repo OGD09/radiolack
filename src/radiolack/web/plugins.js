@@ -35,6 +35,8 @@ export function possessive(name) {
 /** @typedef {import('./stream.js').Radio} Radio */
 /** @typedef {import('./stream.js').LocalOutput} LocalOutput */
 /** @typedef {import('./stream.js').OutputState} OutputState */
+/** @typedef {import('./stream.js').RecordingFile} RecordingFile */
+/** @typedef {import('./stream.js').DecodedRecording} DecodedRecording */
 /** @typedef {import('./units.js').Units} Units */
 
 /** The messages a journal keeps, the engine's own limit unless a plugin sets another. */
@@ -85,16 +87,23 @@ export function inputText(entry, state) {
 
 /**
  * A plugin's state in words, for Decode's line and its tab's head, and the
- * kind of its dot: `off`, `ok` (running), `wait` or `error`.
+ * kind of its dot: `off`, `ok` (running), `wait`, `error`, or `done`, a
+ * recording decoded to its end, its results kept. A plugin that decodes a
+ * recording says so, with the share read.
  * @param {PluginState | undefined} state
  * @param {number | null} radio  the receiver it runs on, null with one receiver
  * @param {boolean} holds        it holds that receiver
- * @returns {{text: string, kind: 'off' | 'ok' | 'wait' | 'error'}}
+ * @returns {{text: string, kind: 'off' | 'ok' | 'wait' | 'error' | 'done'}}
  */
 export function stateText(state, radio, holds) {
   if (!state || state.state === 'off') return { text: 'Off', kind: 'off' };
   const on = radio === null ? '' : ` on receiver ${radio}`;
   const reserved = holds ? ', reserved' : '';
+  const recording = state.recording;
+  if (recording && state.state === 'stopped' && recording.ended) return { text: 'Decoded to its end', kind: 'done' };
+  if (recording && state.state === 'running') {
+    return { text: `Decoding a recording${on} · ${Math.floor(recording.read * 100)}%`, kind: 'ok' };
+  }
   if (state.state === 'running') return { text: `Running${on}${reserved}`, kind: 'ok' };
   if (state.state === 'waiting') return { text: `Waiting${on}${reserved}: ${state.why ?? ''}`, kind: 'wait' };
   return { text: `Stopped by an error${on}: ${state.why ?? ''}`, kind: 'error' };
@@ -196,6 +205,176 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
   if (!radios.length) return on(null, 'This receiver', shownTunes, null, isActive(state));
   return radios.flatMap((radio) => on(radio.id, label(radio), radio.kind !== 'synthetic', radio.reserved,
     radio.plugins.includes(entry.id)));
+}
+
+/**
+ * The input that a plugin takes on an I/Q recording, as the engine gives
+ * it (plugins.md, Inputs): the receiver's samples or its channel, as its
+ * settings choose, or its channel for one whose settings choose the VFO's
+ * channel or audio and that has one; null for one that decodes no
+ * recording, which takes the VFO's audio alone or no samples.
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state
+ * @returns {'receiver' | 'channel' | null}
+ */
+export function recordingInput(entry, state) {
+  const input = takenInput(entry, state);
+  if (input === 'receiver' || input === 'channel') return input;
+  return entry.inputs.includes('channel') ? 'channel' : null;
+}
+
+/**
+ * Where a plugin decodes on a recording: where the plugins state says, or,
+ * for one that listens to the VFO, its planned frequency setting's value;
+ * null while neither gives one.
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state
+ * @returns {number | null}
+ */
+function recordingFrequency(entry, state) {
+  if (state && state.frequencyHz !== null) return state.frequencyHz;
+  const setting = entry.settings.find((one) => one.type === 'number' && one.planned);
+  const value = setting && state ? state.settings[setting.key] : undefined;
+  return typeof value === 'number' && value > 0 ? value : null;
+}
+
+/**
+ * The I/Q recordings of the folder that a plugin may decode (plugins.md,
+ * Where decoding a recording stands): those whose centre and rate, which
+ * their name gives, hold its channel, or the frequency of the receiver that
+ * it reserves, newest first as the list gives them, and how many other I/Q
+ * recordings the list holds. The engine checks again, every stretch of the
+ * recording included, and says why it refuses one.
+ * @typedef {object} RecordingsHeld
+ * @property {RecordingFile[]} files
+ * @property {number} others
+ * @property {number | null} frequencyHz  where it decodes, which the list's heading names; null where it is not set
+ *   or for a plugin that decodes any span
+ */
+
+/**
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state
+ * @param {RecordingFile[]} files  the recordings list's
+ * @returns {RecordingsHeld | null}  null for a plugin that decodes no recording
+ */
+export function recordingsHeld(entry, state, files) {
+  const input = recordingInput(entry, state);
+  if (input === null) return null;
+  const at = input === 'channel' || entry.reserves ? recordingFrequency(entry, state) : null;
+  // The channel's width and rate, which the plugins state gives while the plugin takes its channel.
+  const channel = state?.input === 'channel' ? state.channel : null;
+  /** @param {number} centre @param {number} rate */
+  const holds = (centre, rate) => {
+    if (input === 'channel') {
+      if (at === null) return false;
+      const width = channel ? channel.widthHz : 0;
+      return (!channel || rate >= channel.rateHz) && Math.abs(at - centre) + width / 2 <= rate / 2;
+    }
+    if (!entry.reserves) return true;
+    return at !== null && Math.abs(at - centre) <= rate / 2;
+  };
+  const iq = files.filter((file) => file.kind === 'iq' && !file.running);
+  const held = iq.filter((file) => file.frequencyHz !== null && file.rateHz !== null
+    && holds(file.frequencyHz, file.rateHz));
+  return { files: held, others: iq.length - held.length, frequencyHz: at };
+}
+
+/** An I/Q recording's name, as the engine writes it: its start in UTC, its centre, its rate and its count. */
+const IQ_NAME = /^(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-(\d\d)Z_(\d{1,5}\.\d{6})MHz_(\d{1,3}\.\d{6})MSps(?:-[1-9]\d{0,2})?\.sigmf-data$/;
+
+/**
+ * What an I/Q recording's name tells: its start, in Unix time, its centre
+ * and its rate; null for a name that the engine does not write.
+ * @param {string} name
+ * @returns {{startedS: number, frequencyHz: number, rateHz: number} | null}
+ */
+export function recordingNamed(name) {
+  const match = IQ_NAME.exec(name);
+  if (!match) return null;
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number);
+  return { startedS: Date.UTC(year, month - 1, day, hour, minute, second) / 1000,
+    frequencyHz: Math.round(Number(match[7]) * 1e6), rateHz: Math.round(Number(match[8]) * 1e6) };
+}
+
+/**
+ * A sample rate in words: "2.400 MS/s", or "24 kS/s" below one.
+ * @param {number} hz
+ * @returns {string}
+ */
+export function rateText(hz) {
+  return hz >= 1e6 ? `${(hz / 1e6).toFixed(3)} MS/s` : `${Number((hz / 1e3).toFixed(1))} kS/s`;
+}
+
+/** @param {number} n */
+const two = (n) => String(n).padStart(2, '0');
+
+/**
+ * A time in this computer's zone, as the Record menu writes a recording's
+ * start: "2026-12-19 14:03".
+ * @param {number} seconds  Unix time
+ * @returns {string}
+ */
+function dateText(seconds) {
+  const d = new Date(seconds * 1000);
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`;
+}
+
+/**
+ * A length in seconds as m:ss, or h:mm:ss from an hour on, as the Record menu writes it.
+ * @param {number} seconds
+ * @returns {string}
+ */
+function lengthText(seconds) {
+  const s = Math.floor(seconds), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
+}
+
+/**
+ * An I/Q recording's row among those that a plugin may decode: its start,
+ * then its centre, rate, length and size, those it knows.
+ * @param {RecordingFile} file
+ * @returns {{when: string, what: string}}
+ */
+export function recordingRow(file) {
+  const what = [file.frequencyHz === null ? null : `${formatFrequency(file.frequencyHz)} MHz`,
+    file.rateHz === null ? null : rateText(file.rateHz),
+    file.seconds === null ? null : lengthText(file.seconds),
+    file.bytes === null ? null : bytesText(file.bytes)].filter(Boolean).join(' · ');
+  return { when: dateText(file.startedS), what };
+}
+
+/**
+ * What a tab's head says of the recording that its plugin decodes: the
+ * recording, by its start, centre and rate, which its name gives, and how
+ * far it was read, "17 of 44 s".
+ * @param {DecodedRecording} recording
+ * @returns {{what: string, read: string}}
+ */
+export function decodedText(recording) {
+  const named = recordingNamed(recording.name);
+  const what = named ? `Recording of ${dateText(named.startedS)} · ${formatFrequency(named.frequencyHz)} MHz · `
+    + `${rateText(named.rateHz)}` : `Recording ${recording.name}`;
+  const total = Math.round(recording.seconds);
+  const read = recording.ended ? total : Math.min(total, Math.floor(recording.read * recording.seconds));
+  return { what, read: `${read} of ${total} s` };
+}
+
+/**
+ * The clock of a plugin's results: the wall clock, or, while it decodes a
+ * recording, the time of the latest entity or message that it gave, on
+ * which its entities' Seen and its map's tracks are counted.
+ * @param {KeptResults | undefined} kept
+ * @param {boolean} recorded  it decodes a recording
+ * @param {number} wallS      the wall clock, in Unix time
+ * @returns {number}
+ */
+export function resultsClock(kept, recorded, wallS) {
+  if (!recorded || !kept) return wallS;
+  let latest = -Infinity;
+  for (const entity of kept.entities) latest = Math.max(latest, entity.lastS);
+  for (const message of kept.messages) latest = Math.max(latest, message.timeS);
+  return Number.isFinite(latest) ? latest : wallS;
 }
 
 /**
@@ -803,15 +982,28 @@ export function bytesText(bytes) {
 }
 
 /**
- * The Save button of a plugin's journal, in its tab's head: none for a
- * plugin that saves none or does not run; pressed, with its size, while
- * its journal is saved.
+ * A Save button in a plugin's tab's head (plugins.md, Saved journals and
+ * Where decoding a recording stands): its journal's, and beside it, for a
+ * plugin that takes a channel, its channel's I/Q; none for a plugin that
+ * saves none or does not run; pressed, with its size, while it saves.
  * @typedef {object} SaveButton
+ * @property {string} text     the button's words: Save alone, Save journal beside Save I/Q
  * @property {boolean} pressed
  * @property {string} size     the file's size, or "starting" before its first frame; empty when not saved
  * @property {string} label    what a press does, for assistive technologies
  * @property {string} title
  */
+
+/**
+ * Whether a plugin may save its channel's I/Q: it runs or waits on its
+ * radio's samples and takes a channel, its own or the VFO's.
+ * @param {PluginState | undefined} state
+ * @returns {boolean}
+ */
+function savesChannel(state) {
+  return state !== undefined && (state.state === 'running' || state.state === 'waiting') && !state.recording
+    && (state.input === 'channel' || state.input === 'vfo');
+}
 
 /**
  * @param {PluginEntry} entry
@@ -822,33 +1014,81 @@ export function saveButton(entry, state) {
   if (entry.journal === null || state === undefined || state.state === 'off' || state.state === 'stopped') {
     return null;
   }
+  const text = savesChannel(state) ? 'Save journal' : 'Save';
   const journal = state.journal;
   if (journal === null) {
-    return { pressed: false, size: '', label: `Save ${possessive(entry.name)} journal`,
+    return { text, pressed: false, size: '', label: `Save ${possessive(entry.name)} journal`,
       title: `Saves each frame into the recordings folder, as ${entry.journal} lines` };
   }
-  return { pressed: true, size: journal.file === null ? 'starting' : bytesText(journal.bytes),
+  return { text, pressed: true, size: journal.file === null ? 'starting' : bytesText(journal.bytes),
     label: `Stop saving ${possessive(entry.name)} journal`,
     title: journal.file ?? `Saving ${possessive(entry.name)} journal` };
 }
 
-/** Why a journal stopped by itself, in words. */
+/**
+ * The Save I/Q button of a plugin's channel: its samples as its channel
+ * filter gives them, in 32-bit floats, into the recordings folder, where
+ * Decode's "On a recording…" finds them again; none for a plugin that
+ * takes no channel, does not run or decodes a recording.
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state
+ * @returns {SaveButton | null}
+ */
+export function iqButton(entry, state) {
+  if (!savesChannel(state)) return null;
+  const saved = /** @type {PluginState} */ (state).channelIq;
+  if (saved === null) {
+    const channel = /** @type {PluginState} */ (state).channel;
+    // cf32: 8 bytes a sample.
+    const rate = channel ? `, ${rateText(channel.rateHz)} in 32-bit floats, about ${bytesText(channel.rateHz * 8 * 60)}`
+      + ' a minute' : ', in 32-bit floats';
+    return { text: 'Save I/Q', pressed: false, size: '', label: `Save ${possessive(entry.name)} channel as I/Q`,
+      title: `Saves the channel's I/Q into the recordings folder${rate}` };
+  }
+  return { text: 'Save I/Q', pressed: true, size: saved.file === null ? 'starting' : bytesText(saved.bytes),
+    label: `Stop saving ${possessive(entry.name)} channel`,
+    title: saved.file ?? `Saving ${possessive(entry.name)} channel` };
+}
+
+/** Why a journal or a channel's I/Q stopped by itself, in words. */
 const JOURNAL_STOPS = /** @type {Record<string, string>} */ ({
   source: 'the simulated band was chosen', space: 'less than 2 GiB is free on its disk', disk: 'a disk error',
+  rate: "its channel's rate changed",
 });
+
+/**
+ * Why a saving stopped by itself, in words.
+ * @param {import('./stream.js').JournalStop} stop
+ * @returns {string}
+ */
+function stopReason(stop) {
+  const reason = JOURNAL_STOPS[stop.reason] ?? 'an unknown reason';
+  return stop.detail ? `${reason} (${stop.detail})` : reason;
+}
 
 /**
  * What the tab's head says of a journal that stopped by itself, or an
  * empty text: one stopped with its plugin, after an error, says nothing,
- * as the plugin's state does.
+ * as the plugin's state does. Beside Save I/Q, it names the journal.
  * @param {PluginState | undefined} state
  * @returns {string}
  */
 export function journalStopText(state) {
   const stop = state?.journalStopped;
   if (!stop || stop.reason === 'plugin' || state?.journal) return '';
-  const reason = JOURNAL_STOPS[stop.reason] ?? 'an unknown reason';
-  return `Saving stopped: ${stop.detail ? `${reason} (${stop.detail})` : reason}`;
+  return `${savesChannel(state) ? 'Journal saving' : 'Saving'} stopped: ${stopReason(stop)}`;
+}
+
+/**
+ * What the tab's head says of a channel's I/Q that stopped by itself, or
+ * an empty text, as for the journal.
+ * @param {PluginState | undefined} state
+ * @returns {string}
+ */
+export function iqStopText(state) {
+  const stop = state?.channelIqStopped;
+  if (!stop || stop.reason === 'plugin' || state?.channelIq || !savesChannel(state)) return '';
+  return `I/Q saving stopped: ${stopReason(stop)}`;
 }
 
 /** Where the local outputs listen: this computer alone. */

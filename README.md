@@ -1909,6 +1909,39 @@ lists, downloads and deletes it as a recording ([Recording](#recording)),
 with the same checks of free space: when it stops by itself, the tab's
 head says why.
 
+**Save I/Q**, beside **Save journal** in the tab's head of a plugin that
+decodes a channel, its own or the VFO's, such as APRS, AIS, the ISM
+sensors or the pagers, saves that channel's samples into the recordings
+folder as an I/Q recording, as the plugin's filter gives them: 32-bit
+floats at the channel's rate, about 11 MiB a minute for APRS's 24 kS/s,
+66 MiB for AIS's 144 kS/s and 469 MiB for the ISM sensors' 1.024 MS/s,
+its tooltip says how much. It shows and stops as Save does, from any
+interface, never on the simulated band, and by itself when the
+channel's rate changes; the file is named after its start, the
+channel's frequency and its rate, such as
+`2026-12-19_10-00-00Z_144.800000MHz_0.024000MSps.sigmf-data`. On a phone,
+the head's words take a row of their own above the buttons.
+
+**On a recording…**, on this computer's interface, decodes an I/Q
+recording of the recordings folder rather than the receiver: Radiolack's
+own, the receiver's or a plugin's channel, or another program's SigMF
+recording copied there. A decoder that takes the receiver or a channel
+offers it in its start's choices whenever the folder holds a recording
+whose centre and rate, which its name gives, hold the decoder's channel
+or frequency; its switch then asks where it starts rather than start
+at once. The choice lists those recordings, newest first, each with its
+start, centre, rate, length and size and a **Decode** button, and says
+how many others do not hold that frequency. The recording is read as
+fast as the decoder takes it, the receiver left as it is: the spectrum
+and the audio stay the receiver's. The tab says **Recording**, and its
+head names the recording and how far it was read, a cream bar under it;
+Seen and the map's tracks count on the recording's time. Read whole,
+the tab says **Decoded to its end** and keeps the results until
+**Close**; **Decode again** reads it once more. A decoder that runs must
+be stopped first, and one that takes the VFO's audio alone, such as
+SSTV, or no samples, as the satellites', decodes no recording. Its
+journal may be saved meanwhile, each line at its frame's time.
+
 **The map**, in ADS-B's and APRS's tabs above their results, or beside
 them when the pane takes the whole window, draws the coastlines, borders, places and
 airports of Natural Earth's public-domain data, which ship with

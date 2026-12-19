@@ -203,6 +203,7 @@ export class MapView {
   /** @type {'name' | 'altitude' | 'none'} */
   #labels = 'name';         // the names, the names with their altitude, or the selected entity's alone
   #trackS = Infinity;       // how long the tracks drawn last, in seconds
+  #clockOffset = 0;         // the tracks' clock less the wall clock, in seconds: a recording's, decoded
   /** @type {MapAircraft[]} */
   #aircraft = [];
   #aircraftDrawn = '';      // what the aircraft and their tracks draw: setAircraft draws again when it changes
@@ -429,10 +430,12 @@ export class MapView {
    * changed, a track's oldest point leaving its time included.
    * @param {MapAircraft[]} aircraft  those with a position
    * @param {Map<string, Track>} tracks
+   * @param {number | null} [nowS]  the tracks' clock, a recording's that its plugin decodes; null: the wall clock
    */
-  setAircraft(aircraft, tracks) {
+  setAircraft(aircraft, tracks, nowS = null) {
     this.#aircraft = aircraft;
     this.#tracks = tracks;
+    this.#clockOffset = nowS === null ? 0 : nowS - Date.now() / 1000;
     const ends = this.#tracksShown().map((track) => [track.length, track[track.length - 1].s]);
     const drawn = JSON.stringify([aircraft, ends]);
     if (drawn === this.#aircraftDrawn) return;
@@ -1172,7 +1175,7 @@ export class MapView {
   /** The tracks drawn now: their points of the latest trackS seconds, those of two points at least. */
   #tracksShown() {
     if (this.#trackS <= 0) return [];
-    const since = Date.now() / 1000 - this.#trackS;
+    const since = Date.now() / 1000 + this.#clockOffset - this.#trackS;
     return [...this.#tracks.values()].map((kept) => kept.filter((point) => point.s >= since))
       .filter((track) => track.length >= 2);
   }
