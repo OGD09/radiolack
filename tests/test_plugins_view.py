@@ -117,6 +117,14 @@ console.log(JSON.stringify({
     .map((message) => s.decodePluginResults(message)?.images),
   problems: [state({ image_problem: 'the disk is full' }), state({ image_problem: '' }), state({ image_problem: 3 }),
     state({})].map((message) => s.decodePluginsState(message)?.plugins[0].imageProblem),
+  decoded: [state({ recording: { name: 'r.sigmf-data', seconds: 720.5, read: 0.25, ended: false } }),
+    state({ recording: { name: 'r.sigmf-data', seconds: 720.5, read: 1.5, ended: true } }),
+    state({ recording: { name: '', seconds: 1, read: 0, ended: false } }), state({ recording: 'r' }), state({})]
+    .map((message) => s.decodePluginsState(message)?.plugins[0].recording),
+  channelIq: [state({ channel_iq: { file: 'c.sigmf-data', started: 5, bytes: 80 },
+    channel_iq_stopped: { reason: 'rate', detail: '' } }), state({ channel_iq: { file: 3, started: 5, bytes: 0 } }),
+  state({})].map((message) => s.decodePluginsState(message)?.plugins[0])
+    .map((plugin) => [plugin?.channelIq, plugin?.channelIqStopped]),
   channels: [state({ channel: { width_hz: 220000, rate_hz: 250000 } }), state({ channel: null }),
     state({ channel: { width_hz: 0, rate_hz: 250000 } }), state({ channel: { width_hz: 220000 } }),
     state({ channel: 3 }), state({})].map((message) => s.decodePluginsState(message)?.plugins[0].channel),
@@ -571,7 +579,9 @@ class PluginsViewTest(unittest.TestCase):
                                                          "input": None, "channel": None, "fromPlan": [],
                                                          "journal": None,
                                                          "journalStopped": None, "outputs": [],
-                                                         "refused": 0, "imageProblem": None}],
+                                                         "refused": 0, "imageProblem": None,
+                                                         "recording": None, "channelIq": None,
+                                                         "channelIqStopped": None}],
                                             "holder": None})
         # An engine older than frequency_hz; then the malformed states.
         self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
@@ -593,6 +603,11 @@ class PluginsViewTest(unittest.TestCase):
             [], None, None, None, None, None])
         # Why its latest image was not saved; none from an empty or malformed field, or an older engine.
         self.assertEqual(out["problems"], ["the disk is full", None, None, None])
+        # The recording it decodes and its channel's recording; none from a malformed field or an older engine.
+        self.assertEqual(out["decoded"], [{"name": "r.sigmf-data", "seconds": 720.5, "read": 0.25, "ended": False},
+                                          None, None, None, None])
+        self.assertEqual(out["channelIq"], [[{"file": "c.sigmf-data", "startedS": 5, "bytes": 80},
+                                             {"reason": "rate", "detail": ""}], [None, None], [None, None]])
         # The channel that its settings choose, for the suggestion's reach; none for another input, from an older
         # engine or from a malformed field.
         self.assertEqual(out["channels"], [{"widthHz": 220_000, "rateHz": 250_000}, None, None, None, None, None])

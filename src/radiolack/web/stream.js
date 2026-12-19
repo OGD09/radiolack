@@ -277,6 +277,20 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {OutputState[]} outputs
  * @property {number} refused
  * @property {string | null} imageProblem  why its latest image was not saved, for a plugin that gives images
+ * @property {DecodedRecording | null} recording  the I/Q recording it decodes, null for its radio's samples and from
+ *   an engine older than the field
+ * @property {SavedJournal | null} channelIq  its channel's recording, its data file, start and size, if any
+ * @property {JournalStop | null} channelIqStopped  why its channel's latest recording stopped by itself, if one did
+ */
+
+/**
+ * The I/Q recording that a plugin decodes: its file's name, its length in
+ * seconds, the share read, from 0 to 1, and whether it was read whole.
+ * @typedef {object} DecodedRecording
+ * @property {string} name
+ * @property {number} seconds
+ * @property {number} read
+ * @property {boolean} ended
  */
 
 /**
@@ -1770,7 +1784,9 @@ export function decodePluginsState(message) {
       journal: decodeSavedJournal(p.journal), journalStopped: decodeJournalStop(p.journal_stopped),
       outputs: decodeOutputs(p.outputs),
       refused: Number.isInteger(p.refused) && p.refused >= 0 ? p.refused : 0,
-      imageProblem: typeof p.image_problem === 'string' && p.image_problem ? p.image_problem : null });
+      imageProblem: typeof p.image_problem === 'string' && p.image_problem ? p.image_problem : null,
+      recording: decodeDecodedRecording(p.recording), channelIq: decodeSavedJournal(p.channel_iq),
+      channelIqStopped: decodeJournalStop(p.channel_iq_stopped) });
   }
   return { plugins, holder: m.holder };
 }
@@ -1799,6 +1815,20 @@ function decodeSavedJournal(j) {
   if (!j || typeof j !== 'object' || !(j.file === null || typeof j.file === 'string') || !isFiniteNumber(j.started)
     || !isFiniteNumber(j.bytes) || j.bytes < 0) return null;
   return { file: j.file, startedS: j.started, bytes: j.bytes };
+}
+
+/**
+ * The I/Q recording that a plugin decodes, from the plugins state; null
+ * for none, or a malformed one, and from an engine older than the field.
+ * @param {any} r
+ * @returns {DecodedRecording | null}
+ */
+function decodeDecodedRecording(r) {
+  if (!r || typeof r !== 'object' || typeof r.name !== 'string' || !r.name || !isFiniteNumber(r.seconds)
+    || r.seconds < 0 || !isFiniteNumber(r.read) || r.read < 0 || r.read > 1 || typeof r.ended !== 'boolean') {
+    return null;
+  }
+  return { name: r.name, seconds: r.seconds, read: r.read, ended: r.ended };
 }
 
 /**

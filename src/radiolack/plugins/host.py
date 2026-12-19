@@ -39,6 +39,16 @@ radio stops it ("source": the simulated band was chosen). The plugins state
 gives each one's file and size, every second while it grows, and why the
 latest stopped by itself.
 
+A plugin that takes a channel, its own or the VFO's, records it in the
+recordings folder when an interface asks (``channel_iq``), as it saves
+its journal, and the plugins state gives the file and its size
+likewise; it also stops when the channel's rate changes. This
+computer's interfaces start a plugin on an I/Q recording of the folder
+(``recording``) in place of its radio's samples, taking its channel
+where its settings choose the VFO's; the plugins state gives the
+recording's name, length and share read, and the radio does not read
+for it.
+
 A plugin's local outputs (docs/design/plugins.md, Local outputs) are off
 until this computer turns them on, an interface of its own or a start
 option, never a remote client, each on its port, saved with the plugin's
@@ -74,7 +84,9 @@ from typing import Any
 import numpy as np
 
 from .. import transmit
-from .core import OUTPUTS_KEY, Plugin, PluginRun, Reservation, Value
+from .core import (OUTPUTS_KEY, Plugin, PluginRun, RecordingSource, Reservation, Value, channel_waits,
+                   frequency_waits)
+from ..recordings import meta_name
 from .outputs import OutputListener
 
 log = logging.getLogger(__name__)
@@ -82,11 +94,15 @@ log = logging.getLogger(__name__)
 RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at most this often
 LIVE_INTERVAL_S = 0.25          # and what a plugin that gives images shows, at most this often
 ENDING_WAIT_S = 0.2             # a start waits this long, at most, for the block that a stopped run still decodes
-FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "save")
+FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "save", "recording",
+          "channel_iq")
 OUTPUT_FIELDS = ("on", "port")
-# Why a journal stopped by itself, as the output tells it.
+# Why a journal, or a channel's recording, stopped by itself, as the output tells it.
 JOURNAL_STOPS = {"plugin": "its plugin stopped on an error", "source": "the simulated band was chosen",
-                 "space": "less than 2 GiB is free on its disk", "disk": "a disk error"}
+                 "space": "less than 2 GiB is free on its disk", "disk": "a disk error",
+                 "rate": "its channel's rate changed"}
+RECORDING_INPUTS = ("receiver", "channel")      # the inputs that a recording gives (module docstring)
+DESCRIBED_INPUTS = {"receiver": "the receiver's samples", "audio": "the VFO's audio", "none": "no samples"}
 
 
 class PluginHost:
@@ -106,7 +122,14 @@ class PluginHost:
     (core.py), both read from the plugins' threads. ``save_image`` saves
     a plugin's image, by its id, start, label and PNG's bytes: it raises
     ValueError, saying why, or gives a future of the file's name, which
-    raises ValueError or OSError should the writing fail."""
+    raises ValueError or OSError should the writing fail.
+    ``open_recording`` opens an I/Q recording of the recordings folder,
+    by its data file's name, for a plugin to decode
+    (recordings.IQReader), or raises ValueError, saying why;
+    ``open_channel_iq`` opens and starts a plugin's channel's recording
+    (recordings.ChannelRecording), by its id, the channel's frequency,
+    or None for the VFO's, and the rate that the plugin asks of its
+    channel, or raises ValueError, saying why."""
 
     def __init__(self, catalogue: Mapping[str, Plugin], saved: object, *, on_state: Callable[[], None],
                  on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
@@ -115,8 +138,16 @@ class PluginHost:
                  open_journal: Callable[[str, str], Any] | None = None, radio: int = 1,
                  context: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
-                 save_image: Callable[[str, float, str, bytes], Any] | None = None) -> None:
+                 save_image: Callable[[str, float, str, bytes], Any] | None = None,
+                 open_recording: Callable[[str], RecordingSource] | None = None,
+                 open_channel_iq: Callable[[str, float | None, float], Any] | None = None) -> None:
         self._catalogue = dict(catalogue)
+        self._open_recording = open_recording
+        self._open_channel_iq = open_channel_iq
+        self._channel_iqs: dict[str, Any] = {}          # the channels recorded, by plugin: ChannelRecording
+        self._channel_iq_bytes: dict[str, int] = {}     # their sizes as the latest state told them
+        self._channel_iq_stopped: dict[str, dict[str, str]] = {}   # why each one's latest stopped by itself
+        self._progress_sent: dict[str, int] = {}        # each recording decoded: its samples read, as told
         self._save_image = save_image
         self._context = context
         self._shift = shift
@@ -171,8 +202,10 @@ class PluginHost:
     @property
     def running(self) -> bool:
         """Whether a plugin that takes samples runs or waits, which keeps
-        the radio reading: one without input (core.py) does not."""
-        return any(run.active and self._input(plugin_id) != "none" for plugin_id, run in self._runs.items())
+        the radio reading: one without input (core.py), or on a recording,
+        does not."""
+        return any(run.active and run.recording is None and self._input(plugin_id) != "none"
+                   for plugin_id, run in self._runs.items())
 
     def running_ids(self) -> list[str]:
         """The plugins that run or wait, in the catalogue's order."""
@@ -182,16 +215,27 @@ class PluginHost:
     @property
     def wants_audio(self) -> bool:
         """Whether a plugin that takes the VFO's audio runs or waits."""
-        return any(run.active and self._input(plugin_id) == "audio" for plugin_id, run in self._runs.items())
+        return any(run.active and run.recording is None and self._input(plugin_id) == "audio"
+                   for plugin_id, run in self._runs.items())
 
     @property
     def journals_run(self) -> bool:
         """Whether a journal is saved."""
         return bool(self._journals)
 
+    @property
+    def channels_recorded(self) -> bool:
+        """Whether a plugin's channel is recorded."""
+        return bool(self._channel_iqs)
+
     def journal_files(self) -> set[str]:
-        """The files of the journals saved, which their threads write."""
-        return {journal.file for journal in self._journals.values() if journal.file is not None}
+        """The files of the journals saved and the channels recorded, which
+        their threads write."""
+        files = {journal.file for journal in self._journals.values() if journal.file is not None}
+        for recording in self._channel_iqs.values():
+            if recording.file is not None:
+                files |= {recording.file, meta_name(recording.file)}
+        return files
 
     def values(self, plugin_id: str) -> dict[str, Value]:
         """A plugin's settings in use, those that the band plan gives
@@ -310,7 +354,10 @@ class PluginHost:
                             "from_plan": sorted(self._from_plan[plugin_id]), "journal": self._journal_state(plugin_id),
                             "journal_stopped": self._journal_stopped.get(plugin_id),
                             "outputs": self._outputs_state(plugin_id), "refused": self._refused(plugin_id),
-                            "image_problem": self._image_problem.get(plugin_id)})
+                            "image_problem": self._image_problem.get(plugin_id),
+                            "recording": self._recording_state(plugin_id),
+                            "channel_iq": self._channel_iq_state(plugin_id),
+                            "channel_iq_stopped": self._channel_iq_stopped.get(plugin_id)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
                 self._refused_sent[plugin_id] = self._refused(plugin_id)
@@ -347,6 +394,25 @@ class PluginHost:
             return None
         size = self._journal_bytes[plugin_id] = journal.bytes
         return {"file": journal.file, "started": round(journal.started), "bytes": size}
+
+    def _recording_state(self, plugin_id: str) -> dict[str, Any] | None:
+        """The recording that a plugin decodes, if any: its name, its
+        length, the share of it read and whether it was read to its end."""
+        run = self._runs.get(plugin_id)
+        recording = None if run is None else run.recording
+        if recording is None:
+            return None
+        read = self._progress_sent[plugin_id] = recording.read
+        return {"name": recording.name, "seconds": round(recording.samples / recording.rate_hz, 1),
+                "read": round(read / recording.samples, 4) if recording.samples else 1.0, "ended": run.ended}
+
+    def _channel_iq_state(self, plugin_id: str) -> dict[str, Any] | None:
+        """The channel recorded for a plugin: its file, once made, its start and its size."""
+        recording = self._channel_iqs.get(plugin_id)
+        if recording is None:
+            return None
+        size = self._channel_iq_bytes[plugin_id] = recording.bytes
+        return {"file": recording.file, "started": round(recording.started), "bytes": size}
 
     def _frequency(self, plugin_id: str) -> float | None:
         """Where a plugin decodes, for its settings: the centre frequency
@@ -388,15 +454,26 @@ class PluginHost:
             self._image_asked(plugin, changes, subscription)
             return
         run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
-        journal_asked = changes.get("journal")
+        journal_asked, channel_iq_asked = changes.get("journal"), changes.get("channel_iq")
+        recording_asked = changes.get("recording")
         if "run" in changes and not isinstance(run_asked, bool):
             raise ValueError("a plugin's run is true or false")
         if "reserve" in changes and not isinstance(reserve_asked, bool):
             raise ValueError("a plugin's reserve is true or false")
         if "journal" in changes and not isinstance(journal_asked, bool):
             raise ValueError("a plugin's journal is saved or not: true or false")
-        if not any(name in changes for name in ("settings", "run", "reserve", "journal", "outputs")):
-            raise ValueError("a plugin command names its run, its reserve, its settings, its journal or its outputs")
+        if "channel_iq" in changes and not isinstance(channel_iq_asked, bool):
+            raise ValueError("a plugin's channel is recorded or not: true or false")
+        if "recording" in changes:
+            if not isinstance(recording_asked, str) or not recording_asked:
+                raise ValueError("a recording to decode is named by its file")
+            if run_asked is not True or "reserve" in changes:
+                raise ValueError("a recording is decoded by a plugin's start, without a receiver")
+            if subscription is not None and getattr(subscription, "remote", False):
+                raise ValueError("a recording is decoded from this computer alone")
+        if not any(name in changes for name in ("settings", "run", "reserve", "journal", "outputs", "channel_iq")):
+            raise ValueError("a plugin command names its run, its reserve, its settings, its journal, its channel's "
+                             "recording or its outputs")
         outputs = None
         if "outputs" in changes:
             if subscription is not None and getattr(subscription, "remote", False):
@@ -404,14 +481,29 @@ class PluginHost:
             outputs = _changed_outputs(plugin, self._outputs[plugin.id], changes["outputs"])
         if run_asked is False and reserve_asked is True:
             raise ValueError("a plugin that stops holds no receiver")
+        run = self._runs.get(plugin.id)
+        will_run = run_asked is not False and (run_asked is True or reserve_asked is True
+                                               or (run is not None and run.active))
         opens_journal = journal_asked is True and plugin.id not in self._journals
         if opens_journal:
-            run = self._runs.get(plugin.id)
             if plugin.journal is None or self._open_journal is None:
                 raise ValueError(f"{plugin.name} saves no journal")
-            if run_asked is False or not (run_asked is True or reserve_asked is True
-                                          or (run is not None and run.active)):
+            if not will_run:
                 raise ValueError(f"{plugin.name} does not run: start it to save its journal")
+        if recording_asked is not None:
+            if run is not None and run.active:
+                raise ValueError(f"{plugin.name} runs: stop it to decode a recording")
+            if self._open_recording is None:
+                raise ValueError(f"{plugin.name} decodes no recording here")
+        on_recording = recording_asked is not None or (run is not None and run.active and run.recording is not None)
+        opens_channel_iq = channel_iq_asked is True and plugin.id not in self._channel_iqs
+        if opens_channel_iq:
+            if self._open_channel_iq is None:
+                raise ValueError(f"{plugin.name}'s channel is not recorded here")
+            if on_recording:
+                raise ValueError(f"{plugin.name} decodes a recording: its channel is not recorded")
+            if not will_run:
+                raise ValueError(f"{plugin.name} does not run: start it to record its channel")
         settings = self._settings[plugin.id]
         from_plan = self._from_plan[plugin.id]
         if "settings" in changes:
@@ -434,16 +526,34 @@ class PluginHost:
             if reserve_asked is not True:
                 raise ValueError(f"{plugin.name} decodes its channel while it holds the receiver: release it first")
             settings = {**settings, plugin.input_setting: "channel"}
+        if recording_asked is not None:
+            settings = self._recording_settings(plugin, settings)
+        channel_iq_where = self._channel_iq_where(plugin, settings) if opens_channel_iq else None
         if self._closed:
             raise ValueError("the receiver is closing")
-        # Opened before anything changes, as the radio may refuse it; let go
-        # should what follows refuse.
-        journal = self._open_journal(plugin.id, plugin.journal) if opens_journal else None
+        # Opened before anything changes, as the radio may refuse them; let
+        # go should what follows refuse.
+        recording = None
+        journal = channel_iq = None
         try:
-            self._apply(plugin, changes, settings, from_plan)
+            if recording_asked is not None:
+                assert self._open_recording is not None
+                recording = self._open_recording(recording_asked)
+                self._check_covers(plugin, settings, recording)
+            if opens_journal:
+                assert plugin.journal is not None and self._open_journal is not None
+                journal = self._open_journal(plugin.id, plugin.journal)
+            if channel_iq_where is not None:
+                assert self._open_channel_iq is not None
+                channel_iq = self._open_channel_iq(plugin.id, *channel_iq_where)
+            self._apply(plugin, changes, settings, from_plan, recording)
         except BaseException:
-            if journal is not None:
-                journal.stop()
+            for opened in (journal, channel_iq):
+                if opened is not None:
+                    opened.stop()
+            if recording is not None and (plugin.id not in self._runs or self._runs[plugin.id].recording
+                                          is not recording):
+                recording.close()
             raise
         if journal_asked is False:
             self._stop_journal(plugin.id, None)
@@ -451,11 +561,78 @@ class PluginHost:
             self._journals[plugin.id] = journal
             self._journal_stopped.pop(plugin.id, None)
             self._runs[plugin.id].save(journal)
+        if channel_iq_asked is False:
+            self._stop_channel_iq(plugin.id, None)
+        elif channel_iq is not None:
+            self._channel_iqs[plugin.id] = channel_iq
+            self._channel_iq_stopped.pop(plugin.id, None)
+            self._runs[plugin.id].record_channel(channel_iq)
         if outputs is not None and outputs != self._outputs[plugin.id]:
             self._outputs[plugin.id] = outputs
             self._on_settings()
         self._listen(plugin.id)
         self._on_state()
+
+    @staticmethod
+    def _recording_settings(plugin: Plugin, settings: dict[str, Value]) -> dict[str, Value]:
+        """The settings that decode a recording: its channel for a plugin
+        whose settings choose the VFO's channel or audio and that has one,
+        as a reserved receiver's; raises ValueError for a plugin that
+        takes neither the receiver nor a channel."""
+        if (plugin.input_for(settings) not in RECORDING_INPUTS and plugin.input_setting is not None
+                and "channel" in plugin.inputs):
+            settings = {**settings, plugin.input_setting: "channel"}
+        taken = plugin.input_for(settings)
+        if taken == "audio":
+            raise ValueError(f"{plugin.name} decodes the VFO's audio: it decodes no recording")
+        if taken not in RECORDING_INPUTS:
+            raise ValueError(f"{plugin.name} takes no samples: it decodes no recording")
+        return settings
+
+    @staticmethod
+    def _check_covers(plugin: Plugin, settings: Mapping[str, Value], recording: RecordingSource) -> None:
+        """Raise ValueError, saying why, when no stretch of ``recording``
+        holds what ``plugin`` decodes with ``settings``: its channel, or its
+        receiver's rates and frequency."""
+        rate_hz, centres = recording.rate_hz, recording.frequencies_hz
+        if plugin.input_for(settings) == "channel":
+            assert plugin.channel is not None
+            wanted = plugin.channel(settings)
+            if wanted is None:
+                raise ValueError(f"{plugin.name}'s channel's frequency is not set")
+            if rate_hz < wanted.rate_hz:
+                raise ValueError(f"{plugin.name}'s channel needs {wanted.rate_hz / 1e3:g} kHz of samples: "
+                                 f"the recording gives {rate_hz / 1e3:g} kHz")
+            if all(channel_waits(wanted, centre_hz, rate_hz) is not None for centre_hz in centres):
+                raise ValueError(f"the recording does not hold {plugin.name}'s channel, "
+                                 f"{wanted.frequency_hz / 1e6:.6f} MHz")
+            return
+        low, high = plugin.rates
+        if not low <= rate_hz <= high:
+            raise ValueError(f"{plugin.name} takes {low / 1e6:g} to {high / 1e6:g} MS/s: "
+                             f"the recording comes at {rate_hz / 1e6:g} MS/s")
+        if plugin.reserve is None:
+            return
+        try:
+            wanted_hz = plugin.reserve(settings).centre_hz
+        except ValueError as error:     # its settings give no frequency yet
+            raise ValueError(f"{plugin.name}: {error}") from None
+        if all(frequency_waits(wanted_hz, centre_hz, rate_hz) is not None for centre_hz in centres):
+            raise ValueError(f"the recording does not hold {wanted_hz / 1e6:.3f} MHz, where {plugin.name} decodes")
+
+    def _channel_iq_where(self, plugin: Plugin, settings: Mapping[str, Value]) -> tuple[float | None, float]:
+        """Where a plugin's channel is recorded: its frequency, None for
+        the VFO's, and the rate that the plugin asks of it; raises
+        ValueError for a plugin that takes no channel."""
+        taken = plugin.input_for(settings)
+        if taken == "channel" and plugin.channel is not None:
+            wanted = plugin.channel(settings)
+            if wanted is None:
+                raise ValueError(f"{plugin.name}'s channel's frequency is not set")
+            return wanted.frequency_hz, wanted.rate_hz
+        if taken == "vfo" and plugin.vfo_channel is not None:
+            return None, plugin.vfo_channel(settings).rate_hz
+        raise ValueError(f"{plugin.name} takes no channel: it decodes {DESCRIBED_INPUTS.get(taken, taken)}")
 
     def _image_asked(self, plugin: Plugin, changes: Mapping[str, object], subscription: Any) -> None:
         """An interface asks for one of a plugin's images, which it receives
@@ -509,10 +686,10 @@ class PluginHost:
         future.add_done_callback(done)
 
     def _apply(self, plugin: Plugin, changes: Mapping[str, object], settings: dict[str, Value],
-               from_plan: set[str]) -> None:
-        """Apply a plugin command's run, reserve and settings, once checked;
-        raises ValueError, saying why, when the receiver refuses, changing
-        nothing."""
+               from_plan: set[str], recording: RecordingSource | None = None) -> None:
+        """Apply a plugin command's run, reserve and settings, once checked,
+        the run on ``recording`` if given; raises ValueError, saying why,
+        when the receiver refuses, changing nothing."""
         run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
         if run_asked is True or reserve_asked is True:
             self._check_ended(plugin)       # may refuse: nothing changed yet
@@ -540,7 +717,7 @@ class PluginHost:
         if run_asked is False or (reserve_asked is False and self.holder is plugin):
             self._release_from(plugin.id)
         if run_asked is True or reserve_asked is True:
-            self._start(plugin)
+            self._start(plugin, recording)
         elif run_asked is False:
             self._stop(plugin.id)
 
@@ -567,16 +744,20 @@ class PluginHost:
             self._on_state()
 
     def stop_journals(self, reason: str) -> None:
-        """Stop every journal saved, for ``reason`` (module docstring)."""
+        """Stop every journal saved and every channel recorded, for
+        ``reason`` (module docstring)."""
         for plugin_id in list(self._journals):
             self._stop_journal(plugin_id, reason)
+        for plugin_id in list(self._channel_iqs):
+            self._stop_channel_iq(plugin_id, reason)
         self._on_state()
 
     def journal_event(self, journal: Any, event: str, value: Any) -> None:
-        """What a journal's thread told, on the event loop: its file was
-        made ("opened", its name), or it stopped ("stopped", the reason and
-        its detail)."""
-        saved = self._journals.get(journal.plugin_id) is journal
+        """What the thread of a journal, or of a channel's recording, told,
+        on the event loop: its file was made ("opened", its name), or it
+        stopped ("stopped", the reason and its detail)."""
+        channel = journal.kind == "channel"
+        saved = (self._channel_iqs if channel else self._journals).get(journal.plugin_id) is journal
         if event == "opened":
             journal.file = value
             if saved:
@@ -584,11 +765,12 @@ class PluginHost:
             return
         reason, detail = value
         if saved:                               # by itself
-            self._stop_journal(journal.plugin_id, reason or "disk", detail)
+            (self._stop_channel_iq if channel else self._stop_journal)(journal.plugin_id, reason or "disk", detail)
             self._on_state()
         elif reason is not None:                # while closing its file, once stopped
-            log.warning("%s's saved journal may be incomplete: %s%s", journal.plugin_id,
-                        JOURNAL_STOPS.get(reason, reason), f" ({detail})" if detail else "")
+            log.warning("%s's %s may be incomplete: %s%s", journal.plugin_id,
+                        "channel's recording" if channel else "saved journal", JOURNAL_STOPS.get(reason, reason),
+                        f" ({detail})" if detail else "")
 
     def detach(self, subscription: Any) -> None:
         """An interface no longer shows the radio: it follows nothing."""
@@ -604,6 +786,8 @@ class PluginHost:
         self._closed = True
         for plugin_id in list(self._journals):
             self._stop_journal(plugin_id, None)
+        for plugin_id in list(self._channel_iqs):
+            self._stop_channel_iq(plugin_id, None)
         for run in self._runs.values():
             run.stop()
         self._runs.clear()
@@ -633,7 +817,9 @@ class PluginHost:
                              "it starts once that block ends")
         del self._ending[plugin.id]
 
-    def _start(self, plugin: Plugin) -> None:
+    def _start(self, plugin: Plugin, recording: RecordingSource | None = None) -> None:
+        """Start ``plugin``, unless it runs, on its radio's samples or on
+        ``recording``, which its run then holds."""
         run = self._runs.get(plugin.id)
         if run is not None and run.active:
             return
@@ -644,8 +830,12 @@ class PluginHost:
             with contextlib.suppress(RuntimeError):     # the event loop closed: nobody to tell
                 loop.call_soon_threadsafe(self._run_changed, plugin.id)
 
-        self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
-                                          shift=self._shift)
+        if recording is None:
+            self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
+                                              shift=self._shift)
+        else:       # neither the sky nor the Doppler of the radio's Follow: it was recorded before
+            self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, recording=recording)
+            self._progress_sent[plugin.id] = 0
         self._lost_sent[plugin.id] = 0.0
         self._refused_before[plugin.id] = transmit.refused(plugin.id, self._radio)
         self._refused_sent[plugin.id] = 0
@@ -659,6 +849,7 @@ class PluginHost:
 
     def _stop(self, plugin_id: str) -> None:
         self._stop_journal(plugin_id, None)
+        self._stop_channel_iq(plugin_id, None)
         run = self._runs.pop(plugin_id, None)
         if run is None:
             return
@@ -684,11 +875,17 @@ class PluginHost:
             return
         if not run.active:
             self._release_from(plugin_id)       # a plugin stopped by an error holds nothing
-            self._stop_journal(plugin_id, "plugin")
+            # Its recording read to its end, its journal is whole.
+            self._stop_journal(plugin_id, None if run.ended else "plugin")
+            self._stop_channel_iq(plugin_id, "plugin")
             self._listen(plugin_id)
             self._send_results(plugin_id)
-        elif run.journal_behind:
-            self._stop_journal(plugin_id, "disk", "the disk did not keep up")
+        else:
+            if run.journal_behind:
+                self._stop_journal(plugin_id, "disk", "the disk did not keep up")
+            if run.channel_iq_stopped is not None and plugin_id in self._channel_iqs:
+                why = run.channel_iq_stopped
+                self._stop_channel_iq(plugin_id, why, "the disk did not keep up" if why == "disk" else "")
         self._on_state()
 
     def _stop_journal(self, plugin_id: str, reason: str | None, detail: str = "") -> None:
@@ -708,6 +905,23 @@ class PluginHost:
         if reason is not None:
             self._journal_stopped[plugin_id] = {"reason": reason, "detail": detail}
             log.warning("%s's saved journal stopped: %s%s", plugin_id, JOURNAL_STOPS.get(reason, reason),
+                        f" ({detail})" if detail else "")
+
+    def _stop_channel_iq(self, plugin_id: str, reason: str | None, detail: str = "") -> None:
+        """Stop the recording of a plugin's channel, if any, for ``reason``,
+        or None when an interface asked or its plugin stopped, as a journal
+        stops (``_stop_journal``)."""
+        recording = self._channel_iqs.pop(plugin_id, None)
+        if recording is None:
+            return
+        self._channel_iq_bytes.pop(plugin_id, None)
+        run = self._runs.get(plugin_id)
+        if run is not None:
+            run.record_channel(None)
+        recording.stop()
+        if reason is not None:
+            self._channel_iq_stopped[plugin_id] = {"reason": reason, "detail": detail}
+            log.warning("%s's channel's recording stopped: %s%s", plugin_id, JOURNAL_STOPS.get(reason, reason),
                         f" ({detail})" if detail else "")
 
     def _listen(self, plugin_id: str) -> None:
@@ -761,9 +975,13 @@ class PluginHost:
         # The losses, and the journals as they grow, every second.
         changed = any(journal.bytes != self._journal_bytes.get(plugin_id)
                       for plugin_id, journal in self._journals.items())
+        changed = changed or any(recording.bytes != self._channel_iq_bytes.get(plugin_id)
+                                 for plugin_id, recording in self._channel_iqs.items())
         for plugin_id, run in list(self._runs.items()):
-            if run.active:      # one stopped by an error keeps its entities until it starts again
-                run.results.expire(now_s)
+            if run.active:      # one stopped by an error, or at its recording's end, keeps its entities
+                run.results.expire(run.now_s(now_s))
+            if run.recording is not None and run.recording.read != self._progress_sent.get(plugin_id):
+                changed = True
             self._save_every_image(plugin_id, run)
             self._send_results(plugin_id)
             changed = (changed or run.lost_s != self._lost_sent.get(plugin_id)
@@ -775,7 +993,7 @@ class PluginHost:
         """Save the images that ended since the latest look, while the
         plugin's Save every image is on."""
         plugin = self._catalogue[plugin_id]
-        if not plugin.images or not run.active:
+        if not plugin.images or not (run.active or run.ended):
             return
         latest = run.results.latest_image()
         checked = self._images_checked.get(plugin_id, 0)

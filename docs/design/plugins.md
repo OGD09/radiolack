@@ -130,8 +130,25 @@ Taken with the owner on 2026-12-03, in this order.
   rate, for a plugin that needs the span itself, such as ADS-B at
   1090 MHz and 2.4 MS/s. A passive plugin takes the span as it is; a
   reserved one sets it ([Reserved receivers](#reserved-receivers)).
-- **A recording**: an I/Q recording (SigMF), decoded after the fact,
-  such as a satellite's pass.
+- **A recording**: an I/Q recording (SigMF) of the recordings folder,
+  decoded after the fact, such as a satellite's pass, in place of the
+  radio's samples, by any plugin that takes the receiver or a channel
+  (the owner, 2026-12-19, during Meteor-M's pull request 3): a plugin
+  whose settings choose the VFO's channel or audio takes its own
+  channel, one that takes the VFO's audio alone, as SSTV, or no samples
+  decodes none. It is read as fast as the decoder takes it, nothing
+  dropped, each stretch with its centre frequency and each block at its
+  time, on which the entities age; read whole, the plugin stops, its
+  results kept until it starts again. Remote devices, which do not see
+  the recordings folder, start none. The receiver is neither read nor
+  reserved for it.
+- **A plugin's channel recorded**, beside its journal's Save, for every
+  plugin that takes a channel, its own or the VFO's (the owner, the same
+  day): the samples as its channel filter gives them, a far smaller I/Q
+  recording than the receiver's, which it decodes again later; a
+  channel that follows a satellite's Doppler is labelled with its own
+  frequency and the Doppler that it followed noted beside, so that it
+  decodes again as it was followed. Meteor-M records its pass so.
 
 ### Where a plugin runs
 
@@ -5899,7 +5916,10 @@ differentially coded.
    demodulator ported from meteor_demod, Viterbi, Reed-Solomon, the
    CCSDS packets, MSU-MR's decompression), the measure and its rules.
 3. The core's recording input, the channel's I/Q recorded while it
-   follows the Doppler, and Decode on a recording.
+   follows the Doppler, and Decode on a recording, in two (the owner,
+   2026-12-19): 3a, the engine, for every plugin that takes the
+   receiver or a channel, and the protocol; 3b, the interface,
+   Decode's Start… on a recording and the channel's Save, on mock-ups.
 4. The plugin: the channels and the composite, the gallery of passes,
    Save every pass and Keep the pass's I/Q, its tab (layout A),
    `--decode meteor`, the satellites' file's Meteor-M entries and the

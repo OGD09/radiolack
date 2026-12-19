@@ -237,6 +237,40 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((radio.state()["centre_hz"], radio.state()["sample_rate_hz"]), home)
         self.assertEqual(radio.summary()["plugins"], ["probe_reserving"])
 
+    async def test_a_plugin_records_its_channel_and_decodes_it_again_in_its_process(self):
+        self.engine.close()
+        self.engine = self.started(plugins=probe_plugins.NAMES)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "0"})
+        frequency_hz = radio.state()["centre_hz"] + 50_000.0
+
+        def channel(message: dict) -> dict:
+            return next(entry for entry in message["plugins"] if entry["id"] == "probe_channel")
+        radio.configure_plugin({"id": "probe_channel", "run": True, "channel_iq": True,
+                                "settings": {"frequency_hz": frequency_hz}}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: (
+            channel(message)["channel_iq"] or {}).get("bytes", 0) > 100_000))
+        name = channel(plugins)["channel_iq"]["file"]
+        self.assertEqual(self.engine.radios_state()["radios"][1]["recording"], ["channel"])
+        with self.assertRaisesRegex(ValueError, "^this recording runs"):
+            self.engine.configure_recordings({"delete": name}, subscription)
+        radio.configure_plugin({"id": "probe_channel", "run": False}, subscription)
+        await message_where(subscription, state("plugins", lambda message: channel(message)["state"] == "off"
+                                                and channel(message)["channel_iq"] is None))
+        # Decoded again from the recordings folder, in the radio's process, to its end.
+        radio.configure_plugin({"id": "probe_channel", "run": True, "recording": name}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: (
+            channel(message)["recording"] or {}).get("ended")))
+        entry = channel(plugins)
+        self.assertEqual((entry["state"], entry["why"], entry["recording"]["name"], entry["recording"]["read"]),
+                         ("stopped", "it decoded the recording to its end", name, 1.0))
+        # A remote device starts none.
+        remote = self.engine.subscribe(device="phone")
+        self.engine.configure_radios({"id": radio.id}, remote)
+        radio.configure_plugin({"id": "probe_channel", "run": True, "recording": name}, remote)
+        error = await message_where(remote, state("error"))
+        self.assertEqual((error["command"], error["message"]),
+                         ("plugin", "a recording is decoded from this computer alone"))
+
     async def test_ads_b_shows_the_aircraft_of_the_fake_sky(self):
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)

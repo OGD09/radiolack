@@ -33,6 +33,7 @@ from radiolack.updates import UpdateResult
 from tests.test_tiles import JPEG as TILE_JPEG, PNG as TILE_PNG, StandInTileServer, write_mbtiles
 from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRuns, FakeSource, FakeUpdates,
                          plug_usb_device)
+from tests.test_engine import RECORDINGS_OFF
 
 # The states a stream of this computer's interface starts with, after hello, in this order.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
@@ -339,33 +340,33 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                 {"id": "adsb", "state": "off", "why": None, "settings": {"correct": True, "rate": "2.4"},
                  "lost_s": 0.0, "frequency_hz": 1_090_000_000.0, "input": "receiver", "channel": None, "from_plan": [],
                  "journal": None, "journal_stopped": None, "outputs": ADSB_OUTPUTS, "refused": 0,
-                 "image_problem": None},
+                 "image_problem": None, **RECORDINGS_OFF},
                 {"id": "aprs", "state": "off", "why": None,
                  "settings": {"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}, "lost_s": 0.0,
                  "frequency_hz": 144_800_000.0, "input": "channel", "channel": APRS_CHANNEL, "from_plan": ["frequency_hz"],
                  "journal": None, "journal_stopped": None, "outputs": APRS_OUTPUTS, "refused": 0,
-                 "image_problem": None},
+                 "image_problem": None, **RECORDINGS_OFF},
                 {"id": "satellites", "state": "off", "why": None, "settings": {"min_elevation_deg": 5},
                  "lost_s": 0.0, "frequency_hz": None, "input": "none", "channel": None, "from_plan": [], "journal": None,
-                 "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
+                 "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None, **RECORDINGS_OFF},
                 {"id": "sstv", "state": "off", "why": None, "settings": {"mode": "auto", "save_all": False},
                  "lost_s": 0.0, "frequency_hz": None, "input": "audio", "channel": None, "from_plan": [], "journal": None,
-                 "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None},
+                 "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None, **RECORDINGS_OFF},
                 {"id": "ism", "state": "off", "why": None,
                  "settings": {"frequency_hz": 433_920_000, "width": "automatic",
                               **{setting.key: setting.default for setting in ism.PROTOCOL_SETTINGS},
                               "described": "[]"}, "lost_s": 0.0,
                  "frequency_hz": 433_920_000.0, "input": "channel", "channel": ISM_CHANNEL, "from_plan": ["frequency_hz"], "journal": None,
-                 "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None},
+                 "journal_stopped": None, "outputs": ISM_OUTPUTS, "refused": 0, "image_problem": None, **RECORDINGS_OFF},
                 {"id": "ais", "state": "off", "why": None, "settings": {"frequency_hz": 162_000_000}, "lost_s": 0.0,
                  "frequency_hz": 162_000_000.0, "input": "channel", "channel": AIS_CHANNEL,
                  "from_plan": ["frequency_hz"], "journal": None, "journal_stopped": None, "outputs": AIS_OUTPUTS, "refused": 0,
-                 "image_problem": None},
+                 "image_problem": None, **RECORDINGS_OFF},
                 {"id": "pagers", "state": "off", "why": None,
                  "settings": {"listen": "vfo", "frequency_hz": 439_987_500, "read_as": "automatic", "only": ""},
                  "lost_s": 0.0, "frequency_hz": None, "input": "vfo", "channel": None, "from_plan": ["frequency_hz"],
                  "journal": None, "journal_stopped": None, "outputs": PAGERS_OUTPUTS, "refused": 0,
-                 "image_problem": None}],
+                 "image_problem": None, **RECORDINGS_OFF}],
                 "holder": None})
             # No satellite followed, none ever.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "follow", "number": None, "ended": None})

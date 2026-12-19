@@ -43,6 +43,16 @@ among its settings names (``Plugin.input_setting``), as APRS's Listen:
   time it is called at, and the radio's context (``Block.context``). Such a
   plugin takes no other input.
 
+A plugin that takes the receiver or a channel may decode an I/Q
+recording in place of its radio's samples (``PluginRun``'s
+``recording``; docs/design/plugins.md, Inputs): its run reads it in its
+thread as fast as its decoder takes it, nothing dropped, each block with
+the centre frequency of its stretch and its time, on which its entities
+age (``PluginRun.now_s``); read whole, its decoder's ``finish`` gives
+what it holds, and it stops, saying so (``RECORDING_ENDED``), its results
+kept. A run that takes a channel hands it, while asked, to a writer
+(``PluginRun.record_channel``), with the Doppler shift it followed.
+
 A decoder that cannot work for want of something outside its input, such
 as the satellites' plugin without the antenna's position, raises
 ``Waiting``, saying what it needs: the plugin waits, and says why, until a
@@ -133,7 +143,7 @@ import math
 import threading
 import time
 import traceback
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -164,6 +174,7 @@ DEFAULT_ENTITY_NAMES = ("entity", "entities")       # what its entities are call
 MAX_IMAGES = 200                # the images that a plugin keeps, at most
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
+RECORDING_ENDED = "it decoded the recording to its end"     # a run on a recording, once it read the whole
 STATES = ("running", "waiting", "stopped")
 GROUP_FIELD = "family"          # the entities' field whose value names their group in the table
 NAME_KEY_FIELD = "name_key"     # the entities' field that keys the name the user gives them
@@ -489,6 +500,37 @@ class JournalWriter(Protocol):
     False when it can take no more."""
 
     def write(self, lines: Sequence[tuple[float, str]]) -> bool: ...
+
+
+class RecordingSource(Protocol):
+    """An I/Q recording that a run decodes in place of its radio's samples
+    (recordings.IQReader): its file's name, rate, samples and the centre
+    frequencies its stretches were taken on; its blocks, each with the
+    centre frequency its samples were taken on and the time of the last;
+    and the samples read so far of all of them."""
+
+    name: str
+    rate_hz: float
+    samples: int
+    read: int
+
+    @property
+    def frequencies_hz(self) -> tuple[float, ...]: ...
+
+    def blocks(self) -> Iterator[tuple[np.ndarray, float, float]]: ...
+
+    def close(self) -> None: ...
+
+
+class ChannelWriter(Protocol):
+    """Where a run writes its channel's samples while it records them
+    (recordings.IQRecording): at ``rate_hz`` alone; ``write`` returns
+    False, taking nothing, when it can take no more."""
+
+    rate_hz: float
+
+    def write(self, data: bytes, centre_hz: float, when_s: float, joined: bool,
+              doppler_hz: float | None = None) -> bool: ...
 
 
 class Decoder(Protocol):
@@ -960,6 +1002,14 @@ class _Channel:
         self.filter.set_shift((channel.frequency_hz + shift_hz - centre_hz) / rate_scale)
 
 
+def channel_rate(rate_hz: float, channel_rate_hz: float) -> float:
+    """The rate that a channel asking ``channel_rate_hz`` comes at from
+    samples at ``rate_hz``, as its filter resamples them (``_Channel``).
+    Raises ValueError when the samples come slower."""
+    up, down = rate_ratio(rate_hz, channel_rate_hz)
+    return rate_hz * up / down
+
+
 def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> str | None:
     """Why ``channel`` cannot come from samples at ``centre_hz`` and
     ``rate_hz``, or None."""
@@ -1001,12 +1051,21 @@ class PluginRun:
                  *, clock: Callable[[], float] = time.monotonic, queue_s: float = QUEUE_S,
                  context: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
-                 wall: Callable[[], float] = time.time) -> None:
+                 wall: Callable[[], float] = time.time, recording: RecordingSource | None = None) -> None:
         """``context`` gives a block's context, read from the plugin's
         thread at each block; ``shift``, a channel's Doppler shift for its
         frequency, read there too (module docstring); ``wall``, the time a
-        block without samples is called at."""
+        block without samples is called at; ``recording``, the recording it
+        decodes in place of its radio's samples, which it reads in its
+        thread as fast as its decoder takes them, then closes."""
         self.plugin = plugin
+        self.recording = recording
+        self._blocks = None if recording is None else recording.blocks()
+        self.ended = False      # it read its recording to its end
+        self._clock_s: float | None = None      # the latest block's time, on a recording
+        self._channel_iq: ChannelWriter | None = None
+        self.channel_iq_stopped: str | None = None     # why its channel's recording was let go: "rate" or "disk"
+        self._gap = True        # a block was dropped, or the channel made again, since the latest written
         self._context = context
         self._shift = shift
         self._wall = wall
@@ -1044,6 +1103,13 @@ class PluginRun:
         """Whether it runs or waits, rather than stopped."""
         return self.state != "stopped"
 
+    def now_s(self, wall_s: float) -> float:
+        """The time its entities age on: the wall's, or the latest block's
+        on a recording, which it reads faster than it was recorded."""
+        if self.recording is None:
+            return wall_s
+        return wall_s if self._clock_s is None else self._clock_s
+
     def configure(self, settings: Mapping[str, Value]) -> None:
         """New settings, which a new decoder takes from the next block,
         unless only the one that saves the images changed."""
@@ -1056,7 +1122,10 @@ class PluginRun:
         """Queue a block, the oldest going when a second waits already; it
         never waits for the plugin. The receiver's samples are complex, with
         the VFO's frequency ``vfo_hz`` for the VFO's channel, the VFO's
-        audio real, with the VFO's ``mode``."""
+        audio real, with the VFO's ``mode``. A run on a recording takes
+        none."""
+        if self.recording is not None:
+            return
         length_s = len(samples) / rate_hz
         with self._condition:
             if self._stopping:
@@ -1068,6 +1137,7 @@ class PluginRun:
                 self._queued_s -= len(dropped.samples) / dropped.rate_hz
                 self.losses.add(dropped=len(dropped.samples), rate_hz=dropped.rate_hz)
                 self.lost_s += len(dropped.samples) / dropped.rate_hz
+                self._gap = True
             self._condition.notify()
         self.losses.check()
 
@@ -1076,6 +1146,17 @@ class PluginRun:
         with self._condition:
             self._journal = journal
             self.journal_behind = False
+
+    def record_channel(self, writer: ChannelWriter | None) -> None:
+        """Hand its channel's samples, as its filter gives them, to
+        ``writer`` from the next block, or to none; a writer at another rate
+        than the channel's, or that can take no more, is let go, saying why
+        (``channel_iq_stopped``), and the run's state changes, so that the
+        radio stops it."""
+        with self._condition:
+            self._channel_iq = writer
+            self.channel_iq_stopped = None
+            self._gap = True
 
     def publish(self, sinks: Mapping[str, OutputSink], deliver: Callable[[OutputSink, bytes], None]) -> None:
         """Hand the frames that come from now on, written in each output's
@@ -1111,14 +1192,48 @@ class PluginRun:
                 changed, self._settings_changed = self._settings_changed, False
                 return (_Queued(np.empty(0, dtype=np.float32), self.plugin.rates[0], 0.0, 1.0, self._wall(), None),
                         self._settings, changed)
-            while not self._queue and not self._stopping:
-                self._condition.wait()
+            if self._blocks is None:
+                while not self._queue and not self._stopping:
+                    self._condition.wait()
             if self._stopping:
                 return None
-            queued = self._queue.popleft()
-            self._queued_s = max(0.0, self._queued_s - len(queued.samples) / queued.rate_hz)
             changed, self._settings_changed = self._settings_changed, False
-            return queued, self._settings, changed
+            settings = self._settings
+            if self._blocks is None:
+                queued = self._queue.popleft()
+                self._queued_s = max(0.0, self._queued_s - len(queued.samples) / queued.rate_hz)
+                return queued, settings, changed
+        # A recording, read outside the lock, as the disk may be slow.
+        assert self.recording is not None
+        block = next(self._blocks, None)
+        if block is None:
+            self.ended = True
+            return None
+        samples, centre_hz, time_s = block
+        self._clock_s = time_s
+        return _Queued(samples, self.recording.rate_hz, centre_hz, 1.0, time_s, None), settings, changed
+
+    def _record(self, samples: np.ndarray, rate_hz: float, frequency_hz: float, time_s: float,
+                doppler_hz: float | None) -> None:
+        """Hand a block of its channel to the writer that records it, if
+        any, labelled with ``frequency_hz``: a channel that follows a
+        satellite is recorded on its own frequency, the Doppler it followed
+        noted beside (recordings.py)."""
+        with self._condition:
+            writer, joined = self._channel_iq, not self._gap
+            self._gap = False
+        if writer is None or not len(samples):
+            return
+        why = None
+        if not math.isclose(rate_hz, writer.rate_hz, rel_tol=1e-9):
+            why = "rate"
+        elif not writer.write(samples.astype("<c8", copy=False).tobytes(), frequency_hz, time_s, joined, doppler_hz):
+            why = "disk"
+        if why is not None:
+            with self._condition:
+                if self._channel_iq is writer:
+                    self._channel_iq, self.channel_iq_stopped = None, why
+            self._on_change()
 
     def _save(self, output: Output) -> None:
         """Hand the journal's lines of ``output`` to the journal's writer,
@@ -1224,10 +1339,12 @@ class PluginRun:
                         continue
                     assert wanted is not None
                     if channel is None or channel.key != (wanted, frequency_hz, rate_hz, queued.rate_scale):
-                        channel = _Channel(wanted, frequency_hz, rate_hz, queued.rate_scale)
-                    channel.follow(self._shift(wanted.frequency_hz))
+                        channel, self._gap = _Channel(wanted, frequency_hz, rate_hz, queued.rate_scale), True
+                    shift_hz = self._shift(wanted.frequency_hz)
+                    channel.follow(shift_hz)
                     samples = channel.filter.process(samples)
                     rate_hz, frequency_hz = channel.rate_hz, wanted.frequency_hz
+                    self._record(samples, rate_hz, frequency_hz, queued.time_s, shift_hz or None)
                 elif taken_input == "vfo":
                     # The VFO's channel: the filter made at 0 Hz, then shifted to the VFO wherever it moves.
                     assert plugin.vfo_channel is not None
@@ -1240,10 +1357,11 @@ class PluginRun:
                         self._set_state("waiting", why.replace("its channel", "the VFO's channel"))
                         continue
                     if channel is None or channel.key != (shape, frequency_hz, rate_hz, queued.rate_scale):
-                        channel = _Channel(shape, frequency_hz, rate_hz, queued.rate_scale)
+                        channel, self._gap = _Channel(shape, frequency_hz, rate_hz, queued.rate_scale), True
                     channel.follow(vfo_hz)
                     samples = channel.filter.process(samples)
                     rate_hz, frequency_hz = channel.rate_hz, shape.frequency_hz + vfo_hz
+                    self._record(samples, rate_hz, frequency_hz, queued.time_s, None)
                 elif taken_input == "audio":
                     if plugin.modes and queued.mode not in plugin.modes:
                         decoder = self._drop(decoder, queued.time_s)
@@ -1287,6 +1405,10 @@ class PluginRun:
                 self._set_state("running", None)
                 if output is not None:
                     self._keep_output(output, queued.time_s)
+            if self.ended:
+                # Its recording read whole: what its decoder still holds, then it stops, its results kept.
+                self._drop(decoder, self._clock_s if self._clock_s is not None else self._wall())
+                self._set_state("stopped", RECORDING_ENDED)
         except Exception as error:
             if plugin.family == "private":      # its message may quote what was received (plugins.md)
                 log.error("plugin %s stopped (%s at %s)", plugin.id, type(error).__name__, _code_lines(error))
@@ -1297,6 +1419,8 @@ class PluginRun:
             self._set_state("stopped", text[:MAX_WHY])
         finally:
             self.losses.check(flush=True)
+            if self.recording is not None:
+                self.recording.close()
 
 
 def _decoded(plugin: Plugin, settings: Mapping[str, Value]) -> dict[str, Value]:
