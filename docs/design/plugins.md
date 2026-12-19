@@ -11,7 +11,9 @@ the ISM sensors, its fifth, on 2026-12-14
 ([ISM sensors, the fifth plugin](#ism-sensors-the-fifth-plugin)); AIS,
 its sixth, on 2026-12-15 ([AIS, the sixth plugin](#ais-the-sixth-plugin));
 the pagers, its seventh, on 2026-12-17
-([Pagers, the seventh plugin](#pagers-the-seventh-plugin)).
+([Pagers, the seventh plugin](#pagers-the-seventh-plugin)); Meteor-M,
+its eighth, with the scheduling, on 2026-12-19
+([Meteor-M, the eighth plugin](#meteor-m-the-eighth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
 
@@ -235,25 +237,72 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
 
 ### Scheduling
 
-Designed now, built with Meteor-M, on the satellites plugin's passes
-([Satellites, the third plugin](#satellites-the-third-plugin)), which
-come first without it.
+Designed on 2026-12-03 in outline, decided with the owner on
+2026-12-19 with Meteor-M, its first user
+([Meteor-M, the eighth plugin](#meteor-m-the-eighth-plugin)), on the
+satellites plugin's passes
+([Satellites, the third plugin](#satellites-the-third-plugin)).
 
-- A schedule is a reservation with a start and an end: the plugin takes
-  the receiver at the start, sets it and does its work (the satellite
-  records the pass's I/Q), then releases it at the end, which brings the
-  receiver back.
-- A satellite's passes come from its orbital elements, a propagator
-  (SGP4) and the antenna's position. The elements come from a file that
-  the user imports or, as an option of this computer, from CelesTrak, at
-  most once a day while the satellites plugin runs or a schedule needs
-  them.
-- Follow by itself, the VFO following a ticked satellite's Doppler from
-  its rise without the user's press, comes with the scheduling.
-- Schedules are saved and kept until the user removes them; they run
-  whether or not an interface is open.
-- What a pass does to a receiver in use is decided with Meteor-M's
-  scheduling ([Open questions](#open-questions)).
+- **The engine's scheduler**, not a plugin's: it runs whether or not an
+  interface is open and whether or not any plugin runs, the satellites'
+  plugin included, as long as Radiolack runs (the service next to the
+  receivers). It computes the passes from the sky that the radios share
+  (`sky.py`): the orbital elements, SGP4 (`orbits.py`) and the antenna's
+  position. CelesTrak's option fetches the elements while a satellite is
+  received automatically too, as it does while the satellites' plugin
+  runs or waits.
+- **A satellite received automatically**, the owner's choice over
+  schedules pass by pass and over every pass without exception: an Auto
+  box on the satellite's row ticks it, on a receiver, with a minimum
+  elevation, 20° by default. Every pass whose highest point reaches it
+  is scheduled; on the timeline, a pass may be skipped, or one below
+  the minimum scheduled by hand. Saved with the settings, kept until the
+  user unticks it: the satellite by its catalogue number, the receiver
+  as the radios' list names it, the minimum elevation, for a satellite
+  without images its downlink and whether its audio is recorded, and
+  the passes skipped or added, each by its rise, forgotten once set.
+- **A pass takes its receiver from its rise to its set**, above the
+  horizon, as a reservation does
+  ([Reserved receivers](#reserved-receivers)): nobody moves it, naming
+  the pass, and its set brings back the receiver's settings and the
+  VFO. An imaging satellite's pass is Meteor-M's, started on that radio
+  if it does not run; any other satellite's pass is Follow by itself,
+  the satellites' plugin started on that radio if it does not run:
+  the receiver tuned so that the downlink lies within the span, Follow
+  on the downlink that the schedule names (by default the first by its
+  use, as [Follow's downlink](#follows-downlink) orders them), the
+  plugins that run on the radio decoding as they do during Follow
+  (APRS's channel, SSTV's VFO audio), and, when its box asks, the VFO's
+  audio recorded through the pass as a user's recording is, off by
+  default. The scheduler starts no other plugin, and a plugin that it
+  started goes on once the pass has set, holding no receiver, its
+  results kept, until the user stops it.
+- **A minute before**, every interface that shows the receiver says so,
+  in the status line and the satellites' tab, with Skip, which any
+  client presses, remote devices included: "Meteor-M N2-4 takes
+  Receiver 1 in 58 s, until 14:46". Without a Skip, the pass takes the
+  receiver whatever it does, the owner's choice over giving way to a
+  receiver in use and over taking it without a word: a scan stops, a
+  recording stops and is kept, Follow by hand ends, a plugin that held
+  the receiver waits, saying why, and takes it back at the set. Two
+  passes that overlap on one receiver: the first to rise keeps it, the
+  other is skipped and logged.
+- **A receiver that is not there** at the rise, its radio removed or its
+  device gone, skips the pass, which the log and Meteor-M's journal
+  say; the scheduler opens no receiver by itself.
+- **Interface** (chosen on clickable mock-ups on 2026-12-19): an Auto
+  column in the satellites' table; on the timeline, a scheduled pass
+  filled in cream, one skipped struck through, the others outlined, and
+  a press on a pass opens its card, its times, highest elevation and
+  directions, what will happen, with Skip or Schedule; in the
+  satellites' settings, "Received automatically", each ticked satellite
+  with its receiver, its minimum elevation and, without images, its
+  downlink and Record the audio. On the iPhone, the pass's card is a
+  sheet in Passes, with "Skip this pass". Set aside: the settings in a
+  card under the row; a card over the spectrum during the minute.
+- **The protocol** carries the schedules, the next scheduled passes, the
+  minute's notice and the commands that tick, skip and schedule, any
+  client's, refused with their reason as the scans' are.
 
 ### Start without an interface
 
@@ -770,7 +819,9 @@ with its own pull requests, and a spike first where a cost is unknown:
    into images (QPSK, Viterbi, Reed-Solomon, the image's
    decompression). Python may not decode as the pass goes; decoding
    after it is enough. The NOAA satellites, whose APT ended in August
-   2025, are not in it.
+   2025, are not in it. Designed on 2026-12-19
+   ([Meteor-M, the eighth plugin](#meteor-m-the-eighth-plugin),
+   [Scheduling](#scheduling)).
 
 The VFO's voice transmission follows SSTV, on the owner's word
 (2026-12-08): a design step that amends
@@ -5474,6 +5525,324 @@ words, which no public document gives, are the port's in both.
   `message` (`flex_json_line`). Only these addresses holds there too:
   a group's line names its capcodes kept alone.
 
+## Meteor-M, the eighth plugin
+
+Designed with the owner on 2026-12-19, one question at a time, with
+the scheduling ([Scheduling](#scheduling)): the last step of the
+plugins' list ([After ADS-B](#after-ads-b), step 8). It decodes the
+images that the Meteor-M weather satellites send in LRPT on 137 MHz,
+after each pass, from the pass's I/Q recorded while it went over. It
+brings what no plugin had: a receiver taken at a pass's time without
+an interface, the core's recording input, decoding after the signal
+rather than as it comes, codes that correct a stream's errors
+(Viterbi, Reed-Solomon), an image's decompression, and images laid on
+the map.
+
+### Meteor-M's decisions (2026-12-19)
+
+Taken with the owner, in this order, after the satellites' state was
+read on the web that day: Meteor-M N2-3 and N2-4 send LRPT on
+137.900 MHz, 137.100 MHz as their backup, at 72k as a rule, 80k after
+a launch and in tests; N2-3's antenna is not fully deployed, which
+makes its signal weaker; N2-5's launch is announced for 2027 at the
+earliest, with LRPT at 80 kbps (WMO OSCAR, updated 2026-01-23);
+Meteor-M N2's LRPT has been silent since December 2022.
+
+- **Meteor-M N2-3 and N2-4, 72k and 80k**, the owner's choice over 72k
+  alone and over N2-4 alone: 80k costs a setting and readies N2-5
+  without new code.
+- **Each channel in grey and one composite chosen by itself**, the
+  owner's choice over the channels alone and over composites that the
+  user ticks: LRPT carries three of the MSU-MR imager's six channels,
+  the visible and near infrared 1, 2 and 3 by day as a rule, one or two
+  thermal infrared by night; the composite is natural colour from 1, 2
+  and 3 (or 2, 2 and 1) by day, the infrared inverted by night, the
+  coldest clouds brightest, after the channels present.
+- **North up, the coastlines and borders drawn over it, and the image
+  laid on the map**, the owner's choice of the most complete over the
+  image north up alone and over the lines alone: the image turned north
+  up, the offline map's Natural Earth lines drawn over it from the orbit
+  and each line's time, a setting to hide them, and the image
+  reprojected onto the plugin's map over its background, a raster layer
+  that the map gains.
+- **The satellite's channel recorded, deleted once decoded unless a
+  setting keeps it**, the owner's choice over keeping every pass and
+  over keeping none: the channel alone, about 150 kHz, some 0.8 GB for
+  a 12-minute pass; Keep the pass's I/Q, off by default; and Decode,
+  on any SigMF I/Q recording of the folder whose band covers 137.100 or
+  137.900 MHz, the core's recording input
+  ([Inputs](#inputs)), designed with the plugins and built now.
+- **Satellites received automatically**, **the minute's notice and the
+  pass that takes its receiver**, **Follow by itself for every
+  satellite** and **the engine's scheduler**: in
+  [Scheduling](#scheduling).
+- **A plugin of its own, `meteor`**, the owner's choice over a view of
+  the satellites' tab and over a plugin that schedules its own passes:
+  its tab holds its images and its map; it starts by hand on a
+  recording or a pass under way, and by the scheduler for a pass.
+- **Save every pass, on by default**, unlike SSTV's Save every image,
+  as nobody watches a scheduled pass: a pass that gives no image saves
+  nothing. The gallery keeps the latest 20 passes in memory, each with
+  Save and Download.
+- **Written from public documents, its demodulator ported**, the
+  owner's choice over documents alone and over SatDump's chain ported:
+  the frames, codes, packets and image from CCSDS's recommendations, the
+  operator's description of LRPT and JPEG's standard; the demodulator
+  ported from meteor_demod; the test modulator written apart from both.
+- **meteor_demod, MIT**, at its latest commit, `bf8f6eb` of 2021-06-03,
+  its notice in `packaging/copyright`, the owner's choice once told the
+  difference: SatDump's files are GPL-3.0 only, as Debian's copyright
+  file declares them, without headers of their own, and Radiolack
+  shipped with them would be GPL-3.0 only in fact, where meteor_demod
+  binds nothing. SatDump is reconsidered only if the spike finds
+  meteor_demod short of sensitivity.
+- **A spike first, its three rules set before the measure**
+  ([Meteor-M's spike](#meteor-ms-spike)).
+- **Its tab, layout A**, chosen on clickable mock-ups
+  ([Meteor-M's tab](#meteor-ms-tab)); the scheduling's interface as the
+  mock-ups showed it ([Scheduling](#scheduling)).
+- **Eight pull requests, the scheduling last**, once Meteor-M decodes
+  what it brings ([Meteor-M's pull requests](#meteor-ms-pull-requests)).
+
+Set aside: 72k alone; N2-4 alone; the channels alone; composites to
+tick; the image north up without lines, or without the map; every
+pass's I/Q kept, or none and no recordings decoded; schedules pass by
+pass; every pass without exception; giving way to a receiver in use;
+taking it without a word; Meteor-M alone scheduled; Follow by itself
+only while an interface is open; Meteor-M within the satellites' plugin;
+a scheduler per plugin; Save every pass off by default, or always on;
+documents alone; SatDump ported; layout B, the map first with the
+passes as a list.
+
+### What Meteor-M is
+
+- **A plugin, `meteor`**, of the open family, its satellites those of
+  the satellites' file whose downlink's use is `lrpt`: `web/satellites.json`
+  gains Meteor-M N2-3 (catalogue number 57166) and N2-4 (59051), each
+  with its two LRPT downlinks, 137.900 and 137.100 MHz, from the
+  operator's and WMO OSCAR's pages, read again for the pull request.
+  The use `lrpt` names no mode of the VFO, which plays none: Follow does
+  not take such a downlink, whose Doppler Meteor-M's channel follows.
+- **Its input**, by moment: during a pass, a channel of the span, about
+  150 kHz around the downlink, which follows the Doppler (the satellites'
+  `Followed`, as APRS's channel follows a followed satellite), on a
+  receiver reserved for it, centred off the channel so that its DC and
+  image stay clear, as ISM's and AIS's reservations are; between passes,
+  none, its gallery kept, holding no receiver; on a recording, the
+  core's recording input, a SigMF file of the recordings folder.
+- **During a pass**, the channel written to a SigMF file in the
+  recordings folder, its centre, rate and the Doppler that it followed
+  in its metadata, with the recordings' checks of free space; every
+  few seconds a second of it demodulated, for the tab's lock, level and
+  constellation. Nothing else is decoded as the pass goes.
+- **After the set**, in a thread of its own, the recording decoded from
+  its start, its progress shown, the images then given; the file
+  deleted unless Keep the pass's I/Q is on. A new pass while one still
+  decodes is recorded, then decoded in turn.
+- **Started by hand**, from Decode as every plugin: on a recording that
+  its settings choose, or on a pass under way of one of its
+  satellites, which reserves the receiver from Start… as other plugins
+  reserve theirs. It takes a receiver for a pass to come only through
+  the scheduler. `--decode meteor` starts it on the first radio,
+  waiting for the passes that the scheduler gives it.
+- **Received only**: LRPT is a satellite's downlink, which no amateur
+  licence lets anyone send; no transmit function, not even greyed.
+
+### Meteor-M's decoding
+
+The chain, each block apart from the plugin and tested alone, in
+`src/radiolack/plugins/`, its details read again from the documents for
+the spike's pull request:
+
+- **Demodulation**, ported from meteor_demod: the channel filtered by
+  a root-raised-cosine, the carrier recovered by a Costas loop within
+  the Doppler's few kilohertz, the symbol clock recovered, soft symbols
+  out; OQPSK at 72,000 symbols a second, and the 80k mode with its
+  interleaving, as meteor_demod reads them. Rate: Automatic, the first
+  minute tried in both, the one that synchronises kept, or one imposed.
+- **The channel coding**, from CCSDS 131.0-B: the attached sync marker
+  sought in the soft symbols under each of QPSK's phase ambiguities,
+  the convolutional code of rate 1/2 and constraint length 7 decoded by
+  Viterbi on soft decisions, the pseudo-random sequence removed, and
+  Reed-Solomon (255, 223), interleaved by four, correcting each frame;
+  a frame that it cannot correct is dropped and counted.
+- **The frames and packets**, from CCSDS 132.0-B and 133.0-B: the
+  virtual channel data units, their packets put back together across
+  frames, each image packet by its application identifier, 64 to 69 for
+  the MSU-MR's channels 1 to 6, with its time of day.
+- **The image**, from the operator's description of LRPT's format and
+  JPEG's standard (ITU-T T.81, its Annex K's tables): each packet's
+  blocks of 8 by 8 pixels, their Huffman codes, quantisation by the
+  packet's quality factor and inverse DCT, into lines 1,568 pixels
+  wide; a line lost left black and counted. Should no public
+  description of LRPT's format be complete, the spike's pull request
+  says what it lacks and the owner chooses again.
+- **The geometry** (pull request 5): each line's time from its packets,
+  the satellite's position and velocity from SGP4 at that time, and
+  the MSU-MR's scan across the track, from its published field of
+  view, placing each pixel on the ground; the image turned north up
+  for a pass going north; the offline map's coastlines and borders
+  (`web/map-lines.bin`) projected into the image. A small offset of
+  time and roll per satellite, fitted on the owner's passes against
+  the coastlines, never taken from another program, corrects what the
+  elements and the satellite's attitude leave.
+- **Where it runs**: the demodulator and the codes in NumPy where it
+  holds; the spike says whether a part needs compiling, as DRM's
+  Viterbi was, in which case it follows DRM's second package
+  ([`later-milestones.md`](later-milestones.md), section 6).
+
+### Meteor-M's images
+
+- **A pass is one entry of the gallery**: its channels, each in grey,
+  and its composite, which the core's images gain as several views of
+  one picture; its satellite, rise, highest elevation, rate, channels,
+  lines decoded and lines lost.
+- **The composite, chosen by itself**: natural colour from the channels
+  1, 2 and 3, or 2, 2 and 1 where channel 3 is missing, by day; the
+  thermal infrared inverted by night; each channel's levels stretched
+  from its own histogram, the same rule for every pass.
+- **Coastlines and borders**, a setting on by default, drawn over the
+  image as the user looks at it, and Borders over the image switches
+  them for that view.
+- **Save every pass**, on by default, writes each pass's images as it
+  ends into the recordings folder, as PNG files named after the pass's
+  rise, the plugin, the satellite and the channel
+  (`2026-12-19_09-12-00Z_meteor_n2-4_colour.png`, `…_ch1.png`): each
+  channel without lines, the composite as shown, lines included while
+  the setting is on; a pass without an image writes nothing. Save on a
+  pass of the gallery does the same; Download gives the view shown to
+  the device that looks at it.
+- **The gallery keeps the latest 20 passes**, in memory, until the
+  plugin stops; a message per pass in the journal, with the scheduler's
+  events on its radio: a pass taken, skipped, decoded, saved.
+- **On the map**, the selected pass's composite reprojected under the
+  map's marks, over its background, by a mesh of points placed by the
+  geometry, which the interface warps (`mapview.js`'s raster layer, new),
+  with the ground track of the pass and the antenna's position.
+- What the user saved belongs to the user, as SSTV's images: never on
+  the network, and a problem report names neither the files nor the
+  satellites received.
+
+### Meteor-M's tab
+
+Chosen by the owner on clickable mock-ups on 2026-12-19: layout A,
+SSTV's tab carried over.
+
+- **Image | Map** at the top. Image: the selected pass large, a label
+  with its satellite, time and view at the top left, Save and Download
+  at the top right, the views Colour (or Infrared), 1, 2, 3 and Borders
+  at the bottom. Map: the plugin's map with the image laid on it.
+- **The info line** under it: the satellite, the pass's time and
+  highest elevation, the rate, the channels, the lines and those lost,
+  and Saved; during a pass, the lock, the rate, the level and the
+  elevation, with the constellation in the image's corner and "decoded
+  after the set"; while it decodes, its progress; while it waits, the
+  next scheduled pass.
+- **Passes | Journal** at the foot: the gallery of passes, newest first,
+  led by the pass being recorded or decoded with its progress, or the
+  next scheduled one while it waits; each with its time, satellite and
+  highest elevation, and Saved or incomplete.
+- **In the whole window**: the image at the left, the map at the right
+  with the gallery and the journal under it.
+- **On the iPhone, one view at a time**: Image | Map, the views under
+  the image, the passes' strip at the foot; "‹ Spectrum" goes back.
+- **Its settings**: Rate (Automatic, 72k, 80k), Save every pass, Keep
+  the pass's I/Q with its size, Coastlines and borders, Decode a
+  recording with the folder's recordings that cover its frequencies,
+  and a line that points to the satellites' tab for the passes received
+  automatically.
+- **During a pass**, the receiver shows as reserved for Meteor-M, the
+  amber lock of [A reserved receiver](#a-reserved-receiver), its
+  refusals naming the pass.
+- Set aside: layout B, the map first with the image on it, its opacity
+  set by a slider, and the passes as a list under it.
+
+### Meteor-M's band plan
+
+- No `decoder` field: Meteor-M's frequencies are the satellites' file's,
+  not the band plan's, and it is reached through the scheduling and
+  Decode rather than by a suggestion under the VFO's frequency.
+  Europe's plan's 137 to 138 MHz "Weather and other satellites" stays
+  as it is.
+
+### Meteor-M's limits
+
+- Images decoded after the pass, not as it goes; LRPT alone, neither
+  HRPT at 1.7 GHz nor the NOAA satellites' APT, which ended in 2025.
+- One pass at a time per receiver; the scheduler needs Radiolack
+  running and the receiver open at the rise, and opens none by itself.
+- The image placed by the orbital elements and a fitted offset, without
+  the satellite's attitude: a few pixels off at the swath's edges.
+- No rotator; the antenna stays where it is.
+- N2-5 and the 80k mode checked on the test modulator alone until a
+  satellite sends them in reach.
+
+### Meteor-M's tests
+
+- `tests/lrpt_modulator.py`, written apart from the decoder and from
+  meteor_demod, importing NumPy alone, as the measure loads it from its
+  file: test pictures of fictitious ground and clouds compressed as
+  MSU-MR's packets, the CCSDS packets, frames, Reed-Solomon, the
+  pseudo-random sequence and the convolutional code bit after bit,
+  OQPSK at 72k and the 80k mode, a pass's Doppler, the clock off and
+  white noise at a C/N in 150 kHz; and a device of the fake rtl_tcp
+  program, `meteor`, which serves a fictitious satellite's pass at
+  137.900 MHz, its elements from `tests/satellite_sky.py`.
+- The blocks against the modulator; the images against the pictures
+  sent; the geometry against a fictitious pass over a position at sea;
+  the scheduler on its own clock: the pass taken and given back, the
+  minute's notice, Skip, a scan stopped, a reserving plugin's wait, two
+  passes overlapping, a receiver missing; `tests/test_radioproc.py` for
+  a radio in its own process. No real receiver, no network.
+
+### Meteor-M's spike
+
+Measured on the owner's laptop, on the test modulator's signal: OQPSK
+at 72k and the 80k mode, a pass's Doppler, the clock 50 ppm off,
+white noise. Its rules, set with the owner before the measure:
+
+| Question | Passes when | If it fails |
+| --- | --- | --- |
+| What does it cost? | Recording the channel during a pass takes under 5% of one core, and decoding a 12-minute pass ends within 12 minutes of one core. | A compiled part, as DRM's. |
+| Does it decode weak passes? | 95% of the image's lines are found at a C/N of 4 dB in 150 kHz. | SatDump's demodulator is reconsidered, with its licence. |
+| Does it invent? | Nothing is returned over an hour of noise alone. | The decoder's checks are tightened until nothing is. |
+
+`tools/measure_plugins.py --plugin meteor` runs it, needing no
+receiver; `tests/test_measure_plugins.py` runs it briefly, never
+reading its figures.
+
+### Meteor-M's pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md).
+2. The spike: `tests/lrpt_modulator.py`, the decoding blocks (the
+   demodulator ported from meteor_demod, Viterbi, Reed-Solomon, the
+   CCSDS packets, MSU-MR's decompression), the measure and its rules.
+3. The core's recording input, the channel's I/Q recorded while it
+   follows the Doppler, and Decode on a recording.
+4. The plugin: the channels and the composite, the gallery of passes,
+   Save every pass and Keep the pass's I/Q, its tab (layout A),
+   `--decode meteor`, the satellites' file's Meteor-M entries and the
+   use `lrpt`, the fake rtl_tcp's device and `tools/watch_plugin.py`.
+5. The geometry: north up, the coastlines and borders on the image.
+6. The image on the plugin's map, the map's raster layer.
+7. The scheduling, split as the satellites' plugin was: 7a, the
+   engine's scheduler, the passes taken and given back, the minute's
+   notice, the conflicts, Follow by itself and the recorded audio, the
+   protocol; 7b, its interface in the satellites' tab and on the
+   iPhone.
+
+### Meteor-M's done when
+
+Meteor-M's step is done when the owner, with an antenna for 137 MHz on
+the computer next to the receivers, ticks Auto for Meteor-M N2-3 and
+N2-4 and for the ISS, closes every interface, and later finds each
+pass above the minimum elevation saved in the recordings folder, the
+colour composite north up with its coastlines where the land's edges
+are, the image on the map, and the ISS's pass followed with its audio
+recorded when asked; sees the minute's notice and skips a pass with
+Skip, on the desktop and the iPhone; or the spike's report closes the
+step and says why.
+
 ## Adding a plugin
 
 What ADS-B's and APRS's pull requests took, as a checklist for the next
@@ -5595,7 +5964,8 @@ gets its own "done when", written when its turn comes: APRS's is in
 [theirs](#the-satellites-done-when), SSTV's in
 [its own](#sstvs-done-when), ISM's in
 [its own](#isms-done-when), AIS's in [its own](#aiss-done-when), the
-pagers' in [theirs](#pagers-done-when).
+pagers' in [theirs](#pagers-done-when), Meteor-M's in
+[its own](#meteor-ms-done-when).
 
 ## Limits
 
@@ -5611,7 +5981,11 @@ pagers' in [theirs](#pagers-done-when).
   built behind the gate and shown greyed.
 - The offline map is coarse: coastlines, borders, places and airports;
   an online background or a tile file, chosen by the user, shows more.
-- A satellite's images decode after its pass, not as it goes.
+- A satellite's images decode after its pass, not as it goes: Meteor-M's
+  LRPT alone ([Meteor-M's limits](#meteor-ms-limits)).
+- A scheduled pass takes its receiver from whatever uses it, after a
+  minute's notice that any interface may answer with Skip; the
+  scheduler opens no receiver by itself ([Scheduling](#scheduling)).
 - ISM decodes one channel per radio, the protocols that Radiolack
   writes or ports and those that the user describes; it decrypts
   nothing, neither a meter's content nor a rolling code, and transmits
@@ -5638,10 +6012,6 @@ pagers' in [theirs](#pagers-done-when).
 
 ## Open questions
 
-- What a scheduled pass does to a receiver in use. Proposed: the
-  interfaces that show it are told a minute before and may skip the
-  pass; otherwise the pass takes the receiver. Decided with Meteor-M's
-  scheduling.
 - A database of aircraft registrations and types: its source, licence
   and size.
 - A plugin's own window on Windows and macOS, whose window shells are
