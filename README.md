@@ -42,8 +42,9 @@ weather stations, probes, remotes, tyres and meters of the ISM bands,
 433.920 MHz in Europe,
 with `--decode ism`, the ships, base stations and aids to
 navigation that AIS shows around 162 MHz, with `--decode ais`, and
-the pages that POCSAG's and FLEX's pagers receive, with `--decode pagers`
-([Decoding](#decoding)). Any interface records the
+the pages that POCSAG's and FLEX's pagers receive, with `--decode pagers`,
+and the Meteor-M weather satellites' images, decoded after each pass, with
+`--decode meteor` ([Decoding](#decoding)). Any interface records the
 audio into WAV files and the receiver's raw I/Q into SigMF files, and lists
 the recordings, which it downloads or deletes ([Recording](#recording)).
 Levels are in
@@ -287,7 +288,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, or `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, or `meteor`, which reserves the receiver centred 256 kHz above Meteor-M's Downlink and decodes each pass of a listed Meteor-M satellite after its set: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, or `pagers:json`, the pagers' pages as JSON lines on port 8436, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -2910,6 +2911,46 @@ APRS uplink's frequency corrected for the Doppler, with the path that
 its operators give (`ARISS` for the ISS); digipeating stays on the
 ground. Radiolack does not transmit: nothing there can be turned on
 ([docs/design/outputs-and-transmit.md](docs/design/outputs-and-transmit.md)).
+
+**Meteor-M**, the eighth plugin, decodes the images that the Meteor-M
+weather satellites, N2-3 and N2-4, send in LRPT on 137 MHz
+([docs/design/plugins.md](docs/design/plugins.md), Meteor-M, the eighth
+plugin). It takes a channel 140 kHz wide at its **Downlink**, 137.900 MHz
+or 137.100 MHz, from the span or from the receiver that it reserves,
+centred 256 kHz above it at 1.024 MS/s, as Start… offers or
+`--decode meteor` does. While a satellite of the satellites' list that
+sends LRPT on that Downlink is above the horizon, by its orbital
+elements and the antenna's position, which the satellites' settings
+hold, it writes the channel to a file of its own in Radiolack's cache
+folder, about 1.2 MB a second, deleted once decoded whatever ends it,
+and shows whether a signal is locked and its level every 5 seconds. At
+the set it decodes the pass in a thread of its own, about half the
+pass's length on one core, showing its progress; a pass that comes
+meanwhile is recorded, then decoded in turn. Between passes it waits,
+naming the next rise in UTC. Its **Rate**, Automatic, 72k or 80k, is
+the satellite's: Automatic reads 30 s in the middle of the pass.
+Each pass decoded is one image of several views: its colour composite,
+chosen by itself from the channels sent, natural colour (red from
+channel 3, green from 2, blue from 1, or 2, 2 and 1 without channel 3)
+by day and the thermal infrared, inverted, the coldest clouds brightest,
+by night, and each channel in grey, each stretched from its own levels.
+Its journal has a line at each rise, each set and each pass decoded,
+with its rate, channels and lines lost. It keeps the latest 20 passes in
+memory, 256 MB of images at most, until it stops; **Save every pass**,
+on by default, saves each pass as it is decoded into the recordings
+folder, a PNG file per view, named after its start, the satellite and
+the view (`2026-12-19_09-12-00Z_meteor_n24-colour.png`,
+`…_n24-ch1.png`); a pass that gives no image saves nothing. **Keep the
+pass's I/Q**, off by default, also records the pass's channel into the
+recordings folder, from its rise to its set, as Save I/Q does, about
+1.2 MB a second. Decode's **On a recording…** decodes an I/Q recording
+of the folder that holds the Downlink: its images come once the
+recording is read whole and decoded, minutes later. Until the
+scheduling comes, the plugin holds its receiver while it runs, and its
+channel does not follow the Doppler, a few kilohertz that the
+demodulator takes. `python3 tools/watch_plugin.py 8080 meteor` prints
+the passes kept and the one being recorded or decoded. Received only:
+no transmit function.
 
 ## Recording
 

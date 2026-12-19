@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from radiolack import satellites
+from radiolack import satellites, sky
 from radiolack.elements import Elements, Kept
 from radiolack.satellites import MAX_FREQUENCIES, MAX_OWN, SHIPPED_FILE, Satellites, checked_satellite, load_shipped
 
@@ -17,6 +17,8 @@ from radiolack.satellites import MAX_FREQUENCIES, MAX_OWN, SHIPPED_FILE, Satelli
 SATELLITE_BANDS_HZ = ((29_300_000, 29_510_000), (144_000_000, 146_000_000), (435_000_000, 438_000_000),
                       (1_260_000_000, 1_270_000_000), (2_400_000_000, 2_450_000_000),
                       (10_450_000_000, 10_500_000_000))
+# The meteorological-satellite service's band of LRPT's downlinks (article 5), in Hz.
+WEATHER_BAND_HZ = (137_000_000, 138_000_000)
 DOWNLINK = {"frequency_hz": 436_795_000, "direction": "downlink", "mode": "NFM", "use": "repeater"}
 UPLINK = {"frequency_hz": 145_850_000, "direction": "uplink", "mode": "NFM", "use": "repeater", "tone_hz": 67}
 MINE = {"number": 90001, "name": "Test sat", "frequencies": [DOWNLINK, UPLINK]}
@@ -42,10 +44,12 @@ class ShippedFileTest(unittest.TestCase):
         self.assertLess(len(self.text), 50_000)
 
     def test_every_frequency_lies_in_an_amateur_satellite_band(self):
+        # But LRPT's, a weather satellite's, in the meteorological-satellite service's.
         for satellite in self.shipped:
             for frequency in satellite.frequencies:
                 with self.subTest(satellite=satellite.name, hz=frequency.frequency_hz):
-                    self.assertTrue(any(low <= frequency.frequency_hz <= high for low, high in SATELLITE_BANDS_HZ))
+                    bands = (WEATHER_BAND_HZ,) if frequency.use == "lrpt" else SATELLITE_BANDS_HZ
+                    self.assertTrue(any(low <= frequency.frequency_hz <= high for low, high in bands))
             self.assertTrue(any(frequency.direction == "downlink" for frequency in satellite.frequencies),
                             satellite.name)
 
@@ -56,6 +60,13 @@ class ShippedFileTest(unittest.TestCase):
         self.assertIn((437_825_000, "downlink", "aprs"), found)     # no longer 145.825 MHz
         self.assertEqual(found[(437_825_000, "uplink", "aprs")].path, "ARISS")
         self.assertEqual(found[(145_990_000, "uplink", "repeater")].tone_hz, 67.0)
+
+    def test_meteor_m_s_lrpt_downlinks_and_never_follow_s(self):
+        for number in (57166, 59051):
+            meteor = next(satellite for satellite in self.shipped if satellite.number == number)
+            self.assertEqual({(each.frequency_hz, each.direction, each.mode, each.use) for each in meteor.frequencies},
+                             {(137_900_000, "downlink", "OQPSK", "lrpt"), (137_100_000, "downlink", "OQPSK", "lrpt")})
+            self.assertEqual(sky.followable(meteor), ())
 
     def test_a_file_that_cannot_be_read_gives_none(self):
         folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -93,6 +104,9 @@ class ChecksTest(unittest.TestCase):
                       {**MINE, "frequencies": [{**DOWNLINK, "direction": "both"}]},
                       {**MINE, "frequencies": [{**DOWNLINK, "mode": "WFM"}]},
                       {**MINE, "frequencies": [{**DOWNLINK, "use": "tv"}]},
+                      {**MINE, "frequencies": [{**DOWNLINK, "use": "lrpt"}]},
+                      {**MINE, "frequencies": [{**DOWNLINK, "mode": "OQPSK"}]},
+                      {**MINE, "frequencies": [{**UPLINK, "mode": "OQPSK", "use": "lrpt", "tone_hz": None}]},
                       {**MINE, "frequencies": [{**DOWNLINK, "tone_hz": 67}]},
                       {**MINE, "frequencies": [{**UPLINK, "tone_hz": 300}]},
                       {**MINE, "frequencies": [{**UPLINK, "tone_hz": "67"}]},

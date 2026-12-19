@@ -2115,15 +2115,17 @@ class Radio:
         recording.start()
         return recording
 
-    def _save_image(self, plugin_id: str, started_s: float, label: str, data: bytes) -> asyncio.Future[str]:
-        """Save a plugin's image, a PNG file's bytes, for the plugins
-        (plugins/host.py): from a worker thread, into the recordings folder,
-        a future of its file's name. Raises ValueError, writing nothing,
-        without a recordings folder and on the simulated band."""
+    def _save_image(self, plugin_id: str, started_s: float, label: str, data: bytes,
+                    view: str = "") -> asyncio.Future[str]:
+        """Save a plugin's image, a PNG file's bytes, or one of its views,
+        for the plugins (plugins/host.py): from a worker thread, into the
+        recordings folder, a future of its file's name. Raises ValueError,
+        writing nothing, without a recordings folder and on the simulated
+        band."""
         folder = self._recording_folder()
         return asyncio.get_running_loop().run_in_executor(
             None, functools.partial(save_image, folder, started_s, plugin_id, label, data,
-                                    make_folder=folder == self._engine.default_recordings))
+                                    make_folder=folder == self._engine.default_recordings, view=view))
 
     def _recording_event(self, recording: Recording, event: str, value: Any) -> None:
         """What a recording's thread told: its file was made ("opened", its

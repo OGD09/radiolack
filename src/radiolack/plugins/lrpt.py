@@ -29,6 +29,7 @@ chosen first when not given (``choose``).
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -301,6 +302,8 @@ def coded_bits_per_s() -> float:
 
 
 DETECT_S = 30.0                          # the middle of a recording that chooses the mode
+CHOSEN_SHARE = 0.1                       # a decode's progress once its mode is chosen, as a pass's takes
+DEMODULATED_SHARE = 0.9                  # and once demodulated
 
 
 @dataclass
@@ -339,17 +342,38 @@ def choose(samples: np.ndarray, rate_hz: float) -> tuple[str, bool]:
     return mode, best[1]
 
 
+def _coding(bits: np.ndarray, mode: str) -> bool:
+    """The coding of a mode imposed, from the bits of ``DETECT_S`` in the
+    middle of its recording: the differential one unless none corrects
+    more frames, as ``choose`` decides."""
+    count = round(DETECT_S * coded_bits_per_s())
+    start = max(0, (len(bits) - count) // 2)
+    part = bits[start:start + count]
+    return link(part, mode, False).corrected <= link(part, mode, True).corrected
+
+
 def decode(samples: np.ndarray, rate_hz: float, mode: str | None = None, coded: bool | None = None,
-           dual: bool | None = None, chunk_s: float | None = None, warmup_s: float | None = None) -> Decoded:
+           dual: bool | None = None, chunk_s: float | None = None, warmup_s: float | None = None,
+           progress: Callable[[float], None] | None = None) -> Decoded:
     """A recording's channel, centred, at ``rate_hz``, into images: its
-    mode and coding chosen when not given; the demodulator's chunks as
-    ``lrpt_demod.demodulate`` takes them."""
-    if mode is None or coded is None:
-        chosen_mode, chosen_coded = choose(samples, rate_hz)
-        mode = chosen_mode if mode is None else mode
+    mode and coding chosen when not given, the coding alone from the bits
+    of a mode imposed (``_coding``); the demodulator's chunks as
+    ``lrpt_demod.demodulate`` takes them; ``progress`` told the share done
+    now and then, ``CHOSEN_SHARE`` once the mode is chosen and
+    ``DEMODULATED_SHARE`` once demodulated, which may raise to stop."""
+    tell = progress or (lambda share: None)
+    tell(0.0)
+    if mode is None:
+        mode, chosen_coded = choose(samples, rate_hz)
         coded = chosen_coded if coded is None else coded
-    demodulated = lrpt_demod.demodulate(samples, rate_hz, symbol_rate(mode), chunk_s, warmup_s)
+    tell(CHOSEN_SHARE)
+    demodulated = lrpt_demod.demodulate(
+        samples, rate_hz, symbol_rate(mode), chunk_s, warmup_s,
+        progress=lambda share: tell(CHOSEN_SHARE + (DEMODULATED_SHARE - CHOSEN_SHARE) * share))
+    if coded is None:
+        coded = _coding(demodulated.bits, mode)
     linked = link(demodulated.bits, mode, coded, dual)
+    tell(DEMODULATED_SHARE + (1 - DEMODULATED_SHARE) / 2)
     packets = ccsds.Packets()
     gathered = msumr.Channels()
     for unit in linked.units:

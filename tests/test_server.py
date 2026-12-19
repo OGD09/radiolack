@@ -20,7 +20,7 @@ import aiohttp
 
 from radiolack import __version__, report, transmit, voice
 from radiolack.bandplan import PLANS
-from radiolack.plugins import adsb, ais, aprs, ism, pagers, sstvplugin, satellites as satellites_plugin
+from radiolack.plugins import adsb, ais, aprs, ism, meteor, pagers, sstvplugin, satellites as satellites_plugin
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
 from radiolack.server import LOOPBACK_HOST, PROTOCOL_VERSION, WEB_DIR, InterfaceUnreadable, LocalServer
@@ -54,6 +54,7 @@ PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening":
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
 AIS_CHANNEL = {"width_hz": 80_000.0, "rate_hz": 144_000.0}
+METEOR_CHANNEL = {"width_hz": 140_000.0, "rate_hz": 150_000.0}
 RECORDING_NAME = "2026-11-06_21-20-00Z_145.500000MHz_NFM.wav"
 IQ_RECORDING_NAME = "2026-11-06_21-20-00Z_145.000000MHz_2.400000MSps.sigmf-data"
 # The scanner state of an engine without a scan or a ticked bookmark, with the default settings.
@@ -304,7 +305,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
                                       satellites_plugin.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
-                                      ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe()],
+                                      ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe(),
+                                      meteor.PLUGIN.describe()],
                           "transmit": False,
                           "voice": {"settings": voice.VOICE.describe(),
                                     "identification": voice.IDENTIFICATION.describe(),
@@ -366,6 +368,11 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                  "settings": {"listen": "vfo", "frequency_hz": 439_987_500, "read_as": "automatic", "only": ""},
                  "lost_s": 0.0, "frequency_hz": None, "input": "vfo", "channel": None, "from_plan": ["frequency_hz"],
                  "journal": None, "journal_stopped": None, "outputs": PAGERS_OUTPUTS, "refused": 0,
+                 "image_problem": None, **RECORDINGS_OFF},
+                {"id": "meteor", "state": "off", "why": None,
+                 "settings": {"downlink": "137900000", "rate": "auto", "save_all": True, "keep_iq": False},
+                 "lost_s": 0.0, "frequency_hz": 137_900_000.0, "input": "channel", "channel": METEOR_CHANNEL,
+                 "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
                  "image_problem": None, **RECORDINGS_OFF}],
                 "holder": None})
             # No satellite followed, none ever.

@@ -136,6 +136,12 @@ def downlinks(satellite: Satellite) -> tuple[Frequency, ...]:
     return tuple(frequency for frequency in satellite.frequencies if frequency.direction == "downlink")
 
 
+def followable(satellite: Satellite) -> tuple[Frequency, ...]:
+    """The downlinks that Follow may take: those of DOWNLINK_USES, which
+    leave out LRPT, which no VFO's mode plays (satellites.py)."""
+    return tuple(frequency for frequency in downlinks(satellite) if frequency.use in DOWNLINK_USES)
+
+
 @dataclasses.dataclass
 class Followed:
     """A satellite that the radio follows (module docstring)."""
@@ -203,9 +209,9 @@ def checked_offset(value: object) -> float:
 
 def default_downlink(found: tuple[Frequency, ...]) -> Frequency:
     """The downlink that Follow takes when none is named: the first by its
-    use, in DOWNLINK_USES' order, which holds every use that satellites.py
-    accepts, the file's order among those of one use; ``found`` holds one at
-    least."""
+    use, in DOWNLINK_USES' order, which holds every use that Follow takes
+    (``followable``), the file's order among those of one use; ``found``
+    holds one at least."""
     return min(found, key=lambda each: DOWNLINK_USES.index(each.use))
 
 
@@ -219,7 +225,7 @@ def start(sky: Sky, tracker: Tracker, number: object, frequency_hz: object,
     satellite = sky.satellite(number)
     if satellite is None:
         raise ValueError(f"satellite {number} is not listed")
-    found = downlinks(satellite)
+    found = followable(satellite)
     if not found:
         raise ValueError(f"{satellite.name} has no downlink to follow")
     if frequency_hz is None:

@@ -51,6 +51,10 @@ port given. The device decides what it does:
   the FAKE_RTL_TCP_SATELLITE_S environment variable gives, in POSIX
   seconds, or SATELLITE_LEAD_S after it starts, until SIGTERM; it needs
   the sgp4 module.
+- "meteor": serves noise and, at METEOR_HZ, a fictitious Meteor-M pass's
+  LRPT without its Doppler, a test picture sent round and round
+  (tests/lrpt_modulator.py's ``Broadcast``), until SIGTERM; the passes
+  of tests/satellite_sky.py's weather satellite tell when it is up.
 - any other value: serves until SIGTERM.
 
 Like rtl_tcp, it opens the receiver for a moment before it listens. Each run
@@ -68,8 +72,8 @@ import sys
 import time
 
 from radiolack import r82xx
-from tests import (afsk_modulator, ais_modulator, flex_modulator, ism_modulator, pocsag_modulator, satellite_sky,
-                   sstv_modulator)
+from tests import (afsk_modulator, ais_modulator, flex_modulator, ism_modulator, lrpt_modulator, pocsag_modulator,
+                   satellite_sky, sstv_modulator)
 from tests.fakes import FakeRtlTcp, Turns, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -88,6 +92,7 @@ SSTV_HZ = 145_800_000
 ISM_HZ = 433_920_000
 AIS_HZ = 162_000_000                # between AIS 1 and AIS 2
 PAGERS_HZ = 439_987_500             # the amateur paging frequency
+METEOR_HZ = 137_900_000
 SATELLITE_LEAD_S = 120.0            # the "satellite" device's pass: highest this long after it starts, by default
 
 
@@ -159,6 +164,8 @@ async def serve(port: int, device: str) -> None:
     elif device == "satellite":
         scene = {"carriers": {}, "sky": (satellite_sky.DOWNLINK_HZ, satellite_sky.Downlink(
             satellite_sky.overhead(satellite_highest_s())))}
+    elif device == "meteor":
+        scene = {"carriers": {}, "sky": (METEOR_HZ, lrpt_modulator.Broadcast())}
     async with FakeRtlTcp(port=port, chunk_bytes=8000, **scene) as fake:
         fake.on_command = lambda command, value: log(f"command {command} {value}")
         await asyncio.Event().wait()

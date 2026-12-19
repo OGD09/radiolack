@@ -13,6 +13,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -313,7 +314,8 @@ class RadioTest(RecordingCase):
     recorded, in their radio."""
 
     def engine(self, *args, **options):
-        return super().engine(*args, plugins=probe_plugins.NAMES + ("tests.probe_plugins:LISTENING",), **options)
+        return super().engine(*args, plugins=probe_plugins.NAMES + ("tests.probe_plugins:LISTENING",
+                                                                    "tests.probe_plugins:SELF_RECORDING"), **options)
 
     def recorded(self, offset_hz: float = 52_000.0, seconds: float = 1.0, centre_hz: float = FAKE_CENTRE_HZ) -> str:
         """An I/Q recording of a tone in the recordings folder."""
@@ -405,6 +407,60 @@ class RadioTest(RecordingCase):
         self.addCleanup(reader.close)
         self.assertEqual((reader.rate_hz, reader.frequencies_hz), (rate_hz, (145_050_000.0,)))
         self.assertGreater(reader.samples, 0)
+
+    async def test_a_plugin_records_its_channel_by_itself(self):
+        engine = self.engine()
+        radio = engine.radios[0]
+        entry = lambda: plugin_entry(radio.plugins_state(), "probe_self_recording")     # noqa: E731
+        radio.configure_plugin({"id": "probe_self_recording", "run": True, "settings": {"blocks": 60}})
+        # Its recording starts at its first block and stops at its 60th, whatever the computer's pace.
+        await eventually(lambda: entry()["channel_iq"] is not None, timeout=20)
+        await eventually(lambda: entry()["channel_iq"] is None, timeout=30)
+        self.assertEqual((entry()["channel_iq_stopped"], entry()["state"]), (None, "running"))
+        await self.stopped(engine)
+        [name] = [path.name for path in self.folder.glob("*.sigmf-data")]
+        reader = IQReader(self.folder, name)
+        self.addCleanup(reader.close)
+        self.assertEqual(reader.frequencies_hz, (145_050_000.0,))
+        self.assertGreater(reader.samples, 0)
+
+    async def test_a_plugin_s_requests_to_record_are_taken_in_their_order(self):
+        # Several may come before the host's next turn, as on a busy computer: none is lost.
+        engine = self.engine()
+        radio = engine.radios[0]
+        host = radio._plugins
+        radio.configure_plugin({"id": "probe_self_recording", "run": True, "settings": {"blocks": 100_000}})
+        await eventually(lambda: (plugin_entry(radio.plugins_state(), "probe_self_recording")["channel_iq"]
+                                  or {}).get("file") is not None, timeout=20)
+        first = host._channel_iqs["probe_self_recording"]
+        run = host._runs["probe_self_recording"]
+        # A stop then a start: the recording let go and another begun.
+        run.record_asked.extend([False, True])
+        host._run_changed("probe_self_recording")
+        self.assertEqual(list(run.record_asked), [])
+        self.assertIsNot(host._channel_iqs["probe_self_recording"], first)
+        # A stop, a start and a stop: let go, another begun, then let go too.
+        run.record_asked.extend([False, True, False])
+        with mock.patch.object(host, "configure", wraps=host.configure) as configure:
+            host._run_changed("probe_self_recording")
+        configure.assert_called_once_with({"id": "probe_self_recording", "channel_iq": True}, None)
+        self.assertNotIn("probe_self_recording", host._channel_iqs)
+        self.assertIsNone(plugin_entry(radio.plugins_state(), "probe_self_recording")["channel_iq_stopped"])
+        await self.stopped(engine)
+
+    async def test_a_plugin_s_own_recording_refused_is_said(self):
+        engine = self.engine(SimulatedBandSource())
+        radio = engine.radios[0]
+        entry = lambda: plugin_entry(radio.plugins_state(), "probe_self_recording")     # noqa: E731
+        with self.assertLogs("radiolack", "WARNING") as logs:
+            radio.configure_plugin({"id": "probe_self_recording", "run": True,
+                                    "settings": {"frequency_hz": 145_000_000.0}})
+            await eventually(lambda: entry()["channel_iq_stopped"] is not None, timeout=10)
+        self.assertEqual(entry()["channel_iq_stopped"], {"reason": "refused",
+                                                         "detail": "the simulated band is not recorded"})
+        self.assertIn("probe_self_recording's channel was not recorded", logs.output[-1])
+        self.assertIsNone(entry()["channel_iq"])
+        self.assertEqual(entry()["state"], "running")
 
     async def test_its_channel_s_recording_stops_with_it_and_is_refused_without_a_channel(self):
         engine = self.engine()

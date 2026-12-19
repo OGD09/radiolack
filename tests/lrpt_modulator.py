@@ -37,7 +37,9 @@ differential coding and the 80k mode's interleaver with its markers;
 ``Pass.samples`` sends the bits as OQPSK, Q half a symbol after I, each
 symbol a root-raised-cosine pulse evaluated at each sample's time from
 the closed form, at a pass's Doppler, a carrier offset and a clock off,
-at a C/N measured in 150 kHz over white noise.
+at a C/N measured in 150 kHz over white noise; ``Broadcast`` sends a
+pass round and round, without the noise, at any rate and offset, as the
+fake rtl_tcp program's ``meteor`` device serves it.
 
 It imports only NumPy, so that the measure can load it from its file
 without the tests' package.
@@ -535,6 +537,7 @@ class Pass:
     picture_rows: int = 64
     picture_seed: int = 1
     signal: bool = True
+    noise: bool = True
     picture: Picture = field(init=False, repr=False)
     frames: np.ndarray = field(init=False, repr=False)
     sent: list[Sent] = field(init=False, repr=False)
@@ -593,7 +596,7 @@ class Pass:
         """Samples ``start`` to ``start + count``: OQPSK, I on the even
         bits and Q on the odd ones half a symbol later."""
         t = (np.arange(start, start + count) / self.rate_hz)
-        noise = noise_samples(self.rate_hz, start, count, self.seed)
+        noise = noise_samples(self.rate_hz, start, count, self.seed) if self.noise else np.zeros(count, np.complex128)
         if not self.signal:
             return noise.astype(np.complex64)
         position = t / self.symbol_s
@@ -619,6 +622,49 @@ class Pass:
         wave[~inside] = 0
         carrier = np.exp(1j * (self.phase + 2 * math.pi * self.cycles(t)))
         return (self.amplitude() * wave * carrier + noise).astype(np.complex64)
+
+
+BROADCAST_RATE_HZ = 300_000.0          # the broadcast's pass made at this rate, then read linearly between samples
+BROADCAST_PIECE_S = 1.0                 # and made a second at a time, as it is asked for
+
+
+class Broadcast:
+    """A pass of ``seconds`` sent round and round in ``mode``, without its
+    Doppler, at ``level_db`` of C/N in 150 kHz over the noise of the fake
+    rtl_tcp's ``sky`` (tests/fakes.py), which asks for its samples at any
+    rate and offset: made at BROADCAST_RATE_HZ, a piece at a time, kept,
+    and read linearly between its samples, whose images lie beyond
+    150 kHz of the channel."""
+
+    def __init__(self, seconds: float = 20.0, level_db: float = 15.0, mode: str = "72k") -> None:
+        self._pass = Pass(seconds, level_db, mode=mode, rate_hz=BROADCAST_RATE_HZ, doppler=False, noise=False)
+        self._length = self._pass.length()
+        self._piece = round(BROADCAST_PIECE_S * BROADCAST_RATE_HZ)
+        self._pieces: dict[int, np.ndarray] = {}
+
+    def _at(self, indices: np.ndarray) -> np.ndarray:
+        """The pass's samples at whole ``indices``, round and round."""
+        indices = indices % self._length
+        out = np.empty(len(indices), np.complex64)
+        for piece in np.unique(indices // self._piece):
+            made = self._pieces.get(int(piece))
+            if made is None:
+                first = int(piece) * self._piece
+                made = self._pieces[int(piece)] = self._pass.samples(first, min(self._piece, self._length - first))
+            inside = indices // self._piece == piece
+            out[inside] = made[indices[inside] - int(piece) * self._piece]
+        return out
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        times = start_s + np.arange(count) / rate_hz
+        place = times * BROADCAST_RATE_HZ
+        low = np.floor(place).astype(np.int64)
+        fraction = (place - low).astype(np.float32)
+        wave = self._at(low) * (1 - fraction) + self._at(low + 1) * fraction
+        # The pass's power in its own noise density's units, then in the fake's: its C/N kept.
+        scale = math.sqrt(noise_rms ** 2 / rate_hz / NOISE_DENSITY)
+        return (scale * wave * np.exp(2j * np.pi * offset_hz * times)).astype(np.complex64)
 
 
 def noise_samples(rate_hz: float, start: int, count: int, seed: int) -> np.ndarray:

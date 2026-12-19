@@ -94,13 +94,13 @@ log = logging.getLogger(__name__)
 RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at most this often
 LIVE_INTERVAL_S = 0.25          # and what a plugin that gives images shows, at most this often
 ENDING_WAIT_S = 0.2             # a start waits this long, at most, for the block that a stopped run still decodes
-FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "save", "recording",
+FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "view", "save", "recording",
           "channel_iq")
 OUTPUT_FIELDS = ("on", "port")
 # Why a journal, or a channel's recording, stopped by itself, as the output tells it.
 JOURNAL_STOPS = {"plugin": "its plugin stopped on an error", "source": "the simulated band was chosen",
                  "space": "less than 2 GiB is free on its disk", "disk": "a disk error",
-                 "rate": "its channel's rate changed"}
+                 "rate": "its channel's rate changed", "refused": "it could not start"}
 RECORDING_INPUTS = ("receiver", "channel")      # the inputs that a recording gives (module docstring)
 DESCRIBED_INPUTS = {"receiver": "the receiver's samples", "audio": "the VFO's audio", "none": "no samples"}
 
@@ -120,7 +120,8 @@ class PluginHost:
     ``context`` gives the blocks' context, and ``shift`` a channel's
     Doppler shift for its frequency while the radio follows a satellite
     (core.py), both read from the plugins' threads. ``save_image`` saves
-    a plugin's image, by its id, start, label and PNG's bytes: it raises
+    a plugin's image, by its id, start, label and PNG's bytes, and the
+    view's name for one of an image's other views: it raises
     ValueError, saying why, or gives a future of the file's name, which
     raises ValueError or OSError should the writing fail.
     ``open_recording`` opens an I/Q recording of the recordings folder,
@@ -138,7 +139,7 @@ class PluginHost:
                  open_journal: Callable[[str, str], Any] | None = None, radio: int = 1,
                  context: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
-                 save_image: Callable[[str, float, str, bytes], Any] | None = None,
+                 save_image: Callable[..., Any] | None = None,
                  open_recording: Callable[[str], RecordingSource] | None = None,
                  open_channel_iq: Callable[[str, float | None, float], Any] | None = None) -> None:
         self._catalogue = dict(catalogue)
@@ -448,8 +449,8 @@ class PluginHost:
         plugin = self._catalogue.get(plugin_id) if isinstance(plugin_id, str) else None
         if plugin is None:
             raise ValueError(f"unknown plugin: {str(changes.get('id'))[:40]}")
-        if "image" in changes or "save" in changes:
-            if len(changes) > 2:
+        if "image" in changes or "save" in changes or "view" in changes:
+            if len(changes) > 2 + ("view" in changes):
                 raise ValueError("an image is asked for or saved alone")
             self._image_asked(plugin, changes, subscription)
             return
@@ -640,28 +641,45 @@ class PluginHost:
         number = changes.get("image", changes.get("save"))
         if isinstance(number, bool) or not isinstance(number, int) or number < 1:
             raise ValueError("an image is named by its number, from 1")
+        view = changes.get("view")
+        if view is not None and ("image" not in changes or not isinstance(view, str)):
+            raise ValueError("a view is named by its name, for an image asked for")
         run = self._runs.get(plugin.id)
         image = None if run is None or not plugin.images else run.results.image(number)
         if image is None:
             raise ValueError(f"{plugin.name} no longer keeps that image")
         if "image" in changes:
+            if view is None or view == image["view"]:
+                png = image["png"]
+            elif view in image["views"]:
+                png = image["views"][view]
+            else:
+                raise ValueError(f"that image of {plugin.name} has no such view")
             if subscription is not None:
                 subscription.reply({"type": "plugin_image", "id": plugin.id, "number": number,
-                                    "data": base64.b64encode(image["png"]).decode("ascii")})
+                                    **({"view": view} if view is not None else {}),
+                                    "data": base64.b64encode(png).decode("ascii")})
             return
         assert run is not None
         self._save(plugin, run, image, subscription)
 
     def _save(self, plugin: Plugin, run: PluginRun, image: Mapping[str, Any], subscription: Any = None) -> None:
-        """Save a plugin's image into the recordings folder, once: the
-        radio writes it from a worker thread. Raises ValueError, saying
-        why, when it refuses at once; a failure later goes to the plugins
-        state, and to ``subscription``, which asked, if any."""
+        """Save a plugin's image into the recordings folder, once, each of
+        its views into a file of its own: the radio writes them from a
+        worker thread. Raises ValueError, saying why, when it refuses at
+        once; a failure later goes to the plugins state, and to
+        ``subscription``, which asked, if any."""
         if image["saved"] or (id(run), image["number"]) in self._saving:
             return
         if self._save_image is None or self._closed:
             raise ValueError(f"{plugin.name}'s images are not saved here")
-        future = self._save_image(plugin.id, image["started_s"], image["label"], image["png"])
+        if image["views"]:
+            future = asyncio.gather(
+                self._save_image(plugin.id, image["started_s"], image["label"], image["png"], image["view"]),
+                *(self._save_image(plugin.id, image["started_s"], image["label"], png, name)
+                  for name, png in image["views"].items()))
+        else:
+            future = self._save_image(plugin.id, image["started_s"], image["label"], image["png"])
         key = (id(run), image["number"])
         self._saving.add(key)
 
@@ -883,10 +901,25 @@ class PluginHost:
         else:
             if run.journal_behind:
                 self._stop_journal(plugin_id, "disk", "the disk did not keep up")
+            while run.record_asked:     # each in its order, the decoder's thread appending meanwhile
+                self._record_asked(plugin_id, run, run.record_asked.popleft())
             if run.channel_iq_stopped is not None and plugin_id in self._channel_iqs:
                 why = run.channel_iq_stopped
                 self._stop_channel_iq(plugin_id, why, "the disk did not keep up" if why == "disk" else "")
         self._on_state()
+
+    def _record_asked(self, plugin_id: str, run: PluginRun, asked: bool) -> None:
+        """A decoder's ``Output.record``: its channel's recording started,
+        as an interface's Save I/Q, its checks included, unless one runs,
+        or stopped; a refusal said by the plugins state and the output."""
+        if not asked:
+            self._stop_channel_iq(plugin_id, None)
+        elif plugin_id not in self._channel_iqs and run.recording is None:
+            try:
+                self.configure({"id": plugin_id, "channel_iq": True}, None)
+            except ValueError as error:
+                self._channel_iq_stopped[plugin_id] = {"reason": "refused", "detail": str(error)[:200]}
+                log.warning("%s's channel was not recorded: %s", plugin_id, error)
 
     def _stop_journal(self, plugin_id: str, reason: str | None, detail: str = "") -> None:
         """Stop the journal saved for a plugin, if any, for ``reason``, or

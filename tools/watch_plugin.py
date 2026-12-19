@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Watch a plugin's results in a terminal: the table of its entities, such
 as ADS-B's aircraft, APRS's stations, the satellites or the ISM sensors,
-or of its images, such as SSTV's, from a Radiolack
+or of its images, such as SSTV's or Meteor-M's, from a Radiolack
 already running, before the interface's pane shows them
 (docs/design/plugins.md, pull requests 6 and 7, APRS's pull request 3,
-the satellites' pull request 4 and ISM's pull request 3).
+the satellites' pull request 4, ISM's pull request 3 and Meteor-M's
+pull request 4).
 
 It connects to that Radiolack's stream on 127.0.0.1, as an interface does,
 shows the radio given (the first unless told), follows the plugin's
@@ -16,7 +17,9 @@ follows, if any (the satellites' plugin, pull request 4a). For a plugin
 that gives images (SSTV's pull request 4), one line per image kept, its
 number, start and fields, the newest first, and above them the image
 being received, its mode, line and time left, printed again as an image
-starts and ends. It reads only:
+starts and ends; for Meteor-M, the pass being recorded, its length and
+lock, and the one being decoded with its progress, printed again as a
+pass starts, ends or is decoded (``passing``). It reads only:
 it starts, stops and sets nothing, so the plugin runs because an
 interface or ``--decode`` started it, and the tool says so while it is
 off.
@@ -147,9 +150,13 @@ class Watch:
                     self.images = data["images"]        # and every image
                 self.show()
             elif kind == "plugin_live" and data.get("id") == self.options.plugin:
-                image = data.get("image")
-                self.receiving = receiving(image)       # shown with the next table, or now as an image starts or ends
-                key = None if image is None else image.get("key")
+                image, fields = data.get("image"), data.get("fields") or {}
+                if image is None and "state" in fields:     # Meteor-M's passes
+                    self.receiving = passing(fields)
+                    key = (fields["state"], fields.get("satellite"), (fields.get("decoding") or {}).get("satellite"))
+                else:
+                    self.receiving = receiving(image)   # shown with the next table, or now as an image starts or ends
+                    key = None if image is None else image.get("key")
                 if key != self.receiving_key:
                     self.receiving_key = key
                     self.show()
@@ -177,6 +184,22 @@ def receiving(image: dict[str, Any] | None) -> str:
     fields = image.get("fields", {})
     text = f"receiving {image.get('label')}, line {fields.get('line')} of {fields.get('lines')}"
     return text + (f", {fields['left_s']:g} s left" if isinstance(fields.get("left_s"), (int, float)) else "")
+
+
+def passing(fields: dict[str, Any]) -> str:
+    """Meteor-M's pass being recorded or read, and the one being decoded,
+    in words."""
+    state = fields.get("state")
+    parts = []
+    if state == "recording":
+        parts.append(f"recording {fields.get('satellite') or 'a pass'}, {fields.get('recorded_s', 0):g} s, "
+                     + ("locked" if fields.get("locked") else "not locked"))
+    elif state == "reading":
+        parts.append(f"reading the recording, {fields.get('recorded_s', 0):g} s")
+    decoding = fields.get("decoding")
+    if isinstance(decoding, dict):
+        parts.append(f"decoding {decoding.get('satellite') or 'a pass'}, {100 * decoding.get('progress', 0):.0f}%")
+    return "; ".join(parts) or "waiting for a pass"
 
 
 def described(entry: dict[str, Any], holds: bool) -> str:

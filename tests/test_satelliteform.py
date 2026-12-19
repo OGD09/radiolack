@@ -40,6 +40,12 @@ FORMS = [
     {"number": "7", "name": "Bad path", "frequencies": [
         {**FREQUENCY, "direction": "uplink", "use": "aprs", "path": "WIDE2-1,"}]},
     {"number": "7", "name": "Mode", "frequencies": [{**FREQUENCY, "mode": "AM"}]},
+    {"number": "7", "name": "LRPT in NFM", "frequencies": [{**FREQUENCY, "use": "lrpt"}]},
+    {"number": "7", "name": "Voice in OQPSK", "frequencies": [{**FREQUENCY, "mode": "OQPSK"}]},
+    {"number": "7", "name": "LRPT up", "frequencies": [
+        {**FREQUENCY, "mhz": "137.9", "direction": "uplink", "mode": "OQPSK", "use": "lrpt"}]},
+    {"number": "90002", "name": "Weather", "frequencies": [
+        {**FREQUENCY, "mhz": "137.900", "mode": "OQPSK", "use": "lrpt"}]},
 ]
 # APRS paths that AX.25 writes or refuses (ax25.address, eight digipeaters at most).
 PATHS = ["ARISS", "WIDE2-1", "ARISS,WIDE2-2", "N0CALL-15", "N0CALL-0", "N0CALL-16", "N0CALL-05", "N0CALL-",
@@ -116,7 +122,10 @@ class SatelliteFormTest(unittest.TestCase):
             "Frequency 1: a tone lies from 67 to 254.1 Hz", "Frequency 1: only APRS's uplink has a path",
             "Frequency 1: a path is up to eight call signs or aliases separated by commas, such as ARISS, "
             "each with an SSID from 0 to 15 or none",
-            "Frequency 1: choose its direction, mode and use"])
+            "Frequency 1: choose its direction, mode and use",
+            "Frequency 1: LRPT is a downlink in OQPSK, and OQPSK is LRPT's alone",
+            "Frequency 1: LRPT is a downlink in OQPSK, and OQPSK is LRPT's alone",
+            "Frequency 1: LRPT is a downlink in OQPSK, and OQPSK is LRPT's alone", None])
 
     def test_an_aprs_path_as_ax25_writes_it(self):
         for path, checked in zip(PATHS, self.found["paths"]):

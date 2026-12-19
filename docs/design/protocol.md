@@ -975,7 +975,7 @@ preferences apart from this computer's.
     | `refused` | The requests to transmit that it made since it started, all refused, as Radiolack does not transmit (docs/design/outputs-and-transmit.md, The seam): the frames and the TNC's parameters that APRS's KISS clients sent; 0 while it is off. An engine older than the field does not send it: 0. |
     | `recording` | The I/Q recording that it decodes (the `plugin` message's `recording`, below), until it starts again: its file's `name`, its length in `seconds`, to the tenth, the share of it `read`, from 0 to 1, and `ended`, true once read whole; null while it decodes its radio's samples, or is off. An engine older than the field (2026-12-19) does not send it: null. |
     | `channel_iq` | Its channel's recording (the `plugin` message's `channel_iq`, below): its `file`, the data file, null until its first samples, its start (`started`, in Unix time) and its data's size in `bytes`; null when it records none. An engine older than the field (2026-12-19) does not send it: null. |
-    | `channel_iq_stopped` | Why its channel's latest recording stopped by itself, until another starts, as `journal_stopped` says it, and `rate`: its channel's rate changed, with the receiver's or its settings. An engine older than the field does not send it: null. |
+    | `channel_iq_stopped` | Why its channel's latest recording stopped by itself, until another starts, as `journal_stopped` says it, `rate`: its channel's rate changed, with the receiver's or its settings, and `refused`: the plugin asked for it itself and the engine refused, why in `detail`. An engine older than the field does not send it: null. |
     | `image_problem` | Why its latest image was not saved, by the `plugin` message's `save` or by its setting that saves each image, such as "less than 2 GiB would stay free on its disk" or "the simulated band is not recorded", naming no file; null once one is saved, when it starts again, and for a plugin that gives no images. An engine older than the field (protocol 9) does not send it: null. |
     | `holder` | The `id` of the plugin that holds the radio's receiver, which runs or waits, or null when none does (the `plugin` message's `reserve`, below). |
 
@@ -1482,7 +1482,7 @@ preferences apart from this computer's.
     | `reset` | True when these results replace those the interface kept: in the first message after it follows the plugin, after the plugin starts again, and as the plugin stops, with no entity and no message. False when they add to them. |
     | `entities` | Every entity that the plugin keeps: its `key`, the plugin's own; `first_s` and `last_s`, when the samples that first and last told of it were read, in seconds since 1970; `news`, how many blocks told of it; `fields`, the latest value of each of its fields, the plugin's own; a field may leave, as an aircraft's position once stale, and is then missing from the next results. An entity leaves once the plugin has had no news of it for its time, a minute unless the plugin sets another, or as soon as the plugin says it is gone (an APRS object killed): it is then missing from the next results. |
     | `messages` | With `reset`, every message the plugin keeps, its latest thousand unless it sets another limit; otherwise those that came since the previous results. Each has its `sequence`, which grows by one from the plugin's start, `time_s`, when its samples were read, and its `fields`, the plugin's own: a text `says`, when it sends one, is the journal's line, where a field's key between braces that the message carries as a number, such as `{speed_km_h}` beside `"speed_km_h": 77.8`, shows that value in the units the interface chooses, as the table converts it (protocol 8; other braces show as they are), and a text `frame`, the frame as its standard format writes it, such as APRS's TNC2, shows under it. APRS's message from one station to another carries `reply`, its sender, such as `"QX0AA-9"`, the station that the journal's Reply, greyed, would answer; no other line does. |
-    | `images` | For a plugin whose hello's `images` is above 0 alone (protocol 9), in every message: the images that ended that it keeps, its latest `images` at most, the newest first, each with its `number`, which grows by one from the plugin's start, `started_s`, when its first row's samples were read, its `label`, such as SSTV's mode, its `width` and `height` in pixels, its `fields`, the plugin's own, which may change after it ended, as SSTV's FSK ID heard after its image, the size in `bytes` of its PNG file, which the `plugin` message's `image` gives, and whether it was `saved` into the recordings folder. SSTV's fields: `mode`, `found` (`VIS` or `sync`), `rows`, the rows received, `lines`, the mode's lines, and `line`, those received, `complete`, `tuning_hz` and `clock_error`, the tuning's and the clock's errors that the decoder corrected, `fsk_id`, the call sign of its FSK ID or null, `muted_s`, the seconds of silent audio within its lines, which NFM's squelch cuts, and `frequency_hz` and `vfo_mode`, the VFO's as it ended. Kept in memory alone, and emptied as the plugin stops. |
+    | `images` | For a plugin whose hello's `images` is above 0 alone (protocol 9), in every message: the images that ended that it keeps, its latest `images` at most, the newest first, each with its `number`, which grows by one from the plugin's start, `started_s`, when its first row's samples were read, its `label`, such as SSTV's mode, its `width` and `height` in pixels, its `fields`, the plugin's own, which may change after it ended, as SSTV's FSK ID heard after its image, the size in `bytes` of its PNG file, which the `plugin` message's `image` gives, and whether it was `saved` into the recordings folder. SSTV's fields: `mode`, `found` (`VIS` or `sync`), `rows`, the rows received, `lines`, the mode's lines, and `line`, those received, `complete`, `tuning_hz` and `clock_error`, the tuning's and the clock's errors that the decoder corrected, `fsk_id`, the call sign of its FSK ID or null, `muted_s`, the seconds of silent audio within its lines, which NFM's squelch cuts, and `frequency_hz` and `vfo_mode`, the VFO's as it ended. An image seen several ways, such as a Meteor-M pass's colour composite and channels, also lists its `views`, their names, small letters and digits, 16 at most, the one that `width`, `height` and `bytes` describe first, such as `["colour", "ch1", "ch2"]`, and `views_bytes`, each one's PNG size in the same order; an image of one view has neither (2026-12-19, without a new version). Meteor-M's fields: `satellite`, `frequency_hz`, `recorded_s`, the pass's seconds recorded, `mode`, `72k` or `80k`, `coded`, whether the differential coding was undone, `frames` and `frames_failed`, the frames corrected and those that Reed-Solomon could not, `channels`, the numbers of the channels sent, `lines` and `lines_lost`, `complete`, whether no line was lost, and `elevation_deg`, the pass's highest elevation, or null. Images are at most 8192 pixels a side, and the images that a plugin keeps weigh 256 MiB at most, the oldest leaving first. Kept in memory alone, and emptied as the plugin stops. |
 
     A plugin keeps 5,000 entities at most: beyond them, those without
     news the longest leave first, which the log says at most once a
@@ -1535,8 +1535,9 @@ preferences apart from this computer's.
     {"type": "plugin_image", "id": "sstv", "number": 3, "data": "iVBORw0KGgo..."}
     ```
 
-    `data` is the image's PNG file in base64, RGB, 8 bits a colour, as
-    saving writes it.
+    `data` is the image's PNG file in base64, RGB or grey, 8 bits a
+    colour, as saving writes it; `view`, present when asked for, names
+    the view that it holds.
 
     The outcome of an import of orbital elements, a JSON text message, to
     the interface of this computer that sent the `satellite_elements`
@@ -2296,7 +2297,10 @@ channel that follows a satellite's Doppler is labelled with its own
 frequency, the Doppler that it followed noted beside, in annotations
 of Radiolack's namespace, `radiolack:doppler_hz`, once a second at
 most while it changes. Any client's, remote devices' included, as for
-the journal. The engine refuses it, changing nothing, for a plugin that
+the journal. A plugin may start and stop it itself, as Meteor-M's Keep
+the pass's I/Q does from a pass's rise to its set; when the engine
+refuses it, the plugins state's `channel_iq_stopped` says `refused`
+with the refusal as its `detail`, and the plugin decodes on. The engine refuses it, changing nothing, for a plugin that
 takes no channel, its own or the VFO's ("ADS-B takes no channel: it
 decodes the receiver's samples"), one that neither runs, waits nor starts with the
 same message, one that decodes a recording, on the simulated band and
@@ -2314,7 +2318,8 @@ a port that another program holds leaves the output off, with its
 it: the engine refuses it from a remote device ("a plugin's local
 outputs are changed on this computer alone"), changing nothing.
 `image`, alone with `id`, asks for one of the images that the plugin's
-results list, by its `number`, which comes to this interface alone, as
+results list, by its `number`, with `view`, one of the image's `views`,
+or the first when absent, which comes to this interface alone, as
 the `plugin_image` message, above; `save`, alone with `id`, saves one
 into the recordings folder as a PNG file named after its start, the
 plugin and its label (`2026-12-08_14-30-00Z_sstv_pd120.png`), readable by
@@ -2752,6 +2757,14 @@ and later.
   fields and names `channel` by its kind; an older engine refuses the
   `plugin` message's new fields as unknown ones, which an interface
   sends only to an engine that gives the plugins state's `recording`.
+  On 2026-12-19 too, an image's views (plugins.md, Meteor-M's pull
+  request 4), without a new version: the results' images' `views` and
+  `views_bytes`, the `plugin` message's `view` and `plugin_image`'s,
+  `channel_iq_stopped`'s `refused`, and images up to 8192 pixels a
+  side, rather than 4096. An older interface shows an image's first
+  view alone, names `refused` by its key, and leaves out an image
+  taller than 4096 pixels; an older engine refuses `view` as an unknown
+  field, which an interface sends only for an image that lists views.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

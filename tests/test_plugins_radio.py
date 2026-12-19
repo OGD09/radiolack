@@ -1009,6 +1009,20 @@ class ImageTest(RecordingCase):
         self.assertEqual((sent["id"], sent["number"], len(data)), ("probe_imaging", 1, image["bytes"]))
         self.assertEqual(png_pixels(data), (probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS,
                                             bytes([1]) * (probe_plugins.IMAGE_WIDTH * probe_plugins.IMAGE_ROWS * 3)))
+        # Its one view, named as it is, the empty name (Meteor-M's views, 2026-12-19); another refused.
+        radio.configure_plugin({"id": "probe_imaging", "image": 1, "view": ""}, other)
+        sent = await self.message_of(other, "plugin_image")
+        self.assertEqual((sent["view"], base64.b64decode(sent["data"])), ("", data))
+        for changes, refusal in (({"id": "probe_imaging", "image": 1, "view": "ch1"},
+                                  "^that image of Imaging probe has no such view$"),
+                                 ({"id": "probe_imaging", "save": 1, "view": "ch1"},
+                                  "^a view is named by its name, for an image asked for$"),
+                                 ({"id": "probe_imaging", "image": 1, "view": 1},
+                                  "^a view is named by its name, for an image asked for$"),
+                                 ({"id": "probe_imaging", "image": 1, "view": "", "run": True},
+                                  "^an image is asked for or saved alone$")):
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValueError, refusal):
+                radio.configure_plugin(changes, other)
         # Saved by another client, once, whatever it asks again.
         radio.configure_plugin({"id": "probe_imaging", "save": 1}, other)
         radio.configure_plugin({"id": "probe_imaging", "save": 1}, other)

@@ -888,7 +888,8 @@ ships and their frequencies (plugins.md, Satellites, the third plugin),
 under the band plans' rules: generic, every frequency from a primary
 document read, the names written for Radiolack, one frequency per line,
 in ASCII, and checked by `tests/test_satellites.py`, which also keeps
-every frequency within the amateur-satellite service's bands. The user's
+every frequency within the amateur-satellite service's bands, but LRPT's
+downlinks, within the meteorological-satellite service's 137 to 138 MHz. The user's
 own satellites, saved in the settings folder, add to it and may replace
 one of its satellites by its catalogue number.
 
@@ -900,7 +901,7 @@ A JSON object, `format` 1 and `satellites`, a list; each satellite:
 | --- | --- |
 | `number` | Its NORAD catalogue number, which no other satellite of the file carries. |
 | `name` | 1 to 40 characters: the satellite's AMSAT designation, and the satellite's own name in brackets where they differ. |
-| `frequencies` | 1 to 16, each `frequency_hz`, a whole number of Hz; `direction`, `downlink` or `uplink`; `mode`, `NFM`, `USB`, `LSB` or `CW`; `use`, `voice`, `aprs`, `repeater`, `beacon`, `telemetry` or `sstv`; and, optional, an uplink's CTCSS tone `tone_hz`, and APRS's uplink's `path`, as its operators give it. |
+| `frequencies` | 1 to 16, each `frequency_hz`, a whole number of Hz; `direction`, `downlink` or `uplink`; `mode`, `NFM`, `USB`, `LSB`, `CW` or `OQPSK`; `use`, `voice`, `aprs`, `repeater`, `beacon`, `telemetry`, `sstv` or `lrpt`, a weather satellite's images, which Meteor-M's plugin decodes, a downlink in `OQPSK` alone and the one use of `OQPSK`; and, optional, an uplink's CTCSS tone `tone_hz`, and APRS's uplink's `path`, as its operators give it. |
 
 ### Its sources
 
@@ -914,6 +915,8 @@ Read on 2026-12-09:
 | AMSAT, "FM Satellite Frequency Summary" (amsat.org) | Updated 15 November 2026 | The FM satellites' uplinks, downlinks and tones |
 | AMSAT's satellite status, its 7-day summary (status.amsat.org, API 1.5) | Reports to 9 December 2026 | Which FM satellites were heard: the file keeps those with at least one "Heard" report in the week, and leaves out those only "Not Heard" or "Telemetry Only" |
 | CelesTrak's GP data (celestrak.org), the amateur group and searches by name | Epochs of 7 and 8 December 2026 | The catalogue numbers, under the names CelesTrak gives them |
+| WMO OSCAR's pages of Meteor-M N2-3 and N2-4 (space.oscar.wmo.int) | Last updated 2026-01-23, read 2026-12-19 | Meteor-M's LRPT frequencies, 137.1, 137.9 and 137.9125 MHz, and both satellites operational |
+| SatNOGS DB (db.satnogs.org), Meteor-M N2-3 and N2-4 | Read 2026-12-18 | Their catalogue numbers, 57166 and 59051 |
 
 What the file holds, and why:
 
@@ -944,6 +947,15 @@ What the file holds, and why:
 - SO-131 (101101): down 436.888 MHz, up 145.925 MHz, no tone. Its
   catalogue number has six digits, which two-line elements cannot write:
   its elements come in OMM.
+
+- Meteor-M N2-3 (57166) and Meteor-M N2-4 (59051), added on
+  2026-12-19 for Meteor-M's plugin (plugins.md, Meteor-M, the eighth
+  plugin): each LRPT on 137.900 MHz and on 137.100 MHz, from WMO
+  OSCAR's pages of the two satellites, which list both, 150 kHz wide,
+  and 137.9125 MHz, left out as the same channel 12.5 kHz off, which
+  the demodulator takes at 137.900 MHz; 137.900 MHz first, the one in
+  use in the reception reports of November 2026, 137.100 MHz the other.
+  Follow never takes their downlinks, which no mode of the VFO plays.
 
 Left out, for no "Heard" report in AMSAT's week to 9 December 2026: AO-91
 and PO-101, only "Not Heard", SO-132, only "Telemetry Only", whose

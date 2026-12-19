@@ -886,6 +886,15 @@ class SaveImageTest(TemporaryFolder):
         with mock.patch.object(recordings, "MAX_COUNT", 2), self.assertRaises(FileExistsError):
             save_image(folder, STARTED, "sstv", "PD 120", PNG, make_folder=False)
 
+    def test_an_image_s_views_each_under_a_name_of_its_own(self):
+        colour = save_image(self.folder, STARTED, "meteor", "N2-4", PNG, make_folder=False, view="colour")
+        channel = save_image(self.folder, STARTED, "meteor", "N2-4", PNG, make_folder=False, view="ch1")
+        again = save_image(self.folder, STARTED, "meteor", "N2-4", PNG, make_folder=False, view="ch1")
+        stamp = IMAGE.split("_sstv_")[0]
+        self.assertEqual((colour, channel, again), (f"{stamp}_meteor_n24-colour.png", f"{stamp}_meteor_n24-ch1.png",
+                                                    f"{stamp}_meteor_n24-ch1-2.png"))
+        self.assertEqual({entry["name"] for entry in list_recordings(self.folder)["files"]}, {colour, channel, again})
+
     def test_refuses_what_it_cannot_save(self):
         with self.assertRaises(FileNotFoundError):
             save_image(self.folder / "missing", STARTED, "sstv", "Robot 36", PNG, make_folder=False)

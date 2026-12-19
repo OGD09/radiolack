@@ -1903,7 +1903,7 @@ function fromBase64(text) {
 }
 
 /** An image's side at most, as the engine's PNG files keep it (pngfile.MAX_SIDE). */
-const MAX_SIDE = 4096;
+const MAX_SIDE = 8192;
 
 /**
  * Decode what a plugin that gives images shows, or null when a field is

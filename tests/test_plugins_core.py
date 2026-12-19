@@ -17,6 +17,7 @@ from radiolack.plugins import adsb, aprs, core, ism
 from radiolack.plugins.core import (ChannelInput, Live, Output, Picture, Plugin, PluginRun, Reservation, Results,
                                     Setting, TransmitFunction, channel_waits, load_plugins)
 from tests import probe_plugins
+from tests.test_sstv import png_pixels
 
 RATE_HZ = 245_760.0
 CENTRE_HZ = 145_000_000.0
@@ -321,11 +322,12 @@ class LoadTest(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 load_plugins(names)
 
-    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_ais_and_the_pagers(self) -> None:
-        from radiolack.plugins import PLUGINS, adsb, ais, aprs, ism, pagers, satellites, sstvplugin
+    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_ais_the_pagers_and_meteor_m(self) -> None:
+        from radiolack.plugins import PLUGINS, adsb, ais, aprs, ism, meteor, pagers, satellites, sstvplugin
         self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN, "aprs": aprs.PLUGIN,
                                                  "satellites": satellites.PLUGIN, "sstv": sstvplugin.PLUGIN,
-                                                 "ism": ism.PLUGIN, "ais": ais.PLUGIN, "pagers": pagers.PLUGIN})
+                                                 "ism": ism.PLUGIN, "ais": ais.PLUGIN, "pagers": pagers.PLUGIN,
+                                                 "meteor": meteor.PLUGIN})
 
 
 class ImagesTest(unittest.TestCase):
@@ -399,9 +401,43 @@ class ImagesTest(unittest.TestCase):
         for output in (Output(pictures=[Picture("a", 1.0, "x", np.zeros((2, 3), np.uint8), 2)]),
                        Output(pictures=[Picture("a", 1.0, "x", np.zeros((2, 3, 3), np.float32), 2)]),
                        Output(live=Live({}, self.picture("a", 5, height=4))),
-                       Output(live=Live({}, self.picture("a", 1, height=5000)))):
+                       Output(live=Live({}, self.picture("a", 1, height=pngfile.MAX_SIDE + 1)))):
             with self.subTest(output=output), self.assertRaises((TypeError, ValueError)):
                 results.add(output, 1.0)
+
+    def test_an_image_seen_several_ways_keeps_each_view(self) -> None:
+        results = Results(images=2)
+        colour = np.full((3, 4, 3), 200, np.uint8)
+        grey = np.full((3, 4), 50, np.uint8)
+        results.add(Output(pictures=[Picture("p", 1.0, "n24", colour, 3, {"lines": 3}, "colour",
+                                             {"ch1": grey, "ch2": grey})]), 1.0)
+        [listed] = results.images()
+        self.assertEqual(listed["views"], ["colour", "ch1", "ch2"])
+        image = results.image(1)
+        assert image is not None
+        self.assertEqual(image["view"], "colour")
+        self.assertEqual(png_pixels(image["views"]["ch1"], colour=0), (4, 3, grey.tobytes()))
+        self.assertEqual(listed["views_bytes"], [len(image["png"]), len(image["views"]["ch1"]),
+                                                 len(image["views"]["ch2"])])
+        # An image of one view says none.
+        results.add(Output(pictures=[self.picture("q", 2)]), 2.0)
+        self.assertNotIn("views", results.images()[0])
+        for views, view in (({"CH1": grey}, "colour"), ({"ch1": grey}, ""), ({"colour": grey}, "colour"),
+                            ({"ch1": grey[:2]}, "colour"), ({"ch1": grey.astype(np.int16)}, "colour"),
+                            ({"ch1": np.zeros((3, 4, 4), np.uint8)}, "colour"), ({"1ch": grey}, "colour")):
+            with self.subTest(views=list(views), view=view), self.assertRaises(TypeError):
+                results.add(Output(pictures=[Picture("r", 3.0, "x", colour, 3, {}, view, views)]), 3.0)
+
+    def test_the_images_kept_weigh_a_bound_at_most(self) -> None:
+        results = Results(images=10)
+        noise = np.random.default_rng(3).integers(0, 256, (200, 300, 3), dtype=np.uint8)
+        with mock.patch.object(core, "MAX_IMAGE_BYTES", 3 * len(pngfile.encode(noise)) + 10):
+            for number in range(5):
+                results.add(Output(pictures=[Picture(str(number), 1.0, "x", noise, 200)]), 1.0)
+            self.assertEqual([image["number"] for image in results.images()], [5, 4, 3])
+            # The newest stays, whatever its size.
+            results.add(Output(pictures=[Picture("big", 1.0, "x", np.concatenate([noise] * 4), 800)]), 1.0)
+            self.assertEqual([image["number"] for image in results.images()], [6])
 
     def test_a_plugin_that_gives_images_shows_and_saves_them_by_a_box(self) -> None:
         make = probe_plugins.IMAGING.make
@@ -927,6 +963,51 @@ class RunTest(unittest.TestCase):
                 again, _ = self.start(plugin)
                 again.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
                 eventually(lambda: self.entity(again, "count")["fields"]["blocks"] == 1)
+
+    def test_a_decoder_asks_to_record_and_its_threads_end_with_the_plugin(self) -> None:
+        cancelled: list[str] = []
+
+        class Recording:
+            def __init__(self, rate_hz: float, settings) -> None:
+                self.label = str(settings["label"])
+                self.blocks = 0
+
+            def process(self, block) -> Output:
+                self.blocks += 1
+                return Output(record=self.blocks == 1)
+
+            def cancel(self) -> None:
+                cancelled.append(self.label)
+
+            def carry(self, previous) -> None:
+                pass
+
+        settings = (Setting("label", "Label", "choice", "one", options=(("one", "One"), ("two", "Two"))),)
+        plugin = Plugin(id="probe_recording", name="Recording probe", family="open", input="receiver",
+                        rates=(1.0, 1e9), make=Recording, settings=settings)
+        run, changes = self.start(plugin)
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: list(run.record_asked) == [True])
+        seen = changes.count
+        # A stop before the host takes the start: both kept, in order.
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: list(run.record_asked) == [True, False])
+        self.assertGreater(changes.count, seen)
+        # Made again for new settings: both the one held and the one dropped are cancelled at the stop.
+        run.record_asked.clear()        # taken by the host
+        run.configure({"label": "two"})
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: list(run.record_asked) == [True])        # the new decoder's first block
+        run.stop()
+        self.assertTrue(run.join(5.0))
+        self.assertIn("two", cancelled)
+        bad = Plugin(id="probe_recording", name="Recording probe", family="open", input="receiver",
+                     rates=(1.0, 1e9), make=lambda rate_hz, settings: type("Bad", (), {
+                         "process": lambda self, block: Output(record="yes")})())
+        run, _ = self.start(bad)
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: run.state == "stopped")
+        self.assertEqual(run.why, "TypeError: an output's record is true, false or None")
 
     def test_stops_with_blocks_waiting(self) -> None:
         run, _ = self.start(probe_plugins.HELD)

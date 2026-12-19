@@ -2,7 +2,8 @@
 Radiolack whose ADS-B decodes the fake rtl_tcp's sky, whose APRS its
 packets on 2 m, whose satellites' plugin follows the fictitious
 satellite, whose SSTV receives its test pictures, whose ISM sensors'
-plugin its fictitious probes, and whose AIS its fictitious stations, over
+plugin its fictitious probes, whose AIS its fictitious stations, and
+whose Meteor-M records the fictitious weather satellite's pass, over
 real sockets on ephemeral ports."""
 
 import importlib.util
@@ -19,8 +20,9 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
-from tests import ais_modulator, flex_modulator, ism_modulator, pocsag_modulator, satellite_sky, sstv_modulator
-from tests.fake_rtl_tcp import ADSB_HZ, AIS_HZ, APRS_HZ, FLIGHTS, ISM_HZ, PAGERS_HZ, SSTV_HZ, aprs_beacons
+from tests import (ais_modulator, flex_modulator, ism_modulator, lrpt_modulator, pocsag_modulator, satellite_sky,
+                   sstv_modulator)
+from tests.fake_rtl_tcp import ADSB_HZ, AIS_HZ, APRS_HZ, FLIGHTS, ISM_HZ, METEOR_HZ, PAGERS_HZ, SSTV_HZ, aprs_beacons
 from tests.fakes import LOOPBACK, FakeRtlTcp, Turns
 from tests.mode_s_modulator import Traffic
 from tests.test_satellites_plugin import needs_sgp4
@@ -62,6 +64,14 @@ class TableTest(unittest.TestCase):
         self.assertEqual(tool.receiving(None), "waiting for an image")
         self.assertEqual(tool.receiving({"label": "PD 120", "fields": {"line": 12, "lines": 248, "left_s": 112.4}}),
                          "receiving PD 120, line 12 of 248, 112.4 s left")
+
+    def test_meteor_m_s_passes_in_words(self):
+        self.assertEqual(tool.passing({"state": "recording", "satellite": "Meteor-M N2-4", "recorded_s": 42.5,
+                                       "locked": True}), "recording Meteor-M N2-4, 42.5 s, locked")
+        self.assertEqual(tool.passing({"state": "decoding", "decoding": {"satellite": None, "progress": 0.375}}),
+                         "decoding a pass, 38%")
+        self.assertEqual(tool.passing({"state": "reading", "recorded_s": 3}), "reading the recording, 3 s")
+        self.assertEqual(tool.passing({"state": "decoding"}), "waiting for a pass")
 
     def test_states_in_words(self):
         self.assertEqual(tool.described({"state": "off", "why": None, "lost_s": 0.0}, False),
@@ -106,7 +116,7 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
         code, out, err = await self.run_tool("nothing", "--seconds", "5")
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' "
-                              "(it offers: adsb, aprs, satellites, sstv, ism, ais, pagers)\n")
+                              "(it offers: adsb, aprs, satellites, sstv, ism, ais, pagers, meteor)\n")
 
 
 class AprsTest(unittest.IsolatedAsyncioTestCase):
@@ -221,6 +231,35 @@ class SstvTest(unittest.IsolatedAsyncioTestCase):
         self.assertRegex(out.getvalue(), r"receiving Robot B&W 8, line \d+ of 120")
         self.assertRegex(out.getvalue(), r"(?m)^key +started +size +mode .*saved$")
         self.assertRegex(out.getvalue(), r"(?m)^1 +\d\d:\d\d:\d\d +160x120 +Robot B&W 8 ")
+
+
+@needs_sgp4
+class MeteorTest(unittest.IsolatedAsyncioTestCase):
+    async def test_prints_the_pass_recorded(self):
+        elements = satellite_sky.overhead(time.time() + 120)
+        fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, interval_s=0.004,
+                          sky=(METEOR_HZ, lrpt_modulator.Broadcast(seconds=4)))
+        await fake.__aenter__()
+        self.addAsyncCleanup(fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=137_500_000, sample_rate_hz=1_024_000, settle_s=0.1)
+        server = LocalServer(source=source)
+        server.start()
+        self.addCleanup(server.stop)
+        path = Path(self.enterContext(tempfile.TemporaryDirectory())) / "elements.json"
+        path.write_bytes(satellite_sky.omm(elements))
+        origin = f"http://{LOOPBACK}:{server.port}"
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            await operator.send_json({"type": "satellite", "action": "add", **satellite_sky.weather_entry()})
+            await operator.send_json({"type": "satellite_elements", "path": str(path)})
+            latitude, longitude = satellite_sky.POSITION
+            await operator.send_json({"type": "antenna_position", "latitude": latitude, "longitude": longitude})
+            await operator.send_json({"type": "plugin", "id": "meteor", "run": True})
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(server.port), "meteor", "--seconds", "8", "--no-clear"], out, err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("Meteor-M: running, 0 images", out.getvalue())
+        self.assertRegex(out.getvalue(), rf"recording {satellite_sky.WEATHER_NAME}, [\d.]+ s, locked")
 
 
 @needs_sgp4

@@ -48,6 +48,7 @@ ambiguity is the link's (radiolack/plugins/lrpt.py).
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -372,10 +373,13 @@ class Demodulated:
 
 
 def demodulate(samples: np.ndarray, rate_hz: float, symbol_rate: float, chunk_s: float | None = None,
-               warmup_s: float | None = None, batch: int = 256) -> Demodulated:
+               warmup_s: float | None = None, batch: int = 256,
+               progress: Callable[[float], None] | None = None) -> Demodulated:
     """A recording's samples at ``rate_hz``, its channel centred, into
     soft bits: chunks of ``chunk_s``, ``CHUNK_S`` by default, each with
-    ``warmup_s``, ``WARMUP_S``, before it, run ``batch`` at a time."""
+    ``warmup_s``, ``WARMUP_S``, before it, run ``batch`` at a time;
+    ``progress`` told the share done after each batch, which may raise to
+    stop."""
     core = max(1, round((CHUNK_S if chunk_s is None else chunk_s) * rate_hz))
     warmup = round((WARMUP_S if warmup_s is None else warmup_s) * rate_hz)
     extra = round(SPLICE_S * rate_hz)
@@ -402,5 +406,7 @@ def demodulate(samples: np.ndarray, rate_hz: float, symbol_rate: float, chunk_s:
             pieces.append(splicer.add(result.symbols[row, :count_row], result.positions[row, :count_row],
                                       core_start, min(core_start + core, total)))
         shares.append(result.locked)
+        if progress is not None:
+            progress(last / count)
     bits = np.concatenate(pieces) if pieces else np.zeros(0, np.int8)
     return Demodulated(bits, float(np.mean(np.concatenate(shares))), splicer.poor)

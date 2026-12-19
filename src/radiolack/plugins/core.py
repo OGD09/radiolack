@@ -99,7 +99,11 @@ the interfaces, and the images that ended, complete or not, each kept as
 a PNG file's bytes, the latest ``Plugin.images`` of them, numbered from 1
 in each run, which an interface asks for one by one and which the radio
 saves into the recordings folder when asked, or as each ends while the
-setting that ``Plugin.save_images`` names is on.
+setting that ``Plugin.save_images`` names is on. An image may be seen
+several ways (``Picture.views``), a Meteor-M pass's composite and its
+channels, each view a PNG file of its own, which an interface asks for by
+its name and which are saved together; the images kept weigh
+``MAX_IMAGE_BYTES`` at most, the oldest leaving first.
 
 A plugin that names its journal's format (``Plugin.journal``), APRS's
 TNC2, may save its journal (docs/design/plugins.md, Saved journals): each
@@ -140,6 +144,7 @@ import importlib
 import json
 import logging
 import math
+import re
 import threading
 import time
 import traceback
@@ -172,6 +177,9 @@ ENTITIES_MAX = 5000             # a plugin's entities, at most: those without ne
 DEFAULT_TRACK_S = 120.0         # the map's tracks: the positions of the latest two minutes, unless the plugin says
 DEFAULT_ENTITY_NAMES = ("entity", "entities")       # what its entities are called, one and several
 MAX_IMAGES = 200                # the images that a plugin keeps, at most
+MAX_IMAGE_BYTES = 256 * 1024 * 1024     # and their PNG files' bytes: the oldest leave first
+VIEW_NAME_MAX = 16              # characters of an image's view's name
+_VIEW_NAME = re.compile(rf"[a-z][a-z0-9]{{0,{VIEW_NAME_MAX - 1}}}")     # as a file names it (recordings.py)
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
 RECORDING_ENDED = "it decoded the recording to its end"     # a run on a recording, once it read the whole
@@ -329,7 +337,9 @@ class Block:
     ``time.time()``; ``mode``, the VFO's, for the audio alone; ``context``,
     what the radio gives the plugins that need more than their input, the
     satellites' sky for the satellites' plugin (plugins/satellites.py), or
-    None."""
+    None; ``recorded``, true for the blocks of an I/Q recording that it
+    decodes in place of its radio's samples, which come as fast as it takes
+    them, their time the recording's."""
 
     samples: np.ndarray
     rate_hz: float
@@ -337,6 +347,7 @@ class Block:
     time_s: float
     mode: str | None = None
     context: Any = None
+    recorded: bool = False
 
 
 @dataclass
@@ -357,7 +368,10 @@ class Output:
     returns what it shows in ``live``, None leaving what it showed, each
     image that ended in ``pictures``, its ``pixels`` whole, and in
     ``amended`` the fields that change of images that ended before, by
-    their key, as a call sign heard after its image."""
+    their key, as a call sign heard after its image. A plugin that takes a
+    channel may record it by itself, as an interface's Save I/Q does:
+    ``record`` True starts its recording, False stops it, None leaves it
+    as it is, a Meteor-M pass's I/Q kept from its rise to its set."""
 
     entities: dict[str, dict[str, Any]] = field(default_factory=dict)
     messages: list[dict[str, Any]] = field(default_factory=list)
@@ -368,6 +382,7 @@ class Output:
     live: Live | None = None
     pictures: list[Picture] = field(default_factory=list)
     amended: dict[str, dict[str, Any]] = field(default_factory=dict)
+    record: bool | None = None
 
 
 @dataclass
@@ -378,7 +393,11 @@ class Picture:
     plugin, such as its mode; ``pixels``, its rows so far, RGB from 0 to
     255 (rows, width, 3), and ``height``, its rows once whole; ``fields``,
     JSON values that tell of it, such as its mode, its frequency and
-    whether it is complete."""
+    whether it is complete. An image seen several ways, such as a Meteor-M
+    pass's composite and its channels, names its first view, ``pixels``,
+    with ``view``, and gives the others in ``views``, by their names, each
+    RGB or grey (rows, width), the same size; a view's file is named after
+    the label and the view, "n2-4_colour", "n2-4_ch1"."""
 
     key: str
     started_s: float
@@ -386,6 +405,8 @@ class Picture:
     pixels: np.ndarray
     height: int
     fields: dict[str, Any] = field(default_factory=dict)
+    view: str = ""
+    views: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 @dataclass
@@ -545,7 +566,11 @@ class Decoder(Protocol):
     takes what outlasts its decoder, the counts of ADS-B's frames, APRS's
     packets, the ISM sensors' frames, AIS's messages and the pagers'
     pages and what they know of each entity, until the plugin stops; a
-    start begins without."""
+    start begins without. One that works in threads of its own, Meteor-M's
+    decoding of a pass, may have ``cancel() -> None``, which the core calls
+    from any thread once its plugin stops, on the decoder that it holds and
+    on the one dropped for the next one's ``carry``: it asks that work to
+    end soon, without waiting for it."""
 
     def process(self, block: Block) -> Output | None:
         """The results of one block, if any."""
@@ -898,14 +923,19 @@ class Results:
             pixels = _rgb(picture.pixels, "an image that ended")
             if not len(pixels):
                 continue        # not a row came: nothing to show
+            views = _views(picture, pixels.shape[:2])
             ended.append({"key": str(picture.key), "started_s": float(picture.started_s), "label": str(picture.label),
                           "width": pixels.shape[1], "height": pixels.shape[0], "fields": dict(picture.fields),
-                          "png": pngfile.encode(pixels), "saved": False})
+                          "png": pngfile.encode(pixels), "view": str(picture.view),
+                          "views": {name: pngfile.encode(view) for name, view in views.items()}, "saved": False})
         live = output.live
         with self._lock:
             for image in ended:
                 self._number += 1
                 self._images.append({"number": self._number, **image})
+            # Beyond the bytes kept, the oldest leave, the newest staying whatever its size.
+            while len(self._images) > 1 and sum(_image_bytes(image) for image in self._images) > MAX_IMAGE_BYTES:
+                self._images.popleft()
             amended = False
             for key, fields in output.amended.items():
                 for image in self._images:
@@ -929,7 +959,8 @@ class Results:
         pixels = _rgb(picture.pixels, "the image being received")
         height, width = int(picture.height), pixels.shape[1] if pixels.ndim == 3 else 0
         if not (0 < height <= pngfile.MAX_SIDE and 0 < width <= pngfile.MAX_SIDE and len(pixels) <= height):
-            raise ValueError("the image being received has 1 to 4096 pixels a side, its rows within its height")
+            raise ValueError(f"the image being received has 1 to {pngfile.MAX_SIDE} pixels a side, "
+                             "its rows within its height")
         received = self._received
         if received is None or received.key != picture.key or received.pixels.shape[:2] != (height, width):
             received = self._received = _Received(str(picture.key), float(picture.started_s), str(picture.label),
@@ -956,12 +987,16 @@ class Results:
 
     def images(self) -> list[dict[str, Any]]:
         """The images kept, the newest first, without their bytes: each
-        one's number, start, label, size, fields, its PNG's size and
-        whether it was saved."""
+        one's number, start, label, size, fields, its PNG's size, whether
+        it was saved, and an image seen several ways, its views' names, its
+        first view's first, and their PNG files' sizes."""
         with self._lock:
             return [{"number": image["number"], "started_s": image["started_s"], "label": image["label"],
                      "width": image["width"], "height": image["height"], "fields": dict(image["fields"]),
-                     "bytes": len(image["png"]), "saved": image["saved"]} for image in reversed(self._images)]
+                     "bytes": len(image["png"]), "saved": image["saved"],
+                     **({"views": [image["view"], *image["views"]],
+                         "views_bytes": [len(image["png"]), *(len(png) for png in image["views"].values())]}
+                        if image["views"] else {})} for image in reversed(self._images)]
 
     def latest_image(self) -> int:
         """The latest image's number, 0 before the first."""
@@ -969,7 +1004,8 @@ class Results:
             return self._number
 
     def image(self, number: int) -> dict[str, Any] | None:
-        """The image ``number``, with its PNG's bytes, while it is kept."""
+        """The image ``number``, with its PNG's bytes and its other views',
+        while it is kept."""
         with self._lock:
             return next((dict(image) for image in self._images if image["number"] == number), None)
 
@@ -1065,6 +1101,10 @@ class PluginRun:
         self._clock_s: float | None = None      # the latest block's time, on a recording
         self._channel_iq: ChannelWriter | None = None
         self.channel_iq_stopped: str | None = None     # why its channel's recording was let go: "rate" or "disk"
+        # Its decoder's ``Output.record``s in order, until the host takes them: a start and a stop that come
+        # before the host's next turn are both kept, and a stop then a start too.
+        self.record_asked: collections.deque[bool] = collections.deque()
+        self._decoder: Decoder | None = None    # the decoder that its thread holds, for ``cancel``
         self._gap = True        # a block was dropped, or the channel made again, since the latest written
         self._context = context
         self._shift = shift
@@ -1168,12 +1208,21 @@ class PluginRun:
             self._deliver = deliver
 
     def stop(self) -> None:
-        """Stop after the block it may be decoding; the blocks waiting go."""
+        """Stop after the block it may be decoding; the blocks waiting go;
+        its decoders' work in threads of their own is asked to end
+        (``Decoder``)."""
         with self._condition:
             self._stopping = True
             self._queue.clear()
             self._queued_s = 0.0
             self._condition.notify()
+        self._cancel()
+
+    def _cancel(self) -> None:
+        for decoder in (self._decoder, self._dropped):
+            cancel = getattr(decoder, "cancel", None)
+            if callable(cancel):
+                cancel()
 
     def join(self, timeout_s: float | None = None) -> bool:
         """Wait for its thread to end; returns whether it did."""
@@ -1283,9 +1332,14 @@ class PluginRun:
                 check_geometry(fields[GEOMETRY_FIELD])
         if not isinstance(output.frames, list):
             raise TypeError("an output's frames are a list")
+        if output.record is not None and not isinstance(output.record, bool):
+            raise TypeError("an output's record is true, false or None")
         self.results.add(output, time_s)
         self._save(output)
         self._publish(output)
+        if output.record is not None:
+            self.record_asked.append(output.record)
+            self._on_change()
 
     def _drop(self, decoder: Decoder | None, time_s: float) -> None:
         """Drop ``decoder`` while the plugin runs (``Decoder``): deliver
@@ -1390,6 +1444,7 @@ class PluginRun:
                     decoder = self._drop(decoder, queued.time_s)
                 if decoder is None:
                     decoder, decoder_rate, decoder_settings = plugin.make(rate_hz, settings), rate_hz, settings
+                    self._decoder = decoder
                     if self._dropped is not None:
                         decoder.carry(self._dropped)    # type: ignore[attr-defined]  # as the one dropped has
                         self._dropped = None
@@ -1398,7 +1453,7 @@ class PluginRun:
                     continue
                 try:
                     output = decoder.process(Block(samples, rate_hz, frequency_hz, queued.time_s, queued.mode,
-                                                   self._context()))
+                                                   self._context(), self.recording is not None))
                 except Waiting as waiting:
                     self._set_state("waiting", str(waiting)[:MAX_WHY])
                     continue
@@ -1418,6 +1473,8 @@ class PluginRun:
                 text = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
             self._set_state("stopped", text[:MAX_WHY])
         finally:
+            self._decoder = decoder
+            self._cancel()
             self.losses.check(flush=True)
             if self.recording is not None:
                 self.recording.close()
@@ -1442,8 +1499,31 @@ def _rgb(pixels: object, what: str) -> np.ndarray:
     array = np.asarray(pixels)
     if array.ndim != 3 or array.shape[2] != 3 or not len(array) <= pngfile.MAX_SIDE \
             or not 0 < array.shape[1] <= pngfile.MAX_SIDE or not (array.dtype == np.uint8 or not len(array)):
-        raise TypeError(f"{what}'s pixels are rows of RGB bytes, 1 to 4096 a side")
+        raise TypeError(f"{what}'s pixels are rows of RGB bytes, 1 to {pngfile.MAX_SIDE} a side")
     return array.astype(np.uint8, copy=False)
+
+
+def _views(picture: Picture, size: tuple[int, int]) -> dict[str, np.ndarray]:
+    """A picture's other views, each RGB or grey bytes of its first view's
+    ``size``, named apart from it and from each other within
+    ``VIEW_NAME_MAX`` characters, a small letter then small letters and digits; raises
+    TypeError for anything else."""
+    if not isinstance(picture.views, dict) or not isinstance(picture.view, str) \
+            or (picture.views and not _VIEW_NAME.fullmatch(picture.view)):
+        raise TypeError("an image's views are named pixels beside its first view's name")
+    views: dict[str, np.ndarray] = {}
+    for name, pixels in picture.views.items():
+        array = np.asarray(pixels)
+        if not (isinstance(name, str) and _VIEW_NAME.fullmatch(name)) or name == picture.view \
+                or array.dtype != np.uint8 or array.shape[:2] != size or array.ndim not in (2, 3) \
+                or (array.ndim == 3 and array.shape[2] != 3):
+            raise TypeError("an image's other view is RGB or grey bytes of its size, under a name of its own")
+        views[name] = array
+    return views
+
+
+def _image_bytes(image: Mapping[str, Any]) -> int:
+    return len(image["png"]) + sum(len(png) for png in image["views"].values())
 
 
 def _check_journal(lines: object) -> None:

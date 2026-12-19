@@ -1053,7 +1053,7 @@ export function iqButton(entry, state) {
 /** Why a journal or a channel's I/Q stopped by itself, in words. */
 const JOURNAL_STOPS = /** @type {Record<string, string>} */ ({
   source: 'the simulated band was chosen', space: 'less than 2 GiB is free on its disk', disk: 'a disk error',
-  rate: "its channel's rate changed",
+  rate: "its channel's rate changed", refused: 'it could not start',
 });
 
 /**

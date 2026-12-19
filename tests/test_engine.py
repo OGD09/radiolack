@@ -65,6 +65,7 @@ PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening":
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
 AIS_CHANNEL = {"width_hz": 80_000.0, "rate_hz": 144_000.0}
+METEOR_CHANNEL = {"width_hz": 140_000.0, "rate_hz": 150_000.0}
 CALIBRATION_IDLE = {"type": "calibration", "running": False, "stations": [], "results": [], "proposal": None,
                     "reason": None, "ended": None}
 
@@ -274,7 +275,12 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "settings": {"listen": "vfo", "frequency_hz": 439_987_500, "read_as": "automatic", "only": ""},
              "lost_s": 0.0, "frequency_hz": None, "input": "vfo", "channel": None, "from_plan": ["frequency_hz"],
              "journal": None, "journal_stopped": None, "outputs": PAGERS_OUTPUTS, "refused": 0,
-                 "image_problem": None, **RECORDINGS_OFF}],
+                 "image_problem": None, **RECORDINGS_OFF},
+            {"id": "meteor", "state": "off", "why": None,
+             "settings": {"downlink": "137900000", "rate": "auto", "save_all": True, "keep_iq": False},
+             "lost_s": 0.0, "frequency_hz": 137_900_000.0, "input": "channel", "channel": METEOR_CHANNEL,
+             "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
+             "image_problem": None, **RECORDINGS_OFF}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})
@@ -290,7 +296,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((satellites["type"], satellites["celestrak"], satellites["celestrak_s"],
                           satellites["celestrak_problem"]), ("satellites", False, None, None))
         self.assertEqual({(each["number"], each["own"], each["elements"]) for each in satellites["satellites"]},
-                         {(number, False, None) for number in (25544, 27607, 61781, 67291, 101101)})
+                         {(number, False, None) for number in (25544, 27607, 57166, 59051, 61781, 67291, 101101)})
         # No entity named yet.
         self.assertEqual(subscription.get_nowait(), {"type": "entity_names", "names": {}})
         self.assertIsInstance(await next_message(subscription), bytes)

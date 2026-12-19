@@ -484,6 +484,11 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         sent = await message_where(subscription, lambda message: isinstance(message, dict)
                                    and message.get("type") == "plugin_image")
         self.assertTrue(base64.b64decode(sent["data"]).startswith(b"\x89PNG\r\n\x1a\n"))
+        # A view, Meteor-M's passes' (2026-12-19), asked through the process: SSTV's images have none but the first.
+        radio.configure_plugin({"id": "sstv", "image": image["number"], "view": "ch1"}, subscription)
+        refused = await message_where(subscription, lambda message: isinstance(message, dict)
+                                      and message.get("type") == "error")
+        self.assertIn("has no such view", refused["message"])
         radio.configure_plugin({"id": "sstv", "save": image["number"]}, subscription)
         await message_where(subscription, lambda message: isinstance(message, dict)
                             and message.get("type") == "plugin_results"
@@ -492,6 +497,36 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         saved = list((self.root / "recordings").glob("*_sstv_robotbw8.png"))
         self.assertEqual(len(saved), 1)
         self.assertEqual(saved[0].read_bytes(), base64.b64decode(sent["data"]))
+
+    @needs_sgp4
+    async def test_meteor_m_records_the_fake_pass_on_its_reserved_receiver(self):
+        # As --decode meteor starts it: the receiver reserved 256 kHz above 137.900 MHz at 1.024 MS/s, the weather
+        # satellite up by its elements, its pass recorded and its signal locked.
+        elements = satellite_sky.overhead(time.time() + 120)
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        self.engine.edit_satellites({"action": "add", **satellite_sky.weather_entry()})
+        path = self.root / "elements.json"
+        path.write_bytes(satellite_sky.omm(elements))
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "meteor"})
+        self.engine.configure_satellite_elements({"path": str(path)}, subscription)
+        self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
+                                                "longitude": satellite_sky.POSITION[1]})
+        radio.configure_plugin({"id": "meteor", "reserve": True}, subscription)     # as --decode meteor does
+        await message_where(subscription, state("source", lambda message: (
+            message["centre_hz"], message["sample_rate_hz"]) == (138_156_000, 1_024_000)))
+        radio.configure_plugin({"results": ["meteor"]}, subscription)
+        live = await message_where(subscription, lambda message: isinstance(message, dict)
+                                   and message.get("type") == "plugin_live" and message["id"] == "meteor"
+                                   and message["fields"].get("state") == "recording"
+                                   and message["fields"].get("locked"), timeout=60)
+        self.assertEqual(live["fields"]["satellite"], satellite_sky.WEATHER_NAME)
+        self.assertIsNone(live["image"])
+        results = await message_where(subscription, state("plugin_results", lambda message: any(
+            each["fields"].get("says") == f"{satellite_sky.WEATHER_NAME} rose: recording its pass"
+            for each in message["messages"])))
+        self.assertEqual(results["id"], "meteor")
+        radio.configure_plugin({"id": "meteor", "run": False}, subscription)
 
     @needs_sgp4
     async def test_the_satellites_follow_the_fake_satellite_from_its_process(self):
