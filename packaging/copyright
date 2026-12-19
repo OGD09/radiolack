@@ -591,6 +591,27 @@ Comment: DRM's channel decoder, written for Radiolack. Its tables are
  version 2.1 or later, or the GNU General Public License, version 2 or
  later, as the system builds it, for xHE-AAC.
 
+Files: src/radiolack/plugins/lrpt_demod.py
+Copyright: 2021 dbdexter-dev
+ 2026 OGD09
+License: GPL-3+ and Expat
+Comment: LRPT's OQPSK demodulator is ported to Python from meteor_demod,
+ at commit bf8f6eb14b1abd952c7ec46b4a9b6e64d4d4d885
+ (https://github.com/dbdexter-dev/meteor_demod): its root-raised-cosine
+ filter, automatic gain, Costas loop and symbol clock, with their
+ constants, under the Expat licence below, whose notice the file keeps.
+
+Files: src/radiolack/plugins/lrpt.py src/radiolack/plugins/msumr.py
+Copyright: 2026 OGD09
+License: GPL-3+
+Comment: Written for Radiolack. Where no public document describes
+ Meteor-M's LRPT, the facts that these files read were taken from
+ meteor_decode, at commit e7ca456ea969dc4834b5544c3789de1dd5d2f663
+ (https://github.com/dbdexter-dev/meteor_decode, Expat, Copyright (c)
+ 2021 dbdexter-dev): the 80k mode's marker and interleaver, the
+ differential coding, Reed-Solomon's basis, and the image packets' header
+ and quality factor; none of its code is copied.
+
 Files: src/radiolack/web/map-lines.bin src/radiolack/web/map-places.json
 Copyright: none
 License: public-domain
@@ -611,3 +632,23 @@ License: GPL-3+
  .
  On Debian systems, the complete text of the GNU General Public License
  version 3 can be found in "/usr/share/common-licenses/GPL-3".
+
+License: Expat
+ Permission is hereby granted, free of charge, to any person obtaining
+ a copy of this software and associated documentation files (the
+ "Software"), to deal in the Software without restriction, including
+ without limitation the rights to use, copy, modify, merge, publish,
+ distribute, sublicense, and/or sell copies of the Software, and to
+ permit persons to whom the Software is furnished to do so, subject to
+ the following conditions:
+ .
+ The above copyright notice and this permission notice shall be
+ included in all copies or substantial portions of the Software.
+ .
+ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+ EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+ MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+ IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+ CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+ SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

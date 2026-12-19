@@ -5639,15 +5639,20 @@ passes as a list.
 - **Its input**, by moment: during a pass, a channel of the span, about
   150 kHz around the downlink, which follows the Doppler (the satellites'
   `Followed`, as APRS's channel follows a followed satellite), on a
-  receiver reserved for it, centred off the channel so that its DC and
+  receiver reserved for it at 1.024 MS/s, the channel's filter then
+  costing half what it does from 2.4 MS/s (the owner's choice after the
+  spike), centred off the channel so that its DC and
   image stay clear, as ISM's and AIS's reservations are; between passes,
   none, its gallery kept, holding no receiver; on a recording, the
   core's recording input, a SigMF file of the recordings folder.
 - **During a pass**, the channel written to a SigMF file in the
   recordings folder, its centre, rate and the Doppler that it followed
   in its metadata, with the recordings' checks of free space; every
-  few seconds a second of it demodulated, for the tab's lock, level and
-  constellation. Nothing else is decoded as the pass goes.
+  few seconds the line that its samples to the fourth power show, for
+  the tab's lock and level, without a constellation: a second
+  demodulated costs 17 to 28 s of one core, the demodulator running fast
+  only on many chunks at once (the owner's choice after the spike).
+  Nothing else is decoded as the pass goes.
 - **After the set**, in a thread of its own, the recording decoded from
   its start, its progress shown, the images then given; the file
   deleted unless Keep the pass's I/Q is on. A new pass while one still
@@ -5671,15 +5676,26 @@ the spike's pull request:
   a root-raised-cosine, the carrier recovered by a Costas loop within
   the Doppler's few kilohertz, the symbol clock recovered, soft symbols
   out; OQPSK at 72,000 symbols a second, and the 80k mode with its
-  interleaving, as meteor_demod reads them. Rate: Automatic, the first
-  minute tried in both, the one that synchronises kept, or one imposed.
+  interleaving, as meteor_demod reads them. Rate: Automatic, or one
+  imposed. Automatic reads 30 s in the middle of the recording, where
+  the pass is highest, rather than its first minute, low and weak: the
+  80k mode where its markers stand out, 72k otherwise, then the
+  differential coding or none, whichever corrects more frames
+  (`lrpt.choose`, the spike's).
 - **The channel coding**, from CCSDS 131.0-B: the attached sync marker
   sought in the soft symbols under each of QPSK's phase ambiguities,
   the convolutional code of rate 1/2 and constraint length 7 decoded by
   Viterbi on soft decisions, the pseudo-random sequence removed, and
   Reed-Solomon (255, 223), interleaved by four, correcting each frame;
-  a frame that it cannot correct is dropped and counted.
-- **The frames and packets**, from CCSDS 132.0-B and 133.0-B: the
+  a frame that it cannot correct is dropped and counted. Before it, the
+  N2-x satellites' differential coding undone, I and Q apart, and in the
+  80k mode, the markers removed and the 36 branches deinterleaved.
+  Reed-Solomon's basis: CCSDS 131.0-B requires the dual basis, which
+  meteor_decode does not use, reading Meteor-M's in the conventional
+  one; the decoder reads the conventional basis and keeps the dual one
+  only where it corrects more of the first frames, so that a satellite
+  that follows the recommendation decodes too.
+- **The frames and packets**, from CCSDS 732.0-B (AOS) and 133.0-B: the
   virtual channel data units, their packets put back together across
   frames, each image packet by its application identifier, 64 to 69 for
   the MSU-MR's channels 1 to 6, with its time of day.
@@ -5687,9 +5703,15 @@ the spike's pull request:
   JPEG's standard (ITU-T T.81, its Annex K's tables): each packet's
   blocks of 8 by 8 pixels, their Huffman codes, quantisation by the
   packet's quality factor and inverse DCT, into lines 1,568 pixels
-  wide; a line lost left black and counted. Should no public
-  description of LRPT's format be complete, the spike's pull request
-  says what it lacks and the owner chooses again.
+  wide; a line lost left black and counted. No public description of
+  LRPT's format was complete: CGMS 04 gives the frames, the codes and
+  the interleaver without its marker, the MSU-MR's documents are not
+  published, and WMO OSCAR gives 1,540 pixels where the receivers read
+  1,568. The owner chose on 2026-12-19 to take what the documents lack
+  from meteor_decode (MIT, commit e7ca456), its facts read and the code
+  written for Radiolack: the image packets' header and quality factor's
+  scaling, the 80k mode's marker 0x27 and interleaver, the differential
+  coding, and Reed-Solomon's basis; `packaging/copyright` credits it.
 - **The geometry** (pull request 5): each line's time from its packets,
   the satellite's position and velocity from SGP4 at that time, and
   the MSU-MR's scan across the track, from its published field of
@@ -5699,10 +5721,9 @@ the spike's pull request:
   time and roll per satellite, fitted on the owner's passes against
   the coastlines, never taken from another program, corrects what the
   elements and the satellite's attitude leave.
-- **Where it runs**: the demodulator and the codes in NumPy where it
-  holds; the spike says whether a part needs compiling, as DRM's
-  Viterbi was, in which case it follows DRM's second package
-  ([`later-milestones.md`](later-milestones.md), section 6).
+- **Where it runs**: the demodulator and the codes in NumPy, which
+  holds: the spike found no part that needs compiling
+  ([Meteor-M's spike's result](#meteor-ms-spikes-result-2026-12-19)).
 
 ### Meteor-M's images
 
@@ -5748,8 +5769,7 @@ SSTV's tab carried over.
 - **The info line** under it: the satellite, the pass's time and
   highest elevation, the rate, the channels, the lines and those lost,
   and Saved; during a pass, the lock, the rate, the level and the
-  elevation, with the constellation in the image's corner and "decoded
-  after the set"; while it decodes, its progress; while it waits, the
+  elevation, and "decoded after the set"; while it decodes, its progress; while it waits, the
   next scheduled pass.
 - **Passes | Journal** at the foot: the gallery of passes, newest first,
   led by the pass being recorded or decoded with its progress, or the
@@ -5823,6 +5843,54 @@ white noise. Its rules, set with the owner before the measure:
 `tools/measure_plugins.py --plugin meteor` runs it, needing no
 receiver; `tests/test_measure_plugins.py` runs it briefly, never
 reading its figures.
+
+### Meteor-M's spike's result (2026-12-19)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin meteor` at its defaults, in about two
+and a half hours, at a load of about 2 to 3: two runs, each 60 s of
+frames at each C/N from 2 to 10 dB in each mode around a pass's highest
+point, with its Doppler, the carrier within 1.5 kHz and the clock 50 ppm
+off, then an hour of noise alone in each mode. The blocks are
+`lrpt_demod` (ported from meteor_demod), `ccsds`, `lrpt` and `msumr`;
+the test transmitter, `tests/lrpt_modulator.py`, written apart from them
+and from meteor_demod, sends a test picture's three channels,
+differentially coded.
+
+- **Processor time**: recording the channel, the core's filter and the
+  file's writes, 3.1% of one core from the receiver reserved at
+  1.024 MS/s, within the rule's 5%; 6.4% from 2.4 MS/s, over it, the
+  filter taking all but 0.2%. A first measure, at 2.4 MS/s alone, failed
+  the rule; the owner chose then to reserve the receiver at 1.024 MS/s,
+  as ISM's and AIS's reservations do, rather than seek a compiled part,
+  which would not touch the core's filter. A 12-minute pass decodes in
+  6.5 minutes of one core in 72k and 5.6 in 80k, the choice of the mode
+  and coding included (21 to 44 s), within the rule's 12. A first
+  measure, at a load of 5 to 10, gave 10.1 minutes: the margin holds on
+  a computer that does little else.
+- **Lines found**: at 4 dB, 98.0% in 72k and 96.3% in 80k, within the
+  rule's 95%; 99.5% and 100% from 5 dB. Below, 72k still finds 94% at
+  3 dB and half at 2 dB, while 80k finds none at 3 dB, a fall that its
+  symbols' 0.5 dB less energy does not explain alone; the spike did not
+  seek its cause, the rule being met. The lines lost at 4 dB are those of the few frames whose
+  sync marker or Reed-Solomon fails, each costing one or two strips.
+- **Nothing invented**: over an hour of noise alone in each mode, linked
+  with and without the differential coding, no frame corrected and no
+  image packet read; over the passes, no strip returned that differs
+  from the one sent.
+- **The tab's lock**: a second demodulated for the lock and a
+  constellation took 17 to 28 s of one core, the demodulator running
+  fast only on many chunks at once; the owner chose the lock and level
+  from the line that the samples to the fourth power show, 4 ms every
+  5 s, without a constellation.
+- **Faults found by the tests, fixed**: the link's search for the sync
+  marker placed each frame 12 bits late; and the 80k mode's markers,
+  sought block after block, took each block's sign pattern by the parity
+  of the stream rather than the block's, which swapped the signs of
+  every other block.
+- **Reed-Solomon's basis**: every frame of the test transmitter in the
+  conventional basis, as meteor_decode reads Meteor-M's; the decoder
+  takes the dual basis too, and the tests check both.
 
 ### Meteor-M's pull requests
 
