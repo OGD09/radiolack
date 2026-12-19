@@ -47,6 +47,10 @@ receiver.
   at its last row, labelled "Probe
   1" and so on; it keeps ``IMAGES`` of them, and its ``save`` setting
   saves each as it ends. ``NAMES`` leaves it out too.
+- ``SELF_RECORDING`` ("probe_self_recording") takes a channel at
+  ``frequency_hz``, 10 kHz at 25 kHz, and records it by itself
+  (``Output.record``) from its first block to its ``blocks``-th, a
+  message each time. ``NAMES`` leaves it out too.
 """
 
 from __future__ import annotations
@@ -267,6 +271,27 @@ IMAGING = Plugin(
     id="probe_imaging", name="Imaging probe", family="open", input="receiver", rates=(1e3, 1e8),
     make=_Imaging, views=("images", "journal"), images=IMAGES, save_images="save",
     settings=(Setting("save", "Save every image", "bool", False),))
+
+class _SelfRecording:
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        self._last = int(settings["blocks"])
+        self._blocks = 0
+
+    def process(self, block: Block) -> Output | None:
+        self._blocks += 1
+        if self._blocks == 1:
+            return Output(messages=[{"record": True}], record=True)
+        if self._blocks == self._last:
+            return Output(messages=[{"record": False}], record=False)
+        return None
+
+
+SELF_RECORDING = Plugin(
+    id="probe_self_recording", name="Self-recording probe", family="open", input="channel", rates=(20e3, 30e3),
+    make=_SelfRecording, views=("table",),
+    settings=(Setting("frequency_hz", "Frequency", "number", 145_050_000.0, low=0.0, high=10.5e9),
+              Setting("blocks", "Blocks", "number", 30, low=2, high=100_000, integer=True)),
+    channel=lambda settings: ChannelInput(float(settings["frequency_hz"]), 10_000.0, 25_000.0))
 
 NAMES = ("tests.probe_plugins", "tests.probe_plugins:CHANNEL", "tests.probe_plugins:AUDIO",
          "tests.probe_plugins:HELD", "tests.probe_plugins:RESERVING")

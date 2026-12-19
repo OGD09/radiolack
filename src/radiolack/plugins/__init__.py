@@ -15,10 +15,11 @@ which ``pagers`` reads.
 ``PLUGINS`` names the plugins that the engine offers, each a module whose
 ``PLUGIN`` declares it (``core.load_plugins``): ADS-B (``adsb``), the
 first, APRS (``aprs``), the satellites (``satellites``), SSTV
-(``sstvplugin``), the ISM sensors (``ism``), AIS (``ais``) and the
-pagers (``pagers``), the first of private correspondence.
+(``sstvplugin``), the ISM sensors (``ism``), AIS (``ais``), the
+pagers (``pagers``), the first of private correspondence, and Meteor-M
+(``meteor``).
 """
 
 PLUGINS: tuple[str, ...] = ("radiolack.plugins.adsb", "radiolack.plugins.aprs", "radiolack.plugins.satellites",
                              "radiolack.plugins.sstvplugin", "radiolack.plugins.ism", "radiolack.plugins.ais",
-                             "radiolack.plugins.pagers")
+                             "radiolack.plugins.pagers", "radiolack.plugins.meteor")

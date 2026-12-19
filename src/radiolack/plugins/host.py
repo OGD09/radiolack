@@ -94,13 +94,13 @@ log = logging.getLogger(__name__)
 RESULTS_INTERVAL_S = 1.0        # an interface receives a plugin's results at most this often
 LIVE_INTERVAL_S = 0.25          # and what a plugin that gives images shows, at most this often
 ENDING_WAIT_S = 0.2             # a start waits this long, at most, for the block that a stopped run still decodes
-FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "save", "recording",
+FIELDS = ("id", "run", "reserve", "settings", "results", "journal", "outputs", "image", "view", "save", "recording",
           "channel_iq")
 OUTPUT_FIELDS = ("on", "port")
 # Why a journal, or a channel's recording, stopped by itself, as the output tells it.
 JOURNAL_STOPS = {"plugin": "its plugin stopped on an error", "source": "the simulated band was chosen",
                  "space": "less than 2 GiB is free on its disk", "disk": "a disk error",
-                 "rate": "its channel's rate changed"}
+                 "rate": "its channel's rate changed", "refused": "it could not start"}
 RECORDING_INPUTS = ("receiver", "channel")      # the inputs that a recording gives (module docstring)
 DESCRIBED_INPUTS = {"receiver": "the receiver's samples", "audio": "the VFO's audio", "none": "no samples"}
 
@@ -449,8 +449,8 @@ class PluginHost:
         plugin = self._catalogue.get(plugin_id) if isinstance(plugin_id, str) else None
         if plugin is None:
             raise ValueError(f"unknown plugin: {str(changes.get('id'))[:40]}")
-        if "image" in changes or "save" in changes:
-            if len(changes) > 2:
+        if "image" in changes or "save" in changes or "view" in changes:
+            if len(changes) > 2 + ("view" in changes):
                 raise ValueError("an image is asked for or saved alone")
             self._image_asked(plugin, changes, subscription)
             return
@@ -901,6 +901,15 @@ class PluginHost:
         else:
             if run.journal_behind:
                 self._stop_journal(plugin_id, "disk", "the disk did not keep up")
+            asked, run.record_asked = run.record_asked, None
+            if asked is True and plugin_id not in self._channel_iqs and run.recording is None:
+                try:        # as an interface's Save I/Q, its checks included
+                    self.configure({"id": plugin_id, "channel_iq": True}, None)
+                except ValueError as error:
+                    self._channel_iq_stopped[plugin_id] = {"reason": "refused", "detail": str(error)[:200]}
+                    log.warning("%s's channel was not recorded: %s", plugin_id, error)
+            elif asked is False:
+                self._stop_channel_iq(plugin_id, None)
             if run.channel_iq_stopped is not None and plugin_id in self._channel_iqs:
                 why = run.channel_iq_stopped
                 self._stop_channel_iq(plugin_id, why, "the disk did not keep up" if why == "disk" else "")

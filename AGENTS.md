@@ -142,7 +142,8 @@ the history under the tag `v0.1.0`.
   sentences (`.nmea`) with their time inside (`HEADLESS_SUFFIXES`), the
   plugins' saved images, PNG files
   written at once from a worker thread (`save_image`), named after their
-  start, plugin and label, and the raw I/Q's SigMF files, data
+  start, plugin and label, and a view's name after them for an image
+  seen several ways, and the raw I/Q's SigMF files, data
   and metadata, the I/Q in the receiver's format, `cu8`, `ci8`,
   `ci16_le` or `cf32_le`, with `radiolack:full_scale`, a declared optional
   extension, where an integer format's full scale is not its type's;
@@ -176,8 +177,9 @@ the history under the tag `v0.1.0`.
   receiver too, ending itself 10 s later whatever a call stuck in a
   module's C code waits for (`_Deadline`), so that no orphan keeps the
   device open; one that ends unasked takes its radio away),
-  `pngfile` (PNG files, RGB of 8 bits a colour, with the standard
-  library alone, for the plugins' images),
+  `pngfile` (PNG files, RGB or grey of 8 bits a colour, 8192 pixels a
+  side at most (`MAX_SIDE`), with the standard library alone, for the
+  plugins' images),
   `report` (problem reports: the latest warnings and errors of the
   `radiolack` logger, kept in memory from `cli`'s start, which still writes
   them on the error output; the report's facts, without the receiver's
@@ -358,7 +360,8 @@ the history under the tag `v0.1.0`.
   band-plan.md, The satellites' file, names, and the user's, at most
   50, saved by the store as `satellites.json`, one that carries a
   shipped one's catalogue number replacing it until removed; their
-  checks: names, frequencies, directions, modes, uses, an uplink's tone
+  checks: names, frequencies, directions, modes, uses, `lrpt` a
+  downlink in `OQPSK` and the one use of it, an uplink's tone
   and APRS's uplink's path), `elements` (the satellites' orbital
   elements: OMM in JSON and in XML, a document type refused, the XML
   read as a stream, an `omm` within another and a depth beyond
@@ -538,7 +541,8 @@ the history under the tag `v0.1.0`.
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
-  the satellites', SSTV's, the ISM sensors', AIS's and the pagers'; `core`
+  the satellites', SSTV's, the ISM sensors', AIS's, the pagers' and
+  Meteor-M's; `core`
   declares a plugin, its settings, a text among them checked by the
   plugin (`Setting.check`, `TEXT_LIMIT`), what a number's or a text's
   field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, the VFO's channel
@@ -585,7 +589,10 @@ the history under the tag `v0.1.0`.
   settings but the one that saves its images, and for a new rate, a
   decoder dropped while it runs giving what it holds through its
   `finish` (`Decoder`), and the next one taking from it through its
-  `carry`, the counts of ADS-B, APRS, ISM, AIS and the pagers, its image being received cleared, one that may
+  `carry`, a stopped plugin's decoders told through their `cancel`, a
+  block read from a recording marked (`Block.recorded`), its channel's
+  recording asked for by the decoder itself (`Output.record`,
+  `PluginRun.record_asked`), the counts of ADS-B, APRS, ISM, AIS and the pagers, its image being received cleared, one that may
   reserve its receiver waiting while it does not
   hold it and its frequency lies outside the span, a channel's filter in its thread, the
   blocks of an input no longer chosen left out, a plugin without input
@@ -604,8 +611,9 @@ the history under the tag `v0.1.0`.
   their format only while a client listens, and, for a plugin that gives
   images (`Plugin.images`, plugins.md, SSTV's images), what it shows
   (`Live`), the image being received copied row by row, and its images
-  that ended (`Picture`), the latest few, encoded as PNG files in its
-  thread, their fields changed later by `Output.amended`; `outputs`, the local
+  that ended (`Picture`), the latest few, 256 MiB at most
+  (`MAX_IMAGE_BYTES`), each seen one way or several, its `views`, each
+  a PNG file of its own, encoded in its thread, their fields changed later by `Output.amended`; `outputs`, the local
   outputs (plugins.md, Local outputs): a TCP listener per output turned
   on, on 127.0.0.1 alone and the port chosen, on the radio's event loop,
   each client let 256 KiB wait at most, one behind closed and logged at
@@ -1045,7 +1053,7 @@ the history under the tag `v0.1.0`.
   modulator's and reads its I/Q back through the plugin's channel and
   decoder;
   Meteor-M's decoding blocks from its spike (plugins.md, Meteor-M's
-  decoding and Meteor-M's spike), apart from the plugin that is to come:
+  decoding and Meteor-M's spike), apart from the plugin:
   `lrpt_demod`, LRPT's OQPSK demodulator ported from meteor_demod, MIT,
   at the commit that its docstring names, with the notice that it and
   `packaging/copyright` keep: its root-raised-cosine filter, automatic
@@ -1077,7 +1085,21 @@ the history under the tag `v0.1.0`.
   (`Channels`, `Channel`); where no public document describes LRPT, the
   facts that `lrpt` and `msumr` read come from meteor_decode, MIT, as
   their docstrings and `packaging/copyright` say, none of its code
-  copied;
+  copied; `meteor`, Meteor-M's plugin (plugins.md, Where Meteor-M
+  stands): a channel of 140 kHz at 150 kS/s at its Downlink, 137.900
+  or 137.100 MHz, from the span or the receiver reserved, centred
+  `RESERVED_OFFSET_HZ` above it at 1.024 MS/s, without the Doppler
+  followed; the listed satellites whose `lrpt` downlink is on it, up
+  by the radio's sky, their passes from the rise to the set written
+  to an unlinked file of the cache (`Spool`, `cache_folder`), the lock
+  by the fourth power's line (`line_db`, `LOCK_DB`), each pass decoded
+  after its set by `lrpt.decode` in a thread of its own, one at a time
+  (`Decoding`, `decode_pass`), a recording's in `finish`, into one
+  `Picture` whose views are its composite, chosen by itself, and its
+  channels (`composite`, `stretched`), saved while Save every pass is
+  on, the pass's channel recorded while Keep the pass's I/Q is
+  (`Output.record`), the latest 20 kept, the next rise named while it
+  waits; received only, no transmit function;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1688,8 +1710,13 @@ the history under the tag `v0.1.0`.
   (`noise_samples`), and what a receiver should find: the frames and
   strips that a pass carries whole (`frames_carried`, `strips_carried`)
   and each strip as it should show (`expected_strip`);
+  It also sends a pass round and round without its noise, at any rate
+  and offset (`Broadcast`), which the fake rtl_tcp program's `meteor`
+  device serves at 137.900 MHz, up when `tests/satellite_sky.py`'s
+  orbit, as a weather satellite (`weather_entry`), is;
   `tests/test_lrpt.py` tests the blocks against it, the demodulator and
-  a short pass into images included.
+  a short pass into images included, `tests/test_meteor.py` the plugin
+  and `tests/test_radioproc.py` its pass recorded on the device.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -1721,8 +1748,10 @@ the history under the tag `v0.1.0`.
   `tests/test_plugin_outputs.py` serves on port 0, never on the
   declared ports, reading them through real sockets on 127.0.0.1, and
   `IMAGING`, outside `NAMES` too, which gives small images, a row every
-  0.1 s, which `tests/test_plugins_radio.py` sends and saves, which
-  `tests/test_plugins_core.py`, `tests/test_plugins_radio.py`,
+  0.1 s, which `tests/test_plugins_radio.py` sends and saves, and
+  `SELF_RECORDING`, outside `NAMES` too, which asks for its channel's
+  recording itself and stops it, which `tests/test_plugin_recordings.py`
+  runs, which `tests/test_plugins_core.py`, `tests/test_plugins_radio.py`,
   `tests/test_plugin_outputs.py` and `tests/test_radioproc.py` give an
   engine through its `plugins` parameter.
 - `tools/`: development tools, run from a checkout and never installed:
@@ -1842,13 +1871,15 @@ the history under the tag `v0.1.0`.
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations or the pagers' addresses, or its
-  images, such as SSTV's, with the one being received, from a Radiolack that
+  images, such as SSTV's, with the one being received, or Meteor-M's
+  passes, with the one recorded or decoded, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
   and sets nothing, a list or an object as the number of its items, and
   the satellite that the radio follows; `tests/test_watch_plugin.py`
   runs it against a Radiolack on the fake rtl_tcp's sky, its APRS
   packets, the fictitious satellite, SSTV's test pictures, the ISM
-  probes, AIS's fictitious stations and the fictitious pagers. `build_map.py` (plugins.md, Where
+  probes, AIS's fictitious stations, the fictitious pagers and the
+  fictitious weather satellite's pass. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same

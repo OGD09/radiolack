@@ -313,7 +313,8 @@ class RadioTest(RecordingCase):
     recorded, in their radio."""
 
     def engine(self, *args, **options):
-        return super().engine(*args, plugins=probe_plugins.NAMES + ("tests.probe_plugins:LISTENING",), **options)
+        return super().engine(*args, plugins=probe_plugins.NAMES + ("tests.probe_plugins:LISTENING",
+                                                                    "tests.probe_plugins:SELF_RECORDING"), **options)
 
     def recorded(self, offset_hz: float = 52_000.0, seconds: float = 1.0, centre_hz: float = FAKE_CENTRE_HZ) -> str:
         """An I/Q recording of a tone in the recordings folder."""
@@ -405,6 +406,35 @@ class RadioTest(RecordingCase):
         self.addCleanup(reader.close)
         self.assertEqual((reader.rate_hz, reader.frequencies_hz), (rate_hz, (145_050_000.0,)))
         self.assertGreater(reader.samples, 0)
+
+    async def test_a_plugin_records_its_channel_by_itself(self):
+        engine = self.engine()
+        radio = engine.radios[0]
+        entry = lambda: plugin_entry(radio.plugins_state(), "probe_self_recording")     # noqa: E731
+        radio.configure_plugin({"id": "probe_self_recording", "run": True, "settings": {"blocks": 60}})
+        await eventually(lambda: (entry()["channel_iq"] or {}).get("file") is not None)
+        name = entry()["channel_iq"]["file"]
+        await eventually(lambda: entry()["channel_iq"] is None, timeout=10)
+        self.assertEqual((entry()["channel_iq_stopped"], entry()["state"]), (None, "running"))
+        await self.stopped(engine)
+        reader = IQReader(self.folder, name)
+        self.addCleanup(reader.close)
+        self.assertEqual(reader.frequencies_hz, (145_050_000.0,))
+        self.assertGreater(reader.samples, 0)
+
+    async def test_a_plugin_s_own_recording_refused_is_said(self):
+        engine = self.engine(SimulatedBandSource())
+        radio = engine.radios[0]
+        entry = lambda: plugin_entry(radio.plugins_state(), "probe_self_recording")     # noqa: E731
+        with self.assertLogs("radiolack", "WARNING") as logs:
+            radio.configure_plugin({"id": "probe_self_recording", "run": True,
+                                    "settings": {"frequency_hz": 145_000_000.0}})
+            await eventually(lambda: entry()["channel_iq_stopped"] is not None, timeout=10)
+        self.assertEqual(entry()["channel_iq_stopped"], {"reason": "refused",
+                                                         "detail": "the simulated band is not recorded"})
+        self.assertIn("probe_self_recording's channel was not recorded", logs.output[-1])
+        self.assertIsNone(entry()["channel_iq"])
+        self.assertEqual(entry()["state"], "running")
 
     async def test_its_channel_s_recording_stops_with_it_and_is_refused_without_a_channel(self):
         engine = self.engine()

@@ -5758,7 +5758,8 @@ the spike's pull request:
 - **Save every pass**, on by default, writes each pass's images as it
   ends into the recordings folder, as PNG files named after the pass's
   rise, the plugin, the satellite and the channel
-  (`2026-12-19_09-12-00Z_meteor_n2-4_colour.png`, `…_ch1.png`): each
+  (`2026-12-19_09-12-00Z_meteor_n24-colour.png`, `…_n24-ch1.png`, as
+  the recordings' names allow, pull request 4a): each
   channel without lines, the composite as shown, lines included while
   the setting is on; a pass without an image writes nothing. Save on a
   pass of the gallery does the same; Download gives the view shown to
@@ -5921,10 +5922,12 @@ differentially coded.
    receiver or a channel, and the protocol (#340); 3b, the interface,
    Decode's Start… on a recording and the channel's Save, on mock-ups
    ([Where decoding a recording stands](#where-decoding-a-recording-stands-2026-12-19)).
-4. The plugin: the channels and the composite, the gallery of passes,
-   Save every pass and Keep the pass's I/Q, its tab (layout A),
-   `--decode meteor`, the satellites' file's Meteor-M entries and the
-   use `lrpt`, the fake rtl_tcp's device and `tools/watch_plugin.py`.
+4. The plugin, in two (2026-12-19): 4a, the engine, the channels and
+   the composite, the passes as images of several views, Save every
+   pass and Keep the pass's I/Q, `--decode meteor`, the satellites'
+   file's Meteor-M entries and the use `lrpt`, the fake rtl_tcp's
+   device and `tools/watch_plugin.py`; 4b, its tab (layout A)
+   ([Where Meteor-M stands](#where-meteor-m-stands-2026-12-19)).
 5. The geometry: north up, the coastlines and borders on the image.
 6. The image on the plugin's map, the map's raster layer.
 7. The scheduling, split as the satellites' plugin was: 7a, the
@@ -5932,6 +5935,63 @@ differentially coded.
    notice, the conflicts, Follow by itself and the recorded audio, the
    protocol; 7b, its interface in the satellites' tab and on the
    iPhone.
+
+### Where Meteor-M stands (2026-12-19)
+
+Pull request 4a, the engine, `plugins/meteor.py`:
+
+- **Its channel**: 140 kHz at 150 kS/s at its Downlink, a choice of
+  137.900 MHz or 137.100 MHz, 137.900 MHz by default, taken from the
+  span or from the receiver reserved, centred `RESERVED_OFFSET_HZ`,
+  256 kHz, above it at 1.024 MS/s, as `--decode meteor` does. Until
+  pull request 7 it holds its receiver while it runs, and the channel
+  does not follow the Doppler: about ±3.5 kHz at 137 MHz, which the
+  demodulator's loop takes.
+- **A pass**: the satellites listed whose downlink of use `lrpt` is on
+  the Downlink, through the radio's sky (`sky.py`), looked at every
+  5 s and at each change of the sky, the plugin waiting, saying why,
+  without them, their elements or the antenna's position, and naming
+  the next rise within 24 hours. From the rise above 0° to the set, the
+  channel goes to a `Spool`, an unlinked temporary file in
+  `$XDG_CACHE_HOME/radiolack/meteor`, about 1.2 MB a second, stopped
+  after 20 minutes or short of 2 GiB free, deleted once decoded
+  whatever ends it. The lock, every 5 s: the fourth power's line over
+  4096 samples, 27 ms, within ±6 kHz over the spectrum's median, locked from 14 dB,
+  which noise alone stays under (11 dB at most measured) and a signal
+  at 4 dB of C/N passes (18 dB at least).
+- **The decoding**, in a thread of its own (`Decoding`), one pass at a
+  time, a pass that comes meanwhile queued: `lrpt.decode` with its
+  progress, the mode imposed by Rate or chosen on 30 s of the middle,
+  and the coding read on the same 30 s, a pass shorter than 5 s or
+  without an image giving only a message. A plugin stopped cancels it
+  (the core's `Decoder.cancel`, new); a decoder made again for new
+  settings carries it, and the pass under way when the Downlink stays
+  (`carry`). On a recording (pull request 3a), the channel goes to a
+  spool as it is read, and `finish` decodes it at its end.
+- **The images**: a pass is one `Picture` of several views
+  (`Picture.views`, new): its composite first, `colour`, `infrared` or
+  the one channel in grey, then each channel in grey, `ch1` to `ch6`,
+  each stretched from 0.5% to 99.5% of its own levels, lines lost
+  black, the latest 8192 lines at most; PNG files grey or RGB
+  (`pngfile`), 8192 pixels a side at most, the images kept 256 MiB at
+  most (`MAX_IMAGE_BYTES`), the oldest leaving first; each view saved
+  in its own file, `…_meteor_n24-colour.png`, `…_n24-ch1.png`.
+- **Keep the pass's I/Q**: a decoder asks for its channel's recording
+  through its output (`Output.record`, new), true at the rise and
+  false at the set, which the host turns into the `plugin` message's
+  `channel_iq`; refused, `channel_iq_stopped` says `refused`.
+- **Its live fields**, for 4b's info line: the state, the satellite,
+  seconds recorded and why the spool stopped short, the elevation, the
+  line's level and lock, the channel's level, the decoding and its
+  progress, the passes queued and the next rise.
+- **The tests**: `tests/test_meteor.py`, the composite, the spool, the
+  lock, a short pass decoded, the decoder's waits, a live pass through
+  the thread with Keep the pass's I/Q, a recording, carry and cancel;
+  `tests/lrpt_modulator.py`'s `Broadcast`, a pass round and round,
+  which the fake rtl_tcp program's `meteor` device serves at
+  137.900 MHz, `tests/satellite_sky.py`'s `weather_entry` telling when
+  it is up; `tests/test_radioproc.py` records it reserved, and
+  `tools/watch_plugin.py` prints its passes.
 
 ### Where decoding a recording stands (2026-12-19)
 

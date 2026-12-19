@@ -368,7 +368,10 @@ class Output:
     returns what it shows in ``live``, None leaving what it showed, each
     image that ended in ``pictures``, its ``pixels`` whole, and in
     ``amended`` the fields that change of images that ended before, by
-    their key, as a call sign heard after its image."""
+    their key, as a call sign heard after its image. A plugin that takes a
+    channel may record it by itself, as an interface's Save I/Q does:
+    ``record`` True starts its recording, False stops it, None leaves it
+    as it is, a Meteor-M pass's I/Q kept from its rise to its set."""
 
     entities: dict[str, dict[str, Any]] = field(default_factory=dict)
     messages: list[dict[str, Any]] = field(default_factory=list)
@@ -379,6 +382,7 @@ class Output:
     live: Live | None = None
     pictures: list[Picture] = field(default_factory=list)
     amended: dict[str, dict[str, Any]] = field(default_factory=dict)
+    record: bool | None = None
 
 
 @dataclass
@@ -562,7 +566,11 @@ class Decoder(Protocol):
     takes what outlasts its decoder, the counts of ADS-B's frames, APRS's
     packets, the ISM sensors' frames, AIS's messages and the pagers'
     pages and what they know of each entity, until the plugin stops; a
-    start begins without."""
+    start begins without. One that works in threads of its own, Meteor-M's
+    decoding of a pass, may have ``cancel() -> None``, which the core calls
+    from any thread once its plugin stops, on the decoder that it holds and
+    on the one dropped for the next one's ``carry``: it asks that work to
+    end soon, without waiting for it."""
 
     def process(self, block: Block) -> Output | None:
         """The results of one block, if any."""
@@ -1093,6 +1101,8 @@ class PluginRun:
         self._clock_s: float | None = None      # the latest block's time, on a recording
         self._channel_iq: ChannelWriter | None = None
         self.channel_iq_stopped: str | None = None     # why its channel's recording was let go: "rate" or "disk"
+        self.record_asked: bool | None = None   # its decoder's latest ``Output.record``, until the host takes it
+        self._decoder: Decoder | None = None    # the decoder that its thread holds, for ``cancel``
         self._gap = True        # a block was dropped, or the channel made again, since the latest written
         self._context = context
         self._shift = shift
@@ -1196,12 +1206,21 @@ class PluginRun:
             self._deliver = deliver
 
     def stop(self) -> None:
-        """Stop after the block it may be decoding; the blocks waiting go."""
+        """Stop after the block it may be decoding; the blocks waiting go;
+        its decoders' work in threads of their own is asked to end
+        (``Decoder``)."""
         with self._condition:
             self._stopping = True
             self._queue.clear()
             self._queued_s = 0.0
             self._condition.notify()
+        self._cancel()
+
+    def _cancel(self) -> None:
+        for decoder in (self._decoder, self._dropped):
+            cancel = getattr(decoder, "cancel", None)
+            if callable(cancel):
+                cancel()
 
     def join(self, timeout_s: float | None = None) -> bool:
         """Wait for its thread to end; returns whether it did."""
@@ -1311,9 +1330,14 @@ class PluginRun:
                 check_geometry(fields[GEOMETRY_FIELD])
         if not isinstance(output.frames, list):
             raise TypeError("an output's frames are a list")
+        if output.record is not None and not isinstance(output.record, bool):
+            raise TypeError("an output's record is true, false or None")
         self.results.add(output, time_s)
         self._save(output)
         self._publish(output)
+        if output.record is not None:
+            self.record_asked = output.record
+            self._on_change()
 
     def _drop(self, decoder: Decoder | None, time_s: float) -> None:
         """Drop ``decoder`` while the plugin runs (``Decoder``): deliver
@@ -1418,6 +1442,7 @@ class PluginRun:
                     decoder = self._drop(decoder, queued.time_s)
                 if decoder is None:
                     decoder, decoder_rate, decoder_settings = plugin.make(rate_hz, settings), rate_hz, settings
+                    self._decoder = decoder
                     if self._dropped is not None:
                         decoder.carry(self._dropped)    # type: ignore[attr-defined]  # as the one dropped has
                         self._dropped = None
@@ -1446,6 +1471,8 @@ class PluginRun:
                 text = f"{type(error).__name__}: {error}" if str(error) else type(error).__name__
             self._set_state("stopped", text[:MAX_WHY])
         finally:
+            self._decoder = decoder
+            self._cancel()
             self.losses.check(flush=True)
             if self.recording is not None:
                 self.recording.close()

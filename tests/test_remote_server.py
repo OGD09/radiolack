@@ -21,7 +21,7 @@ from aiohttp.abc import AbstractResolver
 
 from radiolack import __version__, voice
 from radiolack.radio import REMOTE_BINS
-from radiolack.plugins import adsb, ais, aprs, ism, pagers, satellites, sstvplugin
+from radiolack.plugins import adsb, ais, aprs, ism, meteor, pagers, satellites, sstvplugin
 from radiolack.fine import FRAME_KIND_FINE, REMOTE_FINE_BINS
 from radiolack.recordings import wav_header
 from radiolack.remote import REMOTE_FILE, SESSION_COOKIE
@@ -295,7 +295,8 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                                       "plugins": [], "reserved": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
                                       satellites.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
-                                      ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe()],
+                                      ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe(),
+                                      meteor.PLUGIN.describe()],
                           "transmit": False,
                           "voice": {"settings": voice.VOICE.describe(),
                                     "identification": voice.IDENTIFICATION.describe(),

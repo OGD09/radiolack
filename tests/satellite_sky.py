@@ -5,6 +5,8 @@ fictitious antenna far out at sea at a time given, and its NFM downlink,
 a 1 kHz tone at 3 kHz' deviation, whose carrier arrives off by the Doppler
 that those elements give, for the fake rtl_tcp's ``sky``.
 
+The same orbit as a weather satellite that sends LRPT (``weather_entry``)
+tells Meteor-M's plugin when the fake rtl_tcp's "meteor" device is up.
 Its catalogue number, name and frequencies are fictitious, as the test
 modulators' identifiers are. The elements are a circular orbit 420 km up,
 inclined as the ISS's is, whose node and mean anomaly are found by
@@ -39,6 +41,18 @@ TONE_HZ = 1000.0
 DEVIATION_HZ = 3000.0
 _MU_KM3_S2 = 398_600.8              # WGS 72's, as SGP4 takes it
 _EARTH_RADIUS_KM = 6378.135
+
+
+WEATHER_NAME = "Test weather satellite"
+WEATHER_DOWNLINK_HZ = 137_900_000
+
+
+def weather_entry() -> dict:
+    """The satellite as a weather satellite that sends LRPT, Meteor-M's
+    images, at WEATHER_DOWNLINK_HZ, as a ``satellite`` command adds it:
+    the same orbit as ``satellite_entry``'s."""
+    return {"number": NUMBER, "name": WEATHER_NAME, "frequencies": [
+        {"frequency_hz": WEATHER_DOWNLINK_HZ, "direction": "downlink", "mode": "OQPSK", "use": "lrpt"}]}
 
 
 def satellite_entry() -> dict:

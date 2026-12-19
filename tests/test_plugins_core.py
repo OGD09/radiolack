@@ -322,11 +322,12 @@ class LoadTest(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 load_plugins(names)
 
-    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_ais_and_the_pagers(self) -> None:
-        from radiolack.plugins import PLUGINS, adsb, ais, aprs, ism, pagers, satellites, sstvplugin
+    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_ais_the_pagers_and_meteor_m(self) -> None:
+        from radiolack.plugins import PLUGINS, adsb, ais, aprs, ism, meteor, pagers, satellites, sstvplugin
         self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN, "aprs": aprs.PLUGIN,
                                                  "satellites": satellites.PLUGIN, "sstv": sstvplugin.PLUGIN,
-                                                 "ism": ism.PLUGIN, "ais": ais.PLUGIN, "pagers": pagers.PLUGIN})
+                                                 "ism": ism.PLUGIN, "ais": ais.PLUGIN, "pagers": pagers.PLUGIN,
+                                                 "meteor": meteor.PLUGIN})
 
 
 class ImagesTest(unittest.TestCase):
@@ -962,6 +963,51 @@ class RunTest(unittest.TestCase):
                 again, _ = self.start(plugin)
                 again.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
                 eventually(lambda: self.entity(again, "count")["fields"]["blocks"] == 1)
+
+    def test_a_decoder_asks_to_record_and_its_threads_end_with_the_plugin(self) -> None:
+        cancelled: list[str] = []
+
+        class Recording:
+            def __init__(self, rate_hz: float, settings) -> None:
+                self.label = str(settings["label"])
+                self.blocks = 0
+
+            def process(self, block) -> Output:
+                self.blocks += 1
+                return Output(record=self.blocks == 1)
+
+            def cancel(self) -> None:
+                cancelled.append(self.label)
+
+            def carry(self, previous) -> None:
+                pass
+
+        settings = (Setting("label", "Label", "choice", "one", options=(("one", "One"), ("two", "Two"))),)
+        plugin = Plugin(id="probe_recording", name="Recording probe", family="open", input="receiver",
+                        rates=(1.0, 1e9), make=Recording, settings=settings)
+        run, changes = self.start(plugin)
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: run.record_asked is True)
+        seen = changes.count
+        run.record_asked = None         # taken by the host
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: run.record_asked is False)
+        self.assertGreater(changes.count, seen)
+        # Made again for new settings: both the one held and the one dropped are cancelled at the stop.
+        run.record_asked = None
+        run.configure({"label": "two"})
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: run.record_asked is True)        # the new decoder's first block
+        run.stop()
+        self.assertTrue(run.join(5.0))
+        self.assertIn("two", cancelled)
+        bad = Plugin(id="probe_recording", name="Recording probe", family="open", input="receiver",
+                     rates=(1.0, 1e9), make=lambda rate_hz, settings: type("Bad", (), {
+                         "process": lambda self, block: Output(record="yes")})())
+        run, _ = self.start(bad)
+        run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: run.state == "stopped")
+        self.assertEqual(run.why, "TypeError: an output's record is true, false or None")
 
     def test_stops_with_blocks_waiting(self) -> None:
         run, _ = self.start(probe_plugins.HELD)
