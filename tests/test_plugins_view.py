@@ -415,6 +415,89 @@ console.log(JSON.stringify({
     .map((a) => a.detail),
   metricDetails: v.entityDetails(sky[0], v.columns(sky), 130.4, METRIC).map((d) => d.value),
   possessives: ['ADS-B', 'APRS', 'Satellites', 'SSTV'].map(v.possessive),
+  recordings: (() => {
+    // The recordings list's files: I/Q at 2.4 MS/s around 145 MHz, APRS's channel at 24 kS/s, AIS's at 144 kS/s,
+    // one at 1.024 MS/s on 433.92 MHz, one that runs, an audio recording and a journal.
+    const file = (name, kind, frequencyHz, rateHz, fields) => ({ name, kind, startedS: 1797685380,
+      frequencyHz, mode: kind === 'iq' ? 'I/Q' : 'NFM', rateHz, meta: null, bytes: 230686720, seconds: 12.2,
+      running: false, ...fields });
+    const files = [
+      file('a.sigmf-data', 'iq', 145000000, 2400000),
+      file('b.sigmf-data', 'iq', 144800000, 24000, { bytes: 7680000, seconds: 40 }),
+      file('c.sigmf-data', 'iq', 162000000, 144000),
+      file('d.sigmf-data', 'iq', 433920000, 1024000, { bytes: null, seconds: null }),
+      file('e.sigmf-data', 'iq', 144800000, 2400000, { running: true }),
+      file('f.wav', 'audio', 144800000, null), file('g.txt', 'journal', null, null)];
+    const aprsEntry = entry({ id: 'aprs', name: 'APRS', input: 'channel', inputs: ['channel', 'audio'],
+      reserves: false, settings: [frequency] });
+    const held = (e, st) => { const out = v.recordingsHeld(e, st, files); return out && { ...out,
+      files: out.files.map((f) => f.name) }; };
+    return {
+      // Its channel, 12.5 kHz wide at 24 kS/s: within 2.4 MS/s around 145 MHz and at 24 kS/s on its frequency.
+      channel: held(aprsEntry, state({ id: 'aprs', frequencyHz: 144800000, input: 'channel',
+        channel: { widthHz: 12500, rateHz: 24000 } })),
+      // A channel wider than a recording's rate: not held.
+      wide: held(aprsEntry, state({ id: 'aprs', frequencyHz: 144800000, input: 'channel',
+        channel: { widthHz: 30000, rateHz: 48000 } })),
+      // Set to the VFO's audio, it takes its channel at its planned frequency.
+      audio: held(aprsEntry, state({ id: 'aprs', frequencyHz: null, input: 'audio',
+        settings: { frequency_hz: 144800000 } })),
+      unset: held(aprsEntry, state({ id: 'aprs', frequencyHz: null, input: 'audio', settings: {} })),
+      // A receiver's plugin that reserves: the recordings whose span holds its frequency; one that does not: any.
+      reserving: held(entry({}), state({ frequencyHz: 145100000 })),
+      anySpan: held(entry({ reserves: false }), state({ frequencyHz: null })),
+      // The VFO's audio alone, or no samples: none.
+      none: [held(entry({ input: 'audio', inputs: ['audio'] }), undefined),
+        held(entry({ input: 'none', inputs: ['none'] }), undefined)],
+      inputs: [v.recordingInput(aprsEntry, state({ input: 'audio' })),
+        v.recordingInput(entry({ input: 'vfo', inputs: ['vfo', 'channel'] }), state({ input: 'vfo' })),
+        v.recordingInput(entry({}), undefined), v.recordingInput(entry({ input: 'audio', inputs: ['audio'] }))],
+      rows: [v.recordingRow(files[0]), v.recordingRow(files[1]), v.recordingRow(files[3])],
+      named: [v.recordingNamed('2026-12-19_13-03-00Z_145.000000MHz_2.400000MSps.sigmf-data'),
+        v.recordingNamed('2026-12-19_13-03-00Z_145.000000MHz_0.024000MSps-2.sigmf-data'),
+        v.recordingNamed('2026-12-19_13-03-00Z_145.000000MHz_2.400000MSps.sigmf-meta'), v.recordingNamed('x')],
+      decoded: [
+        v.decodedText({ name: '2026-12-19_13-03-00Z_145.000000MHz_2.400000MSps.sigmf-data', seconds: 44.2,
+          read: 0.385, ended: false }),
+        v.decodedText({ name: '2026-12-19_13-03-00Z_145.000000MHz_2.400000MSps.sigmf-data', seconds: 44.2,
+          read: 0.999, ended: true }),
+        v.decodedText({ name: 'other.sigmf-data', seconds: 3, read: 0, ended: false })],
+      states: [
+        v.stateText(state({ recording: { name: 'a', seconds: 44, read: 0.386, ended: false } }), null, false),
+        v.stateText(state({ recording: { name: 'a', seconds: 44, read: 0.386, ended: false } }), 2, false),
+        v.stateText(state({ state: 'stopped', why: 'it decoded the recording to its end',
+          recording: { name: 'a', seconds: 44, read: 1, ended: true } }), null, false),
+        v.stateText(state({ state: 'stopped', why: 'boom', recording: { name: 'a', seconds: 44, read: 0.5,
+          ended: false } }), null, false)],
+      clocks: [v.resultsClock(kept.get('adsb'), true, 5000), v.resultsClock(kept.get('adsb'), false, 5000),
+        v.resultsClock(undefined, true, 5000), v.resultsClock({ entities: [], messages: [], images: [] }, true, 5000),
+        v.resultsClock({ entities: [entity('x', {}, 40)], messages: [{ sequence: 1, timeS: 70, fields: {} }],
+          images: [] }, true, 5000)],
+      rates: [2400000, 1024000, 24000, 38400, 144000].map(v.rateText),
+    };
+  })(),
+  iqs: (() => {
+    const aprsEntry = entry({ id: 'aprs', name: 'APRS', input: 'channel', inputs: ['channel', 'audio'],
+      reserves: false, journal: 'TNC2' });
+    const live = (fields) => state({ id: 'aprs', input: 'channel', channel: { widthHz: 12500, rateHz: 24000 },
+      recording: null, channelIq: null, channelIqStopped: null, ...fields });
+    return {
+      buttons: [v.iqButton(aprsEntry, live({})), v.iqButton(aprsEntry, live({ channelIq: { file: null, startedS: 5,
+        bytes: 0 } })), v.iqButton(aprsEntry, live({ channelIq: { file: 'f.sigmf-data', startedS: 5,
+        bytes: 3 * 1024 ** 2 } })), v.iqButton(aprsEntry, live({ input: 'vfo', channel: null })),
+        v.iqButton(aprsEntry, live({ input: 'audio' })), v.iqButton(aprsEntry, live({ state: 'stopped' })),
+        v.iqButton(aprsEntry, live({ recording: { name: 'a', seconds: 1, read: 0, ended: false } })),
+        v.iqButton(aprsEntry, undefined)],
+      journal: [v.saveButton(aprsEntry, live({})).text, v.saveButton(aprsEntry, live({ input: 'audio' })).text,
+        v.saveButton(aprsEntry, live({ recording: { name: 'a', seconds: 1, read: 0, ended: false } })).text],
+      stops: [v.iqStopText(live({ channelIqStopped: { reason: 'rate', detail: '' } })),
+        v.iqStopText(live({ channelIqStopped: { reason: 'disk', detail: 'No space' } })),
+        v.iqStopText(live({ channelIqStopped: { reason: 'plugin', detail: '' } })),
+        v.iqStopText(live({ channelIq: { file: null, startedS: 1, bytes: 0 },
+          channelIqStopped: { reason: 'space', detail: '' } })),
+        v.journalStopText(live({ journalStopped: { reason: 'space', detail: '' } }))],
+    };
+  })(),
   saves: [v.saveButton(entry({}), state({})), v.saveButton(entry({ journal: 'TNC2' }), undefined),
     v.saveButton(entry({ journal: 'TNC2' }), state({ state: 'off', journal: null })),
     v.saveButton(entry({ journal: 'TNC2' }), state({ state: 'stopped', journal: null })),
@@ -932,17 +1015,77 @@ class PluginsViewTest(unittest.TestCase):
         # None for a plugin that saves no journal, or does not run.
         self.assertEqual(out["saves"][:4], [None, None, None, None])
         self.assertEqual(out["saves"][4:], [
-            {"pressed": False, "size": "", "label": "Save APRS's journal",
+            {"text": "Save", "pressed": False, "size": "", "label": "Save APRS's journal",
              "title": "Saves each frame into the recordings folder, as TNC2 lines"},
-            {"pressed": True, "size": "starting", "label": "Stop saving APRS's journal",
+            {"text": "Save", "pressed": True, "size": "starting", "label": "Stop saving APRS's journal",
              "title": "Saving APRS's journal"},
-            {"pressed": True, "size": "1.5 KiB", "label": "Stop saving APRS's journal", "title": "f.txt"}])
+            {"text": "Save", "pressed": True, "size": "1.5 KiB", "label": "Stop saving APRS's journal",
+             "title": "f.txt"}])
         # Nothing while saving, nor for a journal stopped with its plugin.
         self.assertEqual(out["stops"], [
             "", "", "", "Saving stopped: less than 2 GiB is free on its disk",
             "Saving stopped: a disk error (No space)", "Saving stopped: an unknown reason", ""])
         self.assertEqual(out["bytes"], ["0 B", "1023 B", "1.0 KiB", "1.5 KiB", "10 KiB", "5.0 MiB", "3.5 GiB",
                                         "2048 TiB"])
+
+    def test_the_recordings_that_a_decoder_may_decode(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")["recordings"]
+        # The I/Q recordings alone, not one that runs, those that hold the channel, newest first as listed.
+        self.assertEqual(out["channel"], {"files": ["a.sigmf-data", "b.sigmf-data"], "others": 2,
+                                          "frequencyHz": 144800000})
+        self.assertEqual(out["wide"], {"files": ["a.sigmf-data"], "others": 3, "frequencyHz": 144800000})
+        self.assertEqual(out["audio"], {"files": ["a.sigmf-data", "b.sigmf-data"], "others": 2,
+                                        "frequencyHz": 144800000})
+        self.assertEqual(out["unset"], {"files": [], "others": 4, "frequencyHz": None})
+        self.assertEqual(out["reserving"], {"files": ["a.sigmf-data"], "others": 3, "frequencyHz": 145100000})
+        self.assertEqual(out["anySpan"]["files"], ["a.sigmf-data", "b.sigmf-data", "c.sigmf-data", "d.sigmf-data"])
+        self.assertEqual(out["none"], [None, None])
+        self.assertEqual(out["inputs"], ["channel", "channel", "receiver", None])
+
+    def test_a_recording_as_its_row_and_the_head_say_it(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")["recordings"]
+        # Local time, as the Record menu writes it: the start alone is checked for its form.
+        self.assertRegex(out["rows"][0]["when"], r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$")
+        self.assertEqual([row["what"] for row in out["rows"]], [
+            "145.000 MHz · 2.400 MS/s · 0:12 · 220 MiB", "144.800 MHz · 24 kS/s · 0:40 · 7.3 MiB",
+            "433.920 MHz · 1.024 MS/s"])
+        self.assertEqual(out["named"], [
+            {"startedS": 1797685380, "frequencyHz": 145000000, "rateHz": 2400000},
+            {"startedS": 1797685380, "frequencyHz": 145000000, "rateHz": 24000}, None, None])
+        running, ended, other = out["decoded"]
+        self.assertRegex(running["what"], r"^Recording of \d{4}-\d{2}-\d{2} \d{2}:\d{2} · 145.000 MHz · 2.400 MS/s$")
+        self.assertEqual((running["read"], ended["read"]), ("17 of 44 s", "44 of 44 s"))
+        self.assertEqual(other, {"what": "Recording other.sigmf-data", "read": "0 of 3 s"})
+        self.assertEqual(out["states"], [
+            {"text": "Decoding a recording · 38%", "kind": "ok"},
+            {"text": "Decoding a recording on receiver 2 · 38%", "kind": "ok"},
+            {"text": "Decoded to its end", "kind": "done"},
+            {"text": "Stopped by an error: boom", "kind": "error"}])
+        self.assertEqual(out["rates"], ["2.400 MS/s", "1.024 MS/s", "24 kS/s", "38.4 kS/s", "144 kS/s"])
+
+    def test_the_results_clock_while_a_recording_is_decoded(self):
+        # The latest entity or message on a recording's clock; the wall clock otherwise, or with nothing yet.
+        self.assertEqual(self.run_script(VIEW_SCRIPT, "plugins.js")["recordings"]["clocks"],
+                         [100, 5000, 5000, 5000, 70])
+
+    def test_save_i_q_beside_save_journal(self):
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")["iqs"]
+        idle, starting, saving, vfo, audio, stopped, recorded, missing = out["buttons"]
+        self.assertEqual(idle, {"text": "Save I/Q", "pressed": False, "size": "",
+                                "label": "Save APRS's channel as I/Q",
+                                "title": "Saves the channel's I/Q into the recordings folder, 24 kS/s in 32-bit "
+                                         "floats, about 11 MiB a minute"})
+        self.assertEqual((starting["pressed"], starting["size"], starting["label"]),
+                         (True, "starting", "Stop saving APRS's channel"))
+        self.assertEqual((saving["size"], saving["title"]), ("3.0 MiB", "f.sigmf-data"))
+        # The VFO's channel: its rate is not told.
+        self.assertEqual(vfo["title"], "Saves the channel's I/Q into the recordings folder, in 32-bit floats")
+        # No channel, not running, or on a recording: none.
+        self.assertEqual([audio, stopped, recorded, missing], [None, None, None, None])
+        self.assertEqual(out["journal"], ["Save journal", "Save", "Save"])
+        self.assertEqual(out["stops"], [
+            "I/Q saving stopped: its channel's rate changed", "I/Q saving stopped: a disk error (No space)", "", "",
+            "Journal saving stopped: less than 2 GiB is free on its disk"])
 
     def test_the_other_receivers_tabs(self):
         # Beside the tabs of the receiver shown, one per plugin that runs on another receiver, in the

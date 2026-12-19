@@ -561,7 +561,7 @@ const stream = new EngineStream({
     renderCalibration();      // a recording keeps the calibration on the stations from starting
     if (recordingStatus() !== status) updateStatus();
     // A file that came or went, or another folder: the list changed.
-    if (recordShown() && recordingKeyNow() !== recordingsKey) askRecordings();
+    if (recordingsShown() && recordingKeyNow() !== recordingsKey) askRecordings();
   },
   onRecordings: (list) => {
     recordingList = list;
@@ -569,6 +569,7 @@ const stream = new EngineStream({
     // A recording that went, deleted by another interface, has nothing left to confirm.
     if (recArmed !== null && !list.files.some((f) => f.name === recArmed)) recArmed = null;
     if (recordShown()) renderRecordings();
+    pane.setRecordings(list);      // Decode's "On a recording…" 
   },
   onStorage: (state) => {
     storage = state;
@@ -636,7 +637,7 @@ const stream = new EngineStream({
     pane.setState(state);
     syncRecordingLive();      // a journal's size, every second while it grows
     // A journal's file that came or went: the list changed.
-    if (recordShown() && recordingKeyNow() !== recordingsKey) askRecordings();
+    if (recordingsShown() && recordingKeyNow() !== recordingsKey) askRecordings();
   },
   onAntennaPosition: (position) => {
     mapSettings.set(position);
@@ -864,7 +865,7 @@ const stream = new EngineStream({
       if (driverCheck.state === 'running') driverCheck = { state: 'due', answer: null };
     }
     syncCalibration();
-    if (state === 'open' && recordShown()) askRecordings();
+    if (state === 'open' && recordingsShown()) askRecordings();
   },
 });
 function syncStream() { if (document.hidden && !audioWanted) stream.stop(); else stream.start(); }
@@ -3109,6 +3110,7 @@ function showMenu(name) {
   if (name === 'bookmarks') { renderBookmarks(); renderPlanList(); }
   if (name === 'scan') syncScanTabs();
   if (name === 'record') { renderRecordings(); askRecordings(); }
+  if (name === 'decode' && !stream.remote) askRecordings();     // the recordings that a decoder may decode
   if (name === 'receiver') syncDevices();
   followRtlList();
   liveUi();
@@ -4879,10 +4881,14 @@ const iqKnown = () => recording !== null && stream.recordings.includes('iq');
 const recordingRuns = () => recordingKnown() && recording.audio !== null;
 const iqRuns = () => iqKnown() && recording.iq !== null;
 const recordShown = () => openName === 'record';
-// The running recordings' files, the journals' and the folder: when any changes, so does the list.
+// The list shows in Record, and in Decode on this computer, whose decoders' start lists the recordings they may decode.
+const recordingsShown = () => recordShown() || (openName === 'decode' && !stream.remote);
+// The running recordings' files, the journals', the plugins' channels' and the folder: when any changes, so does the
+// list.
 const recordingKeyNow = () => (recording
   ? [recording.audio && recording.audio.file, recording.iq && recording.iq.file, recording.folder,
-    ...(pluginsState ? pluginsState.plugins.map((p) => p.journal && p.journal.file) : [])]
+    ...(pluginsState ? pluginsState.plugins.flatMap((p) => [p.journal && p.journal.file,
+      p.channelIq && p.channelIq.file]) : [])]
     .map((v) => v ?? '').join('\n')
   : '');
 const fmtRate = (hz) => `${(hz / 1e6).toFixed(3)} MS/s`;
@@ -5011,11 +5017,11 @@ function renderRecordings() {
   syncRecordNote();
 }
 // The running recordings' lengths and sizes, which their state brings every
-// second, and the journals' sizes, which the plugins state brings, those of
-// the receiver shown, each found by its file: rows that a pressed pointer
-// keeps from an older list get their own.
+// second, and the journals' and plugins' channels' sizes, which the plugins
+// state brings, those of the receiver shown, each found by its file: rows
+// that a pressed pointer keeps from an older list get their own.
 function syncRecordingLive() {
-  const journals = pluginsState ? pluginsState.plugins.map((p) => p.journal).filter(Boolean) : [];
+  const journals = pluginsState ? pluginsState.plugins.flatMap((p) => [p.journal, p.channelIq]).filter(Boolean) : [];
   for (const el of document.querySelectorAll('#rec-list [data-live]')) {
     const r = [recordingRuns() && recording.audio, iqRuns() && recording.iq].find((r) => r && r.file === el.dataset.live);
     const j = journals.find((journal) => journal.file === el.dataset.live);

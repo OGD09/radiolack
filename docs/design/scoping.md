@@ -750,8 +750,9 @@ receivers hear into data.
    2026-12-17 (see Decisions); and
    scheduling with Meteor-M, designed on 2026-12-19 (see Decisions),
    its spike done the same day, its three rules met (see Decisions),
-   pull request 3a, the plugins' recordings in the engine, under way,
-   3b, their interface, on mock-ups after it. The map's online
+   pull request 3a, the plugins' recordings in the engine, merged
+   (#340), 3b, their interface, on the mock-ups approved on 2026-12-19,
+   under way. The map's online
    tiles, brought forward, are done (0.33.0, and the satellite
    background in 0.37.1).
 

@@ -43,7 +43,8 @@ import {
   isActive, isFrequency, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort, outputText,
   refusedText, resultsCount, saveButton, seenAt, seenText, showsMap, tableColumns, tableSections, NAME_MAX,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
-  possessive, GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
+  possessive, decodedText, iqButton, iqStopText, recordingRow, recordingsHeld, resultsClock,
+  GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
 import { backButton, closeButton, decoderIcon, sortArrow } from './icons.js';
@@ -77,6 +78,8 @@ import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, toAsk } from './imagesvi
 /** @typedef {import('./stream.js').PluginResults} PluginResults */
 /** @typedef {import('./stream.js').RadiosState} RadiosState */
 /** @typedef {import('./stream.js').Radio} Radio */
+/** @typedef {import('./stream.js').RecordingList} RecordingList */
+/** @typedef {import('./stream.js').DecodedRecording} DecodedRecording */
 /** @typedef {import('./plugins.js').KeptResults} KeptResults */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 /** @typedef {import('./units.js').Units} Units */
@@ -98,8 +101,8 @@ import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, toAsk } from './imagesvi
 /** @typedef {import('./imagesview.js').LiveImage} LiveImage */
 /** @typedef {'map' | 'table' | 'journal'} View */
 /**
- * A tab as drawn: the receiver shown's plugin's, or another receiver's.
- * @typedef {{key: string, tab: {id: string, name: string, count: number, shown: boolean} | null,
+ * A tab as drawn: the receiver shown's plugin's, tagged while it decodes a recording, or another receiver's.
+ * @typedef {{key: string, tab: {id: string, name: string, count: number, shown: boolean, recording: boolean} | null,
  *   other: import('./plugins.js').ElsewhereTab | null}} PaneTab
  */
 
@@ -259,6 +262,10 @@ export class PluginsPane {
   /** @type {string | null} */
   #choosing = null;         // the plugin whose switch asks where it starts
   /** @type {string | null} */
+  #listing = null;          // the plugin whose start lists the recordings it may decode
+  /** @type {RecordingList | null} */
+  #recordings = null;       // the recordings folder's, which this computer's interface asks for as Decode shows
+  /** @type {string | null} */
   #pending = null;          // a plugin started or shown from here, whose tab opens once it runs
   #pressTimer = 0;          // while a press on Decode's list or the results lasts, until its click: they wait
   #folded = ONE_VIEW.matches;   // on one view, the results come only when this interface asks for them
@@ -298,8 +305,10 @@ export class PluginsPane {
   #shows = 'map';           // the view that shows alone: on one view, any; under a map, its table or its journal
   /** @type {{key: string, element: HTMLElement} | null} */
   #switch = null;           // the views' switch, made again for another plugin's views
-  /** @type {HTMLButtonElement | null} */
-  #save = null;             // the Save button of the journal of the tab shown, in its head
+  /** @type {Map<string, HTMLButtonElement>} */
+  #saves = new Map();       // the Save buttons of the tab shown, in its head, by their act: journal, channel-iq
+  /** @type {{read: HTMLElement, bar: HTMLElement} | null} */
+  #reading = null;          // how far the tab shown's recording was read, in its head
   /** @type {Map<string, Map<string, Track>>} */
   #tracks = new Map();      // each plugin's entities' tracks, by its id
   /** @type {AntennaPosition | null} */
@@ -507,9 +516,21 @@ export class PluginsPane {
     this.#dropImages();
     this.#order = [];
     this.#choosing = null;
+    this.#listing = null;
+    this.#recordings = null;
     this.#pending = null;
     this.#note.hidden = true;
     this.#redraw();
+  }
+
+  /**
+   * The recordings folder's recordings, among which a decoder's start
+   * offers those that it may decode, on this computer's interface.
+   * @param {RecordingList} list
+   */
+  setRecordings(list) {
+    this.#recordings = list;
+    this.#drawDecode();
   }
 
   /** @param {RadiosState} radios */
@@ -556,7 +577,7 @@ export class PluginsPane {
     if (entry?.views.includes('images')) this.#keepImages(entry.id, kept.images);
     // The tracks grow while the results come, whichever tab shows.
     if (entry?.views.includes('map')) {
-      keepTracks(this.#tracksOf(entry.id), mapAircraft(results.entities), Date.now() / 1000, entry.trackS);
+      keepTracks(this.#tracksOf(entry.id), mapAircraft(results.entities), this.#clock(entry.id), entry.trackS);
     }
     this.#drawTabs();
     this.#drawHandle();
@@ -1030,10 +1051,12 @@ export class PluginsPane {
           kind: /** @type {const} */ ('ok') } : stateText(undefined, null, false);
       const choices = this.#choosing === entry.id
         ? startChoices(entry, state, radios, this.#host.sourceTunes(), this.#entries, this.#host.radioLabel) : null;
-      return { entry, state, words, elsewhere: elsewhere ? elsewhere.id : null, choices };
+      const held = choices ? this.#held(entry, state) : null;
+      return { entry, state, words, elsewhere: elsewhere ? elsewhere.id : null, choices, held,
+        listed: held !== null && this.#listing === entry.id };
     });
     const key = JSON.stringify(lines.map((line) => [line.entry.id, line.words, line.elsewhere, line.choices,
-      line.state ? line.state.frequencyHz : null]));
+      line.state ? line.state.frequencyHz : null, line.held, line.listed]));
     const choicesOf = this.#focusChoices;
     this.#focusChoices = null;
     if (key === this.#keys.decode) return;
@@ -1078,9 +1101,13 @@ export class PluginsPane {
    * A decoder's line (scoping.md, 2026-12-19): its icon, its name, its state
    * and input, Show while it runs, and its switch, which starts it where one
    * choice alone is open, asks where otherwise, and stops it. On another
-   * receiver alone, its switch stays on, greyed: Show leads there.
+   * receiver alone, its switch stays on, greyed: Show leads there. Its
+   * choices end, on this computer, with "On a recording…" while the
+   * recordings folder holds one that it may decode, which lists them
+   * (plugins.md, Where decoding a recording stands).
    * @param {{entry: PluginEntry, state: PluginState | undefined, words: {text: string, kind: string},
-   *   elsewhere: number | null, choices: import('./plugins.js').StartChoice[] | null}} line
+   *   elsewhere: number | null, choices: import('./plugins.js').StartChoice[] | null,
+   *   held: import('./plugins.js').RecordingsHeld | null, listed: boolean}} line
    * @returns {HTMLElement}
    */
   #decodeLine(line) {
@@ -1134,6 +1161,7 @@ export class PluginsPane {
         row.append(b, el('span', 'note', choice.text));
         card.append(row);
       }
+      if (line.held) card.append(...this.#recordingChoice(entry, line.held, line.listed));
       const cancel = el('button', 'link', 'Cancel');
       cancel.type = 'button';
       cancel.dataset.action = 'cancel';
@@ -1141,6 +1169,71 @@ export class PluginsPane {
       item.append(card);
     }
     return item;
+  }
+
+  /**
+   * The start's recording choice, and the recordings it lists once pressed,
+   * each with its Decode.
+   * @param {PluginEntry} entry
+   * @param {import('./plugins.js').RecordingsHeld} held
+   * @param {boolean} listed
+   * @returns {HTMLElement[]}
+   */
+  #recordingChoice(entry, held, listed) {
+    const row = el('div', 'start-choice');
+    const b = el('button', 'btn', 'On a recording…');
+    b.type = 'button';
+    b.dataset.action = 'recordings';
+    b.setAttribute('aria-pressed', String(listed));
+    row.append(b, el('span', 'note', 'Decodes an I/Q recording of the folder, as fast as it reads, '
+      + 'the receiver left as it is.'));
+    if (!listed) return [row];
+    const at = held.frequencyHz === null ? null : `${formatFrequency(held.frequencyHz)} MHz`;
+    const list = el('ul', 'start-recordings');
+    list.setAttribute('aria-label', at ? `I/Q recordings that hold ${at}` : `I/Q recordings that ${entry.name} decodes`);
+    for (const file of held.files) {
+      const { when, what } = recordingRow(file);
+      const item = el('li');
+      const text = el('div', 'what');
+      text.append(el('b', '', when), el('span', '', what));
+      const decode = el('button', 'btn', 'Decode');
+      decode.type = 'button';
+      decode.dataset.action = 'decode-recording';
+      decode.dataset.how = file.name;
+      decode.setAttribute('aria-label', `Decode the recording of ${when}`);
+      item.append(text, decode);
+      list.append(item);
+    }
+    const nodes = [row, el('p', 'start-recordings-head', at ? `I/Q recordings that hold ${at}`
+      : `I/Q recordings that ${entry.name} decodes`), list];
+    if (held.others) {
+      nodes.push(el('p', 'note', `${held.others} other I/Q recording${held.others === 1 ? '' : 's'} `
+        + `${held.others === 1 ? 'does' : 'do'} not hold ${at ?? 'what it decodes'}.`));
+    }
+    return nodes;
+  }
+
+  /**
+   * The clock of a plugin's results (resultsClock): the recording's while it
+   * decodes one, the wall clock otherwise.
+   * @param {string} id
+   * @returns {number}  Unix time
+   */
+  #clock(id) {
+    return resultsClock(this.#results.get(id), Boolean(this.#pluginState(id)?.recording), Date.now() / 1000);
+  }
+
+  /**
+   * The recordings that a decoder may decode, on this computer's interface,
+   * once the list came; null when it holds none.
+   * @param {PluginEntry} entry
+   * @param {PluginState | undefined} state
+   * @returns {import('./plugins.js').RecordingsHeld | null}
+   */
+  #held(entry, state) {
+    if (this.#host.stream.remote || this.#recordings === null) return null;
+    const held = recordingsHeld(entry, state, this.#recordings.files);
+    return held && held.files.length ? held : null;
   }
 
   /**
@@ -1167,6 +1260,7 @@ export class PluginsPane {
       this.#toggle(id);
     } else if (action === 'cancel') {
       this.#choosing = null;
+      this.#listing = null;
       this.#drawDecode();
       const toggle = this.#list.querySelector(`li[data-plugin="${CSS.escape(id)}"] [data-action="toggle"]`);
       if (toggle instanceof HTMLElement) toggle.focus();
@@ -1176,6 +1270,11 @@ export class PluginsPane {
       const how = button.dataset.how;
       const radio = button.dataset.radio ? Number(button.dataset.radio) : null;
       if (how === 'reserve' || how === 'run') this.#startOn(id, radio, how);
+    } else if (action === 'recordings') {
+      this.#listing = this.#listing === id ? null : id;
+      this.#drawDecode();
+    } else if (action === 'decode-recording' && button.dataset.how) {
+      this.#decodeRecording(id, button.dataset.how);
     }
   }
 
@@ -1197,20 +1296,37 @@ export class PluginsPane {
     }
     if (this.#choosing === id) {
       this.#choosing = null;
+      this.#listing = null;
       this.#drawDecode();
       return;
     }
     const radios = this.#radios ? this.#radios.radios : [];
     const open = startChoices(entry, state, radios, this.#host.sourceTunes(), this.#entries, this.#host.radioLabel)
       .filter((choice) => choice.action !== null);
-    const only = open.length === 1 ? open[0] : null;
+    const only = open.length === 1 && this.#held(entry, state) === null ? open[0] : null;
     if (only?.action === 'run' && (only.radio === null || only.radio === this.#shownRadio())) {
       this.#startOn(id, only.radio, 'run');
       return;
     }
     this.#choosing = id;
+    this.#listing = null;
     this.#focusChoices = id;
     this.#drawDecode();
+  }
+
+  /**
+   * Start a decoder on a recording of the folder, on the receiver shown,
+   * and open its tab once it runs; the engine says why it refuses one.
+   * @param {string} id
+   * @param {string} name  the recording's data file, as the list names it
+   */
+  #decodeRecording(id, name) {
+    if (this.#host.stream.sendPlugin(id, { run: true, recording: name })) {
+      this.#choosing = null;
+      this.#listing = null;
+      this.#pending = id;
+      this.#host.openMenu(null);
+    }
   }
 
   /**
@@ -1346,7 +1462,7 @@ export class PluginsPane {
     const own = this.#activeIds().map((id) => {
       const entry = /** @type {PluginEntry} */ (this.#entry(id));
       return { key: tabKey(shown, id), tab: { id, name: entry.name, count: resultsCount(entry, this.#results.get(id)),
-        shown: id === this.#tab }, other: null };
+        shown: id === this.#tab, recording: Boolean(this.#pluginState(id)?.recording) }, other: null };
     });
     const others = elsewhereTabs(this.#radios ? this.#radios.radios : [], shown, this.#entries,
       this.#host.radioLabel).map((other) => ({ key: tabKey(other.radio, other.id), tab: null, other }));
@@ -1355,7 +1471,7 @@ export class PluginsPane {
       return at < 0 ? this.#order.length : at;
     };
     const drm = this.#hasDrm() ? [{ key: DRM_TAB, tab: { id: DRM_TAB, name: 'DRM',
-      count: this.#drmCount(), shown: this.#tab === DRM_TAB }, other: null }] : [];
+      count: this.#drmCount(), shown: this.#tab === DRM_TAB, recording: false }, other: null }] : [];
     return own.concat(others).sort((a, b) => place(a.key) - place(b.key)).concat(drm);
   }
 
@@ -1388,6 +1504,7 @@ export class PluginsPane {
         if (tab.shown) b.id = 'pane-tab-shown';      // names the tab panel (index.html)
         b.dataset.tab = tab.id;
         b.append(el('span', '', tab.name), el('span', 'count', String(tab.count)));
+        if (tab.recording) b.append(el('span', 'tag', 'Recording'));
         list.append(b);
         continue;
       }
@@ -1487,40 +1604,62 @@ export class PluginsPane {
       return;
     }
     const holds = this.#state?.holder === entry.id;
-    const words = stateText(state, null, holds);
+    const recording = state.recording;
+    // A recording's share read moves on in place, under the head's words.
+    const words = recording && state.state === 'running' ? { text: 'Decoding a recording', kind: 'ok' }
+      : stateText(state, null, holds);
     const capture = holds ? this.#host.capture() : null;
     const shown = this.#shownRadio();
+    const decoded = recording ? decodedText(recording) : null;
     const where = [shown === null ? null : `Receiver ${shown}`,
-      entry.id === SATELLITES_ID ? headText(this.#satellites?.satellites ?? null,
-        this.#results.get(entry.id)?.entities ?? [], Date.now() / 1000)
-        : takenInput(entry, state) === 'receiver' ? null : inputText(entry, state),
+      decoded ? decoded.what
+        : entry.id === SATELLITES_ID ? headText(this.#satellites?.satellites ?? null,
+          this.#results.get(entry.id)?.entities ?? [], Date.now() / 1000)
+          : takenInput(entry, state) === 'receiver' ? null : inputText(entry, state),
       capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
-      journalStopText(state) || null].filter(Boolean).join(' · ');
-    const save = saveButton(entry, state);
-    // The journal's size and file change in place: a head drawn again would
-    // take the focus from its buttons every second.
-    const key = JSON.stringify([entry.id, words, where, save && [save.pressed, save.label],
-      entry.settings.length + entry.outputs.length, this.#settingsOpen]);
+      journalStopText(state) || null, iqStopText(state) || null].filter(Boolean).join(' · ');
+    const saves = [saveButton(entry, state), iqButton(entry, state)];
+    const ended = recording !== null && state.state === 'stopped';
+    // The saved files' sizes and the share read change in place: a head drawn
+    // again would take the focus from its buttons every second.
+    const key = JSON.stringify([entry.id, words, where, saves.map((save) => save && [save.pressed, save.label]),
+      ended, recording !== null, entry.settings.length + entry.outputs.length, this.#settingsOpen]);
     if (key === this.#keys.head) {
-      if (save) this.#updateSave(save);
+      this.#updateSaves(saves);
+      if (decoded) this.#updateReading(/** @type {DecodedRecording} */ (recording), decoded.read);
       return;
     }
     this.#keys.head = key;
+    this.#saves.clear();
+    this.#reading = null;
     const title = el('div', 'pane-title');
     title.append(el('b', '', entry.name), el('span', `state ${words.kind}`, words.text));
     if (where) title.append(el('span', 'pane-where', where));
-    const stop = el('button', 'btn', 'Stop');
-    stop.type = 'button';
-    stop.dataset.act = 'stop';
-    stop.setAttribute('aria-label', `Stop ${entry.name}`);
     /** @type {HTMLElement[]} */
     const nodes = [title];
-    if (save) {
-      // Save, pressed while the journal is saved, with a red dot and its size beside it.
-      const button = el('button', 'btn pane-save', 'Save');
+    if (decoded) {
+      const read = el('span', 'pane-where', decoded.read);
+      title.append(read);
+      // The share read, under the head.
+      const bar = el('div', 'pane-progress');
+      bar.setAttribute('role', 'progressbar');
+      bar.setAttribute('aria-label', 'Recording read');
+      bar.setAttribute('aria-valuemin', '0');
+      bar.setAttribute('aria-valuemax', '100');
+      const fill = el('i');
+      bar.append(fill);
+      this.#reading = { read, bar };
+      this.#updateReading(/** @type {DecodedRecording} */ (recording), decoded.read);
+      nodes.push(bar);
+    }
+    for (const [at, save] of saves.entries()) {
+      if (!save) continue;
+      // Save, pressed while it saves, with a red dot and its size beside it.
+      const act = at === 0 ? 'journal' : 'channel-iq';
+      const button = el('button', 'btn pane-save', save.text);
       button.type = 'button';
-      button.dataset.act = 'journal';
+      button.dataset.act = act;
       button.title = save.title;
       button.setAttribute('aria-label', save.label);
       button.setAttribute('aria-pressed', String(save.pressed));
@@ -1530,9 +1669,21 @@ export class PluginsPane {
         button.prepend(el('span', 'pane-save-dot'));
         button.append(size);
       }
-      this.#save = button;
+      this.#saves.set(act, button);
       nodes.push(button);
     }
+    if (ended) {
+      // A recording decoded, or stopped by an error: decoded again from its start, or closed, its results with it.
+      const again = el('button', 'btn', 'Decode again');
+      again.type = 'button';
+      again.dataset.act = 'again';
+      again.setAttribute('aria-label', `Decode the recording again with ${entry.name}`);
+      nodes.push(again);
+    }
+    const stop = el('button', 'btn', ended ? 'Close' : 'Stop');
+    stop.type = 'button';
+    stop.dataset.act = 'stop';
+    stop.setAttribute('aria-label', `${ended ? 'Close' : 'Stop'} ${entry.name}`);
     nodes.push(stop);
     if (entry.settings.length || entry.outputs.length) {
       const settings = iconButton('settings', `${possessive(entry.name)} settings`);
@@ -1541,11 +1692,12 @@ export class PluginsPane {
       settings.setAttribute('aria-controls', 'pane-settings');
       nodes.push(settings);
     }
-    if (!save) this.#save = null;
     // The button pressed keeps the focus as the head is drawn again, Save
     // becoming Stop saving.
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && this.#head.contains(active) ? active.dataset.act : undefined;
+    // Two Save buttons: on one view, the head's words take a row of their own, the buttons the next.
+    this.#head.classList.toggle('two-saves', this.#saves.size === 2);
     this.#head.replaceChildren(...nodes);
     if (focused) nodes.find((node) => node.dataset.act === focused)?.focus();
   }
@@ -1618,7 +1770,9 @@ export class PluginsPane {
       services.map(serviceName), this.#drmService, this.#drmPath.length > 1, this.#drmSlide?.url]);
     if (key === this.#keys.head) return;
     this.#keys.head = key;
-    this.#save = null;
+    this.#saves.clear();
+    this.#reading = null;
+    this.#head.classList.remove('two-saves');
     const title = el('div', 'pane-title');
     /** @type {HTMLElement[]} */
     const nodes = [title];
@@ -1745,15 +1899,33 @@ export class PluginsPane {
   }
 
   /**
-   * The Save button's size and title, written only when they change.
-   * @param {import('./plugins.js').SaveButton} save
+   * The Save buttons' sizes and titles, written only when they change.
+   * @param {(import('./plugins.js').SaveButton | null)[]} saves  the journal's and the channel's I/Q's
    */
-  #updateSave(save) {
-    const button = this.#save;
-    if (!button) return;
-    if (button.title !== save.title) button.title = save.title;
-    const size = button.querySelector('.pane-save-size');
-    if (size && size.textContent !== save.size) size.textContent = save.size;
+  #updateSaves(saves) {
+    for (const [at, save] of saves.entries()) {
+      const button = this.#saves.get(at === 0 ? 'journal' : 'channel-iq');
+      if (!button || !save) continue;
+      if (button.title !== save.title) button.title = save.title;
+      const size = button.querySelector('.pane-save-size');
+      if (size && size.textContent !== save.size) size.textContent = save.size;
+    }
+  }
+
+  /**
+   * How far the recording was read, written only when it changes.
+   * @param {DecodedRecording} recording
+   * @param {string} read  "17 of 44 s"
+   */
+  #updateReading(recording, read) {
+    if (!this.#reading) return;
+    const percent = String(recording.ended ? 100 : Math.floor(recording.read * 100));
+    if (this.#reading.read.textContent !== read) this.#reading.read.textContent = read;
+    const { bar } = this.#reading;
+    if (bar.getAttribute('aria-valuenow') !== percent) {
+      bar.setAttribute('aria-valuenow', percent);
+      /** @type {HTMLElement} */ (bar.firstElementChild).style.width = `${percent}%`;
+    }
   }
 
   /** @param {Event} event */
@@ -1777,6 +1949,13 @@ export class PluginsPane {
     if (act === 'stop') this.#stop(this.#tab);
     else if (act === 'journal') {
       this.#host.stream.sendPlugin(this.#tab, { journal: !this.#pluginState(this.#tab)?.journal });
+    }
+    else if (act === 'channel-iq') {
+      this.#host.stream.sendPlugin(this.#tab, { channel_iq: !this.#pluginState(this.#tab)?.channelIq });
+    }
+    else if (act === 'again') {
+      const name = this.#pluginState(this.#tab)?.recording?.name;
+      if (name) this.#host.stream.sendPlugin(this.#tab, { run: true, recording: name });
     }
     else if (act === 'settings') this.#toggleSettings(!this.#settingsOpen);
   }
@@ -1822,7 +2001,7 @@ export class PluginsPane {
       return;
     }
     this.#leaveImages();
-    const now = Date.now() / 1000;
+    const now = this.#clock(entry.id);
     if (entry.id === SATELLITES_ID) {
       this.#drawSatellites(entry, kept ? kept.entities : [], now);
       return;
@@ -1901,7 +2080,7 @@ export class PluginsPane {
       const aircraft = mapAircraft(entities, this.#units);
       const tracks = this.#tracksOf(entry.id);
       keepTracks(tracks, aircraft, now, entry.trackS);
-      map.setAircraft(aircraft, tracks);
+      map.setAircraft(aircraft, tracks, now);
       map.select(this.#selected);
       map.onPick = (keys) => this.#mapPicked(keys);
       const views = this.#viewSwitch(entry, choices);
@@ -3378,7 +3557,7 @@ export class PluginsPane {
     this.#card.dataset.nameKey = nameKey;
     this.#carded = key;
     opener.closest('tr')?.classList.add('picked');
-    this.#drawEntityCard(entry, [entity], Date.now() / 1000);
+    this.#drawEntityCard(entry, [entity], this.#clock(entry.id));
     input.focus();
   }
 
