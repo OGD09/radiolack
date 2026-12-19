@@ -529,12 +529,15 @@ export class MapSettings {
       el('p', 'note', 'The full path of an MBTiles file of raster tiles, PNG, JPEG or WebP, on this computer; its own '
         + 'attribution shows on the maps.'));
 
-    card.append(head, part(this.#mapTitle, 'this map only'), field('map-source', 'Background', this.#source),
+    // The head stays in sight, with its close button, while the settings scroll under it.
+    const body = el('div', 'map-settings-body pinned-scroll');
+    body.append(part(this.#mapTitle, 'this map only'), field('map-source', 'Background', this.#source),
       this.#sourceNote, field('map-rings', 'Range rings', this.#rings), colours, el('p', 'note', RINGS_NOTE),
       field('map-dim', 'Dimming', this.#dim), field('map-labels', 'Labels', this.#labels),
       field('map-tracks', 'Tracks', this.#tracks),
       part(el('span', '', 'Every map'), 'shared'), ...this.#antenna.parts(), this.#custom, this.#fileBox,
       this.#sourceMessage);
+    card.append(head, body);
   }
 
   /**

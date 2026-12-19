@@ -4275,6 +4275,14 @@ class BrowserTest(unittest.TestCase):
                 expect(card).to_be_visible()
                 expect(settings).to_have_attribute("aria-expanded", "true")
                 expect(card.locator(".map-settings-part").first).to_have_text("ADS-B's mapthis map only")
+                # Scrolled to its end, the card keeps its head, with its close button, in sight (scoping.md,
+                # 2026-12-19): made short enough to scroll whatever the window's height.
+                card.evaluate("card => { card.style.maxHeight = '200px'; }")
+                body = card.locator(".map-settings-body")
+                body.evaluate("body => { body.scrollTop = body.scrollHeight; }")
+                self.assertGreater(body.evaluate("body => body.scrollTop"), 0)
+                expect(card.get_by_role("button", name="Close the map settings")).to_be_in_viewport(ratio=1)
+                card.evaluate("card => { card.style.maxHeight = ''; }")
                 card.get_by_label("Antenna latitude (°)").fill("48.858374")
                 card.get_by_label("Antenna longitude (°)").fill("2.294481")
                 card.get_by_label("Antenna longitude (°)").press("Enter")

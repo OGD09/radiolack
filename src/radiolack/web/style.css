@@ -73,6 +73,28 @@ html, body {
   font: 13px/1.4 var(--font);
 }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* The scroll bars (the owner, 2026-12-19): a thumb in the tone on a faint rail, 3 px each, 4 px from the edges; the
+   thumb widens and lightens under the pointer. Firefox, which has no such pseudo-elements, takes its thin bar in the
+   same colours. */
+::-webkit-scrollbar { width: 11px; height: 11px; }
+::-webkit-scrollbar-track {
+  background: rgba(var(--white-rgb), 0.04); background-clip: padding-box; border: 4px solid transparent; border-radius: 6px;
+}
+::-webkit-scrollbar-thumb { background: var(--tone); background-clip: padding-box; border: 4px solid transparent; border-radius: 6px; }
+::-webkit-scrollbar-thumb:hover { border-width: 2px; background-color: rgba(var(--white-rgb), 0.2); }
+::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+  html { scrollbar-color: var(--tone) rgba(var(--white-rgb), 0.04); }
+  * { scrollbar-width: thin; }
+}
+/* A card whose head stays in sight, its close button with it, while its body scrolls under it (the owner,
+   2026-12-19): a line under the head once the body has scrolled, which the card's ground, --pin-ground, hides at
+   the top. */
+.pinned-scroll {
+  min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  background: linear-gradient(var(--pin-ground), var(--pin-ground)) top / 100% 1px no-repeat local,
+    linear-gradient(var(--line), var(--line)) top / 100% 1px no-repeat;
+}
 
 #app { position: fixed; inset: 0; display: grid; grid-template-rows: 40% 0 18px minmax(0, 1fr); user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .area { position: relative; min-height: 0; overflow: hidden; touch-action: none; cursor: crosshair; }
@@ -216,15 +238,15 @@ html, body {
 #antenna-dialog .dialog-body, #calibrate-dialog .dialog-body, #report-dialog .dialog-body,
 #legal-dialog .dialog-body, #confirm-dialog .dialog-body { padding: 10px 14px 12px; }
 #antenna-dialog h2, #calibrate-dialog h2, #report-dialog h2, #legal-dialog h2 { margin: 0; font-size: 17px; font-weight: 700; }
-/* The legal notice scrolls under its title, which keeps the close button in sight. */
-#legal-dialog[open] { display: flex; flex-direction: column; }
+/* The lengths, the calibration, the report and the legal notice scroll under their title, which keeps the close
+   button in sight. */
+#antenna-dialog[open], #calibrate-dialog[open], #report-dialog[open], #legal-dialog[open] { display: flex; flex-direction: column; }
 #confirm-text { margin: 4px 0 12px; font-size: 13px; overflow-wrap: anywhere; }
 #confirm-dialog .actions { justify-content: flex-end; margin-bottom: 0; }
+#antenna-dialog .dialog-body, #calibrate-dialog .dialog-body, #report-dialog .dialog-body,
 #legal-dialog .dialog-body { display: flex; flex-direction: column; min-height: 0; }
-.legal-text {
-  min-height: 0; overflow-y: auto; overscroll-behavior: contain; margin: 0 -14px -12px; padding: 0 14px 12px;
-  font-size: 12px; line-height: 1.5;
-}
+.dialog-scroll, .legal-text { --pin-ground: var(--sheet); margin: 0 -14px -12px; padding: 0 14px 12px; }
+.legal-text { font-size: 12px; line-height: 1.5; }
 .legal-text:focus-visible { outline-offset: -2px; }
 .legal-text h3 { margin: 12px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
 .legal-text p, .legal-text ul { margin: 4px 0; }
@@ -449,7 +471,7 @@ body.idle #hoverinfo { opacity: 0; }
 .about-version { margin: 4px 0; font-size: 13px; color: var(--text); font-variant-numeric: tabular-nums; }
 /* The device's own gestures first: the mouse's and the keys', or a touch screen's (below). */
 .keys-lists { display: flex; flex-direction: column; }
-.dialog-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.dialog-head { flex: none; display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .close { display: flex; align-items: center; justify-content: center; background: transparent; border: 0; color: var(--muted); padding: 2px 6px; border-radius: 6px; cursor: pointer; }
 .close .ico { width: 18px; height: 18px; }
 /* A back button: the chevron before its text (icons.js). */
@@ -664,17 +686,18 @@ table.peaks tr.listening .seen { color: var(--accent); }
 #voice-card {
   position: absolute; z-index: 9; top: calc(84px + var(--antenna-room) + env(safe-area-inset-top)); left: 50%;
   width: 340px; max-width: calc(100% - 16px); max-height: calc(100% - 100px); transform: translateX(-50%);
-  padding: 4px 14px 12px; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column;
   background: var(--sheet); border-radius: 8px; box-shadow: var(--shadow-panel);
 }
-#voice-card .voice-head { display: flex; align-items: center; gap: 8px; margin: 6px 0 2px; }
+#voice-card .voice-head { flex: none; display: flex; align-items: center; gap: 8px; margin: 0; padding: 10px 14px 2px; }
+#voice-card .voice-scroll { --pin-ground: var(--sheet); padding: 0 14px 12px; }
 #voice-card .voice-head h3 { flex: 1; margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
 #voice-card .transmit-card { margin: 4px 0 8px; padding: 10px 12px; border-radius: 8px; background: var(--raised); }
 #voice-card .transmit-card h4 { margin: 0 0 4px; color: var(--text); }
 #voice-card .transmit-card p { margin: 0 0 6px; color: var(--muted); }
 #voice-card .voice-line { margin: 4px 0 0; font-variant-numeric: tabular-nums; color: var(--text); }
 #voice-card .field { margin-top: 10px; }
-#voice-card > .voice-body > .btn { margin-top: 8px; }
+#voice-card .voice-body > .btn { margin-top: 8px; }
 #voice-card input[aria-disabled="true"], #voice-card .btn[aria-disabled="true"],
 #voice-card .segmented[aria-describedby] button, .transmit-voice input[aria-disabled="true"] { opacity: 0.45; cursor: default; }
 #voice-card .check { margin-top: 10px; color: var(--muted); }
@@ -784,11 +807,12 @@ html.pane-full:not(.one-view) #pane-body.with-map .results-area { flex: 1 1 38%;
    below. */
 .map-settings {
   position: absolute; top: 8px; right: 48px; z-index: 3; width: 290px; max-width: calc(100% - 56px); max-height: calc(100% - 16px);
-  overflow-y: auto; overscroll-behavior: contain; padding: 4px 14px 10px; background: var(--sheet);
+  display: flex; flex-direction: column; background: var(--sheet);
   border-radius: 8px; box-shadow: var(--shadow-panel); font-size: 12.5px; cursor: auto;
 }
 .map-settings[hidden] { display: none; }
-.map-settings-head { display: flex; align-items: center; justify-content: space-between; }
+.map-settings-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 4px 14px 0; }
+.map-settings-body { --pin-ground: var(--sheet); padding: 0 14px 10px; }
 .map-settings-head h3 { margin: 10px 0 2px; font-size: 14px; font-weight: 700; }
 .map-settings-part { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
 .map-settings-part .scope { margin-left: 6px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
@@ -891,11 +915,12 @@ html.pane-full:not(.one-view) .images-gallery > .images-item { width: auto; }
 /* The map's foot, over it, clear of its buttons at the right: the list that asks which aircraft a finger meant,
    or the selected one's details. */
 .map-foot {
-  position: absolute; left: 8px; right: 48px; bottom: 8px; max-height: 45%; overflow-y: auto; overscroll-behavior: contain;
-  padding: 2px 10px 10px 12px; background: var(--sheet); border-radius: 8px; box-shadow: var(--shadow-panel);
+  position: absolute; left: 8px; right: 48px; bottom: 8px; max-height: 45%; display: flex; flex-direction: column;
+  padding: 2px 0 0 12px; background: var(--sheet); border-radius: 8px; box-shadow: var(--shadow-panel);
 }
 .map-foot[hidden] { display: none; }
-.map-foot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.map-foot-head { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-right: 10px; }
+.map-foot > .pinned-scroll { --pin-ground: var(--sheet); padding: 0 10px 10px 0; }
 .map-foot-head h3 { margin: 8px 0 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 700; }
 .map-details { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 6px 12px; margin: 0; font-variant-numeric: tabular-nums; }
 .map-details div { min-width: 0; }
@@ -956,10 +981,11 @@ ol.journal .reply[aria-expanded="true"] { color: var(--text); background: var(--
 ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 11px/1.4 var(--mono); overflow-wrap: anywhere; }
 #pane-settings {
   position: absolute; top: 8px; right: 8px; z-index: 2; width: 300px; max-width: calc(100% - 16px); max-height: calc(100% - 16px);
-  overflow-y: auto; padding: 4px 14px 10px; background: var(--raised); border-radius: 8px; box-shadow: var(--shadow-panel);
+  display: flex; flex-direction: column; background: var(--raised); border-radius: 8px; box-shadow: var(--shadow-panel);
 }
 #pane-settings[hidden] { display: none; }
-.pane-settings-head { display: flex; align-items: center; justify-content: space-between; }
+.pane-settings-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 4px 14px 0; }
+.pane-settings-body { --pin-ground: var(--raised); padding: 0 14px 10px; }
 .pane-settings-head h3 { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
 #pane-settings .field label { display: block; margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
 #pane-settings select, #pane-settings input[type="text"] { width: 100%; font: inherit; color: var(--text); background: var(--well); border: 1px solid transparent; border-radius: 5px; padding: 4px 6px; }
@@ -1151,11 +1177,19 @@ html.pane-full #pane { padding-left: env(safe-area-inset-left); }
 html.one-view .map-settings {
   position: fixed; top: auto; left: 0; right: 0; bottom: 0; z-index: 5; width: auto; max-width: none; max-height: 70%;
   border-radius: 14px 14px 0 0;
-  padding: 4px calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+}
+html.one-view .map-settings-head, html.one-view .pane-settings-head {
+  padding: 4px calc(14px + env(safe-area-inset-right)) 0 calc(14px + env(safe-area-inset-left));
+}
+html.one-view .map-settings-body, html.one-view .pane-settings-body {
+  padding: 0 calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
 }
 html.one-view #pane-settings, html.one-view #plugin-card {
   position: fixed; top: auto; left: 0; right: 0; bottom: 0; width: auto; max-width: none; max-height: 70%;
-  overflow-y: auto; overscroll-behavior: contain; border-radius: 14px 14px 0 0;
+  border-radius: 14px 14px 0 0;
+}
+html.one-view #plugin-card {
+  overflow-y: auto; overscroll-behavior: contain;
   padding: 4px calc(14px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
 }
 
@@ -1220,8 +1254,8 @@ html.one-view #pane-settings, html.one-view #plugin-card {
   #voice-card {
     top: auto; bottom: 0; left: 0; right: 0; width: auto; max-width: none; max-height: 75%; transform: none;
     border-radius: 14px 14px 0 0;
-    padding-bottom: max(14px, env(safe-area-inset-bottom));
   }
+  #voice-card .voice-scroll { padding-bottom: max(14px, env(safe-area-inset-bottom)); }
   #voice-scrim { background: var(--scrim); }
 }
 /* Too narrow to centre it beside the icon: the frequency follows the icon, still on the first line. */
