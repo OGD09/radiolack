@@ -12,12 +12,18 @@
  * of 2026-12-11, the gallery a strip of thumbnails, newest first, the
  * image being received first with its progress. Over the whole window, the
  * image, the info line and the indicator at the left, the gallery a grid
- * at the right over the journal. The functions apart from the view are
- * pure, for the tests in Node; pane.js holds the images' PNG files and
- * asks for them.
+ * at the right over the journal. Meteor-M's tab is the same view (plugins.md,
+ * Meteor-M's tab), its images passes, each seen in the view chosen under
+ * it, without the tuning indicator, its words meteortab.js's. The functions
+ * apart from the view are pure, for the tests in Node; pane.js holds the
+ * images' PNG files and asks for them.
  */
 
 import { SCREEN, font, rgba } from './palette.js';
+import {
+  activity, activityInfo, backLabel, passCaption, passInfo, passView, pendingItem, shownLabel, shownPass, viewLabel,
+  viewWords, viewerNote,
+} from './meteortab.js';
 
 /** @typedef {import('./stream.js').PluginImage} PluginImage */
 /** @typedef {import('./stream.js').LiveRows} LiveRows */
@@ -242,15 +248,18 @@ export function imageLabel(text) {
 /**
  * The name under which Download gives an image, the one that Save writes
  * in the recordings folder (recordings.image_name): its start in UTC, the
- * plugin and its label, such as "2026-12-08_14-30-00Z_sstv_pd120.png".
+ * plugin and its label, such as "2026-12-08_14-30-00Z_sstv_pd120.png", and
+ * the view, for an image seen several ways, such as a Meteor-M pass's
+ * "…_meteor_n24-ch1.png".
  * @param {string} pluginId
  * @param {PluginImage} image
+ * @param {string} [view]
  */
-export function imageName(pluginId, image) {
+export function imageName(pluginId, image, view = '') {
   const d = new Date(Math.floor(image.startedS) * 1000);
   const stamp = `${d.getUTCFullYear()}-${two(d.getUTCMonth() + 1)}-${two(d.getUTCDate())}_`
     + `${two(d.getUTCHours())}-${two(d.getUTCMinutes())}-${two(d.getUTCSeconds())}Z`;
-  return `${stamp}_${pluginId}_${imageLabel(image.label)}.png`;
+  return `${stamp}_${pluginId}_${imageLabel(image.label)}${view ? `-${view}` : ''}.png`;
 }
 
 /**
@@ -304,15 +313,19 @@ export function toAsk(images, held, asked) {
  * @property {string | null} problem
  * @property {'gallery' | 'journal'} foot
  * @property {HTMLElement} journal
+ * @property {boolean} passes  Meteor-M's tab: its images are passes
+ * @property {string | null} view  the view chosen, for a pass
+ * @property {Map<string, string>} viewUrls  the shown pass's other views' PNG files held, by view
  */
 
 /**
  * What the view tells its owner: an image chosen in the gallery, or null
- * for Live; Save pressed; Gallery or Journal chosen.
+ * for Live; Save pressed; Gallery or Journal chosen; a pass's view chosen.
  * @typedef {object} ImagesActions
  * @property {(number: number | null) => void} choose
  * @property {(number: number) => void} save
  * @property {(foot: 'gallery' | 'journal') => void} foot
+ * @property {(view: string) => void} view
  */
 
 /**
@@ -364,6 +377,7 @@ export class ImagesView {
   #empty = el('p', 'note images-empty');
   #label = el('span', 'images-label');
   #tools = el('div', 'images-tools');
+  #views = el('div', 'segmented images-views');
   #info = el('div', 'images-info');
   #tune = /** @type {HTMLCanvasElement} */ (el('canvas', 'images-tune'));
   #side = el('div', 'images-side');
@@ -382,7 +396,9 @@ export class ImagesView {
   constructor(actions) {
     this.#canvas.setAttribute('role', 'img');
     this.#canvas.setAttribute('aria-label', 'The image being received');
-    this.#viewer.append(this.#canvas, this.#picture, this.#empty, this.#label, this.#tools);
+    this.#views.setAttribute('role', 'group');
+    this.#views.setAttribute('aria-label', 'View');
+    this.#viewer.append(this.#canvas, this.#picture, this.#empty, this.#label, this.#tools, this.#views);
     this.#tune.setAttribute('role', 'img');
     this.#tune.setAttribute('aria-label', 'Tuning: the audio\'s spectrum from 1000 to 2500 Hz');
     this.#main.append(this.#viewer, this.#info, this.#tune);
@@ -398,19 +414,154 @@ export class ImagesView {
       if (act === 'choose') actions.choose(number ? Number(number) : null);
       else if (act === 'save' && number) actions.save(Number(number));
       else if (act === 'foot') actions.foot(target.dataset.foot === 'journal' ? 'journal' : 'gallery');
+      else if (act === 'view' && target.dataset.view) actions.view(target.dataset.view);
     });
     new ResizeObserver(() => { this.#keys.tune = ''; this.#drawTune(); }).observe(this.#tune);
   }
 
   /** @param {ImagesModel} model */
   update(model) {
-    const shown = shownImage(model.chosen, model.live, model.images);
-    this.#drawViewer(model, shown);
-    this.#drawInfo(model, shown);
-    this.#tuneFields = model.liveFields;
-    this.#drawTune();
-    this.#drawGallery(model);
+    if (model.passes) {
+      const doing = activity(model.liveFields);
+      const shown = shownPass(model.chosen, doing, model.images);
+      this.#drawPassViewer(model, shown, doing);
+      const image = shown.kind === 'none' ? null : shown.image;
+      const parts = image ? passInfo(image, model.problem) : activityInfo(doing, model.liveFields);
+      if (!image && model.problem) parts.push({ text: `Not saved: ${model.problem}`, warn: true });
+      this.#drawParts(parts);
+      if (!this.#tune.hidden) this.#tune.hidden = true;
+      this.#drawPasses(model, doing);
+    } else {
+      const shown = shownImage(model.chosen, model.live, model.images);
+      this.#drawViewer(model, shown);
+      this.#drawInfo(model, shown);
+      if (this.#tune.hidden) this.#tune.hidden = false;
+      if (!this.#views.hidden) this.#views.hidden = true;
+      this.#tuneFields = model.liveFields;
+      this.#drawTune();
+      this.#drawGallery(model);
+    }
     this.#drawFoot(model);
+  }
+
+  /**
+   * The large view of Meteor-M's tab: the pass shown in the view chosen,
+   * its label, Save and Download, and its views under it; while it shows
+   * none, what the plugin does.
+   * @param {ImagesModel} model
+   * @param {import('./meteortab.js').PassShown} shown
+   * @param {import('./meteortab.js').Activity | null} doing
+   */
+  #drawPassViewer(model, shown, doing) {
+    const image = shown.kind === 'none' ? null : shown.image;
+    const view = image ? passView(image, model.view) : '';
+    const url = !image ? '' : (view && view !== image.views[0] ? model.viewUrls.get(view)
+      : model.urls.get(image.number)) ?? '';
+    const back = backLabel(shown, doing, model.images);
+    const key = JSON.stringify(['passes', image && [image.number, image.saved, image.views], view, url, back,
+      image ? '' : viewerNote(doing, model.liveFields)]);
+    if (key === this.#keys.viewer) return;
+    this.#keys.viewer = key;
+    this.#painted = '';
+    this.#canvas.hidden = true;
+    this.#picture.hidden = !url;
+    if (url && this.#picture.getAttribute('src') !== url) this.#picture.setAttribute('src', url);
+    if (image) this.#picture.alt = shownLabel(image, view);
+    this.#empty.hidden = Boolean(url);
+    this.#empty.textContent = image ? 'Asking for the image…' : viewerNote(doing, model.liveFields);
+    this.#label.className = 'images-label';
+    this.#label.textContent = image ? shownLabel(image, view) : '';
+    this.#label.hidden = !image;
+    /** @type {HTMLElement[]} */
+    const tools = [];
+    if (back) tools.push(button(back, { act: 'choose' }));
+    if (image) {
+      if (image.saved) tools.push(el('span', 'tag saved', 'Saved'));
+      else {
+        const save = button('Save', { act: 'save', number: String(image.number) });
+        save.title = 'Save the pass, every view, in the recordings folder';
+        tools.push(save);
+      }
+      if (url) {
+        const download = el('a', 'btn', 'Download');
+        download.setAttribute('href', url);
+        download.setAttribute('download', imageName(model.pluginId, image, view));
+        download.title = 'Download this view to this device';
+        tools.push(download);
+      }
+    }
+    this.#tools.replaceChildren(...tools);
+    const views = image && image.views.length > 1 ? image.views : [];
+    this.#views.hidden = !views.length;
+    this.#views.replaceChildren(...views.map((name) => {
+      const b = button(viewLabel(name), { act: 'view', view: name }, '');
+      b.setAttribute('aria-pressed', String(name === view));
+      b.setAttribute('aria-label', viewWords(name));
+      return b;
+    }));
+  }
+
+  /**
+   * The gallery of Meteor-M's tab: the pass being recorded or decoded, or
+   * the next one, then the passes decoded, newest first.
+   * @param {ImagesModel} model
+   * @param {import('./meteortab.js').Activity | null} doing
+   */
+  #drawPasses(model, doing) {
+    const pending = pendingItem(doing, model.liveFields);
+    const progress = pending?.progress == null ? '' : `${(100 * pending.progress).toFixed(1)}%`;
+    const key = JSON.stringify(['passes', pending && [pending.title, pending.tag, pending.label],
+      model.chosen, model.images.map((image) => [image.number, passCaption(image), model.urls.get(image.number) ?? ''])]);
+    if (key === this.#keys.gallery) {
+      const bar = /** @type {HTMLElement | null} */ (this.#gallery.querySelector('.images-progress i'));
+      if (bar && bar.style.width !== progress) bar.style.width = progress;
+      return;
+    }
+    this.#keys.gallery = key;
+    /** @type {HTMLElement[]} */
+    const items = [];
+    if (pending) {
+      // The pass under way shows in the large view at a press; the next pass is only said.
+      const item = pending.next ? el('div', 'images-item next')
+        : button('', { act: 'choose' }, 'images-item receiving');
+      if (!pending.next) item.setAttribute('aria-label', `Show the pass under way, ${pending.label}`);
+      item.append(el('div', 'images-pending', pending.title));
+      const words = el('div', 'images-caption');
+      if (pending.tag) words.append(el('span', pending.tag === 'recording' ? 'tag live' : 'tag', pending.tag));
+      words.append(el('span', '', pending.label));
+      item.append(words);
+      if (pending.progress !== null) {
+        const bar = el('i');
+        bar.style.width = progress;
+        const progressBar = el('div', 'images-progress');
+        progressBar.append(bar);
+        item.append(progressBar);
+      }
+      items.push(item);
+    }
+    for (const image of model.images) {
+      const { time, label, max, incomplete, saved } = passCaption(image);
+      const item = button('', { act: 'choose', number: String(image.number) }, 'images-item');
+      item.setAttribute('aria-pressed', String(image.number === model.chosen));
+      item.setAttribute('aria-label', `${label}, ${time} UTC${max ? `, max ${max}` : ''}`
+        + `${incomplete ? ', incomplete' : ''}${saved ? ', saved' : ''}`);
+      const url = model.urls.get(image.number);
+      if (url) {
+        const picture = el('img');
+        picture.setAttribute('src', url);
+        picture.setAttribute('alt', '');
+        item.append(picture);
+      } else item.append(el('span', 'images-pending'));
+      const words = el('div', 'images-caption');
+      words.append(el('span', 'time', time), el('span', '', label));
+      if (max) words.append(el('span', '', max));
+      if (incomplete) words.append(el('span', 'tag', 'incomplete'));
+      if (saved) words.append(el('span', 'tag saved', 'Saved'));
+      item.append(words);
+      items.push(item);
+    }
+    if (!items.length) items.push(el('p', 'note empty', 'No pass yet.'));
+    this.#gallery.replaceChildren(...items);
   }
 
   /**
@@ -470,7 +621,11 @@ export class ImagesView {
    * @param {Shown} shown
    */
   #drawInfo(model, shown) {
-    const parts = infoParts(shown, model.liveFields, model.problem);
+    this.#drawParts(infoParts(shown, model.liveFields, model.problem));
+  }
+
+  /** @param {InfoPart[]} parts */
+  #drawParts(parts) {
     const key = JSON.stringify(parts);
     if (key === this.#keys.info) return;
     this.#keys.info = key;
@@ -579,11 +734,14 @@ export class ImagesView {
   /** @param {ImagesModel} model */
   #drawFoot(model) {
     if (this.#journalSlot.firstChild !== model.journal) this.#journalSlot.replaceChildren(model.journal);
-    const key = JSON.stringify([model.foot, model.images.length]);
+    const key = JSON.stringify([model.foot, model.images.length, model.passes]);
     if (key === this.#keys.foot) return;
     this.#keys.foot = key;
     this.element.dataset.foot = model.foot;
-    const views = /** @type {const} */ ([['gallery', `Gallery (${model.images.length})`], ['journal', 'Journal']]);
+    const gallery = model.passes ? 'Passes' : 'Gallery';
+    this.#galleryTitle.textContent = gallery;
+    this.#gallery.setAttribute('aria-label', model.passes ? 'Passes, the newest first' : 'Images, the newest first');
+    const views = /** @type {const} */ ([['gallery', `${gallery} (${model.images.length})`], ['journal', 'Journal']]);
     this.#switch.replaceChildren(...views.map(([view, text]) => {
       const b = button(text, { act: 'foot', foot: view }, '');
       b.setAttribute('aria-pressed', String(view === model.foot));

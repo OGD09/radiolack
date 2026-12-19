@@ -2945,7 +2945,17 @@ pass's I/Q**, off by default, also records the pass's channel into the
 recordings folder, from its rise to its set, as Save I/Q does, about
 1.2 MB a second. Decode's **On a recording…** decodes an I/Q recording
 of the folder that holds the Downlink: its images come once the
-recording is read whole and decoded, minutes later. Until the
+recording is read whole and decoded, minutes later. Its tab shows the
+pass chosen in **Passes**, else what the plugin does, else the latest
+pass, large, with its satellite, time and view, Save and Download, and
+its views under it: **Colour** or **Infrared**, and each channel's
+number. Download gives the view shown under the name that Save writes.
+The line under it gives the pass's highest elevation, rate, channels,
+lines and the share lost; during a pass, the lock, the signal, the
+elevation and the time recorded; while it decodes, its progress; while
+it waits, the next pass. **Passes**, at the foot, begins with the pass
+being recorded or decoded, or the next one, then the passes decoded,
+newest first; **Journal** beside it. Until the
 scheduling comes, the plugin holds its receiver while it runs, and its
 channel does not follow the Doppler, a few kilohertz that the
 demodulator takes. `python3 tools/watch_plugin.py 8080 meteor` prints

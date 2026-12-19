@@ -5993,6 +5993,41 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   it is up; `tests/test_radioproc.py` records it reserved, and
   `tools/watch_plugin.py` prints its passes.
 
+Pull request 4b, its tab, layout A, `web/meteortab.js` and SSTV's
+`imagesview.js`, which draws it:
+
+- **The large view**: the pass chosen in the gallery, which stays while
+  another is recorded or decoded, else, while the plugin records, reads
+  or decodes a pass, what it does, else the latest pass; its label, the
+  satellite, the time in UTC and the view; Save, or Saved, and
+  Download, which gives the view shown under the name that Save writes
+  (`…_meteor_n24-ch1.png`); a button that brings back what the plugin
+  does, or the latest pass; and the pass's views under it, Colour or
+  Infrared, then each channel's number. A pass chosen shows in its
+  composite, as the mock-ups did. The other views' PNG files are asked
+  for (the `plugin` message's `view`) as one shows, and let go once
+  another pass shows: the gallery holds the composites alone.
+- **The info line**: a pass's satellite, time, highest elevation, rate,
+  channels, lines and the share lost, and Saved; while it records, the
+  lock, the line's level, the elevation, the time recorded and "decoded
+  after the set", or why it stopped short; while it reads a recording,
+  the time read; while it decodes, the progress and the passes waiting;
+  while it waits, the next pass.
+- **Passes | Journal** at the foot, the gallery led by the pass being
+  recorded, read or decoded, a press on it bringing it back, with the
+  decoding's progress, or by the next pass, only said; each pass with
+  its time, satellite in short, highest elevation, incomplete and Saved.
+  The whole window and the iPhone as SSTV's tab, without the tuning
+  indicator.
+- **Not yet**: Image | Map and the map, pull request 6; Borders and the
+  Coastlines and borders setting, pull request 5; the line that points
+  to the satellites' tab, pull request 7.
+- **The tests**: `tests/test_meteortab.py` in Node, in UTC, the names of
+  Download against the engine's; `tests/test_plugins_view.py`, the
+  results' `views` and `plugin_image`'s `view` as `stream.js` decodes
+  them; `tests/test_browser.py`, a pass decoded from a channel
+  recording of the test modulator, shown in its views and downloaded.
+
 ### Where decoding a recording stands (2026-12-19)
 
 Pull request 3b, on mock-ups that the owner approved on 2026-12-19,
