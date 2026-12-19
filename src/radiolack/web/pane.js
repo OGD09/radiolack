@@ -2289,15 +2289,18 @@ export class PluginsPane {
       foot.setAttribute('role', 'group');
       foot.setAttribute('aria-label', `${row.name}'s details`);
     }
-    const list = el('dl', 'map-details');
+    const list = el('dl', 'map-details pinned-scroll');
     for (const [name, value] of details) {
       const item = el('div');
       item.append(el('dt', '', name), el('dd', '', value));
       list.append(item);
     }
+    // The list scrolls under the head, and keeps where it was scrolled to as it is drawn again.
     const head = /** @type {HTMLElement} */ (foot.firstElementChild);
+    const scroll = head.nextElementSibling?.scrollTop ?? 0;
     head.nextElementSibling?.remove();
     head.after(list);
+    list.scrollTop = scroll;
     foot.hidden = false;
   }
 
@@ -2371,7 +2374,7 @@ export class PluginsPane {
     /** @type {HTMLElement} */
     let list;
     if (shown.choices.length) {
-      list = el('ul', 'map-choices');
+      list = el('ul', 'map-choices pinned-scroll');
       for (const [k, name, detail] of shown.choices) {
         const item = el('li');
         const b = el('button');
@@ -2383,16 +2386,19 @@ export class PluginsPane {
         list.append(item);
       }
     } else {
-      list = el('dl', 'map-details');
+      list = el('dl', 'map-details pinned-scroll');
       for (const { name, value } of shown.details) {
         const item = el('div');
         item.append(el('dt', '', name), el('dd', '', value));
         list.append(item);
       }
     }
+    // The list scrolls under the head, and keeps where it was scrolled to as it is drawn again.
     const head = /** @type {HTMLElement} */ (foot.firstElementChild);
+    const scroll = head.nextElementSibling?.scrollTop ?? 0;
     head.nextElementSibling?.remove();
     head.after(list);
+    list.scrollTop = scroll;
     if (focused?.dataset.choose) {
       /** @type {HTMLElement | null} */ (list.querySelector(`[data-choose="${CSS.escape(focused.dataset.choose)}"]`))
         ?.focus();
@@ -2679,7 +2685,8 @@ export class PluginsPane {
     const close = closeButton('Close the settings');
     close.dataset.close = '';
     head.append(close);
-    const form = el('div', 'pane-settings-body');
+    // The head stays in sight, with its close button, while the settings scroll under it.
+    const form = el('div', 'pane-settings-body pinned-scroll');
     form.dataset.plugin = entry.id;
     // The settings that share a group's heading go together under it, as the ISM sensors' protocols.
     /** @type {HTMLElement} */
@@ -2764,7 +2771,11 @@ export class PluginsPane {
     note.setAttribute('role', 'status');
     note.hidden = true;
     form.append(note);
+    // Drawn again as a setting changes, the same plugin's settings keep where they were scrolled to.
+    const before = /** @type {HTMLElement | null} */ (this.#panel.querySelector('.pane-settings-body'));
+    const scroll = before?.dataset.plugin === entry.id ? before.scrollTop : 0;
     this.#panel.replaceChildren(head, form);
+    form.scrollTop = scroll;
     if (!this.#card.hidden && this.#card.dataset.kind === 'why' && this.#whyOpener?.dataset.reply === undefined) {
       this.#whyOpener = this.#panel.querySelector('[data-why]');
       this.#whyOpener?.setAttribute('aria-expanded', 'true');

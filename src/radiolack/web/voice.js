@@ -301,7 +301,10 @@ export class VoiceControls {
     this.#line.id = 'voice-line';
     this.#body = el('div', 'voice-body');
     card.setAttribute('aria-labelledby', heading.id);
-    card.replaceChildren(head, this.#whyCard, this.#cardNote, this.#line, this.#body);
+    // The head stays in sight, with its close button, while the rest scrolls under it.
+    const scroll = el('div', 'voice-scroll pinned-scroll');
+    scroll.append(this.#whyCard, this.#cardNote, this.#line, this.#body);
+    card.replaceChildren(head, scroll);
     holdGreyed(card);
     card.addEventListener('keydown', (event) => {
       if (event.key !== 'Escape') return;

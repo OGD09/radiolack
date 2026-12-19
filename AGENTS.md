@@ -2109,6 +2109,9 @@ the history under the tag `v0.1.0`.
   3:1: compute it, as `tests/test_style.py` does for the tokens. UI copy
   short and factual, never an assistant's voice; a note two short
   sentences at most, saying what would surprise, the rest in README.md.
+  A card or dialog that closes keeps its head, with its close button, in
+  sight while its body scrolls under it (`.pinned-scroll`, scoping.md,
+  2026-12-19), and every scroll bar takes style.css's one look.
 - The interface's Content-Security-Policy forbids inline scripts and inline
   style attributes: style through classes or `element.style`.
 - Code that runs every animation frame writes to the DOM only when a value

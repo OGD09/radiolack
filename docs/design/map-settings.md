@@ -141,7 +141,8 @@ between two, the decay of a flick and when a recentring jumps.
 
 **Map settings** opens, on the computer and in a remote device's
 browser, a card inside the map, at its top right beside the buttons,
-290 px wide at most and as tall as the map leaves, scrolling within; on
+290 px wide at most and as tall as the map leaves, scrolling within under
+its head, which keeps the close button in sight; on
 one view, a sheet from the bottom edge over a scrim, as the plugin's
 settings are ([`plugins.md`](plugins.md), Where the iPhone's pane
 stands). The close button, Escape, a press on Map settings again, or on
