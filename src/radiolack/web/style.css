@@ -1,27 +1,29 @@
 /* Radiolack web interface: styles. */
 
-/* The look (scoping.md, 2026-12-18): a night studio, the warm graphite console of the chrome around the screens,
-   which keep their own palette. Colours are written here, in :root, alone: a rule takes a token, var(--name), or a
-   token at another opacity by its channels, rgba(var(--name-rgb), opacity). tests/test_style.py checks it, computes
-   the text's contrast and checks that palette.js, the canvases' palette, repeats the screens' tokens. */
+/* The look (scoping.md, 2026-12-18 and 2026-12-19): a night studio, the cool graphite console of the chrome around
+   the screens, which keep their own palette. Colours are written here, in :root, alone: a rule takes a token,
+   var(--name), or a token at another opacity by its channels, rgba(var(--name-rgb), opacity). tests/test_style.py
+   checks it, computes the text's contrast and checks that palette.js, the canvases' palette, repeats the screens'
+   tokens. */
 :root {
   color-scheme: dark;
-  /* The chrome: panels set apart by their tone, without outlines. */
-  --bg: #1f1d1c;              /* the chrome's ground: the menu's list of menus, and the text on the cream */
-  --sheet: #272423;           /* the panels: the menu, the pane, the dialogs and the cards over the screens */
-  --raised: #2e2b29;          /* a card within a panel */
-  --well: #1d1b1a;            /* a field */
-  --control: #312e2c;         /* a button, raised with a fine outline and a soft shadow */
-  --control-edge: #47423f;
-  --control-hover: #3a3634;
-  --control-down: #262321;    /* pressed, or held down while what it opens is open */
-  --tone: #433f3c;            /* the cream, faint: tags, the selection and the choice made */
-  --line: #3b3734;            /* a rule that sets apart */
-  --line-soft: #322e2c;       /* between the rows of a list */
-  --text: #eeebe6;
-  --muted: #b3ada5;
+  /* The chrome: panels set apart by their tone, without outlines; greys a little cool, at 215° (scoping.md,
+     2026-12-19). */
+  --bg: #1c1e20;              /* the chrome's ground: the menu's list of menus, and the text on the cream */
+  --sheet: #232527;           /* the panels: the menu, the pane, the dialogs and the cards over the screens */
+  --raised: #292b2f;          /* a card within a panel */
+  --well: #1a1c1d;            /* a field */
+  --control: #2c2e32;         /* a button, raised with a fine outline and a soft shadow */
+  --control-edge: #404448;
+  --control-hover: #34373b;
+  --control-down: #222326;    /* pressed, or held down while what it opens is open */
+  --tone: #3c4044;            /* the cream, faint: tags, the selection and the choice made */
+  --line: #35383c;            /* a rule that sets apart */
+  --line-soft: #2c2f32;       /* between the rows of a list */
+  --text: #ebebed;
+  --muted: #aaaeb4;
   --accent: #efe7d4;          /* the cream: the primary button, the current entry and the focus */
-  --accent-ink: #1f1d1c;      /* text on the cream */
+  --accent-ink: #1c1e20;      /* text on the cream */
   --ok: #6dbb86;
   --warn: #e0a94e;
   --rec: #ee8279;             /* a recording runs, or an error */
