@@ -901,19 +901,25 @@ class PluginHost:
         else:
             if run.journal_behind:
                 self._stop_journal(plugin_id, "disk", "the disk did not keep up")
-            asked, run.record_asked = run.record_asked, None
-            if asked is True and plugin_id not in self._channel_iqs and run.recording is None:
-                try:        # as an interface's Save I/Q, its checks included
-                    self.configure({"id": plugin_id, "channel_iq": True}, None)
-                except ValueError as error:
-                    self._channel_iq_stopped[plugin_id] = {"reason": "refused", "detail": str(error)[:200]}
-                    log.warning("%s's channel was not recorded: %s", plugin_id, error)
-            elif asked is False:
-                self._stop_channel_iq(plugin_id, None)
+            while run.record_asked:     # each in its order, the decoder's thread appending meanwhile
+                self._record_asked(plugin_id, run, run.record_asked.popleft())
             if run.channel_iq_stopped is not None and plugin_id in self._channel_iqs:
                 why = run.channel_iq_stopped
                 self._stop_channel_iq(plugin_id, why, "the disk did not keep up" if why == "disk" else "")
         self._on_state()
+
+    def _record_asked(self, plugin_id: str, run: PluginRun, asked: bool) -> None:
+        """A decoder's ``Output.record``: its channel's recording started,
+        as an interface's Save I/Q, its checks included, unless one runs,
+        or stopped; a refusal said by the plugins state and the output."""
+        if not asked:
+            self._stop_channel_iq(plugin_id, None)
+        elif plugin_id not in self._channel_iqs and run.recording is None:
+            try:
+                self.configure({"id": plugin_id, "channel_iq": True}, None)
+            except ValueError as error:
+                self._channel_iq_stopped[plugin_id] = {"reason": "refused", "detail": str(error)[:200]}
+                log.warning("%s's channel was not recorded: %s", plugin_id, error)
 
     def _stop_journal(self, plugin_id: str, reason: str | None, detail: str = "") -> None:
         """Stop the journal saved for a plugin, if any, for ``reason``, or

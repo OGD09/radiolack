@@ -13,6 +13,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import numpy as np
 
@@ -422,6 +423,30 @@ class RadioTest(RecordingCase):
         self.addCleanup(reader.close)
         self.assertEqual(reader.frequencies_hz, (145_050_000.0,))
         self.assertGreater(reader.samples, 0)
+
+    async def test_a_plugin_s_requests_to_record_are_taken_in_their_order(self):
+        # Several may come before the host's next turn, as on a busy computer: none is lost.
+        engine = self.engine()
+        radio = engine.radios[0]
+        host = radio._plugins
+        radio.configure_plugin({"id": "probe_self_recording", "run": True, "settings": {"blocks": 100_000}})
+        await eventually(lambda: (plugin_entry(radio.plugins_state(), "probe_self_recording")["channel_iq"]
+                                  or {}).get("file") is not None, timeout=20)
+        first = host._channel_iqs["probe_self_recording"]
+        run = host._runs["probe_self_recording"]
+        # A stop then a start: the recording let go and another begun.
+        run.record_asked.extend([False, True])
+        host._run_changed("probe_self_recording")
+        self.assertEqual(list(run.record_asked), [])
+        self.assertIsNot(host._channel_iqs["probe_self_recording"], first)
+        # A stop, a start and a stop: let go, another begun, then let go too.
+        run.record_asked.extend([False, True, False])
+        with mock.patch.object(host, "configure", wraps=host.configure) as configure:
+            host._run_changed("probe_self_recording")
+        configure.assert_called_once_with({"id": "probe_self_recording", "channel_iq": True}, None)
+        self.assertNotIn("probe_self_recording", host._channel_iqs)
+        self.assertIsNone(plugin_entry(radio.plugins_state(), "probe_self_recording")["channel_iq_stopped"])
+        await self.stopped(engine)
 
     async def test_a_plugin_s_own_recording_refused_is_said(self):
         engine = self.engine(SimulatedBandSource())

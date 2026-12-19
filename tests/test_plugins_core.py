@@ -987,17 +987,17 @@ class RunTest(unittest.TestCase):
                         rates=(1.0, 1e9), make=Recording, settings=settings)
         run, changes = self.start(plugin)
         run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
-        eventually(lambda: run.record_asked is True)
+        eventually(lambda: list(run.record_asked) == [True])
         seen = changes.count
-        run.record_asked = None         # taken by the host
+        # A stop before the host takes the start: both kept, in order.
         run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
-        eventually(lambda: run.record_asked is False)
+        eventually(lambda: list(run.record_asked) == [True, False])
         self.assertGreater(changes.count, seen)
         # Made again for new settings: both the one held and the one dropped are cancelled at the stop.
-        run.record_asked = None
+        run.record_asked.clear()        # taken by the host
         run.configure({"label": "two"})
         run.feed(np.zeros(100, np.complex64), RATE_HZ, CENTRE_HZ, 1.0)
-        eventually(lambda: run.record_asked is True)        # the new decoder's first block
+        eventually(lambda: list(run.record_asked) == [True])        # the new decoder's first block
         run.stop()
         self.assertTrue(run.join(5.0))
         self.assertIn("two", cancelled)

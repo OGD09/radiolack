@@ -1101,7 +1101,9 @@ class PluginRun:
         self._clock_s: float | None = None      # the latest block's time, on a recording
         self._channel_iq: ChannelWriter | None = None
         self.channel_iq_stopped: str | None = None     # why its channel's recording was let go: "rate" or "disk"
-        self.record_asked: bool | None = None   # its decoder's latest ``Output.record``, until the host takes it
+        # Its decoder's ``Output.record``s in order, until the host takes them: a start and a stop that come
+        # before the host's next turn are both kept, and a stop then a start too.
+        self.record_asked: collections.deque[bool] = collections.deque()
         self._decoder: Decoder | None = None    # the decoder that its thread holds, for ``cancel``
         self._gap = True        # a block was dropped, or the channel made again, since the latest written
         self._context = context
@@ -1336,7 +1338,7 @@ class PluginRun:
         self._save(output)
         self._publish(output)
         if output.record is not None:
-            self.record_asked = output.record
+            self.record_asked.append(output.record)
             self._on_change()
 
     def _drop(self, decoder: Decoder | None, time_s: float) -> None:
