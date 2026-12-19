@@ -40,8 +40,8 @@ import numpy as np
 import radiolack
 from radiolack import PROJECT_URL, __version__, drmlib, r82xx
 from radiolack.radio import Radio
-from radiolack.plugins import pagers
-from radiolack.recordings import recording_name, wav_header
+from radiolack.plugins import lrpt_demod, pagers
+from radiolack.recordings import ChannelRecording, recording_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
 from radiolack.report import ISSUES_URL
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
@@ -52,7 +52,7 @@ from radiolack.sources import Sources
 from radiolack.store import BOOKMARKS_FILE, OBSERVATIONS_FILE, SCANS_FILE, SETTINGS_FILE, Store, shown_path
 from radiolack.synthetic import Emitter, Schedule, SyntheticBand
 from radiolack.updates import UpdateResult
-from tests import ism_modulator, satellite_sky
+from tests import ism_modulator, lrpt_modulator, satellite_sky
 from tests.fake_rtl_tcp import FLIGHTS
 from tests.fakes import (FAKE_RTL_TCP, LOOPBACK, FakeRtlTcpRuns, FakeUpdates, free_port, plug_usb_device,
                          stand_in_soapysdr)
@@ -3942,6 +3942,80 @@ class BrowserTest(unittest.TestCase):
                 first.get_by_role("button", name="Stop SSTV").click()
                 for page in (first, second):
                     expect(page.locator("#pane")).to_be_hidden()
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_meteor_m_s_tab_shows_a_pass_decoded_from_a_recording_in_each_of_its_views(self):
+        # Meteor-M on a channel recording of the LRPT test modulator's pass (plugins.md, Meteor-M's tab):
+        # once read whole and decoded, the gallery's pass shows large in its composite, with its info line,
+        # saved, every view as a file of its own; a press on a channel shows that view, which Download gives
+        # under the name that Save wrote; Passes | Journal at the foot.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        # Short chunks for the demodulator, as test_meteor's: a few seconds' pass decodes in a few seconds.
+        self.enterContext(mock.patch.object(lrpt_demod, "CHUNK_S", 0.15))
+        self.enterContext(mock.patch.object(lrpt_demod, "WARMUP_S", 0.1))
+        passing = lrpt_modulator.Pass(seconds=6, level_db=8, seed=5)
+        samples = passing.samples(0, passing.length()).astype("<c8")
+        rate_hz = lrpt_modulator.CHANNEL_RATE_HZ
+        started = 1_796_567_400.0       # 2026-12-06 14:30:00 UTC
+        for browser in BROWSERS:
+            folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
+            recording = ChannelRecording(folder, started, "meteor", 137_900_000.0, rate_hz, hardware="a test",
+                                         make_folder=False, report=lambda recording, event, value: None)
+            recording.start()
+            second = round(rate_hz)
+            for at in range(0, len(samples), second):
+                self.assertTrue(recording.write(samples[at:at + second].tobytes(), 137_900_000.0,
+                                                started + (at + second) / rate_hz, at > 0, None))
+            recording.stop()
+            self.assertTrue(recording.join(10.0))
+            url = self.serve(RtlSdrSource("meteor", program=FAKE_RTL_TCP, centre_hz=137_500_000,
+                                          sample_rate_hz=1_024_000), recordings=folder)
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                page.keyboard.press("5")
+                line = page.locator('#decode-list li[data-plugin="meteor"]')
+                line.get_by_role("switch", name="Run Meteor-M").click()
+                line.get_by_role("button", name="On a recording…").click()
+                line.get_by_role("button", name="Decode the recording of", exact=False).first.click()
+                expect(page.locator("#pane")).to_be_visible()
+                tab = page.locator("#pane-body .images-tab")
+                expect(tab.locator(".images-tune")).to_be_hidden()
+                expect(tab.get_by_role("button", name=re.compile(r"^Passes \(\d+\)$"))).to_have_attribute(
+                    "aria-pressed", "true")
+                # A pass of a few seconds lacks lines: incomplete.
+                done = tab.get_by_role("button", name="LRPT, 14:30 UTC, incomplete, saved")
+                expect(done).to_be_visible(timeout=SSTV_WAIT_MS)
+                expect(done.locator("img")).to_have_attribute("src", re.compile(r"^blob:"))
+                # The latest pass, large, in its composite, with its views under it.
+                expect(tab.locator(".images-label")).to_have_text("LRPT · 14:30 UTC · Colour")
+                expect(tab.locator(".images-picture")).to_be_visible()
+                info = tab.locator(".images-info")
+                expect(info).to_contain_text("pass of 14:30 UTC")
+                expect(info).to_contain_text("72k")
+                expect(info).to_contain_text("channels 1, 2, 3")
+                expect(tab.locator(".images-tools .tag.saved")).to_have_text("Saved")
+                views = tab.get_by_role("group", name="View")
+                expect(views.get_by_role("button")).to_have_text(["Colour", "1", "2", "3"])
+                expect(views.get_by_role("button", name="Colour")).to_have_attribute("aria-pressed", "true")
+                colour = tab.locator(".images-picture").get_attribute("src")
+                views.get_by_role("button", name="Channel 2").click()
+                expect(views.get_by_role("button", name="Channel 2")).to_have_attribute("aria-pressed", "true")
+                expect(tab.locator(".images-label")).to_have_text("LRPT · 14:30 UTC · Channel 2")
+                expect(tab.locator(".images-picture")).not_to_have_attribute("src", colour)
+                expect(tab.locator(".images-picture")).to_have_attribute("src", re.compile(r"^blob:"))
+                download = tab.locator(".images-tools a", has_text="Download")
+                expect(download).to_have_attribute("download", "2026-12-06_14-30-00Z_meteor_lrpt-ch2.png")
+                with page.expect_download() as downloading:
+                    download.click()
+                self.assertEqual(downloading.value.suggested_filename, "2026-12-06_14-30-00Z_meteor_lrpt-ch2.png")
+                self.assertEqual(Path(downloading.value.path()).read_bytes()[:8], b"\x89PNG\r\n\x1a\n")
+                # Saved as it ended, each view a file of its own, the name that Download gave among them.
+                self.assertEqual(sorted(path.name for path in folder.glob("*.png")), [
+                    f"2026-12-06_14-30-00Z_meteor_lrpt-{view}.png" for view in ("ch1", "ch2", "ch3", "colour")])
+                # The journal at the foot, a line per pass.
+                tab.get_by_role("button", name="Journal").click()
+                expect(tab.locator(".images-journal")).to_contain_text("72k, channels 1, 2, 3")
+                expect(tab.locator(".images-gallery")).to_be_hidden()
 
     def test_the_tabs_keep_their_place_and_stop_stops_the_tab_shown_alone(self):
         # APRS on receiver 1, then ADS-B on a receiver added: the tabs keep the order they opened in,

@@ -33,7 +33,9 @@
  * imagesview.js draws them: the image being received, which comes row by
  * row, kept here for each plugin, and the images' PNG files, asked for
  * while its tab shows, newest first, a few at a time, and held as object
- * URLs until they leave its results.
+ * URLs until they leave its results; Meteor-M's passes too (meteortab.js),
+ * the other views of the pass shown asked for as it shows in one, and let
+ * go once another pass shows.
  * plugins.js says what they show; this module draws them and sends the
  * plugin messages.
  */
@@ -68,6 +70,7 @@ import { hasPages, hasSlides } from './drmstate.js';
 import { DRM_TAB, back, columnCount, follow as followLink, serviceName } from './journaline.js';
 import { MIME, drmViews, slideName } from './slideshow.js';
 import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, toAsk } from './imagesview.js';
+import { PASSES_PLUGINS, activity, passView, shownPass } from './meteortab.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').MapTiles} MapTiles */
@@ -372,6 +375,12 @@ export class PluginsPane {
   #asked = new Map();       // the PNG files asked for, by plugin and number, with when
   /** @type {Map<string, number | null>} */
   #chosen = new Map();      // the image chosen in each plugin's gallery, by number
+  /** @type {Map<string, string | null>} */
+  #viewChosen = new Map();  // the view chosen for each plugin's pass shown, null for its first
+  /** @type {Map<string, Map<string, string>>} */
+  #viewPngs = new Map();    // the other views' PNG files of each plugin's pass shown, by "number:view"
+  /** @type {Map<string, {key: string, at: number}>} */
+  #viewAsked = new Map();   // the view asked for last, by plugin, with when
   /** @type {'gallery' | 'journal'} */
   #imagesFoot = 'gallery';  // what the foot of a plugin's images shows
   /** @type {{key: string, element: HTMLElement}} */
@@ -601,8 +610,22 @@ export class PluginsPane {
    * @param {PluginImageFile} file
    */
   setImage(file) {
-    this.#asked.get(file.id)?.delete(file.number);
     const images = this.#results.get(file.id)?.images ?? [];
+    if (file.view) {
+      // Another view of a pass: held while that pass shows.
+      const key = `${file.number}:${file.view}`;
+      if (this.#viewAsked.get(file.id)?.key === key) this.#viewAsked.delete(file.id);
+      if (images.some((image) => image.number === file.number)) {
+        let urls = this.#viewPngs.get(file.id);
+        if (!urls) this.#viewPngs.set(file.id, urls = new Map());
+        const before = urls.get(key);
+        if (before) URL.revokeObjectURL(before);
+        urls.set(key, URL.createObjectURL(new Blob([file.png], { type: 'image/png' })));
+      }
+      if (file.id === this.#tab) this.#drawBody();
+      return;
+    }
+    this.#asked.get(file.id)?.delete(file.number);
     if (images.some((image) => image.number === file.number)) {
       let urls = this.#pngs.get(file.id);
       if (!urls) this.#pngs.set(file.id, urls = new Map());
@@ -626,6 +649,20 @@ export class PluginsPane {
       if (!kept.has(number)) { URL.revokeObjectURL(url); urls?.delete(number); }
     }
     for (const number of this.#asked.get(id)?.keys() ?? []) if (!kept.has(number)) this.#asked.get(id)?.delete(number);
+    this.#keepViews(id, (number) => kept.has(number));
+  }
+
+  /**
+   * The other views' PNG files of a plugin's passes that `keep` keeps,
+   * the others let go.
+   * @param {string} id
+   * @param {(number: number) => boolean} keep
+   */
+  #keepViews(id, keep) {
+    const urls = this.#viewPngs.get(id);
+    for (const [key, url] of urls ?? []) {
+      if (!keep(Number(key.split(':')[0]))) { URL.revokeObjectURL(url); urls?.delete(key); }
+    }
   }
 
   /** Every plugin's images let go: another connection, or another receiver shown. */
@@ -635,6 +672,10 @@ export class PluginsPane {
     this.#asked.clear();
     this.#live.clear();
     this.#chosen.clear();
+    for (const urls of this.#viewPngs.values()) for (const url of urls.values()) URL.revokeObjectURL(url);
+    this.#viewPngs.clear();
+    this.#viewAsked.clear();
+    this.#viewChosen.clear();
   }
 
   /**
@@ -664,10 +705,16 @@ export class PluginsPane {
       choose: (number) => {
         if (this.#tab === null) return;
         this.#chosen.set(this.#tab, number);
+        this.#viewChosen.set(this.#tab, null);     // another pass shows in its first view, as the mock-ups did
         this.#drawBody();
       },
       save: (number) => { if (this.#tab !== null) this.#host.stream.sendPlugin(this.#tab, { save: number }); },
       foot: (foot) => { this.#imagesFoot = foot; this.#drawBody(); },
+      view: (view) => {
+        if (this.#tab === null) return;
+        this.#viewChosen.set(this.#tab, view);
+        this.#drawBody();
+      },
     });
     if (!this.#body.classList.contains('with-images') || this.#body.firstChild !== view.element) {
       this.#body.classList.remove('with-map', 'sat-views', 'with-switch');
@@ -685,9 +732,37 @@ export class PluginsPane {
     }
     const live = this.#live.get(entry.id);
     this.#askImages(entry.id);
+    const passes = PASSES_PLUGINS.includes(entry.id);
+    const viewChosen = this.#viewChosen.get(entry.id) ?? null;
+    if (passes) this.#askView(entry.id, chosen, viewChosen, images, live?.fields ?? {});
     view.update({ pluginId: entry.id, images, live: live?.image ?? null, liveFields: live?.fields ?? {}, chosen,
       urls: this.#pngs.get(entry.id) ?? new Map(), problem: this.#pluginState(entry.id)?.imageProblem ?? null,
-      foot: this.#imagesFoot, journal: this.#imagesJournal.element });
+      foot: this.#imagesFoot, journal: this.#imagesJournal.element, passes, view: viewChosen,
+      viewUrls: new Map([...this.#viewPngs.get(entry.id) ?? []].map(([key, url]) => [key.split(':')[1], url])) });
+  }
+
+  /**
+   * The view of the pass shown that this interface lacks, asked for, one
+   * at a time, again after a while; the other passes' views let go.
+   * @param {string} id
+   * @param {number | null} chosen
+   * @param {string | null} viewChosen
+   * @param {import('./stream.js').PluginImage[]} images
+   * @param {Record<string, unknown>} fields
+   */
+  #askView(id, chosen, viewChosen, images, fields) {
+    const shown = shownPass(chosen, activity(fields), images);
+    const image = shown.kind === 'none' ? null : shown.image;
+    this.#keepViews(id, (number) => number === image?.number);
+    if (!image) return;
+    const view = passView(image, viewChosen);
+    if (!view || view === image.views[0]) return;
+    const key = `${image.number}:${view}`;
+    if (this.#viewPngs.get(id)?.has(key)) return;
+    const asked = this.#viewAsked.get(id);
+    const now = Date.now();
+    if (asked && asked.key === key && now - asked.at <= ASK_AGAIN_MS) return;
+    if (this.#host.stream.sendPlugin(id, { image: image.number, view })) this.#viewAsked.set(id, { key, at: now });
   }
 
   /** The body leaves a plugin's images for another tab's. */

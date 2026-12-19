@@ -1341,7 +1341,15 @@ the history under the tag `v0.1.0`.
   view shows, the chosen one staying while another comes, the info
   line, the captions, the name that Download gives, Save's, the tuning
   indicator and the PNG files asked for, a few at a time, and the view
-  that `pane.js` shows for a plugin whose views name `images`),
+  that `pane.js` shows for a plugin whose views name `images`, Meteor-M's
+  passes among them, each in the view chosen under it, the other views'
+  PNG files asked for as one shows), `meteortab.js` (plugins.md,
+  Meteor-M's tab: the plugins whose images are passes, `PASSES_PLUGINS`,
+  the views' names, what the plugin does from its live fields, the info
+  line for it or for a pass, the pass that the large view shows and its
+  view, the button that brings back what the plugin does, the viewer's
+  words while it shows no pass, the gallery's first item, a pass's
+  caption and label),
   `journaline.js` (DRM's Journaline pages: the `drm_page` message
   decoded, the path through the pages and what the pane's DRM tab
   shows, which `pane.js` draws beside the plugins' tabs, appearing as
@@ -1404,8 +1412,9 @@ the history under the tag `v0.1.0`.
   `drmstate.js` and the demodulation state's `drm` as stream.js decodes it,
   `tests/test_journaline_view.py` `journaline.js` on the engine's pages,
   `tests/test_slideshow_view.py` `slideshow.js` on the engine's answers,
-  `tests/test_imagesview.py` `imagesview.js`, its names against the engine's, skipped
-  where Node is missing. `tests/test_style.py` computes the contrast of
+  `tests/test_imagesview.py` `imagesview.js`, its names against the engine's,
+  `tests/test_meteortab.py` `meteortab.js`, in UTC, its views' names against the
+  engine's, skipped where Node is missing. `tests/test_style.py` computes the contrast of
   style.css's colour tokens on the grounds that they sit on, checks that
   the rules of style.css and pair.css take their colours from the tokens
   alone, through `var()`, or at another opacity through `rgba()` of a

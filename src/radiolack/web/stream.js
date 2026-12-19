@@ -345,7 +345,10 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * (docs/design/protocol.md, protocol 9): its number from the plugin's
  * start, when its first row's samples were read, its label, such as its
  * mode, its size, its fields, the plugin's own, its PNG file's size, which
- * the `plugin_image` message gives, and whether it was saved.
+ * the `plugin_image` message gives, and whether it was saved; an image seen
+ * several ways, a Meteor-M pass, also its views' names, the first the one
+ * that its size and bytes describe, and each view's bytes, both empty for
+ * an image of one view.
  * @typedef {object} PluginImage
  * @property {number} number
  * @property {number} startedS
@@ -355,6 +358,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {Record<string, unknown>} fields
  * @property {number} bytes
  * @property {boolean} saved
+ * @property {string[]} views
+ * @property {number[]} viewsBytes
  */
 
 /**
@@ -400,10 +405,12 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 
 /**
  * One of a plugin's images, its PNG file, which this interface asked for
- * (the `plugin_image` message).
+ * (the `plugin_image` message), and the view asked for, or null for its
+ * first.
  * @typedef {object} PluginImageFile
  * @property {string} id
  * @property {number} number
+ * @property {string | null} view
  * @property {Uint8Array<ArrayBuffer>} png
  */
 
@@ -1877,8 +1884,13 @@ export function decodePluginResults(message) {
       if (!i || !isCount(i.number) || i.number < 1 || !isFiniteNumber(i.started_s) || typeof i.label !== 'string'
         || !isCount(i.width) || i.width < 1 || !isCount(i.height) || i.height < 1 || !isFields(i.fields)
         || !isCount(i.bytes) || typeof i.saved !== 'boolean') return null;
+      // Its views, which an engine older than them (2026-12-19) does not send: none.
+      const views = i.views ?? [], viewsBytes = i.views_bytes ?? [];
+      if (!Array.isArray(views) || !views.every((view) => typeof view === 'string' && VIEW_NAME.test(view))
+        || new Set(views).size !== views.length || !Array.isArray(viewsBytes)
+        || viewsBytes.length !== views.length || !viewsBytes.every(isCount)) return null;
       images.push({ number: i.number, startedS: i.started_s, label: i.label, width: i.width, height: i.height,
-        fields: i.fields, bytes: i.bytes, saved: i.saved });
+        fields: i.fields, bytes: i.bytes, saved: i.saved, views, viewsBytes });
     }
   }
   return { id: m.id, reset: m.reset, entities, messages, images };
@@ -1886,6 +1898,9 @@ export function decodePluginResults(message) {
 
 /** @param {unknown} n */
 const isCount = (n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0;
+
+/** A view's name, as the engine names them (core.VIEW_NAME_MAX): small letters and digits, 16 at most. */
+const VIEW_NAME = /^[a-z][a-z0-9]{0,15}$/;
 
 /**
  * Bytes from base64, or null when it is not base64.
@@ -1940,9 +1955,11 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 export function decodePluginImage(message) {
   const m = message;
   if (typeof m.id !== 'string' || !isCount(m.number) || m.number < 1 || typeof m.data !== 'string') return null;
+  const view = m.view ?? null;
+  if (view !== null && (typeof view !== 'string' || (view !== '' && !VIEW_NAME.test(view)))) return null;
   const png = fromBase64(m.data);
   if (!png || !PNG_SIGNATURE.every((byte, n) => png[n] === byte)) return null;
-  return { id: m.id, number: m.number, png };
+  return { id: m.id, number: m.number, view, png };
 }
 
 /**
@@ -3392,12 +3409,13 @@ export class EngineStream {
    * interfaces only, as the plugin message takes them: every interface
    * receives the plugins state again, or this one an error; or ask for one
    * of its images (`image`, its number), which comes to this interface
-   * alone, or save one into the recordings folder (`save`), each alone.
+   * alone, in one of its views (`view`, a Meteor-M pass's), or save one
+   * into the recordings folder (`save`), each alone.
    * Sends nothing to an engine without plugins.
    * @param {string} id
    * @param {{run?: boolean, reserve?: boolean, journal?: boolean, channel_iq?: boolean, recording?: string,
    *   settings?: Record<string, boolean | string | number>,
-   *   outputs?: Record<string, {on?: boolean, port?: number}>, image?: number, save?: number}} changes
+   *   outputs?: Record<string, {on?: boolean, port?: number}>, image?: number, view?: string, save?: number}} changes
    * @returns {boolean}
    */
   sendPlugin(id, changes) {

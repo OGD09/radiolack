@@ -115,6 +115,11 @@ console.log(JSON.stringify({
     results({ images: [image({ number: 0 })] }), results({ images: [image({ width: 2.5 })] }),
     results({ images: [image({ saved: 1 })] }), results({ images: [image({ fields: [] })] })]
     .map((message) => s.decodePluginResults(message)?.images),
+  views: [{ views: ['colour', 'ch1', 'ch2'], views_bytes: [300, 100, 100] }, { views: [], views_bytes: [] },
+    { views: ['colour', 'ch1'], views_bytes: [300] }, { views: ['colour', 'Ch1'], views_bytes: [1, 1] },
+    { views: ['ch1', 'ch1'], views_bytes: [1, 1] }, { views: ['colour'], views_bytes: [-1] }, { views: 'colour' }]
+    .map((views) => s.decodePluginResults(results({ images: [{ ...image({}), ...views }] }))?.images)
+    .map((images) => images && [images[0].views, images[0].viewsBytes]),
   problems: [state({ image_problem: 'the disk is full' }), state({ image_problem: '' }), state({ image_problem: 3 }),
     state({})].map((message) => s.decodePluginsState(message)?.plugins[0].imageProblem),
   decoded: [state({ recording: { name: 'r.sigmf-data', seconds: 720.5, read: 0.25, ended: false } }),
@@ -135,7 +140,9 @@ console.log(JSON.stringify({
     .map((message) => { const got = s.decodePluginLive(message);
       return got && { ...got, image: got.image && { ...got.image, pixels: Array.from(got.image.pixels) } }; }),
   pngs: [{ id: 'sstv', number: 4, data: PNG }, { id: 'sstv', number: 0, data: PNG },
-    { id: 'sstv', number: 4, data: btoa('GIF89a') }, { id: 'sstv', number: 4, data: '%%' }]
+    { id: 'sstv', number: 4, data: btoa('GIF89a') }, { id: 'sstv', number: 4, data: '%%' },
+    { id: 'meteor', number: 2, view: 'ch1', data: PNG }, { id: 'meteor', number: 2, view: 3, data: PNG },
+    { id: 'meteor', number: 2, view: 'Channel 1', data: PNG }]
     .map((message) => { const got = s.decodePluginImage(message); return got && { ...got, png: got.png.length }; }),
 }));
 """.replace("ADSB_ENTRY", ADSB_ENTRY).replace("APRS_ENTRY", APRS_ENTRY).replace("ISM_ENTRY", ISM_ENTRY) \
@@ -682,8 +689,14 @@ class PluginsViewTest(unittest.TestCase):
         # results from a malformed list or image.
         self.assertEqual(out["images"], [
             [{"number": 2, "startedS": 1765000000.5, "label": "Robot 36", "width": 320, "height": 240,
-              "fields": {"mode": "Robot 36", "complete": True}, "bytes": 1234, "saved": False}],
+              "fields": {"mode": "Robot 36", "complete": True}, "bytes": 1234, "saved": False, "views": [],
+              "viewsBytes": []}],
             [], None, None, None, None, None])
+        # A Meteor-M pass's views, the first the one that its size describes, with their bytes; none from an
+        # older engine; no results from views and bytes that do not match, a name the engine never gives, the
+        # same name twice or a count that is not one.
+        self.assertEqual(out["views"], [[["colour", "ch1", "ch2"], [300, 100, 100]], [[], []], None, None, None,
+                                        None, None])
         # Why its latest image was not saved; none from an empty or malformed field, or an older engine.
         self.assertEqual(out["problems"], ["the disk is full", None, None, None])
         # The recording it decodes and its channel's recording; none from a malformed field or an older engine.
@@ -705,7 +718,8 @@ class PluginsViewTest(unittest.TestCase):
             {"id": "sstv", "fields": fields, "image": {**received, "firstRow": 1, "pixels": [1, 2, 3]}},
             None, None, None, None, None, None, None])
         # One of its images, a PNG file, which this interface asked for; nothing from another kind of file.
-        self.assertEqual(out["pngs"], [{"id": "sstv", "number": 4, "png": 12}, None, None, None])
+        self.assertEqual(out["pngs"], [{"id": "sstv", "number": 4, "view": None, "png": 12}, None, None, None,
+                                       {"id": "meteor", "number": 2, "view": "ch1", "png": 12}, None, None])
 
     def test_decodes_a_plugin_s_saved_journal(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
