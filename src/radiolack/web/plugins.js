@@ -1,7 +1,7 @@
 /*
  * The plugins as the interface shows them (docs/design/plugins.md,
  * Interface): what Decode's lines say of each plugin and the receivers
- * that Start… offers, the results kept for the pane, the table's columns
+ * that a decoder's switch offers, the results kept for the pane, the table's columns
  * and cells, the journal's lines, a setting's value as shown and as typed,
  * a frequency in MHz, the chip under the frequency and its card, the
  * entities that a map draws, the Save button of a plugin's journal
@@ -116,7 +116,8 @@ function channelAt(entry, state) {
 
 /**
  * Where a plugin may start, one choice per receiver, and what happens to
- * each: Start… shows them before anything changes. A plugin of a channel
+ * each: a decoder's switch shows them before anything changes, unless one
+ * alone is open on the receiver shown. A plugin of a channel
  * that may reserve its receiver, the ISM sensors', has two per receiver:
  * its channel of the span as it is, then the receiver reserved.
  * @typedef {object} StartChoice

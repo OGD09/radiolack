@@ -3794,16 +3794,18 @@ class BrowserTest(unittest.TestCase):
                 expect(page.locator("#freq input")).to_be_focused()
                 page.keyboard.press("Escape")
                 page.keyboard.press("5")
-                start = page.get_by_role("button", name="Start ADS-B")
+                start = page.get_by_role("switch", name="Run ADS-B")
                 box = start.bounding_box()
                 page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
                 page.mouse.down()
                 server.start_plugin("aprs")
                 expect(page.locator("#plugin-chips")).to_contain_text("APRS")     # its state came during the press
                 page.mouse.up()
-                expect(page.locator('#decode-list li[data-plugin="adsb"] .start-choices')).to_be_visible()
-                # Drawn again once released.
-                expect(page.locator("#decode-list").get_by_role("button", name="Stop APRS")).to_be_visible()
+                # The click came: on the simulated band, which does not tune, its one choice starts it at once.
+                expect(page.locator("#plugin-chips")).to_contain_text("ADS-B")
+                page.keyboard.press("5")
+                for name in ("Run ADS-B", "Run APRS"):
+                    expect(page.locator("#decode-list").get_by_role("switch", name=name)).to_be_checked()
 
     def test_decode_starts_a_plugin_whose_tab_shows_its_results_and_settings_until_it_stops(self):
         # ADS-B, started from Decode on the fake receiver's sky, reserves it: every interface gets its
@@ -3820,9 +3822,10 @@ class BrowserTest(unittest.TestCase):
                 first.keyboard.press("5")
                 expect(first.locator("#menu-title")).to_have_text("Decode")
                 line = first.locator('#decode-list li[data-plugin="adsb"]')
-                expect(line).to_contain_text("Off")
+                expect(line.get_by_role("switch", name="Run ADS-B")).not_to_be_checked()
+                expect(line.locator("svg.ico.lead")).to_be_visible()      # the decoder's icon (scoping.md, 2026-12-19)
                 expect(line).to_contain_text("A whole receiver · 1090.000 MHz")
-                line.get_by_role("button", name="Start ADS-B").click()
+                line.get_by_role("switch", name="Run ADS-B").click()
                 expect(line).to_contain_text("Reserved and set to 1090.000 MHz.")
                 line.locator('button[data-action="start"]').click()
                 expect(first.locator("#menu")).to_be_hidden()     # the results come to the front
@@ -3890,10 +3893,9 @@ class BrowserTest(unittest.TestCase):
                 first.locator("#freq input").fill("145.8")
                 first.locator("#freq input").press("Enter")
                 first.keyboard.press("5")
-                line = first.locator('#decode-list li[data-plugin="sstv"]')
-                line.get_by_role("button", name="Start SSTV").click()
-                expect(line).to_contain_text("Decodes its VFO's audio in NFM or AM or SAM or USB or LSB")
-                line.locator('button[data-action="start"]').click()
+                # Its one choice, the VFO's audio, reserves nothing: the switch starts it at once.
+                first.locator('#decode-list li[data-plugin="sstv"]').get_by_role("switch", name="Run SSTV").click()
+                expect(first.locator("#menu")).to_be_hidden()
                 for page in (first, second):
                     expect(page.locator("#pane")).to_be_visible()
                     tab = page.locator("#pane-body .images-tab")
@@ -3965,7 +3967,7 @@ class BrowserTest(unittest.TestCase):
                 page.keyboard.press("Escape")
                 page.keyboard.press("5")
                 line = page.locator('#decode-list li[data-plugin="adsb"]')
-                line.get_by_role("button", name="Start ADS-B").click()
+                line.get_by_role("switch", name="Run ADS-B").click()
                 line.locator(f'button[data-action="start"][data-radio="{added}"]').click()
                 tabs = page.locator('#pane-tabs [role="tab"]')
                 # The receiver added shown: its ADS-B after receiver 1's APRS, which opened first.
@@ -4396,7 +4398,7 @@ class BrowserTest(unittest.TestCase):
                 page.keyboard.press("Escape")
                 page.keyboard.press("5")
                 line = page.locator('#decode-list li[data-plugin="adsb"]')
-                line.get_by_role("button", name="Start ADS-B").click()
+                line.get_by_role("switch", name="Run ADS-B").click()
                 line.locator(f'button[data-action="start"][data-radio="{added}"]').click()
                 page.keyboard.press("Escape")
                 tabs = page.locator('#pane-tabs [role="tab"]')
@@ -4526,6 +4528,7 @@ class BrowserTest(unittest.TestCase):
                     expect(page.locator("#pane-body td").filter(has_text=in_feet).first).to_be_visible(
                         timeout=CALLSIGN_WAIT_MS)
                 first.keyboard.press("5")
+                first.locator("#decode-tabs").get_by_role("button", name="Options").click()
                 expect(first.locator("#unit-altitude")).to_have_value("ft")
                 first.locator("#unit-altitude").select_option("m")
                 first.locator("#unit-distance").select_option("km")
@@ -4683,8 +4686,8 @@ class BrowserTest(unittest.TestCase):
                     expect(pane).to_be_hidden()
                     line = page.locator('#decode-list li[data-plugin="adsb"]')
                     expect(line).to_contain_text("Running")
-                    line.get_by_role("button", name="Stop ADS-B").tap()       # for the next viewport
-                    expect(line).to_contain_text("Off")
+                    line.get_by_role("switch", name="Run ADS-B").tap()        # for the next viewport
+                    expect(line.get_by_role("switch", name="Run ADS-B")).not_to_be_checked()
                     expect(handle).to_be_hidden()
 
     def test_aprs_s_tab_shows_its_stations_or_its_journal_and_its_frequency_in_mhz(self):
@@ -4761,8 +4764,8 @@ class BrowserTest(unittest.TestCase):
                 expect(heading).to_be_visible()
                 expect(heading.locator("+ li")).to_have_text(pagers.LAW)
                 line = page.locator('#decode-list li[data-plugin="pagers"]')
-                expect(line).to_contain_text("Off")
-                line.get_by_role("button", name="Start Pagers").click()
+                expect(line.get_by_role("switch", name="Run Pagers")).not_to_be_checked()
+                line.get_by_role("switch", name="Run Pagers").click()
                 start = line.locator('button[data-action="start"][data-how="run"]')
                 expect(line.locator(".start-choices")).to_contain_text(
                     "Decodes the VFO's channel, wherever the VFO is, in any mode.")
@@ -5181,7 +5184,7 @@ class BrowserTest(unittest.TestCase):
                 expect(foot).to_be_hidden()
 
     def test_ism_s_start_offers_its_channel_or_the_receiver_reserved(self):
-        # Start… gives the receiver two lines (plugins.md, ISM sensors, pull request 10): its channel, which waits
+        # Its switch gives the receiver two lines (plugins.md, ISM sensors, pull request 10): its channel, which waits
         # outside the span, and the receiver reserved, centred 200 kHz above 433.920 MHz, where the probes come.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         server = LocalServer(source=RtlSdrSource("ism", program=FAKE_RTL_TCP, centre_hz=145_000_000))
@@ -5191,7 +5194,7 @@ class BrowserTest(unittest.TestCase):
             with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
                 page.keyboard.press("5")
                 line = page.locator('#decode-list li[data-plugin="ism"]')
-                line.get_by_role("button", name="Start ISM sensors").click()
+                line.get_by_role("switch", name="Run ISM sensors").click()
                 choices = line.locator(".start-choice")
                 expect(choices).to_have_count(2)
                 expect(choices.nth(0)).to_contain_text(
@@ -5203,7 +5206,7 @@ class BrowserTest(unittest.TestCase):
                 expect(page.locator("#pane-body tbody")).to_contain_text("Nexus-TH", timeout=CALLSIGN_WAIT_MS)
                 # Stop brings the receiver back, for the next browser.
                 page.keyboard.press("5")
-                line.get_by_role("button", name="Stop ISM sensors").click()
+                line.get_by_role("switch", name="Run ISM sensors").click()
                 expect(page.locator("#plugin-chips .plugin-chip.lock")).to_have_count(0)
 
     def test_ism_s_settings_describe_a_protocol_in_a_card(self):
@@ -5550,6 +5553,7 @@ class BrowserTest(unittest.TestCase):
                     for page in (first, second):
                         expect(page.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
                     first.keyboard.press("5")
+                    first.locator("#decode-tabs").get_by_role("button", name="Options").click()
                     first.get_by_label("Suggestions", exact=True).set_checked(False)
                     expect(first.locator("#plugin-chips .plugin-suggest")).to_have_count(0)
                     expect(second.locator("#plugin-chips .plugin-suggest")).to_have_text(button)

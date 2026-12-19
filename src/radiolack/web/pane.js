@@ -46,7 +46,7 @@ import {
   possessive, GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
-import { backButton, closeButton, sortArrow } from './icons.js';
+import { backButton, closeButton, decoderIcon, sortArrow } from './icons.js';
 import {
   DESCRIBED_KEY, LIMIT as DESCRIBED_LIMIT, blankField, changedText, described, formOf, nextBit, readDescriptions,
   sameDescription, summary, tickedText, tooLong,
@@ -257,7 +257,7 @@ export class PluginsPane {
   /** @type {string[]} */
   #order = [];              // the tabs' keys, in the order they keep (tabOrder)
   /** @type {string | null} */
-  #choosing = null;         // the plugin whose Start… asks where
+  #choosing = null;         // the plugin whose switch asks where it starts
   /** @type {string | null} */
   #pending = null;          // a plugin started or shown from here, whose tab opens once it runs
   #pressTimer = 0;          // while a press on Decode's list or the results lasts, until its click: they wait
@@ -267,7 +267,7 @@ export class PluginsPane {
   #settingsOpen = false;
   #settingsSkipped = false; // the settings' draw waits for the text field typed in to lose the focus
   /** @type {string | null} */
-  #focusChoices = null;     // the plugin whose Start… opened its choices, the first of which takes the focus
+  #focusChoices = null;     // the plugin whose switch opened its choices, the first of which takes the focus
   /** @type {{column: string | null, ascending: boolean}} */
   #sort = { column: null, ascending: true };
   #keys = { decode: '', layout: '', tabs: '', head: '', body: '', chips: '', handle: '', settings: '', foot: '' };
@@ -369,6 +369,7 @@ export class PluginsPane {
   #imagesJournal = { key: '', element: el('ol') };
 
   #list = /** @type {HTMLElement} */ (document.getElementById('decode-list'));
+  #decodeTabs = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('#decode-tabs button')]);
   #note = /** @type {HTMLElement} */ (document.getElementById('decode-note'));
   #pane = /** @type {HTMLElement} */ (document.getElementById('pane'));
   #divider = /** @type {HTMLElement} */ (document.getElementById('pane-divider'));
@@ -387,6 +388,9 @@ export class PluginsPane {
     this.#host = host;
     this.#satSettings = new SatelliteSettings(host.stream);
     this.#list.addEventListener('click', (event) => this.#onDecodeClick(event));
+    for (const tab of this.#decodeTabs) {
+      tab.addEventListener('click', () => this.#showDecodeTab(tab.dataset.decodeTab ?? ''));
+    }
     // A button drawn again under a press loses it: Firefox and WebKit then send no click. Decode's lines, and the
     // results' tables and journal, drawn again whole as results come every second, wait for the press's click,
     // which the window sees first, its cancel, the turn after its release, which brings its click first, or
@@ -1053,6 +1057,12 @@ export class PluginsPane {
       }
       items.push(this.#decodeLine(line));
     }
+    // The lines between two headings make one block: its first and last round its corners.
+    items.forEach((item, at) => {
+      if (!item.classList.contains('decode-line')) return;
+      item.classList.toggle('first', !items[at - 1]?.classList.contains('decode-line'));
+      item.classList.toggle('last', !items[at + 1]?.classList.contains('decode-line'));
+    });
     this.#list.replaceChildren(...items);
     const opened = choicesOf === null ? null
       : this.#list.querySelector(`li[data-plugin="${CSS.escape(choicesOf)}"] [data-action="start"]:not(:disabled)`);
@@ -1065,34 +1075,51 @@ export class PluginsPane {
   }
 
   /**
+   * A decoder's line (scoping.md, 2026-12-19): its icon, its name, its state
+   * and input, Show while it runs, and its switch, which starts it where one
+   * choice alone is open, asks where otherwise, and stops it. On another
+   * receiver alone, its switch stays on, greyed: Show leads there.
    * @param {{entry: PluginEntry, state: PluginState | undefined, words: {text: string, kind: string},
    *   elsewhere: number | null, choices: import('./plugins.js').StartChoice[] | null}} line
    * @returns {HTMLElement}
    */
   #decodeLine(line) {
     const { entry, state, words } = line;
+    const runs = isActive(state);
     const item = el('li', 'decode-line');
     item.dataset.plugin = entry.id;
-    const head = el('div', 'decode-head');
-    head.append(el('b', '', entry.name));
+    const lead = decoderIcon(entry.id);
+    lead.classList.add('lead');
     const sub = el('div', 'decode-sub');
-    sub.append(el('span', `state ${words.kind}`, words.text), el('span', '', inputText(entry, state)));
+    if (words.kind !== 'off') sub.append(el('span', `state ${words.kind}`, words.text));
+    sub.append(el('span', '', inputText(entry, state)));
+    const text = el('div', 'decode-text');
+    text.append(el('b', '', entry.name), sub);
     const actions = el('div', 'actions');
-    const button = (/** @type {string} */ action, /** @type {string} */ text, primary = false) => {
-      const b = el('button', primary ? 'btn primary' : 'btn', text);
-      b.type = 'button';
-      b.dataset.action = action;
-      b.setAttribute('aria-label', `${text.replace('…', '')} ${entry.name}`);
-      return b;
-    };
-    if (isActive(state)) actions.append(button('show', 'Show'), button('stop', 'Stop'));
-    else if (line.elsewhere !== null) actions.append(button('show', 'Show'));
-    else {
-      const start = button('choose', 'Start…', true);
-      start.setAttribute('aria-expanded', String(line.choices !== null));
-      actions.append(start);
+    if (runs || line.elsewhere !== null) {
+      const show = el('button', 'link', 'Show');
+      show.type = 'button';
+      show.dataset.action = 'show';
+      show.setAttribute('aria-label', `Show ${entry.name}`);
+      actions.append(show);
     }
-    item.append(head, sub, actions);
+    const toggle = el('button', `switch${words.kind === 'wait' ? ' wait' : ''}${line.choices ? ' asking' : ''}`);
+    toggle.type = 'button';
+    toggle.dataset.action = 'toggle';
+    toggle.setAttribute('role', 'switch');
+    toggle.setAttribute('aria-checked', String(runs || line.elsewhere !== null));
+    toggle.setAttribute('aria-label', `Run ${entry.name}`);
+    if (!runs && line.elsewhere !== null) {
+      toggle.disabled = true;
+      toggle.title = `It runs on receiver ${line.elsewhere}: Show leads there.`;
+    } else if (!runs) {
+      toggle.setAttribute('aria-expanded', String(line.choices !== null));
+    }
+    const track = el('span', 'track');
+    track.append(el('span', 'knob'));
+    toggle.append(track);
+    actions.append(toggle);
+    item.append(lead, text, actions);
     if (line.choices) {
       const card = el('div', 'start-choices');
       card.append(el('p', 'note', 'Where it starts, and what happens there:'));
@@ -1107,9 +1134,24 @@ export class PluginsPane {
         row.append(b, el('span', 'note', choice.text));
         card.append(row);
       }
+      const cancel = el('button', 'link', 'Cancel');
+      cancel.type = 'button';
+      cancel.dataset.action = 'cancel';
+      card.append(cancel);
       item.append(card);
     }
     return item;
+  }
+
+  /**
+   * Show one of Decode's tabs, the decoders or their options.
+   * @param {string} name
+   */
+  #showDecodeTab(name) {
+    for (const tab of this.#decodeTabs) tab.setAttribute('aria-pressed', String(tab.dataset.decodeTab === name));
+    for (const panel of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('[data-decode-panel]'))) {
+      panel.hidden = panel.dataset.decodePanel !== name;
+    }
   }
 
   /** @param {Event} event */
@@ -1121,25 +1163,69 @@ export class PluginsPane {
     const id = line.dataset.plugin;
     this.#note.hidden = true;
     const action = button.dataset.action;
-    if (action === 'choose') {
-      this.#choosing = this.#choosing === id ? null : id;
-      this.#focusChoices = this.#choosing;      // the choices that open take the focus
+    if (action === 'toggle') {
+      this.#toggle(id);
+    } else if (action === 'cancel') {
+      this.#choosing = null;
       this.#drawDecode();
-    } else if (action === 'stop') {
-      this.#stop(id);
+      const toggle = this.#list.querySelector(`li[data-plugin="${CSS.escape(id)}"] [data-action="toggle"]`);
+      if (toggle instanceof HTMLElement) toggle.focus();
     } else if (action === 'show') {
       this.#showPlugin(id);
     } else if (action === 'start') {
-      const radio = button.dataset.radio ? Number(button.dataset.radio) : null;
       const how = button.dataset.how;
-      if (how !== 'reserve' && how !== 'run') return;
-      if (radio !== null && radio !== this.#shownRadio()) this.#host.stream.showRadio(radio);
-      // The engine takes the messages in order: the plugin starts on the radio just shown.
-      if (this.#host.stream.sendPlugin(id, how === 'reserve' ? { reserve: true } : { run: true })) {
-        this.#choosing = null;
-        this.#pending = id;
-        this.#host.openMenu(null);
-      }
+      const radio = button.dataset.radio ? Number(button.dataset.radio) : null;
+      if (how === 'reserve' || how === 'run') this.#startOn(id, radio, how);
+    }
+  }
+
+  /**
+   * A decoder's switch pressed: it stops the decoder that runs on the receiver
+   * shown, closes the choices that it opened, starts the decoder where one
+   * choice alone is open, on the receiver shown and reserving nothing, and
+   * opens the choices otherwise, whose first takes the focus: a reservation,
+   * which tunes the receiver, is always said before it is made.
+   * @param {string} id
+   */
+  #toggle(id) {
+    const entry = this.#entries.find((one) => one.id === id);
+    const state = this.#pluginState(id);
+    if (!entry) return;
+    if (isActive(state)) {
+      this.#stop(id);
+      return;
+    }
+    if (this.#choosing === id) {
+      this.#choosing = null;
+      this.#drawDecode();
+      return;
+    }
+    const radios = this.#radios ? this.#radios.radios : [];
+    const open = startChoices(entry, state, radios, this.#host.sourceTunes(), this.#entries, this.#host.radioLabel)
+      .filter((choice) => choice.action !== null);
+    const only = open.length === 1 ? open[0] : null;
+    if (only?.action === 'run' && (only.radio === null || only.radio === this.#shownRadio())) {
+      this.#startOn(id, only.radio, 'run');
+      return;
+    }
+    this.#choosing = id;
+    this.#focusChoices = id;
+    this.#drawDecode();
+  }
+
+  /**
+   * Start a decoder on a receiver, shown first, and open its tab once it runs.
+   * @param {string} id
+   * @param {number | null} radio  null with an engine of one receiver
+   * @param {'reserve' | 'run'} how
+   */
+  #startOn(id, radio, how) {
+    if (radio !== null && radio !== this.#shownRadio()) this.#host.stream.showRadio(radio);
+    // The engine takes the messages in order: the plugin starts on the radio just shown.
+    if (this.#host.stream.sendPlugin(id, how === 'reserve' ? { reserve: true } : { run: true })) {
+      this.#choosing = null;
+      this.#pending = id;
+      this.#host.openMenu(null);
     }
   }
 
@@ -1380,7 +1466,10 @@ export class PluginsPane {
       return;
     }
     const act = /** @type {HTMLElement | null} */ (target.closest('[data-act]'))?.dataset.act;
-    if (act === 'decode') this.#host.openMenu('decode');
+    if (act === 'decode') {
+      this.#showDecodeTab('decoders');
+      this.#host.openMenu('decode');
+    }
     else if (act === 'full') { this.#full = !this.#full; this.#redraw(); }
     else if (act === 'fold') {
       this.#fold(true);

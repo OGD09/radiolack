@@ -606,6 +606,19 @@ plugin runs, nothing changes: the spectrum and waterfall fill the window
   greyed.
 - The plugins of private correspondence stand apart, under the line on
   the law, without the box: they start from Decode alone.
+- Since 2026-12-19 ([scoping.md](scoping.md)), Decode has two tabs,
+  Decoders and Options, the Suggestions switch and the Units on the
+  second. Each line opens with the plugin's icon (`web/icons.js`,
+  `decoderIcon`: the plugin's object, an aeroplane, a pin, a satellite,
+  a picture, a thermometer, a ship, a pager, and a cloud for
+  Meteor-M), and a switch replaces Start…, Show and Stop's Stop: on, it
+  starts the plugin at once where its one way to start runs it on the
+  receiver shown without reserving it; otherwise it waits half way over
+  Start…'s choices, with Cancel, so that a reservation, which tunes the
+  receiver, is always said before it is made; off, it stops the plugin.
+  Green while the plugin runs, amber while it waits, greyed while it
+  runs on another receiver alone, where Show leads. Elsewhere in this
+  document, Start… names those choices.
 - At Decode's foot, the Map part holds the antenna's position and the
   online tiles, which serve every map and belong to no plugin: settings
   of this computer's interfaces alone, as the recordings folder in
