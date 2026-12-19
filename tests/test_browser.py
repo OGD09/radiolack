@@ -3801,10 +3801,11 @@ class BrowserTest(unittest.TestCase):
                 server.start_plugin("aprs")
                 expect(page.locator("#plugin-chips")).to_contain_text("APRS")     # its state came during the press
                 page.mouse.up()
-                # Its reservation, the one choice, is said before it is made.
-                expect(page.locator('#decode-list li[data-plugin="adsb"] .start-choices')).to_be_visible()
-                # Drawn again once released.
-                expect(page.locator("#decode-list").get_by_role("switch", name="Run APRS")).to_be_checked()
+                # The click came: on the simulated band, which does not tune, its one choice starts it at once.
+                expect(page.locator("#plugin-chips")).to_contain_text("ADS-B")
+                page.keyboard.press("5")
+                for name in ("Run ADS-B", "Run APRS"):
+                    expect(page.locator("#decode-list").get_by_role("switch", name=name)).to_be_checked()
 
     def test_decode_starts_a_plugin_whose_tab_shows_its_results_and_settings_until_it_stops(self):
         # ADS-B, started from Decode on the fake receiver's sky, reserves it: every interface gets its
@@ -5205,7 +5206,7 @@ class BrowserTest(unittest.TestCase):
                 expect(page.locator("#pane-body tbody")).to_contain_text("Nexus-TH", timeout=CALLSIGN_WAIT_MS)
                 # Stop brings the receiver back, for the next browser.
                 page.keyboard.press("5")
-                line.get_by_role("button", name="Stop ISM sensors").click()
+                line.get_by_role("switch", name="Run ISM sensors").click()
                 expect(page.locator("#plugin-chips .plugin-chip.lock")).to_have_count(0)
 
     def test_ism_s_settings_describe_a_protocol_in_a_card(self):
