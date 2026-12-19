@@ -5658,15 +5658,26 @@ the spike's pull request:
   a root-raised-cosine, the carrier recovered by a Costas loop within
   the Doppler's few kilohertz, the symbol clock recovered, soft symbols
   out; OQPSK at 72,000 symbols a second, and the 80k mode with its
-  interleaving, as meteor_demod reads them. Rate: Automatic, the first
-  minute tried in both, the one that synchronises kept, or one imposed.
+  interleaving, as meteor_demod reads them. Rate: Automatic, or one
+  imposed. Automatic reads 30 s in the middle of the recording, where
+  the pass is highest, rather than its first minute, low and weak: the
+  80k mode where its markers stand out, 72k otherwise, then the
+  differential coding or none, whichever corrects more frames
+  (`lrpt.choose`, the spike's).
 - **The channel coding**, from CCSDS 131.0-B: the attached sync marker
   sought in the soft symbols under each of QPSK's phase ambiguities,
   the convolutional code of rate 1/2 and constraint length 7 decoded by
   Viterbi on soft decisions, the pseudo-random sequence removed, and
   Reed-Solomon (255, 223), interleaved by four, correcting each frame;
-  a frame that it cannot correct is dropped and counted.
-- **The frames and packets**, from CCSDS 132.0-B and 133.0-B: the
+  a frame that it cannot correct is dropped and counted. Before it, the
+  N2-x satellites' differential coding undone, I and Q apart, and in the
+  80k mode, the markers removed and the 36 branches deinterleaved.
+  Reed-Solomon's basis: CCSDS 131.0-B requires the dual basis, which
+  meteor_decode does not use, reading Meteor-M's in the conventional
+  one; the decoder reads the conventional basis and keeps the dual one
+  only where it corrects more of the first frames, so that a satellite
+  that follows the recommendation decodes too.
+- **The frames and packets**, from CCSDS 732.0-B (AOS) and 133.0-B: the
   virtual channel data units, their packets put back together across
   frames, each image packet by its application identifier, 64 to 69 for
   the MSU-MR's channels 1 to 6, with its time of day.
@@ -5674,9 +5685,15 @@ the spike's pull request:
   JPEG's standard (ITU-T T.81, its Annex K's tables): each packet's
   blocks of 8 by 8 pixels, their Huffman codes, quantisation by the
   packet's quality factor and inverse DCT, into lines 1,568 pixels
-  wide; a line lost left black and counted. Should no public
-  description of LRPT's format be complete, the spike's pull request
-  says what it lacks and the owner chooses again.
+  wide; a line lost left black and counted. No public description of
+  LRPT's format was complete: CGMS 04 gives the frames, the codes and
+  the interleaver without its marker, the MSU-MR's documents are not
+  published, and WMO OSCAR gives 1,540 pixels where the receivers read
+  1,568. The owner chose on 2026-12-19 to take what the documents lack
+  from meteor_decode (MIT, commit e7ca456), its facts read and the code
+  written for Radiolack: the image packets' header and quality factor's
+  scaling, the 80k mode's marker 0x27 and interleaver, the differential
+  coding, and Reed-Solomon's basis; `packaging/copyright` credits it.
 - **The geometry** (pull request 5): each line's time from its packets,
   the satellite's position and velocity from SGP4 at that time, and
   the MSU-MR's scan across the track, from its published field of

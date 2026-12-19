@@ -1031,5 +1031,83 @@ class FlexRunTest(unittest.TestCase):
                          (plugins.FLEX_RUNS, plugins.FLEX_MESSAGES, plugins.FLEX_SECONDS, plugins.NOISE_S))
 
 
+class MeteorVerdictTest(unittest.TestCase):
+    """Meteor-M's rules' arithmetic, on figures given."""
+
+    @staticmethod
+    def measure(found=960, recording=1.5, spent_s=30.0, noise=0):
+        """Each mode's 1,000 lines at every C/N, all found but ``found``
+        at 4 dB in the 80k mode; ``spent_s`` of decoding for 60 s of each
+        mode's signal."""
+        result = plugins.MeteorMeasure(recording_pct=[recording], noise_s=3600.0,
+                                       choices=[("72k", "72k", True, 6.0)], lock_s=[0.5])
+        for mode, tally in result.tallies.items():
+            for level in plugins.lrpt_modulator.LEVELS_DB:
+                tally.lines[level] = 1000
+                tally.found[level] = 1000
+            tally.seconds = 60.0
+            tally.spent_s = spent_s
+        result.tallies["80k"].found[plugins.METEOR_RULE_DB] = found
+        result.noise[("72k", True)] = noise
+        return result
+
+    def verdicts(self, **figures):
+        return "\n".join(plugins.meteor_verdicts(self.measure(**figures)))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertRegex(text, r"1\. Recording the channel, .*: 1\.50% of one core, within the rule's 5%\. A"
+                               r" 12-minute pass's decoding, .*: 6\.1 minutes of one core in 72k, 6\.1 minutes"
+                               r" of one core in 80k; within the rule's 12 minutes\.")
+        self.assertRegex(text, r"\n2\. Lines found at 4 dB .* \(80k\): 96\.0%: passes the rule's 95%; 95% of the"
+                               r" lines reached at: 72k 2 dB or below, 80k 2 dB or below\.")
+        self.assertRegex(text, r"\n3\. .*: 0 frames corrected and 0 image packets read: passes the rule")
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertRegex(self.verdicts(found=950), r"\(80k\): 95\.0%: passes")
+        self.assertRegex(self.verdicts(found=949), r"\(80k\): 94\.9%: fails")
+        self.assertIn("over the rule's 5%", self.verdicts(recording=5.0))
+        self.assertIn("within the rule's 12 minutes", self.verdicts(spent_s=59.0))
+        self.assertIn("over the rule's 12 minutes", self.verdicts(spent_s=60.0))
+        self.assertIn("1 frames corrected and 0 image packets read: fails", self.verdicts(noise=1))
+
+
+class MeteorRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        # One C/N, the 80k mode without its interleaver's delay, short chunks: a run that never reads its
+        # figures.
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(plugins.lrpt_modulator, "LEVELS_DB", (plugins.METEOR_RULE_DB,)), \
+                mock.patch.object(plugins, "METEOR_LATENCY_S", 0.0), \
+                mock.patch.object(plugins.lrpt_demod, "CHUNK_S", 0.05), \
+                mock.patch.object(plugins.lrpt_demod, "WARMUP_S", 0.05), \
+                mock.patch.object(plugins.lrpt, "DETECT_S", 0.5):
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "meteor", "--runs", "1", "--seconds", "1", "--noise-s", "0.5",
+                                   "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*(within|over|passes|fails)")
+        tables = tables_of(text)
+        self.assertEqual(len(tables), 4)
+        self.assertEqual([row[:2] for row in tables[0][1:]], [["72k", "Lines"], ["72k", "Frames"], ["80k", "Lines"],
+                                                             ["80k", "Frames"]])
+        self.assertEqual([row[:2] for row in tables[3][1:]], [["72k", "differential"], ["72k", "plain"],
+                                                             ["80k", "differential"], ["80k", "plain"]])
+        self.assertEqual({row[2] for row in tables[3][1:]}, {"0"})
+
+    def test_its_options(self):
+        for argv in (["--plugin", "meteor", "--pages", "1"], ["--plugin", "meteor", "--seconds", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "meteor"])
+        self.assertEqual((options.runs, options.seconds, options.noise_s),
+                         (plugins.METEOR_RUNS, plugins.METEOR_SECONDS, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()

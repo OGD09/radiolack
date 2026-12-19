@@ -221,6 +221,7 @@ import os
 import platform
 import statistics
 import sys
+import tempfile
 import time
 from collections import Counter
 from collections.abc import Callable, Sequence
@@ -238,8 +239,9 @@ from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
                               Demodulator, DemodSettings)
 from radiolack.dsp import FftFilter, shaped  # noqa: E402
-from radiolack.plugins import (afsk, ais_link, ax25, flex, gmsk, ism, ism_meters, ism_remotes,  # noqa: E402
-                                ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, pocsag, pulses, sstv)
+from radiolack.plugins import (afsk, ais_link, ax25, ccsds, flex, gmsk, ism, ism_meters, ism_remotes,  # noqa: E402
+                                ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, lrpt, lrpt_demod, msumr,
+                                pocsag, pulses, sstv)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
 from radiolack.radio import FRAME_RATE  # noqa: E402
@@ -252,6 +254,7 @@ ISM_MODULATOR = REPOSITORY / "tests" / "ism_modulator.py"
 AIS_MODULATOR = REPOSITORY / "tests" / "ais_modulator.py"
 PAGERS_MODULATOR = REPOSITORY / "tests" / "pocsag_modulator.py"
 FLEX_MODULATOR = REPOSITORY / "tests" / "flex_modulator.py"
+LRPT_MODULATOR = REPOSITORY / "tests" / "lrpt_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -284,6 +287,7 @@ ism_modulator = load_modulator(ISM_MODULATOR, "ism_modulator")
 ais_modulator = load_modulator(AIS_MODULATOR, "ais_modulator")
 pagers_modulator = load_modulator(PAGERS_MODULATOR, "pocsag_modulator")
 flex_modulator = load_modulator(FLEX_MODULATOR, "flex_modulator")
+lrpt_modulator = load_modulator(LRPT_MODULATOR, "lrpt_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -2744,6 +2748,307 @@ def flex_report(result: FlexMeasure, options: argparse.Namespace, started: datet
     return lines
 
 
+# Meteor-M (docs/design/plugins.md, Meteor-M's spike) -----------------------------------------------------
+
+METEOR_MODES = tuple(lrpt_modulator.SYMBOL_RATES_HZ)
+METEOR_RUNS = 2
+METEOR_SECONDS = 60.0
+METEOR_PASS_S = 12 * 60.0                   # rule 1: a pass this long decoded within as long of one core
+METEOR_RECORDING_PCT = 5.0                  # rule 1: recording the channel, of one core
+METEOR_FOUND_PCT = 95.0                     # rule 2: of the image's lines
+METEOR_RULE_DB = 4.0                        # at this C/N in 150 kHz
+METEOR_OFFSET_HZ = 1500.0                   # the carrier's offset, drawn within this
+METEOR_TOLERANCE = 2                        # a strip found differs from the one sent by this at most
+METEOR_NOISE_PIECE_S = 60.0                 # the noise alone demodulated a piece at a time
+METEOR_LOCK_EVERY_S = 5.0                   # the tab's lock: a second demodulated every this
+METEOR_CHANNEL = ChannelInput(0.0, 140_000.0, lrpt_modulator.CHANNEL_RATE_HZ)
+METEOR_LATENCY_S = ((lrpt.BRANCHES - 1) * lrpt.BRANCH_DELAY) / lrpt.coded_bits_per_s()
+
+
+@dataclass
+class MeteorTally:
+    """One mode's passes: at each C/N, the channels' lines carried and
+    found; the strips returned that differ from those sent; the frames
+    carried, found and corrected; the decoding's processor time and the
+    signal's seconds."""
+
+    lines: Counter = field(default_factory=Counter)
+    found: Counter = field(default_factory=Counter)
+    wrong: int = 0
+    frames: Counter = field(default_factory=Counter)
+    frames_found: Counter = field(default_factory=Counter)
+    frames_corrected: Counter = field(default_factory=Counter)
+    seconds: float = 0.0
+    spent_s: float = 0.0
+
+    def threshold_db(self) -> float | None:
+        """The lowest C/N from which every C/N measured above finds the
+        rule's share of the lines."""
+        reached = None
+        for level in sorted(lrpt_modulator.LEVELS_DB, reverse=True):
+            if not self.lines[level] or 100 * self.found[level] / self.lines[level] < METEOR_FOUND_PCT:
+                break
+            reached = level
+        return reached
+
+
+@dataclass
+class MeteorMeasure:
+    """Each mode's tally, the choice of the mode and coding, the
+    recording's and the tab's lock's processor time, and the noise
+    alone: the frames that Reed-Solomon corrected and the image packets
+    read in each mode and coding."""
+
+    tallies: dict[str, MeteorTally] = field(default_factory=lambda: {mode: MeteorTally() for mode in METEOR_MODES})
+    choices: list[tuple[str, str, bool, float]] = field(default_factory=list)
+    recording_pct: list[float] = field(default_factory=list)
+    lock_s: list[float] = field(default_factory=list)
+    noise: Counter = field(default_factory=Counter)
+    noise_read: Counter = field(default_factory=Counter)
+    noise_s: float = 0.0
+    loads: list[str] = field(default_factory=list)
+
+
+def meteor_pass(mode: str, level_db: float, seconds: float, seed: int) -> Any:
+    """A pass's stretch around its highest point, where its Doppler moves
+    fastest: in the 80k mode, longer by the interleaver's delay, so that
+    both modes carry ``seconds`` of frames."""
+    rng = np.random.default_rng((seed, 77))
+    return lrpt_modulator.Pass(
+        seconds=seconds + (METEOR_LATENCY_S if mode == "80k" else 0.0), level_db=level_db, mode=mode,
+        offset_hz=float(rng.uniform(-METEOR_OFFSET_HZ, METEOR_OFFSET_HZ)),
+        clock_ppm=float(rng.choice((-1, 1)) * lrpt_modulator.CLOCK_PPM),
+        phase=float(rng.uniform(0, 2 * math.pi)), seed=seed, picture_seed=seed)
+
+
+def meteor_lines(passing: Any, decoded: lrpt.Decoded) -> tuple[int, int, int]:
+    """The channels' lines carried and found, and the strips returned that
+    differ from those sent."""
+    carried = lrpt_modulator.strips_carried(passing)
+    first = decoded.origin // msumr.PERIOD
+    found = wrong = 0
+    for apid in lrpt_modulator.APIDS:
+        channel = decoded.channels.get(apid)
+        if channel is None:
+            continue
+        for strip, rows in channel.strips.items():
+            sent = first + strip
+            if not channel.came[strip].all() or not 0 <= sent < len(passing.sent):
+                continue
+            difference = np.abs(rows.astype(int) - lrpt_modulator.expected_strip(passing, sent, apid)).max()
+            if difference > METEOR_TOLERANCE:
+                wrong += 1
+            elif sent < carried:
+                found += 1
+    return 8 * len(lrpt_modulator.APIDS) * carried, 8 * found, wrong
+
+
+def time_meteor_recording(seconds: float, seed: int) -> float:
+    """The core's channel filter from a receiver's samples at 2.4 MS/s
+    into the channel, written to a file as complex64, in the engine's
+    blocks: % of one core."""
+    size = block_size(RECEIVER_RATE_HZ)
+    blocks = max(1, round(seconds * FRAME_RATE))
+    rng = np.random.default_rng(seed)
+    pool = [(rng.normal(0, 1, size) + 1j * rng.normal(0, 1, size)).astype(np.complex64) for _ in range(8)]
+    filtering = _Channel(METEOR_CHANNEL, 0.0, RECEIVER_RATE_HZ, 1.0)
+    spent = 0.0
+    with tempfile.TemporaryDirectory() as folder, open(Path(folder) / "channel.cf32", "wb") as out:
+        for index in range(blocks):
+            began = time.process_time()
+            filtering.filter.process(pool[index % len(pool)]).astype(np.complex64).tofile(out)
+            spent += time.process_time() - began
+    return spent / (blocks * size / RECEIVER_RATE_HZ) * 100
+
+
+def measure_meteor(options: argparse.Namespace, progress: Callable[[str], None]) -> MeteorMeasure:
+    result = MeteorMeasure()
+    rate_hz = lrpt_modulator.CHANNEL_RATE_HZ
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        for mode in METEOR_MODES:
+            tally = result.tallies[mode]
+            for level in lrpt_modulator.LEVELS_DB:
+                progress(f"  {mode}, {level:g} dB")
+                passing = meteor_pass(mode, level, options.seconds, seed * 100 + int(level * 10))
+                samples = passing.samples(0, passing.length())
+                began = time.process_time()
+                decoded = lrpt.decode(samples, rate_hz, mode, True)
+                tally.spent_s += time.process_time() - began
+                tally.seconds += len(samples) / rate_hz
+                lines, found, wrong = meteor_lines(passing, decoded)
+                tally.lines[level] += lines
+                tally.found[level] += found
+                tally.wrong += wrong
+                tally.frames[level] += lrpt_modulator.frames_carried(passing)
+                tally.frames_found[level] += len(decoded.linked.frames)
+                tally.frames_corrected[level] += decoded.linked.corrected
+                if level == METEOR_RULE_DB:
+                    progress(f"  {mode}, {level:g} dB: the mode and coding chosen")
+                    began = time.process_time()
+                    chosen, coded = lrpt.choose(samples, rate_hz)
+                    result.choices.append((mode, chosen, coded, time.process_time() - began))
+                    began = time.process_time()
+                    lrpt_demod.demodulate(samples[:round(rate_hz)], rate_hz, lrpt.symbol_rate(mode))
+                    result.lock_s.append(time.process_time() - began)
+        progress("  recording the channel")
+        result.recording_pct.append(time_meteor_recording(options.seconds, seed))
+        result.loads.append(load())
+    result.noise_s = options.noise_s
+    pieces = max(1, math.ceil(options.noise_s / METEOR_NOISE_PIECE_S))
+    count = round(options.noise_s / pieces * rate_hz)
+    for mode in METEOR_MODES:
+        for piece in range(pieces):
+            progress(f"Noise alone, {mode}, {(piece + 1) * count / rate_hz:g} s of {options.noise_s:g}")
+            samples = lrpt_modulator.noise_samples(rate_hz, piece * count, count, options.seed).astype(np.complex64)
+            bits = lrpt_demod.demodulate(samples, rate_hz, lrpt.symbol_rate(mode)).bits
+            for coded in (True, False):
+                linked = lrpt.link(bits, mode, coded)
+                result.noise[(mode, coded)] += linked.corrected
+                packets = ccsds.Packets()
+                gathered = msumr.Channels()
+                for unit in linked.units:
+                    for packet in packets.add(unit):
+                        gathered.add(packet.apid, packet.sequence, packet.data)
+                result.noise_read[(mode, coded)] += len(gathered.segments)
+    return result
+
+
+def meteor_pass_s(result: MeteorMeasure, mode: str) -> float:
+    """A 12-minute pass's decoding, in processor seconds: each second of
+    signal as the measure decoded it, and the choice of the mode."""
+    tally = result.tallies[mode]
+    per_second = tally.spent_s / tally.seconds if tally.seconds else 0.0
+    choice = max((spent for _, _, _, spent in result.choices), default=0.0)
+    return METEOR_PASS_S * per_second + choice
+
+
+def coding_name(coded: bool) -> str:
+    return "differential" if coded else "plain"
+
+
+def meteor_verdicts(result: MeteorMeasure) -> list[str]:
+    recording = statistics.median(result.recording_pct) if result.recording_pct else 0.0
+    pass_s = {mode: meteor_pass_s(result, mode) for mode in METEOR_MODES}
+    worst = max(METEOR_MODES, key=lambda mode: pass_s[mode])
+    lines = [f"1. Recording the channel, the core's filter from {megas(RECEIVER_RATE_HZ)} MS/s to"
+             f" {METEOR_CHANNEL.rate_hz / 1e3:g} kS/s and the file's writes: {recording:.2f}% of one core,"
+             f" {'within' if recording < METEOR_RECORDING_PCT else 'over'} the rule's {METEOR_RECORDING_PCT:g}%."
+             f" A {METEOR_PASS_S / 60:g}-minute pass's decoding, the mode chosen first: "
+             + ", ".join(f"{pass_s[mode] / 60:.1f} minutes of one core in {mode}" for mode in METEOR_MODES)
+             + f"; {'within' if pass_s[worst] <= METEOR_PASS_S else 'over'} the rule's"
+             f" {METEOR_PASS_S / 60:g} minutes."]
+    shares = []
+    for mode in METEOR_MODES:
+        tally = result.tallies[mode]
+        lines_sent = tally.lines[METEOR_RULE_DB]
+        shares.append((100 * tally.found[METEOR_RULE_DB] / lines_sent if lines_sent else 0.0, mode))
+    lowest, where = min(shares)
+
+    def reached(mode: str) -> str:
+        value = result.tallies[mode].threshold_db()
+        if value is None:
+            return "never"
+        return f"{value:g} dB" + (" or below" if value <= lrpt_modulator.LEVELS_DB[0] else "")
+
+    lines.append(f"2. Lines found at {METEOR_RULE_DB:g} dB of C/N in 150 kHz, in the mode that found fewer"
+                 f" ({where}): {lowest:.1f}%: {'passes' if lowest >= METEOR_FOUND_PCT else 'fails'} the rule's"
+                 f" {METEOR_FOUND_PCT:g}%; {METEOR_FOUND_PCT:g}% of the lines reached at: "
+                 + ", ".join(f"{mode} {reached(mode)}" for mode in METEOR_MODES) + ".")
+    returned = sum(result.noise.values()) + sum(result.noise_read.values())
+    wrong = sum(tally.wrong for tally in result.tallies.values())
+    lines.append(f"3. Over {result.noise_s:g} s of noise alone in each mode, linked with and without the"
+                 f" differential coding: {sum(result.noise.values())} frames corrected and"
+                 f" {sum(result.noise_read.values())} image packets read:"
+                 f" {'passes' if not returned else 'fails'} the rule, which allows none. Strips returned that"
+                 f" differ from those sent, over the passes: {wrong}.")
+    return lines
+
+
+def meteor_report(result: MeteorMeasure, options: argparse.Namespace, started: datetime,
+                  first_load: str) -> list[str]:
+    levels = lrpt_modulator.LEVELS_DB
+    lines = [
+        "# Meteor-M's decoding: processor time and lines found (Meteor-M's spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {options.runs} runs; seeds {options.seed} to"
+        f" {options.seed + options.runs - 1}; then {result.noise_s:g} s of noise alone in each mode.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start,"
+        f" {', '.join(result.loads)} after each run.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- The passes: each run, at each C/N of {', '.join(f'{level:g}' for level in levels)} dB in 150 kHz"
+        f" and in each mode, {options.seconds:g} s of frames around a pass's highest point, overhead, its"
+        f" Doppler moving fastest there, in the 80k mode {METEOR_LATENCY_S:.1f} s more for its interleaver;"
+        f" the carrier within {METEOR_OFFSET_HZ / 1e3:g} kHz of the channel's centre, the clock"
+        f" {lrpt_modulator.CLOCK_PPM:g} ppm off; the three channels of a test picture, differentially coded,"
+        f" Reed-Solomon in the conventional basis; the channel at {lrpt_modulator.CHANNEL_RATE_HZ / 1e3:g} kS/s."
+        f" A line is found when its whole strip came and differs from the one sent by {METEOR_TOLERANCE} at"
+        " most; the lines counted are those of the strips whose every packet the frames carried.",
+        f"- A pass's decoding: the processor time of each second of signal, the demodulator, the link and the"
+        f" images, times {METEOR_PASS_S / 60:g} minutes, and the choice of the mode and coding on"
+        f" {lrpt.DETECT_S:g} s, the longest measured. Recording: {options.seconds:g} s of a receiver's samples"
+        f" at {megas(RECEIVER_RATE_HZ)} MS/s through the core's channel filter,"
+        f" {METEOR_CHANNEL.width_hz / 1e3:g} kHz wide, in the engine's blocks, written to a file.",
+        "",
+        "## Verdicts",
+        "",
+        *meteor_verdicts(result),
+        "",
+        "## Lines found",
+        "",
+        "Each mode's lines carried at each C/N, and those found; then the frames carried, those whose sync"
+        " marker was found and those that Reed-Solomon corrected.",
+        "",
+        "| Mode | What | " + " | ".join(f"{level:g} dB" for level in levels) + " |",
+        "| --- | --- | " + " | ".join("---" for _ in levels) + " |",
+    ]
+    for mode in METEOR_MODES:
+        tally = result.tallies[mode]
+        lines.append(f"| {mode} | Lines | " + " | ".join(
+            f"{share(tally.found[level], tally.lines[level])} of {tally.lines[level]}" for level in levels) + " |")
+        lines.append(f"| {mode} | Frames | " + " | ".join(
+            f"{tally.frames_found[level]}, {tally.frames_corrected[level]} of {tally.frames[level]}"
+            for level in levels) + " |")
+    lines += [
+        "",
+        "## Processor time",
+        "",
+        "| Mode | Decoding, % of one core per second of signal | A pass, minutes of one core |",
+        "| --- | --- | --- |",
+    ]
+    for mode in METEOR_MODES:
+        tally = result.tallies[mode]
+        percent = 100 * tally.spent_s / tally.seconds if tally.seconds else 0.0
+        lines.append(f"| {mode} | {percent:.1f} | {meteor_pass_s(result, mode) / 60:.1f} |")
+    lines += [
+        "",
+        "| Run | Recording, % of one core |",
+        "| --- | --- |",
+    ]
+    for number, percent in enumerate(result.recording_pct, 1):
+        lines.append(f"| {number} | {percent:.2f} |")
+    lines += ["", "The mode and coding chosen on each run's 4 dB pass, and the time the choice took:", ""]
+    for sent, chosen, coded, spent in result.choices:
+        lines.append(f"- {sent} sent, differentially coded: {chosen} {coding_name(coded)} chosen, in {spent:.1f} s.")
+    if result.lock_s:
+        lock = statistics.median(result.lock_s)
+        lines += ["", f"The tab's lock, apart from the rules: a second demodulated takes {lock:.2f} s of one core,"
+                      f" {100 * lock / METEOR_LOCK_EVERY_S:.1f}% of one core once every {METEOR_LOCK_EVERY_S:g} s."]
+    lines += [
+        "",
+        "## Noise alone",
+        "",
+        "| Mode | Coding | Frames corrected | Image packets read |",
+        "| --- | --- | --- | --- |",
+    ]
+    for mode in METEOR_MODES:
+        for coded in (True, False):
+            lines.append(f"| {mode} | {coding_name(coded)} | {result.noise[(mode, coded)]}"
+                         f" | {result.noise_read[(mode, coded)]} |")
+    return lines
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -2774,6 +3079,7 @@ OWN = {
     "ais": {"runs": AIS_RUNS, "seconds": AIS_SECONDS, "noise_s": NOISE_S, "messages": AIS_MESSAGES},
     "pagers": {"runs": PAGERS_RUNS, "seconds": PAGERS_SECONDS, "noise_s": NOISE_S, "pages": PAGERS_PAGES},
     "flex": {"runs": FLEX_RUNS, "seconds": FLEX_SECONDS, "noise_s": NOISE_S, "messages": FLEX_MESSAGES},
+    "meteor": {"runs": METEOR_RUNS, "seconds": METEOR_SECONDS, "noise_s": NOISE_S},
 }
 
 
@@ -2799,16 +3105,19 @@ def build_parser() -> argparse.ArgumentParser:
                     " over the noise alone too. FLEX's, on fictitious messages in its four modes: the processor"
                     " time with POCSAG's receiver on a busy channel, the messages found at each C/N with no bit, one"
                     " and two corrected a codeword, and any message returned that was not sent, over the noise"
-                    " alone too. No receiver, no network.")
+                    " alone too. Meteor-M's, on a test picture's passes in its two modes: the processor time"
+                    " of recording the channel and of decoding a pass, the image's lines found at each C/N, and"
+                    " anything returned over the noise alone. No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
                         help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
-                             f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS})")
+                             f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS}, Meteor-M {METEOR_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
                         help="ADS-B, APRS, ISM, AIS, pagers and FLEX: seconds of signal timed at each rate in each"
                              f" run and each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g},"
-                             f" FLEX {FLEX_SECONDS:g})")
+                             f" FLEX {FLEX_SECONDS:g}); Meteor-M: seconds of frames of each pass, at each C/N in"
+                             f" each mode (default {METEOR_SECONDS:g})")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -2819,8 +3128,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS, SSTV, ISM, AIS, pagers and FLEX: seconds of noise alone decoded after the runs, on"
-                             f" each of ISM's channels (default {NOISE_S:g})")
+                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX and Meteor-M: seconds of noise alone decoded after"
+                             f" the runs, on each of ISM's channels and in each of Meteor-M's modes"
+                             f" (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
                         help=f"SSTV: images of each family with their VIS at each level, each way and each run"
                              f" (default {IMAGES})")
@@ -2877,6 +3187,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_pagers(options, out, err, started, first_load)
     if options.plugin == "flex":
         return main_flex(options, out, err, started, first_load)
+    if options.plugin == "meteor":
+        return main_meteor(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}
@@ -2977,6 +3289,19 @@ def main_flex(options: argparse.Namespace, out: TextIO, err: TextIO, started: da
         print("Interrupted: no table.", file=err)
         return EXIT_INTERRUPTED
     return write_tables("\n".join(flex_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
+def main_meteor(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """Meteor-M's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_meteor(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(meteor_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
 def write_tables(text: str, options: argparse.Namespace, out: TextIO, err: TextIO) -> int:

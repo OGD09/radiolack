@@ -1026,6 +1026,40 @@ the history under the tag `v0.1.0`.
   `tests/test_pagers_send.py` compares its codewords with the test
   modulator's and reads its I/Q back through the plugin's channel and
   decoder;
+  Meteor-M's decoding blocks from its spike (plugins.md, Meteor-M's
+  decoding and Meteor-M's spike), apart from the plugin that is to come:
+  `lrpt_demod`, LRPT's OQPSK demodulator ported from meteor_demod, MIT,
+  at the commit that its docstring names, with the notice that it and
+  `packaging/copyright` keep: its root-raised-cosine filter, automatic
+  gain, Costas loop and Mueller and Muller clock on Q, run by NumPy on
+  chunks of a second, each with a quarter second before it, half a
+  symbol of every chunk at each step, each chunk's gain and carrier from
+  its own samples, the fourth power's line, and the chunks' soft bits
+  joined where they overlap under a shift and the signs of I and Q
+  (`demodulate`, `Splicer`); `ccsds`, CCSDS 131.0-B's, 732.0-B's and
+  133.0-B's layers: the convolutional code and its sync marker's coded bits,
+  `viterbi` on soft bits, many frames at once, the randomiser, and
+  Reed-Solomon (255, 223) interleaved by four, in the conventional or
+  the dual basis, its failures counted, never a wrong correction kept
+  (`ReedSolomon`), the units (`Vcdu`) and the space packets put back
+  together across them, a counter's gap or a pointer that disagrees
+  resynchronising (`Packets`); `lrpt`, Meteor-M's link: the 80k mode's
+  marker 0x27 and its interleaver of 36 branches (`deinterleave`), the
+  N2-x satellites' differential coding (`differential`), each frame's
+  sync marker sought under the four sign patterns at every offset
+  (`frames`), Viterbi with margins, the randomiser and Reed-Solomon,
+  the dual basis kept only where it corrects more of the first frames
+  (`decode_frames`, `link`), and a recording's mode and coding chosen
+  on `DETECT_S` in its middle (`choose`) and decoded into images
+  (`decode`, `Decoded`); and `msumr`, the MSU-MR's image packets from
+  ITU-T T.81's Annex K tables and procedures: the Huffman codes through
+  a table of 16-bit prefixes, the quality factor's scaling, the inverse
+  DCT, and each channel's strips of 8 lines placed by the packets'
+  sequence counts, 43 to a period, a packet lost left black
+  (`Channels`, `Channel`); where no public document describes LRPT, the
+  facts that `lrpt` and `msumr` read come from meteor_decode, MIT, as
+  their docstrings and `packaging/copyright` say, none of its code
+  copied;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1615,6 +1649,22 @@ the history under the tag `v0.1.0`.
   sent round and round (`Pagers`), which the fake rtl_tcp program's
   `pagers` device serves after POCSAG's; `tests/test_flex.py` tests the
   blocks against it, and `tests/test_pagers.py` the plugin's FLEX.
+  `tests/lrpt_modulator.py` makes Meteor-M's LRPT passes of a test
+  picture of fictitious land, sea and clouds, importing NumPy alone, as
+  the measure loads it from its file, written from CGMS 04, CCSDS 131.0-B,
+  732.0-B and 133.0-B and ITU-T T.81 apart from the decoder and from
+  meteor_demod, with meteor_decode's facts where no document gives them:
+  the three channels' strips compressed as MSU-MR's packets, the space
+  packets, the units, Reed-Solomon in either basis, the randomiser and
+  the convolutional code bit after bit, the differential coding, the 80k
+  mode's interleaver and markers, OQPSK of a root-raised-cosine read from
+  a table, at 72k or 80k, a pass's Doppler, a carrier offset and a clock
+  off, at a C/N in 150 kHz over white noise (`Pass`), noise alone
+  (`noise_samples`), and what a receiver should find: the frames and
+  strips that a pass carries whole (`frames_carried`, `strips_carried`)
+  and each strip as it should show (`expected_strip`);
+  `tests/test_lrpt.py` tests the blocks against it, the demodulator and
+  a short pass into images included.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -1754,8 +1804,17 @@ the history under the tag `v0.1.0`.
   channel, the channel's filter from 2.4 MS/s included, the messages
   found at each C/N and mode, the configuration that the rule keeps,
   and any message returned that was not sent, over an hour of noise
-  alone too; needing no receiver; `tests/test_measure_plugins.py` runs
-  the seven briefly, never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
+  alone too; with `--plugin meteor`, Meteor-M's spike (plugins.md,
+  Meteor-M's spike), on the LRPT test modulator's passes in the 72k and
+  80k modes, at C/N from 2 to 10 dB in 150 kHz, around a pass's highest
+  point with its Doppler and the clock 50 ppm off: the processor time of
+  recording the channel through the core's filter from 2.4 MS/s and of
+  decoding a 12-minute pass, the mode chosen first, the image's lines
+  found at each C/N, the frames found and corrected, the tab's lock apart
+  from the rules, and anything returned over an hour of noise alone in
+  each mode, with and without the differential coding; needing no
+  receiver; `tests/test_measure_plugins.py` runs the eight briefly,
+  never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations or the pagers' addresses, or its
   images, such as SSTV's, with the one being received, from a Radiolack that
@@ -1876,7 +1935,10 @@ the history under the tag `v0.1.0`.
   ten minutes with its defaults. FLEX's: `python3
   tools/measure_plugins.py --plugin flex [--runs N] [--messages M]
   [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
-  eleven minutes with its defaults.
+  eleven minutes with its defaults. Meteor-M's: `python3
+  tools/measure_plugins.py --plugin meteor [--runs N] [--seconds S]
+  [--noise-s S] [--seed N] [--output FILE]`; about MINUTES_TBD minutes with its
+  defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay
