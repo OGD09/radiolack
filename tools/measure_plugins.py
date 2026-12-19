@@ -3,7 +3,8 @@
 Tests, and spike 11 of scoping.md. ADS-B's decoding core
 (radiolack/plugins/mode_s.py) is the first, measured by default; each
 plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's,
-SSTV's, the ISM sensors', AIS's, the pagers' and FLEX's follow ADS-B's below.
+SSTV's, the ISM sensors', AIS's, the pagers', FLEX's and Meteor-M's follow
+ADS-B's below.
 
 The scene is the test modulator's (tests/mode_s_modulator.py, loaded from
 its file): a busy sky of ``--frames-per-s`` frames a second on average,
@@ -206,6 +207,30 @@ before the measure:
    short instructions to the others lost, its text whole, counted apart.
    The configuration kept is the one that corrects the most bits among
    those that pass.
+
+``--plugin meteor`` measures Meteor-M's LRPT decoding (radiolack/plugins/
+lrpt_demod.py, ccsds.py, lrpt.py and msumr.py; docs/design/plugins.md,
+Meteor-M's spike) on the passes of its test modulator
+(tests/lrpt_modulator.py, loaded from its file): a test picture's three
+channels, differentially coded, in the 72k and 80k modes, ``--seconds``
+of frames around a pass's highest point with its Doppler, the carrier
+within 1.5 kHz of the channel's centre and the clock 50 ppm off, at C/N
+from 2 to 10 dB in 150 kHz over white noise, the channel at 150 kS/s.
+The measure answers the spike's three questions, each against its rule
+as the owner set it on 2026-12-19, before the measure, the first's
+receiver rate as the owner chose it after:
+
+1. Processor time: recording the channel, the core's channel filter from
+   the receiver reserved at 1.024 MS/s and the file's writes, under 5% of
+   one core, its figure from 2.4 MS/s given too; and a 12-minute pass
+   decoded, the mode and coding chosen first, within 12 minutes of one
+   core.
+2. Lines found: at least 95% of the image's lines at 4 dB, in each mode;
+   a line is found when its whole strip came and differs from the one
+   sent by 2 at most.
+3. Nothing returned over ``--noise-s`` of noise alone in each mode, with
+   and without the differential coding: no frame corrected, no image
+   packet read.
 
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
@@ -2760,7 +2785,9 @@ METEOR_RULE_DB = 4.0                        # at this C/N in 150 kHz
 METEOR_OFFSET_HZ = 1500.0                   # the carrier's offset, drawn within this
 METEOR_TOLERANCE = 2                        # a strip found differs from the one sent by this at most
 METEOR_NOISE_PIECE_S = 60.0                 # the noise alone demodulated a piece at a time
-METEOR_LOCK_EVERY_S = 5.0                   # the tab's lock: a second demodulated every this
+METEOR_LOCK_EVERY_S = 5.0                   # the tab's lock: the fourth power's line computed every this
+METEOR_RESERVED_RATE_HZ = 1_024_000.0       # rule 1: the receiver reserved for a pass, recorded from this rate
+METEOR_RECORDING_RATES_HZ = (METEOR_RESERVED_RATE_HZ, RECEIVER_RATE_HZ)
 METEOR_CHANNEL = ChannelInput(0.0, 140_000.0, lrpt_modulator.CHANNEL_RATE_HZ)
 METEOR_LATENCY_S = ((lrpt.BRANCHES - 1) * lrpt.BRANCH_DELAY) / lrpt.coded_bits_per_s()
 
@@ -2801,7 +2828,8 @@ class MeteorMeasure:
 
     tallies: dict[str, MeteorTally] = field(default_factory=lambda: {mode: MeteorTally() for mode in METEOR_MODES})
     choices: list[tuple[str, str, bool, float]] = field(default_factory=list)
-    recording_pct: list[float] = field(default_factory=list)
+    recording_pct: dict[float, list[float]] = field(
+        default_factory=lambda: {rate: [] for rate in METEOR_RECORDING_RATES_HZ})
     lock_s: list[float] = field(default_factory=list)
     noise: Counter = field(default_factory=Counter)
     noise_read: Counter = field(default_factory=Counter)
@@ -2843,22 +2871,22 @@ def meteor_lines(passing: Any, decoded: lrpt.Decoded) -> tuple[int, int, int]:
     return 8 * len(lrpt_modulator.APIDS) * carried, 8 * found, wrong
 
 
-def time_meteor_recording(seconds: float, seed: int) -> float:
-    """The core's channel filter from a receiver's samples at 2.4 MS/s
+def time_meteor_recording(seconds: float, seed: int, rate_hz: float) -> float:
+    """The core's channel filter from a receiver's samples at ``rate_hz``
     into the channel, written to a file as complex64, in the engine's
     blocks: % of one core."""
-    size = block_size(RECEIVER_RATE_HZ)
+    size = block_size(rate_hz)
     blocks = max(1, round(seconds * FRAME_RATE))
     rng = np.random.default_rng(seed)
     pool = [(rng.normal(0, 1, size) + 1j * rng.normal(0, 1, size)).astype(np.complex64) for _ in range(8)]
-    filtering = _Channel(METEOR_CHANNEL, 0.0, RECEIVER_RATE_HZ, 1.0)
+    filtering = _Channel(METEOR_CHANNEL, 0.0, rate_hz, 1.0)
     spent = 0.0
     with tempfile.TemporaryDirectory() as folder, open(Path(folder) / "channel.cf32", "wb") as out:
         for index in range(blocks):
             began = time.process_time()
             filtering.filter.process(pool[index % len(pool)]).astype(np.complex64).tofile(out)
             spent += time.process_time() - began
-    return spent / (blocks * size / RECEIVER_RATE_HZ) * 100
+    return spent / (blocks * size / rate_hz) * 100
 
 
 def measure_meteor(options: argparse.Namespace, progress: Callable[[str], None]) -> MeteorMeasure:
@@ -2890,10 +2918,11 @@ def measure_meteor(options: argparse.Namespace, progress: Callable[[str], None])
                     chosen, coded = lrpt.choose(samples, rate_hz)
                     result.choices.append((mode, chosen, coded, time.process_time() - began))
                     began = time.process_time()
-                    lrpt_demod.demodulate(samples[:round(rate_hz)], rate_hz, lrpt.symbol_rate(mode))
+                    lrpt_demod.coarse_offsets(samples[None, :round(lrpt_demod.COARSE_S * rate_hz)], rate_hz)
                     result.lock_s.append(time.process_time() - began)
         progress("  recording the channel")
-        result.recording_pct.append(time_meteor_recording(options.seconds, seed))
+        for recording_rate in METEOR_RECORDING_RATES_HZ:
+            result.recording_pct[recording_rate].append(time_meteor_recording(options.seconds, seed, recording_rate))
         result.loads.append(load())
     result.noise_s = options.noise_s
     pieces = max(1, math.ceil(options.noise_s / METEOR_NOISE_PIECE_S))
@@ -2929,12 +2958,16 @@ def coding_name(coded: bool) -> str:
 
 
 def meteor_verdicts(result: MeteorMeasure) -> list[str]:
-    recording = statistics.median(result.recording_pct) if result.recording_pct else 0.0
+    reserved = result.recording_pct[METEOR_RESERVED_RATE_HZ]
+    recording = statistics.median(reserved) if reserved else 0.0
+    wide = result.recording_pct[RECEIVER_RATE_HZ]
     pass_s = {mode: meteor_pass_s(result, mode) for mode in METEOR_MODES}
     worst = max(METEOR_MODES, key=lambda mode: pass_s[mode])
-    lines = [f"1. Recording the channel, the core's filter from {megas(RECEIVER_RATE_HZ)} MS/s to"
-             f" {METEOR_CHANNEL.rate_hz / 1e3:g} kS/s and the file's writes: {recording:.2f}% of one core,"
-             f" {'within' if recording < METEOR_RECORDING_PCT else 'over'} the rule's {METEOR_RECORDING_PCT:g}%."
+    lines = [f"1. Recording the channel on the receiver reserved at {megas(METEOR_RESERVED_RATE_HZ)} MS/s, the"
+             f" core's filter to {METEOR_CHANNEL.rate_hz / 1e3:g} kS/s and the file's writes: {recording:.2f}% of"
+             f" one core, {'within' if recording < METEOR_RECORDING_PCT else 'over'} the rule's"
+             f" {METEOR_RECORDING_PCT:g}% (from {megas(RECEIVER_RATE_HZ)} MS/s,"
+             f" {statistics.median(wide) if wide else 0.0:.2f}%)."
              f" A {METEOR_PASS_S / 60:g}-minute pass's decoding, the mode chosen first: "
              + ", ".join(f"{pass_s[mode] / 60:.1f} minutes of one core in {mode}" for mode in METEOR_MODES)
              + f"; {'within' if pass_s[worst] <= METEOR_PASS_S else 'over'} the rule's"
@@ -2988,7 +3021,8 @@ def meteor_report(result: MeteorMeasure, options: argparse.Namespace, started: d
         f"- A pass's decoding: the processor time of each second of signal, the demodulator, the link and the"
         f" images, times {METEOR_PASS_S / 60:g} minutes, and the choice of the mode and coding on"
         f" {lrpt.DETECT_S:g} s, the longest measured. Recording: {options.seconds:g} s of a receiver's samples"
-        f" at {megas(RECEIVER_RATE_HZ)} MS/s through the core's channel filter,"
+        f" at {megas(METEOR_RESERVED_RATE_HZ)} MS/s, the rate of the receiver reserved for a pass, and at"
+        f" {megas(RECEIVER_RATE_HZ)} MS/s, through the core's channel filter,"
         f" {METEOR_CHANNEL.width_hz / 1e3:g} kHz wide, in the engine's blocks, written to a file.",
         "",
         "## Verdicts",
@@ -3023,18 +3057,20 @@ def meteor_report(result: MeteorMeasure, options: argparse.Namespace, started: d
         lines.append(f"| {mode} | {percent:.1f} | {meteor_pass_s(result, mode) / 60:.1f} |")
     lines += [
         "",
-        "| Run | Recording, % of one core |",
-        "| --- | --- |",
+        "| Run | " + " | ".join(f"Recording from {megas(rate)} MS/s, % of one core"
+                               for rate in METEOR_RECORDING_RATES_HZ) + " |",
+        "| --- | " + " | ".join("---" for _ in METEOR_RECORDING_RATES_HZ) + " |",
     ]
-    for number, percent in enumerate(result.recording_pct, 1):
-        lines.append(f"| {number} | {percent:.2f} |")
+    for number, percents in enumerate(zip(*result.recording_pct.values()), 1):
+        lines.append(f"| {number} | " + " | ".join(f"{percent:.2f}" for percent in percents) + " |")
     lines += ["", "The mode and coding chosen on each run's 4 dB pass, and the time the choice took:", ""]
     for sent, chosen, coded, spent in result.choices:
         lines.append(f"- {sent} sent, differentially coded: {chosen} {coding_name(coded)} chosen, in {spent:.1f} s.")
     if result.lock_s:
         lock = statistics.median(result.lock_s)
-        lines += ["", f"The tab's lock, apart from the rules: a second demodulated takes {lock:.2f} s of one core,"
-                      f" {100 * lock / METEOR_LOCK_EVERY_S:.1f}% of one core once every {METEOR_LOCK_EVERY_S:g} s."]
+        lines += ["", f"The tab's lock and level, apart from the rules: the fourth power's line of"
+                      f" {lrpt_demod.COARSE_S:g} s takes {1000 * lock:.0f} ms of one core,"
+                      f" {100 * lock / METEOR_LOCK_EVERY_S:.2f}% of one core once every {METEOR_LOCK_EVERY_S:g} s."]
     lines += [
         "",
         "## Noise alone",

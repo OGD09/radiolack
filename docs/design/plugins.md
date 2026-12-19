@@ -5626,15 +5626,20 @@ passes as a list.
 - **Its input**, by moment: during a pass, a channel of the span, about
   150 kHz around the downlink, which follows the Doppler (the satellites'
   `Followed`, as APRS's channel follows a followed satellite), on a
-  receiver reserved for it, centred off the channel so that its DC and
+  receiver reserved for it at 1.024 MS/s, the channel's filter then
+  costing half what it does from 2.4 MS/s (the owner's choice after the
+  spike), centred off the channel so that its DC and
   image stay clear, as ISM's and AIS's reservations are; between passes,
   none, its gallery kept, holding no receiver; on a recording, the
   core's recording input, a SigMF file of the recordings folder.
 - **During a pass**, the channel written to a SigMF file in the
   recordings folder, its centre, rate and the Doppler that it followed
   in its metadata, with the recordings' checks of free space; every
-  few seconds a second of it demodulated, for the tab's lock, level and
-  constellation. Nothing else is decoded as the pass goes.
+  few seconds the line that its samples to the fourth power show, for
+  the tab's lock and level, without a constellation: a second
+  demodulated costs 17 to 28 s of one core, the demodulator running fast
+  only on many chunks at once (the owner's choice after the spike).
+  Nothing else is decoded as the pass goes.
 - **After the set**, in a thread of its own, the recording decoded from
   its start, its progress shown, the images then given; the file
   deleted unless Keep the pass's I/Q is on. A new pass while one still
@@ -5752,8 +5757,7 @@ SSTV's tab carried over.
 - **The info line** under it: the satellite, the pass's time and
   highest elevation, the rate, the channels, the lines and those lost,
   and Saved; during a pass, the lock, the rate, the level and the
-  elevation, with the constellation in the image's corner and "decoded
-  after the set"; while it decodes, its progress; while it waits, the
+  elevation, and "decoded after the set"; while it decodes, its progress; while it waits, the
   next scheduled pass.
 - **Passes | Journal** at the foot: the gallery of passes, newest first,
   led by the pass being recorded or decoded with its progress, or the

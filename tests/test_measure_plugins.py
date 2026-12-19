@@ -1039,7 +1039,8 @@ class MeteorVerdictTest(unittest.TestCase):
         """Each mode's 1,000 lines at every C/N, all found but ``found``
         at 4 dB in the 80k mode; ``spent_s`` of decoding for 60 s of each
         mode's signal."""
-        result = plugins.MeteorMeasure(recording_pct=[recording], noise_s=3600.0,
+        result = plugins.MeteorMeasure(recording_pct={plugins.METEOR_RESERVED_RATE_HZ: [recording],
+                                                      plugins.RECEIVER_RATE_HZ: [6.0]}, noise_s=3600.0,
                                        choices=[("72k", "72k", True, 6.0)], lock_s=[0.5])
         for mode, tally in result.tallies.items():
             for level in plugins.lrpt_modulator.LEVELS_DB:
@@ -1056,7 +1057,8 @@ class MeteorVerdictTest(unittest.TestCase):
 
     def test_every_rule_passes(self):
         text = self.verdicts()
-        self.assertRegex(text, r"1\. Recording the channel, .*: 1\.50% of one core, within the rule's 5%\. A"
+        self.assertRegex(text, r"1\. Recording the channel on the receiver reserved at 1\.024 MS/s, .*: 1\.50% of"
+                               r" one core, within the rule's 5% \(from 2\.4 MS/s, 6\.00%\)\. A"
                                r" 12-minute pass's decoding, .*: 6\.1 minutes of one core in 72k, 6\.1 minutes"
                                r" of one core in 80k; within the rule's 12 minutes\.")
         self.assertRegex(text, r"\n2\. Lines found at 4 dB .* \(80k\): 96\.0%: passes the rule's 95%; 95% of the"
