@@ -412,11 +412,12 @@ class RadioTest(RecordingCase):
         radio = engine.radios[0]
         entry = lambda: plugin_entry(radio.plugins_state(), "probe_self_recording")     # noqa: E731
         radio.configure_plugin({"id": "probe_self_recording", "run": True, "settings": {"blocks": 60}})
-        await eventually(lambda: (entry()["channel_iq"] or {}).get("file") is not None)
-        name = entry()["channel_iq"]["file"]
-        await eventually(lambda: entry()["channel_iq"] is None, timeout=10)
+        # Its recording starts at its first block and stops at its 60th, whatever the computer's pace.
+        await eventually(lambda: entry()["channel_iq"] is not None, timeout=20)
+        await eventually(lambda: entry()["channel_iq"] is None, timeout=30)
         self.assertEqual((entry()["channel_iq_stopped"], entry()["state"]), (None, "running"))
         await self.stopped(engine)
+        [name] = [path.name for path in self.folder.glob("*.sigmf-data")]
         reader = IQReader(self.folder, name)
         self.addCleanup(reader.close)
         self.assertEqual(reader.frequencies_hz, (145_050_000.0,))
