@@ -950,8 +950,14 @@ decoding on a busy channel, the channel's filter included, the messages
 found with a codeword corrected of no bit, of one and of two at most,
 the most that its rule keeps, and any message returned that was not
 sent, over an hour of noise alone too; `--messages` sets how many each
-run sends at each C/N and mode; about eleven minutes. None of them
-needs a receiver.
+run sends at each C/N and mode; about eleven minutes. With
+`--plugin meteor`, the decoding of Meteor-M's LRPT, on a test picture's
+passes in the 72k and 80k modes, at C/N from 2 to 10 dB in 150 kHz, with
+a pass's Doppler and the clock off: the processor time of recording the
+satellite's channel and of decoding a 12-minute pass, the image's lines
+found at each C/N, and anything returned over an hour of noise alone in
+each mode; `--seconds` sets how long each pass lasts; about two and a
+half hours. None of them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts

@@ -1937,8 +1937,9 @@ the history under the tag `v0.1.0`.
   [--seconds S] [--noise-s S] [--seed N] [--output FILE]`; about
   eleven minutes with its defaults. Meteor-M's: `python3
   tools/measure_plugins.py --plugin meteor [--runs N] [--seconds S]
-  [--noise-s S] [--seed N] [--output FILE]`; about MINUTES_TBD minutes with its
-  defaults.
+  [--noise-s S] [--seed N] [--output FILE]`; about two and a half hours
+  with its defaults, the hour of noise alone in each mode more than half
+  of it.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay

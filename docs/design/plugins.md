@@ -5708,10 +5708,9 @@ the spike's pull request:
   time and roll per satellite, fitted on the owner's passes against
   the coastlines, never taken from another program, corrects what the
   elements and the satellite's attitude leave.
-- **Where it runs**: the demodulator and the codes in NumPy where it
-  holds; the spike says whether a part needs compiling, as DRM's
-  Viterbi was, in which case it follows DRM's second package
-  ([`later-milestones.md`](later-milestones.md), section 6).
+- **Where it runs**: the demodulator and the codes in NumPy, which
+  holds: the spike found no part that needs compiling
+  ([Meteor-M's spike's result](#meteor-ms-spikes-result-2026-12-19)).
 
 ### Meteor-M's images
 
@@ -5831,6 +5830,54 @@ white noise. Its rules, set with the owner before the measure:
 `tools/measure_plugins.py --plugin meteor` runs it, needing no
 receiver; `tests/test_measure_plugins.py` runs it briefly, never
 reading its figures.
+
+### Meteor-M's spike's result (2026-12-19)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin meteor` at its defaults, in about two
+and a half hours, at a load of about 2 to 3: two runs, each 60 s of
+frames at each C/N from 2 to 10 dB in each mode around a pass's highest
+point, with its Doppler, the carrier within 1.5 kHz and the clock 50 ppm
+off, then an hour of noise alone in each mode. The blocks are
+`lrpt_demod` (ported from meteor_demod), `ccsds`, `lrpt` and `msumr`;
+the test transmitter, `tests/lrpt_modulator.py`, written apart from them
+and from meteor_demod, sends a test picture's three channels,
+differentially coded.
+
+- **Processor time**: recording the channel, the core's filter and the
+  file's writes, 3.1% of one core from the receiver reserved at
+  1.024 MS/s, within the rule's 5%; 6.4% from 2.4 MS/s, over it, the
+  filter taking all but 0.2%. A first measure, at 2.4 MS/s alone, failed
+  the rule; the owner chose then to reserve the receiver at 1.024 MS/s,
+  as ISM's and AIS's reservations do, rather than seek a compiled part,
+  which would not touch the core's filter. A 12-minute pass decodes in
+  6.5 minutes of one core in 72k and 5.6 in 80k, the choice of the mode
+  and coding included (21 to 44 s), within the rule's 12. A first
+  measure, at a load of 5 to 10, gave 10.1 minutes: the margin holds on
+  a computer that does little else.
+- **Lines found**: at 4 dB, 98.0% in 72k and 96.3% in 80k, within the
+  rule's 95%; 99.5% and 100% from 5 dB. Below, 72k still finds 94% at
+  3 dB and half at 2 dB, while 80k finds none at 3 dB, a fall that its
+  symbols' 0.5 dB less energy does not explain alone; the spike did not
+  seek its cause, the rule being met. The lines lost at 4 dB are those of the few frames whose
+  sync marker or Reed-Solomon fails, each costing one or two strips.
+- **Nothing invented**: over an hour of noise alone in each mode, linked
+  with and without the differential coding, no frame corrected and no
+  image packet read; over the passes, no strip returned that differs
+  from the one sent.
+- **The tab's lock**: a second demodulated for the lock and a
+  constellation took 17 to 28 s of one core, the demodulator running
+  fast only on many chunks at once; the owner chose the lock and level
+  from the line that the samples to the fourth power show, 4 ms every
+  5 s, without a constellation.
+- **Faults found by the tests, fixed**: the link's search for the sync
+  marker placed each frame 12 bits late; and the 80k mode's markers,
+  sought block after block, took each block's sign pattern by the parity
+  of the stream rather than the block's, which swapped the signs of
+  every other block.
+- **Reed-Solomon's basis**: every frame of the test transmitter in the
+  conventional basis, as meteor_decode reads Meteor-M's; the decoder
+  takes the dual basis too, and the tests check both.
 
 ### Meteor-M's pull requests
 
