@@ -2080,8 +2080,9 @@ the history under the tag `v0.1.0`.
 - Radiolack is used anywhere in the world: never narrow a choice (a
   decoder's messages, a band plan, a default, a scope) to the owner's
   region (the owner, during AIS's pull request 6b).
-- Visual direction (scoping.md, 2026-12-18): a night studio, the warm
-  graphite console of the interface's chrome around its screens (the
+- Visual direction (scoping.md, 2026-12-18 and 2026-12-19): a night
+  studio, the graphite console of the interface's chrome, its greys a
+  little cool, around its screens (the
   spectrum, the waterfall, the band plan strip, the overview bar, the
   maps, the sky plot, the timeline and the images), which keep their own
   palette. One accent on the chrome, cream; the VFO's blue on the screens
