@@ -2950,6 +2950,19 @@ pass chosen in **Passes**, else what the plugin does, else the latest
 pass, large, with its satellite, time and view, Save and Download, and
 its views under it: **Colour** or **Infrared**, and each channel's
 number. Download gives the view shown under the name that Save writes.
+A pass is placed on the Earth from its lines' times, which the satellite
+sends, its orbital elements and the scan of its imager, 54° each side of
+its track: a pass that goes north is turned half a turn, north up, and
+the coastlines and borders of the offline map are drawn over it in
+amber while **Borders**, beside its views, is pressed, as the setting
+**Coastlines and borders**, on by default, has it at first. The saved
+composite has the lines drawn in while that setting is on; the channels
+are saved without them. A pass whose satellite, elements or times are
+not known is shown as it came, its info line saying why it is not
+placed; a pass decoded from a recording is placed when its satellite is
+in the list with its elements, the highest above the antenna at the
+recording's middle. The lines may stand a few kilometres off: the
+satellites' small offsets of time and attitude are not yet measured.
 The line under it gives the pass's highest elevation, rate, channels,
 lines and the share lost; during a pass, the lock, the signal, the
 elevation and the time recorded; while it decodes, its progress; while

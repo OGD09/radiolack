@@ -103,7 +103,13 @@ setting that ``Plugin.save_images`` names is on. An image may be seen
 several ways (``Picture.views``), a Meteor-M pass's composite and its
 channels, each view a PNG file of its own, which an interface asks for by
 its name and which are saved together; the images kept weigh
-``MAX_IMAGE_BYTES`` at most, the oldest leaving first.
+``MAX_IMAGE_BYTES`` at most, the oldest leaving first. An image may carry
+an overlay (``Picture.overlay``), a Meteor-M pass's coastlines and
+borders: a grey mask of its size, a PNG file of its own that an
+interface asks for as the view ``OVERLAY_VIEW`` and draws over every
+view in a colour of its own, never saved alone; its first view is saved
+with the overlay drawn over it in ``Picture.overlay_rgb`` when the
+plugin gives one.
 
 A plugin that names its journal's format (``Plugin.journal``), APRS's
 TNC2, may save its journal (docs/design/plugins.md, Saved journals): each
@@ -180,6 +186,7 @@ MAX_IMAGES = 200                # the images that a plugin keeps, at most
 MAX_IMAGE_BYTES = 256 * 1024 * 1024     # and their PNG files' bytes: the oldest leave first
 VIEW_NAME_MAX = 16              # characters of an image's view's name
 _VIEW_NAME = re.compile(rf"[a-z][a-z0-9]{{0,{VIEW_NAME_MAX - 1}}}")     # as a file names it (recordings.py)
+OVERLAY_VIEW = "overlay"        # the name under which an interface asks for an image's overlay, no view's
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
 RECORDING_ENDED = "it decoded the recording to its end"     # a run on a recording, once it read the whole
@@ -397,7 +404,10 @@ class Picture:
     pass's composite and its channels, names its first view, ``pixels``,
     with ``view``, and gives the others in ``views``, by their names, each
     RGB or grey (rows, width), the same size; a view's file is named after
-    the label and the view, "n2-4_colour", "n2-4_ch1"."""
+    the label and the view, "n2-4_colour", "n2-4_ch1". ``overlay``, lines
+    to draw over every view, grey bytes of its size, 0 where nothing is
+    drawn (module docstring), and ``overlay_rgb``, the colour in which its
+    first view's file draws them, or None to save it without."""
 
     key: str
     started_s: float
@@ -407,6 +417,8 @@ class Picture:
     fields: dict[str, Any] = field(default_factory=dict)
     view: str = ""
     views: dict[str, np.ndarray] = field(default_factory=dict)
+    overlay: np.ndarray | None = None
+    overlay_rgb: tuple[int, int, int] | None = None
 
 
 @dataclass
@@ -924,10 +936,18 @@ class Results:
             if not len(pixels):
                 continue        # not a row came: nothing to show
             views = _views(picture, pixels.shape[:2])
+            overlay, colour = _overlay(picture, pixels.shape[:2])
+            drawn = overlay is not None and colour is not None and bool(overlay.any())
+            if drawn:
+                assert overlay is not None and colour is not None
+                lined = pixels.copy()
+                lined[overlay > 0] = colour
             ended.append({"key": str(picture.key), "started_s": float(picture.started_s), "label": str(picture.label),
                           "width": pixels.shape[1], "height": pixels.shape[0], "fields": dict(picture.fields),
                           "png": pngfile.encode(pixels), "view": str(picture.view),
-                          "views": {name: pngfile.encode(view) for name, view in views.items()}, "saved": False})
+                          "views": {name: pngfile.encode(view) for name, view in views.items()},
+                          "overlay": None if overlay is None else pngfile.encode(overlay),
+                          "png_saved": pngfile.encode(lined) if drawn else None, "saved": False})
         live = output.live
         with self._lock:
             for image in ended:
@@ -996,7 +1016,9 @@ class Results:
                      "bytes": len(image["png"]), "saved": image["saved"],
                      **({"views": [image["view"], *image["views"]],
                          "views_bytes": [len(image["png"]), *(len(png) for png in image["views"].values())]}
-                        if image["views"] else {})} for image in reversed(self._images)]
+                        if image["views"] else {}),
+                     **({"overlay_bytes": len(image["overlay"])} if image["overlay"] is not None else {})}
+                    for image in reversed(self._images)]
 
     def latest_image(self) -> int:
         """The latest image's number, 0 before the first."""
@@ -1509,12 +1531,12 @@ def _views(picture: Picture, size: tuple[int, int]) -> dict[str, np.ndarray]:
     ``VIEW_NAME_MAX`` characters, a small letter then small letters and digits; raises
     TypeError for anything else."""
     if not isinstance(picture.views, dict) or not isinstance(picture.view, str) \
-            or (picture.views and not _VIEW_NAME.fullmatch(picture.view)):
+            or (picture.views and not _VIEW_NAME.fullmatch(picture.view)) or picture.view == OVERLAY_VIEW:
         raise TypeError("an image's views are named pixels beside its first view's name")
     views: dict[str, np.ndarray] = {}
     for name, pixels in picture.views.items():
         array = np.asarray(pixels)
-        if not (isinstance(name, str) and _VIEW_NAME.fullmatch(name)) or name == picture.view \
+        if not (isinstance(name, str) and _VIEW_NAME.fullmatch(name)) or name in (picture.view, OVERLAY_VIEW) \
                 or array.dtype != np.uint8 or array.shape[:2] != size or array.ndim not in (2, 3) \
                 or (array.ndim == 3 and array.shape[2] != 3):
             raise TypeError("an image's other view is RGB or grey bytes of its size, under a name of its own")
@@ -1522,8 +1544,26 @@ def _views(picture: Picture, size: tuple[int, int]) -> dict[str, np.ndarray]:
     return views
 
 
+def _overlay(picture: Picture, size: tuple[int, int]) -> tuple[np.ndarray | None, tuple[int, int, int] | None]:
+    """A picture's overlay, grey bytes of its first view's ``size``, or
+    None, and the colour in which its first view's file draws it, three
+    bytes, or None; raises TypeError for anything else."""
+    colour = picture.overlay_rgb
+    if colour is not None and not (isinstance(colour, tuple) and len(colour) == 3
+                                   and all(isinstance(each, int) and not isinstance(each, bool) and 0 <= each <= 255
+                                           for each in colour)):
+        raise TypeError("an image's overlay's colour is three bytes")
+    if picture.overlay is None:
+        return None, colour
+    array = np.asarray(picture.overlay)
+    if array.dtype != np.uint8 or array.ndim != 2 or array.shape != size:
+        raise TypeError("an image's overlay is grey bytes of its size")
+    return array, colour
+
+
 def _image_bytes(image: Mapping[str, Any]) -> int:
-    return len(image["png"]) + sum(len(png) for png in image["views"].values())
+    return (len(image["png"]) + sum(len(png) for png in image["views"].values())
+            + len(image["overlay"] or b"") + len(image["png_saved"] or b""))
 
 
 def _check_journal(lines: object) -> None:

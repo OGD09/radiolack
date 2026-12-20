@@ -39,11 +39,24 @@ and those lost; Save every pass, on by default, saves each as it ends
 (plugins/host.py); a message tells each pass, its rise and its end.
 A pass that gives no image gives no picture, and saves nothing.
 
+Each pass is placed on the ground (pull request 5, ``swath``) from its
+lines' times and its satellite's orbital elements, those of the pass's
+start, or, for a recording, those of the listed satellite highest above
+the antenna at the recording's middle, its name then the pass's: the
+image turned to stand north up for a pass going north, and the offline
+map's coastlines and borders drawn into its overlay (``Picture.overlay``),
+which the interface draws over every view while Borders is on, and
+which its composite's file shows, in ``LINES_RGB``, while Coastlines and
+borders is on. A pass that cannot be placed, without its satellite's
+elements, the antenna's position for a recording or SGP4, stays as it
+came, without lines, and its message says why.
+
 Received only: no transmit function.
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import os
 import tempfile
@@ -57,11 +70,14 @@ from typing import Any
 
 import numpy as np
 
-from .. import pngfile, recordings
+from .. import orbits, pngfile, recordings
+from ..elements import Elements
 from ..orbits import PredictionError
 from ..sky import Sky, Tracker
-from . import lrpt, msumr
+from . import lrpt, msumr, swath
 from .core import Block, ChannelInput, Live, Output, Picture, Plugin, Reservation, Setting, Value, Waiting
+
+log = logging.getLogger(__name__)
 
 CHANNEL_RATE_HZ = 150_000.0     # the spike's channel: OQPSK's 120 kHz with the Doppler's margin
 CHANNEL_WIDTH_HZ = 140_000.0
@@ -80,11 +96,13 @@ LINE_SAMPLES = 4096             # 27 ms at 150 kS/s: noise alone shows 11 dB at 
 LOCK_DB = 14.0                  # the line over the spectrum's median that tells a signal locked
 MAX_PASS_S = 1200.0             # a pass's channel written, at most: 20 minutes, above the longest pass
 MIN_PASS_S = 5.0                # shorter, nothing is decoded
+TIMES_MARGIN_S = 60.0           # a pass's lines' times within its recording's, this margin apart
 STRETCH_PERCENT = (0.5, 99.5)   # each channel's levels stretched between these percentiles of its pixels
 CHANNEL_NAMES = {apid: index + 1 for index, apid in enumerate(msumr.IMAGE_APIDS)}
 DAY_APIDS = (64, 65, 66)        # channels 1, 2 and 3, visible and near infrared
 NIGHT_APIDS = (68, 69, 67)      # the thermal infrared, channel 5 first, then 6 and 4
 AUTOMATIC = "auto"
+LINES_RGB = (0xF2, 0xB3, 0x3D)  # the saved composite's coastlines and borders: palette.js's SCREEN.amber
 
 DOWNLINK = Setting("downlink", "Downlink", "choice", str(int(DOWNLINKS_HZ[0])),
                    options=tuple((str(int(hz)), f"{hz / 1e6:.3f} MHz") for hz in DOWNLINKS_HZ))
@@ -92,6 +110,7 @@ RATE = Setting("rate", "Rate", "choice", AUTOMATIC,
                options=((AUTOMATIC, "Automatic"), *((mode, mode) for mode in lrpt.MODES)))
 SAVE_ALL = Setting("save_all", "Save every pass", "bool", True)
 KEEP_IQ = Setting("keep_iq", "Keep the pass's I/Q", "bool", False)
+LINES = Setting("lines", "Coastlines and borders", "bool", True)
 
 
 class Cancelled(Exception):
@@ -113,14 +132,17 @@ def cache_folder(environ: Mapping[str, str] | None = None) -> Path:
 class Spool:
     """One pass's channel, written as it comes to a file unlinked at once,
     complex64 at ``rate_hz``: its satellite, its start and its highest
-    elevation seen. Its writes stop at ``MAX_PASS_S`` or short of
-    ``recordings.MIN_FREE_BYTES`` free (``short``); thread-safe."""
+    elevation seen, and its satellite's catalogue number and orbital
+    elements, which place its image. Its writes stop at ``MAX_PASS_S`` or
+    short of ``recordings.MIN_FREE_BYTES`` free (``short``); thread-safe."""
 
     rate_hz: float
     started_s: float
     satellite: str | None = None
     frequency_hz: float = 0.0
     highest_deg: float | None = None
+    number: int | None = None
+    elements: Elements | None = None
     folder: Path = field(default_factory=cache_folder)
     count: int = 0
     short: str | None = None
@@ -172,6 +194,7 @@ class Spool:
 class Job:
     spool: Spool
     rate: str               # the Rate setting when its pass ended
+    lines: bool = True      # and Coastlines and borders
 
 
 class Decoding:
@@ -234,7 +257,7 @@ class Decoding:
                 job = self.current = self._jobs.popleft()
             self.progress = 0.0
             try:
-                done = decode_pass(job.spool, job.rate, self._tell)
+                done = decode_pass(job.spool, job.rate, self._tell, job.lines)
             except Cancelled:
                 done = None
             finally:
@@ -244,9 +267,11 @@ class Decoding:
                     self._done.append(done)
 
 
-def decode_pass(spool: Spool, rate: str, tell: Any = None) -> tuple[Picture | None, dict[str, Any]]:
+def decode_pass(spool: Spool, rate: str, tell: Any = None,
+                lines: bool = True) -> tuple[Picture | None, dict[str, Any]]:
     """A pass's channel into its picture, None without an image, and its
-    message."""
+    message; its composite's file drawn with the coastlines and borders
+    while ``lines``."""
     name = spool.satellite or "LRPT"
     base = {"satellite": spool.satellite, "frequency_hz": spool.frequency_hz, "recorded_s": round(spool.seconds, 1)}
     if spool.seconds < MIN_PASS_S:
@@ -257,16 +282,60 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None) -> tuple[Picture | No
     if found is None:
         return None, {"says": f"{name}: no image, {decoded.linked.corrected} frames corrected", **base,
                       "lines": 0, "lines_lost": 0}
-    view, pixels, views, lines, lost, channels = found
-    fields = {**base, "channels": channels, "lines": lines, "lines_lost": lost, "complete": lost == 0,
+    placed, why = place(found, spool)
+    pixels, views, overlay = found.rgb, found.greys, None
+    if placed is not None:
+        try:
+            drawn = swath.map_lines()
+        except (OSError, ValueError) as error:
+            log.warning("Meteor-M's coastlines and borders are not drawn: %s", error)
+        else:
+            overlay = placed.lines_mask(drawn.latitude, drawn.longitude, drawn.starts)
+        if placed.northward():
+            pixels = turned(pixels)
+            overlay = None if overlay is None else turned(overlay)
+            views = {view: turned(grey) for view, grey in views.items()}
+    fields = {**base, "channels": found.channels, "lines": found.lines, "lines_lost": found.lost,
+              "complete": found.lost == 0,
               "elevation_deg": None if spool.highest_deg is None else round(spool.highest_deg, 1),
-              "coded": decoded.coded}
+              "coded": decoded.coded, "placed": placed is not None,
+              **({"northbound": placed.northward()} if placed is not None else {"unplaced": why})}
     label = name.removeprefix("Meteor-M ")
-    picture = Picture(f"{spool.started_s:.3f}", spool.started_s, label, pixels, len(pixels), fields, view, views)
-    channel_text = ", ".join(str(number) for number in channels)
-    message = {"says": f"{name}, {decoded.mode}, channels {channel_text}, {lines} lines"
-                       + (f", {lost} lost" if lost else ""), **fields}
+    picture = Picture(f"{spool.started_s:.3f}", spool.started_s, label, pixels, len(pixels), fields, found.view,
+                      views, overlay, LINES_RGB if lines else None)
+    channel_text = ", ".join(str(number) for number in found.channels)
+    message = {"says": f"{name}, {decoded.mode}, channels {channel_text}, {found.lines} lines"
+                       + (f", {found.lost} lost" if found.lost else "")
+                       + ("" if placed is not None else f", not placed: {why}"), **fields}
     return picture, message
+
+
+def turned(pixels: np.ndarray) -> np.ndarray:
+    """An image turned half a turn, to stand north up."""
+    return np.ascontiguousarray(pixels[::-1, ::-1])
+
+
+def place(found: Views, spool: Spool) -> tuple[swath.Swath | None, str | None]:
+    """Where a pass's lines lie on the ground, from their times and its
+    satellite's elements with their offsets (``swath.OFFSETS``), or None
+    and why not."""
+    if spool.elements is None:
+        return None, ("its satellite's orbital elements are not known" if spool.satellite
+                      else "its satellite is not known")
+    times = swath.line_times(found.times, found.first, found.last, spool.started_s + spool.seconds / 2)
+    if times is None:
+        return None, "its lines' times do not read"
+    if times[0] < spool.started_s - TIMES_MARGIN_S or times[-1] > spool.started_s + spool.seconds + TIMES_MARGIN_S:
+        return None, "its lines' times disagree with its recording's"
+    offset_s, roll_deg = swath.OFFSETS.get(spool.number if spool.number is not None else -1, (0.0, 0.0))
+    times = times + offset_s
+    try:
+        r, v, errors = orbits.propagator(spool.elements).teme(times)
+    except PredictionError as error:
+        return None, str(error)
+    if errors.any():
+        return None, "SGP4 cannot place its satellite"
+    return swath.Swath.of(times, r, v, roll_deg), None
 
 
 def stretched(rows: np.ndarray, came: np.ndarray) -> np.ndarray:
@@ -283,13 +352,28 @@ def stretched(rows: np.ndarray, came: np.ndarray) -> np.ndarray:
     return out
 
 
-def composite(channels: Mapping[int, msumr.Channel]) -> tuple[str, np.ndarray, dict[str, np.ndarray], int, int,
-                                                                  list[int]] | None:
-    """A pass's views from its channels (module docstring): the
-    composite's name and RGB pixels, each channel in grey by its name,
-    "ch1" to "ch6", the lines, those that some channel lacks, and the
-    channels' numbers; None without a strip. ``pngfile.MAX_SIDE`` lines at
-    most, the latest."""
+@dataclass
+class Views:
+    """A pass's views (``composite``): the composite's name and RGB
+    pixels, each channel in grey by its name, "ch1" to "ch6", the lines,
+    those that some channel lacks, the channels' numbers, the strips
+    shown, ``first`` to ``last``, and each strip's time of day on the
+    satellite's clock, the median of its channels'."""
+
+    view: str
+    rgb: np.ndarray
+    greys: dict[str, np.ndarray]
+    lines: int
+    lost: int
+    channels: list[int]
+    first: int
+    last: int
+    times: dict[int, float]
+
+
+def composite(channels: Mapping[int, msumr.Channel]) -> Views | None:
+    """A pass's views from its channels (module docstring), None without
+    a strip; ``pngfile.MAX_SIDE`` lines at most, the latest."""
     present = {apid: channel for apid, channel in channels.items() if channel.strips}
     if not present:
         return None
@@ -320,7 +404,13 @@ def composite(channels: Mapping[int, msumr.Channel]) -> tuple[str, np.ndarray, d
         only = greys[(day or sorted(greys))[0]]
         view, rgb = "colour", np.repeat(only[:, :, None], 3, axis=2)
     views = {f"ch{CHANNEL_NAMES[apid]}": grey for apid, grey in greys.items()}
-    return view, np.ascontiguousarray(rgb), views, lines, lost, [CHANNEL_NAMES[apid] for apid in sorted(greys)]
+    times = {}
+    for strip in strips:
+        stamped = [channel.times[strip] for channel in present.values() if strip in channel.times]
+        if strip >= first and stamped:
+            times[strip] = float(np.median(stamped))
+    return Views(view, np.ascontiguousarray(rgb), views, lines, lost, [CHANNEL_NAMES[apid] for apid in sorted(greys)],
+                 first, last, times)
 
 
 def line_db(samples: np.ndarray) -> float:
@@ -346,11 +436,12 @@ class MeteorDecoder:
         self._downlink_hz = float(settings.get(DOWNLINK.key, DOWNLINK.default))
         self._rate = str(settings.get(RATE.key, AUTOMATIC))
         self._keep = bool(settings.get(KEEP_IQ.key, False))
+        self._lines = bool(settings.get(LINES.key, True))
         self._decoding = Decoding()
         self._spool: Spool | None = None
         self._tracker = Tracker()
         self._looked_s = -math.inf
-        self._up: tuple[str, float] | None = None       # the satellite above the horizon and its elevation
+        self._up: tuple[str, float, int] | None = None  # the satellite above the horizon, its elevation and number
         self._why: str | None = None                    # why no pass may be recorded
         self._next: tuple[float, tuple[str, float] | None] | None = None    # searched when, the next rise
         self._sky: Any = None
@@ -361,6 +452,7 @@ class MeteorDecoder:
         output = Output()
         if block.recorded:
             self._recorded = True
+            self._sky = block.context
             if self._spool is None:
                 self._spool = Spool(self._rate_hz, block.time_s, frequency_hz=block.frequency_hz)
             self._spool.write(block.samples)
@@ -376,7 +468,9 @@ class MeteorDecoder:
             self._measure(block)
         up = self._up
         if up is not None and self._spool is None:
-            self._spool = Spool(self._rate_hz, block.time_s, up[0], block.frequency_hz)
+            elements = self._sky.elements.get(up[2]) if isinstance(self._sky, Sky) else None
+            self._spool = Spool(self._rate_hz, block.time_s, up[0], block.frequency_hz, number=up[2],
+                                elements=elements)
             output.messages.append({"says": f"{up[0]} rose: recording its pass", "satellite": up[0],
                                     "frequency_hz": block.frequency_hz})
             if self._keep:
@@ -400,8 +494,9 @@ class MeteorDecoder:
         output = Output()
         if self._recorded and self._spool is not None:
             spool, self._spool = self._spool, None
+            self._identify(spool)
             try:
-                picture, message = decode_pass(spool, self._rate, self._decoding._tell)
+                picture, message = decode_pass(spool, self._rate, self._decoding._tell, self._lines)
             except Cancelled:
                 return output
             finally:
@@ -422,7 +517,7 @@ class MeteorDecoder:
             if previous._downlink_hz == self._downlink_hz:
                 self._spool = spool
             else:
-                self._decoding.add(Job(spool, previous._rate))
+                self._decoding.add(Job(spool, previous._rate, previous._lines))
         self._up, self._sky, self._signal = previous._up, previous._sky, previous._signal
 
     def cancel(self) -> None:
@@ -436,7 +531,7 @@ class MeteorDecoder:
     def _end_pass(self, output: Output) -> None:
         spool, self._spool = self._spool, None
         assert spool is not None
-        self._decoding.add(Job(spool, self._rate))
+        self._decoding.add(Job(spool, self._rate, self._lines))
         output.messages.append({"says": f"{spool.satellite or 'LRPT'} set: {spool.seconds:.0f} s recorded, decoding"
                                         + (f" (stopped short: {spool.short})" if spool.short else ""),
                                 "satellite": spool.satellite, "recorded_s": round(spool.seconds, 1)})
@@ -465,9 +560,7 @@ class MeteorDecoder:
         if not isinstance(sky, Sky):
             self._why = "the satellites are not known yet"
             return
-        listed = [satellite for satellite in sky.satellites
-                  if any(each.use == "lrpt" and each.direction == "downlink" and each.frequency_hz == self._downlink_hz
-                         for each in satellite.frequencies)]
+        listed = self._listed(sky)
         if not listed:
             self._why = f"no satellite listed sends LRPT on {self._downlink_hz / 1e6:.3f} MHz"
             return
@@ -478,7 +571,7 @@ class MeteorDecoder:
         if not any(satellite.number in sky.elements for satellite in listed):
             self._why = f"it needs {listed[0].name}'s orbital elements: import a file of them, or turn on CelesTrak's"
             return
-        highest: tuple[str, float] | None = None
+        highest: tuple[str, float, int] | None = None
         try:
             for satellite in listed:
                 elements = sky.elements.get(satellite.number)
@@ -487,7 +580,7 @@ class MeteorDecoder:
                 look = self._tracker.propagator(elements).looks(sky.observer, [now_s])[0]
                 if look is not None and look.elevation_deg >= 0 and (highest is None
                                                                       or look.elevation_deg > highest[1]):
-                    highest = (satellite.name, look.elevation_deg)
+                    highest = (satellite.name, look.elevation_deg, satellite.number)
             if highest is None and (self._next is None or now_s - self._next[0] >= PASSES_EVERY_S
                                     or (self._next[1] is not None and self._next[1][1] <= now_s)):
                 self._next = (now_s, self._next_rise(sky, listed, now_s))
@@ -496,6 +589,33 @@ class MeteorDecoder:
             return
         self._up = highest
         self._tracker.keep(sky.elements.values())
+
+    def _listed(self, sky: Sky) -> list[Any]:
+        """The satellites listed with an LRPT downlink on the Downlink."""
+        return [satellite for satellite in sky.satellites
+                if any(each.use == "lrpt" and each.direction == "downlink" and each.frequency_hz == self._downlink_hz
+                       for each in satellite.frequencies)]
+
+    def _identify(self, spool: Spool) -> None:
+        """A recording's satellite, for its name and its image's place: the
+        listed one highest above the antenna at its middle, if any."""
+        sky = self._sky
+        if spool.elements is not None or not isinstance(sky, Sky) or sky.observer is None:
+            return
+        middle_s = spool.started_s + spool.seconds / 2
+        best: tuple[float, Any, Elements] | None = None
+        for satellite in self._listed(sky):
+            elements = sky.elements.get(satellite.number)
+            if elements is None:
+                continue
+            try:
+                look = self._tracker.propagator(elements).looks(sky.observer, [middle_s])[0]
+            except PredictionError:
+                return
+            if look is not None and look.elevation_deg >= 0 and (best is None or look.elevation_deg > best[0]):
+                best = (look.elevation_deg, satellite, elements)
+        if best is not None:
+            spool.satellite, spool.number, spool.elements = best[1].name, best[1].number, best[2]
 
     def _next_rise(self, sky: Sky, listed: list[Any], now_s: float) -> tuple[str, float] | None:
         assert sky.observer is not None
@@ -556,6 +676,6 @@ def _reservation(settings: Mapping[str, Value]) -> Reservation:
 PLUGIN = Plugin(
     id="meteor", name="Meteor-M", family="open", input="channel",
     rates=(CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
-    make=MeteorDecoder, settings=(DOWNLINK, RATE, SAVE_ALL, KEEP_IQ), views=("images", "journal"),
+    make=MeteorDecoder, settings=(DOWNLINK, RATE, SAVE_ALL, KEEP_IQ, LINES), views=("images", "journal"),
     channel=_channel, reserve=_reservation, entity_names=("pass", "passes"), images=IMAGES,
     save_images=SAVE_ALL.key)

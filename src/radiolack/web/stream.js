@@ -348,7 +348,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * the `plugin_image` message gives, and whether it was saved; an image seen
  * several ways, a Meteor-M pass, also its views' names, the first the one
  * that its size and bytes describe, and each view's bytes, both empty for
- * an image of one view.
+ * an image of one view; one with an overlay, a Meteor-M pass's coastlines
+ * and borders, its PNG file's size.
  * @typedef {object} PluginImage
  * @property {number} number
  * @property {number} startedS
@@ -360,6 +361,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {boolean} saved
  * @property {string[]} views
  * @property {number[]} viewsBytes
+ * @property {number} overlayBytes  its overlay's PNG file's size, the view `overlay`, 0 without one
  */
 
 /**
@@ -1888,9 +1890,14 @@ export function decodePluginResults(message) {
       const views = i.views ?? [], viewsBytes = i.views_bytes ?? [];
       if (!Array.isArray(views) || !views.every((view) => typeof view === 'string' && VIEW_NAME.test(view))
         || new Set(views).size !== views.length || !Array.isArray(viewsBytes)
-        || viewsBytes.length !== views.length || !viewsBytes.every(isCount)) return null;
+        || viewsBytes.length !== views.length || !viewsBytes.every(isCount) || views.includes(OVERLAY_VIEW)) {
+        return null;
+      }
+      // Its overlay, which an engine older than it (2026-12-20) does not send: none.
+      const overlayBytes = i.overlay_bytes ?? 0;
+      if (!isCount(overlayBytes)) return null;
       images.push({ number: i.number, startedS: i.started_s, label: i.label, width: i.width, height: i.height,
-        fields: i.fields, bytes: i.bytes, saved: i.saved, views, viewsBytes });
+        fields: i.fields, bytes: i.bytes, saved: i.saved, views, viewsBytes, overlayBytes });
     }
   }
   return { id: m.id, reset: m.reset, entities, messages, images };
@@ -1901,6 +1908,8 @@ const isCount = (n) => Number.isSafeInteger(n) && /** @type {number} */ (n) >= 0
 
 /** A view's name, as the engine names them (core.VIEW_NAME_MAX): small letters and digits, 16 at most. */
 const VIEW_NAME = /^[a-z][a-z0-9]{0,15}$/;
+/** The name under which an image's overlay is asked for, no view's (plugins/core.py's OVERLAY_VIEW). */
+export const OVERLAY_VIEW = 'overlay';
 
 /**
  * Bytes from base64, or null when it is not base64.

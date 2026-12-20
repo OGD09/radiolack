@@ -84,7 +84,7 @@ from typing import Any
 import numpy as np
 
 from .. import transmit
-from .core import (OUTPUTS_KEY, Plugin, PluginRun, RecordingSource, Reservation, Value, channel_waits,
+from .core import (OUTPUTS_KEY, OVERLAY_VIEW, Plugin, PluginRun, RecordingSource, Reservation, Value, channel_waits,
                    frequency_waits)
 from ..recordings import meta_name
 from .outputs import OutputListener
@@ -653,6 +653,8 @@ class PluginHost:
                 png = image["png"]
             elif view in image["views"]:
                 png = image["views"][view]
+            elif view == OVERLAY_VIEW and image["overlay"] is not None:
+                png = image["overlay"]
             else:
                 raise ValueError(f"that image of {plugin.name} has no such view")
             if subscription is not None:
@@ -673,13 +675,14 @@ class PluginHost:
             return
         if self._save_image is None or self._closed:
             raise ValueError(f"{plugin.name}'s images are not saved here")
+        first = image["png_saved"] or image["png"]       # with its overlay drawn, where the plugin asks
         if image["views"]:
             future = asyncio.gather(
-                self._save_image(plugin.id, image["started_s"], image["label"], image["png"], image["view"]),
+                self._save_image(plugin.id, image["started_s"], image["label"], first, image["view"]),
                 *(self._save_image(plugin.id, image["started_s"], image["label"], png, name)
                   for name, png in image["views"].items()))
         else:
-            future = self._save_image(plugin.id, image["started_s"], image["label"], image["png"])
+            future = self._save_image(plugin.id, image["started_s"], image["label"], first)
         key = (id(run), image["number"])
         self._saving.add(key)
 
@@ -851,8 +854,11 @@ class PluginHost:
         if recording is None:
             self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
                                               shift=self._shift)
-        else:       # neither the sky nor the Doppler of the radio's Follow: it was recorded before
-            self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, recording=recording)
+        else:
+            # The sky as it stands, which places a Meteor-M pass recorded before, but not the Doppler of the
+            # radio's Follow, which the recording followed or not as it was made.
+            self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
+                                              recording=recording)
             self._progress_sent[plugin.id] = 0
         self._lost_sent[plugin.id] = 0.0
         self._refused_before[plugin.id] = transmit.refused(plugin.id, self._radio)

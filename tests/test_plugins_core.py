@@ -428,6 +428,45 @@ class ImagesTest(unittest.TestCase):
             with self.subTest(views=list(views), view=view), self.assertRaises(TypeError):
                 results.add(Output(pictures=[Picture("r", 3.0, "x", colour, 3, {}, view, views)]), 3.0)
 
+    def test_an_image_s_overlay(self) -> None:
+        results = Results(images=2)
+        colour = np.full((3, 4, 3), 200, np.uint8)
+        grey = np.full((3, 4), 50, np.uint8)
+        overlay = np.zeros((3, 4), np.uint8)
+        overlay[1, 2] = 255
+        results.add(Output(pictures=[Picture("p", 1.0, "n24", colour, 3, {}, "colour", {"ch1": grey}, overlay,
+                                             (9, 8, 7))]), 1.0)
+        image = results.image(1)
+        assert image is not None
+        [listed] = results.images()
+        self.assertEqual(listed["overlay_bytes"], len(image["overlay"]))
+        self.assertNotIn("overlay", listed["views"])
+        self.assertEqual(png_pixels(image["overlay"], colour=0), (4, 3, overlay.tobytes()))
+        # The first view's file draws it in its colour; the view itself stays as it came.
+        lined = colour.copy()
+        lined[1, 2] = (9, 8, 7)
+        self.assertEqual(png_pixels(image["png_saved"]), (4, 3, lined.tobytes()))
+        self.assertEqual(png_pixels(image["png"]), (4, 3, colour.tobytes()))
+        # Without a colour, or with nothing to draw, the first view's file is the view's.
+        for colour_rgb, drawn in (((9, 8, 7), np.zeros((3, 4), np.uint8)), (None, overlay)):
+            results.add(Output(pictures=[Picture("q", 1.0, "x", colour, 3, {}, overlay=drawn,
+                                                 overlay_rgb=colour_rgb)]), 2.0)
+            latest = results.image(results.latest_image())
+            assert latest is not None
+            self.assertIsNone(latest["png_saved"])
+            self.assertIn("overlay_bytes", results.images()[0])
+        results.add(Output(pictures=[self.picture("r", 2)]), 2.0)
+        self.assertNotIn("overlay_bytes", results.images()[0])
+        for overlay_given, colour_rgb, views in ((overlay[:2], None, {}), (overlay.astype(np.int16), None, {}),
+                                                 (np.zeros((3, 4, 3), np.uint8), None, {}), (None, (1, 2), {}),
+                                                 (None, (1, 2, 256), {}), (None, (True, 2, 3), {}),
+                                                 (None, None, {"overlay": grey})):
+            with self.subTest(colour=colour_rgb, views=list(views)), self.assertRaises(TypeError):
+                results.add(Output(pictures=[Picture("s", 3.0, "x", colour, 3, {}, "colour", views, overlay_given,
+                                                     colour_rgb)]), 3.0)
+        with self.assertRaises(TypeError):
+            results.add(Output(pictures=[Picture("t", 3.0, "x", colour, 3, {}, "overlay", {"ch1": grey})]), 3.0)
+
     def test_the_images_kept_weigh_a_bound_at_most(self) -> None:
         results = Results(images=10)
         noise = np.random.default_rng(3).integers(0, 256, (200, 300, 3), dtype=np.uint8)

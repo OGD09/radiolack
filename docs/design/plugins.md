@@ -6019,14 +6019,59 @@ Pull request 4b, its tab, layout A, `web/meteortab.js` and SSTV's
   its time, satellite in short, highest elevation, incomplete and Saved.
   The whole window and the iPhone as SSTV's tab, without the tuning
   indicator.
-- **Not yet**: Image | Map and the map, pull request 6; Borders and the
-  Coastlines and borders setting, pull request 5; the line that points
-  to the satellites' tab, pull request 7.
+- **Not yet**: Image | Map and the map, pull request 6; the line that
+  points to the satellites' tab, pull request 7.
 - **The tests**: `tests/test_meteortab.py` in Node, in UTC, the names of
   Download against the engine's; `tests/test_plugins_view.py`, the
   results' `views` and `plugin_image`'s `view` as `stream.js` decodes
   them; `tests/test_browser.py`, a pass decoded from a channel
   recording of the test modulator, shown in its views and downloaded.
+
+Pull request 5, the geometry, `plugins/swath.py`:
+
+- **The lines' times**: each strip of 8 lines takes the time of day
+  that its packets carry (`msumr.Channel.times`), the median of its
+  channels'; the zone, which no document names, is found by whole
+  hours against the recording's middle, then a start and a step fitted
+  by medians, a strip whose time is wrong left out; a step outside
+  0.5 s to 5 s, or fewer than two strips, places nothing.
+- **The scan**: the satellite's position by SGP4 at each line's time,
+  in Earth-fixed axes; the nadir towards the Earth's centre, the track
+  along the inertial velocity, and the 1568 pixels at equal angles
+  across ±54° (`SCAN_HALF_ANGLE_DEG`, MSU-MR's published field of
+  view, a swath of about 2,800 km), pixel 0 on the right of the track
+  (`FIRST_PIXEL_RIGHT`); each look met with WGS 84.
+- **The lines**: `web/map-lines.bin`'s fine coastlines and borders,
+  read once, projected into the image by a search over its lines on
+  each point's side of their plane, then the angle across, each
+  segment drawn at every half pixel, clipped at the image's edges, one
+  longer than 64 pixels left out; a mask of the image's size, a pixel
+  wide, about 0.2 s a pass.
+- **North up**: a pass going north turned half a turn, its views and
+  its mask together; the fields `placed`, `northbound` or `unplaced`,
+  why not, which the info line says.
+- **The offsets of time and roll** (`OFFSETS`, by catalogue number):
+  empty until fitted on the owner's passes, never taken from another
+  program.
+- **The overlay** (`Picture.overlay`, `Picture.overlay_rgb`, new in
+  the core): the mask's PNG file, asked for as the view `overlay`,
+  which no image may name, and the first view with the lines drawn in
+  `LINES_RGB`, the screens' amber, saved in its place while
+  **Coastlines and borders**, on by default, is on; the channels saved
+  without.
+- **The tab**: **Borders**, beside the views, `aria-pressed`, following
+  the setting until pressed, the lines a pixel of the screen wide at
+  least over the image, in the screens' amber.
+- **A recording**: its run takes the radio's sky (the host), and its
+  satellite is the listed LRPT satellite highest above the antenna at
+  its middle, as the recording names none.
+- **The tests**: `tests/test_swath.py`, the times, the scan against a
+  sphere's formula, the pixels and back, roll, a south pass, the mask
+  and the lines' file; `tests/test_meteor.py`, a pass placed north up
+  with its lines and a recording's satellite; `tests/test_meteortab.py`
+  the lines' thickness and colour against `LINES_RGB`;
+  `tests/test_browser.py`, Borders over every view and the composite
+  saved with its lines.
 
 ### Where decoding a recording stands (2026-12-19)
 

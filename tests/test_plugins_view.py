@@ -120,6 +120,10 @@ console.log(JSON.stringify({
     { views: ['ch1', 'ch1'], views_bytes: [1, 1] }, { views: ['colour'], views_bytes: [-1] }, { views: 'colour' }]
     .map((views) => s.decodePluginResults(results({ images: [{ ...image({}), ...views }] }))?.images)
     .map((images) => images && [images[0].views, images[0].viewsBytes]),
+  overlays: [{ overlay_bytes: 480 }, {}, { overlay_bytes: -1 }, { overlay_bytes: 'x' },
+    { views: ['colour', 'overlay'], views_bytes: [1, 1] }]
+    .map((more) => s.decodePluginResults(results({ images: [{ ...image({}), ...more }] }))?.images)
+    .map((images) => images && images[0].overlayBytes),
   problems: [state({ image_problem: 'the disk is full' }), state({ image_problem: '' }), state({ image_problem: 3 }),
     state({})].map((message) => s.decodePluginsState(message)?.plugins[0].imageProblem),
   decoded: [state({ recording: { name: 'r.sigmf-data', seconds: 720.5, read: 0.25, ended: false } }),
@@ -690,13 +694,16 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["images"], [
             [{"number": 2, "startedS": 1765000000.5, "label": "Robot 36", "width": 320, "height": 240,
               "fields": {"mode": "Robot 36", "complete": True}, "bytes": 1234, "saved": False, "views": [],
-              "viewsBytes": []}],
+              "viewsBytes": [], "overlayBytes": 0}],
             [], None, None, None, None, None])
         # A Meteor-M pass's views, the first the one that its size describes, with their bytes; none from an
         # older engine; no results from views and bytes that do not match, a name the engine never gives, the
         # same name twice or a count that is not one.
         self.assertEqual(out["views"], [[["colour", "ch1", "ch2"], [300, 100, 100]], [[], []], None, None, None,
                                         None, None])
+        # Its overlay's size, none from an older engine, and no results from a malformed size or a view named as
+        # the overlay is asked for.
+        self.assertEqual(out["overlays"], [480, 0, None, None, None])
         # Why its latest image was not saved; none from an empty or malformed field, or an older engine.
         self.assertEqual(out["problems"], ["the disk is full", None, None, None])
         # The recording it decodes and its channel's recording; none from a malformed field or an older engine.

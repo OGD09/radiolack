@@ -24,6 +24,9 @@ import { duration, utcTime } from './imagesview.js';
 /** The plugins whose images are passes, their tab Meteor-M's. */
 export const PASSES_PLUGINS = ['meteor'];
 
+/** The setting Coastlines and borders (meteor.py's LINES), which Borders follows until pressed. */
+export const LINES_SETTING = 'lines';
+
 /**
  * What the plugin does now, from what it shows (meteor.py's live fields):
  * a pass recorded, which a decoding of an earlier one may go along with,
@@ -182,6 +185,9 @@ export function passInfo(image, problem) {
       ? /** @type {number} */ (fields.lines_lost) : 0;
     parts.push({ text: `${lines.toLocaleString('en')} lines` });
     if (lost > 0 && lines > 0) parts.push({ text: `${Math.max(1, Math.round(100 * lost / lines))}% lost`, warn: true });
+  }
+  if (fields.placed === false && typeof fields.unplaced === 'string') {
+    parts.push({ text: `Not placed: ${fields.unplaced}` });
   }
   if (image.saved) parts.push({ text: 'Saved' });
   if (problem) parts.push({ text: `Not saved: ${problem}`, warn: true });

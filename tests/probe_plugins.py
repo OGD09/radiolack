@@ -46,7 +46,9 @@ receiver.
   ``ROW_S`` by the clock, each pixel its image's number, which ends
   at its last row, labelled "Probe
   1" and so on; it keeps ``IMAGES`` of them, and its ``save`` setting
-  saves each as it ends. ``NAMES`` leaves it out too.
+  saves each as it ends; its ``lines`` setting gives each an overlay, its
+  first row, saved over it in ``OVERLAY_RGB``. ``NAMES`` leaves it out
+  too.
 - ``SELF_RECORDING`` ("probe_self_recording") takes a channel at
   ``frequency_hz``, 10 kHz at 25 kHz, and records it by itself
   (``Output.record``) from its first block to its ``blocks``-th, a
@@ -249,6 +251,7 @@ class _Imaging:
         self._number = 1
         self._rows = 0
         self._row_s: float | None = None    # when the latest row came
+        self._lines = bool(settings.get("lines", False))
 
     def process(self, block: Block) -> Output:
         now_s = time.monotonic()        # the fake sources' blocks come faster than their time
@@ -262,15 +265,20 @@ class _Imaging:
         if self._rows < IMAGE_ROWS:
             return Output(live=Live({"blocks": self._rows}, picture))
         self._number, self._rows = self._number + 1, 0
+        if self._lines:
+            picture.overlay = np.zeros((IMAGE_ROWS, IMAGE_WIDTH), np.uint8)
+            picture.overlay[0] = 255
+            picture.overlay_rgb = OVERLAY_RGB
         return Output(live=Live({"blocks": IMAGE_ROWS}, None), pictures=[picture],
                       messages=[{"says": f"image {picture.key}"}])
 
 
 IMAGE_ROWS, IMAGE_WIDTH, IMAGES, ROW_S = 4, 3, 3, 0.1
+OVERLAY_RGB = (9, 8, 7)
 IMAGING = Plugin(
     id="probe_imaging", name="Imaging probe", family="open", input="receiver", rates=(1e3, 1e8),
     make=_Imaging, views=("images", "journal"), images=IMAGES, save_images="save",
-    settings=(Setting("save", "Save every image", "bool", False),))
+    settings=(Setting("save", "Save every image", "bool", False), Setting("lines", "Lines", "bool", False)))
 
 class _SelfRecording:
     def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
