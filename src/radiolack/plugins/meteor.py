@@ -6,9 +6,10 @@ channel recorded while it went over, through ``lrpt``'s blocks.
 Its input is a channel of the span, ``CHANNEL_WIDTH_HZ`` wide at
 ``CHANNEL_RATE_HZ``, at its Downlink, 137.900 or 137.100 MHz, or the
 receiver reserved for it at 1.024 MS/s, centred ``RESERVED_OFFSET_HZ``
-above the channel, as AIS's is, so that its DC and image stay clear.
-Until the scheduler (pull request 7) the channel stays where it is: the
-demodulator takes a pass's Doppler, a few kilohertz, as it comes.
+above the channel, as AIS's is, so that its DC and image stay clear,
+for a pass alone: the scheduler's (schedule.py), or one under way that a
+client reserves the receiver for, the channel then following the pass's
+Doppler (radio.py's ``take_pass``).
 
 During a pass of one of the satellites that the satellites' file lists
 with an LRPT downlink at that frequency, above the horizon by the

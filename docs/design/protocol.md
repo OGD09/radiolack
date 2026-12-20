@@ -494,7 +494,7 @@ preferences apart from this computer's.
    | `sweep_listen` | Whether the sweep listens to each window's active signals once it read the window: false until an interface changes it. |
    | `sweep_passes` | How many passes the sweep makes before it stops by itself, from 1 to 99, or null for endless: null until an interface changes it. |
    | `scan` | The scan that runs: `memory`, `sweep`, or null; an engine older than the range scan's interface (below) also sends `signals` for its signals scan. |
-   | `stopped` | Why the latest scan stopped by itself: `tuned` (an interface tuned the VFO elsewhere, or changed the centre frequency or the sample rate), `source` (an interface chose another kind of source), `bookmarks` (no ticked bookmark lies within the receiver's reach any more), `range` (the receiver refused a window of the memory scan or of the sweep's range), `detection` (an interface turned detection off while a listening sweep ran), `done` (the sweep made its `sweep_passes` passes) or `start` (the scan given at start, by `--scan`, could not start: Radiolack's output says why); null while a scan runs, when an interface stopped it and before any. An older interface shows a reason it does not know as a plain stop. |
+   | `stopped` | Why the latest scan stopped by itself: `tuned` (an interface tuned the VFO elsewhere, or changed the centre frequency or the sample rate), `source` (an interface chose another kind of source), `bookmarks` (no ticked bookmark lies within the receiver's reach any more), `range` (the receiver refused a window of the memory scan or of the sweep's range), `detection` (an interface turned detection off while a listening sweep ran), `done` (the sweep made its `sweep_passes` passes), `pass` (a satellite's pass took the receiver, the schedule) or `start` (the scan given at start, by `--scan`, could not start: Radiolack's output says why); null while a scan runs, when an interface stopped it and before any. An older interface shows a reason it does not know as a plain stop. |
    | `stopped_scan` | The scan that `stopped` is about: `memory` or `sweep`, `sweep` too when `signals` could not start at start; null when `stopped` is. An older engine also sends `signals`. |
    | `memory.watched` | The ids of the ticked bookmarks that the memory scan watches, whether it runs or not, in frequency order: those in the part of the span that detection searches, or, with a receiver that tunes when others lie within its reach, those it can bring into that part of its span. While a scan runs, the span is the one it started from. |
    | `memory.windows` | How many windows of the receiver they take: 1 when they all lie in the span, 0 when there is none. |
@@ -719,6 +719,7 @@ preferences apart from this computer's.
    | `space` | Less than 2 GiB is free on its disk, at its start or later. |
    | `full` | Audio: its file reached the WAV format's limit of 4 GiB. |
    | `disk` | A disk error, such as a folder that went, or a disk too slow for the recording: `detail` says which. |
+   | `pass` | A satellite's pass took the receiver (the schedule): the recording is kept. |
 
    A recording writes 16-bit mono WAV at the audio rate, from the block
    after it started, squelched silences included: the file is made with
@@ -782,9 +783,10 @@ preferences apart from this computer's.
    ```json
    {"type": "radios", "radios": [
      {"id": 1, "kind": "rtl_sdr", "device": "59196661", "tuner": "Rafael Micro R820T", "status": "streaming",
-      "centre_hz": 145000000, "scan": "memory", "recording": [], "plugins": [], "reserved": null},
+      "centre_hz": 145000000, "scan": "memory", "recording": [], "plugins": [], "reserved": null, "pass": null},
      {"id": 2, "kind": "rtl_sdr", "device": "RTLSDR1", "tuner": "Rafael Micro R820T", "status": "streaming",
-      "centre_hz": 1090000000, "scan": null, "recording": ["audio"], "plugins": ["adsb"], "reserved": "adsb"}],
+      "centre_hz": 1090000000, "scan": null, "recording": ["audio"], "plugins": ["adsb"], "reserved": "adsb",
+      "pass": null}],
     "shown": 2, "max": 4, "names": {"rtl_sdr:RTLSDR1": "V3 ADS-B"}}
    ```
 
@@ -799,6 +801,7 @@ preferences apart from this computer's.
    | `recording` | The recordings that run on it: `audio`, `iq`, `journal` while a plugin's journal is saved, and `channel` while a plugin's channel is recorded, or none. An older interface names `channel` by its kind. |
    | `plugins` | The plugins that run or wait on it, by `id`, in the hello's order. |
    | `reserved` | The `id` of the plugin that holds its receiver, as the plugins state's `holder`, or null. |
+   | `pass` | The satellite's pass that holds its receiver from its rise to its set (the schedule, below), or null: its `number`, `name`, `rise_s` and `set_s`, and `by_hand`, true when Meteor-M reserved the receiver by an interface's `plugin` message during a pass under way, false when the scheduler gave it. An older interface ignores it. |
    | `shown` | The `id` of the radio that this interface shows. |
    | `max` | The most radios the engine runs at once: 4. |
    | `names` | The names that the user gave the devices, which the interface shows in place of their own (the `radio` message's `rename`), by device: the radio's `kind` and `device` joined by a colon, `""` for a null `device` (`"rtl_sdr:RTLSDR1"`, `"soapy:hackrf 0001"`, `"rtl_tcp:127.0.0.1:1234"`, `"synthetic:"`). The devices that no radio reads keep theirs, which the device lists show; 64 at most, the latest named kept. |
@@ -1014,7 +1017,7 @@ preferences apart from this computer's.
     | `doppler_hz` | The downlink's Doppler shift now, as the antenna receives it, a whole number of Hz. |
     | `offset_hz` | What the user added to it, by the wheel, a drag or the arrow keys, within ±50 kHz, scaled to each other downlink by its frequency. |
     | `set_s` | When the pass sets below the satellites' plugin's minimum elevation, in seconds since 1970, which ends Follow; null while it sets more than two hours ahead, the engine searching it again every two hours, or never, as a geostationary satellite. |
-    | `ended` | Why the latest Follow ended, while none runs: `stopped` (a `follow` message), `set` (the pass set), `plugin` (the satellites' plugin stopped), `satellite` (it is no longer listed, its downlink was removed, it lost its elements or the antenna's position, or SGP4 can no longer place it), `receiver` (the receiver moved for another reason: a plugin reserved it, a calibration, a driver's check, another receiver), `tuned` (the VFO tuned by hand: a typed frequency, a bookmark, the band plan) or `scan` (a scan started); null when none ended since the radio started, or while one runs. All but `tuned` and `scan` bring the VFO back to the downlink's frequency; those two leave it where it went. |
+    | `ended` | Why the latest Follow ended, while none runs: `stopped` (a `follow` message), `set` (the pass set), `plugin` (the satellites' plugin stopped), `satellite` (it is no longer listed, its downlink was removed, it lost its elements or the antenna's position, or SGP4 can no longer place it), `receiver` (the receiver moved for another reason: a plugin reserved it, a calibration, a driver's check, another receiver), `tuned` (the VFO tuned by hand: a typed frequency, a bookmark, the band plan), `scan` (a scan started) or `pass` (a satellite's pass took the receiver, the schedule); null when none ended since the radio started, or while one runs. All but `tuned` and `scan` bring the VFO back to the downlink's frequency; those two leave it where it went. |
 
 14. Then, to this computer's interfaces only, the storage state, a JSON text
     message, sent again whenever it changes:
@@ -1111,6 +1114,35 @@ preferences apart from this computer's.
     | `devices` | The paired devices, in the order they were paired: `id`, which a `remote` message names; `label`, such as `iPhone · Safari`, made of known words only; `paired` and `seen`, when it was paired and last used, in Unix time, the latter to the hour; `connected`, whether it has a stream open. |
     | `fingerprint` | The SHA-256 fingerprint of the local authority's root certificate, which devices install, as upper-case hex bytes separated by spaces; null before remote access first turns on. |
     | `problem` | Why remote access could not turn on, or, while on, why it listens nowhere, in sentences for the user; or empty. |
+
+    Then, to every interface, remote ones included, the schedule, a JSON
+    text message (plugins.md, Scheduling, Meteor-M's pull request 7a):
+    the satellites received automatically and their passes over the next
+    24 hours, sent again whenever they change: a `schedule` message, new
+    elements, a satellite or the antenna's position, a radio added or
+    removed, a pass taken, a pass skipped at its rise, and as a pass
+    enters its minute's notice:
+
+    ```json
+    {"type": "schedule", "notice_s": 60,
+     "auto": [{"number": 59051, "name": "Meteor-M N2-4", "radio": 1, "min_elevation_deg": 20,
+               "frequency_hz": null, "record_audio": false, "imaging": true, "problem": null}],
+     "passes": [{"number": 59051, "name": "Meteor-M N2-4", "radio": 1, "rise_s": 1796567400.2,
+                 "set_s": 1796568360.8, "highest_s": 1796567880.5, "highest_deg": 54.3,
+                 "rise_azimuth_deg": 12, "set_azimuth_deg": 168, "imaging": true, "frequency_hz": null,
+                 "record_audio": false, "state": "scheduled", "why": null, "added": false, "noticed": true}]}
+    ```
+
+    | Field | Meaning |
+    | --- | --- |
+    | `notice_s` | How long before a rise every interface that shows its receiver says so: 60. |
+    | `auto` | The satellites received automatically, 20 at most: `number` and `name`, its catalogue number and name, the name null once it is no longer listed; `radio`, the `id` of the radio that reads its receiver, null while none does; `min_elevation_deg`, from 0 to 80, 20 by default, which a pass's highest point reaches to be scheduled; `frequency_hz`, the downlink that Follow takes, null for the default one by its use (the `follow` message's), always null for an imaging satellite; `record_audio`, whether its passes record the VFO's audio, always false for an imaging satellite; `imaging`, whether it sends LRPT, its passes then Meteor-M's; and `problem`, why it has no passes, such as the antenna's position or its elements missing, or null. |
+    | `passes` | The passes of those satellites that set after now and rise within 24 hours, above the horizon from `rise_s` to `set_s`, by rise, each with `highest_s` and `highest_deg`, its highest point, and its azimuths at its rise and set, in degrees from north, `imaging`, `frequency_hz` and `record_audio` as its satellite's, `added` when scheduled by hand below the minimum, and `noticed`, true within its minute's notice. |
+    | `state`, `why` | `scheduled`; `skipped`, `why` saying why: `skipped`, by an interface, `overlap`, as another pass that rises first holds its receiver, `receiver`, its receiver not there at its rise, or `refused`, the radio could not take it, `refused` then saying why in a sentence; or `unscheduled`, `why` being `below`, its highest point below the minimum. |
+
+    A pass takes its receiver from its rise to its set: the radios
+    message's `pass` names it, and every refusal to move the receiver
+    names it too. An engine older than the schedule sends none.
 
 17. Binary spectrum frames, about 30 per second while the source streams.
     Each frame is a 40-byte little-endian header followed by one byte per FFT
@@ -1753,6 +1785,42 @@ name. The engine refuses another field or value, changing nothing;
 otherwise it saves the names and every interface receives the entity
 names message. Remote clients may name entities, as they name devices.
 Giving the name in use changes nothing. An engine older than the names
+refuses the message as one of an unknown type.
+
+A `schedule` message ticks a satellite to receive automatically,
+changes or unticks it, or skips or schedules one of its passes, for
+every interface, remote ones included, one at a time (plugins.md,
+Scheduling):
+
+```json
+{"type": "schedule", "auto": {"number": 59051, "radio": 1, "min_elevation_deg": 20}}
+{"type": "schedule", "auto": {"number": 25544, "radio": 2, "frequency_hz": 145800000, "record_audio": true}}
+{"type": "schedule", "untick": 25544}
+{"type": "schedule", "pass": {"number": 59051, "rise_s": 1796567400.2, "on": false}}
+```
+
+`auto` names a listed satellite and the radio whose receiver its passes
+take, required when it is not ticked yet; `min_elevation_deg`, from 0 to
+80, 20 by default; for a satellite without images, `frequency_hz`, one of
+its downlinks that Follow takes, or null for the default, and
+`record_audio`, false by default; a field left out keeps its value. The
+receiver is kept as the radios' list names it, so that the satellite
+stays with it when its radio is removed and added again. `untick`
+forgets the satellite and its passes skipped or added, a pass under way
+giving its receiver back. `pass` skips (`on` false) or schedules (`on`
+true) the pass of a ticked satellite whose rise lies within ten minutes
+of `rise_s`, one below the minimum included, until an hour after its
+rise; a pass under way skipped gives its receiver back at once, and one
+scheduled again is taken anew. The engine refuses another field or
+value, an unlisted satellite, an imaging satellite's downlink or audio,
+a pass that it does not know or that has set, and more than 20
+satellites, saying why, changing nothing; otherwise it saves them with
+the settings and every interface receives the schedule. A pass that
+rises takes its receiver whatever it does: a scan stops (the scanner
+state's `stopped` `pass`), a recording stops and is kept (the recording
+state's `stopped` reason `pass`), Follow by hand ends (`ended` `pass`),
+and a plugin that held the receiver waits, its state's `why` naming the
+pass, until the set gives it back. An engine older than the schedule
 refuses the message as one of an unknown type.
 
 A `satellite` message adds, changes or removes one of the user's
@@ -2782,6 +2850,15 @@ and later.
   older interface ignores it and shows no map for Meteor-M; an older
   engine sends none, which an interface reads as a pass that it cannot
   lay on the map.
+  On 2026-12-20 too, the engine's scheduler (plugins.md, Meteor-M's
+  pull request 7a), without a new version: the schedule message, after
+  remote access's state, the `schedule` message, the radios message's
+  `pass`, and the stops' reason `pass` (the scanner state's `stopped`,
+  the recording state's, the follow state's `ended`). An older
+  interface ignores the message and the field, shows a scan or a
+  recording stopped by a pass as a plain stop and Follow's end without
+  its reason; an older engine refuses the `schedule` message as one of
+  an unknown type.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

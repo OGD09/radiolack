@@ -500,8 +500,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
 
     @needs_sgp4
     async def test_meteor_m_records_the_fake_pass_on_its_reserved_receiver(self):
-        # As --decode meteor starts it: the receiver reserved 256 kHz above 137.900 MHz at 1.024 MS/s, the weather
-        # satellite up by its elements, its pass recorded and its signal locked.
+        # Reserved by hand for the pass under way: the receiver 256 kHz above 137.900 MHz at 1.024 MS/s, the
+        # weather satellite up by its elements, its pass recorded and its signal locked.
         elements = satellite_sky.overhead(time.time() + 120)
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
@@ -512,7 +512,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.engine.configure_satellite_elements({"path": str(path)}, subscription)
         self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
                                                 "longitude": satellite_sky.POSITION[1]})
-        radio.configure_plugin({"id": "meteor", "reserve": True}, subscription)     # as --decode meteor does
+        await until(lambda: satellite_sky.NUMBER in self.engine.sky.elements)     # imported in a worker thread
+        radio.configure_plugin({"id": "meteor", "reserve": True}, subscription)
         await message_where(subscription, state("source", lambda message: (
             message["centre_hz"], message["sample_rate_hz"]) == (138_156_000, 1_024_000)))
         radio.configure_plugin({"results": ["meteor"]}, subscription)
@@ -562,6 +563,44 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                                delta=50.0)
         radio.configure_follow({"number": None})
         await message_where(subscription, state("follow", lambda message: message["ended"] == "stopped"))
+
+    @needs_sgp4
+    async def test_the_scheduler_gives_a_pass_to_a_radio_in_its_process_and_takes_it_back(self):
+        elements = satellite_sky.overhead(time.time() + 90)
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        self.engine.edit_satellites({"action": "add", **satellite_sky.satellite_entry()})
+        path = self.root / "elements.json"
+        path.write_bytes(satellite_sky.omm(elements))
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "satellite"})
+        self.engine.configure_satellite_elements({"path": str(path)}, subscription)
+        self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
+                                                "longitude": satellite_sky.POSITION[1]})
+        radio.configure({"centre_hz": 144_000_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 144_000_000))
+        self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": radio.id,
+                                                 "min_elevation_deg": 0}})
+        await self.engine.scheduler.planned_now()
+        first = self.engine.scheduler.state()["passes"][0]
+        self.assertEqual((first["radio"], first["state"]), (radio.id, "scheduled"))
+
+        def held(where: Callable[[object], bool]) -> Callable[[object], bool]:
+            return state("radios", lambda message: any(each["id"] == radio.id and where(each["pass"])
+                                                        for each in message["radios"]))
+        # Its rise passed: the radio's process takes it, Follow tuning the receiver.
+        self.engine.scheduler.tick()
+        await message_where(subscription, held(lambda taken: taken is not None
+                                               and taken["number"] == satellite_sky.NUMBER))
+        await message_where(subscription, state("follow", lambda message: message["number"] == satellite_sky.NUMBER))
+        await until(lambda: radio.state()["centre_hz"]
+                    == satellite_sky.DOWNLINK_HZ - radio.state()["sample_rate_hz"] / 4)
+        # Skipped: given back, the receiver where it was.
+        self.engine.configure_schedule({"pass": {"number": satellite_sky.NUMBER, "rise_s": first["rise_s"],
+                                                 "on": False}})
+        await self.engine.scheduler.planned_now()
+        self.engine.scheduler.tick()
+        await message_where(subscription, held(lambda taken: taken is None))
+        await until(lambda: radio.state()["centre_hz"] == 144_000_000)
 
     async def test_aprs_serves_kiss_and_refuses_what_its_clients_send_from_its_process(self):
         self.engine.close()

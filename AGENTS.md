@@ -396,7 +396,31 @@ the history under the tag `v0.1.0`.
   change and sent to the radios' processes; `Tracker`, a radio's SGP4
   propagators; Follow's checks, refusals and Doppler, `Followed`, a
   downlink followed with the user's offset, scaled to each other
-  downlink), `tiles` (the
+  downlink), `schedule` (the engine's scheduler, plugins.md,
+  Scheduling and Meteor-M's pull request 7a: the satellites received
+  automatically, `Auto`, 20 at most, each on a receiver by its
+  settings' key with a minimum elevation, a downlink and Record the
+  audio, and its passes skipped or added by their rise, within
+  `MATCH_S`, saved with the settings as `schedule`; `plan`, in a
+  worker thread, each one's passes above the horizon over 24 hours,
+  scheduled, skipped, below the minimum or, the second to rise on one
+  receiver, skipped for the overlap; `Scheduler`, run by the engine
+  from start to close, planned again at each change and every
+  `PLAN_EVERY_S`, ticked every `TICK_S`: a pass that rose given to the
+  radio that reads its receiver, `Radio.take_pass`, through a radio's
+  process too, taken back at its set, skipped or unticked
+  (`end_pass`), a receiver not there or a radio's refusal skipping it,
+  the clients told as the minute's notice, `NOTICE_S`, begins and ends;
+  the schedule message and the `schedule` command, any client's; the
+  radio's side: a scan, the recordings, kept, Follow by hand, a
+  calibration and the driver's check stopped, a plugin that held the
+  receiver suspended until the set (`PluginHost.suspend`, `resume`),
+  an imaging pass Meteor-M's reservation on its Doppler, any other
+  Follow by itself with the satellites' plugin and, when asked, the
+  VFO's audio recorded, every refusal to move the receiver naming the
+  pass, the set bringing back the receiver, the VFO, its mode and
+  filter; `tests/test_schedule.py` on its own clock with stand-in
+  radios, `tests/test_scheduled_pass.py` on the fake rtl_tcp), `tiles` (the
   maps' backgrounds, plugins.md, Where the online backgrounds
   stand, each plugin's map's own, map-settings.md, Where each setting
   is kept, a file saved before read as every map's: Natural Earth
@@ -1101,9 +1125,11 @@ the history under the tag `v0.1.0`.
   their docstrings and `packaging/copyright` say, none of its code
   copied; `meteor`, Meteor-M's plugin (plugins.md, Where Meteor-M
   stands): a channel of 140 kHz at 150 kS/s at its Downlink, 137.900
-  or 137.100 MHz, from the span or the receiver reserved, centred
-  `RESERVED_OFFSET_HZ` above it at 1.024 MS/s, without the Doppler
-  followed; the listed satellites whose `lrpt` downlink is on it, up
+  or 137.100 MHz, from the span or the receiver reserved for a pass,
+  the scheduler's or one under way that a client reserves it for,
+  centred `RESERVED_OFFSET_HZ` above it at 1.024 MS/s, its channel on
+  the pass's Doppler (`radio`'s `take_pass`), `--decode meteor`
+  holding none; the listed satellites whose `lrpt` downlink is on it, up
   by the radio's sky, their passes from the rise to the set written
   to an unlinked file of the cache (`Spool`, `cache_folder`), the lock
   by the fourth power's line (`line_db`, `LOCK_DB`), each pass decoded
@@ -1755,7 +1781,8 @@ the history under the tag `v0.1.0`.
   a short pass into images included, `tests/test_meteor.py` the plugin,
   a pass placed included, `tests/test_swath.py` `swath` on SGP4's
   orbits of `tests/satellite_sky.py`, and `tests/test_radioproc.py` its
-  pass recorded on the device.
+  pass recorded on the device, and the scheduler's pass given to a
+  radio in its process.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,

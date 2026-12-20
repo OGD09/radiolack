@@ -104,6 +104,17 @@ a reserving plugin; and, the VFO left where it went, when a client tunes
 the VFO elsewhere or a scan starts. One Follow per radio; every client
 learns its state.
 
+The engine's scheduler (schedule.py) gives a radio a satellite's pass
+from its rise to its set (``take_pass``): a scan, the recordings, kept,
+Follow by hand, a calibration and the driver's check stop, a plugin that
+held the receiver waits; an imaging satellite's pass reserves the
+receiver for Meteor-M, its channel on the pass's Doppler, any other's is
+Follow by itself, with the satellites' plugin, recording the VFO's audio
+when asked. Until the set (``end_pass``) every change that would move
+the receiver is refused, naming the pass; the set brings back the
+receiver, the VFO and the plugin that held the receiver. Meteor-M
+reserved by a client holds the receiver for a pass under way alone.
+
 This computer's interfaces may ask for a problem report (report.py), which
 the radio sends to the one that asked, for its user to share or not. Any
 interface may ask for the measure of the carrier at the VFO (carrier.py),
@@ -154,7 +165,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from . import calibration, sky
+from . import calibration, orbits, sky
 from .bandplan import plan_mode
 from .bookmarks import Bookmark
 from .carrier import SILENT, UNSTABLE, Carrier, CarrierMeasure
@@ -209,6 +220,9 @@ CALIBRATION_KEEPS = ("gain_db", "stage_gains_db", "rtl_agc", "bias_tee", "antenn
 RESERVATION_KEEPS = (*CALIBRATION_KEEPS, "ppm", "device_settings")
 RECORDING_PROGRESS_S = 1.0      # a recording's length and size go to the clients this often
 SATELLITES = "satellites"       # the plugin whose predictions Follow takes
+METEOR = "meteor"               # the plugin that an imaging satellite's pass starts (schedule.py)
+IMAGING_USE = "lrpt"            # an imaging satellite's downlink
+PASS_FIELDS = ("number", "name", "rise_s", "set_s", "imaging", "frequency_hz", "record_audio")
 FOLLOW_FIELDS = ("number", "frequency_hz", "offset_hz")
 MAX_RANGE_RATE_KM_S = 8.0       # a satellite in low orbit moves away or nears no faster: its greatest Doppler
 LOCAL_SETTINGS = ("address",)   # source settings only this computer's interfaces may change
@@ -220,7 +234,7 @@ _RECORDING_STOPS = {"rate": "the audio rate changed, into or out of WFM or DRM",
                     "sample_rate": "the receiver's sample rate changed", "receiver": "another receiver was chosen",
                     "converter": "the converter in front of the receiver changed",
                     "space": "less than 2 GiB is free on its disk", "full": "its file reached the WAV limit of 4 GiB",
-                    "disk": "a disk error"}
+                    "disk": "a disk error", "pass": "a satellite's pass took the receiver"}
 
 log = logging.getLogger(__name__)
 
@@ -351,6 +365,16 @@ class Radio:
         self._follow_ended: str | None = None
         self._follow_shifts: dict[int, float] = {}
         self._tracker = sky.Tracker()
+        # The satellite's pass that holds the receiver (schedule.py), as
+        # ``take_pass`` checked it, ``by_hand`` for Meteor-M reserved by a
+        # client during a pass; its set, the Doppler's steps of an imaging
+        # pass, whether it records the audio, and whether it reserves
+        # Meteor-M itself at that moment.
+        self._pass: dict[str, Any] | None = None
+        self._pass_timer: asyncio.TimerHandle | None = None
+        self._pass_step: asyncio.TimerHandle | None = None
+        self._pass_audio = False
+        self._pass_reserving = False
         # The plugins (plugins/host.py), from the engine's.
         self._plugins = PluginHost(engine.plugins, saved_plugins, on_state=self._plugins_changed,
                                    on_settings=engine.settings_changed, reserve=self._reserve_receiver,
@@ -381,7 +405,9 @@ class Radio:
                                                          ("iq", self._iq is not None),
                                                          ("journal", self._plugins.journals_run),
                                                          ("channel", self._plugins.channels_recorded)) if running],
-                "plugins": self._plugins.running_ids(), "reserved": None if holder is None else holder.id}
+                "plugins": self._plugins.running_ids(), "reserved": None if holder is None else holder.id,
+                "pass": None if self._pass is None else {name: self._pass[name] for name in
+                                                         ("number", "name", "rise_s", "set_s", "by_hand")}}
 
     @property
     def kept_scan(self) -> KeptScan | None:
@@ -429,6 +455,7 @@ class Radio:
         stop; a check of the driver's computation brings the receiver back
         first, as does a calibration that runs. The engine ends the
         clients' messages. Safe to repeat."""
+        self._drop_pass()
         self._end_driver_check(STOPPED)
         self._end_calibration("closed")
         self._closed = True
@@ -643,10 +670,11 @@ class Radio:
             self._check_drm_service(service, changes)
         demod = self._demod.changed(changes)
         holder = self._plugins.holder
-        if holder is not None and demod.frequency_hz != self._demod.frequency_hz:
+        if (holder is not None or self._pass is not None) and demod.frequency_hz != self._demod.frequency_hz:
             centre_hz, rate_hz = self._span()
             if abs(demod.frequency_hz - centre_hz) > rate_hz / 2:
-                raise ValueError(f"the receiver is reserved for {holder.name}: the VFO tunes within its span")
+                taken = self._taken() if self._pass is not None else f"the receiver is reserved for {holder.name}"
+                raise ValueError(f"{taken}: the VFO tunes within its span")
         if (demod.frequency_hz, demod.mode, demod.bandwidth_hz) != (
                 self._demod.frequency_hz, self._demod.mode, self._demod.bandwidth_hz):
             self._end_driver_check(STOPPED)
@@ -737,7 +765,11 @@ class Radio:
     def configure_plugin(self, changes: Mapping[str, object], subscription: Subscription | None = None) -> None:
         """Start or stop a plugin, change its settings, or follow the
         results of those that ``subscription`` names (plugins/host.py);
-        raises ValueError, saying why, before changing anything."""
+        raises ValueError, saying why, before changing anything. While a
+        pass holds the receiver, no other plugin reserves it."""
+        if self._pass is not None and changes.get("reserve") is True and not (
+                self._pass["imaging"] and changes.get("id") == METEOR):
+            raise ValueError(self._taken())
         self._plugins.configure(changes, subscription)
 
     def plan_changed(self) -> None:
@@ -792,16 +824,27 @@ class Radio:
                 raise ValueError("stopping Follow takes no other field")
             self._end_follow("stopped")
             return
-        offset_hz = sky.checked_offset(changes.get("offset_hz", 0))
+        if self._pass is not None:
+            raise ValueError(self._taken())
+        self._start_follow(changes["number"], changes.get("frequency_hz"), sky.checked_offset(
+            changes.get("offset_hz", 0)))
+
+    def _start_follow(self, number: object, frequency_hz: object, offset_hz: float,
+                      pass_set_s: float | None = None) -> None:
+        """Follow ``number`` on ``frequency_hz``, as ``configure_follow``
+        does; for a pass (``pass_set_s``, its set), above the horizon and
+        tuning the receiver that the pass holds."""
         plugin = self._engine.plugins.get(SATELLITES)
         if plugin is None:
             raise ValueError("this Radiolack offers no satellites' plugin")
         if SATELLITES not in self._plugins.running_ids():
             raise ValueError(f"{plugin.name} does not run on this receiver: start it to follow a satellite")
         now_s = time.time()
-        min_elevation_deg = float(self._plugins.values(SATELLITES)["min_elevation_deg"])
-        followed = sky.start(self._engine.sky, self._tracker, changes["number"], changes.get("frequency_hz"),
-                             min_elevation_deg, now_s)
+        min_elevation_deg = (0.0 if pass_set_s is not None
+                             else float(self._plugins.values(SATELLITES)["min_elevation_deg"]))
+        followed = sky.start(self._engine.sky, self._tracker, number, frequency_hz, min_elevation_deg, now_s)
+        if pass_set_s is not None:
+            followed.set_s = pass_set_s
         followed.offset_hz = offset_hz
         name = followed.satellite.name
         try:
@@ -820,7 +863,10 @@ class Radio:
             if holder is not None:
                 raise ValueError(f"{name} cannot be followed: its downlink lies outside the span, "
                                  f"and the receiver is reserved for {holder.name}")
-            self.configure({"centre_hz": float(round(followed.frequency_hz - rate_hz / 4))})
+            if pass_set_s is None:
+                self.configure({"centre_hz": float(round(followed.frequency_hz - rate_hz / 4))})
+            else:       # the pass holds the receiver
+                self._configure({"centre_hz": float(round(followed.frequency_hz - rate_hz / 4))}, restoring=False)
         self._end_follow(None)      # another satellite, or another downlink, in its place
         mode = followed.downlink.mode
         changes: dict[str, object] = {"frequency_hz": target_hz, "mode": mode}
@@ -882,7 +928,7 @@ class Radio:
 
     def _end_follow(self, reason: str | None) -> None:
         """End Follow, if it runs, for ``reason``: "stopped", "set",
-        "plugin", "satellite" or "receiver", the VFO back on the downlink's
+        "plugin", "satellite", "receiver" or "pass", the VFO back on the downlink's
         frequency; "tuned" or "scan", the VFO left where it goes; None, for
         another Follow that starts at once."""
         followed = self._followed
@@ -906,7 +952,10 @@ class Radio:
             subscription.changed("follow")
 
     def _check_unreserved(self) -> None:
-        """Raise ValueError, naming the plugin, while one holds the receiver."""
+        """Raise ValueError, naming the pass or the plugin, while one holds
+        the receiver."""
+        if self._pass is not None:
+            raise ValueError(self._taken())
         holder = self._plugins.holder
         if holder is not None:
             raise ValueError(f"the receiver is reserved for {holder.name}")
@@ -922,6 +971,12 @@ class Radio:
         assert plugin.reserve is not None
         reservation = plugin.reserve(settings)
         refused = f"{plugin.name} cannot reserve the receiver"
+        by_hand = None
+        if self._pass is not None and not self._pass_reserving:
+            raise ValueError(f"{refused}: {self._taken()}")
+        if plugin.id == METEOR and self._pass is None:
+            # By hand, during a pass under way alone: the scheduler takes the receiver for those to come.
+            by_hand = self._pass_under_way(plugin, settings)
         settable = self.source.describe()["settable"]
         if "centre_hz" not in settable or "sample_rate_hz" not in settable:
             raise ValueError(f"{refused}: it does not tune")
@@ -956,6 +1011,8 @@ class Radio:
             raise ValueError(f"{refused}: {refusal}")
         self.source.widen_bandwidth(reservation.min_bandwidth_hz)
         self._end_follow("receiver")
+        if by_hand is not None:
+            self._hold_pass(by_hand)
         centre_hz, rate_hz = self._span()
         if abs(self._demod.frequency_hz - centre_hz) > rate_hz / 2:
             # Clear of the DC spike, as a receiver's first VFO.
@@ -964,7 +1021,11 @@ class Radio:
 
     def _release_receiver(self) -> None:
         """Bring the receiver and the VFO back where the reservation found
-        them. Called by the plugins' host once no plugin holds the receiver."""
+        them. Called by the plugins' host once no plugin holds the receiver:
+        Meteor-M stopped or released during its pass ends the pass."""
+        ended = self._pass if self._pass is not None and self._pass["imaging"] else None
+        if ended is not None:
+            self._drop_pass()
         home, self._reserved_home = self._reserved_home, None
         if home is None:
             return
@@ -978,6 +1039,201 @@ class Radio:
         if demod.frequency_hz != self._demod.frequency_hz:
             self._demod = dataclasses.replace(self._demod, frequency_hz=demod.frequency_hz)
             self._demod_changed()
+        if ended is not None:
+            log.info("%s's pass gave the receiver back: Meteor-M let it go", ended["name"])
+            self._plugins.resume()
+            self._pass_changed()
+
+    # A satellite's pass (schedule.py).
+
+    def take_pass(self, described: Mapping[str, object]) -> None:
+        """The scheduler gives this radio a satellite's pass, from now to
+        its set: whatever holds the receiver gives way, a scan stopping, the
+        recordings stopping and kept, Follow by hand ending and a plugin
+        that held the receiver waiting until the set; an imaging
+        satellite's pass reserves the receiver for Meteor-M, started if it
+        does not run, its channel following the Doppler; any other's starts
+        the satellites' plugin if it does not run and follows the pass's
+        downlink, tuning the receiver once, and records the VFO's audio if
+        asked. Until the set, or ``end_pass``, nobody moves the receiver,
+        naming the pass. Raises ValueError, saying why, when the radio
+        cannot take it: the receiver as it was."""
+        taken = _checked_pass(described)
+        name = taken["name"]
+        if self._closed:
+            raise ValueError("the receiver is closing")
+        current = self._pass
+        if current is not None:
+            if current["number"] == taken["number"] and not current["by_hand"]:
+                return      # the scheduler asked again
+            raise ValueError(self._taken())
+        settable = self.source.describe()["settable"]
+        if "centre_hz" not in settable or "sample_rate_hz" not in settable:
+            raise ValueError("this receiver does not tune")
+        number = taken["number"]
+        shared = self._engine.sky
+        satellite = shared.satellite(number)
+        if satellite is None or number not in shared.elements or shared.observer is None:
+            raise ValueError(f"{name} cannot be predicted on this receiver")
+        plugin_id = METEOR if taken["imaging"] else SATELLITES
+        plugin = self._engine.plugins.get(plugin_id)
+        if plugin is None:
+            raise ValueError(f"this Radiolack offers no {plugin_id} plugin")
+        settings: dict[str, object] = {}
+        if taken["imaging"]:
+            settings = _meteor_downlink(plugin, satellite)
+            taken["downlink_hz"] = int(str(settings["downlink"]))
+            if self._plugins.on_recording(METEOR):
+                raise ValueError(f"{plugin.name} decodes a recording")
+        # Whatever holds the receiver gives way.
+        self._end_driver_check(STOPPED)
+        self._end_calibration("tuned")
+        self._stop_scan("pass")
+        for kind in ("audio", "iq"):
+            self._stop_recording(kind, "pass")
+        self._end_follow("pass")
+        until = f"{name}'s pass takes the receiver until {_until(taken['set_s'])}"
+        if self._plugins.holder is not None:
+            self._plugins.suspend(until)        # its reservation's home stays the one to come back to
+        else:
+            self._reserved_home = (*self._span(), self._demod)
+        self._pass = {**taken, "by_hand": False}
+        try:
+            if taken["imaging"]:
+                self._pass_reserving = True
+                try:
+                    self._plugins.configure({"id": METEOR, "reserve": True, "settings": settings}, None)
+                finally:
+                    self._pass_reserving = False
+            else:
+                if SATELLITES not in self._plugins.running_ids():
+                    self._plugins.configure({"id": SATELLITES, "run": True}, None)
+                self._start_follow(number, taken["frequency_hz"], 0.0, pass_set_s=taken["set_s"])
+        except ValueError:
+            self.end_pass()
+            raise
+        if taken["record_audio"] and not taken["imaging"]:
+            try:
+                self._start_audio()
+                self._pass_audio = True
+            except ValueError as error:
+                log.warning("%s's pass is not recorded: %s", name, error)
+        self._hold_pass(self._pass)
+        log.info("%s", until)
+
+    def end_pass(self) -> None:
+        """Give back the receiver that a pass holds, if one does, at its set
+        or once skipped: its audio recording stops and is kept, Follow ends,
+        the receiver and the VFO come back where the pass found them, and a
+        plugin that held the receiver takes it again. A plugin that the pass
+        started runs on, holding no receiver."""
+        taken = self._pass
+        if taken is None:
+            return
+        home = self._reserved_home
+        self._drop_pass()
+        holder = self._plugins.holder
+        if holder is not None and holder.id == METEOR and taken["imaging"]:
+            self._plugins.release()     # the receiver comes back as it goes
+        else:
+            self._release_receiver()
+        if home is not None and (self._demod.mode, self._demod.bandwidth_hz) != (home[2].mode, home[2].bandwidth_hz):
+            self._demod = dataclasses.replace(self._demod, mode=home[2].mode, bandwidth_hz=home[2].bandwidth_hz)
+            self._demod_changed()
+        self._plugins.resume()
+        log.info("%s's pass gave the receiver back", taken["name"])
+        self._pass_changed()
+
+    def _hold_pass(self, taken: dict[str, Any]) -> None:
+        """Hold the receiver for ``taken`` until its set, an imaging pass's
+        channel following its Doppler."""
+        self._pass = taken
+        loop = asyncio.get_running_loop()
+        self._pass_timer = loop.call_later(max(0.0, taken["set_s"] - time.time()), self.end_pass)
+        if taken["imaging"]:
+            self._step_pass()
+        self._pass_changed()
+
+    def _drop_pass(self) -> None:
+        """Forget the pass that holds the receiver: its timers, its Doppler,
+        its audio recording, kept, and its Follow; the receiver stays."""
+        taken, self._pass = self._pass, None
+        if taken is None:
+            return
+        for timer in (self._pass_timer, self._pass_step):
+            if timer is not None:
+                timer.cancel()
+        self._pass_timer = self._pass_step = None
+        if taken["imaging"]:
+            self._follow_shifts = {}
+        if self._pass_audio:
+            self._pass_audio = False
+            if self._audio is not None:
+                log.info("%s's pass ends: its audio recording stops", taken["name"])
+                self._stop_recording("audio", None)
+        if not taken["imaging"]:
+            self._end_follow("set")
+
+    def _step_pass(self) -> None:
+        """Meteor-M's channel on the Doppler of the imaging pass that holds
+        the receiver, every FOLLOW_STEP_S, as Follow moves a channel."""
+        self._pass_step = None
+        taken = self._pass
+        if taken is None or not taken["imaging"] or self._closed:
+            return
+        current = self._engine.sky
+        elements = current.elements.get(taken["number"])
+        frequency_hz = taken.get("downlink_hz")
+        shifts: dict[int, float] = {}
+        if elements is not None and current.observer is not None and frequency_hz is not None:
+            try:
+                rate = self._tracker.propagator(elements).look(current.observer, time.time()).range_rate_km_s
+                shifts = {int(frequency_hz): orbits.doppler_hz(frequency_hz, rate)}
+                self._tracker.keep([elements])
+            except PredictionError:
+                pass
+        self._follow_shifts = shifts
+        self._pass_step = asyncio.get_running_loop().call_later(sky.FOLLOW_STEP_S, self._step_pass)
+
+    def _pass_under_way(self, plugin: Plugin, settings: Mapping[str, Value]) -> dict[str, Any]:
+        """The pass under way of a satellite whose LRPT downlink lies at
+        Meteor-M's channel, which a client's reservation holds the receiver
+        for; raises ValueError without one."""
+        assert plugin.channel is not None
+        channel = plugin.channel(settings)
+        frequency_hz = None if channel is None else channel.frequency_hz
+        current, now_s = self._engine.sky, time.time()
+        refused = (f"{plugin.name} reserves the receiver during a pass under way alone, "
+                   "the scheduler for the passes to come")
+        if frequency_hz is None or current.observer is None:
+            raise ValueError(refused)
+        for satellite in current.satellites:
+            elements = current.elements.get(satellite.number)
+            if elements is None or not any(each.use == IMAGING_USE and each.frequency_hz == round(frequency_hz)
+                                           for each in sky.downlinks(satellite)):
+                continue
+            try:
+                propagator = self._tracker.propagator(elements)
+                if propagator.look(current.observer, now_s).elevation_deg <= 0:
+                    continue
+                found = next((each for each in propagator.passes(current.observer, now_s, 1.0, 0.0)
+                              if each.set_s is not None and each.set_s > now_s), None)
+            except (PredictionError, ValueError):
+                continue
+            if found is not None:
+                return {"number": satellite.number, "name": satellite.name,
+                        "rise_s": now_s if found.rise_s is None else found.rise_s, "set_s": found.set_s,
+                        "imaging": True, "frequency_hz": None, "record_audio": False,
+                        "downlink_hz": round(frequency_hz), "by_hand": True}
+        raise ValueError(f"{refused}: none of its satellites is up on {frequency_hz / 1e6:.3f} MHz")
+
+    def _taken(self) -> str:
+        """What a refusal says while a pass holds the receiver."""
+        assert self._pass is not None
+        return f"the receiver is taken by {self._pass['name']}'s pass until {_until(self._pass['set_s'])}"
+
+    def _pass_changed(self) -> None:
+        self._engine.radios_changed()
 
     def scanner_state(self) -> dict[str, Any]:
         """The scanner state message (docs/design/protocol.md)."""
@@ -1126,7 +1382,8 @@ class Radio:
         may reserve it: it goes on without any interface. Raises
         ValueError, saying why, when it cannot start."""
         plugin = self._given_plugin(plugin_id)
-        self.configure_plugin({"id": plugin.id, "reserve": True} if plugin.reserve is not None
+        # Meteor-M waits for the passes that the scheduler gives it, holding no receiver.
+        self.configure_plugin({"id": plugin.id, "reserve": True} if plugin.reserve is not None and plugin.id != METEOR
                               else {"id": plugin.id, "run": True})
 
     def turn_on_given_output(self, plugin_id: str, name: str, port: int | None) -> None:
@@ -3064,3 +3321,43 @@ def _conversion(described: Mapping[str, Any]) -> Conversion:
     source without one."""
     kind, lo_hz = described.get("converter"), described.get("converter_lo_hz")
     return Conversion(kind, lo_hz) if isinstance(kind, str) and isinstance(lo_hz, float) else Conversion()
+
+
+def _until(time_s: float) -> str:
+    """A pass's set as the refusals and the log say it."""
+    return time.strftime("%H:%M UTC", time.gmtime(time_s))
+
+
+def _checked_pass(described: Mapping[str, object]) -> dict[str, Any]:
+    """The pass that ``described`` gives, as the scheduler sends it
+    (``schedule.Planned.taken``); raises ValueError for anything else."""
+    if not isinstance(described, Mapping) or set(described) != set(PASS_FIELDS):
+        raise ValueError("a pass gives its satellite, its rise and set, and what it does")
+    number, name = described["number"], described["name"]
+    rise_s, set_s, frequency_hz = described["rise_s"], described["set_s"], described["frequency_hz"]
+    if isinstance(number, bool) or not isinstance(number, int) or number <= 0:
+        raise ValueError("a pass's satellite is named by its catalogue number")
+    if not isinstance(name, str) or not 0 < len(name) <= 200:
+        raise ValueError("a pass's satellite has a name")
+    if not all(isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+               for value in (rise_s, set_s)) or set_s <= rise_s:      # type: ignore[operator]
+        raise ValueError("a pass sets after its rise")
+    if frequency_hz is not None and (isinstance(frequency_hz, bool) or not isinstance(frequency_hz, int)):
+        raise ValueError("a pass's downlink is a frequency in Hz")
+    if not isinstance(described["imaging"], bool) or not isinstance(described["record_audio"], bool):
+        raise ValueError("a pass's imaging and record_audio are true or false")
+    return {"number": number, "name": name, "rise_s": float(rise_s), "set_s": float(set_s),  # type: ignore[arg-type]
+            "imaging": described["imaging"], "frequency_hz": frequency_hz, "record_audio": described["record_audio"]}
+
+
+def _meteor_downlink(plugin: Plugin, satellite: Any) -> dict[str, object]:
+    """Meteor-M's Downlink setting for ``satellite``'s pass: its LRPT
+    downlink among those that the setting offers; raises ValueError
+    without one."""
+    setting = next((each for each in plugin.settings if each.key == "downlink"), None)
+    options = () if setting is None else tuple(value for value, _ in setting.options)
+    for downlink in sky.downlinks(satellite):
+        if downlink.use == IMAGING_USE and str(downlink.frequency_hz) in options:
+            return {"downlink": str(downlink.frequency_hz)}
+    raise ValueError(f"{plugin.name} does not receive {satellite.name}'s images: "
+                     f"its downlink is none of {', '.join(f'{int(value) / 1e6:.3f} MHz' for value in options)}")
