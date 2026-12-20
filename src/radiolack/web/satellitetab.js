@@ -384,6 +384,7 @@ export function endedText(ended) {
     case 'receiver': return 'Follow ended: the receiver moved';
     case 'tuned': return 'Follow ended: the VFO was tuned';
     case 'scan': return 'Follow ended: a scan started';
+    case 'pass': return 'Follow ended: a scheduled pass took the receiver';
     default: return '';
   }
 }

@@ -602,6 +602,42 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await message_where(subscription, held(lambda taken: taken is None))
         await until(lambda: radio.state()["centre_hz"] == 144_000_000)
 
+    async def test_a_process_that_ends_during_a_pass_drops_it_and_its_next_rise_is_skipped(self):
+        elements = satellite_sky.overhead(time.time() + 90)
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        self.engine.edit_satellites({"action": "add", **satellite_sky.satellite_entry()})
+        path = self.root / "elements.json"
+        path.write_bytes(satellite_sky.omm(elements))
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "satellite"})
+        self.engine.configure_satellite_elements({"path": str(path)}, subscription)
+        self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
+                                                "longitude": satellite_sky.POSITION[1]})
+        await until(lambda: satellite_sky.NUMBER in self.engine.sky.elements)
+        self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": radio.id,
+                                                 "min_elevation_deg": 0}})
+        await self.engine.scheduler.planned_now()
+        first, following = self.engine.scheduler.state()["passes"][:2]
+        self.engine.scheduler.tick()
+        await message_where(subscription, state("radios", lambda message: any(
+            each["id"] == radio.id and each["pass"] is not None for each in message["radios"])))
+        # Its process ends unasked: the radio goes, its receiver released, the pass with it.
+        with self.assertLogs("radiolack.radioproxy", "ERROR"):
+            radio._process.send_signal(signal.SIGKILL)
+            await message_where(subscription, state("error"))
+        self.assertEqual([entry["id"] for entry in self.engine.radios_state()["radios"]], [1])
+        self.engine.scheduler.tick()
+        self.assertEqual([each["radio"] for each in self.engine.scheduler.state()["passes"][:2]], [None, None])
+        # Its next rise finds no receiver: skipped, saying so.
+        self.engine.scheduler.clock = lambda: following["rise_s"] + 1
+        with self.assertLogs("radiolack.schedule", "WARNING") as logged:
+            self.engine.scheduler.tick()
+        self.assertIn("its receiver is not there", logged.output[0])
+        later = next(each for each in self.engine.scheduler.state()["passes"]
+                     if abs(each["rise_s"] - following["rise_s"]) < 600)
+        self.assertEqual((later["state"], later["why"]), ("skipped", "receiver"))
+        self.assertNotEqual(first["rise_s"], following["rise_s"])
+
     async def test_aprs_serves_kiss_and_refuses_what_its_clients_send_from_its_process(self):
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)

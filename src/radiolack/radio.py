@@ -1120,6 +1120,18 @@ class Radio:
                 log.warning("%s's pass is not recorded: %s", name, error)
         self._hold_pass(self._pass)
         log.info("%s", until)
+        if taken["imaging"]:
+            self._plugins.note(METEOR, {"says": f"{until}, as scheduled", "satellite": name})
+
+    def pass_skipped(self, described: Mapping[str, object]) -> None:
+        """The scheduler skipped an imaging satellite's pass at its rise
+        (schedule.py): Meteor-M's journal says why, while it runs here."""
+        name, why, rise_s = described.get("name"), described.get("why"), described.get("rise_s")
+        if not (isinstance(name, str) and isinstance(why, str) and isinstance(rise_s, (int, float))
+                and not isinstance(rise_s, bool)):
+            raise ValueError("a pass skipped names its satellite, its rise and why")
+        self._plugins.note(METEOR, {"says": f"{name[:80]}'s pass of {_until(float(rise_s))} is skipped: {why[:200]}",
+                                    "satellite": name[:80]})
 
     def end_pass(self) -> None:
         """Give back the receiver that a pass holds, if one does, at its set

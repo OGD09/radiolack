@@ -50,7 +50,7 @@ const CONVERTERS = ['none', 'up', 'down', 'down_inverted'];
 const COMMANDS = ['source', 'demod', 'audio', 'fine', 'bookmark', 'scanner', 'observations', 'scans', 'preferences',
   'recording', 'recordings', 'update', 'remote', 'report', 'carrier', 'devices', 'calibration', 'rtl_devices',
   'radio', 'plugin', 'antenna_position', 'map_tiles', 'follow', 'satellite', 'satellite_elements', 'drm',
-  'entity_names'];
+  'entity_names', 'schedule'];
 const DEVICE_SEARCHES = ['never', 'searching', 'done', 'failed', 'unavailable'];
 const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed', 'failed', 'unavailable'];
 
@@ -827,6 +827,17 @@ const MESH_POINTS_MAX = 4096;
  * @property {number | null} centreHz    its source's centre frequency; null from an older engine
  * @property {string[]} plugins          the plugins that run or wait on it, by id; none from an older engine
  * @property {string | null} reserved    the plugin that holds its receiver, by id, or null
+ * @property {RadioPass | null} pass      the satellite's pass that holds its receiver, or null
+ */
+
+/**
+ * A satellite's pass that holds a radio's receiver (the schedule).
+ * @typedef {object} RadioPass
+ * @property {number} number
+ * @property {string} name
+ * @property {number} riseS
+ * @property {number} setS
+ * @property {boolean} byHand   Meteor-M reserved it by hand for a pass under way, rather than the scheduler
  */
 
 /**
@@ -850,7 +861,7 @@ const MESH_POINTS_MAX = 4096;
  * @typedef {'source' | 'demod' | 'audio' | 'fine' | 'bookmark' | 'scanner' | 'observations' | 'scans'
  *   | 'preferences' | 'recording' | 'recordings' | 'update' | 'remote' | 'report' | 'carrier' | 'devices'
  *   | 'calibration' | 'rtl_devices' | 'radio' | 'plugin' | 'antenna_position' | 'map_tiles' | 'follow'
- *   | 'satellite' | 'satellite_elements' | 'drm' | 'entity_names'} Command
+ *   | 'satellite' | 'satellite_elements' | 'drm' | 'entity_names' | 'schedule'} Command
  */
 
 /**
@@ -1032,6 +1043,9 @@ const MESH_POINTS_MAX = 4096;
  *   change, ten times a second while it runs
  * @property {(satellites: SatellitesState) => void} [onSatellites]
  *   the satellites listed, from an engine that knows them: sent next, then at every change
+ * @property {(schedule: ScheduleState) => void} [onSchedule]
+ *   the satellites received automatically and their passes, from an engine with the scheduler: sent after remote
+ *   access's state, then at every change
  * @property {(outcome: ElementsImport) => void} [onElementsImport]
  *   the outcome of an import of orbital elements that this interface asked for
  * @property {(message: string, command: Command | null) => void} onError
@@ -1349,11 +1363,11 @@ export function decodeEntityNames(message) {
  * @property {number} dopplerHz
  * @property {number} offsetHz         the user's, within ±50 kHz
  * @property {number | null} setS      when the pass sets, in seconds since 1970
- * @property {'stopped' | 'set' | 'plugin' | 'satellite' | 'receiver' | 'tuned' | 'scan' | null} ended
+ * @property {'stopped' | 'set' | 'plugin' | 'satellite' | 'receiver' | 'tuned' | 'scan' | 'pass' | null} ended
  *   why the latest Follow ended, while none runs; null otherwise
  */
 
-const FOLLOW_ENDINGS = ['stopped', 'set', 'plugin', 'satellite', 'receiver', 'tuned', 'scan'];
+const FOLLOW_ENDINGS = ['stopped', 'set', 'plugin', 'satellite', 'receiver', 'tuned', 'scan', 'pass'];
 
 /** No Follow: what an engine without it, or a radio that follows nothing, gives. */
 export const NO_FOLLOW = Object.freeze({ number: null, name: '', frequencyHz: 0, mode: '', dopplerHz: 0, offsetHz: 0,
@@ -1456,6 +1470,98 @@ export function decodeSatellites(message) {
   return { celestrak: message.celestrak, celestrakS: isFiniteNumber(message.celestrak_s) ? message.celestrak_s : null,
     celestrakProblem: typeof message.celestrak_problem === 'string' && message.celestrak_problem
       ? message.celestrak_problem : null, satellites };
+}
+
+/**
+ * A satellite received automatically (docs/design/protocol.md, the schedule).
+ * @typedef {object} ScheduleAuto
+ * @property {number} number
+ * @property {string | null} name          null once it is no longer listed
+ * @property {number | null} radio         the radio that reads its receiver; null while none does
+ * @property {number} minElevationDeg
+ * @property {number | null} frequencyHz   the downlink that Follow takes; null: its default
+ * @property {boolean} recordAudio
+ * @property {boolean} imaging             it sends images: its passes are Meteor-M's
+ * @property {string | null} problem       why it has no passes
+ */
+
+/**
+ * One of their passes over the next 24 hours.
+ * @typedef {object} SchedulePass
+ * @property {number} number
+ * @property {string} name
+ * @property {number | null} radio
+ * @property {number} riseS
+ * @property {number} setS
+ * @property {number} highestS
+ * @property {number} highestDeg
+ * @property {number} riseAzimuthDeg
+ * @property {number} setAzimuthDeg
+ * @property {boolean} imaging
+ * @property {number | null} frequencyHz
+ * @property {boolean} recordAudio
+ * @property {'scheduled' | 'skipped' | 'unscheduled'} state
+ * @property {'skipped' | 'overlap' | 'receiver' | 'refused' | 'below' | null} why
+ * @property {string | null} refused       the radio's refusal, with `why` "refused"
+ * @property {boolean} added               scheduled by hand below the minimum
+ * @property {boolean} noticed             within its minute's notice
+ */
+
+/**
+ * The schedule: the satellites received automatically and their passes.
+ * @typedef {object} ScheduleState
+ * @property {number} noticeS
+ * @property {ScheduleAuto[]} auto
+ * @property {SchedulePass[]} passes
+ */
+
+/** No schedule: what an engine without the scheduler gives. */
+export const NO_SCHEDULE = Object.freeze({ noticeS: 60, auto: [], passes: [] });
+
+const PASS_STATES = ['scheduled', 'skipped', 'unscheduled'];
+const PASS_WHYS = ['skipped', 'overlap', 'receiver', 'refused', 'below'];
+
+/**
+ * Decode the schedule message, or null when malformed; a malformed
+ * satellite or pass is left out.
+ * @param {any} message  a parsed JSON message of type "schedule"
+ * @returns {ScheduleState | null}
+ */
+export function decodeSchedule(message) {
+  if (!Array.isArray(message.auto) || !Array.isArray(message.passes) || !isFiniteNumber(message.notice_s)) return null;
+  /** @param {unknown} value */
+  const radioOf = (value) => (Number.isInteger(value) && /** @type {number} */ (value) > 0
+    ? /** @type {number} */ (value) : null);
+  /** @param {unknown} value */
+  const hzOf = (value) => (Number.isInteger(value) && /** @type {number} */ (value) > 0
+    ? /** @type {number} */ (value) : null);
+  /** @type {ScheduleAuto[]} */
+  const auto = [];
+  for (const entry of message.auto) {
+    if (!entry || typeof entry !== 'object' || !Number.isInteger(entry.number) || entry.number < 1
+      || !isFiniteNumber(entry.min_elevation_deg)) continue;
+    auto.push({ number: entry.number, name: typeof entry.name === 'string' && entry.name ? entry.name : null,
+      radio: radioOf(entry.radio), minElevationDeg: entry.min_elevation_deg, frequencyHz: hzOf(entry.frequency_hz),
+      recordAudio: entry.record_audio === true, imaging: entry.imaging === true,
+      problem: typeof entry.problem === 'string' && entry.problem ? entry.problem : null });
+  }
+  /** @type {SchedulePass[]} */
+  const passes = [];
+  for (const entry of message.passes) {
+    if (!entry || typeof entry !== 'object' || !Number.isInteger(entry.number) || typeof entry.name !== 'string'
+      || !PASS_STATES.includes(entry.state)) continue;
+    const times = [entry.rise_s, entry.set_s, entry.highest_s, entry.highest_deg, entry.rise_azimuth_deg,
+      entry.set_azimuth_deg];
+    if (!times.every(isFiniteNumber) || entry.set_s <= entry.rise_s) continue;
+    passes.push({ number: entry.number, name: entry.name, radio: radioOf(entry.radio), riseS: entry.rise_s,
+      setS: entry.set_s, highestS: entry.highest_s, highestDeg: entry.highest_deg,
+      riseAzimuthDeg: entry.rise_azimuth_deg, setAzimuthDeg: entry.set_azimuth_deg, imaging: entry.imaging === true,
+      frequencyHz: hzOf(entry.frequency_hz), recordAudio: entry.record_audio === true, state: entry.state,
+      why: PASS_WHYS.includes(entry.why) ? entry.why : null,
+      refused: typeof entry.refused === 'string' && entry.refused ? entry.refused : null,
+      added: entry.added === true, noticed: entry.noticed === true });
+  }
+  return { noticeS: message.notice_s, auto, passes };
 }
 
 /**
@@ -2471,6 +2577,17 @@ export function decodeRemote(message) {
 }
 
 /**
+ * A radio's pass, or null when it holds none or it is malformed.
+ * @param {any} given
+ * @returns {RadioPass | null}
+ */
+function radioPass(given) {
+  if (!given || typeof given !== 'object' || !Number.isInteger(given.number) || typeof given.name !== 'string'
+    || !isFiniteNumber(given.rise_s) || !isFiniteNumber(given.set_s)) return null;
+  return { number: given.number, name: given.name, riseS: given.rise_s, setS: given.set_s, byHand: given.by_hand === true };
+}
+
+/**
  * Decode a radios message. Returns null when a field is missing or
  * malformed, or when it does not hold the radio shown.
  * @param {any} message  a parsed JSON message of type "radios"
@@ -2498,7 +2615,7 @@ export function decodeRadios(message) {
   return {
     radios: m.radios.map((/** @type {any} */ r) => ({ id: r.id, kind: r.kind, device: r.device, tuner: r.tuner,
       status: r.status, scan: r.scan, recording: r.recording.slice(), centreHz: r.centre_hz ?? null,
-      plugins: r.plugins ? r.plugins.slice() : [], reserved: r.reserved ?? null })),
+      plugins: r.plugins ? r.plugins.slice() : [], reserved: r.reserved ?? null, pass: radioPass(r.pass) })),
     shown: m.shown,
     max: m.max,
     names: naming ? { ...m.names } : {},
@@ -2850,6 +2967,20 @@ export class EngineStream {
    */
   setEntityName(plugin, key, name) {
     return this.#send({ type: 'entity_names', plugin, key, name });
+  }
+
+  /**
+   * Change the schedule, for every interface (`onSchedule`), one change at
+   * a time, as the schedule message takes it: `auto`, a satellite ticked
+   * or changed, `untick`, a satellite's number, or `pass`, a pass skipped
+   * (`on` false) or scheduled. Returns false, sending nothing, when the
+   * stream is not open.
+   * @param {{auto: {number: number, radio?: number, min_elevation_deg?: number, frequency_hz?: number | null,
+   *   record_audio?: boolean}} | {untick: number} | {pass: {number: number, rise_s: number, on: boolean}}} change
+   * @returns {boolean}
+   */
+  schedule(change) {
+    return this.#send({ type: 'schedule', ...change });
   }
 
   /**
@@ -3627,6 +3758,9 @@ export class EngineStream {
     } else if (message.type === 'satellites') {
       const satellites = decodeSatellites(message);
       if (satellites && this.#handlers.onSatellites) this.#handlers.onSatellites(satellites);
+    } else if (message.type === 'schedule') {
+      const schedule = decodeSchedule(message);
+      if (schedule && this.#handlers.onSchedule) this.#handlers.onSchedule(schedule);
     } else if (message.type === 'satellite_elements') {
       const outcome = decodeElementsImport(message);
       if (outcome && this.#handlers.onElementsImport) this.#handlers.onElementsImport(outcome);

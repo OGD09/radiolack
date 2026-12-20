@@ -92,6 +92,11 @@ class PassCase(unittest.IsolatedAsyncioTestCase):
         state = self.radio.state()
         return state["centre_hz"], state["sample_rate_hz"]
 
+    def says(self, plugin_id: str) -> list[str]:
+        """What a plugin's journal says, the latest last."""
+        _, messages, _ = self.radio._plugins._runs[plugin_id].results.since(0)
+        return [message["fields"]["says"] for message in messages]
+
     def plugin(self, plugin_id: str) -> dict:
         return next(entry for entry in self.radio.plugins_state()["plugins"] if entry["id"] == plugin_id)
 
@@ -137,7 +142,7 @@ class FollowedPassTest(PassCase):
         self.radio.configure_scanner({"scan": "signals"})
         self.radio.configure_recording({"audio": True})
         self.assertIsNotNone(self.radio.recording_state(self.subscription)["audio"])
-        await asyncio.sleep(0.3)        # some audio written
+        await eventually(lambda: list((self.folder / "recordings").glob("*.wav")))     # its file made
         self.radio.take_pass(await self.taken())
         self.assertEqual((self.radio.scanner_state()["scan"], self.radio.scanner_state()["stopped"]), (None, "pass"))
         recording = self.radio.recording_state(self.subscription)
@@ -147,7 +152,7 @@ class FollowedPassTest(PassCase):
     async def test_the_pass_records_the_vfo_s_audio_when_asked(self):
         self.radio.take_pass(await self.taken(record_audio=True))
         self.assertIsNotNone(self.radio.recording_state(self.subscription)["audio"])
-        await asyncio.sleep(0.3)
+        await eventually(lambda: list((self.folder / "recordings").glob("*.wav")))     # its file made
         self.radio.end_pass()
         self.assertIsNone(self.radio.recording_state(self.subscription)["audio"])
         await eventually(lambda: list((self.folder / "recordings").glob("*.wav")))
@@ -219,6 +224,8 @@ class ImagingPassTest(PassCase):
         self.assertEqual(self.radio.summary()["reserved"], "meteor")
         self.assertEqual(self.span(), (satellite_sky.WEATHER_DOWNLINK_HZ + 256_000, 1_024_000))
         await eventually(lambda: self.radio._follow_shifts.get(satellite_sky.WEATHER_DOWNLINK_HZ, 0.0) != 0.0)
+        self.assertRegex(self.says("meteor")[0], f"^{satellite_sky.WEATHER_NAME}'s pass takes the receiver until "
+                                                 r"\d\d:\d\d UTC, as scheduled$")
         # Its downlink is the pass's.
         with self.assertRaisesRegex(ValueError, "taken by .*'s pass"):
             self.radio.configure_plugin({"id": "meteor", "settings": {"downlink": "137100000"}})
@@ -227,6 +234,17 @@ class ImagingPassTest(PassCase):
         self.assertIn("meteor", self.radio.summary()["plugins"])
         self.assertEqual(self.radio._follow_shifts, {})
         self.assertEqual(self.span(), (CENTRE_HZ, RATE_HZ))
+
+    async def test_a_pass_skipped_is_said_in_meteor_m_s_journal_while_it_runs(self):
+        self.radio.pass_skipped({"number": satellite_sky.NUMBER, "name": "Unseen", "rise_s": 0.0, "why": "nothing"})
+        self.radio.configure_plugin({"id": "meteor", "run": True})
+        self.radio.pass_skipped({"number": satellite_sky.NUMBER, "name": satellite_sky.WEATHER_NAME,
+                                 "rise_s": 1_800_000_000.0, "why": "another pass holds its receiver"})
+        self.assertIn(f"{satellite_sky.WEATHER_NAME}'s pass of 08:00 UTC is skipped: another pass holds its receiver",
+                      self.says("meteor"))
+        self.assertFalse(any("Unseen" in each for each in self.says("meteor")))
+        with self.assertRaisesRegex(ValueError, "names its satellite"):
+            self.radio.pass_skipped({"name": 3, "rise_s": 0.0, "why": ""})
 
     async def test_meteor_m_stopped_during_its_pass_gives_the_receiver_back(self):
         self.radio.take_pass(await self.taken())

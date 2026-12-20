@@ -6152,8 +6152,6 @@ the engine alone, its interface left to 7b:
   meteor` starts it holding none, and a client's reservation holds the
   receiver for a pass under way of one of its satellites alone, given
   back at its set, refused otherwise.
-- **Not yet**: Meteor-M's journal naming the scheduler's events (a pass
-  taken or skipped), left with the interface to 7b.
 - **The tests**: `tests/test_schedule.py`, the plan and the scheduler on
   its own clock with stand-in radios: the minute's notice, a pass taken
   and given back, Skip, untick, a pass below the minimum scheduled by
@@ -6164,6 +6162,48 @@ the engine alone, its interface left to 7b:
   imaging pass on its Doppler, Meteor-M by hand and from `--decode`,
   the engine's scheduler and the saved settings;
   `tests/test_radioproc.py`, a pass given to a radio in its process.
+
+Pull request 7b, the scheduler's interface, as the mock-ups of
+[Scheduling](#scheduling) showed it:
+
+- **`web/schedule.js`**, new: the schedule message's satellites and
+  passes as the interface reads them, a pass of the satellites'
+  plugin matched with the schedule's by its rise within `MATCH_S`, its
+  kind on the timeline, its card's words and Skip or Schedule, the
+  minute's notice on the receiver shown, the pass that holds it, the
+  satellites received automatically as their settings show them, and
+  the commands. `stream.js` decodes the schedule message and the radios'
+  `pass`, and sends `schedule`.
+- **The satellites' tab** (`pane.js`, `satelliteviews.js`): the Auto
+  column, ticked on the receiver shown; the timeline's passes by the
+  schedule, scheduled filled in cream, skipped faint and struck through
+  in red (`palette.js`' `cream` and `red`, style.css's `--accent` and
+  `--rec`), the others outlined, the selected satellite's row lit; a
+  press on a pass opens its card, which stands above the timeline when
+  there is no room under it, a sheet on one view with "Skip this pass";
+  the minute's notice, with Skip, and during a pass what it does with
+  the receiver, with Show for Meteor-M's, in place of Follow's notice.
+- **The satellites' settings** (`satelliteform.js`, `AutoSettings`):
+  "Received automatically", each satellite's Receiver, minimum
+  elevation, and without images its downlink and Record the audio,
+  each change sent at once.
+- **The status line** (`main.js`): the minute's notice of a pass that
+  takes the receiver shown, with Skip, "and stops the range scan" while
+  one runs, counted down each second; during the pass, "reserved for
+  Meteor-M until 14:46", or the pass's own words; Follow ended by a
+  pass says so.
+- **Meteor-M's journal**: a pass of one of its satellites taking the
+  receiver, and one skipped at its rise, for the user, for the overlap,
+  for a receiver missing or a radio's refusal, while it runs on the
+  receiver or, without one, on any radio
+  (`Scheduler._tell_skipped`, `Radio.pass_skipped`, `PluginHost.note`).
+- **The tests**: `tests/test_schedule_view.py`, `schedule.js` and the
+  decoding in Node, the engine's message included;
+  `tests/test_schedule.py`, the journal's notes once at a rise;
+  `tests/test_scheduled_pass.py`, the notes in Meteor-M's results;
+  `tests/test_radioproc.py`, a radio's process that ends during a pass,
+  its next rise skipped; `tests/test_browser.py`, Auto, a pass's card,
+  the settings and the minute's notice with Skip.
 
 ### Where decoding a recording stands (2026-12-19)
 

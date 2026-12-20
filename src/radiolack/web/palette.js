@@ -18,6 +18,8 @@ export const SCREEN = Object.freeze({
   blue: '#59a7ff',        // --vfo: the VFO, and the antenna and the selection on the maps
   green: '#3ccf9a',       // the peaks' markers, the time now on the timeline, SSTV's sync
   amber: '#f2b33d',       // the peak hold
+  cream: '#efe7d4',       // --accent: the timeline's passes scheduled (the schedule, plugins.md, Scheduling)
+  red: '#ee8279',         // --rec: the stroke over the timeline's passes skipped
   white: '#ffffff',       // --white: at an opacity, a faint highlight: the spectrum's grid, SSTV's tuning indicator
   black: '#000000',       // --black: the waterfall where it holds no line yet
 });

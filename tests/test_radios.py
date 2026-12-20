@@ -206,9 +206,9 @@ class RadiosModuleTest(unittest.TestCase):
         out = self.run_script(DECODE_SCRIPT, "stream.js")
         self.assertEqual(out["valid"], {"radios": [
             {"id": 1, "kind": "rtl_sdr", "device": "59196661", "tuner": "Rafael Micro R820T", "status": "streaming",
-             "scan": "memory", "recording": ["audio"], "centreHz": None, "plugins": [], "reserved": None},
+             "scan": "memory", "recording": ["audio"], "centreHz": None, "plugins": [], "reserved": None, "pass": None},
             {"id": 2, "kind": "rtl_sdr", "device": None, "tuner": None, "status": "streaming", "scan": None,
-             "recording": [], "centreHz": None, "plugins": [], "reserved": None}],
+             "recording": [], "centreHz": None, "plugins": [], "reserved": None, "pass": None}],
             "shown": 2, "max": 4, "names": {}, "naming": False})
         # From an engine whose plugins run: those that run, and the one that holds the receiver.
         self.assertEqual((out["reserved"]["radios"][0]["plugins"], out["reserved"]["radios"][0]["reserved"]),

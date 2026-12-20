@@ -5,8 +5,9 @@
  * them.
  */
 import { EngineStream, FINE_COVER, NO_FOLLOW } from './stream.js';
-import { chipText, clampOffset, endedText, followStatus, offsetStep, readDownlinkPicks, withDownlinkPick,
-  writeDownlinkPicks } from './satellitetab.js';
+import { chipText, clampOffset, clockText, endedText, followStatus, offsetStep, readDownlinkPicks,
+  withDownlinkPick, writeDownlinkPicks } from './satellitetab.js';
+import { heldText } from './schedule.js';
 import { AudioOutput } from './audio.js';
 import { SpectrumView, MAX_MARKERS } from './spectrum-gl.js';
 import { WaterfallView } from './waterfall-gl.js';
@@ -363,9 +364,12 @@ function syncResolution() {
 let streamState = 'connecting', frameRate = 0, rateFrames = 0, rateSince = 0;
 // The satellite followed on the radio shown, and what the status line and Follow's chip show of it (Follow, below).
 const statusEl = $('#status-line'), statusTextEl = $('#status'), statusFollowEl = $('#status-follow');
+const statusSkipEl = $('#status-skip');
 const followChipEl = $('#follow-chip'), followTextEl = $('#follow-text');
 let follow = NO_FOLLOW;
 let statusNotice = null;        // the notice the status line shows: {number, name, text, downlinkHz}
+let passNotice = null;          // the minute's notice of a pass that takes the receiver shown: {text, pass}
+let passNoticeTimer = 0;        // its countdown, once a second while it shows
 let offsetAsked = null;         // the offset sent, {hz, at}, until the follow state brings it
 const OFFSET_ASKED_MS = 1000;   // after this, the follow state's offset is the one to add to
 let streamOpened = false;   // the stream opened at least once on this page
@@ -668,6 +672,10 @@ const stream = new EngineStream({
     updateStatus();
   },
   onSatellites: (state) => pane.setSatellites(state),
+  onSchedule: (state) => {
+    pane.setSchedule(state);
+    updateStatus();
+  },
   onElementsImport: (outcome) => pane.elementsImported(outcome),
   onReport: (report) => {
     $('#ab-report-msg').textContent = '';
@@ -783,6 +791,10 @@ const stream = new EngineStream({
     }
     if (command === 'satellite' || command === 'satellite_elements') {
       pane.satelliteRefused(command, message);
+      return;
+    }
+    if (command === 'schedule') {
+      pane.scheduleRefused(message);
       return;
     }
     if (command === 'plugin') {
@@ -2160,7 +2172,11 @@ function updateStatus() {
   if (streamState === 'open' && sweepRuns()) text += ' · range scan';
   if (streamState === 'open') text += recordingStatus();
   const held = streamState === 'open' ? holder() : null;
-  if (held) text += ` · ${reservedStatus(held)}`;
+  // A scheduled pass that holds the receiver shown says until when.
+  const pass = streamState === 'open' && radios
+    ? radios.radios.find((radio) => radio.id === radios.shown)?.pass ?? null : null;
+  if (held) text += ` · ${reservedStatus(held)}${pass ? ` until ${clockText(pass.setS)}` : ''}`;
+  else if (pass) text += ` · ${heldText(pass)}`;
   shownRateNote = streamState === 'open' ? modeRateNote(S.mode, S.fs) : '';
   if (shownRateNote) text = `${shownRateNote} · ${text}`;
   if (statusNote) text = `${statusNote} · ${text}`;
@@ -2173,10 +2189,27 @@ function updateStatus() {
   // DRM's text message, the station's own words, heads the line while it comes.
   const message = streamState === 'open' && S.mode === 'DRM' ? drmStatusText(drm) : '';
   if (message) text = `${message} · ${text}`;
+  // The minute's notice of a pass that takes the receiver shown heads the line, with Skip, in place of Follow's.
+  passNotice = streamState === 'open' ? pane.scheduleNotice() : null;
+  if (passNotice) {
+    statusNotice = null;
+    const stops = sweepRuns() ? ' and stops the range scan' : memoryRuns() ? ' and stops the memory scan' : '';
+    text = `${passNotice.text}${stops} · ${text}`;
+  }
+  if (!!passNotice !== !!passNoticeTimer) {
+    clearInterval(passNoticeTimer);
+    passNoticeTimer = passNotice ? window.setInterval(() => { updateStatus(); pane.scheduleTick(); }, 1000) : 0;
+  }
   const shown = `${text}${remoteState?.on ? ' · remote access on' : ''}`;
   if (statusTextEl.textContent !== shown) statusTextEl.textContent = shown;
-  if (statusEl.classList.contains('notice') !== !!statusNotice) statusEl.classList.toggle('notice', !!statusNotice);
+  const noticed = !!statusNotice || !!passNotice;
+  if (statusEl.classList.contains('notice') !== noticed) statusEl.classList.toggle('notice', noticed);
   if (statusFollowEl.hidden !== !statusNotice) statusFollowEl.hidden = !statusNotice;
+  if (statusSkipEl.hidden !== !passNotice) statusSkipEl.hidden = !passNotice;
+  if (passNotice) {
+    const label = `Skip ${passNotice.pass.name}'s pass`;
+    if (statusSkipEl.getAttribute('aria-label') !== label) statusSkipEl.setAttribute('aria-label', label);
+  }
   if (statusNotice) {
     const label = `Follow ${statusNotice.name}`;
     if (statusFollowEl.getAttribute('aria-label') !== label) statusFollowEl.setAttribute('aria-label', label);
@@ -2215,6 +2248,9 @@ function stepOffset(steps) {
 $('#follow-stop').addEventListener('click', () => stream.stopFollow());
 statusFollowEl.addEventListener('click', () => {
   if (statusNotice) stream.follow(statusNotice.number, statusNotice.downlinkHz);
+});
+statusSkipEl.addEventListener('click', () => {
+  if (passNotice) pane.skipPass(passNotice.pass);
 });
 
 // ------------------------------------------------------------------ layout and view

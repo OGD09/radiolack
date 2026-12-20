@@ -3007,10 +3007,26 @@ other is skipped; a pass whose receiver is not there at its rise is
 skipped too, both of which Radiolack's output says. The satellites
 ticked are saved with the settings, each with its receiver, and need
 the satellites' orbital elements and the antenna's position, which
-CelesTrak's option fetches while one is ticked too. The schedule's
-place in the satellites' tab and on the iPhone comes next: until then,
-the engine runs it from the `schedule` command of
-[docs/design/protocol.md](docs/design/protocol.md).
+CelesTrak's option fetches while one is ticked too.
+
+In the satellites' tab, **Auto** on a satellite's row receives it
+automatically on the receiver shown; unticked, it is no longer. The
+timeline then draws each pass by the schedule: scheduled, filled in
+cream; skipped, faint and struck through in red; the others outlined.
+A press on a pass opens its card: its times, highest elevation and
+directions, what will happen ("Scheduled on Receiver 1: Meteor-M
+decodes it.", "Below the minimum elevation of 20°."), with **Skip** or
+**Schedule**; on a phone, the card rises from the bottom edge, with
+**Skip this pass**. The satellites' settings list the satellites
+**Received automatically**, each with its **Receiver**, its minimum
+elevation (**Above 20° of elevation**) and, without images, the
+downlink that Follow takes and **Record the audio**. A minute before a
+pass takes the receiver shown, the status line says so, "Meteor-M N2-4
+takes Receiver 1 in 58 s, until 14:46", with **Skip**, as does the
+satellites' tab; during the pass, the status line says until when it
+holds the receiver, and the tab what it does with it, with **Show**
+for Meteor-M's. Meteor-M's journal says when a pass of its satellites
+takes the receiver, and when one is skipped and why.
 
 ## Recording
 
