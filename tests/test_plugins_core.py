@@ -751,7 +751,7 @@ class RunTest(unittest.TestCase):
         run, _ = self.start(probe_plugins.CHANNEL, {"frequency_hz": 146_000_000.0, "width_hz": 10_000.0})
         run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
         eventually(lambda: run.state == "waiting")
-        self.assertEqual(run.why, "its channel, 146.000000 MHz, lies outside the span")
+        self.assertEqual(run.why, "its channel, 146.000 MHz, lies outside the span")
         run.feed(tone(8192, 0.0), RATE_HZ, 146_000_000.0, 1.0)
         eventually(lambda: run.state == "running")
 
@@ -777,7 +777,7 @@ class RunTest(unittest.TestCase):
         run, _ = self.start(probe_plugins.TUNED)
         run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0, vfo_hz=CENTRE_HZ + RATE_HZ / 2 - 1_000.0)
         eventually(lambda: run.state == "waiting")
-        self.assertEqual(run.why, "the VFO's channel, 145.121880 MHz, lies outside the span")
+        self.assertEqual(run.why, "the VFO's channel, 145.12188 MHz, lies outside the span")
         run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 2.0, vfo_hz=CENTRE_HZ)
         eventually(lambda: run.state == "running")
 
