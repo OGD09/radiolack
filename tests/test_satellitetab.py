@@ -46,6 +46,14 @@ console.log(JSON.stringify({
   stopped: t.satelliteRows(entities, new Map(), s.NO_FOLLOW, NOW, false).map((row) => row.follow),
   followed: t.satelliteRows(entities, new Map([[25544, 145800000]]), following, NOW)
     .filter((row) => row.number === 25544),
+  // A weather satellite up, its LRPT its one downlink: Follow greyed, saying why; beside a voice downlink,
+  // Follow waits as for any other satellite.
+  lrpt: [[{ frequency_hz: 137900000, mode: 'OQPSK', use: 'lrpt', doppler_hz: 0 }],
+    [{ frequency_hz: 137900000, mode: 'OQPSK', use: 'lrpt', doppler_hz: 0 },
+      { frequency_hz: 145800000, mode: 'NFM', use: 'voice', doppler_hz: 0 }]]
+    .map((downlinks) => t.satelliteRows([entity('57166', { up: true, downlinks })], new Map(), s.NO_FOLLOW, NOW)[0])
+    .map((row) => [row.follow, row.followTitle]),
+  titles: [t.FOLLOW_WAITS, t.FOLLOW_LRPT],
   picked: t.satelliteRows(entities, picks, s.NO_FOLLOW, NOW).filter((row) => row.number === 25544)
     .map((row) => [row.downlink, row.downlinkHz, row.doppler]),
   chosen: [[null, null], [437550000, null], [437550000, 437825000], [145000000, null]]
@@ -117,7 +125,7 @@ class SatelliteTabTest(unittest.TestCase):
                                "downlink": "Voice 145.800 NFM", "downlinkHz": 145800000,
                                "downlinks": [{"frequencyHz": 145800000, "text": "Voice 145.800 NFM"},
                                              {"frequencyHz": 437800000, "text": "Repeater 437.800 NFM"}],
-                               "doppler": "+2.15 kHz", "follow": "follow"})
+                               "doppler": "+2.15 kHz", "follow": "follow", "followTitle": ""})
         self.assertEqual((so50["when"], so50["until"], so50["look"], so50["doppler"], so50["follow"]),
                          ("08:04", "in 4 min 30 s", "", "", "follow"))
         self.assertEqual((later["when"], later["until"], later["downlink"], later["follow"]),
@@ -125,6 +133,16 @@ class SatelliteTabTest(unittest.TestCase):
         self.assertEqual((so50["downlink"], so50["downlinks"], later["downlinks"]), ("Repeater 436.795 NFM", [], []))
         self.assertEqual((none["when"], none["highest"], none["downlink"], none["downlinkHz"], none["follow"]),
                          ("", "", "", None, "off"))
+
+    def test_follow_s_tooltip_says_why_it_is_greyed(self):
+        waits, lrpt = self.found["titles"]
+        self.assertEqual(waits, "While the satellite is up, or within five minutes of its rise")
+        self.assertEqual(lrpt, "Meteor-M decodes its LRPT downlink: Follow takes none")
+        rows = {row["name"]: row for row in self.found["rows"]}
+        self.assertEqual(rows["Sat 61781"]["followTitle"], waits)
+        self.assertEqual(rows["SO-50"]["followTitle"], "")
+        # The engine leaves LRPT out of what Follow takes (sky.followable), whatever the satellite's look.
+        self.assertEqual(self.found["lrpt"], [["off", lrpt], ["off", waits]])
 
     def test_follow_waits_for_the_plugin_to_run(self):
         self.assertEqual(self.found["stopped"], ["off", "off", "off", "off"])

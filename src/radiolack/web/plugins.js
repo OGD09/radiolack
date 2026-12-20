@@ -1136,6 +1136,18 @@ export const TRANSMIT_NOTE = 'Off: Radiolack does not transmit.';
 export const PRIVATE_LAW = 'Intercepting, using or disclosing private correspondence is an offence in many countries.';
 
 /**
+ * Decode's lines in their order: the hello's, those of the private family
+ * last, under its heading, so that no other plugin falls under it.
+ * @template {{family: 'open' | 'private'}} T
+ * @param {readonly T[]} entries
+ * @returns {T[]}
+ */
+export function decodeOrder(entries) {
+  return [...entries.filter((entry) => entry.family !== 'private'),
+    ...entries.filter((entry) => entry.family === 'private')];
+}
+
+/**
  * What Why?'s card says, its heading and its paragraphs: the device's line
  * comes with the keying point (outputs-and-transmit.md, Pull requests, 5).
  */

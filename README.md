@@ -2314,7 +2314,7 @@ radiolack --ui none --rtl-sdr --decode aprs
 `--decode aprs` starts APRS on the first receiver without tuning it:
 APRS decodes a channel of the span, 12.5 kHz wide, at its Frequency,
 whatever the VFO does, and waits while that channel lies outside the
-span, saying "Waiting: its channel, 144.800000 MHz, lies outside the
+span, saying "Waiting: its channel, 144.800 MHz, lies outside the
 span". Its settings, saved with its receiver, change in its tab:
 Listen, its channel or the VFO's audio, which it decodes in NFM alone,
 waiting in any other mode, the automatic squelch losing no packet; Frequency, the
@@ -2460,7 +2460,9 @@ line says until when the pass lasts. While it follows, the mouse wheel,
 a drag of the spectrum and the arrow keys add an offset to the Doppler,
 by the tuning step, or 100 Hz in NFM and 10 Hz otherwise with the
 Automatic step, up to 50 kHz either way, to correct a transmitter that
-is off. `python3 tools/watch_plugin.py 8080 satellites` prints the
+is off. A satellite whose one downlink is LRPT is not followed, its
+Follow greyed: Meteor-M decodes it (below).
+`python3 tools/watch_plugin.py 8080 satellites` prints the
 satellites and the one followed. A channel that APRS takes on one of
 the satellite's downlinks follows that downlink's
 Doppler; tuning the VFO another way, by a typed frequency, a bookmark

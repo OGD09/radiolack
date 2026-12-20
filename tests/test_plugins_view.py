@@ -12,7 +12,8 @@ import subprocess
 import unittest
 
 from radiolack.devicenames import NAME_MAX
-from radiolack.plugins import adsb, aprs, ism, pagers
+from radiolack.plugins import PLUGINS, adsb, aprs, ism, pagers
+from radiolack.plugins.core import load_plugins
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -1134,6 +1135,23 @@ class PluginsViewTest(unittest.TestCase):
             {"id": "adsb", "radio": 2, "name": "ADS-B", "where": "Receiver 2"},
             {"id": "aprs", "radio": 2, "name": "APRS", "where": "Receiver 2"},
             {"id": "adsb", "radio": 4, "name": "ADS-B", "where": "Receiver 4"}])
+
+    def test_decode_lists_the_private_family_last(self):
+        # Decode's heading of private correspondence comes before the private family's plugins alone: those
+        # come last, the others in the hello's order, Meteor-M among them though it follows the pagers there.
+        entries = json.dumps([plugin.describe() for plugin in load_plugins(PLUGINS).values()])
+        script = ("const s = await import(process.argv[1]);\n"
+                  "const stream = await import(new URL('stream.js', process.argv[1]).href);\n"
+                  f"const entries = stream.decodePlugins({entries});\n"
+                  "console.log(JSON.stringify([entries.map((e) => e.id),"
+                  " s.decodeOrder(entries).map((e) => [e.id, e.family])]));")
+        hello, ordered = self.run_script(script, "plugins.js")
+        self.assertLess(hello.index("pagers"), hello.index("meteor"))      # the case that the order mends
+        families = [family for _, family in ordered]
+        self.assertEqual(families, sorted(families))                      # 'open' before 'private'
+        self.assertEqual([one for one, family in ordered if family == "private"], ["pagers"])
+        self.assertEqual([one for one, family in ordered if family == "open"],
+                         [one for one in hello if one != "pagers"])
 
     def test_the_tabs_keep_their_place(self):
         # As a browser's: a tab keeps its place whichever receiver is shown, a stopped one goes, a started one

@@ -50,7 +50,7 @@ import {
   isActive, isFrequency, journalLine, journalStopText, keepResults, mapAircraft, namedEntities, outputPort, outputText,
   refusedText, resultsCount, saveButton, seenAt, seenText, showsMap, tableColumns, tableSections, NAME_MAX,
   settingText, settingValue, sortEntities, startChoices, stateText, takenInput, nextTab, runningTabs, tabKey, tabOrder,
-  possessive, decodedText, iqButton, iqStopText, recordingRow, recordingsHeld, resultsClock,
+  possessive, decodedText, decodeOrder, iqButton, iqStopText, recordingRow, recordingsHeld, resultsClock,
   GROUP_FIELD, OUTPUT_HOST, PRIVATE_LAW, TRANSMIT_NOTE, WHY_CARD,
 } from './plugins.js';
 import { formatFrequency } from './frequency.js';
@@ -1255,7 +1255,8 @@ export class PluginsPane {
     if (this.#pressTimer) return;     // drawn once the press ends (#endPress)
     const radios = this.#radios ? this.#radios.radios : [];
     const shown = this.#shownRadio();
-    const lines = this.#entries.map((entry) => {
+    // The private family's plugins last, under their heading (decodeOrder).
+    const lines = decodeOrder(this.#entries).map((entry) => {
       const state = this.#pluginState(entry.id);
       // A plugin that runs on another receiver says where, from the radios' list.
       const elsewhere = radios.find((radio) => radio.id !== shown && radio.plugins.includes(entry.id));
@@ -2490,7 +2491,7 @@ export class PluginsPane {
     b.disabled = row.follow === 'off';
     b.setAttribute('aria-label', following ? `Stop following ${row.name}` : `Follow ${row.name}`
       + (row.downlink ? ` on ${row.downlink}` : ''));
-    if (b.disabled) b.title = 'While the satellite is up, or within five minutes of its rise';
+    if (b.disabled) b.title = row.followTitle;
     return b;
   }
 

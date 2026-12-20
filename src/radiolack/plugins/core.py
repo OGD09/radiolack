@@ -1096,8 +1096,19 @@ def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> st
         return (f"its channel needs {channel.rate_hz / 1e3:g} kHz of samples: "
                 f"the receiver gives {rate_hz / 1e3:g} kHz")
     if abs(channel.frequency_hz - centre_hz) + channel.width_hz / 2 > rate_hz / 2:
-        return f"its channel, {channel.frequency_hz / 1e6:.6f} MHz, lies outside the span"
+        return f"its channel, {mhz_text(channel.frequency_hz)} MHz, lies outside the span"
     return None
+
+
+def mhz_text(hz: float) -> str:
+    """``hz`` in MHz as the interface writes a frequency (frequency.js,
+    formatFrequency): to the hertz, with 3 to 6 decimals, the zeros at the
+    end beyond the third dropped: 433.920, 439.9875, 145.12188."""
+    whole = round(abs(hz))
+    sign = "-" if hz < 0 and whole else ""
+    decimals = f"{whole % 1_000_000:06d}"
+    decimals = decimals[:3] + decimals[3:].rstrip("0")
+    return f"{sign}{whole // 1_000_000}.{decimals}"
 
 
 def frequency_waits(wanted_hz: float, centre_hz: float, rate_hz: float) -> str | None:
@@ -1105,7 +1116,7 @@ def frequency_waits(wanted_hz: float, centre_hz: float, rate_hz: float) -> str |
     hold, cannot decode samples at ``centre_hz`` and ``rate_hz``: its
     frequency lies outside them. None when it lies within."""
     if abs(wanted_hz - centre_hz) > rate_hz / 2:
-        return f"{wanted_hz / 1e6:.3f} MHz lies outside the span"
+        return f"{mhz_text(wanted_hz)} MHz lies outside the span"
     return None
 
 
