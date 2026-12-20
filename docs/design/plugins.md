@@ -6439,7 +6439,8 @@ the spike's pull request:
   decoded by belief propagation; the CRC of 14 checked; the 77 bits
   unpacked into their message, its call signs, locator, report and
   free text; a hashed call sign resolved from those heard in full.
-- **WSPR**, written from G4JNT's description: each two minutes' audio,
+- **WSPR**, written from G4JNT's description, the second message from
+  the facts that WSJT-X's wsprcode.f90 encodes: each two minutes' audio,
   candidates in the 200 Hz window, their frequency, drift and start
   fitted to the synchronisation vector; soft bits from the symbols'
   tones, deinterleaved; the code decoded by Fano's sequential algorithm
@@ -6607,6 +6608,54 @@ the owner before the measure:
 `tools/measure_plugins.py --plugin ft8` runs it, needing no receiver;
 `tests/test_measure_plugins.py` runs it briefly, never reading its
 figures.
+
+### FT8 and WSPR's spike's result (2026-12-20)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin ft8` at its defaults, in about seven
+minutes, at a load of about 3: three runs, each at every SNR ten FT8
+slots of 20 stations and two WSPR two minutes of 10 beacons, all 2 s
+early or late, then a busy slot of each mode, then an hour of noise
+alone in each mode. The blocks are `ft8`, `ft8_ldpc` and `ft8_message`
+(ported from ft8_lib), `wspr` and `maidenhead`; the test transmitter,
+`tests/ft8_modulator.py`, written apart from them and from ft8_lib,
+sends fictitious stations' messages, call signs under the Q prefix and
+locators at sea.
+
+- **Processor time**: a busy FT8 slot of 50 stations decodes in 0.41 s
+  of one core at most, within the rule's 5 s; a busy WSPR two minutes of
+  20 beacons in 5.0 s, within the rule's 30 s; a band's channel, the
+  core's filter from 2.4 MS/s into USB's audio, 6.2 to 7.4% of one core,
+  within the rule's 8% but close to it: the core's filter takes it all,
+  as Meteor-M's measure found, and several bands at once will cost as
+  many channels. Fano's decoder runs in Python: no compiled part is
+  needed.
+- **Messages found**: with the clock 2 s off, 91.7% of FT8's at
+  −17 dB, 90% reached from −17.1 dB, and 100% of WSPR's at −25 dB, 90%
+  reached from −27.2 dB, within the rule's 90%. Two reworks within the
+  spike: FT8's soft bits from the tones' amplitudes rather than their
+  power in dB, ft8_lib's, found 4 points more at −18 dB; WSPR's
+  candidates kept down to a correlation of 0.1 rather than 0.25 found
+  18 of 20 beacons at −25 dB rather than 8, nothing more over the noise.
+  In the busy slots, 58.7% of FT8's stations and 90% of WSPR's beacons
+  are found: their SNRs reach below the threshold, and FT8's overlap in
+  frequency, which one pass without subtraction leaves (FT8 and WSPR's
+  limits).
+- **Nothing invented**: over an hour of noise alone in each mode,
+  nothing returned; over the signals, no message returned that was not
+  sent.
+- **The SNR reported**, apart from the rules, within 1 dB of the one
+  sent at the median, in both modes: FT8's noise taken from its bins
+  while the signal is off the air and its power over a symbol's share of
+  the window, WSPR's noise from the band through a Hann window, the
+  signals decoded left out; both first read up to 9 dB low on strong
+  signals, their own power raising the noise.
+- **Sources**: G4JNT's "The WSPR Coding Process", reached over plain
+  HTTP, gives the first message, the code, the interleaver and the
+  synchronisation vector, which the decoder's matches; the second
+  message, its locator of six and its call sign's hash, which G4JNT does
+  not describe, comes from the facts that WSJT-X's wsprcode.f90 encodes,
+  none of its code copied.
 
 ### FT8 and WSPR's pull requests
 
