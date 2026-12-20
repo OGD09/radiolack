@@ -589,6 +589,20 @@ class EnginePlanTest(unittest.TestCase):
                                "spots": [{"f": 390, "name": "K", "type": "t", "decoder": "q"}]})
         self.assertEqual((plan.decoder_frequency("p"), plan.decoder_frequency("q")), (150, 390))
 
+    def test_the_known_frequencies_that_name_a_plugin_with_their_names(self):
+        # The channels of a plugin that takes several (plugins/core.py, "channels"), FT8 and WSPR's dial
+        # frequencies: the known frequencies alone, lowest first, never a band's or a segment's.
+        plan = BandPlan.parse({"format": bandplan.PLAN_FORMAT, "name": "P", "wfm_deemphasis_us": 50, "channels": [],
+                               "bands": [{"from": 100, "to": 501, "name": "B", "type": "t", "decoder": "q"}],
+                               "spots": [{"f": 390, "name": "K", "type": "t", "decoder": "q"},
+                                         {"f": 200, "name": "J", "type": "t", "decoder": "q"},
+                                         {"f": 300, "name": "L", "type": "t", "decoder": "p"},
+                                         {"f": 400, "name": "M", "type": "t"}]})
+        self.assertEqual(plan.decoder_frequencies("q"), ((200, "J"), (390, "K")))
+        self.assertEqual(plan.decoder_frequencies("p"), ((300, "L"),))
+        self.assertEqual((plan.decoder_frequencies("r"), BandPlan().decoder_frequencies("q")), ((), ()))
+        self.assertEqual(bandplan.load_plan("europe").decoder_frequencies("aprs")[0], (144_800_000, "APRS"))
+
     def test_each_plan_names_a_frequency_for_the_pagers_but_asia_pacific_s(self):
         # Pagers' Frequency (plugins.md, Where Pagers stands, pull request 5): IARU Region 1's national usage
         # note at 439.9875 MHz, the lowest of the FCC's paging channels in the Americas, none in Asia-Pacific.

@@ -6657,6 +6657,30 @@ locators at sea.
   not describe, comes from the facts that WSJT-X's wsprcode.f90 encodes,
   none of its code copied.
 
+### Where FT8 and WSPR stands (2026-12-20)
+
+- **Pull requests 1 and 2**: the design, and the spike, whose result
+  is above.
+- **Pull request 3, several channels for one plugin**: the core's input
+  `channels` (`core.Plugin.channels`). A plugin names its channels from
+  its settings and the band plan's known frequencies that name it, each
+  with its name (`BandPlan.decoder_frequencies`), which its run reads
+  at each block, so that a new plan's come at once; each channel
+  carries a label, what its decoder knows it by. Those within the span
+  are filtered, a filter each, as a `channel` plugin's, as the spike
+  found one filter a band cheap enough, `MAX_DECODED` of them at most,
+  six, the lowest first, as each filter costs 6 to 7% of one core from
+  2.4 MS/s and six fit the bands that 8 MS/s spans; one decoder takes one block of
+  each in turn, the block naming its channel (`Block.channel`). They
+  share one rate, `MAX_CHANNELS` of them named at most, 64, each of its own: a
+  plugin that gives others stops. None within the span, the plugin
+  waits, saying why; none named, likewise. Such a plugin may reserve its
+  receiver, Listen's VFO then going to its channels, and decodes those
+  of its channels that a recording holds, refused where it holds none;
+  none of its channels is recorded. The plugins state lists them
+  (`channels`). No shipped plugin takes them yet: FT8 and WSPR's, in
+  pull request 4a, will.
+
 ### FT8 and WSPR's pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md) and

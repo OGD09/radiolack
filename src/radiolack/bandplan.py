@@ -108,7 +108,7 @@ class BandPlan:
     """A band plan's name, ranges, channel sets and known frequencies, each
     sorted and without overlaps, the frequencies of its standard-frequency
     stations, ``references``, lowest first, the known frequencies that a
-    plugin decodes, ``decoded``, each with that plugin's id, the bands
+    plugin decodes, ``decoded``, each with that plugin's id and its name, the bands
     and segments that name one, ``decoded_ranges``, each its edges and
     the plugin's id, and its WFM de-emphasis's time constant, in seconds;
     an empty plan, without a name, by default."""
@@ -116,7 +116,7 @@ class BandPlan:
     def __init__(self, ranges: Iterable[PlanRange] = (), sets: Iterable[ChannelSet] = (),
                  spots: Iterable[tuple[int, str | None]] = (), references: Iterable[int] = (),
                  name: str = "", wfm_deemphasis_s: float = WFM_DEEMPHASIS_S,
-                 decoded: Iterable[tuple[int, str]] = (), amateur: Iterable[AmateurBand] = (),
+                 decoded: Iterable[tuple[int, str, str]] = (), amateur: Iterable[AmateurBand] = (),
                  decoded_ranges: Iterable[tuple[int, int, str]] = ()) -> None:
         self.name = name
         self.amateur = tuple(amateur)
@@ -176,9 +176,9 @@ class BandPlan:
             if above.from_hz < below.to_hz:
                 raise ValueError("channel sets overlap")
         known = [_spot(entry, modes) for entry in spots]
-        return cls(ranges, channel_sets, (spot for spot, _, _ in known),
-                   (spot[0] for spot, reference, _ in known if reference), title, deemphasis / 1e6,
-                   ((spot[0], decoder) for spot, _, decoder in known if decoder is not None), amateur,
+        return cls(ranges, channel_sets, (spot for spot, _, _, _ in known),
+                   (spot[0] for spot, reference, _, _ in known if reference), title, deemphasis / 1e6,
+                   ((spot[0], decoder, name) for spot, _, decoder, name in known if decoder is not None), amateur,
                    decoded_ranges)
 
     def amateur_band(self, short: str) -> AmateurBand | None:
@@ -196,11 +196,17 @@ class BandPlan:
         """The lowest known frequency whose decoder is the plugin
         ``plugin_id``; else the centre of the lowest band or segment whose
         decoder it is, to the hertz below; None where none names it."""
-        found = next((frequency for frequency, decoder in self._decoded if decoder == plugin_id), None)
+        found = next((frequency for frequency, decoder, _ in self._decoded if decoder == plugin_id), None)
         if found is None:
             found = next(((low + high) // 2 for low, high, decoder in self._decoded_ranges if decoder == plugin_id),
                          None)
         return found
+
+    def decoder_frequencies(self, plugin_id: str) -> tuple[tuple[int, str], ...]:
+        """The known frequencies whose decoder is the plugin ``plugin_id``,
+        lowest first, each with its name: the channels of a plugin that
+        takes several (plugins/core.py, "channels")."""
+        return tuple((frequency, name) for frequency, decoder, name in self._decoded if decoder == plugin_id)
 
     def range_at(self, frequency_hz: float) -> PlanRange | None:
         """The range that holds ``frequency_hz``, or None outside the plan."""
@@ -357,17 +363,18 @@ def _channel_set(item: object, modes: Sequence[str]) -> ChannelSet:
     return ChannelSet(low, high, spacing, _mode(item.get("mode"), name, modes), tuple(channels))
 
 
-def _spot(item: object, modes: Sequence[str]) -> tuple[tuple[int, str | None], bool, str | None]:
+def _spot(item: object, modes: Sequence[str]) -> tuple[tuple[int, str | None], bool, str | None, str]:
     """A known frequency and its mode, whether it is a standard-frequency
-    station, as bandplan.js reads it, and the plugin that decodes it, if
-    any."""
+    station, as bandplan.js reads it, the plugin that decodes it, if
+    any, and its name."""
     if not isinstance(item, dict):
         raise ValueError("spots must be objects")
     name = _text(item.get("name"), "a spot's name")
     reference = item.get("reference", False)
     if "reference" in item and reference is not True:
         raise ValueError(f"{name}: reference must be true or absent")
-    return (_hz(item.get("f"), f"{name}: f"), _mode(item.get("mode"), name, modes)), reference, _decoder(item, name)
+    spot = (_hz(item.get("f"), f"{name}: f"), _mode(item.get("mode"), name, modes))
+    return spot, reference, _decoder(item, name), name
 
 
 def _decoder(item: dict, name: str) -> str | None:

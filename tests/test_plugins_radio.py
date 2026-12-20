@@ -17,6 +17,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+from radiolack.bandplan import PLAN_FORMAT, BandPlan
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
 from radiolack.store import SETTINGS_FILE, Store
@@ -72,21 +73,21 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
     async def test_every_plugin_is_off_at_first_with_its_settings(self):
         self.assertEqual(self.radio.plugins_state(), {"type": "plugins", "plugins": [
             {"id": "probe", "state": "off", "why": None, "settings": PROBE_DEFAULTS, "lost_s": 0.0,
-             "frequency_hz": None, "input": "receiver", "channel": None, "from_plan": [], "journal": None,
+             "frequency_hz": None, "input": "receiver", "channel": None, "channels": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None, **RECORDINGS_OFF},
             {"id": "probe_channel", "state": "off", "why": None,
              "settings": {"frequency_hz": 144_907_120.0, "width_hz": 10_000.0}, "lost_s": 0.0,
-             "frequency_hz": 144_907_120.0, "input": "channel", "channel": {"width_hz": 10_000.0, "rate_hz": 25_000.0}, "from_plan": [], "journal": None,
+             "frequency_hz": 144_907_120.0, "input": "channel", "channel": {"width_hz": 10_000.0, "rate_hz": 25_000.0}, "channels": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None, **RECORDINGS_OFF},
             {"id": "probe_audio", "state": "off", "why": None, "settings": {}, "lost_s": 0.0, "frequency_hz": None,
-             "input": "audio", "channel": None, "from_plan": [], "journal": None,
+             "input": "audio", "channel": None, "channels": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None, **RECORDINGS_OFF},
             {"id": "probe_held", "state": "off", "why": None, "settings": {"label": "one"}, "lost_s": 0.0,
-             "frequency_hz": None, "input": "receiver", "channel": None, "from_plan": [], "journal": None,
+             "frequency_hz": None, "input": "receiver", "channel": None, "channels": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None, **RECORDINGS_OFF},
             {"id": "probe_reserving", "state": "off", "why": None,
              "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
-             "frequency_hz": 1_090_000_000.0, "input": "receiver", "channel": None, "from_plan": [], "journal": None,
+             "frequency_hz": 1_090_000_000.0, "input": "receiver", "channel": None, "channels": None, "from_plan": [], "journal": None,
              "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None, **RECORDINGS_OFF}], "holder": None})
         await asyncio.sleep(0.05)
         self.assertEqual(self.source.reads, 0)      # nothing runs, nobody listens
@@ -594,7 +595,7 @@ class ReservedReceiverTest(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(self.state_of("probe_reserving"),
                                  {"id": "probe_reserving", "state": "off", "why": None,
                                   "settings": {"centre_hz": 1_090_000_000.0, "fail": False}, "lost_s": 0.0,
-                                  "frequency_hz": 1_090_000_000.0, "input": "receiver", "channel": None, "from_plan": [],
+                                  "frequency_hz": 1_090_000_000.0, "input": "receiver", "channel": None, "channels": None, "from_plan": [],
                                   "journal": None, "journal_stopped": None, "outputs": [], "refused": 0, "image_problem": None, **RECORDINGS_OFF})
                 self.assertIsNone(self.radio.plugins_state()["holder"])
                 self.assert_home()
@@ -759,6 +760,70 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
                 self.source.learn(serial)
                 self.assertEqual((self.radio.plugins_state()["holder"], self.span()), (plugin_id, span))
                 self.radio.configure_plugin({"id": plugin_id, "run": False})
+
+
+def channels_plan(*spots: tuple[int, str]) -> BandPlan:
+    """A band plan whose known frequencies ``spots``, each its frequency
+    and name, name the probe that takes several channels."""
+    return BandPlan.parse({"format": PLAN_FORMAT, "name": "Channels", "wfm_deemphasis_us": 50, "bands": [],
+                           "channels": [], "spots": [{"f": frequency_hz, "name": name, "type": "t",
+                                                      "decoder": "probe_channels"} for frequency_hz, name in spots]})
+
+
+class SeveralChannelsTest(unittest.IsolatedAsyncioTestCase):
+    """A plugin that takes several channels (core.py, "channels"), as FT8
+    and WSPR's dial frequencies: the band plan's known frequencies that
+    name it, in the plugins state and as it runs, its receiver reserved,
+    and its channels never recorded."""
+
+    async def asyncSetUp(self):
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", INTERVAL_S))
+        self.source = ReservableSource()
+        self.engine = Engine(self.source, queue_size=4, plugins=("tests.probe_plugins:CHANNELS",))
+        self.near_hz = round(FAKE_TONE_HZ) - 2_000
+        self.engine.plan = channels_plan((self.near_hz, "A"), (round(FAKE_CENTRE_HZ) + 10_000_000, "B"))
+        self.radio = self.engine.radios[0]
+        self.task = asyncio.ensure_future(self.engine.run())
+
+    async def asyncTearDown(self):
+        self.engine.close()
+        self.task.cancel()
+        await asyncio.gather(self.task, return_exceptions=True)
+
+    def state(self) -> dict:
+        return plugin_entry(self.radio.plugins_state(), "probe_channels")
+
+    async def test_its_channels_come_from_the_band_plan_and_follow_it(self):
+        state = self.state()
+        self.assertEqual(state["channels"], [
+            {"frequency_hz": float(self.near_hz), "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "A"},
+            {"frequency_hz": FAKE_CENTRE_HZ + 10_000_000, "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "B"}])
+        self.assertEqual((state["input"], state["channel"], state["frequency_hz"]), ("channels", None, 14_100_000.0))
+        self.radio.configure_plugin({"id": "probe_channels", "run": True})
+        run = self.radio._plugins._runs["probe_channels"]
+        await eventually(lambda: [entity["key"] for entity in run.results.since(0)[0]] == ["A"])
+        [found] = run.results.since(0)[0]
+        self.assertAlmostEqual(found["fields"]["strongest_hz"], FAKE_TONE_HZ, delta=20.0)
+        # Another plan, which names none of them: the plugin waits, saying why.
+        self.engine.configure_band_plan({"plan": "americas"})
+        self.assertEqual(self.state()["channels"], [])
+        await eventually(lambda: self.state()["why"] == "the band plan names none of its channels")
+        # The VFO's channel instead: no channels then.
+        self.radio.configure_plugin({"id": "probe_channels", "settings": {"listen": "vfo"}})
+        self.assertIsNone(self.state()["channels"])
+
+    async def test_reserved_it_takes_its_channels_and_none_is_recorded(self):
+        centre_hz = FAKE_CENTRE_HZ + 300_000.0
+        self.radio.configure_plugin({"id": "probe_channels", "settings": {"listen": "vfo", "centre_hz": centre_hz}})
+        self.radio.configure_plugin({"id": "probe_channels", "reserve": True})
+        self.assertEqual((self.source.centre_hz, self.source.sample_rate_hz),
+                         (centre_hz, probe_plugins.RESERVED_RATES_HZ[1]))
+        state = self.state()
+        self.assertEqual((self.radio.plugins_state()["holder"], state["settings"]["listen"], state["input"],
+                          state["frequency_hz"]), ("probe_channels", "channels", "channels", centre_hz))
+        with self.assertRaisesRegex(ValueError, "^Channels probe takes several channels: none is recorded alone$"):
+            self.radio.configure_plugin({"id": "probe_channels", "channel_iq": True})
+        self.assertIsNone(self.state()["channel_iq"])
 
 
 class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):

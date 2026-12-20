@@ -210,6 +210,17 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         saved = self.store.load(SETTINGS_FILE)
         self.assertEqual(saved["radios"][0]["plugins"]["probe"], {"every": 3, "label": "one", "fail": False})
 
+    async def test_a_plugin_of_several_channels_runs_in_its_process_on_its_band_plan(self):
+        # Several channels for one plugin (plugins.md, FT8 and WSPR's pull request 3): the process reads the band
+        # plan that it was sent, which names none of the probe's, and its plugins state carries them.
+        self.engine.close()
+        self.engine = self.started(plugins=("tests.probe_plugins:CHANNELS",))
+        radio, subscription = await self.shown({"kind": "synthetic"})
+        radio.configure_plugin({"id": "probe_channels", "run": True}, subscription)
+        message = await message_where(subscription, state("plugins", lambda message: message["plugins"][0]["why"]
+                                                          == "the band plan names none of its channels"))
+        self.assertEqual((message["plugins"][0]["input"], message["plugins"][0]["channels"]), ("channels", []))
+
     async def test_a_plugin_reserves_its_receiver_in_its_process(self):
         self.engine.close()
         self.engine = self.started(plugins=probe_plugins.NAMES)

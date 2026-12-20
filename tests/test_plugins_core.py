@@ -186,6 +186,8 @@ class PluginTest(unittest.TestCase):
                                ({"input": "recording"}, "input"), ({"rates": (2.0, 1.0)}, "rates"),
                                ({"rates": (0.0, 1.0)}, "rates"), ({"views": ("gallery",)}, "view"),
                                ({"input": "channel"}, "channel"), ({"messages": 0}, "limits"),
+                               ({"input": "channels"}, "several channels alone names them"),
+                               ({"channels": lambda settings, planned: ()}, "several channels alone names them"),
                                ({"input": "vfo"}, "the VFO's channel alone names it"),
                                ({"vfo_channel": lambda settings: ChannelInput(0.0, 1e4, 2.5e4)},
                                 "the VFO's channel alone names it"),
@@ -629,6 +631,33 @@ class ChannelTest(unittest.TestCase):
     def test_needs_a_rate_above_its_width(self) -> None:
         with self.assertRaises(ValueError):
             ChannelInput(1e6, 25_000.0, 25_000.0)
+        with self.assertRaisesRegex(ValueError, "short text"):
+            ChannelInput(1e6, 10_000.0, 25_000.0, label="x" * 41)
+
+    def test_a_plugin_s_several_channels_keep_its_bounds(self) -> None:
+        plugin = probe_plugins.CHANNELS
+        settings = plugin.defaults()
+        self.assertEqual(plugin.own_channels, "channels")
+        self.assertEqual(probe_plugins.TUNED.own_channels, "channel")
+        self.assertIsNone(probe_plugins.PLUGIN.own_channels)
+        self.assertEqual(plugin.channels_for(settings, [(14_074_000, "FT8"), (14_095_600, "WSPR")]),
+                         (ChannelInput(14_074_000.0, 10_000.0, 25_000.0, "FT8"),
+                          ChannelInput(14_095_600.0, 10_000.0, 25_000.0, "WSPR")))
+        self.assertEqual(plugin.channels_for(settings, []), ())
+        with self.assertRaisesRegex(ValueError, "each of its own"):
+            plugin.channels_for(settings, [(14_074_000, "FT8")] * 2)
+        with self.assertRaisesRegex(ValueError, f"{core.MAX_CHANNELS} at most"):
+            plugin.channels_for(settings, [(14_000_000 + index, "X") for index in range(core.MAX_CHANNELS + 1)])
+        for wrong, error in (((ChannelInput(1e6, 1e4, 2.5e4), ChannelInput(2e6, 1e4, 3e4)), ValueError),
+                             ((1e6,), TypeError)):
+            mixed = dataclasses.replace(plugin, channels=lambda settings, planned, wrong=wrong: wrong)
+            with self.subTest(wrong=wrong), self.assertRaises(error):
+                mixed.channels_for(settings, [])
+        self.assertEqual(core.channels_wait((), RATE_HZ), "the band plan names none of its channels")
+        one = (ChannelInput(1e6, 1e4, 2.5e4),)
+        self.assertEqual(core.channels_wait(one, 20_000.0),
+                         "its channels need 25 kHz of samples: the receiver gives 20 kHz")
+        self.assertEqual(core.channels_wait(one, RATE_HZ), "none of its channels lies within the span")
 
 
 class RunTest(unittest.TestCase):
@@ -754,6 +783,63 @@ class RunTest(unittest.TestCase):
         self.assertEqual(run.why, "its channel, 146.000 MHz, lies outside the span")
         run.feed(tone(8192, 0.0), RATE_HZ, 146_000_000.0, 1.0)
         eventually(lambda: run.state == "running")
+
+    def test_takes_several_channels_of_the_span_from_the_band_plan(self) -> None:
+        # FT8 and WSPR's input (plugins.md): a channel on each of the plan's frequencies within the span, each block
+        # of each handed to one decoder, which tells them apart by the block's channel.
+        planned = [(144_950_000, "B"), (145_050_000, "A"), (146_000_000, "C")]
+        run, _ = self.start(probe_plugins.CHANNELS, plan=lambda: planned)
+        both = tone(8192, 52_000.0) + tone(8192, -48_000.0)
+        for _ in range(12):
+            run.feed(both, RATE_HZ, CENTRE_HZ, 1.0)
+        self.assertAlmostEqual(self.entity(run, "A")["fields"]["strongest_hz"], 145_052_000.0, delta=20.0)
+        fields = self.entity(run, "B")["fields"]
+        self.assertAlmostEqual(fields["strongest_hz"], 144_952_000.0, delta=20.0)
+        self.assertAlmostEqual(fields["rate_hz"], 25_000.0, delta=100.0)
+        self.assertEqual(run.state, "running")
+        # C lies outside the span: never decoded. The plan, read at each block, may bring it.
+        self.assertNotIn("C", [entity["key"] for entity in run.results.since(0)[0]])
+        planned[2] = (145_000_000, "C")
+        for _ in range(12):
+            run.feed(tone(8192, 3_000.0), RATE_HZ, CENTRE_HZ, 2.0)
+        self.assertAlmostEqual(self.entity(run, "C")["fields"]["strongest_hz"], 145_003_000.0, delta=20.0)
+        # The VFO's channel instead, as Listen chooses.
+        run.configure({"listen": "vfo", "centre_hz": 14_100_000.0})
+        for _ in range(12):
+            run.feed(tone(8192, 52_000.0), RATE_HZ, CENTRE_HZ, 3.0, vfo_hz=145_050_000.0)
+        # The blocks queued before the change, as the VFO's, may come first.
+        eventually(lambda: abs(self.entity(run, "vfo")["fields"]["strongest_hz"] - 145_052_000.0) < 20.0)
+
+    def test_decodes_a_bounded_number_of_channels_at_once_the_lowest_first(self) -> None:
+        planned = [(CENTRE_HZ + 15_000.0 * index - 60_000.0, f"C{index}") for index in range(core.MAX_DECODED + 2)]
+        run, _ = self.start(probe_plugins.CHANNELS, plan=lambda: planned)
+        for _ in range(12):
+            run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: len(run.results.since(0)[0]) == core.MAX_DECODED)
+        time.sleep(0.1)
+        self.assertEqual(sorted(entity["key"] for entity in run.results.since(0)[0]),
+                         [f"C{index}" for index in range(core.MAX_DECODED)])
+
+    def test_several_channels_wait_while_none_lies_within_the_span(self) -> None:
+        planned: list[tuple[int, str]] = []
+        run, _ = self.start(probe_plugins.CHANNELS, plan=lambda: planned)
+        run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: run.state == "waiting")
+        self.assertEqual(run.why, "the band plan names none of its channels")
+        planned.append((146_000_000, "A"))
+        run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 2.0)
+        eventually(lambda: run.why == "none of its channels lies within the span")
+        run.feed(tone(2048, 0.0), 20_000.0, 146_000_000.0, 3.0)
+        eventually(lambda: run.why == "its channels need 25 kHz of samples: the receiver gives 20 kHz")
+        run.feed(tone(8192, 0.0), RATE_HZ, 146_000_000.0, 4.0)
+        eventually(lambda: run.state == "running")
+
+    def test_several_channels_beyond_its_bounds_stop_it(self) -> None:
+        run, _ = self.start(probe_plugins.CHANNELS, plan=lambda: [(145_050_000, "A")] * 2)
+        with self.assertLogs("radiolack", "ERROR"):
+            run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+            eventually(lambda: run.state == "stopped")
+        self.assertIn("each of its own", run.why)
 
     def test_the_vfo_s_channel_follows_the_vfo_whatever_its_mode(self) -> None:
         # The pagers' Listen's "The VFO" (plugins.md, Where Pagers stands, pull request 4): a tone 2 kHz above the

@@ -25,7 +25,7 @@ from tests import probe_plugins
 from tests.fakes import FAKE_CENTRE_HZ, FAKE_RATE_HZ
 from tests.test_engine import RecordingCase, SimulatedBandSource, SimulatedBandSources, eventually
 from tests.test_plugins_core import Changes, eventually as eventually_sync, tone
-from tests.test_plugins_radio import plugin_entry
+from tests.test_plugins_radio import channels_plan, plugin_entry
 
 STARTED = 1_796_567_400.0       # 2026-12-06 14:30:00 UTC
 RATE_HZ = 245_760.0
@@ -315,7 +315,8 @@ class RadioTest(RecordingCase):
 
     def engine(self, *args, **options):
         return super().engine(*args, plugins=probe_plugins.NAMES + ("tests.probe_plugins:LISTENING",
-                                                                    "tests.probe_plugins:SELF_RECORDING"), **options)
+                                                                    "tests.probe_plugins:SELF_RECORDING",
+                                                                    "tests.probe_plugins:CHANNELS"), **options)
 
     def recorded(self, offset_hz: float = 52_000.0, seconds: float = 1.0, centre_hz: float = FAKE_CENTRE_HZ) -> str:
         """An I/Q recording of a tone in the recordings folder."""
@@ -353,6 +354,29 @@ class RadioTest(RecordingCase):
         entry = plugin_entry(radio.plugins_state(), "probe_listening")
         self.assertEqual((entry["settings"]["listen"], entry["input"]), ("channel", "channel"))
 
+    async def test_a_plugin_of_several_channels_decodes_those_that_a_recording_holds(self):
+        engine = self.engine()
+        radio = engine.radios[0]
+        name = self.recorded()
+        engine.plan = channels_plan((round(FAKE_CENTRE_HZ) + 50_000, "A"), (round(FAKE_CENTRE_HZ) + 10_000_000, "B"))
+        # Its Listen's "The VFO" goes to its channels, as a reserved receiver's.
+        radio.configure_plugin({"id": "probe_channels", "run": True, "recording": name,
+                                "settings": {"listen": "vfo"}})
+        entry = lambda: plugin_entry(radio.plugins_state(), "probe_channels")
+        self.assertEqual((entry()["settings"]["listen"], entry()["input"]), ("channels", "channels"))
+        await eventually(lambda: entry()["state"] == "stopped")
+        self.assertEqual(entry()["why"], core.RECORDING_ENDED)
+        [found] = radio._plugins._runs["probe_channels"].results.since(0)[0]
+        self.assertEqual(found["key"], "A")
+        self.assertAlmostEqual(found["fields"]["strongest_hz"], FAKE_CENTRE_HZ + 52_000.0, delta=20.0)
+        # A recording that holds none of them, or a plan that names none, is refused, saying why.
+        for plan, refusal in ((channels_plan((round(FAKE_CENTRE_HZ) + 10_000_000, "B")),
+                               "^the recording holds none of Channels probe's channels$"),
+                              (channels_plan(), "^Channels probe: the band plan names none of its channels$")):
+            engine.plan = plan
+            with self.subTest(refusal=refusal), self.assertRaisesRegex(ValueError, refusal):
+                radio.configure_plugin({"id": "probe_channels", "run": True, "recording": name})
+
     async def test_refusals_change_nothing(self):
         engine = self.engine()
         radio = engine.radios[0]
@@ -370,7 +394,7 @@ class RadioTest(RecordingCase):
                 ({"id": "probe_audio", "run": True, "recording": name}, None,
                  "^Audio probe decodes the VFO's audio: it decodes no recording$"),
                 ({"id": "probe_channel", "run": True, "recording": name, "settings": {"frequency_hz": 146e6}}, None,
-                 r"^the recording does not hold Channel probe's channel, 146\.000000 MHz$"),
+                 r"^the recording does not hold Channel probe's channel, 146\.000 MHz$"),
                 ({"id": "probe_reserving", "run": True, "recording": name}, None,
                  r"^the recording does not hold 1090\.000 MHz, where Reserving probe decodes$"),
                 ({"id": "probe_channel", "run": True, "recording": "2026-12-06_14-30-00Z_aprs.txt"}, None,
