@@ -917,16 +917,25 @@ html.one-view #pane-body.with-map .map { flex: 1 1 auto; border-bottom: 0; }
 .images-gallery .note.empty { margin: auto 0; padding: 0 2px; color: var(--muted); }
 html.pane-full:not(.one-view) .images-tab { flex-direction: row; }
 html.pane-full:not(.one-view) .images-side { flex: 0 0 440px; border-top: 0; border-left: 1px solid var(--line); min-height: 0; }
-html.pane-full:not(.one-view) .images-switch { display: none; }
-html.pane-full:not(.one-view) .images-title { display: block; }
-html.pane-full:not(.one-view) .images-tab .images-gallery, html.pane-full:not(.one-view) .images-tab .images-journal {
+/* Over the whole window, the gallery and the journal one over the other; under a map beside the image, Meteor-M's,
+   as they are beside the spectrum. */
+html.pane-full:not(.one-view) .images-tab:not(.side-map) .images-switch { display: none; }
+html.pane-full:not(.one-view) .images-tab:not(.side-map) .images-title { display: block; }
+html.pane-full:not(.one-view) .images-tab:not(.side-map) .images-gallery,
+html.pane-full:not(.one-view) .images-tab:not(.side-map) .images-journal {
   display: block; flex: 1 1 0; height: auto; min-height: 0; overflow: auto;
 }
-html.pane-full:not(.one-view) .images-tab .images-gallery {
+html.pane-full:not(.one-view) .images-tab:not(.side-map) .images-gallery {
   display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; padding: 10px; align-content: start;
   scroll-snap-type: none;
 }
-html.pane-full:not(.one-view) .images-gallery > .images-item { width: auto; }
+html.pane-full:not(.one-view) .images-tab:not(.side-map) .images-gallery > .images-item { width: auto; }
+/* Meteor-M's tab: Image | Map at its head, the map in place of the image; over the whole window, the map beside
+   the image, over the gallery and the journal. */
+.images-top { flex: none; margin: 6px 8px 0; }
+.images-map { position: relative; flex: 1 1 0; min-height: 120px; display: flex; }
+.images-map > .map { flex: 1 1 auto; min-height: 0; }
+html.pane-full:not(.one-view) .images-side-map { flex: 1 1 0; min-height: 200px; }
 /* The map's foot, over it, clear of its buttons at the right: the list that asks which aircraft a finger meant,
    or the selected one's details. */
 .map-foot {

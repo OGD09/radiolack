@@ -616,7 +616,9 @@ the history under the tag `v0.1.0`.
   a PNG file of its own, encoded in its thread, and the lines drawn over
   it (`Picture.overlay`), their mask's PNG file asked for as the view
   `overlay` (`OVERLAY_VIEW`), and the first view saved with them drawn
-  in, in `Picture.overlay_rgb`, their fields changed later by `Output.amended`; `outputs`, the local
+  in, in `Picture.overlay_rgb`, and where an image placed on the Earth
+  lies (`Picture.mesh`, `Mesh`, `MESH_POINTS_MAX`), sent with its first
+  view alone, their fields changed later by `Output.amended`; `outputs`, the local
   outputs (plugins.md, Local outputs): a TCP listener per output turned
   on, on 127.0.0.1 alone and the port chosen, on the radio's event loop,
   each client let 256 KiB wait at most, one behind closed and logged at
@@ -1091,7 +1093,8 @@ the history under the tag `v0.1.0`.
   whatever their zone (`line_times`), the MSU-MR's scan of ±54° from
   SGP4's positions met with WGS 84 (`Swath`), `web/map-lines.bin`'s
   fine coastlines and borders read once (`map_lines`) and projected
-  into a mask of the image's size, and the offsets of time and roll by
+  into a mask of the image's size, the mesh of the image's pixels on the
+  Earth for the map (`Swath.mesh`), and the offsets of time and roll by
   satellite, empty until fitted on the owner's passes (`OFFSETS`);
   where no public document describes LRPT, the
   facts that `lrpt` and `msumr` read come from meteor_decode, MIT, as
@@ -1110,7 +1113,8 @@ the history under the tag `v0.1.0`.
   `Picture` whose views are its composite, chosen by itself, and its
   channels (`composite`, `stretched`), placed by `swath`, turned north
   up and its coastlines and borders its overlay while Coastlines and
-  borders is on (`place`, `LINES_RGB`), saved while Save every pass is
+  borders is on (`place`, `LINES_RGB`), its mesh for its map, whose
+  views name `map`, saved while Save every pass is
   on, the pass's channel recorded while Keep the pass's I/Q is
   (`Output.record`), the latest 20 kept, the next rise named while it
   waits; received only, no transmit function;
@@ -1262,14 +1266,21 @@ the history under the tag `v0.1.0`.
   The buttons, the online tiles in view and a tile's ancestor, and an
   entity's shapes, their steps the shorter way round and copied across
   the antimeridian, `shapeCopies`, which `mapview.js` draws under the
-  marks, and the tracks likewise, `trackCopies`),
+  marks, and the tracks likewise, `trackCopies`, and an image laid on
+  the map by its mesh, its points on the world the shorter way round
+  (`meshWorld`), the cells drawn zoomed out (`meshStrides`, `strided`)
+  and each triangle's transform and widening (`triangleTransform`,
+  `widened`)),
   `mapview.js`
   (the map drawn on a canvas, only when something changed or while it
   glides, its mouse, fingers, keys and buttons, + and − joined, Map
   settings, which opens the card that its owner gives, a sheet on one
   view, the foot that its owner fills, the satellites' world map
   (`setWorld`), whose view it keeps apart, out to the whole world, and
-  the ground track and circle that its owner gives (`setOrbit`),
+  the ground track and circle that its owner gives (`setOrbit`), an
+  image laid on the map over its background, warped triangle by
+  triangle on a layer of its own, with its ground track, the view
+  fitted to it as a new one comes (`setRaster`),
   `map-lines.bin` and `map-places.json` loaded once, and an online
   background's tiles, dimmed, asked from the server a few at a time,
   with their attribution, within a tile file's zooms),
@@ -1363,7 +1374,9 @@ the history under the tag `v0.1.0`.
   line for it or for a pass, the pass that the large view shows and its
   view, the button that brings back what the plugin does, the viewer's
   words while it shows no pass, the gallery's first item, a pass's
-  caption and label),
+  caption and label; `imagesview.js` draws Image | Map at its head and
+  the map, which `pane.js` gives with the pass laid on it, in place of
+  the image or, over the whole window, beside it),
   `journaline.js` (DRM's Journaline pages: the `drm_page` message
   decoded, the path through the pages and what the pane's DRM tab
   shows, which `pane.js` draws beside the plugins' tabs, appearing as
@@ -1408,8 +1421,9 @@ the history under the tag `v0.1.0`.
   `tests/test_wfscale.py` `wfscale.js` and `history.js`'s lines and rescale,
   `tests/test_overview.py` `overview.js`,
   `tests/test_map.py` `map.js`, on lines that `tools/build_map.py`
-  encodes and on the shipped ones, and the online tiles in view, and
-  stream.js's decoding of the map tiles message,
+  encodes and on the shipped ones, and the online tiles in view, an
+  image laid on the map, and stream.js's decoding of the map tiles
+  message,
   `tests/test_units.py` `units.js`, Decode's Units part's choices and
   the rings' colours' contrast against their casing,
   `tests/test_mapsettings.py` `mapsettings.js`'s `map.ID` texts,

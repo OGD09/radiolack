@@ -1072,6 +1072,11 @@ class ImageTest(RecordingCase):
         sent = await self.message_of(follower, "plugin_image")
         data = base64.b64decode(sent["data"])
         self.assertEqual((sent["view"], len(data)), ("overlay", image["overlay_bytes"]))
+        self.assertNotIn("mesh", sent)
+        # Its mesh with its first view alone.
+        radio.configure_plugin({"id": "probe_imaging", "image": image["number"]}, follower)
+        first = await self.message_of(follower, "plugin_image")
+        self.assertEqual(first["mesh"], probe_plugins.MESH)
         width, rows = probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS
         self.assertEqual(png_pixels(data, colour=0), (width, rows, bytes([255]) * width + bytes(width * (rows - 1))))
         radio.configure_plugin({"id": "probe_imaging", "save": image["number"]}, follower)

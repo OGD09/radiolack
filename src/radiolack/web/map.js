@@ -7,14 +7,17 @@
  * a label at each zoom, the aircraft's short tracks, which aircraft lie
  * under a press, the view during a pinch and the double tap, the glides of
  * the zoom, the recentring and the arrow keys, a finger's flick
- * (docs/design/map-settings.md, The buttons), and the online tiles that a
- * view shows. mapview.js draws the map from these.
+ * (docs/design/map-settings.md, The buttons), the online tiles that a
+ * view shows, and an image laid on the map by its mesh, a Meteor-M pass
+ * (docs/design/plugins.md, Meteor-M's pull request 6). mapview.js draws
+ * the map from these.
  */
 
 import { UNIT_CHOICES } from './units.js';
 
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
 /** @typedef {import('./units.js').DistanceUnit} DistanceUnit */
+/** @typedef {import('./stream.js').ImageMesh} ImageMesh */
 
 export const TILE_PX = 256;             // the world's width in pixels at zoom 0
 export const MIN_ZOOM = 2;
@@ -697,4 +700,118 @@ export function ancestorTile(tile, levels) {
   const x = Math.floor(tile.x / f);
   const y = Math.floor(tile.y / f);
   return { tile: { z: tile.z - levels, x, y }, part: { x: tile.x / f - x, y: tile.y / f - y, size: 1 / f } };
+}
+
+/**
+ * An image's mesh on the world: each point's place, NaN where it shows no
+ * ground, its longitudes taken the shorter way from the first point's, so
+ * that an image across the antimeridian stays whole, its x then beyond 0
+ * or 1; its box, or null without a point on the ground.
+ * @typedef {{x: Float64Array, y: Float64Array, box: {left: number, top: number, right: number, bottom: number}
+ *   | null}} MeshWorld
+ * @param {ImageMesh} mesh
+ * @returns {MeshWorld}
+ */
+export function meshWorld(mesh) {
+  const count = mesh.latitude.length;
+  const x = new Float64Array(count).fill(NaN);
+  const y = new Float64Array(count).fill(NaN);
+  let reference = NaN;
+  let left = Infinity; let top = Infinity; let right = -Infinity; let bottom = -Infinity;
+  for (let n = 0; n < count; n++) {
+    const latitude = mesh.latitude[n];
+    let longitude = mesh.longitude[n];
+    if (Number.isNaN(latitude) || Number.isNaN(longitude)) continue;
+    if (Number.isNaN(reference)) reference = longitude;
+    longitude += 360 * Math.round((reference - longitude) / 360);
+    const at = project(latitude, longitude);
+    x[n] = at.x; y[n] = at.y;
+    left = Math.min(left, at.x); right = Math.max(right, at.x);
+    top = Math.min(top, at.y); bottom = Math.max(bottom, at.y);
+  }
+  return { x, y, box: Number.isNaN(reference) ? null : { left, top, right, bottom } };
+}
+
+/**
+ * The indexes of ``count`` points taken every ``stride``, the last always.
+ * @param {number} count
+ * @param {number} stride
+ * @returns {number[]}
+ */
+export function strided(count, stride) {
+  /** @type {number[]} */
+  const taken = [];
+  for (let n = 0; n < count - 1; n += Math.max(1, stride)) taken.push(n);
+  taken.push(count - 1);
+  return taken;
+}
+
+/**
+ * Every how many of a mesh's rows and columns a cell drawn takes, so that
+ * it spans ``px`` pixels at least where the world is ``scale`` pixels
+ * wide: a map zoomed out draws a few large cells.
+ * @param {ImageMesh} mesh
+ * @param {MeshWorld} world
+ * @param {number} scale
+ * @param {number} px
+ * @returns {{rows: number, columns: number}}
+ */
+export function meshStrides(mesh, world, scale, px) {
+  const rows = mesh.rows.length;
+  const columns = mesh.columns.length;
+  /** @param {number} from @param {number} step @param {number} steps */
+  const mean = (from, step, steps) => {
+    let sum = 0; let counted = 0;
+    for (let k = 0; k < steps; k++) {
+      const a = from + k * step; const b = a + step;
+      const d = Math.hypot(world.x[b] - world.x[a], world.y[b] - world.y[a]);
+      if (Number.isFinite(d)) { sum += d; counted++; }
+    }
+    return counted ? sum / counted * scale : 0;
+  };
+  const down = mean(Math.floor(columns / 2), columns, rows - 1);         // along the middle column
+  const across = mean(Math.floor(rows / 2) * columns, 1, columns - 1);   // along the middle row
+  /** @param {number} spanned */
+  const stride = (spanned) => spanned > 0 ? Math.max(1, Math.ceil(px / spanned)) : 1;
+  return { rows: stride(down), columns: stride(across) };
+}
+
+/**
+ * The canvas transform, ``[a, b, c, d, e, f]``, that carries the triangle
+ * of ``from``'s three points, x then y each, onto ``to``'s; null for a
+ * triangle without area.
+ * @param {number[]} from
+ * @param {number[]} to
+ * @returns {number[] | null}
+ */
+export function triangleTransform(from, to) {
+  const [u0, v0, u1, v1, u2, v2] = from;
+  const [x0, y0, x1, y1, x2, y2] = to;
+  const det = (u1 - u0) * (v2 - v0) - (u2 - u0) * (v1 - v0);
+  if (Math.abs(det) < 1e-12) return null;
+  const a = ((x1 - x0) * (v2 - v0) - (x2 - x0) * (v1 - v0)) / det;
+  const b = ((y1 - y0) * (v2 - v0) - (y2 - y0) * (v1 - v0)) / det;
+  const c = ((x2 - x0) * (u1 - u0) - (x1 - x0) * (u2 - u0)) / det;
+  const d = ((y2 - y0) * (u1 - u0) - (y1 - y0) * (u2 - u0)) / det;
+  return [a, b, c, d, x0 - a * u0 - c * v0, y0 - b * u0 - d * v0];
+}
+
+/**
+ * A triangle's points moved ``px`` away from its centre, which hides the
+ * seams that a canvas leaves between triangles drawn side by side.
+ * @param {number[]} points  x then y of each of three
+ * @param {number} px
+ * @returns {number[]}
+ */
+export function widened(points, px) {
+  const cx = (points[0] + points[2] + points[4]) / 3;
+  const cy = (points[1] + points[3] + points[5]) / 3;
+  /** @type {number[]} */
+  const out = [];
+  for (let k = 0; k < 6; k += 2) {
+    const dx = points[k] - cx; const dy = points[k + 1] - cy;
+    const d = Math.hypot(dx, dy);
+    out.push(d ? points[k] + dx / d * px : points[k], d ? points[k + 1] + dy / d * px : points[k + 1]);
+  }
+  return out;
 }

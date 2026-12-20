@@ -37,6 +37,10 @@ north up, and the offline map's coastlines and borders drawn into it.
   one that crosses the swath's edge is drawn up to it.
   They are drawn a pixel wide into a mask of the image's size
   (``Swath.lines_mask``).
+- **The mesh** (``Swath.mesh``, pull request 6): the latitude and
+  longitude of a grid of the image's pixels, every ``MESH_ROW_STEP``
+  lines across ``MESH_COLUMNS`` columns, by which an interface's map
+  warps the image.
 """
 
 from __future__ import annotations
@@ -52,6 +56,7 @@ import numpy as np
 
 from .. import orbits
 from . import msumr
+from .core import Mesh
 
 SCAN_HALF_ANGLE_DEG = 54.0      # the MSU-MR's scan either side of the nadir
 FIRST_PIXEL_RIGHT = True        # a line's first pixel on the right of the track
@@ -61,6 +66,8 @@ OFFSETS: dict[int, tuple[float, float]] = {}
 LINES_PER_STRIP = 8
 STRIP_S_RANGE = (0.5, 5.0)      # a strip's step on the clock, 1.2 s as a rule, beyond which the times read wrong
 MAX_SEGMENT_PX = 64             # a segment longer than this in the image joins two places that it does not show
+MESH_ROW_STEP = 128             # the mesh's rows: every 128 lines, about 140 km, and the last
+MESH_COLUMNS = 21               # its columns, evenly across the line, the middle among them
 LINES_FILE = Path(__file__).resolve().parent.parent / "web" / "map-lines.bin"
 _MAGIC = b"RLMAPLN1"
 _QUANTUM_DEG = 1e-4             # tools/build_map.py's
@@ -142,6 +149,21 @@ class Swath:
     @property
     def lines(self) -> int:
         return len(self.position)
+
+    def mesh(self, turned: bool = False) -> Mesh:
+        """Where a grid of the image's pixels lies, every ``MESH_ROW_STEP``
+        lines and the last, and across ``MESH_COLUMNS`` columns, for an
+        interface's map; of the image ``turned`` half a turn, north up,
+        while it is."""
+        rows = np.unique(np.r_[np.arange(0, self.lines, MESH_ROW_STEP), self.lines - 1])
+        columns = np.linspace(0, self.width - 1, MESH_COLUMNS)
+        latitude, longitude = self.ground(np.repeat(rows, len(columns)), np.tile(columns, len(rows)))
+        latitude = latitude.reshape(len(rows), len(columns))
+        longitude = longitude.reshape(len(rows), len(columns))
+        if turned:      # its first row its last, and its first column too, the columns' grid even
+            rows = (self.lines - 1 - rows)[::-1]
+            latitude, longitude = latitude[::-1, ::-1], longitude[::-1, ::-1]
+        return Mesh(rows.astype(float), columns, latitude, longitude)
 
     @property
     def step_rad(self) -> float:

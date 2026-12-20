@@ -148,6 +148,17 @@ console.log(JSON.stringify({
     { id: 'meteor', number: 2, view: 'ch1', data: PNG }, { id: 'meteor', number: 2, view: 3, data: PNG },
     { id: 'meteor', number: 2, view: 'Channel 1', data: PNG }]
     .map((message) => { const got = s.decodePluginImage(message); return got && { ...got, png: got.png.length }; }),
+  meshes: [{ rows: [0, 99], columns: [0, 1567], latitude: [10, 10.5, null, 9], longitude: [20, 21, null, 21] },
+    { rows: [0, 99], columns: [0, 1567], latitude: [10, 10.5, 9], longitude: [20, 21, 21] },
+    { rows: [99, 0], columns: [0, 1567], latitude: [10, 10, 9, 9], longitude: [20, 21, 20, 21] },
+    { rows: [0, 99], columns: [0, 1567], latitude: [10, 91, 9, 9], longitude: [20, 21, 20, 21] },
+    { rows: [0, 99], columns: [0, 1567], latitude: [10, null, 9, 9], longitude: [20, 21, 20, 21] },
+    { rows: [0, 99], columns: [0, 1567], latitude: [10, '10', 9, 9], longitude: [20, 21, 20, 21] },
+    { rows: Array.from({ length: 65 }, (_, n) => n), columns: Array.from({ length: 64 }, (_, n) => n),
+      latitude: new Array(65 * 64).fill(0), longitude: new Array(65 * 64).fill(0) }, 'x']
+    .map((mesh) => { const got = s.decodePluginImage({ id: 'meteor', number: 2, data: PNG, mesh });
+      return got && got.mesh && [got.mesh.rows, got.mesh.columns, Array.from(got.mesh.latitude, (v) => Number.isNaN(v)
+        ? null : v), Array.from(got.mesh.longitude, (v) => Number.isNaN(v) ? null : v)]; }),
 }));
 """.replace("ADSB_ENTRY", ADSB_ENTRY).replace("APRS_ENTRY", APRS_ENTRY).replace("ISM_ENTRY", ISM_ENTRY) \
     .replace("PAGERS_ENTRY", PAGERS_ENTRY)
@@ -725,8 +736,14 @@ class PluginsViewTest(unittest.TestCase):
             {"id": "sstv", "fields": fields, "image": {**received, "firstRow": 1, "pixels": [1, 2, 3]}},
             None, None, None, None, None, None, None])
         # One of its images, a PNG file, which this interface asked for; nothing from another kind of file.
-        self.assertEqual(out["pngs"], [{"id": "sstv", "number": 4, "view": None, "png": 12}, None, None, None,
-                                       {"id": "meteor", "number": 2, "view": "ch1", "png": 12}, None, None])
+        self.assertEqual(out["pngs"], [{"id": "sstv", "number": 4, "view": None, "png": 12, "mesh": None}, None, None,
+                                       None, {"id": "meteor", "number": 2, "view": "ch1", "png": 12, "mesh": None},
+                                       None, None])
+        # A pass's mesh, a point off the ground null; none from a mesh whose points do not fill its grid, whose rows
+        # do not grow, with a degree beyond its range, half a point, a degree that is no number, too many points or
+        # no object.
+        self.assertEqual(out["meshes"], [[[0, 99], [0, 1567], [10, 10.5, None, 9], [20, 21, None, 21]],
+                                         None, None, None, None, None, None, None])
 
     def test_decodes_a_plugin_s_saved_journal(self):
         out = self.run_script(DECODE_SCRIPT, "stream.js")

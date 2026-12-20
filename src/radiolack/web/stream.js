@@ -408,13 +408,29 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 /**
  * One of a plugin's images, its PNG file, which this interface asked for
  * (the `plugin_image` message), and the view asked for, or null for its
- * first.
+ * first, with its mesh, where an image placed on the Earth lies, or null.
  * @typedef {object} PluginImageFile
  * @property {string} id
  * @property {number} number
  * @property {string | null} view
  * @property {Uint8Array<ArrayBuffer>} png
+ * @property {ImageMesh | null} mesh
  */
+
+/**
+ * Where an image's pixels lie on the Earth: a grid of its pixels, at
+ * `rows` and `columns`, each growing from its first to its last, and
+ * each point's latitude and longitude in degrees, row after row, NaN
+ * where it shows no ground.
+ * @typedef {object} ImageMesh
+ * @property {number[]} rows
+ * @property {number[]} columns
+ * @property {Float64Array} latitude
+ * @property {Float64Array} longitude
+ */
+
+/** An image's mesh's points at most, as the engine's (core.py's MESH_POINTS_MAX). */
+const MESH_POINTS_MAX = 4096;
 
 /**
  * A category that bookmarks are sorted into, one level deep. Its id lasts
@@ -1968,7 +1984,43 @@ export function decodePluginImage(message) {
   if (view !== null && (typeof view !== 'string' || (view !== '' && !VIEW_NAME.test(view)))) return null;
   const png = fromBase64(m.data);
   if (!png || !PNG_SIGNATURE.every((byte, n) => png[n] === byte)) return null;
-  return { id: m.id, number: m.number, view, png };
+  // Its mesh, which an engine older than it (2026-12-20) does not send: none.
+  const mesh = m.mesh === undefined ? null : decodeMesh(m.mesh);
+  if (mesh === undefined) return null;
+  return { id: m.id, number: m.number, view, png, mesh };
+}
+
+/**
+ * An image's mesh, or undefined when malformed.
+ * @param {any} m
+ * @returns {ImageMesh | undefined}
+ */
+function decodeMesh(m) {
+  if (typeof m !== 'object' || m === null) return undefined;
+  const { rows, columns, latitude, longitude } = m;
+  /** @param {unknown} axis */
+  const growing = (axis) => Array.isArray(axis) && axis.length >= 2
+    && axis.every((value, n) => typeof value === 'number' && Number.isFinite(value) && value >= 0
+      && (n === 0 || value > axis[n - 1]));
+  if (!growing(rows) || !growing(columns)) return undefined;
+  const count = rows.length * columns.length;
+  if (count > MESH_POINTS_MAX) return undefined;
+  /** @param {unknown} values @param {number} limit */
+  const degrees = (values, limit) => {
+    if (!Array.isArray(values) || values.length !== count) return null;
+    const out = new Float64Array(count);
+    for (let n = 0; n < count; n++) {
+      const value = values[n];
+      if (value === null) out[n] = NaN;
+      else if (typeof value === 'number' && Math.abs(value) <= limit) out[n] = value;
+      else return null;
+    }
+    return out;
+  };
+  const lat = degrees(latitude, 90);
+  const lon = degrees(longitude, 180);
+  if (!lat || !lon || lat.some((value, n) => Number.isNaN(value) !== Number.isNaN(lon[n]))) return undefined;
+  return { rows, columns, latitude: lat, longitude: lon };
 }
 
 /**

@@ -47,7 +47,8 @@ receiver.
   at its last row, labelled "Probe
   1" and so on; it keeps ``IMAGES`` of them, and its ``save`` setting
   saves each as it ends; its ``lines`` setting gives each an overlay, its
-  first row, saved over it in ``OVERLAY_RGB``. ``NAMES`` leaves it out
+  first row, saved over it in ``OVERLAY_RGB``, and its mesh, ``MESH``.
+  ``NAMES`` leaves it out
   too.
 - ``SELF_RECORDING`` ("probe_self_recording") takes a channel at
   ``frequency_hz``, 10 kHz at 25 kHz, and records it by itself
@@ -63,8 +64,8 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from radiolack.plugins.core import (Block, ChannelInput, Live, LocalOutput, Output, Picture, Plugin, Reservation,
-                                    Setting, Value)
+from radiolack.plugins.core import (Block, ChannelInput, Live, LocalOutput, Mesh, Output, Picture, Plugin,
+                                    Reservation, Setting, Value)
 
 RELEASE = threading.Event()
 INBOUND: list[bytes] = []       # what "probe_outputs"'s "upper" clients sent
@@ -269,11 +270,15 @@ class _Imaging:
             picture.overlay = np.zeros((IMAGE_ROWS, IMAGE_WIDTH), np.uint8)
             picture.overlay[0] = 255
             picture.overlay_rgb = OVERLAY_RGB
+            picture.mesh = Mesh(np.array([0.0, IMAGE_ROWS - 1]), np.array([0.0, IMAGE_WIDTH - 1]),
+                                np.array([[10.0, 10.0], [9.0, 9.0]]), np.array([[20.0, 21.0], [20.0, 21.0]]))
         return Output(live=Live({"blocks": IMAGE_ROWS}, None), pictures=[picture],
                       messages=[{"says": f"image {picture.key}"}])
 
 
 IMAGE_ROWS, IMAGE_WIDTH, IMAGES, ROW_S = 4, 3, 3, 0.1
+MESH = {"rows": [0.0, IMAGE_ROWS - 1.0], "columns": [0.0, IMAGE_WIDTH - 1.0], "latitude": [10.0, 10.0, 9.0, 9.0],
+        "longitude": [20.0, 21.0, 20.0, 21.0]}       # its mesh as the plugin_image message gives it
 OVERLAY_RGB = (9, 8, 7)
 IMAGING = Plugin(
     id="probe_imaging", name="Imaging probe", family="open", input="receiver", rates=(1e3, 1e8),

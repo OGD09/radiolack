@@ -1537,7 +1537,12 @@ preferences apart from this computer's.
 
     `data` is the image's PNG file in base64, RGB or grey, 8 bits a
     colour, as saving writes it; `view`, present when asked for, names
-    the view that it holds.
+    the view that it holds. An image placed on the Earth, a Meteor-M
+    pass, gives with its first view alone its `mesh`: `rows` and
+    `columns`, pixel coordinates, each growing from the image's first
+    to its last, and `latitude` and `longitude`, in degrees, one a
+    point, row after row, null where the point shows no ground, 4,096
+    points at most.
 
     The outcome of an import of orbital elements, a JSON text message, to
     the interface of this computer that sent the `satellite_elements`
@@ -2771,6 +2776,12 @@ and later.
   `overlay_bytes` and the view `overlay`. An older interface ignores
   them and shows the image without its lines; an older engine sends no
   overlay, which an interface reads as none.
+  On 2026-12-20 too, an image's mesh (plugins.md, Meteor-M's pull
+  request 6), without a new version: the `plugin_image` message's
+  `mesh`, and Meteor-M's map among the map tiles message's `maps`. An
+  older interface ignores it and shows no map for Meteor-M; an older
+  engine sends none, which an interface reads as a pass that it cannot
+  lay on the map.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

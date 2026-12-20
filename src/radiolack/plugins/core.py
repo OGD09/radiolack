@@ -109,7 +109,10 @@ borders: a grey mask of its size, a PNG file of its own that an
 interface asks for as the view ``OVERLAY_VIEW`` and draws over every
 view in a colour of its own, never saved alone; its first view is saved
 with the overlay drawn over it in ``Picture.overlay_rgb`` when the
-plugin gives one.
+plugin gives one. An image placed on the Earth, a Meteor-M pass, carries
+its mesh (``Picture.mesh``, ``Mesh``): the latitude and longitude of a
+grid of its pixels, which an interface's map warps it by, sent with its
+first view's file.
 
 A plugin that names its journal's format (``Plugin.journal``), APRS's
 TNC2, may save its journal (docs/design/plugins.md, Saved journals): each
@@ -187,6 +190,7 @@ MAX_IMAGE_BYTES = 256 * 1024 * 1024     # and their PNG files' bytes: the oldest
 VIEW_NAME_MAX = 16              # characters of an image's view's name
 _VIEW_NAME = re.compile(rf"[a-z][a-z0-9]{{0,{VIEW_NAME_MAX - 1}}}")     # as a file names it (recordings.py)
 OVERLAY_VIEW = "overlay"        # the name under which an interface asks for an image's overlay, no view's
+MESH_POINTS_MAX = 4096          # an image's mesh's points at most
 CHANNEL_ATTENUATION_DB = 70.0   # a channel's filter, as the VFO's front filter
 MAX_WHY = 200                   # characters of an error kept in a plugin's state
 RECORDING_ENDED = "it decoded the recording to its end"     # a run on a recording, once it read the whole
@@ -407,7 +411,8 @@ class Picture:
     the label and the view, "n2-4_colour", "n2-4_ch1". ``overlay``, lines
     to draw over every view, grey bytes of its size, 0 where nothing is
     drawn (module docstring), and ``overlay_rgb``, the colour in which its
-    first view's file draws them, or None to save it without."""
+    first view's file draws them, or None to save it without. ``mesh``,
+    where its pixels lie on the Earth, or None."""
 
     key: str
     started_s: float
@@ -419,6 +424,21 @@ class Picture:
     views: dict[str, np.ndarray] = field(default_factory=dict)
     overlay: np.ndarray | None = None
     overlay_rgb: tuple[int, int, int] | None = None
+    mesh: Mesh | None = None
+
+
+@dataclass(frozen=True)
+class Mesh:
+    """Where an image's pixels lie on the Earth: ``rows`` and
+    ``columns``, pixel coordinates, each growing, from the first row or
+    column to the last, and ``latitude`` and ``longitude``, in degrees,
+    (rows, columns), NaN where a pixel shows no ground;
+    ``MESH_POINTS_MAX`` points at most."""
+
+    rows: np.ndarray
+    columns: np.ndarray
+    latitude: np.ndarray
+    longitude: np.ndarray
 
 
 @dataclass
@@ -937,6 +957,7 @@ class Results:
                 continue        # not a row came: nothing to show
             views = _views(picture, pixels.shape[:2])
             overlay, colour = _overlay(picture, pixels.shape[:2])
+            mesh = _mesh(picture, pixels.shape[:2])
             drawn = overlay is not None and colour is not None and bool(overlay.any())
             if drawn:
                 assert overlay is not None and colour is not None
@@ -947,7 +968,7 @@ class Results:
                           "png": pngfile.encode(pixels), "view": str(picture.view),
                           "views": {name: pngfile.encode(view) for name, view in views.items()},
                           "overlay": None if overlay is None else pngfile.encode(overlay),
-                          "png_saved": pngfile.encode(lined) if drawn else None, "saved": False})
+                          "png_saved": pngfile.encode(lined) if drawn else None, "mesh": mesh, "saved": False})
         live = output.live
         with self._lock:
             for image in ended:
@@ -1559,6 +1580,41 @@ def _overlay(picture: Picture, size: tuple[int, int]) -> tuple[np.ndarray | None
     if array.dtype != np.uint8 or array.ndim != 2 or array.shape != size:
         raise TypeError("an image's overlay is grey bytes of its size")
     return array, colour
+
+
+def _mesh(picture: Picture, size: tuple[int, int]) -> dict[str, list[float | None]] | None:
+    """A picture's mesh as the ``plugin_image`` message gives it, its
+    points row after row, each degree rounded to 1e-4 and null where it
+    shows no ground, or None without one; raises TypeError for a mesh
+    that does not fit the image of ``size``."""
+    mesh = picture.mesh
+    if mesh is None:
+        return None
+    if not isinstance(mesh, Mesh):
+        raise TypeError("an image's mesh is a Mesh")
+    height, width = size
+    axes = []
+    for values, length in ((mesh.rows, height), (mesh.columns, width)):
+        array = np.asarray(values, float)
+        if array.ndim != 1 or len(array) < 2 or not np.all(np.isfinite(array)) or array[0] != 0 \
+                or array[-1] != length - 1 or np.any(np.diff(array) <= 0):
+            raise TypeError("an image's mesh's rows and columns grow from its first to its last")
+        axes.append(array)
+    rows, columns = axes
+    shape = (len(rows), len(columns))
+    latitude = np.asarray(mesh.latitude, float)
+    longitude = np.asarray(mesh.longitude, float)
+    if latitude.size > MESH_POINTS_MAX or latitude.shape != shape or longitude.shape != shape \
+            or not np.array_equal(np.isnan(latitude), np.isnan(longitude)) \
+            or np.any(np.isinf(latitude)) or np.any(np.isinf(longitude)) \
+            or np.nanmax(np.abs(latitude), initial=0) > 90 or np.nanmax(np.abs(longitude), initial=0) > 180:
+        raise TypeError("an image's mesh is a latitude and a longitude at each of its points")
+
+    def listed(array: np.ndarray, digits: int) -> list[float | None]:
+        return [None if math.isnan(value) else round(value, digits) for value in array.ravel().tolist()]
+
+    return {"rows": listed(rows, 2), "columns": listed(columns, 2),
+            "latitude": listed(latitude, 4), "longitude": listed(longitude, 4)}
 
 
 def _image_bytes(image: Mapping[str, Any]) -> int:

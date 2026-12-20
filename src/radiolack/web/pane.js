@@ -371,6 +371,10 @@ export class PluginsPane {
   #live = new Map();        // what each plugin that gives images shows, the image being received among it
   /** @type {Map<string, Map<number, string>>} */
   #pngs = new Map();        // each plugin's images' PNG files held, as object URLs, by number
+  /** @type {Map<string, Map<number, import('./stream.js').ImageMesh>>} */
+  #meshes = new Map();      // each plugin's images' meshes, which came with their first view, by number
+  /** @type {'image' | 'map'} */
+  #passShows = 'image';     // Image | Map in Meteor-M's tab, while the map is not beside the image
   /** @type {Map<string, Map<number, number>>} */
   #asked = new Map();       // the PNG files asked for, by plugin and number, with when
   /** @type {Map<string, number | null>} */
@@ -629,6 +633,11 @@ export class PluginsPane {
     }
     this.#asked.get(file.id)?.delete(file.number);
     if (images.some((image) => image.number === file.number)) {
+      if (file.mesh) {
+        let meshes = this.#meshes.get(file.id);
+        if (!meshes) this.#meshes.set(file.id, meshes = new Map());
+        meshes.set(file.number, file.mesh);
+      }
       let urls = this.#pngs.get(file.id);
       if (!urls) this.#pngs.set(file.id, urls = new Map());
       const before = urls.get(file.number);
@@ -651,6 +660,7 @@ export class PluginsPane {
       if (!kept.has(number)) { URL.revokeObjectURL(url); urls?.delete(number); }
     }
     for (const number of this.#asked.get(id)?.keys() ?? []) if (!kept.has(number)) this.#asked.get(id)?.delete(number);
+    for (const number of this.#meshes.get(id)?.keys() ?? []) if (!kept.has(number)) this.#meshes.get(id)?.delete(number);
     this.#keepViews(id, (number) => kept.has(number));
   }
 
@@ -671,6 +681,7 @@ export class PluginsPane {
   #dropImages() {
     for (const urls of this.#pngs.values()) for (const url of urls.values()) URL.revokeObjectURL(url);
     this.#pngs.clear();
+    this.#meshes.clear();
     this.#asked.clear();
     this.#live.clear();
     this.#chosen.clear();
@@ -723,6 +734,10 @@ export class PluginsPane {
         this.#borders.set(this.#tab, !this.#bordersShown(this.#tab));
         this.#drawBody();
       },
+      shows: (shows) => {
+        this.#passShows = shows;
+        this.#drawBody();
+      },
     });
     if (!this.#body.classList.contains('with-images') || this.#body.firstChild !== view.element) {
       this.#body.classList.remove('with-map', 'sat-views', 'with-switch');
@@ -744,10 +759,52 @@ export class PluginsPane {
     const viewChosen = this.#viewChosen.get(entry.id) ?? null;
     const borders = passes && this.#bordersShown(entry.id);
     if (passes) this.#askView(entry.id, chosen, viewChosen, borders, images, live?.fields ?? {});
+    const map = passes ? this.#passMap(entry, chosen, images, live?.fields ?? {}) : null;
     view.update({ pluginId: entry.id, images, live: live?.image ?? null, liveFields: live?.fields ?? {}, chosen,
       urls: this.#pngs.get(entry.id) ?? new Map(), problem: this.#pluginState(entry.id)?.imageProblem ?? null,
       foot: this.#imagesFoot, journal: this.#imagesJournal.element, passes, view: viewChosen, borders,
+      map: map ? map.element : null, full: this.#full && !ONE_VIEW.matches, shows: this.#passShows,
       viewUrls: new Map([...this.#viewPngs.get(entry.id) ?? []].map(([key, url]) => [key.split(':')[1], url])) });
+  }
+
+  /**
+   * The plugin's map in Meteor-M's tab, the pass shown laid on it, its
+   * composite by its mesh, while this interface holds both.
+   * @param {PluginEntry} entry
+   * @param {number | null} chosen
+   * @param {import('./stream.js').PluginImage[]} images
+   * @param {Record<string, unknown>} fields
+   */
+  #passMap(entry, chosen, images, fields) {
+    const map = this.#pluginMap(entry);
+    map.setAircraft([], new Map());
+    const shown = shownPass(chosen, activity(fields), images);
+    const image = shown.kind === 'none' ? null : shown.image;
+    const url = image ? this.#pngs.get(entry.id)?.get(image.number) : undefined;
+    const mesh = image ? this.#meshes.get(entry.id)?.get(image.number) : undefined;
+    map.setRaster(image && url && mesh ? { key: `${entry.id}:${image.number}`, url, width: image.width,
+      height: image.height, mesh } : null);
+    return map;
+  }
+
+  /**
+   * The map, set for a plugin's own: its background, rings, dimming,
+   * labels and tracks, as its settings have them, without a satellite's
+   * orbit.
+   * @param {PluginEntry} entry
+   */
+  #pluginMap(entry) {
+    const map = this.#mapView();
+    map.setWorld(false);
+    map.setOrbit([], []);
+    map.setNames(entry.entityNames.several);
+    const { mapSettings } = this.#host;
+    mapSettings.setPlugin(entry.id, entry.name, entry.trackS);
+    const { rings, colour, dim, labels, tracks: trackLength } = mapSettings.preferences(entry.id);
+    map.setDistances(this.#units.distance, rings, colour);
+    map.setDisplay(DIMMING[dim], labels, trackSeconds(trackLength, entry.trackS));
+    map.setBackground(this.#backgroundOf(entry.id));
+    return map;
   }
 
   /**
@@ -2166,16 +2223,8 @@ export class PluginsPane {
       parts.push(() => this.#journal(lines, entry.id));
     }
     if (withMap) {
-      const map = this.#mapView();
-      map.setWorld(false);
-      map.setOrbit([], []);
-      map.setNames(entry.entityNames.several);
-      const { mapSettings } = this.#host;
-      mapSettings.setPlugin(entry.id, entry.name, entry.trackS);
-      const { rings, colour, dim, labels, tracks: trackLength } = mapSettings.preferences(entry.id);
-      map.setDistances(this.#units.distance, rings, colour);
-      map.setDisplay(DIMMING[dim], labels, trackSeconds(trackLength, entry.trackS));
-      map.setBackground(this.#backgroundOf(entry.id));
+      const map = this.#pluginMap(entry);
+      map.setRaster(null);
       const aircraft = mapAircraft(entities, this.#units);
       const tracks = this.#tracksOf(entry.id);
       keepTracks(tracks, aircraft, now, entry.trackS);
@@ -2493,6 +2542,7 @@ export class PluginsPane {
     timeline.show(timelineRows(entities, now), selected, now);
     const map = this.#mapView();
     map.setWorld(true);
+    map.setRaster(null);
     map.setNames(entry.entityNames.several);
     const { mapSettings } = this.#host;
     mapSettings.setPlugin(entry.id, entry.name, entry.trackS);

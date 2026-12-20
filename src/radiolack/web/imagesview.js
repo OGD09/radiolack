@@ -318,6 +318,9 @@ export function toAsk(images, held, asked) {
  * @property {string | null} view  the view chosen, for a pass
  * @property {Map<string, string>} viewUrls  the shown pass's other views' PNG files held, by view, and its overlay's
  * @property {boolean} borders  a pass's coastlines and borders drawn over it
+ * @property {HTMLElement | null} map  the plugin's map, with the pass laid on it, for passes
+ * @property {boolean} full  the whole window, the map beside the image
+ * @property {'image' | 'map'} shows  Image | Map, which shows, while the map is not beside it
  */
 
 /**
@@ -329,6 +332,7 @@ export function toAsk(images, held, asked) {
  * @property {(foot: 'gallery' | 'journal') => void} foot
  * @property {(view: string) => void} view
  * @property {() => void} borders  Borders pressed
+ * @property {(shows: 'image' | 'map') => void} shows  Image or Map chosen
  */
 
 /**
@@ -433,6 +437,9 @@ export class ImagesView {
   #overlay = /** @type {HTMLCanvasElement} */ (el('canvas', 'images-overlay'));
   #bordersButton = button('Borders', { act: 'borders' });
   #bottom = el('div', 'images-bottom');
+  #top = el('div', 'segmented images-top');
+  #mapSlot = el('div', 'images-map');           // the map in place of the image, Map chosen
+  #sideMap = el('div', 'images-map images-side-map');      // the map beside the image, over the whole window
   #info = el('div', 'images-info');
   #tune = /** @type {HTMLCanvasElement} */ (el('canvas', 'images-tune'));
   #side = el('div', 'images-side');
@@ -464,11 +471,17 @@ export class ImagesView {
       this.#bottom);
     this.#tune.setAttribute('role', 'img');
     this.#tune.setAttribute('aria-label', 'Tuning: the audio\'s spectrum from 1000 to 2500 Hz');
-    this.#main.append(this.#viewer, this.#info, this.#tune);
+    this.#top.setAttribute('role', 'group');
+    this.#top.setAttribute('aria-label', 'Image or map');
+    this.#top.append(button('Image', { act: 'shows', shows: 'image' }, ''), button('Map', { act: 'shows', shows: 'map' }, ''));
+    this.#top.hidden = true;
+    this.#mapSlot.hidden = true;
+    this.#sideMap.hidden = true;
+    this.#main.append(this.#top, this.#viewer, this.#mapSlot, this.#info, this.#tune);
     this.#switch.setAttribute('role', 'group');
     this.#switch.setAttribute('aria-label', 'Show');
     this.#gallery.setAttribute('aria-label', 'Images, the newest first');
-    this.#side.append(this.#switch, this.#galleryTitle, this.#gallery, this.#journalTitle, this.#journalSlot);
+    this.#side.append(this.#sideMap, this.#switch, this.#galleryTitle, this.#gallery, this.#journalTitle, this.#journalSlot);
     this.element.append(this.#main, this.#side);
     this.element.addEventListener('click', (event) => {
       const target = /** @type {HTMLElement | null} */ (/** @type {Element} */ (event.target).closest('[data-act]'));
@@ -479,6 +492,7 @@ export class ImagesView {
       else if (act === 'foot') actions.foot(target.dataset.foot === 'journal' ? 'journal' : 'gallery');
       else if (act === 'view' && target.dataset.view) actions.view(target.dataset.view);
       else if (act === 'borders') actions.borders();
+      else if (act === 'shows') actions.shows(target.dataset.shows === 'map' ? 'map' : 'image');
     });
     new ResizeObserver(() => { this.#keys.tune = ''; this.#drawTune(); }).observe(this.#tune);
     new ResizeObserver(() => this.#paintLines()).observe(this.#viewer);
@@ -495,6 +509,7 @@ export class ImagesView {
       if (!image && model.problem) parts.push({ text: `Not saved: ${model.problem}`, warn: true });
       this.#drawParts(parts);
       if (!this.#tune.hidden) this.#tune.hidden = true;
+      this.#placeMap(model.map, model.full, model.shows);
       this.#drawPasses(model, doing);
     } else {
       const shown = shownImage(model.chosen, model.live, model.images);
@@ -503,11 +518,37 @@ export class ImagesView {
       if (this.#tune.hidden) this.#tune.hidden = false;
       if (!this.#bottom.hidden) this.#bottom.hidden = true;
       this.#setLines('');
+      this.#placeMap(null, false, 'image');
       this.#tuneFields = model.liveFields;
       this.#drawTune();
       this.#drawGallery(model);
     }
     this.#drawFoot(model);
+  }
+
+  /**
+   * The plugin's map, with the pass laid on it: beside the image over the
+   * whole window, else in its place while Map is chosen; none for SSTV.
+   * @param {HTMLElement | null} map
+   * @param {boolean} full
+   * @param {'image' | 'map'} shows
+   */
+  #placeMap(map, full, shows) {
+    const switched = map !== null && !full;
+    if (this.#top.hidden === switched) this.#top.hidden = !switched;
+    for (const b of this.#top.querySelectorAll('button')) {
+      const pressed = String(b.dataset.shows === shows);
+      if (b.getAttribute('aria-pressed') !== pressed) b.setAttribute('aria-pressed', pressed);
+    }
+    this.element.classList.toggle('side-map', map !== null && full);
+    const slot = !map ? null : full ? this.#sideMap : this.#mapSlot;
+    if (map && slot && map.parentElement !== slot) slot.replaceChildren(map);
+    if (map && map.hidden) map.hidden = false;
+    for (const [one, shown] of /** @type {[HTMLElement, boolean][]} */ ([
+      [this.#sideMap, map !== null && full], [this.#mapSlot, switched && shows === 'map'],
+      [this.#viewer, !switched || shows === 'image']])) {
+      if (one.hidden === shown) one.hidden = !shown;
+    }
   }
 
   /**
