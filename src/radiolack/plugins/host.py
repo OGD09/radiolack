@@ -85,8 +85,8 @@ from typing import Any
 import numpy as np
 
 from .. import transmit
-from .core import (OUTPUTS_KEY, OVERLAY_VIEW, Plugin, PluginRun, RecordingSource, Reservation, Value, channel_waits,
-                   frequency_waits)
+from .core import (OUTPUTS_KEY, OVERLAY_VIEW, Output, Plugin, PluginRun, RecordingSource, Reservation, Value,
+                   channel_waits, frequency_waits)
 from ..recordings import meta_name
 from .outputs import OutputListener
 
@@ -246,6 +246,14 @@ class PluginHost:
         """Whether ``plugin_id`` decodes an I/Q recording of the folder."""
         run = self._runs.get(plugin_id)
         return run is not None and run.active and run.recording is not None
+
+    def note(self, plugin_id: str, fields: dict[str, Any]) -> None:
+        """A message in ``plugin_id``'s results, as its decoder would give
+        it, while it runs or waits: the scheduler's events in Meteor-M's
+        journal (schedule.py)."""
+        run = self._runs.get(plugin_id)
+        if run is not None and run.active:
+            run.results.add(Output(messages=[dict(fields)]), time.time())
 
     @property
     def suspended(self) -> str | None:

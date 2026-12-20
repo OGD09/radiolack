@@ -61,6 +61,10 @@ PLAN_EVERY_S = 600.0            # and planned again this often
 TICK_S = 1.0                    # the passes taken and given back, at most this late
 NOTICE_S = 60.0                 # every interface says so this long before a pass takes its receiver
 IMAGING_USE = "lrpt"            # an imaging satellite's downlink, Meteor-M's
+METEOR = "meteor"               # the plugin whose journal says an imaging pass skipped
+# Why a pass is skipped, as Meteor-M's journal says it.
+SKIPPED_WORDS = {"skipped": "skipped from the schedule", "overlap": "another pass holds its receiver",
+                 "receiver": "its receiver is not there"}
 RECEIVER_MAX = 200              # a receiver's key, at most this long
 FIELDS = ("auto", "untick", "pass")
 AUTO_FIELDS = ("number", "radio", "min_elevation_deg", "frequency_hz", "record_audio")
@@ -306,6 +310,7 @@ class Scheduler:
         self._tried: set[tuple[int, float]] = set()     # the passes given to a radio, or skipped at their rise
         self._missing: set[tuple[int, float]] = set()   # those whose receiver was not there
         self._refused: dict[tuple[int, float], str] = {}    # those that their radio refused, and why
+        self._said: set[tuple[int, float]] = set()      # the imaging passes skipped that Meteor-M's journal told
         self._timer: asyncio.TimerHandle | None = None
         self._closed = False
 
@@ -501,6 +506,7 @@ class Scheduler:
             self._tried = {key for key in self._tried if key[1] > recent}
             self._missing = {key for key in self._missing if key[1] > recent}
             self._refused = {key: why for key, why in self._refused.items() if key[1] > recent}
+            self._said = {key for key in self._said if key[1] > recent}
             noticed = self._noticed_now()
             if changed or noticed != self._noticed:
                 self._noticed = noticed
@@ -569,10 +575,37 @@ class Scheduler:
             except ValueError as error:
                 self._refused[key] = str(error)[:200]
                 log.warning("%s's pass at %s is skipped: %s", each.name, _utc(each.rise_s), error)
+        self._tell_skipped(now_s)
         noticed = self._noticed_now()
         if changed or noticed != self._noticed:
             self._noticed = noticed
             self._on_change()
+
+    def _tell_skipped(self, now_s: float) -> None:
+        """At its rise, an imaging satellite's pass skipped, whatever skipped
+        it, said once in Meteor-M's journal on the radio that reads its
+        receiver, or on every radio where Meteor-M runs without it."""
+        for each in self.planned:
+            if not each.imaging or not each.rise_s <= now_s < each.set_s or _among(each.key, self._said):
+                continue
+            refused = next((why for key, why in self._refused.items() if _among(key, [each.key])), None)
+            if _among(each.key, self._missing):
+                why = SKIPPED_WORDS["receiver"]
+            elif refused is not None:
+                why = refused
+            elif each.state == "skipped" and each.why in SKIPPED_WORDS:
+                why = SKIPPED_WORDS[each.why]
+            else:
+                continue
+            self._said.add(each.key)
+            radio = self._radio_of(each.receiver)
+            radios = [radio] if radio is not None else [one for one in self._radios()
+                                                       if METEOR in (one.summary().get("plugins") or ())]
+            for one in radios:
+                try:
+                    one.pass_skipped({"number": each.number, "name": each.name, "rise_s": each.rise_s, "why": why})
+                except ValueError:
+                    pass        # a radio being removed
 
     def close(self) -> None:
         """Stop for good; the radios give their passes back as they close."""

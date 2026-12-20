@@ -43,6 +43,8 @@ from radiolack.radio import Radio
 from radiolack.elements import Kept
 from radiolack.plugins import lrpt_demod, meteor, pagers, swath
 from radiolack.satellites import checked_satellite
+from radiolack.schedule import Auto, plan
+from radiolack.sky import Sky, Tracker
 from radiolack.recordings import ChannelRecording, recording_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
 from radiolack.report import ISSUES_URL
@@ -4389,6 +4391,79 @@ class BrowserTest(unittest.TestCase):
                 finally:
                     server.stop()
                     environment.stop()
+
+    @unittest.skipUnless(HAVE_SGP4, "the sgp4 module is missing (pip's satellites extra)")
+    def test_a_satellite_received_automatically_its_pass_s_card_and_the_minute_s_notice(self):
+        # The fake receiver's satellite listed with its elements and the antenna's position, its pass rising
+        # about a minute and a quarter after the start: Auto on its row schedules it on the receiver shown, the
+        # timeline draws its passes by the schedule, and a press on the next opens its card, whose Skip and
+        # Schedule change it; the satellites' settings list it, received automatically. The minute's notice
+        # then heads the status line and the tab, and the status line's Skip skips the pass before it rises.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        satellite = checked_satellite(satellite_sky.satellite_entry())
+        name = satellite.name
+        # How long the pass rises before its highest point, from the engine's own plan.
+        probe_s = time.time() + 3600
+        planned, _ = plan([Auto(satellite.number, "rtl_sdr:probe")], Sky(
+            [satellite], {satellite.number: satellite_sky.overhead(probe_s)}, satellite_sky.POSITION),
+            probe_s - 1800, Tracker())
+        lead_s = probe_s - planned[0].rise_s
+        latitude, longitude = satellite_sky.POSITION
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), tempfile.TemporaryDirectory() as directory:
+                highest_s = time.time() + 75 + lead_s
+                kept = Kept()
+                kept.take([satellite_sky.overhead(highest_s)], "file", [satellite.number], time.time())
+                store = Store(Path(directory) / "config")
+                store.save(SATELLITES_FILE, {"satellites": [satellite.stored()]})
+                store.save(ELEMENTS_FILE, {"elements": kept.stored()})
+                store.save(SETTINGS_FILE, {"antenna_position": {"latitude": latitude, "longitude": longitude}})
+                server = LocalServer(source=RtlSdrSource("satellite", program=FAKE_RTL_TCP), store=store)
+                server.start()
+                try:
+                    server.start_plugin("satellites")
+                    with self.interfaces(browser, server.url, 1) as [page]:
+                        page.keyboard.press("Escape")
+                        body = page.locator("#pane-body")
+                        tick = body.get_by_role("checkbox", name=f"Receive {name} automatically")
+                        expect(tick).not_to_be_checked()
+                        tick.click()
+                        expect(tick).to_be_checked()
+                        timeline = body.locator(".sat-timeline canvas")
+                        expect(timeline).to_have_attribute("aria-label", re.compile(r", \d+ scheduled\. "))
+                        # The next pass's card, from a press on its block.
+                        box = timeline.bounding_box()
+                        x = 64 + (highest_s - time.time()) / 86_400 * (box["width"] - 72)
+                        timeline.click(position={"x": x, "y": 11})
+                        card = page.locator("#plugin-card")
+                        expect(card).to_contain_text("Scheduled on Receiver 1: Follow takes its downlink.")
+                        card.get_by_role("button", name="Skip").click()
+                        expect(card).to_contain_text("Skipped: the receiver stays as it is.")
+                        card.get_by_role("button", name="Schedule").click()
+                        expect(card).to_contain_text("Scheduled on Receiver 1")
+                        card.get_by_role("button", name="Close").click()
+                        expect(card).to_be_hidden()
+                        # Its settings, received automatically on Receiver 1.
+                        page.get_by_role("button", name="Satellites' settings").click()
+                        auto = page.locator("#pane-settings .sat-auto")
+                        expect(auto).to_contain_text(name)
+                        expect(auto.get_by_role("combobox", name=f"{name}'s receiver")).to_have_value("1")
+                        expect(auto.get_by_role("textbox", name=f"{name}'s minimum elevation, in degrees")
+                               ).to_have_value("20")
+                        expect(auto.get_by_role("checkbox", name="Record the audio")).not_to_be_checked()
+                        page.keyboard.press("Escape")
+                        # The minute's notice, in the status line and the tab, and the status line's Skip.
+                        status = page.locator("#status")
+                        expect(status).to_contain_text(f"{name} takes Receiver 1 in", timeout=90_000)
+                        expect(body.locator(".sat-notice")).to_contain_text("is taken until")
+                        page.locator("#status-skip").click()
+                        expect(page.locator("#status-skip")).to_be_hidden()
+                        expect(status).not_to_contain_text("takes Receiver 1")
+                        expect(body.locator(".sat-notice", has_text="is taken until")).to_have_count(0)
+                        tick.click()
+                        expect(tick).not_to_be_checked()
+                finally:
+                    server.stop()
 
     def test_the_map_follows_the_antenna_set_in_map_settings_and_the_table_selects_an_aircraft(self):
         # ADS-B's tab holds the map beside its table. The antenna's position typed in the map's Map settings

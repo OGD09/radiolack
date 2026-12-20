@@ -6,7 +6,10 @@
  * at its ends, and the satellites up where they stand; the timeline, the
  * next 24 hours, a row per satellite, a block per pass whose height
  * follows its highest elevation, a line at the current time, a press on a
- * pass selecting its satellite; the satellite selected by default; and
+ * pass selecting its satellite and opening its card; once a satellite is
+ * received automatically, each pass drawn by the schedule (schedule.js),
+ * scheduled filled in cream, skipped struck through, the others outlined,
+ * the selected satellite's row lit, under a legend; the satellite selected by default; and
  * what the map draws of the selected one, its ground track over one orbit
  * and the circle within which it is seen, cut where they cross the
  * antimeridian. Each view draws on a canvas, again only when what it shows
@@ -36,6 +39,10 @@ const COLOURS = {
   other: rgba(SCREEN.text, 0.42),
   now: SCREEN.green,
   halo: HALO,
+  scheduled: SCREEN.cream,
+  skipped: rgba(SCREEN.cream, 0.25),
+  strike: SCREEN.red,
+  row: rgba(SCREEN.cream, 0.07),
 };
 const FONT = font(11), TIMELINE_FONT = font(10.5);
 
@@ -199,21 +206,39 @@ export function timelineBlocks(rows, nowS, widthPx) {
 }
 
 /**
- * The satellite whose pass lies under a press on the timeline: on its
- * row, within 4 px of a block; the nearest block when several are.
+ * The pass under a press on the timeline: on its row, within 4 px of its
+ * block; the nearest block when several are.
+ * @param {TimelineBlock[]} blocks
+ * @param {number} x @param {number} y
+ * @returns {TimelineBlock | null}
+ */
+export function timelineBlockHit(blocks, x, y) {
+  let best = null, bestPx = Infinity;
+  for (const block of blocks) {
+    if (y < block.rowY0 || y >= block.rowY1) continue;
+    const away = x < block.x0 ? block.x0 - x : x > block.x1 ? x - block.x1 : 0;
+    if (away <= 4 && away < bestPx) { best = block; bestPx = away; }
+  }
+  return best;
+}
+
+/**
+ * The satellite whose pass lies under a press on the timeline, or null.
  * @param {TimelineBlock[]} blocks
  * @param {number} x @param {number} y
  * @returns {string | null}
  */
 export function timelineHit(blocks, x, y) {
-  let best = null, bestPx = Infinity;
-  for (const block of blocks) {
-    if (y < block.rowY0 || y >= block.rowY1) continue;
-    const away = x < block.x0 ? block.x0 - x : x > block.x1 ? x - block.x1 : 0;
-    if (away <= 4 && away < bestPx) { best = block.key; bestPx = away; }
-  }
-  return best;
+  return timelineBlockHit(blocks, x, y)?.key ?? null;
 }
+
+/**
+ * A pass's name among the timeline's kinds: its satellite's key and its highest point.
+ * @param {string} key
+ * @param {SatellitePass} pass
+ * @returns {string}
+ */
+export const passId = (key, pass) => `${key}@${Math.round(pass.highestS)}`;
 
 /**
  * The hours written under the timeline, local, every TICK_HOURS on the
@@ -535,6 +560,9 @@ export class PassTimeline {
   element = document.createElement('div');
   /** A press on a pass picked its satellite. @type {(key: string) => void} */
   onPick = () => {};
+  /** A press on a pass, with the pass and where it lies across the view. @type {(key: string, pass: SatellitePass,
+   *   xPx: number) => void} */
+  onPass = () => {};
 
   #canvas = document.createElement('canvas');
   /** @type {TimelineRow[]} */
@@ -546,6 +574,10 @@ export class PassTimeline {
   #frame = 0;
   /** @type {TimelineBlock[]} */
   #blocks = [];
+  /** @type {Map<string, import('./schedule.js').PassKind> | null} */
+  #kinds = null;
+  /** @type {string | null} */
+  #open = null;
 
   constructor() {
     this.element.className = 'sat-timeline';
@@ -553,8 +585,11 @@ export class PassTimeline {
     this.element.append(this.#canvas);
     this.#canvas.addEventListener('click', (event) => {
       const box = this.#canvas.getBoundingClientRect();
-      const key = timelineHit(this.#blocks, event.clientX - box.left, event.clientY - box.top);
-      if (key !== null) this.onPick(key);
+      const x = event.clientX - box.left;
+      const block = timelineBlockHit(this.#blocks, x, event.clientY - box.top);
+      if (block === null) return;
+      this.onPick(block.key);
+      this.onPass(block.key, block.pass, x);
     });
     new ResizeObserver(() => { this.#key = ''; this.#redraw(); }).observe(this.element);
   }
@@ -563,15 +598,20 @@ export class PassTimeline {
    * @param {TimelineRow[]} rows
    * @param {string | null} selected
    * @param {number} nowS
+   * @param {Map<string, import('./schedule.js').PassKind> | null} [kinds]  each pass's kind by passId, once a
+   *   satellite is received automatically; null: none is
+   * @param {string | null} [open]  the passId whose card is open
    */
-  show(rows, selected, nowS) {
+  show(rows, selected, nowS, kinds = null, open = null) {
     // The line of now moves a pixel every few minutes: drawn again each minute.
-    const key = JSON.stringify([rows, selected, Math.floor(nowS / 60)]);
+    const key = JSON.stringify([rows, selected, Math.floor(nowS / 60), kinds ? [...kinds] : null, open]);
     if (key === this.#key) return;
     this.#key = key;
     this.#rows = rows;
     this.#selected = selected;
     this.#nowS = nowS;
+    this.#kinds = kinds;
+    this.#open = open;
     const { heightPx, shownPx } = timelineHeight(rows.length);
     // The element's borders, 1 px above and below, come on top of the rows shown.
     const height = `${heightPx}px`, shown = `${shownPx + 2}px`;
@@ -579,7 +619,9 @@ export class PassTimeline {
     if (this.element.style.height !== shown) this.element.style.height = shown;
     const count = rows.reduce((sum, row) => sum + row.passes.length, 0);
     const label = `Timeline of the next 24 hours: ${count} ${count === 1 ? 'pass' : 'passes'} of ${rows.length} `
-      + `${rows.length === 1 ? 'satellite' : 'satellites'}. A press on a pass selects its satellite.`;
+      + `${rows.length === 1 ? 'satellite' : 'satellites'}`
+      + (kinds ? `, ${[...kinds.values()].filter((kind) => kind === 'scheduled').length} scheduled` : '')
+      + '. A press on a pass selects its satellite and opens its card.';
     if (this.#canvas.getAttribute('aria-label') !== label) this.#canvas.setAttribute('aria-label', label);
     this.#redraw();
   }
@@ -610,6 +652,13 @@ export class PassTimeline {
       ctx.textAlign = 'center';
       ctx.fillText(tick.text, x, rowsPx + TIMELINE.axisPx / 2);
     }
+    if (this.#kinds) {
+      const index = this.#rows.findIndex((row) => row.key === this.#selected);
+      if (index >= 0) {
+        ctx.fillStyle = COLOURS.row;
+        ctx.fillRect(0, 2 + index * TIMELINE.rowPx, width, TIMELINE.rowPx);
+      }
+    }
     this.#rows.forEach((row, index) => {
       ctx.textAlign = 'left';
       ctx.fillStyle = row.key === this.#selected ? COLOURS.text : COLOURS.muted;
@@ -623,6 +672,10 @@ export class PassTimeline {
     const next = selectedRow?.passes[0];
     for (const block of this.#blocks) {
       const chosen = block.key === this.#selected;
+      if (this.#kinds) {
+        this.#drawKind(ctx, block, chosen, block.pass === next);
+        continue;
+      }
       ctx.fillStyle = chosen ? COLOURS.selected : COLOURS.other;
       ctx.globalAlpha = chosen && block.pass !== next ? 0.55 : 1;
       ctx.fillRect(block.x0, block.y0, block.x1 - block.x0, block.y1 - block.y0);
@@ -637,5 +690,43 @@ export class PassTimeline {
     ctx.moveTo(TIMELINE.labelPx + 0.5, 0);
     ctx.lineTo(TIMELINE.labelPx + 0.5, rowsPx);
     ctx.stroke();
+  }
+
+  /**
+   * A pass drawn by the schedule: scheduled filled in cream, skipped
+   * faint and struck through, the others outlined, in blue for the
+   * satellite selected; the pass whose card is open framed in blue.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {TimelineBlock} block
+   * @param {boolean} chosen
+   * @param {boolean} next
+   */
+  #drawKind(ctx, block, chosen, next) {
+    const id = passId(block.key, block.pass);
+    const kind = this.#kinds?.get(id) ?? 'other';
+    const { x0, x1, y0, y1 } = block;
+    if (kind === 'scheduled') {
+      ctx.fillStyle = COLOURS.scheduled;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    } else if (kind === 'skipped') {
+      ctx.fillStyle = COLOURS.skipped;
+      ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+      ctx.strokeStyle = COLOURS.strike;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x0 - 1, y1);
+      ctx.lineTo(x1 + 1, y0);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+    } else {
+      ctx.strokeStyle = chosen ? COLOURS.selected : COLOURS.other;
+      ctx.strokeRect(x0 + 0.5, y0 + 0.5, Math.max(1, x1 - x0 - 1), Math.max(1, y1 - y0 - 1));
+    }
+    if (id === this.#open || (next && chosen)) {
+      ctx.strokeStyle = id === this.#open ? COLOURS.selected : COLOURS.text;
+      ctx.lineWidth = id === this.#open ? 1.5 : 1;
+      ctx.strokeRect(x0 - 2, y0 - 2, x1 - x0 + 4, y1 - y0 + 4);
+      ctx.lineWidth = 1;
+    }
   }
 }

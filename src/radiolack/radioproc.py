@@ -72,7 +72,7 @@ CALLS = {"configure": False, "configure_demod": True, "configure_scanner": False
          "configure_recording": True, "measure_carrier": True, "calibrate": False,
          "configure_devices": False, "configure_rtl_devices": True, "end_kept_scan": False,
          "configure_plugin": True, "configure_follow": False, "configure_drm": True, "take_pass": False,
-         "end_pass": False}
+         "end_pass": False, "pass_skipped": False}
 # The states whose message differs for a remote client.
 REMOTE_VARIANTS = ("source", "recording", "devices")
 

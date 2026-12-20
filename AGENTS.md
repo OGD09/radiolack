@@ -132,7 +132,9 @@ the history under the tag `v0.1.0`.
   refuses from every client, naming the plugin, whatever would move it,
   but the plugin's own settings, which move it in place, and brings the receiver and the VFO back at the release, the settings
   saved meanwhile those of the reservation's start; idle without
-  clients unless a scan, a recording or a plugin that takes samples runs; remote clients get neither
+  clients unless a scan, a recording or a plugin that takes samples
+  runs, a scheduled pass reading through the Meteor-M or the audio
+  recording that it starts, nothing read before its rise; remote clients get neither
   the storage, update nor remote access states, nor the recordings
   folder, which they may not change, nor the SoapySDR device arguments,
   which they may not give, may not search for SoapySDR devices, and get
@@ -419,7 +421,11 @@ the history under the tag `v0.1.0`.
   Follow by itself with the satellites' plugin and, when asked, the
   VFO's audio recorded, every refusal to move the receiver naming the
   pass, the set bringing back the receiver, the VFO, its mode and
-  filter; `tests/test_schedule.py` on its own clock with stand-in
+  filter; Meteor-M's journal told of a pass of its satellites taken
+  and, at its rise, of one skipped and why, on its receiver's radio or
+  else every radio where it runs (`_tell_skipped`,
+  `Radio.pass_skipped`, through a radio's process too, and
+  `PluginHost.note`); `tests/test_schedule.py` on its own clock with stand-in
   radios, `tests/test_scheduled_pass.py` on the fake rtl_tcp), `tiles` (the
   maps' backgrounds, plugins.md, Where the online backgrounds
   stand, each plugin's map's own, map-settings.md, Where each setting
@@ -1337,7 +1343,19 @@ the history under the tag `v0.1.0`.
   `satelliteform.js` (the satellites' settings: the satellites listed,
   the form that adds or changes one, its checks the engine's, Remove's
   second press, the elements' file, CelesTrak's option and the
-  antenna's position),
+  antenna's position, and those Received automatically, `AutoSettings`,
+  each one's receiver, minimum elevation and, without images, downlink
+  and Record the audio),
+  `schedule.js` (the schedule's interface, plugins.md, Scheduling and
+  Meteor-M's pull request 7b: a pass of the satellites' plugin matched
+  with the schedule's, its kind on the timeline, scheduled, skipped or
+  neither, its card's words and Skip or Schedule, the minute's notice on
+  the receiver shown, for the status line and the satellites' tab, the
+  pass that holds a receiver, the satellites received automatically as
+  their settings show them, the minimum elevation typed and the
+  `schedule` commands; `pane.js` draws the Auto column, the card, a
+  sheet on one view, and the tab's notice, `main.js` the status line's
+  with its Skip),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
   APRS's tab stands: the maps' shapes, the aircraft's, APRS's stations'
   and AIS's vessels' and stations', which an entity's `shape` field
@@ -1457,7 +1475,9 @@ the history under the tag `v0.1.0`.
   satellites message's and import's decoding, in UTC,
   `tests/test_satelliteviews.py` `satelliteviews.js`, in UTC,
   `tests/test_satelliteform.py` `satelliteform.js`'s checks against the
-  engine's,
+  engine's, `tests/test_schedule_view.py` `schedule.js`, the schedule
+  message's and the radios' pass's decoding, the engine's message
+  included, in UTC,
   `tests/test_shapes.py` `shapes.js` and the shapes that ADS-B names,
   `tests/test_calibration_dialog.py` `calibration.js`'s calibration on
   the stations and the calibration state's decoding, `tests/test_advanced.py` `advanced.js`,

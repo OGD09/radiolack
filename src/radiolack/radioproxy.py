@@ -195,6 +195,9 @@ class RadioProcess:
     def end_pass(self) -> None:
         self._call("end_pass", "schedule")
 
+    def pass_skipped(self, described: Mapping[str, object]) -> None:
+        self._call("pass_skipped", "schedule", dict(described))
+
     def configure_devices(self, changes: Mapping[str, object]) -> None:
         if changes == {"search": True}:
             self._engine.start_search()     # Radiolack's process alone searches

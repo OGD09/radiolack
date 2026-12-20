@@ -165,10 +165,12 @@ class FakeRadio:
         self.taken: list[dict[str, Any]] = []
         self.ended = 0
         self.refusal: str | None = None
+        self.skipped: list[dict[str, Any]] = []
+        self.plugins: list[str] = []
 
     def summary(self) -> dict[str, Any]:
         held = self.held
-        return {"id": self.id, "pass": None if held is None else {
+        return {"id": self.id, "plugins": self.plugins, "pass": None if held is None else {
             "number": held["number"], "name": held["name"], "rise_s": held["rise_s"], "set_s": held["set_s"],
             "by_hand": False}}
 
@@ -182,6 +184,9 @@ class FakeRadio:
         if self.held is not None:
             self.ended += 1
         self.held = None
+
+    def pass_skipped(self, described: dict[str, Any]) -> None:
+        self.skipped.append(described)
 
 
 @needs_sgp4
@@ -346,6 +351,39 @@ class SchedulerTest(unittest.IsolatedAsyncioTestCase):
                                      self.radio)
         first = await self.ticked()
         self.assertEqual((first["imaging"], first["frequency_hz"], first["record_audio"]), (True, None, False))
+
+    async def test_an_imaging_pass_skipped_is_told_to_meteor_m_s_journal_once_at_its_rise(self):
+        self.sky = a_sky(self.highest_s, weather=True)
+        first = await self.ticked()
+        await self.configure({"pass": {"number": satellite_sky.NUMBER, "rise_s": first["rise_s"], "on": False}})
+        self.now = first["rise_s"] - 5
+        self.scheduler.tick()
+        self.assertEqual(self.radios[0].skipped, [])
+        self.now = first["rise_s"] + 1
+        self.scheduler.tick()
+        self.scheduler.tick()
+        self.assertEqual([(each["name"], each["why"]) for each in self.radios[0].skipped],
+                         [(satellite_sky.WEATHER_NAME, "skipped from the schedule")])
+        self.assertEqual(self.radios[0].taken, [])
+
+    async def test_without_its_receiver_the_radios_where_meteor_m_runs_are_told(self):
+        self.sky = a_sky(self.highest_s, weather=True)
+        first = await self.ticked()
+        other = FakeRadio(2, "rtl_sdr:00000002")
+        other.plugins = ["meteor"]
+        self.radios[:] = [other, FakeRadio(3, "rtl_sdr:00000003")]
+        self.now = first["rise_s"] + 1
+        with self.assertLogs("radiolack.schedule", "WARNING"):
+            self.scheduler.tick()
+        self.assertEqual([each["why"] for each in other.skipped], ["its receiver is not there"])
+        self.assertEqual(self.radios[1].skipped, [])
+
+    async def test_a_satellite_without_images_tells_no_journal(self):
+        first = await self.ticked()
+        await self.configure({"pass": {"number": satellite_sky.NUMBER, "rise_s": first["rise_s"], "on": False}})
+        self.now = first["rise_s"] + 1
+        self.scheduler.tick()
+        self.assertEqual(self.radios[0].skipped, [])
 
     async def test_restored_from_the_settings_and_planned_once_started(self):
         auto = Auto(satellite_sky.NUMBER, RECEIVER, min_elevation_deg=10.0)

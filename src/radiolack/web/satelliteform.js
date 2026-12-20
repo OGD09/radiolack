@@ -4,7 +4,9 @@
  * satellites listed, the user's added, changed and removed, a shipped one
  * changed as the user's own, which replaces it until removed; the import
  * of orbital elements from a file and CelesTrak's option, this computer's
- * alone. The form's checks are the engine's (satellites.py), so that a
+ * alone; and the satellites received automatically (the schedule,
+ * schedule.js), each with its receiver, its minimum elevation and, without
+ * images, its downlink and Record the audio, any client's. The form's checks are the engine's (satellites.py), so that a
  * mistake shows at once beside the field; the engine checks again.
  */
 
@@ -12,6 +14,7 @@ import { formatFrequency, parseFrequency } from './frequency.js';
 import { closeButton } from './icons.js';
 import { AntennaFields } from './mapsettings.js';
 import { ageText, elementsAgeText } from './satellitetab.js';
+import { autoRows, readElevation } from './schedule.js';
 
 /** @typedef {import('./stream.js').EngineStream} Stream */
 /** @typedef {import('./stream.js').Satellite} Satellite */
@@ -19,6 +22,8 @@ import { ageText, elementsAgeText } from './satellitetab.js';
 /** @typedef {import('./stream.js').SatellitesState} SatellitesState */
 /** @typedef {import('./stream.js').ElementsImport} ElementsImport */
 /** @typedef {import('./stream.js').AntennaPosition} AntennaPosition */
+/** @typedef {import('./stream.js').ScheduleState} ScheduleState */
+/** @typedef {import('./stream.js').Radio} Radio */
 
 export const MAX_OWN = 50;
 export const MAX_FREQUENCIES = 16;
@@ -299,6 +304,169 @@ function field(id, value, mode = 'text') {
 }
 
 /**
+ * The satellites received automatically, in the satellites' settings: a
+ * block each, its receiver, its minimum elevation and, without images,
+ * the downlink that Follow takes and Record the audio; each change sent at
+ * once, for every interface. Drawn again only when what it shows changed,
+ * and not while one of its fields is being typed in.
+ */
+export class AutoSettings {
+  /** @type {Stream} */
+  #stream;
+  /** @type {ScheduleState | null} */
+  #schedule = null;
+  /** @type {Satellite[]} */
+  #satellites = [];
+  /** @type {{radios: Radio[], label: (radio: Radio) => string}} */
+  #radios = { radios: [], label: (radio) => `Receiver ${radio.id}` };
+  #key = '';
+  element = el('div', 'sat-auto');
+  #list = el('div', 'sat-auto-list');
+  #note = el('p', 'note');
+
+  /** @param {Stream} stream */
+  constructor(stream) {
+    this.#stream = stream;
+    this.#note.setAttribute('role', 'status');
+    this.#note.hidden = true;
+    this.element.append(el('h3', 'pane-settings-part', 'Received automatically'), this.#list, this.#note,
+      el('p', 'note', 'A pass takes its receiver at its rise, told a minute before, and gives it back at its set.'));
+    this.element.addEventListener('change', (event) => this.#changed(/** @type {HTMLElement} */ (event.target)));
+    this.element.addEventListener('keydown', (event) => {
+      const target = /** @type {HTMLElement} */ (event.target);
+      if (event.key === 'Enter' && target instanceof HTMLInputElement && target.type === 'text') {
+        event.preventDefault();
+        this.#changed(target);
+      }
+    });
+    // What came while a field was typed in shows once it is left.
+    this.element.addEventListener('focusout', () => setTimeout(() => this.draw(), 0));
+  }
+
+  /** @param {ScheduleState} schedule */
+  setSchedule(schedule) {
+    this.#schedule = schedule;
+    this.draw();
+  }
+
+  /** @param {Satellite[]} satellites */
+  setSatellites(satellites) {
+    this.#satellites = satellites;
+    this.draw();
+  }
+
+  /**
+   * The radios that a satellite may be received on, and how they are named.
+   * @param {Radio[]} radios
+   * @param {(radio: Radio) => string} label
+   */
+  setRadios(radios, label) {
+    this.#radios = { radios, label };
+    this.draw();
+  }
+
+  /** @param {string} message  why the engine refused a schedule message */
+  refused(message) {
+    this.#note.textContent = `Refused: ${message}.`;
+    this.#note.hidden = false;
+  }
+
+  draw() {
+    const typing = document.activeElement instanceof HTMLInputElement && document.activeElement.type === 'text'
+      && this.element.contains(document.activeElement);
+    if (typing || !this.#schedule) return;
+    const rows = autoRows(this.#schedule, this.#satellites);
+    const radios = this.#radios.radios.map((radio) => [radio.id, this.#radios.label(radio)]);
+    const key = JSON.stringify([rows, radios]);
+    if (key === this.#key) return;
+    this.#key = key;
+    this.#note.hidden = true;
+    if (!rows.length) {
+      this.#list.replaceChildren(el('p', 'note empty', 'None: tick Auto on a satellite\'s row.'));
+      return;
+    }
+    this.#list.replaceChildren(...rows.map((row) => {
+      const block = el('div', 'sat-auto-one');
+      block.dataset.auto = String(row.number);
+      const choices = radios.map(([id, label]) => [String(id), String(label)]);
+      if (row.radio === null) choices.unshift(['', 'Its receiver is not there']);
+      const receiver = select(`sat-auto-radio-${row.number}`, `${row.name}'s receiver`, choices,
+        row.radio === null ? '' : String(row.radio));
+      receiver.dataset.autoField = 'radio';
+      const elevation = field(`sat-auto-min-${row.number}`, String(row.minElevationDeg), 'decimal');
+      elevation.dataset.autoField = 'min_elevation_deg';
+      elevation.setAttribute('aria-label', `${row.name}'s minimum elevation, in degrees`);
+      elevation.title = 'From 0° to 80°: a pass whose highest point reaches it is scheduled';
+      const line = (/** @type {(string | HTMLElement)[]} */ ...parts) => {
+        const div = el('div', 'line');
+        div.append(...parts);
+        return div;
+      };
+      block.append(el('b', '', row.name), line('Receiver ', receiver), line('Above ', elevation, '° of elevation'));
+      if (row.imaging) {
+        block.append(line('Decoded by Meteor-M'));
+      } else {
+        if (row.downlinks.length) {
+          const downlink = select(`sat-auto-downlink-${row.number}`, `${row.name}'s downlink, which Follow takes`,
+            row.downlinks.map((one) => [String(one.frequencyHz), one.text]),
+            String(row.frequencyHz ?? row.downlinks[0].frequencyHz));
+          downlink.dataset.autoField = 'frequency_hz';
+          block.append(line('Follows ', downlink));
+        }
+        const audio = el('input');
+        audio.type = 'checkbox';
+        audio.id = `sat-auto-audio-${row.number}`;
+        audio.checked = row.recordAudio;
+        audio.dataset.autoField = 'record_audio';
+        const check = el('label', 'check');
+        check.append(audio, ' Record the audio');
+        block.append(check);
+      }
+      if (row.problem) block.append(el('p', 'note', `No passes: ${row.problem}.`));
+      return block;
+    }));
+  }
+
+  /**
+   * A field changed: its satellite's auto message, or the field back as it was when it reads wrong.
+   * @param {HTMLElement} target
+   */
+  #changed(target) {
+    const name = target.dataset.autoField;
+    const block = /** @type {HTMLElement | null} */ (target.closest('[data-auto]'));
+    if (!name || !block || !this.#schedule) return;
+    const number = Number(block.dataset.auto);
+    const row = autoRows(this.#schedule, this.#satellites).find((one) => one.number === number);
+    if (!row) return;
+    /** @type {{number: number, radio?: number, min_elevation_deg?: number, frequency_hz?: number | null,
+     *   record_audio?: boolean}} */
+    const auto = { number };
+    if (name === 'radio' && target instanceof HTMLSelectElement && target.value) {
+      auto.radio = Number(target.value);
+    } else if (name === 'min_elevation_deg' && target instanceof HTMLInputElement) {
+      const value = readElevation(target.value);
+      if (value === null) {
+        this.#note.textContent = 'A minimum elevation is a number of degrees from 0 to 80.';
+        this.#note.hidden = false;
+        target.value = String(row.minElevationDeg);
+        return;
+      }
+      if (value === row.minElevationDeg) return;
+      auto.min_elevation_deg = value;
+    } else if (name === 'frequency_hz' && target instanceof HTMLSelectElement) {
+      const hz = Number(target.value);
+      auto.frequency_hz = hz === row.downlinks[0]?.frequencyHz ? null : hz;
+    } else if (name === 'record_audio' && target instanceof HTMLInputElement) {
+      auto.record_audio = target.checked;
+    } else {
+      return;
+    }
+    this.#note.hidden = true;
+    this.#stream.schedule({ auto });
+  }
+}
+
+/**
  * The settings' satellites and orbital elements parts, kept from one
  * drawing of the settings to the next, so that a form being filled in
  * stays as it is.
@@ -328,16 +496,20 @@ export class SatelliteSettings {
   #celestrakNote = el('p', 'note');
   /** @type {AntennaFields} */
   #antenna;
+  /** The satellites received automatically. */
+  auto;
 
   /** @param {Stream} stream */
   constructor(stream) {
     this.#stream = stream;
+    this.auto = new AutoSettings(stream);
     this.#antenna = new AntennaFields(stream, 'sat', WHERE_LOCAL, WHERE_REMOTE);
     this.#note.setAttribute('role', 'status');
     this.#note.hidden = true;
     this.#form.hidden = true;
     const add = button('Add a satellite', 'add');
-    this.element.append(el('h3', 'pane-settings-part', 'The satellites'), this.#list, add, this.#form, this.#note,
+    this.element.append(this.auto.element, el('h3', 'pane-settings-part', 'The satellites'), this.#list, add,
+      this.#form, this.#note,
       el('h3', 'pane-settings-part', 'Orbital elements'), this.#elements,
       el('h3', 'pane-settings-part', 'The antenna'), ...this.#antenna.parts());
     const label = el('label', '', 'File of elements');
@@ -377,6 +549,7 @@ export class SatelliteSettings {
    */
   setState(state) {
     this.#state = state;
+    this.auto.setSatellites(state.satellites);
     const pending = this.#pending;
     if (pending) {
       const own = state.satellites.find((one) => one.number === pending.number && one.own);

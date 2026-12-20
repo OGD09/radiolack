@@ -26,7 +26,12 @@
  * in the whole window, and Passes | Map on one view, Passes holding the
  * sky plot, the timeline and the table; a press on a pass, a satellite's
  * dot, its row or its place on the map selects it, the one followed or
- * the table's first by default. Beside the plugins' tabs, a DRM station
+ * the table's first by default. Once a satellite is received
+ * automatically (schedule.js), its Auto box ticked on its row, the
+ * timeline draws each pass by the schedule, a press on one opening its
+ * card, a sheet on one view, with Skip or Schedule, and the tab says the
+ * minute's notice of a pass that takes the receiver shown, with Skip, and
+ * the pass that holds it, with Show. Beside the plugins' tabs, a DRM station
  * that sends Journaline has a "DRM" tab of its pages, which appears as they
  * come without opening the pane, the owner's choice of 2026-12-11
  * (journaline.js). A plugin that gives images, SSTV, shows them as
@@ -61,10 +66,13 @@ import { MapView } from './mapview.js';
 import { mapBackgroundOf } from './stream.js';
 import { DIMMING, trackSeconds } from './mapsettings.js';
 import { DEFAULT_UNITS } from './units.js';
-import { NO_FOLLOW, OVERLAY_VIEW } from './stream.js';
+import { NO_FOLLOW, NO_SCHEDULE, OVERLAY_VIEW } from './stream.js';
+import {
+  autoCommand, autoOf, bannerText, noticeText, noticedPass, passCard, passCommand, passKind, scheduledPass, upText,
+} from './schedule.js';
 import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab.js';
 import { SatelliteSettings } from './satelliteform.js';
-import { PassTimeline, SkyPlot, groundTrack, seenCircle, selectedSatellite, skyScene, timelineRows }
+import { PassTimeline, SkyPlot, groundTrack, passId, seenCircle, selectedSatellite, skyScene, timelineRows }
   from './satelliteviews.js';
 import { hasPages, hasSlides } from './drmstate.js';
 import { DRM_TAB, back, columnCount, follow as followLink, serviceName } from './journaline.js';
@@ -333,6 +341,10 @@ export class PluginsPane {
   #follow = NO_FOLLOW;      // the radio shown's Follow
   #followNote = '';         // why the engine refused a Follow, above the satellites' table
   #followNoteTimer = 0;
+  /** @type {import('./stream.js').ScheduleState} */
+  #schedule = NO_SCHEDULE;  // the schedule message's
+  /** @type {{key: string, pass: import('./satelliteviews.js').SatellitePass} | null} */
+  #passOpen = null;         // the pass whose card is open
   /** @type {SatelliteSettings} */
   #satSettings;
   /** @type {string | null} */
@@ -560,6 +572,7 @@ export class PluginsPane {
       this.#state = null;
     }
     this.#radios = radios;
+    this.#satSettings.auto.setRadios(radios.radios, this.#host.radioLabel);
     this.#keepOrder();
     this.#redraw();
   }
@@ -1087,6 +1100,51 @@ export class PluginsPane {
     clearTimeout(this.#followNoteTimer);
     this.#followNoteTimer = window.setTimeout(() => { this.#followNote = ''; this.#drawBody(); }, 8000);
     this.#drawBody();
+  }
+
+  /**
+   * The schedule: the Auto boxes, the timeline's passes, an open pass's
+   * card, the notices and the satellites' settings follow it.
+   * @param {import('./stream.js').ScheduleState} schedule
+   */
+  setSchedule(schedule) {
+    this.#schedule = schedule;
+    this.#satSettings.auto.setSchedule(schedule);
+    if (this.#tab === SATELLITES_ID) this.#drawBody();
+    if (!this.#card.hidden && this.#card.dataset.kind === 'pass') this.#fillPassCard();
+  }
+
+  /**
+   * The engine refused a schedule message: why, above the satellites' table and in their settings, for a while.
+   * @param {string} message
+   */
+  scheduleRefused(message) {
+    this.#satShape = '';        // an Auto box ticked goes back as it was
+    this.#satSettings.auto.refused(message);
+    this.followRefused(message);
+  }
+
+  /**
+   * The minute's notice of a pass that takes the receiver shown, for the status line.
+   * @returns {{text: string, pass: import('./stream.js').SchedulePass} | null}
+   */
+  scheduleNotice() {
+    const now = Date.now() / 1000;
+    const pass = noticedPass(this.#schedule, this.#shownRadio(), now);
+    return pass ? { text: noticeText(pass, now), pass } : null;
+  }
+
+  /** Once a second while a pass's notice runs: the satellites' tab's countdown. */
+  scheduleTick() {
+    if (this.#tab === SATELLITES_ID) this.#drawBody();
+  }
+
+  /**
+   * Skip a pass, from its notice.
+   * @param {import('./stream.js').SchedulePass} pass
+   */
+  skipPass(pass) {
+    this.#host.stream.schedule(passCommand(pass, false));
   }
 
   /**
@@ -2143,6 +2201,9 @@ export class PluginsPane {
     if (this.#carded !== null && (!entry || this.#pane.hidden || entry.id !== this.#card.dataset.plugin)) {
       this.#closeCard();
     }
+    if (this.#card.dataset.kind === 'pass' && !this.#card.hidden && (this.#pane.hidden || id !== SATELLITES_ID)) {
+      this.#closeCard();
+    }
     if (!entry || this.#pane.hidden) {
       if (this.#keys.body !== '') {
         this.#keys.body = '';
@@ -2371,6 +2432,51 @@ export class PluginsPane {
   }
 
   /**
+   * The schedule's banner on the receiver shown: the minute's notice of a pass, with Skip, or the pass that holds
+   * it, with Show for Meteor-M's.
+   * @param {{text: string, skip: import('./stream.js').SchedulePass | null, show: boolean}} said
+   * @returns {HTMLElement}
+   */
+  #scheduleBanner(said) {
+    const banner = el('div', 'sat-notice');
+    banner.setAttribute('role', 'status');
+    banner.append(el('span', '', said.text));
+    if (said.skip) {
+      const b = el('button', 'btn sat-follow', 'Skip');
+      b.type = 'button';
+      b.dataset.passSkip = `${said.skip.number}:${said.skip.riseS}`;
+      b.setAttribute('aria-label', `Skip ${said.skip.name}'s pass`);
+      banner.append(b);
+    }
+    if (said.show) {
+      const b = el('button', 'btn sat-follow', 'Show');
+      b.type = 'button';
+      b.dataset.passShow = 'meteor';
+      b.setAttribute('aria-label', "Show Meteor-M's tab");
+      banner.append(b);
+    }
+    return banner;
+  }
+
+  /**
+   * What the schedule's banner says on the receiver shown, or null.
+   * @param {number} now
+   * @returns {{text: string, skip: import('./stream.js').SchedulePass | null, show: boolean} | null}
+   */
+  #scheduleSaid(now) {
+    const shown = this.#shownRadio();
+    const radio = this.#radios?.radios.find((one) => one.id === shown);
+    const held = radio?.pass;
+    if (radio && held) {
+      const imaging = scheduledPass(this.#schedule, held.number, held.riseS)?.imaging
+        ?? autoOf(this.#schedule, held.number)?.imaging ?? false;
+      return { text: upText(held, radio.id, imaging), skip: null, show: imaging && this.#entry('meteor') !== undefined };
+    }
+    const pass = noticedPass(this.#schedule, shown, now);
+    return pass ? { text: bannerText(pass, now), skip: pass, show: false } : null;
+  }
+
+  /**
    * A satellite's Follow button: Follow, or Following, whose press stops it.
    * @param {SatelliteRow} row
    * @param {string} where  the table's or the notice's, which keep their focus apart
@@ -2418,10 +2524,11 @@ export class PluginsPane {
   #satelliteTable(rows, narrow, selected) {
     const table = el('table', 'results sat-table');
     const head = el('tr');
-    const names = narrow ? ['Satellite', 'Next pass', 'Max', 'Doppler', '']
-      : ['Satellite', 'Next pass', 'Max', 'Az El', 'Downlink', 'Doppler', ''];
+    const names = narrow ? ['Auto', 'Satellite', 'Next pass', 'Max', 'Doppler', '']
+      : ['Auto', 'Satellite', 'Next pass', 'Max', 'Az El', 'Downlink', 'Doppler', ''];
     for (const name of names) {
-      const th = el('th', ['Max', 'Az El', 'Doppler'].includes(name) ? 'num' : '', name);
+      const th = el('th', ['Max', 'Az El', 'Doppler'].includes(name) ? 'num' : name === 'Auto' ? 'sat-auto-cell' : '',
+        name);
       th.scope = 'col';
       if (!name) th.setAttribute('aria-label', 'Follow');
       head.append(th);
@@ -2443,6 +2550,17 @@ export class PluginsPane {
       pick.setAttribute('aria-pressed', String(row.key === selected));
       pick.setAttribute('aria-label', `${row.name}: select it in the sky plot, the timeline and the map`);
       name.append(pick);
+      const autoCell = el('td', 'sat-auto-cell');
+      const tick = el('input');
+      tick.type = 'checkbox';
+      tick.checked = autoOf(this.#schedule, row.number) !== null;
+      tick.disabled = this.#shownRadio() === null;
+      tick.dataset.autoTick = String(row.number);
+      tick.setAttribute('aria-label', `Receive ${row.name} automatically`);
+      tick.title = tick.checked ? 'Received automatically: its settings are in Settings'
+        : 'Receive its passes automatically on this receiver';
+      autoCell.append(tick);
+      tr.append(autoCell);
       const figure = (/** @type {string} */ cell) => {
         const td = el('td', 'num');
         td.dataset.cell = cell;
@@ -2539,7 +2657,9 @@ export class PluginsPane {
     const sky = this.#skyPlot();
     sky.show(skyScene(entities, selected, Number.isFinite(minElevation) ? minElevation : 0));
     const timeline = this.#passTimeline();
-    timeline.show(timelineRows(entities, now), selected, now);
+    const lines = timelineRows(entities, now);
+    timeline.show(lines, selected, now, this.#passKinds(lines),
+      this.#passOpen && !this.#card.hidden ? passId(this.#passOpen.key, this.#passOpen.pass) : null);
     const map = this.#mapView();
     map.setWorld(true);
     map.setRaster(null);
@@ -2585,16 +2705,22 @@ export class PluginsPane {
       this.#body.replaceChildren(...children);
     }
     this.#drawSatelliteFoot(map, rows, selected, oneView && this.#satShows === 'map');
-    const notice = noticeOf(entities, this.#follow, now);
+    const said = this.#scheduleSaid(now);
+    // The schedule's banner takes the place of Follow's notice.
+    const notice = said ? { number: said.skip?.number ?? -1, name: '', text: said.text }
+      : noticeOf(entities, this.#follow, now);
+    const autos = this.#schedule.auto.map((one) => one.number);
     // The look and the downlink only where the pane is wide enough for them, as on one view.
     const narrow = oneView || this.#body.clientWidth < SATELLITES_WIDE_PX;
-    const key = JSON.stringify([entry.id, rows, notice, this.#followNote, narrow, selected]);
+    const key = JSON.stringify([entry.id, rows, notice, this.#followNote, narrow, selected, autos,
+      said && [said.skip?.riseS, said.show], this.#shownRadio()]);
     if (key === this.#keys.body) return;
     this.#keys.body = key;
     // While the rows, their downlinks and Follow's buttons stay, the figures, the selection and the notice's text
     // change in place, every second: a downlink's list that is open stays open.
     const shape = JSON.stringify([entry.id, rows.map((row) => [row.key, row.name, row.up, row.downlink,
-      row.downlinkHz, row.downlinks, row.follow]), notice?.number, this.#followNote, narrow]);
+      row.downlinkHz, row.downlinks, row.follow]), notice?.number, this.#followNote, narrow, autos,
+      said && [said.skip?.riseS, said.show], this.#shownRadio()]);
     const table = this.#satArea.querySelector('table');
     if (shape === this.#satShape && table) {
       this.#fillSatelliteTable(table, rows, selected);
@@ -2605,18 +2731,95 @@ export class PluginsPane {
     this.#satShape = shape;
     const nodes = [];
     if (this.#followNote) nodes.push(el('p', 'note sat-refused', this.#followNote));
-    if (notice) nodes.push(this.#noticeBanner(notice, rows));
+    if (said) nodes.push(this.#scheduleBanner(said));
+    else if (notice) nodes.push(this.#noticeBanner(notice, rows));
     nodes.push(this.#satelliteTable(rows, narrow, selected));
     const scroll = this.#satArea.scrollTop;
     // A Follow button or a satellite's name pressed keeps the focus as the table is drawn again, every second.
     const active = document.activeElement;
     const focused = active instanceof HTMLElement && this.#satArea.contains(active)
       ? (active.dataset.follow ? `[data-follow="${CSS.escape(active.dataset.follow)}"]`
+        : active.dataset.autoTick ? `input[data-auto-tick="${CSS.escape(active.dataset.autoTick)}"]`
+        : active.dataset.passSkip ? `[data-pass-skip="${CSS.escape(active.dataset.passSkip)}"]`
         : active.dataset.sat ? `button[data-sat="${CSS.escape(active.dataset.sat)}"]`
           : active.dataset.downlink ? `select[data-downlink="${CSS.escape(active.dataset.downlink)}"]` : null) : null;
     this.#satArea.replaceChildren(...nodes);
     this.#satArea.scrollTop = scroll;
     if (focused) /** @type {HTMLElement | null} */ (this.#satArea.querySelector(focused))?.focus();
+  }
+
+  /**
+   * Each pass's kind on the timeline, by passId, once a satellite is received automatically; null otherwise.
+   * @param {import('./satelliteviews.js').TimelineRow[]} lines
+   * @returns {Map<string, import('./schedule.js').PassKind> | null}
+   */
+  #passKinds(lines) {
+    if (!this.#schedule.auto.length) return null;
+    /** @type {Map<string, import('./schedule.js').PassKind>} */
+    const kinds = new Map();
+    for (const line of lines) {
+      for (const pass of line.passes) {
+        const kind = passKind(scheduledPass(this.#schedule, Number(line.key), pass.riseS ?? pass.highestS));
+        if (kind !== 'other') kinds.set(passId(line.key, pass), kind);
+      }
+    }
+    return kinds;
+  }
+
+  /**
+   * A press on a pass of the timeline: its card under the timeline, where the press landed; on one view, a sheet.
+   * @param {string} key
+   * @param {import('./satelliteviews.js').SatellitePass} pass
+   * @param {number} x  across the timeline, px
+   */
+  #openPassCard(key, pass, x) {
+    if (!this.#card.hidden) this.#closeCard();
+    this.#passOpen = { key, pass };
+    const timeline = this.#passTimeline().element;
+    this.#openCard(timeline, SATELLITES_ID, 'pass', this.#passCardBody(), x);
+    this.#drawBody();
+  }
+
+  /** The open pass's card drawn again as the schedule changes, its focus kept. */
+  #fillPassCard() {
+    const before = document.activeElement instanceof HTMLElement && this.#card.contains(document.activeElement)
+      ? document.activeElement.dataset.act : undefined;
+    const body = this.#passCardBody();
+    const heading = body.querySelector('h3');
+    if (heading) heading.id = 'plugin-card-heading';
+    this.#card.replaceChildren(body);
+    if (before) /** @type {HTMLElement | null} */ (this.#card.querySelector(`[data-act="${before}"]`))?.focus();
+  }
+
+  /**
+   * The open pass's card: its times, highest elevation and directions, what will happen, Close and Skip or Schedule.
+   * @returns {HTMLElement}
+   */
+  #passCardBody() {
+    const open = /** @type {{key: string, pass: import('./satelliteviews.js').SatellitePass}} */ (this.#passOpen);
+    const number = Number(open.key);
+    const kept = this.#results.get(SATELLITES_ID);
+    const entity = kept?.entities.find((one) => one.key === open.key);
+    const name = typeof entity?.fields.name === 'string' ? entity.fields.name : open.key;
+    const scheduled = scheduledPass(this.#schedule, number, open.pass.riseS ?? open.pass.highestS);
+    const card = passCard(name, open.pass, autoOf(this.#schedule, number), scheduled, Date.now() / 1000);
+    const body = el('div', 'plugin-card-body pass-card');
+    body.append(el('h3', '', card.title), el('p', 'pass-when', card.when), el('p', 'pass-words', card.words));
+    const actions = el('div', 'actions');
+    const close = el('button', 'btn', 'Close');
+    close.type = 'button';
+    close.dataset.act = 'close';
+    actions.append(close);
+    if (card.action) {
+      const skip = card.action === 'skip';
+      const b = el('button', skip ? 'btn' : 'btn primary', skip ? (ONE_VIEW.matches ? 'Skip this pass' : 'Skip')
+        : 'Schedule');
+      b.type = 'button';
+      b.dataset.act = skip ? 'pass-skip' : 'pass-schedule';
+      actions.append(b);
+    }
+    body.append(actions);
+    return body;
   }
 
   /** The sky plot, made once and kept. */
@@ -2633,6 +2836,7 @@ export class PluginsPane {
     if (!this.#timeline) {
       this.#timeline = new PassTimeline();
       this.#timeline.onPick = (key) => this.#satPick(key);
+      this.#timeline.onPass = (key, pass, x) => this.#openPassCard(key, pass, x);
     }
     return this.#timeline;
   }
@@ -2963,6 +3167,24 @@ export class PluginsPane {
     }
     const reply = /** @type {HTMLElement | null} */ (target.closest('[data-reply]'));
     if (reply) { this.#toggleWhy(reply); return; }
+    const tick = /** @type {HTMLInputElement | null} */ (target.closest('input[data-auto-tick]'));
+    if (tick) {
+      // Ticked on the receiver shown; the box shows the schedule once it comes back.
+      const shown = this.#shownRadio();
+      if (shown !== null) this.#host.stream.schedule(autoCommand(Number(tick.dataset.autoTick), tick.checked, shown));
+      return;
+    }
+    const skip = /** @type {HTMLElement | null} */ (target.closest('[data-pass-skip]'))?.dataset.passSkip;
+    if (skip) {
+      const [number, riseS] = skip.split(':').map(Number);
+      const pass = this.#schedule.passes.find((one) => one.number === number && one.riseS === riseS);
+      if (pass) this.skipPass(pass);
+      return;
+    }
+    if (target.closest('[data-pass-show]')) {
+      this.#showPlugin('meteor');
+      return;
+    }
     const follow = /** @type {HTMLButtonElement | null} */ (target.closest('[data-follow]'));
     if (follow) {
       const number = Number(follow.dataset.follow?.split(':')[1]);
@@ -3560,10 +3782,11 @@ export class PluginsPane {
    * named by its heading.
    * @param {HTMLElement} chip
    * @param {string} id
-   * @param {'lock' | 'suggest' | 'why' | 'entity' | 'describe'} kind
+   * @param {'lock' | 'suggest' | 'why' | 'entity' | 'describe' | 'pass'} kind
    * @param {HTMLElement} body
+   * @param {number} [x]  where across the chip the card centres, px; its middle by default
    */
-  #openCard(chip, id, kind, body) {
+  #openCard(chip, id, kind, body, x) {
     this.#card.dataset.plugin = id;
     this.#card.dataset.kind = kind;
     const heading = body.querySelector('h3');
@@ -3580,7 +3803,11 @@ export class PluginsPane {
     } else {
       this.#card.style.top = oneView ? '' : `${Math.round(r.bottom + 6)}px`;
       this.#card.style.left = oneView ? ''
-        : `${Math.round(Math.max(8, Math.min(r.left + r.width / 2 - 150, window.innerWidth - 308)))}px`;
+        : `${Math.round(Math.max(8, Math.min(r.left + (x ?? r.width / 2) - 150, window.innerWidth - 308)))}px`;
+      // Without room under its chip, the card stands above it.
+      if (!oneView && r.bottom + 6 + this.#card.offsetHeight > window.innerHeight - 8) {
+        this.#card.style.top = `${Math.round(Math.max(8, r.top - 6 - this.#card.offsetHeight))}px`;
+      }
     }
     chip.setAttribute('aria-expanded', 'true');
     /** @type {HTMLButtonElement | null} */ (body.querySelector('button:not(:disabled)'))?.focus();
@@ -3600,6 +3827,11 @@ export class PluginsPane {
     }
     else if (act?.startsWith('described-')) this.#onDescribedAct(act, /** @type {Element} */ (event.target));
     else if (act === 'close') this.#closeCardToOpener();
+    else if (act === 'pass-skip' || act === 'pass-schedule') {
+      const open = this.#passOpen;
+      const scheduled = open && scheduledPass(this.#schedule, Number(open.key), open.pass.riseS ?? open.pass.highestS);
+      if (scheduled) this.#host.stream.schedule(passCommand(scheduled, act === 'pass-schedule'));
+    }
     else if (act === 'name') this.#saveEntityName();
     else if (act === 'release') {
       this.#closeCardToOpener();
@@ -3620,6 +3852,7 @@ export class PluginsPane {
     const id = this.#card.dataset.plugin ?? '';
     const carded = this.#carded;
     const opener = kind === 'why' ? this.#whyOpener : kind === 'describe' ? this.#describedOpener()
+      : kind === 'pass' ? this.#timeline?.element ?? null
       : kind === 'lock' ? this.#chipOrTab(id, 'plugin') : kind === 'suggest' ? this.#chipOrTab(id, 'suggest') : null;
     this.#closeCard();
     if (carded !== null) this.#focusPick(carded);
@@ -3643,6 +3876,10 @@ export class PluginsPane {
     this.#cardScrim.hidden = true;
     this.#card.replaceChildren();
     this.#describing = null;
+    if (this.#passOpen) {
+      this.#passOpen = null;
+      if (this.#tab === SATELLITES_ID) queueMicrotask(() => this.#drawBody());     // the pass's frame goes
+    }
     const openers = this.#panel.querySelectorAll('[data-why], [data-describe]');
     for (const opener of [...this.#chips.querySelectorAll('[aria-haspopup]'), ...openers]) {
       opener.setAttribute('aria-expanded', 'false');

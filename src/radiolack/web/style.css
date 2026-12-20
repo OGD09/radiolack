@@ -365,8 +365,8 @@ table.peaks tr.apart td { color: var(--muted); }
 }
 #status-line { left: 6px; color: var(--faint); display: flex; align-items: center; gap: 8px; }
 #status-line.notice { color: var(--warn); }
-#status-follow { pointer-events: auto; min-height: 0; padding: 1px 10px; font-size: 11px; }
-#status-follow[hidden] { display: none; }
+#status-follow, #status-skip { pointer-events: auto; min-height: 0; padding: 1px 10px; font-size: 11px; }
+#status-follow[hidden], #status-skip[hidden] { display: none; }
 #hoverinfo { right: 6px; color: var(--text); opacity: 0.9; }
 #hoverinfo:empty { display: none; }
 #hint {
@@ -1117,6 +1117,17 @@ table.results.sat-table th { padding: 6px; }
 table.results.sat-table .num { text-align: right; }
 .sat-table td.up { color: var(--ok); }
 .sat-table .in { color: var(--muted); }
+/* The Auto box of a satellite's row (schedule.js), and a pass's card from the timeline. */
+table.results.sat-table .sat-auto-cell { width: 1px; padding-left: 4px; padding-right: 2px; text-align: center; }
+.sat-table td.sat-auto-cell input { margin: 0; accent-color: var(--accent); cursor: pointer; }
+.pass-card .pass-when { margin: 0 0 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.pass-card .pass-words { margin: 0 0 8px; }
+/* The satellites received automatically, in their settings: a block each. */
+.sat-auto-one { display: flex; flex-direction: column; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
+.sat-auto-one .line { display: flex; align-items: center; gap: 6px; }
+.sat-auto-one .line input[type="text"] { width: 4em; }
+.sat-auto-one .line select { width: auto; max-width: 100%; }
+.sat-auto-one .note { margin: 0; }
 /* The satellites' views (satelliteviews.js): Sky | Map above the timeline and the table, the sky plot and the map side
    by side in the whole window, Passes | Map on one view. The views above keep 190 px; a long table scrolls. */
 #pane-body.sat-views { display: flex; flex-direction: column; overflow: hidden; }
