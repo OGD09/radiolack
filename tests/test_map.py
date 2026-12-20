@@ -191,6 +191,29 @@ console.log(JSON.stringify({
         m.flickStep({ vx: 1, vy: -0.5 }, 1e6)].map((st) => [st.dx, st.dy, st.vx, st.vy].map((v) => round(v, 6))),
     };
   })(),
+  raster: (() => {
+    // A mesh of 3 rows and 3 columns across the antimeridian, its middle row's first point off the ground.
+    const mesh = { rows: [0, 50, 99], columns: [0, 10, 20],
+      latitude: Float64Array.from([10, 10, 10, 5, 5, NaN, 0, 0, 0]),
+      longitude: Float64Array.from([179, -180, -179, 179, -180, NaN, 179, -180, -179]) };
+    const world = m.meshWorld(mesh);
+    const none = m.meshWorld({ rows: [0, 1], columns: [0, 1], latitude: Float64Array.from([NaN, NaN, NaN, NaN]),
+      longitude: Float64Array.from([NaN, NaN, NaN, NaN]) });
+    const unit = [0, 0, 1, 0, 0, 1];
+    const to = [10, 20, 14, 21, 9, 26];
+    const t = m.triangleTransform(unit, to);
+    const carry = (u, v) => [t[0] * u + t[2] * v + t[4], t[1] * u + t[3] * v + t[5]];
+    return {
+      x: Array.from(world.x).map((v) => Number.isNaN(v) ? null : round(v, 9)),
+      y: Array.from(world.y).map((v) => Number.isNaN(v) ? null : round(v, 9)),
+      box: world.box && Object.values(world.box).map((v) => round(v, 9)), none: none.box,
+      strided: [m.strided(5, 2), m.strided(6, 2), m.strided(4, 1), m.strided(3, 10), m.strided(2, 0)],
+      strides: [m.meshStrides(mesh, world, 256 * 2 ** 2, 24), m.meshStrides(mesh, world, 256 * 2 ** 10, 24)],
+      carried: [carry(0, 0), carry(1, 0), carry(0, 1), carry(0.5, 0.5)].map((pt) => pt.map((v) => round(v, 9))),
+      flat: m.triangleTransform([0, 0, 1, 1, 2, 2], to),
+      widened: m.widened([0, 0, 3, 0, 0, 3], 1).map((v) => round(v, 6)),
+    };
+  })(),
 }));
 """
 
@@ -409,6 +432,33 @@ class MapTest(unittest.TestCase):
         self.assertEqual(two[2], 8)
         # The whole Pacific: below the smallest zoom, held at it.
         self.assertEqual(wide[2], 2)
+
+    def test_an_image_laid_on_the_map(self) -> None:
+        raster = self.found["raster"]
+        # Each point on the world, its longitudes the shorter way from the first's, across the antimeridian.
+        expected = [web_mercator(lat, lon) for lat, lon in ((10, 179), (10, 180), (10, 181), (5, 179), (5, 180))]
+        self.assertEqual(raster["x"][:5], [round(x, 9) for x, _ in expected])
+        self.assertEqual(raster["y"][:5], [round(y, 9) for _, y in expected])
+        self.assertEqual((raster["x"][5], raster["y"][5]), (None, None))       # no ground there
+        self.assertGreater(raster["x"][2], 1)
+        left, top, right, bottom = raster["box"]
+        self.assertEqual((left, right), (round(web_mercator(0, 179)[0], 9), round(web_mercator(0, 181)[0], 9)))
+        self.assertEqual((top, bottom), (round(web_mercator(10, 0)[1], 9), round(web_mercator(0, 0)[1], 9)))
+        self.assertIsNone(raster["none"])
+        # Every so many rows or columns, the last always.
+        self.assertEqual(raster["strided"], [[0, 2, 4], [0, 2, 4, 5], [0, 1, 2, 3], [0, 2], [0, 1]])
+        # Zoomed out, cells of several rows and columns; zoomed in, each.
+        zoomed_out, zoomed_in = raster["strides"]
+        self.assertEqual((zoomed_in["rows"], zoomed_in["columns"]), (1, 1))
+        self.assertGreater(zoomed_out["rows"], 1)
+        self.assertGreater(zoomed_out["columns"], 1)
+        # A triangle carried onto another, a point inside onto the same place inside; none without area.
+        self.assertEqual(raster["carried"], [[10, 20], [14, 21], [9, 26], [11.5, 23.5]])
+        self.assertIsNone(raster["flat"])
+        # Its points a pixel further from its centre, (1, 1).
+        self.assertEqual(raster["widened"], [round(-1 / math.sqrt(2), 6), round(-1 / math.sqrt(2), 6),
+                                             round(3 + 2 / math.sqrt(5), 6), round(-1 / math.sqrt(5), 6),
+                                             round(-1 / math.sqrt(5), 6), round(3 + 2 / math.sqrt(5), 6)])
 
     def test_pinch(self) -> None:
         def at(view_x: float, view_y: float, zoom: float, px: float, py: float) -> tuple[float, float]:

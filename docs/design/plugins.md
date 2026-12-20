@@ -6019,8 +6019,8 @@ Pull request 4b, its tab, layout A, `web/meteortab.js` and SSTV's
   its time, satellite in short, highest elevation, incomplete and Saved.
   The whole window and the iPhone as SSTV's tab, without the tuning
   indicator.
-- **Not yet**: Image | Map and the map, pull request 6; the line that
-  points to the satellites' tab, pull request 7.
+- **Not yet**: the line that points to the satellites' tab, pull
+  request 7.
 - **The tests**: `tests/test_meteortab.py` in Node, in UTC, the names of
   Download against the engine's; `tests/test_plugins_view.py`, the
   results' `views` and `plugin_image`'s `view` as `stream.js` decodes
@@ -6072,6 +6072,40 @@ Pull request 5, the geometry, `plugins/swath.py`:
   the lines' thickness and colour against `LINES_RGB`;
   `tests/test_browser.py`, Borders over every view and the composite
   saved with its lines.
+
+Pull request 6, the image on the plugin's map:
+
+- **The mesh** (`swath.Swath.mesh`, the core's `Mesh` and
+  `Picture.mesh`, new): the latitude and longitude of the image's
+  pixels every 128 lines and the last, across 21 columns, of the image
+  as it stands, north up, 4,096 points at most
+  (`MESH_POINTS_MAX`), sent with the `plugin_image` message of its first
+  view alone, once a pass for each interface, rather than with every
+  result.
+- **The raster layer** (`mapview.js`'s `setRaster`, new, and
+  `map.js`'s `meshWorld`, `meshStrides`, `strided`,
+  `triangleTransform` and `widened`): each cell of the mesh in view two
+  triangles, the image's part under each carried by its own affine
+  transform, clipped and widened by 0.6 px against the seams, drawn on
+  a layer of their own, then laid at once at 0.9 over the background
+  and under the marks; zoomed out, cells of several rows and columns,
+  24 px at least, from a copy 2,048 pixels tall; the longitudes taken
+  the shorter way, an image across the antimeridian whole, and copied a
+  world's width away; the ground track, dashed, along the middle
+  column; the view fitted to the pass as a new one shows.
+- **The tab**: Image | Map at its head, the map in place of the image;
+  over the whole window, no switch, the map beside the image over
+  Passes | Journal and the strip of passes, as the mock-ups had it.
+  Meteor-M's views name `map` (`map`, `images`, `journal`), so that its
+  map has a background, rings and dimming of its own; the pane's other
+  maps take the raster off.
+- **The tests**: `tests/test_swath.py`, the mesh, turned too;
+  `tests/test_plugins_core.py`, its checks and its JSON;
+  `tests/test_plugins_radio.py`, sent with the first view alone;
+  `tests/test_map.py`, the raster's geometry in Node;
+  `tests/test_plugins_view.py`, the mesh as `stream.js` decodes it;
+  `tests/test_browser.py`, the pass on the map, its pixels drawn, and
+  the whole window.
 
 ### Where decoding a recording stands (2026-12-19)
 

@@ -4036,6 +4036,43 @@ class BrowserTest(unittest.TestCase):
                 expect(overlay).to_be_hidden()
                 borders.click()
                 expect(overlay).to_be_visible()
+                # The pass on its map (pull request 6): Map in place of the image, the composite laid on the map
+                # over the position at sea, which the view fits; Image brings the image back.
+                shows = tab.get_by_role("group", name="Image or map")
+                shows.get_by_role("button", name="Map").click()
+                expect(shows.get_by_role("button", name="Map")).to_have_attribute("aria-pressed", "true")
+                expect(tab.locator(".images-viewer")).to_be_hidden()
+                map_canvas = tab.locator(".images-map .map canvas")
+                expect(map_canvas).to_be_visible()
+                page.wait_for_function("""() => {
+                    const canvas = document.querySelector('.images-map .map canvas');
+                    if (!canvas || !canvas.width) return false;
+                    const g = canvas.getContext('2d');
+                    const [r, gr, b, a] = g.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data;
+                    return a > 200 && r + gr + b > 0;
+                }""", timeout=10_000)
+                shows.get_by_role("button", name="Image").click()
+                expect(tab.locator(".images-viewer")).to_be_visible()
+                expect(tab.locator(".images-map").first).to_be_hidden()
+                # Over the whole window, the map beside the image, without the switch.
+                page.get_by_role("button", name="The whole window for the decoders").click()
+                expect(shows).to_be_hidden()
+                expect(tab.locator(".images-viewer")).to_be_visible()
+                expect(tab.locator(".images-side-map .map")).to_be_visible()
+                page.get_by_role("button", name="Share the window with the spectrum").click()
+                expect(shows).to_be_visible()
+                # One view at a time, a phone's: Image | Map still, the map in place of the image.
+                size = page.viewport_size
+                page.set_viewport_size({"width": 390, "height": 844})
+                expect(shows).to_be_visible()
+                shows.get_by_role("button", name="Map").click()
+                expect(tab.locator(".images-map .map canvas").first).to_be_visible()
+                expect(tab.locator(".images-viewer")).to_be_hidden()
+                page.wait_for_timeout(800)
+                page.screenshot(path="/tmp/claude-1001/s/083732099909/scratchpad/phone.png")
+                shows.get_by_role("button", name="Image").click()
+                expect(tab.locator(".images-viewer")).to_be_visible()
+                page.set_viewport_size(size)
                 download = tab.locator(".images-tools a", has_text="Download")
                 expect(download).to_have_attribute("download", "2026-12-06_14-00-00Z_meteor_n99-ch2.png")
                 with page.expect_download() as downloading:

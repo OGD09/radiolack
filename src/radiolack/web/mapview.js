@@ -32,8 +32,9 @@ import {
   CENTRE_GLIDE_MS, CHOICES_MAX, COARSE_BELOW_DEG, FLICK_SAMPLE_MS, FLICK_STOP_PX_MS, KIND_BORDER, KIND_COAST, MAX_ZOOM,
   MIN_ZOOM, PAN_GLIDE_MS, TILES_MAX_ZOOM, TILE_PX, WHEEL_GLIDE_MS, ZOOM_GLIDE_MS,
   airportShownAt, aircraftUnder, anchoredView, ancestorTile, decodeLines, decodePlaces, easeOut, fitView, flickSpeed,
-  flickStep, gatheredZoom, isDoubleTap, labelsPlaced, metresPerPixel, pinchView, placeRankAt, project, recentringGlides,
-  ringPoints, scaleBar, tileZoom, tilesInView, trackCopies, unproject, viewBetween, worldAt,
+  flickStep, gatheredZoom, isDoubleTap, labelsPlaced, meshStrides, meshWorld, metresPerPixel, pinchView, placeRankAt,
+  project, recentringGlides, ringPoints, scaleBar, strided, tileZoom, tilesInView, trackCopies, triangleTransform,
+  unproject, viewBetween, widened, worldAt,
 } from './map.js';
 import { DEFAULT_RING_COLOUR, DEFAULT_UNITS, ringColour, ringDistances } from './units.js';
 import { colourOf, shapeOf } from './shapes.js';
@@ -90,6 +91,9 @@ const ANCESTOR_LEVELS = 5;    // a tile that loads shows its ancestor's part, at
 const DATA_RETRY_MS = 10000;  // the map's data that failed to load is asked for again after this, once the map shows
 const DIMMED_ALPHA = 0.45;     // an aircraft on the ground, drawn fainter than those in the air, unless selected
 const SHAPE_FILL_ALPHA = 0.12; // an area that an entity carries, filled faintly under the map's other marks
+const RASTER_ALPHA = 0.9;      // an image laid on the map, over its background, which shows a little through it
+const RASTER_CELL_PX = 24;     // its cells drawn, each this wide at least: zoomed out, a few large ones
+const RASTER_SMALL_PX = 2048;  // its copy for a map zoomed out, this tall at most
 // The map's colours, the screens' (palette.js).
 const COLOURS = {
   coast: rgba(SCREEN.text, 0.42),
@@ -106,6 +110,7 @@ const COLOURS = {
   orbitTrack: rgba(SCREEN.blue, 0.75),   // the selected satellite's ground track, in the selection's colour
   orbitCircle: rgba(SCREEN.blue, 0.6),
   orbitFill: rgba(SCREEN.blue, 0.07),
+  rasterTrack: rgba(SCREEN.blue, 0.8),   // the ground track under an image laid on the map
 };
 const LABEL_FONT = font(11), RING_FONT = font(10.5);
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -162,6 +167,22 @@ function iconButton(name, label) {
   return b;
 }
 
+/**
+ * An image laid on the map (docs/design/plugins.md, Meteor-M's pull
+ * request 6): ``key`` names it, the same while it stays; ``url``, its PNG
+ * file, ``width`` and ``height`` its size, and ``mesh``, where its pixels
+ * lie.
+ * @typedef {{key: string, url: string, width: number, height: number,
+ *   mesh: import('./stream.js').ImageMesh}} MapRaster
+ */
+
+/**
+ * An image laid on the map, as drawn: its file loaded, a smaller copy
+ * for a map zoomed out, and its mesh on the world.
+ * @typedef {{raster: MapRaster, image: HTMLImageElement | null, small: HTMLCanvasElement | null,
+ *   world: import('./map.js').MeshWorld}} RasterDrawn
+ */
+
 export class MapView {
   /** The map's element, which its owner places. */
   element = document.createElement('div');
@@ -212,6 +233,10 @@ export class MapView {
   /** @type {number[][][]} */
   #orbitCircle = [];        // the circle within which it is seen, in parts too
   #world = false;           // the satellites' map: the whole world at the widest and from the antenna
+  /** @type {RasterDrawn | null} */
+  #raster = null;           // an image laid on the map, a Meteor-M pass
+  #rasterFit = false;       // the view fits the image laid on it once the map shows
+  #layer = document.createElement('canvas');      // where the image is warped before it is laid, at once
   #minZoom = MIN_ZOOM;
   /** @type {{x: number, y: number, zoom: number, placed: boolean} | null} */
   #otherView = null;        // the view that the other kind of map left, which it finds again
@@ -489,6 +514,37 @@ export class MapView {
     this.#redraw();
   }
 
+  /**
+   * An image laid on the map, under its marks and over its background,
+   * warped by its mesh, with the ground track under it; null for none. A
+   * new image fits the view to it.
+   * @param {MapRaster | null} raster
+   */
+  setRaster(raster) {
+    const now = this.#raster?.raster ?? null;
+    if (raster === null ? now === null
+      : now !== null && now.key === raster.key && now.url === raster.url) return;
+    if (!raster) {
+      this.#raster = null;
+      this.#redraw();
+      return;
+    }
+    const world = meshWorld(raster.mesh);
+    /** @type {RasterDrawn} */
+    const drawn = { raster, image: null, small: null, world };
+    if (!now || now.key !== raster.key) this.#rasterFit = world.box !== null;
+    this.#raster = drawn;
+    const image = new Image();
+    image.onload = () => {
+      if (this.#raster !== drawn) return;
+      drawn.image = image;
+      drawn.small = smallCopy(image);
+      this.#redraw();
+    };
+    image.src = raster.url;
+    this.#redraw();
+  }
+
   /** @param {string | null} key */
   select(key) {
     if (key === this.#selected) return;
@@ -673,6 +729,22 @@ export class MapView {
     }
     const view = fitView(this.#aircraft.map((one) => project(one.latitude, one.longitude)), width, height);
     if (view) this.#view = view;
+  }
+
+  /**
+   * The view that shows the whole image laid on the map, once, as a new one comes: the user moves it from there.
+   * @param {number} width
+   * @param {number} height
+   */
+  #fitRaster(width, height) {
+    this.#rasterFit = false;
+    const box = this.#raster?.world.box;
+    if (!box) return;
+    const view = fitView([{ x: box.left, y: box.top }, { x: box.right, y: box.bottom }], width, height, 8);
+    if (!view) return;
+    this.#stopMotion();
+    this.#view = { ...view, x: view.x - Math.floor(view.x) };
+    this.#placed = true;
   }
 
   /** The satellites' map's first view: the world's width, centred on the antenna, or on the equator without it. */
@@ -896,6 +968,7 @@ export class MapView {
     }
     const moving = this.#advance(performance.now());
     if (this.#world && !this.#placed) this.#placeWorld();
+    if (this.#rasterFit) this.#fitRaster(width, height);
     if (!this.#placed && this.#aircraft.length) this.#fit();      // the size it needs is known now
     const ratio = window.devicePixelRatio || 1;
     const canvas = this.#canvas;
@@ -960,6 +1033,7 @@ export class MapView {
     if (tileZ !== null && this.#background) {
       this.#drawTiles(ctx, this.#background.key, tileZ, left, top, right, bottom, scale, !moving);
     }
+    if (this.#raster) this.#drawRaster(ctx, this.#raster, left, right, scale, width, height, ratio);
     if (this.#antenna) {
       const radiusM = metresPerPixel(unproject(cx, cy).latitude, zoom) * Math.max(width, height) / 2;
       this.#drawAntenna(ctx, at, radiusM, overTiles);
@@ -1302,6 +1376,116 @@ export class MapView {
   }
 
   /**
+   * The image laid on the map: each cell of its mesh in view, two
+   * triangles, its part of the image carried there by its own affine
+   * transform, drawn on a layer of their own, then laid at once, a little
+   * transparent; a copy of it a world's width away where the map shows
+   * it, an image across the antimeridian; then the ground track along
+   * its middle column.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {RasterDrawn} drawn
+   * @param {number} left  the view's left edge, in world coordinates
+   * @param {number} right
+   * @param {number} scale  the world's width in px
+   * @param {number} width @param {number} height  the view's, in px
+   * @param {number} ratio  device pixels a px
+   */
+  #drawRaster(ctx, drawn, left, right, scale, width, height, ratio) {
+    const { raster, world } = drawn;
+    if (!world.box) return;
+    const { mesh } = raster;
+    const columns = mesh.columns.length;
+    const top = this.#view.y - height / 2 / scale;
+    const copies = [-1, 0, 1].filter((k) => world.box && world.box.right + k >= left && world.box.left + k <= right);
+    const image = drawn.image;
+    if (image && copies.length) {
+      const layer = this.#layer;
+      if (layer.width !== ctx.canvas.width || layer.height !== ctx.canvas.height) {
+        layer.width = ctx.canvas.width;
+        layer.height = ctx.canvas.height;
+      }
+      const g = /** @type {CanvasRenderingContext2D} */ (layer.getContext('2d'));
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.clearRect(0, 0, layer.width, layer.height);
+      g.imageSmoothingEnabled = true;
+      const strides = meshStrides(mesh, world, scale, RASTER_CELL_PX);
+      const rowsTaken = strided(mesh.rows.length, strides.rows);
+      const columnsTaken = strided(columns, strides.columns);
+      // Zoomed out, where a pixel of the image is smaller than a pixel of the screen, its smaller copy.
+      const across = Math.hypot(world.x[columns - 1] - world.x[0], world.y[columns - 1] - world.y[0]) * scale;
+      const useSmall = drawn.small !== null && across * ratio < raster.width * drawn.small.height / raster.height;
+      const source = useSmall && drawn.small ? drawn.small : image;
+      const k = source.height / raster.height;
+      for (const copy of copies) {
+        /** @param {number} n */
+        const sx = (n) => (world.x[n] + copy - left) * scale;
+        /** @param {number} n */
+        const sy = (n) => (world.y[n] - top) * scale;
+        for (let i = 0; i + 1 < rowsTaken.length; i++) {
+          const r0 = rowsTaken[i]; const r1 = rowsTaken[i + 1];
+          for (let j = 0; j + 1 < columnsTaken.length; j++) {
+            const c0 = columnsTaken[j]; const c1 = columnsTaken[j + 1];
+            const a = r0 * columns + c0; const b = r0 * columns + c1;
+            const c = r1 * columns + c0; const d = r1 * columns + c1;
+            for (const [p, q, t] of [[a, b, c], [b, d, c]]) {
+              const to = [sx(p), sy(p), sx(q), sy(q), sx(t), sy(t)];
+              if (to.some(Number.isNaN)) continue;
+              const minX = Math.min(to[0], to[2], to[4]); const maxX = Math.max(to[0], to[2], to[4]);
+              const minY = Math.min(to[1], to[3], to[5]); const maxY = Math.max(to[1], to[3], to[5]);
+              if (maxX < 0 || minX > width || maxY < 0 || minY > height) continue;
+              const from = [p, q, t].flatMap((n) => [mesh.columns[n % columns] * k,
+                mesh.rows[Math.floor(n / columns)] * k]);
+              const transform = triangleTransform(from, to);
+              if (!transform) continue;
+              const clip = widened(to, 0.6);
+              g.setTransform(ratio, 0, 0, ratio, 0, 0);
+              g.beginPath();
+              g.moveTo(clip[0], clip[1]);
+              g.lineTo(clip[2], clip[3]);
+              g.lineTo(clip[4], clip[5]);
+              g.closePath();
+              g.save();
+              g.clip();
+              g.transform(...(/** @type {[number, number, number, number, number, number]} */ (transform)));
+              // The source's part under the cell alone, a pixel round it.
+              const u0 = Math.max(0, Math.floor(Math.min(from[0], from[2], from[4])) - 1);
+              const v0 = Math.max(0, Math.floor(Math.min(from[1], from[3], from[5])) - 1);
+              const u1 = Math.min(source.width, Math.ceil(Math.max(from[0], from[2], from[4])) + 1);
+              const v1 = Math.min(source.height, Math.ceil(Math.max(from[1], from[3], from[5])) + 1);
+              if (u1 > u0 && v1 > v0) g.drawImage(source, u0, v0, u1 - u0, v1 - v0, u0, v0, u1 - u0, v1 - v0);
+              g.restore();
+            }
+          }
+        }
+      }
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = RASTER_ALPHA;
+      ctx.drawImage(layer, 0, 0);
+      ctx.restore();
+    }
+    // The ground track, along the middle column.
+    const middle = Math.floor(columns / 2);
+    ctx.save();
+    ctx.strokeStyle = COLOURS.rasterTrack;
+    ctx.lineWidth = 1.5;
+    ctx.setLineDash([6, 5]);
+    for (const copy of copies) {
+      ctx.beginPath();
+      let started = false;
+      for (let row = 0; row < mesh.rows.length; row++) {
+        const n = row * columns + middle;
+        if (Number.isNaN(world.x[n])) continue;
+        const px = (world.x[n] + copy - left) * scale; const py = (world.y[n] - top) * scale;
+        if (started) ctx.lineTo(px, py); else ctx.moveTo(px, py);
+        started = true;
+      }
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  /**
    * The selected satellite's ground track, and the circle within which it is
    * seen, faintly filled while it does not cross the antimeridian.
    * @param {CanvasRenderingContext2D} ctx
@@ -1375,4 +1559,24 @@ export class MapView {
     ctx.fillStyle = COLOURS.scale;
     ctx.fillText(bar.text, x + 4, y - 4);
   }
+}
+
+/**
+ * A copy of an image laid on the map, ``RASTER_SMALL_PX`` tall at most,
+ * which a map zoomed out draws faster; null for one that small already.
+ * @param {HTMLImageElement} image
+ * @returns {HTMLCanvasElement | null}
+ */
+function smallCopy(image) {
+  const height = image.naturalHeight;
+  if (height <= RASTER_SMALL_PX) return null;
+  const canvas = document.createElement('canvas');
+  canvas.height = RASTER_SMALL_PX;
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * RASTER_SMALL_PX / height));
+  const g = canvas.getContext('2d');
+  if (!g) return null;
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }

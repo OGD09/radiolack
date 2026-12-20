@@ -63,7 +63,8 @@ images) sends what it shows, the image being received among it, to the
 interfaces that follow it, a few times a second when it changed, each
 receiving the rows it lacks (``plugin_live``); its results list the
 images that ended, each of which an interface asks for, as a PNG
-(``plugin_image``). Any interface, remote devices included, saves one
+(``plugin_image``), its first view with its mesh, where an image placed
+on the Earth lies. Any interface, remote devices included, saves one
 into the recordings folder (``save``), as it starts a recording; while
 the setting that the plugin names is on, each image is saved as it
 ends. The radio writes it from a worker thread; the plugins state says
@@ -649,8 +650,10 @@ class PluginHost:
         if image is None:
             raise ValueError(f"{plugin.name} no longer keeps that image")
         if "image" in changes:
+            mesh = None
             if view is None or view == image["view"]:
                 png = image["png"]
+                mesh = image["mesh"]      # where its pixels lie, with its first view alone
             elif view in image["views"]:
                 png = image["views"][view]
             elif view == OVERLAY_VIEW and image["overlay"] is not None:
@@ -660,6 +663,7 @@ class PluginHost:
             if subscription is not None:
                 subscription.reply({"type": "plugin_image", "id": plugin.id, "number": number,
                                     **({"view": view} if view is not None else {}),
+                                    **({"mesh": mesh} if mesh is not None else {}),
                                     "data": base64.b64encode(png).decode("ascii")})
             return
         assert run is not None

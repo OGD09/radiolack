@@ -283,8 +283,9 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
         return None, {"says": f"{name}: no image, {decoded.linked.corrected} frames corrected", **base,
                       "lines": 0, "lines_lost": 0}
     placed, why = place(found, spool)
-    pixels, views, overlay = found.rgb, found.greys, None
+    pixels, views, overlay, mesh = found.rgb, found.greys, None, None
     if placed is not None:
+        mesh = placed.mesh(turned=placed.northward())
         try:
             drawn = swath.map_lines()
         except (OSError, ValueError) as error:
@@ -302,7 +303,7 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
               **({"northbound": placed.northward()} if placed is not None else {"unplaced": why})}
     label = name.removeprefix("Meteor-M ")
     picture = Picture(f"{spool.started_s:.3f}", spool.started_s, label, pixels, len(pixels), fields, found.view,
-                      views, overlay, LINES_RGB if lines else None)
+                      views, overlay, LINES_RGB if lines else None, mesh)
     channel_text = ", ".join(str(number) for number in found.channels)
     message = {"says": f"{name}, {decoded.mode}, channels {channel_text}, {found.lines} lines"
                        + (f", {found.lost} lost" if found.lost else "")
@@ -676,6 +677,6 @@ def _reservation(settings: Mapping[str, Value]) -> Reservation:
 PLUGIN = Plugin(
     id="meteor", name="Meteor-M", family="open", input="channel",
     rates=(CHANNEL_RATE_HZ * (1 - RATE_TOLERANCE), CHANNEL_RATE_HZ * (1 + RATE_TOLERANCE)),
-    make=MeteorDecoder, settings=(DOWNLINK, RATE, SAVE_ALL, KEEP_IQ, LINES), views=("images", "journal"),
+    make=MeteorDecoder, settings=(DOWNLINK, RATE, SAVE_ALL, KEEP_IQ, LINES), views=("images", "map", "journal"),
     channel=_channel, reserve=_reservation, entity_names=("pass", "passes"), images=IMAGES,
     save_images=SAVE_ALL.key)

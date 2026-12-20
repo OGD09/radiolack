@@ -189,6 +189,11 @@ class DecodePassTest(unittest.TestCase):
         np.testing.assert_array_equal(picture.views["ch2"], unplaced.views["ch2"][::-1, ::-1])
         self.assertEqual(picture.overlay.shape, picture.pixels.shape[:2])
         self.assertEqual(picture.overlay_rgb, meteor.LINES_RGB)
+        # Its mesh, of the image as it stands, north up; none unplaced.
+        assert picture.mesh is not None
+        self.assertEqual((picture.mesh.rows[0], picture.mesh.rows[-1]), (0.0, picture.fields["lines"] - 1.0))
+        self.assertGreater(picture.mesh.latitude[0, 10], picture.mesh.latitude[-1, 10])
+        self.assertIsNone(unplaced.mesh)
         # The meridian through the position, under the track, near the middle column.
         rows, columns = np.nonzero(picture.overlay)
         self.assertGreater(len(rows), picture.fields["lines"] // 2)

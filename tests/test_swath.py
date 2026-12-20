@@ -138,6 +138,24 @@ class SwathTest(unittest.TestCase):
         period_s = 86_400 / satellite_sky.overhead(HIGHEST_S).mean_motion
         self.assertFalse(pass_swath(HIGHEST_S + period_s / 2).northward())
 
+    def test_the_mesh(self) -> None:
+        mesh = self.swath.mesh()
+        rows = [*range(0, LINES, swath.MESH_ROW_STEP), LINES - 1]
+        self.assertEqual(mesh.rows.tolist(), [float(row) for row in rows])
+        self.assertEqual(len(mesh.columns), swath.MESH_COLUMNS)
+        self.assertEqual((mesh.columns[0], mesh.columns[swath.MESH_COLUMNS // 2], mesh.columns[-1]),
+                         (0.0, (msumr.WIDTH - 1) / 2, msumr.WIDTH - 1.0))
+        # Each point where its pixel lies.
+        lat, lon = self.swath.ground(np.repeat(rows, len(mesh.columns)), np.tile(mesh.columns, len(rows)))
+        np.testing.assert_allclose(mesh.latitude.ravel(), lat)
+        np.testing.assert_allclose(mesh.longitude.ravel(), lon)
+        # Turned half a turn, north up: its first row the last line, its first column the last, the grid the same.
+        turned = self.swath.mesh(turned=True)
+        self.assertEqual(turned.rows.tolist(), [LINES - 1 - row for row in reversed(mesh.rows.tolist())])
+        np.testing.assert_array_equal(turned.columns, mesh.columns)
+        np.testing.assert_array_equal(turned.latitude, mesh.latitude[::-1, ::-1])
+        self.assertGreater(turned.latitude[0, 10], turned.latitude[-1, 10])     # north at the top
+
     def test_lines_drawn_into_the_mask(self) -> None:
         # The track's own nadir, and a line across the swath at the middle line, both in two pieces.
         rows = np.arange(0, LINES, 50)

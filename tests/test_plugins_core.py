@@ -14,7 +14,7 @@ import numpy as np
 
 from radiolack import pngfile
 from radiolack.plugins import adsb, aprs, core, ism
-from radiolack.plugins.core import (ChannelInput, Live, Output, Picture, Plugin, PluginRun, Reservation, Results,
+from radiolack.plugins.core import (ChannelInput, Live, Mesh, Output, Picture, Plugin, PluginRun, Reservation, Results,
                                     Setting, TransmitFunction, channel_waits, load_plugins)
 from tests import probe_plugins
 from tests.test_sstv import png_pixels
@@ -466,6 +466,39 @@ class ImagesTest(unittest.TestCase):
                                                      colour_rgb)]), 3.0)
         with self.assertRaises(TypeError):
             results.add(Output(pictures=[Picture("t", 3.0, "x", colour, 3, {}, "overlay", {"ch1": grey})]), 3.0)
+
+    def test_an_image_s_mesh(self) -> None:
+        results = Results(images=2)
+        colour = np.full((3, 4, 3), 200, np.uint8)
+        latitude = np.array([[10.0, 10.5], [np.nan, 11.123456]])
+        longitude = np.array([[179.5, -179.5], [np.nan, 20.0]])
+        mesh = Mesh(np.array([0.0, 2.0]), np.array([0.0, 3.0]), latitude, longitude)
+        results.add(Output(pictures=[Picture("p", 1.0, "x", colour, 3, mesh=mesh)]), 1.0)
+        image = results.image(1)
+        assert image is not None
+        # Row after row, a point that shows no ground null.
+        self.assertEqual(image["mesh"], {"rows": [0.0, 2.0], "columns": [0.0, 3.0],
+                                         "latitude": [10.0, 10.5, None, 11.1235],
+                                         "longitude": [179.5, -179.5, None, 20.0]})
+        results.add(Output(pictures=[self.picture("q", 2)]), 2.0)
+        latest = results.image(2)
+        assert latest is not None
+        self.assertIsNone(latest["mesh"])
+        two = np.zeros((2, 2))
+        for bad in (Mesh(np.array([0.0, 1.0]), np.array([0.0, 3.0]), two, two),          # short of the last row
+                    Mesh(np.array([0.0, 2.0]), np.array([3.0, 0.0]), two, two),          # not growing
+                    Mesh(np.array([0.0, 2.0]), np.array([0.0, 3.0]), np.zeros((2, 3)), two),
+                    Mesh(np.array([0.0, 2.0]), np.array([0.0, 3.0]), np.full((2, 2), 91.0), two),
+                    Mesh(np.array([0.0, 2.0]), np.array([0.0, 3.0]), two, np.full((2, 2), np.inf)),
+                    Mesh(np.array([0.0, 2.0]), np.array([0.0, 3.0]), np.array([[np.nan, 0], [0, 0]]), two),
+                    {"rows": [0, 2]}):
+            with self.subTest(mesh=bad), self.assertRaises(TypeError):
+                results.add(Output(pictures=[Picture("s", 3.0, "x", colour, 3, mesh=bad)]), 3.0)
+        many = np.linspace(0, 2, 65)
+        with self.assertRaises(TypeError):        # beyond MESH_POINTS_MAX
+            results.add(Output(pictures=[Picture("t", 3.0, "x", np.zeros((3, 64, 3), np.uint8), 3,
+                                                 mesh=Mesh(many, np.linspace(0, 63, 64), np.zeros((65, 64)),
+                                                           np.zeros((65, 64))))]), 3.0)
 
     def test_the_images_kept_weigh_a_bound_at_most(self) -> None:
         results = Results(images=10)

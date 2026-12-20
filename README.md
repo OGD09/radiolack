@@ -2963,6 +2963,13 @@ placed; a pass decoded from a recording is placed when its satellite is
 in the list with its elements, the highest above the antenna at the
 recording's middle. The lines may stand a few kilometres off: the
 satellites' small offsets of time and attitude are not yet measured.
+**Image | Map**, at the top of the tab, shows a placed pass's composite
+laid on the plugin's map over its background, warped by where its
+pixels lie, with its ground track, dashed, and the antenna; the view
+fits the pass as another one shows, and Map settings gives the map its
+own background, range rings and dimming, as every plugin's map. Over
+the whole window, the map stands beside the image, over the passes and
+the journal.
 The line under it gives the pass's highest elevation, rate, channels,
 lines and the share lost; during a pass, the lock, the signal, the
 elevation and the time recorded; while it decodes, its progress; while
