@@ -103,7 +103,10 @@ preferences apart from this computer's.
    message; `name` is what an interface shows. `family` is `open`, or
    `private` for a plugin that decodes private correspondence. `input` is
    what it decodes: `audio`, the VFO's audio; `channel`, a channel of the
-   span, which the plugin's settings place; `vfo`, the VFO's channel, a
+   span, which the plugin's settings place; `channels`, several channels
+   of the span at once, at the band plan's known frequencies that name
+   the plugin (FT8 and WSPR's dial frequencies), those within the span
+   decoded; `vfo`, the VFO's channel, a
    channel of the span at the VFO's frequency wherever it moves, whatever
    its mode (the pagers' Listen's "The VFO"); `receiver`, the receiver's
    samples; `none`, nothing of the radio, the plugin computing from what
@@ -116,7 +119,7 @@ preferences apart from this computer's.
    the plugins state's `input` then says which it takes.
    `modes` lists the VFO's modes whose audio it decodes, for an `audio`
    input, APRS's `["NFM"]`, or none for any mode.
-   `reserves` is true for a `receiver` or `channel` plugin that may reserve
+   `reserves` is true for a `receiver`, `channel` or `channels` plugin that may reserve
    its receiver, tuning it where it decodes, the ISM sensors' centred on
    their channel, which they then take from it (the `plugin` message's
    `reserve`, below). `views` lists the shared views that show its results:
@@ -945,7 +948,8 @@ preferences apart from this computer's.
     ```json
     {"type": "plugins", "plugins": [
       {"id": "adsb", "state": "running", "why": null, "settings": {"correct": true, "rate": "2.4"}, "lost_s": 0.0,
-       "frequency_hz": 1090000000.0, "input": "receiver", "channel": null, "from_plan": [], "journal": null,
+       "frequency_hz": 1090000000.0, "input": "receiver", "channel": null, "channels": null, "from_plan": [],
+       "journal": null,
        "journal_stopped": null, "outputs": [
          {"name": "beast", "on": true, "port": 30005, "listening": 30005, "clients": 1, "why": null},
          {"name": "avr", "on": false, "port": 30002, "listening": null, "clients": 0, "why": null},
@@ -953,7 +957,7 @@ preferences apart from this computer's.
        "refused": 0, "image_problem": null},
       {"id": "aprs", "state": "running", "why": null,
        "settings": {"listen": "channel", "frequency_hz": 144800000.0, "width": "12.5"}, "lost_s": 0.0,
-       "frequency_hz": 144800000.0, "input": "channel", "channel": {"width_hz": 12500.0, "rate_hz": 24000.0},
+       "frequency_hz": 144800000.0, "input": "channel", "channel": {"width_hz": 12500.0, "rate_hz": 24000.0}, "channels": null,
        "from_plan": ["frequency_hz"],
        "journal": {"file": "2026-12-06_14-30-00Z_aprs.txt", "started": 1796567400, "bytes": 5120},
        "journal_stopped": null, "outputs": [
@@ -964,13 +968,14 @@ preferences apart from this computer's.
 
     | Field | Meaning |
     | --- | --- |
-    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, the VFO's channel likewise, for a `vfo` input ("the VFO's channel, 466.075 MHz, lies outside the span"), its channel's frequency not set ("its channel's frequency is not set": APRS's, with a band plan that has none), the VFO in a mode that it does not decode, for an `audio` input ("it decodes NFM: the VFO is in USB"), or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"), or, for a plugin without input, what it lacks (the satellites' plugin: the antenna's position, or every listed satellite's orbital elements); `stopped`, its decoder failed, and `why` gives the error, or it read the whole recording that it decoded, and `why` says "it decoded the recording to its end". |
+    | `state` | `off`; `running`; `waiting`, its input does not fit, and `why` says why: a rate outside those its decoder takes, its channel outside the span or above the receiver's rate, the VFO's channel likewise, for a `vfo` input ("the VFO's channel, 466.075 MHz, lies outside the span"), its channel's frequency not set ("its channel's frequency is not set": APRS's, with a band plan that has none), none of its channels within the span, for a `channels` input ("none of its channels lies within the span", or "the band plan names none of its channels"), the VFO in a mode that it does not decode, for an `audio` input ("it decodes NFM: the VFO is in USB"), or, for a plugin that may reserve its receiver and does not hold it, its frequency outside the span ("1090.000 MHz lies outside the span"), or, for a plugin without input, what it lacks (the satellites' plugin: the antenna's position, or every listed satellite's orbital elements); `stopped`, its decoder failed, and `why` gives the error, or it read the whole recording that it decoded, and `why` says "it decoded the recording to its end". |
     | `why` | Null when off or running. |
     | `settings` | Each setting's value, by its key, as the hello describes them: saved with the radio, a saved value that is not among its values replaced by its default; a `planned` setting that the user has not given, the band plan's, which is not saved. |
     | `lost_s` | The seconds of its input dropped since it started, because it fell behind. |
     | `frequency_hz` | Where it decodes, for its settings: its channel's centre, for a plugin that takes a `channel`, reserved or not, or the centre frequency of the receiver it reserves, for another plugin that the hello says `reserves`; null for the others, which decode the receiver's span, the VFO's channel or the VFO's audio wherever they are, and for a channel whose frequency is not set. An engine older than the field does not send it. |
     | `input` | The input it takes, among the hello's `inputs`: the one its settings choose. An engine older than the field does not send it: the hello's `input`. |
     | `channel` | The channel of the span that its settings choose, its `width_hz`, the filter's passband, and its `rate_hz`, for a plugin that takes a `channel`: an interface's suggestion shows only while it fits within the span (plugins.md, ISM sensors, pull request 10). Null for another input and while its frequency is not set. An engine older than the field (2026-12-15) does not send it: null, the suggestion then asking 12.5 kHz within the span's edges. |
+    | `channels` | The channels that its settings and the band plan choose, for a plugin that takes `channels`, lowest first as the plan lists them, within the span or not, each its `frequency_hz`, its centre, its `width_hz` and `rate_hz`, as `channel`'s, and its `label`, what the plugin knows it by, such as "WSPR": `[]` while the plan names none. Null for another input. An engine older than the field (2026-12-20) does not send it: null. |
     | `from_plan` | The keys of its `planned` settings that the band plan gives, those that the user has not given, or gave their default: an interface shows them as the plan's rather than as typed. An engine older than the field does not send it: none. |
     | `journal` | The journal it saves (the `plugin` message's `journal`, below): its `file` in the recordings folder, null until its first frame, its start (`started`, in Unix time) and its size in `bytes`; null when it saves none. An engine older than the field does not send it: none. |
     | `journal_stopped` | Why its latest journal stopped by itself, until another starts: `reason`, `plugin` (it stopped after an error), `source` (the simulated band was chosen), `space` (less than 2 GiB free) or `disk` (a disk error, or a disk that did not keep up), and `detail`, a sentence for the user with `disk`, otherwise empty. Null when an interface stopped it, its plugin was stopped, or none stopped by itself since the radio started. |
@@ -992,6 +997,8 @@ preferences apart from this computer's.
     plugin alone. A `receiver` plugin takes the samples as the radio reads
     them, before the DC removal; a `channel` plugin, the channel that its
     settings place, shifted and resampled from them, wherever the VFO is;
+    a `channels` plugin, each of its channels within the span likewise,
+    a filter each, one block of each in turn;
     an `audio` plugin, the audio that the VFO plays, whether or not an
     interface listens, in the modes it decodes. A plugin whose input a
     setting chooses takes the one chosen, the blocks of the other that
@@ -2359,7 +2366,10 @@ runs: stop it to decode a recording"), that takes the VFO's audio or no
 samples, for a file that is not an I/Q recording of the folder or does
 not read, saying why, at a rate that the plugin does not take, and for
 a recording that holds the plugin's channel or frequency nowhere ("the
-recording does not hold AIS's channel, 162.000000 MHz"). Its journal
+recording does not hold AIS's channel, 162.000 MHz"), or none of
+its channels, for a `channels` plugin, which decodes those that the
+recording holds ("the recording holds none of FT8 and WSPR's
+channels"). Its journal
 may be saved meanwhile, each line at its frame's time. `channel_iq`,
 true or false, starts or stops recording the plugin's channel into the
 recordings folder as an I/Q recording, its samples as the plugin's
@@ -2370,7 +2380,8 @@ channel that follows a satellite's Doppler is labelled with its own
 frequency, the Doppler that it followed noted beside, in annotations
 of Radiolack's namespace, `radiolack:doppler_hz`, once a second at
 most while it changes. Any client's, remote devices' included, as for
-the journal. A plugin may start and stop it itself, as Meteor-M's Keep
+the journal. A `channels` plugin records none of its channels, refused
+("FT8 and WSPR takes several channels: none is recorded alone"). A plugin may start and stop it itself, as Meteor-M's Keep
 the pass's I/Q does from a pass's rise to its set; when the engine
 refuses it, the plugins state's `channel_iq_stopped` says `refused`
 with the refusal as its `detail`, and the plugin decodes on. The engine refuses it, changing nothing, for a plugin that
@@ -2859,6 +2870,12 @@ and later.
   recording stopped by a pass as a plain stop and Follow's end without
   its reason; an older engine refuses the `schedule` message as one of
   an unknown type.
+  On 2026-12-20 too, several channels for one plugin (plugins.md, FT8
+  and WSPR's pull request 3), without a new version: the input
+  `channels` and the plugins state's `channels`. No plugin that
+  Radiolack ships takes that input yet; an older interface would name
+  it "Its own input", and ignores the field, and a newer one reads the
+  field's absence, from an older engine, as null.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

@@ -29,6 +29,13 @@ receiver.
   VFO's by default, and reserves its receiver 100 kHz above that channel:
   its entity "channel" gives the strongest frequency there, as
   ``CHANNEL``'s. ``NAMES`` leaves it out too.
+- ``CHANNELS`` ("probe_channels") takes several channels, 10 kHz at
+  25 kHz each, one on each of the band plan's known frequencies that
+  name it, labelled with its name, or the VFO's channel, as its
+  ``listen`` setting chooses, its channels by default, and reserves its
+  receiver at ``centre_hz``: its entity per channel, keyed by its label,
+  "vfo" for the VFO's, gives the strongest frequency there and the
+  blocks it took. ``NAMES`` leaves it out too.
 - ``JOURNALING`` ("probe_journaling") takes the receiver and gives
   ``lines`` journal lines a block, "line N", a millisecond apart from the
   block's time, as ADS-B's busy sky would, and no other result; with
@@ -203,6 +210,36 @@ TUNED = Plugin(
     vfo_channel=lambda settings: ChannelInput(0.0, 10_000.0, 25_000.0),
     reserve=lambda settings: Reservation(float(settings["frequency_hz"]) + 100_000.0, RESERVED_RATES_HZ,
                                          RESERVED_BANDWIDTH_HZ))
+
+
+class _ChannelsProbe:
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        self._kept: dict[str, np.ndarray] = {}
+        self._blocks: dict[str, int] = {}
+
+    def process(self, block: Block) -> Output | None:
+        key = "vfo" if block.channel is None else block.channel.label
+        kept = self._kept[key] = np.concatenate((self._kept.get(key, np.zeros(0, np.complex64)),
+                                                 block.samples))[-4096:]
+        self._blocks[key] = self._blocks.get(key, 0) + 1
+        if len(kept) < 4096:
+            return None
+        spectrum = np.abs(np.fft.fft(kept * np.hanning(len(kept)))) ** 2
+        offset_hz = float(np.fft.fftfreq(len(kept), 1 / block.rate_hz)[int(np.argmax(spectrum))])
+        return Output(entities={key: {"strongest_hz": block.frequency_hz + offset_hz, "rate_hz": block.rate_hz,
+                                      "blocks": self._blocks[key]}})
+
+
+CHANNELS = Plugin(
+    id="probe_channels", name="Channels probe", family="open", input="channels", rates=(20e3, 30e3),
+    make=_ChannelsProbe, views=("table",), input_setting="listen",
+    settings=(Setting("listen", "Listen", "choice", "channels",
+                      options=(("channels", "Its channels"), ("vfo", "The VFO"))),
+              Setting("centre_hz", "Centre frequency", "number", 14_100_000.0, low=0.0, high=10.5e9)),
+    channels=lambda settings, planned: tuple(ChannelInput(float(frequency_hz), 10_000.0, 25_000.0, label=name)
+                                             for frequency_hz, name in planned),
+    vfo_channel=lambda settings: ChannelInput(0.0, 10_000.0, 25_000.0),
+    reserve=lambda settings: Reservation(float(settings["centre_hz"]), RESERVED_RATES_HZ))
 
 
 class _Journaling:

@@ -380,6 +380,8 @@ class Radio:
                                    on_settings=engine.settings_changed, reserve=self._reserve_receiver,
                                    release=self._release_receiver,
                                    planned=lambda plugin_id: self._engine.plan.decoder_frequency(plugin_id),
+                                   planned_frequencies=lambda plugin_id: self._engine.plan.decoder_frequencies(
+                                       plugin_id),
                                    open_journal=self._open_journal, radio=self.id,
                                    context=lambda: self._engine.sky,
                                    shift=lambda frequency_hz: self._follow_shifts.get(round(frequency_hz), 0.0),

@@ -4,7 +4,7 @@ interfaces' commands, and the results sent to the interfaces that follow
 them.
 
 The radio hands every block it reads to the plugins that take the
-receiver or a channel, and the VFO's audio, with its mode, to those that
+receiver or channels, and the VFO's audio, with its mode, to those that
 take the audio, each plugin's input being the one its settings choose; it
 computes that audio while one of them runs, as it does for an interface
 that listens. While a plugin runs or waits, the radio keeps
@@ -27,7 +27,10 @@ way the radio brings the receiver back where it was.
 
 A setting that takes its default from the band plan (core.py) follows the
 plan in use until the user gives it a value, and is saved only once given:
-``plan_changed`` brings the others to the new plan's.
+``plan_changed`` brings the others to the new plan's. A plugin that
+takes several channels (core.py, "channels") takes them from the plan's
+known frequencies that name it, which its run reads at each block, and
+the plugins state lists them (``channels``).
 
 A plugin that names its journal's format saves its journal when an
 interface asks, never at start (docs/design/plugins.md, Saved journals):
@@ -42,10 +45,11 @@ latest stopped by itself.
 A plugin that takes a channel, its own or the VFO's, records it in the
 recordings folder when an interface asks (``channel_iq``), as it saves
 its journal, and the plugins state gives the file and its size
-likewise; it also stops when the channel's rate changes. This
+likewise; it also stops when the channel's rate changes. A plugin that
+takes several channels records none of them. This
 computer's interfaces start a plugin on an I/Q recording of the folder
-(``recording``) in place of its radio's samples, taking its channel
-where its settings choose the VFO's; the plugins state gives the
+(``recording``) in place of its radio's samples, taking its channel, or
+channels, where its settings choose the VFO's; the plugins state gives the
 recording's name, length and share read, and the radio does not read
 for it.
 
@@ -79,14 +83,14 @@ import base64
 import contextlib
 import logging
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
 
 from .. import transmit
 from .core import (OUTPUTS_KEY, OVERLAY_VIEW, Output, Plugin, PluginRun, RecordingSource, Reservation, Value,
-                   channel_waits, frequency_waits)
+                   channel_waits, channels_wait, frequency_waits, mhz_text)
 from ..recordings import meta_name
 from .outputs import OutputListener
 
@@ -102,8 +106,9 @@ OUTPUT_FIELDS = ("on", "port")
 JOURNAL_STOPS = {"plugin": "its plugin stopped on an error", "source": "the simulated band was chosen",
                  "space": "less than 2 GiB is free on its disk", "disk": "a disk error",
                  "rate": "its channel's rate changed", "refused": "it could not start"}
-RECORDING_INPUTS = ("receiver", "channel")      # the inputs that a recording gives (module docstring)
-DESCRIBED_INPUTS = {"receiver": "the receiver's samples", "audio": "the VFO's audio", "none": "no samples"}
+RECORDING_INPUTS = ("receiver", "channel", "channels")     # the inputs that a recording gives (module docstring)
+DESCRIBED_INPUTS = {"receiver": "the receiver's samples", "audio": "the VFO's audio", "none": "no samples",
+                    "channels": "several channels"}
 
 
 class PluginHost:
@@ -115,7 +120,9 @@ class PluginHost:
     settings, or raises ValueError, saying why, changing nothing;
     ``release`` brings the receiver back. ``planned`` gives the lowest
     frequency, in hertz, among the band plan's entries whose decoder names
-    a plugin, by its id, or None. ``open_journal`` opens and starts a
+    a plugin, by its id, or None, and ``planned_frequencies`` the plan's
+    known frequencies that name it, lowest first, each its frequency and
+    name, which the plugins' threads read. ``open_journal`` opens and starts a
     plugin's journal, by its id and its format (``Plugin.journal``), or
     raises ValueError, saying why.
     ``context`` gives the blocks' context, and ``shift`` a channel's
@@ -137,6 +144,7 @@ class PluginHost:
                  on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
                  release: Callable[[], None],
                  planned: Callable[[str], float | None] = lambda plugin_id: None,
+                 planned_frequencies: Callable[[str], Sequence[tuple[int, str]]] = lambda plugin_id: (),
                  open_journal: Callable[[str, str], Any] | None = None, radio: int = 1,
                  context: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
@@ -155,6 +163,7 @@ class PluginHost:
         self._shift = shift
         self._radio = radio
         self._planned = planned
+        self._planned_frequencies = planned_frequencies
         saved_plugins = saved if isinstance(saved, dict) else {}
         self._settings = {plugin_id: plugin.restored(saved_plugins.get(plugin_id))
                           for plugin_id, plugin in self._catalogue.items()}
@@ -315,8 +324,9 @@ class PluginHost:
 
     def plan_changed(self) -> None:
         """The band plan in use changed: the settings that it gives follow
-        it, in the plugins that run too."""
-        changed = False
+        it, in the plugins that run too, and so do the channels of those
+        that take several, which their runs read from it."""
+        changed = any(self._input(plugin_id) == "channels" for plugin_id in self._catalogue)
         for plugin_id, values in self._settings.items():
             planned = self._with_plan(plugin_id, values)
             if planned != values:
@@ -394,6 +404,21 @@ class PluginHost:
         channel = plugin.channel(settings)
         return None if channel is None else {"width_hz": channel.width_hz, "rate_hz": channel.rate_hz}
 
+    def _channels_state(self, plugin_id: str) -> list[dict[str, Any]] | None:
+        """The channels that a "channels" plugin's settings and the band
+        plan choose, each its frequency, width, rate and label, within the
+        span or not; None for another input. Channels that break the
+        plugin's bounds, which stop it as it runs, are none here."""
+        plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
+        if plugin.channels is None or plugin.input_for(settings) != "channels":
+            return None
+        try:
+            channels = plugin.channels_for(settings, self._planned_frequencies(plugin_id))
+        except (TypeError, ValueError):
+            return []
+        return [{"frequency_hz": channel.frequency_hz, "width_hz": channel.width_hz, "rate_hz": channel.rate_hz,
+                 "label": channel.label} for channel in channels]
+
     def state(self) -> dict[str, Any]:
         """The plugins state message (docs/design/protocol.md)."""
         plugins = []
@@ -407,7 +432,7 @@ class PluginHost:
                             "why": why, "settings": dict(self._settings[plugin_id]),
                             "lost_s": 0.0 if run is None else round(run.lost_s, 3),
                             "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id),
-                            "channel": self._channel_state(plugin_id),
+                            "channel": self._channel_state(plugin_id), "channels": self._channels_state(plugin_id),
                             "from_plan": sorted(self._from_plan[plugin_id]), "journal": self._journal_state(plugin_id),
                             "journal_stopped": self._journal_stopped.get(plugin_id),
                             "outputs": self._outputs_state(plugin_id), "refused": self._refused(plugin_id),
@@ -577,12 +602,13 @@ class PluginHost:
             settings = self._with_plan(plugin.id, settings, from_plan)
         holds = reserve_asked is True or (self.holder is plugin and reserve_asked is not False
                                           and run_asked is not False)
-        if holds and plugin.input_setting is not None and plugin.input_for(settings) == "vfo":
+        if holds and plugin.input_setting is not None and plugin.input_for(settings) == "vfo" \
+                and plugin.own_channels is not None:
             # A receiver reserved for a plugin is tuned for its channel, which it decodes while it holds it: the
             # pagers' Listen goes to "Its channel" (core module docstring).
             if reserve_asked is not True:
                 raise ValueError(f"{plugin.name} decodes its channel while it holds the receiver: release it first")
-            settings = {**settings, plugin.input_setting: "channel"}
+            settings = {**settings, plugin.input_setting: plugin.own_channels}
         if recording_asked is not None:
             settings = self._recording_settings(plugin, settings)
         channel_iq_where = self._channel_iq_where(plugin, settings) if opens_channel_iq else None
@@ -637,8 +663,8 @@ class PluginHost:
         as a reserved receiver's; raises ValueError for a plugin that
         takes neither the receiver nor a channel."""
         if (plugin.input_for(settings) not in RECORDING_INPUTS and plugin.input_setting is not None
-                and "channel" in plugin.inputs):
-            settings = {**settings, plugin.input_setting: "channel"}
+                and plugin.own_channels is not None):
+            settings = {**settings, plugin.input_setting: plugin.own_channels}
         taken = plugin.input_for(settings)
         if taken == "audio":
             raise ValueError(f"{plugin.name} decodes the VFO's audio: it decodes no recording")
@@ -646,12 +672,25 @@ class PluginHost:
             raise ValueError(f"{plugin.name} takes no samples: it decodes no recording")
         return settings
 
-    @staticmethod
-    def _check_covers(plugin: Plugin, settings: Mapping[str, Value], recording: RecordingSource) -> None:
+    def _check_covers(self, plugin: Plugin, settings: Mapping[str, Value], recording: RecordingSource) -> None:
         """Raise ValueError, saying why, when no stretch of ``recording``
-        holds what ``plugin`` decodes with ``settings``: its channel, or its
-        receiver's rates and frequency."""
+        holds what ``plugin`` decodes with ``settings``: its channel, one
+        of its channels, or its receiver's rates and frequency."""
         rate_hz, centres = recording.rate_hz, recording.frequencies_hz
+        if plugin.input_for(settings) == "channels":
+            try:
+                channels = plugin.channels_for(settings, self._planned_frequencies(plugin.id))
+            except (TypeError, ValueError) as error:
+                raise ValueError(f"{plugin.name}'s channels: {error}") from None
+            if not channels:
+                raise ValueError(f"{plugin.name}: {channels_wait(channels, rate_hz)}")
+            if rate_hz < channels[0].rate_hz:
+                raise ValueError(f"{plugin.name}'s channels need {channels[0].rate_hz / 1e3:g} kHz of samples: "
+                                 f"the recording gives {rate_hz / 1e3:g} kHz")
+            if all(channel_waits(channel, centre_hz, rate_hz) is not None
+                   for channel in channels for centre_hz in centres):
+                raise ValueError(f"the recording holds none of {plugin.name}'s channels")
+            return
         if plugin.input_for(settings) == "channel":
             assert plugin.channel is not None
             wanted = plugin.channel(settings)
@@ -662,7 +701,7 @@ class PluginHost:
                                  f"the recording gives {rate_hz / 1e3:g} kHz")
             if all(channel_waits(wanted, centre_hz, rate_hz) is not None for centre_hz in centres):
                 raise ValueError(f"the recording does not hold {plugin.name}'s channel, "
-                                 f"{wanted.frequency_hz / 1e6:.6f} MHz")
+                                 f"{mhz_text(wanted.frequency_hz)} MHz")
             return
         low, high = plugin.rates
         if not low <= rate_hz <= high:
@@ -675,7 +714,7 @@ class PluginHost:
         except ValueError as error:     # its settings give no frequency yet
             raise ValueError(f"{plugin.name}: {error}") from None
         if all(frequency_waits(wanted_hz, centre_hz, rate_hz) is not None for centre_hz in centres):
-            raise ValueError(f"the recording does not hold {wanted_hz / 1e6:.3f} MHz, where {plugin.name} decodes")
+            raise ValueError(f"the recording does not hold {mhz_text(wanted_hz)} MHz, where {plugin.name} decodes")
 
     def _channel_iq_where(self, plugin: Plugin, settings: Mapping[str, Value]) -> tuple[float | None, float]:
         """Where a plugin's channel is recorded: its frequency, None for
@@ -689,6 +728,8 @@ class PluginHost:
             return wanted.frequency_hz, wanted.rate_hz
         if taken == "vfo" and plugin.vfo_channel is not None:
             return None, plugin.vfo_channel(settings).rate_hz
+        if taken == "channels":
+            raise ValueError(f"{plugin.name} takes several channels: none is recorded alone")
         raise ValueError(f"{plugin.name} takes no channel: it decodes {DESCRIBED_INPUTS.get(taken, taken)}")
 
     def _image_asked(self, plugin: Plugin, changes: Mapping[str, object], subscription: Any) -> None:
@@ -806,9 +847,9 @@ class PluginHost:
     def feed_samples(self, samples: np.ndarray, centre_hz: float, rate_hz: float, rate_scale: float,
                      time_s: float, vfo_hz: float | None = None) -> None:
         """A block of the receiver's samples, as read, for the plugins that
-        take the receiver, a channel or the VFO's channel, at ``vfo_hz``."""
+        take the receiver, a channel, channels or the VFO's channel, at ``vfo_hz``."""
         for plugin_id, run in self._runs.items():
-            if run.active and self._input(plugin_id) in ("receiver", "channel", "vfo"):
+            if run.active and self._input(plugin_id) in ("receiver", "channel", "channels", "vfo"):
                 run.feed(samples, rate_hz, centre_hz, time_s, rate_scale, vfo_hz=vfo_hz)
 
     def feed_audio(self, pcm: np.ndarray, rate_hz: float, vfo_hz: float, mode: str, time_s: float) -> None:
@@ -913,14 +954,17 @@ class PluginHost:
             with contextlib.suppress(RuntimeError):     # the event loop closed: nobody to tell
                 loop.call_soon_threadsafe(self._run_changed, plugin.id)
 
+        def plan() -> Sequence[tuple[int, str]]:       # in the plugin's thread
+            return self._planned_frequencies(plugin.id)
+
         if recording is None:
             self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
-                                              shift=self._shift)
+                                              shift=self._shift, plan=plan)
         else:
             # The sky as it stands, which places a Meteor-M pass recorded before, but not the Doppler of the
             # radio's Follow, which the recording followed or not as it was made.
             self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
-                                              recording=recording)
+                                              recording=recording, plan=plan)
             self._progress_sent[plugin.id] = 0
         self._lost_sent[plugin.id] = 0.0
         self._refused_before[plugin.id] = transmit.refused(plugin.id, self._radio)
