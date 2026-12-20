@@ -68,7 +68,13 @@ const POINTS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
  * @property {DownlinkChoice[]} downlinks  the satellite's downlinks, voice first, when it has several; empty otherwise
  * @property {string} doppler       that downlink's Doppler while up, "+2.15 kHz"
  * @property {'follow' | 'following' | 'off'} follow   Follow's button: enabled, pressed, or disabled
+ * @property {string} followTitle   why Follow is disabled, its tooltip; empty otherwise
  */
+
+/** Why Follow is disabled, for a satellite that it may follow. */
+export const FOLLOW_WAITS = 'While the satellite is up, or within five minutes of its rise';
+/** Why Follow is disabled, for a satellite whose LRPT is its one downlink of a use that the table knows. */
+export const FOLLOW_LRPT = 'Meteor-M decodes its LRPT downlink: Follow takes none';
 
 /**
  * @param {unknown} value
@@ -273,6 +279,9 @@ export function satelliteRows(entities, picks, follow, nowS, running = true) {
     const azimuth = num(f.azimuth_deg), elevation = num(f.elevation_deg);
     /** @type {SatelliteRow['follow']} */
     const press = following ? 'following' : running && f.followable === true && downlink ? 'follow' : 'off';
+    // LRPT, which no VFO's mode plays, is left out of DOWNLINK_USES, as the engine's followable leaves it out.
+    const lrptOnly = downlinks.some((one) => one.use === 'lrpt')
+      && !downlinks.some((one) => DOWNLINK_USES.includes(one.use));
     return {
       row: {
         key: entity.key, number, name: typeof f.name === 'string' ? f.name : entity.key, up,
@@ -286,6 +295,7 @@ export function satelliteRows(entities, picks, follow, nowS, running = true) {
           ? byUse(downlinks).map((one) => ({ frequencyHz: one.frequencyHz, text: downlinkText(one) })) : [],
         doppler: up && downlink ? `${signedKhz(downlink.dopplerHz)} kHz` : '',
         follow: press,
+        followTitle: press !== 'off' ? '' : lrptOnly ? FOLLOW_LRPT : FOLLOW_WAITS,
       },
       order: [up ? 0 : riseS === null ? 2 : 1, up ? (setS ?? Infinity) : (riseS ?? Infinity)],
     };

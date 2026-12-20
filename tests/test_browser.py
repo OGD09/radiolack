@@ -5040,6 +5040,10 @@ class BrowserTest(unittest.TestCase):
                 heading = page.locator("#decode-list li.decode-section", has_text="Private correspondence")
                 expect(heading).to_be_visible()
                 expect(heading.locator("+ li")).to_have_text(pagers.LAW)
+                # The private family's plugins alone under it: Meteor-M, which follows the pagers in the
+                # hello, above it.
+                expect(page.locator('#decode-list li[data-plugin="meteor"]')).to_have_count(1)
+                expect(page.locator('#decode-list li.decode-section ~ li[data-plugin="meteor"]')).to_have_count(0)
                 line = page.locator('#decode-list li[data-plugin="pagers"]')
                 expect(line.get_by_role("switch", name="Run Pagers")).not_to_be_checked()
                 line.get_by_role("switch", name="Run Pagers").click()

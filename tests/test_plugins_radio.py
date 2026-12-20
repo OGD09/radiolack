@@ -291,7 +291,7 @@ class PluginRadioTest(unittest.IsolatedAsyncioTestCase):
         # Moved outside the span, it waits.
         self.radio.configure_plugin({"id": "probe_channel", "settings": {"frequency_hz": 146e6}})
         await eventually(lambda: self.state("probe_channel")["state"] == "waiting")
-        self.assertEqual(self.state("probe_channel")["why"], "its channel, 146.000000 MHz, lies outside the span")
+        self.assertEqual(self.state("probe_channel")["why"], "its channel, 146.000 MHz, lies outside the span")
 
     async def test_a_plugin_behind_loses_its_oldest_blocks_and_says_so(self):
         probe_plugins.RELEASE.clear()
