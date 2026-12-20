@@ -45,7 +45,7 @@ FAKE_TONE_HZ = FAKE_CENTRE_HZ + (FAKE_TONE_BIN - DC_BIN) * FAKE_RATE_HZ / 8192
 # What a new client gets first; a remote client, without the last two.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
-          "calibration", "plugins", "follow", "storage", "update", "satellites", "entity_names")
+          "calibration", "plugins", "follow", "storage", "update", "satellites", "entity_names", "schedule")
 
 # The calibration state before any calibration ran.
 # ADS-B's local outputs in the plugins state, all off on their own ports.
@@ -240,7 +240,8 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
         # One radio, which it shows.
         self.assertEqual(subscription.get_nowait(), {"type": "radios", "radios": [
             {"id": 1, "kind": "test", "device": None, "tuner": None, "status": "streaming",
-             "centre_hz": 145_000_000, "scan": None, "recording": [], "plugins": [], "reserved": None}],
+             "centre_hz": 145_000_000, "scan": None, "recording": [], "plugins": [], "reserved": None,
+             "pass": None}],
             "shown": 1, "max": 4, "names": {}})
         self.assertEqual(subscription.get_nowait(), {"type": "scans", "scans": []})
         self.assertEqual(subscription.get_nowait(), CALIBRATION_IDLE)     # no calibration ran
@@ -300,6 +301,8 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
                          {(number, False, None) for number in (25544, 27607, 57166, 59051, 61781, 67291, 101101)})
         # No entity named yet.
         self.assertEqual(subscription.get_nowait(), {"type": "entity_names", "names": {}})
+        # No satellite received automatically.
+        self.assertEqual(subscription.get_nowait(), {"type": "schedule", "auto": [], "passes": [], "notice_s": 60.0})
         self.assertIsInstance(await next_message(subscription), bytes)
 
     async def test_every_client_gets_the_frames(self):
@@ -2279,7 +2282,8 @@ class RemoteClientTest(unittest.IsolatedAsyncioTestCase):
         engine = Engine(FakeSource(), remote=access)
         self.addCleanup(engine.close)
         local, remote = engine.subscribe(), engine.subscribe(device="5f0c2a91")
-        self.assertEqual([message["type"] for message in ready_messages(local)], [*STATES, "remote"])
+        # Remote access's state before the schedule.
+        self.assertEqual([message["type"] for message in ready_messages(local)], [*STATES[:-1], "remote", "schedule"])
         self.assertEqual([message["type"] for message in ready_messages(remote)],
                          [kind for kind in STATES if kind not in ("storage", "update")])
         access.set_port(9000)

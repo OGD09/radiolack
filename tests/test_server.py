@@ -38,7 +38,7 @@ from tests.test_engine import RECORDINGS_OFF
 # The states a stream of this computer's interface starts with, after hello, in this order.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
-          "calibration", "plugins", "follow", "storage", "update", "satellites", "entity_names", "remote")
+          "calibration", "plugins", "follow", "storage", "update", "satellites", "entity_names", "remote", "schedule")
 # ADS-B's local outputs in the plugins state, all off on their own ports.
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
@@ -302,7 +302,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                           "listings": [],
                           "radios": [{"id": 1, "kind": "test", "device": None, "tuner": None, "status": "streaming",
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
-                                      "plugins": [], "reserved": None}],
+                                      "plugins": [], "reserved": None, "pass": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
                                       satellites_plugin.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
                                       ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe(),
@@ -395,6 +395,9 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await ws.receive_json(timeout=5), {
                 "type": "remote", "on": False, "port": 8443, "urls": [], "code": None, "blocked": False,
                 "devices": [], "fingerprint": None, "problem": ""})
+            # No satellite received automatically.
+            self.assertEqual(await ws.receive_json(timeout=5),
+                             {"type": "schedule", "auto": [], "passes": [], "notice_s": 60.0})
             frames = 0
             while frames < 3:
                 message = await ws.receive(timeout=5)

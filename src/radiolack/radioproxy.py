@@ -57,7 +57,7 @@ class RadioProcess:
         self._engine = engine
         self.source = _SourceMirror(source.kind, dict(source.reopen), source.settings_key)
         self._summary: dict[str, Any] = {"id": radio_id, **source_summary(source), "scan": None, "recording": [],
-                                         "plugins": [], "reserved": None}
+                                         "plugins": [], "reserved": None, "pass": None}
         source.close()      # it never read: nothing to release
         self.clients: set[Subscription] = set()
         self._states: dict[str, list[Any]] = {}     # each state's message, for local and remote clients
@@ -186,6 +186,14 @@ class RadioProcess:
 
     def configure_follow(self, changes: Mapping[str, object]) -> None:
         self._call("configure_follow", "follow", changes)
+
+    def take_pass(self, described: Mapping[str, object]) -> None:
+        """The scheduler's pass, for the radio's process, which logs a
+        refusal (schedule.py)."""
+        self._call("take_pass", "schedule", dict(described))
+
+    def end_pass(self) -> None:
+        self._call("end_pass", "schedule")
 
     def configure_devices(self, changes: Mapping[str, object]) -> None:
         if changes == {"search": True}:

@@ -292,7 +292,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                           "listings": [],
                           "radios": [{"id": 1, "kind": "test", "device": None, "tuner": None, "status": "streaming",
                                       "centre_hz": 145_000_000, "scan": None, "recording": [],
-                                      "plugins": [], "reserved": None}],
+                                      "plugins": [], "reserved": None, "pass": None}],
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
                                       satellites.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
                                       ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe(),

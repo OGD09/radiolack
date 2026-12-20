@@ -288,7 +288,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, or `meteor`, which reserves the receiver centred 256 kHz above Meteor-M's Downlink and decodes each pass of a listed Meteor-M satellite after its set: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, or `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, or `pagers:json`, the pagers' pages as JSON lines on port 8436, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -2916,9 +2916,12 @@ ground. Radiolack does not transmit: nothing there can be turned on
 weather satellites, N2-3 and N2-4, send in LRPT on 137 MHz
 ([docs/design/plugins.md](docs/design/plugins.md), Meteor-M, the eighth
 plugin). It takes a channel 140 kHz wide at its **Downlink**, 137.900 MHz
-or 137.100 MHz, from the span or from the receiver that it reserves,
-centred 256 kHz above it at 1.024 MS/s, as Start… offers or
-`--decode meteor` does. While a satellite of the satellites' list that
+or 137.100 MHz, from the span or from the receiver reserved for a pass,
+centred 256 kHz above it at 1.024 MS/s: a pass that the schedule gives
+it (below), or a pass under way, which Start… reserves the receiver for
+until its set, the channel following the satellite's Doppler.
+`--decode meteor` starts it holding no receiver, waiting for the passes
+that the schedule gives. While a satellite of the satellites' list that
 sends LRPT on that Downlink is above the horizon, by its orbital
 elements and the antenna's position, which the satellites' settings
 hold, it writes the channel to a file of its own in Radiolack's cache
@@ -2975,12 +2978,39 @@ lines and the share lost; during a pass, the lock, the signal, the
 elevation and the time recorded; while it decodes, its progress; while
 it waits, the next pass. **Passes**, at the foot, begins with the pass
 being recorded or decoded, or the next one, then the passes decoded,
-newest first; **Journal** beside it. Until the
-scheduling comes, the plugin holds its receiver while it runs, and its
-channel does not follow the Doppler, a few kilohertz that the
-demodulator takes. `python3 tools/watch_plugin.py 8080 meteor` prints
+newest first; **Journal** beside it.
+`python3 tools/watch_plugin.py 8080 meteor` prints
 the passes kept and the one being recorded or decoded. Received only:
 no transmit function.
+
+**The schedule** receives satellites automatically, whether or not an
+interface is open or any decoder runs, as long as Radiolack runs
+([docs/design/plugins.md](docs/design/plugins.md), Scheduling): a
+satellite of the satellites' list is ticked on a receiver, with a
+minimum elevation, 20° by default, and every pass whose highest point
+reaches it takes that receiver from its rise to its set. An imaging
+satellite's pass, Meteor-M's, reserves the receiver for Meteor-M,
+started if it does not run, its channel following the Doppler; any
+other satellite's pass starts the satellites' plugin if it does not
+run, tunes the receiver once and follows the satellite's downlink, the
+first by its use or the one chosen, recording the audio that the VFO
+plays if asked, off by default. A pass takes the receiver whatever it
+does: a scan stops, a recording stops and is kept, Follow by hand ends,
+and a decoder that held the receiver waits, saying why, until the set
+gives it back; until then, every change that would move the receiver
+is refused, naming the pass. At the set, the receiver and the VFO come
+back where they were; a decoder that the pass started runs on, holding
+no receiver. Any pass may be skipped, or one below the minimum
+scheduled, from any interface, remote devices included. Of two passes
+that overlap on one receiver, the first to rise keeps it, and the
+other is skipped; a pass whose receiver is not there at its rise is
+skipped too, both of which Radiolack's output says. The satellites
+ticked are saved with the settings, each with its receiver, and need
+the satellites' orbital elements and the antenna's position, which
+CelesTrak's option fetches while one is ticked too. The schedule's
+place in the satellites' tab and on the iPhone comes next: until then,
+the engine runs it from the `schedule` command of
+[docs/design/protocol.md](docs/design/protocol.md).
 
 ## Recording
 

@@ -101,6 +101,7 @@ from .recordings import check_folder, chosen_folder, delete_recording, is_record
     list_recordings
 from .remote import REMOTE_FILE, RemoteAccess
 from .satellites import Satellites, load_shipped
+from .schedule import Scheduler
 from .sky import Sky
 from .rtldevices import RtlDevice
 from .soapy import same_rtl_receiver
@@ -620,6 +621,12 @@ class Engine:
         # What the radios share of the satellites, replaced as a whole at
         # each change (sky.py).
         self.sky = self._new_sky()
+        # The satellites received automatically and their passes (schedule.py),
+        # and the radios' receivers as the schedule last named them.
+        self.scheduler = Scheduler(settings.get("schedule"), sky=lambda: self.sky, radios=lambda: self.radios,
+                                   on_change=self._schedule_changed, on_settings=self.settings_changed)
+        self._states["schedule"] = lambda _: self.scheduler.state()
+        self._schedule_receivers: dict[str, int] = {}
         # Recording: the default folder and the one chosen, if any; the
         # recordings whose thread may still write, and the clients'
         # requests that wait for the disk.
@@ -708,6 +715,12 @@ class Engine:
         for subscription in self._clients:
             subscription.changed("radios")
         self._check_celestrak()
+        receivers = {radio.source.settings_key: radio.id for radio in self.radios}
+        if receivers != self._schedule_receivers:
+            # The schedule names each pass's radio by the receiver it reads.
+            self._schedule_receivers = receivers
+            if self.scheduler.ticked:
+                self._schedule_changed()
         # The radios' processes learn the others' receivers, which the
         # centre frequency's moves, in the summaries, leave as they are.
         receivers = self.others(None)
@@ -1040,12 +1053,14 @@ class Engine:
             return
         self.sky = sky
         self._share(sky=sky.copy())
+        self.scheduler.changed()
 
     def _check_celestrak(self) -> None:
         """Fetch the listed satellites' elements from CelesTrak when its
-        option is on, the satellites' plugin runs or waits on a radio and
-        the latest fetch began a day ago or more (celestrak.py); checked
-        again every CELESTRAK_CHECK_S while both hold."""
+        option is on, the satellites' plugin runs or waits on a radio or a
+        satellite is received automatically, and the latest fetch began a
+        day ago or more (celestrak.py); checked again every
+        CELESTRAK_CHECK_S while both hold."""
         if self._celestrak_timer is not None:
             self._celestrak_timer.cancel()
             self._celestrak_timer = None
@@ -1054,7 +1069,8 @@ class Engine:
         except RuntimeError:
             return      # while the engine is made: its radios run nothing yet
         if (self._closed or not self._celestrak
-                or not any("satellites" in radio.summary().get("plugins", ()) for radio in self.radios)):
+                or not (self.scheduler.ticked
+                        or any("satellites" in radio.summary().get("plugins", ()) for radio in self.radios))):
             return
         self._celestrak_timer = loop.call_later(CELESTRAK_CHECK_S, self._check_celestrak)
         numbers = self.satellites.numbers()
@@ -1079,6 +1095,17 @@ class Engine:
             self._celestrak_problem = (f"CelesTrak's elements for {taken.ahead} of the satellites listed are dated "
                                        "more than 30 days after this computer's clock")
         self._satellites_changed()
+
+    def configure_schedule(self, changes: Mapping[str, object]) -> None:
+        """Tick a satellite to receive automatically, change or untick it,
+        or skip or schedule one of its passes (schedule.py), for any
+        client. Raises ValueError, changing nothing, when refused."""
+        self.scheduler.configure(changes, self._radio)
+        self._check_celestrak()
+
+    def _schedule_changed(self) -> None:
+        for subscription in self._clients:
+            subscription.changed("schedule")
 
     def observations_state(self) -> dict[str, Any]:
         """The observations message: the channels where detection found
@@ -1261,6 +1288,7 @@ class Engine:
         check of the driver's computation or a calibration that runs
         bringing its receiver back first; every client's messages end with
         ``None``, and a running update check stops. Safe to repeat."""
+        self.scheduler.close()      # the radios give their passes back as they close
         for radio in self.radios:
             radio.close()
         self._closed = True
@@ -1319,6 +1347,8 @@ class Engine:
         at start or cannot run."""
         if self._check_at_start and self._update.status != "unavailable":
             self.check_updates()
+        self.scheduler.start()
+        self._check_celestrak()
         for radio in self.radios:
             self._tasks[radio] = asyncio.ensure_future(radio.run())
         try:
@@ -1671,6 +1701,7 @@ class Engine:
         settings["antenna_position"] = stored_position(self._antenna_position)
         settings["map_tiles"] = self.map_tiles.stored()
         settings["satellites"] = {"celestrak": self._celestrak, "celestrak_s": self._celestrak_s}
+        settings["schedule"] = self.scheduler.stored()
         settings["device_names"] = dict(self.device_names)
         settings["entity_names"] = dict(self.entity_names)
         settings["interface"] = dict(self._preferences)

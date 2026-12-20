@@ -170,6 +170,9 @@ class PluginHost:
         self._reserve = reserve
         self._release = release
         self.holder: Plugin | None = None       # the plugin that holds the receiver, if any
+        # The plugin that held the receiver when a satellite's pass took it,
+        # and why it waits, until the pass gives it back (``suspend``).
+        self._suspended: tuple[str, str] | None = None
         self._runs: dict[str, PluginRun] = {}
         self._ending: dict[str, PluginRun] = {}     # runs stopped whose thread may still decode a block
         # Each interface that follows results: by plugin, the run it heard
@@ -208,6 +211,46 @@ class PluginHost:
         does not."""
         return any(run.active and run.recording is None and self._input(plugin_id) != "none"
                    for plugin_id, run in self._runs.items())
+
+    def suspend(self, why: str) -> None:
+        """A satellite's pass takes the receiver (schedule.py): the plugin
+        that holds it, if any, lets it go without the receiver coming back,
+        and waits, its state saying ``why``, until ``resume``."""
+        if self.holder is not None:
+            self._suspended = (self.holder.id, why)
+            self.holder = None
+            self._on_state()
+
+    def resume(self) -> None:
+        """The pass gave the receiver back: the plugin that held it takes it
+        again, unless it stopped or was released meanwhile; where the
+        receiver refuses, it runs on without it, which the log says."""
+        suspended, self._suspended = self._suspended, None
+        if suspended is None or self._closed:
+            return
+        plugin_id = suspended[0]
+        run = self._runs.get(plugin_id)
+        if run is None or not run.active or self.holder is not None:
+            self._on_state()
+            return
+        plugin = self._catalogue[plugin_id]
+        try:
+            self._reserve(plugin, self._settings[plugin_id])
+        except ValueError as error:
+            log.warning("%s did not take its receiver back after the pass: %s", plugin.name, error)
+        else:
+            self.holder = plugin
+        self._on_state()
+
+    def on_recording(self, plugin_id: str) -> bool:
+        """Whether ``plugin_id`` decodes an I/Q recording of the folder."""
+        run = self._runs.get(plugin_id)
+        return run is not None and run.active and run.recording is not None
+
+    @property
+    def suspended(self) -> str | None:
+        """The plugin that waits for a pass to give its receiver back."""
+        return None if self._suspended is None else self._suspended[0]
 
     def running_ids(self) -> list[str]:
         """The plugins that run or wait, in the catalogue's order."""
@@ -348,8 +391,12 @@ class PluginHost:
         plugins = []
         for plugin_id in self._catalogue:
             run = self._runs.get(plugin_id)
+            why = None if run is None else run.why
+            if (run is not None and run.state == "waiting" and self._suspended is not None
+                    and self._suspended[0] == plugin_id):
+                why = self._suspended[1]
             plugins.append({"id": plugin_id, "state": "off" if run is None else run.state,
-                            "why": None if run is None else run.why, "settings": dict(self._settings[plugin_id]),
+                            "why": why, "settings": dict(self._settings[plugin_id]),
                             "lost_s": 0.0 if run is None else round(run.lost_s, 3),
                             "frequency_hz": self._frequency(plugin_id), "input": self._input(plugin_id),
                             "channel": self._channel_state(plugin_id),
@@ -741,6 +788,8 @@ class PluginHost:
             self._on_settings()
         if run_asked is False or (reserve_asked is False and self.holder is plugin):
             self._release_from(plugin.id)
+        if (run_asked is False or reserve_asked is False) and self.suspended == plugin.id:
+            self._suspended = None      # it no longer takes the receiver back
         if run_asked is True or reserve_asked is True:
             self._start(plugin, recording)
         elif run_asked is False:
@@ -808,6 +857,7 @@ class PluginHost:
         if self.holder is not None:
             self.holder = None
             self._release()
+        self._suspended = None
         self._closed = True
         for plugin_id in list(self._journals):
             self._stop_journal(plugin_id, None)

@@ -71,7 +71,8 @@ STUCK_EXIT = 3                      # its exit status when its receiver did not 
 CALLS = {"configure": False, "configure_demod": True, "configure_scanner": False,
          "configure_recording": True, "measure_carrier": True, "calibrate": False,
          "configure_devices": False, "configure_rtl_devices": True, "end_kept_scan": False,
-         "configure_plugin": True, "configure_follow": False, "configure_drm": True}
+         "configure_plugin": True, "configure_follow": False, "configure_drm": True, "take_pass": False,
+         "end_pass": False}
 # The states whose message differs for a remote client.
 REMOTE_VARIANTS = ("source", "recording", "devices")
 
@@ -630,6 +631,8 @@ def _call(radio: Any, engine: ChildEngine, clients: Mapping[int, ClientProxy], h
         if getattr(radio, method)(*args) and method == "end_kept_scan":
             engine.scans_changed(soon=True)     # Radiolack's process keeps the scans
     except ValueError as error:
+        if method == "take_pass":       # the scheduler's, which no interface waits for
+            log.warning("a satellite's pass did not take the receiver: %s", error)
         channel.post({"op": "error", "client": client_id, "command": header.get("command"), "message": str(error)})
 
 
