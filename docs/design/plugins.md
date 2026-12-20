@@ -13,7 +13,9 @@ its sixth, on 2026-12-15 ([AIS, the sixth plugin](#ais-the-sixth-plugin));
 the pagers, its seventh, on 2026-12-17
 ([Pagers, the seventh plugin](#pagers-the-seventh-plugin)); Meteor-M,
 its eighth, with the scheduling, on 2026-12-19
-([Meteor-M, the eighth plugin](#meteor-m-the-eighth-plugin)).
+([Meteor-M, the eighth plugin](#meteor-m-the-eighth-plugin)); FT8 and
+WSPR, its ninth, on 2026-12-20
+([FT8 and WSPR, the ninth plugin](#ft8-and-wspr-the-ninth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
 
@@ -863,6 +865,14 @@ satellites' voice uplinks wait for it
 Candidates after them, each decided when its turn comes: weather fax
 and NAVTEX on shortwave, FT8 and WSPR, ACARS, and digital voice in the
 clear, whose vocoders' patents are checked first.
+
+9. **FT8 and WSPR**, the first of them, chosen by the owner on
+   2026-12-20: its own channels on every FT8 and WSPR frequency of the
+   span, several for one plugin, the slots on UTC and the clock that
+   the signals correct, the stations on the map with their great
+   circles, WSJT-X's UDP output, WSPR's band hopping, and FT8's and
+   WSPR's transmission built and greyed; FT4 after them
+   ([FT8 and WSPR, the ninth plugin](#ft8-and-wspr-the-ninth-plugin)).
 
 Added on the owner's word on 2026-12-14, during ISM's design, each to
 be designed apart before any code:
@@ -5273,7 +5283,7 @@ clock up to 50 ppm off.
   at each block, so that moving the VFO or changing its mode, filter or
   squelch neither stops nor restarts the decoding, and the user hears
   the channel while it decodes. It waits while the VFO's channel lies
-  outside the span ("the VFO's channel, 466.075000 MHz, lies outside
+  outside the span ("the VFO's channel, 466.075 MHz, lies outside
   the span"); the Decode menu's line and the pane's head say "The VFO's
   channel", and its state gives no `frequency_hz`. Start… still offers
   the receiver reserved, tuned for its channel at its Frequency, or
@@ -6252,6 +6262,384 @@ recorded when asked; sees the minute's notice and skips a pass with
 Skip, on the desktop and the iPhone; or the spike's report closes the
 step and says why.
 
+## FT8 and WSPR, the ninth plugin
+
+Designed with the owner on 2026-12-20, one question at a time, after
+0.47.0: the first of the candidates after the plugins' list
+([After ADS-B](#after-ads-b), step 9). It decodes the weak-signal modes
+that radio amateurs use most on shortwave: FT8, whose stations call and
+answer each other in slots of 15 s, and WSPR, the propagation beacons,
+in slots of two minutes. It brings what no plugin had: several channels
+of the span for one plugin, slots tied to UTC and a clock that the
+decoded signals correct, a low-density parity-check code and a
+sequential decoder, lines on the map from the antenna to each station,
+an output sent to a UDP port, and a receiver that hops between bands on
+a schedule.
+
+### FT8 and WSPR's decisions (2026-12-20)
+
+Taken with the owner, in this order:
+
+- **FT8 and WSPR, FT4 after them in the same plugin**, the owner's
+  choice over the three at once, FT8 alone first and FT4 never: FT4
+  shares FT8's message and code, its signal and synchronisation alone
+  differ, and comes in a pull request of its own, as FLEX came after
+  POCSAG. Set aside: FT4 in the first pull requests; FT8 alone, WSPR
+  designed later; FT4 left out.
+- **One plugin, both modes**, the owner's choice over two plugins: the
+  modes share the slots' clock, the locators, the map and a table of
+  stations by call sign; both decode at once, each a box in the
+  settings, the table with a Mode column. Set aside: an FT8 plugin and
+  a WSPR plugin.
+- **Its own channels by default, the VFO as an option**, the owner's
+  choice over the VFO by default, its channels alone and the VFO alone:
+  a channel on every FT8 and WSPR frequency of the band plan within the
+  span, all at once, the VFO free to listen elsewhere; a setting,
+  Listen, takes the VFO's channel instead, tuned by hand in USB; Start…
+  offers to reserve the receiver too. The core gains several channels
+  for one plugin ([FT8 and WSPR's input](#ft8-and-wsprs-input)). Set
+  aside: the VFO by default, as Pagers; its channels alone; the VFO
+  alone, as WSJT-X listens.
+- **The clock corrected by the signals**, the owner's choice over the
+  computer's clock alone with its offset shown and over an offset typed
+  by hand: the median time offset of the signals decoded moves
+  Radiolack's slots, never the computer's clock; the tab shows the
+  offset and warns beyond 2 s; README.md advises keeping the computer's
+  clock on time through the network (NTP). Set aside: the computer's
+  clock as it is; an offset typed.
+- **FT8 ported from ft8_lib, WSPR written from its description**, the
+  owner's choice over everything written from the documents and over
+  WSJT-X ported: FT8 from the protocol's paper (Franke, Somerville and
+  Taylor, "The FT4 and FT8 Communication Protocols", QEX,
+  July/August 2020) and ft8_lib, MIT, ported, its notice in
+  `packaging/copyright`; WSPR from G4JNT's "The WSPR Coding Process",
+  its non-normative specification, and the Fano algorithm of the
+  textbooks. WSJT-X is neither ported nor copied: Debian's copyright
+  file for wsjtx (3.3.0~beta8+dfsg-2) declares it `GPL-3`, without
+  "or any later version", its WSPR decoder included, which would make
+  Radiolack GPL-3.0 only in fact, as SatDump would have for Meteor-M.
+  Its further passes, the subtraction of the signals decoded and the
+  decoding with what a QSO leads to expect, may come later, written
+  from the paper. Set aside: everything written from the documents,
+  ft8_lib read for its facts alone; WSJT-X ported.
+- **A table, a journal and a map with lines**, the owner's choice of
+  the lines over the stations alone and over no map: a row per call
+  sign heard, its mode, band, locator, distance and bearing from the
+  antenna, signal level, latest message and when it was last heard,
+  kept an hour; the journal a line per decode in WSJT-X's layout; on
+  the map each station at its locator square's centre and a great
+  circle from the antenna to it, as PSK Reporter draws them, coloured
+  by band. Set aside: the stations alone on the map; no map.
+- **The saved journal in WSJT-X's files' layouts, WSJT-X's UDP output
+  and JSON**, the owner's choice over the journal and JSON alone and
+  over the journal alone: the saved journal as WSJT-X's `ALL.TXT` and
+  wsprd's lines; a local output in WSJT-X's UDP protocol, sent to
+  127.0.0.1, which GridTracker and JTAlert read, its requests that would
+  transmit refused and counted as KISS's frames are; and JSON over TCP
+  as ISM's, AIS's and Pagers'. All off by default. Set aside: the
+  journal and JSON alone; the journal alone.
+- **FT8 and WSPR's transmission built and greyed**, the owner's choice
+  over nothing now and over the WSPR beacon alone, after the objection
+  that it amends the decision of 2026-12-06, which left FT8 and WSPR
+  out of the plugins' transmit functions, "not now"
+  ([`outputs-and-transmit.md`](outputs-and-transmit.md), Inventory,
+  amended): FT8's QSO as WSJT-X makes it, the six standard messages
+  from the station's call sign and locator, Reply on a CQ of the
+  journal, Auto Seq, the slot and the audio frequency, a watchdog; and
+  WSPR's beacon as WSJT-X sends it, the call sign, locator and power,
+  on a share of the slots, 20% by default, at a frequency within its
+  200 Hz, on the hopping bands too. Set aside: nothing greyed, the
+  decision of 2026-12-06 kept; the WSPR beacon alone; FT8's messages
+  chosen by hand or a CQ alone.
+- **Band hopping, in reception and for the beacon**, the owner's choice
+  over neither and over reception alone: with the receiver reserved,
+  the plugin follows WSPR's coordinated schedule, which moves every
+  station to the next band every two minutes by UTC, among the bands
+  ticked; the greyed beacon follows it too. Set aside: no hopping, a
+  candidate for later; hopping in reception alone.
+- **The frequencies from WSJT-X's and WSPRnet's documents**, the owner's
+  choice over IARU's documents alone and over a table in the plugin:
+  FT8's and WSPR's frequencies are worldwide usages that WSJT-X and
+  WSPRnet set, not IARU's band plans (read again for VHF in their pull
+  request); each region's plan gains the known frequencies, with
+  `decoder: "ft8"`, from those public documents and from IARU's where
+  it names some, each source in [`band-plan.md`](band-plan.md), only
+  those within one of the region's amateur bands. Set aside: IARU's
+  documents alone, the rest typed by the user; a table in the plugin,
+  against the rule that the plugins know no frequency.
+- **A spike first, its three rules set before the measure**
+  ([FT8 and WSPR's spike](#ft8-and-wsprs-spike)).
+- **Its tab, layout A**, chosen on clickable mock-ups kept outside the
+  repository ([FT8 and WSPR's tab](#ft8-and-wsprs-tab)). Set aside:
+  layout B, the band's activity first, as WSJT-X shows it.
+- **Eleven pull requests, FT4 last**
+  ([FT8 and WSPR's pull requests](#ft8-and-wsprs-pull-requests)).
+
+### What FT8 and WSPR is
+
+- **A plugin, `ft8`**, named FT8 and WSPR, of the open family: amateur
+  stations' calls and beacons, meant to be heard by all, so it is
+  suggested and may start by itself as APRS does.
+- **FT8**: 8-tone frequency shift keying with Gaussian smoothing,
+  6.25 Hz between tones, about 50 Hz wide, 79 symbols of 0.16 s
+  starting 0.5 s into each 15 s slot of UTC, three Costas arrays of 7
+  symbols for synchronisation; a message of 77 bits with a CRC of 14,
+  coded by a (174, 91) low-density parity-check code. A band's
+  stations share 200 to 3,000 Hz above the dial frequency in USB.
+- **WSPR**: 4-tone frequency shift keying, 1.4648 Hz between tones,
+  about 6 Hz wide, 162 symbols of 0.683 s starting 1 s into each
+  even minute of UTC, a synchronisation vector on one bit of each
+  symbol; a message of 50 bits, the call sign, a locator of four
+  characters and the power in dBm (or a hashed call sign and a locator
+  of six in a second message), coded by a convolutional code of
+  constraint length 32 and rate 1/2, interleaved, without a CRC. A
+  band's beacons share 200 Hz centred 1,500 Hz above the dial
+  frequency.
+- **Received, and its transmission built behind the gate, greyed**
+  ([FT8 and WSPR's transmission, greyed](#ft8-and-wsprs-transmission-greyed)).
+
+### FT8 and WSPR's input
+
+- **Its channels**, by default: for each FT8 and WSPR frequency of the
+  band plan within the span, the dial frequency of its entry, a channel
+  of the span from the dial frequency to 3 kHz above it, at 12 kS/s,
+  the rate at which WSJT-X decodes, its spectrum the USB audio's
+  (`decoder: "ft8"` names the plugin, the entry's name its mode, as the
+  band plan's pull request settles). Each channel decodes its mode.
+  None within the span: the plugin waits, and says so.
+- **Several channels for one plugin**, which the core gains in its own
+  pull request: today a plugin takes one channel. The channels of one
+  plugin share a transform of each block where the spike shows that one
+  filter each costs too much; a recording decodes every channel that it
+  holds.
+- **The VFO**, when Listen says so: the VFO's channel at its frequency
+  as the dial frequency, in USB, whatever the band plan gives; FT8 and
+  WSPR both sought in it.
+- **The receiver reserved**, from Start… or for band hopping: centred so
+  that the band's channels stand clear of its DC and image, as ISM's
+  and AIS's reservations are, at a rate that the spike's cost settles.
+- **The clock**: each block's time from its source, a recording's from
+  its metadata. The slots start on UTC's 15 s and even minutes, moved by
+  the offset measured: the median of the time offsets of the signals
+  decoded over the latest two minutes, once five have been decoded; the
+  decoder searches 2.5 s on either side of the slot's start so moved.
+  The offset shows in the tab, a warning beyond 2 s; none is ever
+  written to the computer's clock.
+
+### FT8 and WSPR's decoding
+
+Each block apart from the plugin and tested alone, in
+`src/radiolack/plugins/`, the details read again from the documents for
+the spike's pull request:
+
+- **FT8**, ported from ft8_lib and checked against the paper: each
+  slot's 12 kS/s audio into a waterfall of tone powers at two times and
+  two frequencies a symbol; candidates where the Costas arrays stand out;
+  each candidate's soft bits from its tones; the parity-check code
+  decoded by belief propagation; the CRC of 14 checked; the 77 bits
+  unpacked into their message, its call signs, locator, report and
+  free text; a hashed call sign resolved from those heard in full.
+- **WSPR**, written from G4JNT's description: each two minutes' audio,
+  candidates in the 200 Hz window, their frequency, drift and start
+  fitted to the synchronisation vector; soft bits from the symbols'
+  tones, deinterleaved; the code decoded by Fano's sequential algorithm
+  within a bounded number of steps; the 50 bits unpacked; a message
+  whose call sign or locator does not parse dropped, as no CRC guards
+  it, the spike tightening the checks if noise passes.
+- **The locators**: Maidenhead's squares into a position at their
+  centre, the distance and bearing from the antenna on a sphere, the
+  great circle's points for the map.
+- **Where it runs**: NumPy, Fano's decoder in Python unless the spike
+  shows that a compiled part is needed, as DRM's Viterbi is.
+
+### FT8 and WSPR's results
+
+- **An entity per call sign**, both modes together: its mode, band and
+  dial frequency, locator, position at the square's centre, distance
+  and bearing from the antenna, signal level, time offset and audio
+  frequency, its latest message, its count and when it was last heard;
+  kept an hour (`ENTITIES_MAX` as every plugin); a station whose
+  messages carry no locator yet has no position. Each placed station's
+  great circle from the antenna in its `geometry` field, 64 points at
+  most, as [An entity's geometry](#an-entitys-geometry) bounds it.
+- **A message per decode**, 1,000 kept: FT8's as WSJT-X writes its
+  band activity (`120430 -12  0.4 1234 ~  CQ Q1ABC HM73`), WSPR's as
+  wsprd writes its spots (`1204 -24  0.7  14.097138  -1  Q7WS HJ40 37`);
+  a CQ's Reply opens the Transmit part, greyed.
+- **The map**: each placed station, FT8's a dot and WSPR's a diamond,
+  its great circle from the antenna, both in its band's colour; the
+  selected station's square outlined.
+
+### FT8 and WSPR's tab
+
+Chosen by the owner on clickable mock-ups on 2026-12-20: layout A,
+APRS's tab carried over.
+
+- **The map first**, Stations | Journal under it, the selected station's
+  details at the map's foot.
+- **A line under the head**: each mode's slot with its progress and
+  the seconds left, and the clock's offset, "Clock +0.4 s on 31
+  signals", in amber with "set the computer's time" beyond 2 s; while no
+  frequency lies within the span, what to do instead.
+- **In the whole window**: the map at the left, Journal | Stations at
+  the right.
+- **On the iPhone, one view at a time**: Map | Stations | Journal, a
+  station's sheet from the bottom edge.
+- **Its settings**: FT8 and WSPR, a box each; Listen, Its channels or
+  The VFO; Band hopping, Follow WSPR's band hopping and the bands, a box
+  each; the journal's Save; the local outputs, WSJT-X (UDP) on 2237 and
+  JSON on 8438, with the requests to transmit refused; and the Transmit
+  part, greyed.
+
+### FT8 and WSPR's saved journal and outputs
+
+- **The saved journal**, on the core's Save, in a file per mode as
+  WSJT-X's own: FT8's lines as its `ALL.TXT` writes them, with the dial
+  frequency, the mode and Rx, and WSPR's as wsprd's `ALL_WSPR.TXT`; each
+  layout read again from WSJT-X's files for its pull request, as facts.
+- **WSJT-X (UDP)**, a local output of a new kind: Radiolack sends to a
+  UDP port on 127.0.0.1, 2237 by default, never another address nor a
+  multicast group, rather than listening. Its messages, in WSJT-X's
+  network protocol, whose layout its header file `NetworkMessage.hpp`
+  documents and is read as facts, no code copied: Heartbeat, Status,
+  Decode, WSPRDecode, Clear and Close. What its readers send back to
+  the port that Radiolack sends from is read: Reply, Free Text, Halt Tx
+  and the others that would transmit go to `transmit.request`, which
+  refuses them, counted in the plugins state's `refused`; the rest is
+  discarded.
+- **JSON**, on port 8438, beside Pagers' 8437: an object per decode,
+  WSJT-X's names where it has them.
+
+### FT8 and WSPR's transmission, greyed
+
+Built behind `transmit.ENABLED`, False, and shown greyed, as
+[`outputs-and-transmit.md`](outputs-and-transmit.md)'s safeguards
+require, amending its Inventory:
+
+- **FT8's QSO**: the six standard messages from the station's call sign
+  and locator, Transmit's settings: Tx1, the CQ, `CQ CALL LOC`; Tx2,
+  the answer, `THEM CALL LOC`; Tx3, the report; Tx4, `R` and the report;
+  Tx5, `RR73`; Tx6, `73`. Reply on a CQ of the journal fills them and
+  takes Tx2 next; Auto Seq moves to the next as the other station's
+  messages come; Call CQ and Halt; the slot, even or odd, and the audio
+  frequency; Stop after, the watchdog, 6 minutes by default. The
+  encoder (the message packed, the CRC, the code) and the 8-tone
+  modulator, written behind the gate, read back by the plugin's own
+  decoder in the tests.
+- **WSPR's beacon**: the call sign, the locator and the power, 0 dBm
+  by default, its lowest; Share of slots, 20% by default, the slots
+  drawn as WSJT-X draws them; the frequency within the 200 Hz window;
+  On the hopping bands, following the schedule. Its encoder and 4-tone
+  modulator likewise.
+- **The station**: Transmit's call sign, empty, and a locator, a new
+  setting of the station, empty by default, which a press may fill
+  from the antenna's position, four characters; never a default.
+- **Their path**: the checks of every function (the call sign, the
+  licence's bands, the channel within them, the power), then the
+  refusal at `transmit.request`; past it, the audio through the voice's
+  USB modulator without its chain, as SSTV's images
+  (`voice.Voice.image`), one transmission at a time.
+- Nothing calls them while the gate is shut; WSJT-X's UDP requests that
+  would transmit reach the same refusal.
+
+### FT8 and WSPR's band plan and suggestion
+
+- The known frequencies, `decoder: "ft8"`, from WSJT-X's and WSPRnet's
+  public documents, and IARU's where it names some, read for their pull
+  request, in each region's plan, only within its amateur bands: FT8's
+  and WSPR's dial frequencies from 160 m to 70 cm as the documents give
+  them, FT4's with its pull request.
+- The suggestion, "Decode FT8 and WSPR", when the VFO or the span covers
+  one; Start by itself, off by default, as every open plugin.
+- WSPR's coordinated hopping schedule, the band of each two minutes of
+  the hour, from a public document read for its pull request, as a
+  fact, in the plugin's data rather than the band plan's.
+
+### FT8 and WSPR's limits
+
+- One pass per slot: no subtraction of the signals decoded nor decoding
+  with what a QSO leads to expect, WSJT-X's further passes, until a
+  later pull request written from the paper; a few dB short of WSJT-X
+  at the weakest.
+- FT8, WSPR and later FT4 alone: neither JT65, JT9, Q65, MSK144 nor
+  FST4.
+- No upload to PSK Reporter or WSPRnet: Radiolack feeds no site; a
+  program that reads its UDP output may.
+- The positions are the locators' squares, about 100 by 200 km at four
+  characters.
+- Band hopping needs a receiver that reaches each band ticked; a band
+  that it does not reach is skipped and said.
+- Nothing transmits while the gate is shut.
+
+### FT8 and WSPR's tests
+
+- `tests/ft8_modulator.py`, written apart from the decoder and from
+  ft8_lib, importing NumPy alone, as the measure loads it from its file:
+  FT8's messages of fictitious stations, call signs under the Q prefix
+  and locators at sea, packed from the paper, the CRC bit after bit,
+  the code's generator computed from its parity-check matrix apart from
+  the decoder's tables, the 8 tones with their smoothing; WSPR's
+  messages from G4JNT's description, the code and interleaver bit after
+  bit, the 4 tones; a busy slot, the clock off, drift and white noise at
+  an SNR in 2,500 Hz, as WSJT-X reports it; and a device of the fake
+  rtl_tcp program, `ft8`, which serves a band's FT8 and WSPR stations at
+  their dial frequencies.
+- The blocks against the modulator; the plugin end to end, the channels,
+  the clock's offset, Listen on the VFO, a recording; the UDP output and
+  JSON read back apart from the plugin, Reply refused and counted;
+  the band hopping on its own clock; the greyed functions read back by
+  the plugin's decoder, never through `transmit`;
+  `tests/test_radioproc.py` for a radio in its own process. No real
+  receiver, no network.
+
+### FT8 and WSPR's spike
+
+Measured on the owner's laptop, roamer, on the test modulator's signal:
+fictitious stations, white noise, the clock off. Its rules, set with
+the owner before the measure:
+
+| Question | Passes when | If it fails |
+| --- | --- | --- |
+| What does it cost? | A busy FT8 slot, 50 signals, decodes within 5 s of one core; a WSPR slot, 20 signals, within 30 s; a band's channel from 2.4 MS/s takes under 8% of one core. | A compiled part, as DRM's. |
+| Does it decode weak signals? | 90% of FT8's messages are found at −17 dB of SNR in 2,500 Hz, and 90% of WSPR's at −25 dB, the clock 2 s off. | The demodulator is reworked within the spike, twice at most; then the owner decides. |
+| Does it invent? | Nothing is returned over an hour of noise alone. | The checks are tightened until nothing is: WSPR, without a CRC, is the risk. |
+
+`tools/measure_plugins.py --plugin ft8` runs it, needing no receiver;
+`tests/test_measure_plugins.py` runs it briefly, never reading its
+figures.
+
+### FT8 and WSPR's pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md) and
+   the amended Inventory of
+   [`outputs-and-transmit.md`](outputs-and-transmit.md).
+2. The spike: `tests/ft8_modulator.py`, the decoding blocks (FT8 ported
+   from ft8_lib, WSPR, the locators), the measure and its rules.
+3. The core: several channels for one plugin, in the engine and the
+   protocol.
+4. The plugin, in two: 4a, the engine, the stations and the journal,
+   the clock's offset, Listen, `--decode ft8`, the fake rtl_tcp's
+   device and `tools/watch_plugin.py`; 4b, its tab, layout A, the great
+   circles on the map.
+5. The band plans' frequencies, in the four plans, and the suggestion.
+6. The saved journal and the local outputs, WSJT-X (UDP) and JSON.
+7. Band hopping in reception.
+8. The transmission, greyed, in two: 8a, FT8's QSO, the messages, Auto
+   Seq, the encoder and modulator, and the station's locator; 8b,
+   WSPR's beacon with band hopping.
+9. FT4, in the same plugin.
+
+### FT8 and WSPR's done when
+
+The owner, on roamer with an antenna for shortwave, the RTL-SDR V3 in
+direct sampling or the RSPdx-R2, starts FT8 and WSPR from the
+suggestion on 20 m or 40 m, and sees the stations within reach in the
+table, the journal and on the map with their lines, the calls that a
+public site such as PSK Reporter gives as heard near the owner at that
+time, the clock's offset shown; on the desktop and the iPhone; saves a
+journal; follows WSPR's band hopping with the receiver reserved; and
+sees the transmission's settings greyed.
+
 ## Adding a plugin
 
 What ADS-B's and APRS's pull requests took, as a checklist for the next
@@ -6374,7 +6762,8 @@ gets its own "done when", written when its turn comes: APRS's is in
 [its own](#sstvs-done-when), ISM's in
 [its own](#isms-done-when), AIS's in [its own](#aiss-done-when), the
 pagers' in [theirs](#pagers-done-when), Meteor-M's in
-[its own](#meteor-ms-done-when).
+[its own](#meteor-ms-done-when), FT8 and WSPR's in
+[its own](#ft8-and-wsprs-done-when).
 
 ## Limits
 
@@ -6404,6 +6793,10 @@ pagers' in [theirs](#pagers-done-when), Meteor-M's in
   shows only the addresses that the user keeps when the user names
   some, decrypts nothing, and sends a page only as a greyed function
   on the amateur bands.
+- FT8 and WSPR decode in one pass per slot, a few dB short of WSJT-X
+  at the weakest, upload nothing to PSK Reporter or WSPRnet, and
+  transmit only as greyed functions on the amateur bands
+  ([FT8 and WSPR's limits](#ft8-and-wsprs-limits)).
 - SSTV decodes the VFO's audio alone, one image at a time per radio,
   and keeps no audio to decode an image again; its gallery holds the
   latest 50 images until the plugin stops.
