@@ -19,7 +19,7 @@ from unittest import mock
 import numpy as np
 
 from radiolack import recordings
-from radiolack.plugins import lrpt_demod, meteor, msumr
+from radiolack.plugins import lrpt_demod, meteor, msumr, swath
 from radiolack.plugins.core import Block, Output, Waiting
 from radiolack.satellites import checked_satellite
 from radiolack.sky import Sky
@@ -63,8 +63,11 @@ class CompositeTest(unittest.TestCase):
     def test_natural_colour_by_day(self) -> None:
         channels = {64: strip_channel(64, {3: 50, 4: 60}), 65: strip_channel(65, {3: 100, 4: 110}),
                     66: strip_channel(66, {3: 150, 4: 160})}
-        view, rgb, views, lines, lost, numbers = meteor.composite(channels)
-        self.assertEqual((view, rgb.shape, lines, lost, numbers), ("colour", (16, msumr.WIDTH, 3), 16, 0, [1, 2, 3]))
+        found = meteor.composite(channels)
+        assert found is not None
+        rgb, views = found.rgb, found.greys
+        self.assertEqual((found.view, rgb.shape, found.lines, found.lost, found.channels, found.first, found.last),
+                         ("colour", (16, msumr.WIDTH, 3), 16, 0, [1, 2, 3], 3, 4))
         self.assertEqual(sorted(views), ["ch1", "ch2", "ch3"])
         # Red from channel 3, green from 2, blue from 1, each its own stretch.
         for colour, name in enumerate(("ch3", "ch2", "ch1")):
@@ -72,22 +75,34 @@ class CompositeTest(unittest.TestCase):
         self.assertEqual((int(views["ch1"][8, 100]), int(views["ch1"][0, 100]), int(views["ch1"][0, 0])), (255, 212, 0))
 
     def test_two_two_one_without_channel_3_and_infrared_by_night(self) -> None:
-        view, rgb, views, *_ = meteor.composite({64: strip_channel(64, {0: 40}), 65: strip_channel(65, {0: 90})})
-        self.assertEqual(view, "colour")
-        np.testing.assert_array_equal(rgb[:, :, 0], views["ch2"])
-        np.testing.assert_array_equal(rgb[:, :, 2], views["ch1"])
-        view, rgb, views, *_ = meteor.composite({68: strip_channel(68, {0: 200}), 69: strip_channel(69, {0: 10})})
-        self.assertEqual((view, sorted(views)), ("infrared", ["ch5", "ch6"]))
-        np.testing.assert_array_equal(rgb[:, :, 1], 255 - views["ch5"])       # the coldest brightest
+        found = meteor.composite({64: strip_channel(64, {0: 40}), 65: strip_channel(65, {0: 90})})
+        assert found is not None
+        self.assertEqual(found.view, "colour")
+        np.testing.assert_array_equal(found.rgb[:, :, 0], found.greys["ch2"])
+        np.testing.assert_array_equal(found.rgb[:, :, 2], found.greys["ch1"])
+        found = meteor.composite({68: strip_channel(68, {0: 200}), 69: strip_channel(69, {0: 10})})
+        assert found is not None
+        self.assertEqual((found.view, sorted(found.greys)), ("infrared", ["ch5", "ch6"]))
+        np.testing.assert_array_equal(found.rgb[:, :, 1], 255 - found.greys["ch5"])       # the coldest brightest
 
     def test_lines_lost_and_the_latest_lines_kept(self) -> None:
         channels = {64: strip_channel(64, {0: 50, 2: 60}), 65: strip_channel(65, {0: 50, 2: 60}, whole=False)}
-        *_, lines, lost, _ = meteor.composite(channels)
-        self.assertEqual((lines, lost), (24, 24))      # the gap's strip and channel 2's packets missing
+        found = meteor.composite(channels)
+        assert found is not None
+        self.assertEqual((found.lines, found.lost), (24, 24))      # the gap's strip and channel 2's packets missing
         self.assertIsNone(meteor.composite({64: msumr.Channel(64)}))
         with mock.patch.object(meteor.pngfile, "MAX_SIDE", 16):
-            view, rgb, *_ = meteor.composite({64: strip_channel(64, {0: 10, 1: 20, 5: 30})})
-        self.assertEqual(rgb.shape[0], 16)
+            found = meteor.composite({64: strip_channel(64, {0: 10, 1: 20, 5: 30})})
+        assert found is not None
+        self.assertEqual((found.rgb.shape[0], found.first, found.last), (16, 4, 5))
+
+    def test_each_strip_s_time_the_median_of_its_channels(self) -> None:
+        channels = {apid: strip_channel(apid, {0: 50, 1: 60, 2: 70}) for apid in (64, 65, 66)}
+        for apid, late in ((64, 0.0), (65, 0.5), (66, 9.0)):
+            channels[apid].times = {0: 100.0 + late, 1: 101.2 + late}
+        found = meteor.composite(channels)
+        assert found is not None
+        self.assertEqual(found.times, {0: 100.5, 1: 101.7})
 
 
 class SpoolTest(unittest.TestCase):
@@ -143,6 +158,45 @@ class DecodePassTest(unittest.TestCase):
         self.assertEqual(shares[0], 0.0)
         self.assertEqual(shares, sorted(shares))
         self.assertTrue(message["says"].startswith("Meteor-M N2-4, 72k, channels 1, 2, 3, "))
+
+    @fast
+    def test_a_pass_placed_north_up_with_its_lines(self) -> None:
+        # The test modulator's packets say 10:00:00 from the pass's start: on a clock three hours ahead of
+        # UTC, as a satellite's might be, the pass starts at 07:00:00 UTC, over the position at sea.
+        start_s = HIGHEST_S - HIGHEST_S % 86_400 + 7 * 3600
+        passing = modulator.Pass(seconds=6, level_db=12, seed=4)
+        samples = passing.samples(0, passing.length())
+        meridian = np.linspace(satellite_sky.POSITION[0] - 1, satellite_sky.POSITION[0] + 1, 201)
+        lines = swath.MapLines(meridian, np.full(201, satellite_sky.POSITION[1]), np.array([0]))
+
+        def decoded(elements, drawn: bool = True):
+            spool = meteor.Spool(RATE_HZ, start_s, "Meteor-M N2-4", DOWNLINK_HZ, 61.24,
+                                 number=satellite_sky.NUMBER, elements=elements)
+            spool.write(samples)
+            try:
+                with mock.patch.object(swath, "map_lines", return_value=lines):
+                    return meteor.decode_pass(spool, "72k", lines=drawn)
+            finally:
+                spool.close()
+
+        picture, message = decoded(satellite_sky.overhead(start_s + 3))
+        unplaced, said = decoded(None, drawn=False)
+        assert picture is not None and unplaced is not None and picture.overlay is not None
+        self.assertEqual((picture.fields["placed"], picture.fields["northbound"]), (True, True))
+        self.assertNotIn("not placed", message["says"])
+        # Going north, turned half a turn: every view, and the lines with them.
+        np.testing.assert_array_equal(picture.pixels, unplaced.pixels[::-1, ::-1])
+        np.testing.assert_array_equal(picture.views["ch2"], unplaced.views["ch2"][::-1, ::-1])
+        self.assertEqual(picture.overlay.shape, picture.pixels.shape[:2])
+        self.assertEqual(picture.overlay_rgb, meteor.LINES_RGB)
+        # The meridian through the position, under the track, near the middle column.
+        rows, columns = np.nonzero(picture.overlay)
+        self.assertGreater(len(rows), picture.fields["lines"] // 2)
+        self.assertLess(abs(float(np.median(columns)) - (msumr.WIDTH - 1) / 2), 30)
+        # Unplaced: as it came, without lines, saying why.
+        self.assertEqual((unplaced.fields["placed"], unplaced.fields["unplaced"], unplaced.overlay,
+                          unplaced.overlay_rgb), (False, "its satellite's orbital elements are not known", None, None))
+        self.assertTrue(said["says"].endswith(", not placed: its satellite's orbital elements are not known"))
 
     @fast
     def test_noise_gives_no_image_and_a_short_pass_nothing(self) -> None:
@@ -248,6 +302,34 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual((picture.label, picture.started_s), ("LRPT", 1000.0))
         self.assertEqual(len(finished.messages), 1)
 
+    @fast
+    def test_a_recording_s_satellite_found_by_the_sky(self) -> None:
+        # The modulator's packets say 10:00:00: a recording at 18:00:00 UTC agrees with them, whole hours apart.
+        start_s = HIGHEST_S - HIGHEST_S % 86_400 + 18 * 3600
+        elements = satellite_sky.overhead(start_s + 3)
+        context = Sky([WEATHER], {satellite_sky.NUMBER: elements}, satellite_sky.POSITION)
+        samples = modulator.Pass(seconds=6, level_db=12, seed=5).samples(0, round(6 * RATE_HZ))
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        for block in blocks(samples, start_s, context, recorded=True):
+            decoder.process(block)
+        [picture] = decoder.finish().pictures
+        self.assertEqual((picture.label, picture.fields["satellite"], picture.fields["placed"]),
+                         ("N9-9", "Meteor-M N9-9", True))
+        # Half an hour later the satellite is down: nobody's pass.
+        decoder = meteor.MeteorDecoder(RATE_HZ, SETTINGS)
+        for block in blocks(samples, start_s + 1800, context, recorded=True):
+            decoder.process(block)
+        [picture] = decoder.finish().pictures
+        self.assertEqual((picture.label, picture.fields["unplaced"]), ("LRPT", "its satellite is not known"))
+        # Its satellite known, yet its lines' times half an hour away from its recording's.
+        spool = meteor.Spool(RATE_HZ, start_s + 1800, "Meteor-M N9-9", DOWNLINK_HZ, number=satellite_sky.NUMBER,
+                             elements=elements)
+        spool.write(samples)
+        picture, _ = meteor.decode_pass(spool, "72k")
+        spool.close()
+        assert picture is not None
+        self.assertEqual(picture.fields["unplaced"], "its lines' times disagree with its recording's")
+
     def test_a_pass_carried_to_the_next_decoder_and_cancelled(self) -> None:
         passing = modulator.Pass(seconds=1, level_db=8, seed=6)
         context = sky()
@@ -278,7 +360,7 @@ class DecoderTest(unittest.TestCase):
         decoding = meteor.Decoding()
         started, release = threading.Event(), threading.Event()
 
-        def slow(spool, rate, tell):
+        def slow(spool, rate, tell, lines):
             started.set()
             release.wait(10)
             tell(0.5)       # raises once cancelled
@@ -309,7 +391,7 @@ class DeclarationTest(unittest.TestCase):
         self.assertGreater(meteor.RESERVED_OFFSET_HZ - 70e3, 0)
         self.assertEqual((meteor.PLUGIN.images, meteor.PLUGIN.save_images), (20, "save_all"))
         self.assertEqual({setting.key: setting.default for setting in meteor.PLUGIN.settings},
-                         {"downlink": "137900000", "rate": "auto", "save_all": True, "keep_iq": False})
+                         {"downlink": "137900000", "rate": "auto", "save_all": True, "keep_iq": False, "lines": True})
         self.assertEqual(meteor.PLUGIN.transmit, ())
 
 

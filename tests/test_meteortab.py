@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import unittest
 
+from radiolack.plugins import meteor
 from radiolack.recordings import image_label, image_name
 from radiolack.server import WEB_DIR
 
@@ -23,6 +24,7 @@ RISE_S = 1_766_142_720.0        # 2025-12-19 11:12:00 UTC
 SCRIPT = """
 const t = await import(process.argv[1]);
 const v = await import(process.argv[2]);
+const p = await import(process.argv[3]);
 const STARTED = STARTED_S, RISE = RISE_S;
 const pass = (number, fields = {}, more = {}) => ({ number, startedS: STARTED + 60 * number, label: 'N2-4', width: 1568,
   height: 1200, fields: { satellite: 'Meteor-M N2-4', mode: '72k', channels: [1, 2, 3], lines: 1200, lines_lost: 0,
@@ -47,7 +49,8 @@ console.log(JSON.stringify({
     .map((fields) => t.activityInfo(doing(fields), fields)),
   passInfo: [t.passInfo(pass(1), null), t.passInfo(pass(1, { lines_lost: 150, complete: false, elevation_deg: null,
     channels: [4, 5] }, { saved: true }), 'the disk is full'), t.passInfo(pass(1, { satellite: 3, mode: null,
-    channels: 'x', lines: null }), null)],
+    channels: 'x', lines: null }), null), t.passInfo(pass(1, { placed: false,
+    unplaced: "its satellite's orbital elements are not known" }), null)],
   notes: [recording, decoding, waiting, reading, {}].map((fields) => t.viewerNote(doing(fields), fields)),
   pending: [recording, decoding, waiting, reading, {}].map((fields) => t.pendingItem(doing(fields), fields)),
   shown: [t.shownPass(2, doing(recording), passes), t.shownPass(null, doing(recording), passes),
@@ -63,6 +66,12 @@ console.log(JSON.stringify({
   shownLabels: [t.shownLabel(pass(1), 'ch2'), t.shownLabel(pass(1), 'colour'), t.shownLabel(pass(1), '')],
   names: ['colour', 'ch1', ''].map((view) => v.imageName('meteor', pass(0), view)),
   plugins: t.PASSES_PLUGINS,
+  lines: [t.LINES_SETTING, v.lineThickness(1), v.lineThickness(0.5), v.lineThickness(0.3), v.lineThickness(0.01),
+    v.lineThickness(0), v.lineThickness(2)],
+  points: Array.from(v.linePoints(new Uint8ClampedArray([0, 0, 0, 255, 255, 255, 255, 255, 128, 128, 128, 255,
+    127, 127, 127, 255]))),
+  painted: Array.from(v.paintedLines(3, 3, new Int32Array([4]), 2)),
+  amber: p.channels(p.SCREEN.amber),
 }));
 """
 
@@ -74,7 +83,7 @@ class MeteorTabTest(unittest.TestCase):
     def setUpClass(cls):
         script = SCRIPT.replace("STARTED_S", repr(STARTED_S)).replace("RISE_S", repr(RISE_S))
         done = subprocess.run([NODE, "--input-type=module", "-e", script, (WEB_DIR / "meteortab.js").as_uri(),
-                               (WEB_DIR / "imagesview.js").as_uri()], capture_output=True, text=True, timeout=60,
+                               (WEB_DIR / "imagesview.js").as_uri(), (WEB_DIR / "palette.js").as_uri()], capture_output=True, text=True, timeout=60,
                               check=True, env={**os.environ, "TZ": "UTC"})
         cls.found = json.loads(done.stdout)
 
@@ -115,7 +124,7 @@ class MeteorTabTest(unittest.TestCase):
         self.assertEqual(nothing, [{"text": "Waiting for a pass", "strong": True}])
 
     def test_the_info_line_of_a_pass(self):
-        whole, cut, odd = self.found["passInfo"]
+        whole, cut, odd, unplaced = self.found["passInfo"]
         self.assertEqual([part["text"] for part in whole], [
             "Meteor-M N2-4", "pass of 09:13 UTC", "max 61°", "72k", "channels 1, 2, 3", "1,200 lines"])
         self.assertEqual(cut[2:], [
@@ -123,6 +132,7 @@ class MeteorTabTest(unittest.TestCase):
             {"text": "Saved"}, {"text": "Not saved: the disk is full", "warn": True}])
         # Fields the engine did not send left out, the label standing for the satellite.
         self.assertEqual([part["text"] for part in odd], ["N2-4", "pass of 09:13 UTC", "max 61°"])
+        self.assertEqual(unplaced[-1], {"text": "Not placed: its satellite's orbital elements are not known"})
 
     def test_the_large_view_while_it_shows_no_pass(self):
         self.assertEqual(self.found["notes"], [
@@ -162,6 +172,17 @@ class MeteorTabTest(unittest.TestCase):
                                                image_name(STARTED_S, "meteor", label, view="ch1"),
                                                image_name(STARTED_S, "meteor", label)])
         self.assertEqual(self.found["names"][1], "2025-12-19_09-12-00Z_meteor_n24-ch1.png")
+
+
+    def test_the_coastlines_and_borders(self):
+        self.assertEqual(self.found["lines"], [meteor.LINES.key, 1, 2, 4, 6, 1, 1])
+        # The overlay's pixels brighter than half, painted in the saved composite's colour, a pixel widened.
+        self.assertEqual(self.found["points"], [1, 2])
+        self.assertEqual(tuple(self.found["amber"]), meteor.LINES_RGB)
+        painted = self.found["painted"]
+        drawn = [index // 4 for index in range(0, len(painted), 4) if painted[index + 3]]
+        self.assertEqual(drawn, [4, 5, 7, 8])         # the centre pixel, widened right and down
+        self.assertEqual(painted[16:20], [*meteor.LINES_RGB, 255])
 
 
 if __name__ == "__main__":

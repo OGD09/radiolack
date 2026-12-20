@@ -219,16 +219,19 @@ def read_packet(apid: int, sequence: int, data: bytes) -> Segment | None:
 @dataclass
 class Channel:
     """A channel's strips by their number, each with its packets'
-    pixels and which came."""
+    pixels, which came, and the time of day of its first packet that
+    came, in seconds on the satellite's clock."""
 
     apid: int
     strips: dict[int, np.ndarray] = field(default_factory=dict)
     came: dict[int, np.ndarray] = field(default_factory=dict)
+    times: dict[int, float] = field(default_factory=dict)
 
     def put(self, strip: int, segment: Segment) -> None:
         if strip not in self.strips:
             self.strips[strip] = np.zeros((8, WIDTH), np.uint8)
             self.came[strip] = np.zeros(PACKETS_PER_LINE, bool)
+            self.times[strip] = segment.seconds
         column = segment.first_block * 8
         self.strips[strip][:, column:column + BLOCKS * 8] = segment.rows
         self.came[strip][segment.first_block // BLOCKS] = True

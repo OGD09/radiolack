@@ -1061,6 +1061,27 @@ class ImageTest(RecordingCase):
         await asyncio.sleep(probe_plugins.IMAGE_ROWS * 4 * INTERVAL_S + 0.5)
         self.assertEqual(len(list(self.folder.glob("*.png"))), count)
 
+    async def test_an_image_s_overlay_asked_for_and_saved_over_its_first_view(self):
+        engine = self.engine()
+        radio, follower = engine.radios[0], engine.subscribe()
+        radio.configure_plugin({"results": ["probe_imaging"]}, follower)
+        radio.configure_plugin({"id": "probe_imaging", "run": True, "settings": {"lines": True}})
+        results = await results_where(follower, lambda message: len(message.get("images", [])) >= 1)
+        image = results["images"][0]
+        radio.configure_plugin({"id": "probe_imaging", "image": image["number"], "view": "overlay"}, follower)
+        sent = await self.message_of(follower, "plugin_image")
+        data = base64.b64decode(sent["data"])
+        self.assertEqual((sent["view"], len(data)), ("overlay", image["overlay_bytes"]))
+        width, rows = probe_plugins.IMAGE_WIDTH, probe_plugins.IMAGE_ROWS
+        self.assertEqual(png_pixels(data, colour=0), (width, rows, bytes([255]) * width + bytes(width * (rows - 1))))
+        radio.configure_plugin({"id": "probe_imaging", "save": image["number"]}, follower)
+        await eventually(lambda: len(list(self.folder.glob("*.png"))) == 1)
+        [saved] = list(self.folder.glob("*.png"))
+        # Its first row drawn in the overlay's colour, the rest its own.
+        level = bytes([image["number"] % 256]) * 3
+        self.assertEqual(png_pixels(saved.read_bytes()),
+                         (width, rows, bytes(probe_plugins.OVERLAY_RGB) * width + level * (width * (rows - 1))))
+
     async def test_never_on_the_simulated_band(self):
         engine = self.engine(SimulatedBandSource())
         radio, follower = engine.radios[0], engine.subscribe()

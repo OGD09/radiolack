@@ -613,7 +613,10 @@ the history under the tag `v0.1.0`.
   (`Live`), the image being received copied row by row, and its images
   that ended (`Picture`), the latest few, 256 MiB at most
   (`MAX_IMAGE_BYTES`), each seen one way or several, its `views`, each
-  a PNG file of its own, encoded in its thread, their fields changed later by `Output.amended`; `outputs`, the local
+  a PNG file of its own, encoded in its thread, and the lines drawn over
+  it (`Picture.overlay`), their mask's PNG file asked for as the view
+  `overlay` (`OVERLAY_VIEW`), and the first view saved with them drawn
+  in, in `Picture.overlay_rgb`, their fields changed later by `Output.amended`; `outputs`, the local
   outputs (plugins.md, Local outputs): a TCP listener per output turned
   on, on 127.0.0.1 alone and the port chosen, on the radio's event loop,
   each client let 256 KiB wait at most, one behind closed and logged at
@@ -1082,7 +1085,15 @@ the history under the tag `v0.1.0`.
   a table of 16-bit prefixes, the quality factor's scaling, the inverse
   DCT, and each channel's strips of 8 lines placed by the packets'
   sequence counts, 43 to a period, a packet lost left black
-  (`Channels`, `Channel`); where no public document describes LRPT, the
+  (`Channels`, `Channel`), each strip's time of day from its packets
+  (`Channel.times`); `swath`, a pass placed on the Earth (plugins.md,
+  Meteor-M's pull request 5): its lines' times fitted from the strips'
+  whatever their zone (`line_times`), the MSU-MR's scan of ±54° from
+  SGP4's positions met with WGS 84 (`Swath`), `web/map-lines.bin`'s
+  fine coastlines and borders read once (`map_lines`) and projected
+  into a mask of the image's size, and the offsets of time and roll by
+  satellite, empty until fitted on the owner's passes (`OFFSETS`);
+  where no public document describes LRPT, the
   facts that `lrpt` and `msumr` read come from meteor_decode, MIT, as
   their docstrings and `packaging/copyright` say, none of its code
   copied; `meteor`, Meteor-M's plugin (plugins.md, Where Meteor-M
@@ -1094,9 +1105,12 @@ the history under the tag `v0.1.0`.
   to an unlinked file of the cache (`Spool`, `cache_folder`), the lock
   by the fourth power's line (`line_db`, `LOCK_DB`), each pass decoded
   after its set by `lrpt.decode` in a thread of its own, one at a time
-  (`Decoding`, `decode_pass`), a recording's in `finish`, into one
+  (`Decoding`, `decode_pass`), a recording's in `finish`, its satellite
+  the listed one highest above the antenna at its middle, into one
   `Picture` whose views are its composite, chosen by itself, and its
-  channels (`composite`, `stretched`), saved while Save every pass is
+  channels (`composite`, `stretched`), placed by `swath`, turned north
+  up and its coastlines and borders its overlay while Coastlines and
+  borders is on (`place`, `LINES_RGB`), saved while Save every pass is
   on, the pass's channel recorded while Keep the pass's I/Q is
   (`Output.record`), the latest 20 kept, the next rise named while it
   waits; received only, no transmit function;
@@ -1724,8 +1738,10 @@ the history under the tag `v0.1.0`.
   device serves at 137.900 MHz, up when `tests/satellite_sky.py`'s
   orbit, as a weather satellite (`weather_entry`), is;
   `tests/test_lrpt.py` tests the blocks against it, the demodulator and
-  a short pass into images included, `tests/test_meteor.py` the plugin
-  and `tests/test_radioproc.py` its pass recorded on the device.
+  a short pass into images included, `tests/test_meteor.py` the plugin,
+  a pass placed included, `tests/test_swath.py` `swath` on SGP4's
+  orbits of `tests/satellite_sky.py`, and `tests/test_radioproc.py` its
+  pass recorded on the device.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,

@@ -61,7 +61,7 @@ import { MapView } from './mapview.js';
 import { mapBackgroundOf } from './stream.js';
 import { DIMMING, trackSeconds } from './mapsettings.js';
 import { DEFAULT_UNITS } from './units.js';
-import { NO_FOLLOW } from './stream.js';
+import { NO_FOLLOW, OVERLAY_VIEW } from './stream.js';
 import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab.js';
 import { SatelliteSettings } from './satelliteform.js';
 import { PassTimeline, SkyPlot, groundTrack, seenCircle, selectedSatellite, skyScene, timelineRows }
@@ -70,7 +70,7 @@ import { hasPages, hasSlides } from './drmstate.js';
 import { DRM_TAB, back, columnCount, follow as followLink, serviceName } from './journaline.js';
 import { MIME, drmViews, slideName } from './slideshow.js';
 import { ASK_AGAIN_MS, ImagesView, keepChosen, receive, toAsk } from './imagesview.js';
-import { PASSES_PLUGINS, activity, passView, shownPass } from './meteortab.js';
+import { LINES_SETTING, PASSES_PLUGINS, activity, passView, shownPass } from './meteortab.js';
 
 /** @typedef {import('./mapview.js').MapBackground} MapBackground */
 /** @typedef {import('./stream.js').MapTiles} MapTiles */
@@ -381,6 +381,8 @@ export class PluginsPane {
   #viewPngs = new Map();    // the other views' PNG files of each plugin's pass shown, by "number:view"
   /** @type {Map<string, {key: string, at: number}>} */
   #viewAsked = new Map();   // the view asked for last, by plugin, with when
+  /** @type {Map<string, boolean>} */
+  #borders = new Map();     // Borders pressed in each plugin's tab, else as its setting Coastlines and borders says
   /** @type {'gallery' | 'journal'} */
   #imagesFoot = 'gallery';  // what the foot of a plugin's images shows
   /** @type {{key: string, element: HTMLElement}} */
@@ -676,6 +678,7 @@ export class PluginsPane {
     this.#viewPngs.clear();
     this.#viewAsked.clear();
     this.#viewChosen.clear();
+    this.#borders.clear();
   }
 
   /**
@@ -715,6 +718,11 @@ export class PluginsPane {
         this.#viewChosen.set(this.#tab, view);
         this.#drawBody();
       },
+      borders: () => {
+        if (this.#tab === null) return;
+        this.#borders.set(this.#tab, !this.#bordersShown(this.#tab));
+        this.#drawBody();
+      },
     });
     if (!this.#body.classList.contains('with-images') || this.#body.firstChild !== view.element) {
       this.#body.classList.remove('with-map', 'sat-views', 'with-switch');
@@ -734,35 +742,51 @@ export class PluginsPane {
     this.#askImages(entry.id);
     const passes = PASSES_PLUGINS.includes(entry.id);
     const viewChosen = this.#viewChosen.get(entry.id) ?? null;
-    if (passes) this.#askView(entry.id, chosen, viewChosen, images, live?.fields ?? {});
+    const borders = passes && this.#bordersShown(entry.id);
+    if (passes) this.#askView(entry.id, chosen, viewChosen, borders, images, live?.fields ?? {});
     view.update({ pluginId: entry.id, images, live: live?.image ?? null, liveFields: live?.fields ?? {}, chosen,
       urls: this.#pngs.get(entry.id) ?? new Map(), problem: this.#pluginState(entry.id)?.imageProblem ?? null,
-      foot: this.#imagesFoot, journal: this.#imagesJournal.element, passes, view: viewChosen,
+      foot: this.#imagesFoot, journal: this.#imagesJournal.element, passes, view: viewChosen, borders,
       viewUrls: new Map([...this.#viewPngs.get(entry.id) ?? []].map(([key, url]) => [key.split(':')[1], url])) });
   }
 
   /**
-   * The view of the pass shown that this interface lacks, asked for, one
-   * at a time, again after a while; the other passes' views let go.
+   * Whether a plugin's tab draws its passes' coastlines and borders: as
+   * Borders was pressed there, else as its setting says, on by default.
+   * @param {string} id
+   * @returns {boolean}
+   */
+  #bordersShown(id) {
+    return this.#borders.get(id) ?? this.#pluginState(id)?.settings[LINES_SETTING] !== false;
+  }
+
+  /**
+   * The view of the pass shown that this interface lacks, then its
+   * overlay while Borders is on, asked for, one at a time, again after a
+   * while; the other passes' views let go.
    * @param {string} id
    * @param {number | null} chosen
    * @param {string | null} viewChosen
+   * @param {boolean} borders
    * @param {import('./stream.js').PluginImage[]} images
    * @param {Record<string, unknown>} fields
    */
-  #askView(id, chosen, viewChosen, images, fields) {
+  #askView(id, chosen, viewChosen, borders, images, fields) {
     const shown = shownPass(chosen, activity(fields), images);
     const image = shown.kind === 'none' ? null : shown.image;
     this.#keepViews(id, (number) => number === image?.number);
     if (!image) return;
     const view = passView(image, viewChosen);
-    if (!view || view === image.views[0]) return;
-    const key = `${image.number}:${view}`;
-    if (this.#viewPngs.get(id)?.has(key)) return;
+    const wanted = [view && view !== image.views[0] ? view : '', borders && image.overlayBytes ? OVERLAY_VIEW : '']
+      .filter((name) => name && !this.#viewPngs.get(id)?.has(`${image.number}:${name}`));
+    if (!wanted.length) return;
+    const key = `${image.number}:${wanted[0]}`;
     const asked = this.#viewAsked.get(id);
     const now = Date.now();
     if (asked && asked.key === key && now - asked.at <= ASK_AGAIN_MS) return;
-    if (this.#host.stream.sendPlugin(id, { image: image.number, view })) this.#viewAsked.set(id, { key, at: now });
+    if (this.#host.stream.sendPlugin(id, { image: image.number, view: wanted[0] })) {
+      this.#viewAsked.set(id, { key, at: now });
+    }
   }
 
   /** The body leaves a plugin's images for another tab's. */

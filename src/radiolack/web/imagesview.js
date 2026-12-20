@@ -19,7 +19,8 @@
  * images' PNG files and asks for them.
  */
 
-import { SCREEN, font, rgba } from './palette.js';
+import { SCREEN, channels, font, rgba } from './palette.js';
+import { OVERLAY_VIEW } from './stream.js';
 import {
   activity, activityInfo, backLabel, passCaption, passInfo, passView, pendingItem, shownLabel, shownPass, viewLabel,
   viewWords, viewerNote,
@@ -315,7 +316,8 @@ export function toAsk(images, held, asked) {
  * @property {HTMLElement} journal
  * @property {boolean} passes  Meteor-M's tab: its images are passes
  * @property {string | null} view  the view chosen, for a pass
- * @property {Map<string, string>} viewUrls  the shown pass's other views' PNG files held, by view
+ * @property {Map<string, string>} viewUrls  the shown pass's other views' PNG files held, by view, and its overlay's
+ * @property {boolean} borders  a pass's coastlines and borders drawn over it
  */
 
 /**
@@ -326,6 +328,7 @@ export function toAsk(images, held, asked) {
  * @property {(number: number) => void} save
  * @property {(foot: 'gallery' | 'journal') => void} foot
  * @property {(view: string) => void} view
+ * @property {() => void} borders  Borders pressed
  */
 
 /**
@@ -350,6 +353,55 @@ function button(text, data, className = 'btn') {
   /** @type {HTMLButtonElement} */ (b).type = 'button';
   Object.assign(b.dataset, data);
   return b;
+}
+
+/**
+ * The pixels where an overlay draws, by their index, from its RGBA data:
+ * those brighter than half.
+ * @param {Uint8ClampedArray} rgba
+ * @returns {Int32Array}
+ */
+export function linePoints(rgba) {
+  let count = 0;
+  for (let at = 0; at < rgba.length; at += 4) if (rgba[at] > 127) count += 1;
+  const points = new Int32Array(count);
+  for (let at = 0, next = 0; at < rgba.length; at += 4) if (rgba[at] > 127) points[next++] = at / 4;
+  return points;
+}
+
+/**
+ * How many of the image's pixels a line takes, so that it stands a pixel
+ * of the screen thick at least, shown `scale` times its size: 1 to 6.
+ * @param {number} scale
+ * @returns {number}
+ */
+export function lineThickness(scale) {
+  return scale > 0 && Number.isFinite(scale) ? Math.min(6, Math.max(1, Math.ceil(1 / scale - 0.01))) : 1;
+}
+
+/**
+ * The lines in the screens' amber over transparency, each pixel widened
+ * to `thickness` square, as RGBA rows of `width` by `height`.
+ * @param {number} width
+ * @param {number} height
+ * @param {Int32Array} points
+ * @param {number} thickness
+ * @returns {Uint8ClampedArray<ArrayBuffer>}
+ */
+export function paintedLines(width, height, points, thickness) {
+  const out = new Uint8ClampedArray(width * height * 4);
+  const [red, green, blue] = channels(SCREEN.amber);
+  const before = Math.floor((thickness - 1) / 2);
+  for (const point of points) {
+    const x0 = point % width - before, y0 = Math.floor(point / width) - before;
+    for (let y = Math.max(0, y0); y < Math.min(height, y0 + thickness); y += 1) {
+      for (let x = Math.max(0, x0); x < Math.min(width, x0 + thickness); x += 1) {
+        const at = (y * width + x) * 4;
+        out[at] = red; out[at + 1] = green; out[at + 2] = blue; out[at + 3] = 255;
+      }
+    }
+  }
+  return out;
 }
 
 /**
@@ -378,6 +430,9 @@ export class ImagesView {
   #label = el('span', 'images-label');
   #tools = el('div', 'images-tools');
   #views = el('div', 'segmented images-views');
+  #overlay = /** @type {HTMLCanvasElement} */ (el('canvas', 'images-overlay'));
+  #bordersButton = button('Borders', { act: 'borders' });
+  #bottom = el('div', 'images-bottom');
   #info = el('div', 'images-info');
   #tune = /** @type {HTMLCanvasElement} */ (el('canvas', 'images-tune'));
   #side = el('div', 'images-side');
@@ -391,6 +446,9 @@ export class ImagesView {
   #painted = '';    // the image being received as painted: its key and rows
   /** @type {Record<string, unknown> | null} */
   #tuneFields = null;
+  #overlayUrl = '';     // the overlay drawn, or on its way
+  /** @type {{width: number, height: number, points: Int32Array, thickness: number} | null} */
+  #lines = null;        // its lines' pixels, and the thickness at which they were drawn
 
   /** @param {ImagesActions} actions */
   constructor(actions) {
@@ -398,7 +456,12 @@ export class ImagesView {
     this.#canvas.setAttribute('aria-label', 'The image being received');
     this.#views.setAttribute('role', 'group');
     this.#views.setAttribute('aria-label', 'View');
-    this.#viewer.append(this.#canvas, this.#picture, this.#empty, this.#label, this.#tools, this.#views);
+    this.#overlay.setAttribute('aria-hidden', 'true');
+    this.#overlay.hidden = true;
+    this.#bordersButton.title = 'Draw the coastlines and borders over the image';
+    this.#bottom.append(this.#views, this.#bordersButton);
+    this.#viewer.append(this.#canvas, this.#picture, this.#overlay, this.#empty, this.#label, this.#tools,
+      this.#bottom);
     this.#tune.setAttribute('role', 'img');
     this.#tune.setAttribute('aria-label', 'Tuning: the audio\'s spectrum from 1000 to 2500 Hz');
     this.#main.append(this.#viewer, this.#info, this.#tune);
@@ -415,8 +478,10 @@ export class ImagesView {
       else if (act === 'save' && number) actions.save(Number(number));
       else if (act === 'foot') actions.foot(target.dataset.foot === 'journal' ? 'journal' : 'gallery');
       else if (act === 'view' && target.dataset.view) actions.view(target.dataset.view);
+      else if (act === 'borders') actions.borders();
     });
     new ResizeObserver(() => { this.#keys.tune = ''; this.#drawTune(); }).observe(this.#tune);
+    new ResizeObserver(() => this.#paintLines()).observe(this.#viewer);
   }
 
   /** @param {ImagesModel} model */
@@ -436,7 +501,8 @@ export class ImagesView {
       this.#drawViewer(model, shown);
       this.#drawInfo(model, shown);
       if (this.#tune.hidden) this.#tune.hidden = false;
-      if (!this.#views.hidden) this.#views.hidden = true;
+      if (!this.#bottom.hidden) this.#bottom.hidden = true;
+      this.#setLines('');
       this.#tuneFields = model.liveFields;
       this.#drawTune();
       this.#drawGallery(model);
@@ -458,8 +524,10 @@ export class ImagesView {
     const url = !image ? '' : (view && view !== image.views[0] ? model.viewUrls.get(view)
       : model.urls.get(image.number)) ?? '';
     const back = backLabel(shown, doing, model.images);
+    const lined = Boolean(image && image.overlayBytes > 0);
+    const lines = url && lined && model.borders ? model.viewUrls.get(OVERLAY_VIEW) ?? '' : '';
     const key = JSON.stringify(['passes', image && [image.number, image.saved, image.views], view, url, back,
-      image ? '' : viewerNote(doing, model.liveFields)]);
+      image ? '' : viewerNote(doing, model.liveFields), lined && model.borders, lines]);
     if (key === this.#keys.viewer) return;
     this.#keys.viewer = key;
     this.#painted = '';
@@ -499,6 +567,58 @@ export class ImagesView {
       b.setAttribute('aria-label', viewWords(name));
       return b;
     }));
+    this.#bordersButton.hidden = !lined;
+    this.#bordersButton.setAttribute('aria-pressed', String(model.borders));
+    this.#bottom.hidden = !views.length && !lined;
+    this.#setLines(lines);
+  }
+
+  /**
+   * The coastlines and borders of the pass shown, from its overlay's PNG
+   * file, or none for an empty `url`: the pixels where the overlay draws,
+   * read once from the file, then painted.
+   * @param {string} url
+   */
+  #setLines(url) {
+    if (url === this.#overlayUrl) return;
+    this.#overlayUrl = url;
+    this.#lines = null;
+    this.#overlay.hidden = true;
+    if (!url) return;
+    const file = new Image();
+    file.onload = () => {
+      if (this.#overlayUrl !== url) return;
+      const { naturalWidth: width, naturalHeight: height } = file;
+      const reader = document.createElement('canvas');
+      reader.width = width;
+      reader.height = height;
+      const context = reader.getContext('2d', { willReadFrequently: true });
+      if (!context || !width || !height) return;
+      context.drawImage(file, 0, 0);
+      this.#lines = { width, height, points: linePoints(context.getImageData(0, 0, width, height).data), thickness: 0 };
+      this.#paintLines();
+    };
+    file.src = url;
+  }
+
+  /**
+   * The lines painted over the image, at the image's size, as thick as a
+   * pixel of the screen at least, again only when that thickness changes.
+   */
+  #paintLines() {
+    const lines = this.#lines;
+    if (!lines) return;
+    const scale = Math.min((this.#viewer.clientWidth - 16) / lines.width, (this.#viewer.clientHeight - 16) / lines.height);
+    const thickness = lineThickness(scale);
+    if (thickness === lines.thickness) return;
+    lines.thickness = thickness;
+    if (this.#overlay.width !== lines.width) this.#overlay.width = lines.width;
+    if (this.#overlay.height !== lines.height) this.#overlay.height = lines.height;
+    const context = this.#overlay.getContext('2d');
+    if (!context) return;
+    context.putImageData(new ImageData(paintedLines(lines.width, lines.height, lines.points, thickness),
+      lines.width, lines.height), 0, 0);
+    this.#overlay.hidden = false;
   }
 
   /**
