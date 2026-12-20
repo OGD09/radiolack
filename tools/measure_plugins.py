@@ -232,6 +232,23 @@ receiver rate as the owner chose it after:
    and without the differential coding: no frame corrected, no image
    packet read.
 
+``--plugin ft8`` measures FT8's and WSPR's decoding (radiolack/plugins/
+ft8.py, ft8_ldpc.py, ft8_message.py and wspr.py; docs/design/plugins.md,
+FT8 and WSPR's spike) on the messages of its test modulator
+(tests/ft8_modulator.py, loaded from its file): fictitious stations'
+messages at audio frequencies spread over a USB channel's audio, the
+clock 2 s off, over white noise at an SNR in 2,500 Hz. The measure
+answers the spike's three questions, each against its rule as the owner
+set it on 2026-12-20, before the measure:
+
+1. Processor time: a busy FT8 slot of 50 stations decoded within 5 s of
+   one core, a busy WSPR two minutes of 20 beacons within 30 s, and a
+   band's channel, the core's filter from 2.4 MS/s into USB's audio at
+   12 kS/s, under 8% of one core.
+2. Messages found: at least 90% of FT8's at -17 dB and of WSPR's at
+   -25 dB, the clock 2 s off.
+3. Nothing returned over ``--noise-s`` of noise alone in each mode.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -264,9 +281,9 @@ from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
                               Demodulator, DemodSettings)
 from radiolack.dsp import FftFilter, shaped  # noqa: E402
-from radiolack.plugins import (afsk, ais_link, ax25, ccsds, flex, gmsk, ism, ism_meters, ism_remotes,  # noqa: E402
-                                ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, lrpt, lrpt_demod, msumr,
-                                pocsag, pulses, sstv)
+from radiolack.plugins import (afsk, ais_link, ax25, ccsds, flex, ft8, gmsk, ism, ism_meters,  # noqa: E402
+                                ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, lrpt,
+                                lrpt_demod, msumr, pocsag, pulses, sstv, wspr)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
 from radiolack.radio import FRAME_RATE  # noqa: E402
@@ -280,6 +297,7 @@ AIS_MODULATOR = REPOSITORY / "tests" / "ais_modulator.py"
 PAGERS_MODULATOR = REPOSITORY / "tests" / "pocsag_modulator.py"
 FLEX_MODULATOR = REPOSITORY / "tests" / "flex_modulator.py"
 LRPT_MODULATOR = REPOSITORY / "tests" / "lrpt_modulator.py"
+FT8_MODULATOR = REPOSITORY / "tests" / "ft8_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -313,6 +331,7 @@ ais_modulator = load_modulator(AIS_MODULATOR, "ais_modulator")
 pagers_modulator = load_modulator(PAGERS_MODULATOR, "pocsag_modulator")
 flex_modulator = load_modulator(FLEX_MODULATOR, "flex_modulator")
 lrpt_modulator = load_modulator(LRPT_MODULATOR, "lrpt_modulator")
+ft8_modulator = load_modulator(FT8_MODULATOR, "ft8_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -3085,6 +3104,302 @@ def meteor_report(result: MeteorMeasure, options: argparse.Namespace, started: d
     return lines
 
 
+# ---------------------------------------------------------------- FT8 and WSPR
+
+FT8_RUNS = 3
+FT8_SLOTS = 10                              # FT8's slots at each SNR in each run, WSPR's a fifth
+FT8_PER_SLOT = 20                           # stations in each of those slots
+WSPR_PER_SLOT = 10                          # beacons in each of WSPR's
+FT8_LEVELS_DB = (-24.0, -22.0, -20.0, -19.0, -18.0, -17.0, -16.0, -15.0, -12.0)
+WSPR_LEVELS_DB = (-31.0, -30.0, -29.0, -28.0, -27.0, -26.0, -25.0, -22.0)
+FT8_RULE_DB = -17.0                         # rule 2: at this SNR in 2,500 Hz
+WSPR_RULE_DB = -25.0
+FT8_FOUND_PCT = 90.0                        # rule 2: of the messages
+FT8_CLOCK_S = 2.0                           # rule 2: the clock this far off
+FT8_BUSY = 50                               # rule 1: stations in a busy slot
+WSPR_BUSY = 20                              # and beacons in a busy two minutes
+FT8_SLOT_LIMIT_S = 5.0                      # rule 1: a busy slot, of one core
+WSPR_SLOT_LIMIT_S = 30.0
+FT8_CHANNEL_PCT = 8.0                       # rule 1: a band's channel from 2.4 MS/s, of one core
+FT8_CHANNEL = ChannelInput(1_500.0, 3_200.0, 12_000.0)
+
+
+@dataclass
+class Ft8Tally:
+    """One mode's messages over every run: those sent and found at each
+    SNR, those returned that were not sent, the busy slots' processor
+    times and counts, and the SNRs reported against those sent."""
+
+    sent: Counter = field(default_factory=Counter)
+    found: Counter = field(default_factory=Counter)
+    not_sent: int = 0
+    wrong: list[str] = field(default_factory=list)
+    busy_s: list[float] = field(default_factory=list)
+    busy_sent: int = 0
+    busy_found: int = 0
+    slot_s: list[float] = field(default_factory=list)
+    snr_errors: list[float] = field(default_factory=list)
+
+    def match(self, sent: Sequence[Any], decodes: Sequence[Any]) -> set[str]:
+        texts = {each.text: each for each in sent}
+        found = set()
+        for decode in decodes:
+            each = texts.get(decode.message.text)
+            if each is None:
+                self.not_sent += 1
+                if len(self.wrong) < 10:
+                    self.wrong.append(f"{decode.message.text!r} at {decode.frequency_hz:.1f} Hz,"
+                                      f" {decode.dt_s:+.2f} s, {decode.snr_db} dB")
+            else:
+                found.add(each.text)
+                self.snr_errors.append(decode.snr_db - each.snr_db)
+        return found
+
+    def share_at(self, level: float) -> float:
+        return 100 * self.found[level] / self.sent[level] if self.sent[level] else 0.0
+
+    def threshold_db(self, levels: Sequence[float]) -> float | None:
+        """The SNR above which the messages are found at ``FT8_FOUND_PCT``,
+        between the levels measured; None when they never are."""
+        shares = [self.share_at(level) for level in levels]
+        if shares[0] >= FT8_FOUND_PCT:
+            return levels[0]
+        for low in range(len(levels) - 1, 0, -1):
+            if shares[low - 1] < FT8_FOUND_PCT <= shares[low]:
+                if all(share >= FT8_FOUND_PCT for share in shares[low:]):
+                    fraction = (FT8_FOUND_PCT - shares[low - 1]) / (shares[low] - shares[low - 1])
+                    return levels[low - 1] + fraction * (levels[low] - levels[low - 1])
+                break
+        return None
+
+
+@dataclass
+class Ft8Measure:
+    ft8: Ft8Tally = field(default_factory=Ft8Tally)
+    wspr: Ft8Tally = field(default_factory=Ft8Tally)
+    channel_pct: list[float] = field(default_factory=list)
+    noise_s: float = 0.0
+    noise_ft8: int = 0
+    noise_wspr: int = 0
+    noise_wrong: list[str] = field(default_factory=list)
+    loads: list[str] = field(default_factory=list)
+
+
+def ft8_slot_seconds() -> float:
+    return ft8.audio_samples() / ft8.RATE_HZ
+
+
+def wspr_slot_seconds() -> float:
+    return 2 * wspr.SEARCH_S + wspr.SYMBOLS * wspr.SYMBOL_S + 1.0
+
+
+def decode_ft8(stations: Sequence[Any], rng: np.random.Generator, tally: Ft8Tally) -> tuple[set[str], float]:
+    """A slot's stations through FT8's decoder: those found, and the
+    decoder's processor time."""
+    audio = ft8_modulator.slot_audio(stations, ft8_slot_seconds(), ft8.SEARCH_S, rng)
+    began = time.process_time()
+    decodes = ft8.Decoder().decode(audio)
+    spent = time.process_time() - began
+    tally.slot_s.append(spent)
+    return tally.match(stations, decodes), spent
+
+
+def decode_wspr(beacons: Sequence[Any], rng: np.random.Generator, tally: Ft8Tally) -> tuple[set[str], float]:
+    """Two minutes' beacons through WSPR's decoder."""
+    audio = ft8_modulator.slot_audio(beacons, wspr_slot_seconds(), wspr.SEARCH_S, rng)
+    began = time.process_time()
+    decodes = wspr.Decoder().decode(audio)
+    spent = time.process_time() - began
+    tally.slot_s.append(spent)
+    return tally.match(beacons, decodes), spent
+
+
+def clock_off(rng: np.random.Generator) -> tuple[float, float]:
+    """The stations' time offsets with the clock ``FT8_CLOCK_S`` off, early
+    or late, each within a tenth of a second of it."""
+    side = FT8_CLOCK_S if rng.random() < 0.5 else -FT8_CLOCK_S
+    return side - 0.1, side + 0.1
+
+
+def time_ft8_channel(seconds: float, seed: int) -> float:
+    """A band's channel from a receiver's samples at 2.4 MS/s, through the
+    core's filter, into USB's audio at 12 kS/s: % of one core."""
+    size = block_size(RECEIVER_RATE_HZ)
+    blocks = max(1, round(seconds * FRAME_RATE))
+    rng = np.random.default_rng(seed)
+    pool = [(rng.normal(0, 1, size) + 1j * rng.normal(0, 1, size)).astype(np.complex64) for _ in range(8)]
+    filtering = _Channel(FT8_CHANNEL, 0.0, RECEIVER_RATE_HZ, 1.0)
+    rate = filtering.rate_hz
+    done = 0
+    spent = 0.0
+    for index in range(blocks):
+        began = time.process_time()
+        channel = filtering.filter.process(pool[index % len(pool)])
+        turns = np.exp(2j * np.pi * FT8_CHANNEL.frequency_hz * (done + np.arange(len(channel))) / rate)
+        audio = (channel * turns).real.astype(np.float32)
+        done += len(audio)
+        spent += time.process_time() - began
+    return spent / (blocks * size / RECEIVER_RATE_HZ) * 100
+
+
+def measure_ft8(options: argparse.Namespace, progress: Callable[[str], None]) -> Ft8Measure:
+    result = Ft8Measure()
+    wspr_slots = max(1, options.slots // 5)
+    for number in range(options.runs):
+        seed = options.seed + number
+        rng = np.random.default_rng(seed)
+        progress(f"Run {number + 1} of {options.runs}")
+        result.channel_pct.append(time_ft8_channel(options.seconds, seed))
+        for level in FT8_LEVELS_DB:
+            progress(f"  FT8, {level:g} dB")
+            for _ in range(options.slots):
+                stations = ft8_modulator.ft8_stations(rng, FT8_PER_SLOT, level, clock_off(rng))
+                found, _ = decode_ft8(stations, rng, result.ft8)
+                result.ft8.sent[level] += len(stations)
+                result.ft8.found[level] += len(found)
+        progress("  FT8, a busy slot")
+        stations = ft8_modulator.busy_slot(rng, FT8_BUSY)
+        found, spent = decode_ft8(stations, rng, result.ft8)
+        result.ft8.busy_s.append(spent)
+        result.ft8.busy_sent += len(stations)
+        result.ft8.busy_found += len(found)
+        for level in WSPR_LEVELS_DB:
+            progress(f"  WSPR, {level:g} dB")
+            for _ in range(wspr_slots):
+                beacons = ft8_modulator.wspr_beacons(rng, WSPR_PER_SLOT, level, clock_off(rng))
+                found, _ = decode_wspr(beacons, rng, result.wspr)
+                result.wspr.sent[level] += len(beacons)
+                result.wspr.found[level] += len(found)
+        progress("  WSPR, a busy two minutes")
+        beacons = ft8_modulator.busy_wspr(rng, WSPR_BUSY)
+        found, spent = decode_wspr(beacons, rng, result.wspr)
+        result.wspr.busy_s.append(spent)
+        result.wspr.busy_sent += len(beacons)
+        result.wspr.busy_found += len(found)
+        result.loads.append(load())
+    result.noise_s = options.noise_s
+    rng = np.random.default_rng(options.seed + options.runs)
+    ft8_decoder, wspr_decoder = ft8.Decoder(), wspr.Decoder()
+    for index in range(max(1, round(options.noise_s / ft8.SLOT_S))):
+        audio = ft8_modulator.slot_audio([], ft8_slot_seconds(), ft8.SEARCH_S, rng)
+        for decode in ft8_decoder.decode(audio):
+            result.noise_ft8 += 1
+            if len(result.noise_wrong) < 10:
+                result.noise_wrong.append(f"FT8 {decode.message.text!r}")
+        if index and index % 40 == 0:
+            progress(f"  {index * ft8.SLOT_S / 60:.0f} min of noise in FT8")
+    for index in range(max(1, round(options.noise_s / 120.0))):
+        audio = ft8_modulator.slot_audio([], wspr_slot_seconds(), wspr.SEARCH_S, rng)
+        for decode in wspr_decoder.decode(audio):
+            result.noise_wspr += 1
+            if len(result.noise_wrong) < 10:
+                result.noise_wrong.append(f"WSPR {decode.message.text!r}")
+        if index and index % 5 == 0:
+            progress(f"  {index * 2} min of noise in WSPR")
+    return result
+
+
+def ft8_verdicts(result: Ft8Measure) -> list[str]:
+    lines = []
+    channel = statistics.median(result.channel_pct)
+    ft8_busy, wspr_busy = max(result.ft8.busy_s), max(result.wspr.busy_s)
+    passes = ft8_busy <= FT8_SLOT_LIMIT_S and wspr_busy <= WSPR_SLOT_LIMIT_S and channel < FT8_CHANNEL_PCT
+    lines.append(f"1. Processor time: a busy FT8 slot of {FT8_BUSY} stations decoded in {ft8_busy:.2f} s at most"
+                 f" (rule {FT8_SLOT_LIMIT_S:g} s), a busy WSPR two minutes of {WSPR_BUSY} beacons in"
+                 f" {wspr_busy:.1f} s at most (rule {WSPR_SLOT_LIMIT_S:g} s), a band's channel from"
+                 f" {megas(RECEIVER_RATE_HZ)} MS/s {channel:.2f}% of one core (rule under {FT8_CHANNEL_PCT:g}%):"
+                 f" {'passes' if passes else 'fails'}.")
+    ft8_share, wspr_share = result.ft8.share_at(FT8_RULE_DB), result.wspr.share_at(WSPR_RULE_DB)
+    passes = ft8_share >= FT8_FOUND_PCT and wspr_share >= FT8_FOUND_PCT
+
+    def reached(tally: Ft8Tally, levels: Sequence[float]) -> str:
+        threshold = tally.threshold_db(levels)
+        return "never" if threshold is None else f"{threshold:.1f} dB"
+
+    lines.append(f"2. Messages found, the clock {FT8_CLOCK_S:g} s off: FT8 {ft8_share:.1f}% at {FT8_RULE_DB:g} dB,"
+                 f" WSPR {wspr_share:.1f}% at {WSPR_RULE_DB:g} dB in 2,500 Hz: {'passes' if passes else 'fails'}"
+                 f" the rule's {FT8_FOUND_PCT:g}%; {FT8_FOUND_PCT:g}% reached from"
+                 f" {reached(result.ft8, FT8_LEVELS_DB)} in FT8 and {reached(result.wspr, WSPR_LEVELS_DB)} in WSPR.")
+    wrong = result.noise_ft8 + result.noise_wspr
+    lines.append(f"3. Over {result.noise_s:g} s of noise alone in each mode: {result.noise_ft8} FT8 messages and"
+                 f" {result.noise_wspr} WSPR messages returned: {'passes' if not wrong else 'fails'} the rule,"
+                 f" which allows none. Messages returned that were not sent, over the signals:"
+                 f" {result.ft8.not_sent} in FT8, {result.wspr.not_sent} in WSPR.")
+    return lines
+
+
+def ft8_report(result: Ft8Measure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    lines = [
+        "# FT8 and WSPR's decoding: processor time and messages found (FT8 and WSPR's spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {options.runs} runs; seeds {options.seed} to"
+        f" {options.seed + options.runs - 1}; then {result.noise_s:g} s of noise alone in each mode.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start,"
+        f" {', '.join(result.loads)} after each run.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- FT8: each run, at each SNR, {options.slots} slots of {FT8_PER_SLOT} stations at distinct audio"
+        f" frequencies from 200 to 2,950 Hz, their messages a QSO's turns and free text, drifting up to"
+        f" 0.1 Hz/s, all {FT8_CLOCK_S:g} s early or late within 0.1 s; then a busy slot of {FT8_BUSY} stations"
+        " from -20 to +10 dB, within 0.5 s, some overlapping.",
+        f"- WSPR: each run, at each SNR, {max(1, options.slots // 5)} two minutes of {WSPR_PER_SLOT} beacons"
+        f" at distinct frequencies within the 200 Hz around 1,500 Hz, drifting up to 1 Hz over the message,"
+        f" all {FT8_CLOCK_S:g} s early or late within 0.1 s; then a busy two minutes of {WSPR_BUSY} beacons"
+        " from -28 to +5 dB.",
+        "- Each over white noise at its SNR in 2,500 Hz, as WSJT-X reports it; the audio at 12 kS/s, beginning"
+        f" {ft8.SEARCH_S:g} s before the signals' start. A message is found when one returned says its text.",
+        f"- The channel: {options.seconds:g} s of a receiver's samples at {megas(RECEIVER_RATE_HZ)} MS/s through"
+        f" the core's channel filter, {FT8_CHANNEL.width_hz / 1e3:g} kHz wide at"
+        f" {FT8_CHANNEL.rate_hz / 1e3:g} kS/s, in the engine's blocks, then into USB's audio.",
+        "",
+        "## Verdicts",
+        "",
+        *ft8_verdicts(result),
+        "",
+        "## Messages found",
+        "",
+        "| Mode | SNR (dB) | Sent | Found |",
+        "| --- | --- | --- | --- |",
+    ]
+    for name, tally, levels in (("FT8", result.ft8, FT8_LEVELS_DB), ("WSPR", result.wspr, WSPR_LEVELS_DB)):
+        for level in levels:
+            lines.append(f"| {name} | {level:g} | {tally.sent[level]} | {share(tally.found[level], tally.sent[level])} |")
+        lines.append(f"| {name} | busy | {tally.busy_sent} | {share(tally.busy_found, tally.busy_sent)} |")
+    lines += [
+        "",
+        "## Processor time",
+        "",
+        "| Mode | A slot, median (s) | A busy slot, each run (s) |",
+        "| --- | --- | --- |",
+    ]
+    for name, tally in (("FT8", result.ft8), ("WSPR", result.wspr)):
+        lines.append(f"| {name} | {statistics.median(tally.slot_s):.2f}"
+                     f" | {', '.join(f'{spent:.2f}' for spent in tally.busy_s)} |")
+    lines += ["", f"A band's channel, % of one core, each run: {', '.join(f'{pct:.2f}' for pct in result.channel_pct)}."]
+    lines += ["", "## The SNR reported, apart from the rules", "",
+              "The SNR that the decoder reports less the SNR sent, over the messages found: median, then the"
+              " lowest and the highest.", ""]
+    for name, tally in (("FT8", result.ft8), ("WSPR", result.wspr)):
+        if tally.snr_errors:
+            lines.append(f"- {name}: {spread(tally.snr_errors)} dB.")
+    wrong = result.ft8.wrong + result.wspr.wrong + result.noise_wrong
+    if wrong:
+        lines += ["", "## Returned, not sent", ""] + [f"- {each}" for each in wrong]
+    return lines
+
+
+def main_ft8(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """FT8 and WSPR's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_ft8(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(ft8_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -3116,6 +3431,7 @@ OWN = {
     "pagers": {"runs": PAGERS_RUNS, "seconds": PAGERS_SECONDS, "noise_s": NOISE_S, "pages": PAGERS_PAGES},
     "flex": {"runs": FLEX_RUNS, "seconds": FLEX_SECONDS, "noise_s": NOISE_S, "messages": FLEX_MESSAGES},
     "meteor": {"runs": METEOR_RUNS, "seconds": METEOR_SECONDS, "noise_s": NOISE_S},
+    "ft8": {"runs": FT8_RUNS, "seconds": 10.0, "noise_s": NOISE_S, "slots": FT8_SLOTS},
 }
 
 
@@ -3143,17 +3459,22 @@ def build_parser() -> argparse.ArgumentParser:
                     " and two corrected a codeword, and any message returned that was not sent, over the noise"
                     " alone too. Meteor-M's, on a test picture's passes in its two modes: the processor time"
                     " of recording the channel and of decoding a pass, the image's lines found at each C/N, and"
-                    " anything returned over the noise alone. No receiver, no network.")
+                    " anything returned over the noise alone. FT8 and WSPR's, on fictitious stations' messages,"
+                    " the clock off: the processor time of a busy slot and of a band's channel, the messages"
+                    " found at each SNR, and any message returned that was not sent, over the noise alone too."
+                    " No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
                         help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
-                             f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS}, Meteor-M {METEOR_RUNS})")
+                             f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS}, Meteor-M {METEOR_RUNS},"
+                             f" FT8 {FT8_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
                         help="ADS-B, APRS, ISM, AIS, pagers and FLEX: seconds of signal timed at each rate in each"
                              f" run and each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g},"
                              f" FLEX {FLEX_SECONDS:g}); Meteor-M: seconds of frames of each pass, at each C/N in"
-                             f" each mode (default {METEOR_SECONDS:g})")
+                             f" each mode (default {METEOR_SECONDS:g}); FT8: seconds of a band's channel timed in"
+                             " each run (default 10)")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -3164,8 +3485,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX and Meteor-M: seconds of noise alone decoded after"
-                             f" the runs, on each of ISM's channels and in each of Meteor-M's modes"
+                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX, Meteor-M and FT8: seconds of noise alone decoded"
+                             f" after the runs, on each of ISM's channels and in each of Meteor-M's and FT8's modes"
                              f" (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
                         help=f"SSTV: images of each family with their VIS at each level, each way and each run"
@@ -3184,6 +3505,9 @@ def build_parser() -> argparse.ArgumentParser:
                              f" FLEX: at each C/N in each mode (default {FLEX_MESSAGES})")
     parser.add_argument("--pages", type=positive(int),
                         help=f"pagers: pages at each C/N at each rate in each run (default {PAGERS_PAGES})")
+    parser.add_argument("--slots", type=positive(int),
+                        help=f"FT8: FT8's slots at each SNR in each run, WSPR's two minutes a fifth as many"
+                             f" (default {FT8_SLOTS})")
     parser.add_argument("--seed", type=int, default=1, help="the first run's seed (default 1)")
     parser.add_argument("--output", type=Path, help="also write the tables to this file")
     return parser
@@ -3225,6 +3549,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_flex(options, out, err, started, first_load)
     if options.plugin == "meteor":
         return main_meteor(options, out, err, started, first_load)
+    if options.plugin == "ft8":
+        return main_ft8(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}

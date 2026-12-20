@@ -1111,5 +1111,97 @@ class MeteorRunTest(unittest.TestCase):
                          (plugins.METEOR_RUNS, plugins.METEOR_SECONDS, plugins.NOISE_S))
 
 
+class Ft8TallyTest(unittest.TestCase):
+    @staticmethod
+    def decode(text, snr=-10):
+        return mock.Mock(message=mock.Mock(text=text), frequency_hz=1000.0, dt_s=0.0, snr_db=snr)
+
+    def test_found_and_not_sent(self):
+        tally = plugins.Ft8Tally()
+        sent = [mock.Mock(text="CQ Q1ABC AN12", snr_db=-12.0), mock.Mock(text="Q1ABC Q2DEF -05", snr_db=-8.0)]
+        found = tally.match(sent, [self.decode("CQ Q1ABC AN12"), self.decode("CQ Q9ZZZ BE45")])
+        self.assertEqual(found, {"CQ Q1ABC AN12"})
+        self.assertEqual((tally.not_sent, tally.snr_errors), (1, [2.0]))
+        self.assertIn("CQ Q9ZZZ BE45", tally.wrong[0])
+
+    def test_the_threshold_between_levels(self):
+        tally = plugins.Ft8Tally()
+        levels = (-20.0, -18.0, -16.0)
+        for level, found in zip(levels, (50, 80, 100)):
+            tally.sent[level], tally.found[level] = 100, found
+        self.assertAlmostEqual(tally.threshold_db(levels), -17.0)
+        tally.found[-16.0] = 85
+        self.assertIsNone(tally.threshold_db(levels))
+        tally.found[-20.0] = 95
+        self.assertEqual(tally.threshold_db(levels), -20.0)
+
+
+class Ft8VerdictTest(unittest.TestCase):
+    """FT8 and WSPR's rules' arithmetic, on figures given."""
+
+    @staticmethod
+    def measure(ft8_found=90, wspr_found=95, ft8_busy=1.0, wspr_busy=10.0, channel=4.0, noise=0):
+        result = plugins.Ft8Measure(channel_pct=[channel], noise_s=3600.0, noise_ft8=noise)
+        for tally, levels in ((result.ft8, plugins.FT8_LEVELS_DB), (result.wspr, plugins.WSPR_LEVELS_DB)):
+            for level in levels:
+                tally.sent[level], tally.found[level] = 100, 100
+        result.ft8.found[plugins.FT8_RULE_DB] = ft8_found
+        result.wspr.found[plugins.WSPR_RULE_DB] = wspr_found
+        result.ft8.busy_s, result.wspr.busy_s = [ft8_busy], [wspr_busy]
+        return result
+
+    def verdicts(self, **figures):
+        return "\n".join(plugins.ft8_verdicts(self.measure(**figures)))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertRegex(text, r"1\. Processor time: .* 1\.00 s at most \(rule 5 s\), .* 10\.0 s at most"
+                               r" \(rule 30 s\), .* 4\.00% of one core \(rule under 8%\): passes\.")
+        self.assertRegex(text, r"\n2\. .*FT8 90\.0% at -17 dB, WSPR 95\.0% at -25 dB .*: passes the rule's 90%")
+        self.assertRegex(text, r"\n3\. .*: 0 FT8 messages and 0 WSPR messages returned: passes the rule")
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertIn("FT8 89.0% at -17 dB, WSPR 95.0% at -25 dB in 2,500 Hz: fails", self.verdicts(ft8_found=89))
+        self.assertIn("WSPR 89.0% at -25 dB in 2,500 Hz: fails", self.verdicts(wspr_found=89))
+        self.assertIn("(rule under 8%): passes", self.verdicts(ft8_busy=5.0, wspr_busy=30.0))
+        self.assertIn("(rule under 8%): fails", self.verdicts(ft8_busy=5.01))
+        self.assertIn("(rule under 8%): fails", self.verdicts(wspr_busy=30.1))
+        self.assertIn("(rule under 8%): fails", self.verdicts(channel=8.0))
+        self.assertIn("1 FT8 messages and 0 WSPR messages returned: fails", self.verdicts(noise=1))
+
+
+class Ft8RunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        # One SNR in each mode, few stations: a run that never reads its figures.
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(plugins, "FT8_LEVELS_DB", (plugins.FT8_RULE_DB,)), \
+                mock.patch.object(plugins, "WSPR_LEVELS_DB", (plugins.WSPR_RULE_DB,)), \
+                mock.patch.object(plugins, "FT8_PER_SLOT", 4), mock.patch.object(plugins, "WSPR_PER_SLOT", 3), \
+                mock.patch.object(plugins, "FT8_BUSY", 6), mock.patch.object(plugins, "WSPR_BUSY", 4):
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "ft8", "--runs", "1", "--slots", "1", "--seconds", "0.5",
+                                   "--noise-s", "1", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*(passes|fails)")
+        tables = tables_of(text)
+        self.assertEqual([row[:3] for row in tables[0][1:]], [["FT8", "-17", "4"], ["FT8", "busy", "6"],
+                                                             ["WSPR", "-25", "3"], ["WSPR", "busy", "4"]])
+        self.assertEqual([row[0] for row in tables[1][1:]], ["FT8", "WSPR"])
+
+    def test_its_options(self):
+        for argv in (["--plugin", "ft8", "--pages", "1"], ["--plugin", "ft8", "--slots", "0"],
+                     ["--plugin", "aprs", "--slots", "2"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "ft8"])
+        self.assertEqual((options.runs, options.slots, options.noise_s),
+                         (plugins.FT8_RUNS, plugins.FT8_SLOTS, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -959,7 +959,15 @@ a pass's Doppler and the clock off: the processor time of recording the
 satellite's channel and of decoding a 12-minute pass, the image's lines
 found at each C/N, and anything returned over an hour of noise alone in
 each mode; `--seconds` sets how long each pass lasts; about two and a
-half hours. None of them needs a receiver.
+half hours. With `--plugin ft8`, the decoding of FT8 and WSPR, on
+fictitious stations' messages with the clock 2 s off, at SNRs in
+2,500 Hz from -24 to -12 dB in FT8 and -31 to -22 dB in WSPR: the
+processor time of a busy FT8 slot, of a busy WSPR two minutes and of a
+band's channel, the messages found at each SNR, how far the SNR that
+the decoder reports lies from the one sent, and any message returned
+that was not sent, over an hour of noise alone in each mode too;
+`--slots` sets how many slots each run sends at each SNR; about seven
+minutes. None of them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts

@@ -1150,6 +1150,32 @@ the history under the tag `v0.1.0`.
   on, the pass's channel recorded while Keep the pass's I/Q is
   (`Output.record`), the latest 20 kept, the next rise named while it
   waits; received only, no transmit function;
+  FT8's and WSPR's decoding blocks from their spike (plugins.md, FT8
+  and WSPR's decoding and FT8 and WSPR's spike), apart from the plugin
+  that comes after it: `maidenhead`, the locators' checks, a square's
+  centre, the distance and bearing on a sphere and the great circle
+  between two positions; `ft8_ldpc`, FT8's CRC of 14 bits and the
+  (174, 91) code's belief propagation, many candidates at once, ported
+  from ft8_lib, MIT, at the commit that its docstring names, with the
+  notice that it and `packaging/copyright` keep, the parity-check
+  matrix the one published with the QEX paper; `ft8_message`, the
+  messages' 77 bits from ft8_lib's message.c, standard, nonstandard,
+  free text and telemetry, the call signs heard kept by their hashes,
+  2,000 at most (`Hashes`), the others refused; `ft8`, a slot's audio
+  at 12 kS/s, beginning `SEARCH_S` before its signals' start, into its
+  messages: ft8_lib's waterfall, every half symbol and half tone, the
+  Costas arrays' scores at every position at once, the soft bits from
+  the tones' amplitudes, each message's tone 0, time against the slot's
+  0.5 s and SNR in 2,500 Hz against its bins' noise while it is off the
+  air (`Decoder`, `Decode`); `wspr`, two minutes' audio into the
+  beacons' messages in the 200 Hz around 1,500 Hz, written for
+  Radiolack from G4JNT's "The WSPR Coding Process", the second message
+  from the facts that WSJT-X's wsprcode.f90 encodes: the audio at 375 S/s, the synchronisation vector's
+  candidates with their drift, refined, Fano's algorithm on each bit's
+  log-likelihood, the standard and second messages, lookup3's hash of
+  15 bits, the call signs heard kept by it (`Hashes`), the messages
+  with a prefix or suffix not read, the SNR against the band's noise
+  through a Hann window, the signals decoded left out;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1803,6 +1829,22 @@ the history under the tag `v0.1.0`.
   orbits of `tests/satellite_sky.py`, and `tests/test_radioproc.py` its
   pass recorded on the device, and the scheduler's pass given to a
   radio in its process.
+  `tests/ft8_modulator.py` makes FT8's and WSPR's transmissions of
+  fictitious stations, call signs under the Q prefix, a digit after it,
+  and locators in fields of open sea (`SEA_FIELDS`), importing NumPy
+  alone, as the measure loads it from its file, written from the QEX
+  paper and G4JNT's description, apart from the
+  decoders and from ft8_lib: FT8's messages packed by Table 1, the CRC
+  by long division, the code's generator from its own copy of the
+  parity-check matrix by Gaussian elimination, the tones and GFSK of BT
+  2.0; WSPR's two messages, lookup3 written again, the convolutional
+  code bit after bit and the interleaver by bit reversal, four tones
+  with a linear drift; laid over white noise at an SNR in 2,500 Hz as a
+  slot's audio (`Station`, `Beacon`, `slot_audio`), and the measure's
+  scenes (`ft8_stations`, `busy_slot`, `wspr_beacons`, `busy_wspr`);
+  `tests/test_ft8.py`, `tests/test_ft8_message.py` and
+  `tests/test_wspr.py` test the blocks against it, and
+  `tests/test_maidenhead.py` the locators.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -1952,8 +1994,16 @@ the history under the tag `v0.1.0`.
   decoding a 12-minute pass, the mode chosen first, the image's lines
   found at each C/N, the frames found and corrected, the tab's lock apart
   from the rules, and anything returned over an hour of noise alone in
-  each mode, with and without the differential coding; needing no
-  receiver; `tests/test_measure_plugins.py` runs the eight briefly,
+  each mode, with and without the differential coding; with `--plugin
+  ft8`, FT8 and WSPR's spike (plugins.md, FT8 and WSPR's spike), on the
+  FT8 test modulator's stations and beacons, the clock 2 s off, at SNRs
+  in 2,500 Hz from -24 to -12 dB in FT8 and -31 to -22 dB in WSPR: the
+  processor time of a busy FT8 slot of 50 stations, of a busy WSPR two
+  minutes of 20 beacons and of a band's channel from 2.4 MS/s, the
+  messages found at each SNR, the SNR reported apart from the rules, and
+  any message returned that was not sent, over an hour of noise alone in
+  each mode too; needing no
+  receiver; `tests/test_measure_plugins.py` runs the nine briefly,
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations or the pagers' addresses, or its
@@ -2081,7 +2131,9 @@ the history under the tag `v0.1.0`.
   tools/measure_plugins.py --plugin meteor [--runs N] [--seconds S]
   [--noise-s S] [--seed N] [--output FILE]`; about two and a half hours
   with its defaults, the hour of noise alone in each mode more than half
-  of it.
+  of it. FT8 and WSPR's: `python3 tools/measure_plugins.py --plugin ft8
+  [--runs N] [--slots N] [--seconds S] [--noise-s S] [--seed N]
+  [--output FILE]`; about seven minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay
