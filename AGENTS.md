@@ -1197,7 +1197,12 @@ the history under the tag `v0.1.0`.
   Costas arrays' scores at every position at once, the soft bits from
   the tones' amplitudes, each message's tone 0, time against the slot's
   0.5 s and SNR in 2,500 Hz against its bins' noise while it is off the
-  air (`Decoder`, `Decode`); `wspr`, two minutes' audio into the
+  air (`Decoder`, `Decode`), on a mode's layout (`Protocol`), FT8's by
+  default; `ft4`, FT4's spike (plugins.md, FT4's spike): FT4's layout
+  ported from ft8_lib, 105 symbols of 48 ms, four Costas arrays of four,
+  two bits a symbol and the paper's XOR sequence undone after the CRC,
+  run by `ft8`'s decoder with four steps a symbol and four bins a tone
+  (`PROTOCOL`, `Decoder`); `wspr`, two minutes' audio into the
   beacons' messages in the 200 Hz around 1,500 Hz, written for
   Radiolack from G4JNT's "The WSPR Coding Process", the second message
   from the facts that WSJT-X's wsprcode.f90 encodes: the audio at 375 S/s, the synchronisation vector's
@@ -1955,12 +1960,15 @@ the history under the tag `v0.1.0`.
   decoders and from ft8_lib: FT8's messages packed by Table 1, the CRC
   by long division, the code's generator from its own copy of the
   parity-check matrix by Gaussian elimination, the tones and GFSK of BT
-  2.0; WSPR's two messages, lookup3 written again, the convolutional
+  2.0, and FT4's, its XOR sequence, ramp symbols, four Costas arrays
+  and GFSK of BT 1.0 (`ft4_codeword`, `ft4_tones`, `ft4_audio`,
+  `Ft4Station`); WSPR's two messages, lookup3 written again, the convolutional
   code bit after bit and the interleaver by bit reversal, four tones
   with a linear drift; laid over white noise at an SNR in 2,500 Hz as a
   slot's audio (`Station`, `Beacon`, `slot_audio`), and the measure's
-  scenes (`ft8_stations`, `busy_slot`, `wspr_beacons`, `busy_wspr`);
-  `tests/test_ft8.py`, `tests/test_ft8_message.py` and
+  scenes (`ft8_stations`, `busy_slot`, `wspr_beacons`, `busy_wspr`,
+  `ft4_stations`, `busy_ft4`); `tests/test_ft8.py`, `tests/test_ft4.py`,
+  `tests/test_ft8_message.py` and
   `tests/test_wspr.py` test the blocks against it, and
   `tests/test_maidenhead.py` the locators. It also sends a band's FT8
   stations in every slot of UTC and WSPR beacons every even minute, by
@@ -2127,8 +2135,12 @@ the history under the tag `v0.1.0`.
   minutes of 20 beacons and of a band's channel from 2.4 MS/s, the
   messages found at each SNR, the SNR reported apart from the rules, and
   any message returned that was not sent, over an hour of noise alone in
-  each mode too; needing no
-  receiver; `tests/test_measure_plugins.py` runs the nine briefly,
+  each mode too; with `--plugin ft4`, FT4's spike (plugins.md, FT4's
+  spike), on the test modulator's FT4 stations, the clock 1 s off, at
+  SNRs in 2,500 Hz from -17 to -10 dB: the processor time of a busy slot
+  of 50 stations, the messages found at each SNR, and any message
+  returned that was not sent, over an hour of noise alone too; needing no
+  receiver; `tests/test_measure_plugins.py` runs the ten briefly,
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations, the pagers' addresses or FT8 and
@@ -2259,7 +2271,10 @@ the history under the tag `v0.1.0`.
   with its defaults, the hour of noise alone in each mode more than half
   of it. FT8 and WSPR's: `python3 tools/measure_plugins.py --plugin ft8
   [--runs N] [--slots N] [--seconds S] [--noise-s S] [--seed N]
-  [--output FILE]`; about seven minutes with its defaults.
+  [--output FILE]`; about seven minutes with its defaults. FT4's:
+  `python3 tools/measure_plugins.py --plugin ft4 [--runs N] [--slots N]
+  [--noise-s S] [--seed N] [--output FILE]`; about four minutes with
+  its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay

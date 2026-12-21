@@ -968,7 +968,11 @@ band's channel, the messages found at each SNR, how far the SNR that
 the decoder reports lies from the one sent, and any message returned
 that was not sent, over an hour of noise alone in each mode too;
 `--slots` sets how many slots each run sends at each SNR; about seven
-minutes. None of them needs a receiver.
+minutes. With `--plugin ft4`, the decoding of FT4 likewise, the clock
+1 s off, at SNRs from -17 to -10 dB: the processor time of a busy slot,
+the messages found at each SNR, and any message returned that was not
+sent, over an hour of noise alone too; `--slots` likewise; about
+four minutes. None of them needs a receiver.
 
 `tools/measure_drm.py` measures DRM's channel decoder on I/Q recordings
 that Radiolack made of DRM broadcasts

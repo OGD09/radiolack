@@ -23,6 +23,15 @@ Gray-coded data; ``ft8_audio`` sends them in GFSK, the frequency's steps
 smoothed by a Gaussian of BT 2.0, the amplitude ramped over an eighth of
 a symbol at each end.
 
+FT4, from the same paper, apart from radiolack/plugins/ft4.py and
+ft8_lib: ``ft4_codeword`` XORs the 77 bits with the paper's
+pseudo-random sequence (``FT4_XOR``) before the CRC and the parity bits;
+``ft4_tones`` lays out the ramp symbols, the four Costas arrays of four
+and the 87 data symbols of two bits, Gray-coded by its Table 3;
+``ft4_audio`` sends them in GFSK of BT 1.0, 48 ms a symbol, 20.833 Hz
+between tones, the amplitude ramped by a raised cosine over the whole of
+each ramp symbol.
+
 WSPR, from G4JNT's "The WSPR Coding Process", the second message from
 the facts that WSJT-X's wsprcode.f90 encodes: ``wspr_standard`` packs a
 call sign, a locator of four characters and the power; ``wspr_hashed``
@@ -32,12 +41,12 @@ again here, with a locator of six characters; ``wspr_symbols`` encodes the
 them by bit reversal and adds the synchronisation vector; ``wspr_audio``
 sends the four tones with a continuous phase and a linear drift.
 
-``Station`` and ``Beacon`` hold a transmission's message, audio frequency,
+``Station``, ``Ft4Station`` and ``Beacon`` hold a transmission's message, audio frequency,
 time offset, SNR in 2,500 Hz as WSJT-X reports it and drift; ``slot_audio``
 lays them over white noise as a slot's audio, beginning ``search_s``
 before the signals' start, as the decoders take it; ``ft8_stations``,
 ``wspr_beacons``, ``busy_slot`` and ``busy_wspr`` make the measure's
-scenes.
+scenes, and ``ft4_stations`` and ``busy_ft4`` FT4's.
 
 ``Band`` sends a band's FT8 stations in every slot of UTC and WSPR beacons
 every even minute, by the clock, at their dial frequencies, as the fake
@@ -65,6 +74,13 @@ FT8_SYMBOL = 1920
 FT8_TONE_HZ = 6.25
 FT8_SYMBOLS = 79
 FT8_BT = 2.0
+FT4_SYMBOL = 576
+FT4_TONE_HZ = RATE_HZ / FT4_SYMBOL
+FT4_BT = 1.0
+FT4_COSTAS = ((0, 1, 3, 2), (1, 0, 2, 3), (2, 3, 1, 0), (3, 2, 0, 1))
+FT4_GRAY = {0: 0, 1: 1, 2: 3, 3: 2}
+FT4_XOR = tuple(int(c) for c in "0100101001011110100010" "0110110100101100001000"
+                "1010011110010101010110" "11111000101")      # the paper's, 77 bits
 COSTAS = (3, 1, 4, 0, 6, 5, 2)
 GRAY = {0: 0, 1: 1, 2: 3, 3: 2, 4: 5, 5: 6, 6: 4, 7: 7}
 TOKENS = 2_063_592
@@ -285,41 +301,74 @@ def tones(bits: Sequence[int]) -> list[int]:
     return list(COSTAS) + data[:29] + list(COSTAS) + data[29:] + list(COSTAS)
 
 
-_PULSE: np.ndarray | None = None
+_PULSES: dict[tuple[int, float], np.ndarray] = {}
 
 
-def _pulse() -> np.ndarray:
-    global _PULSE
-    if _PULSE is None:
-        t = (np.arange(3 * FT8_SYMBOL) - 1.5 * FT8_SYMBOL + 0.5) / FT8_SYMBOL
-        c = math.pi * math.sqrt(2 / math.log(2)) * FT8_BT
-        _PULSE = np.array([0.5 * (math.erf(c * (x + 0.5)) - math.erf(c * (x - 0.5))) for x in t])
-    return _PULSE
+def _pulse(symbol: int = FT8_SYMBOL, bt: float = FT8_BT) -> np.ndarray:
+    """The Gaussian-smoothed frequency pulse over three symbols, unit area
+    a symbol (the paper's Equation 3)."""
+    if (symbol, bt) not in _PULSES:
+        t = (np.arange(3 * symbol) - 1.5 * symbol + 0.5) / symbol
+        c = math.pi * math.sqrt(2 / math.log(2)) * bt
+        _PULSES[symbol, bt] = np.array([0.5 * (math.erf(c * (x + 0.5)) - math.erf(c * (x - 0.5))) for x in t])
+    return _PULSES[symbol, bt]
 
 
-def ft8_audio(symbols: Sequence[int], frequency_hz: float, *, drift_hz_s: float = 0.0,
-              phase: float = 0.0, analytic: bool = False) -> np.ndarray:
-    """The GFSK audio of 79 tones, tone 0 at ``frequency_hz``, unit
-    amplitude, a linear drift; ``analytic``, as complex samples whose real
-    part is that audio, its positive frequencies alone."""
+def _gfsk(symbols: Sequence[int], frequency_hz: float, symbol: int, tone_hz: float, bt: float, ramp: int,
+          drift_hz_s: float, phase: float, analytic: bool) -> np.ndarray:
+    """GFSK's audio of ``symbols``, tone 0 at ``frequency_hz``, unit
+    amplitude, a linear drift, its ends ramped over ``ramp`` samples by a
+    raised cosine; ``analytic``, as complex samples whose real part is
+    that audio, its positive frequencies alone."""
     n = len(symbols)
-    pulse = _pulse()
-    unit = 2 * math.pi * FT8_TONE_HZ / RATE_HZ
-    steps = np.zeros((n + 2) * FT8_SYMBOL)
+    pulse = _pulse(symbol, bt)
+    unit = 2 * math.pi * tone_hz / RATE_HZ
+    steps = np.zeros((n + 2) * symbol)
     for j, tone in enumerate(symbols):
-        steps[j * FT8_SYMBOL:(j + 3) * FT8_SYMBOL] += unit * tone * pulse
-    steps[:2 * FT8_SYMBOL] += unit * symbols[0] * pulse[FT8_SYMBOL:]
-    steps[n * FT8_SYMBOL:(n + 2) * FT8_SYMBOL] += unit * symbols[-1] * pulse[:2 * FT8_SYMBOL]
-    steps = steps[FT8_SYMBOL:(n + 1) * FT8_SYMBOL]
+        steps[j * symbol:(j + 3) * symbol] += unit * tone * pulse
+    steps[:2 * symbol] += unit * symbols[0] * pulse[symbol:]
+    steps[n * symbol:(n + 2) * symbol] += unit * symbols[-1] * pulse[:2 * symbol]
+    steps = steps[symbol:(n + 1) * symbol]
     time = np.arange(len(steps)) / RATE_HZ
     carrier = 2 * math.pi * (frequency_hz + drift_hz_s * time) / RATE_HZ
     angle = phase + np.cumsum(steps + carrier)
     audio = np.exp(1j * (angle - math.pi / 2)) if analytic else np.sin(angle)
-    ramp = FT8_SYMBOL // 8
     shape = 0.5 * (1 - np.cos(np.pi * np.arange(ramp) / ramp))
     audio[:ramp] *= shape
     audio[-ramp:] *= shape[::-1]
     return audio
+
+
+def ft8_audio(symbols: Sequence[int], frequency_hz: float, *, drift_hz_s: float = 0.0,
+              phase: float = 0.0, analytic: bool = False) -> np.ndarray:
+    """The GFSK audio of 79 tones, BT 2.0, ramped over an eighth of a
+    symbol (``_gfsk``)."""
+    return _gfsk(symbols, frequency_hz, FT8_SYMBOL, FT8_TONE_HZ, FT8_BT, FT8_SYMBOL // 8,
+                 drift_hz_s, phase, analytic)
+
+
+# ---------------------------------------------------------------- FT4's transmission
+
+def ft4_codeword(message: Sequence[int]) -> list[int]:
+    """FT4's 174 bits: the 77 XORed with ``FT4_XOR``, then FT8's CRC and
+    parity bits on them."""
+    return codeword([int(bit) ^ x for bit, x in zip(message[:77], FT4_XOR)])
+
+
+def ft4_tones(bits: Sequence[int]) -> list[int]:
+    """A codeword's 105 tones: R, S1, 29 data, S2, 29, S3, 29, S4, R;
+    two bits a symbol, Gray-coded."""
+    data = [FT4_GRAY[_value(bits[2 * k:2 * k + 2])] for k in range(87)]
+    s1, s2, s3, s4 = (list(costas) for costas in FT4_COSTAS)
+    return [0] + s1 + data[:29] + s2 + data[29:58] + s3 + data[58:] + s4 + [0]
+
+
+def ft4_audio(symbols: Sequence[int], frequency_hz: float, *, drift_hz_s: float = 0.0,
+              phase: float = 0.0, analytic: bool = False) -> np.ndarray:
+    """The GFSK audio of 105 tones, BT 1.0, ramped over the whole of each
+    ramp symbol (``_gfsk``)."""
+    return _gfsk(symbols, frequency_hz, FT4_SYMBOL, FT4_TONE_HZ, FT4_BT, FT4_SYMBOL,
+                 drift_hz_s, phase, analytic)
 
 
 # ---------------------------------------------------------------- WSPR's messages
@@ -445,6 +494,16 @@ class Station:
 
 
 @dataclass(frozen=True)
+class Ft4Station(Station):
+    """An FT4 transmission, as ``Station`` holds it, its start against
+    the slot's 0.5 s."""
+
+    def audio(self, rng: np.random.Generator) -> np.ndarray:
+        return ft4_audio(ft4_tones(ft4_codeword(self.bits)), self.frequency_hz, drift_hz_s=self.drift_hz_s,
+                         phase=float(rng.uniform(0, 2 * math.pi)))
+
+
+@dataclass(frozen=True)
 class Beacon:
     """A WSPR transmission: its message's text and bits, centre audio
     frequency, start against the minute's 1 s, SNR and drift."""
@@ -467,7 +526,7 @@ def amplitude(snr_db: float, noise_rms: float = 1.0) -> float:
     return math.sqrt(2 * 10 ** (snr_db / 10) * noise_rms ** 2 * 2500 / (RATE_HZ / 2))
 
 
-def slot_audio(transmissions: Sequence[Station | Beacon], seconds: float, search_s: float,
+def slot_audio(transmissions: Sequence[Station | Ft4Station | Beacon], seconds: float, search_s: float,
                rng: np.random.Generator, noise_rms: float = 1.0) -> np.ndarray:
     """A slot's audio, beginning ``search_s`` before its signals' start:
     the transmissions over white noise, float32."""
@@ -554,6 +613,22 @@ def busy_slot(rng: np.random.Generator, count: int = 50) -> list[Station]:
     """A busy band's slot: ``count`` stations across 200 to 2,950 Hz, from
     -20 to +10 dB, their clocks within half a second, some overlapping."""
     return ft8_stations(rng, count, (-20.0, 10.0), (-0.5, 0.5), spacing_hz=30.0)
+
+
+def ft4_stations(rng: np.random.Generator, count: int, snr_db: float | tuple[float, float],
+                 dt_s: float | tuple[float, float], low_hz: float = 200.0, high_hz: float = 2900.0,
+                 spacing_hz: float = 100.0) -> list[Ft4Station]:
+    """FT4's stations as ``ft8_stations`` makes FT8's, their signals
+    83 Hz wide."""
+    return [Ft4Station(one.text, one.bits, one.frequency_hz, one.dt_s, one.snr_db, one.drift_hz_s)
+            for one in ft8_stations(rng, count, snr_db, dt_s, low_hz, high_hz, spacing_hz)]
+
+
+def busy_ft4(rng: np.random.Generator, count: int = 50) -> list[Ft4Station]:
+    """A busy contest's slot: ``count`` stations across 200 to 2,900 Hz,
+    from -15 to +10 dB, their clocks within a quarter second, overlapping
+    as 50 cannot fit apart."""
+    return ft4_stations(rng, count, (-15.0, 10.0), (-0.25, 0.25), spacing_hz=35.0)
 
 
 def wspr_beacons(rng: np.random.Generator, count: int, snr_db: float | tuple[float, float],

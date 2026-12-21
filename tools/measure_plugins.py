@@ -249,6 +249,17 @@ set it on 2026-12-20, before the measure:
    -25 dB, the clock 2 s off.
 3. Nothing returned over ``--noise-s`` of noise alone in each mode.
 
+``--plugin ft4`` measures FT4's decoding (radiolack/plugins/ft4.py, on
+ft8.py's decoder; docs/design/plugins.md, FT4's spike) on the test
+modulator's FT4 messages likewise, the clock 1 s off, against the rules
+that the owner set on 2026-12-21, before the measure:
+
+1. Processor time: a busy FT4 slot of 50 stations decoded within 2.5 s
+   of one core, a third of its 7.5 s as FT8's rule is of its 15 s; its
+   channel is FT8's, whose cost ``--plugin ft8`` measures.
+2. Messages found: at least 90% at -13 dB, the clock 1 s off.
+3. Nothing returned over ``--noise-s`` of noise alone.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -281,7 +292,7 @@ from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
                               Demodulator, DemodSettings)
 from radiolack.dsp import FftFilter, shaped  # noqa: E402
-from radiolack.plugins import (afsk, ais_link, ax25, ccsds, flex, ft8, gmsk, ism, ism_meters,  # noqa: E402
+from radiolack.plugins import (afsk, ais_link, ax25, ccsds, flex, ft4, ft8, gmsk, ism, ism_meters,  # noqa: E402
                                 ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, lrpt,
                                 lrpt_demod, msumr, pocsag, pulses, sstv, wspr)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
@@ -3400,6 +3411,157 @@ def main_ft8(options: argparse.Namespace, out: TextIO, err: TextIO, started: dat
     return write_tables("\n".join(ft8_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
+# ---------------------------------------------------------------- FT4
+
+FT4_RUNS = 3
+FT4_PER_SLOT = 10                           # stations in each slot, 100 Hz apart at least
+FT4_LEVELS_DB = (-17.0, -16.0, -15.0, -14.0, -13.0, -12.0, -10.0)
+FT4_RULE_DB = -13.0                         # rule 2: at this SNR in 2,500 Hz, for FT8_FOUND_PCT
+FT4_CLOCK_S = 1.0                           # rule 2: the clock this far off
+FT4_BUSY = 50                               # rule 1: stations in a busy slot
+FT4_SLOT_LIMIT_S = 2.5                      # rule 1: a busy slot, of one core
+
+
+@dataclass
+class Ft4Measure:
+    ft4: Ft8Tally = field(default_factory=Ft8Tally)
+    noise_s: float = 0.0
+    noise_ft4: int = 0
+    noise_wrong: list[str] = field(default_factory=list)
+    loads: list[str] = field(default_factory=list)
+
+
+def ft4_slot_seconds() -> float:
+    return ft4.audio_samples() / ft8.RATE_HZ
+
+
+def decode_ft4(stations: Sequence[Any], rng: np.random.Generator, tally: Ft8Tally) -> tuple[set[str], float]:
+    """A slot's stations through FT4's decoder: those found, and the
+    decoder's processor time."""
+    audio = ft8_modulator.slot_audio(stations, ft4_slot_seconds(), ft4.SEARCH_S, rng)
+    began = time.process_time()
+    decodes = ft4.Decoder().decode(audio)
+    spent = time.process_time() - began
+    tally.slot_s.append(spent)
+    return tally.match(stations, decodes), spent
+
+
+def ft4_clock_off(rng: np.random.Generator) -> tuple[float, float]:
+    """The stations' time offsets with the clock ``FT4_CLOCK_S`` off, early
+    or late, each within a tenth of a second of it."""
+    side = FT4_CLOCK_S if rng.random() < 0.5 else -FT4_CLOCK_S
+    return side - 0.1, side + 0.1
+
+
+def measure_ft4(options: argparse.Namespace, progress: Callable[[str], None]) -> Ft4Measure:
+    result = Ft4Measure()
+    for number in range(options.runs):
+        rng = np.random.default_rng(options.seed + number)
+        progress(f"Run {number + 1} of {options.runs}")
+        for level in FT4_LEVELS_DB:
+            progress(f"  FT4, {level:g} dB")
+            for _ in range(options.slots):
+                stations = ft8_modulator.ft4_stations(rng, FT4_PER_SLOT, level, ft4_clock_off(rng))
+                found, _ = decode_ft4(stations, rng, result.ft4)
+                result.ft4.sent[level] += len(stations)
+                result.ft4.found[level] += len(found)
+        progress("  FT4, a busy slot")
+        stations = ft8_modulator.busy_ft4(rng, FT4_BUSY)
+        found, spent = decode_ft4(stations, rng, result.ft4)
+        result.ft4.busy_s.append(spent)
+        result.ft4.busy_sent += len(stations)
+        result.ft4.busy_found += len(found)
+        result.loads.append(load())
+    result.noise_s = options.noise_s
+    rng = np.random.default_rng(options.seed + options.runs)
+    decoder = ft4.Decoder()
+    for index in range(max(1, round(options.noise_s / ft4.SLOT_S))):
+        audio = ft8_modulator.slot_audio([], ft4_slot_seconds(), ft4.SEARCH_S, rng)
+        for decode in decoder.decode(audio):
+            result.noise_ft4 += 1
+            if len(result.noise_wrong) < 10:
+                result.noise_wrong.append(f"FT4 {decode.message.text!r}")
+        if index and index % 80 == 0:
+            progress(f"  {index * ft4.SLOT_S / 60:.0f} min of noise in FT4")
+    return result
+
+
+def ft4_verdicts(result: Ft4Measure) -> list[str]:
+    busy = max(result.ft4.busy_s)
+    found = result.ft4.share_at(FT4_RULE_DB)
+    threshold = result.ft4.threshold_db(FT4_LEVELS_DB)
+    reached = "never" if threshold is None else f"{threshold:.1f} dB"
+    return [
+        f"1. Processor time: a busy FT4 slot of {FT4_BUSY} stations decoded in {busy:.2f} s at most"
+        f" (rule {FT4_SLOT_LIMIT_S:g} s): {'passes' if busy <= FT4_SLOT_LIMIT_S else 'fails'}.",
+        f"2. Messages found, the clock {FT4_CLOCK_S:g} s off: {found:.1f}% at {FT4_RULE_DB:g} dB in 2,500 Hz:"
+        f" {'passes' if found >= FT8_FOUND_PCT else 'fails'} the rule's {FT8_FOUND_PCT:g}%;"
+        f" {FT8_FOUND_PCT:g}% reached from {reached}.",
+        f"3. Over {result.noise_s:g} s of noise alone: {result.noise_ft4} FT4 messages returned:"
+        f" {'passes' if not result.noise_ft4 else 'fails'} the rule, which allows none. Messages returned that"
+        f" were not sent, over the signals: {result.ft4.not_sent}.",
+    ]
+
+
+def ft4_report(result: Ft4Measure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    tally = result.ft4
+    lines = [
+        "# FT4's decoding: processor time and messages found (FT4's spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {options.runs} runs; seeds {options.seed} to"
+        f" {options.seed + options.runs - 1}; then {result.noise_s:g} s of noise alone.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start,"
+        f" {', '.join(result.loads)} after each run.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- Each run, at each SNR, {options.slots} slots of {FT4_PER_SLOT} stations at distinct audio frequencies"
+        f" from 200 to 2,900 Hz, their messages a QSO's turns and free text, drifting up to 0.1 Hz/s, all"
+        f" {FT4_CLOCK_S:g} s early or late within 0.1 s; then a busy slot of {FT4_BUSY} stations from -15 to"
+        " +10 dB, within 0.25 s, overlapping.",
+        "- Each over white noise at its SNR in 2,500 Hz, as WSJT-X reports it; the audio at 12 kS/s, beginning"
+        f" {ft4.SEARCH_S:g} s before the signals' start. A message is found when one returned says its text.",
+        "",
+        "## Verdicts",
+        "",
+        *ft4_verdicts(result),
+        "",
+        "## Messages found",
+        "",
+        "| SNR (dB) | Sent | Found |",
+        "| --- | --- | --- |",
+    ]
+    for level in FT4_LEVELS_DB:
+        lines.append(f"| {level:g} | {tally.sent[level]} | {share(tally.found[level], tally.sent[level])} |")
+    lines.append(f"| busy | {tally.busy_sent} | {share(tally.busy_found, tally.busy_sent)} |")
+    lines += [
+        "",
+        "## Processor time",
+        "",
+        f"A slot, median: {statistics.median(tally.slot_s):.2f} s; a busy slot, each run:"
+        f" {', '.join(f'{spent:.2f}' for spent in tally.busy_s)} s.",
+    ]
+    if tally.snr_errors:
+        lines += ["", "## The SNR reported, apart from the rules", "",
+                  "The SNR that the decoder reports less the SNR sent, over the messages found: median, then the"
+                  f" lowest and the highest: {spread(tally.snr_errors)} dB."]
+    wrong = tally.wrong + result.noise_wrong
+    if wrong:
+        lines += ["", "## Returned, not sent", ""] + [f"- {each}" for each in wrong]
+    return lines
+
+
+def main_ft4(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """FT4's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_ft4(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(ft4_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -3432,6 +3594,7 @@ OWN = {
     "flex": {"runs": FLEX_RUNS, "seconds": FLEX_SECONDS, "noise_s": NOISE_S, "messages": FLEX_MESSAGES},
     "meteor": {"runs": METEOR_RUNS, "seconds": METEOR_SECONDS, "noise_s": NOISE_S},
     "ft8": {"runs": FT8_RUNS, "seconds": 10.0, "noise_s": NOISE_S, "slots": FT8_SLOTS},
+    "ft4": {"runs": FT4_RUNS, "noise_s": NOISE_S, "slots": FT8_SLOTS},
 }
 
 
@@ -3462,13 +3625,13 @@ def build_parser() -> argparse.ArgumentParser:
                     " anything returned over the noise alone. FT8 and WSPR's, on fictitious stations' messages,"
                     " the clock off: the processor time of a busy slot and of a band's channel, the messages"
                     " found at each SNR, and any message returned that was not sent, over the noise alone too."
-                    " No receiver, no network.")
+                    " FT4's likewise, the processor time of a busy slot alone. No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
                         help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
                              f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS}, Meteor-M {METEOR_RUNS},"
-                             f" FT8 {FT8_RUNS})")
+                             f" FT8 {FT8_RUNS}, FT4 {FT4_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
                         help="ADS-B, APRS, ISM, AIS, pagers and FLEX: seconds of signal timed at each rate in each"
                              f" run and each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g},"
@@ -3485,7 +3648,7 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX, Meteor-M and FT8: seconds of noise alone decoded"
+                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX, Meteor-M, FT8 and FT4: seconds of noise alone decoded"
                              f" after the runs, on each of ISM's channels and in each of Meteor-M's and FT8's modes"
                              f" (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
@@ -3506,8 +3669,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--pages", type=positive(int),
                         help=f"pagers: pages at each C/N at each rate in each run (default {PAGERS_PAGES})")
     parser.add_argument("--slots", type=positive(int),
-                        help=f"FT8: FT8's slots at each SNR in each run, WSPR's two minutes a fifth as many"
-                             f" (default {FT8_SLOTS})")
+                        help=f"FT8: FT8's slots at each SNR in each run, WSPR's two minutes a fifth as many;"
+                             f" FT4: its slots at each SNR in each run (default {FT8_SLOTS})")
     parser.add_argument("--seed", type=int, default=1, help="the first run's seed (default 1)")
     parser.add_argument("--output", type=Path, help="also write the tables to this file")
     return parser
@@ -3551,6 +3714,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_meteor(options, out, err, started, first_load)
     if options.plugin == "ft8":
         return main_ft8(options, out, err, started, first_load)
+    if options.plugin == "ft4":
+        return main_ft4(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}
