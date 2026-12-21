@@ -78,7 +78,9 @@ console.log(JSON.stringify({
   saved: [state({ journal: { file: 'f.txt', started: 5, bytes: 120 }, journal_stopped: { reason: 'disk',
     detail: 'full' } }), state({ journal: { file: null, started: 5, bytes: 0 } }),
   state({ journal: { file: 3, started: 5, bytes: 0 }, journal_stopped: { reason: 'disk' } }),
-  state({ journal: { file: 'f.txt', started: 5, bytes: -1 }, journal_stopped: 'disk' })]
+  state({ journal: { file: 'f.txt', started: 5, bytes: -1 }, journal_stopped: 'disk' }),
+  state({ journal: { file: 'a.txt', started: 5, bytes: 9, files: ['a.txt', 'b.txt'] } }),
+  state({ journal: { file: 'a.txt', started: 5, bytes: 9, files: ['a.txt', 3] } })]
     .map((message) => s.decodePluginsState(message)?.plugins[0])
     .map((plugin) => [plugin?.journal, plugin?.journalStopped]),
   recordings: [{ kind: 'journal', frequency_hz: null }, { kind: 'image', frequency_hz: null },
@@ -546,15 +548,17 @@ console.log(JSON.stringify({
     v.saveButton(entry({ journal: 'TNC2' }), state({ state: 'stopped', journal: null })),
     v.saveButton(entry({ name: 'APRS', journal: 'TNC2' }), state({ journal: null })),
     v.saveButton(entry({ name: 'APRS', journal: 'TNC2' }), state({ state: 'waiting',
-      journal: { file: null, startedS: 5, bytes: 0 } })),
+      journal: { file: null, startedS: 5, bytes: 0, files: [] } })),
     v.saveButton(entry({ name: 'APRS', journal: 'TNC2' }), state({ journal: { file: 'f.txt', startedS: 5,
-      bytes: 1536 } }))],
+      bytes: 1536, files: ['f.txt'] } })),
+    v.saveButton(entry({ name: 'FT8 and WSPR', journal: 'WSJT-X' }), state({ journal: { file: 'a.txt',
+      startedS: 5, bytes: 2048, files: ['a.txt', 'b.txt'] } }))],
   stops: [v.journalStopText(undefined), v.journalStopText(state({ journal: null, journalStopped: null })),
     v.journalStopText(state({ journal: null, journalStopped: { reason: 'plugin', detail: '' } })),
     v.journalStopText(state({ journal: null, journalStopped: { reason: 'space', detail: '' } })),
     v.journalStopText(state({ journal: null, journalStopped: { reason: 'disk', detail: 'No space' } })),
     v.journalStopText(state({ journal: null, journalStopped: { reason: 'later', detail: '' } })),
-    v.journalStopText(state({ journal: { file: null, startedS: 1, bytes: 0 },
+    v.journalStopText(state({ journal: { file: null, startedS: 1, bytes: 0, files: [] },
       journalStopped: { reason: 'disk', detail: '' } }))],
   bytes: [0, 1023, 1024, 1536, 10 * 1024, 5 * 1024 ** 2, 3.5 * 1024 ** 3, 2 * 1024 ** 5].map(v.bytesText),
   outputTexts: [undefined, output({ on: false, listening: 30005 }), output({ listening: 30005 }),
@@ -742,7 +746,8 @@ class PluginsViewTest(unittest.TestCase):
         # The recording it decodes and its channel's recording; none from a malformed field or an older engine.
         self.assertEqual(out["decoded"], [{"name": "r.sigmf-data", "seconds": 720.5, "read": 0.25, "ended": False},
                                           None, None, None, None])
-        self.assertEqual(out["channelIq"], [[{"file": "c.sigmf-data", "startedS": 5, "bytes": 80},
+        self.assertEqual(out["channelIq"], [[{"file": "c.sigmf-data", "startedS": 5, "bytes": 80,
+                                              "files": ["c.sigmf-data"]},
                                              {"reason": "rate", "detail": ""}], [None, None], [None, None]])
         # The channel that its settings choose, for the suggestion's reach; none for another input, from an older
         # engine or from a malformed field.
@@ -776,10 +781,14 @@ class PluginsViewTest(unittest.TestCase):
         # The journal's format, or none from an empty or malformed one.
         self.assertEqual(out["journals"], ["TNC2", None, None])
         self.assertEqual(out["saved"], [
-            [{"file": "f.txt", "startedS": 5, "bytes": 120}, {"reason": "disk", "detail": "full"}],
-            [{"file": None, "startedS": 5, "bytes": 0}, None],
+            # An engine older than the journals in parts: its one file, if made.
+            [{"file": "f.txt", "startedS": 5, "bytes": 120, "files": ["f.txt"]}, {"reason": "disk", "detail": "full"}],
+            [{"file": None, "startedS": 5, "bytes": 0, "files": []}, None],
             # Malformed journals and stops are none.
-            [None, None], [None, None]])
+            [None, None], [None, None],
+            # A journal in parts, FT8 and WSPR's, a file per part; malformed files, its first alone.
+            [{"file": "a.txt", "startedS": 5, "bytes": 9, "files": ["a.txt", "b.txt"]}, None],
+            [{"file": "a.txt", "startedS": 5, "bytes": 9, "files": ["a.txt"]}, None]])
         # A journal and an image in the recordings' list, without a frequency, which an audio recording needs.
         self.assertEqual(out["recordings"], [
             {"files": [{"name": "n.txt", "kind": kind, "startedS": 5, "frequencyHz": None, "mode": "aprs",
@@ -1095,7 +1104,10 @@ class PluginsViewTest(unittest.TestCase):
             {"text": "Save", "pressed": True, "size": "starting", "label": "Stop saving APRS's journal",
              "title": "Saving APRS's journal"},
             {"text": "Save", "pressed": True, "size": "1.5 KiB", "label": "Stop saving APRS's journal",
-             "title": "f.txt"}])
+             "title": "f.txt"},
+            # A journal in parts: every file, the size of all together.
+            {"text": "Save", "pressed": True, "size": "2.0 KiB", "label": "Stop saving FT8 and WSPR's journal",
+             "title": "a.txt\nb.txt"}])
         # Nothing while saving, nor for a journal stopped with its plugin.
         self.assertEqual(out["stops"], [
             "", "", "", "Saving stopped: less than 2 GiB is free on its disk",

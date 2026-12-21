@@ -123,8 +123,8 @@ class PluginHost:
     a plugin, by its id, or None, and ``planned_frequencies`` the plan's
     known frequencies that name it, lowest first, each its frequency and
     name, which the plugins' threads read. ``open_journal`` opens and starts a
-    plugin's journal, by its id and its format (``Plugin.journal``), or
-    raises ValueError, saying why.
+    plugin's journal, by its id, its format (``Plugin.journal``) and its
+    parts (``Plugin.journal_parts``), or raises ValueError, saying why.
     ``context`` gives the blocks' context, and ``shift`` a channel's
     Doppler shift for its frequency while the radio follows a satellite
     (core.py), both read from the plugins' threads. ``save_image`` saves
@@ -145,7 +145,7 @@ class PluginHost:
                  release: Callable[[], None],
                  planned: Callable[[str], float | None] = lambda plugin_id: None,
                  planned_frequencies: Callable[[str], Sequence[tuple[int, str]]] = lambda plugin_id: (),
-                 open_journal: Callable[[str, str], Any] | None = None, radio: int = 1,
+                 open_journal: Callable[[str, str, Sequence[str]], Any] | None = None, radio: int = 1,
                  context: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
                  save_image: Callable[..., Any] | None = None,
@@ -293,7 +293,7 @@ class PluginHost:
     def journal_files(self) -> set[str]:
         """The files of the journals saved and the channels recorded, which
         their threads write."""
-        files = {journal.file for journal in self._journals.values() if journal.file is not None}
+        files = {file for journal in self._journals.values() for file in journal.files}
         for recording in self._channel_iqs.values():
             if recording.file is not None:
                 files |= {recording.file, meta_name(recording.file)}
@@ -470,12 +470,14 @@ class PluginHost:
         return states
 
     def _journal_state(self, plugin_id: str) -> dict[str, Any] | None:
-        """The journal saved for a plugin: its file, once made, its start and its size."""
+        """The journal saved for a plugin: its first file, once made, its
+        start, its size, all its files together, and its files, each
+        part's as it is made."""
         journal = self._journals.get(plugin_id)
         if journal is None:
             return None
         size = self._journal_bytes[plugin_id] = journal.bytes
-        return {"file": journal.file, "started": round(journal.started), "bytes": size}
+        return {"file": journal.file, "started": round(journal.started), "bytes": size, "files": list(journal.files)}
 
     def _recording_state(self, plugin_id: str) -> dict[str, Any] | None:
         """The recording that a plugin decodes, if any: its name, its
@@ -625,7 +627,7 @@ class PluginHost:
                 self._check_covers(plugin, settings, recording)
             if opens_journal:
                 assert plugin.journal is not None and self._open_journal is not None
-                journal = self._open_journal(plugin.id, plugin.journal)
+                journal = self._open_journal(plugin.id, plugin.journal, plugin.journal_parts)
             if channel_iq_where is not None:
                 assert self._open_channel_iq is not None
                 channel_iq = self._open_channel_iq(plugin.id, *channel_iq_where)
@@ -882,7 +884,11 @@ class PluginHost:
         channel = journal.kind == "channel"
         saved = (self._channel_iqs if channel else self._journals).get(journal.plugin_id) is journal
         if event == "opened":
-            journal.file = value
+            if channel:
+                journal.file = value
+            else:       # a journal in parts makes a file per part, the first its file
+                journal.file = journal.file or value
+                journal.files.append(value)
             if saved:
                 self._on_state()
             return

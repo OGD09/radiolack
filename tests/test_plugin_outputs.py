@@ -302,7 +302,7 @@ class ShippedOutputsTest(unittest.TestCase):
                     for plugin in core.load_plugins(PLUGINS_SHIPPED).values() for output in plugin.outputs]
         self.assertEqual(sorted(declared), [("adsb", "avr", 30002), ("adsb", "beast", 30005),
                                             ("adsb", "sbs", 30003), ("ais", "json", 8435), ("ais", "nmea", 10110),
-                                            ("aprs", "kiss", 8001), ("ism", "json", 8434),
+                                            ("aprs", "kiss", 8001), ("ft8", "json", 8438), ("ism", "json", 8434),
                                             ("pagers", "json", 8436), ("pagers", "multimonng", 8437)])
         ports = [port for _, _, port in declared]
         self.assertEqual(len(ports), len(set(ports)))

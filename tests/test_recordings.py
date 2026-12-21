@@ -164,7 +164,9 @@ class NameTest(unittest.TestCase):
                      JOURNAL.replace(".txt", ".nmea"), JOURNAL.replace(".txt", "-2.nmea")):
             with self.subTest(name=name):
                 self.assertTrue(is_recording_name(name))
-        for name in ("notes.txt", JOURNAL.replace("aprs", "2aprs"), JOURNAL.replace("aprs", "ap-rs"),
+        for name in ("notes.txt", JOURNAL.replace("aprs", "2aprs"), JOURNAL.replace("aprs", "ap-Rs"),
+                     JOURNAL.replace("aprs", "aprs-2rs"), JOURNAL.replace("aprs", "aprs-rs-"), JOURNAL.replace("aprs", "aprs--rs"),
+                     JOURNAL.replace("aprs", "aprs-" + "r" * 17),
                      JOURNAL.replace("aprs", ""), JOURNAL.replace(".txt", ".log"), JOURNAL.replace(".txt", "-0.txt"),
                      JOURNAL.replace(".txt", ".json"), JOURNAL.replace(".txt", ".jsonl.txt"),
                      JOURNAL.replace(".txt", ".nmea0"), JOURNAL.replace(".txt", ".NMEA"),
@@ -601,6 +603,78 @@ class JournalRecordingTest(TemporaryFolder):
         listed = {entry["name"]: (entry["kind"], entry["mode"]) for entry in list_recordings(self.folder)["files"]}
         self.assertEqual(listed, {name: ("journal", "ais")})
 
+    def record_parts(self) -> Reports:
+        reports = Reports()
+        self.recording = JournalRecording(self.folder, STARTED, "ft8", make_folder=True, report=reports,
+                                          headless=True, parts=("ft8", "wspr"))
+        self.recording.start()
+        self.addCleanup(self.recording.join, 10)
+        self.addCleanup(self.recording.stop)
+        return reports
+
+    def test_a_journal_in_parts_writes_a_file_per_part_at_its_first_line(self):
+        reports = self.record_parts()
+        ft8_lines = ["231221_120430    14.074 Rx FT8    -12  0.4 1234 CQ Q1ABC HM73",
+                     "231221_120445    14.074 Rx FT8     -3  0.1  987 Q1ABC Q2DEF -05"]
+        wspr_line = "231221 1204 -24  0.70  14.0971380  Q7WS HJ40 37           -1"
+        self.assertTrue(self.recording.write([(STARTED + 1, ft8_lines[0], "ft8")]))
+        self.wait_for(lambda: reports.files)
+        self.assertEqual(reports.files, ["2026-11-06_21-20-00Z_ft8-ft8.txt"])     # no file for WSPR yet
+        self.assertTrue(self.recording.write([(STARTED + 2, wspr_line, "wspr"), (STARTED + 3, ft8_lines[1], "ft8")]))
+        self.recording.stop()
+        self.assertEqual(reports.wait(self), (None, ""))
+        self.assertEqual([event for event, _ in reports.events].count("stopped"), 1)
+        names = ["2026-11-06_21-20-00Z_ft8-ft8.txt", "2026-11-06_21-20-00Z_ft8-wspr.txt"]
+        self.assertEqual(reports.files, names)
+        # Each line alone, holding its time, without the head.
+        self.assertEqual((self.folder / names[0]).read_text(), f"{ft8_lines[0]}\n{ft8_lines[1]}\n")
+        self.assertEqual((self.folder / names[1]).read_text(), f"{wspr_line}\n")
+        self.assertEqual(self.recording.bytes, sum((self.folder / name).stat().st_size for name in names))
+        for name in names:
+            self.assertEqual((self.folder / name).stat().st_mode & 0o777, 0o600)
+        # Listed, downloaded and deleted as journals of their plugin, apart from each other.
+        listed = {entry["name"]: (entry["kind"], entry["mode"]) for entry in list_recordings(self.folder)["files"]}
+        self.assertEqual(listed, {name: ("journal", "ft8") for name in names})
+        file, size = open_recording(self.folder, names[1])
+        with file:
+            self.assertEqual(file.read().decode(), f"{wspr_line}\n")
+        delete_recording(self.folder, names[1])
+        self.assertEqual([path.name for path in self.folder.iterdir()], [names[0]])
+
+    def test_a_part_whose_names_are_taken_gets_a_number_of_its_own(self):
+        (self.folder / "2026-11-06_21-20-00Z_ft8-wspr.txt").write_text("taken")
+        reports = self.record_parts()
+        self.recording.write([(STARTED, "A", "ft8"), (STARTED, "B", "wspr")])
+        self.recording.stop()
+        reports.wait(self)
+        self.assertEqual(reports.files, ["2026-11-06_21-20-00Z_ft8-ft8.txt", "2026-11-06_21-20-00Z_ft8-wspr-2.txt"])
+
+    def test_a_journal_in_parts_stops_whole_once_when_space_falls_short(self):
+        reports = self.record_parts()
+        self.recording.write([(STARTED, "A", "ft8"), (STARTED, "B", "wspr")])
+        self.wait_for(lambda: len(reports.files) == 2)
+        with mock.patch.object(recordings, "MIN_FREE_BYTES", 2 ** 62):
+            self.recording.write([(STARTED + 1, "C", "wspr")])
+            self.assertEqual(reports.wait(self), ("space", ""))
+        self.assertEqual([event for event, _ in reports.events].count("stopped"), 1)
+        self.assertEqual((self.folder / "2026-11-06_21-20-00Z_ft8-ft8.txt").read_text(), "A\n")
+        self.assertEqual((self.folder / "2026-11-06_21-20-00Z_ft8-wspr.txt").read_text(), "B\n")
+
+    def test_a_journal_in_parts_refuses_a_line_without_its_part_and_parts_that_name_no_file(self):
+        self.record_parts()
+        for lines in ([(STARTED, "A")], [(STARTED, "A", "ft4")]):
+            with self.subTest(lines=lines), self.assertRaises(ValueError):
+                self.recording.write(lines)
+        for parts in (("ft8", "ft8"), ("FT8",), ("8ft",), ("a-b",), ("r" * 17,)):
+            with self.subTest(parts=parts), self.assertRaises(ValueError):
+                JournalRecording(self.folder, STARTED, "ft8", make_folder=True, report=Reports(), parts=parts)
+
+    def wait_for(self, condition) -> None:
+        deadline = time.monotonic() + 10
+        while not condition():
+            self.assertLess(time.monotonic(), deadline, "timed out")
+            time.sleep(0.02)
+
     def test_a_journal_s_suffix_is_one_of_its_formats(self):
         with self.assertRaises(ValueError):
             JournalRecording(self.folder, STARTED, "ais", make_folder=True, report=Reports(), suffix=".log")
@@ -848,8 +922,12 @@ class DeleteAndReadTest(TemporaryFolder):
         self.assertEqual({plugin_id: _JOURNAL_SUFFIXES.get(journal, recordings.JOURNAL_SUFFIX)
                           for plugin_id, journal in formats.items()},
                          {"adsb": ".txt", "aprs": ".txt", "ism": ".jsonl", "ais": ".nmea",
-                          "pagers": ".txt"})
+                          "pagers": ".txt", "ft8": ".txt"})
         self.assertEqual(journal_name(STARTED, "adsb"), "2026-11-06_21-20-00Z_adsb.txt")
+        # FT8 and WSPR's, WSJT-X's lines in a .txt file per mode, without the head.
+        from radiolack.plugins.core import HEADLESS_JOURNALS
+        self.assertEqual({plugin_id for plugin_id, journal in formats.items() if journal in HEADLESS_JOURNALS},
+                         {"ism", "ais", "ft8"})
 
     def test_deletes_and_reads_an_image(self):
         (self.folder / IMAGE).write_bytes(PNG)

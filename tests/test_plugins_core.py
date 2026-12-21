@@ -207,6 +207,12 @@ class PluginTest(unittest.TestCase):
                                ({"track_s": 0.0}, "tracks"), ({"track_s": float("inf")}, "tracks"),
                                ({"journal": ""}, "journal's format"), ({"journal": " "}, "journal's format"),
                                ({"journal": 3}, "journal's format"),
+                               ({"journal_parts": ("a",)}, "journal's parts"),
+                               ({"journal": "WSJT-X", "journal_parts": ("a", "a")}, "journal's parts"),
+                               ({"journal": "WSJT-X", "journal_parts": ("A",)}, "journal's parts"),
+                               ({"journal": "WSJT-X", "journal_parts": ("2a",)}, "journal's parts"),
+                               ({"journal": "WSJT-X", "journal_parts": ("a-b",)}, "journal's parts"),
+                               ({"journal": "WSJT-X", "journal_parts": ("a" * 17,)}, "journal's parts"),
                                ({"suggested": {"": {"colour": "red"}}}, "suggested settings for 'any type'"),
                                ({"suggested": {"satellite": {"listen": "x"}}, "settings": (choice,)},
                                 "suggested settings for 'satellite'"),
@@ -727,6 +733,13 @@ class RunTest(unittest.TestCase):
             with self.subTest(bad=bad):
                 with self.assertRaises(TypeError):
                     core._check_journal(list(bad) if isinstance(bad, tuple) else bad)
+        # A journal in parts names each line's part, one of its own.
+        core._check_journal([(1.0, "x", "ft8"), (2.0, "y", "wspr")], ("ft8", "wspr"))
+        for bad in ([(1.0, "x")], [(1.0, "x", "ft4")], [(1.0, "x", 3)]):
+            with self.subTest(bad=bad), self.assertRaises(TypeError):
+                core._check_journal(bad, ("ft8", "wspr"))
+        with self.assertRaises(TypeError):
+            core._check_journal([(1.0, "x", "ft8")])
         run.configure({"lines": 1, "bad": True})
         with self.assertLogs("radiolack", "ERROR"):
             run.feed(tone(8192, 1000.0), RATE_HZ, CENTRE_HZ, 1001.0)

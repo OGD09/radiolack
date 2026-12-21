@@ -66,6 +66,7 @@ AIS_OUTPUTS = [{"name": "nmea", "on": False, "port": 10110, "listening": None, "
 PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening": None, "clients": 0,
                    "why": None},
                   {"name": "json", "on": False, "port": 8436, "listening": None, "clients": 0, "why": None}]
+FT8_OUTPUTS = [{"name": "json", "on": False, "port": 8438, "listening": None, "clients": 0, "why": None}]
 # The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
@@ -291,7 +292,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
             {"id": "ft8", "state": "off", "why": None,
              "settings": {"listen": "channels", "ft8": True, "wspr": True},
              "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": FT8_CHANNELS,
-             "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
+             "from_plan": [], "journal": None, "journal_stopped": None, "outputs": FT8_OUTPUTS, "refused": 0,
              "image_problem": None, **RECORDINGS_OFF}],
             "holder": None})
         # No satellite followed, none ever.
