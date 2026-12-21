@@ -1052,7 +1052,7 @@ export function saveButton(entry, state) {
   }
   return { text, pressed: true, size: journal.file === null ? 'starting' : bytesText(journal.bytes),
     label: `Stop saving ${possessive(entry.name)} journal`,
-    title: journal.file ?? `Saving ${possessive(entry.name)} journal` };
+    title: journal.files.length ? journal.files.join('\n') : `Saving ${possessive(entry.name)} journal` };
 }
 
 /**

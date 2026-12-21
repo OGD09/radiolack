@@ -282,7 +282,8 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {string | null} imageProblem  why its latest image was not saved, for a plugin that gives images
  * @property {DecodedRecording | null} recording  the I/Q recording it decodes, null for its radio's samples and from
  *   an engine older than the field
- * @property {SavedJournal | null} channelIq  its channel's recording, its data file, start and size, if any
+ * @property {SavedJournal | null} channelIq  its channel's recording, its data file, start and size, if any,
+ *   its files its data file alone
  * @property {JournalStop | null} channelIqStopped  why its channel's latest recording stopped by itself, if one did
  */
 
@@ -318,11 +319,14 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 
 /**
  * A plugin's journal that its radio saves: its file, null until its first
- * frame, when it started, in Unix time, and its size.
+ * frame, when it started, in Unix time, its size, all its files together,
+ * and its files, a journal in parts, FT8 and WSPR's, a file per part, each
+ * made at its first line.
  * @typedef {object} SavedJournal
  * @property {string | null} file
  * @property {number} startedS
  * @property {number} bytes
+ * @property {string[]} files
  */
 
 /**
@@ -1975,7 +1979,11 @@ function decodeOutputs(outputs) {
 function decodeSavedJournal(j) {
   if (!j || typeof j !== 'object' || !(j.file === null || typeof j.file === 'string') || !isFiniteNumber(j.started)
     || !isFiniteNumber(j.bytes) || j.bytes < 0) return null;
-  return { file: j.file, startedS: j.started, bytes: j.bytes };
+  // An engine older than the journals in parts: its one file, if made.
+  const named = Array.isArray(j.files)
+    && j.files.every((/** @type {unknown} */ file) => typeof file === 'string' && file !== '');
+  const files = named ? j.files : (j.file === null ? [] : [j.file]);
+  return { file: j.file, startedS: j.started, bytes: j.bytes, files };
 }
 
 /**

@@ -177,7 +177,7 @@ from .fine import REMOTE_FINE_BINS, FineSpectrum, encode_fine
 from .keptscans import KeptScan, KeptScans, checked_name
 from .orbits import SPEED_OF_LIGHT_KM_S, PredictionError
 from .pllcheck import LOST, MAX_MOVE_HZ, Point, choose_points, identify
-from .plugins.core import JSON_LINES, NMEA, Plugin, Value, channel_rate
+from .plugins.core import HEADLESS_JOURNALS, JSON_LINES, NMEA, Plugin, Value, channel_rate
 from .plugins.host import PluginHost
 from .recordings import (JOURNAL_SUFFIX, JSON_LINES_SUFFIX, NMEA_SUFFIX, WAV_HEADER, AudioRecording, ChannelRecording,
                          IQReader, IQRecording, JournalRecording, Recording, meta_name, save_image)
@@ -2340,16 +2340,19 @@ class Radio:
         if self._idle():
             self._wanted.clear()
 
-    def _open_journal(self, plugin_id: str, journal_format: str) -> JournalRecording:
+    def _open_journal(self, plugin_id: str, journal_format: str, parts: Sequence[str] = ()) -> JournalRecording:
         """Start saving a plugin's journal, for the plugins (plugins/host.py):
         into a file that its thread makes with the first frame, its lines
         JSON objects alone in ``JSON_LINES``, NMEA sentences led by their
-        tag block in ``NMEA``. Raises ValueError, starting
-        nothing, without a recordings folder and on the simulated band."""
+        tag block in ``NMEA``, without the head in any of
+        ``HEADLESS_JOURNALS``; for a journal in ``parts``, a file per part,
+        made at its first line. Raises ValueError, starting nothing,
+        without a recordings folder and on the simulated band."""
         folder = self._recording_folder()
         journal = JournalRecording(folder, time.time(), plugin_id,
                                    make_folder=folder == self._engine.default_recordings, report=self._reporter(),
-                                   suffix=_JOURNAL_SUFFIXES.get(journal_format, JOURNAL_SUFFIX))
+                                   suffix=_JOURNAL_SUFFIXES.get(journal_format, JOURNAL_SUFFIX),
+                                   headless=journal_format in HEADLESS_JOURNALS, parts=parts)
         self._engine.unfinished.add(journal)
         journal.start()
         return journal

@@ -8,6 +8,7 @@ fake rtl_tcp's band of them (``Band``)."""
 
 from __future__ import annotations
 
+import json
 import threading
 import time
 import unittest
@@ -113,6 +114,32 @@ class FunctionsTest(unittest.TestCase):
         self.assertEqual(ft8plugin.wspr_line(T0 + 4 * 3600 + 4 * 60, 14_095_600.0, spot),
                          "1204 -24  0.7  14.097138  -1  Q7WS HJ40 37")
 
+    def test_the_saved_journal_s_lines_as_wsjt_x_s_all_txt_and_wsprd_s_all_wspr_txt(self) -> None:
+        # The layouts of WSJT-X's mainwindow.cpp, write_all, and wsprd.c at WSJTX_COMMIT: the slot's start, the
+        # dial, Rx and the mode padded to six, then the band activity's columns without its tilde; wsprd's
+        # first seven columns, the message padded to 22.
+        message = ft8.Decode(ft8_modulator_message("CQ Q1ABC HM73"), 1234.0, 0.4, -12, 10.0, ())
+        self.assertEqual(ft8plugin.all_txt_line(T0 + 4 * 3600 + 4 * 60 + 30, 14_074_000.0, message),
+                         "270115_120430    14.074 Rx FT8    -12  0.4 1234 CQ Q1ABC HM73")
+        weak = ft8.Decode(ft8_modulator_message("Q1ABC Q2DEF -05"), 87.0, -1.2, 5, 10.0, ())
+        self.assertEqual(ft8plugin.all_txt_line(T0 + 15, 50_313_000.0, weak),
+                         "270115_080015    50.313 Rx FT8      5 -1.2   87 Q1ABC Q2DEF -05")
+        spot = wspr.Decode(wspr.Message("Q7WS HJ40 37", "Q7WS", "HJ40", 37), 1_538.0, 0.7, -24, -1.0)
+        self.assertEqual(ft8plugin.all_wspr_line(T0 + 4 * 3600 + 4 * 60, 14_095_600.0, spot),
+                         "270115 1204 -24  0.70  14.0971380  Q7WS HJ40 37           -1")
+
+    def test_the_json_output_s_lines_name_wsjt_x_s_network_fields(self) -> None:
+        message = ft8.Decode(ft8_modulator_message("CQ Q1ABC HM73"), 1234.4, 0.4, -12, 10.0, ())
+        self.assertEqual(json.loads(ft8plugin.json_line(FT8, T0 + 30, 14_074_000, message)),
+                         {"time": "2027-01-15T08:00:30.000Z", "mode": "FT8", "dial_hz": 14_074_000, "snr": -12,
+                          "delta_time_s": 0.4, "delta_frequency_hz": 1234, "message": "CQ Q1ABC HM73"})
+        spot = wspr.Decode(wspr.Message("<Q7WS> HJ40 37", "<Q7WS>", "", 37), 1_538.0, 0.7, -24, -1.0)
+        self.assertEqual(json.loads(ft8plugin.json_line(WSPR, T0 + 120, 14_095_600, spot)),
+                         {"time": "2027-01-15T08:02:00.000Z", "mode": "WSPR", "dial_hz": 14_095_600, "snr": -24,
+                          "delta_time_s": 0.7, "frequency_hz": 14_097_138, "drift_hz": -1, "callsign": "<Q7WS>",
+                          "grid": "", "power_dbm": 37})
+        self.assertEqual(ft8plugin.json_lines(["{}", '{"a": 1}']), b'{}\n{"a": 1}\n')
+
 
 def ft8_modulator_message(text: str):
     """A message as ``ft8_message`` reads it, of the text alone."""
@@ -191,6 +218,13 @@ class DecoderTest(unittest.TestCase):
                          sorted(one.text for one in stations()))
         cq = next(message for message in messages(outputs) if message["message"].startswith("CQ"))
         self.assertEqual(cq["says"], f"080000 {cq['snr_db']:3d}  0.2 {round(cq['audio_hz']):4d} ~  CQ Q1FT BE14")
+        # The saved journal's lines, FT8's file each, and the JSON output's frames, a message each.
+        journal = [line for output in outputs for line in output.journal]
+        self.assertEqual({(time_s, part) for time_s, _, part in journal}, {(T0, "ft8")})
+        self.assertIn(f"270115_080000    50.313 Rx FT8    {cq['snr_db']:3d}  0.2 {round(cq['audio_hz']):4d} "
+                      f"CQ Q1FT BE14", [text for _, text, _ in journal])
+        frames = [json.loads(frame) for output in outputs for frame in output.frames]
+        self.assertEqual(sorted(frame["message"] for frame in frames), sorted(one.text for one in stations()))
         self.assertEqual((cq["mode"], cq["dial_hz"], cq["band"], cq["callsign"]), (FT8, DIAL_HZ, "6 m", "Q1FT"))
         self.assertAlmostEqual(cq["audio_hz"], 600.0, delta=4.0)
         self.assertAlmostEqual(cq["dt_s"], 0.2, delta=0.1)
@@ -272,6 +306,10 @@ class DecoderTest(unittest.TestCase):
         beacon = next(output.entities["Q4WS"] for output in outputs if "Q4WS" in output.entities)
         self.assertEqual((beacon["shape"], beacon["colour"]), ("diamond", "band-6m"))
         self.assertTrue(spot["says"].startswith("0800 "))
+        journal = [line for output in outputs for line in output.journal]
+        self.assertEqual({part for _, _, part in journal}, {"wspr"})
+        self.assertTrue(any(text.startswith("270115 0800 ") and " Q4WS " in text for _, text, _ in journal), journal)
+        self.assertEqual({json.loads(frame)["mode"] for output in outputs for frame in output.frames}, {WSPR})
         self.assertIn(f"{(WSPR_DIAL_HZ + spot['audio_hz']) / 1e6:10.6f}"[:8], spot["says"])
 
     def test_the_vfo_s_channel_decodes_the_modes_ticked(self) -> None:

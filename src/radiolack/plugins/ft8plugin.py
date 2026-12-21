@@ -45,10 +45,23 @@ shape, FT8's dot or WSPR's diamond (``SHAPES``), in its band's colour
 (``band_colour``). A station leaves after an hour without a message
 (``STATION_S``); a message whose sender is a hash not heard in full, or
 that names none, free text or telemetry, gives no station.
+
+Its saved journal (plugins.md, FT8 and WSPR's journal and outputs, pull
+request 6a) is a file per mode, as WSJT-X keeps them, each line holding
+its time, without the common head (the core's ``WSJTX``): FT8's lines as
+WSJT-X writes its ALL.TXT (``all_txt_line``) and WSPR's as wsprd writes
+its ALL_WSPR.TXT, its first seven columns, those that Radiolack's
+decoder measures (``all_wspr_line``), each made at its mode's first
+message, the layouts read in WSJT-X's sources at the commit that
+``WSJTX_COMMIT`` names, as facts, none of its code copied. Its local
+output JSON, on port 8438 (``JSON_PORT``), gives a line per message, an
+object of the fields that WSJT-X's network messages Decode and
+WSPRDecode name, in its own names (``json_line``).
 """
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import re
@@ -64,7 +77,8 @@ from typing import Any
 import numpy as np
 
 from . import ft8, ft8_message, maidenhead, wspr
-from .core import GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, Block, ChannelInput, Output, Plugin, Setting, Value
+from .core import (GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, WSJTX, Block, ChannelInput, LocalOutput, Output, Plugin,
+                   Setting, Value)
 from ..sky import Sky
 
 log = logging.getLogger(__name__)
@@ -77,6 +91,11 @@ RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, t
 AUDIO_CENTRE_HZ = 1_500.0       # the channel's centre above its dial: USB's audio from 100 to 3,100 Hz
 WIDTH_HZ = 3_200.0
 STATION_S = 3600.0              # a station leaves after an hour without a message
+JSON_PORT = 8438                # the JSON output's, beside the pagers' 8436 and 8437
+JOURNAL_PARTS = ("ft8", "wspr")   # the saved journal's files, a mode's each, by its name in lower case
+# The commit of WSJT-X's sources (github.com/WSJTX/wsjtx) whose mainwindow.cpp, write_all, wsprd.c and
+# Network/NetworkMessage.hpp give the layouts of ALL.TXT, ALL_WSPR.TXT and its network messages.
+WSJTX_COMMIT = "967c85a6119110788b0df3782cf796485b2cee14"
 
 TURN = np.exp(2j * np.pi * AUDIO_CENTRE_HZ / RATE_HZ * np.arange(8))    # the channel's centre into the audio's
 
@@ -165,6 +184,55 @@ def wspr_line(t0_s: float, dial_hz: float, decode: wspr.Decode) -> str:
     stamp = datetime.fromtimestamp(t0_s, timezone.utc).strftime("%H%M")
     return f"{stamp} {decode.snr_db:3d} {decode.dt_s:4.1f} {(dial_hz + decode.frequency_hz) / 1e6:10.6f} " \
            f"{int(round(decode.drift_hz)):3d}  {decode.message.text}"
+
+
+def all_txt_line(t0_s: float, dial_hz: float, decode: ft8.Decode) -> str:
+    """An FT8 message as WSJT-X writes it in its ALL.TXT: the slot's start
+    in UTC, YYMMDD_HHMMSS, the dial in MHz to the kilohertz, Rx, the mode
+    padded to six characters, the SNR, the time offset, tone 0's audio
+    frequency and the message,
+    ``231221_120430    14.074 Rx FT8    -12  0.4 1234 CQ Q1ABC HM73``."""
+    stamp = datetime.fromtimestamp(t0_s, timezone.utc).strftime("%y%m%d_%H%M%S")
+    return (f"{stamp}{dial_hz / 1e6:10.3f} Rx {FT8:<6s} {decode.snr_db:3d} {decode.dt_s:4.1f} "
+            f"{int(round(decode.frequency_hz)):4d} {decode.message.text}").strip()
+
+
+def all_wspr_line(t0_s: float, dial_hz: float, decode: wspr.Decode) -> str:
+    """A WSPR message as wsprd writes it in its ALL_WSPR.TXT, its first
+    seven columns: the even minute in UTC, YYMMDD HHMM, the SNR, the time
+    offset, the frequency in MHz to the decihertz, the message padded to
+    22 characters and the drift, ``231221 1204 -24  0.70  14.0971380
+    Q7WS HJ40 37           -1``; the decoder's own figures that wsprd
+    writes after them, which Radiolack's decoder does not measure, left
+    out."""
+    stamp = datetime.fromtimestamp(t0_s, timezone.utc).strftime("%y%m%d %H%M")
+    return (f"{stamp} {decode.snr_db:3d} {decode.dt_s:5.2f} {(dial_hz + decode.frequency_hz) / 1e6:11.7f}  "
+            f"{decode.message.text:<22s} {int(round(decode.drift_hz)):2d}")
+
+
+def json_line(mode: str, t0_s: float, dial_hz: float, decode: Any) -> str:
+    """A message's line of the JSON output: one JSON object, its slot's
+    ``time`` first, in UTC, ISO 8601 to the millisecond, its ``mode`` and
+    ``dial_hz``, then the fields of WSJT-X's network message, Decode's for
+    FT8, ``snr``, ``delta_time_s``, ``delta_frequency_hz`` and
+    ``message``, or WSPRDecode's for WSPR, ``snr``, ``delta_time_s``,
+    ``frequency_hz``, ``drift_hz``, ``callsign``, ``grid`` and
+    ``power_dbm``, a field that the message does not carry empty."""
+    line: dict[str, Any] = {"time": datetime.fromtimestamp(t0_s, timezone.utc).isoformat(timespec="milliseconds")
+                            .replace("+00:00", "Z"), "mode": mode, "dial_hz": int(dial_hz),
+                            "snr": int(decode.snr_db), "delta_time_s": round(float(decode.dt_s), 2)}
+    if mode == FT8:
+        line.update({"delta_frequency_hz": int(round(decode.frequency_hz)), "message": decode.message.text})
+    else:
+        line.update({"frequency_hz": int(round(dial_hz + decode.frequency_hz)),
+                     "drift_hz": int(round(decode.drift_hz)), "callsign": decode.message.call,
+                     "grid": decode.message.locator or "", "power_dbm": int(decode.message.dbm)})
+    return json.dumps(line)
+
+
+def json_lines(frames: Sequence[str]) -> bytes:
+    """The JSON output's bytes of a block's messages: a line each."""
+    return "".join(f"{frame}\n" for frame in frames).encode()
 
 
 def sender(call: str) -> str | None:
@@ -408,6 +476,7 @@ class Ft8Decoder:
         # Its time offset against the slot's start by the clock, whatever offset its signals were sought at.
         decode = replace(decode, dt_s=float(decode.dt_s) + job.offset_s)
         self._offsets.append((time_s, decode.dt_s))
+        output.frames.append(json_line(job.mode, job.t0_s, job.dial_hz, decode))
         fields: dict[str, Any] = {"mode": job.mode, "dial_hz": job.dial_hz,
                                   "audio_hz": round(float(decode.frequency_hz), 1),
                                   "snr_db": int(decode.snr_db), "dt_s": round(float(decode.dt_s), 2),
@@ -416,10 +485,12 @@ class Ft8Decoder:
         if band is not None:
             fields["band"] = band
         if job.mode == FT8:
+            output.journal.append((job.t0_s, all_txt_line(job.t0_s, job.dial_hz, decode), "ft8"))
             says = ft8_line(job.t0_s, decode)
             call = sender(message.de) if message.kind in (ft8_message.STANDARD, ft8_message.NONSTANDARD) else None
             locator = message.locator
         else:
+            output.journal.append((job.t0_s, all_wspr_line(job.t0_s, job.dial_hz, decode), "wspr"))
             says = wspr_line(job.t0_s, job.dial_hz, decode)
             call, locator = sender(message.call), message.locator
             fields.update({"power_dbm": int(message.dbm), "drift_hz": round(float(decode.drift_hz), 1)})
@@ -488,7 +559,8 @@ PLUGIN = Plugin(
     rates=(RATE_HZ * (1 - RATE_TOLERANCE), RATE_HZ * (1 + RATE_TOLERANCE)),
     make=Ft8Decoder, settings=(FT8_SETTING, WSPR_SETTING, LISTEN), views=("map", "table", "journal"),
     channels=_channels, vfo_channel=_vfo_channel, entity_s=STATION_S,
-    entity_names=("station", "stations"),
+    entity_names=("station", "stations"), journal=WSJTX, journal_parts=JOURNAL_PARTS,
+    outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),),
     # The suggestion (plugins.md, FT8 and WSPR's band plan and suggestion): its channels, both modes, whatever
     # Listen and the boxes said, so that a press on "Decode FT8 and WSPR" decodes the entry it was on.
     suggested={"": {LISTEN.key: "channels", FT8_SETTING.key: True, WSPR_SETTING.key: True}})

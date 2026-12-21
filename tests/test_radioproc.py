@@ -831,16 +831,17 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                           "only": "1000014"})
 
     async def test_ft8_decodes_the_fake_band_s_stations_on_its_channels(self):
-        # FT8 and WSPR (plugins.md, FT8 and WSPR, pull requests 4a and 5): its channels at the band plan's
+        # FT8 and WSPR (plugins.md, FT8 and WSPR, pull requests 4a, 5 and 6a): its channels at the band plan's
         # dials, a channel each 1,500 Hz above its dial; it decodes the fake band's stations on those within
-        # the span, 6 m's, in the slots of UTC, the fake's samples paced on the clock.
+        # the span, 6 m's, in the slots of UTC, the fake's samples paced on the clock, and saves its journal,
+        # FT8's file as WSJT-X's ALL.TXT, made at its first line.
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
         radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ft8"})
         radio.configure({"centre_hz": 50_200_000, "sample_rate_hz": 1_024_000})
         await message_where(subscription, state("source", lambda message: message["centre_hz"] == 50_200_000
                                                 and message["sample_rate_hz"] == 1_024_000))
-        radio.configure_plugin({"id": "ft8", "run": True}, subscription)
+        radio.configure_plugin({"id": "ft8", "run": True, "journal": True}, subscription)
         plugins = await message_where(subscription, state("plugins", lambda message: any(
             entry["id"] == "ft8" and entry["state"] == "running" for entry in message["plugins"])))
         ft8_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ft8")
@@ -871,6 +872,27 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                          ("JD84", "FT8", "6 m"))
         self.assertAlmostEqual(offsets[0], ft8_modulator.BAND_DT_S, delta=0.3)
         self.assertEqual(dials, {ft8_modulator.BAND_FT8_DIAL_HZ})
+
+        def journal(message: dict) -> dict | None:
+            return next(entry for entry in message["plugins"] if entry["id"] == "ft8")["journal"]
+        plugins = await message_where(subscription, state("plugins", lambda message: bool(
+            (journal(message) or {}).get("files"))))
+        # Its first file is FT8's, the file that an older interface reads, the state's size of every file.
+        saved = journal(plugins)
+        self.assertRegex(saved["file"], r"^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}Z_ft8-ft8\.txt$")
+        self.assertEqual(saved["files"][0], saved["file"])
+        self.assertEqual(self.engine.radios_state()["radios"][1]["recording"], ["journal"])
+        with self.assertRaisesRegex(ValueError, "^this recording runs"):
+            self.engine.configure_recordings({"delete": saved["file"]}, subscription)
+        radio.configure_plugin({"id": "ft8", "journal": False}, subscription)
+        await message_where(subscription, state("plugins", lambda message: journal(message) is None))
+        self.engine.close()
+        await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
+        lines = (self.root / "recordings" / saved["file"]).read_text().splitlines()
+        self.assertTrue(lines)
+        for line in lines:
+            self.assertRegex(line, r"^\d{6}_\d{4}(00|15|30|45) {4}50\.313 Rx FT8 {4} *-?\d+ +-?\d+\.\d +\d+ \S")
+        self.assertTrue(any(line.endswith(" CQ Q3SEA JD84") for line in lines), lines)
 
     async def test_pagers_decode_the_vfo_s_channel_whatever_its_mode(self):
         # Listen's default, "The VFO" (plugins.md, Where Pagers stands, pull request 4): the channel at the VFO's

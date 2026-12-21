@@ -290,7 +290,7 @@ stops Radiolack.
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
 | `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, or `ft8`, which decodes FT8 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
-| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, or `pagers:json`, the pagers' pages as JSON lines on port 8436, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
+| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, `pagers:json`, the pagers' pages as JSON lines on port 8436, or `ft8:json`, FT8's and WSPR's messages as JSON lines on port 8438, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -3041,7 +3041,27 @@ within the span, the line says to tune to one or to Listen to the VFO.
 A message from a hashed call sign not yet heard in full, free text and
 telemetry give no station. `--decode ft8` starts it on its channels.
 `python3 tools/watch_plugin.py 8080 ft8` prints the stations heard.
-Received only for now: its saved journal and outputs, band hopping and
+**Save**, under its journal, saves its messages into the recordings
+folder in a file per mode, as WSJT-X keeps them, each made at its
+mode's first message: FT8's as WSJT-X's `ALL.TXT`,
+`2026-12-21_14-30-00Z_ft8-ft8.txt`, a line each,
+`261221_143015    14.074 Rx FT8    -12  0.4 1234 CQ Q1ABC HM73` (the
+slot's start in UTC, the dial in MHz, the mode, the signal-to-noise
+ratio, the time offset, the audio frequency and the message), and
+WSPR's as wsprd's `ALL_WSPR.TXT`, `2026-12-21_14-30-00Z_ft8-wspr.txt`,
+`261221 1432 -24  0.70  14.0971380  Q7WS HJ40 37           -1` (the
+even minute, the signal-to-noise ratio, the time offset, the frequency
+on the air in MHz, the message and the drift), the figures that wsprd
+adds after the drift, its decoder's own, left out; programs that read
+WSJT-X's files read them. Its **Local output** JSON, off by default, on
+127.0.0.1 alone while it runs, discarding what clients send, gives an
+object a line on port 8438, with the fields that WSJT-X's network
+messages name: `{"time": "2026-12-21T14:30:15.000Z", "mode": "FT8",
+"dial_hz": 14074000, "snr": -12, "delta_time_s": 0.4,
+"delta_frequency_hz": 1234, "message": "CQ Q1ABC HM73"}`, and for WSPR
+`frequency_hz`, `drift_hz`, `callsign`, `grid` and `power_dbm` in
+place of the last two. `--output ft8:json` turns it on at start.
+Received only for now: WSJT-X's own network output, band hopping and
 its transmission, greyed, come in later versions.
 
 **The schedule** receives satellites automatically, whether or not an
@@ -3152,8 +3172,10 @@ within 5 s, and at the end, so that a crash leaves files that read.
 A plugin's saved journal ([Decoding](#decoding)) is a text file in the
 same folder, `2026-12-06_14-30-00Z_aprs.txt`, which the menu lists as
 "APRS journal", with its size, and downloads as text; the ISM sensors'
-is in JSON lines, `2026-12-14_14-30-00Z_ism.jsonl`, and AIS's in NMEA,
-`2026-12-16_14-30-00Z_ais.nmea`. A plugin's saved
+is in JSON lines, `2026-12-14_14-30-00Z_ism.jsonl`, AIS's in NMEA,
+`2026-12-16_14-30-00Z_ais.nmea`, and FT8 and WSPR's in a file per mode,
+`2026-12-21_14-30-00Z_ft8-ft8.txt` and `…_ft8-wspr.txt`, as WSJT-X's.
+A plugin's saved
 image is a PNG file there, `2026-12-08_14-30-00Z_sstv_pd120.png`, named
 after its start, the plugin and its mode, which the menu lists as "SSTV
 image", with its size.

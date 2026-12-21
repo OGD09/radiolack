@@ -1786,7 +1786,19 @@ APRS and taken up by ADS-B:
   which Mode S decoders read. A plugin declares its format, which the
   core writes; the line's head is common, but where the format holds
   its time: the ISM sensors' JSON lines (`.jsonl`) and AIS's NMEA
-  sentences, each led by its tag block (`.nmea`).
+  sentences, each led by its tag block (`.nmea`), and FT8 and WSPR's
+  lines as WSJT-X writes them, in `.txt` files.
+- **A journal in parts**, FT8 and WSPR's since its pull request 6a: a
+  plugin may name its journal's parts (`Plugin.journal_parts`), each
+  line then naming its own, a file per part, its part after the
+  plugin's id, `2026-12-21_14-30-00Z_ft8-wspr.txt`, a part's name
+  lower-case letters and digits, a letter first, so that no part's
+  file takes another's name nor a count's; each made at its part's
+  first line, so that a mode that gives none, or is not ticked, makes
+  no file. The parts are one saving: one Save, one thread, one size,
+  all the files together, stopped together by the disk, which the
+  output says once. The plugins state's `journal` gives `file`, the
+  first file made, as before, and `files`, every one.
 - What the user saved belongs to the user: the files never go to the
   network, and a problem report says neither their names nor their
   content.
@@ -6498,6 +6510,11 @@ APRS's tab carried over.
   WSJT-X's own: FT8's lines as its `ALL.TXT` writes them, with the dial
   frequency, the mode and Rx, and WSPR's as wsprd's `ALL_WSPR.TXT`; each
   layout read again from WSJT-X's files for its pull request, as facts.
+  wsprd writes after the drift eight figures of its own decoder, its
+  sync, pass, block size, jitter, decode type, hard errors, cycles and
+  metric, which Radiolack's decoder does not measure: Radiolack writes
+  the first seven columns alone, from the date to the drift, rather
+  than figures it would invent.
 - **WSJT-X (UDP)**, a local output of a new kind: Radiolack sends to a
   UDP port on 127.0.0.1, 2237 by default, never another address nor a
   multicast group, rather than listening. Its messages, in WSJT-X's
@@ -6752,6 +6769,20 @@ locators at sea.
   frequency, as a press decodes every dial within the span: it sets
   Its channels, FT8 and WSPR (the plugin's `suggested`), whatever
   Listen and the boxes said.
+- **Pull request 6a, its saved journal and JSON** (2026-12-21): the
+  core's journals in parts ([Saved journals](#saved-journals)), the
+  format `WSJT-X`, without the common head, its lines holding their
+  time, and FT8 and WSPR's journal in two parts, `ft8` and `wspr`:
+  FT8's lines as WSJT-X's `ALL.TXT` (`all_txt_line`), the slot's start
+  `YYMMDD_HHMMSS`, the dial in MHz to the kilohertz, `Rx`, the mode
+  padded to six, then the band activity's columns without its tilde;
+  WSPR's as wsprd's `ALL_WSPR.TXT`, its first seven columns
+  (`all_wspr_line`), read in WSJT-X's sources at the commit that
+  `WSJTX_COMMIT` names, `mainwindow.cpp`'s `write_all` and `wsprd.c`,
+  as facts. Its local output JSON on port 8438, an object per message,
+  `time`, `mode` and `dial_hz`, then the fields of WSJT-X's network
+  messages Decode and WSPRDecode, read in `NetworkMessage.hpp`, in
+  Radiolack's names (`json_line`).
 
 ### FT8 and WSPR's pull requests
 
@@ -6767,7 +6798,9 @@ locators at sea.
    device and `tools/watch_plugin.py`; 4b, its tab, layout A, the great
    circles on the map.
 5. The band plans' frequencies, in the four plans, and the suggestion.
-6. The saved journal and the local outputs, WSJT-X (UDP) and JSON.
+6. The saved journal and the local outputs, in two: 6a, the saved
+   journal, a file per mode, the core's journals in parts, and JSON;
+   6b, WSJT-X (UDP), a local output of a new kind.
 7. Band hopping in reception.
 8. The transmission, greyed, in two: 8a, FT8's QSO, the messages, Auto
    Seq, the encoder and modulator, and the station's locator; 8b,

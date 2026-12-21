@@ -141,7 +141,10 @@ the history under the tag `v0.1.0`.
   lighter spectrum frames),
   `recordings` (the audio's WAV files, the plugins' saved journals,
   text files of a line per frame, or JSON lines (`.jsonl`) or NMEA
-  sentences (`.nmea`) with their time inside (`HEADLESS_SUFFIXES`), the
+  sentences (`.nmea`) with their time inside (`HEADLESS_SUFFIXES`), or
+  `.txt` lines that hold it (`headless`), a journal in parts a file per
+  part, named after its part too, made at its first line, the parts
+  stopped together (`JournalRecording`'s `parts`, `files`), the
   plugins' saved images, PNG files
   written at once from a worker thread (`save_image`), named after their
   start, plugin and label, and a view's name after them for an image
@@ -600,8 +603,10 @@ the history under the tag `v0.1.0`.
   among, the VFO's modes that its audio input decodes,
   the settings that the band plan gives (`planned`), what its entities
   are called (`entity_names`), how long the map's tracks of them last
-  (`track_s`), the format of its saved journal (`journal`), `JSON_LINES`
-  and `NMEA` saved without the common head, the settings
+  (`track_s`), the format of its saved journal (`journal`), `JSON_LINES`,
+  `NMEA` and `WSJTX` saved without the common head (`HEADLESS_JOURNALS`),
+  a journal in parts, a file each, each line naming its own
+  (`journal_parts`), the settings
   that a press on its suggestion sets by the band plan's type of the
   entry (`suggested`), its local outputs (`LocalOutput`: a format's
   name, label, default port, writer of a block's frames and maker of
@@ -1202,7 +1207,12 @@ the history under the tag `v0.1.0`.
   `STATION_S`, its latest alone, its band (`band_of`), count, and
   position, distance and bearing from its locator, its map's shape by
   its mode (`SHAPES`) in its band's colour (`band_colour`) and the
-  great circle from the antenna in its geometry; received only so far;
+  great circle from the antenna in its geometry; its saved journal in
+  two parts, FT8's lines as WSJT-X's ALL.TXT and WSPR's as wsprd's
+  ALL_WSPR.TXT, its first seven columns (`all_txt_line`,
+  `all_wspr_line`, `WSJTX_COMMIT`), and its local output JSON, on port
+  8438 (`JSON_PORT`), WSJT-X's network messages' fields in its own names
+  (`json_line`); received only so far;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look

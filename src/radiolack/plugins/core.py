@@ -130,6 +130,9 @@ TNC2, may save its journal (docs/design/plugins.md, Saved journals): each
 block's output gives the journal's lines apart (``Output.journal``), each
 with its frame's time, however many come, ADS-B's hundreds a second
 included; they are neither kept with the results nor sent to any client.
+A plugin whose journal comes in parts (``Plugin.journal_parts``), FT8
+and WSPR's a file per mode as WSJT-X writes them, names each line's
+part, each part a file of its own, made at its first line.
 While its run holds a ``JournalWriter`` (``PluginRun.save``), its thread
 hands the writer a block's lines in one batch, and drops them otherwise;
 a writer that cannot take more is let go, and the run's state changes,
@@ -192,6 +195,9 @@ OUTPUTS_KEY = "outputs"         # where a plugin's outputs are saved among its s
 QUEUE_S = 1.0                   # a plugin's queue holds this much of its input at most
 JSON_LINES = "JSON"             # a journal format whose line is a JSON object alone, its time inside (no common head)
 NMEA = "NMEA"                   # a journal format whose line is an NMEA sentence led by its tag block (no common head)
+WSJTX = "WSJT-X"                # a journal format whose line is WSJT-X's, its time inside (no common head), in .txt
+HEADLESS_JOURNALS = (JSON_LINES, NMEA, WSJTX)   # the journal formats saved without the common head
+JOURNAL_PART_MAX = 16           # characters of a journal's part's name, in its file's name
 LOSSES_REPORT_S = 60.0          # a plugin's losses are logged at most this often
 DEFAULT_ENTITY_S = 60.0         # an entity leaves after this long without news, unless the plugin says
 DEFAULT_MESSAGES = 1000         # the messages kept, unless the plugin says
@@ -394,7 +400,8 @@ class Output:
     beyond its bounds (``check_geometry``). ``journal`` holds the lines of its saved journal, each
     its frame's time, a finite Unix time, and the line in the plugin's
     format (``Plugin.journal``), without the time that heads it in the
-    file; a malformed one stops the plugin too. A plugin that gives images
+    file, then, for a journal in parts (``Plugin.journal_parts``), its
+    part; a malformed one stops the plugin too. A plugin that gives images
     returns what it shows in ``live``, None leaving what it showed, each
     image that ended in ``pictures``, its ``pixels`` whole, and in
     ``amended`` the fields that change of images that ended before, by
@@ -407,7 +414,7 @@ class Output:
     messages: list[dict[str, Any]] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)
     cleared: dict[str, list[str]] = field(default_factory=dict)
-    journal: list[tuple[float, str]] = field(default_factory=list)
+    journal: list[tuple[float, str] | tuple[float, str, str]] = field(default_factory=list)
     frames: list[Any] = field(default_factory=list)
     live: Live | None = None
     pictures: list[Picture] = field(default_factory=list)
@@ -568,10 +575,10 @@ class OutputSink(Protocol):
 
 class JournalWriter(Protocol):
     """What saves a plugin's journal: recordings.JournalRecording, which
-    takes a block's lines, each its time and its text, in one batch;
-    False when it can take no more."""
+    takes a block's lines, each its time and its text, and its part for
+    a journal in parts, in one batch; False when it can take no more."""
 
-    def write(self, lines: Sequence[tuple[float, str]]) -> bool: ...
+    def write(self, lines: Sequence[tuple[float, str] | tuple[float, str, str]]) -> bool: ...
 
 
 class RecordingSource(Protocol):
@@ -655,7 +662,10 @@ class Plugin:
     journal in ``JSON_LINES``, the ISM sensors', is saved without the
     common head, each line a JSON object that holds its time, and one in
     ``NMEA``, AIS's, likewise, each line a sentence led by its tag block
-    of time.
+    of time, and one in ``WSJTX``, FT8 and WSPR's, likewise, each line
+    as WSJT-X's files write it. ``journal_parts`` names the files of a
+    journal saved in several, a part each, lower-case letters and digits:
+    each of its journal's lines then names its part (``Output.journal``).
     ``outputs`` are its local outputs, each a format of its frames.
     ``transmit`` are its transmit functions, shown greyed. ``suggested``
     gives the settings that a press on its suggestion sets, by the band
@@ -699,6 +709,7 @@ class Plugin:
     entity_names: tuple[str, str] = DEFAULT_ENTITY_NAMES
     track_s: float = DEFAULT_TRACK_S
     journal: str | None = None
+    journal_parts: tuple[str, ...] = ()
     suggested: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
     outputs: tuple[LocalOutput, ...] = ()
     transmit: tuple[TransmitFunction, ...] = ()
@@ -791,6 +802,12 @@ class Plugin:
             raise ValueError(f"plugin {self.id}: its tracks need a length above 0")
         if self.journal is not None and (not isinstance(self.journal, str) or not self.journal.strip()):
             raise ValueError(f"plugin {self.id}: its journal's format has a name")
+        if self.journal_parts and (
+                self.journal is None or len(set(self.journal_parts)) != len(self.journal_parts)
+                or not all(isinstance(part, str) and part.isascii() and part.isalnum() and part.islower()
+                           and part[:1].isalpha() and len(part) <= JOURNAL_PART_MAX for part in self.journal_parts)):
+            raise ValueError(f"plugin {self.id}: its journal's parts are names of their own, lower-case letters "
+                             f"and digits, {JOURNAL_PART_MAX} at most, of a journal it may save")
         for kind, settings in self.suggested.items():
             if not isinstance(kind, str):
                 raise ValueError(f"plugin {self.id}: its suggested settings go by the band plan's types")
@@ -1444,7 +1461,7 @@ class PluginRun:
                     else output.live.picture.fields, output.amended], allow_nan=False)
         if (output.live is not None or output.pictures or output.amended) and not plugin.images:
             raise TypeError("a plugin that gives no images returned one")
-        _check_journal(output.journal)
+        _check_journal(output.journal, plugin.journal_parts)
         for fields in output.entities.values():
             if GEOMETRY_FIELD in fields:
                 check_geometry(fields[GEOMETRY_FIELD])
@@ -1727,14 +1744,16 @@ def _image_bytes(image: Mapping[str, Any]) -> int:
             + len(image["overlay"] or b"") + len(image["png_saved"] or b""))
 
 
-def _check_journal(lines: object) -> None:
+def _check_journal(lines: object, parts: tuple[str, ...] = ()) -> None:
     """Raise TypeError unless ``lines`` are a journal's: a list of a finite
-    time and a text each."""
+    time and a text each, and one of ``parts`` for a journal in parts."""
     if not isinstance(lines, list) or not all(
-            isinstance(line, tuple) and len(line) == 2 and isinstance(line[1], str)
+            isinstance(line, tuple) and len(line) == (3 if parts else 2) and isinstance(line[1], str)
             and isinstance(line[0], (int, float)) and not isinstance(line[0], bool) and math.isfinite(line[0])
+            and (not parts or line[2] in parts)
             for line in lines):
-        raise TypeError("a journal's lines are each a finite time and a text")
+        raise TypeError("a journal's lines are each a finite time and a text"
+                        + (", and one of its parts" if parts else ""))
 
 
 def check_geometry(shapes: object) -> None:

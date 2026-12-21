@@ -61,7 +61,13 @@ surrogate escapes (APRS's raw TNC2), written as they came. A journal in
 JSON lines, the ISM sensors', holds each frame's object alone, its time
 inside, in a ``.jsonl`` file, such as ``2026-12-14_14-30-00Z_ism.jsonl``,
 and one in NMEA, AIS's, each sentence alone, led by its tag block of
-time, in a ``.nmea`` file (``HEADLESS_SUFFIXES``).
+time, in a ``.nmea`` file (``HEADLESS_SUFFIXES``). A journal whose lines
+hold their time in a ``.txt`` file, FT8 and WSPR's as WSJT-X writes
+them, is saved without the head too (``headless``). A journal in parts,
+FT8 and WSPR's a file per mode, is a file per part, its part after its
+plugin, such as ``2026-12-21_14-30-00Z_ft8-wspr.txt``, made at its
+part's first line, so that a mode that gives none makes no file; its
+parts stop together, as one recording.
 
 A plugin's image (docs/design/plugins.md, SSTV's images) is a PNG file
 that the user saves, or that the plugin's Save every image writes as each
@@ -165,8 +171,9 @@ _AUDIO_NAME = re.compile(_START + "(?P<mode>" + "|".join(MODES) + ")" + _COUNT +
 _IQ_NAME = re.compile(_START + r"(?P<msps>\d{1,3}\.\d{6})MSps" + _COUNT + r"\.(?P<part>sigmf-data|sigmf-meta)")
 # A plugin's id: letters, digits and underscores, a letter first (plugins/core.py).
 _LINE_BREAK = re.compile(r"\r\n|[\r\n]")     # within a journal's frame
+# A journal in parts: its part after its plugin's id, lower-case letters and digits, a letter first, unlike a count.
 _JOURNAL_NAME = re.compile(r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P<plugin>[A-Za-z][A-Za-z0-9_]{0,63})"
-                           + _COUNT + r"\.(?P<part>txt|jsonl|nmea)")
+                           r"(?:-(?P<journal_part>[a-z][a-z0-9]{0,15}))?" + _COUNT + r"\.(?P<part>txt|jsonl|nmea)")
 # A plugin's image: its plugin's id, then its label, lower-case letters and digits.
 _IMAGE_NAME = re.compile(r"(?P<start>\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2})Z_(?P<plugin>[A-Za-z][A-Za-z0-9_]{0,63})"
                          r"_(?P<label>[a-z0-9]{1,32})(?:-(?P<view>[a-z][a-z0-9]{0,15}))?" + _COUNT + r"\.png")
@@ -203,11 +210,13 @@ def iq_name(started: float, frequency_hz: float, rate_hz: float, count: int = 1)
     return f"{_stamp(started)}_{frequency_hz / 1e6:.6f}MHz_{rate_hz / 1e6:.6f}MSps{_suffix(count)}{DATA_SUFFIX}"
 
 
-def journal_name(started: float, plugin_id: str, count: int = 1, *, suffix: str = JOURNAL_SUFFIX) -> str:
+def journal_name(started: float, plugin_id: str, count: int = 1, *, suffix: str = JOURNAL_SUFFIX,
+                 part: str = "") -> str:
     """The name of the journal of the plugin ``plugin_id`` saved from
     ``started`` (Unix time): the ``count``-th of that name, ``suffix``
-    its format's, ``.jsonl`` for JSON lines, ``.nmea`` for NMEA."""
-    return f"{_stamp(started)}_{plugin_id}{_suffix(count)}{suffix}"
+    its format's, ``.jsonl`` for JSON lines, ``.nmea`` for NMEA; for a
+    journal in parts, ``part``'s file."""
+    return f"{_stamp(started)}_{plugin_id}{f'-{part}' if part else ''}{_suffix(count)}{suffix}"
 
 
 def image_label(text: str) -> str:
@@ -1044,50 +1053,88 @@ class JournalRecording(Recording):
     """A plugin's saved journal (module docstring) into a text file named
     after ``started`` and the plugin's id, in a ``.txt`` file with the
     common head, or in a file of one of ``HEADLESS_SUFFIXES`` without it,
-    its lines holding their time. ``bytes`` is what it wrote,
-    the thread's own, which the engine reads for the interfaces."""
+    or ``headless``, its lines holding their time; for a journal in
+    ``parts``, a file per part, made at its first line, each line then
+    naming its part. ``bytes`` is what it wrote, the thread's own, which
+    the engine reads for the interfaces; ``files``, the engine's, the
+    files made, in the order they were, ``file`` the first."""
 
     kind = "journal"
 
     def __init__(self, folder: Path, started: float, plugin_id: str, *, make_folder: bool,
-                 report: Report, suffix: str = JOURNAL_SUFFIX) -> None:
+                 report: Report, suffix: str = JOURNAL_SUFFIX, headless: bool = False,
+                 parts: Sequence[str] = ()) -> None:
         super().__init__(folder, started, None, make_folder=make_folder, report=report)
         if suffix not in (JOURNAL_SUFFIX, *HEADLESS_SUFFIXES):
             raise ValueError(f"no journal is saved as {suffix!r}")
-        if _JOURNAL_NAME.fullmatch(journal_name(started, plugin_id)) is None:
-            raise ValueError(f"no journal for a plugin named {plugin_id!r}")
+        if len(set(parts)) != len(parts) or any(
+                _JOURNAL_NAME.fullmatch(journal_name(started, plugin_id, part=part)) is None for part in (*parts, "")):
+            raise ValueError(f"no journal for a plugin named {plugin_id!r} in parts {list(parts)!r}")
         self.plugin_id = plugin_id
         self.suffix = suffix
+        self.headless = headless or suffix in HEADLESS_SUFFIXES
+        self.parts = tuple(parts)
         self.description = f"{plugin_id}'s saved journal"
         self.bytes = 0
+        self.files: list[str] = []
+        self._descriptors: dict[str, int] = {}      # the thread's own: each part's file, "" for a journal in one
 
-    def write(self, lines: Sequence[tuple[float, str]]) -> bool:
+    def write(self, lines: Sequence[tuple[float, str] | tuple[float, str, str]]) -> bool:
         """Hand over a block's lines, each the time (Unix time) of a frame
-        that the plugin decoded and the frame as its format writes it.
-        Returns False, taking nothing, when too much already waits for the
-        disk."""
-        data = _journal_bytes(lines, self.suffix in HEADLESS_SUFFIXES)
-        return not data or self._queue(data, len(data), PENDING_LIMIT_BYTES)
+        that the plugin decoded and the frame as its format writes it, then
+        its part for a journal in parts. Returns False, taking nothing,
+        when too much already waits for the disk."""
+        if not self.parts:
+            batches = [("", _journal_bytes([(line[0], line[1]) for line in lines], self.headless))]
+        else:
+            if any(len(line) != 3 or line[2] not in self.parts for line in lines):
+                raise ValueError("a journal in parts names each line's part")
+            batches = [(part, _journal_bytes([(line[0], line[1]) for line in lines if line[2] == part],
+                                             self.headless)) for part in self.parts]
+        batches = [(part, data) for part, data in batches if data]
+        size = sum(len(data) for _, data in batches)
+        return not batches or self._queue(batches, size, PENDING_LIMIT_BYTES)
 
-    def _consume(self, items: list[bytes]) -> str | None:
-        if self._descriptor is None:
-            self._create()
-        data = b"".join(items)
-        _write_all(self._descriptor, data)
-        self.bytes += len(data)
+    def _consume(self, items: list[list[tuple[str, bytes]]]) -> str | None:
+        for batches in items:
+            for part, data in batches:
+                descriptor = self._descriptors.get(part)
+                if descriptor is None:
+                    descriptor = self._create(part)
+                _write_all(descriptor, data)
+                self.bytes += len(data)
         return None
 
-    def _create(self) -> None:
-        """Make the file, under the first name not taken."""
+    def _create(self, part: str) -> int:
+        """Make ``part``'s file, under the first name not taken."""
         for count in range(1, MAX_COUNT + 1):
-            name = journal_name(self.started, self.plugin_id, count, suffix=self.suffix)
+            name = journal_name(self.started, self.plugin_id, count, suffix=self.suffix, part=part)
             descriptor = _new_file(self.folder / name)
             if descriptor is None:
                 continue
-            self._descriptor = descriptor
+            self._descriptors[part] = descriptor
+            if self._descriptor is None:        # the first, whose disk the free space is read on
+                self._descriptor = descriptor
             self._report(self, "opened", name)
-            return
+            return descriptor
         raise FileExistsError(errno.EEXIST, "every name for this journal is taken")
+
+    def _close(self) -> str:
+        """Close every part's file once it reached the disk; what went wrong, or ""."""
+        problem = ""
+        for descriptor in self._descriptors.values():
+            if descriptor == self._descriptor:
+                continue
+            try:
+                os.fsync(descriptor)
+            except OSError as error:
+                problem = problem or _reason(error)
+            try:
+                os.close(descriptor)
+            except OSError as error:
+                problem = problem or _reason(error)
+        self._descriptors.clear()
+        return super()._close() or problem
 
 
 def _make_folders(folder: Path) -> None:
