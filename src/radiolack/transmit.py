@@ -24,11 +24,13 @@ Behind the gate, built and never reached while it is shut
 (outputs-and-transmit.md, The path, steps 3 and 6), each stage taking the
 next as a parameter so that the tests drive it into a collecting sink:
 
-- ``Station``, the station's settings: its call sign, the bands its
-  licence allows, by the band plan's short names, and its power above the
-  device's lowest gain. ``STATION`` holds their defaults, empty, none and
-  the lowest: no setting, file or client changes it, and the store neither
-  reads nor writes it.
+- ``Station``, the station's settings: its call sign, its locator, for
+  FT8's messages (plugins/ft8send.py), the bands its licence allows, by
+  the band plan's short names, and its power above the device's lowest
+  gain. ``STATION`` holds their defaults, empty, empty, none and the
+  lowest: no setting, file or client changes it, and the store neither
+  reads nor writes it. The locator says where the station is, as the
+  antenna's position does: never logged, nor in a problem report.
 - ``check``, pure: a transmission's refusal, or None: the station's call
   sign set, the function's switch on, the frame's source the station's
   call sign (identification), its frequency within a band of the licence,
@@ -74,7 +76,8 @@ ENABLED: Final = False
 
 REFUSED = "Radiolack does not transmit"     # what ``request`` returns while the gate is shut
 ORIGINS = {"kiss": "KISS programs", "image": "SSTV's Send an image",   # who asks to transmit, as the log names them
-           "page": "the pagers' Send a page", "voice": "the voice's TX", "voice_audio": "the voice's audio",
+           "page": "the pagers' Send a page", "qso": "FT8's QSO",
+           "voice": "the voice's TX", "voice_audio": "the voice's audio",
            "wsjtx": "WSJT-X's readers"}
 VFO = "vfo"                     # what asks for the voice, in place of a plugin
 VOICE_ORIGIN = "voice"
@@ -156,12 +159,14 @@ class Station:
     SSID, ``bands``, the band plan's short names of those the licence
     allows, and ``power_db``, the transmit gain above the device's
     lowest, and ``allow_paired``, whether paired devices may transmit the
-    voice (outputs-and-transmit.md, Part 3, decision 6)."""
+    voice (outputs-and-transmit.md, Part 3, decision 6), and ``locator``,
+    four characters, for FT8's messages."""
 
     call_sign: str = ""
     bands: tuple[str, ...] = ()
     power_db: float = 0.0
     allow_paired: bool = False
+    locator: str = ""
 
 
 STATION: Final = Station()      # the defaults: empty, none, the lowest; never read from a file

@@ -76,6 +76,11 @@ begin, FT8's last slot of the two minutes lost: a slot begun on another
 band is never decoded. A band unticked, or 60 m, outside the band
 plans, keeps the receiver on the band before; one that the receiver
 refuses too, which the plugins state says (host.py).
+
+Its transmit function, QSO (pull request 8a, plugins/ft8send.py), is
+declared with its settings' defaults and shown greyed: Radiolack does not
+transmit. A CQ heard from a standard call sign carries its sender as
+``reply``, so that the journal's Reply opens why it is off.
 """
 
 from __future__ import annotations
@@ -95,9 +100,9 @@ from typing import Any
 
 import numpy as np
 
-from . import ft8, ft8_message, maidenhead, wspr, wsjtx
+from . import ft8, ft8_message, ft8send, maidenhead, wspr, wsjtx
 from .core import (GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, UDP, WSJTX, Block, ChannelInput, Hop, LocalOutput, Output,
-                   Plugin, Reservation, Setting, Value)
+                   Plugin, Reservation, Setting, TransmitFunction, Value)
 from ..sky import Sky
 
 log = logging.getLogger(__name__)
@@ -545,7 +550,7 @@ class Ft8Decoder:
             fields.update({"power_dbm": int(message.dbm), "drift_hz": round(float(decode.drift_hz), 1)})
         if call is not None:
             fields["callsign"] = call
-        output.messages.append({"says": says, **fields})
+        output.messages.append({"says": says, **fields, **({"reply": call} if _answerable(job.mode, message) else {})})
         if call is None:
             return
         count = self._heard.get(call, (0, time_s))[0] + 1
@@ -664,6 +669,28 @@ def hops(settings: Mapping[str, Value], now_s: float) -> Hop:
     return Hop(_reservation_of(now), _reservation_of((slot + ahead) % count), (slot + ahead) * HOPPING_S)
 
 
+def _answerable(mode: str, message: Any) -> bool:
+    """Whether a message is a CQ from a standard call sign, which QSO's
+    Reply would answer."""
+    if mode != FT8 or message.kind != ft8_message.STANDARD or not message.to.startswith("CQ"):
+        return False
+    try:
+        ft8send.checked_call(message.de)
+    except ValueError:
+        return False
+    return True
+
+
+QSO = ft8send.SETTINGS
+TRANSMIT = (TransmitFunction(
+    ft8send.ID, "QSO", "FT8's six standard messages: Call CQ, or Reply on a CQ in the journal, then Auto Seq",
+    settings=(("Messages", "CQ, answer, report, R and report, RR73, 73"),
+              ("Audio frequency", f"{QSO.audio_hz:g} Hz"),
+              ("Slot", "Even" if QSO.slot == ft8send.EVEN else "Odd"),
+              ("Auto Seq", "On" if QSO.auto_seq else "Off"),
+              ("Stop after", f"{QSO.stop_after_s / 60:g} min"))),)
+
+
 def _reservation(settings: Mapping[str, Value]) -> Reservation:
     """Where a receiver reserved for it tunes now (``hops``)."""
     return hops(settings, time.time()).now
@@ -677,6 +704,8 @@ PLUGIN = Plugin(
     entity_names=("station", "stations"), journal=WSJTX, journal_parts=JOURNAL_PARTS,
     outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),
              LocalOutput("wsjtx", "WSJT-X (UDP)", WSJTX_PORT, kind=UDP, session=wsjtx_session)),
+    # Shown greyed: Radiolack does not transmit (plugins.md, FT8 and WSPR's transmission, greyed).
+    transmit=TRANSMIT,
     # The suggestion (plugins.md, FT8 and WSPR's band plan and suggestion): its channels, both modes, whatever
     # Listen and the boxes said, so that a press on "Decode FT8 and WSPR" decodes the entry it was on.
     suggested={"": {LISTEN.key: "channels", FT8_SETTING.key: True, WSPR_SETTING.key: True}})

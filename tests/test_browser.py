@@ -5722,6 +5722,14 @@ class BrowserTest(unittest.TestCase):
                     call = part.get_by_role("textbox", name="Call sign")
                     expect(call).to_have_value("")
                     expect(call).not_to_be_editable()
+                    # FT8's locator (plugins.md, FT8 and WSPR's transmission): empty, its button greyed too.
+                    locator = part.get_by_role("textbox", name="Locator")
+                    expect(locator).to_have_value("")
+                    expect(locator).not_to_be_editable()
+                    fill = part.get_by_role("button", name="From the antenna's position")
+                    expect(fill).to_have_attribute("aria-disabled", "true")
+                    fill.click(force=True)
+                    expect(locator).to_have_value("")
                     bands = part.get_by_role("group", name="Bands your licence allows").get_by_role("checkbox")
                     expect(bands).to_have_count(21)         # Europe's plan, the default
                     expect(bands.first).to_have_accessible_name("2200 m")

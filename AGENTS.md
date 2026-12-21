@@ -205,7 +205,8 @@ the history under the tag `v0.1.0`.
   refused first likewise, counting nothing; and behind the gate, never
   run while it is shut, each stage driven by the tests into a list of
   their own: `Station` and `STATION`, the station's settings, their
-  defaults empty, none and the lowest, never read from a file; `check`,
+  defaults empty, none and the lowest, never read from a file, its
+  `locator`, for FT8's messages, never logged; `check`,
   pure, the call sign, the function's switch, identification, the band
   among the licence's (the band plan's `amateur` bands) and the rate
   (`Rate`); `check_voice`, the voice's, its switch, a paired device
@@ -243,11 +244,13 @@ the history under the tag `v0.1.0`.
   log of transmissions, a line in text or CSV in the month's file of
   the recordings folder (`Logged`, `log_line`, `append_log`); and
   `Voice`, the checks, push to talk, the chain and the modulator handing
-  I/Q to a `send` of its caller's, and SSTV's images (`image`): the
+  I/Q to a `send` of its caller's, and SSTV's images (`image`), and
+  FT8's messages through it (its `function`, `ft8`, which takes no
+  automatic identification, `NAMED`): the
   same checks, push to talk's one transmission at a time for the
   image's length, which Longest transmission bounds, the modulator
   without the chain, a slice at a time ahead of the clock
-  (`IMAGE_AHEAD_S`, `IMAGE_SLICE_S`), and the log's `sstv`, which nothing builds while
+  (`IMAGE_AHEAD_S`, `IMAGE_SLICE_S`), and the log's `sstv` or `ft8`, which nothing builds while
   the gate is shut; `tests/test_voice.py` drives it on its own clock into a list,
   read back through `demod`'s NFM), `drmlib` (DRM's compiled component,
   later-milestones.md, section 6: radiolack-drm's library,
@@ -1234,7 +1237,26 @@ the history under the tag `v0.1.0`.
   those ticked, the band before kept for one unticked or 60 m,
   centred `RESERVED_OFFSET_HZ` below its WSPR dial at AIS's rates,
   moved `HOP_LEAD_S` before each even minute, between slots (`hops`),
-  Reserved refused while the box is off;
+  Reserved refused while the box is off; and its transmit function,
+  QSO, declared greyed with its defaults (`TRANSMIT`), a CQ from a
+  standard call sign carrying its sender as `reply` (`_answerable`);
+  `ft8send`, FT8's QSO, behind the gate (plugins.md, FT8 and WSPR's
+  transmission, greyed, pull request 8a): the standard message's 77
+  bits from the QEX paper's Table 1, standard call signs alone
+  (`pack`, `pack_call`, `checked_call`, read back through
+  `ft8_message`), the CRC, the parity bits from a generator found from
+  `ft8_ldpc`'s parity-check matrix (`generator`, `codeword`), the
+  tones and GFSK of BT 2.0 as audio at 12 kHz (`audio`); the six
+  messages (`messages`); `Qso`, on its caller's clock, sending nothing:
+  Call CQ, Reply on a CQ, its sender's call sign alone, Auto Seq while
+  armed, Halt and Stop after, the watchdog, Auto Seq's steps never
+  holding it off; and `send`, which refuses while off, without a
+  standard call sign or a locator, outside the QSO's slots, or where
+  the signal lies outside the licence's bands, then hands the audio to
+  `transmit.request`, which refuses it, and only past it, at `LEVEL`,
+  to the radio's `voice.Voice` in USB at the dial, nothing calling it;
+  `tests/test_ft8_send.py` reads it back through the plugin's decoder,
+  alone and through the voice's USB and `demod`'s;
   `wsjtx`, WSJT-X's network messages from `NetworkMessage.hpp`, as facts:
   schema 3's Heartbeat, Status, Decode, WSPRDecode, Clear and Close of
   a receiver that never transmits, a WSJT-X of its own per mode
@@ -1286,7 +1308,7 @@ the history under the tag `v0.1.0`.
   (band plan loader, each band with its type, and the mode the plan gives, SAM counting as AM,
   and each range's type and repeater shift),
   `transmitsettings.js` (the Settings menu's Transmit part, greyed: Call
-  sign, the plan's amateur bands, a box each, Power at its lowest, the
+  sign, Locator and From the antenna's position, the plan's amateur bands, a box each, Power at its lowest, the
   note and Why?'s card under it, and the voice's Voice, Allow paired
   devices to transmit and Identification, from the hello's `voice`; it
   sends nothing), `voice.js` (the VFO's voice, greyed,

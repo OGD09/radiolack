@@ -6857,6 +6857,34 @@ locators at sea.
   settings give none. `--decode ft8` reserves the receiver when its
   saved settings follow the band hopping, and runs on its channels
   otherwise, as before.
+- **Pull request 8a, FT8's QSO, greyed** (2026-12-21):
+  `ft8send`, behind the gate: the standard message's 77 bits packed
+  from the QEX paper's Table 1, standard call signs alone, a prefix, a
+  suffix, a hash or 3X's packing refused, the reports from -30 to
+  +49 dB; the CRC; the code's parity bits from a generator that
+  Gaussian elimination finds from ft8_ldpc.py's parity-check matrix;
+  the tones; GFSK of BT 2.0, the phase continuous, its ends ramped;
+  the six messages, Tx1 to Tx6 as listed above; `Qso`, on its caller's
+  clock, which decides and sends nothing: Call CQ and Reply alone arm
+  it, Reply reading its CQ's sender's call sign alone, packed and read
+  back through ft8_message.py, and answering in the other parity's
+  slots with the SNR heard as the report; Auto Seq moves on while armed
+  only; Halt, the end of the QSO and Stop after, counted from the last
+  Call CQ or Reply, Auto Seq's steps not holding it off, disarm it.
+  `send` refuses first, off, without a standard call sign or a locator
+  of four characters, outside the QSO's slots, or the signal's 50 Hz
+  outside the licence's bands, then through `transmit.request`; past
+  it, `voice.Voice.image` with its `function`, `ft8`, USB at the dial
+  without the chain, and without the automatic identification, as every
+  message carries the call sign. `transmit.Station.locator`, empty,
+  never logged nor in a problem report, which Settings' Transmit part
+  shows greyed with From the antenna's position. The plugin declares
+  QSO with its defaults as text, and a CQ from a standard call sign
+  carries `reply`, its journal's Reply, as APRS's messages do. The
+  owner chose no mock-ups: the parts take the greyed Transmit parts'
+  form. Tests read the audio back through the plugin's decoder, alone
+  and through the voice's USB and demod's, compare the codewords and
+  tones with the test modulator's, and drive the QSO on their clock.
 
 ### FT8 and WSPR's pull requests
 
