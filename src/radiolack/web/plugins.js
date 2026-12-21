@@ -81,8 +81,22 @@ export function inputText(entry, state) {
   if (input === 'audio') return `The VFO's audio${inModes(entry)}`;
   if (input === 'channel') return at === null ? 'A channel of the span' : `The ${at} MHz channel of the span`;
   if (input === 'vfo') return "The VFO's channel";
+  if (input === 'channels') return `The band plan's ${channelLabels(state)}frequencies within the span`;
   if (input === 'none') return 'Predictions, no samples';
   return 'Its own input';
+}
+
+/**
+ * What a plugin that takes several channels knows them by, each once, in
+ * their order, and a space after: "FT8 and WSPR ", or nothing while it
+ * names none.
+ * @param {PluginState | undefined} state
+ * @returns {string}
+ */
+function channelLabels(state) {
+  const labels = [...new Set((state?.channels ?? []).map((channel) => channel.label).filter(Boolean))];
+  if (!labels.length) return '';
+  return `${labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels[labels.length - 1]}` : labels[0]} `;
 }
 
 /**
@@ -181,6 +195,10 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
       return { action: 'run', text: `Decodes the channel at ${at}, waiting while it lies outside the span.` };
     }
     if (input === 'vfo') return { action: 'run', text: "Decodes the VFO's channel, wherever the VFO is, in any mode." };
+    if (input === 'channels') {
+      return { action: 'run', text: `Decodes the band plan's ${channelLabels(state)}frequencies within the span, `
+        + 'waiting while none lies there.' };
+    }
     return { action: 'run', text: 'Decodes its input.' };
   };
   /**
@@ -506,6 +524,8 @@ const UNITS = [
   ['_m3_min', ' m³/min'], ['_m3_h', ' m³/h'], ['_kg_h', ' kg/h'], ['_j_h', ' J/h'], ['_l_s', ' l/s'],
   // AIS's regional broadcasts: a water flow and an aid to navigation's voltages.
   ['_m3_s', ' m³/s'], ['_volts', ' V'],
+  // FT8 and WSPR's beacons' power, before the decibels that it ends like.
+  ['_dbm', ' dBm'],
   ['_kwh', ' kWh'], ['_mj', ' MJ'], ['_m3', ' m³'], ['_kg', ' kg'], ['_min', ' min'],
   ['_deg', '°'], ['_dbfs', ' dBFS'], ['_db', ' dB'], ['_hz', ' MHz'], ['_c', ' °C'], ['_pct', '%'], ['_s', ' s'],
   ['_mm', ' mm'], ['_hpa', ' hPa'], ['_w_m2', ' W/m²'], ['_ppt', ' ‰'], ['_cm', ' cm'], ['_hp', ' hp'],
@@ -515,7 +535,7 @@ const UNITS = [
 
 /** Names that the words of a key do not give. */
 const NAMES = /** @type {Record<string, string>} */ ({
-  callsign: 'Call sign', level: 'Signal', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight',
+  callsign: 'Call sign', level: 'Signal', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight', snr: 'SNR',
   tri_state: 'Tri-state', uv_index: 'UV index', hca: 'HCA units', date_time: 'Date and time',
   start_date_time: 'Start date and time',
   mmsi: 'MMSI', mothership_mmsi: 'Mothership MMSI', imo: 'IMO', eta: 'ETA', utc: 'UTC', ship_type: 'Type', aton_type: 'Type', turn: 'Rate of turn',
@@ -601,7 +621,9 @@ const PLAIN_VALUES = ['category', 'kind', 'by', 'symbol', 'latitude', 'longitude
   'wind_direction_deg', 'wind_speed_km_h', 'wind_gust_km_h', 'temperature_c', 'rain_1h_mm', 'rain_24h_mm',
   'rain_midnight_mm', 'humidity_pct', 'pressure_hpa', 'luminosity_w_m2', 'telemetry', 'path',
   // The pagers' addresses (plugins.md, Where FLEX stands, pull request 4).
-  'protocol', 'function', 'type', 'pages'];
+  'protocol', 'function', 'type', 'pages',
+  // FT8 and WSPR's stations (plugins.md, Where FT8 and WSPR stands).
+  'mode', 'band', 'dial_hz', 'locator', 'distance_km', 'bearing_deg', 'snr_db', 'power_dbm', 'decodes'];
 const BATTERY = 'battery';
 /** The columns that come after Seen, the last of a table's keys: the pagers' message, the widest. */
 const AFTER_SEEN = ['message'];
@@ -720,15 +742,23 @@ export function columns(entities, fixed = false, values = VALUES) {
 /** The entities' field whose value names their group, the core's ``GROUP_FIELD``. */
 export const GROUP_FIELD = 'family';
 
+/** The field of a station's Maidenhead locator, which places it. */
+const LOCATOR = 'locator';
+
 /**
  * A plugin's table's columns in their fixed order, whatever entity came
- * first: a table of groups' values, or a table without groups' own.
+ * first: a table of groups' values, or a table without groups' own, a
+ * table of stations that give a locator without their latitude and
+ * longitude.
  * @param {{value: string, name: string}[]} groups
  * @param {PluginEntity[]} entities
  * @returns {string[]}
  */
 export function tableColumns(groups, entities) {
-  return columns(entities, true, groups.length ? VALUES : PLAIN_VALUES);
+  const keys = columns(entities, true, groups.length ? VALUES : PLAIN_VALUES);
+  // Stations placed by their locator, FT8 and WSPR's: the locator says where, the map and the card the rest.
+  if (!keys.includes(LOCATOR)) return keys;
+  return keys.filter((key) => key !== 'latitude' && key !== 'longitude');
 }
 
 /**

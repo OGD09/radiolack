@@ -204,6 +204,8 @@ export class MapView {
   #settings = null;         // the card that Map settings opens, which the owner gives
   #scrim = document.createElement('div');     // under the card, on one view, where it is a sheet
   #credit = document.createElement('p');
+  #legend = document.createElement('ul');     // what the entities' colours and shapes mean, FT8 and WSPR's
+  #legendKey = '';
   /** @type {MapBackground | null} */
   #background = null;
   /** @type {Map<string, TileImage>} */
@@ -311,7 +313,9 @@ export class MapView {
     this.#credit.textContent = 'Natural Earth';
     this.foot.className = 'map-foot';
     this.foot.hidden = true;
-    this.element.append(this.#canvas, controls, this.#note, this.#credit, this.foot);
+    this.#legend.className = 'map-legend';
+    this.#legend.hidden = true;
+    this.element.append(this.#canvas, controls, this.#note, this.#legend, this.#credit, this.foot);
 
     this.#canvas.addEventListener('pointerdown', (event) => this.#pointerDown(event));
     this.#canvas.addEventListener('pointermove', (event) => this.#pointerMove(event));
@@ -388,6 +392,37 @@ export class MapView {
     const label = `Map of the ${several}. The arrow keys move it, + and − zoom; `
       + 'a press on one in the list selects it and centres the map on it.';
     if (this.element.getAttribute('aria-label') !== label) this.element.setAttribute('aria-label', label);
+  }
+
+  /**
+   * The legend at the map's top left, which its owner gives: each item a
+   * swatch in its colour, or a shape's path in its colour over the halo,
+   * and its label; none hides it. Written only when it changes.
+   * @param {{label: string, colour: string, path: string}[]} items
+   */
+  setLegend(items) {
+    const key = JSON.stringify(items);
+    if (key === this.#legendKey) return;
+    this.#legendKey = key;
+    this.#legend.replaceChildren(...items.map((item) => {
+      const li = document.createElement('li');
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '-8 -8 16 16');
+      svg.setAttribute('aria-hidden', 'true');
+      const mark = document.createElementNS(SVG_NS, item.path ? 'path' : 'rect');
+      if (item.path) mark.setAttribute('d', item.path);
+      else for (const [name, value] of [['x', '-6'], ['y', '-1.5'], ['width', '12'], ['height', '3'], ['rx', '1']]) {
+        mark.setAttribute(name, value);
+      }
+      mark.setAttribute('fill', item.colour);
+      mark.setAttribute('stroke', COLOURS.halo);
+      mark.setAttribute('stroke-width', '1.5');
+      mark.setAttribute('paint-order', 'stroke');
+      svg.append(mark);
+      li.append(svg, item.label);
+      return li;
+    }));
+    this.#legend.hidden = !items.length;
   }
 
   /** @param {AntennaPosition | null} position */

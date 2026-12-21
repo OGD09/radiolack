@@ -1199,8 +1199,10 @@ the history under the tag `v0.1.0`.
   (`Ft8Decoder.offset_s`); a message per decode, its line as WSJT-X
   writes its band activity or wsprd its spots (`ft8_line`,
   `wspr_line`), and an entity per sender's call sign (`sender`), kept
-  `STATION_S`, its band (`band_of`), count, and position, distance and
-  bearing from its locator; received only so far;
+  `STATION_S`, its latest alone, its band (`band_of`), count, and
+  position, distance and bearing from its locator, its map's shape by
+  its mode (`SHAPES`) in its band's colour (`band_colour`) and the
+  great circle from the antenna in its geometry; received only so far;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1409,10 +1411,11 @@ the history under the tag `v0.1.0`.
   with its Skip),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
   APRS's tab stands: the maps' shapes, the aircraft's, APRS's stations'
-  and AIS's vessels' and stations', which an entity's `shape` field
-  names, the arrow by default, and the colours that its `colour` field
-  names, AIS's types, `tests/test_shapes.py` computing their contrast
-  against the map's halo, the grey by default),
+  and AIS's vessels' and stations', FT8's dot and WSPR's diamond, which
+  an entity's `shape` field names, the arrow by default, and the colours
+  that its `colour` field names, AIS's types and FT8 and WSPR's bands,
+  `tests/test_shapes.py` computing their contrast against the map's
+  halo, the grey by default),
   `units.js` (plugins.md, Where the units stand: each quantity's units,
   a tyre's pressure among them, kPa, bar or psi,
   the interface's own, kept with its preferences, aviation's by default,
@@ -1472,6 +1475,13 @@ the history under the tag `v0.1.0`.
   caption and label; `imagesview.js` draws Image | Map at its head and
   the map, which `pane.js` gives with the pass laid on it, in place of
   the image or, over the whole window, beside it),
+  `ft8tab.js` (plugins.md, Where FT8 and WSPR stands, pull request 4b:
+  the line under the head, `#pane-slots`, each mode's slot of UTC with
+  its share gone and the seconds left, the clock's offset, the median of
+  the latest messages' `dt_s` as the plugin's, amber beyond 2 s, or what
+  to do while none of its frequencies lies within the span; the
+  frequencies it decodes, for the head; and the map's legend, the bands
+  heard and the modes, which `mapview.js`'s `setLegend` draws),
   `journaline.js` (DRM's Journaline pages: the `drm_page` message
   decoded, the path through the pages and what the pane's DRM tab
   shows, which `pane.js` draws beside the plugins' tabs, appearing as
@@ -1539,7 +1549,8 @@ the history under the tag `v0.1.0`.
   `tests/test_slideshow_view.py` `slideshow.js` on the engine's answers,
   `tests/test_imagesview.py` `imagesview.js`, its names against the engine's,
   `tests/test_meteortab.py` `meteortab.js`, in UTC, its views' names against the
-  engine's, skipped where Node is missing. `tests/test_style.py` computes the contrast of
+  engine's, `tests/test_ft8tab.py` `ft8tab.js`, in UTC, its constants against
+  the plugin's, skipped where Node is missing. `tests/test_style.py` computes the contrast of
   style.css's colour tokens on the grounds that they sit on, checks that
   the rules of style.css and pair.css take their colours from the tokens
   alone, through `var()`, or at another opacity through `rgba()` of a

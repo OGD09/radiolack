@@ -755,6 +755,17 @@ html.pane-full #app { visibility: hidden; }
 #pane-head:empty { display: none; }
 .pane-title { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; }
 .pane-where { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* FT8 and WSPR's line under the head (plugins.md, FT8 and WSPR's tab): each mode's slot, its share gone and the
+   seconds left, then the clock's offset, amber when it asks to set the computer's time. */
+#pane-slots {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 4px 12px 6px; font-size: 11.5px;
+  color: var(--muted); border-bottom: 1px solid var(--line-soft); font-variant-numeric: tabular-nums;
+}
+#pane-slots[hidden] { display: none; }
+#pane-slots .slot { display: inline-flex; align-items: center; gap: 6px; }
+#pane-slots .slot-bar { width: 70px; height: 4px; background: var(--line); border-radius: 2px; overflow: hidden; }
+#pane-slots .slot-bar i { display: block; width: 0; height: 100%; background: var(--accent); }
+#pane-slots .warn { color: var(--warn); }
 /* Save, a plugin's journal: pressed while it is saved, with a red dot and the file's size. */
 .pane-save { display: inline-flex; align-items: center; gap: 6px; }
 .pane-save-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--rec); }
@@ -837,6 +848,15 @@ html:not(.one-view) .map-scrim { display: none; }
 .map-scrim { z-index: 4; }
 .map-note { position: absolute; left: 12px; top: 8px; margin: 0; }
 .map-note[hidden] { display: none; }
+/* What the entities' colours and shapes mean, FT8 and WSPR's bands and modes: at the top left, over the screen. */
+.map-legend {
+  position: absolute; left: 8px; top: 8px; max-width: calc(100% - 64px); display: flex; flex-wrap: wrap; gap: 2px 10px;
+  margin: 0; padding: 2px 8px; list-style: none; border-radius: 6px; background: rgba(var(--screen-rgb), 0.82);
+  font-size: 11px; color: var(--screen-text); font-variant-numeric: tabular-nums; pointer-events: none;
+}
+.map-legend[hidden] { display: none; }
+.map-legend li { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.map-legend svg { width: 12px; height: 12px; }
 .map-credit { position: absolute; right: 8px; bottom: 4px; margin: 0; font-size: 10.5px; color: var(--muted); pointer-events: none; }
 /* An online background's attribution, legible over its tiles and clear of the map's foot: at the top right. */
 .map-credit.over-tiles {

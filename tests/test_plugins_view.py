@@ -138,6 +138,10 @@ console.log(JSON.stringify({
   channels: [state({ channel: { width_hz: 220000, rate_hz: 250000 } }), state({ channel: null }),
     state({ channel: { width_hz: 0, rate_hz: 250000 } }), state({ channel: { width_hz: 220000 } }),
     state({ channel: 3 }), state({})].map((message) => s.decodePluginsState(message)?.plugins[0].channel),
+  several: [state({ channels: [{ frequency_hz: 50314500, width_hz: 3200, rate_hz: 12000, label: 'FT8' },
+    { frequency_hz: 50294500, width_hz: 0, rate_hz: 12000, label: 'WSPR' }, { frequency_hz: 1, width_hz: 1, rate_hz: 1 }, 3] }),
+    state({ channels: [] }), state({ channels: null }), state({ channels: 3 }), state({})]
+    .map((message) => s.decodePluginsState(message)?.plugins[0].channels),
   live: [live({}), live({ image: null }), live({ image: { ...rows, first_row: 1, pixels: bytes(1, 2, 3) } }),
     live({ image: { ...rows, pixels: bytes(1, 2, 3) } }), live({ image: { ...rows, rows: 3 } }),
     live({ image: { ...rows, first_row: 3 } }), live({ image: { ...rows, pixels: 'not base64!' } }),
@@ -202,7 +206,12 @@ console.log(JSON.stringify({
     v.inputText(entry({ input: 'channel' }), state({ frequencyHz: null, input: 'audio' })),
     v.inputText(entry({ input: 'channel' }), state({ frequencyHz: 144800000, input: null })),
     v.inputText(entry({ input: 'audio', modes: ['NFM'] }), undefined),
-    v.inputText(entry({ input: 'vfo', inputs: ['vfo', 'channel'] }), state({ frequencyHz: null, input: 'vfo' }))],
+    v.inputText(entry({ input: 'vfo', inputs: ['vfo', 'channel'] }), state({ frequencyHz: null, input: 'vfo' })),
+    v.inputText(entry({ input: 'channels' }), state({ channels: [{ label: 'FT8' }, { label: 'WSPR' }, { label: 'FT8' }] })),
+    v.inputText(entry({ input: 'channels' }), state({ channels: [] })),
+    v.inputText(entry({ input: 'channels' }), state({ channels: [{ label: 'A' }, { label: 'B' }, { label: 'C' }] }))],
+  channelsChoice: v.startChoices(entry({ input: 'channels', reserves: false }),
+    state({ state: 'off', channels: [{ label: 'FT8' }, { label: 'WSPR' }] }), [], true, plugins, label)[0].text,
   states: [v.stateText(undefined, null, false), v.stateText(state({}), 2, true), v.stateText(state({}), null, false),
     v.stateText(state({ state: 'waiting', why: '1090.000 MHz lies outside the span' }), null, false),
     v.stateText(state({ state: 'stopped', why: 'boom' }), 1, false)],
@@ -248,6 +257,17 @@ console.log(JSON.stringify({
     ['date_time', '2026-07-15T14:30:00']]
     .map(([k, value]) => [v.columnName(k), v.cellText(k, value)]),
   columns: v.columns(sky),
+  stations: (() => {
+    // FT8 and WSPR's stations, as the plugin gives them, a beacon and an FT8 station heard outside every band.
+    const ft8 = [entity('Q4WS', { callsign: 'Q4WS', mode: 'WSPR', snr_db: -20, message: 'Q4WS JD84 23', decodes: 2,
+      shape: 'diamond', band: '6 m', colour: 'band-6m', power_dbm: 23, locator: 'JD84', latitude: -55.5, longitude: 17,
+      distance_km: 812.4, bearing_deg: 120.5, geometry: [] }),
+    entity('Q1FT', { callsign: 'Q1FT', mode: 'FT8', snr_db: -3, message: 'CQ Q1FT', decodes: 1, shape: 'point',
+      dial_hz: 50_350_000 })];
+    const keys = v.tableColumns([], ft8);
+    return { keys, cells: [['power_dbm', 23], ['snr_db', -3], ['dial_hz', 50_350_000]]
+      .map(([k, value]) => [v.columnName(k), v.cellText(k, value)]) };
+  })(),
   sections: (() => {
     const groups = [{ value: 'weather', name: 'Weather' }, { value: 'tyres', name: 'Tyres' },
       { value: 'remotes', name: 'Remotes' }];
@@ -682,7 +702,8 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["states"][0], {"plugins": [{"id": "adsb", "state": "running", "why": None,
                                                          "settings": {"correct": True, "rate": "2.4"},
                                                          "lostS": 0.5, "frequencyHz": 1090000000,
-                                                         "input": None, "channel": None, "fromPlan": [],
+                                                         "input": None, "channel": None, "channels": None,
+                                                         "fromPlan": [],
                                                          "journal": None,
                                                          "journalStopped": None, "outputs": [],
                                                          "refused": 0, "imageProblem": None,
@@ -726,6 +747,10 @@ class PluginsViewTest(unittest.TestCase):
         # The channel that its settings choose, for the suggestion's reach; none for another input, from an older
         # engine or from a malformed field.
         self.assertEqual(out["channels"], [{"widthHz": 220_000, "rateHz": 250_000}, None, None, None, None, None])
+        # A plugin's several channels, each with what it knows it by; a malformed one left out, and none for another
+        # input or from an engine older than the field.
+        self.assertEqual(out["several"], [[{"frequencyHz": 50_314_500, "widthHz": 3200, "rateHz": 12_000, "label": "FT8"}],
+                                          [], None, None, None])
         # What it shows: the image being received with the rows that came, RGB, or none; nothing from pixels that
         # are not the rows they say, rows beyond the image or before the first, or a malformed message.
         received = {"key": "k1", "startedS": 10, "label": "Martin 1", "width": 1, "height": 2, "rows": 2,
@@ -799,7 +824,12 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["inputs"], ["A whole receiver · 1090.000 MHz", "A whole receiver", "The VFO's audio",
                                          "The 433.920 MHz channel of the span", "Its own input", "The VFO's audio",
                                          "The 144.800 MHz channel of the span", "The VFO's audio in NFM",
-                                         "The VFO's channel"])
+                                         "The VFO's channel",
+                                         "The band plan's FT8 and WSPR frequencies within the span",
+                                         "The band plan's frequencies within the span",
+                                         "The band plan's A, B and C frequencies within the span"])
+        self.assertEqual(out["channelsChoice"], "Decodes the band plan's FT8 and WSPR frequencies within the span, "
+                                                "waiting while none lies there.")
         self.assertEqual(out["states"], [
             {"text": "Off", "kind": "off"}, {"text": "Running on receiver 2, reserved", "kind": "ok"},
             {"text": "Running", "kind": "ok"},
@@ -870,6 +900,12 @@ class PluginsViewTest(unittest.TestCase):
             ["Temperature difference", "2.5 K"], ["On time", "3 h"], ["Operating time", "4 d"], ["On time", "5 min"],
             ["Pressure", "200 kPa"], ["HCA units", "9"], ["Date and time", "2026-07-15T14:30:00"]])
         self.assertEqual(out["columns"], ["callsign", "address", "altitude_ft", "speed_kt", "level_dbfs", "frames"])
+        # FT8 and WSPR's: the call sign, the mode and where it was heard, then the locator and what follows from it, the
+        # signal, a beacon's power and the decodes; the latitude and longitude left to the map, the locator saying where,
+        # and the map's own fields left out; the message after Seen.
+        self.assertEqual(out["stations"]["keys"], ["callsign", "mode", "band", "dial_hz", "locator", "distance_km",
+                                                   "bearing_deg", "snr_db", "power_dbm", "decodes", "message"])
+        self.assertEqual(out["stations"]["cells"], [["Power", "23 dBm"], ["SNR", "-3 dB"], ["Dial", "50.350 MHz"]])
         # A table per group that has an entity, in the order declared, each with its own columns, the group's
         # field left out, then Other; one table without groups or without entities.
         grouped, whole, empty = out["sections"]

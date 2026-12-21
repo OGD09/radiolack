@@ -271,6 +271,9 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {string | null} input
  * @property {{widthHz: number, rateHz: number} | null} channel  the channel of the span that its settings choose,
  *   its width and rate, null for another input, while they name no frequency, or from an engine older than the field
+ * @property {PluginChannel[] | null} channels  the channels that its settings and the band plan choose, within the
+ *   span or not, for a plugin that takes several, lowest first; null for another input or from an engine older than
+ *   the field
  * @property {string[]} fromPlan
  * @property {SavedJournal | null} journal
  * @property {JournalStop | null} journalStopped
@@ -281,6 +284,17 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  *   an engine older than the field
  * @property {SavedJournal | null} channelIq  its channel's recording, its data file, start and size, if any
  * @property {JournalStop | null} channelIqStopped  why its channel's latest recording stopped by itself, if one did
+ */
+
+/**
+ * One of the channels that a plugin takes at once, FT8 and WSPR's: its
+ * centre, its filter's passband, its rate and what the plugin knows it by,
+ * such as "WSPR".
+ * @typedef {object} PluginChannel
+ * @property {number} frequencyHz
+ * @property {number} widthHz
+ * @property {number} rateHz
+ * @property {string} label
  */
 
 /**
@@ -1910,6 +1924,7 @@ export function decodePluginsState(message) {
       channel: p.channel && typeof p.channel === 'object' && isFiniteNumber(p.channel.width_hz)
         && isFiniteNumber(p.channel.rate_hz) && p.channel.width_hz > 0 && p.channel.rate_hz > 0
         ? { widthHz: p.channel.width_hz, rateHz: p.channel.rate_hz } : null,
+      channels: decodeChannels(p.channels),
       fromPlan: Array.isArray(p.from_plan) ? p.from_plan.filter((/** @type {unknown} */ key) => typeof key === 'string')
         : [],
       journal: decodeSavedJournal(p.journal), journalStopped: decodeJournalStop(p.journal_stopped),
@@ -1920,6 +1935,21 @@ export function decodePluginsState(message) {
       channelIqStopped: decodeJournalStop(p.channel_iq_stopped) });
   }
   return { plugins, holder: m.holder };
+}
+
+/**
+ * The channels that a plugin takes at once, from the plugins state: null
+ * for a plugin that takes no such input, or from an engine older than the
+ * field; a malformed one left out.
+ * @param {unknown} channels
+ * @returns {PluginChannel[] | null}
+ */
+function decodeChannels(channels) {
+  if (!Array.isArray(channels)) return null;
+  return channels.filter((c) => c && typeof c === 'object' && isFiniteNumber(c.frequency_hz)
+    && isFiniteNumber(c.width_hz) && isFiniteNumber(c.rate_hz) && c.width_hz > 0 && c.rate_hz > 0
+    && typeof c.label === 'string')
+    .map((c) => ({ frequencyHz: c.frequency_hz, widthHz: c.width_hz, rateHz: c.rate_hz, label: c.label }));
 }
 
 /**

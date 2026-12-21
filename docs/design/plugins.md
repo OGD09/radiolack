@@ -6703,12 +6703,37 @@ locators at sea.
   WSJT-X's band activity or wsprd's spots; an entity per call sign, its
   sender, kept an hour, with its band, its count of decodes, counted on
   through new settings, and, from its locator, its position, distance
-  and bearing. Its views are the generic map, table and journal until
-  4b. `--decode ft8` starts it on its channels. The fake rtl_tcp's `ft8`
+  and bearing. Its views are the generic map, table and journal. `--decode ft8` starts it on its channels. The fake rtl_tcp's `ft8`
   device serves `tests/ft8_modulator.py`'s `Band`, three stations in
   every slot and two beacons every even minute at 6 m's dials, its
   samples paced on the clock (`FakeRtlTcp`'s `paced`), which
   `tests/test_radioproc.py` and `tests/test_watch_plugin.py` decode.
+- **Pull request 4b, its tab** (2026-12-21), layout A as the owner chose
+  it: the generic map, table and journal of a plugin whose views name a
+  map, the map first with Stations | Journal under it, beside it over
+  the whole window, Map | Stations | Journal on one view, so that no
+  layout of its own was needed. The station keeps its latest alone, its
+  call sign, mode, band, or its dial outside every band, message, level,
+  a beacon's power, decodes and locator, the message's audio frequency,
+  time offset and drift staying in its line; its map's shape, `point`
+  for FT8, `diamond` for WSPR, a new shape of `web/shapes.js`, in its
+  band's colour, `band-20m` (`band_colour`), fifteen colours of
+  `shapes.COLOURS`, each 3:1 against the halo as `tests/test_shapes.py`
+  computes; and, once placed with the antenna's position known, the
+  great circle from the antenna in its `geometry`, a line of 64 points,
+  the core's bound, drawn in that colour. The table leaves the latitude
+  and longitude to the map where the locator says where
+  (`plugins.js`'s `tableColumns`). `web/ft8tab.js` gives the line under
+  the head, `#pane-slots`: each mode decoded, its slot of UTC, its share
+  gone and the seconds left, then the clock, the median of the latest
+  two minutes' `dt_s`, as the plugin's, "Clock +0.4 s on 31 signals",
+  amber beyond 2 s, "corrected · set the computer's time", or, on its
+  channels with none within the span, what to do; the head names the
+  frequencies within the span, "FT8 14.074 · WSPR 14.0956 MHz"; and the
+  map's legend, the bands heard and the modes, which `MapView.setLegend`
+  draws at the map's top left. Decode's line and its start say the
+  `channels` input in words, from the plugins state's `channels`, which
+  `stream.js` decodes.
 
 ### FT8 and WSPR's pull requests
 

@@ -35,14 +35,16 @@ activity for FT8 (``ft8_line``) and as wsprd writes its spots for WSPR
 (``wspr_line``), with its mode, dial, audio frequency, signal-to-noise
 ratio in 2,500 Hz and time offset; and the entity of the station that
 sent it, by its call sign, both modes together: its mode, band
-(``band_of``) and dial, its latest message, level, time offset and audio
-frequency, its count of decodes, counted on through new settings until
-the plugin stops (``carry``), and its locator, once a message carries one,
-its position at the square's centre, and its distance and bearing from
-the antenna, once its position is set; WSPR's power and drift too. A
-station leaves after an hour without a message (``STATION_S``); a message
-whose sender is a hash not heard in full, or that names none, free text
-or telemetry, gives no station.
+(``band_of``), or its dial outside every band, its latest message and
+level, a WSPR beacon's power, its count of decodes, counted on through
+new settings until the plugin stops (``carry``), and its locator, once a
+message carries one, its position at the square's centre, and its
+distance and bearing from the antenna, once its position is set, with
+the great circle from the antenna to it (``GEOMETRY_FIELD``); its map's
+shape, FT8's dot or WSPR's diamond (``SHAPES``), in its band's colour
+(``band_colour``). A station leaves after an hour without a message
+(``STATION_S``); a message whose sender is a hash not heard in full, or
+that names none, free text or telemetry, gives no station.
 """
 
 from __future__ import annotations
@@ -62,7 +64,7 @@ from typing import Any
 import numpy as np
 
 from . import ft8, ft8_message, maidenhead, wspr
-from .core import Block, ChannelInput, Output, Plugin, Setting, Value
+from .core import GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, Block, ChannelInput, Output, Plugin, Setting, Value
 from ..sky import Sky
 
 log = logging.getLogger(__name__)
@@ -122,6 +124,16 @@ BANDS = (
     (28_000_000, 29_700_000, "10 m"), (50_000_000, 54_000_000, "6 m"), (70_000_000, 70_500_000, "4 m"),
     (144_000_000, 148_000_000, "2 m"), (219_000_000, 225_000_000, "1.25 m"), (420_000_000, 450_000_000, "70 cm"),
 )
+
+
+# The map's look of a station (web/shapes.js): FT8's a dot, WSPR's a diamond, in its band's colour.
+SHAPES = {FT8: "point", WSPR: "diamond"}
+
+
+def band_colour(band: str) -> str:
+    """The colour that the map draws a band's stations in, by its name in
+    web/shapes.js: "band-20m" for 20 m."""
+    return "band-" + band.replace(" ", "").replace(".", "_")
 
 
 def mode_of(name: str) -> str | None:
@@ -412,20 +424,38 @@ class Ft8Decoder:
             call, locator = sender(message.call), message.locator
             fields.update({"power_dbm": int(message.dbm), "drift_hz": round(float(decode.drift_hz), 1)})
         if call is not None:
-            fields["call"] = call
+            fields["callsign"] = call
         output.messages.append({"says": says, **fields})
         if call is None:
             return
         count = self._heard.get(call, (0, time_s))[0] + 1
         self._heard[call] = (count, time_s)
-        entity = {**fields, "decodes": count}
+        # The station's latest: its message's own figures, the audio's frequency, time offset and drift, stay in
+        # its line. Its band names where it was heard, its dial when no band holds it; a WSPR beacon's power.
+        entity: dict[str, Any] = {"callsign": call, "mode": job.mode, "snr_db": fields["snr_db"],
+                                  "message": message.text, "decodes": count, "shape": SHAPES[job.mode]}
+        if band is not None:
+            entity.update({"band": band, "colour": band_colour(band)})
+        else:
+            entity["dial_hz"] = job.dial_hz
+        if job.mode == WSPR:
+            entity["power_dbm"] = fields["power_dbm"]
+        cleared = output.cleared.setdefault(call, [])
+        for name in ("band", "colour", "dial_hz", "power_dbm"):
+            if name in entity and name in cleared:
+                cleared.remove(name)
+            elif name not in entity and name not in cleared:
+                cleared.append(name)
         if locator is not None and maidenhead.valid(locator):
             position = maidenhead.position(locator)
             entity.update({"locator": locator, "latitude": round(position[0], 5),
                            "longitude": round(position[1], 5)})
             if antenna is not None:
                 entity.update({"distance_km": round(maidenhead.distance_km(antenna, position), 1),
-                               "bearing_deg": round(maidenhead.bearing_deg(antenna, position), 1)})
+                               "bearing_deg": round(maidenhead.bearing_deg(antenna, position), 1),
+                               # The great circle from the antenna, which the map draws in the band's colour.
+                               GEOMETRY_FIELD: [{"kind": "line", "points": maidenhead.great_circle(
+                                   antenna, position, GEOMETRY_POINTS_MAX)}]})
         output.entities.setdefault(call, {}).update(entity)
 
 
@@ -456,6 +486,6 @@ WSPR_SETTING = Setting("wspr", "WSPR", "bool", True)
 PLUGIN = Plugin(
     id=ID, name="FT8 and WSPR", family="open", input="channels", input_setting=LISTEN.key,
     rates=(RATE_HZ * (1 - RATE_TOLERANCE), RATE_HZ * (1 + RATE_TOLERANCE)),
-    make=Ft8Decoder, settings=(LISTEN, FT8_SETTING, WSPR_SETTING), views=("map", "table", "journal"),
+    make=Ft8Decoder, settings=(FT8_SETTING, WSPR_SETTING, LISTEN), views=("map", "table", "journal"),
     channels=_channels, vfo_channel=_vfo_channel, entity_s=STATION_S,
     entity_names=("station", "stations"))

@@ -1,7 +1,7 @@
 """Checks of the maps' shapes (shapes.js), a typed module, without a
 browser: Node.js runs a script that imports it from the interface's folder
 and prints what it gives, as JSON; every shape that ADS-B and AIS name
-must be one of them, every colour that AIS names too, each at least 3:1
+must be one of them, every colour that AIS and FT8 and WSPR name too, each at least 3:1
 against the map's halo, palette.js's, over any background. Skipped where
 Node.js is not installed; GitHub's runners and the type check's job have
 it."""
@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb, ais
+from radiolack.plugins import adsb, ais, ft8plugin
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -78,6 +78,16 @@ class ShapesTest(unittest.TestCase):
             with self.subTest(shape=shape, colour=colour):
                 self.assertIn(shape, self.found["shapes"])
                 self.assertIn(colour, self.found["colours"])
+
+    def test_every_look_of_ft8_and_wspr_has_its_shape_and_colour(self):
+        for shape in ft8plugin.SHAPES.values():
+            self.assertIn(shape, self.found["shapes"])
+        colours = [ft8plugin.band_colour(band) for _, _, band in ft8plugin.BANDS]
+        for colour in colours:
+            self.assertIn(colour, self.found["colours"])
+        # Neighbouring bands apart.
+        values = [self.found["colours"][colour] for colour in colours]
+        self.assertEqual(len(set(values)), len(values))
 
     def test_an_unknown_colour_draws_the_default_one(self):
         # The default, the colour that every entity took before the colours, the screens' text, so that another

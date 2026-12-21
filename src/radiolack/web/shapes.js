@@ -9,7 +9,7 @@
  * rotated to the entity's direction, and drawn as a dot without one; the
  * others stand upright. A plugin may also name an entity's colour in its
  * `colour` field among `COLOURS`, AIS's types of vessel (plugins.md, AIS's
- * map), each at least 3:1 against the halo over any background, never the
+ * map) and FT8 and WSPR's bands (Where FT8 and WSPR stands), each at least 3:1 against the halo over any background, never the
  * only sign of a type, which the shape and the table give too; an entity
  * without one, or with one unknown here, takes `DEFAULT_COLOUR`.
  */
@@ -134,15 +134,18 @@ export const SHAPES = {
   // An emergency: a cross.
   emergency: { path: 'M-2.2 -8 L2.2 -8 L2.2 -2.2 L8 -2.2 L8 2.2 L2.2 2.2 L2.2 8 L-2.2 8 L-2.2 2.2 L-8 2.2 L-8 -2.2 '
     + 'L-2.2 -2.2 Z', turns: false, scale: 0.8 },
-  // Any other station: a point.
+  // Any other station: a point, FT8's stations among them.
   point: { path: circle(0, 0, 4), turns: false, scale: 1 },
+  // A WSPR beacon: a small diamond, beside FT8's points.
+  diamond: { path: 'M0 -5.5 L5.5 0 L0 5.5 L-5.5 0 Z', turns: false, scale: 1 },
 };
 
 export const DEFAULT_SHAPE = 'arrow';
 
 /**
  * The colours that an entity's `colour` field names, on the dark halo
- * that outlines every shape: AIS's types of vessel. Blue is left to the
+ * that outlines every shape: AIS's types of vessel and FT8 and WSPR's
+ * bands. Blue is left to the
  * selection (mapview.js).
  * @type {Record<string, string>}
  */
@@ -155,6 +158,22 @@ export const COLOURS = {
   pleasure: '#ff8fd0',
   'high-speed': '#f2d64b',
   service: '#4fd6d6',
+  // FT8 and WSPR's bands (ft8plugin.band_colour), from the lowest to the highest, neighbours apart.
+  'band-160m': '#f28ab0',
+  'band-80m': '#ee8279',
+  'band-60m': '#ffa94d',
+  'band-40m': '#e0a94e',
+  'band-30m': '#f2d64b',
+  'band-20m': '#b5d65a',
+  'band-17m': '#6dbb86',
+  'band-15m': '#4fd6b0',
+  'band-12m': '#4fd6d6',
+  'band-10m': '#c9a2ff',
+  'band-6m': '#e29cff',
+  'band-4m': '#d7c3a0',
+  'band-2m': '#ffc9a8',
+  'band-1_25m': '#bfe3a0',
+  'band-70cm': '#e6e6a0',
 };
 
 export const DEFAULT_COLOUR = 'default';

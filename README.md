@@ -3016,19 +3016,29 @@ wsprd writes its spots (`1204 -24  0.7  14.097138  -1  Q7WS HJ40 37`:
 the frequency on the air in MHz, the drift in Hz, then the call sign,
 locator and power in dBm), and each station that sent one an entity
 of its table, by its call sign, both modes together, kept an hour:
-its mode, band, dial, latest message, level, time offset and audio
-frequency, its count of decodes and, once a message carries its
-locator, the square's centre on the map, with its distance and bearing
-from the antenna's position, which the map's settings hold. The time
-offset is where the signals start against the slot by this computer's
-clock: once five have been decoded over the latest two minutes, their
-median moves the next slots, so that a clock a few seconds off still
-decodes; Radiolack never sets the clock. A message from a hashed call
-sign not yet heard in full, free text and telemetry give no station.
-`--decode ft8` starts it on its channels. `python3 tools/watch_plugin.py
-8080 ft8` prints the stations heard. Received only for now: its own tab,
-the band plans' frequencies, its saved journal and outputs, and its
-transmission, greyed, come in later versions.
+its mode, band, or its dial outside every band, latest message and
+level, a beacon's power, its count of decodes and, once a message
+carries its locator, the locator, with its distance and bearing from
+the antenna's position, which the map's settings hold. Its tab shows
+the map first, with Stations | Journal under it: each station placed
+at its square's centre, FT8's as a dot and WSPR's as a diamond, in its
+band's colour, which the legend at the map's top left names, with the
+great circle from the antenna to it; over the whole window, the map at
+the left and the list at the right; on a phone, Map | Stations |
+Journal, one at a time. A line under its head shows each mode's slot
+of UTC under way, how far it went and the seconds left, then the
+clock: the time offset is where the signals start against the slot by
+this computer's clock, and once five have been decoded over the latest
+two minutes, their median moves the next slots, so that a clock a few
+seconds off still decodes. The line says it (**Clock +0.4 s on 31
+signals**), in amber beyond 2 s with **set the computer's time**, as
+Radiolack never sets the clock. While none of its frequencies lies
+within the span, the line says to tune to one or to Listen to the VFO.
+A message from a hashed call sign not yet heard in full, free text and
+telemetry give no station. `--decode ft8` starts it on its channels.
+`python3 tools/watch_plugin.py 8080 ft8` prints the stations heard.
+Received only for now: the band plans' frequencies, its saved journal
+and outputs, and its transmission, greyed, come in later versions.
 
 **The schedule** receives satellites automatically, whether or not an
 interface is open or any decoder runs, as long as Radiolack runs

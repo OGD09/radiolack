@@ -101,7 +101,8 @@ MARKUP = frozenset("<>&\"'")
 DATA_COLOURS = {
     "palette.js": "the screens' colours and the waterfall's palettes, which the canvases and the shaders draw with;"
                   " PaletteTest checks those that repeat style.css's tokens",
-    "shapes.js": "AIS's types' colours on the maps; tests/test_shapes.py computes their contrast against the halo",
+    "shapes.js": "AIS's types' and FT8 and WSPR's bands' colours on the maps; tests/test_shapes.py computes their"
+                 " contrast against the halo",
     "units.js": "the range rings' colours, which Map settings chooses among; tests/test_units.py computes their"
                 " contrast against their casing",
     "bandplan-*.json": "the band plans' colours of each type of band, on the band plan strip and the overview bar",
