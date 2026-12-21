@@ -3103,15 +3103,19 @@ back where the reservation found it; a scheduled satellite pass that
 takes the receiver stops the hopping until its end, the receiver then
 going to the band of that time, and no scan or calibration starts while
 the receiver is reserved. `--decode ft8` reserves the receiver when the
-saved settings follow the band hopping. Its transmit function,
-**QSO**, shows greyed under Transmit in its settings, as Radiolack does
-not transmit: FT8's six standard messages from the station's call sign
+saved settings follow the band hopping. Its transmit functions show
+greyed under Transmit in its settings, as Radiolack does not transmit.
+**QSO**: FT8's six standard messages from the station's call sign
 and locator, the CQ, the answer, the report, R and the report, RR73 and
 73, a **Call CQ** or a **Reply** on a CQ in its journal, which shows
 on each CQ from a standard call sign and opens why transmission is
 off, then **Auto Seq** to the 73, its audio frequency, 1500 Hz, its
-slots, even, and **Stop after**, 6 minutes. WSPR's beacon, greyed,
-comes in a later version.
+slots, even, and **Stop after**, 6 minutes. **WSPR beacon**: the
+station's call sign and locator with the power announced, 0 dBm, a
+figure of the message that sets no transmitter, on a **Share of slots**
+of 20%, 25% at most, drawn as WSJT-X draws them and never two in a row,
+at 1500 Hz within WSPR's 200 Hz, and **On the hopping bands**, off,
+which keeps it to the band that WSPR's band hopping gives.
 
 **The schedule** receives satellites automatically, whether or not an
 interface is open or any decoder runs, as long as Radiolack runs

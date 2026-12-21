@@ -6885,6 +6885,30 @@ locators at sea.
   form. Tests read the audio back through the plugin's decoder, alone
   and through the voice's USB and demod's, compare the codewords and
   tones with the test modulator's, and drive the QSO on their clock.
+- **Pull request 8b, WSPR's beacon, greyed** (2026-12-21):
+  `wsprsend`, behind the gate: the standard message's 50 bits, a
+  standard call sign, a locator of four characters and the power
+  announced, 0 to 60 dBm ending in 0, 3 or 7, packed from G4JNT's
+  description; the convolutional code, the interleaving and the sync
+  vector as `wspr` reads them; the four tones, 1.4648 Hz apart, the
+  phase continuous. The power announced is a figure of the message: it
+  never sets the transmitter, whose gain, were it ever set, would be
+  the station's Power, at its lowest by default. `Beacon` draws the
+  slots on its caller's clock and random generator, by WSJT-X's rule
+  for 25% or less, read in `WSPR/WsprTxScheduler.cpp` as a fact: each
+  two hours a table of sixty slots, the first never taken, the next
+  after each taken coming `1 + int(100/share - 2 + 3x)` slots later, x
+  drawn in hundredths below 1; the owner kept 0 to 25% as the whole
+  range, WSJT-X's tables above it left out. `send` refuses first, off,
+  without a standard call sign or a locator, in a slot not drawn, off
+  the hopping's band while On the hopping bands is on, or the signal
+  outside the licence's bands, then through `transmit.request`; past
+  it, `voice.Voice.image` with its `function`, `wspr`, USB at the dial,
+  without the chain or the automatic identification. The plugin
+  declares WSPR beacon with its defaults as text. Tests read the audio
+  back through the plugin's decoder, alone and through the voice's USB
+  and demod's, compare the bits and symbols with the test modulator's,
+  and draw the slots from a seeded generator.
 
 ### FT8 and WSPR's pull requests
 

@@ -192,7 +192,7 @@ class FunctionTest(unittest.TestCase):
         self.assertEqual(ft8send.SETTINGS, ft8send.Settings(on=False, audio_hz=1_500.0, slot="even", auto_seq=True,
                                                             stop_after_s=360.0))
         self.assertEqual((transmit.STATION.call_sign, transmit.STATION.locator), ("", ""))
-        (declared,) = ft8plugin.PLUGIN.describe()["transmit"]
+        declared, _ = ft8plugin.PLUGIN.describe()["transmit"]     # QSO, then the WSPR beacon (test_wspr_send.py)
         self.assertEqual(declared, {
             "id": "qso", "name": "QSO",
             "line": "FT8's six standard messages: Call CQ, or Reply on a CQ in the journal, then Auto Seq",
