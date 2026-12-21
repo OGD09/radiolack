@@ -6657,7 +6657,7 @@ locators at sea.
   not describe, comes from the facts that WSJT-X's wsprcode.f90 encodes,
   none of its code copied.
 
-### Where FT8 and WSPR stands (2026-12-20)
+### Where FT8 and WSPR stands (2026-12-21)
 
 - **Pull requests 1 and 2**: the design, and the spike, whose result
   is above.
@@ -6678,8 +6678,37 @@ locators at sea.
   receiver, Listen's VFO then going to its channels, and decodes those
   of its channels that a recording holds, refused where it holds none;
   none of its channels is recorded. The plugins state lists them
-  (`channels`). No shipped plugin takes them yet: FT8 and WSPR's, in
-  pull request 4a, will.
+  (`channels`). FT8 and WSPR's, since pull request 4a, takes them.
+- **Pull request 4a, the plugin in the engine** (2026-12-21):
+  `plugins/ft8plugin.py`, the plugin `ft8`, FT8 and WSPR, of the open
+  family. Listen's Its channels, its default, takes the core's
+  `channels`: the band plan's known frequencies that name it, each a
+  dial whose name says its mode (`mode_of`), those of the modes ticked,
+  FT8 and WSPR, a box each, a channel each 3,200 Hz wide centred
+  1,500 Hz above the dial at 12 kS/s, labelled by its mode; until pull
+  request 5 names them, it waits, saying that the band plan names none.
+  Listen's The VFO takes the VFO's channel, its frequency the dial, both
+  modes ticked sought there. Each channel's samples become USB's audio,
+  kept against the clock from each block's time, followed by a twentieth
+  of each block's lateness, a gap of 3 s at most filled with silence,
+  more starting again (`_Stream`); each slot of UTC, FT8's 15 s and
+  WSPR's even minutes, is cut once whole, from `SEARCH_S` before its
+  signals, and decoded by `ft8` and `wspr` in a thread of its own,
+  24 slots waiting at most, the oldest let go and logged (`_Work`), a
+  recording's slots decoded at once in the plugin's thread. A message's
+  `dt_s` is its start against the slot by the computer's clock; their
+  median over the latest two minutes, once five came, moves the next
+  slots (`Ft8Decoder.offset_s`), which no core change needed, the tab of
+  4b showing it from the messages. A message per decode, its line as
+  WSJT-X's band activity or wsprd's spots; an entity per call sign, its
+  sender, kept an hour, with its band, its count of decodes, counted on
+  through new settings, and, from its locator, its position, distance
+  and bearing. Its views are the generic map, table and journal until
+  4b. `--decode ft8` starts it on its channels. The fake rtl_tcp's `ft8`
+  device serves `tests/ft8_modulator.py`'s `Band`, three stations in
+  every slot and two beacons every even minute at 6 m's dials, its
+  samples paced on the clock (`FakeRtlTcp`'s `paced`), which
+  `tests/test_radioproc.py` and `tests/test_watch_plugin.py` decode.
 
 ### FT8 and WSPR's pull requests
 

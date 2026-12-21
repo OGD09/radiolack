@@ -39,6 +39,14 @@ before the signals' start, as the decoders take it; ``ft8_stations``,
 ``wspr_beacons``, ``busy_slot`` and ``busy_wspr`` make the measure's
 scenes.
 
+``Band`` sends a band's FT8 stations in every slot of UTC and WSPR beacons
+every even minute, by the clock, at their dial frequencies, as the fake
+rtl_tcp's sky (tests/fakes.py), whose ``ft8`` device serves 6 m's
+(``BAND_FT8_DIAL_HZ``, ``BAND_WSPR_DIAL_HZ``): each layer's slot made once
+as complex audio, its band's positive frequencies alone
+(``ft8_audio``'s and ``wspr_audio``'s ``analytic``), and read at any rate
+and offset.
+
 It imports only NumPy, so that the measure can load it from its file
 without the tests' package.
 """
@@ -46,7 +54,8 @@ without the tests' package.
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+import time
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -289,9 +298,10 @@ def _pulse() -> np.ndarray:
 
 
 def ft8_audio(symbols: Sequence[int], frequency_hz: float, *, drift_hz_s: float = 0.0,
-              phase: float = 0.0) -> np.ndarray:
+              phase: float = 0.0, analytic: bool = False) -> np.ndarray:
     """The GFSK audio of 79 tones, tone 0 at ``frequency_hz``, unit
-    amplitude, a linear drift."""
+    amplitude, a linear drift; ``analytic``, as complex samples whose real
+    part is that audio, its positive frequencies alone."""
     n = len(symbols)
     pulse = _pulse()
     unit = 2 * math.pi * FT8_TONE_HZ / RATE_HZ
@@ -304,7 +314,7 @@ def ft8_audio(symbols: Sequence[int], frequency_hz: float, *, drift_hz_s: float 
     time = np.arange(len(steps)) / RATE_HZ
     carrier = 2 * math.pi * (frequency_hz + drift_hz_s * time) / RATE_HZ
     angle = phase + np.cumsum(steps + carrier)
-    audio = np.sin(angle)
+    audio = np.exp(1j * (angle - math.pi / 2)) if analytic else np.sin(angle)
     ramp = FT8_SYMBOL // 8
     shape = 0.5 * (1 - np.cos(np.pi * np.arange(ramp) / ramp))
     audio[:ramp] *= shape
@@ -403,14 +413,16 @@ def wspr_symbols(bits: Sequence[int]) -> list[int]:
 
 
 def wspr_audio(symbols: Sequence[int], centre_hz: float, *, drift_hz: float = 0.0,
-               phase: float = 0.0) -> np.ndarray:
+               phase: float = 0.0, analytic: bool = False) -> np.ndarray:
     """The 4-FSK audio of 162 symbols centred on ``centre_hz``, unit
-    amplitude, drifting by ``drift_hz`` over the message."""
+    amplitude, drifting by ``drift_hz`` over the message; ``analytic``, as
+    ``ft8_audio``'s."""
     tone = np.repeat(np.array(symbols, dtype=np.float64) - 1.5, WSPR_SYMBOL)
     time = np.arange(len(tone)) / RATE_HZ
     total = len(symbols) * WSPR_SYMBOL / RATE_HZ
     frequency = centre_hz + drift_hz * (time / total - 0.5) + tone * WSPR_TONE_HZ
-    return np.sin(phase + np.cumsum(2 * math.pi * frequency / RATE_HZ))
+    angle = phase + np.cumsum(2 * math.pi * frequency / RATE_HZ)
+    return np.exp(1j * (angle - math.pi / 2)) if analytic else np.sin(angle)
 
 
 # ---------------------------------------------------------------- scenes
@@ -569,3 +581,89 @@ def wspr_beacons(rng: np.random.Generator, count: int, snr_db: float | tuple[flo
 def busy_wspr(rng: np.random.Generator, count: int = 20) -> list[Beacon]:
     """A busy band's two minutes: ``count`` beacons from -28 to +5 dB."""
     return wspr_beacons(rng, count, (-28.0, 5.0), (-0.5, 0.5), spacing_hz=6.0)
+
+
+# ---------------------------------------------------------------- the fake rtl_tcp's band
+
+# The "ft8" device's band (tests/fake_rtl_tcp.py): 6 m's FT8 and WSPR dial frequencies, as WSJT-X's own list
+# gives them, and their fictitious stations, each its message's fields and audio frequency.
+BAND_FT8_DIAL_HZ = 50_313_000
+BAND_WSPR_DIAL_HZ = 50_293_000
+BAND_STATIONS = (("CQ", "Q1FT", "BE14", 600.0), ("Q1FT", "Q2WX", "FE52", 1_200.0), ("CQ", "Q3SEA", "JD84", 1_800.0))
+BAND_BEACONS = (("Q4WS", "GM25", 23, 1_450.0), ("Q5WP", "LD60", 30, 1_550.0))
+BAND_DT_S = 0.2                 # their clocks this far behind UTC's
+BAND_SNR_DB = 0.0
+AUDIO_CENTRE_HZ = 1_500.0       # a USB channel's centre above its dial
+FT8_START_S = 0.5               # the first symbol's start in its slot
+
+
+class Band:
+    """A band's FT8 stations, every slot of UTC, and WSPR beacons, every
+    even minute, by ``clock``'s time, at their dial frequencies, as the
+    fake rtl_tcp's ``sky`` takes them (tests/fakes.py), whose frequency is
+    FT8's dial: their ``samples`` alone for a span of time, at a rate and
+    the dial's offset, over a noise whose RMS the caller gives, at
+    ``snr_db`` in 2,500 Hz. The span's start is placed on the clock at the
+    first call and counted from there, as a paced stream's samples are."""
+
+    def __init__(self, ft8_dial_hz: float = BAND_FT8_DIAL_HZ, wspr_dial_hz: float = BAND_WSPR_DIAL_HZ,
+                 stations: Sequence[tuple[str, str, str, float]] = BAND_STATIONS,
+                 beacons: Sequence[tuple[str, str, int, float]] = BAND_BEACONS, snr_db: float = BAND_SNR_DB,
+                 dt_s: float = BAND_DT_S, clock: Callable[[], float] = time.time) -> None:
+        self._clock = clock
+        self._ft8 = [Station(f"{to} {de} {extra}", tuple(standard(to, de, extra)), frequency, dt_s, snr_db)
+                     for to, de, extra, frequency in stations]
+        self._wspr = [Beacon(f"{call} {grid} {dbm}", tuple(wspr_standard(call, grid, dbm)), frequency, dt_s, snr_db)
+                      for call, grid, dbm, frequency in beacons]
+        self._layers = ((0.0, 15.0, FT8_START_S, self._ft8), (wspr_dial_hz - ft8_dial_hz, 120.0, 1.0, self._wspr))
+        self._epoch_s: float | None = None
+        self._made: dict[float, np.ndarray] = {}    # each layer's slot, at 12 kS/s, the same every slot
+
+    def texts(self) -> list[str]:
+        """What the band's stations and beacons say."""
+        return [one.text for one in self._ft8 + self._wspr]
+
+    def _slot(self, period_s: float, start_s: float, sent: Sequence[Station | Beacon]) -> np.ndarray:
+        """A layer's slot as complex samples at 12 kS/s from its start, the
+        band shifted down by AUDIO_CENTRE_HZ."""
+        key = period_s
+        if key not in self._made:
+            out = np.zeros(int(period_s * RATE_HZ), np.complex128)
+            for one in sent:
+                if isinstance(one, Station):
+                    wave = ft8_audio(tones(codeword(one.bits)), one.frequency_hz - AUDIO_CENTRE_HZ, analytic=True)
+                else:
+                    wave = wspr_audio(wspr_symbols(one.bits), one.frequency_hz - AUDIO_CENTRE_HZ, analytic=True)
+                at = int(round((start_s + one.dt_s) * RATE_HZ))
+                end = min(len(out), at + len(wave))
+                out[at:end] += 10 ** (one.snr_db / 20) * wave[:end - at]
+            self._made[key] = out
+        return self._made[key]
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        if self._epoch_s is None:
+            self._epoch_s = self._clock() - start_s
+        steps = start_s + np.arange(count) / rate_hz
+        times = self._epoch_s + steps      # on the clock
+        density = noise_rms ** 2 / rate_hz
+        unit = math.sqrt(density * 2_500.0)        # a complex tone at 0 dB in 2,500 Hz
+        out = np.zeros(count, np.complex128)
+        for shift_hz, period_s, signals_s, sent in self._layers:
+            if not sent:
+                continue
+            first, last = math.floor(times[0] / period_s), math.floor(times[-1] / period_s)
+            for t0_s in (index * period_s for index in range(first, last + 1)):
+                inside = (times >= t0_s) & (times < t0_s + period_s)
+                if not inside.any():
+                    continue
+                slot = self._slot(period_s, signals_s, sent)
+                # Within the slot, from the epoch's distance to it, so that the large times lose no precision.
+                within = (self._epoch_s - t0_s) + steps[inside]
+                at = within * RATE_HZ
+                index = np.minimum(at.astype(np.int64), len(slot) - 2)
+                share = at - index
+                band = slot[index] * (1.0 - share) + slot[index + 1] * share     # linearly between its samples
+                turn = np.exp(2j * np.pi * (offset_hz + shift_hz + AUDIO_CENTRE_HZ) * within)
+                out[inside] += unit * band * turn
+        return out.astype(np.complex64)

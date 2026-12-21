@@ -32,8 +32,8 @@ from radiolack.radioproxy import CLOSE_S, RadioProcess
 from radiolack.sources import Sources
 from radiolack.spectrum import FRAME_HEADER, FRAME_KIND_SPECTRUM
 from radiolack.store import SETTINGS_FILE, Store
-from tests import (afsk_modulator, ais_modulator, fake_rtl_tcp, flex_modulator, ism_modulator, pocsag_modulator,
-                   probe_plugins, satellite_sky, test_aivdm)
+from tests import (afsk_modulator, ais_modulator, fake_rtl_tcp, flex_modulator, ft8_modulator, ism_modulator,
+                   pocsag_modulator, probe_plugins, satellite_sky, test_aivdm)
 from tests.test_adsb import beast_frames
 from tests.test_satellites_plugin import needs_sgp4
 from tests.fakes import FAKE_RTL_TCP, STAND_IN_SOAPYSDR, FakeRtlTcpRuns, FakeSource, stand_in_soapysdr
@@ -829,6 +829,39 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.store.load(SETTINGS_FILE)["radios"][0]["plugins"]["pagers"],
                          {"listen": "channel", "frequency_hz": 439_987_500, "read_as": "automatic",
                           "only": "1000014"})
+
+    async def test_ft8_decodes_the_fake_band_s_stations_on_the_vfo(self):
+        # FT8 and WSPR (plugins.md, FT8 and WSPR, pull request 4a): its channels wait for the band plan's dial
+        # frequencies, which none of its plans names yet; on the VFO, taken as FT8's dial, it decodes the fake
+        # band's stations in the slots of UTC, the fake's samples paced on the clock.
+        self.engine.close()
+        self.engine = self.started(plugins=PLUGINS)
+        radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ft8"})
+        radio.configure({"centre_hz": 50_200_000, "sample_rate_hz": 1_024_000})
+        await message_where(subscription, state("source", lambda message: message["centre_hz"] == 50_200_000
+                                                and message["sample_rate_hz"] == 1_024_000))
+        radio.configure_plugin({"id": "ft8", "run": True}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message: any(
+            entry["id"] == "ft8" and entry["state"] == "waiting" for entry in message["plugins"])))
+        ft8_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ft8")
+        self.assertEqual((ft8_state["input"], ft8_state["channels"], ft8_state["why"]),
+                         ("channels", [], "the band plan names none of its channels"))
+        radio.configure_demod({"frequency_hz": ft8_modulator.BAND_FT8_DIAL_HZ, "mode": "USB"}, subscription, 1)
+        radio.configure_plugin({"id": "ft8", "settings": {"listen": "vfo"}}, subscription)
+        radio.configure_plugin({"results": ["ft8"]}, subscription)
+        sent = {"Q1FT", "Q2WX", "Q3SEA"}
+        seen: dict[str, dict] = {}
+
+        def all_heard(message: object) -> bool:
+            if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "ft8":
+                for entity in message["entities"]:
+                    seen[entity["key"]] = entity["fields"]
+            return sent <= set(seen)
+        # The next slot whole, at most 31 s away, then its decoding and the results' second.
+        await message_where(subscription, all_heard, timeout=60)
+        self.assertEqual((seen["Q3SEA"]["locator"], seen["Q3SEA"]["mode"], seen["Q3SEA"]["band"]),
+                         ("JD84", "FT8", "6 m"))
+        self.assertAlmostEqual(seen["Q3SEA"]["dt_s"], ft8_modulator.BAND_DT_S, delta=0.3)
 
     async def test_pagers_decode_the_vfo_s_channel_whatever_its_mode(self):
         # Listen's default, "The VFO" (plugins.md, Where Pagers stands, pull request 4): the channel at the VFO's

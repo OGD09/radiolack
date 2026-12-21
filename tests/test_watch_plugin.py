@@ -2,8 +2,8 @@
 Radiolack whose ADS-B decodes the fake rtl_tcp's sky, whose APRS its
 packets on 2 m, whose satellites' plugin follows the fictitious
 satellite, whose SSTV receives its test pictures, whose ISM sensors'
-plugin its fictitious probes, whose AIS its fictitious stations, and
-whose Meteor-M records the fictitious weather satellite's pass, over
+plugin its fictitious probes, whose AIS its fictitious stations, whose
+FT8 and WSPR its fictitious FT8 stations, and whose Meteor-M records the fictitious weather satellite's pass, over
 real sockets on ephemeral ports."""
 
 import importlib.util
@@ -20,8 +20,8 @@ import aiohttp
 
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.server import LocalServer
-from tests import (ais_modulator, flex_modulator, ism_modulator, lrpt_modulator, pocsag_modulator, satellite_sky,
-                   sstv_modulator)
+from tests import (ais_modulator, flex_modulator, ft8_modulator, ism_modulator, lrpt_modulator, pocsag_modulator,
+                   satellite_sky, sstv_modulator)
 from tests.fake_rtl_tcp import ADSB_HZ, AIS_HZ, APRS_HZ, FLIGHTS, ISM_HZ, METEOR_HZ, PAGERS_HZ, SSTV_HZ, aprs_beacons
 from tests.fakes import LOOPBACK, FakeRtlTcp, Turns
 from tests.mode_s_modulator import Traffic
@@ -116,7 +116,7 @@ class RunTest(unittest.IsolatedAsyncioTestCase):
         code, out, err = await self.run_tool("nothing", "--seconds", "5")
         self.assertEqual((code, out), (1, ""))
         self.assertEqual(err, "watch_plugin.py: this Radiolack offers no plugin 'nothing' "
-                              "(it offers: adsb, aprs, satellites, sstv, ism, ais, pagers, meteor)\n")
+                              "(it offers: adsb, aprs, satellites, sstv, ism, ais, pagers, meteor, ft8)\n")
 
 
 class AprsTest(unittest.IsolatedAsyncioTestCase):
@@ -183,6 +183,30 @@ class AisTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((code, err.getvalue()), (0, ""))
         self.assertIn("AIS: running", out.getvalue())
         self.assertRegex(out.getvalue(), r"(?m)^200000101 +200000101 ")
+
+
+class Ft8Test(unittest.IsolatedAsyncioTestCase):
+    async def test_prints_the_stations_heard(self):
+        fake = FakeRtlTcp(carriers={}, chunk_bytes=16_384, paced=True,
+                          sky=(ft8_modulator.BAND_FT8_DIAL_HZ, ft8_modulator.Band()))
+        await fake.__aenter__()
+        self.addAsyncCleanup(fake.__aexit__, None, None, None)
+        source = RtlTcpSource(LOOPBACK, fake.port, centre_hz=50_200_000, sample_rate_hz=1_024_000, settle_s=0.1)
+        server = LocalServer(source=source)
+        server.start()
+        self.addCleanup(server.stop)
+        origin = f"http://{LOOPBACK}:{server.port}"
+        async with aiohttp.ClientSession() as session, \
+                session.ws_connect(f"{origin}/stream", origin=origin) as operator:
+            # On the VFO, taken as FT8's dial: the next slot of UTC whole, at most 28 s away, then its decoding.
+            await operator.send_json({"type": "demod", "frequency_hz": ft8_modulator.BAND_FT8_DIAL_HZ, "mode": "USB"})
+            await operator.send_json({"type": "plugin", "id": "ft8", "run": True, "settings": {"listen": "vfo"}})
+            out, err = io.StringIO(), io.StringIO()
+            code = await tool.run([str(server.port), "ft8", "--seconds", "34", "--no-clear"], out, err)
+        self.assertEqual((code, err.getvalue()), (0, ""))
+        self.assertIn("FT8 and WSPR: running", out.getvalue())
+        self.assertRegex(out.getvalue(), r"(?m)^Q3SEA +FT8 +50313000 +1800 +-?\d+ +0\.\d+ +CQ Q3SEA JD84 +6 m +Q3SEA +"
+                                         r"\d+ +JD84 ")
 
 
 class PagersTest(unittest.IsolatedAsyncioTestCase):

@@ -21,7 +21,7 @@ from aiohttp.abc import AbstractResolver
 
 from radiolack import __version__, voice
 from radiolack.radio import REMOTE_BINS
-from radiolack.plugins import adsb, ais, aprs, ism, meteor, pagers, satellites, sstvplugin
+from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, meteor, pagers, satellites, sstvplugin
 from radiolack.fine import FRAME_KIND_FINE, REMOTE_FINE_BINS
 from radiolack.recordings import wav_header
 from radiolack.remote import REMOTE_FILE, SESSION_COOKIE
@@ -296,7 +296,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
                                       satellites.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
                                       ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe(),
-                                      meteor.PLUGIN.describe()],
+                                      meteor.PLUGIN.describe(), ft8plugin.PLUGIN.describe()],
                           "transmit": False,
                           "voice": {"settings": voice.VOICE.describe(),
                                     "identification": voice.IDENTIFICATION.describe(),
@@ -430,7 +430,7 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
         shown = {"source": "custom", "key": state["key"], "attribution": "Stand-in", "min_zoom": None,
                  "max_zoom": None}
         self.assertEqual(seen, {"type": "map_tiles", **shown, "maps": {"adsb": shown, "aprs": shown, "satellites": shown, "ism": shown,
-                                                    "ais": shown, "meteor": shown}})
+                                                    "ais": shown, "meteor": shown, "ft8": shown}})
 
     async def test_a_paired_device_records_and_downloads_but_does_not_choose_the_folder(self):
         await self.turn_on()

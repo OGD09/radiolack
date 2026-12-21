@@ -55,6 +55,11 @@ port given. The device decides what it does:
   LRPT without its Doppler, a test picture sent round and round
   (tests/lrpt_modulator.py's ``Broadcast``), until SIGTERM; the passes
   of tests/satellite_sky.py's weather satellite tell when it is up.
+- "ft8": serves noise and, at 6 m's FT8 and WSPR dial frequencies,
+  ft8_modulator.BAND_FT8_DIAL_HZ and BAND_WSPR_DIAL_HZ, fictitious FT8
+  stations in every slot of UTC and WSPR beacons every even minute
+  (tests/ft8_modulator.py's ``Band``), its samples paced on the clock,
+  until SIGTERM.
 - any other value: serves until SIGTERM.
 
 Like rtl_tcp, it opens the receiver for a moment before it listens. Each run
@@ -72,8 +77,8 @@ import sys
 import time
 
 from radiolack import r82xx
-from tests import (afsk_modulator, ais_modulator, flex_modulator, ism_modulator, lrpt_modulator, pocsag_modulator,
-                   satellite_sky, sstv_modulator)
+from tests import (afsk_modulator, ais_modulator, flex_modulator, ft8_modulator, ism_modulator, lrpt_modulator,
+                   pocsag_modulator, satellite_sky, sstv_modulator)
 from tests.fakes import FakeRtlTcp, Turns, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -166,6 +171,8 @@ async def serve(port: int, device: str) -> None:
             satellite_sky.overhead(satellite_highest_s())))}
     elif device == "meteor":
         scene = {"carriers": {}, "sky": (METEOR_HZ, lrpt_modulator.Broadcast())}
+    elif device == "ft8":
+        scene = {"carriers": {}, "sky": (ft8_modulator.BAND_FT8_DIAL_HZ, ft8_modulator.Band()), "paced": True}
     async with FakeRtlTcp(port=port, chunk_bytes=8000, **scene) as fake:
         fake.on_command = lambda command, value: log(f"command {command} {value}")
         await asyncio.Event().wait()

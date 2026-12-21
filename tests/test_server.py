@@ -20,7 +20,8 @@ import aiohttp
 
 from radiolack import __version__, report, transmit, voice
 from radiolack.bandplan import PLANS
-from radiolack.plugins import adsb, ais, aprs, ism, meteor, pagers, sstvplugin, satellites as satellites_plugin
+from radiolack.plugins import (adsb, ais, aprs, ft8plugin, ism, meteor, pagers, sstvplugin,
+                               satellites as satellites_plugin)
 from radiolack.recordings import meta_name, wav_header
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource
 from radiolack.server import LOOPBACK_HOST, PROTOCOL_VERSION, WEB_DIR, InterfaceUnreadable, LocalServer
@@ -306,7 +307,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                           "plugins": [adsb.PLUGIN.describe(), aprs.PLUGIN.describe(),
                                       satellites_plugin.PLUGIN.describe(), sstvplugin.PLUGIN.describe(),
                                       ism.PLUGIN.describe(), ais.PLUGIN.describe(), pagers.PLUGIN.describe(),
-                                      meteor.PLUGIN.describe()],
+                                      meteor.PLUGIN.describe(), ft8plugin.PLUGIN.describe()],
                           "transmit": False,
                           "voice": {"settings": voice.VOICE.describe(),
                                     "identification": voice.IDENTIFICATION.describe(),
@@ -325,7 +326,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "map_tiles", **offline, "maps": {"adsb": offline, "aprs": offline, "satellites": offline,
                                                                        "ism": offline, "ais": offline,
-                                                                       "meteor": offline},
+                                                                       "meteor": offline, "ft8": offline},
                               "custom_url": None, "custom_attribution": None, "file": None, "file_problem": None})
             self.assertEqual(await ws.receive_json(timeout=5),
                              SCANNER_STATE)
@@ -374,6 +375,11 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                  "settings": {"downlink": "137900000", "rate": "auto", "save_all": True, "keep_iq": False,
                               "lines": True},
                  "lost_s": 0.0, "frequency_hz": 137_900_000.0, "input": "channel", "channel": METEOR_CHANNEL, "channels": None,
+                 "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
+                 "image_problem": None, **RECORDINGS_OFF},
+                {"id": "ft8", "state": "off", "why": None,
+                 "settings": {"listen": "channels", "ft8": True, "wspr": True},
+                 "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": [],
                  "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
                  "image_problem": None, **RECORDINGS_OFF}],
                 "holder": None})
@@ -984,7 +990,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         state = await self.choose(plugin="adsb", source="file", file=str(path))
         self.assertEqual({name: shown["source"] for name, shown in state["maps"].items()},
                          {"adsb": "file", "aprs": "custom", "satellites": "none", "ism": "none", "ais": "none",
-                          "meteor": "none"})
+                          "meteor": "none", "ft8": "none"})
         file = state["maps"]["adsb"]["key"]
         self.assertEqual((await self.tile(f"tiles/{file}/3/1/2"))[1]["Content-Type"], "image/jpeg")
         self.assertEqual((await self.tile(f"tiles/{custom}/3/1/2"))[1]["Content-Type"], "image/png")
