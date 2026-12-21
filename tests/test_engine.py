@@ -49,8 +49,8 @@ STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_
 
 # The calibration state before any calibration ran.
 # ADS-B's local outputs in the plugins state, all off on their own ports.
-# A plugins state's entry for a plugin that decodes no recording and records no channel.
-RECORDINGS_OFF = {"recording": None, "channel_iq": None, "channel_iq_stopped": None}
+# A plugins state's entry for a plugin that decodes no recording, records no channel and hops not.
+RECORDINGS_OFF = {"recording": None, "channel_iq": None, "channel_iq_stopped": None, "hop": None}
 # FT8 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
 # 1,500 Hz above its dial (plugins.md, FT8 and WSPR's band plan and suggestion).
 FT8_CHANNELS = [{"frequency_hz": dial + ft8plugin.AUDIO_CENTRE_HZ, "width_hz": ft8plugin.WIDTH_HZ,
@@ -68,6 +68,12 @@ PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening":
                   {"name": "json", "on": False, "port": 8436, "listening": None, "clients": 0, "why": None}]
 FT8_OUTPUTS = [{"name": "json", "on": False, "port": 8438, "listening": None, "clients": 0, "why": None},
                {"name": "wsjtx", "on": False, "port": 2237, "listening": None, "clients": 0, "why": None}]
+# FT8 and WSPR's default settings, its band hopping off and every band ticked, and its hop's state then: why it
+# reserves no receiver.
+FT8_SETTINGS = {"ft8": True, "wspr": True, "listen": "channels", "hopping": False,
+                **{setting.key: True for setting in ft8plugin.BAND_SETTINGS}}
+FT8_HOP = {"band": None, "next": None, "next_s": None, "skipped": None, "why": None,
+           "reserve_why": "tick Follow WSPR's band hopping first"}
 # The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
@@ -291,10 +297,10 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
              "image_problem": None, **RECORDINGS_OFF},
             {"id": "ft8", "state": "off", "why": None,
-             "settings": {"listen": "channels", "ft8": True, "wspr": True},
+             "settings": FT8_SETTINGS,
              "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": FT8_CHANNELS,
              "from_plan": [], "journal": None, "journal_stopped": None, "outputs": FT8_OUTPUTS, "refused": 0,
-             "image_problem": None, **RECORDINGS_OFF}],
+             "image_problem": None, **RECORDINGS_OFF, "hop": FT8_HOP}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})

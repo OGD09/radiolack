@@ -289,7 +289,7 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, or `ft8`, which decodes FT8 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, or `ft8`, which decodes FT8 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses, and reserves the receiver to follow WSPR's band hopping when its saved settings do: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
 | `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, `pagers:json`, the pagers' pages as JSON lines on port 8436, `ft8:json`, FT8's and WSPR's messages as JSON lines on port 8438, or `ft8:wsjtx`, those messages as WSJT-X's network messages sent to port 2237, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
@@ -3074,8 +3074,35 @@ what it sends while no program listens is lost, without a word. What those
 programs send back to have WSJT-X answer a station, stop transmitting
 or send a free text is refused and counted beside the settings, its
 content neither kept nor logged; the rest is ignored. `--output
-ft8:wsjtx` turns it on at start. Received only for now: band hopping
-and its transmission, greyed, come in later versions.
+ft8:wsjtx` turns it on at start. **Follow WSPR's band hopping**, off
+by default, under **Band hopping**, moves a receiver reserved for it
+every two minutes as WSPR's coordinated schedule does, the band of each
+two minutes of UTC from the minute: 160 m at minutes 0 and 20 of each
+hour, then 80 m, 60 m, 40 m, 30 m, 20 m, 17 m, 15 m, 12 m and 10 m, two
+minutes each, as WSJT-X follows it, among the bands ticked below it, all
+by default. Start it with the receiver reserved (**This receiver,
+reserved** in its Start choices, refused while the box is off): the
+receiver is tuned 100 kHz below the band's WSPR dial, at 1.024 MS/s or
+the lowest rate it takes above, its band's FT8 and WSPR channels
+decoded, and it moves 3.5 s before each even minute, after the WSPR
+slot that ends and before the slots that begin, so that FT8's last slot
+of the two minutes is lost at each move and no slot is decoded half on
+one band and half on another. A band unticked, or 60 m, which the band
+plans leave out, keeps the receiver on the band before; so does a band
+that the receiver cannot reach, such as shortwave on a receiver without
+direct sampling, whose boxes are best unticked: a start during one of
+their two minutes is refused, saying why. The line under the tab's head says where it is and
+where it goes next (**Hopping: 40 m, 20 m at 12:10**), with a band
+skipped in amber and why; while the box is on and the receiver is not
+reserved for it, the line says so, as the box then moves nothing.
+Changing the boxes moves the receiver at once when the band in use
+changes. Releasing the receiver, or stopping the decoder, brings it
+back where the reservation found it; a scheduled satellite pass that
+takes the receiver stops the hopping until its end, the receiver then
+going to the band of that time, and no scan or calibration starts while
+the receiver is reserved. `--decode ft8` reserves the receiver when the
+saved settings follow the band hopping. Received only for now: its
+transmission, greyed, comes in a later version.
 
 **The schedule** receives satellites automatically, whether or not an
 interface is open or any decoder runs, as long as Radiolack runs

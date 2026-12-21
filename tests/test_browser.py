@@ -5010,6 +5010,12 @@ class BrowserTest(unittest.TestCase):
                 page.get_by_role("button", name="FT8 and WSPR's settings").click()
                 page.get_by_label("Listen", exact=True).select_option("vfo")
                 expect(head).to_contain_text("The VFO's channel")
+                # Its band hopping, a box per band under its heading: on without a reserved receiver, it moves
+                # nothing, which the line says.
+                page.get_by_label("Follow WSPR's band hopping", exact=True).check()
+                expect(page.locator("#ps-ft8-hop_20m")).to_be_checked()
+                expect(slots.locator(".slot-hop")).to_have_text(
+                    "Band hopping moves a receiver reserved for it alone: stop, then start it reserved.")
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_aprs_s_channel_saved_as_i_q_is_decoded_again_from_decode(self):

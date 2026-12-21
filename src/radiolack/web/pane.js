@@ -1934,7 +1934,7 @@ export class PluginsPane {
   #drawSlots(entry, state) {
     const line = entry?.id === FT8_ID
       ? slotsLine(state, this.#results.get(entry.id)?.messages ?? [], this.#host.capture(), Date.now() / 1000) : null;
-    if (!line || (!line.slots.length && !line.clock && !line.advice)) {
+    if (!line || (!line.slots.length && !line.clock && !line.advice && !line.hop)) {
       if (!this.#slots.hidden) {
         this.#slots.hidden = true;
         this.#slots.replaceChildren();
@@ -1942,7 +1942,8 @@ export class PluginsPane {
       }
       return;
     }
-    const key = JSON.stringify([line.slots.map((slot) => slot.mode), line.clock && line.clock.warn, line.advice]);
+    const key = JSON.stringify([line.slots.map((slot) => slot.mode), line.clock && line.clock.warn, line.advice,
+      line.hop && line.hop.warn]);
     if (key !== this.#slotsKey) {
       this.#slotsKey = key;
       const nodes = line.slots.map(() => {
@@ -1955,6 +1956,7 @@ export class PluginsPane {
       });
       if (line.clock) nodes.push(el('span', line.clock.warn ? 'slot-clock warn' : 'slot-clock'));
       if (line.advice) nodes.push(el('span', 'warn', line.advice));
+      if (line.hop) nodes.push(el('span', line.hop.warn ? 'slot-hop warn' : 'slot-hop'));
       this.#slots.replaceChildren(...nodes);
       this.#slots.hidden = false;
     }
@@ -1969,6 +1971,8 @@ export class PluginsPane {
     });
     const clock = line.clock ? nodes[line.slots.length] : null;
     if (clock && line.clock && clock.textContent !== line.clock.text) clock.textContent = line.clock.text;
+    const hop = line.hop ? nodes[nodes.length - 1] : null;
+    if (hop && line.hop && hop.textContent !== line.hop.text) hop.textContent = line.hop.text;
   }
 
   // The DRM tab: a station's Journaline pages.

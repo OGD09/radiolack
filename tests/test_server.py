@@ -34,7 +34,7 @@ from radiolack.updates import UpdateResult
 from tests.test_tiles import JPEG as TILE_JPEG, PNG as TILE_PNG, StandInTileServer, write_mbtiles
 from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRuns, FakeSource, FakeUpdates,
                          plug_usb_device)
-from tests.test_engine import RECORDINGS_OFF
+from tests.test_engine import FT8_HOP, FT8_SETTINGS, RECORDINGS_OFF
 
 # The states a stream of this computer's interface starts with, after hello, in this order.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
@@ -385,10 +385,10 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                  "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
                  "image_problem": None, **RECORDINGS_OFF},
                 {"id": "ft8", "state": "off", "why": None,
-                 "settings": {"listen": "channels", "ft8": True, "wspr": True},
+                 "settings": FT8_SETTINGS,
                  "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": FT8_CHANNELS,
                  "from_plan": [], "journal": None, "journal_stopped": None, "outputs": FT8_OUTPUTS, "refused": 0,
-                 "image_problem": None, **RECORDINGS_OFF}],
+                 "image_problem": None, **RECORDINGS_OFF, "hop": FT8_HOP}],
                 "holder": None})
             # No satellite followed, none ever.
             self.assertEqual(await ws.receive_json(timeout=5), {"type": "follow", "number": None, "ended": None})

@@ -3,7 +3,8 @@
  * FT8 and WSPR's tab, layout A): the line under its head, each mode's slot of
  * UTC with its share gone and the seconds left, the computer's clock against
  * the signals' times, amber beyond `CLOCK_WARN_S`, or what to do while none
- * of its frequencies lies within the span; the frequencies it decodes, for
+ * of its frequencies lies within the span, and its band hopping, the band
+ * of the receiver it holds, the one skipped and the next (`hopText`); the frequencies it decodes, for
  * the head; and the map's legend, the bands heard in their colours and the
  * modes by their shapes. pane.js draws them; the map, the table and the
  * journal are every plugin's.
@@ -31,6 +32,11 @@ export const CLOCK_WARN_S = 2;
 /** What the line says while none of its frequencies lies within the span. */
 export const NONE_WITHIN = "No FT8 or WSPR frequency of the band plan within the span: tune to one, or Listen to "
   + 'the VFO.';
+/** What the line says while Follow WSPR's band hopping is on and the plugin holds no receiver. */
+export const HOPPING_UNRESERVED = 'Band hopping moves a receiver reserved for it alone: stop, then start it '
+  + 'reserved.';
+/** The setting that turns the band hopping on (ft8plugin.HOPPING's key). */
+const HOPPING_SETTING = 'hopping';
 /** The dial below a channel's centre, Hz (ft8plugin.AUDIO_CENTRE_HZ): the frequency that the band plan names. */
 export const AUDIO_CENTRE_HZ = 1500;
 const MINUS = '−';
@@ -48,6 +54,7 @@ const MINUS = '−';
  * @property {Slot[]} slots                               each mode decoded, in `SLOT_S`'s order
  * @property {{text: string, warn: boolean} | null} clock  the clock's offset, once enough signals came
  * @property {string | null} advice                       what to do while none of its frequencies is in the span
+ * @property {{text: string, warn: boolean} | null} hop    its band hopping, while Follow WSPR's band hopping is on
  */
 
 /**
@@ -101,6 +108,26 @@ export function clockText(offset) {
 }
 
 /**
+ * Its band hopping in words: the band of the receiver it holds, the one
+ * skipped, in amber, and the next with its slots' start in UTC, "Hopping:
+ * 40 m, 30 m skipped: outside the receiver's range, 20 m at 12:10"; while
+ * it holds none, that it needs one; null while the box is off.
+ * @param {PluginState} state
+ * @returns {{text: string, warn: boolean} | null}
+ */
+export function hopText(state) {
+  if (state.settings[HOPPING_SETTING] !== true) return null;
+  const hop = state.hop;
+  if (!hop || hop.band === null) return { text: HOPPING_UNRESERVED, warn: true };
+  const parts = [`Hopping: ${hop.band}`];
+  if (hop.skipped !== null) parts.push(`${hop.skipped} skipped${hop.why ? `: ${hop.why}` : ''}`);
+  if (hop.next !== null && hop.nextS !== null) {
+    parts.push(`${hop.next} at ${new Date(hop.nextS * 1000).toISOString().slice(11, 16)}`);
+  }
+  return { text: parts.join(', '), warn: hop.skipped !== null };
+}
+
+/**
  * The channels that lie within a receiver's span, whole.
  * @param {PluginChannel[]} channels
  * @param {{centreHz: number, rateHz: number} | null} capture  the span, null without a receiver
@@ -141,7 +168,7 @@ export function slotsLine(state, messages, capture, nowS) {
   const modes = modesDecoded(state, within);
   const offset = clockOffset(messages, nowS);
   return { slots: modes.map((mode) => slotAt(mode, nowS)), clock: offset && clockText(offset),
-    advice: onChannels && !modes.length ? NONE_WITHIN : null };
+    advice: onChannels && !modes.length ? NONE_WITHIN : null, hop: hopText(state) };
 }
 
 /**

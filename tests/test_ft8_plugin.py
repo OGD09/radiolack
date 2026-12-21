@@ -16,6 +16,7 @@ from unittest import mock
 
 import numpy as np
 
+from radiolack import bandplan
 from radiolack.plugins import core, ft8, ft8plugin, maidenhead, wspr
 from radiolack.plugins.core import Block, ChannelInput, PluginRun
 from radiolack.plugins.ft8plugin import FT8, PLUGIN, WSPR, Ft8Decoder
@@ -164,6 +165,81 @@ class ChannelsTest(unittest.TestCase):
         self.assertEqual(PLUGIN.input_for(PLUGIN.defaults()), "channels")
         self.assertEqual(PLUGIN.input_for({**PLUGIN.defaults(), "listen": "vfo"}), "vfo")
         self.assertEqual(PLUGIN.vfo_channel(PLUGIN.defaults()), ChannelInput(1_500.0, 3_200.0, 12_000.0))
+
+
+class HoppingTest(unittest.TestCase):
+    """WSPR's band hopping (plugins.md, FT8 and WSPR's band hopping), on
+    its own clock."""
+
+    HOPPING = {**PLUGIN.defaults(), "hopping": True}
+
+    def test_it_follows_wspr_s_coordinated_schedule_by_the_minute_of_utc(self) -> None:
+        # WSJT-X's next_hopping_band: (minute mod 20) div 2 among the ten coordinated bands; 60 m, outside the band
+        # plans, keeps the receiver on 80 m.
+        expected = ["160 m", "80 m", "80 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m"]
+        for minute in range(0, 60, 2):
+            with self.subTest(minute=minute):
+                hop = ft8plugin.hops(self.HOPPING, T0 + minute * 60 + 30)
+                self.assertEqual(hop.now.label, expected[(minute % 20) // 2])
+        self.assertEqual([setting.name for setting in ft8plugin.BAND_SETTINGS],
+                         ["160 m", "80 m", "40 m", "30 m", "20 m", "17 m", "15 m", "12 m", "10 m"])
+
+    def test_the_receiver_moves_between_slots_never_during_one(self) -> None:
+        # T0 is 08:00 UTC: 20 m from 08:10, the receiver moving there HOP_LEAD_S before.
+        at_s = T0 + 600
+        self.assertEqual(ft8plugin.hops(self.HOPPING, at_s - ft8plugin.HOP_LEAD_S - 0.01).now.label, "30 m")
+        hop = ft8plugin.hops(self.HOPPING, at_s - ft8plugin.HOP_LEAD_S + 0.01)
+        self.assertEqual((hop.now.label, hop.next.label, hop.next_s), ("20 m", "17 m", at_s + 120))
+        before = ft8plugin.hops(self.HOPPING, at_s - 60)
+        self.assertEqual((before.next.label, before.next_s), ("20 m", at_s))
+        # The move falls after the WSPR slot that ends and before the FT8 and WSPR slots that begin, all decoded
+        # whole; FT8's slot under way across it, begun on the band before, is never decoded.
+        move_s = at_s - ft8plugin.HOP_LEAD_S
+        wspr_slot = ft8plugin.SLOTS[WSPR]
+        self.assertLess(wspr_slot.first(at_s - 120) + wspr_slot.samples / ft8plugin.RATE_HZ, move_s - 1)
+        for mode in (FT8, WSPR):
+            with self.subTest(mode=mode):
+                self.assertGreater(ft8plugin.SLOTS[mode].first(at_s), move_s + 1)
+
+    def test_a_band_unticked_keeps_the_band_before_and_the_next_skips_it(self) -> None:
+        settings = {**self.HOPPING, "hop_30m": False, "hop_20m": False}
+        hop = ft8plugin.hops(settings, T0 + 9 * 60)       # 30 m's two minutes
+        self.assertEqual((hop.now.label, hop.next.label, hop.next_s), ("40 m", "17 m", T0 + 12 * 60))
+        alone = {**{setting.key: False for setting in ft8plugin.BAND_SETTINGS}, "hopping": True, "hop_15m": True}
+        hop = ft8plugin.hops(alone, T0)
+        self.assertEqual((hop.now.label, hop.next, hop.next_s), ("15 m", None, None))
+
+    def test_it_reserves_only_to_hop_and_says_why(self) -> None:
+        self.assertIs(PLUGIN.hops, ft8plugin.hops)
+        self.assertFalse(PLUGIN.defaults()["hopping"])
+        with self.assertRaisesRegex(ValueError, "^FT8 and WSPR cannot reserve the receiver: "
+                                                "tick Follow WSPR's band hopping first$"):
+            PLUGIN.reserve(PLUGIN.defaults())
+        none = {**self.HOPPING, **{setting.key: False for setting in ft8plugin.BAND_SETTINGS}}
+        with self.assertRaisesRegex(ValueError, "tick a band of the band hopping first"):
+            PLUGIN.reserve(none)
+        with mock.patch.object(ft8plugin.time, "time", return_value=T0 + 600):
+            self.assertEqual(PLUGIN.reserve(self.HOPPING).label, "20 m")
+
+    def test_each_band_s_channels_stand_clear_of_the_dc_and_image_in_every_band_plan(self) -> None:
+        span_hz = ft8plugin.RESERVED_RATES_HZ[0]
+        for plan_id in bandplan.PLANS:
+            planned = bandplan.load_plan(plan_id).decoder_frequencies(ft8plugin.ID)
+            for band, (name, dial_hz) in enumerate(ft8plugin.HOPPING_BANDS):
+                if dial_hz is None:
+                    continue
+                with self.subTest(plan=plan_id, band=name):
+                    self.assertIn((dial_hz, "WSPR"), planned)
+                    reservation = ft8plugin._reservation_of(band)
+                    channels = [channel for channel in PLUGIN.channels_for(self.HOPPING, planned)
+                                if ft8plugin.band_of(channel.frequency_hz) == name]
+                    self.assertEqual({channel.label for channel in channels}, {FT8, WSPR})
+                    for channel in channels:
+                        offset_hz = channel.frequency_hz - reservation.centre_hz
+                        # Above the DC by 40 kHz at least, their images below it, within the span and the bandwidth asked.
+                        self.assertGreater(offset_hz - channel.width_hz / 2, 40_000)
+                        self.assertLess(offset_hz + channel.width_hz / 2, span_hz / 2)
+                        self.assertLessEqual(offset_hz + channel.width_hz / 2, reservation.min_bandwidth_hz / 2)
 
 
 class StreamTest(unittest.TestCase):
