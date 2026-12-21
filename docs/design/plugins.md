@@ -6685,8 +6685,9 @@ locators at sea.
   `channels`: the band plan's known frequencies that name it, each a
   dial whose name says its mode (`mode_of`), those of the modes ticked,
   FT8 and WSPR, a box each, a channel each 3,200 Hz wide centred
-  1,500 Hz above the dial at 12 kS/s, labelled by its mode; until pull
-  request 5 names them, it waits, saying that the band plan names none.
+  1,500 Hz above the dial at 12 kS/s, labelled by its mode, the band
+  plans' since pull request 5; while none lies within the span, it
+  waits, saying so.
   Listen's The VFO takes the VFO's channel, its frequency the dial, both
   modes ticked sought there. Each channel's samples become USB's audio,
   kept against the clock from each block's time, followed by a twentieth
@@ -6734,6 +6735,23 @@ locators at sea.
   draws at the map's top left. Decode's line and its start say the
   `channels` input in words, from the plugins state's `channels`, which
   `stream.js` decodes.
+- **Pull request 5, its band plan and suggestion** (2026-12-21): the
+  conventional dial frequencies of FT8 and WSPR that Table 1 of "Work
+  the World with WSJT-X, Part 1" (QST, October 2017, by WSJT-X's
+  authors) gives the world over, 160 m to 6 m, known frequencies named
+  `FT8` and `WSPR` in USB with `decoder: "ft8"`, the same in the four
+  plans, each within their amateur bands (band-plan.md, Sources). No
+  document read gives 60 m's, 4 m's, 2 m's or 70 cm's: they are left
+  out, the WSJT-X User Guide's table a partial screenshot and IARU
+  Region 1's VHF Handbook naming none, rather than taken from
+  secondary pages or from WSJT-X's own frequency list, another
+  program's band plan. Listen's Its channels now decodes them. The
+  suggestion, "Decode FT8 and WSPR", shows while one of them lies
+  within the span by the channels' margin, 12.5 kHz from its edges
+  (`suggestions.js`, a plugin of several channels), and names no
+  frequency, as a press decodes every dial within the span: it sets
+  Its channels, FT8 and WSPR (the plugin's `suggested`), whatever
+  Listen and the boxes said.
 
 ### FT8 and WSPR's pull requests
 

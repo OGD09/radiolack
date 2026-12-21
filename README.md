@@ -3002,10 +3002,14 @@ default, the dial frequencies that the band plan names for FT8 and WSPR
 within the span, a channel each from the dial to 3 kHz above it, as a
 USB receiver hears it, six at most, the lowest first, without tuning
 the receiver; or **The VFO**, the VFO's frequency taken as a dial,
-whatever its mode. The band plans name no such frequency yet, so that
-Its channels waits, saying so, until a later version adds them: tune
-the VFO to a dial frequency, such as 14.074 MHz for FT8 on 20 m, and
-choose The VFO. **FT8** and **WSPR**, both ticked by default, say which
+whatever its mode. The band plans name the conventional dial
+frequencies of FT8 and WSPR from 160 m to 6 m, the same in every
+region, such as 14.074 MHz for FT8 and 14.0956 MHz for WSPR on 20 m;
+on 60 m, 4 m, 2 m and 70 cm, which they do not name, tune the VFO to
+the dial frequency and choose The VFO. While one of them lies within
+the span, **Decode FT8 and WSPR** follows the chips under the
+frequency: a press starts it on its channels, FT8 and WSPR ticked.
+**FT8** and **WSPR**, both ticked by default, say which
 modes it decodes. Each slot is decoded once it has been heard whole, in
 a thread of its own, so that its messages come a second or two after
 its end. Each message gives a line in its journal, FT8's as WSJT-X
@@ -3037,8 +3041,8 @@ within the span, the line says to tune to one or to Listen to the VFO.
 A message from a hashed call sign not yet heard in full, free text and
 telemetry give no station. `--decode ft8` starts it on its channels.
 `python3 tools/watch_plugin.py 8080 ft8` prints the stations heard.
-Received only for now: the band plans' frequencies, its saved journal
-and outputs, and its transmission, greyed, come in later versions.
+Received only for now: its saved journal and outputs, band hopping and
+its transmission, greyed, come in later versions.
 
 **The schedule** receives satellites automatically, whether or not an
 interface is open or any decoder runs, as long as Radiolack runs

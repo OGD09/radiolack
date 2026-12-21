@@ -12,10 +12,15 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb, ais, aprs, ism, pagers, sstvplugin
+from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, pagers, sstvplugin
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
+
+# FT8's and WSPR's dials, in Hz, in frequency order (QST, October 2017, Table 1).
+FT8_DIALS = sorted([1_840_000, 3_573_000, 7_074_000, 10_136_000, 14_074_000, 18_100_000, 21_074_000, 24_915_000,
+                    28_074_000, 50_313_000, 1_836_600, 3_568_600, 7_038_600, 10_138_700, 14_095_600, 18_104_600,
+                    21_094_600, 24_924_600, 28_124_600, 50_293_000])
 
 # The ISM sensors' channel as the plugins state gives it, 250 kHz, then 1 MHz for the meters.
 ISM_CHANNEL = {"widthHz": 220_000.0, "rateHz": 250_000.0}
@@ -34,6 +39,7 @@ const sstv = decodePlugins([SSTV_ENTRY])[0];
 const ism = decodePlugins([ISM_ENTRY])[0];
 const ais = decodePlugins([AIS_ENTRY])[0];
 const pagers = decodePlugins([PAGERS_ENTRY])[0];
+const ft8 = decodePlugins([FT8_ENTRY])[0];
 const one = (id, fields = {}) => ({ id, state: 'off', why: null, settings: {}, lostS: 0, frequencyHz: null,
   input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
 const state = (fields = {}, holder = null) => ({ holder, plugins: [one('adsb', fields.adsb),
@@ -107,6 +113,16 @@ console.log(JSON.stringify({
     .filter((d) => d.decoder === 'pagers').map((d) => [d.from, d.to])),
   pagers: [439987500, 931500000].map((vfo) => ids(g.suggestions([...europe, ...g.decodedEntries(plan('americas'))],
     [...plugins, pagers], { ...state(), plugins: [...state().plugins, one('pagers')] }, reach(vfo)))),
+  ft8Entries: ['europe', 'france', 'americas', 'asia-pacific'].map((id) => g.decodedEntries(plan(id))
+    .filter((d) => d.decoder === 'ft8').map((d) => d.f)),
+  // 20 m's FT8 and WSPR within one span, the VFO elsewhere; the span's high edge 12.5 kHz above
+  // 160 m's WSPR dial, the lowest; Listen on the VFO; running; no dial within.
+  ft8: [[14100000, 14200000, {}], [1836600 + 12500 - 1200000, 1800000, {}],
+    [1836600 + 12499 - 1200000, 1800000, {}], [14100000, 14200000, { settings: { listen: 'vfo', wspr: false } }],
+    [14100000, 14200000, { state: 'running' }], [12000000, 12000000, {}]]
+    .map(([centre, vfo, fields]) => g.suggestions(europe, [...plugins, ft8],
+      { ...state(), plugins: [...state().plugins, one('ft8', fields)] }, reach(centre, vfo))
+      .filter((s) => s.id === 'ft8').map((s) => [s.press, s.frequencyHz, s.settings, s.label, s.title])),
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
     .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
 }));
@@ -115,6 +131,7 @@ console.log(JSON.stringify({
     .replace("ISM_ENTRY", json.dumps(ism.PLUGIN.describe())) \
     .replace("AIS_ENTRY", json.dumps(ais.PLUGIN.describe())) \
     .replace("PAGERS_ENTRY", json.dumps(pagers.PLUGIN.describe())) \
+    .replace("FT8_ENTRY", json.dumps(ft8plugin.PLUGIN.describe())) \
     .replace("ISM_CHANNEL", json.dumps(ISM_CHANNEL)).replace("ISM_WIDE", json.dumps(ISM_WIDE))
 
 
@@ -131,7 +148,8 @@ class SuggestionsTest(unittest.TestCase):
     def test_the_plan_s_entries_that_name_a_plugin(self):
         image = [["sstv", f, f, f, "amateur-ssb"] for f in (3_735_000, 7_165_000, 14_230_000, 21_340_000, 28_680_000,
                                                             144_500_000)]
-        self.assertEqual(self.out["entries"], image + [
+        weak = [["ft8", f, f, f, "amateur-digital"] for f in FT8_DIALS]
+        self.assertEqual(self.out["entries"], sorted(image + weak, key=lambda entry: entry[1]) + [
             ["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
             ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
             ["ism", 433_920_000, 433_920_000, 433_920_000, "licence-free"],
@@ -225,6 +243,18 @@ class SuggestionsTest(unittest.TestCase):
         self.assertEqual(self.out["followed"], [
             [["sstv", "start", 437_550_000, "Decode SSTV 437.550", "Start SSTV from the VFO"]], [], [], []])
         self.assertEqual(self.out["noSky"], [])
+
+    def test_ft8_and_wspr_s_dials_in_each_plan(self):
+        # plugins.md, FT8 and WSPR's band plan and suggestion: the conventional dial frequencies that QST's
+        # "Work the World with WSJT-X" gives the world over (band-plan.md, Sources), in each plan.
+        self.assertEqual(self.out["ft8Entries"], [FT8_DIALS] * 4)
+
+    def test_ft8_and_wspr_show_while_one_of_their_dials_lies_within_the_span(self):
+        # One button for both modes, naming no frequency, as a press decodes every dial within the span on its
+        # channels, both modes ticked, whatever Listen said; the dial within the channels' margin of the edge.
+        press = ["start", None, {"listen": "channels", "ft8": True, "wspr": True}, "Decode FT8 and WSPR",
+                 "Start FT8 and WSPR on the band plan's frequencies within the span"]
+        self.assertEqual(self.out["ft8"], [[press], [press], [], [press], [], []])
 
     def test_the_card_offers_what_start_offers_on_the_receiver_shown(self):
         listening = {"how": "run", "label": "Decode while listening", "enabled": True,

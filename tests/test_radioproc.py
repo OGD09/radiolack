@@ -830,10 +830,10 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                          {"listen": "channel", "frequency_hz": 439_987_500, "read_as": "automatic",
                           "only": "1000014"})
 
-    async def test_ft8_decodes_the_fake_band_s_stations_on_the_vfo(self):
-        # FT8 and WSPR (plugins.md, FT8 and WSPR, pull request 4a): its channels wait for the band plan's dial
-        # frequencies, which none of its plans names yet; on the VFO, taken as FT8's dial, it decodes the fake
-        # band's stations in the slots of UTC, the fake's samples paced on the clock.
+    async def test_ft8_decodes_the_fake_band_s_stations_on_its_channels(self):
+        # FT8 and WSPR (plugins.md, FT8 and WSPR, pull requests 4a and 5): its channels at the band plan's
+        # dials, a channel each 1,500 Hz above its dial; it decodes the fake band's stations on those within
+        # the span, 6 m's, in the slots of UTC, the fake's samples paced on the clock.
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
         radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ft8"})
@@ -842,16 +842,19 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                                                 and message["sample_rate_hz"] == 1_024_000))
         radio.configure_plugin({"id": "ft8", "run": True}, subscription)
         plugins = await message_where(subscription, state("plugins", lambda message: any(
-            entry["id"] == "ft8" and entry["state"] == "waiting" for entry in message["plugins"])))
+            entry["id"] == "ft8" and entry["state"] == "running" for entry in message["plugins"])))
         ft8_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ft8")
-        self.assertEqual((ft8_state["input"], ft8_state["channels"], ft8_state["why"]),
-                         ("channels", [], "the band plan names none of its channels"))
-        radio.configure_demod({"frequency_hz": ft8_modulator.BAND_FT8_DIAL_HZ, "mode": "USB"}, subscription, 1)
-        radio.configure_plugin({"id": "ft8", "settings": {"listen": "vfo"}}, subscription)
+        self.assertEqual(ft8_state["input"], "channels")
+        # The plan's twenty dials, 160 m to 6 m, the span holding 6 m's two.
+        named = [(channel["frequency_hz"], channel["label"]) for channel in ft8_state["channels"]]
+        self.assertEqual(len(named), 20)
+        self.assertEqual(named[-2:], [(ft8_modulator.BAND_WSPR_DIAL_HZ + 1_500, "WSPR"),
+                                      (ft8_modulator.BAND_FT8_DIAL_HZ + 1_500, "FT8")])
         radio.configure_plugin({"results": ["ft8"]}, subscription)
         sent = {"Q1FT", "Q2WX", "Q3SEA"}
         seen: dict[str, dict] = {}
         offsets: list[float] = []
+        dials: set[int] = set()
 
         def all_heard(message: object) -> bool:
             if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "ft8":
@@ -859,12 +862,15 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                     seen[entity["key"]] = entity["fields"]
                 offsets.extend(each["fields"]["dt_s"] for each in message["messages"]
                                if each["fields"].get("callsign") == "Q3SEA")
+                dials.update(each["fields"]["dial_hz"] for each in message["messages"]
+                             if each["fields"].get("callsign") == "Q3SEA")
             return sent <= set(seen)
         # The next slot whole, at most 31 s away, then its decoding and the results' second.
         await message_where(subscription, all_heard, timeout=60)
         self.assertEqual((seen["Q3SEA"]["locator"], seen["Q3SEA"]["mode"], seen["Q3SEA"]["band"]),
                          ("JD84", "FT8", "6 m"))
         self.assertAlmostEqual(offsets[0], ft8_modulator.BAND_DT_S, delta=0.3)
+        self.assertEqual(dials, {ft8_modulator.BAND_FT8_DIAL_HZ})
 
     async def test_pagers_decode_the_vfo_s_channel_whatever_its_mode(self):
         # Listen's default, "The VFO" (plugins.md, Where Pagers stands, pull request 4): the channel at the VFO's

@@ -19,7 +19,7 @@ from unittest import mock
 import aiohttp
 
 from radiolack import __version__, report, transmit, voice
-from radiolack.bandplan import PLANS
+from radiolack.bandplan import PLANS, load_plan
 from radiolack.plugins import (adsb, ais, aprs, ft8plugin, ism, meteor, pagers, sstvplugin,
                                satellites as satellites_plugin)
 from radiolack.recordings import meta_name, wav_header
@@ -54,6 +54,11 @@ PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening":
 # The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
+# FT8 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
+# 1,500 Hz above its dial (plugins.md, FT8 and WSPR's band plan and suggestion).
+FT8_CHANNELS = [{"frequency_hz": dial + ft8plugin.AUDIO_CENTRE_HZ, "width_hz": ft8plugin.WIDTH_HZ,
+                 "rate_hz": ft8plugin.RATE_HZ, "label": name}
+                for dial, name in load_plan("europe").decoder_frequencies("ft8")]
 AIS_CHANNEL = {"width_hz": 80_000.0, "rate_hz": 144_000.0}
 METEOR_CHANNEL = {"width_hz": 140_000.0, "rate_hz": 150_000.0}
 RECORDING_NAME = "2026-11-06_21-20-00Z_145.500000MHz_NFM.wav"
@@ -379,7 +384,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                  "image_problem": None, **RECORDINGS_OFF},
                 {"id": "ft8", "state": "off", "why": None,
                  "settings": {"listen": "channels", "ft8": True, "wspr": True},
-                 "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": [],
+                 "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": FT8_CHANNELS,
                  "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
                  "image_problem": None, **RECORDINGS_OFF}],
                 "holder": None})
