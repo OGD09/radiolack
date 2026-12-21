@@ -6686,6 +6686,69 @@ locators at sea.
   not describe, comes from the facts that WSJT-X's wsprcode.f90 encodes,
   none of its code copied.
 
+### FT4's spike
+
+FT4 shares FT8's message and code; its signal differs: 105 symbols of
+48 ms, four tones 20.833 Hz apart, GFSK of BT 1.0, about 83 Hz wide, a
+ramp symbol at each end, four different Costas arrays of four symbols,
+87 data symbols of two bits, the message XORed with a pseudo-random
+sequence before the CRC, in slots of 7.5 s ("The FT4 and FT8
+Communication Protocols", QEX, July and August 2020). Its spike, pull
+request 9a, measures FT4's decoder before the plugin takes it, on the
+test modulator's signal, as FT8's did. Its rules, set with the owner on
+2026-12-21 before the measure:
+
+| Question | Passes when | If it fails |
+| --- | --- | --- |
+| What does it cost? | A busy FT4 slot, 50 signals, decodes within 2.5 s of one core, a third of its 7.5 s as FT8's rule is of its 15 s. | A compiled part, as DRM's. |
+| Does it decode weak signals? | 90% of the messages are found at −13 dB of SNR in 2,500 Hz, the clock 1 s off. | The demodulator is reworked within the spike, twice at most; then the owner decides. |
+| Does it invent? | Nothing is returned over an hour of noise alone. | The checks are tightened until nothing is. |
+
+The sensitivity's threshold follows FT8's: the paper's Table 5 gives
+one pass of belief propagation on single symbols 50% of the messages
+at −19.6 dB in FT8 and −15.3 dB in FT4; FT8's decoder found 90% at
+−17.1 dB, 2.5 dB above its figure, which puts FT4's near −12.8 dB. The
+owner first chose −14 dB, from WSJT-X's −17.5 dB with every pass,
+then −13 dB once that comparison was corrected.
+
+`tools/measure_plugins.py --plugin ft4` runs it, needing no receiver;
+`tests/test_measure_plugins.py` runs it briefly, never reading its
+figures.
+
+### FT4's spike's result (2026-12-21)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin ft4` at its defaults, in about four
+minutes, at a load of about 1: three runs, each at every SNR ten slots
+of 10 stations, all 1 s early or late, then a busy slot of 50 stations,
+then an hour of noise alone. The decoder is `ft4`, FT4's layout ported
+from ft8_lib and run by `ft8`'s decoder (`ft8.Protocol`); the test
+transmitter, `tests/ft8_modulator.py`, sends FT4 written from the paper,
+apart from the decoder and from ft8_lib.
+
+- **Processor time**: a busy slot of 50 stations decodes in 0.30 s of
+  one core at most, within the rule's 2.5 s; a slot of 10, 0.32 s at
+  the median. FT4's channel is FT8's, whose cost FT8's measure gives.
+- **Messages found**: with the clock 1 s off, 97.0% at −13 dB, 90%
+  reached from −13.5 dB, within the rule's 90%. One rework within the
+  spike: ft8_lib's waterfall of two steps a symbol and two bins a tone
+  found 73% at −13 dB, and 100% where each signal sat on its grid; four
+  steps a symbol and four bins a tone place the candidates closer and
+  found the 97%, for little more processor time. In the busy slot,
+  43.3% of the stations are found: 50 signals 83 Hz wide cannot fit
+  apart in 2.7 kHz, and one pass without subtraction leaves those that
+  overlap (FT8 and WSPR's limits).
+- **Nothing invented**: over an hour of noise alone, nothing returned;
+  over the signals, no message returned that was not sent.
+- **The SNR reported**, apart from the rules, 1 dB above the one sent
+  at the median, from −1 to +3 dB.
+- **FT4's frequencies**, for pull request 9b: "The FT4 Protocol for
+  Digital Contesting" (K1JT, K9AN and G4WJS, 2019-04-22), the
+  protocol's first public document, suggests the default dial
+  frequencies 3.595, 7.090, 10.140, 14.140, 18.104, 21.140, 24.919,
+  28.180, 50.318 and 144.170 MHz; the QST article of 2017 that gave
+  FT8's predates FT4.
+
 ### Where FT8 and WSPR stands (2026-12-21)
 
 - **Pull requests 1 and 2**: the design, and the spike, whose result
@@ -6909,6 +6972,11 @@ locators at sea.
   back through the plugin's decoder, alone and through the voice's USB
   and demod's, compare the bits and symbols with the test modulator's,
   and draw the slots from a seeded generator.
+- **Pull request 9a, FT4's spike** (2026-12-21): `ft4`, FT4's layout
+  ported from ft8_lib, run by `ft8`'s decoder, now on a mode's layout
+  (`ft8.Protocol`), FT8's unchanged; the test modulator's FT4; the
+  measure, `--plugin ft4`, whose result is above: every rule passes.
+  The plugin takes FT4 in pull request 9b.
 
 ### FT8 and WSPR's pull requests
 

@@ -1203,5 +1203,58 @@ class Ft8RunTest(unittest.TestCase):
                          (plugins.FT8_RUNS, plugins.FT8_SLOTS, plugins.NOISE_S))
 
 
+
+class Ft4VerdictTest(unittest.TestCase):
+    """FT4's rules' arithmetic, on figures given."""
+
+    @staticmethod
+    def verdicts(found=90, busy=1.0, noise=0):
+        result = plugins.Ft4Measure(noise_s=3600.0, noise_ft4=noise)
+        for level in plugins.FT4_LEVELS_DB:
+            result.ft4.sent[level], result.ft4.found[level] = 100, 100
+        result.ft4.found[plugins.FT4_RULE_DB] = found
+        result.ft4.busy_s = [busy]
+        return "\n".join(plugins.ft4_verdicts(result))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertRegex(text, r"1\. Processor time: .* 1\.00 s at most \(rule 2\.5 s\): passes\.")
+        self.assertRegex(text, r"\n2\. .*clock 1 s off: 90\.0% at -13 dB in 2,500 Hz: passes the rule's 90%")
+        self.assertRegex(text, r"\n3\. .*: 0 FT4 messages returned: passes the rule")
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertIn("89.0% at -13 dB in 2,500 Hz: fails", self.verdicts(found=89))
+        self.assertIn("(rule 2.5 s): passes", self.verdicts(busy=2.5))
+        self.assertIn("(rule 2.5 s): fails", self.verdicts(busy=2.51))
+        self.assertIn("1 FT4 messages returned: fails", self.verdicts(noise=1))
+
+
+class Ft4RunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        # One SNR, few stations: a run that never reads its figures.
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(plugins, "FT4_LEVELS_DB", (plugins.FT4_RULE_DB,)), \
+                mock.patch.object(plugins, "FT4_PER_SLOT", 3), mock.patch.object(plugins, "FT4_BUSY", 4):
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "ft4", "--runs", "1", "--slots", "1", "--noise-s", "1",
+                                   "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*(passes|fails)")
+        self.assertEqual([row[:2] for row in tables_of(text)[0][1:]], [["-13", "3"], ["busy", "4"]])
+
+    def test_its_options(self):
+        for argv in (["--plugin", "ft4", "--seconds", "1"], ["--plugin", "ft4", "--slots", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "ft4"])
+        self.assertEqual((options.runs, options.slots, options.noise_s),
+                         (plugins.FT4_RUNS, plugins.FT8_SLOTS, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()

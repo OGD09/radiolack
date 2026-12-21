@@ -613,12 +613,14 @@ Comment: Written for Radiolack. Where no public document describes
  and quality factor; none of its code is copied.
 
 Files: src/radiolack/plugins/ft8.py src/radiolack/plugins/ft8_ldpc.py
- src/radiolack/plugins/ft8_message.py
+ src/radiolack/plugins/ft8_message.py src/radiolack/plugins/ft4.py
 Copyright: 2018 Kārlis Goba
  2026 OGD09
 License: GPL-3+ and Expat
 Comment: FT8's waterfall, candidates, soft bits, belief propagation,
- CRC and message unpacking are ported to Python from ft8_lib, at commit
+ CRC and message unpacking, and FT4's Costas arrays, Gray code, XOR
+ sequence, synchronisation and soft bits, are ported to Python from
+ ft8_lib, at commit
  9fec6ca39886edbf96f4f5e71edc76da5074e871
  (https://github.com/kgoba/ft8_lib), under the Expat licence below, whose
  notice ft8_ldpc.py keeps; the parity-check matrix is the one that K1JT
