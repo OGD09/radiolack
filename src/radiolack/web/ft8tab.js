@@ -1,0 +1,199 @@
+/*
+ * What FT8 and WSPR's tab says beyond the other plugins' (docs/design/plugins.md,
+ * FT8 and WSPR's tab, layout A): the line under its head, each mode's slot of
+ * UTC with its share gone and the seconds left, the computer's clock against
+ * the signals' times, amber beyond `CLOCK_WARN_S`, or what to do while none
+ * of its frequencies lies within the span; the frequencies it decodes, for
+ * the head; and the map's legend, the bands heard in their colours and the
+ * modes by their shapes. pane.js draws them; the map, the table and the
+ * journal are every plugin's.
+ */
+
+import { formatFrequency } from './frequency.js';
+import { COLOURS, colourOf, shapeOf } from './shapes.js';
+
+/** @typedef {import('./stream.js').PluginChannel} PluginChannel */
+/** @typedef {import('./stream.js').PluginEntity} PluginEntity */
+/** @typedef {import('./stream.js').PluginMessage} PluginMessage */
+/** @typedef {import('./stream.js').PluginState} PluginState */
+
+/** FT8 and WSPR's plugin's id. */
+export const FT8_ID = 'ft8';
+/** Each mode's slot, s, from the start of each minute of UTC (ft8plugin.SLOTS), in the order the line shows them. */
+export const SLOT_S = Object.freeze({ FT8: 15, WSPR: 120 });
+/** The settings that tick each mode (ft8plugin.FT8 and WSPR's keys). */
+const MODE_SETTINGS = Object.freeze({ FT8: 'ft8', WSPR: 'wspr' });
+/** The signals that the clock's offset is taken from: those of the latest two minutes, five at least (ft8plugin). */
+export const CLOCK_WINDOW_S = 120;
+export const CLOCK_COUNT = 5;
+/** Beyond this offset, s, the line asks to set the computer's time: FT8's decoders take ±2.5 s at most. */
+export const CLOCK_WARN_S = 2;
+/** What the line says while none of its frequencies lies within the span. */
+export const NONE_WITHIN = "No FT8 or WSPR frequency of the band plan within the span: tune to one, or Listen to "
+  + 'the VFO.';
+/** The dial below a channel's centre, Hz (ft8plugin.AUDIO_CENTRE_HZ): the frequency that the band plan names. */
+export const AUDIO_CENTRE_HZ = 1500;
+const MINUS = '−';
+
+/**
+ * @typedef {object} Slot
+ * @property {'FT8' | 'WSPR'} mode
+ * @property {string} text   the mode and its slot's start in UTC: "FT8 12:04:45", "WSPR 12:04"
+ * @property {number} share  of the slot gone, from 0 to 1
+ * @property {string} left   the seconds left: "6 s"
+ */
+
+/**
+ * @typedef {object} SlotsLine
+ * @property {Slot[]} slots                               each mode decoded, in `SLOT_S`'s order
+ * @property {{text: string, warn: boolean} | null} clock  the clock's offset, once enough signals came
+ * @property {string | null} advice                       what to do while none of its frequencies is in the span
+ */
+
+/**
+ * The slot of a mode under way at a time.
+ * @param {'FT8' | 'WSPR'} mode
+ * @param {number} nowS  Unix time
+ * @returns {Slot}
+ */
+export function slotAt(mode, nowS) {
+  const length = SLOT_S[mode];
+  const startS = Math.floor(nowS / length) * length;
+  const gone = nowS - startS;
+  const start = new Date(startS * 1000).toISOString();
+  return { mode, text: `${mode} ${mode === 'FT8' ? start.slice(11, 19) : start.slice(11, 16)}`,
+    share: Math.min(1, Math.max(0, gone / length)), left: `${Math.max(0, Math.ceil(length - gone))} s` };
+}
+
+/**
+ * The computer's clock against the signals' times: the median of their
+ * time offsets over the latest `CLOCK_WINDOW_S`, once `CLOCK_COUNT` came,
+ * as the plugin moves its next slots by it; null before.
+ * @param {PluginMessage[]} messages
+ * @param {number} nowS
+ * @returns {{offsetS: number, count: number} | null}
+ */
+export function clockOffset(messages, nowS) {
+  const offsets = messages.filter((message) => message.timeS > nowS - CLOCK_WINDOW_S)
+    .map((message) => message.fields.dt_s)
+    .filter((value) => typeof value === 'number' && Number.isFinite(value))
+    .sort((a, b) => /** @type {number} */ (a) - /** @type {number} */ (b));
+  if (offsets.length < CLOCK_COUNT) return null;
+  const middle = offsets.length >> 1;
+  const median = /** @type {number[]} */ (offsets.length % 2 ? [offsets[middle]]
+    : [offsets[middle - 1], offsets[middle]]);
+  return { offsetS: median.reduce((sum, each) => sum + each, 0) / median.length, count: offsets.length };
+}
+
+/**
+ * The clock's offset in words: "Clock +0.4 s on 31 signals", or, beyond
+ * `CLOCK_WARN_S`, amber: "Clock +2.6 s, corrected · set the computer's time".
+ * @param {{offsetS: number, count: number}} offset
+ * @returns {{text: string, warn: boolean}}
+ */
+export function clockText(offset) {
+  const value = Math.round(offset.offsetS * 10) / 10;
+  const signed = `${value < 0 ? MINUS : '+'}${Math.abs(value).toFixed(1)} s`;
+  if (Math.abs(offset.offsetS) > CLOCK_WARN_S) {
+    return { text: `Clock ${signed}, corrected · set the computer's time`, warn: true };
+  }
+  return { text: `Clock ${signed} on ${offset.count} ${offset.count === 1 ? 'signal' : 'signals'}`, warn: false };
+}
+
+/**
+ * The channels that lie within a receiver's span, whole.
+ * @param {PluginChannel[]} channels
+ * @param {{centreHz: number, rateHz: number} | null} capture  the span, null without a receiver
+ * @returns {PluginChannel[]}
+ */
+export function channelsWithin(channels, capture) {
+  if (!capture) return [];
+  return channels.filter((channel) => Math.abs(channel.frequencyHz - capture.centreHz) + channel.widthHz / 2
+    <= capture.rateHz / 2);
+}
+
+/**
+ * The modes that the plugin decodes, as its settings tick them and, on
+ * its channels, as they lie within the span.
+ * @param {PluginState} state
+ * @param {PluginChannel[] | null} within  its channels within the span, null when it listens to the VFO
+ * @returns {('FT8' | 'WSPR')[]}
+ */
+function modesDecoded(state, within) {
+  return /** @type {('FT8' | 'WSPR')[]} */ (Object.keys(SLOT_S)).filter((mode) => state.settings[MODE_SETTINGS[mode]]
+    !== false && (within === null || within.some((channel) => channel.label === mode)));
+}
+
+/**
+ * The line under the head while the plugin runs or waits: each mode's
+ * slot, the clock's offset, or what to do while none of its frequencies
+ * lies within the span; null while it is off or stopped.
+ * @param {PluginState | undefined} state
+ * @param {PluginMessage[]} messages  its latest messages
+ * @param {{centreHz: number, rateHz: number} | null} capture  the receiver shown's span
+ * @param {number} nowS
+ * @returns {SlotsLine | null}
+ */
+export function slotsLine(state, messages, capture, nowS) {
+  if (!state || (state.state !== 'running' && state.state !== 'waiting') || state.recording) return null;
+  const onChannels = state.input === 'channels';
+  const within = onChannels ? channelsWithin(state.channels ?? [], capture) : null;
+  const modes = modesDecoded(state, within);
+  const offset = clockOffset(messages, nowS);
+  return { slots: modes.map((mode) => slotAt(mode, nowS)), clock: offset && clockText(offset),
+    advice: onChannels && !modes.length ? NONE_WITHIN : null };
+}
+
+/**
+ * Where it decodes, for the head: its frequencies within the span, each by
+ * its mode, "FT8 14.074 · WSPR 14.0956 MHz"; null while it listens to the
+ * VFO or none lies there, the head then saying its input.
+ * @param {PluginState | undefined} state
+ * @param {{centreHz: number, rateHz: number} | null} capture
+ * @returns {string | null}
+ */
+export function headWhere(state, capture) {
+  if (!state || state.input !== 'channels') return null;
+  const within = channelsWithin(state.channels ?? [], capture)
+    .filter((channel) => modesDecoded(state, null).some((mode) => mode === channel.label));
+  if (!within.length) return null;
+  return `${within.map((channel) => `${channel.label} ${formatFrequency(channel.frequencyHz - AUDIO_CENTRE_HZ)}`)
+    .join(' · ')} MHz`;
+}
+
+/**
+ * @typedef {object} LegendItem
+ * @property {'band' | 'mode'} kind
+ * @property {string} label   "20 m", "FT8"
+ * @property {string} colour  a band's, or the screens' text for a mode
+ * @property {string} path    the SVG path of the mode's shape; a band's swatch has none
+ */
+
+/**
+ * The map's legend: the bands heard among the stations, lowest first, in
+ * their colours, then the modes by their shapes.
+ * @param {PluginEntity[]} entities
+ * @returns {LegendItem[]}
+ */
+export function legendItems(entities) {
+  const order = Object.keys(COLOURS);
+  /** @type {Map<string, string>} */
+  const bands = new Map();
+  /** @type {Set<string>} */
+  const modes = new Set();
+  for (const entity of entities) {
+    const { band, colour, mode, shape } = entity.fields;
+    if (typeof band === 'string' && typeof colour === 'string' && Object.hasOwn(COLOURS, colour)) {
+      bands.set(colour, band);
+    }
+    if ((mode === 'FT8' || mode === 'WSPR') && typeof shape === 'string') modes.add(`${mode}\n${shape}`);
+  }
+  /** @type {LegendItem[]} */
+  const items = [...bands].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
+    .map(([colour, band]) => ({ kind: 'band', label: band, colour: colourOf(colour), path: '' }));
+  for (const mode of Object.keys(SLOT_S)) {
+    const seen = [...modes].find((one) => one.startsWith(`${mode}\n`));
+    if (seen) items.push({ kind: 'mode', label: mode, colour: colourOf(null), path: shapeOf(seen.split('\n')[1]).path });
+  }
+  return items;
+}

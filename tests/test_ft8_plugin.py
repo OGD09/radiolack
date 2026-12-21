@@ -95,6 +95,12 @@ class FunctionsTest(unittest.TestCase):
         self.assertEqual([ft8plugin.band_of(hz) for hz in (1_840_000, 14_074_000, 50_313_000, 144_174_000,
                                                             14_500_000)], ["160 m", "20 m", "6 m", "2 m", None])
 
+    def test_a_band_s_colour_by_its_name_in_the_maps_shapes(self) -> None:
+        self.assertEqual([ft8plugin.band_colour(band) for _, _, band in ft8plugin.BANDS],
+                         ["band-160m", "band-80m", "band-60m", "band-40m", "band-30m", "band-20m", "band-17m",
+                          "band-15m", "band-12m", "band-10m", "band-6m", "band-4m", "band-2m", "band-1_25m",
+                          "band-70cm"])
+
     def test_a_sender_s_call_sign(self) -> None:
         self.assertEqual([ft8plugin.sender(call) for call in ("Q1FT", "<Q1FT>", "<...>", "CQ", "", "Q1 FT")],
                          ["Q1FT", "Q1FT", None, None, None, None])
@@ -185,7 +191,7 @@ class DecoderTest(unittest.TestCase):
                          sorted(one.text for one in stations()))
         cq = next(message for message in messages(outputs) if message["message"].startswith("CQ"))
         self.assertEqual(cq["says"], f"080000 {cq['snr_db']:3d}  0.2 {round(cq['audio_hz']):4d} ~  CQ Q1FT BE14")
-        self.assertEqual((cq["mode"], cq["dial_hz"], cq["band"], cq["call"]), (FT8, DIAL_HZ, "6 m", "Q1FT"))
+        self.assertEqual((cq["mode"], cq["dial_hz"], cq["band"], cq["callsign"]), (FT8, DIAL_HZ, "6 m", "Q1FT"))
         self.assertAlmostEqual(cq["audio_hz"], 600.0, delta=4.0)
         self.assertAlmostEqual(cq["dt_s"], 0.2, delta=0.1)
         # The stations: Q1FT sent twice, its locator and position from the CQ; Q2WX's from its call.
@@ -198,6 +204,19 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual(q1ft["distance_km"], round(maidenhead.distance_km(ANTENNA, position), 1))
         self.assertEqual(q1ft["bearing_deg"], round(maidenhead.bearing_deg(ANTENNA, position), 1))
         self.assertEqual(entities["Q2WX"]["locator"], "FE52")
+        # The station's latest alone, the message's own figures left to its line; a beacon's power and a dial
+        # outside every band cleared.
+        self.assertEqual(set(q1ft), {"callsign", "mode", "band", "snr_db", "message", "decodes", "locator",
+                                     "latitude", "longitude", "distance_km", "bearing_deg", "shape", "colour",
+                                     "geometry"})
+        cleared = [name for output in outputs for name in output.cleared.get("Q1FT", [])]
+        self.assertEqual(set(cleared), {"dial_hz", "power_dbm"})
+        # The map's look: FT8's dot in 6 m's colour, and the great circle from the antenna, as the core bounds it.
+        self.assertEqual((q1ft["shape"], q1ft["colour"]), ("point", "band-6m"))
+        [line] = q1ft["geometry"]
+        self.assertEqual((line["kind"], len(line["points"])), ("line", core.GEOMETRY_POINTS_MAX))
+        self.assertEqual((line["points"][0], line["points"][-1]), (list(ANTENNA), list(position)))
+        core.check_geometry(q1ft["geometry"])
 
     def test_a_station_has_no_distance_without_the_antenna_s_position(self) -> None:
         samples, start_s = ft8_slot()
@@ -205,6 +224,7 @@ class DecoderTest(unittest.TestCase):
         entity = next(output.entities["Q1FT"] for output in outputs if "Q1FT" in output.entities)
         self.assertIn("latitude", entity)
         self.assertNotIn("distance_km", entity)
+        self.assertNotIn("geometry", entity)
 
     def test_the_clock_s_offset_shows_in_each_message_s_time_offset(self) -> None:
         # The computer's clock 0.8 s ahead: its slots start that much earlier, and the signals seem as late.
@@ -244,10 +264,13 @@ class DecoderTest(unittest.TestCase):
         lead_s = wspr.SEARCH_S + 1.0
         samples = slot_channel(beacons(), ft8plugin.SLOTS[WSPR].samples / 12_000.0 + 3.0, lead_s)
         channel = ChannelInput(WSPR_DIAL_HZ + 1_500.0, 3_200.0, 12_000.0, label=WSPR)
-        found = messages(fed(self.decoder(), samples, T0 + wspr.START_S - lead_s, WSPR_DIAL_HZ + 1_500.0, channel))
+        outputs = fed(self.decoder(), samples, T0 + wspr.START_S - lead_s, WSPR_DIAL_HZ + 1_500.0, channel)
+        found = messages(outputs)
         self.assertEqual(sorted(message["message"] for message in found), sorted(one.text for one in beacons()))
-        spot = next(message for message in found if message["call"] == "Q4WS")
+        spot = next(message for message in found if message["callsign"] == "Q4WS")
         self.assertEqual((spot["mode"], spot["power_dbm"], spot["dial_hz"]), (WSPR, 23, WSPR_DIAL_HZ))
+        beacon = next(output.entities["Q4WS"] for output in outputs if "Q4WS" in output.entities)
+        self.assertEqual((beacon["shape"], beacon["colour"]), ("diamond", "band-6m"))
         self.assertTrue(spot["says"].startswith("0800 "))
         self.assertIn(f"{(WSPR_DIAL_HZ + spot['audio_hz']) / 1e6:10.6f}"[:8], spot["says"])
 

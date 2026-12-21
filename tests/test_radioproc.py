@@ -851,17 +851,20 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         radio.configure_plugin({"results": ["ft8"]}, subscription)
         sent = {"Q1FT", "Q2WX", "Q3SEA"}
         seen: dict[str, dict] = {}
+        offsets: list[float] = []
 
         def all_heard(message: object) -> bool:
             if isinstance(message, dict) and message.get("type") == "plugin_results" and message["id"] == "ft8":
                 for entity in message["entities"]:
                     seen[entity["key"]] = entity["fields"]
+                offsets.extend(each["fields"]["dt_s"] for each in message["messages"]
+                               if each["fields"].get("callsign") == "Q3SEA")
             return sent <= set(seen)
         # The next slot whole, at most 31 s away, then its decoding and the results' second.
         await message_where(subscription, all_heard, timeout=60)
         self.assertEqual((seen["Q3SEA"]["locator"], seen["Q3SEA"]["mode"], seen["Q3SEA"]["band"]),
                          ("JD84", "FT8", "6 m"))
-        self.assertAlmostEqual(seen["Q3SEA"]["dt_s"], ft8_modulator.BAND_DT_S, delta=0.3)
+        self.assertAlmostEqual(offsets[0], ft8_modulator.BAND_DT_S, delta=0.3)
 
     async def test_pagers_decode_the_vfo_s_channel_whatever_its_mode(self):
         # Listen's default, "The VFO" (plugins.md, Where Pagers stands, pull request 4): the channel at the VFO's

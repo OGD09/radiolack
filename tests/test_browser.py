@@ -4970,6 +4970,55 @@ class BrowserTest(unittest.TestCase):
                 expect(page.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_ft8_s_tab_shows_its_slots_its_clock_and_its_stations_by_band_on_the_map(self):
+        # FT8 and WSPR (plugins.md, FT8 and WSPR's tab): no band plan names its frequencies yet, so on its
+        # channels the line under its head says what to do; on the VFO, at the fake band's FT8 dial in USB, it
+        # shows FT8's slot of UTC and WSPR's, the stations in the table under the map, their band and mode in
+        # the map's legend, and the clock's offset once enough signals came.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            store = Store(self.enterContext(tempfile.TemporaryDirectory()))
+            store.save(SETTINGS_FILE, {"antenna_position": {"latitude": -50.0, "longitude": -20.0}})
+            # A rate at which the fake keeps pace with the wall clock.
+            url = self.serve(RtlSdrSource("ft8", program=FAKE_RTL_TCP, centre_hz=50_200_000,
+                                          sample_rate_hz=1_024_000), store=store)
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                page.keyboard.press("5")
+                line = page.locator('#decode-list li[data-plugin="ft8"]')
+                expect(line).to_contain_text("The band plan's frequencies within the span")
+                line.get_by_role("switch", name="Run FT8 and WSPR").click()     # one receiver, one choice: it runs
+                head, slots = page.locator("#pane-head"), page.locator("#pane-slots")
+                expect(head).to_contain_text("Waiting")
+                expect(slots).to_have_text("No FT8 or WSPR frequency of the band plan within the span: tune to one, "
+                                           "or Listen to the VFO.")
+                page.get_by_role("button", name="FT8 and WSPR's settings").click()
+                page.get_by_label("Listen", exact=True).select_option("vfo")
+                page.locator("#freq").dblclick()
+                page.locator("#freq input").fill("50.313")
+                page.locator("#freq input").press("Enter")
+                self.open_menu(page, "radio")
+                page.locator('#mode-group button[data-mode="USB"]').click()
+                page.keyboard.press("Escape")
+                expect(head).to_contain_text("Running")
+                expect(head).to_contain_text("The VFO's channel")
+                expect(slots.locator(".slot")).to_have_count(2)
+                expect(slots.locator(".slot").first).to_contain_text(re.compile(r"^FT8 \d\d:\d\d:[0-5][05]\s*\d+ s$"))
+                expect(slots.locator(".slot").last).to_contain_text(re.compile(r"^WSPR \d\d:\d[02468]\s*\d+ s$"))
+                expect(page.locator("#pane-body tbody")).to_contain_text("Q3SEA", timeout=40_000)
+                legend = page.locator("#pane-body .map-legend")
+                expect(legend).to_be_visible()
+                expect(legend.locator("li")).to_have_text(["6 m", "FT8"])
+                # The fake's stations 0.2 s late on the clock: the median, once five signals came.
+                expect(slots.locator(".slot-clock")).to_have_text(re.compile(r"^Clock \+0\.[1-3] s on \d+ signals$"),
+                                                                  timeout=40_000)
+                # Its stations' latitude and longitude left to the map, the locator saying where.
+                headings = page.locator("#pane-body thead th")
+                expect(headings.first).to_have_text(re.compile("^Call sign"))
+                expect(headings.filter(has_text="Latitude")).to_have_count(0)
+                expect(headings.filter(has_text="Locator")).to_have_count(1)
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_aprs_s_channel_saved_as_i_q_is_decoded_again_from_decode(self):
         # APRS on the fake receiver's packets: Save I/Q, beside Save journal, records its channel into the
         # recordings folder. Stopped, its start in Decode offers that recording under "On a recording…",

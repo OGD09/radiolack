@@ -71,6 +71,7 @@ import {
   autoCommand, autoOf, bannerText, noticeText, noticedPass, passCard, passCommand, passKind, scheduledPass, upText,
 } from './schedule.js';
 import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab.js';
+import { FT8_ID, headWhere, legendItems, slotsLine } from './ft8tab.js';
 import { SatelliteSettings } from './satelliteform.js';
 import { PassTimeline, SkyPlot, groundTrack, passId, seenCircle, selectedSatellite, skyScene, timelineRows }
   from './satelliteviews.js';
@@ -411,6 +412,8 @@ export class PluginsPane {
   #divider = /** @type {HTMLElement} */ (document.getElementById('pane-divider'));
   #tabs = /** @type {HTMLElement} */ (document.getElementById('pane-tabs'));
   #head = /** @type {HTMLElement} */ (document.getElementById('pane-head'));
+  #slots = /** @type {HTMLElement} */ (document.getElementById('pane-slots'));  // FT8 and WSPR's line under the head
+  #slotsKey = '';           // what the slots' line holds but its figures, which change in place
   #body = /** @type {HTMLElement} */ (document.getElementById('pane-body'));
   #panel = /** @type {HTMLElement} */ (document.getElementById('pane-settings'));
   #handle = /** @type {HTMLButtonElement} */ (document.getElementById('pane-handle'));
@@ -813,6 +816,7 @@ export class PluginsPane {
     map.setNames(entry.entityNames.several);
     const { mapSettings } = this.#host;
     mapSettings.setPlugin(entry.id, entry.name, entry.trackS);
+    map.setLegend([]);
     const { rings, colour, dim, labels, tracks: trackLength } = mapSettings.preferences(entry.id);
     map.setDistances(this.#units.distance, rings, colour);
     map.setDisplay(DIMMING[dim], labels, trackSeconds(trackLength, entry.trackS));
@@ -1810,10 +1814,11 @@ export class PluginsPane {
   }
 
   #drawHead() {
-    if (this.#tab === DRM_TAB) { this.#drawDrmHead(); return; }
-    const id = this.#tab;
+    const id = this.#tab === DRM_TAB ? null : this.#tab;
     const entry = id === null ? undefined : this.#entry(id);
     const state = id === null ? undefined : this.#pluginState(id);
+    this.#drawSlots(entry, state);
+    if (this.#tab === DRM_TAB) { this.#drawDrmHead(); return; }
     if (!entry || !state) {
       if (this.#keys.head !== '') { this.#keys.head = ''; this.#head.replaceChildren(); }
       return;
@@ -1830,7 +1835,8 @@ export class PluginsPane {
       decoded ? decoded.what
         : entry.id === SATELLITES_ID ? headText(this.#satellites?.satellites ?? null,
           this.#results.get(entry.id)?.entities ?? [], Date.now() / 1000)
-          : takenInput(entry, state) === 'receiver' ? null : inputText(entry, state),
+          : entry.id === FT8_ID ? headWhere(state, this.#host.capture()) ?? inputText(entry, state)
+            : takenInput(entry, state) === 'receiver' ? null : inputText(entry, state),
       capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
       journalStopText(state) || null, iqStopText(state) || null].filter(Boolean).join(' · ');
@@ -1915,6 +1921,54 @@ export class PluginsPane {
     this.#head.classList.toggle('two-saves', this.#saves.size === 2);
     this.#head.replaceChildren(...nodes);
     if (focused) nodes.find((node) => node.dataset.act === focused)?.focus();
+  }
+
+  /**
+   * FT8 and WSPR's line under the head (ft8tab.js): each mode's slot, the
+   * clock's offset, or what to do while none of its frequencies lies
+   * within the span; hidden for the other tabs. Made again only when what
+   * it holds changes, its figures moving on in place each second.
+   * @param {PluginEntry | undefined} entry
+   * @param {PluginState | undefined} state
+   */
+  #drawSlots(entry, state) {
+    const line = entry?.id === FT8_ID
+      ? slotsLine(state, this.#results.get(entry.id)?.messages ?? [], this.#host.capture(), Date.now() / 1000) : null;
+    if (!line || (!line.slots.length && !line.clock && !line.advice)) {
+      if (!this.#slots.hidden) {
+        this.#slots.hidden = true;
+        this.#slots.replaceChildren();
+        this.#slotsKey = '';
+      }
+      return;
+    }
+    const key = JSON.stringify([line.slots.map((slot) => slot.mode), line.clock && line.clock.warn, line.advice]);
+    if (key !== this.#slotsKey) {
+      this.#slotsKey = key;
+      const nodes = line.slots.map(() => {
+        const bar = el('span', 'slot-bar');
+        bar.setAttribute('aria-hidden', 'true');
+        bar.append(el('i'));
+        const slot = el('span', 'slot');
+        slot.append(el('span'), bar, el('span'));
+        return slot;
+      });
+      if (line.clock) nodes.push(el('span', line.clock.warn ? 'slot-clock warn' : 'slot-clock'));
+      if (line.advice) nodes.push(el('span', 'warn', line.advice));
+      this.#slots.replaceChildren(...nodes);
+      this.#slots.hidden = false;
+    }
+    const nodes = this.#slots.children;
+    line.slots.forEach((slot, index) => {
+      const [start, bar, left] = nodes[index].children;
+      if (start.textContent !== slot.text) start.textContent = slot.text;
+      const width = `${Math.round(slot.share * 100)}%`;
+      const fill = /** @type {HTMLElement} */ (bar.firstElementChild);
+      if (fill.style.width !== width) fill.style.width = width;
+      if (left.textContent !== slot.left) left.textContent = slot.left;
+    });
+    const clock = line.clock ? nodes[line.slots.length] : null;
+    if (clock && line.clock && clock.textContent !== line.clock.text) clock.textContent = line.clock.text;
   }
 
   // The DRM tab: a station's Journaline pages.
@@ -2287,6 +2341,7 @@ export class PluginsPane {
     if (withMap) {
       const map = this.#pluginMap(entry);
       map.setRaster(null);
+      if (entry.id === FT8_ID) map.setLegend(legendItems(entities));
       const aircraft = mapAircraft(entities, this.#units);
       const tracks = this.#tracksOf(entry.id);
       keepTracks(tracks, aircraft, now, entry.trackS);
@@ -2667,6 +2722,7 @@ export class PluginsPane {
     map.setNames(entry.entityNames.several);
     const { mapSettings } = this.#host;
     mapSettings.setPlugin(entry.id, entry.name, entry.trackS);
+    map.setLegend([]);
     const { rings, colour, dim, labels, tracks: trackLength } = mapSettings.preferences(entry.id);
     map.setDistances(this.#units.distance, rings, colour);
     map.setDisplay(DIMMING[dim], labels, trackSeconds(trackLength, entry.trackS));
