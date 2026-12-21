@@ -465,7 +465,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(described["transmit"], [])
         # Its saved journal in JSON lines, and the same lines on a local output, port 8434 (pull request 8).
         self.assertEqual(described["journal"], "JSON")
-        self.assertEqual(described["outputs"], [{"name": "json", "label": "JSON", "port": 8434}])
+        self.assertEqual(described["outputs"], [{"name": "json", "label": "JSON", "port": 8434, "kind": "tcp"}])
 
 
 if __name__ == "__main__":

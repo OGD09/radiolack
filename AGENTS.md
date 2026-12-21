@@ -193,7 +193,8 @@ the history under the tag `v0.1.0`.
   short; Radiolack sends nothing itself), `transmit` (transmission's
   gate and seam, outputs-and-transmit.md, Safeguards and The seam:
   `ENABLED`, the literal False, and `request`, the one function through
-  which anything asks to transmit, a KISS program's frames included,
+  which anything asks to transmit, a KISS program's frames and WSJT-X's
+  readers' replies included,
   which refuses first, counts the refusals by radio and plugin for the
   plugins state's `refused`, logs them at most once a minute by
   `Losses`, never a frame's content, and refuses again past the gate
@@ -610,7 +611,9 @@ the history under the tag `v0.1.0`.
   that a press on its suggestion sets by the band plan's type of the
   entry (`suggested`), its local outputs (`LocalOutput`: a format's
   name, label, default port, writer of a block's frames and maker of
-  each client's connection, `connect`, given the radio's id), its transmit
+  each client's connection, `connect`, given the radio's id, or a UDP
+  output's (`kind`, `UDP`) maker of its `session`, a `DatagramSession`
+  that writes its datagrams and reads those sent back), its transmit
   functions (`TransmitFunction`), with their settings' defaults as
   text, which the hello lists and the
   interface shows greyed, and where it tunes a
@@ -671,7 +674,12 @@ the history under the tag `v0.1.0`.
   bytes taken by a connection of its own, which the output's `connect`
   makes, which may refuse a read to have the client closed, logged at
   most once a minute, the 64 KiB bound on unread bytes its own, closed once
-  as the client goes, discarding by default; `host` holds a radio's
+  as the client goes, discarding by default, and a UDP output's sender
+  (`DatagramSender`), from a port of its own on 127.0.0.1 to the port
+  chosen on 127.0.0.1 alone, its session's datagrams and pulses, a
+  datagram while nothing listens lost without a word, one sent back that
+  the session refuses left unread and logged at most once a minute,
+  never its content; `host` holds a radio's
   plugins: their state, with where each decodes, the input it takes and a channel's width and rate, the `plugin` command, the settings saved with
   the radio, those that the band plan gives following it, the receiver that their plugin holds with them, and saved only once given, the radio reading while one runs or waits, the plugin that
   holds the receiver, one at most, released when it stops, reserved
@@ -1212,7 +1220,16 @@ the history under the tag `v0.1.0`.
   ALL_WSPR.TXT, its first seven columns (`all_txt_line`,
   `all_wspr_line`, `WSJTX_COMMIT`), and its local output JSON, on port
   8438 (`JSON_PORT`), WSJT-X's network messages' fields in its own names
-  (`json_line`); received only so far;
+  (`json_line`), and WSJT-X (UDP), those network messages sent to port
+  2237 (`WSJTX_PORT`), each message handed to the outputs as a `Heard`,
+  its JSON line and its `spot`;
+  `wsjtx`, WSJT-X's network messages from `NetworkMessage.hpp`, as facts:
+  schema 3's Heartbeat, Status, Decode, WSPRDecode, Clear and Close of
+  a receiver that never transmits, a WSJT-X of its own per mode
+  (`Session`), and of what readers send back, Reply, Halt Tx and Free
+  Text handed to `transmit.request`, which refuses them, their content
+  never kept nor logged, the rest discarded, a malformed one refused
+  for the output to count; received only so far;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look

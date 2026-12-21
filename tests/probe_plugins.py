@@ -46,8 +46,12 @@ receiver.
   "BLOCK N" lines, on 30102, whose clients' bytes go to ``INBOUND``, the
   radio of each of their connections to ``CONNECTED``.
   ``BAD_OUTPUT`` ("probe_bad_output") writes a text rather than bytes.
-  ``NAMES`` leaves both out too. Tests choose port 0 for every output,
-  never the declared ports.
+  ``SENDING`` ("probe_sending") gives the same frames to a UDP output,
+  "datagrams", on 30104 unless chosen, whose session (``Datagrams``)
+  sends "block N" a frame, a pulse and a last datagram, and keeps what
+  comes back in ``DATAGRAMS_IN``. ``NAMES`` leaves them out too. Tests
+  choose port 0 for every TCP output, and for a UDP output the ephemeral
+  port of a socket of their own, never the declared ports.
 - ``IMAGING`` ("probe_imaging") takes the receiver and gives images,
   ``IMAGE_ROWS`` rows of ``IMAGE_WIDTH`` pixels each, a row every
   ``ROW_S`` by the clock, each pixel its image's number, which ends
@@ -72,7 +76,7 @@ from collections.abc import Mapping
 import numpy as np
 
 from radiolack.plugins.core import (Block, ChannelInput, Live, LocalOutput, Mesh, Output, Picture, Plugin,
-                                    Reservation, Setting, Value)
+                                    Reservation, Setting, UDP, Value)
 
 RELEASE = threading.Event()
 INBOUND: list[bytes] = []       # what "probe_outputs"'s "upper" clients sent
@@ -277,6 +281,38 @@ OUTPUTTING = Plugin(
     make=_Outputting, views=("table",),
     outputs=(LocalOutput("text", "Text", 30101, _text),
              LocalOutput("upper", "Upper", 30102, lambda frames: _text(frames).upper(), _Collect)))
+
+DATAGRAMS_IN: list[bytes] = []  # what "probe_sending"'s program sent back
+
+
+class Datagrams:
+    """A UDP output's session of the tests' own: "block N" a frame,
+    "pulse" every ``pulse_s``, "bye" at its close; what comes back kept
+    in ``DATAGRAMS_IN``, "bad" refused."""
+
+    pulse_s = 0.05
+
+    def __init__(self, radio: int) -> None:
+        self.radio = radio
+
+    def frames(self, frames) -> list[bytes]:
+        return [f"block {frame}".encode() for frame in frames]
+
+    def pulse(self) -> list[bytes]:
+        return [b"pulse"]
+
+    def close(self) -> list[bytes]:
+        return [b"bye"]
+
+    def receive(self, data: bytes) -> bool:
+        DATAGRAMS_IN.append(data)
+        return data != b"bad"
+
+
+SENDING = Plugin(
+    id="probe_sending", name="Sending probe", family="open", input="receiver", rates=(1e3, 1e8),
+    make=_Outputting, views=("table",),
+    outputs=(LocalOutput("datagrams", "Datagrams", 30104, kind=UDP, session=Datagrams),))
 
 BAD_OUTPUT = Plugin(
     id="probe_bad_output", name="Bad output probe", family="open", input="receiver", rates=(1e3, 1e8),

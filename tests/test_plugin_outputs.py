@@ -19,7 +19,7 @@ from unittest import mock
 from radiolack.engine import Engine
 from radiolack.plugins import PLUGINS as PLUGINS_SHIPPED, core, outputs
 from radiolack.plugins.core import LocalOutput
-from radiolack.plugins.outputs import CLIENT_BUFFER_BYTES, HOST, MAX_CLIENTS, OutputListener
+from radiolack.plugins.outputs import CLIENT_BUFFER_BYTES, HOST, MAX_CLIENTS, DatagramSender, OutputListener
 from radiolack.store import SETTINGS_FILE, Store
 from tests import probe_plugins
 from tests.fakes import FakeSource
@@ -27,7 +27,8 @@ from tests.test_engine import eventually
 from tests.test_plugins_radio import plugin_entry
 
 WAIT_S = 10.0
-PLUGINS = (*probe_plugins.NAMES, "tests.probe_plugins:OUTPUTTING", "tests.probe_plugins:BAD_OUTPUT")
+PLUGINS = (*probe_plugins.NAMES, "tests.probe_plugins:OUTPUTTING", "tests.probe_plugins:BAD_OUTPUT",
+           "tests.probe_plugins:SENDING")
 
 
 async def read_lines(reader: asyncio.StreamReader, count: int) -> list[str]:
@@ -296,13 +297,183 @@ class ListenerTest(unittest.IsolatedAsyncioTestCase):
                          "cannot listen on 127.0.0.1: Cannot assign")
 
 
+class Program:
+    """A program of the tests' own that listens for a UDP output's
+    datagrams on 127.0.0.1, on a port that the system chooses."""
+
+    def __init__(self, test: unittest.TestCase) -> None:
+        self.socket = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        test.addCleanup(self.socket.close)
+        self.socket.bind((HOST, 0))
+        self.socket.setblocking(False)
+        self.port = self.socket.getsockname()[1]
+
+    async def datagram(self) -> tuple[bytes, tuple[str, int]]:
+        loop = asyncio.get_running_loop()
+        return await asyncio.wait_for(loop.sock_recvfrom(self.socket, 65536), WAIT_S)
+
+    async def until(self, wanted: bytes) -> tuple[str, int]:
+        """Read datagrams until ``wanted``; where it came from."""
+        while True:
+            data, address = await self.datagram()
+            if data == wanted:
+                return address
+
+
+class DatagramSenderTest(unittest.IsolatedAsyncioTestCase):
+    """One UDP output's sender, on the test's event loop, sending to a
+    program of the tests' own: never a fixed port."""
+
+    async def asyncSetUp(self):
+        self.changes = 0
+        self.sessions: list[probe_plugins.Datagrams] = []
+        probe_plugins.DATAGRAMS_IN.clear()
+
+    def session(self, radio: int) -> probe_plugins.Datagrams:
+        made = probe_plugins.Datagrams(radio)
+        self.sessions.append(made)
+        return made
+
+    def sender(self, port: int, **options) -> DatagramSender:
+        output = LocalOutput("datagrams", "Datagrams", 30104, kind=core.UDP, session=self.session)
+        sender = DatagramSender("probe", output, port, asyncio.get_running_loop(), self.changed, radio=3, **options)
+        self.addCleanup(sender.close)
+        return sender
+
+    def changed(self) -> None:
+        self.changes += 1
+
+    async def test_sends_from_127_0_0_1_to_its_port_pulses_and_says_goodbye(self):
+        program = Program(self)
+        sender = self.sender(program.port)
+        self.assertEqual((sender.port, sender.why, sender.clients, sender.wanted), (program.port, None, 0, True))
+        self.assertEqual([session.radio for session in self.sessions], [3])
+        await eventually(lambda: sender._transport is not None)
+        sender.put((1, 2))
+        self.assertEqual((await program.datagram())[0], b"block 1")
+        data, address = await program.datagram()
+        self.assertEqual((data, address[0]), (b"block 2", HOST))
+        await program.until(b"pulse")
+        await program.until(b"pulse")       # again, every pulse_s
+        sender.close()
+        await program.until(b"bye")
+        self.assertEqual((sender.port, sender.wanted), (None, False))
+        sender.put((3,))                    # closed: nothing more
+        sender.close()                      # twice is fine
+        with self.assertRaises(TimeoutError):
+            while True:
+                data, _ = await asyncio.wait_for(program.datagram(), 0.3)
+                self.assertNotEqual(data, b"block 3")
+
+    async def test_reads_what_its_program_sends_back_and_logs_the_malformed_at_most_once_a_minute(self):
+        now = [0.0]
+        program = Program(self)
+        sender = self.sender(program.port, clock=lambda: now[0])
+        await eventually(lambda: sender._transport is not None)
+        sender.put((1,))
+        _, address = await program.datagram()
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
+            for data in (b"hello", b"bad", b"bad", b"again"):
+                program.socket.sendto(data, address)
+            await eventually(lambda: len(probe_plugins.DATAGRAMS_IN) == 4)
+        self.assertEqual(probe_plugins.DATAGRAMS_IN, [b"hello", b"bad", b"bad", b"again"])
+        self.assertEqual(len(logged.records), 1)
+        self.assertIn("left 1 datagram unread", logged.output[0])
+        self.assertNotIn("bad", logged.output[0])       # never what it said
+        # The second, within the minute, waits for the next line, which the close writes.
+        now[0] = 30.0
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
+            sender.close()
+        self.assertIn("left 1 datagram unread", logged.output[0])
+
+    async def test_a_session_that_fails_on_a_datagram_leaves_it_unread(self):
+        program = Program(self)
+        sender = self.sender(program.port)
+        await eventually(lambda: sender._transport is not None)
+        sender.put((1,))
+        _, address = await program.datagram()
+        self.sessions[0].receive = mock.Mock(side_effect=ValueError("no"))
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING") as logged:
+            program.socket.sendto(b"anything", address)
+            await eventually(lambda: self.sessions[0].receive.called)
+        self.assertIn("left 1 datagram unread", logged.output[0])
+        sender.put((2,))                    # and it goes on
+        await program.until(b"block 2")
+
+    async def test_reads_nothing_from_another_port(self):
+        program = Program(self)
+        sender = self.sender(program.port)
+        await eventually(lambda: sender._transport is not None)
+        sender.put((1,))
+        _, address = await program.datagram()
+        stranger = Program(self)
+        stranger.socket.sendto(b"from elsewhere", address)
+        program.socket.sendto(b"from its program", address)
+        await eventually(lambda: probe_plugins.DATAGRAMS_IN)
+        await asyncio.sleep(0.1)
+        self.assertEqual(probe_plugins.DATAGRAMS_IN, [b"from its program"])
+        sender.received(b"forged", ("192.0.2.1", program.port))   # and one from another host, were it to come
+        self.assertEqual(probe_plugins.DATAGRAMS_IN, [b"from its program"])
+
+    async def test_nothing_listening_is_silent_and_it_goes_on(self):
+        gone = Program(self)
+        port = gone.port
+        gone.socket.close()                 # nothing listens there now
+        with self.assertNoLogs("radiolack.plugins.outputs"):
+            sender = self.sender(port)
+            await eventually(lambda: sender._transport is not None)
+            for number in range(20):        # the system's refusals come back between them
+                sender.put((number,))
+                await asyncio.sleep(0.01)
+            self.assertEqual((sender.port, sender.why, sender.wanted), (port, None, True))
+            sender.close()
+
+    async def test_port_0_names_no_program(self):
+        with self.assertLogs("radiolack.plugins.outputs", "WARNING"):
+            sender = self.sender(0)
+        self.assertIsNone(sender.port)
+        self.assertFalse(sender.wanted)
+        self.assertIn("port 0 names no program", sender.why)
+        sender.put((1,))                    # nothing to send it with
+        sender.close()
+
+    def test_the_host_is_127_0_0_1_written_alone(self):
+        # The address is a constant, never a setting: no other is written in the module.
+        source = Path(outputs.__file__).read_text(encoding="utf-8")
+        self.assertEqual(HOST, "127.0.0.1")
+        self.assertEqual(source.count('"127.0.0.1"'), 1)
+        self.assertNotIn("SO_BROADCAST", source)
+        self.assertNotIn("IP_MULTICAST", source)
+
+
+class DeclarationTest(unittest.TestCase):
+    def test_a_udp_output_takes_a_session_alone_and_a_tcp_one_a_write(self):
+        session = probe_plugins.Datagrams
+        self.assertEqual(LocalOutput("a", "A", 1, kind=core.UDP, session=session).describe(),
+                         {"name": "a", "label": "A", "port": 1, "kind": "udp"})
+        for options, message in (({"kind": core.UDP}, "a session alone"),
+                                 ({"kind": core.UDP, "session": session, "write": _text}, "a session alone"),
+                                 ({"kind": core.UDP, "session": session, "connect": probe_plugins._Collect},
+                                  "a session alone"),
+                                 ({}, "takes a write"),
+                                 ({"write": _text, "session": session}, "takes a write"),
+                                 ({"kind": "sctp", "write": _text}, "its kind is")):
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, message):
+                LocalOutput("a", "A", 1, **options)
+
+
+def _text(frames) -> bytes:
+    return b""
+
+
 class ShippedOutputsTest(unittest.TestCase):
     def test_the_shipped_plugins_default_ports_are_each_their_own(self):
         declared = [(plugin.id, output.name, output.port)
                     for plugin in core.load_plugins(PLUGINS_SHIPPED).values() for output in plugin.outputs]
         self.assertEqual(sorted(declared), [("adsb", "avr", 30002), ("adsb", "beast", 30005),
                                             ("adsb", "sbs", 30003), ("ais", "json", 8435), ("ais", "nmea", 10110),
-                                            ("aprs", "kiss", 8001), ("ft8", "json", 8438), ("ism", "json", 8434),
+                                            ("aprs", "kiss", 8001), ("ft8", "json", 8438), ("ft8", "wsjtx", 2237),
+                                            ("ism", "json", 8434),
                                             ("pagers", "json", 8436), ("pagers", "multimonng", 8437)])
         ports = [port for _, _, port in declared]
         self.assertEqual(len(ports), len(set(ports)))
@@ -320,6 +491,7 @@ class RadioOutputsTest(unittest.IsolatedAsyncioTestCase):
         self.task = asyncio.ensure_future(self.engine.run())
         probe_plugins.INBOUND.clear()
         probe_plugins.CONNECTED.clear()
+        probe_plugins.DATAGRAMS_IN.clear()
 
     async def asyncTearDown(self):
         self.engine.close()
@@ -334,8 +506,9 @@ class RadioOutputsTest(unittest.IsolatedAsyncioTestCase):
             "text": {"name": "text", "on": False, "port": 30101, "listening": None, "clients": 0, "why": None},
             "upper": {"name": "upper", "on": False, "port": 30102, "listening": None, "clients": 0, "why": None}})
         self.assertEqual(plugin_entry(self.radio.plugins_state(), "probe")["outputs"], [])
-        self.assertEqual(probe_plugins.OUTPUTTING.describe()["outputs"], [{"name": "text", "label": "Text", "port": 30101},
-                                                {"name": "upper", "label": "Upper", "port": 30102}])
+        self.assertEqual(probe_plugins.OUTPUTTING.describe()["outputs"], [
+            {"name": "text", "label": "Text", "port": 30101, "kind": "tcp"},
+            {"name": "upper", "label": "Upper", "port": 30102, "kind": "tcp"}])
 
     async def test_an_output_on_listens_while_its_plugin_runs_and_serves_its_frames(self):
         self.radio.configure_plugin({"id": "probe_outputs", "outputs": {"text": {"on": True, "port": 0}}})
@@ -358,6 +531,28 @@ class RadioOutputsTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(reader.read(), WAIT_S)
         with self.assertRaises(OSError):
             await asyncio.open_connection(HOST, port)
+
+    async def test_a_udp_output_on_sends_its_frames_while_its_plugin_runs(self):
+        program = Program(self)
+        state = {output["name"]: output for output in plugin_entry(self.radio.plugins_state(),
+                                                                    "probe_sending")["outputs"]}
+        self.assertEqual(state["datagrams"], {"name": "datagrams", "on": False, "port": 30104, "listening": None,
+                                              "clients": 0, "why": None})
+        # Changed from this computer alone, as every output.
+        with self.assertRaisesRegex(ValueError, "changed on this computer alone"):
+            self.radio.configure_plugin({"id": "probe_sending", "outputs": {"datagrams": {"on": True}}},
+                                        self.engine.subscribe(device="phone"))
+        self.radio.configure_plugin({"id": "probe_sending", "run": True,
+                                     "outputs": {"datagrams": {"on": True, "port": program.port}}})
+        await eventually(lambda: self.outputs("probe_sending")["datagrams"]["listening"] == program.port)
+        first, address = await program.datagram()
+        self.assertTrue(first.startswith(b"block "), first)
+        self.assertEqual(address[0], HOST)
+        program.socket.sendto(b"back", address)
+        await eventually(lambda: probe_plugins.DATAGRAMS_IN == [b"back"])
+        self.radio.configure_plugin({"id": "probe_sending", "run": False})
+        await program.until(b"bye")
+        self.assertIsNone(self.outputs("probe_sending")["datagrams"]["listening"])
 
     async def test_turned_off_or_moved_while_its_plugin_runs(self):
         self.radio.configure_plugin({"id": "probe_outputs", "run": True,

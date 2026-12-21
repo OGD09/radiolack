@@ -732,7 +732,7 @@ class PluginTest(unittest.TestCase):
         self.assertEqual(plugin.channel({"listen": "channel", "frequency_hz": 144_800_000, "width": "12.5"}).width_hz,
                          12_500.0)
         self.assertTrue(next(setting for setting in plugin.settings if setting.key == "frequency_hz").planned)
-        self.assertEqual(plugin.describe()["outputs"], [{"name": "kiss", "label": "KISS", "port": 8001}])
+        self.assertEqual(plugin.describe()["outputs"], [{"name": "kiss", "label": "KISS", "port": 8001, "kind": "tcp"}])
         self.assertIsInstance(plugin.outputs[0].connect(1), aprs.KissClient)
 
 

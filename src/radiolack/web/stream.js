@@ -227,12 +227,14 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 
 /**
  * One of a plugin's local outputs, as the hello lists it: its name, that of
- * its format, such as "beast", its label, such as "Beast", and its default
- * port.
+ * its format, such as "beast", its label, such as "Beast", its default
+ * port, and its kind: "tcp" for one that listens on its port, "udp" for
+ * one that sends datagrams to its port, such as FT8 and WSPR's WSJT-X.
  * @typedef {object} LocalOutput
  * @property {string} name
  * @property {string} label
  * @property {number} port
+ * @property {'tcp' | 'udp'} kind
  */
 
 /**
@@ -1791,7 +1793,9 @@ export function decodePlugins(list) {
         // An engine older than the local outputs: none.
         outputs: Array.isArray(entry.outputs) ? entry.outputs.filter((/** @type {any} */ o) => o
           && typeof o.name === 'string' && o.name && typeof o.label === 'string' && o.label && isPort(o.port))
-          .map((/** @type {any} */ o) => ({ name: o.name, label: o.label, port: o.port })) : [],
+          // An engine older than the UDP outputs: every output listens on TCP.
+          .map((/** @type {any} */ o) => ({ name: o.name, label: o.label, port: o.port,
+            kind: o.kind === 'udp' ? 'udp' : 'tcp' })) : [],
         // An engine older than the transmit functions: none.
         transmit: Array.isArray(entry.transmit) ? entry.transmit.filter((/** @type {any} */ f) => f
           && typeof f.id === 'string' && f.id && typeof f.name === 'string' && f.name

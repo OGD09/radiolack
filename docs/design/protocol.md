@@ -92,9 +92,9 @@ preferences apart from this computer's.
                   "options": [{"value": "2.4", "name": "2.4 MS/s"},
                               {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
                   "range": null, "integer": false, "planned": false, "group": "", "hint": ""}],
-    "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
-                                 {"name": "avr", "label": "AVR", "port": 30002},
-                                 {"name": "sbs", "label": "SBS", "port": 30003}],
+    "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005, "kind": "tcp"},
+                                 {"name": "avr", "label": "AVR", "port": 30002, "kind": "tcp"},
+                                 {"name": "sbs", "label": "SBS", "port": 30003, "kind": "tcp"}],
     "transmit": [], "images": 0, "groups": [], "names": false, "notes": [], "map_once_placed": false,
     "journal_name": "Journal"}
    ```
@@ -198,8 +198,15 @@ preferences apart from this computer's.
    ADS-B's Beast, AVR and SBS, APRS's KISS, the ISM sensors' JSON (on
    8434, a value of its own that an older interface lists as any), AIS's NMEA (on 10110) and JSON (on
    8435) likewise, the pagers' multimon-ng (`multimonng`, on 8437) and
-   JSON (on 8436) likewise, none from an engine older
-   than the field. `transmit` lists its transmit functions
+   JSON (on 8436) likewise, FT8 and WSPR's JSON (on 8438) and WSJT-X
+   (`wsjtx`, on 2237), none from an engine older
+   than the field. Each also gives its `kind`: `tcp`, for one that
+   listens on its port, or `udp`, for one that sends datagrams to its
+   port of 127.0.0.1, where a program listens, FT8 and WSPR's WSJT-X,
+   whose plugins state's `listening` is then the port that it sends
+   to and its `clients` 0; an engine older than the field gives none,
+   which counts as `tcp`, and an older interface, which ignores it,
+   shows a UDP output as one that listens. `transmit` lists its transmit functions
    (docs/design/outputs-and-transmit.md, The interface), each its `id`,
    its `name`, its `line`, what it does, and its `settings`, each a
    `label` and its `value` as text, the defaults: APRS's `{"id": "beacon",

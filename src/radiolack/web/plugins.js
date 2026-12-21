@@ -1121,26 +1121,28 @@ export function iqStopText(state) {
   return `I/Q saving stopped: ${stopReason(stop)}`;
 }
 
-/** Where the local outputs listen: this computer alone. */
+/** Where the local outputs listen, and send: this computer alone. */
 export const OUTPUT_HOST = '127.0.0.1';
 
 /**
  * What a plugin's settings say of one of its local outputs: off, where it
- * listens and the programs connected, why it does not, or that it listens
- * while its plugin runs.
+ * listens and the programs connected, or for a UDP output where it sends,
+ * why it does not, or that it listens, or sends, while its plugin runs.
  * @param {PluginEntry} entry
  * @param {OutputState | undefined} output
  * @returns {string}
  */
 export function outputText(entry, output) {
   if (!output || !output.on) return 'Off';
+  const sends = entry.outputs.find((one) => one.name === output.name)?.kind === 'udp';
   if (output.listening !== null) {
+    if (sends) return `Sends to ${OUTPUT_HOST}:${output.listening}`;
     const clients = output.clients === 0 ? 'no program connected'
       : `${output.clients} program${output.clients === 1 ? '' : 's'} connected`;
     return `Serves ${OUTPUT_HOST}:${output.listening} · ${clients}`;
   }
   if (output.why) return output.why.charAt(0).toUpperCase() + output.why.slice(1);
-  return `Listens while ${entry.name} runs`;
+  return `${sends ? 'Sends' : 'Listens'} while ${entry.name} runs`;
 }
 
 /**

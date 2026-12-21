@@ -56,7 +56,12 @@ message, the layouts read in WSJT-X's sources at the commit that
 ``WSJTX_COMMIT`` names, as facts, none of its code copied. Its local
 output JSON, on port 8438 (``JSON_PORT``), gives a line per message, an
 object of the fields that WSJT-X's network messages Decode and
-WSPRDecode name, in its own names (``json_line``).
+WSPRDecode name, in its own names (``json_line``). Its local output
+WSJT-X (UDP), pull request 6b, sends those network messages themselves
+to port 2237 of 127.0.0.1 (``WSJTX_PORT``), where GridTracker, JTAlert
+and other readers of WSJT-X listen (plugins/wsjtx.py), each message
+handed to the outputs as a ``Heard``, its JSON line and its ``spot``;
+what they send back to transmit is refused.
 """
 
 from __future__ import annotations
@@ -76,8 +81,8 @@ from typing import Any
 
 import numpy as np
 
-from . import ft8, ft8_message, maidenhead, wspr
-from .core import (GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, WSJTX, Block, ChannelInput, LocalOutput, Output, Plugin,
+from . import ft8, ft8_message, maidenhead, wspr, wsjtx
+from .core import (GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, UDP, WSJTX, Block, ChannelInput, LocalOutput, Output, Plugin,
                    Setting, Value)
 from ..sky import Sky
 
@@ -92,6 +97,7 @@ AUDIO_CENTRE_HZ = 1_500.0       # the channel's centre above its dial: USB's aud
 WIDTH_HZ = 3_200.0
 STATION_S = 3600.0              # a station leaves after an hour without a message
 JSON_PORT = 8438                # the JSON output's, beside the pagers' 8436 and 8437
+WSJTX_PORT = 2237               # WSJT-X (UDP)'s, where WSJT-X sends and its readers listen by default
 JOURNAL_PARTS = ("ft8", "wspr")   # the saved journal's files, a mode's each, by its name in lower case
 # The commit of WSJT-X's sources (github.com/WSJTX/wsjtx) whose mainwindow.cpp, write_all, wsprd.c and
 # Network/NetworkMessage.hpp give the layouts of ALL.TXT, ALL_WSPR.TXT and its network messages.
@@ -230,9 +236,35 @@ def json_line(mode: str, t0_s: float, dial_hz: float, decode: Any) -> str:
     return json.dumps(line)
 
 
-def json_lines(frames: Sequence[str]) -> bytes:
+@dataclass(frozen=True)
+class Heard:
+    """A message as the local outputs take it: its JSON output's ``line``
+    and its ``spot``, which WSJT-X (UDP) sends as Decode or WSPRDecode."""
+
+    line: str
+    spot: wsjtx.Spot
+
+
+def spot(mode: str, t0_s: float, dial_hz: int, decode: Any, recorded: bool = False) -> wsjtx.Spot:
+    """A message's spot for WSJT-X (UDP): its mode, slot, dial and
+    figures, and for WSPR its call sign, locator, power and drift."""
+    message = decode.message
+    if mode == FT8:
+        return wsjtx.Spot(mode, t0_s, int(dial_hz), int(decode.snr_db), float(decode.dt_s),
+                          float(decode.frequency_hz), message.text, recorded=recorded)
+    return wsjtx.Spot(mode, t0_s, int(dial_hz), int(decode.snr_db), float(decode.dt_s), float(decode.frequency_hz),
+                      message.text, call=message.call, locator=message.locator or "", dbm=int(message.dbm),
+                      drift_hz=float(decode.drift_hz), recorded=recorded)
+
+
+def json_lines(frames: Sequence[Heard]) -> bytes:
     """The JSON output's bytes of a block's messages: a line each."""
-    return "".join(f"{frame}\n" for frame in frames).encode()
+    return "".join(f"{frame.line}\n" for frame in frames).encode()
+
+
+def wsjtx_session(radio: int) -> wsjtx.Session:
+    """WSJT-X (UDP)'s session on ``radio``: what it sends and reads."""
+    return wsjtx.Session(radio, ID)
 
 
 def sender(call: str) -> str | None:
@@ -315,13 +347,15 @@ class _Stream:
 @dataclass
 class _Job:
     """A slot to decode: its mode, its channel's dial, its start, its
-    audio and the clock's offset by which its signals were sought."""
+    audio, the clock's offset by which its signals were sought, and
+    whether it comes from a recording."""
 
     mode: str
     dial_hz: int
     t0_s: float
     audio: np.ndarray
     offset_s: float = 0.0
+    recorded: bool = False
 
 
 @dataclass
@@ -436,7 +470,7 @@ class Ft8Decoder:
         stream.add(block.samples, block.time_s)
         offset_s = self.offset_s(block.time_s)
         for mode, t0_s, audio in stream.slots(modes, offset_s):
-            job = _Job(mode, dial_hz, t0_s, audio, offset_s)
+            job = _Job(mode, dial_hz, t0_s, audio, offset_s, block.recorded)
             if block.recorded:
                 # A recording waits for its decoding, which loses none of its slots.
                 self._done_now.append(self._work.decode(job))
@@ -476,7 +510,8 @@ class Ft8Decoder:
         # Its time offset against the slot's start by the clock, whatever offset its signals were sought at.
         decode = replace(decode, dt_s=float(decode.dt_s) + job.offset_s)
         self._offsets.append((time_s, decode.dt_s))
-        output.frames.append(json_line(job.mode, job.t0_s, job.dial_hz, decode))
+        output.frames.append(Heard(json_line(job.mode, job.t0_s, job.dial_hz, decode),
+                                   spot(job.mode, job.t0_s, job.dial_hz, decode, job.recorded)))
         fields: dict[str, Any] = {"mode": job.mode, "dial_hz": job.dial_hz,
                                   "audio_hz": round(float(decode.frequency_hz), 1),
                                   "snr_db": int(decode.snr_db), "dt_s": round(float(decode.dt_s), 2),
@@ -560,7 +595,8 @@ PLUGIN = Plugin(
     make=Ft8Decoder, settings=(FT8_SETTING, WSPR_SETTING, LISTEN), views=("map", "table", "journal"),
     channels=_channels, vfo_channel=_vfo_channel, entity_s=STATION_S,
     entity_names=("station", "stations"), journal=WSJTX, journal_parts=JOURNAL_PARTS,
-    outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),),
+    outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),
+             LocalOutput("wsjtx", "WSJT-X (UDP)", WSJTX_PORT, kind=UDP, session=wsjtx_session)),
     # The suggestion (plugins.md, FT8 and WSPR's band plan and suggestion): its channels, both modes, whatever
     # Listen and the boxes said, so that a press on "Decode FT8 and WSPR" decodes the entry it was on.
     suggested={"": {LISTEN.key: "channels", FT8_SETTING.key: True, WSPR_SETTING.key: True}})

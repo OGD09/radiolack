@@ -417,6 +417,18 @@ account or key: the user installs, configures and runs the feeder.
   descriptors. A port that
   another program holds, or that the system refuses, leaves the output
   off with the reason in its state, and the plugin decodes on.
+- **A UDP output** (`core.UDP`, since FT8 and WSPR's pull request 6b):
+  a format whose readers listen rather than connect, WSJT-X's network
+  messages, declares a `session` in place of the writer and `connect`
+  (`core.DatagramSession`), which writes a block's frames, its pulses
+  and its last datagrams, and reads what comes back. Its sender
+  (`outputs.DatagramSender`) sends from a port of its own on 127.0.0.1,
+  connected to the port chosen on 127.0.0.1 alone, never a broadcast
+  nor a multicast group, while its plugin runs or waits; port 0, which
+  names no program, leaves it off and says so. A datagram sent while
+  nothing listens is lost without a word; one that comes back and that
+  the session refuses or fails on is left unread and logged at most
+  once a minute, never its content.
 - **Its settings**: off by default; on or off and the port, per output,
   saved with the radio under the plugin's settings; changed from this
   computer's interfaces alone, in the plugin's settings (Local
@@ -6521,10 +6533,10 @@ APRS's tab carried over.
   network protocol, whose layout its header file `NetworkMessage.hpp`
   documents and is read as facts, no code copied: Heartbeat, Status,
   Decode, WSPRDecode, Clear and Close. What its readers send back to
-  the port that Radiolack sends from is read: Reply, Free Text, Halt Tx
-  and the others that would transmit go to `transmit.request`, which
-  refuses them, counted in the plugins state's `refused`; the rest is
-  discarded.
+  the port that Radiolack sends from is read: Reply, Free Text and Halt
+  Tx, which ask WSJT-X to transmit or to change what it transmits, go
+  to `transmit.request`, which refuses them, counted in the plugins
+  state's `refused`; the rest is discarded.
 - **JSON**, on port 8438, beside Pagers' 8437: an object per decode,
   WSJT-X's names where it has them.
 
@@ -6783,6 +6795,30 @@ locators at sea.
   `time`, `mode` and `dial_hz`, then the fields of WSJT-X's network
   messages Decode and WSPRDecode, read in `NetworkMessage.hpp`, in
   Radiolack's names (`json_line`).
+- **Pull request 6b, WSJT-X (UDP)** (2026-12-21): the core's UDP
+  outputs, `LocalOutput`'s `kind`, `udp`, and its `session`, a
+  `DatagramSession` that writes a block's frames, its pulses every
+  `pulse_s` and its last datagrams, and reads what comes back;
+  `outputs.DatagramSender` sends from a port of its own on 127.0.0.1,
+  connected to the port chosen on 127.0.0.1, the address a constant
+  that no setting names, never a broadcast nor a multicast group, a
+  datagram while nothing listens lost without a word, one that comes
+  back malformed left unread and logged at most once a minute, its
+  content never; the hello's outputs carry their `kind`, which the
+  settings' status reads, "Sends to 127.0.0.1:2237". FT8 and WSPR's
+  output `wsjtx`, port 2237 (`WSJTX_PORT`): `plugins/wsjtx.py` writes
+  WSJT-X's messages of schema 3 from `NetworkMessage.hpp`, as facts,
+  each mode a WSJT-X of its own, `Radiolack FT8` and `Radiolack WSPR`,
+  its Heartbeat and Status at its first message and every 15 s, a
+  Status again when its dial moves, saying a receiver without a call
+  sign that never transmits, its messages as Decode and WSPRDecode, off
+  air from a recording, and Clear and Close as the output closes. Of
+  what comes back, Reply, Halt Tx and Free Text, checked whole, go to
+  `transmit.request` under the origin `wsjtx`, which refuses them and
+  counts them for `refused`, their content neither kept nor logged;
+  every other message, Configure included, which prepares a
+  transmission without making one, is discarded, as WSJT-X's rule for
+  the types it does not know.
 
 ### FT8 and WSPR's pull requests
 

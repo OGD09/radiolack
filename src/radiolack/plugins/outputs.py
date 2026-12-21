@@ -38,6 +38,12 @@ discards (``core.Discard``); a format that carries frames to transmit,
 such as KISS's, hands them to ``transmit.request``, which refuses them
 while transmission is not enabled (docs/design/outputs-and-transmit.md,
 The seam).
+
+A UDP output (``core.UDP``), such as FT8 and WSPR's WSJT-X, listens on
+nothing: a ``DatagramSender`` sends its datagrams from a port of its own
+on 127.0.0.1 to the port chosen on 127.0.0.1, where a program may listen,
+as WSJT-X sends its network messages, and reads what that program sends
+back, its session (``core.DatagramSession``) writing and reading them.
 """
 
 from __future__ import annotations
@@ -55,7 +61,7 @@ from .core import LocalOutput, OutputConnection
 
 log = logging.getLogger(__name__)
 
-HOST = "127.0.0.1"              # the outputs listen there alone
+HOST = "127.0.0.1"              # the outputs listen, and send, there alone
 CLIENT_BUFFER_BYTES = 256 * 1024    # a client that lets more wait is closed
 MAX_CLIENTS = 16                # an output's clients at once: the next is closed as it connects
 DROPS_REPORT_S = 60.0           # the clients closed for that are logged at most this often
@@ -246,6 +252,166 @@ class _Client(asyncio.Protocol):
             except Exception:
                 log.exception("%s: a client's connection failed to close", self._listener.name)
         self._listener._left(self)
+
+
+class DatagramSender:
+    """One UDP output of the plugin named ``plugin_name`` (``core.UDP``),
+    of the radio ``radio``, which sends datagrams from a port of its own on
+    ``HOST`` to ``HOST`` and ``port``, where a program may listen, on
+    ``loop``: its session (``core.DatagramSession``), made as it opens,
+    writes a block's frames, the datagrams sent every ``pulse_s`` and
+    those of its close, and reads what that program sends back.
+
+    The address is ``HOST`` alone, never another, and the socket is
+    connected to it, so that the system hands it only what comes from that
+    port of ``HOST``; a datagram from elsewhere is left unread all the
+    same. A datagram sent while nothing listens, which the system answers
+    with a refusal, or that the system cannot take, is lost without a
+    word, the plugin decoding on; one that would let more than
+    ``CLIENT_BUFFER_BYTES`` wait is dropped likewise. Each datagram read,
+    64 KiB at most as UDP's are, goes to the session alone, nothing kept
+    of it here; one that the session refuses or fails on is left, counted
+    and logged at most once every ``DROPS_REPORT_S``, never its content. ``port`` is the one it sends
+    to once open; ``why`` says why it does not send, or is None."""
+
+    def __init__(self, plugin_name: str, output: LocalOutput, port: int, loop: asyncio.AbstractEventLoop,
+                 on_change: Callable[[], None], *, radio: int, clock: Callable[[], float] = time.monotonic) -> None:
+        assert output.session is not None       # a UDP output's, LocalOutput checks
+        self.name = f"{plugin_name}'s {output.label} output"
+        self._loop = loop
+        self._on_change = on_change
+        self._clock = clock
+        self._session = output.session(radio)
+        self._transport: asyncio.DatagramTransport | None = None
+        self._starting: asyncio.Task[Any] | None = None
+        self._pulsing: asyncio.TimerHandle | None = None
+        self._closed = False
+        self._malformed = 0             # datagrams left unread since the latest line
+        self._logged = -math.inf
+        self.wanted = False             # true while it sends: read from the plugin's thread
+        self.port: int | None = None
+        self.why: str | None = None
+        self.clients = 0                # a listener's count, which datagrams do not know
+        self._open(port)
+
+    @property
+    def listening(self) -> bool:
+        return self.port is not None
+
+    def _open(self, port: int) -> None:
+        if port == 0:       # which a listener takes for any free port
+            self.why = "port 0 names no program: choose the port that the program listens on"
+            log.warning("%s cannot send: %s", self.name, self.why)
+            return
+        sending = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        try:
+            sending.bind((HOST, 0))
+            sending.connect((HOST, port))
+            sending.setblocking(False)
+        except OSError as error:
+            sending.close()
+            self.why = send_refused(port, error)
+            log.warning("%s cannot send: %s", self.name, self.why)
+            return
+        self.port = port
+        self.wanted = True
+        self._starting = self._loop.create_task(self._start(sending))
+
+    async def _start(self, sending: socket.socket) -> None:
+        try:
+            transport, _ = await self._loop.create_datagram_endpoint(lambda: _Datagrams(self), sock=sending)
+        except OSError as error:
+            sending.close()
+            self.port, self.why, self.wanted = None, send_refused(0, error), False
+            log.warning("%s cannot send: %s", self.name, self.why)
+            self._on_change()
+            return
+        self._transport = transport
+        if self._closed:
+            transport.close()
+            return
+        self._pulsing = self._loop.call_later(self._session.pulse_s, self._pulse)
+
+    def _send(self, datagrams: list[bytes]) -> None:
+        transport = self._transport
+        if transport is None or transport.is_closing():
+            return
+        for datagram in datagrams:
+            if transport.get_write_buffer_size() + len(datagram) > CLIENT_BUFFER_BYTES:
+                continue
+            transport.sendto(datagram)      # a refusal reaches error_received, which keeps silent
+
+    def put(self, frames: Any) -> None:
+        """Send the datagrams of a block's frames, on the loop."""
+        if self._closed:
+            return
+        self._send(self._session.frames(frames))
+
+    def _pulse(self) -> None:
+        if self._closed:
+            return
+        self._send(self._session.pulse())
+        self._pulsing = self._loop.call_later(self._session.pulse_s, self._pulse)
+
+    def received(self, data: bytes, address: Any) -> None:
+        """A datagram that a program sent back, which the session takes; one
+        that it refuses or fails on left unread, counted and logged."""
+        if self._closed or not (isinstance(address, tuple) and address[:1] == (HOST,)):
+            return
+        try:
+            taken = self._session.receive(data)
+        except Exception:
+            taken = False
+        if taken is False:
+            self._malformed += 1
+            self._report()
+
+    def _report(self, flush: bool = False) -> None:
+        """Log the datagrams left unread since the latest line, at most once
+        every ``DROPS_REPORT_S``, or at once when ``flush``."""
+        now = self._clock()
+        if not self._malformed or not (flush or now - self._logged >= DROPS_REPORT_S):
+            return
+        log.warning("%s left %d datagram%s unread that it could not read", self.name, self._malformed,
+                    "" if self._malformed == 1 else "s")
+        self._malformed = 0
+        self._logged = now
+
+    def close(self) -> None:
+        """Send the session's last datagrams and stop sending. Safe to
+        repeat."""
+        if self._closed:
+            return
+        if self._transport is not None:
+            self._send(self._session.close())
+        self._closed = True
+        self.wanted = False
+        self._report(flush=True)
+        if self._pulsing is not None:
+            self._pulsing.cancel()
+        if self._transport is not None:
+            self._transport.close()     # else _start closes it once made
+        self.port = None
+
+
+class _Datagrams(asyncio.DatagramProtocol):
+    """A UDP output's socket: what comes in goes to its sender, and the
+    system's refusals, a datagram sent while nothing listens, are silent."""
+
+    def __init__(self, sender: DatagramSender) -> None:
+        self._sender = sender
+
+    def datagram_received(self, data: bytes, addr: Any) -> None:
+        self._sender.received(data, addr)
+
+    def error_received(self, exc: Exception) -> None:
+        pass
+
+
+def send_refused(port: int, error: OSError) -> str:
+    """Why a UDP output cannot send to ``port``, as its state says it."""
+    where = f"{HOST}:{port}" if port else HOST
+    return f"cannot send to {where}: {error.strerror or error}"
 
 
 def port_refused(port: int, error: OSError) -> str:

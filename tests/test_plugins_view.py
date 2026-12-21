@@ -102,7 +102,8 @@ console.log(JSON.stringify({
   state({ outputs: 'x' }), state({})].map((message) => s.decodePluginsState(message)?.plugins[0].outputs),
   refused: [state({ refused: 3 }), state({ refused: -1 }), state({ refused: 1.5 }), state({ refused: '2' }), state({})]
     .map((message) => s.decodePluginsState(message)?.plugins[0].refused),
-  declared: [[{ name: 'beast', label: 'Beast', port: 30005 }, { name: '', label: 'X', port: 1 },
+  declared: [[{ name: 'beast', label: 'Beast', port: 30005 }, { name: 'wsjtx', label: 'W', port: 2237, kind: 'udp' },
+    { name: 'later', label: 'L', port: 2, kind: 'sctp' }, { name: '', label: 'X', port: 1 },
     { name: 'x', label: 'X', port: 65536 }, { name: 'y', label: 3, port: 1 }, null], 'x', undefined]
     .map((outputs) => s.decodePlugins([{ ...adsb, outputs }])[0].outputs),
   transmit: [[{ id: 'beacon', name: 'Position beacon', line: 'Your position' }, { id: '', name: 'X', line: 'x' },
@@ -565,6 +566,10 @@ console.log(JSON.stringify({
     output({ listening: 40005, clients: 1 }), output({ listening: 30005, clients: 3 }),
     output({ why: 'port 30005 is in use by another program: decoding goes on without this output' }), output({})]
     .map((one) => v.outputText(entry({}), one)),
+  udpTexts: [output({ name: 'wsjtx', listening: 2237 }), output({ name: 'wsjtx' }),
+    output({ name: 'wsjtx', why: 'port 0 names no program: choose the port that the program listens on' })]
+    .map((one) => v.outputText(entry({ name: 'FT8 and WSPR',
+      outputs: [{ name: 'wsjtx', label: 'WSJT-X (UDP)', port: 2237, kind: 'udp' }] }), one)),
   ports: ['30005', ' 40002 ', '1', '65535', '0', '65536', '', '3e4', '30005.5', '-1', 'x'].map(v.outputPort),
   refusedTexts: [undefined, state({}), state({ refused: 1 }), state({ refused: 12 })].map(v.refusedText),
   elsewhere: [v.elsewhereTabs([], null, plugins, label),
@@ -615,9 +620,12 @@ class PluginsViewTest(unittest.TestCase):
                                            {"value": "3.2", "name": "3.2 MS/s, or 2.4 MS/s where refused"}],
                                        "range": None, "integer": False, "planned": False, "group": "",
                                        "hint": ""}],
-                                  "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005},
-                                                               {"name": "avr", "label": "AVR", "port": 30002},
-                                                               {"name": "sbs", "label": "SBS", "port": 30003}],
+                                  "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005,
+                                                                "kind": "tcp"},
+                                                               {"name": "avr", "label": "AVR", "port": 30002,
+                                                                "kind": "tcp"},
+                                                               {"name": "sbs", "label": "SBS", "port": 30003,
+                                                                "kind": "tcp"}],
                                   "transmit": [], "groups": [], "names": False, "notes": [],
                                   "mapOncePlaced": False, "journalName": "Journal"})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
@@ -803,7 +811,9 @@ class PluginsViewTest(unittest.TestCase):
              {"name": "avr", "on": True, "port": 0, "listening": None, "clients": 0, "why": "port 0 is refused"}],
             [], []])
         # The hello's outputs, the same.
-        self.assertEqual(out["declared"], [[{"name": "beast", "label": "Beast", "port": 30005}], [], []])
+        self.assertEqual(out["declared"], [[{"name": "beast", "label": "Beast", "port": 30005, "kind": "tcp"},
+                                            {"name": "wsjtx", "label": "W", "port": 2237, "kind": "udp"},
+                                            {"name": "later", "label": "L", "port": 2, "kind": "tcp"}], [], []])
         # The frames to transmit refused since it started; 0 from a malformed field or an older engine.
         self.assertEqual(out["refused"], [3, 0, 0, 0, 0])
 
@@ -1222,6 +1232,9 @@ class PluginsViewTest(unittest.TestCase):
             "Serves 127.0.0.1:40005 · 1 program connected", "Serves 127.0.0.1:30005 · 3 programs connected",
             "Port 30005 is in use by another program: decoding goes on without this output",
             "Listens while ADS-B runs"])
+        # A UDP output sends to its port, where a program listens.
+        self.assertEqual(out["udpTexts"], ["Sends to 127.0.0.1:2237", "Sends while FT8 and WSPR runs",
+                                           "Port 0 names no program: choose the port that the program listens on"])
         refused = {"error": "Port: a whole number from 1 to 65535"}
         self.assertEqual(out["ports"], [{"value": 30005}, {"value": 40002}, {"value": 1}, {"value": 65535},
                                         refused, refused, refused, refused, refused, refused, refused])
