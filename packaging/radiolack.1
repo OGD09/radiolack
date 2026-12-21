@@ -161,9 +161,13 @@ is on; or \fIsatellites\fR, the
 satellites, which reads no samples and predicts, from their orbital
 elements and the antenna's position, where each listed satellite stands,
 its Doppler and its passes over the next 24 hours, with the python3\-sgp4
-package; or \fIsstv\fR, SSTV, which decodes the images in the VFO's audio,
+package; \fIsstv\fR, SSTV, which decodes the images in the VFO's audio,
 in NFM, AM, SAM, USB or LSB, keeps the latest 50 and saves each into the
-recordings folder as it ends while its Save every image setting is on. The
+recordings folder as it ends while its Save every image setting is on;
+or \fIft8\fR, FT8 and WSPR, which decodes the band plan's FT8 and WSPR
+dial frequencies within the span, or the VFO taken as a dial, as its
+Listen setting chooses, without tuning the receiver, and shows the
+stations heard with their locators. The
 plugin goes on without any interface, and the receiver then opens at
 start. Given several times, it starts each plugin given. When a plugin
 cannot start, for instance with a receiver that does not tune or does

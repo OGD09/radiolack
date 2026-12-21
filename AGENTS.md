@@ -573,8 +573,8 @@ the history under the tag `v0.1.0`.
   GitHub, under `PROJECT_URL` (`__init__`), alone open in the user's web
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
-  the satellites', SSTV's, the ISM sensors', AIS's, the pagers' and
-  Meteor-M's; `core`
+  the satellites', SSTV's, the ISM sensors', AIS's, the pagers',
+  Meteor-M's and FT8 and WSPR's; `core`
   declares a plugin, its settings, a text among them checked by the
   plugin (`Setting.check`, `TEXT_LIMIT`), what a number's or a text's
   field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, the VFO's channel
@@ -1184,7 +1184,23 @@ the history under the tag `v0.1.0`.
   log-likelihood, the standard and second messages, lookup3's hash of
   15 bits, the call signs heard kept by it (`Hashes`), the messages
   with a prefix or suffix not read, the SNR against the band's noise
-  through a Hann window, the signals decoded left out;
+  through a Hann window, the signals decoded left out; `ft8plugin`, FT8
+  and WSPR's plugin (plugins.md, Where FT8 and WSPR stands), of the
+  open family: Listen's Its channels, the core's `channels`, the band
+  plan's known frequencies that name it, each a dial whose name says its
+  mode (`mode_of`), of the modes ticked, FT8 and WSPR, a channel each
+  `WIDTH_HZ` wide centred `AUDIO_CENTRE_HZ` above the dial at 12 kS/s,
+  labelled by its mode, or The VFO, its frequency the dial; each
+  channel's USB audio kept against the clock (`_Stream`), each slot of
+  UTC cut once whole and decoded in a thread of its own, `MAX_WAITING`
+  waiting at most (`_Work`), a recording's at once; each message's
+  `dt_s` against the slot by the clock, their median over `OFFSET_S`,
+  once `OFFSET_COUNT` came, moving the next slots
+  (`Ft8Decoder.offset_s`); a message per decode, its line as WSJT-X
+  writes its band activity or wsprd its spots (`ft8_line`,
+  `wspr_line`), and an entity per sender's call sign (`sender`), kept
+  `STATION_S`, its band (`band_of`), count, and position, distance and
+  bearing from its locator; received only so far;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1853,7 +1869,12 @@ the history under the tag `v0.1.0`.
   scenes (`ft8_stations`, `busy_slot`, `wspr_beacons`, `busy_wspr`);
   `tests/test_ft8.py`, `tests/test_ft8_message.py` and
   `tests/test_wspr.py` test the blocks against it, and
-  `tests/test_maidenhead.py` the locators.
+  `tests/test_maidenhead.py` the locators. It also sends a band's FT8
+  stations in every slot of UTC and WSPR beacons every even minute, by
+  the clock, at 6 m's dials (`Band`), which the fake rtl_tcp program's
+  `ft8` device serves, its samples paced on the clock (`FakeRtlTcp`'s
+  `paced`), and `tests/test_ft8_plugin.py` tests the plugin
+  (`tests/test_radioproc.py` runs it on the device).
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -2015,7 +2036,8 @@ the history under the tag `v0.1.0`.
   receiver; `tests/test_measure_plugins.py` runs the nine briefly,
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
-  ISM sensors, AIS's stations or the pagers' addresses, or its
+  ISM sensors, AIS's stations, the pagers' addresses or FT8 and
+  WSPR's stations, or its
   images, such as SSTV's, with the one being received, or Meteor-M's
   passes, with the one recorded or decoded, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
@@ -2023,8 +2045,8 @@ the history under the tag `v0.1.0`.
   the satellite that the radio follows; `tests/test_watch_plugin.py`
   runs it against a Radiolack on the fake rtl_tcp's sky, its APRS
   packets, the fictitious satellite, SSTV's test pictures, the ISM
-  probes, AIS's fictitious stations, the fictitious pagers and the
-  fictitious weather satellite's pass. `build_map.py` (plugins.md, Where
+  probes, AIS's fictitious stations, the fictitious pagers, the
+  fictitious FT8 stations and the fictitious weather satellite's pass. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same

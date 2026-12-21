@@ -1,0 +1,413 @@
+"""FT8 and WSPR's plugin (docs/design/plugins.md, FT8 and WSPR, pull
+request 4a): its channels from the band plan's names, a channel's audio
+against the clock, the slots decoded into messages and stations, the
+clock's offset, Listen on the VFO, its decoding thread, and the plugin's
+run through the core's channels, on the test modulator's fictitious
+stations (tests/ft8_modulator.py), on a clock of the tests' own, and the
+fake rtl_tcp's band of them (``Band``)."""
+
+from __future__ import annotations
+
+import threading
+import time
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from radiolack.plugins import core, ft8, ft8plugin, maidenhead, wspr
+from radiolack.plugins.core import Block, ChannelInput, PluginRun
+from radiolack.plugins.ft8plugin import FT8, PLUGIN, WSPR, Ft8Decoder
+from radiolack.sky import Sky
+from tests import ft8_modulator
+from tests.test_plugins_core import Changes, eventually
+
+T0 = 1_800_000_000.0            # 2027-01-15 08:00:00 UTC: an FT8 slot and an even minute
+DIAL_HZ = 50_313_000
+WSPR_DIAL_HZ = 50_293_000
+ANTENNA = (-40.0, -20.0)        # at sea
+BLOCK = 1_200                   # 0.1 s at 12 kS/s
+
+
+def stations() -> list[ft8_modulator.Station]:
+    """Three fictitious FT8 stations, a CQ with its locator among them, at
+    0.2 s behind the slot."""
+    sent = (("CQ", "Q1FT", "BE14", 600.0), ("Q1FT", "Q2WX", "FE52", 1_200.0), ("Q2WX", "Q1FT", "-12", 1_800.0))
+    return [ft8_modulator.Station(f"{to} {de} {extra}", tuple(ft8_modulator.standard(to, de, extra)), frequency,
+                                  0.2, -8.0) for to, de, extra, frequency in sent]
+
+
+def beacons() -> list[ft8_modulator.Beacon]:
+    sent = (("Q4WS", "GM25", 23, 1_450.0), ("Q5WP", "LD60", 30, 1_550.0))
+    return [ft8_modulator.Beacon(f"{call} {grid} {dbm}", tuple(ft8_modulator.wspr_standard(call, grid, dbm)),
+                                 frequency, 0.3, -12.0) for call, grid, dbm, frequency in sent]
+
+
+def slot_channel(sent, seconds: float, lead_s: float, seed: int = 1) -> np.ndarray:
+    """A slot's transmissions over noise as a channel's samples, complex at
+    12 kS/s, centred 1,500 Hz above the dial, from ``lead_s`` before their
+    signals' start."""
+    audio = ft8_modulator.slot_audio(sent, seconds, lead_s, np.random.default_rng(seed))
+    spectrum = np.fft.fft(audio)
+    frequencies = np.fft.fftfreq(len(audio))
+    analytic = np.fft.ifft(spectrum * np.where(frequencies > 0, 2.0, np.where(frequencies == 0, 1.0, 0.0)))
+    return (analytic * np.exp(-2j * np.pi * 1_500.0 * np.arange(len(audio)) / 12_000.0)).astype(np.complex64)
+
+
+def fed(decoder: Ft8Decoder, samples: np.ndarray, start_s: float, frequency_hz: float,
+        channel: ChannelInput | None, *, recorded: bool = True, context=None) -> list[core.Output]:
+    """Blocks of 0.1 s of ``samples`` through ``decoder``, the first
+    sample at ``start_s``: their outputs."""
+    outputs = []
+    for at in range(0, len(samples), BLOCK):
+        piece = samples[at:at + BLOCK]
+        output = decoder.process(Block(piece, 12_000.0, frequency_hz, start_s + (at + len(piece)) / 12_000.0, None,
+                                       context, recorded, channel))
+        if output is not None:
+            outputs.append(output)
+    return outputs
+
+
+def ft8_channel(dial_hz: float = DIAL_HZ) -> ChannelInput:
+    return ChannelInput(dial_hz + 1_500.0, ft8plugin.WIDTH_HZ, 12_000.0, label=FT8)
+
+
+def ft8_slot(clock_s: float = 0.0, seed: int = 1) -> tuple[np.ndarray, float]:
+    """An FT8 slot's channel and the time of its first sample, read by a
+    clock ``clock_s`` ahead."""
+    lead_s = ft8.SEARCH_S + 1.0
+    return slot_channel(stations(), ft8.audio_samples() / 12_000.0 + 3.0, lead_s, seed), \
+        T0 + ft8.START_S - lead_s + clock_s
+
+
+def messages(outputs: list[core.Output]) -> list[dict]:
+    return [message for output in outputs for message in output.messages]
+
+
+class FunctionsTest(unittest.TestCase):
+    def test_a_known_frequency_s_name_says_its_mode(self) -> None:
+        for name, mode in (("FT8", FT8), ("20 m FT8", FT8), ("WSPR", WSPR), ("6 m WSPR beacons", WSPR),
+                           ("FT4", None), ("APRS", None), ("FT8X", None)):
+            with self.subTest(name=name):
+                self.assertEqual(ft8plugin.mode_of(name), mode)
+
+    def test_a_dial_s_band(self) -> None:
+        self.assertEqual([ft8plugin.band_of(hz) for hz in (1_840_000, 14_074_000, 50_313_000, 144_174_000,
+                                                            14_500_000)], ["160 m", "20 m", "6 m", "2 m", None])
+
+    def test_a_sender_s_call_sign(self) -> None:
+        self.assertEqual([ft8plugin.sender(call) for call in ("Q1FT", "<Q1FT>", "<...>", "CQ", "", "Q1 FT")],
+                         ["Q1FT", "Q1FT", None, None, None, None])
+
+    def test_the_lines_as_wsjt_x_and_wsprd_write_them(self) -> None:
+        message = ft8.Decode(ft8_modulator_message("CQ Q1ABC HM73"), 1234.0, 0.4, -12, 10.0, ())
+        self.assertEqual(ft8plugin.ft8_line(T0 + 4 * 3600 + 4 * 60 + 30, message),
+                         "120430 -12  0.4 1234 ~  CQ Q1ABC HM73")
+        spot = wspr.Decode(wspr.Message("Q7WS HJ40 37", "Q7WS", "HJ40", 37), 1_538.0, 0.7, -24, -1.0)
+        self.assertEqual(ft8plugin.wspr_line(T0 + 4 * 3600 + 4 * 60, 14_095_600.0, spot),
+                         "1204 -24  0.7  14.097138  -1  Q7WS HJ40 37")
+
+
+def ft8_modulator_message(text: str):
+    """A message as ``ft8_message`` reads it, of the text alone."""
+    from radiolack.plugins.ft8_message import STANDARD, Message
+    return Message(text, STANDARD)
+
+
+class ChannelsTest(unittest.TestCase):
+    def test_its_channels_are_the_band_plan_s_dials_of_the_modes_ticked(self) -> None:
+        planned = ((14_074_000, "FT8"), (14_095_600, "WSPR"), (14_080_000, "FT4"), (144_800_000, "APRS"),
+                   (14_074_000, "FT8 again"))
+        channels = PLUGIN.channels_for(PLUGIN.defaults(), planned)
+        self.assertEqual([(one.frequency_hz, one.label, one.width_hz, one.rate_hz) for one in channels],
+                         [(14_075_500, FT8, 3_200.0, 12_000.0), (14_097_100, WSPR, 3_200.0, 12_000.0)])
+        unticked = PLUGIN.channels_for({**PLUGIN.defaults(), "wspr": False}, planned)
+        self.assertEqual([one.label for one in unticked], [FT8])
+        self.assertEqual(PLUGIN.channels_for({**PLUGIN.defaults(), "ft8": False, "wspr": False}, planned), ())
+
+    def test_listen_chooses_its_channels_or_the_vfo(self) -> None:
+        self.assertEqual(PLUGIN.inputs, ("channels", "vfo"))
+        self.assertEqual(PLUGIN.input_for(PLUGIN.defaults()), "channels")
+        self.assertEqual(PLUGIN.input_for({**PLUGIN.defaults(), "listen": "vfo"}), "vfo")
+        self.assertEqual(PLUGIN.vfo_channel(PLUGIN.defaults()), ChannelInput(1_500.0, 3_200.0, 12_000.0))
+
+
+class StreamTest(unittest.TestCase):
+    def test_follows_the_clock_fills_a_short_gap_and_starts_again_after_a_long_one(self) -> None:
+        stream = ft8plugin._Stream()
+        block = np.zeros(BLOCK, np.complex64)
+        stream.add(block, T0 + 0.1)
+        self.assertAlmostEqual(stream.start_s, T0)
+        # A block a little late moves the clock by a share of it.
+        stream.add(block, T0 + 0.3)
+        self.assertAlmostEqual(stream.start_s, T0 + ft8plugin.FOLLOW * 0.1)
+        # A second missing: silence in its place, the samples kept in time.
+        stream.add(block, T0 + 1.4)
+        self.assertAlmostEqual(stream.end_s, T0 + 1.4, delta=0.02)
+        self.assertAlmostEqual(len(stream.audio), 1.4 * 12_000, delta=100)
+        # Ten seconds missing, or a clock back: it starts again.
+        for end_s in (T0 + 11.5, T0 + 5.0):
+            stream.add(block, end_s)
+            self.assertEqual((stream.start_s, len(stream.audio)), (end_s - 0.1, BLOCK))
+
+    def test_gives_each_slot_once_its_audio_is_whole_and_lets_the_rest_go(self) -> None:
+        stream = ft8plugin._Stream()
+        slot = ft8plugin.SLOTS[FT8]
+        start_s = T0 - 3.0
+        stream.add(np.zeros(BLOCK, np.complex64), start_s + 0.1)
+        ready = []
+        for index in range(1, 400):
+            stream.add(np.zeros(BLOCK, np.complex64), start_s + (index + 1) * 0.1)
+            ready += stream.slots((FT8,))
+        self.assertEqual([t0 for _, t0, _ in ready], [T0, T0 + 15.0])
+        self.assertTrue(all(len(audio) == slot.samples for _, _, audio in ready))
+        # What it keeps reaches back to the next slot's first sample alone.
+        self.assertLessEqual(stream.start_s, slot.first(T0 + 30.0) + 1e-6)
+        self.assertGreater(stream.start_s, slot.first(T0 + 30.0) - 0.2)
+        # A slot whose signals start too soon after the audio waits for the next.
+        late = ft8plugin._Stream()
+        late.add(np.zeros(BLOCK, np.complex64), T0 + 0.3)
+        self.assertEqual(late.slots((FT8,)), [])
+        self.assertEqual(late.next[FT8], T0 + 15.0)
+
+
+class DecoderTest(unittest.TestCase):
+    def decoder(self, **settings) -> Ft8Decoder:
+        decoder = Ft8Decoder(12_000.0, {**PLUGIN.defaults(), **settings})
+        self.addCleanup(decoder.cancel)
+        return decoder
+
+    def test_decodes_an_ft8_slot_into_its_messages_and_stations(self) -> None:
+        samples, start_s = ft8_slot()
+        outputs = fed(self.decoder(), samples, start_s, DIAL_HZ + 1_500.0, ft8_channel(),
+                      context=Sky(position=ANTENNA))
+        self.assertEqual(sorted(message["message"] for message in messages(outputs)),
+                         sorted(one.text for one in stations()))
+        cq = next(message for message in messages(outputs) if message["message"].startswith("CQ"))
+        self.assertEqual(cq["says"], f"080000 {cq['snr_db']:3d}  0.2 {round(cq['audio_hz']):4d} ~  CQ Q1FT BE14")
+        self.assertEqual((cq["mode"], cq["dial_hz"], cq["band"], cq["call"]), (FT8, DIAL_HZ, "6 m", "Q1FT"))
+        self.assertAlmostEqual(cq["audio_hz"], 600.0, delta=4.0)
+        self.assertAlmostEqual(cq["dt_s"], 0.2, delta=0.1)
+        # The stations: Q1FT sent twice, its locator and position from the CQ; Q2WX's from its call.
+        entities = {key: fields for output in outputs for key, fields in output.entities.items()}
+        self.assertEqual(sorted(entities), ["Q1FT", "Q2WX"])
+        q1ft = entities["Q1FT"]
+        self.assertEqual((q1ft["decodes"], q1ft["locator"], q1ft["mode"]), (2, "BE14", FT8))
+        position = maidenhead.position("BE14")
+        self.assertEqual((q1ft["latitude"], q1ft["longitude"]), position)
+        self.assertEqual(q1ft["distance_km"], round(maidenhead.distance_km(ANTENNA, position), 1))
+        self.assertEqual(q1ft["bearing_deg"], round(maidenhead.bearing_deg(ANTENNA, position), 1))
+        self.assertEqual(entities["Q2WX"]["locator"], "FE52")
+
+    def test_a_station_has_no_distance_without_the_antenna_s_position(self) -> None:
+        samples, start_s = ft8_slot()
+        outputs = fed(self.decoder(), samples, start_s, DIAL_HZ + 1_500.0, ft8_channel())
+        entity = next(output.entities["Q1FT"] for output in outputs if "Q1FT" in output.entities)
+        self.assertIn("latitude", entity)
+        self.assertNotIn("distance_km", entity)
+
+    def test_the_clock_s_offset_shows_in_each_message_s_time_offset(self) -> None:
+        # The computer's clock 0.8 s ahead: its slots start that much earlier, and the signals seem as late.
+        samples, start_s = ft8_slot(clock_s=0.8)
+        found = messages(fed(self.decoder(), samples, start_s, DIAL_HZ + 1_500.0, ft8_channel()))
+        self.assertEqual(len(found), 3)
+        for message in found:
+            self.assertAlmostEqual(message["dt_s"], 0.2 + 0.8, delta=0.1)
+
+    def test_the_clock_s_offset_moves_the_next_slots(self) -> None:
+        # The clock 2 s behind: the signals 2.2 s early by it, found within the search's 2.5 s; once five
+        # are decoded their median moves the next slots, whose signals the search finds again near its middle.
+        decoder = self.decoder()
+        self.assertEqual(decoder.offset_s(T0), 0.0)
+        first, first_s = ft8_slot(clock_s=-2.0)
+        found = messages(fed(decoder, first, first_s, DIAL_HZ + 1_500.0, ft8_channel()))
+        self.assertEqual(len(found), 3)
+        self.assertEqual(decoder.offset_s(T0 + 15.0), 0.0)      # three decoded: too few
+        second, second_s = ft8_slot(clock_s=-2.0, seed=2)
+        found = messages(fed(decoder, second, second_s + 15.0, DIAL_HZ + 1_500.0, ft8_channel()))
+        self.assertEqual(len(found), 3)
+        for message in found:
+            self.assertAlmostEqual(message["dt_s"], 0.2 - 2.0, delta=0.1)
+        self.assertAlmostEqual(decoder.offset_s(T0 + 30.0), -1.8, delta=0.1)
+        third, third_s = ft8_slot(clock_s=-2.0, seed=3)
+        with mock.patch.object(ft8plugin._Work, "decode", autospec=True, side_effect=ft8plugin._Work.decode) as decode:
+            later = messages(fed(decoder, third, third_s + 30.0, DIAL_HZ + 1_500.0, ft8_channel()))
+        [(_, job)] = [call.args for call in decode.call_args_list]
+        self.assertAlmostEqual(job.offset_s, -1.8, delta=0.1)
+        self.assertEqual(len(later), 3)
+        for message in later:
+            self.assertAlmostEqual(message["dt_s"], 0.2 - 2.0, delta=0.1)
+        # Two minutes without a decode: no offset any more.
+        self.assertEqual(decoder.offset_s(T0 + 30.0 + ft8plugin.OFFSET_S + 20.0), 0.0)
+
+    def test_decodes_wspr_s_two_minutes_on_its_channel(self) -> None:
+        lead_s = wspr.SEARCH_S + 1.0
+        samples = slot_channel(beacons(), ft8plugin.SLOTS[WSPR].samples / 12_000.0 + 3.0, lead_s)
+        channel = ChannelInput(WSPR_DIAL_HZ + 1_500.0, 3_200.0, 12_000.0, label=WSPR)
+        found = messages(fed(self.decoder(), samples, T0 + wspr.START_S - lead_s, WSPR_DIAL_HZ + 1_500.0, channel))
+        self.assertEqual(sorted(message["message"] for message in found), sorted(one.text for one in beacons()))
+        spot = next(message for message in found if message["call"] == "Q4WS")
+        self.assertEqual((spot["mode"], spot["power_dbm"], spot["dial_hz"]), (WSPR, 23, WSPR_DIAL_HZ))
+        self.assertTrue(spot["says"].startswith("0800 "))
+        self.assertIn(f"{(WSPR_DIAL_HZ + spot['audio_hz']) / 1e6:10.6f}"[:8], spot["says"])
+
+    def test_the_vfo_s_channel_decodes_the_modes_ticked(self) -> None:
+        samples, start_s = ft8_slot()
+        found = messages(fed(self.decoder(), samples, start_s, DIAL_HZ + 1_500.0, None))
+        self.assertEqual(len(found), 3)
+        self.assertEqual(found[0]["dial_hz"], DIAL_HZ)
+        self.assertEqual(messages(fed(self.decoder(ft8=False), samples, start_s, DIAL_HZ + 1_500.0, None)), [])
+
+    def test_counts_on_through_new_settings(self) -> None:
+        samples, start_s = ft8_slot()
+        first = self.decoder()
+        fed(first, samples, start_s, DIAL_HZ + 1_500.0, ft8_channel())
+        second = self.decoder(wspr=False)
+        second.carry(first)
+        again, again_s = ft8_slot(seed=2)
+        outputs = fed(second, again, again_s + 15.0, DIAL_HZ + 1_500.0, ft8_channel())
+        entity = next(output.entities["Q1FT"] for output in outputs if "Q1FT" in output.entities)
+        self.assertEqual(entity["decodes"], 4)
+
+    def test_a_live_slot_is_decoded_in_its_thread_and_comes_with_a_later_block(self) -> None:
+        samples, start_s = ft8_slot()
+        decoder = self.decoder()
+        outputs = fed(decoder, samples, start_s, DIAL_HZ + 1_500.0, ft8_channel(), recorded=False)
+        quiet = np.zeros(BLOCK, np.complex64)
+        end_s = start_s + len(samples) / 12_000.0
+        deadline = time.monotonic() + 30.0
+        while len(messages(outputs)) < 3 and time.monotonic() < deadline:
+            end_s += 0.1
+            output = decoder.process(Block(quiet, 12_000.0, DIAL_HZ + 1_500.0, end_s, None, None, False,
+                                           ft8_channel()))
+            if output is not None:
+                outputs.append(output)
+            time.sleep(0.01)
+        self.assertEqual(len(messages(outputs)), 3)
+
+    def test_its_thread_keeps_a_bounded_queue_and_ends_once_cancelled(self) -> None:
+        work = ft8plugin._Work()
+        release = threading.Event()
+        decoding = threading.Event()
+
+        def slow(job):
+            decoding.set()
+            release.wait(5.0)
+            return ft8plugin._Done(job)
+        with mock.patch.object(work, "decode", slow), self.assertLogs("radiolack.plugins.ft8plugin", "WARNING"):
+            for index in range(ft8plugin.MAX_WAITING + 4):
+                work.add(ft8plugin._Job(FT8, DIAL_HZ, T0 + 15.0 * index, np.zeros(8, np.float32)))
+                if index == 0:
+                    self.assertTrue(decoding.wait(5.0))
+            self.assertEqual(len(work._jobs), ft8plugin.MAX_WAITING)
+            self.assertEqual(work._jobs[0].t0_s, T0 + 15.0 * 4)
+            work.cancel()
+            release.set()
+            eventually(lambda: work._thread is None)
+        self.assertEqual(work.take(), [])
+
+    def test_refuses_another_rate(self) -> None:
+        with self.assertRaisesRegex(ValueError, "^its channels come at 24000 Hz rather than 12000 Hz$"):
+            Ft8Decoder(24_000.0, PLUGIN.defaults())
+
+
+class BandTest(unittest.TestCase):
+    """The fake rtl_tcp's band (ft8_modulator.Band), read at 12 kS/s on
+    each dial's channel over noise, decoded as the plugin does."""
+
+    def channel(self, band: ft8_modulator.Band, seconds: float, centre_hz: float, start_s: float) -> np.ndarray:
+        count = round(seconds * 12_000)
+        noise = 0.05
+        rng = np.random.default_rng(4)
+        samples = band.samples(0.0, 12_000.0, count, noise, ft8_modulator.BAND_FT8_DIAL_HZ - centre_hz)
+        samples += noise / np.sqrt(2) * (rng.standard_normal(count) + 1j * rng.standard_normal(count))
+        return samples.astype(np.complex64)
+
+    def test_its_stations_in_every_slot_and_its_beacons_every_even_minute(self) -> None:
+        start_s = T0 - 3.0
+        decoder = Ft8Decoder(12_000.0, PLUGIN.defaults())
+        self.addCleanup(decoder.cancel)
+        ft8_centre = ft8_modulator.BAND_FT8_DIAL_HZ + 1_500.0
+        stations = ft8_modulator.Band(clock=lambda: start_s, beacons=())
+        found = messages(fed(decoder, self.channel(stations, 36.0, ft8_centre, start_s), start_s, ft8_centre,
+                             ft8_channel(ft8_modulator.BAND_FT8_DIAL_HZ)))
+        self.assertEqual(sorted((message["says"][:6], message["message"]) for message in found),
+                         sorted((t0, text) for t0 in ("080000", "080015")
+                                for text in stations.texts()))
+        wspr_centre = ft8_modulator.BAND_WSPR_DIAL_HZ + 1_500.0
+        beacons = ft8_modulator.Band(clock=lambda: start_s, stations=())
+        channel = ChannelInput(wspr_centre, 3_200.0, 12_000.0, label=WSPR)
+        found = messages(fed(decoder, self.channel(beacons, 125.0, wspr_centre, start_s), start_s, wspr_centre,
+                             channel))
+        self.assertEqual(sorted(message["message"] for message in found), sorted(beacons.texts()))
+        self.assertEqual({message["dial_hz"] for message in found}, {ft8_modulator.BAND_WSPR_DIAL_HZ})
+        for message in found:
+            self.assertAlmostEqual(message["dt_s"], ft8_modulator.BAND_DT_S, delta=0.2)
+
+
+class RunTest(unittest.TestCase):
+    """The plugin run by the core on a receiver's samples, its channels
+    named by a band plan, on the tests' clock."""
+
+    RATE_HZ = 96_000.0
+    CENTRE_HZ = DIAL_HZ - 20_000.0
+
+    def run_on(self, settings: dict, plan) -> PluginRun:
+        run = PluginRun(PLUGIN, {**PLUGIN.defaults(), **settings}, Changes(), queue_s=60.0, plan=plan)
+        self.addCleanup(lambda: (run.stop(), run.join(5.0)))
+        return run
+
+    def span(self) -> tuple[np.ndarray, float]:
+        """An FT8 slot at DIAL_HZ as a receiver's samples at RATE_HZ,
+        centred CENTRE_HZ, from the time of their first sample."""
+        channel, start_s = ft8_slot()
+        spectrum = np.fft.fftshift(np.fft.fft(channel))
+        up = round(self.RATE_HZ / 12_000.0)
+        padded = np.zeros(len(channel) * up, np.complex128)
+        middle = len(padded) // 2 - len(channel) // 2
+        padded[middle:middle + len(channel)] = spectrum
+        wide = np.fft.ifft(np.fft.ifftshift(padded)) * up
+        offset_hz = DIAL_HZ + 1_500.0 - self.CENTRE_HZ
+        wide *= np.exp(2j * np.pi * offset_hz * np.arange(len(wide)) / self.RATE_HZ)
+        return (0.3 * wide).astype(np.complex64), start_s
+
+    def feed(self, run: PluginRun, samples: np.ndarray, start_s: float, vfo_hz: float | None = None) -> None:
+        """``samples`` in blocks of 0.1 s, then quiet blocks, which bring the
+        slots decoded meanwhile, until three messages come."""
+        size = round(self.RATE_HZ / 10)
+        for at in range(0, len(samples), size):
+            piece = samples[at:at + size]
+            run.feed(piece, self.RATE_HZ, self.CENTRE_HZ, start_s + (at + len(piece)) / self.RATE_HZ, vfo_hz=vfo_hz)
+        end_s = start_s + len(samples) / self.RATE_HZ
+        deadline = time.monotonic() + 60.0
+        while len(run.results.since(0)[1]) < 3 and time.monotonic() < deadline:
+            end_s += 0.1
+            run.feed(np.zeros(size, np.complex64), self.RATE_HZ, self.CENTRE_HZ, end_s, vfo_hz=vfo_hz)
+            time.sleep(0.05)
+
+    def test_decodes_its_channels_that_the_band_plan_names(self) -> None:
+        run = self.run_on({}, lambda: ((round(DIAL_HZ), "FT8"), (round(WSPR_DIAL_HZ), "WSPR"),
+                                       (144_174_000, "FT8")))
+        samples, start_s = self.span()
+        self.feed(run, samples, start_s)
+        found = run.results.since(0)[1]
+        self.assertEqual(sorted(message["fields"]["message"] for message in found),
+                         sorted(one.text for one in stations()))
+        self.assertEqual({message["fields"]["dial_hz"] for message in found}, {DIAL_HZ})
+        self.assertEqual(run.state, "running")
+
+    def test_waits_while_the_band_plan_names_none(self) -> None:
+        run = self.run_on({}, lambda: ())
+        run.feed(np.zeros(9_600, np.complex64), self.RATE_HZ, self.CENTRE_HZ, T0)
+        eventually(lambda: run.why == "the band plan names none of its channels")
+        self.assertEqual(run.state, "waiting")
+
+    def test_listens_to_the_vfo_taken_as_a_dial(self) -> None:
+        run = self.run_on({"listen": "vfo"}, lambda: ())
+        samples, start_s = self.span()
+        self.feed(run, samples, start_s, vfo_hz=DIAL_HZ)
+        self.assertEqual({message["fields"]["dial_hz"] for message in run.results.since(0)[1]}, {DIAL_HZ})
+
+
+if __name__ == "__main__":
+    unittest.main()

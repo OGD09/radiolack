@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Watch a plugin's results in a terminal: the table of its entities, such
-as ADS-B's aircraft, APRS's stations, the satellites or the ISM sensors,
-or of its images, such as SSTV's or Meteor-M's, from a Radiolack
-already running, before the interface's pane shows them
-(docs/design/plugins.md, pull requests 6 and 7, APRS's pull request 3,
-the satellites' pull request 4, ISM's pull request 3 and Meteor-M's
-pull request 4).
+as ADS-B's aircraft, APRS's stations, the satellites, the ISM sensors
+or FT8 and WSPR's stations, or of its images, such as SSTV's or
+Meteor-M's, from a Radiolack already running, before the interface's
+pane shows them (docs/design/plugins.md, pull requests 6 and 7, APRS's
+pull request 3, the satellites' pull request 4, ISM's pull request 3,
+Meteor-M's pull request 4 and FT8 and WSPR's pull request 4a).
 
 It connects to that Radiolack's stream on 127.0.0.1, as an interface does,
 shows the radio given (the first unless told), follows the plugin's

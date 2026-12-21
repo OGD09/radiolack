@@ -11,6 +11,7 @@ import socket
 import struct
 import sys
 import tempfile
+import time
 import unittest
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -239,6 +240,12 @@ class FakeRtlTcp:
     ``samples`` for a span of time, at the current rate, while the
     current setting's band holds that frequency, their levels over the
     noise.
+
+    ``paced`` sends the samples at the sample rate on the computer's
+    clock, each chunk when its first sample is due, rather than a chunk
+    every ``interval_s``, for a sky whose signals keep to the clock, such as
+    FT8's slots of UTC (the FT8 test modulator's ``Band``); a stream that
+    falls more than a second behind goes on from the clock's time.
     """
 
     def __init__(self, *, port: int = 0, magic: bytes = b"RTL0", tuner_type: int = 5,
@@ -246,7 +253,8 @@ class FakeRtlTcp:
                  interval_s: float = 0.002, apply_delay_s: float = 0.05,
                  carriers: dict[float, float] | None = None, noise: float = 0.02,
                  crystal_ppb: int = 0, tuner_pll: Callable[[int, int, int, str], float] | None = None,
-                 impulses: tuple[int, int] | None = None, sky: tuple[float, Any] | None = None) -> None:
+                 impulses: tuple[int, int] | None = None, sky: tuple[float, Any] | None = None,
+                 paced: bool = False) -> None:
         self.port = port
         self.magic = magic
         self.tuner_type = tuner_type
@@ -261,6 +269,7 @@ class FakeRtlTcp:
         self.tuner_pll = tuner_pll
         self.impulses = impulses
         self.sky = sky
+        self.paced = paced
         self.sending = True             # False: send no samples
         self.frequency_hz = 100_000_000     # left by a previous client
         self.sample_rate_hz = 2_048_000
@@ -356,6 +365,7 @@ class FakeRtlTcp:
         await asyncio.sleep(0.01)
         rest, offset = header[5:], 0
         stream = b""        # carrier samples made and not sent yet
+        due_s = time.monotonic()        # paced: when the next chunk's first sample is due
         for size in itertools.chain([self.chunk_bytes + 1], itertools.repeat(self.chunk_bytes)):
             data = b""
             if self.sending and self.carriers is not None:
@@ -371,7 +381,11 @@ class FakeRtlTcp:
                 writer.write(rest + data)
                 rest = b""
                 await writer.drain()
-            await asyncio.sleep(self.interval_s)
+            if not self.paced:
+                await asyncio.sleep(self.interval_s)
+                continue
+            due_s = max(due_s + size / 2 / self.sample_rate_hz, time.monotonic() - 1.0)
+            await asyncio.sleep(max(0.0, due_s - time.monotonic()))
 
     def _carrier_samples(self, count: int) -> bytes:
         """``count`` I/Q pairs of the carriers within the current setting's
