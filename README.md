@@ -2383,7 +2383,9 @@ transmit functions ([docs/design/outputs-and-transmit.md](docs/design/outputs-an
 
 Settings, after Remote access, has a **Transmit** part too, greyed on
 every device, with the same note and Why?, whose card opens under it:
-the station's Call sign, empty, the Bands your licence allows, a box per
+the station's Call sign, empty, its Locator, empty, for FT8's messages,
+with **From the antenna's position**, which would fill it, the Bands
+your licence allows, a box per
 amateur band of the band plan in use, none ticked, and Power, at its
 lowest. Nothing personal ships, nothing there can change while
 Radiolack does not transmit, and Radiolack saves none of it. Below
@@ -3101,8 +3103,15 @@ back where the reservation found it; a scheduled satellite pass that
 takes the receiver stops the hopping until its end, the receiver then
 going to the band of that time, and no scan or calibration starts while
 the receiver is reserved. `--decode ft8` reserves the receiver when the
-saved settings follow the band hopping. Received only for now: its
-transmission, greyed, comes in a later version.
+saved settings follow the band hopping. Its transmit function,
+**QSO**, shows greyed under Transmit in its settings, as Radiolack does
+not transmit: FT8's six standard messages from the station's call sign
+and locator, the CQ, the answer, the report, R and the report, RR73 and
+73, a **Call CQ** or a **Reply** on a CQ in its journal, which shows
+on each CQ from a standard call sign and opens why transmission is
+off, then **Auto Seq** to the 73, its audio frequency, 1500 Hz, its
+slots, even, and **Stop after**, 6 minutes. WSPR's beacon, greyed,
+comes in a later version.
 
 **The schedule** receives satellites automatically, whether or not an
 interface is open or any decoder runs, as long as Radiolack runs

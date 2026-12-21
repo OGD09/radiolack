@@ -1,0 +1,306 @@
+"""Tests for FT8's QSO, greyed (radiolack/plugins/ft8send.py;
+docs/design/plugins.md, FT8 and WSPR's transmission, greyed): the
+encoder's messages read back by ft8_message.py, its codewords and tones
+against the tests' modulator's (tests/ft8_modulator.py), its audio read
+back by the plugin's own decoder; the QSO on the tests' clock; the
+function's defaults ship empty, and its request is refused by
+``transmit.request``. Fictitious call signs under the Q prefix, a digit
+after it, and locators at sea. Nothing here reaches a device nor
+``transmit.Key``."""
+
+import ast
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import numpy as np
+
+from radiolack import bandplan, demod, transmit, voice
+from radiolack.plugins import ft8, ft8_ldpc, ft8_message, ft8plugin, ft8send
+from tests import ft8_modulator as modulator
+
+STATION = transmit.Station("Q9ST", ("20 m", "6 m"), 0.0, locator="AN15")
+PLAN = bandplan.load_plan("europe")
+DIAL_HZ = 14_074_000
+EVEN_T0 = 1_797_160_200.0       # a slot of UTC that begins on an even multiple of 15 s
+ODD_T0 = EVEN_T0 + ft8.SLOT_S
+
+
+def read(bits: list[int]) -> ft8_message.Message:
+    message = ft8_message.unpack(bits, ft8_message.Hashes())
+    assert message is not None
+    return message
+
+
+def heard(text: str) -> ft8_message.Message:
+    """A message as the plugin's decoder would give it."""
+    to, de, *extra = text.split()
+    return read(ft8send.pack(to, de, *extra))
+
+
+def decode(sound: np.ndarray, snr_db: float, seed: int = 0) -> list[ft8.Decode]:
+    """``sound`` at ``snr_db`` in 2,500 Hz in a slot's audio, as the
+    plugin's decoder takes it."""
+    rng = np.random.default_rng(seed)
+    audio = rng.normal(0.0, 1.0, ft8.audio_samples())
+    start = round(ft8.SEARCH_S * ft8.RATE_HZ)
+    audio[start:start + len(sound)] += modulator.amplitude(snr_db) * sound
+    return ft8.Decoder().decode(audio.astype(np.float32))
+
+
+class EncoderTest(unittest.TestCase):
+    def test_the_six_messages_read_back(self):
+        fields = ft8send.messages("Q9ST", "AN15", "Q1FT", -7)
+        texts = [read(ft8send.pack(*message)).text for message in fields]
+        self.assertEqual(texts, ["CQ Q9ST AN15", "Q1FT Q9ST AN15", "Q1FT Q9ST -07", "Q1FT Q9ST R-07",
+                                 "Q1FT Q9ST RR73", "Q1FT Q9ST 73"])
+        # Before a QSO: THEM and 0 dB stand for what is not known yet.
+        self.assertEqual(ft8send.messages("Q9ST", "AN15", None, None)[2], ("THEM", "Q9ST", "+00"))
+
+    def test_call_signs_and_fields_as_the_modulator_packs_them(self):
+        for to, de, extra in (("CQ", "Q1FT", "BE14"), ("Q1FT", "Q22WX", "-24"), ("QRZ", "9Q1A", ""),
+                              ("DE", "Q1ABC", "R+49"), ("Q1FT", "Q2WX", "RRR"), ("Q1FT", "Q2WX", "RR73")):
+            with self.subTest(message=(to, de, extra)):
+                self.assertEqual(ft8send.pack(to, de, extra), modulator.standard(to, de, extra))
+
+    def test_what_it_does_not_send(self):
+        # Standard call signs alone: no prefix, suffix, hash nor 3X's packing; reports from -30 to +49.
+        for call in ("Q9ST/P", "F/Q9ST", "<Q9ST>", "QX0ST", "Q9", "Q9STUV", "q9st", "Q9 ST", ""):
+            with self.subTest(call=call), self.assertRaises(ValueError):
+                ft8send.pack("CQ", call, "AN15")
+        for extra in ("-31", "+50", "AN1", "S015", "R AN15", "RR"):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                ft8send.pack("Q1FT", "Q9ST", extra)
+
+    def test_its_codewords_pass_every_check_and_its_tones_are_the_modulator_s(self):
+        for fields in ft8send.messages("Q9ST", "AN15", "Q1FT", 12):
+            with self.subTest(fields=fields):
+                word = ft8send.codeword(ft8send.pack(*fields))
+                self.assertTrue(ft8_ldpc.crc_matches(word))
+                self.assertFalse(ft8_ldpc.syndromes(word[None, :]).any())
+                self.assertEqual(word.tolist(), modulator.codeword(modulator.standard(*fields)))
+                self.assertEqual(list(ft8send.tones(*fields)), modulator.tones(word.tolist()))
+
+    def test_its_audio_read_back_by_the_plugin_s_decoder(self):
+        for audio_hz, snr_db in ((ft8send.AUDIO_LOW_HZ, 0.0), (1_234.5, -15.0), (ft8send.AUDIO_HIGH_HZ, -10.0)):
+            with self.subTest(audio_hz=audio_hz, snr_db=snr_db):
+                sound = ft8send.audio(ft8send.tones("Q1FT", "Q9ST", "R-07"), audio_hz)
+                self.assertEqual(len(sound), ft8.SYMBOLS * ft8.SYMBOL_SAMPLES)
+                (found,) = decode(sound, snr_db)
+                self.assertEqual(found.message.text, "Q1FT Q9ST R-07")
+                self.assertAlmostEqual(found.frequency_hz, audio_hz, delta=ft8.BIN_HZ)
+                self.assertAlmostEqual(found.snr_db, snr_db, delta=3)
+
+    def test_continuous_in_phase(self):
+        # GFSK: no sample leaps further than the highest tone's step, its ends ramped from and to zero.
+        sound = ft8send.audio(ft8send.tones("CQ", "Q9ST", "AN15"), 2_000.0)
+        highest = 2 * np.pi * (2_000.0 + 7 * ft8.TONE_HZ) / ft8.RATE_HZ
+        self.assertLessEqual(np.max(np.abs(np.diff(sound))), highest)
+        self.assertLessEqual(np.max(np.abs(sound)), 1.0)
+        self.assertEqual((sound[0], round(abs(sound[-1]), 3)), (0.0, 0.0))
+
+    def test_its_settings_checks(self):
+        for kwargs in ({"audio_hz": 150.0}, {"audio_hz": 2_960.0}, {"audio_hz": float("nan")}, {"slot": "first"},
+                       {"stop_after_s": 30.0}, {"stop_after_s": 7_200.0}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                ft8send.Settings(**kwargs)
+
+
+class QsoTest(unittest.TestCase):
+    """The QSO on the tests' clock: what it would send in each slot."""
+
+    def test_a_cq_answered_and_ended_by_auto_seq(self):
+        qso = ft8send.Qso()
+        self.assertIsNone(qso.due(EVEN_T0, EVEN_T0))        # nothing before Call CQ
+        qso.call_cq(EVEN_T0 - 1)
+        self.assertEqual((qso.due(EVEN_T0, EVEN_T0), qso.due(ODD_T0, ODD_T0)), (1, None))
+        qso.heard(heard("Q9ST Q1FT BE14"), -11.4, "Q9ST", ODD_T0 + 14)
+        self.assertEqual((qso.them, qso.report_db, qso.next), ("Q1FT", -11, 3))
+        qso.heard(heard("Q9ST Q1FT R-03"), -9.0, "Q9ST", ODD_T0 + 44)
+        self.assertEqual((qso.heard_db, qso.next), (-3, 5))
+        qso.heard(heard("Q9ST Q1FT 73"), -9.0, "Q9ST", ODD_T0 + 74)
+        self.assertEqual((qso.armed, qso.stopped, qso.due(EVEN_T0 + 90, EVEN_T0 + 90)), (False, ft8send.ENDED, None))
+
+    def test_a_reply_on_a_cq_and_auto_seq_to_its_73(self):
+        qso = ft8send.Qso()
+        qso.reply(heard("CQ Q1FT BE14"), -17.6, ODD_T0, ODD_T0 + 14)
+        # Its sender's call sign alone, and the SNR heard; its slots the other parity's.
+        self.assertEqual((qso.them, qso.report_db, qso.slot, qso.next), ("Q1FT", -18, ft8send.EVEN, 2))
+        self.assertEqual(ft8send.messages("Q9ST", "AN15", qso.them, qso.report_db)[1], ("Q1FT", "Q9ST", "AN15"))
+        self.assertEqual((qso.due(ODD_T0 + 15, ODD_T0 + 15), qso.due(ODD_T0 + 30, ODD_T0 + 30)), (2, None))
+        qso.heard(heard("Q9ST Q1FT -05"), -12.0, "Q9ST", ODD_T0 + 44)
+        self.assertEqual((qso.heard_db, qso.next), (-5, 4))
+        qso.heard(heard("Q9ST Q1FT RR73"), -12.0, "Q9ST", ODD_T0 + 74)
+        self.assertEqual(qso.next, 6)
+        qso.sent(6)
+        self.assertEqual((qso.armed, qso.stopped), (False, ft8send.ENDED))
+
+    def test_auto_seq_never_arms_it_and_reads_only_its_own_qso(self):
+        qso = ft8send.Qso()
+        qso.heard(heard("Q9ST Q1FT BE14"), -5.0, "Q9ST", EVEN_T0)     # an answer while it calls nothing
+        self.assertEqual((qso.next, qso.armed), (None, False))
+        qso.call_cq(EVEN_T0)
+        for text in ("Q8XX Q1FT BE14", "CQ Q1FT BE14", "Q9ST Q1FT -05"):    # another's, a CQ, a report too soon
+            qso.heard(heard(text), -5.0, "Q9ST", EVEN_T0 + 20)
+        self.assertEqual((qso.them, qso.next), (None, 1))
+        qso.heard(heard("Q9ST Q1FT BE14"), -5.0, "Q9ST", EVEN_T0 + 20)
+        qso.heard(heard("Q9ST Q2WX R-01"), -5.0, "Q9ST", EVEN_T0 + 50)   # another station's report
+        self.assertEqual((qso.them, qso.next), ("Q1FT", 3))
+        off = ft8send.Qso(ft8send.Settings(auto_seq=False))
+        off.call_cq(EVEN_T0)
+        off.heard(heard("Q9ST Q1FT BE14"), -5.0, "Q9ST", EVEN_T0 + 20)
+        self.assertEqual((off.them, off.next), (None, 1))
+
+    def test_halt_and_the_watchdog_stop_it_auto_seq_included(self):
+        qso = ft8send.Qso()
+        qso.call_cq(EVEN_T0)
+        qso.halt()
+        self.assertEqual((qso.due(EVEN_T0 + 30, EVEN_T0 + 30), qso.stopped), (None, ft8send.HALTED))
+        qso.call_cq(EVEN_T0)
+        later = EVEN_T0 + ft8send.STOP_AFTER_S
+        self.assertEqual(qso.due(later, later), 1)
+        self.assertIsNone(qso.due(later + 30, later + 30))
+        self.assertEqual(qso.stopped, ft8send.WATCHDOG)
+        qso.heard(heard("Q9ST Q1FT BE14"), -5.0, "Q9ST", later + 44)
+        self.assertEqual((qso.armed, qso.next), (False, None))
+        # Auto Seq's steps do not hold the watchdog off: it counts from the Reply.
+        reply = ft8send.Qso()
+        reply.reply(heard("CQ Q1FT BE14"), -5.0, ODD_T0, ODD_T0)
+        reply.heard(heard("Q9ST Q1FT -05"), -5.0, "Q9ST", ODD_T0 + ft8send.STOP_AFTER_S - 1)
+        self.assertEqual(reply.next, 4)
+        reply.heard(heard("Q9ST Q1FT RR73"), -5.0, "Q9ST", ODD_T0 + ft8send.STOP_AFTER_S + 1)
+        self.assertEqual((reply.next, reply.stopped), (None, ft8send.WATCHDOG))
+
+    def test_reply_answers_a_cq_from_a_standard_call_sign_alone(self):
+        qso = ft8send.Qso()
+        hashes = ft8_message.Hashes()
+        for message in (heard("Q9ST Q1FT BE14"), ft8_message.Message("TNX 73 GL", ft8_message.FREE_TEXT),
+                        ft8_message.unpack(modulator.nonstandard("Q1FT/QQ", "Q2WX", cq=True), hashes),
+                        ft8_message.Message("CQ <...> BE14", ft8_message.STANDARD, "CQ", "<...>", "BE14", "BE14"),
+                        ft8_message.Message("CQ Q1FT ZZ", ft8_message.STANDARD, "CQ", "Q1 FT", "ZZ")):
+            with self.subTest(message=message.text), self.assertRaises(ValueError):
+                qso.reply(message, -5.0, ODD_T0, ODD_T0)
+        self.assertEqual((qso.them, qso.next), (None, None))
+
+
+class FunctionTest(unittest.TestCase):
+    def setUp(self):
+        self.qso = ft8send.Qso()
+        self.qso.call_cq(EVEN_T0)
+
+    def test_nothing_personal_ships(self):
+        self.assertEqual(ft8send.SETTINGS, ft8send.Settings(on=False, audio_hz=1_500.0, slot="even", auto_seq=True,
+                                                            stop_after_s=360.0))
+        self.assertEqual((transmit.STATION.call_sign, transmit.STATION.locator), ("", ""))
+        (declared,) = ft8plugin.PLUGIN.describe()["transmit"]
+        self.assertEqual(declared, {
+            "id": "qso", "name": "QSO",
+            "line": "FT8's six standard messages: Call CQ, or Reply on a CQ in the journal, then Auto Seq",
+            "settings": [{"label": "Messages", "value": "CQ, answer, report, R and report, RR73, 73"},
+                         {"label": "Audio frequency", "value": "1500 Hz"}, {"label": "Slot", "value": "Even"},
+                         {"label": "Auto Seq", "value": "On"}, {"label": "Stop after", "value": "6 min"}]})
+
+    def test_a_cq_from_a_standard_call_sign_carries_its_reply(self):
+        self.assertTrue(ft8plugin._answerable(ft8plugin.FT8, heard("CQ Q1FT BE14")))
+        for mode, message in ((ft8plugin.FT8, heard("Q9ST Q1FT BE14")), (ft8plugin.WSPR, heard("CQ Q1FT BE14")),
+                              (ft8plugin.FT8, ft8_message.Message("CQ <...>", ft8_message.STANDARD, "CQ", "<...>"))):
+            with self.subTest(message=message.text):
+                self.assertFalse(ft8plugin._answerable(mode, message))
+
+    def test_refused_by_the_function_first(self):
+        on = ft8send.Settings(on=True)
+        outside = "its signal lies outside the licence's bands"
+        for station, settings, dial_hz, t0, why in (
+                (STATION, ft8send.SETTINGS, DIAL_HZ, EVEN_T0, "the function is off"),
+                (transmit.STATION, on, DIAL_HZ, EVEN_T0, "no call sign"),
+                (transmit.Station("Q9ST/P", ("20 m",), locator="AN15"), on, DIAL_HZ, EVEN_T0,
+                 "the call sign is not a standard one"),
+                (transmit.Station("Q9ST", ("20 m",)), on, DIAL_HZ, EVEN_T0, "no locator"),
+                (transmit.Station("Q9ST", ("20 m",), locator="an15"), on, DIAL_HZ, EVEN_T0, "the locator is not one"),
+                (STATION, on, DIAL_HZ, ODD_T0, "nothing to send in this slot"),
+                (STATION, on, 7_074_000, EVEN_T0, outside),
+                (STATION, on, 14_348_500, EVEN_T0, outside)):        # its 50 Hz past the band's top
+            with self.subTest(why=why, dial_hz=dial_hz):
+                self.assertEqual(ft8send.send(1, dial_hz, PLAN, self.qso, t0, t0, station, settings), why)
+        later = EVEN_T0 + ft8send.STOP_AFTER_S + 30
+        self.assertEqual(ft8send.send(1, DIAL_HZ, PLAN, self.qso, later, later, STATION, on), "stopped by Stop after")
+        self.assertEqual(transmit._refused, {})
+
+    def test_then_by_the_seam(self):
+        sent, entries = [], []
+        sender = voice.Voice(sent.append, entries.append, ft8.RATE_HZ * 8)
+        with mock.patch.object(ft8send, "audio", wraps=ft8send.audio) as made, \
+                self.assertLogs(transmit.log, "WARNING") as logged:
+            refusal = ft8send.send(2, DIAL_HZ, PLAN, self.qso, EVEN_T0, EVEN_T0, STATION, ft8send.Settings(on=True),
+                                   sender=sender, device="roamer")
+        self.assertEqual(refusal, transmit.REFUSED)
+        made.assert_called_once()
+        self.assertEqual((sent, entries, sender.transmitting, self.qso.next), ([], [], None, 1))
+        self.assertEqual([transmit.refused("ft8", 2), transmit.refused("ft8", 1)], [1, 0])
+        self.assertEqual(logged.output, ["WARNING:radiolack.transmit:plugin ft8: FT8's QSO sent 1 frames to "
+                                         "transmit; Radiolack does not transmit"])
+        # Neither the call sign nor the locator is logged.
+        self.assertNotIn("Q9ST", logged.output[0])
+        self.assertNotIn("AN15", logged.output[0])
+
+    def test_the_voice_comes_only_past_the_seam(self):
+        tree = ast.parse(Path(ft8send.__file__).read_text(encoding="utf-8"))
+        (function,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "send"]
+        self.assertEqual([ast.unparse(statement) for statement in function.body[-5:-3]], [
+            "refusal = transmit.request(ID, PLUGIN_ID, radio, sound.tobytes())",
+            "if refusal or sender is None:\n    return refusal"])
+        calls = [ast.unparse(node.func) for node in ast.walk(function) if isinstance(node, ast.Call)]
+        self.assertEqual(calls.count("sender.image"), 1)
+        self.assertEqual(calls.index("transmit.request") < calls.index("sender.image"), True)
+
+
+DEVICE_HZ = 96_000.0
+OFFSET_HZ = 10_000.0
+START_S = 1_797_160_000.0
+
+
+class Clock:
+    def __init__(self, now: float) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class ThroughTheModulatorTest(unittest.TestCase):
+    """A message through the voice's push to talk, USB modulator and log
+    (outputs-and-transmit.md, Part 3), driven on the tests' clock into a
+    list, read back through demod's USB and the plugin's decoder; never
+    through the seam nor a device."""
+
+    def test_usb_at_the_dial_reads_back_and_logs_ft8_without_identification(self):
+        clock, wall, sent, logged = Clock(100.0), Clock(START_S), [], []
+        sender = voice.Voice(sent.append, logged.append, DEVICE_HZ, OFFSET_HZ, clock=clock, wall=wall,
+                             identification=voice.Identification(automatic="cw"))
+        sound = ft8send.LEVEL * ft8send.audio(ft8send.tones("CQ", "Q9ST", "AN15"), 1_500.0)
+        where = voice.Planned(DIAL_HZ, "USB", 0, None)
+        self.assertIsNone(sender.image("roamer", False, STATION, where, PLAN, sound, function="ft8"))
+        while sender.transmitting is not None:
+            clock.now += 0.5
+            sender.tick()
+        samples = np.concatenate([*sent, np.zeros(round(DEVICE_HZ / 2), np.complex64)])
+        self.assertLessEqual(np.max(np.abs(samples)), 1.0 + 1e-6)
+        settings = demod.DemodSettings(DIAL_HZ, "USB", 2_800.0, squelch_db=-160.0, squelch_auto=False)
+        demodulator = demod.Demodulator()
+        audio = np.concatenate([demodulator.process(samples[start:start + 9_600], DIAL_HZ - OFFSET_HZ, DEVICE_HZ,
+                                                    settings, None, True, None)[1]
+                                for start in range(0, len(samples), 9_600)]).astype(np.float64) / 32768
+        slot = np.zeros(ft8.audio_samples())
+        start = round((ft8.SEARCH_S - 0.2) * ft8.RATE_HZ)
+        slot[start:start + len(audio)] = audio[:len(slot) - start]
+        (found,) = ft8.Decoder().decode(slot.astype(np.float32))
+        self.assertEqual(found.message.text, "CQ Q9ST AN15")
+        self.assertAlmostEqual(found.frequency_hz, 1_500.0, delta=ft8.BIN_HZ)
+        # A message carries its call sign: no CW identification after it, whatever Identification says.
+        (entry,) = logged
+        self.assertEqual((entry.function, entry.frequency_hz, entry.mode, entry.ended), ("ft8", DIAL_HZ, "USB", "sent"))
+        self.assertAlmostEqual(entry.duration_s, len(sound) / ft8.RATE_HZ, delta=0.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

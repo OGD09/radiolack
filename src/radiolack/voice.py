@@ -62,7 +62,8 @@ AUTOMATIC = ("off", "cw", "voice")
 AUTOMATIC_WHEN = ("end", "interval", "both")
 CW_LEVEL_RANGE_DB = (-20.0, 0.0)                # the CW identification's level against the voice's full scale
 LOG_FORMATS = ("text", "csv")
-LOG_FUNCTIONS = ("voice", "aprs", "sstv")
+LOG_FUNCTIONS = ("voice", "aprs", "sstv", "ft8")
+NAMED = ("ft8",)                # the digital functions whose every message carries the call sign
 
 VOICE_ID_FILE = "voice-id.wav"                  # in Radiolack's settings folder
 VOICE_ID_MAX_S = 5.0
@@ -478,17 +479,20 @@ class Voice:
         return None, self.reminder.press(now)
 
     def image(self, device: str, remote: bool, station: transmit.Station, where: Planned, plan: BandPlan,
-              audio: np.ndarray) -> str | None:
-        """An image's audio at 12 kHz, SSTV's Send an image, asked from
-        ``device`` to transmit ``where``: the refusal or None. Checked as
-        the voice is, its function's switch its caller's, it takes push to
-        talk's one transmission at a time for as long as it lasts, which
+              audio: np.ndarray, function: str = "sstv") -> str | None:
+        """An image's audio at 12 kHz, SSTV's Send an image, or another
+        digital function's, FT8's message (``function``, ``ft8``), asked
+        from ``device`` to transmit ``where``: the refusal or None. Checked
+        as the voice is, its function's switch its caller's, it takes push
+        to talk's one transmission at a time for as long as it lasts, which
         Longest transmission bounds, and goes through the mode's modulator,
         without the voice's chain, to ``send``, ``IMAGE_SLICE_S`` at most
         at once, each ``tick`` sending it up to ``IMAGE_AHEAD_S`` past the
         clock, so that what it holds stays that small whatever the
         image's length and the device's rate; the ``tick`` after its end
-        sends what is left and ends it, then the log names it ``sstv``."""
+        sends what is left and ends it, then the log names its function.
+        A function whose every message carries the call sign (``NAMED``)
+        takes no automatic identification."""
         now = self._clock()
         if self._push.session is not None:
             return f"Transmitting from {self._push.session.device}"
@@ -497,15 +501,17 @@ class Voice:
             return refusal
         duration_s = len(audio) / modulate.AUDIO_RATE_HZ
         if duration_s > self._settings.longest_s:
-            return f"the image lasts {duration_s:.0f} s, longer than Longest transmission"
+            what = "the image" if function == "sstv" else "the transmission"
+            return f"{what} lasts {duration_s:.0f} s, longer than Longest transmission"
         refusal = self._push.press(device, now)
         if refusal is not None:
             return refusal
-        self._call_sign, self._planned, self._burst, self._function = station.call_sign, where, False, "sstv"
+        self._call_sign, self._planned, self._burst, self._function = station.call_sign, where, False, function
         self._modulator = modulate.modulator(where.mode, self._rate_hz, self._offset_hz, self._settings.advanced,
                                              where.tone_hz if where.mode == "NFM" else None)
         self._started_s = self._wall()
-        self._automatic.started(now)
+        if function not in NAMED:
+            self._automatic.started(now)
         self._until = now + duration_s
         self._image, self._image_at, self._image_from = np.asarray(audio, dtype=np.float64), 0, now
         self._send_image(now)
@@ -593,7 +599,7 @@ class Voice:
         self._pending = np.zeros(0)
         if modulator is None or planned is None:
             return
-        if reason != "device" and self._automatic.ended(now):
+        if reason != "device" and function not in NAMED and self._automatic.ended(now):
             identification = self._identification_audio()
             if len(identification):
                 self._send(modulator.process(identification))

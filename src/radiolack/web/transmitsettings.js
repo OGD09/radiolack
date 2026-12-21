@@ -1,7 +1,9 @@
 // @ts-check
 /**
  * The Settings menu's Transmit part (docs/design/outputs-and-transmit.md,
- * Settings and The interface): the station's Call sign, the Bands its
+ * Settings and The interface): the station's Call sign, its Locator,
+ * for FT8's messages, with the button that would fill it from the
+ * antenna's position (plugins.md, FT8 and WSPR's transmission), the Bands its
  * licence allows, among the band plan's amateur bands, each a small box,
  * and its Power, all greyed at their defaults, empty, none and the lowest,
  * with the note and Why?, whose card opens under the part, as the plugins'
@@ -87,6 +89,24 @@ export class TransmitSettings {
     callLabel.htmlFor = call.id;
     callField.append(callLabel, call);
 
+    const locator = el('input');
+    locator.type = 'text';
+    locator.id = 'st-transmit-locator';
+    locator.value = '';
+    locator.readOnly = true;
+    locator.autocomplete = 'off';
+    locator.setAttribute('aria-disabled', 'true');
+    locator.setAttribute('aria-describedby', note.id);
+    const fill = el('button', 'btn', "From the antenna's position");
+    fill.type = 'button';
+    fill.id = 'st-transmit-locator-fill';
+    fill.setAttribute('aria-disabled', 'true');
+    fill.setAttribute('aria-describedby', note.id);
+    const locatorField = el('div', 'field');
+    const locatorLabel = el('label', '', 'Locator');
+    locatorLabel.htmlFor = locator.id;
+    locatorField.append(locatorLabel, locator, fill);
+
     this.#bands = el('div', 'transmit-bands');
     this.#bands.id = 'st-transmit-bands';
     this.#bands.setAttribute('role', 'group');
@@ -128,7 +148,7 @@ export class TransmitSettings {
     this.#voice = el('div', 'transmit-voice');
     this.#voice.id = 'st-transmit-voice';
     this.#voice.hidden = true;
-    section.replaceChildren(head, this.#card, callField, bandsField, powerField, this.#voice, note);
+    section.replaceChildren(head, this.#card, callField, locatorField, bandsField, powerField, this.#voice, note);
     holdGreyed(this.#voice);
     // Greyed: the boxes and the slider stay where they are, focusable so that a screen reader reads them.
     section.addEventListener('click', (event) => {
