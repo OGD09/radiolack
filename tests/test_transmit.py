@@ -119,6 +119,16 @@ class RequestTest(unittest.TestCase):
             "WARNING:radiolack.transmit:plugin aprs: KISS programs sent 6 frames to transmit; "
             "Radiolack does not transmit, in the last 60 s"])
 
+    def test_wsjt_x_s_readers_are_refused_like_the_rest(self):
+        # FT8 and WSPR's WSJT-X (UDP): its readers' replies, named by their origin, the gate still shut.
+        self.assertIs(transmit.ENABLED, False)
+        with self.assertLogs(transmit.log, "WARNING") as logged:
+            self.assertEqual(transmit.request("wsjtx", "ft8", 1, b"Q9SECRET"), transmit.REFUSED)
+        self.assertEqual(transmit.refused("ft8", 1), 1)
+        self.assertEqual(logged.output, [
+            "WARNING:radiolack.transmit:plugin ft8: WSJT-X's readers sent 1 frames to transmit; "
+            "Radiolack does not transmit"])
+
     def test_the_voice_s_press_and_audio_are_refused_first(self):
         tree = ast.parse(Path(transmit.__file__).read_text(encoding="utf-8"))
         (audio,) = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "voice_audio"]

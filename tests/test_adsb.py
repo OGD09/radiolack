@@ -882,9 +882,9 @@ class DeclarationTest(unittest.TestCase):
         self.assertEqual((plugin.journal, plugin.describe()["journal"]), ("AVR", "AVR"))
         self.assertEqual((plugin.input, plugin.rates, plugin.entity_s), ("receiver", (2.4e6, 3.2e6), 60.0))
         self.assertTrue(plugin.describe()["reserves"])
-        self.assertEqual(plugin.describe()["outputs"], [{"name": "beast", "label": "Beast", "port": 30005},
-                                                        {"name": "avr", "label": "AVR", "port": 30002},
-                                                        {"name": "sbs", "label": "SBS", "port": 30003}])
+        self.assertEqual(plugin.describe()["outputs"], [{"name": "beast", "label": "Beast", "port": 30005, "kind": "tcp"},
+                                                        {"name": "avr", "label": "AVR", "port": 30002, "kind": "tcp"},
+                                                        {"name": "sbs", "label": "SBS", "port": 30003, "kind": "tcp"}])
 
 
 if __name__ == "__main__":

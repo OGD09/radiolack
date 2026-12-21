@@ -89,10 +89,10 @@ from typing import Any
 import numpy as np
 
 from .. import transmit
-from .core import (OUTPUTS_KEY, OVERLAY_VIEW, Output, Plugin, PluginRun, RecordingSource, Reservation, Value,
+from .core import (OUTPUTS_KEY, OVERLAY_VIEW, UDP, Output, Plugin, PluginRun, RecordingSource, Reservation, Value,
                    channel_waits, channels_wait, frequency_waits, mhz_text)
 from ..recordings import meta_name
-from .outputs import OutputListener
+from .outputs import DatagramSender, OutputListener
 
 log = logging.getLogger(__name__)
 
@@ -203,7 +203,7 @@ class PluginHost:
         # listeners of those that listen, with the port each was asked.
         self._outputs = {plugin_id: _restored_outputs(plugin, saved_plugins.get(plugin_id))
                          for plugin_id, plugin in self._catalogue.items()}
-        self._listeners: dict[tuple[str, str], tuple[int, OutputListener]] = {}
+        self._listeners: dict[tuple[str, str], tuple[int, OutputListener | DatagramSender]] = {}
         # What each interface that follows a plugin giving images heard of
         # what it shows: by plugin, the run, its live version, and the
         # image being received with the rows it holds.
@@ -1078,10 +1078,11 @@ class PluginHost:
     def _listen(self, plugin_id: str) -> None:
         """Bring a plugin's listeners in line with its outputs and its run:
         each output that is on listens while the plugin runs or waits, on
-        the port chosen; the run hands its frames to those that listen."""
+        the port chosen, and a UDP output sends to it likewise; the run hands
+        its frames to those that listen or send."""
         run = self._runs.get(plugin_id)
         active = run is not None and run.active and not self._closed
-        sinks: dict[str, OutputListener] = {}
+        sinks: dict[str, OutputListener | DatagramSender] = {}
         for output in self._catalogue[plugin_id].outputs:
             key = (plugin_id, output.name)
             chosen = self._outputs[plugin_id][output.name]
@@ -1092,8 +1093,9 @@ class PluginHost:
                 listener = None
             if listener is None and active and chosen["on"]:
                 assert self._loop is not None       # set when the run started
-                listener = OutputListener(self._catalogue[plugin_id].name, output, chosen["port"], self._loop,
-                                          self._on_state, radio=self._radio)
+                kind = DatagramSender if output.kind == UDP else OutputListener
+                listener = kind(self._catalogue[plugin_id].name, output, chosen["port"], self._loop,
+                                self._on_state, radio=self._radio)
                 self._listeners[key] = (chosen["port"], listener)
             if listener is not None and listener.listening:
                 sinks[output.name] = listener

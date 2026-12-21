@@ -149,7 +149,13 @@ to that output's sink in one batch (plugins/outputs.py). What a client
 sends goes to the connection that the output's ``connect`` made for it,
 one per client, which discards it by default (``Discard``): the KISS
 output's hands frames to transmit to ``transmit.request``, the one place
-that refuses them while transmission is not enabled.
+that refuses them while transmission is not enabled. A UDP output
+(``UDP``), such as FT8 and WSPR's WSJT-X, sends datagrams to a port of
+127.0.0.1 instead, where a program listens: its run hands it a block's
+frames themselves, which its session (``DatagramSession``) writes and
+sends on the radio's event loop, and that session reads what the program
+sends back, WSJT-X's requests to transmit handed to ``transmit.request``
+likewise.
 
 A plugin may declare transmit functions (``TransmitFunction``;
 docs/design/outputs-and-transmit.md, The interface), those of the design's
@@ -507,22 +513,54 @@ def discard(radio: int) -> OutputConnection:
     return Discard()
 
 
+class DatagramSession(Protocol):
+    """What a UDP output sends and reads (``LocalOutput``'s ``session``),
+    on the radio's event loop, from its opening to its close: ``frames``
+    gives the datagrams of a block's frames (``Output.frames``), ``pulse``
+    those to send every ``pulse_s`` seconds, ``close`` the last ones, and
+    ``receive`` takes a datagram that a program sent back, False for one
+    that breaks the format, which the output counts and logs."""
+
+    pulse_s: float
+
+    def frames(self, frames: Sequence[Any]) -> list[bytes]: ...
+
+    def pulse(self) -> list[bytes]: ...
+
+    def close(self) -> list[bytes]: ...
+
+    def receive(self, data: bytes) -> bool: ...
+
+
+TCP, UDP = "tcp", "udp"         # a local output's kinds: a listener, or datagrams sent to a port of 127.0.0.1
+
+
 @dataclass(frozen=True)
 class LocalOutput:
     """A plugin's local output (module docstring): ``name``, the format's,
     lower-case letters and digits, ``label`` as the interface shows it, the
-    TCP ``port`` it takes unless the user chooses another, ``write``, which
+    ``port`` it takes unless the user chooses another, and its ``kind``.
+
+    A TCP output (``TCP``, the default) listens on its port: ``write``
     gives a block's frames (``Output.frames``) in the format, and
-    ``connect``, called with the radio's id as each client connects, which
-    gives what takes that client's bytes (``OutputConnection``),
-    ``Discard`` by default: one per client, so that a format's frames cut
-    across reads are read whole, client by client."""
+    ``connect``, called with the radio's id as each client connects, gives
+    what takes that client's bytes (``OutputConnection``), ``Discard`` by
+    default: one per client, so that a format's frames cut across reads are
+    read whole, client by client.
+
+    A UDP output (``UDP``) sends datagrams to its port of 127.0.0.1, where
+    a program listens, as WSJT-X's network messages go: ``session``, called
+    with the radio's id as the output opens, gives what writes its
+    datagrams and reads those sent back (``DatagramSession``); it takes
+    neither ``write`` nor ``connect``."""
 
     name: str
     label: str
     port: int
-    write: Callable[[Sequence[Any]], bytes]
+    write: Callable[[Sequence[Any]], bytes] | None = None
     connect: Callable[[int], OutputConnection] = discard
+    kind: str = TCP
+    session: Callable[[int], DatagramSession] | None = None
 
     def __post_init__(self) -> None:
         if not (self.name.isascii() and self.name.isalnum() and self.name.islower() and self.name[:1].isalpha()):
@@ -531,9 +569,17 @@ class LocalOutput:
             raise ValueError(f"output {self.name}: it needs a label")
         if isinstance(self.port, bool) or not isinstance(self.port, int) or not 1 <= self.port <= 65535:
             raise ValueError(f"output {self.name}: its port is from 1 to 65535")
+        if self.kind == TCP:
+            if self.write is None or self.session is not None:
+                raise ValueError(f"output {self.name}: a TCP output takes a write and no session")
+        elif self.kind == UDP:
+            if self.session is None or self.write is not None or self.connect is not discard:
+                raise ValueError(f"output {self.name}: a UDP output takes a session alone")
+        else:
+            raise ValueError(f"output {self.name}: its kind is {TCP!r} or {UDP!r}, not {self.kind!r}")
 
     def describe(self) -> dict[str, Any]:
-        return {"name": self.name, "label": self.label, "port": self.port}
+        return {"name": self.name, "label": self.label, "port": self.port, "kind": self.kind}
 
 
 @dataclass(frozen=True)
@@ -566,11 +612,13 @@ class OutputSink(Protocol):
     """Where a run hands an output's bytes: outputs.OutputListener, which
     says whether a client listens (``wanted``), read from the run's thread,
     and takes a block's bytes on its event loop, which the run's
-    ``deliver`` reaches."""
+    ``deliver`` reaches; or outputs.DatagramSender, always wanted while it
+    sends, which takes a block's frames themselves, its session writing
+    them."""
 
     wanted: bool
 
-    def put(self, data: bytes) -> None: ...
+    def put(self, data: Any) -> None: ...
 
 
 class JournalWriter(Protocol):
@@ -1261,7 +1309,7 @@ class PluginRun:
         self._journal: JournalWriter | None = None
         self.journal_behind = False     # its journal's writer let go, as it could not take more
         self._sinks: dict[str, OutputSink] = {}     # by output's name
-        self._deliver: Callable[[OutputSink, bytes], None] | None = None
+        self._deliver: Callable[[OutputSink, Any], None] | None = None
         self._thread = threading.Thread(target=self._run, name=f"plugin {plugin.id}", daemon=True)
         self._thread.start()
 
@@ -1333,7 +1381,7 @@ class PluginRun:
             self.channel_iq_stopped = None
             self._gap = True
 
-    def publish(self, sinks: Mapping[str, OutputSink], deliver: Callable[[OutputSink, bytes], None]) -> None:
+    def publish(self, sinks: Mapping[str, OutputSink], deliver: Callable[[OutputSink, Any], None]) -> None:
         """Hand the frames that come from now on, written in each output's
         format, to the sinks of those that ``sinks`` name, through
         ``deliver``, which takes them to the sink's event loop; none when
@@ -1434,7 +1482,8 @@ class PluginRun:
 
     def _publish(self, output: Output) -> None:
         """Write a block's frames in the format of each output that a client
-        listens to, and hand them to its sink."""
+        listens to, and hand them to its sink; a UDP output's sink takes
+        the frames themselves, which its session writes on its loop."""
         if not output.frames:
             return
         with self._condition:
@@ -1444,6 +1493,9 @@ class PluginRun:
         for declared in self.plugin.outputs:
             sink = sinks.get(declared.name)
             if sink is not None and sink.wanted:
+                if declared.write is None:
+                    deliver(sink, tuple(output.frames))
+                    continue
                 data = declared.write(output.frames)
                 if not isinstance(data, bytes):
                     raise TypeError(f"output {declared.name} wrote {type(data).__name__}, not bytes")

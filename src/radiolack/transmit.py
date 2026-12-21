@@ -6,7 +6,8 @@ in a commit of its own (AGENTS.md, Safety rules); no setting, file, start
 option, environment variable, client or test reads into it or changes it.
 
 ``request`` is the one function through which anything asks to transmit, a
-KISS program's frames included (plugins/aprs.py). Its first statement
+KISS program's frames (plugins/aprs.py) and the replies of WSJT-X's
+readers (plugins/wsjtx.py) included. Its first statement
 refuses while the gate is shut: it counts the request for its plugin's
 state, logs at most once a minute what was refused (``Losses``), never a
 frame's content, which names stations, and returns the refusal.
@@ -73,7 +74,8 @@ ENABLED: Final = False
 
 REFUSED = "Radiolack does not transmit"     # what ``request`` returns while the gate is shut
 ORIGINS = {"kiss": "KISS programs", "image": "SSTV's Send an image",   # who asks to transmit, as the log names them
-           "page": "the pagers' Send a page", "voice": "the voice's TX", "voice_audio": "the voice's audio"}
+           "page": "the pagers' Send a page", "voice": "the voice's TX", "voice_audio": "the voice's audio",
+           "wsjtx": "WSJT-X's readers"}
 VFO = "vfo"                     # what asks for the voice, in place of a plugin
 VOICE_ORIGIN = "voice"
 

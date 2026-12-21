@@ -290,7 +290,7 @@ stops Radiolack.
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
 | `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, or `ft8`, which decodes FT8 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
-| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, `pagers:json`, the pagers' pages as JSON lines on port 8436, or `ft8:json`, FT8's and WSPR's messages as JSON lines on port 8438, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
+| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, `pagers:json`, the pagers' pages as JSON lines on port 8436, `ft8:json`, FT8's and WSPR's messages as JSON lines on port 8438, or `ft8:wsjtx`, those messages as WSJT-X's network messages sent to port 2237, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -3060,9 +3060,22 @@ messages name: `{"time": "2026-12-21T14:30:15.000Z", "mode": "FT8",
 "dial_hz": 14074000, "snr": -12, "delta_time_s": 0.4,
 "delta_frequency_hz": 1234, "message": "CQ Q1ABC HM73"}`, and for WSPR
 `frequency_hz`, `drift_hz`, `callsign`, `grid` and `power_dbm` in
-place of the last two. `--output ft8:json` turns it on at start.
-Received only for now: WSJT-X's own network output, band hopping and
-its transmission, greyed, come in later versions.
+place of the last two. `--output ft8:json` turns it on at start. Its
+**Local output** WSJT-X (UDP), off by default, sends the messages as
+WSJT-X itself sends them on its network, to port 2237 of 127.0.0.1,
+where GridTracker, JTAlert and other programs written for WSJT-X
+listen: in each such program, choose WSJT-X's UDP server on 127.0.0.1
+and that port (the settings say "Sends to 127.0.0.1:2237" while FT8
+and WSPR runs). Each mode comes as a WSJT-X of its own, `Radiolack
+FT8` and `Radiolack WSPR`, a receiver without a call sign that never
+transmits; a message decoded from a recording comes marked off air.
+Radiolack sends to this computer alone, never to another address, and
+what it sends while no program listens is lost, without a word. What those
+programs send back to have WSJT-X answer a station, stop transmitting
+or send a free text is refused and counted beside the settings, its
+content neither kept nor logged; the rest is ignored. `--output
+ft8:wsjtx` turns it on at start. Received only for now: band hopping
+and its transmission, greyed, come in later versions.
 
 **The schedule** receives satellites automatically, whether or not an
 interface is open or any decoder runs, as long as Radiolack runs
