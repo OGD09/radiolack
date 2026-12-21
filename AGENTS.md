@@ -245,12 +245,12 @@ the history under the tag `v0.1.0`.
   the recordings folder (`Logged`, `log_line`, `append_log`); and
   `Voice`, the checks, push to talk, the chain and the modulator handing
   I/Q to a `send` of its caller's, and SSTV's images (`image`), and
-  FT8's messages through it (its `function`, `ft8`, which takes no
-  automatic identification, `NAMED`): the
+  FT8's messages and WSPR's beacon through it (its `function`, `ft8`
+  or `wspr`, which take no automatic identification, `NAMED`): the
   same checks, push to talk's one transmission at a time for the
   image's length, which Longest transmission bounds, the modulator
   without the chain, a slice at a time ahead of the clock
-  (`IMAGE_AHEAD_S`, `IMAGE_SLICE_S`), and the log's `sstv` or `ft8`, which nothing builds while
+  (`IMAGE_AHEAD_S`, `IMAGE_SLICE_S`), and the log's `sstv`, `ft8` or `wspr`, which nothing builds while
   the gate is shut; `tests/test_voice.py` drives it on its own clock into a list,
   read back through `demod`'s NFM), `drmlib` (DRM's compiled component,
   later-milestones.md, section 6: radiolack-drm's library,
@@ -1237,9 +1237,10 @@ the history under the tag `v0.1.0`.
   those ticked, the band before kept for one unticked or 60 m,
   centred `RESERVED_OFFSET_HZ` below its WSPR dial at AIS's rates,
   moved `HOP_LEAD_S` before each even minute, between slots (`hops`),
-  Reserved refused while the box is off; and its transmit function,
-  QSO, declared greyed with its defaults (`TRANSMIT`), a CQ from a
-  standard call sign carrying its sender as `reply` (`_answerable`);
+  Reserved refused while the box is off; and its transmit functions,
+  QSO and WSPR beacon, declared greyed with their defaults
+  (`TRANSMIT`), a CQ from a standard call sign carrying its sender as
+  `reply` (`_answerable`);
   `ft8send`, FT8's QSO, behind the gate (plugins.md, FT8 and WSPR's
   transmission, greyed, pull request 8a): the standard message's 77
   bits from the QEX paper's Table 1, standard call signs alone
@@ -1257,6 +1258,22 @@ the history under the tag `v0.1.0`.
   to the radio's `voice.Voice` in USB at the dial, nothing calling it;
   `tests/test_ft8_send.py` reads it back through the plugin's decoder,
   alone and through the voice's USB and `demod`'s;
+  `wsprsend`, WSPR's beacon, behind the gate (plugins.md, pull request
+  8b): the standard message's 50 bits from G4JNT's description, a
+  standard call sign, a locator of four and the power announced, a
+  figure of the message that sets no transmitter (`pack`), the code,
+  interleaving and sync as `wspr` reads them (`symbols`), the four
+  tones as audio at 12 kHz (`audio`); `Beacon`, the slots drawn on its
+  caller's clock and random generator by WSJT-X's rule for 25% or
+  less, `WsprTxScheduler.cpp` read as a fact, a table each two hours
+  (`table`), a share above 25% refused; and `send`, which refuses
+  while off, without a standard call sign or a locator, in a slot not
+  drawn, off the hopping's band while On the hopping bands is on, or
+  where the signal lies outside the licence's bands, then hands the
+  audio to `transmit.request`, which refuses it, and only past it, at
+  `LEVEL`, to the radio's `voice.Voice` in USB at the dial, nothing
+  calling it; `tests/test_wspr_send.py` reads it back through the
+  plugin's decoder, alone and through the voice's USB and `demod`'s;
   `wsjtx`, WSJT-X's network messages from `NetworkMessage.hpp`, as facts:
   schema 3's Heartbeat, Status, Decode, WSPRDecode, Clear and Close of
   a receiver that never transmits, a WSJT-X of its own per mode

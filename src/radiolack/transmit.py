@@ -77,6 +77,7 @@ ENABLED: Final = False
 REFUSED = "Radiolack does not transmit"     # what ``request`` returns while the gate is shut
 ORIGINS = {"kiss": "KISS programs", "image": "SSTV's Send an image",   # who asks to transmit, as the log names them
            "page": "the pagers' Send a page", "qso": "FT8's QSO",
+           "wspr_beacon": "WSPR's beacon",
            "voice": "the voice's TX", "voice_audio": "the voice's audio",
            "wsjtx": "WSJT-X's readers"}
 VFO = "vfo"                     # what asks for the voice, in place of a plugin

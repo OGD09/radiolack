@@ -77,9 +77,9 @@ band is never decoded. A band unticked, or 60 m, outside the band
 plans, keeps the receiver on the band before; one that the receiver
 refuses too, which the plugins state says (host.py).
 
-Its transmit function, QSO (pull request 8a, plugins/ft8send.py), is
-declared with its settings' defaults and shown greyed: Radiolack does not
-transmit. A CQ heard from a standard call sign carries its sender as
+Its transmit functions, QSO (pull request 8a, plugins/ft8send.py) and
+WSPR beacon (8b, plugins/wsprsend.py), are declared with their settings'
+defaults and shown greyed: Radiolack does not transmit. A CQ heard from a standard call sign carries its sender as
 ``reply``, so that the journal's Reply opens why it is off.
 """
 
@@ -100,7 +100,7 @@ from typing import Any
 
 import numpy as np
 
-from . import ft8, ft8_message, ft8send, maidenhead, wspr, wsjtx
+from . import ft8, ft8_message, ft8send, maidenhead, wspr, wsjtx, wsprsend
 from .core import (GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, UDP, WSJTX, Block, ChannelInput, Hop, LocalOutput, Output,
                    Plugin, Reservation, Setting, TransmitFunction, Value)
 from ..sky import Sky
@@ -682,13 +682,20 @@ def _answerable(mode: str, message: Any) -> bool:
 
 
 QSO = ft8send.SETTINGS
+BEACON = wsprsend.SETTINGS
 TRANSMIT = (TransmitFunction(
     ft8send.ID, "QSO", "FT8's six standard messages: Call CQ, or Reply on a CQ in the journal, then Auto Seq",
     settings=(("Messages", "CQ, answer, report, R and report, RR73, 73"),
               ("Audio frequency", f"{QSO.audio_hz:g} Hz"),
               ("Slot", "Even" if QSO.slot == ft8send.EVEN else "Odd"),
               ("Auto Seq", "On" if QSO.auto_seq else "Off"),
-              ("Stop after", f"{QSO.stop_after_s / 60:g} min"))),)
+              ("Stop after", f"{QSO.stop_after_s / 60:g} min"))),
+            TransmitFunction(
+    wsprsend.ID, "WSPR beacon", "Your call sign, locator and the power announced, on a share of WSPR's slots",
+    settings=(("Power announced", f"{BEACON.dbm} dBm: a figure of the message, which sets no transmitter"),
+              ("Share of slots", f"{BEACON.share_pct}%"),
+              ("Audio frequency", f"{BEACON.audio_hz:g} Hz"),
+              ("On the hopping bands", "On" if BEACON.hopping else "Off"))))
 
 
 def _reservation(settings: Mapping[str, Value]) -> Reservation:
