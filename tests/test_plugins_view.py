@@ -138,6 +138,11 @@ console.log(JSON.stringify({
     channel_iq_stopped: { reason: 'rate', detail: '' } }), state({ channel_iq: { file: 3, started: 5, bytes: 0 } }),
   state({})].map((message) => s.decodePluginsState(message)?.plugins[0])
     .map((plugin) => [plugin?.channelIq, plugin?.channelIqStopped]),
+  hops: [state({ hop: { band: '40 m', next: '20 m', next_s: 1800000600, skipped: '30 m', why: 'outside its reach',
+    reserve_why: 'ignored while held' } }),
+  state({ hop: { band: null, next: null, next_s: null, skipped: null, why: null, reserve_why: 'tick it first' } }),
+  state({ hop: { band: '40 m', next: '20 m', next_s: 'x', skipped: '', why: 3 } }), state({ hop: 'x' }), state({})]
+    .map((message) => s.decodePluginsState(message)?.plugins[0].hop),
   channels: [state({ channel: { width_hz: 220000, rate_hz: 250000 } }), state({ channel: null }),
     state({ channel: { width_hz: 0, rate_hz: 250000 } }), state({ channel: { width_hz: 220000 } }),
     state({ channel: 3 }), state({})].map((message) => s.decodePluginsState(message)?.plugins[0].channel),
@@ -215,6 +220,12 @@ console.log(JSON.stringify({
     v.inputText(entry({ input: 'channels' }), state({ channels: [{ label: 'A' }, { label: 'B' }, { label: 'C' }] }))],
   channelsChoice: v.startChoices(entry({ input: 'channels', reserves: false }),
     state({ state: 'off', channels: [{ label: 'FT8' }, { label: 'WSPR' }] }), [], true, plugins, label)[0].text,
+  hopChoices: [
+    { band: null, next: null, nextS: null, skipped: null, why: null, reserveWhy: null },
+    { band: null, next: null, nextS: null, skipped: null, why: null, reserveWhy: "tick Follow WSPR's band hopping first" },
+  ].map((hop) => v.startChoices(entry({ input: 'channels', inputs: ['channels', 'vfo'], reserves: true }),
+    state({ state: 'off', channels: [{ label: 'FT8' }], hop }), [], true, plugins, label)
+    .map((choice) => [choice.label, choice.action, choice.text])),
   states: [v.stateText(undefined, null, false), v.stateText(state({}), 2, true), v.stateText(state({}), null, false),
     v.stateText(state({ state: 'waiting', why: '1090.000 MHz lies outside the span' }), null, false),
     v.stateText(state({ state: 'stopped', why: 'boom' }), 1, false)],
@@ -720,7 +731,7 @@ class PluginsViewTest(unittest.TestCase):
                                                          "journalStopped": None, "outputs": [],
                                                          "refused": 0, "imageProblem": None,
                                                          "recording": None, "channelIq": None,
-                                                         "channelIqStopped": None}],
+                                                         "channelIqStopped": None, "hop": None}],
                                             "holder": None})
         # An engine older than frequency_hz; then the malformed states.
         self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
@@ -760,6 +771,14 @@ class PluginsViewTest(unittest.TestCase):
         # The channel that its settings choose, for the suggestion's reach; none for another input, from an older
         # engine or from a malformed field.
         self.assertEqual(out["channels"], [{"widthHz": 220_000, "rateHz": 250_000}, None, None, None, None, None])
+        # A plugin's band hopping: where it tuned the receiver it holds, or why it cannot reserve one; a malformed
+        # field's parts left out, none for another plugin or from an older engine.
+        self.assertEqual(out["hops"], [
+            {"band": "40 m", "next": "20 m", "nextS": 1_800_000_600, "skipped": "30 m", "why": "outside its reach",
+             "reserveWhy": None},
+            {"band": None, "next": None, "nextS": None, "skipped": None, "why": None, "reserveWhy": "tick it first"},
+            {"band": "40 m", "next": "20 m", "nextS": None, "skipped": None, "why": None, "reserveWhy": None},
+            None, None])
         # A plugin's several channels, each with what it knows it by; a malformed one left out, and none for another
         # input or from an engine older than the field.
         self.assertEqual(out["several"], [[{"frequencyHz": 50_314_500, "widthHz": 3200, "rateHz": 12_000, "label": "FT8"}],
@@ -849,6 +868,13 @@ class PluginsViewTest(unittest.TestCase):
                                          "The band plan's A, B and C frequencies within the span"])
         self.assertEqual(out["channelsChoice"], "Decodes the band plan's FT8 and WSPR frequencies within the span, "
                                                 "waiting while none lies there.")
+        # A plugin of several channels whose reservation follows the clock, FT8 and WSPR's band hopping: its
+        # channels of the span, then the receiver reserved, which its settings may refuse, saying why.
+        channels = ["This receiver", "run", "Decodes the band plan's FT8 frequencies within the span, waiting while "
+                                            "none lies there."]
+        self.assertEqual(out["hopChoices"], [
+            [channels, ["This receiver, reserved", "reserve", "Reserved, following its band hopping."]],
+            [channels, ["This receiver, reserved", None, "Tick Follow WSPR's band hopping first."]]])
         self.assertEqual(out["states"], [
             {"text": "Off", "kind": "off"}, {"text": "Running on receiver 2, reserved", "kind": "ok"},
             {"text": "Running", "kind": "ok"},

@@ -24,7 +24,10 @@ const SPAN = { centreHz: 50200000, rateHz: 1024000 };
 const state = (fields) => ({ id: 'ft8', state: 'running', why: null, settings: { listen: 'channels', ft8: true,
   wspr: true }, lostS: 0, frequencyHz: null, input: 'channels', channel: null, channels: CHANNELS, fromPlan: [],
   journal: null, journalStopped: null, outputs: [], refused: 0, imageProblem: null, recording: null, channelIq: null,
-  channelIqStopped: null, ...fields });
+  channelIqStopped: null, hop: null, ...fields });
+const hopping = { listen: 'channels', ft8: true, wspr: true, hopping: true };
+const held = (fields) => ({ band: '40 m', next: '20 m', nextS: Date.UTC(2026, 11, 21, 12, 10) / 1000, skipped: null,
+  why: null, reserveWhy: null, ...fields });
 const message = (timeS, dt) => ({ sequence: 0, timeS, fields: { dt_s: dt } });
 const signals = [0.5, 0.3, 0.4, 0.2, 0.6, 9].map((dt, i) => message(NOW - 10 - i, dt));
 const entity = (key, fields) => ({ key, firstS: 1, lastS: 2, news: 1, fields });
@@ -46,6 +49,13 @@ console.log(JSON.stringify({
     t.slotsLine(state({ settings: { listen: 'channels', ft8: false, wspr: true } }), [], SPAN, NOW),
     t.slotsLine(state({ state: 'off' }), [], SPAN, NOW), t.slotsLine(undefined, [], SPAN, NOW),
     t.slotsLine(state({ recording: { name: 'r', seconds: 1, read: 0, ended: false } }), [], SPAN, NOW)],
+  hops: [
+    t.hopText(state({ settings: hopping, hop: held({}) })),
+    t.hopText(state({ settings: hopping, hop: held({ skipped: '30 m', why: "outside the receiver's range" }) })),
+    t.hopText(state({ settings: hopping, hop: held({ next: null, nextS: null }) })),
+    t.hopText(state({ settings: hopping, hop: held({ band: null, next: null, nextS: null }) })),
+    t.hopText(state({ settings: hopping })), t.hopText(state({ hop: held({}) }))],
+  hopLine: t.slotsLine(state({ settings: hopping, hop: held({}) }), [], SPAN, NOW).hop,
   heads: [t.headWhere(state({}), SPAN), t.headWhere(state({ settings: { ft8: false, wspr: true } }), SPAN),
     t.headWhere(state({}), null), t.headWhere(state({ input: 'vfo' }), SPAN), t.headWhere(undefined, SPAN)],
   legend: t.legendItems([
@@ -112,7 +122,7 @@ class Ft8TabTest(unittest.TestCase):
         self.assertEqual((lines[0]["clock"], lines[0]["advice"]),
                          ({"text": "Clock +0.5 s on 6 signals", "warn": False}, None))
         # None of its frequencies within the span: what to do instead.
-        self.assertEqual(lines[1], {"slots": [], "clock": None, "advice": (
+        self.assertEqual(lines[1], {"slots": [], "clock": None, "hop": None, "advice": (
             "No FT8 or WSPR frequency of the band plan within the span: tune to one, or Listen to the VFO.")})
         # On the VFO, the modes ticked, wherever it is; on its channels, those ticked within the span.
         self.assertEqual([slot["mode"] for slot in lines[2]["slots"]], ["FT8"])
@@ -120,6 +130,21 @@ class Ft8TabTest(unittest.TestCase):
         self.assertEqual([slot["mode"] for slot in lines[3]["slots"]], ["WSPR"])
         # Off, unknown, or on a recording, whose slots are not the clock's: no line.
         self.assertEqual(lines[4:], [None, None, None])
+
+    def test_the_band_hopping_in_words(self):
+        unreserved = {"text": "Band hopping moves a receiver reserved for it alone: stop, then start it reserved.",
+                      "warn": True}
+        self.assertEqual(self.found["hops"], [
+            {"text": "Hopping: 40 m, 20 m at 12:10", "warn": False},
+            # A band that the receiver refused, in amber, the receiver staying on the band before.
+            {"text": "Hopping: 40 m, 30 m skipped: outside the receiver's range, 20 m at 12:10", "warn": True},
+            # A band ticked alone: nothing follows.
+            {"text": "Hopping: 40 m", "warn": False},
+            # Without a reserved receiver, the box moves nothing: the line says so.
+            unreserved, unreserved,
+            # The box off: no words.
+            None])
+        self.assertEqual(self.found["hopLine"], {"text": "Hopping: 40 m, 20 m at 12:10", "warn": False})
 
     def test_the_head_names_the_frequencies_within_the_span(self):
         self.assertEqual(self.found["heads"], ["WSPR 50.293 · FT8 50.313 MHz", "WSPR 50.293 MHz", None, None, None])

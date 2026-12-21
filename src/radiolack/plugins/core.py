@@ -47,7 +47,9 @@ among its settings names (``Plugin.input_setting``), as APRS's Listen:
   Such a plugin may take the receiver as it is, passive, or reserve it,
   when it declares where it tunes the receiver (``Reservation``); one that
   may reserve it waits, passive, while that frequency lies outside the
-  span;
+  span. A plugin whose reservation follows the clock (``Plugin.hops``,
+  FT8 and WSPR's band hopping) is asked for it again each second while it
+  holds the receiver, which moves in place when it changes (host.py);
 - "none": no samples, for a plugin that computes rather than decodes, as
   the satellites' predictions: its decoder is called at the lowest of its
   rates, once a second at 1 Hz, with a block that holds no samples, the
@@ -359,6 +361,7 @@ class Reservation:
     centre_hz: float
     rates_hz: tuple[float, ...]
     min_bandwidth_hz: float = 0.0
+    label: str = ""     # what it tunes to, for the interfaces, a band's name for a plugin that hops; "" for none
 
     def __post_init__(self) -> None:
         if not (math.isfinite(self.centre_hz) and self.centre_hz > 0 and self.rates_hz
@@ -366,6 +369,22 @@ class Reservation:
             raise ValueError("a reservation needs a centre frequency and rates above 0")
         if not (math.isfinite(self.min_bandwidth_hz) and self.min_bandwidth_hz >= 0):
             raise ValueError("a reservation's bandwidth is 0 or above")
+
+
+@dataclass(frozen=True)
+class Hop:
+    """Where a plugin whose reservation follows the clock (``Plugin.hops``)
+    tunes a receiver reserved for it at a time: ``now``, and ``next``,
+    the reservation of the slots from ``next_s``, as ``time.time()``, the
+    receiver moving there a little before; both None while none follows."""
+
+    now: Reservation
+    next: Reservation | None = None
+    next_s: float | None = None
+
+    def __post_init__(self) -> None:
+        if (self.next is None) != (self.next_s is None) or (self.next_s is not None and not math.isfinite(self.next_s)):
+            raise ValueError("a hop's next reservation comes with its time")
 
 
 @dataclass(frozen=True)
@@ -701,7 +720,9 @@ class Plugin:
     ``modes`` it decodes, any mode when none; a "receiver", "channel" or
     "channels" plugin's ``reserve`` gives where it tunes a receiver reserved for it,
     if it may reserve one, raising ValueError, saying why, when its
-    settings give it nowhere to tune. ``entity_s`` and ``messages`` bound its results.
+    settings give it nowhere to tune; ``hops``, for one whose reservation
+    follows the clock, gives it for the settings at a time with the next
+    one, ``reserve`` giving it at ``time.time()``. ``entity_s`` and ``messages`` bound its results.
     ``entity_names`` says what its entities are called, one and several,
     "station" and "stations", for the interface's words; ``track_s``, how
     long the map's tracks of its entities last. ``journal`` names the
@@ -750,6 +771,7 @@ class Plugin:
     channels: Callable[[Mapping[str, Value], Sequence[tuple[int, str]]], Sequence[ChannelInput]] | None = None
     vfo_channel: Callable[[Mapping[str, Value]], ChannelInput] | None = None
     reserve: Callable[[Mapping[str, Value]], Reservation] | None = None
+    hops: Callable[[Mapping[str, Value], float], Hop] | None = None
     entity_s: float = DEFAULT_ENTITY_S
     messages: int = DEFAULT_MESSAGES
     input_setting: str | None = None
@@ -797,6 +819,8 @@ class Plugin:
                 not {"channel", "channels"} & set(self.inputs)
                 or not set(self.inputs) <= {"channel", "channels", "vfo"}):
             raise ValueError(f"plugin {self.id}: a receiver or channel plugin alone reserves its receiver")
+        if self.hops is not None and self.reserve is None:
+            raise ValueError(f"plugin {self.id}: a plugin that hops reserves its receiver")
         if self.modes and ("audio" not in self.inputs or not all(isinstance(mode, str) for mode in self.modes)):
             raise ValueError(f"plugin {self.id}: a plugin that may take the audio alone names its modes")
         if any(view not in VIEWS for view in self.views):

@@ -20,6 +20,7 @@ from unittest import mock
 from radiolack.bandplan import PLAN_FORMAT, BandPlan
 from radiolack.demod import FRAME_KIND_AUDIO
 from radiolack.engine import Engine, Subscription
+from radiolack.plugins import ft8plugin
 from radiolack.store import SETTINGS_FILE, Store
 from tests import probe_plugins
 from tests.fakes import FAKE_CENTRE_HZ, FAKE_RATE_HZ, FAKE_TONE_BIN, FakeSource
@@ -824,6 +825,132 @@ class SeveralChannelsTest(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(ValueError, "^Channels probe takes several channels: none is recorded alone$"):
             self.radio.configure_plugin({"id": "probe_channels", "channel_iq": True})
         self.assertIsNone(self.state()["channel_iq"])
+
+
+class HoppingReservationTest(unittest.IsolatedAsyncioTestCase):
+    """A plugin whose reservation follows the clock (core.py's
+    ``Plugin.hops``, FT8 and WSPR's band hopping), on the hopping probe's
+    own clock."""
+
+    async def asyncSetUp(self):
+        self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", INTERVAL_S))
+        self.enterContext(mock.patch.object(probe_plugins, "HOP_AT", [0]))
+        self.source = ReservableSource()
+        self.engine = Engine(self.source, queue_size=4,
+                             plugins=probe_plugins.NAMES + ("tests.probe_plugins:HOPPING",))
+        self.radio = self.engine.radios[0]
+        self.task = asyncio.ensure_future(self.engine.run())
+
+    async def asyncTearDown(self):
+        self.engine.close()
+        self.task.cancel()
+        await asyncio.gather(self.task, return_exceptions=True)
+
+    def hop(self) -> dict:
+        return plugin_entry(self.radio.plugins_state(), "probe_hopping")["hop"]
+
+    def hop_to(self, at: int) -> None:
+        probe_plugins.HOP_AT[0] = at
+
+    async def ticks(self) -> None:
+        """Long enough for several of the host's ticks."""
+        await asyncio.sleep(INTERVAL_S * 6)
+
+    async def test_the_reserved_receiver_moves_in_place_as_its_clock_moves_and_comes_back_home(self):
+        self.radio.configure_plugin({"id": "probe_hopping", "reserve": True})
+        self.assertEqual(self.source.centre_hz, probe_plugins.HOPS[0].centre_hz)
+        self.assertEqual({key: self.hop()[key] for key in ("band", "next", "skipped", "why", "reserve_why")},
+                         {"band": "first", "next": "second", "skipped": None, "why": None, "reserve_why": None})
+        self.hop_to(1)
+        await eventually(lambda: self.source.centre_hz == probe_plugins.HOPS[1].centre_hz)
+        self.assertEqual((self.radio.plugins_state()["holder"], self.hop()["band"]), ("probe_hopping", "second"))
+        # Released, it comes back where the reservation found it, and hops no more.
+        self.radio.configure_plugin({"id": "probe_hopping", "reserve": False})
+        self.assertEqual((self.source.centre_hz, self.source.sample_rate_hz), (FAKE_CENTRE_HZ, FAKE_RATE_HZ))
+        self.hop_to(0)
+        await self.ticks()
+        self.assertEqual(self.source.centre_hz, FAKE_CENTRE_HZ)
+        self.assertIsNone(self.hop()["band"])
+
+    async def test_a_hop_that_the_receiver_refuses_is_skipped_and_said_the_receiver_staying(self):
+        self.radio.configure_plugin({"id": "probe_hopping", "reserve": True})
+        self.hop_to(2)
+        await eventually(lambda: self.hop()["skipped"] == "beyond")
+        self.assertEqual(self.source.centre_hz, probe_plugins.HOPS[0].centre_hz)
+        self.assertEqual(self.hop()["band"], "first")
+        self.assertFalse(self.hop()["why"].startswith("Hopping probe cannot reserve"))
+        self.hop_to(1)
+        await eventually(lambda: self.source.centre_hz == probe_plugins.HOPS[1].centre_hz)
+        self.assertEqual((self.hop()["band"], self.hop()["skipped"], self.hop()["why"]), ("second", None, None))
+
+    async def test_without_a_reservation_it_moves_nothing_and_its_state_says_why_it_reserves_none(self):
+        self.radio.configure_plugin({"id": "probe_hopping", "run": True})
+        self.hop_to(1)
+        await self.ticks()
+        self.assertEqual(self.source.centre_hz, FAKE_CENTRE_HZ)
+        self.assertEqual((self.hop()["band"], self.hop()["reserve_why"]), (None, None))
+        self.radio.configure_plugin({"id": "probe_hopping", "settings": {"hop": False}})
+        self.assertEqual(self.hop()["reserve_why"], "tick Hop first")
+        with self.assertRaisesRegex(ValueError, "tick Hop first"):
+            self.radio.configure_plugin({"id": "probe_hopping", "reserve": True})
+        self.assertIsNone(self.radio.plugins_state()["holder"])
+        self.assertIsNone(plugin_entry(self.radio.plugins_state(), "probe_reserving")["hop"])
+
+    async def test_a_pass_that_suspends_it_stops_its_hops_and_it_takes_the_current_one_back(self):
+        self.radio.configure_plugin({"id": "probe_hopping", "reserve": True})
+        self.radio._plugins.suspend("a pass takes the receiver")
+        self.hop_to(1)
+        await self.ticks()
+        self.assertEqual(self.source.centre_hz, probe_plugins.HOPS[0].centre_hz)
+        self.radio._plugins.resume()
+        self.assertEqual(self.source.centre_hz, probe_plugins.HOPS[1].centre_hz)
+        self.assertEqual(self.hop()["band"], "second")
+
+    async def test_a_scan_or_a_calibration_does_not_start_while_it_holds_the_receiver(self):
+        self.radio.configure_plugin({"id": "probe_hopping", "reserve": True})
+        with self.assertRaisesRegex(ValueError, "reserved for Hopping probe"):
+            self.radio.calibrate({"action": "start"})
+        self.hop_to(1)
+        await eventually(lambda: self.source.centre_hz == probe_plugins.HOPS[1].centre_hz)
+
+
+class Ft8HoppingTest(unittest.IsolatedAsyncioTestCase):
+    """FT8 and WSPR's band hopping on a receiver from 24 MHz up: Reserved
+    and ``--decode ft8`` (plugins.md, Where FT8 and WSPR stands, pull
+    request 7)."""
+
+    async def asyncSetUp(self):
+        self.source = IsmSource()
+        self.engine = Engine(self.source, queue_size=4, plugins=("radiolack.plugins.ft8plugin",))
+        self.radio = self.engine.radios[0]
+        self.task = asyncio.ensure_future(self.engine.run())
+
+    async def asyncTearDown(self):
+        self.engine.close()
+        self.task.cancel()
+        await asyncio.gather(self.task, return_exceptions=True)
+
+    def ft8(self) -> dict:
+        return plugin_entry(self.radio.plugins_state(), "ft8")
+
+    async def test_reserved_is_refused_while_it_does_not_hop_and_given_at_start_it_runs_on_its_channels(self):
+        with self.assertRaisesRegex(ValueError, "^FT8 and WSPR cannot reserve the receiver: "
+                                                "tick Follow WSPR's band hopping first$"):
+            self.radio.configure_plugin({"id": "ft8", "reserve": True})
+        self.assertEqual(self.ft8()["hop"]["reserve_why"], "tick Follow WSPR's band hopping first")
+        self.radio.start_given_plugin("ft8")
+        self.assertEqual((self.radio.plugins_state()["holder"], self.source.centre_hz), (None, FAKE_CENTRE_HZ))
+        self.assertIn(self.ft8()["state"], ("running", "waiting"))
+
+    async def test_given_at_start_while_it_hops_it_reserves_the_band_of_the_time(self):
+        alone = {setting.key: setting.key == "hop_10m" for setting in ft8plugin.BAND_SETTINGS}
+        self.radio.configure_plugin({"id": "ft8", "settings": {"hopping": True, **alone}})
+        self.radio.start_given_plugin("ft8")
+        self.assertEqual((self.radio.plugins_state()["holder"], self.source.centre_hz, self.source.sample_rate_hz),
+                         ("ft8", 28_124_600 - ft8plugin.RESERVED_OFFSET_HZ, 1_024_000.0))
+        hop = self.ft8()["hop"]
+        self.assertEqual((hop["band"], hop["next"], hop["skipped"], hop["reserve_why"]), ("10 m", None, None, None))
+        self.assertEqual(self.ft8()["input"], "channels")
 
 
 class PluginSettingsTest(unittest.IsolatedAsyncioTestCase):

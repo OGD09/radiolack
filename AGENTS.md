@@ -619,7 +619,9 @@ the history under the tag `v0.1.0`.
   interface shows greyed, and where it tunes a
   receiver it reserves, a receiver plugin's or a channel plugin's, the
   ISM sensors' (its channel then taken from it), its centre frequency, rates and narrowest
-  analogue bandwidth, loads them and runs
+  analogue bandwidth, and, for one whose reservation follows the clock
+  (`Plugin.hops`, `Hop`), FT8 and WSPR's band hopping, it now and next
+  with its slots' start, labelled (`Reservation.label`), loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
   oldest, its losses logged at most once a minute, an exception stopping
   it alone, a private plugin's logged and shown by its type and code
@@ -684,7 +686,10 @@ the history under the tag `v0.1.0`.
   the radio, those that the band plan gives following it, the receiver that their plugin holds with them, and saved only once given, the radio reading while one runs or waits, the plugin that
   holds the receiver, one at most, released when it stops, reserved
   again on the receiver's own settings once its source learns which it
-  reads, the journals saved, one per plugin, opened by the radio, stopped
+  reads, moved in place at each tick when the reservation of a plugin
+  that hops changes, a refusal keeping it there, the place skipped and
+  why in the state's `hop`, which says too why its settings give none
+  (`_hop`, `_hop_state`), the journals saved, one per plugin, opened by the radio, stopped
   with their plugin, by the simulated band and by the disk, the output
   naming the plugin and never the file, the local outputs, on or off and
   their ports, saved with the radio under `outputs`, changed from this
@@ -1222,7 +1227,14 @@ the history under the tag `v0.1.0`.
   8438 (`JSON_PORT`), WSJT-X's network messages' fields in its own names
   (`json_line`), and WSJT-X (UDP), those network messages sent to port
   2237 (`WSJTX_PORT`), each message handed to the outputs as a `Heard`,
-  its JSON line and its `spot`;
+  its JSON line and its `spot`; and its band hopping, pull request 7,
+  Follow WSPR's band hopping and a box per band, with the receiver
+  reserved alone: WSPR's coordinated schedule from WSJT-X's sources as
+  a fact (`HOPPING_BANDS`), the band of each two minutes of UTC among
+  those ticked, the band before kept for one unticked or 60 m,
+  centred `RESERVED_OFFSET_HZ` below its WSPR dial at AIS's rates,
+  moved `HOP_LEAD_S` before each even minute, between slots (`hops`),
+  Reserved refused while the box is off;
   `wsjtx`, WSJT-X's network messages from `NetworkMessage.hpp`, as facts:
   schema 3's Heartbeat, Status, Decode, WSPRDecode, Clear and Close of
   a receiver that never transmits, a WSJT-X of its own per mode
@@ -1319,7 +1331,7 @@ the history under the tag `v0.1.0`.
   status line, the pointer's tip and the refusals say; the interface
   draws such a receiver as one that does not tune),
   `plugins.js` (what the Decode menu and the plugins' pane say: a
-  plugin's state, the input its settings choose, the choices of its Start, a channel's and its reservation's on each receiver, the tabs of the
+  plugin's state, the input its settings choose, the choices of its Start, a channel's or channels' and its reservation's on each receiver, refused saying why while a plugin that hops has none, the tabs of the
   plugins that run on other receivers, the order that the tabs keep
   and the tab that a Stop shows, its results' columns, in an order
   whatever entity came first (`tableColumns`), where Seen goes among
@@ -1508,7 +1520,9 @@ the history under the tag `v0.1.0`.
   the line under the head, `#pane-slots`, each mode's slot of UTC with
   its share gone and the seconds left, the clock's offset, the median of
   the latest messages' `dt_s` as the plugin's, amber beyond 2 s, or what
-  to do while none of its frequencies lies within the span; the
+  to do while none of its frequencies lies within the span, and its
+  band hopping, where the receiver is and goes next, a band skipped in
+  amber, or that it needs a reserved receiver (`hopText`); the
   frequencies it decodes, for the head; and the map's legend, the bands
   heard and the modes, which `mapview.js`'s `setLegend` draws),
   `journaline.js` (DRM's Journaline pages: the `drm_page` message
@@ -1949,7 +1963,9 @@ the history under the tag `v0.1.0`.
   0.1 s, which `tests/test_plugins_radio.py` sends and saves, and
   `SELF_RECORDING`, outside `NAMES` too, which asks for its channel's
   recording itself and stops it, which `tests/test_plugin_recordings.py`
-  runs, which `tests/test_plugins_core.py`, `tests/test_plugins_radio.py`,
+  runs, and `HOPPING`, outside `NAMES` too, whose reservation follows a
+  clock that a test moves, which `tests/test_plugins_radio.py` hops,
+  which `tests/test_plugins_core.py`, `tests/test_plugins_radio.py`,
   `tests/test_plugin_outputs.py` and `tests/test_radioproc.py` give an
   engine through its `plugins` parameter.
 - `tools/`: development tools, run from a checkout and never installed:

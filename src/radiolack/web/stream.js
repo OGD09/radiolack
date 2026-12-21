@@ -287,6 +287,24 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {SavedJournal | null} channelIq  its channel's recording, its data file, start and size, if any,
  *   its files its data file alone
  * @property {JournalStop | null} channelIqStopped  why its channel's latest recording stopped by itself, if one did
+ * @property {PluginHop | null} hop  for a plugin whose reservation follows the clock, FT8 and WSPR's band hopping,
+ *   where it tuned the receiver it holds, or why it cannot reserve one; null for any other or from an engine older
+ *   than the field
+ */
+
+/**
+ * Where a plugin that hops (plugins.md, FT8 and WSPR's band hopping) tunes
+ * the receiver it holds, each place by its label, "20 m": the one in use,
+ * the next with its slots' start, the one skipped while it is due, and
+ * why; all null while it holds none, `reserveWhy` then saying why its
+ * settings give it none to reserve, if they do not.
+ * @typedef {object} PluginHop
+ * @property {string | null} band
+ * @property {string | null} next
+ * @property {number | null} nextS  Unix time
+ * @property {string | null} skipped
+ * @property {string | null} why
+ * @property {string | null} reserveWhy
  */
 
 /**
@@ -1940,7 +1958,7 @@ export function decodePluginsState(message) {
       refused: Number.isInteger(p.refused) && p.refused >= 0 ? p.refused : 0,
       imageProblem: typeof p.image_problem === 'string' && p.image_problem ? p.image_problem : null,
       recording: decodeDecodedRecording(p.recording), channelIq: decodeSavedJournal(p.channel_iq),
-      channelIqStopped: decodeJournalStop(p.channel_iq_stopped) });
+      channelIqStopped: decodeJournalStop(p.channel_iq_stopped), hop: decodeHop(p.hop) });
   }
   return { plugins, holder: m.holder };
 }
@@ -2002,6 +2020,23 @@ function decodeDecodedRecording(r) {
     return null;
   }
   return { name: r.name, seconds: r.seconds, read: r.read, ended: r.ended };
+}
+
+/**
+ * A plugins state's `hop`, null where it is none or malformed.
+ * @param {unknown} hop
+ * @returns {PluginHop | null}
+ */
+function decodeHop(hop) {
+  if (!hop || typeof hop !== 'object') return null;
+  const h = /** @type {Record<string, unknown>} */ (hop);
+  /** @param {unknown} value */
+  const text = (value) => (typeof value === 'string' && value ? value : null);
+  const band = text(h.band);
+  const next = band === null ? null : text(h.next);
+  return { band, next, nextS: next !== null && isFiniteNumber(h.next_s) ? h.next_s : null,
+    skipped: band === null ? null : text(h.skipped), why: band === null ? null : text(h.why),
+    reserveWhy: band === null ? text(h.reserve_why) : null };
 }
 
 /**

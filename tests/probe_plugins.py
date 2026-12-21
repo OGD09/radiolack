@@ -65,6 +65,11 @@ receiver.
   ``frequency_hz``, 10 kHz at 25 kHz, and records it by itself
   (``Output.record``) from its first block to its ``blocks``-th, a
   message each time. ``NAMES`` leaves it out too.
+- ``HOPPING`` ("probe_hopping") takes several channels as ``CHANNELS``
+  does, and its reservation follows a clock of its own, which a test
+  moves: ``HOPS[HOP_AT[0]]``, the next one after it, a minute later, its
+  ``hop`` setting off refusing the reservation, as FT8 and WSPR's band
+  hopping. ``NAMES`` leaves it out too.
 """
 
 from __future__ import annotations
@@ -75,7 +80,7 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from radiolack.plugins.core import (Block, ChannelInput, Live, LocalOutput, Mesh, Output, Picture, Plugin,
+from radiolack.plugins.core import (Block, ChannelInput, Hop, Live, LocalOutput, Mesh, Output, Picture, Plugin,
                                     Reservation, Setting, UDP, Value)
 
 RELEASE = threading.Event()
@@ -244,6 +249,28 @@ CHANNELS = Plugin(
                                              for frequency_hz, name in planned),
     vfo_channel=lambda settings: ChannelInput(0.0, 10_000.0, 25_000.0),
     reserve=lambda settings: Reservation(float(settings["centre_hz"]), RESERVED_RATES_HZ))
+
+# Where the hopping probe's clock puts it, an index into HOPS that a test moves, and the places: the second away
+# from the first, the third beyond the reservable source's reach.
+HOP_AT = [0]
+HOPS = (Reservation(1_090_000_000.0, RESERVED_RATES_HZ, label="first"),
+        Reservation(433_920_000.0, RESERVED_RATES_HZ, label="second"),
+        Reservation(3_000_000_000.0, RESERVED_RATES_HZ, label="beyond"))
+
+
+def _hops(settings: Mapping[str, Value], now_s: float) -> Hop:
+    if not settings["hop"]:
+        raise ValueError("Hopping probe cannot reserve the receiver: tick Hop first")
+    at = HOP_AT[0]
+    return Hop(HOPS[at], HOPS[(at + 1) % len(HOPS)], now_s + 60.0)
+
+
+HOPPING = Plugin(
+    id="probe_hopping", name="Hopping probe", family="open", input="channels", rates=(20e3, 30e3),
+    make=_ChannelsProbe, views=("table",), settings=(Setting("hop", "Hop", "bool", True),),
+    channels=lambda settings, planned: tuple(ChannelInput(float(frequency_hz), 10_000.0, 25_000.0, label=name)
+                                             for frequency_hz, name in planned),
+    reserve=lambda settings: _hops(settings, time.time()).now, hops=_hops)
 
 
 class _Journaling:

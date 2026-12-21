@@ -23,7 +23,14 @@ radio tunes the receiver for it, or refuses saying why, before anything
 changes, and from then on refuses what would move the receiver, naming
 the plugin. Releasing the receiver keeps the plugin running, passive;
 stopping the plugin, by the user or after an error, releases it. Either
-way the radio brings the receiver back where it was.
+way the radio brings the receiver back where it was. A plugin whose
+reservation follows the clock (core.py's ``Plugin.hops``, FT8 and WSPR's
+band hopping) moves the receiver it holds in place once a second at most,
+when its reservation changes; where the radio refuses, the receiver stays
+where it was, and the plugins state says which reservation was skipped
+and why (``hop``), until the next one comes. A pass that suspends the
+plugin stops its hops until it gives the receiver back, the plugin then
+taking the reservation of that time.
 
 A setting that takes its default from the band plan (core.py) follows the
 plan in use until the user gives it a value, and is saved only once given:
@@ -179,6 +186,11 @@ class PluginHost:
         self._reserve = reserve
         self._release = release
         self.holder: Plugin | None = None       # the plugin that holds the receiver, if any
+        # Where the receiver reserved for the holder was tuned last, and,
+        # for a plugin that hops, the reservation that the radio refused,
+        # with why, while it is the one its clock gives.
+        self._held_where: Reservation | None = None
+        self._hop_skipped: tuple[Reservation, str] | None = None
         # The plugin that held the receiver when a satellite's pass took it,
         # and why it waits, until the pass gives it back (``suspend``).
         self._suspended: tuple[str, str] | None = None
@@ -244,7 +256,7 @@ class PluginHost:
             return
         plugin = self._catalogue[plugin_id]
         try:
-            self._reserve(plugin, self._settings[plugin_id])
+            self._tune(plugin, self._settings[plugin_id])
         except ValueError as error:
             log.warning("%s did not take its receiver back after the pass: %s", plugin.name, error)
         else:
@@ -371,7 +383,64 @@ class PluginHost:
         if will is None and was is not None:
             plugin.reserve(after)     # raises, saying why
         if will is not None and will != was:
-            self._reserve(plugin, after)
+            self._tune(plugin, after)
+
+    def _tune(self, plugin: Plugin, settings: Mapping[str, Value]) -> None:
+        """Have the radio tune the receiver where ``plugin`` reserves it with
+        ``settings``, noting where for its hops; raises ValueError, saying
+        why, changing nothing, when the radio refuses."""
+        self._reserve(plugin, settings)
+        self._held_where, self._hop_skipped = self._where(plugin, settings), None
+
+    def _hop(self, now_s: float) -> bool:
+        """The receiver that a plugin that hops holds moved in place where
+        its clock gives it at ``now_s``, when that changed; where the radio
+        refuses, it stays, the refused reservation skipped until the clock
+        gives another. Whether anything changed."""
+        plugin = self.holder
+        run = None if plugin is None else self._runs.get(plugin.id)
+        if plugin is None or plugin.hops is None or run is None or not run.active:
+            return False
+        settings = self._settings[plugin.id]
+        try:
+            will = plugin.hops(settings, now_s).now
+        except ValueError:
+            return False
+        skipped = None if self._hop_skipped is None else self._hop_skipped[0]
+        if will in (self._held_where, skipped):
+            return False
+        try:
+            self._tune(plugin, settings)
+        except ValueError as error:
+            why = str(error).removeprefix(f"{plugin.name} cannot reserve the receiver: ")
+            self._hop_skipped = (will, why[:200])
+            log.info("%s skipped %s: %s", plugin.name, will.label or "a hop", why)
+        return True
+
+    def _hop_state(self, plugin_id: str) -> dict[str, Any] | None:
+        """A plugin that hops: while it holds the receiver, the label of
+        where it tuned it, the next one's with the time of its slots, and
+        the one skipped, with why, while its clock gives it; otherwise,
+        why its settings give it no receiver to reserve, if they do not
+        (``reserve_why``). None for any other plugin."""
+        plugin = self._catalogue[plugin_id]
+        if plugin.hops is None:
+            return None
+        state: dict[str, Any] = {"band": None, "next": None, "next_s": None, "skipped": None, "why": None,
+                                 "reserve_why": None}
+        try:
+            hop = plugin.hops(self._settings[plugin_id], time.time())
+        except ValueError as error:
+            if self.holder is not plugin:
+                state["reserve_why"] = str(error).removeprefix(f"{plugin.name} cannot reserve the receiver: ")[:200]
+            return state
+        if self.holder is not plugin or self._held_where is None:
+            return state
+        skipped = self._hop_skipped if self._hop_skipped is not None and self._hop_skipped[0] == hop.now else None
+        state.update({"band": self._held_where.label, "next": None if hop.next is None else hop.next.label,
+                      "next_s": hop.next_s, "skipped": None if skipped is None else skipped[0].label,
+                      "why": None if skipped is None else skipped[1]})
+        return state
 
     def _with_plan(self, plugin_id: str, values: Mapping[str, Value],
                    from_plan: set[str] | None = None) -> dict[str, Value]:
@@ -439,7 +508,8 @@ class PluginHost:
                             "image_problem": self._image_problem.get(plugin_id),
                             "recording": self._recording_state(plugin_id),
                             "channel_iq": self._channel_iq_state(plugin_id),
-                            "channel_iq_stopped": self._channel_iq_stopped.get(plugin_id)})
+                            "channel_iq_stopped": self._channel_iq_stopped.get(plugin_id),
+                            "hop": self._hop_state(plugin_id)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
                 self._refused_sent[plugin_id] = self._refused(plugin_id)
@@ -502,7 +572,8 @@ class PluginHost:
         """Where a plugin decodes, for its settings: the centre frequency
         of the receiver it reserves, or its channel's; None for the
         others, which decode wherever the receiver or the VFO is, the VFO's
-        channel among them, and for a channel without a frequency."""
+        channel among them, for a plugin that hops, whose state says where,
+        and for a channel without a frequency."""
         plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
         if plugin.input_for(settings) == "vfo":
             return None
@@ -510,7 +581,7 @@ class PluginHost:
             # Reserved or not, the channel's: the ISM sensors' receiver is centred on it.
             channel = plugin.channel(settings)
             return None if channel is None else channel.frequency_hz
-        if plugin.reserve is not None:
+        if plugin.reserve is not None and plugin.hops is None:
             try:
                 return plugin.reserve(settings).centre_hz
             except ValueError:      # its settings give none yet: its start says why
@@ -825,7 +896,7 @@ class PluginHost:
                 raise ValueError(f"{plugin.name} does not take a receiver of its own")
             if self.holder is not None:
                 raise ValueError(f"the receiver is reserved for {self.holder.name}")
-            self._reserve(plugin, settings)     # may refuse: nothing changed yet
+            self._tune(plugin, settings)        # may refuse: nothing changed yet
             self.holder = plugin
         saved_changed = from_plan != self._from_plan[plugin.id]
         self._from_plan[plugin.id] = from_plan
@@ -1130,6 +1201,7 @@ class PluginHost:
                       for plugin_id, journal in self._journals.items())
         changed = changed or any(recording.bytes != self._channel_iq_bytes.get(plugin_id)
                                  for plugin_id, recording in self._channel_iqs.items())
+        changed = self._hop(now_s) or changed
         for plugin_id, run in list(self._runs.items()):
             if run.active:      # one stopped by an error, or at its recording's end, keeps its entities
                 run.results.expire(run.now_s(now_s))

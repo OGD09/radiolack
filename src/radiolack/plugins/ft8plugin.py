@@ -62,6 +62,20 @@ to port 2237 of 127.0.0.1 (``WSJTX_PORT``), where GridTracker, JTAlert
 and other readers of WSJT-X listen (plugins/wsjtx.py), each message
 handed to the outputs as a ``Heard``, its JSON line and its ``spot``;
 what they send back to transmit is refused.
+
+Its band hopping (plugins.md, FT8 and WSPR's band hopping, pull request
+7), Follow WSPR's band hopping, moves a receiver reserved for it, and
+that alone: Reserved is refused while the box is off. The receiver
+follows WSPR's coordinated schedule, the band of each two minutes of
+UTC, among the bands ticked, a box each (``HOPPING_BANDS``, ``hops``):
+centred ``RESERVED_OFFSET_HZ`` below the band's WSPR dial, its FT8 and
+WSPR channels above it, clear of its DC and image, at the first of
+``RESERVED_RATES_HZ`` that it takes. It moves ``HOP_LEAD_S`` before each
+even minute, after the WSPR slot that ends and before the slots that
+begin, FT8's last slot of the two minutes lost: a slot begun on another
+band is never decoded. A band unticked, or 60 m, outside the band
+plans, keeps the receiver on the band before; one that the receiver
+refuses too, which the plugins state says (host.py).
 """
 
 from __future__ import annotations
@@ -82,8 +96,8 @@ from typing import Any
 import numpy as np
 
 from . import ft8, ft8_message, maidenhead, wspr, wsjtx
-from .core import (GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, UDP, WSJTX, Block, ChannelInput, LocalOutput, Output, Plugin,
-                   Setting, Value)
+from .core import (GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, UDP, WSJTX, Block, ChannelInput, Hop, LocalOutput, Output,
+                   Plugin, Reservation, Setting, Value)
 from ..sky import Sky
 
 log = logging.getLogger(__name__)
@@ -589,11 +603,77 @@ LISTEN = Setting("listen", "Listen", "choice", "channels",
 FT8_SETTING = Setting("ft8", "FT8", "bool", True)
 WSPR_SETTING = Setting("wspr", "WSPR", "bool", True)
 
+# WSPR's coordinated band hopping, the band of each two minutes of UTC, (minute mod 20) div 2 among these ten, as
+# WSJT-X's WSPR/WsprTxScheduler.cpp (next_hopping_band) and WSPR/WSPRBandHopping.cpp (coordinated_bands) give it at
+# WSJTX_COMMIT, a fact; each with its WSPR dial, as the four band plans name it, 60 m none, outside them.
+HOPPING_BANDS = (("160 m", 1_836_600), ("80 m", 3_568_600), ("60 m", None), ("40 m", 7_038_600),
+                 ("30 m", 10_138_700), ("20 m", 14_095_600), ("17 m", 18_104_600), ("15 m", 21_094_600),
+                 ("12 m", 24_924_600), ("10 m", 28_124_600))
+HOPPING_S = 120.0
+# The receiver moves this long before each even minute: after the WSPR slot that ends, its audio 115.1 s after the
+# slot's start, and before the FT8 and WSPR slots that begin, theirs from 2 s before it.
+HOP_LEAD_S = 3.5
+# The rates of a receiver reserved for it, the lowest it takes first, as AIS's (ais.py): an RTL-SDR's 1.024 MS/s,
+# then those that other receivers start at.
+RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0,
+                     2_500_000.0, 3_000_000.0, 6_000_000.0)
+# How far below the band's WSPR dial the receiver is centred: every FT8 and WSPR dial of a band in the band plans
+# lies from 51 kHz below the WSPR dial to 36 kHz above it, 40 m's FT8, so their channels stand above the DC, their
+# images below, within the analogue bandwidth asked, which reaches RESERVED_ABOVE_HZ above the WSPR dial on either
+# side of the centre.
+RESERVED_OFFSET_HZ = 100_000.0
+RESERVED_ABOVE_HZ = 40_000.0
+HOPPING = Setting("hopping", "Follow WSPR's band hopping", "bool", False, group="Band hopping")
+def _band_key(name: str) -> str:
+    """A band's box's key, "hop_20m" for 20 m."""
+    return "hop_" + name.replace(" ", "")
+
+
+BAND_SETTINGS = tuple(Setting(_band_key(name), name, "bool", True, group="Band hopping")
+                      for name, dial_hz in HOPPING_BANDS if dial_hz is not None)
+NOT_HOPPING = f"FT8 and WSPR cannot reserve the receiver: tick {HOPPING.name} first"
+
+
+def _reservation_of(band: int) -> Reservation:
+    """Where a receiver reserved for it tunes for ``HOPPING_BANDS``'s
+    ``band``."""
+    name, dial_hz = HOPPING_BANDS[band]
+    assert dial_hz is not None
+    return Reservation(dial_hz - RESERVED_OFFSET_HZ, RESERVED_RATES_HZ, 2 * (RESERVED_OFFSET_HZ + RESERVED_ABOVE_HZ),
+                       label=name)
+
+
+def hops(settings: Mapping[str, Value], now_s: float) -> Hop:
+    """Where a receiver reserved for it tunes at ``now_s``, as
+    ``time.time()``, and next: the band of the two minutes that begin
+    within ``HOP_LEAD_S``, or else the latest band ticked before it, and
+    the next band ticked with its slots' start; raises ValueError, saying
+    why, while Follow WSPR's band hopping is off or no band is ticked."""
+    if not bool(settings.get(HOPPING.key, HOPPING.default)):
+        raise ValueError(NOT_HOPPING)
+    ticked = {band for band, (name, dial_hz) in enumerate(HOPPING_BANDS) if dial_hz is not None
+              and bool(settings.get(_band_key(name), True))}
+    if not ticked:
+        raise ValueError("FT8 and WSPR cannot reserve the receiver: tick a band of the band hopping first")
+    count = len(HOPPING_BANDS)
+    slot = math.floor((now_s + HOP_LEAD_S) / HOPPING_S)
+    now = next((slot - back) % count for back in range(count) if (slot - back) % count in ticked)
+    ahead = next(ahead for ahead in range(1, count + 1) if (slot + ahead) % count in ticked)
+    if (slot + ahead) % count == now:
+        return Hop(_reservation_of(now))
+    return Hop(_reservation_of(now), _reservation_of((slot + ahead) % count), (slot + ahead) * HOPPING_S)
+
+
+def _reservation(settings: Mapping[str, Value]) -> Reservation:
+    """Where a receiver reserved for it tunes now (``hops``)."""
+    return hops(settings, time.time()).now
+
 PLUGIN = Plugin(
     id=ID, name="FT8 and WSPR", family="open", input="channels", input_setting=LISTEN.key,
     rates=(RATE_HZ * (1 - RATE_TOLERANCE), RATE_HZ * (1 + RATE_TOLERANCE)),
-    make=Ft8Decoder, settings=(FT8_SETTING, WSPR_SETTING, LISTEN), views=("map", "table", "journal"),
-    channels=_channels, vfo_channel=_vfo_channel, entity_s=STATION_S,
+    make=Ft8Decoder, settings=(FT8_SETTING, WSPR_SETTING, LISTEN, HOPPING, *BAND_SETTINGS),
+    views=("map", "table", "journal"), channels=_channels, vfo_channel=_vfo_channel, reserve=_reservation, hops=hops,
+    entity_s=STATION_S,
     entity_names=("station", "stations"), journal=WSJTX, journal_parts=JOURNAL_PARTS,
     outputs=(LocalOutput("json", "JSON", JSON_PORT, json_lines),
              LocalOutput("wsjtx", "WSJT-X (UDP)", WSJTX_PORT, kind=UDP, session=wsjtx_session)),

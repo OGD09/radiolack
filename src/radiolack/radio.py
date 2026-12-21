@@ -1397,8 +1397,14 @@ class Radio:
         ValueError, saying why, when it cannot start."""
         plugin = self._given_plugin(plugin_id)
         # Meteor-M waits for the passes that the scheduler gives it, holding no receiver.
-        self.configure_plugin({"id": plugin.id, "reserve": True} if plugin.reserve is not None and plugin.id != METEOR
-                              else {"id": plugin.id, "run": True})
+        reserves = plugin.reserve is not None and plugin.id != METEOR
+        if reserves and plugin.hops is not None:
+            # FT8 and WSPR reserves its receiver only for the band hopping that its settings follow.
+            try:
+                plugin.reserve(self._plugins.values(plugin.id))
+            except ValueError:
+                reserves = False
+        self.configure_plugin({"id": plugin.id, "reserve": True} if reserves else {"id": plugin.id, "run": True})
 
     def turn_on_given_output(self, plugin_id: str, name: str, port: int | None) -> None:
         """Turn on the local output ``name`` of the plugin ``plugin_id``,

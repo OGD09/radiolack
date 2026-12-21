@@ -174,7 +174,14 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
       const name = plugins.find((plugin) => plugin.id === holder)?.name ?? holder;
       return { action: null, text: `Reserved for ${name}: release it first.` };
     }
-    return tunes ? { action: 'reserve', text: `Reserved and set to ${at}.` } : null;
+    if (!tunes) return null;
+    const hop = state?.hop;
+    if (hop) {
+      // Its reservation follows the clock (FT8 and WSPR's band hopping), refused while its settings give none.
+      return hop.reserveWhy ? { action: null, text: `${hop.reserveWhy[0].toUpperCase()}${hop.reserveWhy.slice(1)}.` }
+        : { action: 'reserve', text: 'Reserved, following its band hopping.' };
+    }
+    return { action: 'reserve', text: `Reserved and set to ${at}.` };
   };
   /**
    * @param {boolean} tunes  the receiver tunes, which the simulated band does not
@@ -212,8 +219,11 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
    */
   const on = (radio, name, tunes, holder, runs) => {
     const first = { radio, label: name, ...what(tunes, holder, runs) };
-    // Listening to the VFO, the reservation tunes for its channel, which it then takes (the pagers').
-    if (!(input === 'channel' || (input === 'vfo' && entry.inputs.includes('channel'))) || !entry.reserves || runs) {
+    // Listening to the VFO, the reservation tunes for its channel, which it then takes (the pagers'), or its
+    // channels (FT8 and WSPR's).
+    const own = input === 'channel' || input === 'channels'
+      || (input === 'vfo' && (entry.inputs.includes('channel') || entry.inputs.includes('channels')));
+    if (!own || !entry.reserves || runs) {
       return [first];
     }
     // The simulated band does not tune: its choice says so rather than leave the reservation out unexplained.

@@ -6819,6 +6819,44 @@ locators at sea.
   every other message, Configure included, which prepares a
   transmission without making one, is discarded, as WSJT-X's rule for
   the types it does not know.
+- **Pull request 7, band hopping in reception** (2026-12-21): the
+  core's `Plugin.hops`, a reservation that follows the clock, a `Hop`
+  of the reservation now and the next with its slots' start, and
+  `Reservation.label`, the band's name; the host asks a plugin that
+  hops and holds the receiver for it at each tick, once a second, and
+  moves the receiver in place when it changes, through the radio's
+  reservation as a plugin's own settings do, a refusal keeping the
+  receiver where it was and the plugins state's `hop` naming the band
+  skipped and why until the clock gives another, `hop` saying too why
+  its settings give no receiver to reserve; a pass that suspends it
+  stops its hops, the plugin taking the reservation of the time back
+  at its end, and no scan nor calibration starts while it holds the
+  receiver; releasing it brings the receiver home. FT8 and WSPR's
+  schedule (`HOPPING_BANDS`), read in WSJT-X's
+  `WSPR/WsprTxScheduler.cpp`, `next_hopping_band`, and
+  `WSPR/WSPRBandHopping.cpp`, `coordinated_bands`, at `WSJTX_COMMIT`,
+  as facts: the band of each two minutes of UTC, (minute mod 20) div 2
+  among 160, 80, 60, 40, 30, 20, 17, 15, 12 and 10 m, each with its
+  WSPR dial, 60 m none, the band plans leaving it out. Follow WSPR's
+  band hopping, off by default, and a box per band but 60 m, ticked by
+  default, under Band hopping; Reserved refused while the box is off,
+  or no band is ticked, the owner's choice over a band of its own to
+  reserve without hopping. The receiver centred 100 kHz below the
+  band's WSPR dial (`RESERVED_OFFSET_HZ`), every FT8 and WSPR dial of
+  the band within 51 kHz below it and 36 kHz above it, at the first of
+  AIS's rates that it takes; moved `HOP_LEAD_S`, 3.5 s, before each
+  even minute, after the WSPR slot that ends and before the FT8 and
+  WSPR slots that begin, FT8's last slot of each two minutes lost, a
+  slot begun on another band never decoded. A band unticked, absent or
+  refused keeps the receiver on the band before, the owner's choice
+  over another band drawn at random as WSJT-X does. The line under the
+  tab's head: "Hopping: 40 m, 20 m at 12:10", a band skipped in amber
+  with why, and, the box on without a reserved receiver, that it moves
+  nothing then; the Start choices of a plugin of several channels that
+  reserves, "This receiver, reserved", refused saying why while its
+  settings give none. `--decode ft8` reserves the receiver when its
+  saved settings follow the band hopping, and runs on its channels
+  otherwise, as before.
 
 ### FT8 and WSPR's pull requests
 
