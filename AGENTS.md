@@ -342,8 +342,8 @@ the history under the tag `v0.1.0`.
   centre of the lowest band or segment that names it, AIS's
   162.000 MHz, a range's `decoder` also read by the interface's
   suggestion, the known frequencies that name a plugin with their
-  names, the channels of a plugin that takes several
-  (`decoder_frequencies`), and its amateur bands by short name (`amateur`), for
+  names, the channels of a plugin that takes several, FT8 and WSPR's
+  dials (`decoder_frequencies`), and its amateur bands by short name (`amateur`), for
   the transmit path's band check, and a repeater output's shift to its
   input (`shift_hz`, `repeater_shift`), for the voice's Automatic shift;
   an unreadable plan gives
@@ -1438,7 +1438,9 @@ the history under the tag `v0.1.0`.
   the frequency for the receiver shown, one per plugin within reach, on
   its entry nearest the VFO, a channel's by the width and rate that the
   plugins state gives (`channel`), on a known frequency or a range's
-  centre, AIS's (`centreOf`), what a press sets, and ADS-B's card),
+  centre, AIS's (`centreOf`), a plugin of several channels, FT8 and
+  WSPR's, while one of its entries lies within the span, without a
+  frequency, what a press sets, and ADS-B's card),
   `channels.js` (the band plan's channels and known
   frequencies: what the VFO is on, the Automatic step along a set's
   channels, what the band strip draws of them and what a press there lands

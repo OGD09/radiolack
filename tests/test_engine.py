@@ -27,7 +27,7 @@ from radiolack.converter import Conversion
 from radiolack.demod import AUDIO_HEADER, AUDIO_VERSION, FRAME_KIND_AUDIO, MODES, Demodulator
 from radiolack import __version__, bandplan, drmlib, r82xx, recordings, report
 from radiolack.engine import MAX_RADIOS, Engine, Source, Subscription
-from radiolack.plugins import ism
+from radiolack.plugins import ft8plugin, ism
 from radiolack.recordings import meta_name, wav_header
 from radiolack.remote import REMOTE_FILE, RemoteAccess
 from radiolack.rtltcp import RtlTcpSource
@@ -51,6 +51,11 @@ STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_
 # ADS-B's local outputs in the plugins state, all off on their own ports.
 # A plugins state's entry for a plugin that decodes no recording and records no channel.
 RECORDINGS_OFF = {"recording": None, "channel_iq": None, "channel_iq_stopped": None}
+# FT8 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
+# 1,500 Hz above its dial (plugins.md, FT8 and WSPR's band plan and suggestion).
+FT8_CHANNELS = [{"frequency_hz": dial + ft8plugin.AUDIO_CENTRE_HZ, "width_hz": ft8plugin.WIDTH_HZ,
+                 "rate_hz": ft8plugin.RATE_HZ, "label": name}
+                for dial, name in bandplan.load_plan("europe").decoder_frequencies("ft8")]
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
                 {"name": "sbs", "on": False, "port": 30003, "listening": None, "clients": 0, "why": None}]
@@ -285,7 +290,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "image_problem": None, **RECORDINGS_OFF},
             {"id": "ft8", "state": "off", "why": None,
              "settings": {"listen": "channels", "ft8": True, "wspr": True},
-             "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": [],
+             "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": FT8_CHANNELS,
              "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
              "image_problem": None, **RECORDINGS_OFF}],
             "holder": None})

@@ -5,7 +5,9 @@
  * A plugin of a channel of the span, APRS, shows while its channel fits in
  * the span, a press starting it there with the settings it declares for
  * the entry, on a known frequency or a range's centre, AIS's 162.000 MHz
- * between AIS 1 and AIS 2; a plugin of the whole receiver, ADS-B, while the span
+ * between AIS 1 and AIS 2; a plugin of several channels, FT8 and WSPR,
+ * while one of its entries lies within the span, a press starting it on
+ * every one there; a plugin of the whole receiver, ADS-B, while the span
  * overlaps its range, a press opening a card that offers to decode while
  * listening or to reserve the receiver; a plugin of the VFO's audio, while
  * the VFO is on its entry, or while Follow holds the VFO on a satellite's
@@ -48,7 +50,7 @@ export const CHANNEL_MARGIN_HZ = 12_500;
  * @property {string} id
  * @property {string} name
  * @property {'start' | 'card'} press
- * @property {number | null} frequencyHz  the entry's frequency, null for a range's
+ * @property {number | null} frequencyHz  the entry's frequency, null for a range's or several channels'
  * @property {Record<string, boolean | string | number>} settings  what a start sets
  * @property {string} label   the button's text, with the frequency that a start takes
  * @property {string} title   what a press does
@@ -156,8 +158,9 @@ function inputAfter(entry, current, settings) {
 /**
  * Whether `decoded` is within reach of a plugin that takes `input`: the
  * VFO on it for the audio, or a downlink followed, which the VFO follows,
- * its channel within the span for a channel, the span over it for the
- * whole receiver.
+ * its channel within the span for a channel, the entry within the span by
+ * the same margin for several channels, each a few kilohertz from its
+ * frequency, the span over it for the whole receiver.
  * @param {string} input
  * @param {Decoded} decoded
  * @param {Reach} reach
@@ -176,6 +179,10 @@ function withinReach(input, decoded, reach, channel) {
     const margin = Math.max(CHANNEL_MARGIN_HZ, channel ? channel.widthHz / 2 : 0);
     const centre = centreOf(decoded);
     return centre - margin >= low && centre + margin <= high;
+  }
+  if (input === 'channels') {
+    const centre = centreOf(decoded);
+    return centre - CHANNEL_MARGIN_HZ >= low && centre + CHANNEL_MARGIN_HZ <= high;
   }
   if (input === 'receiver') return decoded.from < high && decoded.to > low;
   return false;
@@ -219,10 +226,12 @@ export function suggestions(decoded, plugins, state, reach) {
     const settings = suggestedSettings(entry, best);
     const input = inputAfter(entry, current.settings, settings);
     const card = input === 'receiver' && entry.reserves;
-    // A channel's frequency, a range's centre too; a receiver plugin's range names none.
-    const frequencyHz = input === 'channel' ? centreOf(best) : best.f;
+    // A channel's frequency, a range's centre too; a receiver plugin's range names none, nor several channels,
+    // which take every entry within the span.
+    const frequencyHz = input === 'channel' ? centreOf(best) : input === 'channels' ? null : best.f;
     const at = frequencyHz !== null ? ` at ${formatFrequency(frequencyHz)} MHz` : '';
-    const where = input === 'audio' ? ' from the VFO' : input === 'channel' ? ` on its channel${at}` : '';
+    const where = input === 'audio' ? ' from the VFO' : input === 'channel' ? ` on its channel${at}`
+      : input === 'channels' ? " on the band plan's frequencies within the span" : '';
     found.push({
       audio: input === 'audio', distance: bestDistance,
       // A start names the frequency it takes, as it replaces a frequency typed or the VFO chosen.

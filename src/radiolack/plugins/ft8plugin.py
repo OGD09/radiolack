@@ -488,4 +488,7 @@ PLUGIN = Plugin(
     rates=(RATE_HZ * (1 - RATE_TOLERANCE), RATE_HZ * (1 + RATE_TOLERANCE)),
     make=Ft8Decoder, settings=(FT8_SETTING, WSPR_SETTING, LISTEN), views=("map", "table", "journal"),
     channels=_channels, vfo_channel=_vfo_channel, entity_s=STATION_S,
-    entity_names=("station", "stations"))
+    entity_names=("station", "stations"),
+    # The suggestion (plugins.md, FT8 and WSPR's band plan and suggestion): its channels, both modes, whatever
+    # Listen and the boxes said, so that a press on "Decode FT8 and WSPR" decodes the entry it was on.
+    suggested={"": {LISTEN.key: "channels", FT8_SETTING.key: True, WSPR_SETTING.key: True}})
