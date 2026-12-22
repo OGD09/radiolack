@@ -62,8 +62,8 @@ AUTOMATIC = ("off", "cw", "voice")
 AUTOMATIC_WHEN = ("end", "interval", "both")
 CW_LEVEL_RANGE_DB = (-20.0, 0.0)                # the CW identification's level against the voice's full scale
 LOG_FORMATS = ("text", "csv")
-LOG_FUNCTIONS = ("voice", "aprs", "sstv", "ft8", "wspr")
-NAMED = ("ft8", "wspr")                # the digital functions whose every message carries the call sign
+LOG_FUNCTIONS = ("voice", "aprs", "sstv", "ft8", "ft4", "wspr")
+NAMED = ("ft8", "ft4", "wspr")         # the digital functions whose every message carries the call sign
 
 VOICE_ID_FILE = "voice-id.wav"                  # in Radiolack's settings folder
 VOICE_ID_MAX_S = 5.0
@@ -481,8 +481,8 @@ class Voice:
     def image(self, device: str, remote: bool, station: transmit.Station, where: Planned, plan: BandPlan,
               audio: np.ndarray, function: str = "sstv") -> str | None:
         """An image's audio at 12 kHz, SSTV's Send an image, or another
-        digital function's, FT8's message or WSPR's beacon (``function``,
-        ``ft8`` or ``wspr``), asked
+        digital function's, FT8's or FT4's message or WSPR's beacon
+        (``function``, ``ft8``, ``ft4`` or ``wspr``), asked
         from ``device`` to transmit ``where``: the refusal or None. Checked
         as the voice is, its function's switch its caller's, it takes push
         to talk's one transmission at a time for as long as it lasts, which

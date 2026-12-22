@@ -3115,12 +3115,14 @@ going to the band of that time, and no scan or calibration starts while
 the receiver is reserved. `--decode ft8` reserves the receiver when the
 saved settings follow the band hopping. Its transmit functions show
 greyed under Transmit in its settings, as Radiolack does not transmit.
-**QSO**, in FT8 alone so far: FT8's six standard messages from the station's call sign
-and locator, the CQ, the answer, the report, R and the report, RR73 and
-73, a **Call CQ** or a **Reply** on a CQ in its journal, which shows
-on each CQ from a standard call sign and opens why transmission is
-off, then **Auto Seq** to the 73, its audio frequency, 1500 Hz, its
-slots, even, and **Stop after**, 6 minutes. **WSPR beacon**: the
+**QSO**: FT8's or FT4's six standard messages from the station's call
+sign and locator, the CQ, the answer, the report, R and the report,
+RR73 and 73, a **Call CQ** in its **Mode**, FT8 by default, or FT4, or
+a **Reply** on a CQ in its journal, FT8's or FT4's, which answers in
+the CQ's mode, shows on each CQ from a standard call sign and opens why
+transmission is off, then **Auto Seq** to the 73, its audio frequency,
+1500 Hz, its slots, even, of 15 s in FT8 and 7.5 s in FT4, and **Stop
+after**, 6 minutes. **WSPR beacon**: the
 station's call sign and locator with the power announced, 0 dBm, a
 figure of the message that sets no transmitter, on a **Share of slots**
 of 20%, 25% at most, drawn as WSJT-X draws them and never two in a row,

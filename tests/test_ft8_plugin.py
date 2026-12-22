@@ -403,7 +403,7 @@ class DecoderTest(unittest.TestCase):
         cq = next(message for message in found if message["message"].startswith("CQ"))
         self.assertEqual((cq["mode"], cq["dial_hz"], cq["band"], cq["callsign"]), (FT4, FT4_DIAL_HZ, "6 m", "Q6FF"))
         self.assertEqual(cq["says"], f"080007 {cq['snr_db']:3d}  0.1 {round(cq['audio_hz']):4d} +  CQ Q6FF HD27")
-        self.assertNotIn("reply", cq)       # QSO is FT8's alone
+        self.assertEqual(cq["reply"], "Q6FF")       # QSO's Reply answers it in FT4
         journal = [line for output in outputs for line in output.journal]
         self.assertEqual({(time_s, part) for time_s, _, part in journal}, {(t0_s, "ft8")})
         self.assertTrue(any(text.startswith("270115_080007    50.318 Rx FT4    ") for _, text, _ in journal), journal)
