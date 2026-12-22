@@ -831,10 +831,10 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
                           "only": "1000014"})
 
     async def test_ft8_decodes_the_fake_band_s_stations_on_its_channels(self):
-        # FT8 and WSPR (plugins.md, FT8 and WSPR, pull requests 4a, 5 and 6a): its channels at the band plan's
-        # dials, a channel each 1,500 Hz above its dial; it decodes the fake band's stations on those within
-        # the span, 6 m's, in the slots of UTC, the fake's samples paced on the clock, and saves its journal,
-        # FT8's file as WSJT-X's ALL.TXT, made at its first line.
+        # FT8, FT4 and WSPR (plugins.md, FT8 and WSPR, pull requests 4a, 5, 6a and 9b): its channels at the band
+        # plan's dials, a channel each 1,500 Hz above its dial; it decodes the fake band's FT8 and FT4 stations on
+        # those within the span, 6 m's, in the slots of UTC, the fake's samples paced on the clock, and saves its
+        # journal, FT8's and FT4's file as WSJT-X's ALL.TXT, made at its first line.
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
         radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "ft8"})
@@ -846,13 +846,15 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             entry["id"] == "ft8" and entry["state"] == "running" for entry in message["plugins"])))
         ft8_state = next(entry for entry in plugins["plugins"] if entry["id"] == "ft8")
         self.assertEqual(ft8_state["input"], "channels")
-        # The plan's twenty dials, 160 m to 6 m, the span holding 6 m's two.
+        # The plan's thirty dials, FT8's and WSPR's from 160 m to 6 m and FT4's from 80 m to 2 m, the span
+        # holding 6 m's three.
         named = [(channel["frequency_hz"], channel["label"]) for channel in ft8_state["channels"]]
-        self.assertEqual(len(named), 20)
-        self.assertEqual(named[-2:], [(ft8_modulator.BAND_WSPR_DIAL_HZ + 1_500, "WSPR"),
-                                      (ft8_modulator.BAND_FT8_DIAL_HZ + 1_500, "FT8")])
+        self.assertEqual(len(named), 30)
+        self.assertEqual(named[-4:], [(ft8_modulator.BAND_WSPR_DIAL_HZ + 1_500, "WSPR"),
+                                      (ft8_modulator.BAND_FT8_DIAL_HZ + 1_500, "FT8"),
+                                      (ft8_modulator.BAND_FT4_DIAL_HZ + 1_500, "FT4"), (144_171_500, "FT4")])
         radio.configure_plugin({"results": ["ft8"]}, subscription)
-        sent = {"Q1FT", "Q2WX", "Q3SEA"}
+        sent = {"Q1FT", "Q2WX", "Q3SEA", "Q6FF", "Q7FG"}
         seen: dict[str, dict] = {}
         offsets: list[float] = []
         dials: set[int] = set()
@@ -870,6 +872,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await message_where(subscription, all_heard, timeout=60)
         self.assertEqual((seen["Q3SEA"]["locator"], seen["Q3SEA"]["mode"], seen["Q3SEA"]["band"]),
                          ("JD84", "FT8", "6 m"))
+        self.assertEqual((seen["Q6FF"]["locator"], seen["Q6FF"]["mode"], seen["Q6FF"]["shape"]),
+                         ("HD27", "FT4", "square"))
         self.assertAlmostEqual(offsets[0], ft8_modulator.BAND_DT_S, delta=0.3)
         self.assertEqual(dials, {ft8_modulator.BAND_FT8_DIAL_HZ})
 
@@ -890,9 +894,12 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.wait_for(self.engine.wait_closed(), WAIT_S)
         lines = (self.root / "recordings" / saved["file"]).read_text().splitlines()
         self.assertTrue(lines)
+        # FT8's and FT4's lines together, FT4's slots of 7.5 s at their whole second as WSJT-X writes them.
         for line in lines:
-            self.assertRegex(line, r"^\d{6}_\d{4}(00|15|30|45) {4}50\.313 Rx FT8 {4} *-?\d+ +-?\d+\.\d +\d+ \S")
+            self.assertRegex(line, r"^\d{6}_\d{4}((00|15|30|45) {4}50\.313 Rx FT8|(00|07|15|22|30|37|45|52) {4}50\.318 "
+                                   r"Rx FT4) {4} *-?\d+ +-?\d+\.\d +\d+ \S")
         self.assertTrue(any(line.endswith(" CQ Q3SEA JD84") for line in lines), lines)
+        self.assertTrue(any(" Rx FT4 " in line and line.endswith(" CQ Q6FF HD27") for line in lines), lines)
 
     async def test_pagers_decode_the_vfo_s_channel_whatever_its_mode(self):
         # Listen's default, "The VFO" (plugins.md, Where Pagers stands, pull request 4): the channel at the VFO's

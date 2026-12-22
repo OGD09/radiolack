@@ -1,7 +1,8 @@
 /*
- * What FT8 and WSPR's tab says beyond the other plugins' (docs/design/plugins.md,
- * FT8 and WSPR's tab, layout A): the line under its head, each mode's slot of
- * UTC with its share gone and the seconds left, the computer's clock against
+ * What FT8, FT4 and WSPR's tab says beyond the other plugins' (docs/design/plugins.md,
+ * FT8 and WSPR's tab, layout A, and FT4's pull request 9b): the line under its head,
+ * each mode's slot of UTC with its share gone and the seconds left, FT4's start to
+ * the half second, the computer's clock against
  * the signals' times, amber beyond `CLOCK_WARN_S`, or what to do while none
  * of its frequencies lies within the span, and its band hopping, the band
  * of the receiver it holds, the one skipped and the next (`hopText`); the frequencies it decodes, for
@@ -18,20 +19,20 @@ import { COLOURS, colourOf, shapeOf } from './shapes.js';
 /** @typedef {import('./stream.js').PluginMessage} PluginMessage */
 /** @typedef {import('./stream.js').PluginState} PluginState */
 
-/** FT8 and WSPR's plugin's id. */
+/** FT8, FT4 and WSPR's plugin's id. */
 export const FT8_ID = 'ft8';
 /** Each mode's slot, s, from the start of each minute of UTC (ft8plugin.SLOTS), in the order the line shows them. */
-export const SLOT_S = Object.freeze({ FT8: 15, WSPR: 120 });
-/** The settings that tick each mode (ft8plugin.FT8 and WSPR's keys). */
-const MODE_SETTINGS = Object.freeze({ FT8: 'ft8', WSPR: 'wspr' });
+export const SLOT_S = Object.freeze({ FT8: 15, FT4: 7.5, WSPR: 120 });
+/** The settings that tick each mode (ft8plugin.MODE_SETTINGS' keys). */
+const MODE_SETTINGS = Object.freeze({ FT8: 'ft8', FT4: 'ft4', WSPR: 'wspr' });
 /** The signals that the clock's offset is taken from: those of the latest two minutes, five at least (ft8plugin). */
 export const CLOCK_WINDOW_S = 120;
 export const CLOCK_COUNT = 5;
-/** Beyond this offset, s, the line asks to set the computer's time: FT8's decoders take ±2.5 s at most. */
+/** Beyond this offset, s, the line asks to set the computer's time: FT8's decoder takes ±2.5 s at most. */
 export const CLOCK_WARN_S = 2;
 /** What the line says while none of its frequencies lies within the span. */
-export const NONE_WITHIN = "No FT8 or WSPR frequency of the band plan within the span: tune to one, or Listen to "
-  + 'the VFO.';
+export const NONE_WITHIN = 'No FT8, FT4 or WSPR frequency of the band plan within the span: tune to one, or Listen '
+  + 'to the VFO.';
 /** What the line says while Follow WSPR's band hopping is on and the plugin holds no receiver. */
 export const HOPPING_UNRESERVED = 'Band hopping moves a receiver reserved for it alone: stop, then start it '
   + 'reserved.';
@@ -41,10 +42,12 @@ const HOPPING_SETTING = 'hopping';
 export const AUDIO_CENTRE_HZ = 1500;
 const MINUS = '−';
 
+/** @typedef {'FT8' | 'FT4' | 'WSPR'} Mode */
+
 /**
  * @typedef {object} Slot
- * @property {'FT8' | 'WSPR'} mode
- * @property {string} text   the mode and its slot's start in UTC: "FT8 12:04:45", "WSPR 12:04"
+ * @property {Mode} mode
+ * @property {string} text   the mode and its slot's start in UTC: "FT8 12:04:45", "FT4 12:04:52.5", "WSPR 12:04"
  * @property {number} share  of the slot gone, from 0 to 1
  * @property {string} left   the seconds left: "6 s"
  */
@@ -59,7 +62,7 @@ const MINUS = '−';
 
 /**
  * The slot of a mode under way at a time.
- * @param {'FT8' | 'WSPR'} mode
+ * @param {Mode} mode
  * @param {number} nowS  Unix time
  * @returns {Slot}
  */
@@ -68,7 +71,9 @@ export function slotAt(mode, nowS) {
   const startS = Math.floor(nowS / length) * length;
   const gone = nowS - startS;
   const start = new Date(startS * 1000).toISOString();
-  return { mode, text: `${mode} ${mode === 'FT8' ? start.slice(11, 19) : start.slice(11, 16)}`,
+  // WSPR's even minute to the minute, FT8's to the second, FT4's to the half second its slots start on.
+  const half = mode === 'FT4' && start.slice(20, 23) === '500' ? '.5' : '';
+  return { mode, text: `${mode} ${mode === 'WSPR' ? start.slice(11, 16) : start.slice(11, 19) + half}`,
     share: Math.min(1, Math.max(0, gone / length)), left: `${Math.max(0, Math.ceil(length - gone))} s` };
 }
 
@@ -144,10 +149,10 @@ export function channelsWithin(channels, capture) {
  * its channels, as they lie within the span.
  * @param {PluginState} state
  * @param {PluginChannel[] | null} within  its channels within the span, null when it listens to the VFO
- * @returns {('FT8' | 'WSPR')[]}
+ * @returns {Mode[]}
  */
 function modesDecoded(state, within) {
-  return /** @type {('FT8' | 'WSPR')[]} */ (Object.keys(SLOT_S)).filter((mode) => state.settings[MODE_SETTINGS[mode]]
+  return /** @type {Mode[]} */ (Object.keys(SLOT_S)).filter((mode) => state.settings[MODE_SETTINGS[mode]]
     !== false && (within === null || within.some((channel) => channel.label === mode)));
 }
 
@@ -173,7 +178,7 @@ export function slotsLine(state, messages, capture, nowS) {
 
 /**
  * Where it decodes, for the head: its frequencies within the span, each by
- * its mode, "FT8 14.074 · WSPR 14.0956 MHz"; null while it listens to the
+ * its mode, "FT8 14.074 · FT4 14.14 · WSPR 14.0956 MHz"; null while it listens to the
  * VFO or none lies there, the head then saying its input.
  * @param {PluginState | undefined} state
  * @param {{centreHz: number, rateHz: number} | null} capture
@@ -213,7 +218,9 @@ export function legendItems(entities) {
     if (typeof band === 'string' && typeof colour === 'string' && Object.hasOwn(COLOURS, colour)) {
       bands.set(colour, band);
     }
-    if ((mode === 'FT8' || mode === 'WSPR') && typeof shape === 'string') modes.add(`${mode}\n${shape}`);
+    if (typeof mode === 'string' && Object.hasOwn(SLOT_S, mode) && typeof shape === 'string') {
+      modes.add(`${mode}\n${shape}`);
+    }
   }
   /** @type {LegendItem[]} */
   const items = [...bands].sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))

@@ -55,9 +55,10 @@ port given. The device decides what it does:
   LRPT without its Doppler, a test picture sent round and round
   (tests/lrpt_modulator.py's ``Broadcast``), until SIGTERM; the passes
   of tests/satellite_sky.py's weather satellite tell when it is up.
-- "ft8": serves noise and, at 6 m's FT8 and WSPR dial frequencies,
-  ft8_modulator.BAND_FT8_DIAL_HZ and BAND_WSPR_DIAL_HZ, fictitious FT8
-  stations in every slot of UTC and WSPR beacons every even minute
+- "ft8": serves noise and, at 6 m's FT8, FT4 and WSPR dial frequencies,
+  ft8_modulator.BAND_FT8_DIAL_HZ, BAND_FT4_DIAL_HZ and BAND_WSPR_DIAL_HZ,
+  fictitious FT8 and FT4 stations in every slot of UTC and WSPR beacons
+  every even minute
   (tests/ft8_modulator.py's ``Band``), its samples paced on the clock,
   until SIGTERM.
 - any other value: serves until SIGTERM.

@@ -138,6 +138,8 @@ export const SHAPES = {
   point: { path: circle(0, 0, 4), turns: false, scale: 1 },
   // A WSPR beacon: a small diamond, beside FT8's points.
   diamond: { path: 'M0 -5.5 L5.5 0 L0 5.5 L-5.5 0 Z', turns: false, scale: 1 },
+  // An FT4 station: a small square, beside FT8's points and WSPR's diamonds.
+  square: { path: 'M-4.5 -4.5 L4.5 -4.5 L4.5 4.5 L-4.5 4.5 Z', turns: false, scale: 1 },
 };
 
 export const DEFAULT_SHAPE = 'arrow';

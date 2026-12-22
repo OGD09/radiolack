@@ -136,8 +136,8 @@ def build_parser() -> argparse.ArgumentParser:
              "meteor, Meteor-M's images, holding no receiver and decoding each pass that the schedule gives it "
              "after its set, "
              "satellites, the satellites' passes and Doppler, which reads no samples, sstv, "
-             "SSTV's images in the VFO's audio, or ft8, FT8 and WSPR, on the band plan's dial frequencies or the VFO "
-             "as its Listen setting chooses; repeat it "
+             "SSTV's images in the VFO's audio, or ft8, FT8, FT4 and WSPR, on the band plan's dial frequencies "
+             "or the VFO as its Listen setting chooses; repeat it "
              "for several; when one cannot start, "
              "say why and run on without it",
     )
@@ -150,7 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
              "clients' frames to transmit refused, ism:json, the ISM sensors' frames as JSON lines, on "
              "8434, ais:nmea, AIS's !AIVDM sentences, on 10110, ais:json, AIS's messages as JSON "
              "lines, on 8435, pagers:multimonng, the pagers' pages as multimon-ng's lines, on 8437, "
-             "pagers:json, as JSON lines, on 8436, ft8:json, FT8's and WSPR's messages as JSON "
+             "pagers:json, as JSON lines, on 8436, ft8:json, FT8's, FT4's and WSPR's messages as JSON "
              "lines, on 8438, or ft8:wsjtx, those messages as WSJT-X's network messages, sent to "
              "port 2237 where GridTracker or JTAlert listens; served on 127.0.0.1 alone, while the plugin "
              "runs, to feeders and other programs, without starting it; repeat it for several; "

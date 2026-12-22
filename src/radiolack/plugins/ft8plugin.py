@@ -1,13 +1,15 @@
-"""FT8 and WSPR, the ninth plugin (docs/design/plugins.md, FT8 and WSPR,
-pull request 4a): the weak-signal modes' messages, FT8's every 15 s and
-WSPR's beacons every two minutes, from the dial frequencies that the band
-plan names, through ``ft8``'s and ``wspr``'s blocks.
+"""FT8, FT4 and WSPR, the ninth plugin (docs/design/plugins.md, FT8 and
+WSPR, pull request 4a, and FT4's pull request 9b): the weak-signal modes'
+messages, FT8's every 15 s, FT4's every 7.5 s and WSPR's beacons every two
+minutes, from the dial frequencies that the band plan names, through
+``ft8``'s, ``ft4``'s and ``wspr``'s blocks, FT8's and FT4's sharing the
+call signs heard by their hashes.
 
 Its input, as Listen chooses: "Its channels", its default, the band plan's
 known frequencies that name the plugin (the core's "channels" input), each
-a dial frequency whose name says its mode, FT8 or WSPR (``mode_of``),
-those of the modes ticked, FT8 and WSPR, a box each; or "The VFO", the
-VFO's frequency taken as a dial, both modes ticked decoded there. Each
+a dial frequency whose name says its mode, FT8, FT4 or WSPR
+(``mode_of``), those of the modes ticked, a box each; or "The VFO", the
+VFO's frequency taken as a dial, every mode ticked decoded there. Each
 channel is a USB receiver's audio from its dial: the channel ``WIDTH_HZ``
 wide centred ``AUDIO_CENTRE_HZ`` above the dial, at 12 kS/s, turned into
 the audio from 100 to 3,100 Hz (``_Stream``).
@@ -16,7 +18,7 @@ Each channel's audio is kept against the clock, each sample placed in
 time from its block's, the radio's ``time.time()`` when it read it, and
 the samples counted since (``_Stream``): the clock followed slowly, a gap
 of a few seconds filled with silence, more starting again. Each slot of
-UTC, FT8's 15 s and WSPR's even minutes, is decoded once its audio is
+UTC, FT8's 15 s, FT4's 7.5 s and WSPR's even minutes, is decoded once its audio is
 whole, beginning ``search_s`` before its signals' start, as the blocks
 take it; the slots are decoded in a thread of their own, one after
 another, at most ``MAX_WAITING`` waiting, the oldest let go beyond
@@ -31,32 +33,33 @@ signals sought ``search_s`` on either side of the slot's start so moved,
 never written to the computer's clock.
 
 Each message decoded gives a message, its line as WSJT-X writes its band
-activity for FT8 (``ft8_line``) and as wsprd writes its spots for WSPR
+activity for FT8 and FT4 (``ft8_line``) and as wsprd writes its spots for WSPR
 (``wspr_line``), with its mode, dial, audio frequency, signal-to-noise
 ratio in 2,500 Hz and time offset; and the entity of the station that
-sent it, by its call sign, both modes together: its mode, band
+sent it, by its call sign, every mode together: its mode, band
 (``band_of``), or its dial outside every band, its latest message and
 level, a WSPR beacon's power, its count of decodes, counted on through
 new settings until the plugin stops (``carry``), and its locator, once a
 message carries one, its position at the square's centre, and its
 distance and bearing from the antenna, once its position is set, with
 the great circle from the antenna to it (``GEOMETRY_FIELD``); its map's
-shape, FT8's dot or WSPR's diamond (``SHAPES``), in its band's colour
+shape, FT8's dot, FT4's square or WSPR's diamond (``SHAPES``), in its band's colour
 (``band_colour``). A station leaves after an hour without a message
 (``STATION_S``); a message whose sender is a hash not heard in full, or
 that names none, free text or telemetry, gives no station.
 
 Its saved journal (plugins.md, FT8 and WSPR's journal and outputs, pull
 request 6a) is a file per mode, as WSJT-X keeps them, each line holding
-its time, without the common head (the core's ``WSJTX``): FT8's lines as
-WSJT-X writes its ALL.TXT (``all_txt_line``) and WSPR's as wsprd writes
+its time, without the common head (the core's ``WSJTX``): FT8's and FT4's
+lines as WSJT-X writes its ALL.TXT, together in one file
+(``all_txt_line``), and WSPR's as wsprd writes
 its ALL_WSPR.TXT, its first seven columns, those that Radiolack's
 decoder measures (``all_wspr_line``), each made at its mode's first
 message, the layouts read in WSJT-X's sources at the commit that
 ``WSJTX_COMMIT`` names, as facts, none of its code copied. Its local
 output JSON, on port 8438 (``JSON_PORT``), gives a line per message, an
-object of the fields that WSJT-X's network messages Decode and
-WSPRDecode name, in its own names (``json_line``). Its local output
+object of the fields that WSJT-X's network messages Decode, FT8's and
+FT4's, and WSPRDecode name, in its own names (``json_line``). Its local output
 WSJT-X (UDP), pull request 6b, sends those network messages themselves
 to port 2237 of 127.0.0.1 (``WSJTX_PORT``), where GridTracker, JTAlert
 and other readers of WSJT-X listen (plugins/wsjtx.py), each message
@@ -68,18 +71,18 @@ Its band hopping (plugins.md, FT8 and WSPR's band hopping, pull request
 that alone: Reserved is refused while the box is off. The receiver
 follows WSPR's coordinated schedule, the band of each two minutes of
 UTC, among the bands ticked, a box each (``HOPPING_BANDS``, ``hops``):
-centred ``RESERVED_OFFSET_HZ`` below the band's WSPR dial, its FT8 and
-WSPR channels above it, clear of its DC and image, at the first of
+centred ``RESERVED_OFFSET_HZ`` below the band's WSPR dial, its FT8, FT4
+and WSPR channels above it, clear of its DC and image, at the first of
 ``RESERVED_RATES_HZ`` that it takes. It moves ``HOP_LEAD_S`` before each
 even minute, after the WSPR slot that ends and before the slots that
-begin, FT8's last slot of the two minutes lost: a slot begun on another
+begin, FT8's and FT4's last slots of the two minutes lost: a slot begun on another
 band is never decoded. A band unticked, or 60 m, outside the band
 plans, keeps the receiver on the band before; one that the receiver
 refuses too, which the plugins state says (host.py).
 
-Its transmit functions, QSO (pull request 8a, plugins/ft8send.py) and
-WSPR beacon (8b, plugins/wsprsend.py), are declared with their settings'
-defaults and shown greyed: Radiolack does not transmit. A CQ heard from a standard call sign carries its sender as
+Its transmit functions, QSO (pull request 8a, plugins/ft8send.py), FT8's
+alone, and WSPR beacon (8b, plugins/wsprsend.py), are declared with their settings'
+defaults and shown greyed: Radiolack does not transmit. An FT8 CQ heard from a standard call sign carries its sender as
 ``reply``, so that the journal's Reply opens why it is off.
 """
 
@@ -100,7 +103,7 @@ from typing import Any
 
 import numpy as np
 
-from . import ft8, ft8_message, ft8send, maidenhead, wspr, wsjtx, wsprsend
+from . import ft4, ft8, ft8_message, ft8send, maidenhead, wspr, wsjtx, wsprsend
 from .core import (GEOMETRY_FIELD, GEOMETRY_POINTS_MAX, UDP, WSJTX, Block, ChannelInput, Hop, LocalOutput, Output,
                    Plugin, Reservation, Setting, TransmitFunction, Value)
 from ..sky import Sky
@@ -108,8 +111,9 @@ from ..sky import Sky
 log = logging.getLogger(__name__)
 
 ID = "ft8"
-FT8, WSPR = "FT8", "WSPR"
-MODES = (FT8, WSPR)
+NAME = "FT8, FT4 and WSPR"
+FT8, FT4, WSPR = "FT8", "FT4", "WSPR"
+MODES = (FT8, FT4, WSPR)
 RATE_HZ = 12_000.0
 RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, this close to 12 kS/s
 AUDIO_CENTRE_HZ = 1_500.0       # the channel's centre above its dial: USB's audio from 100 to 3,100 Hz
@@ -117,7 +121,9 @@ WIDTH_HZ = 3_200.0
 STATION_S = 3600.0              # a station leaves after an hour without a message
 JSON_PORT = 8438                # the JSON output's, beside the pagers' 8436 and 8437
 WSJTX_PORT = 2237               # WSJT-X (UDP)'s, where WSJT-X sends and its readers listen by default
-JOURNAL_PARTS = ("ft8", "wspr")   # the saved journal's files, a mode's each, by its name in lower case
+# The saved journal's files, by their names: FT8's and FT4's lines in one, as WSJT-X's ALL.TXT, WSPR's in the other.
+JOURNAL_PARTS = ("ft8", "wspr")
+PARTS = {FT8: "ft8", FT4: "ft8", WSPR: "wspr"}
 # The commit of WSJT-X's sources (github.com/WSJTX/wsjtx) whose mainwindow.cpp, write_all, wsprd.c and
 # Network/NetworkMessage.hpp give the layouts of ALL.TXT, ALL_WSPR.TXT and its network messages.
 WSJTX_COMMIT = "967c85a6119110788b0df3782cf796485b2cee14"
@@ -141,24 +147,26 @@ OFFSETS_MAX = 1_000             # of these latest at most
 @dataclass(frozen=True)
 class Slot:
     """A mode's slots: their period and their signals' start in each, in
-    seconds, and the audio that a slot's decoding takes, in samples, from
-    ``search_s`` before that start."""
+    seconds, the time searched on either side of that start, and the
+    audio that a slot's decoding takes, in samples, from ``search_s``
+    before it."""
 
     period_s: float
     start_s: float
+    search_s: float
     samples: int
 
     def first(self, t0_s: float) -> float:
         """The time of the first sample that slot ``t0_s`` takes."""
-        return t0_s + self.start_s - ft8.SEARCH_S
+        return t0_s + self.start_s - self.search_s
 
 
 SLOTS = {
-    FT8: Slot(ft8.SLOT_S, ft8.START_S, ft8.audio_samples()),
-    WSPR: Slot(120.0, wspr.START_S,
+    FT8: Slot(ft8.SLOT_S, ft8.START_S, ft8.SEARCH_S, ft8.audio_samples()),
+    FT4: Slot(ft4.SLOT_S, ft4.START_S, ft4.SEARCH_S, ft4.audio_samples()),
+    WSPR: Slot(120.0, wspr.START_S, wspr.SEARCH_S,
                int(round((2 * wspr.SEARCH_S + wspr.SYMBOLS * wspr.SYMBOL_S + 1.0) * RATE_HZ))),
 }
-assert ft8.SEARCH_S == wspr.SEARCH_S        # Slot.first takes either
 
 # The amateur bands of the dial frequencies, wide enough for every region's: their edges in Hz and names.
 BANDS = (
@@ -170,8 +178,8 @@ BANDS = (
 )
 
 
-# The map's look of a station (web/shapes.js): FT8's a dot, WSPR's a diamond, in its band's colour.
-SHAPES = {FT8: "point", WSPR: "diamond"}
+# The map's look of a station (web/shapes.js): FT8's a dot, FT4's a square, WSPR's a diamond, in its band's colour.
+SHAPES = {FT8: "point", FT4: "square", WSPR: "diamond"}
 
 
 def band_colour(band: str) -> str:
@@ -181,10 +189,10 @@ def band_colour(band: str) -> str:
 
 
 def mode_of(name: str) -> str | None:
-    """The mode that a known frequency's name says, FT8 or WSPR, as a word
-    of it; None for any other, FT4's until its pull request."""
+    """The mode that a known frequency's name says, FT8, FT4 or WSPR, as a
+    word of it; None for any other."""
     words = set(re.findall(r"[A-Z0-9]+", name.upper()))
-    return next((mode for mode in (WSPR, FT8) if mode in words), None)
+    return next((mode for mode in (WSPR, FT4, FT8) if mode in words), None)
 
 
 def band_of(dial_hz: float) -> str | None:
@@ -192,14 +200,14 @@ def band_of(dial_hz: float) -> str | None:
     return next((name for low, high, name in BANDS if low <= dial_hz <= high), None)
 
 
-def ft8_line(t0_s: float, decode: ft8.Decode) -> str:
-    """An FT8 message as WSJT-X writes it in its band activity: the slot's
-    time in UTC, HHMMSS, the SNR, the time offset, tone 0's audio
-    frequency, a tilde for FT8 and the message,
-    ``120430 -12  0.4 1234 ~  CQ Q1ABC HM73``."""
+def ft8_line(t0_s: float, decode: ft8.Decode, mode: str = FT8) -> str:
+    """An FT8 or FT4 message as WSJT-X writes it in its band activity: the
+    slot's time in UTC, HHMMSS, the SNR, the time offset, tone 0's audio
+    frequency, the mode's character, a tilde for FT8 and a plus for FT4,
+    and the message, ``120430 -12  0.4 1234 ~  CQ Q1ABC HM73``."""
     stamp = datetime.fromtimestamp(t0_s, timezone.utc).strftime("%H%M%S")
-    return f"{stamp} {decode.snr_db:3d} {decode.dt_s:4.1f} {int(round(decode.frequency_hz)):4d} ~  " \
-           f"{decode.message.text}"
+    return f"{stamp} {decode.snr_db:3d} {decode.dt_s:4.1f} {int(round(decode.frequency_hz)):4d} " \
+           f"{wsjtx.MODE_CHARACTERS[mode]}  {decode.message.text}"
 
 
 def wspr_line(t0_s: float, dial_hz: float, decode: wspr.Decode) -> str:
@@ -211,14 +219,14 @@ def wspr_line(t0_s: float, dial_hz: float, decode: wspr.Decode) -> str:
            f"{int(round(decode.drift_hz)):3d}  {decode.message.text}"
 
 
-def all_txt_line(t0_s: float, dial_hz: float, decode: ft8.Decode) -> str:
-    """An FT8 message as WSJT-X writes it in its ALL.TXT: the slot's start
-    in UTC, YYMMDD_HHMMSS, the dial in MHz to the kilohertz, Rx, the mode
-    padded to six characters, the SNR, the time offset, tone 0's audio
-    frequency and the message,
+def all_txt_line(t0_s: float, dial_hz: float, decode: ft8.Decode, mode: str = FT8) -> str:
+    """An FT8 or FT4 message as WSJT-X writes it in its ALL.TXT: the slot's
+    start in UTC, YYMMDD_HHMMSS, its seconds whole, the dial in MHz to the
+    kilohertz, Rx, the mode padded to six characters, the SNR, the time
+    offset, tone 0's audio frequency and the message,
     ``231221_120430    14.074 Rx FT8    -12  0.4 1234 CQ Q1ABC HM73``."""
     stamp = datetime.fromtimestamp(t0_s, timezone.utc).strftime("%y%m%d_%H%M%S")
-    return (f"{stamp}{dial_hz / 1e6:10.3f} Rx {FT8:<6s} {decode.snr_db:3d} {decode.dt_s:4.1f} "
+    return (f"{stamp}{dial_hz / 1e6:10.3f} Rx {mode:<6s} {decode.snr_db:3d} {decode.dt_s:4.1f} "
             f"{int(round(decode.frequency_hz)):4d} {decode.message.text}").strip()
 
 
@@ -239,14 +247,14 @@ def json_line(mode: str, t0_s: float, dial_hz: float, decode: Any) -> str:
     """A message's line of the JSON output: one JSON object, its slot's
     ``time`` first, in UTC, ISO 8601 to the millisecond, its ``mode`` and
     ``dial_hz``, then the fields of WSJT-X's network message, Decode's for
-    FT8, ``snr``, ``delta_time_s``, ``delta_frequency_hz`` and
+    FT8 and FT4, ``snr``, ``delta_time_s``, ``delta_frequency_hz`` and
     ``message``, or WSPRDecode's for WSPR, ``snr``, ``delta_time_s``,
     ``frequency_hz``, ``drift_hz``, ``callsign``, ``grid`` and
     ``power_dbm``, a field that the message does not carry empty."""
     line: dict[str, Any] = {"time": datetime.fromtimestamp(t0_s, timezone.utc).isoformat(timespec="milliseconds")
                             .replace("+00:00", "Z"), "mode": mode, "dial_hz": int(dial_hz),
                             "snr": int(decode.snr_db), "delta_time_s": round(float(decode.dt_s), 2)}
-    if mode == FT8:
+    if mode != WSPR:
         line.update({"delta_frequency_hz": int(round(decode.frequency_hz)), "message": decode.message.text})
     else:
         line.update({"frequency_hz": int(round(dial_hz + decode.frequency_hz)),
@@ -268,7 +276,7 @@ def spot(mode: str, t0_s: float, dial_hz: int, decode: Any, recorded: bool = Fal
     """A message's spot for WSJT-X (UDP): its mode, slot, dial and
     figures, and for WSPR its call sign, locator, power and drift."""
     message = decode.message
-    if mode == FT8:
+    if mode != WSPR:
         return wsjtx.Spot(mode, t0_s, int(dial_hz), int(decode.snr_db), float(decode.dt_s),
                           float(decode.frequency_hz), message.text, recorded=recorded)
     return wsjtx.Spot(mode, t0_s, int(dial_hz), int(decode.snr_db), float(decode.dt_s), float(decode.frequency_hz),
@@ -387,8 +395,8 @@ class _Done:
 
 class _Work:
     """The slots decoded one after another in a thread of their own, the
-    call signs heard kept by their hashes for each mode; what each gives,
-    until taken. ``cancel`` asks it to end soon."""
+    call signs heard kept by their hashes, FT8's and FT4's together, as
+    they share their messages, and WSPR's; what each gives, until taken. ``cancel`` asks it to end soon."""
 
     def __init__(self, clock: Any = time.monotonic) -> None:
         self._lock = threading.Lock()
@@ -398,7 +406,7 @@ class _Work:
         self._thread: threading.Thread | None = None
         self._cancelled = threading.Event()
         self._ft8 = ft8.Decoder()
-        self._wspr = wspr.Decoder()
+        self._decoders = {FT8: self._ft8, FT4: ft4.Decoder(self._ft8.hashes), WSPR: wspr.Decoder()}
         self._clock = clock
         self.dropped = 0                        # the slots let go since the latest line logged
         self._logged_s = -math.inf
@@ -412,7 +420,7 @@ class _Work:
                 self._jobs.popleft()
                 self.dropped += 1
                 if self._clock() - self._logged_s >= LOG_EVERY_S:
-                    log.warning("FT8 and WSPR: %d slots left undecoded, the processor behind", self.dropped)
+                    log.warning("%s: %d slots left undecoded, the processor behind", NAME, self.dropped)
                     self._logged_s, self.dropped = self._clock(), 0
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="ft8-decode", daemon=True)
@@ -421,8 +429,7 @@ class _Work:
     def decode(self, job: _Job) -> _Done:
         """A slot's messages, decoded here."""
         with self._decoding:
-            decoder = self._ft8 if job.mode == FT8 else self._wspr
-            return _Done(job, list(decoder.decode(job.audio)))
+            return _Done(job, list(self._decoders[job.mode].decode(job.audio)))
 
     def take(self) -> list[_Done]:
         with self._lock:
@@ -444,7 +451,7 @@ class _Work:
             try:
                 done = self.decode(job)
             except Exception:       # one slot lost, the others decoded: logged as the core logs a decoder's
-                log.exception("FT8 and WSPR: a slot could not be decoded")
+                log.exception("%s: a slot could not be decoded", NAME)
                 continue
             with self._lock:
                 if not self._cancelled.is_set():
@@ -458,8 +465,7 @@ class Ft8Decoder:
     def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
         if abs(rate_hz / RATE_HZ - 1) > RATE_TOLERANCE:
             raise ValueError(f"its channels come at {rate_hz:g} Hz rather than {RATE_HZ:g} Hz")
-        self._modes = tuple(mode for mode, setting in ((FT8, FT8_SETTING), (WSPR, WSPR_SETTING))
-                            if bool(settings.get(setting.key, setting.default)))
+        self._modes = ticked(settings)
         self._streams: dict[tuple[int, tuple[str, ...]], _Stream] = {}    # by dial and modes
         self._work = _Work()
         self._heard: dict[str, tuple[int, float]] = {}      # each station's decodes and its latest's time
@@ -538,13 +544,13 @@ class Ft8Decoder:
         band = band_of(job.dial_hz)
         if band is not None:
             fields["band"] = band
-        if job.mode == FT8:
-            output.journal.append((job.t0_s, all_txt_line(job.t0_s, job.dial_hz, decode), "ft8"))
-            says = ft8_line(job.t0_s, decode)
+        if job.mode != WSPR:
+            output.journal.append((job.t0_s, all_txt_line(job.t0_s, job.dial_hz, decode, job.mode), PARTS[job.mode]))
+            says = ft8_line(job.t0_s, decode, job.mode)
             call = sender(message.de) if message.kind in (ft8_message.STANDARD, ft8_message.NONSTANDARD) else None
             locator = message.locator
         else:
-            output.journal.append((job.t0_s, all_wspr_line(job.t0_s, job.dial_hz, decode), "wspr"))
+            output.journal.append((job.t0_s, all_wspr_line(job.t0_s, job.dial_hz, decode), PARTS[WSPR]))
             says = wspr_line(job.t0_s, job.dial_hz, decode)
             call, locator = sender(message.call), message.locator
             fields.update({"power_dbm": int(message.dbm), "drift_hz": round(float(decode.drift_hz), 1)})
@@ -588,12 +594,11 @@ def _channels(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]])
     """Its channels, Listen's "Its channels": the band plan's dial
     frequencies that name the plugin, of the modes ticked, each labelled by
     its mode."""
-    ticked = {mode for mode, setting in ((FT8, FT8_SETTING), (WSPR, WSPR_SETTING))
-              if bool(settings.get(setting.key, setting.default))}
+    modes = ticked(settings)
     channels: dict[int, ChannelInput] = {}
     for dial_hz, name in planned:
         mode = mode_of(name)
-        if mode in ticked and dial_hz not in channels:
+        if mode in modes and dial_hz not in channels:
             channels[dial_hz] = ChannelInput(dial_hz + AUDIO_CENTRE_HZ, WIDTH_HZ, RATE_HZ, label=mode)
     return tuple(channels.values())
 
@@ -606,7 +611,15 @@ def _vfo_channel(settings: Mapping[str, Value]) -> ChannelInput:
 LISTEN = Setting("listen", "Listen", "choice", "channels",
                  options=(("channels", "Its channels"), ("vfo", "The VFO")))
 FT8_SETTING = Setting("ft8", "FT8", "bool", True)
+FT4_SETTING = Setting("ft4", "FT4", "bool", True)
 WSPR_SETTING = Setting("wspr", "WSPR", "bool", True)
+MODE_SETTINGS = ((FT8, FT8_SETTING), (FT4, FT4_SETTING), (WSPR, WSPR_SETTING))
+
+
+def ticked(settings: Mapping[str, Value]) -> tuple[str, ...]:
+    """The modes whose boxes are ticked, in ``MODES``' order."""
+    return tuple(mode for mode, setting in MODE_SETTINGS if bool(settings.get(setting.key, setting.default)))
+
 
 # WSPR's coordinated band hopping, the band of each two minutes of UTC, (minute mod 20) div 2 among these ten, as
 # WSJT-X's WSPR/WsprTxScheduler.cpp (next_hopping_band) and WSPR/WSPRBandHopping.cpp (coordinated_bands) give it at
@@ -616,18 +629,18 @@ HOPPING_BANDS = (("160 m", 1_836_600), ("80 m", 3_568_600), ("60 m", None), ("40
                  ("12 m", 24_924_600), ("10 m", 28_124_600))
 HOPPING_S = 120.0
 # The receiver moves this long before each even minute: after the WSPR slot that ends, its audio 115.1 s after the
-# slot's start, and before the FT8 and WSPR slots that begin, theirs from 2 s before it.
+# slot's start, and before the FT8, FT4 and WSPR slots that begin, theirs from 2 s before it at most.
 HOP_LEAD_S = 3.5
 # The rates of a receiver reserved for it, the lowest it takes first, as AIS's (ais.py): an RTL-SDR's 1.024 MS/s,
 # then those that other receivers start at.
 RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0,
                      2_500_000.0, 3_000_000.0, 6_000_000.0)
-# How far below the band's WSPR dial the receiver is centred: every FT8 and WSPR dial of a band in the band plans
-# lies from 51 kHz below the WSPR dial to 36 kHz above it, 40 m's FT8, so their channels stand above the DC, their
-# images below, within the analogue bandwidth asked, which reaches RESERVED_ABOVE_HZ above the WSPR dial on either
-# side of the centre.
+# How far below the band's WSPR dial the receiver is centred: every FT8, FT4 and WSPR dial of a band in the band
+# plans lies from 51 kHz below the WSPR dial to 56 kHz above it, 10 m's FT4, so their channels stand above the DC,
+# their images below, within the analogue bandwidth asked, which reaches RESERVED_ABOVE_HZ above the WSPR dial on
+# either side of the centre.
 RESERVED_OFFSET_HZ = 100_000.0
-RESERVED_ABOVE_HZ = 40_000.0
+RESERVED_ABOVE_HZ = 60_000.0
 HOPPING = Setting("hopping", "Follow WSPR's band hopping", "bool", False, group="Band hopping")
 def _band_key(name: str) -> str:
     """A band's box's key, "hop_20m" for 20 m."""
@@ -636,7 +649,7 @@ def _band_key(name: str) -> str:
 
 BAND_SETTINGS = tuple(Setting(_band_key(name), name, "bool", True, group="Band hopping")
                       for name, dial_hz in HOPPING_BANDS if dial_hz is not None)
-NOT_HOPPING = f"FT8 and WSPR cannot reserve the receiver: tick {HOPPING.name} first"
+NOT_HOPPING = f"{NAME} cannot reserve the receiver: tick {HOPPING.name} first"
 
 
 def _reservation_of(band: int) -> Reservation:
@@ -659,7 +672,7 @@ def hops(settings: Mapping[str, Value], now_s: float) -> Hop:
     ticked = {band for band, (name, dial_hz) in enumerate(HOPPING_BANDS) if dial_hz is not None
               and bool(settings.get(_band_key(name), True))}
     if not ticked:
-        raise ValueError("FT8 and WSPR cannot reserve the receiver: tick a band of the band hopping first")
+        raise ValueError(f"{NAME} cannot reserve the receiver: tick a band of the band hopping first")
     count = len(HOPPING_BANDS)
     slot = math.floor((now_s + HOP_LEAD_S) / HOPPING_S)
     now = next((slot - back) % count for back in range(count) if (slot - back) % count in ticked)
@@ -670,8 +683,8 @@ def hops(settings: Mapping[str, Value], now_s: float) -> Hop:
 
 
 def _answerable(mode: str, message: Any) -> bool:
-    """Whether a message is a CQ from a standard call sign, which QSO's
-    Reply would answer."""
+    """Whether a message is an FT8 CQ from a standard call sign, which
+    QSO's Reply would answer."""
     if mode != FT8 or message.kind != ft8_message.STANDARD or not message.to.startswith("CQ"):
         return False
     try:
@@ -703,9 +716,9 @@ def _reservation(settings: Mapping[str, Value]) -> Reservation:
     return hops(settings, time.time()).now
 
 PLUGIN = Plugin(
-    id=ID, name="FT8 and WSPR", family="open", input="channels", input_setting=LISTEN.key,
+    id=ID, name=NAME, family="open", input="channels", input_setting=LISTEN.key,
     rates=(RATE_HZ * (1 - RATE_TOLERANCE), RATE_HZ * (1 + RATE_TOLERANCE)),
-    make=Ft8Decoder, settings=(FT8_SETTING, WSPR_SETTING, LISTEN, HOPPING, *BAND_SETTINGS),
+    make=Ft8Decoder, settings=(FT8_SETTING, FT4_SETTING, WSPR_SETTING, LISTEN, HOPPING, *BAND_SETTINGS),
     views=("map", "table", "journal"), channels=_channels, vfo_channel=_vfo_channel, reserve=_reservation, hops=hops,
     entity_s=STATION_S,
     entity_names=("station", "stations"), journal=WSJTX, journal_parts=JOURNAL_PARTS,
@@ -713,6 +726,6 @@ PLUGIN = Plugin(
              LocalOutput("wsjtx", "WSJT-X (UDP)", WSJTX_PORT, kind=UDP, session=wsjtx_session)),
     # Shown greyed: Radiolack does not transmit (plugins.md, FT8 and WSPR's transmission, greyed).
     transmit=TRANSMIT,
-    # The suggestion (plugins.md, FT8 and WSPR's band plan and suggestion): its channels, both modes, whatever
-    # Listen and the boxes said, so that a press on "Decode FT8 and WSPR" decodes the entry it was on.
-    suggested={"": {LISTEN.key: "channels", FT8_SETTING.key: True, WSPR_SETTING.key: True}})
+    # The suggestion (plugins.md, FT8 and WSPR's band plan and suggestion): its channels, every mode, whatever
+    # Listen and the boxes said, so that a press on "Decode FT8, FT4 and WSPR" decodes the entry it was on.
+    suggested={"": {LISTEN.key: "channels", **{setting.key: True for _, setting in MODE_SETTINGS}}})

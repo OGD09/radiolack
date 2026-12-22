@@ -204,7 +204,7 @@ class Ft8Test(unittest.IsolatedAsyncioTestCase):
             out, err = io.StringIO(), io.StringIO()
             code = await tool.run([str(server.port), "ft8", "--seconds", "34", "--no-clear"], out, err)
         self.assertEqual((code, err.getvalue()), (0, ""))
-        self.assertIn("FT8 and WSPR: running", out.getvalue())
+        self.assertIn("FT8, FT4 and WSPR: running", out.getvalue())
         self.assertRegex(out.getvalue(), r"(?m)^Q3SEA +Q3SEA +FT8 +-?\d+ +CQ Q3SEA JD84 +\d+ +point +6 m +band-6m +JD84 ")
 
 

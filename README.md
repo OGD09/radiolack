@@ -44,8 +44,8 @@ with `--decode ism`, the ships, base stations and aids to
 navigation that AIS shows around 162 MHz, with `--decode ais`, and
 the pages that POCSAG's and FLEX's pagers receive, with `--decode pagers`,
 the Meteor-M weather satellites' images, decoded after each pass, with
-`--decode meteor`, and the amateur stations' FT8 messages and WSPR
-beacons, with `--decode ft8` ([Decoding](#decoding)). Any interface records the
+`--decode meteor`, and the amateur stations' FT8 and FT4 messages and
+WSPR beacons, with `--decode ft8` ([Decoding](#decoding)). Any interface records the
 audio into WAV files and the receiver's raw I/Q into SigMF files, and lists
 the recordings, which it downloads or deletes ([Recording](#recording)).
 Levels are in
@@ -289,8 +289,8 @@ stops Radiolack.
 | `--port PORT` | Listens on this port instead of any free one. |
 | `--remote [PORT]` | Turns remote access on at start, on PORT (default: the port used last, 8443 the first time), and prints the addresses that devices open, the certificate's fingerprint and the access code: see [Without a window](#without-a-window). |
 | `--scan memory`, `--scan sweep`, `--scan signals` | Starts a scan at start without waiting for an interface: the memory scan, the range scan with its saved settings (`sweep`), or the range scan over the current window, stopping to listen (`signals`): see [Without a window](#without-a-window). When it cannot start, Radiolack says why and runs on without it. |
-| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, or `ft8`, which decodes FT8 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses, and reserves the receiver to follow WSPR's band hopping when its saved settings do: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
-| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, `pagers:json`, the pagers' pages as JSON lines on port 8436, `ft8:json`, FT8's and WSPR's messages as JSON lines on port 8438, or `ft8:wsjtx`, those messages as WSJT-X's network messages sent to port 2237, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
+| `--decode PLUGIN` | Starts a decoder at start without waiting for an interface, `adsb`, which reserves the receiver at 1090 MHz, `aprs`, which decodes its channel at the band plan's APRS frequency, `satellites`, which predicts the satellites' passes, `sstv`, which receives SSTV's images in the VFO's audio, `ism`, which reserves the receiver centred 200 kHz above the ISM sensors' channel at the band plan's frequency, `ais`, which reserves the receiver centred 256 kHz above its channel at the band plan's 162.000 MHz, between AIS 1 and AIS 2, `pagers`, which reserves the receiver centred 256 kHz above its channel at the Frequency set in its settings or given by the band plan and decodes that channel, `meteor`, which holds no receiver and decodes each pass that the schedule gives it after its set, or `ft8`, which decodes FT8, FT4 and WSPR on the band plan's dial frequencies within the span or on the VFO, as its Listen setting chooses, and reserves the receiver to follow WSPR's band hopping when its saved settings do: see [Decoding](#decoding). Given several times, it starts each one. When one cannot start, Radiolack says why and runs on without it. |
+| `--output PLUGIN:FORMAT[:PORT]` | Turns a decoder's local output on at start, and saves it, as ADS-B's Local outputs do: `adsb:beast`, Beast on port 30005, `adsb:avr`, AVR on port 30002, `adsb:sbs`, SBS on port 30003, `aprs:kiss`, APRS's frames as a KISS TNC on port 8001, `ism:json`, the ISM sensors' frames as JSON lines on port 8434, `ais:nmea`, AIS's `!AIVDM` sentences on port 10110, `ais:json`, AIS's messages as JSON lines on port 8435, `pagers:multimonng`, the pagers' pages as multimon-ng's lines on port 8437, `pagers:json`, the pagers' pages as JSON lines on port 8436, `ft8:json`, FT8's, FT4's and WSPR's messages as JSON lines on port 8438, or `ft8:wsjtx`, those messages as WSJT-X's network messages sent to port 2237, unless `PORT` or a port saved before says otherwise, served on 127.0.0.1 alone while the decoder runs, which it does not start: see [Decoding](#decoding). Given several times, it turns on each one. When a value is not one, or one cannot be turned on, Radiolack says why and runs on without it. |
 | `--bias-tee` | Turns the antenna power on at start (4.5 V on the antenna socket of an RTL-SDR Blog V3 or V4, or a SoapySDR device's own, once it opens) for the first receiver given or reopened: see [Antenna power](#antenna-power). Off without it; never saved. The simulated band and a SoapySDR device without antenna power ignore it, which Radiolack says. |
 | `--rtl-sdr [DEVICE]` | Reads the RTL-SDR receiver plugged into this computer instead of the sources used last, through an rtl_tcp that Radiolack runs. DEVICE is the receiver's index or serial number (default 0, the first one): see [RTL-SDR receivers](#rtl-sdr-receivers). |
 | `--rtl-tcp [ADDRESS]` | Reads an RTL-SDR receiver through an rtl_tcp server you run, at ADDRESS (default: the address used last, 127.0.0.1:1234 the first time), instead of the sources used last. The Receivers menu can change the address. One rtl_tcp server at a time. |
@@ -3000,43 +3000,49 @@ newest first; **Journal** beside it.
 the passes kept and the one being recorded or decoded. Received only:
 no transmit function.
 
-**FT8 and WSPR**, the ninth plugin, decodes the amateur stations' FT8
-messages, every 15 s of UTC, and the WSPR beacons' spots, every even
-minute ([docs/design/plugins.md](docs/design/plugins.md), FT8 and WSPR,
-the ninth plugin). **Listen** chooses where: **Its channels**, by
-default, the dial frequencies that the band plan names for FT8 and WSPR
-within the span, a channel each from the dial to 3 kHz above it, as a
+**FT8, FT4 and WSPR**, the ninth plugin, decodes the amateur stations'
+FT8 messages, every 15 s of UTC, their FT4 messages, every 7.5 s, and
+the WSPR beacons' spots, every even minute
+([docs/design/plugins.md](docs/design/plugins.md), FT8 and WSPR, the
+ninth plugin, and FT4's spike). **Listen** chooses where: **Its
+channels**, by default, the dial frequencies that the band plan names
+for FT8, FT4 and WSPR within the span, a channel each from the dial to 3 kHz above it, as a
 USB receiver hears it, six at most, the lowest first, without tuning
 the receiver; or **The VFO**, the VFO's frequency taken as a dial,
 whatever its mode. The band plans name the conventional dial
 frequencies of FT8 and WSPR from 160 m to 6 m, the same in every
-region, such as 14.074 MHz for FT8 and 14.0956 MHz for WSPR on 20 m;
-on 60 m, 4 m, 2 m and 70 cm, which they do not name, tune the VFO to
-the dial frequency and choose The VFO. While one of them lies within
-the span, **Decode FT8 and WSPR** follows the chips under the
-frequency: a press starts it on its channels, FT8 and WSPR ticked.
-**FT8** and **WSPR**, both ticked by default, say which
-modes it decodes. Each slot is decoded once it has been heard whole, in
+region, such as 14.074 MHz for FT8 and 14.0956 MHz for WSPR on 20 m,
+and FT4's from 80 m to 2 m, those that its authors suggested in 2019,
+such as 14.140 MHz on 20 m, 40 m's on the SSB QRP centre's 7.090 MHz,
+which the band plan's line names as "SSB QRP centre, FT4"; on the
+bands that they do not name, such as 60 m, tune the VFO to the dial
+frequency and choose The VFO. While one of them lies within the span,
+**Decode FT8, FT4 and WSPR** follows the chips under the frequency: a
+press starts it on its channels, every mode ticked. **FT8**, **FT4**
+and **WSPR**, all ticked by default, say which modes it decodes. Each slot is decoded once it has been heard whole, in
 a thread of its own, so that its messages come a second or two after
-its end. Each message gives a line in its journal, FT8's as WSJT-X
-writes its band activity (`120430 -12  0.4 1234 ~  CQ Q1ABC HM73`:
-the slot's time in UTC, the signal-to-noise ratio in 2,500 Hz, the time
-offset in seconds, the audio frequency and the message), WSPR's as
+its end. Each message gives a line in its journal, FT8's and FT4's as
+WSJT-X writes its band activity (`120430 -12  0.4 1234 ~  CQ Q1ABC
+HM73`: the slot's time in UTC, the signal-to-noise ratio in 2,500 Hz,
+the time offset in seconds, the audio frequency, `~` for FT8 or `+` for
+FT4, and the message), WSPR's as
 wsprd writes its spots (`1204 -24  0.7  14.097138  -1  Q7WS HJ40 37`:
 the frequency on the air in MHz, the drift in Hz, then the call sign,
 locator and power in dBm), and each station that sent one an entity
-of its table, by its call sign, both modes together, kept an hour:
+of its table, by its call sign, every mode together, kept an hour:
 its mode, band, or its dial outside every band, latest message and
 level, a beacon's power, its count of decodes and, once a message
 carries its locator, the locator, with its distance and bearing from
 the antenna's position, which the map's settings hold. Its tab shows
 the map first, with Stations | Journal under it: each station placed
-at its square's centre, FT8's as a dot and WSPR's as a diamond, in its
+at its square's centre, FT8's as a dot, FT4's as a square and WSPR's as
+a diamond, in its
 band's colour, which the legend at the map's top left names, with the
 great circle from the antenna to it; over the whole window, the map at
 the left and the list at the right; on a phone, Map | Stations |
 Journal, one at a time. A line under its head shows each mode's slot
-of UTC under way, how far it went and the seconds left, then the
+of UTC under way, FT4's to the half second (**FT4 12:04:52.5**), how
+far it went and the seconds left, then the
 clock: the time offset is where the signals start against the slot by
 this computer's clock, and once five have been decoded over the latest
 two minutes, their median moves the next slots, so that a clock a few
@@ -3048,11 +3054,11 @@ A message from a hashed call sign not yet heard in full, free text and
 telemetry give no station. `--decode ft8` starts it on its channels.
 `python3 tools/watch_plugin.py 8080 ft8` prints the stations heard.
 **Save**, under its journal, saves its messages into the recordings
-folder in a file per mode, as WSJT-X keeps them, each made at its
-mode's first message: FT8's as WSJT-X's `ALL.TXT`,
+folder in two files, as WSJT-X keeps them, each made at its first
+message: FT8's and FT4's together as WSJT-X's `ALL.TXT`,
 `2026-12-21_14-30-00Z_ft8-ft8.txt`, a line each,
 `261221_143015    14.074 Rx FT8    -12  0.4 1234 CQ Q1ABC HM73` (the
-slot's start in UTC, the dial in MHz, the mode, the signal-to-noise
+slot's start in UTC, the dial in MHz, the mode, FT8 or FT4, the signal-to-noise
 ratio, the time offset, the audio frequency and the message), and
 WSPR's as wsprd's `ALL_WSPR.TXT`, `2026-12-21_14-30-00Z_ft8-wspr.txt`,
 `261221 1432 -24  0.70  14.0971380  Q7WS HJ40 37           -1` (the
@@ -3071,9 +3077,9 @@ place of the last two. `--output ft8:json` turns it on at start. Its
 WSJT-X itself sends them on its network, to port 2237 of 127.0.0.1,
 where GridTracker, JTAlert and other programs written for WSJT-X
 listen: in each such program, choose WSJT-X's UDP server on 127.0.0.1
-and that port (the settings say "Sends to 127.0.0.1:2237" while FT8
-and WSPR runs). Each mode comes as a WSJT-X of its own, `Radiolack
-FT8` and `Radiolack WSPR`, a receiver without a call sign that never
+and that port (the settings say "Sends to 127.0.0.1:2237" while FT8,
+FT4 and WSPR runs). Each mode comes as a WSJT-X of its own, `Radiolack
+FT8`, `Radiolack FT4` and `Radiolack WSPR`, a receiver without a call sign that never
 transmits; a message decoded from a recording comes marked off air.
 Radiolack sends to this computer alone, never to another address, and
 what it sends while no program listens is lost, without a word. What those
@@ -3089,10 +3095,10 @@ minutes each, as WSJT-X follows it, among the bands ticked below it, all
 by default. Start it with the receiver reserved (**This receiver,
 reserved** in its Start choices, refused while the box is off): the
 receiver is tuned 100 kHz below the band's WSPR dial, at 1.024 MS/s or
-the lowest rate it takes above, its band's FT8 and WSPR channels
+the lowest rate it takes above, its band's FT8, FT4 and WSPR channels
 decoded, and it moves 3.5 s before each even minute, after the WSPR
-slot that ends and before the slots that begin, so that FT8's last slot
-of the two minutes is lost at each move and no slot is decoded half on
+slot that ends and before the slots that begin, so that FT8's and FT4's
+last slots of the two minutes are lost at each move and no slot is decoded half on
 one band and half on another. A band unticked, or 60 m, which the band
 plans leave out, keeps the receiver on the band before; so does a band
 that the receiver cannot reach, such as shortwave on a receiver without
@@ -3109,7 +3115,7 @@ going to the band of that time, and no scan or calibration starts while
 the receiver is reserved. `--decode ft8` reserves the receiver when the
 saved settings follow the band hopping. Its transmit functions show
 greyed under Transmit in its settings, as Radiolack does not transmit.
-**QSO**: FT8's six standard messages from the station's call sign
+**QSO**, in FT8 alone so far: FT8's six standard messages from the station's call sign
 and locator, the CQ, the answer, the report, R and the report, RR73 and
 73, a **Call CQ** or a **Reply** on a CQ in its journal, which shows
 on each CQ from a standard call sign and opens why transmission is
@@ -3230,8 +3236,8 @@ A plugin's saved journal ([Decoding](#decoding)) is a text file in the
 same folder, `2026-12-06_14-30-00Z_aprs.txt`, which the menu lists as
 "APRS journal", with its size, and downloads as text; the ISM sensors'
 is in JSON lines, `2026-12-14_14-30-00Z_ism.jsonl`, AIS's in NMEA,
-`2026-12-16_14-30-00Z_ais.nmea`, and FT8 and WSPR's in a file per mode,
-`2026-12-21_14-30-00Z_ft8-ft8.txt` and `…_ft8-wspr.txt`, as WSJT-X's.
+`2026-12-16_14-30-00Z_ais.nmea`, and FT8, FT4 and WSPR's in two files,
+`2026-12-21_14-30-00Z_ft8-ft8.txt`, FT8's and FT4's, and `…_ft8-wspr.txt`, as WSJT-X's.
 A plugin's saved
 image is a PNG file there, `2026-12-08_14-30-00Z_sstv_pd120.png`, named
 after its start, the plugin and its mode, which the menu lists as "SSTV

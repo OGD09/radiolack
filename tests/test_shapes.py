@@ -79,7 +79,7 @@ class ShapesTest(unittest.TestCase):
                 self.assertIn(shape, self.found["shapes"])
                 self.assertIn(colour, self.found["colours"])
 
-    def test_every_look_of_ft8_and_wspr_has_its_shape_and_colour(self):
+    def test_every_look_of_ft8_ft4_and_wspr_has_its_shape_and_colour(self):
         for shape in ft8plugin.SHAPES.values():
             self.assertIn(shape, self.found["shapes"])
         colours = [ft8plugin.band_colour(band) for _, _, band in ft8plugin.BANDS]

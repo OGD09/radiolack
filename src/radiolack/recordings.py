@@ -62,9 +62,9 @@ JSON lines, the ISM sensors', holds each frame's object alone, its time
 inside, in a ``.jsonl`` file, such as ``2026-12-14_14-30-00Z_ism.jsonl``,
 and one in NMEA, AIS's, each sentence alone, led by its tag block of
 time, in a ``.nmea`` file (``HEADLESS_SUFFIXES``). A journal whose lines
-hold their time in a ``.txt`` file, FT8 and WSPR's as WSJT-X writes
+hold their time in a ``.txt`` file, FT8, FT4 and WSPR's as WSJT-X writes
 them, is saved without the head too (``headless``). A journal in parts,
-FT8 and WSPR's a file per mode, is a file per part, its part after its
+FT8, FT4 and WSPR's, FT8's and FT4's in one, is a file per part, its part after its
 plugin, such as ``2026-12-21_14-30-00Z_ft8-wspr.txt``, made at its
 part's first line, so that a mode that gives none makes no file; its
 parts stop together, as one recording.

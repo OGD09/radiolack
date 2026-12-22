@@ -6578,7 +6578,7 @@ require, amending its Inventory:
   public documents, and IARU's where it names some, read for their pull
   request, in each region's plan, only within its amateur bands: FT8's
   and WSPR's dial frequencies from 160 m to 70 cm as the documents give
-  them, FT4's with its pull request.
+  them, FT4's from its 2019 document with its pull request, 9b.
 - The suggestion, "Decode FT8 and WSPR", when the VFO or the span covers
   one; Start by itself, off by default, as every open plugin.
 - WSPR's coordinated hopping schedule, the band of each two minutes of
@@ -6591,7 +6591,7 @@ require, amending its Inventory:
   with what a QSO leads to expect, WSJT-X's further passes, until a
   later pull request written from the paper; a few dB short of WSJT-X
   at the weakest.
-- FT8, WSPR and later FT4 alone: neither JT65, JT9, Q65, MSK144 nor
+- FT8, FT4 and WSPR alone: neither JT65, JT9, Q65, MSK144 nor
   FST4.
 - No upload to PSK Reporter or WSPRnet: Radiolack feeds no site; a
   program that reads its UDP output may.
@@ -6748,6 +6748,28 @@ apart from the decoder and from ft8_lib.
   frequencies 3.595, 7.090, 10.140, 14.140, 18.104, 21.140, 24.919,
   28.180, 50.318 and 144.170 MHz; the QST article of 2017 that gave
   FT8's predates FT4.
+
+### FT4's decisions (2026-12-21 and 2026-12-22)
+
+Taken with the owner after the spike, one question at a time:
+
+- **Reception, then FT4's QSO greyed**, in two pull requests: 9b takes
+  FT4 into the plugin, received only; 9c adds an FT8 or FT4 choice to
+  the QSO, built behind the gate with FT4's encoder and modulator.
+  Set aside: FT4 received alone; both in one pull request.
+- **The plugin named "FT8, FT4 and WSPR"**, its id still `ft8`, so that
+  saved settings, `--decode ft8` and the outputs stay; **FT4** a box
+  beside FT8 and WSPR, **ticked by default**.
+- **FT4's dial frequencies** from "The FT4 Protocol for Digital
+  Contesting" (2019): 80 m to 6 m, and 2 m's **144.170 MHz for FT4
+  alone**, FT8 still without 2 m; on 40 m, FT4's 7.090 MHz lies on the
+  SSB QRP centre's line, and two of the plans' lines may not stand
+  within 100 Hz of each other: **one line for both**, "SSB QRP centre,
+  FT4", in LSB, which names the plugin.
+- **Band hopping's window widened to 60 kHz** above the WSPR dial, from
+  40 kHz, as 10 m's FT4 dial lies 55.4 kHz above it.
+- **FT4 on the map as a small square**, beside FT8's dot and WSPR's
+  diamond; the mock-ups approved as they were.
 
 ### Where FT8 and WSPR stands (2026-12-21)
 
@@ -6977,6 +6999,18 @@ apart from the decoder and from ft8_lib.
   (`ft8.Protocol`), FT8's unchanged; the test modulator's FT4; the
   measure, `--plugin ft4`, whose result is above: every rule passes.
   The plugin takes FT4 in pull request 9b.
+- **Pull request 9b, FT4 in the plugin** (2026-12-22): FT8, FT4 and
+  WSPR, its decisions above. FT4's channels, a slot of 7.5 s each cut
+  whole and decoded by `ft4.Decoder`, which shares FT8's call signs
+  heard, its line and `ALL.TXT`'s with FT4's `+` and mode, in the same
+  journal part as FT8's (`PARTS`), its JSON lines and WSJT-X's Decode
+  in a WSJT-X of its own, `Radiolack FT4`; the tab's line shows its
+  slot to the half second; the map's `square`. The QSO stays FT8's
+  until 9c. The fake rtl_tcp's `ft8` device sends FT4 stations at 6 m's
+  50.318 MHz too. In the same pull request, Status's T/R period becomes
+  not applicable in every mode, where it gave 15 s in FT8 and 120 s in
+  WSPR: WSJT-X hides its T/R period box in FT8, FT4 and WSPR and then
+  sends it so (`mainwindow.cpp`'s `statusUpdate` and `displayWidgets`).
 
 ### FT8 and WSPR's pull requests
 
@@ -6999,7 +7033,8 @@ apart from the decoder and from ft8_lib.
 8. The transmission, greyed, in two: 8a, FT8's QSO, the messages, Auto
    Seq, the encoder and modulator, and the station's locator; 8b,
    WSPR's beacon with band hopping.
-9. FT4, in the same plugin.
+9. FT4, in the same plugin, in three: 9a, its spike; 9b, its
+   reception; 9c, its QSO, greyed.
 
 ### FT8 and WSPR's done when
 

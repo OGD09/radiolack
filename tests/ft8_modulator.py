@@ -664,8 +664,10 @@ def busy_wspr(rng: np.random.Generator, count: int = 20) -> list[Beacon]:
 # gives them, and their fictitious stations, each its message's fields and audio frequency.
 BAND_FT8_DIAL_HZ = 50_313_000
 BAND_WSPR_DIAL_HZ = 50_293_000
+BAND_FT4_DIAL_HZ = 50_318_000   # FT4's 6 m dial ("The FT4 Protocol for Digital Contesting", 2019)
 BAND_STATIONS = (("CQ", "Q1FT", "BE14", 600.0), ("Q1FT", "Q2WX", "FE52", 1_200.0), ("CQ", "Q3SEA", "JD84", 1_800.0))
 BAND_BEACONS = (("Q4WS", "GM25", 23, 1_450.0), ("Q5WP", "LD60", 30, 1_550.0))
+BAND_FT4_STATIONS = (("CQ", "Q6FF", "HD27", 900.0), ("Q6FF", "Q7FG", "FD43", 1_500.0))
 BAND_DT_S = 0.2                 # their clocks this far behind UTC's
 BAND_SNR_DB = 0.0
 AUDIO_CENTRE_HZ = 1_500.0       # a USB channel's centre above its dial
@@ -673,8 +675,9 @@ FT8_START_S = 0.5               # the first symbol's start in its slot
 
 
 class Band:
-    """A band's FT8 stations, every slot of UTC, and WSPR beacons, every
-    even minute, by ``clock``'s time, at their dial frequencies, as the
+    """A band's FT8 stations, every slot of UTC, FT4 stations, every 7.5 s,
+    and WSPR beacons, every even minute, by ``clock``'s time, at their
+    dial frequencies, as the
     fake rtl_tcp's ``sky`` takes them (tests/fakes.py), whose frequency is
     FT8's dial: their ``samples`` alone for a span of time, at a rate and
     the dial's offset, over a noise whose RMS the caller gives, at
@@ -684,19 +687,24 @@ class Band:
     def __init__(self, ft8_dial_hz: float = BAND_FT8_DIAL_HZ, wspr_dial_hz: float = BAND_WSPR_DIAL_HZ,
                  stations: Sequence[tuple[str, str, str, float]] = BAND_STATIONS,
                  beacons: Sequence[tuple[str, str, int, float]] = BAND_BEACONS, snr_db: float = BAND_SNR_DB,
-                 dt_s: float = BAND_DT_S, clock: Callable[[], float] = time.time) -> None:
+                 dt_s: float = BAND_DT_S, clock: Callable[[], float] = time.time,
+                 ft4_dial_hz: float = BAND_FT4_DIAL_HZ,
+                 ft4_stations: Sequence[tuple[str, str, str, float]] = BAND_FT4_STATIONS) -> None:
         self._clock = clock
         self._ft8 = [Station(f"{to} {de} {extra}", tuple(standard(to, de, extra)), frequency, dt_s, snr_db)
                      for to, de, extra, frequency in stations]
+        self._ft4 = [Ft4Station(f"{to} {de} {extra}", tuple(standard(to, de, extra)), frequency, dt_s, snr_db)
+                     for to, de, extra, frequency in ft4_stations]
         self._wspr = [Beacon(f"{call} {grid} {dbm}", tuple(wspr_standard(call, grid, dbm)), frequency, dt_s, snr_db)
                       for call, grid, dbm, frequency in beacons]
-        self._layers = ((0.0, 15.0, FT8_START_S, self._ft8), (wspr_dial_hz - ft8_dial_hz, 120.0, 1.0, self._wspr))
+        self._layers = ((0.0, 15.0, FT8_START_S, self._ft8), (ft4_dial_hz - ft8_dial_hz, 7.5, 0.5, self._ft4),
+                        (wspr_dial_hz - ft8_dial_hz, 120.0, 1.0, self._wspr))
         self._epoch_s: float | None = None
         self._made: dict[float, np.ndarray] = {}    # each layer's slot, at 12 kS/s, the same every slot
 
     def texts(self) -> list[str]:
         """What the band's stations and beacons say."""
-        return [one.text for one in self._ft8 + self._wspr]
+        return [one.text for one in self._ft8 + self._ft4 + self._wspr]
 
     def _slot(self, period_s: float, start_s: float, sent: Sequence[Station | Beacon]) -> np.ndarray:
         """A layer's slot as complex samples at 12 kS/s from its start, the
@@ -705,7 +713,10 @@ class Band:
         if key not in self._made:
             out = np.zeros(int(period_s * RATE_HZ), np.complex128)
             for one in sent:
-                if isinstance(one, Station):
+                if isinstance(one, Ft4Station):
+                    wave = ft4_audio(ft4_tones(ft4_codeword(one.bits)), one.frequency_hz - AUDIO_CENTRE_HZ,
+                                     analytic=True)
+                elif isinstance(one, Station):
                     wave = ft8_audio(tones(codeword(one.bits)), one.frequency_hz - AUDIO_CENTRE_HZ, analytic=True)
                 else:
                     wave = wspr_audio(wspr_symbols(one.bits), one.frequency_hz - AUDIO_CENTRE_HZ, analytic=True)

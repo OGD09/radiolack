@@ -21,6 +21,10 @@ NODE = shutil.which("node")
 FT8_DIALS = sorted([1_840_000, 3_573_000, 7_074_000, 10_136_000, 14_074_000, 18_100_000, 21_074_000, 24_915_000,
                     28_074_000, 50_313_000, 1_836_600, 3_568_600, 7_038_600, 10_138_700, 14_095_600, 18_104_600,
                     21_094_600, 24_924_600, 28_124_600, 50_293_000])
+# FT4's dials ("The FT4 Protocol for Digital Contesting", 2019), 40 m's on the SSB QRP centre's entry.
+FT4_DIALS = [3_595_000, 7_090_000, 10_140_000, 14_140_000, 18_104_000, 21_140_000, 24_919_000, 28_180_000,
+             50_318_000, 144_170_000]
+WEAK_DIALS = sorted(FT8_DIALS + FT4_DIALS)
 
 # The ISM sensors' channel as the plugins state gives it, 250 kHz, then 1 MHz for the meters.
 ISM_CHANNEL = {"widthHz": 220_000.0, "rateHz": 250_000.0}
@@ -148,7 +152,7 @@ class SuggestionsTest(unittest.TestCase):
     def test_the_plan_s_entries_that_name_a_plugin(self):
         image = [["sstv", f, f, f, "amateur-ssb"] for f in (3_735_000, 7_165_000, 14_230_000, 21_340_000, 28_680_000,
                                                             144_500_000)]
-        weak = [["ft8", f, f, f, "amateur-digital"] for f in FT8_DIALS]
+        weak = [["ft8", f, f, f, "amateur-ssb" if f == 7_090_000 else "amateur-digital"] for f in WEAK_DIALS]
         self.assertEqual(self.out["entries"], sorted(image + weak, key=lambda entry: entry[1]) + [
             ["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
             ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
@@ -247,13 +251,13 @@ class SuggestionsTest(unittest.TestCase):
     def test_ft8_and_wspr_s_dials_in_each_plan(self):
         # plugins.md, FT8 and WSPR's band plan and suggestion: the conventional dial frequencies that QST's
         # "Work the World with WSJT-X" gives the world over (band-plan.md, Sources), in each plan.
-        self.assertEqual(self.out["ft8Entries"], [FT8_DIALS] * 4)
+        self.assertEqual(self.out["ft8Entries"], [WEAK_DIALS] * 4)
 
     def test_ft8_and_wspr_show_while_one_of_their_dials_lies_within_the_span(self):
         # One button for both modes, naming no frequency, as a press decodes every dial within the span on its
         # channels, both modes ticked, whatever Listen said; the dial within the channels' margin of the edge.
-        press = ["start", None, {"listen": "channels", "ft8": True, "wspr": True}, "Decode FT8 and WSPR",
-                 "Start FT8 and WSPR on the band plan's frequencies within the span"]
+        press = ["start", None, {"listen": "channels", "ft8": True, "ft4": True, "wspr": True},
+                 "Decode FT8, FT4 and WSPR", "Start FT8, FT4 and WSPR on the band plan's frequencies within the span"]
         self.assertEqual(self.out["ft8"], [[press], [press], [], [press], [], []])
 
     def test_the_card_offers_what_start_offers_on_the_receiver_shown(self):

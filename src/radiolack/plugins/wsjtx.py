@@ -1,6 +1,6 @@
 """WSJT-X's network messages (docs/design/plugins.md, FT8 and WSPR's saved
-journal and outputs, pull request 6b): the datagrams that FT8 and WSPR's
-local output WSJT-X (UDP) sends to 127.0.0.1, which GridTracker, JTAlert
+journal and outputs, pull request 6b): the datagrams that FT8, FT4 and
+WSPR's local output WSJT-X (UDP) sends to 127.0.0.1, which GridTracker, JTAlert
 and other programs read from WSJT-X, and what it does with those that
 they send back.
 
@@ -14,8 +14,8 @@ fields; a time of day (``QTime``) is a 32-bit count of milliseconds since
 midnight, a ``float`` a 64-bit double, a ``bool`` one byte.
 
 What it sends (``Session``): for each mode, as its first message comes,
-a Heartbeat and a Status, under an Id of its own, ``Radiolack FT8`` or
-``Radiolack WSPR``; a Status again before a message whose dial is not the
+a Heartbeat and a Status, under an Id of its own, ``Radiolack FT8``,
+``Radiolack FT4`` or ``Radiolack WSPR``; a Status again before a message whose dial is not the
 one its mode's latest Status gave; each message as WSJT-X's Decode, or
 WSPRDecode for WSPR, Off air set for a recording's; every mode's
 Heartbeat every ``PULSE_S``, as WSJT-X sends its own; Clear then Close as
@@ -45,7 +45,7 @@ from .. import __version__, transmit
 MAGIC = 0xADBCCBDA              # never changes, NetworkMessage.hpp says
 SCHEMA = 3                      # QDataStream's Qt_5_4, the schema that WSJT-X speaks
 PULSE_S = 15.0                  # a Heartbeat this often, NetworkMessage::pulse
-NOT_APPLICABLE = 0xFFFFFFFF     # a quint32 that does not apply: Status's Frequency Tolerance
+NOT_APPLICABLE = 0xFFFFFFFF     # a quint32 that does not apply: Status's Frequency Tolerance and T/R Period
 NULL_TEXT = 0xFFFFFFFF          # a utf8 field's length for a null text
 ID_PREFIX = "Radiolack"         # each mode's Id: "Radiolack FT8"
 ORIGIN = "wsjtx"                # who asks to transmit, for transmit.request
@@ -53,14 +53,13 @@ ORIGIN = "wsjtx"                # who asks to transmit, for transmit.request
 # The message types, by their value (NetworkMessage.hpp's enumeration).
 HEARTBEAT, STATUS, DECODE, CLEAR, REPLY, QSO_LOGGED, CLOSE, REPLAY, HALT_TX, FREE_TEXT, WSPR_DECODE = range(11)
 TRANSMITTING = (REPLY, HALT_TX, FREE_TEXT)  # what asks WSJT-X to transmit or to change what it transmits
-MODE_CHARACTERS = {"FT8": "~"}  # Decode's Mode: the band activity's character for the mode
-PERIODS_S = {"FT8": 15, "WSPR": 120}    # Status's T/R Period
+MODE_CHARACTERS = {"FT8": "~", "FT4": "+"}    # Decode's Mode: the band activity's character for the mode
 
 
 @dataclass(frozen=True)
 class Spot:
     """A message decoded, as Decode and WSPRDecode carry it: its ``mode``,
-    FT8 or WSPR, its slot's start ``t0_s`` (Unix time), its dial, its
+    FT8, FT4 or WSPR, its slot's start ``t0_s`` (Unix time), its dial, its
     signal-to-noise ratio, time offset and audio frequency, its text, and
     for WSPR its call sign, locator, power and drift; ``recorded`` for a
     message of a recording, which WSJT-X marks off air."""
@@ -131,19 +130,22 @@ def heartbeat(ident: str) -> bytes:
 
 def status(ident: str, mode: str, dial_hz: int) -> bytes:
     """Status of a receiver on ``mode`` at ``dial_hz``: no call sign nor
-    grid, never enabled to transmit nor transmitting, the mode's period."""
+    grid, never enabled to transmit nor transmitting; its Frequency
+    Tolerance and T/R Period not applicable, as WSJT-X sends them in FT8,
+    FT4 and WSPR, whose T/R period box it hides (mainwindow.cpp's
+    statusUpdate and displayWidgets, at ft8plugin.WSJTX_COMMIT)."""
     writer = _Writer(STATUS, ident).quint64(max(0, int(dial_hz))).utf8(mode)
     writer.utf8("").utf8("").utf8(mode)                         # DX call, report, Tx mode
     writer.boolean(False).boolean(False).boolean(False)         # Tx enabled, transmitting, decoding
     writer.quint32(0).quint32(0)                                # Rx DF, Tx DF
     writer.utf8("").utf8("").utf8("")                           # DE call, DE grid, DX grid
     writer.boolean(False).utf8("").boolean(False).quint8(0)     # Tx watchdog, sub-mode, fast mode, special operation
-    writer.quint32(NOT_APPLICABLE).quint32(PERIODS_S.get(mode, NOT_APPLICABLE))
+    writer.quint32(NOT_APPLICABLE).quint32(NOT_APPLICABLE)
     return writer.utf8("").utf8("").bytes()                     # configuration name, Tx message
 
 
 def decode(ident: str, spot: Spot) -> bytes:
-    """Decode of an FT8 message: new, its slot's time, its SNR, time
+    """Decode of an FT8 or FT4 message: new, its slot's time, its SNR, time
     offset, audio frequency, mode character and text, never of low
     confidence, off air for a recording's."""
     return (_Writer(DECODE, ident).boolean(True).qtime(spot.t0_s).qint32(int(spot.snr_db))

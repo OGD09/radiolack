@@ -349,7 +349,7 @@ the history under the tag `v0.1.0`.
   centre of the lowest band or segment that names it, AIS's
   162.000 MHz, a range's `decoder` also read by the interface's
   suggestion, the known frequencies that name a plugin with their
-  names, the channels of a plugin that takes several, FT8 and WSPR's
+  names, the channels of a plugin that takes several, FT8, FT4 and WSPR's
   dials (`decoder_frequencies`), and its amateur bands by short name (`amateur`), for
   the transmit path's band check, and a repeater output's shift to its
   input (`shift_hz`, `repeater_shift`), for the voice's Automatic shift;
@@ -581,7 +581,7 @@ the history under the tag `v0.1.0`.
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
   the satellites', SSTV's, the ISM sensors', AIS's, the pagers',
-  Meteor-M's and FT8 and WSPR's; `core`
+  Meteor-M's and FT8, FT4 and WSPR's; `core`
   declares a plugin, its settings, a text among them checked by the
   plugin (`Setting.check`, `TEXT_LIMIT`), what a number's or a text's
   field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, the VFO's channel
@@ -1210,26 +1210,28 @@ the history under the tag `v0.1.0`.
   log-likelihood, the standard and second messages, lookup3's hash of
   15 bits, the call signs heard kept by it (`Hashes`), the messages
   with a prefix or suffix not read, the SNR against the band's noise
-  through a Hann window, the signals decoded left out; `ft8plugin`, FT8
-  and WSPR's plugin (plugins.md, Where FT8 and WSPR stands), of the
+  through a Hann window, the signals decoded left out; `ft8plugin`, FT8,
+  FT4 and WSPR's plugin (plugins.md, Where FT8 and WSPR stands), of the
   open family: Listen's Its channels, the core's `channels`, the band
   plan's known frequencies that name it, each a dial whose name says its
-  mode (`mode_of`), of the modes ticked, FT8 and WSPR, a channel each
+  mode (`mode_of`), of the modes ticked (`ticked`), FT8, FT4 and WSPR,
+  a channel each
   `WIDTH_HZ` wide centred `AUDIO_CENTRE_HZ` above the dial at 12 kS/s,
   labelled by its mode, or The VFO, its frequency the dial; each
   channel's USB audio kept against the clock (`_Stream`), each slot of
-  UTC cut once whole and decoded in a thread of its own, `MAX_WAITING`
+  UTC, FT4's of 7.5 s (`SLOTS`), cut once whole and decoded in a thread
+  of its own, FT4's by `ft4.Decoder` on FT8's call signs heard, `MAX_WAITING`
   waiting at most (`_Work`), a recording's at once; each message's
   `dt_s` against the slot by the clock, their median over `OFFSET_S`,
   once `OFFSET_COUNT` came, moving the next slots
   (`Ft8Decoder.offset_s`); a message per decode, its line as WSJT-X
-  writes its band activity or wsprd its spots (`ft8_line`,
+  writes its band activity, FT4's with its `+`, or wsprd its spots (`ft8_line`,
   `wspr_line`), and an entity per sender's call sign (`sender`), kept
   `STATION_S`, its latest alone, its band (`band_of`), count, and
   position, distance and bearing from its locator, its map's shape by
   its mode (`SHAPES`) in its band's colour (`band_colour`) and the
   great circle from the antenna in its geometry; its saved journal in
-  two parts, FT8's lines as WSJT-X's ALL.TXT and WSPR's as wsprd's
+  two parts, FT8's and FT4's lines as WSJT-X's ALL.TXT (`PARTS`) and WSPR's as wsprd's
   ALL_WSPR.TXT, its first seven columns (`all_txt_line`,
   `all_wspr_line`, `WSJTX_COMMIT`), and its local output JSON, on port
   8438 (`JSON_PORT`), WSJT-X's network messages' fields in its own names
@@ -1494,7 +1496,7 @@ the history under the tag `v0.1.0`.
   with its Skip),
   `shapes.js` (plugins.md, Where the aircraft's shapes stand and Where
   APRS's tab stands: the maps' shapes, the aircraft's, APRS's stations'
-  and AIS's vessels' and stations', FT8's dot and WSPR's diamond, which
+  and AIS's vessels' and stations', FT8's dot, FT4's square and WSPR's diamond, which
   an entity's `shape` field names, the arrow by default, and the colours
   that its `colour` field names, AIS's types and FT8 and WSPR's bands,
   `tests/test_shapes.py` computing their contrast against the map's
@@ -1561,7 +1563,8 @@ the history under the tag `v0.1.0`.
   the map, which `pane.js` gives with the pass laid on it, in place of
   the image or, over the whole window, beside it),
   `ft8tab.js` (plugins.md, Where FT8 and WSPR stands, pull request 4b:
-  the line under the head, `#pane-slots`, each mode's slot of UTC with
+  the line under the head, `#pane-slots`, each mode's slot of UTC, FT4's
+  to the half second, with
   its share gone and the seconds left, the clock's offset, the median of
   the latest messages' `dt_s` as the plugin's, amber beyond 2 s, or what
   to do while none of its frequencies lies within the span, and its
@@ -1971,7 +1974,7 @@ the history under the tag `v0.1.0`.
   `tests/test_ft8_message.py` and
   `tests/test_wspr.py` test the blocks against it, and
   `tests/test_maidenhead.py` the locators. It also sends a band's FT8
-  stations in every slot of UTC and WSPR beacons every even minute, by
+  and FT4 stations in every slot of UTC and WSPR beacons every even minute, by
   the clock, at 6 m's dials (`Band`), which the fake rtl_tcp program's
   `ft8` device serves, its samples paced on the clock (`FakeRtlTcp`'s
   `paced`), and `tests/test_ft8_plugin.py` tests the plugin
