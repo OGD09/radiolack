@@ -103,14 +103,15 @@ class MessagesTest(unittest.TestCase):
         self.assertEqual((fields.take("I"), fields.take("I")), (0, 0))                 # Rx DF, Tx DF
         self.assertEqual([fields.utf8() for _ in range(3)], ["", "", ""])              # DE call, DE grid, DX grid
         self.assertEqual((fields.boolean(), fields.utf8(), fields.boolean(), fields.take("B")), (False, "", False, 0))
-        self.assertEqual((fields.take("I"), fields.take("I")), (0xFFFFFFFF, 15))       # tolerance, T/R period
+        self.assertEqual((fields.take("I"), fields.take("I")), (0xFFFFFFFF, 0xFFFFFFFF))   # tolerance, T/R period
         self.assertEqual((fields.utf8(), fields.utf8()), ("", ""))                     # configuration, Tx message
         self.assertTrue(fields.done())
         *_, fields = header(wsjtx.status("Radiolack WSPR", "WSPR", 14_095_600))
         self.assertEqual(fields.take("Q"), 14_095_600)
-        # FT4's 7.5 s, which a quint32 cannot carry: not applicable, as WSJT-X sends it in FT4.
-        datagram = wsjtx.status("Radiolack FT4", "FT4", 14_140_000)
-        self.assertEqual(struct.unpack(">I", datagram[-12:-8])[0], 0xFFFFFFFF)
+        # The T/R period not applicable in every mode, as WSJT-X, which hides its box in FT8, FT4 and WSPR.
+        for ident, mode in (("Radiolack WSPR", "WSPR"), ("Radiolack FT4", "FT4")):
+            datagram = wsjtx.status(ident, mode, 14_140_000)
+            self.assertEqual(struct.unpack(">II", datagram[-16:-8]), (0xFFFFFFFF, 0xFFFFFFFF))
 
     def test_decode(self):
         kind, ident, fields = header(wsjtx.decode("Radiolack FT8", FT8_SPOT))

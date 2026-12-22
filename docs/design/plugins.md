@@ -7004,11 +7004,13 @@ Taken with the owner after the spike, one question at a time:
   whole and decoded by `ft4.Decoder`, which shares FT8's call signs
   heard, its line and `ALL.TXT`'s with FT4's `+` and mode, in the same
   journal part as FT8's (`PARTS`), its JSON lines and WSJT-X's Decode
-  in a WSJT-X of its own, `Radiolack FT4`, whose Status gives the T/R
-  period as not applicable, as WSJT-X gives it for FT4; the tab's line
-  shows its slot to the half second; the map's `square`. The QSO stays
-  FT8's until 9c. The fake rtl_tcp's `ft8` device sends FT4 stations at
-  6 m's 50.318 MHz too.
+  in a WSJT-X of its own, `Radiolack FT4`; the tab's line shows its
+  slot to the half second; the map's `square`. The QSO stays FT8's
+  until 9c. The fake rtl_tcp's `ft8` device sends FT4 stations at 6 m's
+  50.318 MHz too. In the same pull request, Status's T/R period becomes
+  not applicable in every mode, where it gave 15 s in FT8 and 120 s in
+  WSPR: WSJT-X hides its T/R period box in FT8, FT4 and WSPR and then
+  sends it so (`mainwindow.cpp`'s `statusUpdate` and `displayWidgets`).
 
 ### FT8 and WSPR's pull requests
 
