@@ -17,7 +17,7 @@ test = ["pytest>=7"]
 satellites = ["sgp4>=2.15"]
 # Browser tests (tests/test_browser.py). Pinned: each Playwright version comes
 # with its own builds of the browsers.
-browser = ["playwright==1.65.3"]
+browser = ["playwright==1.66.0"]
 
 [project.scripts]
 radiolack = "radiolack.cli:main"
