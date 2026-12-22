@@ -10,15 +10,15 @@ samples; ``sstv`` decodes SSTV's images, which ``sstvplugin`` gives;
 frames, whose messages ``ais_messages`` reads, which ``ais`` gives, and
 ``aivdm`` writes as NMEA sentences; ``pocsag`` finds POCSAG's pages, the
 pagers' first protocol, and ``flex`` FLEX's messages, their second,
-which ``pagers`` reads; ``ft8`` and ``wspr`` decode FT8's and WSPR's
-messages, which ``ft8plugin`` reads.
+which ``pagers`` reads; ``ft8``, ``ft4`` and ``wspr`` decode FT8's,
+FT4's and WSPR's messages, which ``ft8plugin`` reads.
 
 ``PLUGINS`` names the plugins that the engine offers, each a module whose
 ``PLUGIN`` declares it (``core.load_plugins``): ADS-B (``adsb``), the
 first, APRS (``aprs``), the satellites (``satellites``), SSTV
 (``sstvplugin``), the ISM sensors (``ism``), AIS (``ais``), the
 pagers (``pagers``), the first of private correspondence, Meteor-M
-(``meteor``), and FT8 and WSPR (``ft8plugin``).
+(``meteor``), and FT8, FT4 and WSPR (``ft8plugin``).
 """
 
 PLUGINS: tuple[str, ...] = ("radiolack.plugins.adsb", "radiolack.plugins.aprs", "radiolack.plugins.satellites",

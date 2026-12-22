@@ -51,10 +51,10 @@ STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_
 # ADS-B's local outputs in the plugins state, all off on their own ports.
 # A plugins state's entry for a plugin that decodes no recording, records no channel and hops not.
 RECORDINGS_OFF = {"recording": None, "channel_iq": None, "channel_iq_stopped": None, "hop": None}
-# FT8 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
-# 1,500 Hz above its dial (plugins.md, FT8 and WSPR's band plan and suggestion).
+# FT8, FT4 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
+# 1,500 Hz above its dial, labelled by the mode its name says (plugins.md, FT8 and WSPR's band plan and suggestion).
 FT8_CHANNELS = [{"frequency_hz": dial + ft8plugin.AUDIO_CENTRE_HZ, "width_hz": ft8plugin.WIDTH_HZ,
-                 "rate_hz": ft8plugin.RATE_HZ, "label": name}
+                 "rate_hz": ft8plugin.RATE_HZ, "label": ft8plugin.mode_of(name)}
                 for dial, name in bandplan.load_plan("europe").decoder_frequencies("ft8")]
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
@@ -68,9 +68,9 @@ PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening":
                   {"name": "json", "on": False, "port": 8436, "listening": None, "clients": 0, "why": None}]
 FT8_OUTPUTS = [{"name": "json", "on": False, "port": 8438, "listening": None, "clients": 0, "why": None},
                {"name": "wsjtx", "on": False, "port": 2237, "listening": None, "clients": 0, "why": None}]
-# FT8 and WSPR's default settings, its band hopping off and every band ticked, and its hop's state then: why it
+# FT8, FT4 and WSPR's default settings, its band hopping off and every band ticked, and its hop's state then: why it
 # reserves no receiver.
-FT8_SETTINGS = {"ft8": True, "wspr": True, "listen": "channels", "hopping": False,
+FT8_SETTINGS = {"ft8": True, "ft4": True, "wspr": True, "listen": "channels", "hopping": False,
                 **{setting.key: True for setting in ft8plugin.BAND_SETTINGS}}
 FT8_HOP = {"band": None, "next": None, "next_s": None, "skipped": None, "why": None,
            "reserve_why": "tick Follow WSPR's band hopping first"}
@@ -2186,7 +2186,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Map backgrounds: ADS-B, a custom tile server, online; APRS, a custom tile server, online; "
                       "Satellites, a custom tile server, online; ISM sensors, a custom tile server, online; "
                       "AIS, a custom tile server, online; Meteor-M, a custom tile server, online; "
-                      "FT8 and WSPR, a custom tile server, online\n",
+                      "FT8, FT4 and WSPR, a custom tile server, online\n",
                       made["text"])
         self.assertNotIn("tiles.example", made["text"])
         engine.configure_map_tiles({"plugin": "adsb", "source": "none"})
@@ -2195,7 +2195,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Map backgrounds: ADS-B, Natural Earth, offline; APRS, a custom tile server, online; "
                       "Satellites, a custom tile server, online; ISM sensors, a custom tile server, online; "
                       "AIS, a custom tile server, online; Meteor-M, a custom tile server, online; "
-                      "FT8 and WSPR, a custom tile server, online\n",
+                      "FT8, FT4 and WSPR, a custom tile server, online\n",
                       made["text"])
 
     async def test_refused_changes_change_nothing(self):
@@ -2254,7 +2254,7 @@ class MapTilesTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Map backgrounds: ADS-B, a file of tiles, offline; APRS, a file of tiles, offline; "
                       "Satellites, a file of tiles, offline; ISM sensors, a file of tiles, offline; "
                       "AIS, a file of tiles, offline; Meteor-M, a file of tiles, offline; "
-                      "FT8 and WSPR, a file of tiles, offline\n",
+                      "FT8, FT4 and WSPR, a file of tiles, offline\n",
                       made["text"])
         self.assertNotIn(str(folder), made["text"])
         deadline = time.monotonic() + 5

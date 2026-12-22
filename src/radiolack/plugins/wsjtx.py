@@ -1,6 +1,6 @@
 """WSJT-X's network messages (docs/design/plugins.md, FT8 and WSPR's saved
-journal and outputs, pull request 6b): the datagrams that FT8 and WSPR's
-local output WSJT-X (UDP) sends to 127.0.0.1, which GridTracker, JTAlert
+journal and outputs, pull request 6b): the datagrams that FT8, FT4 and
+WSPR's local output WSJT-X (UDP) sends to 127.0.0.1, which GridTracker, JTAlert
 and other programs read from WSJT-X, and what it does with those that
 they send back.
 
@@ -14,8 +14,8 @@ fields; a time of day (``QTime``) is a 32-bit count of milliseconds since
 midnight, a ``float`` a 64-bit double, a ``bool`` one byte.
 
 What it sends (``Session``): for each mode, as its first message comes,
-a Heartbeat and a Status, under an Id of its own, ``Radiolack FT8`` or
-``Radiolack WSPR``; a Status again before a message whose dial is not the
+a Heartbeat and a Status, under an Id of its own, ``Radiolack FT8``,
+``Radiolack FT4`` or ``Radiolack WSPR``; a Status again before a message whose dial is not the
 one its mode's latest Status gave; each message as WSJT-X's Decode, or
 WSPRDecode for WSPR, Off air set for a recording's; every mode's
 Heartbeat every ``PULSE_S``, as WSJT-X sends its own; Clear then Close as
@@ -53,14 +53,15 @@ ORIGIN = "wsjtx"                # who asks to transmit, for transmit.request
 # The message types, by their value (NetworkMessage.hpp's enumeration).
 HEARTBEAT, STATUS, DECODE, CLEAR, REPLY, QSO_LOGGED, CLOSE, REPLAY, HALT_TX, FREE_TEXT, WSPR_DECODE = range(11)
 TRANSMITTING = (REPLY, HALT_TX, FREE_TEXT)  # what asks WSJT-X to transmit or to change what it transmits
-MODE_CHARACTERS = {"FT8": "~"}  # Decode's Mode: the band activity's character for the mode
-PERIODS_S = {"FT8": 15, "WSPR": 120}    # Status's T/R Period
+MODE_CHARACTERS = {"FT8": "~", "FT4": "+"}    # Decode's Mode: the band activity's character for the mode
+# Status's T/R Period; FT4's 7.5 s, which a quint32 cannot carry, not applicable, as WSJT-X sends it in FT4.
+PERIODS_S = {"FT8": 15, "WSPR": 120}
 
 
 @dataclass(frozen=True)
 class Spot:
     """A message decoded, as Decode and WSPRDecode carry it: its ``mode``,
-    FT8 or WSPR, its slot's start ``t0_s`` (Unix time), its dial, its
+    FT8, FT4 or WSPR, its slot's start ``t0_s`` (Unix time), its dial, its
     signal-to-noise ratio, time offset and audio frequency, its text, and
     for WSPR its call sign, locator, power and drift; ``recorded`` for a
     message of a recording, which WSJT-X marks off air."""
@@ -143,7 +144,7 @@ def status(ident: str, mode: str, dial_hz: int) -> bytes:
 
 
 def decode(ident: str, spot: Spot) -> bytes:
-    """Decode of an FT8 message: new, its slot's time, its SNR, time
+    """Decode of an FT8 or FT4 message: new, its slot's time, its SNR, time
     offset, audio frequency, mode character and text, never of low
     confidence, off air for a recording's."""
     return (_Writer(DECODE, ident).boolean(True).qtime(spot.t0_s).qint32(int(spot.snr_db))

@@ -934,7 +934,7 @@ class Ft8HoppingTest(unittest.IsolatedAsyncioTestCase):
         return plugin_entry(self.radio.plugins_state(), "ft8")
 
     async def test_reserved_is_refused_while_it_does_not_hop_and_given_at_start_it_runs_on_its_channels(self):
-        with self.assertRaisesRegex(ValueError, "^FT8 and WSPR cannot reserve the receiver: "
+        with self.assertRaisesRegex(ValueError, "^FT8, FT4 and WSPR cannot reserve the receiver: "
                                                 "tick Follow WSPR's band hopping first$"):
             self.radio.configure_plugin({"id": "ft8", "reserve": True})
         self.assertEqual(self.ft8()["hop"]["reserve_why"], "tick Follow WSPR's band hopping first")

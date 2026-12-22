@@ -56,10 +56,10 @@ FT8_OUTPUTS = [{"name": "json", "on": False, "port": 8438, "listening": None, "c
 # The channels that APRS's and the ISM sensors' settings choose by default, for the suggestion's reach.
 APRS_CHANNEL = {"width_hz": 12_500.0, "rate_hz": 24_000.0}
 ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
-# FT8 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
-# 1,500 Hz above its dial (plugins.md, FT8 and WSPR's band plan and suggestion).
+# FT8, FT4 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
+# 1,500 Hz above its dial, labelled by the mode its name says (plugins.md, FT8 and WSPR's band plan and suggestion).
 FT8_CHANNELS = [{"frequency_hz": dial + ft8plugin.AUDIO_CENTRE_HZ, "width_hz": ft8plugin.WIDTH_HZ,
-                 "rate_hz": ft8plugin.RATE_HZ, "label": name}
+                 "rate_hz": ft8plugin.RATE_HZ, "label": ft8plugin.mode_of(name)}
                 for dial, name in load_plan("europe").decoder_frequencies("ft8")]
 AIS_CHANNEL = {"width_hz": 80_000.0, "rate_hz": 144_000.0}
 METEOR_CHANNEL = {"width_hz": 140_000.0, "rate_hz": 150_000.0}

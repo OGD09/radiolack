@@ -164,8 +164,8 @@ its Doppler and its passes over the next 24 hours, with the python3\-sgp4
 package; \fIsstv\fR, SSTV, which decodes the images in the VFO's audio,
 in NFM, AM, SAM, USB or LSB, keeps the latest 50 and saves each into the
 recordings folder as it ends while its Save every image setting is on;
-or \fIft8\fR, FT8 and WSPR, which decodes the band plan's FT8 and WSPR
-dial frequencies within the span, or the VFO taken as a dial, as its
+or \fIft8\fR, FT8, FT4 and WSPR, which decodes the band plan's FT8, FT4
+and WSPR dial frequencies within the span, or the VFO taken as a dial, as its
 Listen setting chooses, without tuning the receiver, and shows the
 stations heard with their locators. The
 plugin goes on without any interface, and the receiver then opens at
@@ -190,7 +190,7 @@ the messages that AIS decodes, one JSON object a line, on port 8435,
 \fIpagers:multimonng\fR, the pages that the pagers' decoder reads, as
 multimon-ng's lines, which pager programs such as PagerMon read, on
 port 8437, \fIpagers:json\fR, those pages, one JSON object a line,
-on port 8436, \fIft8:json\fR, the messages that FT8 and WSPR
+on port 8436, \fIft8:json\fR, the messages that FT8, FT4 and WSPR
 decode, one JSON object a line, on port 8438, or \fIft8:wsjtx\fR,
 those messages as WSJT-X's network messages, sent in UDP datagrams to
 port 2237, where programs such as GridTracker and JTAlert listen,

@@ -4971,9 +4971,9 @@ class BrowserTest(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_ft8_s_tab_shows_its_slots_its_clock_and_its_stations_by_band_on_the_map(self):
-        # FT8 and WSPR (plugins.md, FT8 and WSPR's tab, band plan and suggestion): with 6 m's dials within the
-        # span, the suggestion starts it on its channels; its head names them, the line under it shows FT8's
-        # slot of UTC and WSPR's, the stations come in the table under the map, their band and mode in the
+        # FT8, FT4 and WSPR (plugins.md, FT8 and WSPR's tab, band plan and suggestion): with 6 m's dials within
+        # the span, the suggestion starts it on its channels; its head names them, the line under it shows FT8's
+        # slot of UTC, FT4's and WSPR's, the stations come in the table under the map, their band and mode in the
         # map's legend, and the clock's offset once enough signals came.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for browser in BROWSERS:
@@ -4985,14 +4985,16 @@ class BrowserTest(unittest.TestCase):
             with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
                 page.keyboard.press("Escape")       # the Receivers menu
                 suggestion = page.locator("#plugin-chips .plugin-suggest")
-                expect(suggestion).to_have_text("Decode FT8 and WSPR")
+                expect(suggestion).to_have_text("Decode FT8, FT4 and WSPR")
                 suggestion.click()
-                expect(page.locator("#plugin-chips .plugin-chip")).to_have_text("FT8 and WSPR")
+                expect(page.locator("#plugin-chips .plugin-chip")).to_have_text("FT8, FT4 and WSPR")
                 head, slots = page.locator("#pane-head"), page.locator("#pane-slots")
                 expect(head).to_contain_text("Running")
-                expect(head).to_contain_text("WSPR 50.293 · FT8 50.313 MHz")
-                expect(slots.locator(".slot")).to_have_count(2)
+                expect(head).to_contain_text("WSPR 50.293 · FT8 50.313 · FT4 50.318 MHz")
+                expect(slots.locator(".slot")).to_have_count(3)
                 expect(slots.locator(".slot").first).to_contain_text(re.compile(r"^FT8 \d\d:\d\d:[0-5][05]\s*\d+ s$"))
+                expect(slots.locator(".slot").nth(1)).to_contain_text(
+                    re.compile(r"^FT4 \d\d:\d\d:([0-5][05]|[0-5][27]\.5)\s*\d+ s$"))
                 expect(slots.locator(".slot").last).to_contain_text(re.compile(r"^WSPR \d\d:\d[02468]\s*\d+ s$"))
                 expect(page.locator("#pane-body tbody")).to_contain_text("Q3SEA", timeout=40_000)
                 legend = page.locator("#pane-body .map-legend li")
@@ -5007,7 +5009,7 @@ class BrowserTest(unittest.TestCase):
                 expect(headings.filter(has_text="Latitude")).to_have_count(0)
                 expect(headings.filter(has_text="Locator")).to_have_count(1)
                 # Listen to the VFO: its channel, whatever the band plan gives.
-                page.get_by_role("button", name="FT8 and WSPR's settings").click()
+                page.get_by_role("button", name="FT8, FT4 and WSPR's settings").click()
                 page.get_by_label("Listen", exact=True).select_option("vfo")
                 expect(head).to_contain_text("The VFO's channel")
                 # Its band hopping, a box per band under its heading: on without a reserved receiver, it moves
@@ -5844,7 +5846,8 @@ class BrowserTest(unittest.TestCase):
         # Where the band plan names a decoder within the span, a button follows the chips: APRS's starts it at
         # once on its channel, for every interface, and comes back after Stop; Decode's Suggestions switch
         # turns it off on its own interface alone. ADS-B's opens a card that decodes while listening. AIS's, on
-        # its band's centre, starts it on its channel too, the receiver left where it was.
+        # its band's centre, starts it on its channel too, the receiver left where it was. On 2 m, FT4's
+        # 144.170 MHz within the span brings FT8, FT4 and WSPR's button beside APRS's.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for device, name, button, source in (
                 ("aprs", "APRS", "Decode APRS 144.800", {}), ("adsb", "ADS-B", "Decode ADS-B", {}),
@@ -5857,13 +5860,16 @@ class BrowserTest(unittest.TestCase):
                         self.interfaces(browser, server.url, 2) as [first, second]:
                     for page in (first, second):
                         page.keyboard.press("Escape")       # the Receivers menu
+
+                    def suggestion(page):
+                        return page.locator("#plugin-chips .plugin-suggest").filter(has_text=button)
                     if device == "adsb":                    # the receiver starts at 2 m: to 1090 MHz
                         first.locator("#freq").dblclick()
                         first.locator("#freq input").fill("1090")
                         first.locator("#freq input").press("Enter")
                     for page in (first, second):
-                        expect(page.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
-                    first.locator("#plugin-chips .plugin-suggest").click()
+                        expect(suggestion(page)).to_have_text(button)
+                    suggestion(first).click()
                     if device == "adsb":
                         card = first.locator("#plugin-card")
                         expect(card).to_contain_text("Decode while listening")
@@ -5872,7 +5878,7 @@ class BrowserTest(unittest.TestCase):
                         expect(card).to_be_hidden()
                     for page in (first, second):
                         expect(page.locator("#plugin-chips .plugin-chip")).to_have_text(name)
-                        expect(page.locator("#plugin-chips .plugin-suggest")).to_have_count(0)
+                        expect(suggestion(page)).to_have_count(0)
                     expect(first.locator("#pane")).to_be_visible()
                     if device == "aprs":
                         expect(first.locator("#pane-head")).to_contain_text("The 144.800 MHz channel of the span")
@@ -5888,42 +5894,44 @@ class BrowserTest(unittest.TestCase):
                         expect(first.locator("#pane-head")).not_to_contain_text("reserved")
                     first.get_by_role("button", name=f"Stop {name}").click()
                     for page in (first, second):
-                        expect(page.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
+                        expect(suggestion(page)).to_have_text(button)
                     first.keyboard.press("5")
                     first.locator("#decode-tabs").get_by_role("button", name="Options").click()
                     first.get_by_label("Suggestions", exact=True).set_checked(False)
                     expect(first.locator("#plugin-chips .plugin-suggest")).to_have_count(0)
-                    expect(second.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
+                    expect(suggestion(second)).to_have_text(button)
                     first.get_by_label("Suggestions", exact=True).set_checked(True)
-                    expect(first.locator("#plugin-chips .plugin-suggest")).to_have_text(button)
+                    expect(suggestion(first)).to_have_text(button)
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_the_suggestion_starts_sstv_from_the_vfo_on_an_image_modes_centre(self):
         # plugins.md, SSTV's band plan and suggestion: the VFO on 144.500 MHz, the plan's image modes centre,
         # SSTV's button comes first, before APRS's channel of the span; a press starts it from the VFO, and its
-        # chip takes the button's place. Off the entry, no button.
+        # chip takes the button's place. Off the entry, no button. FT4's 144.170 MHz within the span brings FT8,
+        # FT4 and WSPR's button after APRS's, farther from the VFO.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         url = self.serve(RtlSdrSource(program=FAKE_RTL_TCP))
+        ft8_button = "Decode FT8, FT4 and WSPR"
         for browser in BROWSERS:
             with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
                 page.keyboard.press("Escape")       # the Receivers menu lies over the frequency
                 buttons = page.locator("#plugin-chips .plugin-suggest")
-                expect(buttons).to_have_text(["Decode APRS 144.800"])
+                expect(buttons).to_have_text(["Decode APRS 144.800", ft8_button])
                 page.locator("#freq").dblclick()
                 page.locator("#freq input").fill("144.5")
                 page.locator("#freq input").press("Enter")
-                expect(buttons).to_have_text(["Decode SSTV 144.500", "Decode APRS 144.800"])
+                expect(buttons).to_have_text(["Decode SSTV 144.500", "Decode APRS 144.800", ft8_button])
                 expect(buttons.first).to_have_attribute("title", "Start SSTV from the VFO")
                 buttons.first.click()
                 expect(page.locator("#plugin-chips .plugin-chip")).to_have_text("SSTV")
-                expect(buttons).to_have_text(["Decode APRS 144.800"])
+                expect(buttons).to_have_text(["Decode APRS 144.800", ft8_button])
                 expect(page.locator("#pane-head")).to_contain_text("SSTV")
                 page.get_by_role("button", name="Stop SSTV").click()
-                expect(buttons).to_have_text(["Decode SSTV 144.500", "Decode APRS 144.800"])
+                expect(buttons).to_have_text(["Decode SSTV 144.500", "Decode APRS 144.800", ft8_button])
                 page.locator("#freq").dblclick()
                 page.locator("#freq input").fill("144.51")
                 page.locator("#freq input").press("Enter")
-                expect(buttons).to_have_text(["Decode APRS 144.800"])
+                expect(buttons).to_have_text(["Decode APRS 144.800", ft8_button])
 
     def test_on_a_phone_the_map_and_its_aircraft_show_one_at_a_time(self):
         # On a phone, ADS-B's map fills the results and its table is one press away (Map | Aircraft); a

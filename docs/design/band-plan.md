@@ -50,6 +50,7 @@ where the two differ.
 | CEPT ECC Decision (05)02, the band 169.4 to 169.8125 MHz, https://docdb.cept.org/document/385 | Approved 18 March 2005, latest amended 8 March 2024 | Nothing: read on 2026-12-17 for the pagers, it leaves the existing paging systems out of its frequency plan, letting them remain while their licences run, and ERMES's designation was withdrawn; the ECA names no paging there either, and its on-site paging across 440 to 470 MHz (EN 300 224) is local call-out, no network's channel |
 | IARU Region 1, 27th General Conference, Vienna, 19 to 23 September 2026: Final Plenary minutes and Conference Report | Published in October and November 2026 | The band plan changes adopted there, and the balloon telemetry centre at 434.500 MHz |
 | J. Taylor, S. Franke and B. Somerville, "Work the World with WSJT-X, Part 1: Operating Capabilities", QST, ARRL, https://wsjt.sourceforge.io/Work_the_World_part1.pdf | October 2017, as WSJT's site serves it | FT8's and WSPR's known frequencies (plugins.md, FT8 and WSPR's band plan and suggestion): Table 1's conventional USB dial frequencies, the same in every region, from 160 m to 6 m, WSPR's 80 m at 3.5686 MHz as the table gives it, read on 2026-12-21; in the four plans |
+| J. Taylor, S. Franke and B. Somerville, "The FT4 Protocol for Digital Contesting", https://wsjt.sourceforge.io/FT4_Protocol.pdf | 2019-04-22, as WSJT's site serves it | FT4's known frequencies (plugins.md, FT4's decisions): its suggested USB dial frequencies, 3.595, 7.090, 10.140, 14.140, 18.104, 21.140, 24.919, 28.180, 50.318 and 144.170 MHz, read on 2026-12-21; in the four plans, 40 m's on the SSB QRP centre's line, "SSB QRP centre, FT4", as two lines may not stand within 100 Hz |
 
 Pull request 12 read these, on 2026-11-16, for its channel sets and known
 frequencies, besides the IARU plans and the ECA above:
@@ -199,8 +200,9 @@ from a database extracted in bulk.
   the maritime VHF bands' edges come from footnote 5.226 and the ECA.
 - National differences: a band named here may be used otherwise, or not
   at all, in a given country.
-- FT8's and WSPR's dial frequencies on 60 m, 4 m, 2 m and 70 cm: no
-  document read gives them (2026-12-21). The WSJT-X 2.7.0 User Guide's
+- FT8's and WSPR's dial frequencies on 60 m, 4 m, 2 m and 70 cm, and
+  FT4's on 160 m, 60 m, 4 m and 70 cm: no document read gives them
+  (2026-12-21; FT4's 2 m from its 2019 document). The WSJT-X 2.7.0 User Guide's
   Working Frequencies table is a partial screenshot, and the VHF
   Handbook names neither mode; WSJT-X's own list is another program's
   band plan, and pages that repeat it are not primary documents.

@@ -105,7 +105,7 @@ preferences apart from this computer's.
    what it decodes: `audio`, the VFO's audio; `channel`, a channel of the
    span, which the plugin's settings place; `channels`, several channels
    of the span at once, at the band plan's known frequencies that name
-   the plugin (FT8 and WSPR's dial frequencies), those within the span
+   the plugin (FT8, FT4 and WSPR's dial frequencies), those within the span
    decoded; `vfo`, the VFO's channel, a
    channel of the span at the VFO's frequency wherever it moves, whatever
    its mode (the pagers' Listen's "The VFO"); `receiver`, the receiver's
@@ -198,11 +198,11 @@ preferences apart from this computer's.
    ADS-B's Beast, AVR and SBS, APRS's KISS, the ISM sensors' JSON (on
    8434, a value of its own that an older interface lists as any), AIS's NMEA (on 10110) and JSON (on
    8435) likewise, the pagers' multimon-ng (`multimonng`, on 8437) and
-   JSON (on 8436) likewise, FT8 and WSPR's JSON (on 8438) and WSJT-X
+   JSON (on 8436) likewise, FT8, FT4 and WSPR's JSON (on 8438) and WSJT-X
    (`wsjtx`, on 2237), none from an engine older
    than the field. Each also gives its `kind`: `tcp`, for one that
    listens on its port, or `udp`, for one that sends datagrams to its
-   port of 127.0.0.1, where a program listens, FT8 and WSPR's WSJT-X,
+   port of 127.0.0.1, where a program listens, FT8, FT4 and WSPR's WSJT-X,
    whose plugins state's `listening` is then the port that it sends
    to and its `clients` 0; an engine older than the field gives none,
    which counts as `tcp`, and an older interface, which ignores it,
@@ -2376,7 +2376,7 @@ not read, saying why, at a rate that the plugin does not take, and for
 a recording that holds the plugin's channel or frequency nowhere ("the
 recording does not hold AIS's channel, 162.000 MHz"), or none of
 its channels, for a `channels` plugin, which decodes those that the
-recording holds ("the recording holds none of FT8 and WSPR's
+recording holds ("the recording holds none of FT8, FT4 and WSPR's
 channels"). Its journal
 may be saved meanwhile, each line at its frame's time. `channel_iq`,
 true or false, starts or stops recording the plugin's channel into the
@@ -2389,7 +2389,7 @@ frequency, the Doppler that it followed noted beside, in annotations
 of Radiolack's namespace, `radiolack:doppler_hz`, once a second at
 most while it changes. Any client's, remote devices' included, as for
 the journal. A `channels` plugin records none of its channels, refused
-("FT8 and WSPR takes several channels: none is recorded alone"). A plugin may start and stop it itself, as Meteor-M's Keep
+("FT8, FT4 and WSPR takes several channels: none is recorded alone"). A plugin may start and stop it itself, as Meteor-M's Keep
 the pass's I/Q does from a pass's rise to its set; when the engine
 refuses it, the plugins state's `channel_iq_stopped` says `refused`
 with the refusal as its `detail`, and the plugin decodes on. The engine refuses it, changing nothing, for a plugin that

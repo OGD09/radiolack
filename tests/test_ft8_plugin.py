@@ -17,9 +17,9 @@ from unittest import mock
 import numpy as np
 
 from radiolack import bandplan
-from radiolack.plugins import core, ft8, ft8plugin, maidenhead, wspr
+from radiolack.plugins import core, ft4, ft8, ft8plugin, maidenhead, wspr
 from radiolack.plugins.core import Block, ChannelInput, PluginRun
-from radiolack.plugins.ft8plugin import FT8, PLUGIN, WSPR, Ft8Decoder
+from radiolack.plugins.ft8plugin import FT4, FT8, PLUGIN, WSPR, Ft8Decoder
 from radiolack.sky import Sky
 from tests import ft8_modulator
 from tests.test_plugins_core import Changes, eventually
@@ -27,6 +27,7 @@ from tests.test_plugins_core import Changes, eventually
 T0 = 1_800_000_000.0            # 2027-01-15 08:00:00 UTC: an FT8 slot and an even minute
 DIAL_HZ = 50_313_000
 WSPR_DIAL_HZ = 50_293_000
+FT4_DIAL_HZ = 50_318_000
 ANTENNA = (-40.0, -20.0)        # at sea
 BLOCK = 1_200                   # 0.1 s at 12 kS/s
 
@@ -70,6 +71,14 @@ def fed(decoder: Ft8Decoder, samples: np.ndarray, start_s: float, frequency_hz: 
     return outputs
 
 
+def ft4_stations() -> list[ft8_modulator.Ft4Station]:
+    """Two fictitious FT4 stations, a CQ with its locator, at 0.1 s behind
+    the slot."""
+    sent = (("CQ", "Q6FF", "HD27", 900.0), ("Q6FF", "Q7FG", "FD43", 1_500.0))
+    return [ft8_modulator.Ft4Station(f"{to} {de} {extra}", tuple(ft8_modulator.standard(to, de, extra)), frequency,
+                                     0.1, -6.0) for to, de, extra, frequency in sent]
+
+
 def ft8_channel(dial_hz: float = DIAL_HZ) -> ChannelInput:
     return ChannelInput(dial_hz + 1_500.0, ft8plugin.WIDTH_HZ, 12_000.0, label=FT8)
 
@@ -89,7 +98,8 @@ def messages(outputs: list[core.Output]) -> list[dict]:
 class FunctionsTest(unittest.TestCase):
     def test_a_known_frequency_s_name_says_its_mode(self) -> None:
         for name, mode in (("FT8", FT8), ("20 m FT8", FT8), ("WSPR", WSPR), ("6 m WSPR beacons", WSPR),
-                           ("FT4", None), ("APRS", None), ("FT8X", None)):
+                           ("FT4", FT4), ("SSB QRP centre, FT4", FT4), ("APRS", None), ("FT8X", None),
+                           ("FT4X", None)):
             with self.subTest(name=name):
                 self.assertEqual(ft8plugin.mode_of(name), mode)
 
@@ -111,6 +121,9 @@ class FunctionsTest(unittest.TestCase):
         message = ft8.Decode(ft8_modulator_message("CQ Q1ABC HM73"), 1234.0, 0.4, -12, 10.0, ())
         self.assertEqual(ft8plugin.ft8_line(T0 + 4 * 3600 + 4 * 60 + 30, message),
                          "120430 -12  0.4 1234 ~  CQ Q1ABC HM73")
+        # FT4's, a plus for its mode, its slot of 12:04:37.5 at its whole second as WSJT-X writes it.
+        self.assertEqual(ft8plugin.ft8_line(T0 + 4 * 3600 + 4 * 60 + 37.5, message, FT4),
+                         "120437 -12  0.4 1234 +  CQ Q1ABC HM73")
         spot = wspr.Decode(wspr.Message("Q7WS HJ40 37", "Q7WS", "HJ40", 37), 1_538.0, 0.7, -24, -1.0)
         self.assertEqual(ft8plugin.wspr_line(T0 + 4 * 3600 + 4 * 60, 14_095_600.0, spot),
                          "1204 -24  0.7  14.097138  -1  Q7WS HJ40 37")
@@ -125,6 +138,8 @@ class FunctionsTest(unittest.TestCase):
         weak = ft8.Decode(ft8_modulator_message("Q1ABC Q2DEF -05"), 87.0, -1.2, 5, 10.0, ())
         self.assertEqual(ft8plugin.all_txt_line(T0 + 15, 50_313_000.0, weak),
                          "270115_080015    50.313 Rx FT8      5 -1.2   87 Q1ABC Q2DEF -05")
+        self.assertEqual(ft8plugin.all_txt_line(T0 + 22.5, 50_318_000.0, weak, FT4),
+                         "270115_080022    50.318 Rx FT4      5 -1.2   87 Q1ABC Q2DEF -05")
         spot = wspr.Decode(wspr.Message("Q7WS HJ40 37", "Q7WS", "HJ40", 37), 1_538.0, 0.7, -24, -1.0)
         self.assertEqual(ft8plugin.all_wspr_line(T0 + 4 * 3600 + 4 * 60, 14_095_600.0, spot),
                          "270115 1204 -24  0.70  14.0971380  Q7WS HJ40 37           -1")
@@ -150,15 +165,25 @@ def ft8_modulator_message(text: str):
 
 
 class ChannelsTest(unittest.TestCase):
+    def test_settings_saved_before_ft4_decode_it_too(self) -> None:
+        # Settings saved by a Radiolack before FT4, without its box: FT4 counts as ticked, its default.
+        saved = {"ft8": True, "wspr": False, "listen": "channels", "hopping": False}
+        planned = ((14_074_000, "FT8"), (14_095_600, "WSPR"), (14_140_000, "FT4"))
+        self.assertEqual(ft8plugin.ticked(saved), (FT8, FT4))
+        self.assertEqual([one.label for one in PLUGIN.channels_for(saved, planned)], [FT8, FT4])
+        self.assertEqual(PLUGIN.restored(saved), {**PLUGIN.defaults(), "wspr": False})
+
     def test_its_channels_are_the_band_plan_s_dials_of_the_modes_ticked(self) -> None:
-        planned = ((14_074_000, "FT8"), (14_095_600, "WSPR"), (14_080_000, "FT4"), (144_800_000, "APRS"),
+        planned = ((14_074_000, "FT8"), (14_095_600, "WSPR"), (14_140_000, "FT4"), (144_800_000, "APRS"),
                    (14_074_000, "FT8 again"))
         channels = PLUGIN.channels_for(PLUGIN.defaults(), planned)
         self.assertEqual([(one.frequency_hz, one.label, one.width_hz, one.rate_hz) for one in channels],
-                         [(14_075_500, FT8, 3_200.0, 12_000.0), (14_097_100, WSPR, 3_200.0, 12_000.0)])
-        unticked = PLUGIN.channels_for({**PLUGIN.defaults(), "wspr": False}, planned)
+                         [(14_075_500, FT8, 3_200.0, 12_000.0), (14_097_100, WSPR, 3_200.0, 12_000.0),
+                          (14_141_500, FT4, 3_200.0, 12_000.0)])
+        unticked = PLUGIN.channels_for({**PLUGIN.defaults(), "wspr": False, "ft4": False}, planned)
         self.assertEqual([one.label for one in unticked], [FT8])
-        self.assertEqual(PLUGIN.channels_for({**PLUGIN.defaults(), "ft8": False, "wspr": False}, planned), ())
+        self.assertEqual(PLUGIN.channels_for({**PLUGIN.defaults(), "ft8": False, "ft4": False, "wspr": False},
+                                             planned), ())
 
     def test_listen_chooses_its_channels_or_the_vfo(self) -> None:
         self.assertEqual(PLUGIN.inputs, ("channels", "vfo"))
@@ -212,7 +237,7 @@ class HoppingTest(unittest.TestCase):
     def test_it_reserves_only_to_hop_and_says_why(self) -> None:
         self.assertIs(PLUGIN.hops, ft8plugin.hops)
         self.assertFalse(PLUGIN.defaults()["hopping"])
-        with self.assertRaisesRegex(ValueError, "^FT8 and WSPR cannot reserve the receiver: "
+        with self.assertRaisesRegex(ValueError, "^FT8, FT4 and WSPR cannot reserve the receiver: "
                                                 "tick Follow WSPR's band hopping first$"):
             PLUGIN.reserve(PLUGIN.defaults())
         none = {**self.HOPPING, **{setting.key: False for setting in ft8plugin.BAND_SETTINGS}}
@@ -233,13 +258,42 @@ class HoppingTest(unittest.TestCase):
                     reservation = ft8plugin._reservation_of(band)
                     channels = [channel for channel in PLUGIN.channels_for(self.HOPPING, planned)
                                 if ft8plugin.band_of(channel.frequency_hz) == name]
-                    self.assertEqual({channel.label for channel in channels}, {FT8, WSPR})
+                    # FT4 on every band but 160 m, which its document gives no frequency on.
+                    self.assertEqual({channel.label for channel in channels},
+                                     {FT8, WSPR} if name == "160 m" else {FT8, FT4, WSPR})
                     for channel in channels:
                         offset_hz = channel.frequency_hz - reservation.centre_hz
                         # Above the DC by 40 kHz at least, their images below it, within the span and the bandwidth asked.
                         self.assertGreater(offset_hz - channel.width_hz / 2, 40_000)
                         self.assertLess(offset_hz + channel.width_hz / 2, span_hz / 2)
                         self.assertLessEqual(offset_hz + channel.width_hz / 2, reservation.min_bandwidth_hz / 2)
+
+    def test_the_wider_window_holds_ft4_where_40_khz_left_it_out(self) -> None:
+        # FT4's dials of 40 m, 20 m, 15 m and 10 m lie more than 40 kHz above WSPR's, the window before FT4: their
+        # channels' far edges now within RESERVED_ABOVE_HZ, the bandwidth asked and half the hop's first rate, beside
+        # FT8's and WSPR's, in every band plan; the other bands' FT4 already within 40 kHz.
+        span_hz = ft8plugin.RESERVED_RATES_HZ[0]
+        beyond = {"40 m", "20 m", "15 m", "10 m"}
+        for plan_id in bandplan.PLANS:
+            planned = bandplan.load_plan(plan_id).decoder_frequencies(ft8plugin.ID)
+            for band, (name, dial_hz) in enumerate(ft8plugin.HOPPING_BANDS):
+                if dial_hz is None or name == "160 m":
+                    continue
+                with self.subTest(plan=plan_id, band=name):
+                    reservation = ft8plugin._reservation_of(band)
+                    self.assertEqual(reservation.rates_hz[0], span_hz)
+                    channels = {channel.label: channel for channel in PLUGIN.channels_for(self.HOPPING, planned)
+                                if ft8plugin.band_of(channel.frequency_hz) == name}
+                    self.assertEqual(set(channels), {FT8, FT4, WSPR})
+                    for mode, channel in channels.items():
+                        edge_hz = channel.frequency_hz + channel.width_hz / 2 - dial_hz      # above WSPR's dial
+                        self.assertLessEqual(edge_hz, ft8plugin.RESERVED_ABOVE_HZ)
+                        self.assertLess(edge_hz + ft8plugin.RESERVED_OFFSET_HZ, span_hz / 2)
+                        self.assertLessEqual(edge_hz + ft8plugin.RESERVED_OFFSET_HZ, reservation.min_bandwidth_hz / 2)
+                        if mode == FT4:
+                            self.assertEqual(edge_hz > 40_000, name in beyond, edge_hz)
+                        else:
+                            self.assertLessEqual(edge_hz, 40_000)
 
 
 class StreamTest(unittest.TestCase):
@@ -333,6 +387,37 @@ class DecoderTest(unittest.TestCase):
         self.assertEqual((line["kind"], len(line["points"])), ("line", core.GEOMETRY_POINTS_MAX))
         self.assertEqual((line["points"][0], line["points"][-1]), (list(ANTENNA), list(position)))
         core.check_geometry(q1ft["geometry"])
+
+    def test_decodes_an_ft4_slot_on_its_channel(self) -> None:
+        # An FT4 slot of 7.5 s, 08:00:07.5's, on its channel: its messages and stations, FT4's plus in their
+        # lines, their journal's lines in ALL.TXT's file with FT8's, FT4's square on the map.
+        lead_s = ft4.SEARCH_S + 1.0
+        samples = slot_channel(ft4_stations(), ft4.audio_samples() / 12_000.0 + 1.0, lead_s, seed=5)
+        t0_s = T0 + 7.5
+        channel = ChannelInput(FT4_DIAL_HZ + 1_500.0, 3_200.0, 12_000.0, label=FT4)
+        outputs = fed(self.decoder(), samples, t0_s + ft4.START_S - lead_s, FT4_DIAL_HZ + 1_500.0, channel,
+                      context=Sky(position=ANTENNA))
+        found = messages(outputs)
+        texts = [one.text for one in ft4_stations()]
+        self.assertEqual(sorted(message["message"] for message in found), sorted(texts))
+        cq = next(message for message in found if message["message"].startswith("CQ"))
+        self.assertEqual((cq["mode"], cq["dial_hz"], cq["band"], cq["callsign"]), (FT4, FT4_DIAL_HZ, "6 m", "Q6FF"))
+        self.assertEqual(cq["says"], f"080007 {cq['snr_db']:3d}  0.1 {round(cq['audio_hz']):4d} +  CQ Q6FF HD27")
+        self.assertNotIn("reply", cq)       # QSO is FT8's alone
+        journal = [line for output in outputs for line in output.journal]
+        self.assertEqual({(time_s, part) for time_s, _, part in journal}, {(t0_s, "ft8")})
+        self.assertTrue(any(text.startswith("270115_080007    50.318 Rx FT4    ") for _, text, _ in journal), journal)
+        self.assertEqual({json.loads(frame.line)["mode"] for output in outputs for frame in output.frames}, {FT4})
+        self.assertEqual({frame.spot.mode for output in outputs for frame in output.frames}, {FT4})
+        entities = {key: fields for output in outputs for key, fields in output.entities.items()}
+        self.assertEqual(sorted(entities), ["Q6FF", "Q7FG"])
+        self.assertEqual((entities["Q6FF"]["shape"], entities["Q6FF"]["colour"], entities["Q6FF"]["decodes"]),
+                         ("square", "band-6m", 1))
+
+    def test_ft8_and_ft4_share_the_call_signs_heard(self) -> None:
+        work = ft8plugin._Work()
+        self.assertIs(work._decoders[FT4].hashes, work._decoders[FT8].hashes)
+        self.assertIsNot(work._decoders[WSPR].hashes, work._decoders[FT8].hashes)
 
     def test_a_station_has_no_distance_without_the_antenna_s_position(self) -> None:
         samples, start_s = ft8_slot()
@@ -474,14 +559,14 @@ class BandTest(unittest.TestCase):
         decoder = Ft8Decoder(12_000.0, PLUGIN.defaults())
         self.addCleanup(decoder.cancel)
         ft8_centre = ft8_modulator.BAND_FT8_DIAL_HZ + 1_500.0
-        stations = ft8_modulator.Band(clock=lambda: start_s, beacons=())
+        stations = ft8_modulator.Band(clock=lambda: start_s, beacons=(), ft4_stations=())
         found = messages(fed(decoder, self.channel(stations, 36.0, ft8_centre, start_s), start_s, ft8_centre,
                              ft8_channel(ft8_modulator.BAND_FT8_DIAL_HZ)))
         self.assertEqual(sorted((message["says"][:6], message["message"]) for message in found),
                          sorted((t0, text) for t0 in ("080000", "080015")
                                 for text in stations.texts()))
         wspr_centre = ft8_modulator.BAND_WSPR_DIAL_HZ + 1_500.0
-        beacons = ft8_modulator.Band(clock=lambda: start_s, stations=())
+        beacons = ft8_modulator.Band(clock=lambda: start_s, stations=(), ft4_stations=())
         channel = ChannelInput(wspr_centre, 3_200.0, 12_000.0, label=WSPR)
         found = messages(fed(decoder, self.channel(beacons, 125.0, wspr_centre, start_s), start_s, wspr_centre,
                              channel))
@@ -489,6 +574,14 @@ class BandTest(unittest.TestCase):
         self.assertEqual({message["dial_hz"] for message in found}, {ft8_modulator.BAND_WSPR_DIAL_HZ})
         for message in found:
             self.assertAlmostEqual(message["dt_s"], ft8_modulator.BAND_DT_S, delta=0.2)
+        # FT4's stations in each of its slots of 7.5 s.
+        ft4_centre = ft8_modulator.BAND_FT4_DIAL_HZ + 1_500.0
+        ft4_band = ft8_modulator.Band(clock=lambda: start_s, stations=(), beacons=())
+        channel = ChannelInput(ft4_centre, 3_200.0, 12_000.0, label=FT4)
+        found = messages(fed(decoder, self.channel(ft4_band, 18.0, ft4_centre, start_s), start_s, ft4_centre,
+                             channel))
+        self.assertEqual(sorted((message["says"][:6], message["message"]) for message in found),
+                         sorted((t0, text) for t0 in ("080000", "080007") for text in ft4_band.texts()))
 
 
 class RunTest(unittest.TestCase):

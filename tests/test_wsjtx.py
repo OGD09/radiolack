@@ -108,6 +108,9 @@ class MessagesTest(unittest.TestCase):
         self.assertTrue(fields.done())
         *_, fields = header(wsjtx.status("Radiolack WSPR", "WSPR", 14_095_600))
         self.assertEqual(fields.take("Q"), 14_095_600)
+        # FT4's 7.5 s, which a quint32 cannot carry: not applicable, as WSJT-X sends it in FT4.
+        datagram = wsjtx.status("Radiolack FT4", "FT4", 14_140_000)
+        self.assertEqual(struct.unpack(">I", datagram[-12:-8])[0], 0xFFFFFFFF)
 
     def test_decode(self):
         kind, ident, fields = header(wsjtx.decode("Radiolack FT8", FT8_SPOT))
@@ -117,6 +120,12 @@ class MessagesTest(unittest.TestCase):
         self.assertEqual((fields.utf8(), fields.utf8(), fields.boolean(), fields.boolean()),
                          ("~", "CQ Q1ABC HM73", False, False))      # mode, message, low confidence, off air
         self.assertTrue(fields.done())
+        # FT4's mode, a plus, as WSJT-X's band activity writes it.
+        *_, fields = header(wsjtx.decode("Radiolack FT4", Spot("FT4", T0 + 37.5, 14_140_000, -8, 0.1, 900.0,
+                                                               "CQ Q6FF HD27")))
+        self.assertEqual((fields.boolean(), fields.take("I")), (True, 28_837_500))     # 08:00:37.5 in ms
+        fields.take("i"), fields.take("d"), fields.take("I")
+        self.assertEqual((fields.utf8(), fields.utf8()), ("+", "CQ Q6FF HD27"))
 
     def test_wspr_decode(self):
         kind, ident, fields = header(wsjtx.wspr_decode("Radiolack WSPR", WSPR_SPOT))
