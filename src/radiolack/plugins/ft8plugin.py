@@ -81,9 +81,10 @@ plans, keeps the receiver on the band before; one that the receiver
 refuses too, which the plugins state says (host.py).
 
 Its transmit functions, QSO (pull request 8a, plugins/ft8send.py), FT8's
-alone, and WSPR beacon (8b, plugins/wsprsend.py), are declared with their settings'
-defaults and shown greyed: Radiolack does not transmit. An FT8 CQ heard from a standard call sign carries its sender as
-``reply``, so that the journal's Reply opens why it is off.
+or FT4's (9c), and WSPR beacon (8b, plugins/wsprsend.py), are declared
+with their settings' defaults and shown greyed: Radiolack does not
+transmit. An FT8 or FT4 CQ heard from a standard call sign carries its
+sender as ``reply``, so that the journal's Reply opens why it is off.
 """
 
 from __future__ import annotations
@@ -683,9 +684,9 @@ def hops(settings: Mapping[str, Value], now_s: float) -> Hop:
 
 
 def _answerable(mode: str, message: Any) -> bool:
-    """Whether a message is an FT8 CQ from a standard call sign, which
-    QSO's Reply would answer."""
-    if mode != FT8 or message.kind != ft8_message.STANDARD or not message.to.startswith("CQ"):
+    """Whether a message is an FT8 or FT4 CQ from a standard call sign,
+    which QSO's Reply would answer, in its mode."""
+    if mode == WSPR or message.kind != ft8_message.STANDARD or not message.to.startswith("CQ"):
         return False
     try:
         ft8send.checked_call(message.de)
@@ -697,8 +698,10 @@ def _answerable(mode: str, message: Any) -> bool:
 QSO = ft8send.SETTINGS
 BEACON = wsprsend.SETTINGS
 TRANSMIT = (TransmitFunction(
-    ft8send.ID, "QSO", "FT8's six standard messages: Call CQ, or Reply on a CQ in the journal, then Auto Seq",
-    settings=(("Messages", "CQ, answer, report, R and report, RR73, 73"),
+    ft8send.ID, "QSO", "FT8's or FT4's six standard messages: Call CQ, or Reply on a CQ in the journal, "
+                       "then Auto Seq",
+    settings=(("Mode", QSO.mode),
+              ("Messages", "CQ, answer, report, R and report, RR73, 73"),
               ("Audio frequency", f"{QSO.audio_hz:g} Hz"),
               ("Slot", "Even" if QSO.slot == ft8send.EVEN else "Odd"),
               ("Auto Seq", "On" if QSO.auto_seq else "Off"),

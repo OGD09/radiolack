@@ -1,5 +1,6 @@
-"""Tests for FT8's QSO, greyed (radiolack/plugins/ft8send.py;
-docs/design/plugins.md, FT8 and WSPR's transmission, greyed): the
+"""Tests for FT8's and FT4's QSO, greyed (radiolack/plugins/ft8send.py;
+docs/design/plugins.md, FT8 and WSPR's transmission, greyed, and FT4's
+pull request 9c): the
 encoder's messages read back by ft8_message.py, its codewords and tones
 against the tests' modulator's (tests/ft8_modulator.py), its audio read
 back by the plugin's own decoder; the QSO on the tests' clock; the
@@ -16,7 +17,7 @@ from unittest import mock
 import numpy as np
 
 from radiolack import bandplan, demod, transmit, voice
-from radiolack.plugins import ft8, ft8_ldpc, ft8_message, ft8plugin, ft8send
+from radiolack.plugins import ft4, ft8, ft8_ldpc, ft8_message, ft8plugin, ft8send
 from tests import ft8_modulator as modulator
 
 STATION = transmit.Station("Q9ST", ("20 m", "6 m"), 0.0, locator="AN15")
@@ -24,6 +25,7 @@ PLAN = bandplan.load_plan("europe")
 DIAL_HZ = 14_074_000
 EVEN_T0 = 1_797_160_200.0       # a slot of UTC that begins on an even multiple of 15 s
 ODD_T0 = EVEN_T0 + ft8.SLOT_S
+FT4_ODD_T0 = EVEN_T0 + ft4.SLOT_S  # FT4's slot after the even one, 7.5 s later
 
 
 def read(bits: list[int]) -> ft8_message.Message:
@@ -46,6 +48,16 @@ def decode(sound: np.ndarray, snr_db: float, seed: int = 0) -> list[ft8.Decode]:
     start = round(ft8.SEARCH_S * ft8.RATE_HZ)
     audio[start:start + len(sound)] += modulator.amplitude(snr_db) * sound
     return ft8.Decoder().decode(audio.astype(np.float32))
+
+
+def decode_ft4(sound: np.ndarray, snr_db: float, seed: int = 0) -> list[ft8.Decode]:
+    """``sound`` at ``snr_db`` in 2,500 Hz in an FT4 slot's audio, as the
+    plugin's FT4 decoder takes it."""
+    rng = np.random.default_rng(seed)
+    audio = rng.normal(0.0, 1.0, ft4.audio_samples())
+    start = round(ft4.SEARCH_S * ft8.RATE_HZ)
+    audio[start:start + len(sound)] += modulator.amplitude(snr_db) * sound
+    return ft4.Decoder().decode(audio.astype(np.float32))
 
 
 class EncoderTest(unittest.TestCase):
@@ -91,6 +103,42 @@ class EncoderTest(unittest.TestCase):
                 self.assertAlmostEqual(found.frequency_hz, audio_hz, delta=ft8.BIN_HZ)
                 self.assertAlmostEqual(found.snr_db, snr_db, delta=3)
 
+    def test_ft4_s_codewords_and_tones_are_the_modulator_s(self):
+        # The 77 bits XORed with FT4's sequence before the CRC, then FT8's code, then FT4's 105 tones.
+        for fields in ft8send.messages("Q9ST", "AN15", "Q1FT", -3):
+            with self.subTest(fields=fields):
+                word = ft8send.codeword(ft8send.pack(*fields), ft8send.FT4)
+                self.assertTrue(ft8_ldpc.crc_matches(word))
+                self.assertFalse(ft8_ldpc.syndromes(word[None, :]).any())
+                self.assertEqual(word.tolist(), modulator.ft4_codeword(modulator.standard(*fields)))
+                tones = ft8send.tones(*fields, mode=ft8send.FT4)
+                self.assertEqual(list(tones), modulator.ft4_tones(word.tolist()))
+                self.assertEqual((len(tones), tones[0], tones[-1]), (ft4.SYMBOLS, 0, 0))    # its ramp symbols
+        # FT8's unchanged by the mode's argument.
+        self.assertEqual(ft8send.tones("CQ", "Q9ST", "AN15"), ft8send.tones("CQ", "Q9ST", "AN15", mode=ft8send.FT8))
+
+    def test_ft4_s_audio_read_back_by_the_plugin_s_ft4_decoder(self):
+        high = ft8send.audio_high_hz(ft8send.FT4)
+        self.assertAlmostEqual(high, 3_000.0 - 4 * ft4.TONE_HZ)
+        for audio_hz, snr_db in ((ft8send.AUDIO_LOW_HZ, 0.0), (1_234.5, -8.0), (high, -5.0)):
+            with self.subTest(audio_hz=audio_hz, snr_db=snr_db):
+                sound = ft8send.audio(ft8send.tones("Q1FT", "Q9ST", "R-07", mode=ft8send.FT4), audio_hz, ft8send.FT4)
+                self.assertEqual(len(sound), ft4.SYMBOLS * ft4.SYMBOL_SAMPLES)
+                (found,) = decode_ft4(sound, snr_db)
+                self.assertEqual(found.message.text, "Q1FT Q9ST R-07")
+                self.assertAlmostEqual(found.frequency_hz, audio_hz, delta=ft4.TONE_HZ / 2)
+                # Not FT8: its decoder finds nothing in it.
+                self.assertEqual(decode(sound[:ft8.SYMBOLS * ft8.SYMBOL_SAMPLES], snr_db), [])
+
+    def test_ft4_continuous_in_phase_its_ramp_symbols_ramped(self):
+        sound = ft8send.audio(ft8send.tones("CQ", "Q9ST", "AN15", mode=ft8send.FT4), 2_000.0, ft8send.FT4)
+        highest = 2 * np.pi * (2_000.0 + 3 * ft4.TONE_HZ) / ft8.RATE_HZ
+        self.assertLessEqual(np.max(np.abs(np.diff(sound))), highest)
+        self.assertLessEqual(np.max(np.abs(sound)), 1.0)
+        self.assertEqual((sound[0], round(abs(sound[-1]), 3)), (0.0, 0.0))
+        # Its first symbol rises over its whole length: still below its full amplitude at half of it.
+        self.assertLess(np.max(np.abs(sound[:ft4.SYMBOL_SAMPLES // 4])), 0.2)
+
     def test_continuous_in_phase(self):
         # GFSK: no sample leaps further than the highest tone's step, its ends ramped from and to zero.
         sound = ft8send.audio(ft8send.tones("CQ", "Q9ST", "AN15"), 2_000.0)
@@ -101,7 +149,8 @@ class EncoderTest(unittest.TestCase):
 
     def test_its_settings_checks(self):
         for kwargs in ({"audio_hz": 150.0}, {"audio_hz": 2_960.0}, {"audio_hz": float("nan")}, {"slot": "first"},
-                       {"stop_after_s": 30.0}, {"stop_after_s": 7_200.0}):
+                       {"stop_after_s": 30.0}, {"stop_after_s": 7_200.0}, {"mode": "FT2"},
+                       {"mode": "FT4", "audio_hz": 2_930.0}):      # FT4's 83 Hz past 3,000 Hz
             with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
                 ft8send.Settings(**kwargs)
 
@@ -171,6 +220,31 @@ class QsoTest(unittest.TestCase):
         reply.heard(heard("Q9ST Q1FT RR73"), -5.0, "Q9ST", ODD_T0 + ft8send.STOP_AFTER_S + 1)
         self.assertEqual((reply.next, reply.stopped), (None, ft8send.WATCHDOG))
 
+    def test_call_cq_in_the_settings_mode_and_a_reply_in_the_cq_s(self):
+        # Mode is Call CQ's: FT4's slots of 7.5 s, even and odd by them.
+        ft4_cq = ft8send.Qso(ft8send.Settings(mode=ft8send.FT4))
+        ft4_cq.call_cq(EVEN_T0)
+        self.assertEqual(ft4_cq.mode, ft8send.FT4)
+        self.assertEqual([ft4_cq.due(t0, t0) for t0 in (EVEN_T0, FT4_ODD_T0, EVEN_T0 + 15)], [1, None, 1])
+        odd = ft8send.Qso(ft8send.Settings(mode=ft8send.FT4, slot=ft8send.ODD))
+        odd.call_cq(EVEN_T0)
+        self.assertEqual([odd.due(t0, t0) for t0 in (EVEN_T0, FT4_ODD_T0, EVEN_T0 + 22.5)], [None, 1, 1])
+        # A Reply on an FT4 CQ answers in FT4, the settings' Mode FT8's; its slots the other parity's of 7.5 s.
+        qso = ft8send.Qso()
+        qso.reply(heard("CQ Q1FT BE14"), -9.0, FT4_ODD_T0, FT4_ODD_T0 + 7, ft8send.FT4)
+        self.assertEqual((qso.mode, qso.slot, qso.next), (ft8send.FT4, ft8send.EVEN, 2))
+        self.assertEqual([qso.due(t0, t0) for t0 in (EVEN_T0 + 15, EVEN_T0 + 22.5)], [2, None])
+        # Auto Seq moves on the QSO's mode alone: the same answer heard in FT8 leaves it where it was.
+        qso.heard(heard("Q9ST Q1FT -05"), -9.0, "Q9ST", EVEN_T0 + 20, ft8send.FT8)
+        self.assertEqual(qso.next, 2)
+        qso.heard(heard("Q9ST Q1FT -05"), -9.0, "Q9ST", EVEN_T0 + 20, ft8send.FT4)
+        self.assertEqual((qso.heard_db, qso.next), (-5, 4))
+        # Call CQ again: the settings' mode.
+        qso.call_cq(EVEN_T0 + 60)
+        self.assertEqual((qso.mode, qso.slot), (ft8send.FT8, ft8send.EVEN))
+        with self.assertRaises(ValueError):
+            qso.reply(heard("CQ Q1FT BE14"), -9.0, ODD_T0, ODD_T0, "WSPR")
+
     def test_reply_answers_a_cq_from_a_standard_call_sign_alone(self):
         qso = ft8send.Qso()
         hashes = ft8_message.Hashes()
@@ -189,19 +263,21 @@ class FunctionTest(unittest.TestCase):
         self.qso.call_cq(EVEN_T0)
 
     def test_nothing_personal_ships(self):
-        self.assertEqual(ft8send.SETTINGS, ft8send.Settings(on=False, audio_hz=1_500.0, slot="even", auto_seq=True,
-                                                            stop_after_s=360.0))
+        self.assertEqual(ft8send.SETTINGS, ft8send.Settings(on=False, mode="FT8", audio_hz=1_500.0, slot="even",
+                                                            auto_seq=True, stop_after_s=360.0))
         self.assertEqual((transmit.STATION.call_sign, transmit.STATION.locator), ("", ""))
         declared, _ = ft8plugin.PLUGIN.describe()["transmit"]     # QSO, then the WSPR beacon (test_wspr_send.py)
         self.assertEqual(declared, {
             "id": "qso", "name": "QSO",
-            "line": "FT8's six standard messages: Call CQ, or Reply on a CQ in the journal, then Auto Seq",
-            "settings": [{"label": "Messages", "value": "CQ, answer, report, R and report, RR73, 73"},
+            "line": "FT8's or FT4's six standard messages: Call CQ, or Reply on a CQ in the journal, then Auto Seq",
+            "settings": [{"label": "Mode", "value": "FT8"},
+                         {"label": "Messages", "value": "CQ, answer, report, R and report, RR73, 73"},
                          {"label": "Audio frequency", "value": "1500 Hz"}, {"label": "Slot", "value": "Even"},
                          {"label": "Auto Seq", "value": "On"}, {"label": "Stop after", "value": "6 min"}]})
 
     def test_a_cq_from_a_standard_call_sign_carries_its_reply(self):
         self.assertTrue(ft8plugin._answerable(ft8plugin.FT8, heard("CQ Q1FT BE14")))
+        self.assertTrue(ft8plugin._answerable(ft8plugin.FT4, heard("CQ Q1FT BE14")))
         for mode, message in ((ft8plugin.FT8, heard("Q9ST Q1FT BE14")), (ft8plugin.WSPR, heard("CQ Q1FT BE14")),
                               (ft8plugin.FT8, ft8_message.Message("CQ <...>", ft8_message.STANDARD, "CQ", "<...>"))):
             with self.subTest(message=message.text):
@@ -224,6 +300,16 @@ class FunctionTest(unittest.TestCase):
                 self.assertEqual(ft8send.send(1, dial_hz, PLAN, self.qso, t0, t0, station, settings), why)
         later = EVEN_T0 + ft8send.STOP_AFTER_S + 30
         self.assertEqual(ft8send.send(1, DIAL_HZ, PLAN, self.qso, later, later, STATION, on), "stopped by Stop after")
+        # FT4's: its 83 Hz past the band's top, 14.350 MHz, where FT8's 50 would fit 10 Hz below it, and an audio
+        # frequency that only FT8's fits.
+        ft4 = ft8send.Qso()
+        ft4.reply(heard("CQ Q1FT BE14"), -9.0, FT4_ODD_T0, FT4_ODD_T0, ft8send.FT4)
+        near_top_hz = 14_350_000 - 60 - 1_500
+        self.assertTrue(ft8send.licensed(STATION, near_top_hz + 1_500, near_top_hz + 1_500 + ft8send.WIDTH_HZ, PLAN))
+        self.assertEqual(ft8send.send(1, near_top_hz, PLAN, ft4, EVEN_T0 + 15, EVEN_T0 + 15, STATION, on), outside)
+        high = ft8send.Settings(on=True, audio_hz=2_940.0)
+        self.assertEqual(ft8send.send(1, 14_140_000, PLAN, ft4, EVEN_T0 + 15, EVEN_T0 + 15, STATION, high),
+                         "the audio frequency is above 2917 Hz in FT4")
         self.assertEqual(transmit._refused, {})
 
     def test_then_by_the_seam(self):
@@ -237,8 +323,19 @@ class FunctionTest(unittest.TestCase):
         made.assert_called_once()
         self.assertEqual((sent, entries, sender.transmitting, self.qso.next), ([], [], None, 1))
         self.assertEqual([transmit.refused("ft8", 2), transmit.refused("ft8", 1)], [1, 0])
-        self.assertEqual(logged.output, ["WARNING:radiolack.transmit:plugin ft8: FT8's QSO sent 1 frames to "
+        self.assertEqual(logged.output, ["WARNING:radiolack.transmit:plugin ft8: FT8 and FT4's QSO sent 1 frames to "
                                          "transmit; Radiolack does not transmit"])
+        # FT4's message too: its audio made, then refused at the seam.
+        ft4 = ft8send.Qso(ft8send.Settings(mode=ft8send.FT4))
+        ft4.call_cq(EVEN_T0)
+        with mock.patch.object(ft8send, "audio", wraps=ft8send.audio) as made, \
+                self.assertLogs(transmit.log, "WARNING") as logged:
+            self.assertEqual(ft8send.send(3, 14_140_000, PLAN, ft4, EVEN_T0, EVEN_T0, STATION,
+                                          ft8send.Settings(on=True, mode=ft8send.FT4), sender=sender), transmit.REFUSED)
+        self.assertEqual(made.call_args.args[2], ft8send.FT4)
+        self.assertNotIn("Q9ST", "".join(logged.output))
+        self.assertNotIn("AN15", "".join(logged.output))
+        self.assertEqual((sent, entries, ft4.next), ([], [], 1))
         # Neither the call sign nor the locator is logged.
         self.assertNotIn("Q9ST", logged.output[0])
         self.assertNotIn("AN15", logged.output[0])
@@ -299,6 +396,34 @@ class ThroughTheModulatorTest(unittest.TestCase):
         # A message carries its call sign: no CW identification after it, whatever Identification says.
         (entry,) = logged
         self.assertEqual((entry.function, entry.frequency_hz, entry.mode, entry.ended), ("ft8", DIAL_HZ, "USB", "sent"))
+        self.assertAlmostEqual(entry.duration_s, len(sound) / ft8.RATE_HZ, delta=0.5)
+
+    def test_ft4_s_message_through_usb_reads_back_and_logs_ft4(self):
+        clock, wall, sent, logged = Clock(100.0), Clock(START_S), [], []
+        sender = voice.Voice(sent.append, logged.append, DEVICE_HZ, OFFSET_HZ, clock=clock, wall=wall,
+                             identification=voice.Identification(automatic="cw"))
+        dial_hz = 14_140_000
+        sound = ft8send.LEVEL * ft8send.audio(ft8send.tones("CQ", "Q9ST", "AN15", mode=ft8send.FT4), 1_500.0,
+                                              ft8send.FT4)
+        where = voice.Planned(dial_hz, "USB", 0, None)
+        self.assertIsNone(sender.image("roamer", False, STATION, where, PLAN, sound, function="ft4"))
+        while sender.transmitting is not None:
+            clock.now += 0.5
+            sender.tick()
+        samples = np.concatenate([*sent, np.zeros(round(DEVICE_HZ / 2), np.complex64)])
+        settings = demod.DemodSettings(dial_hz, "USB", 2_800.0, squelch_db=-160.0, squelch_auto=False)
+        demodulator = demod.Demodulator()
+        audio = np.concatenate([demodulator.process(samples[start:start + 9_600], dial_hz - OFFSET_HZ, DEVICE_HZ,
+                                                    settings, None, True, None)[1]
+                                for start in range(0, len(samples), 9_600)]).astype(np.float64) / 32768
+        slot = np.zeros(ft4.audio_samples())
+        start = round((ft4.SEARCH_S - 0.2) * ft8.RATE_HZ)
+        slot[start:start + len(audio)] = audio[:len(slot) - start]
+        (found,) = ft4.Decoder().decode(slot.astype(np.float32))
+        self.assertEqual(found.message.text, "CQ Q9ST AN15")
+        self.assertAlmostEqual(found.frequency_hz, 1_500.0, delta=ft4.TONE_HZ / 2)
+        (entry,) = logged
+        self.assertEqual((entry.function, entry.frequency_hz, entry.mode, entry.ended), ("ft4", dial_hz, "USB", "sent"))
         self.assertAlmostEqual(entry.duration_s, len(sound) / ft8.RATE_HZ, delta=0.5)
 
 
