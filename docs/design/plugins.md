@@ -6555,7 +6555,9 @@ require, amending its Inventory:
   frequency; Stop after, the watchdog, 6 minutes by default. The
   encoder (the message packed, the CRC, the code) and the 8-tone
   modulator, written behind the gate, read back by the plugin's own
-  decoder in the tests.
+  decoder in the tests. Since pull request 9c, FT4's too: a Mode, FT8
+  or FT4, for Call CQ, and a Reply in the CQ's mode, FT4's encoder and
+  4-tone modulator in slots of 7.5 s.
 - **WSPR's beacon**: the call sign, the locator and the power, 0 dBm
   by default, its lowest; Share of slots, 20% by default, the slots
   drawn as WSJT-X draws them; the frequency within the 200 Hz window;
@@ -7011,6 +7013,21 @@ Taken with the owner after the spike, one question at a time:
   not applicable in every mode, where it gave 15 s in FT8 and 120 s in
   WSPR: WSJT-X hides its T/R period box in FT8, FT4 and WSPR and then
   sends it so (`mainwindow.cpp`'s `statusUpdate` and `displayWidgets`).
+- **Pull request 9c, FT4's QSO, greyed** (2026-12-22): the owner's
+  choices, one question at a time: a **Mode** setting in QSO, FT8 by
+  default, or FT4, Call CQ's, rather than a second function; a
+  **Reply** in the mode of the CQ heard, whatever Mode says, as WSJT-X
+  answers where it listens, Auto Seq moving on the QSO's mode's
+  messages alone; no mock-ups, the setting taking the greyed parts'
+  form. `ft8send`'s FT4, from the QEX paper: the 77 bits XORed with
+  FT4's sequence before the CRC, FT8's code, the 105 tones
+  (`ft4.tones_of`), GFSK of BT 1.0 with its ramp symbols ramped over
+  their length, 83 Hz wide, its audio frequency up to 2,917 Hz, in
+  slots of 7.5 s (`Layout`); `send` hands it to `transmit.request`,
+  which refuses it, and past it to `voice.Voice.image` as `ft4`, which
+  the log names. Tests read it back through the plugin's FT4 decoder,
+  alone and through the voice's USB and demod's, and compare its
+  codewords and tones with the test modulator's.
 
 ### FT8 and WSPR's pull requests
 

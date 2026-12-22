@@ -245,12 +245,13 @@ the history under the tag `v0.1.0`.
   the recordings folder (`Logged`, `log_line`, `append_log`); and
   `Voice`, the checks, push to talk, the chain and the modulator handing
   I/Q to a `send` of its caller's, and SSTV's images (`image`), and
-  FT8's messages and WSPR's beacon through it (its `function`, `ft8`
-  or `wspr`, which take no automatic identification, `NAMED`): the
+  FT8's and FT4's messages and WSPR's beacon through it (its
+  `function`, `ft8`, `ft4` or `wspr`, which take no automatic
+  identification, `NAMED`): the
   same checks, push to talk's one transmission at a time for the
   image's length, which Longest transmission bounds, the modulator
   without the chain, a slice at a time ahead of the clock
-  (`IMAGE_AHEAD_S`, `IMAGE_SLICE_S`), and the log's `sstv`, `ft8` or `wspr`, which nothing builds while
+  (`IMAGE_AHEAD_S`, `IMAGE_SLICE_S`), and the log's `sstv`, `ft8`, `ft4` or `wspr`, which nothing builds while
   the gate is shut; `tests/test_voice.py` drives it on its own clock into a list,
   read back through `demod`'s NFM), `drmlib` (DRM's compiled component,
   later-milestones.md, section 6: radiolack-drm's library,
@@ -1248,23 +1249,26 @@ the history under the tag `v0.1.0`.
   QSO and WSPR beacon, declared greyed with their defaults
   (`TRANSMIT`), a CQ from a standard call sign carrying its sender as
   `reply` (`_answerable`);
-  `ft8send`, FT8's QSO, behind the gate (plugins.md, FT8 and WSPR's
-  transmission, greyed, pull request 8a): the standard message's 77
+  `ft8send`, FT8's and FT4's QSO, behind the gate (plugins.md, FT8 and
+  WSPR's transmission, greyed, pull request 8a, and FT4's 9c): the standard message's 77
   bits from the QEX paper's Table 1, standard call signs alone
   (`pack`, `pack_call`, `checked_call`, read back through
   `ft8_message`), the CRC, the parity bits from a generator found from
   `ft8_ldpc`'s parity-check matrix (`generator`, `codeword`), the
-  tones and GFSK of BT 2.0 as audio at 12 kHz (`audio`); the six
+  tones and GFSK of BT 2.0 as audio at 12 kHz (`audio`), and FT4's,
+  the bits XORed with its sequence, its 105 tones and GFSK of BT 1.0
+  (`Layout`, `LAYOUTS`); the six
   messages (`messages`); `Qso`, on its caller's clock, sending nothing:
-  Call CQ, Reply on a CQ, its sender's call sign alone, Auto Seq while
+  Call CQ in the settings' Mode, FT8 or FT4, Reply on a CQ in the CQ's
+  mode, its sender's call sign alone, Auto Seq while
   armed, Halt and Stop after, the watchdog, Auto Seq's steps never
   holding it off; and `send`, which refuses while off, without a
   standard call sign or a locator, outside the QSO's slots, or where
   the signal lies outside the licence's bands, then hands the audio to
   `transmit.request`, which refuses it, and only past it, at `LEVEL`,
   to the radio's `voice.Voice` in USB at the dial, nothing calling it;
-  `tests/test_ft8_send.py` reads it back through the plugin's decoder,
-  alone and through the voice's USB and `demod`'s;
+  `tests/test_ft8_send.py` reads it back through the plugin's FT8 and
+  FT4 decoders, alone and through the voice's USB and `demod`'s;
   `wsprsend`, WSPR's beacon, behind the gate (plugins.md, pull request
   8b): the standard message's 50 bits from G4JNT's description, a
   standard call sign, a locator of four and the power announced, a
