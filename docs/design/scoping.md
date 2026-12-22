@@ -750,13 +750,17 @@ receivers hear into data.
    sensors, designed on 2026-12-14 (see Decisions); AIS, designed on
    2026-12-15 (see Decisions), its eight pull requests merged on
    2026-12-17 (#286 to #300); the pagers, POCSAG first, designed on
-   2026-12-17 (see Decisions); and
+   2026-12-17 (see Decisions), POCSAG and FLEX released in 0.46.0;
    scheduling with Meteor-M, designed on 2026-12-19 (see Decisions),
    its spike done the same day, its three rules met (see Decisions),
-   pull request 3a, the plugins' recordings in the engine, merged
-   (#340), 3b, their interface, on the mock-ups approved on 2026-12-19,
-   under way; then FT8 and WSPR, designed on 2026-12-20 (see
-   Decisions), their transmission built and greyed. The map's online
+   its pull requests merged from 2026-12-19 to 2026-12-20 (#339 to
+   #347) and released in 0.47.0, `swath.OFFSETS` left to fit on the
+   owner's passes; then FT8 and WSPR, designed on 2026-12-20 (see
+   Decisions), their transmission built and greyed, their eleven pull
+   requests merged from 2026-12-20 to 2026-12-22 (#349 to #356, #358
+   to #362 and #364), FT4 received in the same plugin, named FT8, FT4
+   and WSPR, and its QSO greyed too ([`plugins.md`](plugins.md), Where
+   FT8 and WSPR stands). The map's online
    tiles, brought forward, are done (0.33.0, and the satellite
    background in 0.37.1).
 
