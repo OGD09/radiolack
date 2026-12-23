@@ -55,7 +55,7 @@ RECORDINGS_OFF = {"recording": None, "channel_iq": None, "channel_iq_stopped": N
 # FT8, FT4 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
 # 1,500 Hz above its dial, labelled by the mode its name says (plugins.md, FT8 and WSPR's band plan and suggestion).
 FT8_CHANNELS = [{"frequency_hz": dial + ft8plugin.AUDIO_CENTRE_HZ, "width_hz": ft8plugin.WIDTH_HZ,
-                 "rate_hz": ft8plugin.RATE_HZ, "label": ft8plugin.mode_of(name)}
+                 "rate_hz": ft8plugin.RATE_HZ, "label": ft8plugin.mode_of(name), "cost": 1.0}
                 for dial, name in bandplan.load_plan("europe").decoder_frequencies("ft8")]
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
@@ -76,7 +76,8 @@ LORA_SETTINGS = {"lora_aprs": True, "meshtastic": False, "meshtastic_default": F
                  "free_bandwidth": "125", "free_spreading": "12", "band": "automatic"}
 LORA_RESERVATION = {"label": "433 MHz", "frequencies_hz": [433_775_000.0, 433_900_000.0], "why": None,
                     "offered": {"band": ["automatic", "433", "440", "865", "868", "918", "923"]}}
-LORA_CHANNELS = [{"frequency_hz": frequency_hz, "width_hz": 140_000.0, "rate_hz": 250_000.0, "label": "LoRa APRS"}
+LORA_CHANNELS = [{"frequency_hz": frequency_hz, "width_hz": 140_000.0, "rate_hz": 250_000.0, "label": "LoRa APRS",
+                  "cost": 1.0}
                  for frequency_hz in (433_775_000.0, 433_900_000.0, 439_912_500.0)]
 # FT8, FT4 and WSPR's default settings, its band hopping off and every band ticked, and its hop's state then: why it
 # reserves no receiver.

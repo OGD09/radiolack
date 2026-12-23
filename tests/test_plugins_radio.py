@@ -912,8 +912,10 @@ class SeveralChannelsTest(unittest.IsolatedAsyncioTestCase):
     async def test_its_channels_come_from_the_band_plan_and_follow_it(self):
         state = self.state()
         self.assertEqual(state["channels"], [
-            {"frequency_hz": float(self.near_hz), "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "A"},
-            {"frequency_hz": FAKE_CENTRE_HZ + 10_000_000, "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "B"}])
+            {"frequency_hz": float(self.near_hz), "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "A",
+             "cost": 1.0},
+            {"frequency_hz": FAKE_CENTRE_HZ + 10_000_000, "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "B",
+             "cost": 1.0}])
         self.assertEqual((state["input"], state["channel"], state["frequency_hz"]), ("channels", None, 14_100_000.0))
         self.radio.configure_plugin({"id": "probe_channels", "run": True})
         run = self.radio._plugins._runs["probe_channels"]
