@@ -509,8 +509,8 @@ class PluginHost:
 
     def _channels_state(self, plugin_id: str) -> list[dict[str, Any]] | None:
         """The channels that a "channels" plugin's settings and the band
-        plan choose, each its frequency, width, rate and label, within the
-        span or not; None for another input. Channels that break the
+        plan choose, each its frequency, width, rate, label and cost, within
+        the span or not; None for another input. Channels that break the
         plugin's bounds, which stop it as it runs, are none here."""
         plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
         if plugin.channels is None or plugin.input_for(settings) != "channels":
@@ -520,7 +520,7 @@ class PluginHost:
         except (TypeError, ValueError):
             return []
         return [{"frequency_hz": channel.frequency_hz, "width_hz": channel.width_hz, "rate_hz": channel.rate_hz,
-                 "label": channel.label} for channel in channels]
+                 "label": channel.label, "cost": channel.cost} for channel in channels]
 
     def state(self) -> dict[str, Any]:
         """The plugins state message (docs/design/protocol.md)."""

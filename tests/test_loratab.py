@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import unittest
 
+from radiolack.bandplan import load_plan
 from radiolack.plugins import core, lora
 from radiolack.server import WEB_DIR
 
@@ -20,10 +21,11 @@ const t = await import(process.argv[1]);
 const shapes = await import(process.argv[2]);
 const GROUPS = [{ value: 'lora_aprs', name: 'LoRa APRS' }, { value: 'meshtastic', name: 'Meshtastic' },
   { value: 'other', name: 'Other' }];
-const channel = (label, frequencyHz) => ({ label, frequencyHz, widthHz: 140000, rateHz: 250000 });
+const channel = (label, frequencyHz, cost = 1) => ({ label, frequencyHz, widthHz: 140000, rateHz: 250000, cost });
 const APRS = channel('LoRa APRS', 433775000), FREE = channel('Free', 434100000), FAR = channel('Free', 868100000);
 const SPAN = { centreHz: 434000000, rateHz: 2048000 };
 const many = Array.from({ length: 8 }, (_, index) => channel('LoRa APRS', 433400000 + 150000 * index));
+const PLANNED = JSON.parse(process.argv[3]);
 const state = (fields) => ({ id: 'lora', state: 'running', recording: null, channels: [APRS], ...fields });
 const entity = (key, fields) => ({ key, firstS: 1, lastS: 2, news: 1, fields });
 const heard = { frequency_hz: 433775000, spreading_factor: 12, bandwidth: '125 kHz', coding: '4/5', snr_db: -13.6 };
@@ -46,6 +48,7 @@ console.log(JSON.stringify({
   held: [[433775000, 434100000], [433775000, 435500000], [433775000, 435500000, 435700000]].map((frequenciesHz) =>
     t.channelsLine(state({ reservation: { label: '433 MHz', frequenciesHz, why: null, offered: {} },
       channels: frequenciesHz.map((hz) => channel('LoRa APRS', hz)) }), SPAN, true)),
+  planned: PLANNED.map(([channels, centreHz]) => t.channelsLine(state({ channels }), { centreHz, rateHz: 8e6 })),
   silent: [t.channelsLine(undefined, SPAN), t.channelsLine(state({ state: 'off' }), SPAN),
     t.channelsLine(state({ channels: [] }), SPAN), t.channelsLine(state({}), null),
     t.channelsLine(state({ recording: { name: 'r' } }), SPAN)],
@@ -77,9 +80,28 @@ class LoraTabTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "loratab.js").as_uri(),
-                               (WEB_DIR / "shapes.js").as_uri()],
+                               (WEB_DIR / "shapes.js").as_uri(), json.dumps(cls.planned())],
                               capture_output=True, text=True, timeout=60, check=True)
         cls.found = json.loads(done.stdout)
+
+    @staticmethod
+    def planned():
+        """What a wide receiver holds of a busy band, as the plugins state gives it: Asia-Pacific's five channels of
+        Meshtastic's, then LoRaWAN's eight uplinks of the Americas'."""
+        given = []
+        for plan, ticked, centre_hz in (("asia-pacific", "meshtastic", 920_800_000), ("americas", "lorawan", 904_600_000)):
+            channels = lora.PLUGIN.channels_for({**lora.PLUGIN.defaults(), "lora_aprs": False, ticked: True},
+                                                load_plan(plan).decoder_frequencies(lora.ID))
+            given.append(([{"label": each.label, "frequencyHz": each.frequency_hz, "widthHz": each.width_hz,
+                            "rateHz": each.rate_hz, "cost": each.cost} for each in channels], centre_hz))
+        return given
+
+    def test_the_line_names_what_a_wide_receiver_decodes(self):
+        mesh, wan = self.found["planned"]
+        self.assertEqual(mesh, {"text": "3 of the 5 channels in the span are decoded: Meshtastic 917.875, 919.875, 922.875",
+                                "warn": True})
+        self.assertRegex(wan["text"], "^4 of the [0-9]+ channels in the span are decoded: "
+                                      "LoRaWAN 903.900, 904.100, 904.300, 904.500$")
 
     def test_its_constants_are_the_engine_s(self):
         self.assertEqual((self.found["id"], self.found["decoded"]), (lora.ID, core.MAX_DECODED))

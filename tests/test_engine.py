@@ -74,7 +74,8 @@ LORA_SETTINGS = {"lora_aprs": True, "meshtastic": False, "meshtastic_default": F
                  "free_bandwidth": "125", "free_spreading": "12", "band": "automatic"}
 LORA_RESERVATION = {"label": "433 MHz", "frequencies_hz": [433_775_000.0, 433_900_000.0], "why": None,
                     "offered": {"band": ["automatic", "433", "440", "865", "868", "918", "923"]}}
-LORA_CHANNELS = [{"frequency_hz": frequency_hz, "width_hz": 140_000.0, "rate_hz": 250_000.0, "label": "LoRa APRS"}
+LORA_CHANNELS = [{"frequency_hz": frequency_hz, "width_hz": 140_000.0, "rate_hz": 250_000.0, "label": "LoRa APRS",
+                  "cost": 1.0}
                  for frequency_hz in (433_775_000.0, 433_900_000.0, 439_912_500.0)]
 # FT8, FT4 and WSPR's default settings, its band hopping off and every band ticked, and its hop's state then: why it
 # reserves no receiver.

@@ -855,6 +855,20 @@ class RunTest(unittest.TestCase):
         self.assertEqual(sorted(entity["key"] for entity in run.results.since(0)[0]),
                          [f"C{index}" for index in range(core.MAX_DECODED)])
 
+    def test_a_channel_that_costs_more_counts_for_more(self) -> None:
+        def decoded(*costs: float) -> list[int]:
+            channels = [core.ChannelInput(1e6 * index, 10_000.0, 25_000.0, cost=cost) for index, cost in enumerate(costs)]
+            return [round(each.frequency_hz / 1e6) for each in core.first_decoded(channels)]
+        self.assertEqual(decoded(*[1] * 8), [0, 1, 2, 3, 4, 5])
+        self.assertEqual(decoded(*[2] * 5), [0, 1, 2])
+        self.assertEqual(decoded(1.5, 1.5, 1.5, 1.5, 1), [0, 1, 2, 3])
+        # One that no longer fits is left out, those after it taken while they do.
+        self.assertEqual(decoded(1, 2, 2, 2, 1, 1), [0, 1, 2, 4])
+        self.assertEqual(decoded(), [])
+        for cost in (0.5, 0, core.MAX_DECODED + 1, float("nan")):
+            with self.subTest(cost=cost), self.assertRaises(ValueError):
+                core.ChannelInput(1e6, 10_000.0, 25_000.0, cost=cost)
+
     def test_decodes_first_the_channels_that_the_plugin_names_first(self) -> None:
         planned = [(CENTRE_HZ + 15_000 * index - 75_000, f"C{index}") for index in range(core.MAX_DECODED + 2)]
         planned.append((CENTRE_HZ + 60_000, "wide"))

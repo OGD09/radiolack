@@ -325,13 +325,15 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
 
 /**
  * One of the channels that a plugin takes at once, FT8 and WSPR's: its
- * centre, its filter's passband, its rate and what the plugin knows it by,
- * such as "WSPR".
+ * centre, its filter's passband, its rate, what the plugin knows it by,
+ * such as "WSPR", and how many of those decoded at once it counts for, 1
+ * from an engine older than the field.
  * @typedef {object} PluginChannel
  * @property {number} frequencyHz
  * @property {number} widthHz
  * @property {number} rateHz
  * @property {string} label
+ * @property {number} cost
  */
 
 /**
@@ -2022,7 +2024,8 @@ function decodeChannels(channels) {
   return channels.filter((c) => c && typeof c === 'object' && isFiniteNumber(c.frequency_hz)
     && isFiniteNumber(c.width_hz) && isFiniteNumber(c.rate_hz) && c.width_hz > 0 && c.rate_hz > 0
     && typeof c.label === 'string')
-    .map((c) => ({ frequencyHz: c.frequency_hz, widthHz: c.width_hz, rateHz: c.rate_hz, label: c.label }));
+    .map((c) => ({ frequencyHz: c.frequency_hz, widthHz: c.width_hz, rateHz: c.rate_hz, label: c.label,
+      cost: isFiniteNumber(c.cost) && c.cost >= 1 ? c.cost : 1 }));
 }
 
 /**
