@@ -15,7 +15,9 @@ the pagers, its seventh, on 2026-12-17
 its eighth, with the scheduling, on 2026-12-19
 ([Meteor-M, the eighth plugin](#meteor-m-the-eighth-plugin)); FT8 and
 WSPR, its ninth, on 2026-12-20
-([FT8 and WSPR, the ninth plugin](#ft8-and-wspr-the-ninth-plugin)).
+([FT8 and WSPR, the ninth plugin](#ft8-and-wspr-the-ninth-plugin)); LoRa,
+its tenth, on 2026-12-23
+([LoRa, the tenth plugin](#lora-the-tenth-plugin)).
 [`scoping.md`](scoping.md) holds its summary among the milestones, and
 its decisions. ADS-B is built, as the "Where … stands" sections say.
 
@@ -92,7 +94,9 @@ Taken with the owner on 2026-12-03, in this order.
   pagers and the digital voice of private networks carry private
   correspondence, which French law protects (Code pénal, article
   226-15). Radiolack never decrypts: what is encrypted stays out of
-  scope. The plugins that decode private correspondence keep the
+  scope, but in LoRa's plugin, since 2026-12-23, with a key that the
+  user types ([LoRa's decisions](#loras-decisions-2026-12-23)). The
+  plugins that decode private correspondence keep the
   defaults of [Private correspondence](#private-correspondence).
 - **ADS-B first**, as the owner chose over APRS, knowing that its first
   step brings the reserved receiver, the map and a decoding cost at
@@ -508,7 +512,8 @@ voice of private networks and the like) keep these defaults:
   as its message may quote what was received;
 - their description says, in one factual line, that intercepting, using
   or disclosing private correspondence is an offence in many countries;
-- nothing encrypted is decrypted.
+- nothing encrypted is decrypted, but by LoRa's plugin with a key that
+  the user types, which it never guesses ([LoRa's keys](#loras-keys)).
 
 README.md says, in its section on the plugins, that what Radiolack
 decodes is the user's responsibility.
@@ -885,15 +890,15 @@ clear, whose vocoders' patents are checked first.
    circles, WSJT-X's UDP output, WSPR's band hopping, and FT8's and
    WSPR's transmission built and greyed; FT4 after them
    ([FT8 and WSPR, the ninth plugin](#ft8-and-wspr-the-ninth-plugin)).
+10. **LoRa**, added on the owner's word on 2026-12-14, during ISM's
+    design: LoRa APRS, then Meshtastic and LoRaWAN, with the keys that
+    the user types, which the entry of 2026-12-14 left out; LoRa APRS's
+    transmission built and greyed. Designed on 2026-12-23
+    ([LoRa, the tenth plugin](#lora-the-tenth-plugin)).
 
-Added on the owner's word on 2026-12-14, during ISM's design, each to
-be designed apart before any code:
+Added on the owner's word on 2026-12-14 too, each to be designed apart
+before any code:
 
-- **LoRa**, a plugin of its own, its chirps read by a demodulator that
-  ISM's chain lacks: LoRa APRS first, in the clear and with positions;
-  LoRaWAN's headers alone, its payloads being encrypted; Meshtastic out
-  while its channels stay encrypted, even its default one, whose key is
-  public, as using it would be decrypting.
 - **Scripting**, the user's code run on the frames in a tab of the
   user's own, with maps: how such code is confined, what paired devices
   may do with it, and the decision that the plugins live in the
@@ -3713,7 +3718,7 @@ Pull request 9 comes in two:
   shown, as AGENTS.md's safety rules require, and the plugin declares
   no transmit function.
 - LoRa, whose chirps the chain does not read: a plugin of its own
-  ([After ADS-B](#after-ads-b)).
+  ([LoRa, the tenth plugin](#lora-the-tenth-plugin)).
 - Wireless M-Bus's N mode at 169 MHz, and its other modes than S1, T1
   and C1.
 - Two channels at once on one radio, as 433.92 and 868.3 MHz lie apart.
@@ -7064,6 +7069,418 @@ time, the clock's offset shown; on the desktop and the iPhone; saves a
 journal; follows WSPR's band hopping with the receiver reserved; and
 sees the transmission's settings greyed.
 
+## LoRa, the tenth plugin
+
+Designed with the owner on 2026-12-23, one question at a time, after
+0.48.0. It decodes what LoRa's chirps carry: LoRa APRS, the amateur
+stations' positions and messages; Meshtastic, the mesh of small radios;
+LoRaWAN, the networks of connected objects; and, for any other LoRa
+frame, that it was heard, where and how strongly. It brings what no
+plugin had: a chirp spread spectrum demodulator, channels of several
+widths at once, and keys that the user types, the first and only
+decryption in Radiolack.
+
+### LoRa's decisions (2026-12-23)
+
+Taken with the owner, in this order:
+
+- **A generic plugin**, nothing in it specific to one user's or one
+  maker's devices: a private protocol over LoRa shows raw, as any
+  unknown format does.
+- **Three formats, one after the other**: LoRa APRS, then Meshtastic,
+  then LoRaWAN; any other LoRa frame shown raw, with its frequency,
+  settings and level.
+- **Decryption with a key that the user types, for LoRa alone**: a
+  Meshtastic channel's or a LoRaWAN device's. Radiolack never guesses a
+  key, tries a list of them nor breaks one. This amends, for this plugin
+  alone, the rule of 2026-12-03 that nothing encrypted is decrypted,
+  which stays every other plugin's, and the roadmap's entry of
+  2026-12-14, which left LoRaWAN's payloads and Meshtastic out
+  ([Decisions](#decisions), [Private correspondence](#private-correspondence)).
+- **Transmission: LoRa APRS alone**, in the clear, on the amateur bands,
+  built behind `transmit.ENABLED` and shown greyed. Meshtastic, LoRaWAN
+  and anything else are received only, without even a greyed function.
+- **Meshtastic's default channel**, whose key is published, a box of its
+  own, unticked at first; ticked, its messages are read without typing
+  a key. Set aside: read by default; not offered.
+- **The known channels, all at once, and one free channel**: every
+  known channel of the formats ticked within the span, as FT8's, plus
+  one channel whose frequency, bandwidth and spreading factor the user
+  types; the spike may bound how many are decoded at once. Set aside:
+  one channel at a time.
+- **The messages everywhere, the keys here alone**: what is decrypted
+  shows on this computer and on the paired devices; the keys are typed
+  on this computer alone, kept in a file that the user alone reads,
+  never shown again once saved (their names only, to replace or remove)
+  and never sent to a paired device; neither goes in the log or in a
+  problem report. Set aside: the content on this computer alone.
+- **One tab, LoRa, for every format**: its table grouped by format, its
+  map and its journal, LoRa APRS's stations included, read with APRS's
+  existing reader and without starting APRS; a station heard both ways
+  shows in both tabs. Set aside: LoRa APRS in APRS's tab.
+- **A saved journal and local outputs**, all off at first, on 127.0.0.1
+  alone: APRS's frames for APRS programs, LoRa APRS's alone, and JSON,
+  every frame. What is decrypted is written there in the clear once the
+  user turns them on, as Pagers' pages are. Set aside: never writing it.
+- **At first, LoRa APRS alone is ticked**: Meshtastic and LoRaWAN stay
+  unticked beside the line on private correspondence, as ISM's tyres and
+  meters; the suggestion's button shows on LoRa APRS's frequencies
+  alone; the free channel is off until a frequency is typed. Set aside:
+  the three ticked.
+- **Semtech's patents, a risk taken knowingly** ([What LoRa
+  is](#what-lora-is)): the owner goes on as planned, after the facts
+  found. Set aside: reception alone, without a LoRa modulator in the
+  code; waiting for legal advice.
+- **LoRaWAN's session keys and its AppKey**, the owner's choice over the
+  session keys alone, knowing that the AppKey needs the whole join
+  heard, the network's answer included, and more code.
+- **The receiver reserved too, with a Band setting**, the owner's choice
+  over the span alone.
+- **APRS's five transmit functions for LoRa APRS** ([LoRa APRS's
+  transmission, greyed](#lora-aprss-transmission-greyed)). Set aside:
+  the beacon and the messages alone.
+- **A spike first, its three rules set before the measure**
+  ([LoRa's spike](#loras-spike)). Set aside: 90% of the frames at the
+  chips' own limit; at 3 dB above it.
+
+What these leave open is this design's own choice, told to the owner
+with its pull request: the open family with the private one's rules on
+errors, the keys' file, the ports, the channels' order, the limits.
+
+### What LoRa is
+
+- **A plugin, `lora`**, named LoRa, of the open family, as LoRa APRS is
+  meant to be heard by all; its Meshtastic and LoRaWAN settings sit
+  under a heading of their own with the line on private correspondence,
+  and what they give keeps that family's rules ([LoRa's
+  privacy](#loras-privacy)).
+- **The modulation**: each symbol a chirp that sweeps the bandwidth,
+  shifted cyclically by one of 2^SF values, SF, the spreading factor,
+  from 7 to 12, over 2^SF / bandwidth seconds; a preamble of plain
+  chirps, two symbols of a sync word, two chirps and a quarter the other
+  way, then a header, whose length, coding rate and CRC flag a checksum
+  guards, and the payload, whitened, interleaved diagonally, Gray coded
+  and guarded by a Hamming code of 4/5 to 4/8 and, most often, a CRC of
+  16 bits.
+- **Its sources**: Semtech published no full description of this layer.
+  The spike's decoder is ported from gr-lora_sdr (EPFL,
+  github.com/tapparelj/gr-lora_sdr, at commit 862746d, read on
+  2026-12-23), whose LICENSE file is the GNU GPL version 3 and whose
+  MANIFEST.yml and CITATION.cff say GPL-3.0-or-later, compatible with
+  Radiolack's; its notice goes in the module's docstring and in
+  `packaging/copyright`. Its files are read again one by one before
+  each is ported, as they carry no header of their own.
+- **Patents**, as facts read on Google Patents on 2026-12-23, without
+  legal advice: EP2449690B1 (filed 2010-07-02) claims a demodulator that
+  multiplies by the conjugate chirp and takes a discrete Fourier
+  transform, and EP2763321B1 (filed 2013-02-05) a receiver of cyclically
+  shifted chirps, what the decoder designed here does; twenty years from
+  their filing end in July 2030 and February 2033.
+  US9252834B2 (filed 2014-01-31) claims the transmitter, and US7791415B2
+  a chirp generator, given as expiring on 2028-08-21. All are given as
+  active, the European ones lapsed in some countries. Not checked: the
+  patent offices' own registers, France's state among them, and
+  Semtech's other patents. README.md says in a sentence, with the
+  plugin, that LoRa is patented.
+
+### LoRa's channels
+
+- **The band plan names them**, `decoder: "lora"`, the entry's name its
+  format, as FT8's name their modes: LoRa APRS's and Meshtastic's as
+  known frequencies, LoRaWAN's as channel sets, a raster that its
+  regional parameters number, since a known frequency at 868.300 MHz is
+  already the ISM sensors'. The core reads a channel set's `decoder` for
+  a plugin's channels too, which it does not yet.
+- **On a known channel, every spreading factor from 7 to 12** is sought
+  at once in the format's bandwidth, 125 kHz for LoRa APRS and LoRaWAN,
+  250 kHz for Meshtastic's default preset: the settings of LoRa APRS
+  differ from country to country, and LoRaWAN's from frame to frame. The
+  header gives the coding rate.
+- **The free channel**: Frequency, empty at first, Bandwidth, 62.5, 125,
+  250 or 500 kHz, and Spreading factor, 7 to 12. Every format is read
+  there if ticked, raw otherwise. It serves Meshtastic's other presets,
+  the countries whose frequency no document gives, and the unknown.
+- **Channels of several widths**: the core gives a `channels` plugin
+  channels of one rate alone, 64 named and 6 decoded at most; LoRa needs
+  each at twice its bandwidth or so, and the Americas' LoRaWAN plan
+  alone names 64 uplink channels of 125 kHz, of which 2.4 MHz hold 12. The
+  core's change, a pull request of its own, gives each channel its rate,
+  names more, and lets the plugin order them: LoRa APRS's first, then
+  the free channel, Meshtastic's and LoRaWAN's, up to the bound that the
+  spike sets. The tab says how many of those within the span are
+  decoded, never silently fewer.
+- **The receiver reserved**, from Start…: a setting, Band, says where,
+  Automatic, LoRa APRS's frequency, by default, or one of the bands
+  where the plan in use has a channel of the formats (433, 470, 865,
+  868, 915 or 923 MHz); the receiver centred so that its channels stand
+  clear of its DC, at a rate that holds them where it has one. A band
+  without a channel of the formats ticked refuses the reservation,
+  saying so. `--decode lora` decodes the span as it is.
+
+### LoRa's frequencies, by region
+
+Read on 2026-12-23, never one region's alone; each source named in
+[`band-plan.md`](band-plan.md) by the pull request that adds its
+entries, which reads it again.
+
+- **LoRa APRS**, `<`, 0xFF, 0x01, then APRS's text as TNC2 writes it, at
+  a bandwidth of 125 kHz, sync word 0x12:
+
+  | Where | Frequency | SF, coding | Source |
+  | --- | --- | --- | --- |
+  | Common usage, every region | 433.775 MHz | 12, 4/5 | IARU Region 1's VHF Managers Handbook 10.03, whose 433 MHz plan has "LORA" with its note p, 125 kHz at most; OeVSV's paper VIE19 C5-015 (2019), which proposes 433.775 MHz to the gateways and 433.900 MHz back; the LoRa APRS firmwares' default |
+  | United Kingdom | 439.9125 MHz | 12, 4/5 | LoRa APRS firmwares' settings; not in the RSGB page read |
+  | Poland | 434.855 MHz | 9, 4/7 | A LoRa APRS firmware's settings, a site naming the country |
+  | Americas, an alternative | 915.000 MHz | 12, 4/5 | A LoRa APRS firmware's settings |
+
+  No IARU document read for Regions 2 and 3 names a LoRa APRS
+  frequency, nor does the WIA's plan of 2026: 433.775 MHz there rests on
+  the firmwares and on their users' pages. A plan takes only what lies
+  within its region's amateur bands. The handbook's layout leaves to be
+  settled by its pull request which line "LORA (p)" belongs to.
+- **Meshtastic**, sync word 0x2B, from its firmware's region table and
+  its frequency rule, read as facts at commit 069a8b4 of
+  meshtastic/firmware: a channel's name, the preset's by default, gives
+  the slot, a hash of it modulo the slots of the region. The default
+  preset, LongFast (SF 11, 250 kHz, 4/5), falls at 869.525 MHz in
+  EU_868, where every 250 kHz preset falls, and 433.875 MHz in EU_433;
+  906.875 MHz in the US, 903.875 MHz in Brazil; 919.875 MHz in
+  Australia and New Zealand, 923.375 MHz in Japan, 922.875 MHz in Korea
+  and Malaysia, 923.875 MHz in Taiwan and Thailand, 917.875 MHz in
+  Singapore, 865.875 MHz in India, 478.875 MHz in China. The plans take
+  each region's default preset; the others go through the free channel,
+  their slots computed by a tool of the pull request and checked against
+  the documentation. EU_866's and EU_N_868's narrower defaults are read
+  then.
+- **LoRaWAN**, sync word 0x34 for the public networks, 125 kHz, from
+  the LoRa Alliance's Regional Parameters, RP002-1.0.3 read for the
+  design: 868.1, 868.3 and 868.5 MHz in Europe; 64 uplink channels in
+  the 902 to 928 MHz of the US and as many in Australia's 915 to
+  928 MHz, each plan's 8 of 500 kHz left to the free channel; 923.2 and
+  923.4 MHz, and their three offsets, for AS923; 922.1, 922.3 and
+  922.5 MHz in Korea; 865.0625, 865.4025 and 865.985 MHz in India; China's 470 to 510 MHz. RP002-1.0.5 is
+  published: the pull request reads that edition. A network adds
+  channels of its own, which the free channel reaches one at a time.
+
+### LoRa's decoding
+
+Each block apart from the plugin and tested alone, in
+`src/radiolack/plugins/`:
+
+- **The preamble**: for each channel and spreading factor, windows of a
+  symbol times the conjugate chirp, transformed; a peak that stays in
+  its bin over several of them opens a frame, its up-chirps and
+  down-chirps together giving the carrier's offset and the symbols'
+  timing apart. LoRaWAN's downlinks, sent with the chirps reversed, are
+  sought too while LoRaWAN is ticked.
+- **The symbols**: each window's transform, soft values from its bins,
+  the drift of the sender's clock corrected from its carrier's offset,
+  both coming from one crystal; the low data rate option from the
+  symbol's length, as the chips' datasheet recommends.
+- **The frame**: Gray coding, interleaving, the Hamming code decoded
+  soft, the whitening, the header's checksum, the payload's CRC. **A
+  payload whose CRC fails is dropped**, counted and never shown. A frame
+  without one (its header says so, as LoRaWAN's downlinks) is kept only
+  with a sync word known, and marked "no CRC".
+- **The format**, from the sync word and the first bytes: LoRa APRS's
+  prefix, Meshtastic's header, LoRaWAN's; one that does not parse is
+  raw, its bytes in hexadecimal.
+- **LoRa APRS**: the text into an `ax25.Packet`, read by APRS's reader
+  (`aprs.read`), units, symbols and objects included.
+- **Meshtastic**: its header in the clear, the sender, the addressee,
+  the packet's id, the hops and the channel's hash; then, with a key
+  whose channel hash matches, AES in counter mode, or CCM for a channel
+  that uses it, through `cryptography`, already a dependency; the
+  Protocol Buffers read by a small reader of Radiolack's own, without a
+  new dependency: texts, positions, node names, telemetry, and the port
+  alone of any other. Counter mode proves nothing: a content that does
+  not parse whole stays "encrypted". Direct messages, encrypted for
+  their addressee's own key, are never read. Its firmware and message
+  definitions, GPL-3.0 without "or later" found, are read as facts,
+  nothing copied.
+- **LoRaWAN**: the type, device address, counter, port and, in a join
+  request, the identifiers, in the clear; with a device's keys, the MIC
+  checked first, then the payload decrypted, shown in hexadecimal and as
+  text where it is one. Version 1.0.x, from the LoRa Alliance's
+  specification. With an AppKey, a join request and its answer, both
+  heard and their MICs checked, give the session keys, kept with the
+  device's.
+
+### LoRa's keys
+
+- **Two kinds, named by the user**: a Meshtastic channel, its name and
+  its key, 16 or 32 bytes in base64 as its application shows it, or its
+  short form; and a LoRaWAN device, either its address, NwkSKey and
+  AppSKey, or its DevEUI and AppKey, 16 bytes each in hexadecimal. 50 at
+  most.
+- **A file of their own**, `lora-keys.json`, beside the settings,
+  readable by the user alone, the keys in it as they are, since
+  Radiolack has no password to guard them with; never in the settings'
+  file, which a user may share.
+- **One way in**: the command that adds, replaces or removes a key is
+  this computer's interfaces' alone, refused from any paired device; no
+  message to any interface, this computer's included, carries a key
+  back, only its name and kind. A radio in a process of its own gets
+  the keys over its socket pair, never on a command line or in the
+  environment.
+- **Never by accident**: a refused key's error does not repeat it, and
+  the log, the problem report, the journal, JSON and
+  `tools/watch_plugin.py` never hold one; a test looks for a made-up key
+  in each.
+
+### LoRa's results
+
+- **An entity per station, node or device**, its format the table's
+  group: LoRa APRS's stations as APRS's tab shows them; Meshtastic's
+  nodes by their number, their names once a message read gives them;
+  LoRaWAN's devices by their address; and Other, an entity per channel
+  and settings. Each with its frequency, spreading factor, SNR, level,
+  count of frames and when it was last heard, kept an hour, the user
+  naming Meshtastic's and LoRaWAN's.
+- **A message per frame**, 1,000 kept: what it says, or "encrypted".
+- **The map**: LoRa APRS's stations with their symbols' shapes, and
+  Meshtastic's nodes whose position was read; shown once one is placed.
+- **Its tab and its settings** are chosen on mock-ups before any
+  interface code: the tab, the keys' settings and the greyed functions.
+
+### LoRa's saved journal and outputs
+
+- **The saved journal**: a line per frame after the common head, its
+  format, frequency, settings and SNR, then what it says; LoRa APRS's as
+  a raw TNC2 line.
+- **KISS**, on port 8002, beside APRS's 8001: LoRa APRS's frames alone,
+  as AX.25 frames for the programs that read APRS's. A call sign that
+  AX.25 cannot carry (longer than six characters, or an SSID beyond 15),
+  which LoRa APRS's text allows, is left out and counted. What the
+  programs send goes to `transmit.request`, which refuses it.
+- **JSON**, on port 8439, beside FT8's 8438: an object per frame, every
+  format, what is decrypted in the clear. Clients' bytes discarded.
+- Both on 127.0.0.1 alone, off at first, turned on from this computer
+  alone, as every output.
+
+### LoRa APRS's transmission, greyed
+
+Built behind `transmit.ENABLED`, False, and shown greyed, as
+[`outputs-and-transmit.md`](outputs-and-transmit.md) requires:
+
+- **APRS's five functions**: Position beacon, Acknowledgements,
+  Messages, Digipeating and Frames from KISS programs, their frames
+  built by `aprsfunctions` as APRS's are, then written as LoRa APRS's
+  text and modulated by a LoRa modulator of its own, read back in the
+  tests by the plugin's decoder. The journal's Reply on LoRa APRS's
+  messages alone.
+- **Never encrypted**: the ITU's Radio Regulations, 25.2A, forbid
+  amateur stations of different countries to encode their transmissions
+  to obscure their meaning, and the United States' 47 CFR 97.113(a)(4)
+  forbids such messages to its amateurs, both read on 2026-12-23.
+- **Its checks** are every function's, the whole 125 kHz channel within
+  the licence's bands; then the refusal at `transmit.request`. Nothing
+  calls them while the gate is shut.
+- **Nothing for the other formats**: no function, no modulator that
+  writes their frames outside the tests, no replay.
+
+### LoRa's privacy
+
+- **Meshtastic and LoRaWAN keep the private family's defaults**
+  ([Private correspondence](#private-correspondence)): unticked at
+  first, never suggested, under the line "Intercepting, using or
+  disclosing private correspondence is an offence in many countries.";
+  their results in memory unless the user saves them, never on the
+  network beyond Radiolack's own clients, never in the log or a problem
+  report. An error of the plugin is logged and shown by its type and
+  code lines alone, as the private family's, whatever its format.
+- **Decryption is this plugin's alone**: with a key typed by the user,
+  or Meshtastic's published one, the only key that Radiolack holds, when
+  its box is ticked.
+- **A frame of a format that is not ticked** shows raw on the free
+  channel alone, never decrypted.
+
+### LoRa's limits
+
+- SF 7 to 12 and 62.5 to 500 kHz: neither SF 5 and 6, nor Meshtastic's
+  narrower amateur presets (15.6 kHz), nor LoRa at 2.4 GHz, nor LoRaWAN's
+  FSK and LR-FHSS.
+- Frames with an explicit header alone: LoRaWAN's beacons are not read.
+- Six channels at once at most until the spike says otherwise.
+- LoRaWAN 1.1's keys, and Meshtastic's direct messages, are not taken.
+- No gateway: nothing sent to APRS-IS, a Meshtastic server or a LoRaWAN
+  network.
+- Two frames at the same frequency, spreading factor and time: the
+  stronger one at best.
+- Nothing transmits while the gate is shut.
+
+### LoRa's tests
+
+- `tests/lora_modulator.py`, written apart from the decoder and from
+  gr-lora_sdr, importing NumPy alone: frames with their header, coding,
+  whitening and CRC computed bit after bit, chirps at a carrier offset
+  with the clock off by the same crystal, noise at an SNR in the
+  bandwidth; LoRa APRS's text of stations under the Q prefix, at sea;
+  Meshtastic's and LoRaWAN's frames encrypted with made-up keys; and a
+  device of the fake rtl_tcp program, `lora`. A decoder and a modulator
+  written from one source can share a mistake: the frames that
+  gr-lora_sdr's or a specification's own examples give, where one is
+  published, check both.
+- The blocks alone; the plugin end to end, several widths at once, the
+  free channel, a recording, a reservation, a radio's own process; the
+  keys' file, its permissions and refusals from a paired device; the
+  outputs read back; the greyed functions read back by the decoder.
+- No real receiver, no network, no frame received by anyone.
+
+### LoRa's spike
+
+Measured on the owner's laptop, roamer, on the test modulator's signal.
+Its rules, set with the owner on 2026-12-23 before the measure:
+
+| Question | Passes when | If it fails |
+| --- | --- | --- |
+| What does it cost? | From 2.4 MS/s, back to back, the channel's filter included, one LoRa APRS channel, SF 7 to 12 at once, takes under 12% of one core, and six channels under 50%. | Fewer channels are decoded at once; for one channel alone, the blocks are reworked twice at most, then the owner decides. |
+| Does it decode weak signals? | At each SF from 7 to 12, 90% of the frames are found at 1 dB above the SNR that Semtech's datasheet of the SX1276 gives its demodulator (-7.5 dB at SF 7, 2.5 dB less at each step, -20 dB at SF 12), so from -6.5 to -19 dB, the senders up to 10 ppm off. | The demodulator is reworked within the spike, twice at most; then the owner decides. |
+| Does it invent? | Nothing is returned that was not sent, over the whole measure and an hour of noise alone. | The checks are tightened until nothing is. |
+
+At the datasheet's limit, an ideal receiver, perfectly
+synchronised, loses about 3% of the frames at SF 7, by a simulation made
+for the design, and almost none at 1 dB above it: the rule leaves 1 to
+2 dB to the synchronisation and the senders' offsets. The six channels
+are three of LoRaWAN's, where reversed chirps are sought too, one of
+Meshtastic's, 250 kHz wide, LoRa APRS's and the free one at 125 kHz.
+
+`tools/measure_plugins.py --plugin lora` runs it, needing no receiver;
+`tests/test_measure_plugins.py` runs it briefly, never reading its
+figures.
+
+### LoRa's pull requests
+
+1. This design, with its decisions in [`scoping.md`](scoping.md), the
+   amended rule on decryption and the Inventory of
+   [`outputs-and-transmit.md`](outputs-and-transmit.md).
+2. The spike: the decoding blocks, `tests/lora_modulator.py`, the
+   measure and its rules.
+3. The core: channels of several rates for one plugin, their order and
+   their bound, a channel set's `decoder`.
+4. The plugin with LoRa APRS, the raw frames and the free channel, in
+   two: 4a, the engine, `--decode lora`, the fake rtl_tcp's device and
+   `tools/watch_plugin.py`; 4b, its tab, on mock-ups of the tab, the
+   keys' settings and the greyed functions.
+5. LoRa APRS's frequencies in the four band plans, and the suggestion.
+6. The reservation and its Band.
+7. The keys, their file, command and settings, and Meshtastic, its
+   default channel and its frequencies.
+8. LoRaWAN, in two: 8a, its frames, channels and session keys; 8b, the
+   AppKey and the joins.
+9. The saved journal and the local outputs.
+10. LoRa APRS's transmission, greyed.
+
+### LoRa's done when
+
+The owner, on roamer with an antenna for 70 cm, starts LoRa from the
+suggestion at LoRa APRS's frequency and sees the stations within reach
+in the table, the journal and on the map; ticks Meshtastic and its
+default channel and reads a node's message, or a node of the owner's own
+with its key; ticks LoRaWAN and sees devices' headers; finds no key in
+the interface, the log or a problem report; on the desktop and the
+iPhone; saves a journal; and sees LoRa APRS's transmission greyed.
+
 ## Adding a plugin
 
 What ADS-B's and APRS's pull requests took, as a checklist for the next
@@ -7187,14 +7604,16 @@ gets its own "done when", written when its turn comes: APRS's is in
 [its own](#isms-done-when), AIS's in [its own](#aiss-done-when), the
 pagers' in [theirs](#pagers-done-when), Meteor-M's in
 [its own](#meteor-ms-done-when), FT8 and WSPR's in
-[its own](#ft8-and-wsprs-done-when).
+[its own](#ft8-and-wsprs-done-when), LoRa's in
+[its own](#loras-done-when).
 
 ## Limits
 
 - No decoder of another project runs beside Radiolack: it decodes what
   its own code decodes, fewer ISM sensors than rtl_433 knows, for one.
 - No plugin from outside the repository.
-- Nothing encrypted is decrypted.
+- Nothing encrypted is decrypted, but by LoRa's plugin with a key that
+  the user types.
 - Radiolack feeds no community site: its local outputs serve a feeder
   that the user runs, and Beast's timestamps serve no MLAT.
 - A reserved receiver serves nothing else, and ADS-B takes one whole.
@@ -7221,6 +7640,9 @@ pagers' in [theirs](#pagers-done-when), Meteor-M's in
   at the weakest, upload nothing to PSK Reporter or WSPRnet, and
   transmit only as greyed functions on the amateur bands
   ([FT8 and WSPR's limits](#ft8-and-wsprs-limits)).
+- LoRa reads frames of SF 7 to 12, a few channels at once; Meshtastic's
+  direct messages stay unread, whatever the keys, and LoRa APRS alone
+  gets transmit functions, greyed ([LoRa's limits](#loras-limits)).
 - SSTV decodes the VFO's audio alone, one image at a time per radio,
   and keeps no audio to decode an image again; its gallery holds the
   latest 50 images until the plugin stops.
