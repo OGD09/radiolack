@@ -350,7 +350,7 @@ the history under the tag `v0.1.0`.
   takes, the lowest known frequency whose `decoder` names it, else the
   centre of the lowest band or segment that names it, AIS's
   162.000 MHz, a range's `decoder` also read by the interface's
-  suggestion, the known frequencies and the channel sets' channels that
+  suggestion, the known frequencies and the channels that no interface shows (`decoded`, LoRaWAN's) that
   name a plugin, with their entries' names, the channels of a plugin
   that takes several, FT8, FT4 and WSPR's dials (`decoder_frequencies`), and its amateur bands by short name (`amateur`), for
   the transmit path's band check, and a repeater output's shift to its
@@ -591,7 +591,7 @@ the history under the tag `v0.1.0`.
   (`vfo`, `Plugin.vfo_channel`), its filter shifted as the VFO moves,
   several channels at once (`channels`, `Plugin.channels`, FT8 and
   WSPR's pull request 3), named from its settings and the band plan's
-  known frequencies and channel sets that name it, read at each block,
+  known frequencies and unshown channels that name it, read at each block,
   those within the span filtered a filter each, one transform shared
   (`_Channels`), and handed in turn to one decoder by
   `Block.channel`, labelled, of one rate, or each of its own
@@ -1322,14 +1322,16 @@ the history under the tag `v0.1.0`.
   code lines alone, as the private family's (`Plugin.private_errors`):
   the known channels that the band plan names, every spreading factor at
   once, LoRa APRS's first, then the free channel typed in its settings,
-  at its own, then Meshtastic's, a national use's last (`_channels`), each at twice its bandwidth on
+  at its own, then Meshtastic's, a national use's last, then LoRaWAN's in
+  the plan's order (`_channels`), each at twice its bandwidth on
   the air (`Block.rate_scale`), or the receiver reserved, Band's channels
-  held clear of its centre (`_reservation`, `_offered`, `BANDS`); LoRa
+  held clear of its centre (`_reservation`, `_held`, `_offered`, `BANDS`); LoRa
   APRS's text into an `ax25.Packet`
   (`packet_of`), read by APRS's reader (`aprs.Stations`), Meshtastic's
-  packets by `meshtastic`, any other
-  frame raw, an entity per channel, settings and sync word, LoRaWAN's
-  and an unticked Meshtastic's by their sync words on the free channel
+  packets by `meshtastic`, LoRaWAN's frames by `lorawan`, whose inverted
+  chirps are sought while it is ticked, any other
+  frame raw, an entity per channel, settings and sync word, an
+  unticked LoRaWAN's or Meshtastic's by their sync words on the free channel
   alone, a frame
   without a CRC kept only with a known sync word and marked, and what to
   do while it has no channel (`Plugin.no_channels`); received
@@ -1339,7 +1341,13 @@ the history under the tag `v0.1.0`.
   the default channel's published key (`DEFAULT_KEY`), the one key that
   Radiolack ships, a key as typed (`channel_key`), a small reader of Protocol Buffers (`parse`), a
   content shown only where it reads whole (`message_of`, `read`), and
-  the nodes, a packet repeated told once (`Nodes`); `lorakeys`, the keys
+  the nodes, a packet repeated told once (`Nodes`); `lorawan`, LoRaWAN
+  1.0's frames, from the LoRa Alliance's TS001-1.0.4 and RP002-1.0.5:
+  the header in the clear, its direction's chirps and CRC checked
+  (`frame_of`), a device's session keys (`Device`), the MIC checked
+  before anything is decrypted, the counter's high half found by it
+  (`opened`), and the devices, a frame sent again told once (`Devices`);
+  `lorakeys`, the keys
   that the user types for LoRa (plugins.md, LoRa's keys), held by the
   engine and handed to a plugin that declares `Plugin.keys` with each
   block (`Block.keys`), through a radio's process too: their checks,
@@ -2073,7 +2081,10 @@ the history under the tag `v0.1.0`.
   Meshtastic's packets too, apart from the reader, of fictitious nodes
   under a made-up key and the published one (`mesh_packet`, `mesh`),
   which `tests/test_meshtastic.py` reads and the `lora-mesh` device
-  serves at 433.875 MHz.
+  serves at 433.875 MHz, and LoRaWAN's frames of fictitious devices, their
+  MIC computed step by step from RFC 4493 (`wan_frame`,
+  `wan_join_request`, `cmac`, `wan`), which `tests/test_lorawan.py` reads
+  and the `lora-wan` device serves at 868.1 MHz.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,

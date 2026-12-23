@@ -1,0 +1,231 @@
+"""Tests for LoRaWAN's frames (radiolack/plugins/lorawan.py) and what
+LoRa's plugin does with them, on frames of fictitious devices that
+tests/lora_modulator.py lays out apart from the reader, under made-up
+keys."""
+
+from __future__ import annotations
+
+import builtins
+import random
+import unittest
+from unittest import mock
+
+import numpy as np
+
+from radiolack.plugins import core, lora, lorawan
+from radiolack.plugins.core import Block, Output
+from radiolack.plugins.lora import PLUGIN, LoraDecoder
+from radiolack.plugins.lora_phy import Frame
+from radiolack.plugins.lorakeys import Keys
+from tests import lora_modulator as made
+from tests.lora_modulator import CONFIRMED_DOWNLINK, CONFIRMED_UPLINK, DOWNLINK, UPLINK, wan_frame
+
+KNOWN = lora.channel(made.WAN_HZ, 125_000.0, "LoRaWAN")
+TIDE = lorawan.Device("Tide", made.WAN_ADDRESS, made.WAN_NETWORK_KEY, made.WAN_APPLICATION_KEY)
+DEV_EUI = "00-00-00-00-00-00-00-2A"
+
+
+def settings(**given: object) -> dict:
+    return {**PLUGIN.defaults(), "lora_aprs": False, "lorawan": True, **given}
+
+
+def data(payload: bytes) -> lorawan.Data:
+    downlink = payload[0] >> 5 in (DOWNLINK, CONFIRMED_DOWNLINK)
+    found = lorawan.frame_of(payload, downlink, not downlink)
+    assert isinstance(found, lorawan.Data)
+    return found
+
+
+class FrameTest(unittest.TestCase):
+    def test_reads_a_data_frame_s_header_in_the_clear(self) -> None:
+        found = data(wan_frame(0x2_0107, b"abc", 10, kind=CONFIRMED_UPLINK, control=0x20, options=b"\x02\x03"))
+        self.assertEqual((found.downlink, found.confirmed, found.address, found.acknowledges, found.counter, found.port,
+                          len(found.content)), (False, True, made.WAN_ADDRESS, True, 0x0107, 10, 3))
+        found = data(wan_frame(5, port=None, kind=DOWNLINK))
+        self.assertEqual((found.downlink, found.confirmed, found.port, found.content), (True, False, None, b""))
+
+    def test_reads_the_joins(self) -> None:
+        self.assertEqual(lorawan.frame_of(made.wan_join_request(0x0102), False, True),
+                         lorawan.JoinRequest(made.WAN_JOIN_EUI, made.WAN_DEV_EUI, 0x0102))
+        self.assertEqual(lorawan.eui_text(made.WAN_DEV_EUI), DEV_EUI)
+        for size in (17, 33):
+            self.assertEqual(lorawan.frame_of(b"\x20" + bytes(size - 1), True, False), lorawan.JoinAccept(bytes(size - 1)))
+
+    def test_refuses_what_is_no_frame(self) -> None:
+        uplink, downlink = wan_frame(1, b"abc"), wan_frame(1, b"abc", kind=DOWNLINK)
+        for payload, inverted, has_crc in (
+                (b"", False, True), (uplink[:11], False, True), (b"\x41" + uplink[1:], False, True),
+                (b"\x44" + uplink[1:], False, True),        # another version, a reserved bit
+                (b"\xC0" + uplink[1:], False, True), (b"\xE0" + uplink[1:], False, True),
+                (uplink, True, True), (uplink, True, False), (uplink, False, False),        # a relay's, the wrong way
+                (downlink, False, True), (downlink, True, True), (downlink, False, False),
+                (wan_frame(1, port=None, control=0x0F), False, True),       # options that it does not hold
+                (wan_frame(1, b"\x02", 0, options=b"\x02"), False, True),
+                (made.wan_join_request(1)[:-1], False, True), (b"\x20" + bytes(17), True, False)):
+            with self.subTest(payload=payload, inverted=inverted, has_crc=has_crc):
+                self.assertIsNone(lorawan.frame_of(payload, inverted, has_crc))
+
+    def test_random_bytes_never_raise(self) -> None:
+        rng = random.Random(8)
+        for _ in range(3_000):
+            payload = rng.randbytes(rng.randrange(60))
+            for inverted in (False, True):
+                found = lorawan.frame_of(payload, inverted, not inverted)
+                if isinstance(found, lorawan.Data):
+                    self.assertIsNone(lorawan.opened(found, lorawan.Device("x", found.address, bytes(16), bytes(16))))
+
+    def test_opens_a_frame_under_its_device_s_keys(self) -> None:
+        long = bytes(range(222))
+        for counter, content, port, kind, high in (
+                (7, b"abc", 2, UPLINK, None), (0x1_0007, long, 223, UPLINK, None), (0xFF_FFFF, b"x", 1, UPLINK, None),
+                (0x345_0001, b"x", 1, UPLINK, 0x345), (0x345_0001, b"x", 1, UPLINK, 0x344), (3, b"abc", 2, DOWNLINK, 9),
+                (3, b"\x02\x30", 0, UPLINK, None), (3, b"", None, UPLINK, None), (4, bytes(16), 1, CONFIRMED_DOWNLINK, None)):
+            with self.subTest(counter=counter, size=len(content), port=port, kind=kind):
+                self.assertEqual(lorawan.opened(data(wan_frame(counter, content, port, kind=kind)), TIDE, high),
+                                 (counter, content))
+
+    def test_a_key_that_is_not_the_device_s_opens_nothing(self) -> None:
+        sent = wan_frame(7, b"abc", 2)
+        other = lorawan.Device("Tide", made.WAN_ADDRESS, bytes(16), made.WAN_APPLICATION_KEY)
+        self.assertIsNone(lorawan.opened(data(sent), other))
+        self.assertIsNone(lorawan.opened(data(wan_frame(7, address=made.WAN_STRANGER)), TIDE))
+        for index in range(1, len(sent)):       # one bit wrong anywhere
+            wrong = bytearray(sent)
+            wrong[index] ^= 0x10
+            found = lorawan.frame_of(bytes(wrong), False, True)
+            if isinstance(found, lorawan.Data):
+                self.assertIsNone(lorawan.opened(found, TIDE), index)
+        # Beyond what is tried: no search goes on.
+        self.assertIsNone(lorawan.opened(data(wan_frame(0x345_0001)), TIDE))
+
+    def test_a_device_never_shows_its_keys(self) -> None:
+        shown = f"{TIDE!r} {TIDE} {Keys(devices=(TIDE,))!r}"
+        self.assertNotIn(repr(made.WAN_NETWORK_KEY)[2:-1], shown)
+        self.assertNotIn("Tide", shown)
+
+    def test_a_content_shows_its_octets_and_its_text(self) -> None:
+        for content, shown in ((b"\x01\x67", "01 67"), (b"Tide", '54 69 64 65 "Tide"'), (b"ok", "6F 6B"),
+                               (b"a\x00bc", "61 00 62 63"), (b"\xff\xfe\xfd", "FF FE FD")):
+            self.assertEqual(lorawan.content_text(content), shown)
+
+
+class PluginTest(unittest.TestCase):
+    def read(self, decoder: LoraDecoder, payload: bytes, *devices: lorawan.Device, now_s: float = 100.0,
+             channel: core.ChannelInput = KNOWN) -> Output:
+        downlink = payload[0] >> 5 in (1, DOWNLINK, CONFIRMED_DOWNLINK)
+        decoder._keys = Keys(devices=devices)
+        output = Output()
+        decoder._read(channel, Frame(0, 7, 125_000.0, 1, 0x34, payload, None if downlink else True, 100.0, -7.26,
+                                     -40.04, downlink, 20), now_s, output)
+        return output
+
+    def test_a_device_without_its_keys_shows_its_header(self) -> None:
+        found = self.read(LoraDecoder(1e6, settings()), wan_frame(0x1_0007, b"Secret", 10))
+        self.assertEqual(found.entities, {"LoRaWAN 0BADF00D": {
+            "address": "0BADF00D", "encrypted": True, "counter": 7, "size_bytes": 6, "port": 10, "frames": 1,
+            "family": "lorawan", "frequency_hz": 868_100_000, "spreading_factor": 7, "bandwidth": "125 kHz",
+            "coding": "4/5", "snr_db": -7.3, "level_dbfs": -40.0}})
+        self.assertEqual({key: found.messages[0][key] for key in ("says", "sender", "format")},
+                         {"says": "Uplink 7, port 10, 6 bytes, encrypted", "sender": "0BADF00D", "format": "LoRaWAN"})
+        self.assertNotIn("Secret", repr(found))
+
+    def test_a_device_with_its_keys_shows_under_its_name(self) -> None:
+        decoder = LoraDecoder(1e6, settings())
+        sent = wan_frame(0x1_0007, b"Tide 1.4 m", 2)
+        self.read(decoder, sent)
+        found = self.read(decoder, sent, TIDE)      # told again, since the key reads it
+        self.assertEqual(found.gone, ["LoRaWAN 0BADF00D"])
+        (device,) = found.entities.values()
+        self.assertEqual({key: device[key] for key in ("name", "address", "encrypted", "counter", "port", "frames")},
+                         {"name": "Tide", "address": "0BADF00D", "encrypted": False, "counter": 0x1_0007, "port": 2,
+                          "frames": 1})
+        self.assertEqual((found.messages[0]["says"], found.messages[0]["sender"]),
+                         ('Uplink 65543, port 2: 54 69 64 65 20 31 2E 34 20 6D "Tide 1.4 m"', "Tide"))
+        again = self.read(decoder, sent, TIDE)
+        self.assertEqual((again.messages, again.gone, [each["frames"] for each in again.entities.values()]),
+                         ([], [], [2]))
+
+    def test_what_each_frame_says(self) -> None:
+        decoder = LoraDecoder(1e6, settings())
+        for payload, says in (
+                (wan_frame(1, b"\x02\x30", 0), "Uplink 1, port 0, network commands: 02 30"),
+                (wan_frame(2, b"", 5), "Uplink 2, port 5, no content"),
+                (wan_frame(3, b"\x01", 5, kind=CONFIRMED_UPLINK), "Confirmed uplink 3, port 5: 01"),
+                (wan_frame(4, b"", None, kind=DOWNLINK, control=0x20), "Downlink 4, acknowledges, no content (no CRC)"),
+                (wan_frame(5, b"a", 9, address=made.WAN_STRANGER), "Uplink 5, port 9, 1 byte, encrypted"),
+                (made.wan_join_request(3), f"DevEUI {DEV_EUI}, JoinEUI 00-00-00-00-DE-AD-BE-E5"),
+                (b"\x20" + bytes(16), "Join accept, encrypted (no CRC)")):
+            with self.subTest(says=says):
+                found = self.read(decoder, payload, TIDE)
+                self.assertEqual([each["says"] for each in found.messages], [says])
+                self.assertEqual(len(found.entities), not says.startswith("Join accept"))
+
+    def test_two_devices_at_one_address_stay_apart(self) -> None:
+        decoder = LoraDecoder(1e6, settings())
+        twin = lorawan.Device("Twin", made.WAN_ADDRESS, bytes(16), bytes(16))
+        names = [[each["name"] for each in self.read(decoder, payload, TIDE, twin).entities.values()]
+                 for payload in (wan_frame(1, b"a"), wan_frame(1, b"a", network_key=bytes(16), application_key=bytes(16)))]
+        self.assertEqual(names, [["Tide"], ["Twin"]])
+
+    def test_unticked_or_no_frame_of_its_own_it_shows_raw(self) -> None:
+        off = settings(lorawan=False, free_hz=int(made.WAN_HZ), free_spreading="7")
+        found = self.read(LoraDecoder(1e6, off), wan_frame(1, b"Tide"), TIDE)
+        self.assertEqual([each["family"] for each in found.entities.values()], ["other"])
+        self.assertNotIn("Tide", repr(found))
+        self.assertEqual(self.read(LoraDecoder(1e6, settings(lorawan=False)), wan_frame(1)), Output())
+        found = self.read(LoraDecoder(1e6, settings()), b"\xE0proprietary")
+        self.assertEqual([each["family"] for each in found.entities.values()], ["other"])
+
+    def test_without_cryptography_it_says_why_it_does_not_read(self) -> None:
+        real, sent = builtins.__import__, wan_frame(1, b"a", 2)
+
+        def refused(name: str, *args: object, **kwargs: object) -> object:
+            if name.startswith("cryptography"):
+                raise ImportError(name)
+            return real(name, *args, **kwargs)
+
+        with mock.patch.object(builtins, "__import__", refused):
+            found = self.read(LoraDecoder(1e6, settings()), sent, TIDE)
+        self.assertEqual(found.messages[0]["says"],
+                         "Uplink 1, port 2, 1 byte, encrypted (python3-cryptography is missing)")
+
+    def test_what_it_keeps_is_bounded_forgotten_and_carried(self) -> None:
+        devices = lorawan.Devices()
+        with mock.patch.object(lorawan, "DEVICES_MAX", 3):
+            for number in range(10):
+                devices.read(data(wan_frame(1, address=number + 1)), (), 100.0)
+            devices.forget(100.0, 3_600.0)
+            self.assertEqual((len(devices._known), len(devices._latest)), (3, 3))
+        devices.forget(100.0 + 3_601, 3_600.0)
+        self.assertEqual(devices._known, {})
+        first, second = LoraDecoder(1e6, settings()), LoraDecoder(1e6, settings())
+        self.read(first, wan_frame(1))
+        second.carry(first)
+        self.assertEqual(self.read(second, wan_frame(2)).entities["LoRaWAN 0BADF00D"]["frames"], 2)
+
+    def test_the_network_on_its_channel_through_the_demodulator(self) -> None:
+        band = made.Band(sent=made.wan())
+        rng = np.random.default_rng(3)
+        for ticked in (True, False):
+            decoder = LoraDecoder(1e6, settings() if ticked else
+                                  settings(lorawan=False, free_hz=int(made.WAN_HZ), free_spreading="9"))
+            channel = KNOWN if ticked else lora.channel(made.WAN_HZ, 125_000.0, lora.FREE_LABEL)
+            says = []
+            for start in np.arange(0.0, band.period_s, 0.25):
+                count = 62_500
+                noise = (rng.standard_normal(count) + 1j * rng.standard_normal(count)) * np.sqrt(0.5)
+                samples = (noise + band.samples(float(start), 250_000.0, count, 1.0)).astype(np.complex64)
+                found = decoder.process(Block(samples, 250_000.0, made.WAN_HZ, 100.0 + float(start), channel=channel,
+                                              keys=Keys(devices=(TIDE,))))
+                says += [] if found is None else [each["says"] for each in found.messages]
+            if ticked:
+                self.assertEqual(says, ['Uplink 65543, port 2: 54 69 64 65 20 31 2E 34 20 6D "Tide 1.4 m"',
+                                        "Uplink 65544, port 2: 01 67 E1", "Downlink 41, acknowledges, no content (no CRC)",
+                                        "Uplink 5, port 10, 7 bytes, encrypted",
+                                        f"DevEUI {DEV_EUI}, JoinEUI 00-00-00-00-DE-AD-BE-E5"])
+            else:       # inverted chirps are not sought then
+                self.assertEqual([each[:36] for each in says], ["SF 9, 125 kHz, sync word 0x34, 16 by"])
+
+
+if __name__ == "__main__":
+    unittest.main()

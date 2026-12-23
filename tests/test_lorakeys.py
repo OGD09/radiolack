@@ -1,6 +1,6 @@
 """Tests for the keys typed for LoRa (radiolack/plugins/lorakeys.py):
-their checks, their file, and where they never go. A made-up key is
-looked for, as typed, in base64 and in hexadecimal, in every message to
+their checks, their file, and where they never go. Made-up keys, a
+Meshtastic channel's and a LoRaWAN device's, are looked for, as typed, in base64 and in hexadecimal, in every message to
 every interface, the log, a problem report, the processes' arguments and
 environment, the settings and the prints of tools/watch_plugin.py."""
 
@@ -21,7 +21,7 @@ import unittest.mock
 from pathlib import Path
 
 from radiolack.engine import Engine
-from radiolack.plugins import PLUGINS, core, meshtastic
+from radiolack.plugins import PLUGINS, core, lorawan, meshtastic
 from radiolack.plugins.lorakeys import LIMIT, Keys, LoraKeys
 from radiolack.radioproxy import RadioProcess
 from radiolack.report import RecentMessages
@@ -29,19 +29,25 @@ from radiolack.sources import Sources
 from radiolack.store import KEYS_FILE, SETTINGS_FILE, Store
 from tests import lora_modulator
 from tests.fakes import FAKE_RTL_TCP, FakeRtlTcpRuns, FakeSource
-from tests.lora_modulator import MESH_KEY
+from tests.lora_modulator import MESH_KEY, WAN_ADDRESS, WAN_APPLICATION_KEY, WAN_NETWORK_KEY
 from tests.test_radioproc import WAIT_S, message_where, state, until
 from tests.test_watch_plugin import tool as watch_plugin
 
 TYPED = "0x" + MESH_KEY.hex().upper()       # as typed, which is neither of its other forms
 BASE64 = base64.b64encode(MESH_KEY).decode()
-FORMS = (TYPED, BASE64, BASE64.rstrip("="), MESH_KEY.hex(), MESH_KEY.hex().upper(), MESH_KEY.hex(" "),
-         repr(MESH_KEY)[2:-1])
 BOATS = {"kind": "meshtastic", "name": "Boats", "key": TYPED}
+TIDE = {"kind": "lorawan_session", "name": "Tide", "address": "0bad-f00d", "network_key": WAN_NETWORK_KEY.hex(":"),
+        "application_key": WAN_APPLICATION_KEY.hex("-").upper()}
+DEVICE = lorawan.Device("Tide", WAN_ADDRESS, WAN_NETWORK_KEY, WAN_APPLICATION_KEY)
+SECRETS = (MESH_KEY, WAN_NETWORK_KEY, WAN_APPLICATION_KEY)
+FORMS = (TYPED, TIDE["network_key"], TIDE["application_key"],
+         *(form for key in SECRETS for form in (
+             base64.b64encode(key).decode(), base64.b64encode(key).decode().rstrip("="), key.hex(), key.hex().upper(),
+             key.hex(" "), repr(key)[2:-1])))
 
 
 def found_in(text: str) -> list[str]:
-    """The key's forms that ``text`` holds."""
+    """The keys' forms that ``text`` holds."""
     return [form for form in FORMS if form in text]
 
 
@@ -83,6 +89,23 @@ class LoraKeysTest(unittest.TestCase):
         keys.apply({"add": BOATS})
         self.assertEqual([each["id"] for each in keys.describe()], [2, 3])      # an id never comes back
 
+    def test_a_lorawan_device_s_session_keys(self) -> None:
+        keys = LoraKeys()
+        for command in ({"add": TIDE}, {"add": BOATS}):
+            keys.apply(command)
+        self.assertEqual(keys.describe(), [{"id": 1, "name": "Tide", "kind": "lorawan_session"},
+                                           {"id": 2, "name": "Boats", "kind": "meshtastic"}])
+        self.assertEqual(keys.keys(), Keys((meshtastic.Channel("Boats", MESH_KEY),), (DEVICE,)))
+        before = keys.stored()
+        for wrong in ({"address": "0bad"}, {"address": "0badf00g"}, {"network_key": TIDE["network_key"] + "00"},
+                      {"application_key": ""}, {"application_key": "\u0661" * 32}, {"name": "Boats"}, {"name": " "},
+                      {"key": TYPED}, {"address": 7}):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError) as refused:
+                keys.apply({"replace": 1, "with": {**TIDE, **wrong}})
+            self.assertEqual(found_in(str(refused.exception)), [])
+            self.assertIsNone(refused.exception.__context__)
+            self.assertEqual(keys.stored(), before)
+
     def test_refuses_changing_and_repeating_nothing(self) -> None:
         keys = LoraKeys()
         keys.apply({"add": BOATS})
@@ -109,11 +132,13 @@ class LoraKeysTest(unittest.TestCase):
     def test_reads_back_what_it_stores_and_leaves_out_the_rest(self) -> None:
         keys = LoraKeys()
         keys.apply({"add": BOATS})
+        keys.apply({"add": TIDE})
         stored = json.loads(json.dumps(keys.stored()))
         self.assertEqual(LoraKeys(stored).keys(), keys.keys())
         self.assertEqual(Keys.from_copy(stored), keys.keys())
         for saved in (None, "keys", {}, [None, 3, {}, {**stored[0], "key": "zz"}, {**stored[0], "key": "00"},
-                                         {**stored[0], "name": ""}, {**stored[0], "kind": "other"}]):
+                                         {**stored[0], "name": ""}, {**stored[0], "kind": "other"},
+                                         {**stored[1], "address": ""}, {**stored[1], "kind": "meshtastic"}]):
             with self.subTest(saved=saved):
                 self.assertEqual(LoraKeys(saved).describe(), [])
                 self.assertEqual(Keys.from_copy(saved), Keys())
@@ -121,9 +146,10 @@ class LoraKeysTest(unittest.TestCase):
     def test_never_shows_a_key_when_printed(self) -> None:
         keys = LoraKeys()
         keys.apply({"add": BOATS})
+        keys.apply({"add": TIDE})
         block = core.Block(samples=None, rate_hz=1.0, frequency_hz=1.0, time_s=0.0,      # type: ignore[arg-type]
                            keys=keys.keys())
-        for shown in (keys, keys.keys(), keys.keys().channels, keys._entries, block):
+        for shown in (keys, keys.keys(), keys.keys().channels, keys.keys().devices, keys._held.values(), block):
             self.assertEqual(found_in(f"{shown!r} {shown!s}"), [])
 
 
@@ -177,8 +203,8 @@ class KeysFileTest(unittest.TestCase):
 
 class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):
     """A key typed while a radio in a process of its own hears the
-    fictitious mesh: it reads the channel's text there, and shows
-    nowhere."""
+    fictitious mesh, or LoRaWAN's fictitious network: it reads the text
+    there, and shows nowhere."""
 
     async def asyncSetUp(self) -> None:
         self.runs = FakeRtlTcpRuns(self)
@@ -227,8 +253,19 @@ class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):
 
     @unittest.skipUnless(sys.platform == "linux", "reads /proc")
     async def test_reads_the_mesh_and_shows_nowhere(self) -> None:
+        await self.read_and_look("lora-mesh", 434_100_000, "meshtastic", BOATS, {**BOATS, "key": TYPED + "00"}, "Made up",
+                                 Keys((meshtastic.Channel("Boats", MESH_KEY),)), [MESH_KEY])
+
+    @unittest.skipUnless(sys.platform == "linux", "reads /proc")
+    async def test_reads_the_network_and_shows_nowhere(self) -> None:
+        await self.read_and_look("lora-wan", 868_350_000, "lorawan", TIDE,
+                                 {**TIDE, "network_key": TIDE["network_key"] + "00"}, "Tide 1.4 m",
+                                 Keys(devices=(DEVICE,)), [WAN_NETWORK_KEY, WAN_APPLICATION_KEY])
+
+    async def read_and_look(self, device: str, centre_hz: int, ticked: str, typed: dict, wrong: dict, text: str,
+                            keys: Keys, secrets: list[bytes]) -> None:
         here, away = self.engine.subscribe(), self.engine.subscribe(device="5f0c2a91")
-        radio = self.engine.add_radio({"kind": "rtl_sdr", "device": "lora-mesh"})
+        radio = self.engine.add_radio({"kind": "rtl_sdr", "device": device})
         assert isinstance(radio, RadioProcess)
         given: list[object] = []
         told: list[str] = []
@@ -247,22 +284,22 @@ class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):
         await message_where(here, state("source", lambda message: message["kind"] == "rtl_sdr"
                                         and message["status"] == "streaming"))
         listeners = [asyncio.ensure_future(listen(each)) for each in (here, away)]
-        radio.configure({"centre_hz": 434_100_000, "sample_rate_hz": 1_024_000})
-        radio.configure_plugin({"id": "lora", "run": True, "settings": {"lora_aprs": False, "meshtastic": True}}, here)
+        radio.configure({"centre_hz": centre_hz, "sample_rate_hz": 1_024_000})
+        radio.configure_plugin({"id": "lora", "run": True, "settings": {"lora_aprs": False, ticked: True}}, here)
         for subscription in (here, away):
             radio.configure_plugin({"results": ["lora"]}, subscription)
         await until(lambda: any("encrypted" in says for says in told), 60)
-        self.assertFalse(any("Made up" in says for says in told))
+        self.assertFalse(any(text in says for says in told))
         # Typed once with a mistake, which is refused, then as it is, while the plugin runs.
         with self.assertRaises(ValueError):
-            self.engine.configure_lora_keys({"add": {**BOATS, "key": TYPED + "00"}})
-        self.engine.configure_lora_keys({"add": BOATS})
-        await until(lambda: any("Made up" in says for says in told), 60)
+            self.engine.configure_lora_keys({"add": wrong})
+        self.engine.configure_lora_keys({"add": typed})
+        await until(lambda: any(text in says for says in told), 60)
         await until(lambda: (self.store.directory / KEYS_FILE).exists())
         radio.report({}, here)
         await until(lambda: any(isinstance(each, dict) and each["type"] == "report" for each in given))
         listed = [each["keys"] for each in given if isinstance(each, dict) and each["type"] == "lora_keys"]
-        self.assertGreaterEqual(listed.count([{"id": 1, "name": "Boats", "kind": "meshtastic"}]), 2)    # each interface
+        self.assertGreaterEqual(listed.count([{"id": 1, "name": typed["name"], "kind": typed["kind"]}]), 2)    # each interface
 
         printed = io.StringIO()
         watch = watch_plugin.Watch(watch_plugin.build_parser().parse_args(["1", "lora", "--no-clear"]), printed)
@@ -270,7 +307,7 @@ class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):
             if isinstance(message, dict) and message["type"] == "plugin_results":
                 watch.entities = message["entities"]
                 watch.show()
-        self.assertIn("Boats", printed.getvalue())
+        self.assertIn(typed["name"], printed.getvalue())
 
         commands = self.commands_and_environments(radio)
         self.engine.close()
@@ -287,9 +324,8 @@ class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):
             with self.subTest(where=where):
                 self.assertEqual(found_in(text), [])
         # Its one place, where the next Radiolack finds it.
-        self.assertEqual(found_in((self.store.directory / KEYS_FILE).read_text()), [MESH_KEY.hex()])
-        self.assertEqual(LoraKeys(Store(self.store.directory).load(KEYS_FILE)["keys"]).keys().channels,
-                         (meshtastic.Channel("Boats", MESH_KEY),))
+        self.assertEqual(found_in((self.store.directory / KEYS_FILE).read_text()), [key.hex() for key in secrets])
+        self.assertEqual(LoraKeys(Store(self.store.directory).load(KEYS_FILE)["keys"]).keys(), keys)
         # Neither a journal nor an output yet: once LoRa has them, they join the places looked in.
         plugin = self.engine.plugins["lora"]
         self.assertEqual((plugin.journal, plugin.outputs), (None, ()))

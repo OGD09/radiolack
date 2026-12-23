@@ -34,6 +34,9 @@ const raw = entity('raw', { family: 'other', ...heard, frequency_hz: 868950000, 
 const node = (fields) => entity('Meshtastic !0badf00d', { address: '!0badf00d', family: 'meshtastic', channel: '0x5E',
   encrypted: true, frames: 5, ...heard, ...fields });
 const buoy = node({ name: 'Buoy north', encrypted: false, battery: '81%', latitude: -46.35, longitude: -123.1 });
+const device = (fields) => entity('LoRaWAN 0BADF00D', { address: '0BADF00D', family: 'lorawan', encrypted: true,
+  counter: 7, size_bytes: 12, port: 10, frames: 2, ...heard, ...fields });
+const joining = entity('LoRaWAN join', { address: '00-2A', join_eui: '00-05', family: 'lorawan', frames: 1, ...heard });
 const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s', pressure: 'kpa' };
 const said = (fields) => t.loraRow(entity('Q0AAA', { family: 'lora_aprs', ...fields }), METRIC).fields.latest;
 console.log(JSON.stringify({
@@ -49,6 +52,9 @@ console.log(JSON.stringify({
   columns: [t.loraColumns(false, false), t.loraColumns(true, false), t.loraColumns(true, true)],
   rows: [t.loraRow(car, METRIC).fields, t.loraRow(raw).fields],
   nodes: [buoy, node({}), node({ encrypted: false })].map((one) => t.loraRow(one, METRIC).fields)
+    .map(({ name, what, frames, latest }) => [name, what, frames, latest]),
+  devices: [device({}), device({ name: 'Tide', encrypted: false, size_bytes: 1 }),
+    device({ port: undefined, size_bytes: 0 }), joining].map((one) => t.loraRow(one, METRIC).fields)
     .map(({ name, what, frames, latest }) => [name, what, frames, latest]),
   keys: [t.loraRow(car).key, t.loraRow(raw).lastS],
   latest: [said({ comment: 'LoRa iGate', altitude_m: 3 }), said({ status: 'Calm' }), said({ speed_km_h: 0 }),
@@ -114,6 +120,13 @@ class LoraTabTest(unittest.TestCase):
                                "frames": 31, "latest": "sync word 0x57, 12 bytes", "family": "other"})
         self.assertEqual(self.found["keys"], ["Q0AAA-7", 2])
         self.assertEqual(self.found["cells"], ["868.100", "-14", "—", "—"])
+
+    def test_a_lorawan_device_by_its_name_or_its_address(self):
+        self.assertIn(f"LORAWAN = '{lora.LORAWAN}'", (WEB_DIR / "loratab.js").read_text())
+        self.assertEqual(self.found["devices"], [["0BADF00D", "encrypted", 2, "port 10, 12 bytes"],
+                                                 ["Tide", "0BADF00D", 2, "port 10, 1 byte"],
+                                                 ["0BADF00D", "encrypted", 2, "0 bytes"],
+                                                 ["00-2A", "join request", 1, ""]])
 
     def test_a_meshtastic_node_by_its_name_or_its_number(self):
         self.assertEqual(self.found["nodes"], [["Buoy north", "!0badf00d", 5, "battery 81%"],

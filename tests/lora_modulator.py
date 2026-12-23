@@ -420,6 +420,69 @@ def mesh() -> list[Transmission]:
                          carrier_hz=MESH_HZ) for payload, ppm in zip(sent, (3.0, 3.0, 3.0, 3.0, -5.0))]
 
 
+WAN_SYNC_WORD, WAN_HZ = 0x34, 868_100_000.0
+WAN_ADDRESS, WAN_STRANGER = 0x0BADF00D, 0x00C0FFEE       # the devices' addresses
+WAN_NETWORK_KEY, WAN_APPLICATION_KEY = bytes(range(0x20, 0x30)), bytes(range(0x60, 0x70))     # made up
+WAN_JOIN_EUI, WAN_DEV_EUI = 0x00000000DEADBEE5, 0x000000000000002A
+UPLINK, DOWNLINK, CONFIRMED_UPLINK, CONFIRMED_DOWNLINK = 2, 3, 4, 5
+
+
+def aes_block(key: bytes, block: bytes) -> bytes:
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+
+    return Cipher(algorithms.AES(key), modes.ECB()).encryptor().update(block)
+
+
+def cmac(key: bytes, message: bytes) -> bytes:
+    """AES-CMAC by RFC 4493's steps, apart from the module's that the decoder uses."""
+    def doubled(value: int) -> int:
+        return (value << 1 & (1 << 128) - 1) ^ (0x87 if value >> 127 else 0)
+
+    first = doubled(int.from_bytes(aes_block(key, bytes(16)), "big"))
+    whole = bool(message) and len(message) % 16 == 0
+    padded = message if whole else message + b"\x80" + bytes(-(len(message) + 1) % 16)
+    padded = padded[:-16] + (int.from_bytes(padded[-16:], "big") ^ (first if whole else doubled(first))).to_bytes(16, "big")
+    state = bytes(16)
+    for at in range(0, len(padded), 16):
+        state = aes_block(key, bytes(a ^ b for a, b in zip(state, padded[at:at + 16])))
+    return state
+
+
+def wan_frame(counter: int, content: bytes = b"", port: int | None = 1, *, kind: int = UPLINK,
+              address: int = WAN_ADDRESS, network_key: bytes = WAN_NETWORK_KEY,
+              application_key: bytes = WAN_APPLICATION_KEY, control: int = 0, options: bytes = b"") -> bytes:
+    """A LoRaWAN data frame, laid out from TS001-1.0.4's section 4 apart
+    from the reader: its content encrypted block after block, then its MIC."""
+    way = bytes([0, 0, 0, 0, kind % 2]) + address.to_bytes(4, "little") + counter.to_bytes(4, "little") + bytes(1)
+    key = application_key if port else network_key
+    hidden = b"".join(bytes(a ^ b for a, b in zip(content[16 * index:16 * index + 16],
+                                                  aes_block(key, b"\x01" + way + bytes([index + 1]))))
+                      for index in range(-(-len(content) // 16)))
+    message = (bytes([kind << 5]) + address.to_bytes(4, "little") + bytes([control | len(options)])
+               + (counter & 0xFFFF).to_bytes(2, "little") + options)
+    if port is not None:
+        message += bytes([port]) + hidden
+    return message + cmac(network_key, b"\x49" + way + bytes([len(message)]) + message)[:4]
+
+
+def wan_join_request(nonce: int, key: bytes = WAN_APPLICATION_KEY) -> bytes:
+    message = b"\x00" + WAN_JOIN_EUI.to_bytes(8, "little") + WAN_DEV_EUI.to_bytes(8, "little") + nonce.to_bytes(2, "little")
+    return message + cmac(key, message)[:4]
+
+
+def wan() -> list[Transmission]:
+    """A LoRaWAN network's frames on ``WAN_HZ``, in the order sent: a
+    device's readings in text and in octets, a network's answer with the
+    chirps inverted and no CRC, another device's frame and a request to
+    join."""
+    sent = [(wan_frame(0x1_0007, b"Tide 1.4 m", 2), 7, 3.0), (wan_frame(0x1_0008, bytes([0x01, 0x67, 0xE1]), 2), 9, 3.0),
+            (wan_frame(41, b"", None, kind=DOWNLINK, control=0x20), 9, 0.5),
+            (wan_frame(5, b"Made up", 10, address=WAN_STRANGER, network_key=bytes(16), application_key=bytes(16)), 8, -5.0),
+            (wan_join_request(3), 7, 2.0)]
+    return [Transmission(payload, spreading, 0.0, 0.0, sync_word=WAN_SYNC_WORD, ppm=ppm, carrier_hz=WAN_HZ,
+                         inverted=index == 2, with_crc=index != 2) for index, (payload, spreading, ppm) in enumerate(sent)]
+
+
 class Band:
     """``sent``'s frames, ``band``'s by default, sent one after another from time 0, ``BAND_GAP_S``
     apart, round and round, each at ``snr_db`` in its bandwidth, as the
