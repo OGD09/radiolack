@@ -185,7 +185,7 @@ import re
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -1359,7 +1359,8 @@ def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> st
 def first_decoded(channels: Iterable[ChannelInput]) -> list[ChannelInput]:
     """Those of a "channels" plugin's ``channels`` within the span that are
     decoded at once: each in turn while its cost still fits within
-    ``MAX_DECODED``."""
+    ``MAX_DECODED``, one that no longer fits left out alone, so that a
+    cheaper one after it is still taken."""
     taken: list[ChannelInput] = []
     left: float = MAX_DECODED
     for channel in channels:
@@ -1367,6 +1368,14 @@ def first_decoded(channels: Iterable[ChannelInput]) -> list[ChannelInput]:
             taken.append(channel)
             left -= channel.cost
     return taken
+
+
+def held_first(channels: Sequence[ChannelInput], held_hz: Collection[float]) -> tuple[ChannelInput, ...]:
+    """A "channels" plugin's ``channels``, those that its receiver was
+    reserved for (``Reservation.channels_hz``) first, each part in the
+    plugin's order: a channel that the span holds besides never takes the
+    place of one that the receiver was tuned for."""
+    return tuple(sorted(channels, key=lambda channel: channel.frequency_hz not in held_hz))
 
 
 def channels_wait(plugin: Plugin, channels: Sequence[ChannelInput], rate_hz: float) -> str:
@@ -1423,13 +1432,16 @@ class PluginRun:
                  context: Callable[[], Any] = lambda: None, keys: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
                  wall: Callable[[], float] = time.time, recording: RecordingSource | None = None,
-                 plan: Callable[[], Sequence[tuple[int, str]]] = lambda: ()) -> None:
+                 plan: Callable[[], Sequence[tuple[int, str]]] = lambda: (),
+                 held: Callable[[], Collection[float]] = lambda: ()) -> None:
         """``context`` gives a block's context, read from the plugin's
         thread at each block, and ``keys`` the user's keys, for a plugin
         that takes them; ``shift``, a channel's Doppler shift for its
         frequency, read there too (module docstring); ``plan``, the band
         plan's frequencies that name the plugin, each with its entry's
-        name, read there too, for a "channels" plugin; ``wall``, the time a
+        name, read there too, for a "channels" plugin; ``held``, the centres
+        of those of its channels that its receiver is reserved for, decoded
+        first, read there too; ``wall``, the time a
         block without samples is called at; ``recording``, the recording it
         decodes in place of its radio's samples, which it reads in its
         thread as fast as its decoder takes them, then closes."""
@@ -1450,6 +1462,7 @@ class PluginRun:
         self._keys = keys if plugin.keys else lambda: None
         self._shift = shift
         self._plan = plan
+        self._held = held
         self._wall = wall
         self._settings = dict(settings)
         self._on_change = on_change
@@ -1739,7 +1752,7 @@ class PluginRun:
                 if taken_input != "channels":
                     filters = None
                 if taken_input == "channels":
-                    wanted_all = plugin.channels_for(settings, self._plan())
+                    wanted_all = held_first(plugin.channels_for(settings, self._plan()), self._held())
                     within = first_decoded(one for one in wanted_all
                                            if channel_waits(one, frequency_hz, rate_hz) is None)
                     if not within:

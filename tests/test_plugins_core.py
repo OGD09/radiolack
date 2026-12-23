@@ -881,6 +881,15 @@ class RunTest(unittest.TestCase):
         self.assertEqual(sorted(entity["key"] for entity in run.results.since(0)[0]),
                          [*(f"C{index}" for index in range(core.MAX_DECODED - 1)), "wide"])
 
+    def test_decodes_first_the_channels_that_its_receiver_is_reserved_for(self) -> None:
+        planned = [(CENTRE_HZ + 15_000 * index - 60_000, f"C{index}") for index in range(core.MAX_DECODED + 2)]
+        run, _ = self.start(probe_plugins.CHANNELS, plan=lambda: planned, held=lambda: {planned[7][0], planned[6][0]})
+        for _ in range(12):
+            run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: len(run.results.since(0)[0]) == core.MAX_DECODED)
+        time.sleep(0.1)
+        self.assertEqual(sorted(entity["key"] for entity in run.results.since(0)[0]), ["C0", "C1", "C2", "C3", "C6", "C7"])
+
     def test_takes_channels_of_several_rates_at_once(self) -> None:
         # LoRa's input (plugins.md): each channel's blocks at its own rate, the decoder made for the receiver's.
         probe_plugins.RATES_MADE.clear()

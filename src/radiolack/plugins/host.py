@@ -97,7 +97,7 @@ import numpy as np
 
 from .. import transmit
 from .core import (OUTPUTS_KEY, OVERLAY_VIEW, UDP, Output, Plugin, PluginRun, RecordingSource, Reservation, Value,
-                   channel_waits, channels_wait, frequency_waits, mhz_text)
+                   channel_waits, channels_wait, frequency_waits, held_first, mhz_text)
 from ..recordings import meta_name
 from .outputs import DatagramSender, OutputListener
 
@@ -511,16 +511,24 @@ class PluginHost:
         channel = plugin.channel(settings)
         return None if channel is None else {"width_hz": channel.width_hz, "rate_hz": channel.rate_hz}
 
+    def _held_channels(self, plugin: Plugin) -> tuple[float, ...]:
+        """The centres of the channels that ``plugin`` holds the receiver
+        for, none while it does not hold it; read from its thread too."""
+        where = self._held_where
+        return where.channels_hz if self.holder is plugin and where is not None else ()
+
     def _channels_state(self, plugin_id: str) -> list[dict[str, Any]] | None:
         """The channels that a "channels" plugin's settings and the band
         plan choose, each its frequency, width, rate, label and cost, within
-        the span or not; None for another input. Channels that break the
+        the span or not, those that it holds the receiver for first; None
+        for another input. Channels that break the
         plugin's bounds, which stop it as it runs, are none here."""
         plugin, settings = self._catalogue[plugin_id], self._settings[plugin_id]
         if plugin.channels is None or plugin.input_for(settings) != "channels":
             return None
         try:
-            channels = plugin.channels_for(settings, self._planned_frequencies(plugin_id))
+            channels = held_first(plugin.channels_for(settings, self._planned_frequencies(plugin_id)),
+                                  self._held_channels(plugin))
         except (TypeError, ValueError):
             return []
         return [{"frequency_hz": channel.frequency_hz, "width_hz": channel.width_hz, "rate_hz": channel.rate_hz,
@@ -1075,7 +1083,8 @@ class PluginHost:
 
         if recording is None:
             self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
-                                              keys=self._keys, shift=self._shift, plan=plan)
+                                              keys=self._keys, shift=self._shift, plan=plan,
+                                              held=lambda: self._held_channels(plugin))
         else:
             # The sky as it stands, which places a Meteor-M pass recorded before, but not the Doppler of the
             # radio's Follow, which the recording followed or not as it was made.

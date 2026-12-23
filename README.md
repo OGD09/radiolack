@@ -3149,11 +3149,16 @@ LoRaWAN's, or one of the bands where the band plan in use names LoRa, 433,
 rate wide enough for them all, the tab says how many lie beyond its
 span. Six channels at most are decoded at once, to take under half a
 core of the laptop that measured them: LoRa APRS's count for one,
-LoRaWAN's for one and a half, Meshtastic's for two, and the free one for
-one, or two at 500 kHz. The first within the span are kept, LoRa APRS's,
-then the free one, Meshtastic's and LoRaWAN's, so four of LoRaWAN's
-alone, or three of Meshtastic's, and the tab says how many of those in
-the span are decoded, and which. **LoRa APRS**, ticked by default,
+LoRaWAN's for 1.3, Meshtastic's for two, and the free one for one, or two
+at 500 kHz. The first within the span are kept, LoRa APRS's,
+then the free one, Meshtastic's and LoRaWAN's, one that no longer fits
+left out alone: four of LoRaWAN's, or three of Meshtastic's. Around
+868 MHz, with **Meshtastic** and **LoRaWAN** both ticked, 869.525,
+868.100, 868.300 and 868.500 MHz are decoded, all that France's plan
+names there; Europe's adds 868.900 and 869.100 MHz, which are left out.
+The tab says so, in amber: "4 of the 6 channels in the span are
+decoded", and which. A receiver reserved for LoRa is tuned for the channels that it
+decodes, which come first. **LoRa APRS**, ticked by default,
 reads its packets as the APRS plugin does, without starting it: a
 station, object or item an entity of its table and of its map, kept an
 hour, with the frequency, spreading factor, bandwidth, coding rate, SNR
