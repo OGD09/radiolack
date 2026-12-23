@@ -7410,7 +7410,11 @@ Built behind `transmit.ENABLED`, False, and shown greyed, as
   narrower amateur presets (15.6 kHz), nor LoRa at 2.4 GHz, nor LoRaWAN's
   FSK and LR-FHSS.
 - Frames with an explicit header alone: LoRaWAN's beacons are not read.
-- Six channels at once at most, as the spike measured.
+- Six channels at once at most, as the spike measured at 125 kHz. A
+  channel of 250 kHz, Meshtastic's, takes as much processor time as two,
+  measured on noise alone: 2.4 MS/s hold three of them in any band
+  plan, but a wider receiver may hold more, over the spike's rule of
+  half a core.
 - A frame sent without a CRC may carry wrong bytes when it is weak.
 - LoRaWAN 1.1's keys, and Meshtastic's direct messages, are not taken.
 - No gateway: nothing sent to APRS-IS, a Meshtastic server or a LoRaWAN

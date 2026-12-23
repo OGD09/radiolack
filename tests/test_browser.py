@@ -5117,9 +5117,11 @@ class BrowserTest(unittest.TestCase):
         # buoy's name, its position on the map and its text, the other node's channel staying encrypted.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for browser in BROWSERS:
-            url = self.serve(RtlSdrSource("lora-mesh", program=FAKE_RTL_TCP, centre_hz=434_100_000,
-                                          sample_rate_hz=1_024_000))
-            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+            server = LocalServer(source=RtlSdrSource("lora-mesh", program=FAKE_RTL_TCP, centre_hz=434_100_000,
+                                                     sample_rate_hz=1_024_000))
+            server.start()
+            self.addCleanup(server.stop)
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
                 page.keyboard.press("Escape")       # the Receivers menu
                 page.locator("#plugin-chips .plugin-suggest", has_text="Decode LoRa").click()
                 line, body = page.locator("#pane-slots"), page.locator("#pane-body")
@@ -5147,8 +5149,11 @@ class BrowserTest(unittest.TestCase):
                 body.get_by_role("button", name="Journal", exact=True).click()
                 said = body.locator("ol.journal li", has_text='Text to all: "Sea calm, all well"').first
                 expect(said).to_be_visible(timeout=40_000)
-                expect(said.locator(".who")).to_have_text("Buoy north")
+                # By its number while its name has not been read.
+                expect(said.locator(".who")).to_have_text(re.compile("^(Buoy north|!0badf00d)$"))
                 expect(body.locator("ol.journal")).not_to_contain_text("Made up")
+            # Before the next browser's: three at once on one computer lose the frames that this waits for.
+            server.stop()
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_aprs_s_channel_saved_as_i_q_is_decoded_again_from_decode(self):
