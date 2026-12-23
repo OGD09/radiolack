@@ -559,7 +559,7 @@ const UNITS = [
 
 /** Names that the words of a key do not give. */
 const NAMES = /** @type {Record<string, string>} */ ({
-  callsign: 'Call sign', level: 'Signal', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight', snr: 'SNR',
+  callsign: 'Call sign', level: 'Signal', mhz: 'MHz', mic_e: 'Mic-E', rain_midnight: 'Rain since midnight', snr: 'SNR',
   tri_state: 'Tri-state', uv_index: 'UV index', hca: 'HCA units', date_time: 'Date and time',
   start_date_time: 'Start date and time',
   mmsi: 'MMSI', mothership_mmsi: 'Mothership MMSI', imo: 'IMO', eta: 'ETA', utc: 'UTC', ship_type: 'Type', aton_type: 'Type', turn: 'Rate of turn',
@@ -570,7 +570,7 @@ const NAMES = /** @type {Record<string, string>} */ ({
   eni: 'ENI', un_country: 'UN country', gauge_id: 'Gauge ID', measured_utc: 'Measured (UTC)',
   signal_impact: 'Direction of impact', barge_list: 'Barges by ENI', notice_action: 'Action',
   supply: 'Supply voltage', analogue_1: 'Analogue input 1', analogue_2: 'Analogue input 2',
-  racon: 'RACON', aton_health: 'Health', inputs_on: 'Digital inputs on',
+  racon: 'RACON', sf: 'SF', aton_health: 'Health', inputs_on: 'Digital inputs on',
   waterway_vessels: 'Vessels', locode_place: 'UN/LOCODE place', vessels_waiting_up: 'Vessels waiting upbound',
   waiting_up: 'Wait upbound', vessels_waiting_down: 'Vessels waiting downbound', waiting_down: 'Wait downbound',
   lockage: 'Average lockage time', upper_pool_change: 'Upper pool, change over 24 h',

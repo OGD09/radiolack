@@ -1,0 +1,119 @@
+"""Checks of what LoRa's tab says beyond the other plugins' (loratab.js), a
+typed module, without a browser: Node.js runs a script that imports it from
+the interface's folder and prints what it gives, as JSON; its constants, its
+formats and its table on the entities and messages that the plugin gives.
+Skipped where Node.js is not installed; GitHub's runners and the type
+check's job have it."""
+
+import json
+import shutil
+import subprocess
+import unittest
+
+from radiolack.plugins import core, lora
+from radiolack.server import WEB_DIR
+
+NODE = shutil.which("node")
+
+SCRIPT = """
+const t = await import(process.argv[1]);
+const shapes = await import(process.argv[2]);
+const GROUPS = [{ value: 'lora_aprs', name: 'LoRa APRS' }, { value: 'other', name: 'Other' }];
+const channel = (label, frequencyHz) => ({ label, frequencyHz, widthHz: 140000, rateHz: 250000 });
+const APRS = channel('LoRa APRS', 433775000), FREE = channel('Free', 434100000), FAR = channel('Free', 868100000);
+const SPAN = { centreHz: 434000000, rateHz: 2048000 };
+const many = Array.from({ length: 8 }, (_, index) => channel('LoRa APRS', 433400000 + 150000 * index));
+const state = (fields) => ({ id: 'lora', state: 'running', recording: null, channels: [APRS], ...fields });
+const entity = (key, fields) => ({ key, firstS: 1, lastS: 2, news: 1, fields });
+const heard = { frequency_hz: 433775000, spreading_factor: 12, bandwidth: '125 kHz', coding: '4/5', snr_db: -13.6 };
+const car = entity('Q0AAA-7', { callsign: 'Q0AAA-7', family: 'lora_aprs', colour: 'lora_aprs', symbol: 'Car',
+  latitude: -46.5, longitude: -122.25, speed_km_h: 62, altitude_m: 40, comment: 'On the way', packets: 9, ...heard });
+const raw = entity('raw', { family: 'other', ...heard, frequency_hz: 868950000, spreading_factor: 8, sync_word: '0x57',
+  size_bytes: 12, frames: 31 });
+const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s', pressure: 'kpa' };
+const said = (fields) => t.loraRow(entity('Q0AAA', { family: 'lora_aprs', ...fields }), METRIC).fields.latest;
+console.log(JSON.stringify({
+  id: t.LORA_ID, decoded: t.MAX_DECODED, none: t.NONE_WITHIN,
+  lines: [t.channelsLine(state({}), SPAN), t.channelsLine(state({ channels: [APRS, FREE, FAR] }), SPAN),
+    t.channelsLine(state({ channels: many }), SPAN), t.channelsLine(state({ state: 'waiting', channels: [FAR] }), SPAN)],
+  silent: [t.channelsLine(undefined, SPAN), t.channelsLine(state({ state: 'off' }), SPAN),
+    t.channelsLine(state({ channels: [] }), SPAN), t.channelsLine(state({}), null),
+    t.channelsLine(state({ recording: { name: 'r' } }), SPAN)],
+  columns: [t.loraColumns(false, false), t.loraColumns(true, false), t.loraColumns(true, true)],
+  rows: [t.loraRow(car, METRIC).fields, t.loraRow(raw).fields],
+  keys: [t.loraRow(car).key, t.loraRow(raw).lastS],
+  latest: [said({ comment: 'LoRa iGate', altitude_m: 3 }), said({ status: 'Calm' }), said({ speed_km_h: 0 }),
+    said({ altitude_m: 12 }), said({ temperature_c: 14, humidity_pct: 50 }), said({})],
+  cells: [t.loraCell('mhz', 868100000), t.loraCell('snr', -14), t.loraCell('mhz', undefined), t.loraCell('latest', '')],
+  details: t.loraDetails(raw, GROUPS, 2),
+  heads: [{ format: 'LoRa APRS', frame: 'Q0AAA-7>APLRT1:!x>y', frequency_hz: 433775000 },
+    { format: 'Other', frequency_hz: 868950000 }, {}].map((fields) => t.lineHead({ sequence: 0, timeS: 0, fields })),
+  legend: [t.formatLegend(GROUPS, [car, raw]), t.formatLegend(GROUPS, [raw]), t.formatLegend(GROUPS, [])],
+  colours: shapes.COLOURS,
+}));
+"""
+
+
+@unittest.skipUnless(NODE, "Node.js runs the interface's modules")
+class LoraTabTest(unittest.TestCase):
+    """loratab.js, run in Node.js."""
+
+    @classmethod
+    def setUpClass(cls):
+        done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "loratab.js").as_uri(),
+                               (WEB_DIR / "shapes.js").as_uri()],
+                              capture_output=True, text=True, timeout=60, check=True)
+        cls.found = json.loads(done.stdout)
+
+    def test_its_constants_are_the_engine_s(self):
+        self.assertEqual((self.found["id"], self.found["decoded"]), (lora.ID, core.MAX_DECODED))
+        self.assertIn(f"FREE_LABEL = '{lora.FREE_LABEL}'", (WEB_DIR / "loratab.js").read_text())
+        # Every format placed on the map has its colour: raw frames give no position.
+        self.assertIn(lora.LORA_APRS, self.found["colours"])
+
+    def test_the_line_names_the_channels_decoded(self):
+        self.assertEqual(self.found["lines"], [
+            {"text": "1 channel: LoRa APRS 433.775", "warn": False},
+            {"text": "2 channels: LoRa APRS 433.775 · free 434.100", "warn": False},
+            {"text": "6 of the 8 channels in the span are decoded: LoRa APRS 433.400, 433.550, 433.700, 433.850, "
+                     "434.000, 434.150", "warn": True},
+            {"text": self.found["none"], "warn": True}])
+
+    def test_no_line_while_stopped_without_a_channel_or_a_receiver_or_on_a_recording(self):
+        self.assertEqual(self.found["silent"], [None] * 5)
+
+    def test_the_table_s_columns_by_the_room(self):
+        pane, full, phone = self.found["columns"]
+        self.assertEqual(pane, ["name", "what", "mhz", "sf", "snr", "latest"])
+        self.assertEqual(sorted(full), sorted([*pane, "frames"]))
+        self.assertEqual(phone, ["name", "what", "snr"])
+
+    def test_a_station_and_a_raw_frame_share_the_table_s_columns(self):
+        car, raw = self.found["rows"]
+        self.assertEqual(car, {"name": "Q0AAA-7", "what": "Car", "mhz": 433_775_000, "sf": 12, "snr": -14, "frames": 9,
+                               "latest": "62 km/h, 40 m", "family": "lora_aprs"})
+        self.assertEqual(raw, {"name": "868.950 MHz", "what": "SF 8, 125 kHz", "mhz": 868_950_000, "sf": 8, "snr": -14,
+                               "frames": 31, "latest": "sync word 0x57, 12 bytes", "family": "other"})
+        self.assertEqual(self.found["keys"], ["Q0AAA-7", 2])
+        self.assertEqual(self.found["cells"], ["868.100", "-14", "—", "—"])
+
+    def test_the_latest_that_a_station_said(self):
+        self.assertEqual(self.found["latest"], ["LoRa iGate", "Calm", "", "12 m", "14 °C, 50%", ""])
+
+    def test_the_card_gives_the_format_then_every_field(self):
+        details = {each["name"]: each["value"] for each in self.found["details"]}
+        self.assertEqual(self.found["details"][0], {"name": "Format", "value": "Other"})
+        self.assertEqual((details["Coding"], details["Sync word"], details["SNR"], details["Seen"]),
+                         ("4/5", "0x57", "-13.6 dB", "now"))
+
+    def test_a_journal_s_line_begins_with_its_format_and_its_sender(self):
+        self.assertEqual(self.found["heads"], [{"format": "LoRa APRS", "who": "Q0AAA-7"},
+                                               {"format": "Other", "who": "868.950 MHz"}, {"format": "", "who": ""}])
+
+    def test_the_legend_names_the_formats_on_the_map(self):
+        self.assertEqual(self.found["legend"], [
+            [{"kind": "band", "label": "LoRa APRS", "colour": self.found["colours"]["lora_aprs"], "path": ""}], [], []])
+
+
+if __name__ == "__main__":
+    unittest.main()

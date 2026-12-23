@@ -7490,6 +7490,22 @@ bytes by: apart from this measure, whose frames all carry one, trials
 within 1 dB of the limit returned a few whose bytes were wrong. The
 plugin marks such a frame "no CRC".
 
+**The processor time varies from one session to the next.** Measured
+again the same day on the same laptop, its owner's Radiolack reading a
+receiver beside, at a load of 2 to 4, the spike's own commit took 48.7%
+to 52.2% of a core for six channels and main 50.4% to 53.7%, run after
+run: the code did not slow down. With a pause of a minute before each
+run for the processor to cool, main took 46.0% to 49.7%, 48.3% at the
+median, where the spike gave 35.2%. Two other spikes' own commits,
+measured then with a pause too, moved both ways: AIS's took 12.4% at the
+median for 9.0% recorded, FT8's channel 4.7% for 6.2 to 7.4% recorded.
+So a figure of one session does not compare with another's on this
+laptop, and why is not known: the processor reached 85 to 92 °C within
+the runs, its throttling counters rising, which FT8's lower figures do
+not follow. Both figures stand: 35.2%, within the rule's 50%, and about
+48% that evening, still within it with a pause, at or above it in five
+of six runs without one, a seventh, beside other tests, set aside.
+
 ### LoRa's pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md), the
@@ -7533,9 +7549,7 @@ plugin marks such a frame "no CRC".
   through APRS's own reader (`aprs.Stations`), any other frame raw, and
   the free channel; the band plans name no LoRa frequency until pull
   request 5, so that the free channel alone receives, its tab saying to
-  type its frequency until then (`Plugin.no_channels`), in the pane's
-  general tab, LoRa's own tab waiting for the owner's approval of its
-  mock-ups. Frames of Meshtastic and LoRaWAN, known by their sync words,
+  type its frequency until then (`Plugin.no_channels`). Frames of Meshtastic and LoRaWAN, known by their sync words,
   show raw on the free channel alone, and are left out of a known one
   while their format is unticked. A frame at SF 10 to 12 lasts long
   enough for the receiver's own clock to lose it from about 30 ppm: the
@@ -7545,6 +7559,24 @@ plugin marks such a frame "no CRC".
   off or more, may still hear nothing there. Its errors are logged by
   their type and code lines alone, though the plugin is of the open
   family, as it may hear private correspondence.
+- **Pull request 4b, its tab** (`loratab.js`): layout A of the mock-ups,
+  the owner's choice on 2026-12-23, the map first, then Stations |
+  Journal under it, the list taking the whole height until a station
+  gives its position; set aside: B, the messages first, as the pagers'.
+  The line under the head names the channels decoded, by format, and
+  says in amber when none lies within the span or when more do than it
+  decodes. The table has the same columns for every format, name, what,
+  MHz, SF, SNR, latest and seen, the frames too over the whole window,
+  and name, what, SNR and seen on a phone, a heading before each format;
+  a press on a row opens a card with every field, without a name to type
+  until pull request 7. Each line of the journal begins with its format,
+  left out on a phone, and its sender. The map draws LoRa APRS's
+  stations with their symbols' shapes, in their format's colour, which
+  its legend names. A card is placed once its fields fill it, and
+  scrolls within the window where it is taller, the ISM sensors', AIS's
+  and the pagers' too: a long one ran past the window's bottom. The
+  keys' settings and the greyed functions of the same mock-ups come with
+  pull requests 7 and 10.
 
 ### LoRa's done when
 
@@ -7610,7 +7642,10 @@ Then one pull request per step, as APRS's were
    README.md for anything the user sees; AGENTS.md's layout for each new
    module, test and tool; a "Where … stands" section here; and
    `tools/watch_plugin.py PORT ID` to read the entities from a
-   Radiolack running on the fake rtl_tcp.
+   Radiolack running on the fake rtl_tcp. A new plugin also joins the
+   states and the maps that `tests/test_engine.py`,
+   `tests/test_server.py` and `tests/test_remote_server.py` list one by
+   one: run the three before pushing.
 
 The safety rules of AGENTS.md hold throughout: no real receiver, no
 rtl_tcp and no SoapySDR search unless the owner asks in the

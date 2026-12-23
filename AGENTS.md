@@ -1536,8 +1536,8 @@ the history under the tag `v0.1.0`.
   APRS's tab stands: the maps' shapes, the aircraft's, APRS's stations'
   and AIS's vessels' and stations', FT8's dot, FT4's square and WSPR's diamond, which
   an entity's `shape` field names, the arrow by default, and the colours
-  that its `colour` field names, AIS's types and FT8 and WSPR's bands,
-  `tests/test_shapes.py` computing their contrast against the map's
+  that its `colour` field names, AIS's types, FT8 and WSPR's bands
+  and LoRa's formats, `tests/test_shapes.py` computing their contrast against the map's
   halo, the grey by default),
   `units.js` (plugins.md, Where the units stand: each quantity's units,
   a tyre's pressure among them, kPa, bar or psi,
@@ -1610,6 +1610,14 @@ the history under the tag `v0.1.0`.
   amber, or that it needs a reserved receiver (`hopText`); the
   frequencies it decodes, for the head; and the map's legend, the bands
   heard and the modes, which `mapview.js`'s `setLegend` draws),
+  `loratab.js` (plugins.md, Where LoRa stands, pull request 4b: the line
+  under the head, in `#pane-slots` too, the channels it decodes within
+  the span, by format, or that none lies there (`channelsLine`); its
+  table, one set of columns for every format (`loraRow`,
+  `loraColumns`), which `pane.js` draws in one piece, a heading's row
+  before each format; an entity's card, its format then all its fields
+  (`loraDetails`); each journal line's format and sender (`lineHead`);
+  and the map's legend, a colour per format),
   `journaline.js` (DRM's Journaline pages: the `drm_page` message
   decoded, the path through the pages and what the pane's DRM tab
   shows, which `pane.js` draws beside the plugins' tabs, appearing as
@@ -1678,7 +1686,8 @@ the history under the tag `v0.1.0`.
   `tests/test_imagesview.py` `imagesview.js`, its names against the engine's,
   `tests/test_meteortab.py` `meteortab.js`, in UTC, its views' names against the
   engine's, `tests/test_ft8tab.py` `ft8tab.js`, in UTC, its constants against
-  the plugin's, skipped where Node is missing. `tests/test_style.py` computes the contrast of
+  the plugin's, `tests/test_loratab.py` `loratab.js`, its constants against
+  the engine's, skipped where Node is missing. `tests/test_style.py` computes the contrast of
   style.css's colour tokens on the grounds that they sit on, checks that
   the rules of style.css and pair.css take their colours from the tokens
   alone, through `var()`, or at another opacity through `rgba()` of a

@@ -243,7 +243,7 @@ class LoraDecoder:
             if key in output.gone:
                 output.gone.remove(key)
             output.entities.setdefault(key, {}).update(
-                {**fields, "family": LORA_APRS, **(heard if key == source else {})})
+                {**fields, "family": LORA_APRS, "colour": LORA_APRS, **(heard if key == source else {})})
         output.messages.extend({**message, "format": FORMAT_NAMES[LORA_APRS], **heard} for message in said.messages)
 
     def _read_raw(self, taken: ChannelInput, frame: Frame, heard: dict[str, Any], output: Output) -> None:

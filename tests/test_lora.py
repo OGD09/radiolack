@@ -104,10 +104,11 @@ class ReadTest(unittest.TestCase):
         output = read(LoraDecoder(1e6, settings()),
                       frame(APRS_PREFIX + b"Q0AAA-7>APLRT1:!4630.00S/12215.00W>088/036/A=000131"))
         station = output.entities["Q0AAA-7"]
-        self.assertEqual({key: station[key] for key in ("family", "callsign", "packets", "frequency_hz",
-                                                       "spreading_factor", "bandwidth", "coding", "snr_db", "level_dbfs")},
-                         {"family": "lora_aprs", "callsign": "Q0AAA-7", "packets": 1, "frequency_hz": 433_775_000,
-                          "spreading_factor": 12, "bandwidth": "125 kHz", "coding": "4/5", "snr_db": -7.3,
+        self.assertEqual({key: station[key] for key in ("family", "colour", "callsign", "packets", "frequency_hz",
+                                                       "spreading_factor", "bandwidth", "coding", "snr_db",
+                                                       "level_dbfs")},
+                         {"family": "lora_aprs", "colour": "lora_aprs", "callsign": "Q0AAA-7", "packets": 1,
+                          "frequency_hz": 433_775_000, "spreading_factor": 12, "bandwidth": "125 kHz", "coding": "4/5", "snr_db": -7.3,
                           "level_dbfs": -40.0})
         self.assertAlmostEqual(station["latitude"], -46.5)
         self.assertEqual(station["shape"], "vehicle")
