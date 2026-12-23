@@ -205,6 +205,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {Record<string, Record<string, boolean | string | number>>} suggested
  * @property {LocalOutput[]} outputs
  * @property {TransmitFunction[]} transmit
+ * @property {TransmitPart | null} transmitPart  what they share, LoRa's; null for the others
  * @property {{value: string, name: string}[]} groups
  * @property {boolean} names
  * @property {{group: string, text: string}[]} notes
@@ -223,6 +224,16 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {string} id
  * @property {string} name
  * @property {string} line
+ * @property {{label: string, value: string}[]} settings
+ */
+
+/**
+ * What a plugin's transmit functions share, for one that transmits a part
+ * of what it hears alone, LoRa's: which part, a line for Why?'s card, and
+ * the settings of them all.
+ * @typedef {object} TransmitPart
+ * @property {string} note
+ * @property {string} why
  * @property {{label: string, value: string}[]} settings
  */
 
@@ -1866,10 +1877,13 @@ export function decodePlugins(list) {
           .map((/** @type {any} */ f) => ({
             id: f.id, name: f.name, line: f.line,
             // An engine older than the functions' settings: none.
-            settings: Array.isArray(f.settings) ? f.settings.filter((/** @type {any} */ one) => one
-              && typeof one.label === 'string' && one.label && typeof one.value === 'string')
-              .map((/** @type {any} */ one) => ({ label: one.label, value: one.value })) : [],
+            settings: transmitSettings(f.settings),
           })) : [],
+        // An engine older than what they share: nothing.
+        transmitPart: entry.transmit_part && typeof entry.transmit_part.note === 'string'
+          && typeof entry.transmit_part.why === 'string'
+          ? { note: entry.transmit_part.note, why: entry.transmit_part.why,
+            settings: transmitSettings(entry.transmit_part.settings) } : null,
         // An engine older than the groups: a table in one piece.
         groups: Array.isArray(entry.groups) ? entry.groups.filter((/** @type {any} */ g) => g
           && typeof g.value === 'string' && g.value && typeof g.name === 'string' && g.name)
@@ -1923,6 +1937,18 @@ const isFiniteNumber = (value) => typeof value === 'number' && Number.isFinite(v
  */
 const isPort = (value) => Number.isInteger(value) && /** @type {number} */ (value) >= 0
   && /** @type {number} */ (value) <= 65535;
+
+/**
+ * The settings of a plugin's transmit functions, each a label and its text;
+ * those malformed left out.
+ * @param {any} settings
+ * @returns {{label: string, value: string}[]}
+ */
+function transmitSettings(settings) {
+  return Array.isArray(settings) ? settings.filter((one) => one
+    && typeof one.label === 'string' && one.label && typeof one.value === 'string')
+    .map((one) => ({ label: one.label, value: one.value })) : [];
+}
 
 /**
  * One of the hello's settings of a plugin, or null when malformed: an

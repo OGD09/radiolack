@@ -3132,7 +3132,7 @@ which keeps it to the band that WSPR's band hopping gives.
 **LoRa**, the tenth plugin, decodes the frames that LoRa's chirps carry
 ([docs/design/plugins.md](docs/design/plugins.md), LoRa), with a decoder
 of Radiolack's own, ported from the free gr-lora_sdr; LoRa itself is
-patented by Semtech. It only receives. It listens to LoRa APRS's
+patented by Semtech. It listens to LoRa APRS's
 frequencies of the band plan at once, at 125 kHz and every spreading
 factor from 7 to 12: 433.775 MHz, 433.900 MHz, from gateways, and
 439.9125 MHz, a national use, in Europe's and France's plans, 433.775
@@ -3216,6 +3216,9 @@ call signs that AX.25 cannot carry; and **JSON, every frame**, on port
 8439, an object a line with the frame's bytes as received (`nc 127.0.0.1
 8439`). What your keys decrypt is in the clear in the journal and in
 JSON: what you save or serve so is yours to protect.
+Under **Transmit**, LoRa APRS's position beacon, acknowledgements,
+messages, digipeating and KISS programs' frames show greyed, as APRS's do:
+Radiolack does not transmit. Meshtastic and LoRaWAN are received only.
 Its decoder has been tested on synthetic signals alone: no real LoRa
 signal has been received with it yet. `--decode lora` starts it at
 start, on the span as it is, and `python3 tools/watch_plugin.py 8080 lora` prints what it

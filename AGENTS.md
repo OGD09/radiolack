@@ -624,7 +624,7 @@ the history under the tag `v0.1.0`.
   that writes its datagrams and reads those sent back), its transmit
   functions (`TransmitFunction`), with their settings' defaults as
   text, which the hello lists and the
-  interface shows greyed, and where it tunes a
+  interface shows greyed, and what they share, LoRa's (`TransmitPart`), and where it tunes a
   receiver it reserves, a receiver plugin's or a channel plugin's, the
   ISM sensors' (its channel then taken from it), its centre frequency, rates and narrowest
   analogue bandwidth, and, for one whose reservation follows the clock
@@ -1340,8 +1340,22 @@ the history under the tag `v0.1.0`.
   unticked LoRaWAN's or Meshtastic's by their sync words on the free channel
   alone, a frame
   without a CRC kept only with a known sync word and marked, and what to
-  do while it has no channel (`Plugin.no_channels`); received
-  only so far; `meshtastic`, Meshtastic's packets, its firmware's facts,
+  do while it has no channel (`Plugin.no_channels`); its
+  transmit functions LoRa APRS's alone, shown greyed, and what they share
+  (`Plugin.transmit_part`); `lorasend`, LoRa APRS's five transmit
+  functions, behind the gate (plugins.md, LoRa APRS's transmission,
+  greyed): `aprsfunctions`' AX.25 frames written as LoRa APRS's text
+  (`payload`), coded (`symbols`, through `lora_coding`'s tables) and sent
+  as chirps, I/Q at a device's rate and an offset, a block at a time
+  (`iq`); its settings' defaults (`SETTINGS`), every function off, the band
+  plan's LoRa APRS frequency (`aprs_frequency`), SF 12 and 4/5, never
+  changed nor saved; and `send`, which refuses where the 125 kHz channel
+  leaves the licence's bands and as `transmit.check` does, then hands the
+  frame to `transmit.request`, which refuses it, nothing calling it;
+  nothing writes Meshtastic's or LoRaWAN's frames outside the tests;
+  `tests/test_lora_send.py` compares its symbols with the test
+  modulator's and reads its I/Q back through the plugin's channel and
+  decoder; `meshtastic`, Meshtastic's packets, its firmware's facts,
   nothing copied: the header in the clear (`packet_of`), a channel's
   hash, AES by `python3-cryptography`, imported when a packet needs it,
   the default channel's published key (`DEFAULT_KEY`), the one key that

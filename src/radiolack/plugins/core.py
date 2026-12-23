@@ -649,6 +649,26 @@ class TransmitFunction:
                 "settings": [{"label": label, "value": value} for label, value in self.settings]}
 
 
+@dataclass(frozen=True)
+class TransmitPart:
+    """What a plugin's transmit functions share, for one that transmits a
+    part of what it hears alone, LoRa's: ``note``, which part, before the
+    interface's own note, ``why``, a line that Why?'s card adds, and
+    ``settings``, the settings of them all, as a function's own."""
+
+    note: str
+    why: str
+    settings: tuple[tuple[str, str], ...] = ()
+
+    def __post_init__(self) -> None:
+        if not (self.note.strip() and self.why.strip() and all(label.strip() for label, _ in self.settings)):
+            raise ValueError("a transmit part needs its note, its line and its settings' labels")
+
+    def describe(self) -> dict[str, Any]:
+        return {"note": self.note, "why": self.why,
+                "settings": [{"label": label, "value": value} for label, value in self.settings]}
+
+
 class OutputSink(Protocol):
     """Where a run hands an output's bytes: outputs.OutputListener, which
     says whether a client listens (``wanted``), read from the run's thread,
@@ -764,7 +784,8 @@ class Plugin:
     journal saved in several, a part each, lower-case letters and digits:
     each of its journal's lines then names its part (``Output.journal``).
     ``outputs`` are its local outputs, each a format of its frames.
-    ``transmit`` are its transmit functions, shown greyed. ``suggested``
+    ``transmit`` are its transmit functions, shown greyed, and
+    ``transmit_part`` what they share, if anything. ``suggested``
     gives the settings that a press on its suggestion sets, by the band
     plan's type of the entry, "" for any other type. ``images``, above 0
     for a plugin that gives images, whose views name "images", is how many
@@ -820,6 +841,7 @@ class Plugin:
     suggested: Mapping[str, Mapping[str, Value]] = field(default_factory=dict)
     outputs: tuple[LocalOutput, ...] = ()
     transmit: tuple[TransmitFunction, ...] = ()
+    transmit_part: TransmitPart | None = None
     images: int = 0
     save_images: str | None = None
     groups: tuple[tuple[str, str], ...] = ()
@@ -885,6 +907,8 @@ class Plugin:
         functions = [function.id for function in self.transmit]
         if len(set(functions)) != len(functions):
             raise ValueError(f"plugin {self.id}: two transmit functions share an id")
+        if self.transmit_part is not None and not self.transmit:
+            raise ValueError(f"plugin {self.id}: a transmit part without a transmit function")
         if not (isinstance(self.images, int) and 0 <= self.images <= MAX_IMAGES) \
                 or ("images" in self.views) != (self.images > 0):
             raise ValueError(f"plugin {self.id}: a plugin that gives images keeps 1 to {MAX_IMAGES} of them,"
@@ -1000,7 +1024,9 @@ class Plugin:
                 "journal": self.journal, "settings": [setting.describe() for setting in self.settings],
                 "suggested": {kind: dict(settings) for kind, settings in self.suggested.items()},
                 "outputs": [output.describe() for output in self.outputs],
-                "transmit": [function.describe() for function in self.transmit], "images": self.images,
+                "transmit": [function.describe() for function in self.transmit],
+                "transmit_part": None if self.transmit_part is None else self.transmit_part.describe(),
+                "images": self.images,
                 "groups": [{"value": value, "name": heading} for value, heading in self.groups],
                 "names": self.names, "notes": [{"group": heading, "text": text} for heading, text in self.notes],
                 "map_once_placed": self.map_once_placed, "journal_name": self.journal_name,

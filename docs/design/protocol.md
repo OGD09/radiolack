@@ -95,7 +95,7 @@ preferences apart from this computer's.
     "suggested": {}, "outputs": [{"name": "beast", "label": "Beast", "port": 30005, "kind": "tcp"},
                                  {"name": "avr", "label": "AVR", "port": 30002, "kind": "tcp"},
                                  {"name": "sbs", "label": "SBS", "port": 30003, "kind": "tcp"}],
-    "transmit": [], "images": 0, "groups": [], "names": false, "notes": [], "map_once_placed": false,
+    "transmit": [], "transmit_part": null, "images": 0, "groups": [], "names": false, "notes": [], "map_once_placed": false,
     "journal_name": "Journal", "keys": false}
    ```
 
@@ -216,7 +216,11 @@ preferences apart from this computer's.
    {"label": "Path", "value": "WIDE1-1"}]}`, its acknowledgements,
    messages, with their Path, digipeating and frames from KISS; none for
    ADS-B, nor from an engine older than the field, nor settings from one
-   older than them. An interface shows them greyed in the plugin's
+   older than them. `transmit_part` is what the functions of a plugin that
+   transmits a part of what it hears alone share, LoRa's: its `note`, "LoRa
+   APRS alone.", before the interface's own, its `why`, a line that Why?'s
+   card adds, and its `settings`, every function's; null for the others,
+   and from an engine older than the field. An interface shows them greyed in the plugin's
    settings, off, each function's settings under it, and sends nothing
    for them. `images` is how many images it keeps, SSTV's 50 (protocol
    9), or 0 for a plugin that gives none, and from an engine older than

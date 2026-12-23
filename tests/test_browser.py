@@ -6042,6 +6042,39 @@ class BrowserTest(unittest.TestCase):
                         sheet.locator(".pane-settings-head h3").click()      # a press outside the card
                         expect(card).to_be_hidden()
 
+    def test_lora_s_settings_show_lora_aprs_s_functions_greyed(self):
+        # plugins.md, LoRa APRS's transmission, greyed: APRS's five functions, off and greyed, a press leaving each
+        # off, then their frequency and spreading factor; the note and Why?'s card say what is received only.
+        server = LocalServer()
+        server.start()
+        self.addCleanup(server.stop)
+        server.start_plugin("lora")
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                page.get_by_role("button", name="LoRa's settings").click()
+                sheet = page.locator("#pane-settings")
+                boxes = sheet.locator("input[data-transmit]")
+                expect(boxes).to_have_count(5)
+                for name in ("Position beacon", "Acknowledgements", "Messages", "Digipeating", "Frames from KISS"):
+                    box = sheet.get_by_role("checkbox", name=name)
+                    expect(box).to_have_attribute("aria-disabled", "true")
+                    box.click(force=True)       # Playwright waits for an aria-disabled box otherwise
+                    expect(box).not_to_be_checked()
+                expect(sheet.get_by_role("checkbox", name="Position beacon")).to_have_accessible_description(
+                    "Your position every 30 min LoRa APRS alone. Radiolack does not transmit.")
+                part = sheet.locator(".transmit-settings.shared")
+                expect(part.locator("label")).to_have_text(["Frequency", "Spreading factor"])
+                for name, value in (("Frequency", "433.775 MHz"), ("Spreading factor", "12, 4/5")):
+                    field = part.get_by_role("textbox", name=name)
+                    expect(field).to_have_value(value)
+                    expect(field).to_have_attribute("aria-disabled", "true")
+                    expect(field).not_to_be_editable()
+                sheet.get_by_role("button", name="Why?").click()
+                card = page.get_by_role("dialog", name="Transmission is off")
+                expect(card).to_contain_text("needs an amateur radio licence and a call sign")
+                expect(card).to_contain_text("Meshtastic and LoRaWAN are received only.")
+
     def test_sstv_s_settings_show_send_an_image_greyed(self):
         # plugins.md, Sending an image, greyed: under SSTV's own settings, its one transmit function, off and
         # greyed, which a press leaves off, its Mode and Image at their defaults, and Why?'s card.

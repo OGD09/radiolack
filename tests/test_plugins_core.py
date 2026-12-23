@@ -257,7 +257,8 @@ class PluginTest(unittest.TestCase):
                                      "views": ["table"], "entity_names": ["entity", "entities"], "track_s": 120.0,
                                      "journal": None, "settings": [], "suggested": {}, "outputs": [],
                                      "transmit": [], "images": 0, "groups": [], "names": False, "notes": [],
-                                     "map_once_placed": False, "journal_name": "Journal", "keys": False})
+                                     "map_once_placed": False, "journal_name": "Journal", "keys": False,
+                                     "transmit_part": None})
         self.assertTrue(probe_plugins.RESERVING.describe()["reserves"])
         # The ISM sensors take names, in their table.
         self.assertTrue(ism.PLUGIN.describe()["names"])

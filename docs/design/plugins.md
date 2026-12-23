@@ -7559,6 +7559,12 @@ of six runs without one, a seventh, beside other tests, set aside.
 
 ### Where LoRa stands (2026-12-23)
 
+Its ten pull requests are written; what remains is the owner's reception
+([LoRa's done when](#loras-done-when)). Everything below was tested on
+synthetic signals of fictitious stations: no real LoRa APRS, Meshtastic or
+LoRaWAN frame has been received with it yet.
+
+
 - **Pull requests 1 and 2**: the design, and the spike, whose result is
   above.
 - **Pull request 3, channels of several rates for one plugin**: a
@@ -7744,6 +7750,23 @@ of six runs without one, a seventh, beside other tests, set aside.
   APRS's own journal and output are unchanged. The test that looks for
   made-up keys everywhere reads the journal and both outputs too: what the
   keys decrypt is there, the keys are not.
+- **Pull request 10, LoRa APRS's transmission, greyed** (`lorasend.py`):
+  APRS's five functions under Transmit, off and greyed, then the Frequency
+  and the Spreading factor that they share, `Plugin.transmit_part`, whose
+  note and line in Why?'s card say that LoRa APRS alone is concerned. An
+  AX.25 frame of `aprsfunctions` is written as LoRa APRS's text, then as
+  LoRa's chirps, I/Q at a device's rate and an offset, a block at a time.
+  The tests compare its symbols with the test modulator's, written apart,
+  at every spreading factor and coding rate, and read each function's
+  frame back through the plugin's channel and decoder. `send` refuses
+  first where the 125 kHz channel leaves the licence's bands, then as
+  `transmit.check` does, then `transmit.request` refuses. Nothing calls
+  it. The journal's Reply shows on LoRa APRS's messages alone, and opens
+  Why?'s card. The path stays `WIDE1-1`, which the mock-ups do not show.
+  Left for the enabling, for APRS as for LoRa APRS: `transmit.check`
+  refuses every frame whose source is another station's, a digipeated one
+  included, so that Digipeating needs a check of its own, on the
+  digipeater's call sign in the path.
 
 ### LoRa's done when
 

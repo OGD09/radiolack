@@ -3643,8 +3643,33 @@ export class PluginsPane {
     why.setAttribute('aria-expanded', 'false');
     why.title = 'Why transmission is off';
     head.append(el('h3', 'pane-settings-part', 'Transmit'), why);
-    const note = el('p', 'note transmit-note', TRANSMIT_NOTE);
+    const shared = entry.transmitPart;
+    const note = el('p', 'note transmit-note', shared ? `${shared.note} ${TRANSMIT_NOTE.replace('Off: ', '')}`
+      : TRANSMIT_NOTE);
     note.id = `pt-${entry.id}-note`;
+    /**
+     * Settings at their defaults, greyed as their functions' switches.
+     * @param {string} id
+     * @param {{label: string, value: string}[]} settings
+     */
+    const greyed = (id, settings) => {
+      const fields = el('div', 'transmit-settings');
+      settings.forEach((setting, index) => {
+        const field = el('div', 'transmit-setting');
+        const input = el('input');
+        input.type = 'text';
+        input.id = `${id}-${index}`;
+        input.value = setting.value;
+        input.readOnly = true;
+        input.setAttribute('aria-disabled', 'true');
+        input.setAttribute('aria-describedby', note.id);
+        const name = el('label', '', setting.label);
+        name.htmlFor = input.id;
+        field.append(name, input);
+        fields.append(field);
+      });
+      return fields;
+    };
     const rows = entry.transmit.map((fn) => {
       const row = el('div', 'transmit-row');
       const label = el('label', 'check');
@@ -3659,25 +3684,13 @@ export class PluginsPane {
       box.setAttribute('aria-describedby', `${line.id} ${note.id}`);
       label.append(box, ` ${fn.name}`);
       row.append(label, line);
-      if (!fn.settings.length) return [row];
-      // Its settings under it, their defaults, greyed as its switch.
-      const fields = el('div', 'transmit-settings');
-      fn.settings.forEach((setting, index) => {
-        const field = el('div', 'transmit-setting');
-        const input = el('input');
-        input.type = 'text';
-        input.id = `${box.id}-${index}`;
-        input.value = setting.value;
-        input.readOnly = true;
-        input.setAttribute('aria-disabled', 'true');
-        input.setAttribute('aria-describedby', note.id);
-        const name = el('label', '', setting.label);
-        name.htmlFor = input.id;
-        field.append(name, input);
-        fields.append(field);
-      });
-      return [row, fields];
+      return fn.settings.length ? [row, greyed(box.id, fn.settings)] : [row];
     }).flat();
+    if (shared?.settings.length) {
+      const fields = greyed(`pt-${entry.id}`, shared.settings);
+      fields.classList.add('shared');     // every function's, not the last one's
+      rows.push(fields);
+    }
     return [head, ...rows, note];
   }
 
@@ -3694,7 +3707,9 @@ export class PluginsPane {
       if (same) return;
     }
     const card = el('div', 'plugin-card-body');
-    card.append(el('h3', '', WHY_CARD.heading), ...WHY_CARD.paragraphs.map((text) => el('p', '', text)));
+    const why = this.#entry(id)?.transmitPart?.why;
+    card.append(el('h3', '', WHY_CARD.heading),
+      ...[...WHY_CARD.paragraphs, ...(why ? [why] : [])].map((text) => el('p', '', text)));
     const actions = el('div', 'actions');
     const close = el('button', 'btn', 'Close');
     close.type = 'button';
