@@ -84,7 +84,8 @@ class ReservationModuleTest(unittest.TestCase):
                 "modes": [], "reserves": True, "views": ["table"],
                 "entityNames": {"one": "entity", "several": "entities"}, "trackS": 120, "journal": None,
                 "settings": [], "suggested": {}, "outputs": [], "transmit": [], "groups": [], "names": False,
-                "notes": [], "mapOncePlaced": False, "journalName": "Journal", "keys": False}
+                "notes": [], "mapOncePlaced": False, "journalName": "Journal", "keys": False,
+                "transmitPart": None}
         self.assertEqual(out, [[adsb, {**adsb, "id": "probe", "reserves": False}], [], []])
 
 

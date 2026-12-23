@@ -25,6 +25,9 @@ largest wins as gr-lora_sdr's; and how surely a block decodes is given
 (``margin``), the share of its soft bits that agrees with the codewords
 chosen, which tells a header from noise that passes its five bits of
 checksum by chance.
+
+``codeword`` and ``header_nibbles`` write what the rest reads, for LoRa
+APRS's transmit functions (lorasend.py), which reach no device.
 """
 
 from __future__ import annotations
@@ -106,10 +109,15 @@ def decode_blocks(soft: np.ndarray, parity_bits: int) -> tuple[np.ndarray, float
     return _NIBBLES[best], margin
 
 
-def read_header(nibbles: np.ndarray) -> Header | None:
-    """The header that a frame's first five nibbles carry, or None when its
-    checksum, its coding rate or its length is wrong."""
-    a, b, c, high, low = (int(nibble) for nibble in nibbles[:HEADER_NIBBLES])
+def codeword(nibble: int, parity_bits: int) -> tuple[int, ...]:
+    """A nibble's codeword, its bits in the order that they are sent."""
+    table = _CODEWORDS_5 if parity_bits == 1 else _CODEWORDS
+    word = table[int(f"{nibble:04b}"[::-1], 2)]
+    return tuple(word >> (7 - bit) & 1 for bit in range(4 + parity_bits))
+
+
+def _header_check(a: int, b: int, c: int) -> int:
+    """The checksum, five bits, of a header's first three nibbles."""
 
     def parity(*bits: int) -> int:
         return sum(bits) & 1
@@ -117,11 +125,24 @@ def read_header(nibbles: np.ndarray) -> Header | None:
     a3, a2, a1, a0 = a >> 3 & 1, a >> 2 & 1, a >> 1 & 1, a & 1
     b3, b2, b1, b0 = b >> 3 & 1, b >> 2 & 1, b >> 1 & 1, b & 1
     c3, c2, c1, c0 = c >> 3 & 1, c >> 2 & 1, c >> 1 & 1, c & 1
-    check = (parity(a3, a2, a1, a0) << 4 | parity(a3, b3, b2, b1, c0) << 3 | parity(a2, b3, b0, c3, c1) << 2
-             | parity(a1, b2, b0, c2, c1, c0) << 1 | parity(a0, b1, c3, c2, c1, c0))
+    return (parity(a3, a2, a1, a0) << 4 | parity(a3, b3, b2, b1, c0) << 3 | parity(a2, b3, b0, c3, c1) << 2
+            | parity(a1, b2, b0, c2, c1, c0) << 1 | parity(a0, b1, c3, c2, c1, c0))
+
+
+def header_nibbles(header: Header) -> list[int]:
+    """The five nibbles that carry ``header``, its checksum last."""
+    fields = (header.length >> 4, header.length & 15, header.parity_bits << 1 | header.with_crc)
+    check = _header_check(*fields)
+    return [*fields, check >> 4, check & 15]
+
+
+def read_header(nibbles: np.ndarray) -> Header | None:
+    """The header that a frame's first five nibbles carry, or None when its
+    checksum, its coding rate or its length is wrong."""
+    a, b, c, high, low = (int(nibble) for nibble in nibbles[:HEADER_NIBBLES])
     length, parity_bits = a << 4 | b, c >> 1
     # The checksum's nibble holds one bit alone: the three others are zero.
-    if high > 1 or (high << 4 | low) != check or not 1 <= parity_bits <= 4 or not length:
+    if high > 1 or (high << 4 | low) != _header_check(a, b, c) or not 1 <= parity_bits <= 4 or not length:
         return None
     return Header(length, parity_bits, bool(c & 1))
 

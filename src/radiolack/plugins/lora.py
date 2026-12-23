@@ -68,9 +68,9 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
 
-from . import aprs, ax25, lorawan, meshtastic
-from .core import (Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting, Value, first_decoded,
-                   mhz_text)
+from . import aprs, ax25, lorasend, lorawan, meshtastic
+from .core import (Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting, TransmitFunction,
+                   TransmitPart, Value, first_decoded, mhz_text)
 from .lora_phy import OVERSAMPLING, SPREADING_FACTORS, Frame, Receiver
 from .lorakeys import Keys
 from .pagers import LAW, PRIVATE
@@ -599,5 +599,18 @@ PLUGIN = Plugin(
     groups=GROUPS, map_once_placed=True, private_errors=True, keys=True, no_channels=NO_CHANNELS, notes=((PRIVATE, LAW),),
     journal="LoRa", outputs=(LocalOutput("kiss", "KISS, LoRa APRS alone", KISS_PORT, kiss, kiss_client),
                              LocalOutput("json", "JSON, every frame", JSON_PORT, json_lines)),
+    # Shown greyed: Radiolack does not transmit (outputs-and-transmit.md, Inventory; lorasend.py). LoRa APRS alone.
+    transmit=(TransmitFunction("beacon", "Position beacon", f"Your position every {aprs.SETTINGS.interval_s / 60:g} min",
+                               settings=(("Interval", f"{aprs.SETTINGS.interval_s / 60:g} min"),
+                                         ("Symbol", aprs.symbol(aprs.SETTINGS.table, aprs.SETTINGS.code)[0]),
+                                         ("Comment", aprs.SETTINGS.comment))),
+              TransmitFunction("acks", "Acknowledgements", "Answer messages sent to you"),
+              TransmitFunction("messages", "Messages", "Send and reply from the journal"),
+              TransmitFunction("digipeating", "Digipeating", "Repeat frames that ask for it"),
+              TransmitFunction("kiss", "Frames from KISS", "Transmit what KISS programs send")),
+    transmit_part=TransmitPart("LoRa APRS alone.", "Meshtastic and LoRaWAN are received only.",
+                               settings=(("Frequency", "433.775 MHz"),
+                                         ("Spreading factor", f"{lorasend.SETTINGS.spreading}, "
+                                                              f"4/{4 + lorasend.SETTINGS.parity_bits}"))),
     # On LoRa APRS's frequencies alone: private correspondence is never suggested.
     suggested={"amateur-digital": {APRS.key: True}})
