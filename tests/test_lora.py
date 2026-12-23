@@ -12,6 +12,7 @@ from unittest import mock
 
 import numpy as np
 
+from radiolack import bandplan
 from radiolack.plugins import core, lora
 from radiolack.plugins.core import Block, Output, PluginRun
 from radiolack.plugins.lora import PLUGIN, LoraDecoder
@@ -21,6 +22,7 @@ from tests.lora_modulator import APRS_PREFIX, BAND_HZ, BAND_RAW, BAND_RAW_SHIFT_
 from tests.test_plugins_core import Changes, eventually
 
 PLAN = [(433_775_000, "LoRa APRS"), (869_525_000, "Meshtastic LongFast")]
+PLANS = {plan: bandplan.load_plan(plan) for plan in bandplan.PLANS}
 KNOWN = lora.channel(BAND_HZ, 125_000.0, "LoRa APRS")
 FREE = lora.channel(BAND_HZ + BAND_RAW_SHIFT_HZ, 125_000.0, lora.FREE_LABEL)
 FREE_SETTINGS = {"free_hz": int(BAND_HZ + BAND_RAW_SHIFT_HZ), "free_spreading": "8"}
@@ -59,6 +61,58 @@ class ChannelsTest(unittest.TestCase):
     def test_the_free_channel_on_a_known_one_is_that_one(self) -> None:
         self.assertEqual(PLUGIN.channels_for(settings(free_hz=433_775_000), PLAN), (KNOWN,))
         self.assertEqual(len(PLUGIN.channels_for(settings(free_hz=433_775_000, free_bandwidth="250"), PLAN)), 2)
+
+    @staticmethod
+    def reservation(plan: str = "europe", **settings):
+        return PLUGIN.reservation({**PLUGIN.defaults(), **settings}, PLANS[plan].decoder_frequencies("lora"))
+
+    def test_reserved_it_tunes_clear_of_its_channels(self) -> None:
+        for plan, settings, label, held in (
+                ("europe", {}, "433 MHz", (433_775_000, 433_900_000)),
+                ("france", {"band": "440"}, "440 MHz", (439_912_500,)),
+                ("americas", {}, "433 MHz", (433_775_000,)),
+                ("asia-pacific", {"band": "433"}, "433 MHz", (433_775_000,)),
+                ("europe", {"free_hz": 434_855_000}, "433 MHz", (433_775_000, 433_900_000, 434_855_000)),
+                # Without LoRa APRS, the free channel's own band, or the channel alone where none holds it.
+                ("europe", {"lora_aprs": False, "free_hz": 439_900_000}, "440 MHz", (439_900_000,)),
+                ("americas", {"lora_aprs": False, "free_hz": 915_000_000, "free_bandwidth": "500"}, "915.000 MHz",
+                 (915_000_000,))):
+            with self.subTest(plan=plan, settings=settings):
+                found = self.reservation(plan, **settings)
+                self.assertEqual((found.label, found.channels_hz), (label, held))
+                channels = [each for each in lora._channels({**PLUGIN.defaults(), **settings},
+                                                            PLANS[plan].decoder_frequencies("lora"))
+                            if each.frequency_hz in held]
+                for each in channels:
+                    self.assertGreaterEqual(abs(each.frequency_hz - found.centre_hz) - each.width_hz / 2,
+                                            lora.RESERVED_GUARD_HZ - 1)
+                    self.assertIsNone(core.channel_waits(each, found.centre_hz, found.rates_hz[0]))
+                    self.assertLessEqual(abs(each.frequency_hz - found.centre_hz) + each.width_hz / 2,
+                                         lora.RESERVED_SHARE * found.rates_hz[0] / 2 + 1)
+                self.assertEqual(sorted(found.rates_hz), sorted(lora.RESERVED_RATES_HZ))    # else its lower rates
+        self.assertEqual(self.reservation().rates_hz, lora.RESERVED_RATES_HZ)
+        self.assertEqual(self.reservation(free_hz=434_855_000).rates_hz[-2:], (1_200_000.0, 1_024_000.0))
+
+    def test_a_reservation_without_a_channel_says_why(self) -> None:
+        for plan, settings, why in (
+                ("americas", {"band": "440"}, "no channel to decode at 440 MHz: choose another Band in its settings"),
+                ("europe", {"band": "440", "lora_aprs": False, "free_hz": 433_775_000}, "no channel to decode at 440 MHz"),
+                ("europe", {"lora_aprs": False}, "no channel to decode: tick LoRa APRS")):
+            with self.subTest(plan=plan, settings=settings), self.assertRaisesRegex(ValueError, why):
+                self.reservation(plan, **settings)
+
+    def test_band_offers_the_bands_of_the_plan_in_use(self) -> None:
+        def offered(plan: str, **settings) -> tuple[str, ...]:
+            return PLUGIN.offered({**PLUGIN.defaults(), **settings}, PLANS[plan].decoder_frequencies("lora"))["band"]
+        self.assertEqual({plan: offered(plan) for plan in PLANS},
+                         {"europe": ("automatic", "433", "440"), "france": ("automatic", "433", "440"),
+                          "americas": ("automatic", "433"), "asia-pacific": ("automatic", "433")})
+        self.assertEqual(offered("americas", free_hz=439_000_000), ("automatic", "433", "440"))
+        # Every LoRa frequency of every plan lies in a band that Band may offer.
+        for plan, each in PLANS.items():
+            for frequency_hz, name in each.decoder_frequencies("lora"):
+                with self.subTest(plan=plan, name=name):
+                    self.assertIsNotNone(lora._band_of(frequency_hz))
 
     def test_its_errors_keep_to_their_type_and_lines(self) -> None:
         # It may hear private correspondence, which an error's text might quote.

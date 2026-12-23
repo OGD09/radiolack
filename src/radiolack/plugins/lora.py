@@ -29,6 +29,10 @@ The band plan names the known channels (``decoder: "lora"``), an entry's
 name saying its format. The channels are decoded in this order, up to the
 core's bound: LoRa APRS's, then the free one.
 
+The receiver may be reserved for it (``_reservation``): Band chooses
+which band's channels it tunes to, among those where the band plan in use
+names LoRa or where the free channel lies.
+
 An error of the plugin is logged and shown by its type and code lines
 alone, as the private family's (``Plugin.private_errors``), and nothing
 that it receives goes in the log.
@@ -41,7 +45,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from . import aprs, ax25
-from .core import Block, ChannelInput, Output, Plugin, Setting, Value
+from .core import Block, ChannelInput, Output, Plugin, Reservation, Setting, Value, mhz_text
 from .lora_phy import OVERSAMPLING, SPREADING_FACTORS, Frame, Receiver
 
 ID = "lora"
@@ -76,7 +80,22 @@ FREE_BANDWIDTH = Setting("free_bandwidth", "Bandwidth", "choice", "125", group="
                          options=(("62.5", "62.5 kHz"), ("125", "125 kHz"), ("250", "250 kHz"), ("500", "500 kHz")))
 FREE_SPREADING = Setting("free_spreading", "Spreading factor", "choice", "12", group="Free channel",
                          options=tuple((str(each), str(each)) for each in SPREADING_FACTORS))
-SETTINGS = (APRS, FREE_FREQUENCY, FREE_BANDWIDTH, FREE_SPREADING)
+# The bands where a reserved receiver may be tuned, their edges in hertz around the frequencies that LoRa takes
+# there in any region: every LoRa entry of every band plan lies in one (tests/test_lora.py). Band offers those of the
+# plan in use.
+BANDS = (("433", "433 MHz", 432_000_000, 436_000_000), ("440", "440 MHz", 438_000_000, 440_000_000))
+AUTOMATIC = "automatic"
+BAND = Setting("band", "Band", "choice", AUTOMATIC, group="Reserved receiver",
+               options=((AUTOMATIC, "Automatic"), *((value, name) for value, name, _, _ in BANDS)))
+SETTINGS = (APRS, FREE_FREQUENCY, FREE_BANDWIDTH, FREE_SPREADING, BAND)
+
+# The rates of a reserved receiver, AIS's: an RTL-SDR's 1.024 MS/s, then those that other receivers start at. The
+# channels lie within RESERVED_SHARE of half the span, out of the receiver's own filter at its edges, and
+# RESERVED_GUARD_HZ at least from its centre, whose DC line would otherwise fall in one.
+RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0,
+                     2_500_000.0, 3_000_000.0, 6_000_000.0)
+RESERVED_SHARE = 0.65
+RESERVED_GUARD_HZ = 50_000.0
 
 
 def channel(frequency_hz: float, bandwidth_hz: float, label: str) -> ChannelInput:
@@ -109,6 +128,67 @@ def _channels(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]])
         frequency_hz, bandwidth_hz, _ = free
         channels.setdefault((frequency_hz, bandwidth_hz), channel(frequency_hz, bandwidth_hz, FREE_LABEL))
     return tuple(channels.values())
+
+
+def _band_of(frequency_hz: float) -> str | None:
+    """The band of ``BANDS`` where a frequency lies, or None."""
+    return next((value for value, _, low, high in BANDS if low <= frequency_hz <= high), None)
+
+
+def _offered(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]]) -> dict[str, tuple[str, ...]]:
+    """The bands that Band offers: those where the band plan in use names a
+    LoRa frequency, its format ticked or not, or where the free channel
+    lies."""
+    free = free_channel(settings)
+    held = {_band_of(frequency_hz) for frequency_hz in
+            (*(frequency_hz for frequency_hz, _ in planned), *(() if free is None else (free[0],)))}
+    return {BAND.key: (AUTOMATIC, *(value for value, _, _, _ in BANDS if value in held))}
+
+
+def _centre(channels: Sequence[ChannelInput]) -> tuple[float, float]:
+    """Where a receiver that holds ``channels`` is centred, and how far
+    from there their farthest edge lies: above them all, between two or
+    below them all, ``RESERVED_GUARD_HZ`` at least from each one's edges,
+    wherever that reach is the shortest."""
+    edges = sorted((each.frequency_hz - each.width_hz / 2, each.frequency_hz + each.width_hz / 2) for each in channels)
+    lowest, highest = edges[0][0], max(high for _, high in edges)
+    centres = [highest + RESERVED_GUARD_HZ, lowest - RESERVED_GUARD_HZ]
+    reached = edges[0][1]
+    for low, high in edges[1:]:
+        if low - reached >= 2 * RESERVED_GUARD_HZ:
+            # Within the gap, as near the middle of them all as the guard lets it.
+            centres.append(min(max((lowest + highest) / 2, reached + RESERVED_GUARD_HZ), low - RESERVED_GUARD_HZ))
+        reached = max(reached, high)
+    return min(((centre, max(highest - centre, centre - lowest)) for centre in centres), key=lambda one: one[1])
+
+
+def _reservation(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]]) -> Reservation:
+    """Where a receiver reserved for it tunes: the channels of the band
+    that Band chooses, Automatic taking its first channel's, LoRa APRS's
+    while it is ticked, else the free channel's, alone where no band of
+    ``BANDS`` holds it; centred clear of its DC (``_centre``), at the
+    lowest of ``RESERVED_RATES_HZ`` that holds them, or else the highest
+    that the receiver takes, the tab then saying how many lie beyond it.
+    Raises ValueError, saying why, while its settings and the band plan
+    give it no channel there."""
+    channels = _channels(settings, planned)
+    if not channels:
+        raise ValueError(f"LoRa cannot reserve the receiver: {NO_CHANNELS}")
+    chosen = str(settings.get(BAND.key, BAND.default))
+    band = _band_of(channels[0].frequency_hz) if chosen == AUTOMATIC else chosen
+    if band is None:
+        held, label = channels[:1], f"{mhz_text(channels[0].frequency_hz)} MHz"
+    else:
+        held = tuple(each for each in channels if _band_of(each.frequency_hz) == band)
+        label = dict(BAND.options)[band]
+        if not held:
+            raise ValueError(f"LoRa cannot reserve the receiver: no channel to decode at {label}: choose another Band "
+                             "in its settings")
+    centre_hz, reach_hz = _centre(held)
+    needed_hz = 2 * reach_hz / RESERVED_SHARE
+    rates = (*(rate_hz for rate_hz in RESERVED_RATES_HZ if rate_hz >= needed_hz),
+             *(rate_hz for rate_hz in reversed(RESERVED_RATES_HZ) if rate_hz < needed_hz))
+    return Reservation(centre_hz, rates, 2 * reach_hz, label=label, channels_hz=tuple(each.frequency_hz for each in held))
 
 
 def packet_of(text: bytes) -> ax25.Packet | None:
@@ -264,6 +344,7 @@ PLUGIN = Plugin(
     id=ID, name="LoRa", family="open", input="channels", several_rates=True,
     rates=(OVERSAMPLING * LOWEST_BANDWIDTH_HZ, OVERSAMPLING * HIGHEST_BANDWIDTH_HZ),
     make=LoraDecoder, settings=SETTINGS, views=("map", "table", "journal"), channels=_channels,
+    reserve_planned=_reservation, offered=_offered,
     entity_s=STATION_S, messages=MESSAGES, entity_names=("station", "stations"), track_s=STATION_S,
     groups=GROUPS, map_once_placed=True, private_errors=True, no_channels=NO_CHANNELS,
     suggested={"": {APRS.key: True}})

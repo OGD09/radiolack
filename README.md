@@ -3141,7 +3141,13 @@ while one of them fits in the span. Beside them, one **free channel**,
 off until its **Frequency** is typed in its settings, has its
 **Bandwidth**, 62.5, 125, 250 or 500 kHz, and its **Spreading factor**,
 7 to 12, which must be the senders'. A channel must lie within the span,
-whole; the receiver is not tuned. **LoRa APRS**, ticked by default,
+whole. In **Decode**, its switch offers the span as it is or the receiver
+reserved for it, tuned to the channels of its **Band**: **Automatic**, LoRa
+APRS's while it is ticked, otherwise the free channel's, or one of the
+bands where the band plan in use names LoRa, 433 or 440 MHz in Europe's
+and France's. The receiver comes back at **Release**; where it takes no
+rate wide enough for them all, the tab says how many lie beyond its
+span. **LoRa APRS**, ticked by default,
 reads its packets as the APRS plugin does, without starting it: a
 station, object or item an entity of its table and of its map, kept an
 hour, with the frequency, spreading factor, bandwidth, coding rate, SNR
@@ -3159,7 +3165,7 @@ is, its frequency, spreading factor and SNR, the latest it said and when
 it was seen; a press on a row opens its card, which gives every field.
 Its decoder has been tested on synthetic signals alone: no real LoRa
 signal has been received with it yet. `--decode lora` starts it at
-start, and `python3 tools/watch_plugin.py 8080 lora` prints what it
+start, on the span as it is, and `python3 tools/watch_plugin.py 8080 lora` prints what it
 hears.
 
 **The schedule** receives satellites automatically, whether or not an

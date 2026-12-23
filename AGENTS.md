@@ -628,7 +628,10 @@ the history under the tag `v0.1.0`.
   ISM sensors' (its channel then taken from it), its centre frequency, rates and narrowest
   analogue bandwidth, and, for one whose reservation follows the clock
   (`Plugin.hops`, `Hop`), FT8 and WSPR's band hopping, it now and next
-  with its slots' start, labelled (`Reservation.label`), loads them and runs
+  with its slots' start, labelled (`Reservation.label`), or, for one whose
+  reservation follows the band plan's frequencies, LoRa's
+  (`Plugin.reserve_planned`), the channels that it is to hold and the
+  options that they leave to its choices (`Plugin.offered`), loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
   oldest, its losses logged at most once a minute, an exception stopping
   it alone, a private plugin's logged and shown by its type and code
@@ -1319,7 +1322,9 @@ the history under the tag `v0.1.0`.
   the known channels that the band plan names, LoRa APRS's so far,
   first, every spreading factor at once, then the free channel typed in
   its settings, at its own (`_channels`), each at twice its bandwidth on
-  the air (`Block.rate_scale`); LoRa APRS's text into an `ax25.Packet`
+  the air (`Block.rate_scale`), or the receiver reserved, Band's channels
+  held clear of its centre (`_reservation`, `_offered`, `BANDS`); LoRa
+  APRS's text into an `ax25.Packet`
   (`packet_of`), read by APRS's reader (`aprs.Stations`), any other
   frame raw, an entity per channel, settings and sync word, Meshtastic's
   and LoRaWAN's by their sync words on the free channel alone, a frame

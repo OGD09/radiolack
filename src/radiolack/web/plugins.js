@@ -194,6 +194,15 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
       return hop.reserveWhy ? { action: null, text: `${hop.reserveWhy[0].toUpperCase()}${hop.reserveWhy.slice(1)}.` }
         : { action: 'reserve', text: 'Reserved, following its band hopping.' };
     }
+    const reservation = state?.reservation;
+    if (reservation) {
+      // It follows the band plan's frequencies (LoRa's), refused while its settings and the plan give none.
+      if (reservation.why || !reservation.label) {
+        const why = reservation.why ?? 'no channel to decode';
+        return { action: null, text: `${why[0].toUpperCase()}${why.slice(1)}.` };
+      }
+      return { action: 'reserve', text: `Reserved and set to its channels at ${reservation.label}.` };
+    }
     return { action: 'reserve', text: `Reserved and set to ${at}.` };
   };
   /**

@@ -143,6 +143,11 @@ console.log(JSON.stringify({
   state({ hop: { band: null, next: null, next_s: null, skipped: null, why: null, reserve_why: 'tick it first' } }),
   state({ hop: { band: '40 m', next: '20 m', next_s: 'x', skipped: '', why: 3 } }), state({ hop: 'x' }), state({})]
     .map((message) => s.decodePluginsState(message)?.plugins[0].hop),
+  reservations: [state({ reservation: { label: '433 MHz', frequencies_hz: [433775000, 'x'], why: null,
+    offered: { band: ['automatic', 433, '433'], other: 3 } } }),
+  state({ reservation: { label: null, frequencies_hz: [], why: 'no channel', offered: {} } }),
+  state({ reservation: { label: 3 } }), state({ reservation: 'x' }), state({})]
+    .map((message) => s.decodePluginsState(message)?.plugins[0].reservation),
   channels: [state({ channel: { width_hz: 220000, rate_hz: 250000 } }), state({ channel: null }),
     state({ channel: { width_hz: 0, rate_hz: 250000 } }), state({ channel: { width_hz: 220000 } }),
     state({ channel: 3 }), state({})].map((message) => s.decodePluginsState(message)?.plugins[0].channel),
@@ -228,6 +233,11 @@ console.log(JSON.stringify({
     { band: null, next: null, nextS: null, skipped: null, why: null, reserveWhy: "tick Follow WSPR's band hopping first" },
   ].map((hop) => v.startChoices(entry({ input: 'channels', inputs: ['channels', 'vfo'], reserves: true }),
     state({ state: 'off', channels: [{ label: 'FT8' }], hop }), [], true, plugins, label)
+    .map((choice) => [choice.label, choice.action, choice.text])),
+  plannedChoices: [{ label: '433 MHz', frequenciesHz: [433775000], why: null, offered: {} },
+    { label: null, frequenciesHz: [], why: 'no channel to decode at 440 MHz', offered: {} },
+  ].map((reservation) => v.startChoices(entry({ id: 'lora', input: 'channels', reserves: true }),
+    state({ state: 'off', channels: [{ label: 'LoRa APRS' }], reservation }), [], true, plugins, label)
     .map((choice) => [choice.label, choice.action, choice.text])),
   states: [v.stateText(undefined, null, false), v.stateText(state({}), 2, true), v.stateText(state({}), null, false),
     v.stateText(state({ state: 'waiting', why: '1090.000 MHz lies outside the span' }), null, false),
@@ -734,7 +744,7 @@ class PluginsViewTest(unittest.TestCase):
                                                          "journalStopped": None, "outputs": [],
                                                          "refused": 0, "imageProblem": None,
                                                          "recording": None, "channelIq": None,
-                                                         "channelIqStopped": None, "hop": None}],
+                                                         "channelIqStopped": None, "hop": None, "reservation": None}],
                                             "holder": None})
         # An engine older than frequency_hz; then the malformed states.
         self.assertIsNone(out["states"][1]["plugins"][0]["frequencyHz"])
@@ -776,6 +786,11 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["channels"], [{"widthHz": 220_000, "rateHz": 250_000}, None, None, None, None, None])
         # A plugin's band hopping: where it tuned the receiver it holds, or why it cannot reserve one; a malformed
         # field's parts left out, none for another plugin or from an older engine.
+        # A reservation that follows the band plan's frequencies, LoRa's.
+        self.assertEqual(out["reservations"], [
+            {"label": "433 MHz", "why": None, "offered": {"band": ["automatic", "433"]}, "frequenciesHz": [433775000]},
+            {"label": None, "why": "no channel", "offered": {}, "frequenciesHz": []},
+            {"label": None, "why": None, "offered": {}, "frequenciesHz": []}, None, None])
         self.assertEqual(out["hops"], [
             {"band": "40 m", "next": "20 m", "nextS": 1_800_000_600, "skipped": "30 m", "why": "outside its reach",
              "reserveWhy": None},
@@ -882,6 +897,10 @@ class PluginsViewTest(unittest.TestCase):
         self.assertEqual(out["hopChoices"], [
             [channels, ["This receiver, reserved", "reserve", "Reserved, following its band hopping."]],
             [channels, ["This receiver, reserved", None, "Tick Follow WSPR's band hopping first."]]])
+        # One whose reservation follows the band plan's frequencies, LoRa's, likewise.
+        self.assertEqual([choices[1] for choices in out["plannedChoices"]], [
+            ["This receiver, reserved", "reserve", "Reserved and set to its channels at 433 MHz."],
+            ["This receiver, reserved", None, "No channel to decode at 440 MHz."]])
         self.assertEqual(out["states"], [
             {"text": "Off", "kind": "off"}, {"text": "Running on receiver 2, reserved", "kind": "ok"},
             {"text": "Running", "kind": "ok"},

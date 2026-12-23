@@ -7211,11 +7211,13 @@ errors, the keys' file, the ports, the channels' order, the limits.
   decoded, never silently fewer.
 - **The receiver reserved**, from Start…: a setting, Band, says where,
   Automatic, LoRa APRS's frequency, by default, or one of the bands
-  where the plan in use has a channel of the formats (433, 470, 865,
-  868, 915 or 923 MHz); the receiver centred so that its channels stand
-  clear of its DC, at a rate that holds them where it has one. A band
-  without a channel of the formats ticked refuses the reservation,
-  saying so. `--decode lora` decodes the span as it is.
+  where the plan in use has a channel of the formats (433, 440, 470,
+  865, 868, 915 or 923 MHz, each with the pull request that brings its
+  channels); the receiver centred so that its channels stand clear of
+  its DC, at a rate that holds them where it has one, the tab saying how
+  many lie beyond its span otherwise. A band without a channel of the
+  formats ticked refuses the reservation, saying so. `--decode lora`
+  decodes the span as it is.
 
 ### LoRa's frequencies, by region
 
@@ -7596,6 +7598,27 @@ of six runs without one, a seventh, beside other tests, set aside.
   frequencies, by region); the free channel takes them. The ISM sensors'
   suggestion and reservation stay as they were, though 433.900 MHz's
   channel overlaps theirs at 433.920 MHz: each keeps its button.
+- **Pull request 6, the reservation and its Band**: the core's
+  `Plugin.reserve_planned`, a reservation given the band plan's
+  frequencies as `channels` is, and `Plugin.offered`, the options that
+  they leave to a choice, both in the plugins state's `reservation`; the
+  other plugins' reservations are unchanged. Band offers Automatic, 433
+  MHz and, in Europe's and France's plans, 440 MHz, for 439.9125 MHz,
+  too far from the others for one reservation; a band where the free
+  channel lies is offered too, its channel then held with the plan's.
+  Automatic takes LoRa APRS's band while it is ticked, else the free
+  channel's, or that channel alone where Band has no band for it, such
+  as 915 MHz. The receiver is centred 50 kHz at least from its channels'
+  edges, above them, below them or between two, wherever the farthest
+  edge is the nearest, at the lowest of AIS's rates where they lie
+  within 65% of half the span: 434.020 MHz at 1.024 MS/s in Europe,
+  433.895 MHz in the Americas. Where it takes none of those, it takes
+  its highest, and the tab says in amber how many of the band's channels
+  lie beyond the span; the bound of six decoded stands. Another band,
+  format, free channel or band plan moves the receiver in place, or
+  leaves it where it is where the plan gives none, the log saying so; a
+  refusal, the release, the plugin's stop and a pass that takes the
+  receiver bring it back as any other plugin's.
 
 ### LoRa's done when
 

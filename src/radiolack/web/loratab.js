@@ -48,13 +48,16 @@ export function loraColumns(full, oneView) {
 /**
  * The line under the head while the plugin runs or waits: its channels
  * within the span, each format's together, those left out counted, in
- * amber, or what to do while none lies there; null while it is stopped,
+ * amber, or what to do while none lies there; while it holds the receiver,
+ * how many of the channels that it was reserved for lie beyond its span,
+ * where it takes no rate that holds them all; null while it is stopped,
  * reads a recording or has no channel at all, which its state says.
  * @param {PluginState | undefined} state
  * @param {{centreHz: number, rateHz: number} | null} capture  the receiver shown's span
+ * @param {boolean} holds  it holds that receiver
  * @returns {{text: string, warn: boolean} | null}
  */
-export function channelsLine(state, capture) {
+export function channelsLine(state, capture, holds) {
   if (!state || (state.state !== 'running' && state.state !== 'waiting') || state.recording || !capture) return null;
   if (!state.channels?.length) return null;
   const within = channelsWithin(state.channels, capture);
@@ -67,10 +70,16 @@ export function channelsLine(state, capture) {
     byLabel.set(label, [...byLabel.get(label) ?? [], formatFrequency(channel.frequencyHz)]);
   }
   const listed = [...byLabel].map(([label, places]) => `${label} ${places.join(', ')}`.trim()).join(' · ');
+  const reserved = holds ? state.reservation : null;
+  const wanted = reserved ? reserved.frequenciesHz.length : 0;
+  const beyond = reserved ? reserved.frequenciesHz.filter((hz) => !within.some((one) => one.frequencyHz === hz)).length : 0;
+  const left = reserved && beyond
+    ? ` · ${beyond} of its ${wanted} at ${reserved.label} lie${beyond === 1 ? 's' : ''} beyond this receiver's span` : '';
   if (decoded.length < within.length) {
-    return { text: `${decoded.length} of the ${within.length} channels in the span are decoded: ${listed}`, warn: true };
+    return { text: `${decoded.length} of the ${within.length} channels in the span are decoded: ${listed}${left}`,
+      warn: true };
   }
-  return { text: `${within.length} channel${within.length === 1 ? '' : 's'}: ${listed}`, warn: false };
+  return { text: `${within.length} channel${within.length === 1 ? '' : 's'}: ${listed}${left}`, warn: beyond > 0 };
 }
 
 /**

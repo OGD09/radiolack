@@ -1847,7 +1847,8 @@ export class PluginsPane {
           this.#results.get(entry.id)?.entities ?? [], Date.now() / 1000)
           : entry.id === FT8_ID ? headWhere(state, this.#host.capture()) ?? inputText(entry, state)
             // LoRa's line under the head names its channels.
-            : takenInput(entry, state) === 'receiver' || channelsLine(state, this.#host.capture()) ? null : inputText(entry, state),
+            : takenInput(entry, state) === 'receiver' 
+              || channelsLine(state, this.#host.capture(), holds) ? null : inputText(entry, state),
       capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
       journalStopText(state) || null, iqStopText(state) || null].filter(Boolean).join(' · ');
@@ -1946,7 +1947,8 @@ export class PluginsPane {
   #drawSlots(entry, state) {
     const line = entry?.id === FT8_ID
       ? slotsLine(state, this.#results.get(entry.id)?.messages ?? [], this.#host.capture(), Date.now() / 1000)
-      : entry?.id === LORA_ID ? { slots: [], clock: null, advice: null, hop: channelsLine(state, this.#host.capture()) }
+      : entry?.id === LORA_ID ? { slots: [], clock: null, advice: null, 
+        hop: channelsLine(state, this.#host.capture(), this.#state?.holder === entry.id) }
         : null;
     if (!line || (!line.slots.length && !line.clock && !line.advice && !line.hop)) {
       if (!this.#slots.hidden) {
@@ -3410,7 +3412,8 @@ export class PluginsPane {
     }
     const remote = this.#host.stream.remote;
     const key = open && entry && state
-      ? JSON.stringify([entry.id, state.settings, state.fromPlan, state.outputs, state.refused, remote]) : '';
+      ? JSON.stringify([entry.id, state.settings, state.fromPlan, state.outputs, state.refused, remote,
+        state.reservation?.offered]) : '';
     if (this.#panel.hidden === !open && key === this.#keys.settings) { this.#settingsSkipped = false; return; }
     // A text field being typed in keeps its text while another interface changes a setting: the panel is drawn
     // again once the focus leaves it (the panel's focusout). A box or a list follows at once, and keeps the focus.
@@ -3476,7 +3479,10 @@ export class PluginsPane {
         const select = el('select');
         select.id = inputId;
         select.dataset.setting = setting.key;
+        // Those that the band plan in use leaves, LoRa's bands, and the one chosen, which another plan may not have.
+        const offered = state.reservation?.offered[setting.key];
         for (const option of setting.options) {
+          if (offered && option.value !== value && !offered.includes(option.value)) continue;
           const o = el('option', '', option.name);
           o.value = option.value;
           o.selected = option.value === value;

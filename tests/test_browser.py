@@ -5603,6 +5603,43 @@ class BrowserTest(unittest.TestCase):
                 foot.get_by_role("button", name="Close the details").tap()
                 expect(foot).to_be_hidden()
 
+    def test_lora_s_start_offers_the_span_or_the_receiver_reserved_on_a_band_of_the_plan(self):
+        # LoRa (plugins.md, Where LoRa stands, pull request 6): its channels in the span, or the receiver reserved
+        # for a band's; Band lists those of the plan in use alone and moves the receiver, which comes back at Stop.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        server = LocalServer(source=RtlSdrSource("lora", program=FAKE_RTL_TCP, centre_hz=145_000_000))
+        server.start()
+        self.addCleanup(server.stop)
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                page.keyboard.press("5")
+                line = page.locator('#decode-list li[data-plugin="lora"]')
+                line.get_by_role("switch", name="Run LoRa").click()
+                choices = line.locator(".start-choice")
+                expect(choices).to_have_count(2)
+                expect(choices.nth(0)).to_contain_text(
+                    "Decodes its channels within the span, waiting while none lies there.")
+                expect(choices.nth(1)).to_contain_text("Reserved and set to its channels at 433 MHz.")
+                choices.nth(1).get_by_role("button", name=re.compile(r", reserved$")).click()
+                head, slots = page.locator("#pane-head"), page.locator("#pane-slots")
+                expect(head).to_contain_text("Running, reserved")
+                expect(head).to_contain_text("434.020 MHz")
+                expect(slots).to_have_text("2 channels: LoRa APRS 433.775, 433.900")
+                expect(page.locator("#plugin-chips .plugin-chip.lock")).to_have_text("LoRa")
+                expect(page.locator("#pane-body tbody")).to_contain_text("Q3LMN-10", timeout=40_000)
+                page.get_by_role("button", name="LoRa's settings").click()
+                band = page.get_by_label("Band", exact=True)
+                expect(band).to_have_value("automatic")
+                expect(band.locator("option")).to_have_text(["Automatic", "433 MHz", "440 MHz"])
+                band.select_option("440")
+                expect(slots).to_have_text("1 channel: LoRa APRS 439.9125")
+                band.select_option("automatic")
+                expect(head).to_contain_text("434.020 MHz")
+                page.keyboard.press("5")
+                line.get_by_role("switch", name="Run LoRa").click()
+                expect(page.locator("#plugin-chips .plugin-chip.lock")).to_have_count(0)
+                expect(page.locator("#status")).to_contain_text("RTL-SDR")
+
     def test_ism_s_start_offers_its_channel_or_the_receiver_reserved(self):
         # Its switch gives the receiver two lines (plugins.md, ISM sensors, pull request 10): its channel, which waits
         # outside the span, and the receiver reserved, centred 200 kHz above 433.920 MHz, where the probes come.

@@ -350,12 +350,16 @@ class PluginHost:
                 if run is not None and run.active:
                     run.configure(planned)
                 changed = True
+        if self.holder is not None and self.holder.reserve_planned is not None:
+            settings = self._settings[self.holder.id]
+            self._follow_plan(self.holder, settings, settings)
         if changed:
             self._on_state()
 
     def _follow_plan(self, plugin: Plugin, values: Mapping[str, Value], planned: Mapping[str, Value]) -> None:
         """The receiver that ``plugin`` holds moved to where the new plan's
-        settings tune it, the ISM sensors' frequency; where the receiver
+        settings tune it, the ISM sensors' frequency, or its frequencies,
+        LoRa's channels; where the receiver
         refuses, or the plan gives none, it stays, the plugin waiting while
         its channel lies outside the span, which its state says."""
         try:
@@ -363,14 +367,18 @@ class PluginHost:
         except ValueError as error:
             log.info("%s keeps the receiver where it was: %s", plugin.name, error)
 
-    @staticmethod
-    def _where(plugin: Plugin, settings: Mapping[str, Value]) -> Reservation | None:
+    def reservation(self, plugin: Plugin, settings: Mapping[str, Value]) -> Reservation:
+        """Where ``plugin`` tunes a receiver reserved for it with
+        ``settings`` and the band plan in use; raises ValueError, saying
+        why, where they give it nowhere."""
+        return plugin.reservation(settings, self._planned_frequencies(plugin.id))
+
+    def _where(self, plugin: Plugin, settings: Mapping[str, Value]) -> Reservation | None:
         """Where ``plugin`` tunes a receiver reserved for it with
         ``settings``, or None where they give it nowhere, as the ISM
         sensors' without a Frequency."""
-        assert plugin.reserve is not None
         try:
-            return plugin.reserve(settings)
+            return self.reservation(plugin, settings)
         except ValueError:
             return None
 
@@ -378,10 +386,13 @@ class PluginHost:
         """The receiver that ``plugin`` holds moved where ``after`` tunes
         it, when that differs from ``before``; raises ValueError, saying
         why, changing nothing, when the receiver refuses or ``after``
-        gives it nowhere while ``before`` did."""
-        was, will = self._where(plugin, before), self._where(plugin, after)
+        gives it nowhere while ``before`` did. A reservation that follows
+        the band plan's frequencies is compared with where the receiver
+        was tuned: the plan may have changed since."""
+        was = self._held_where if plugin.reserve_planned is not None else self._where(plugin, before)
+        will = self._where(plugin, after)
         if will is None and was is not None:
-            plugin.reserve(after)     # raises, saying why
+            self.reservation(plugin, after)     # raises, saying why
         if will is not None and will != was:
             self._tune(plugin, after)
 
@@ -441,6 +452,27 @@ class PluginHost:
                       "next_s": hop.next_s, "skipped": None if skipped is None else skipped[0].label,
                       "why": None if skipped is None else skipped[1]})
         return state
+
+    def _reservation_state(self, plugin_id: str) -> dict[str, Any] | None:
+        """A plugin whose reservation follows the band plan's frequencies:
+        the label and the channels of where it tuned the receiver it holds,
+        or would tune one, or why its settings and the plan give it none,
+        and the options that they leave to its choices. None for any other
+        plugin."""
+        plugin = self._catalogue[plugin_id]
+        if plugin.reserve_planned is None:
+            return None
+        settings = self._settings[plugin_id]
+        where, why = (self._held_where if self.holder is plugin else None), None
+        if where is None:
+            try:
+                where = self.reservation(plugin, settings)
+            except ValueError as error:
+                why = str(error).removeprefix(f"{plugin.name} cannot reserve the receiver: ")[:200]
+        offered = {} if plugin.offered is None else plugin.offered(settings, self._planned_frequencies(plugin_id))
+        return {"label": None if where is None else where.label,
+                "frequencies_hz": [] if where is None else list(where.channels_hz), "why": why,
+                "offered": {key: list(options) for key, options in offered.items()}}
 
     def _with_plan(self, plugin_id: str, values: Mapping[str, Value],
                    from_plan: set[str] | None = None) -> dict[str, Value]:
@@ -509,7 +541,7 @@ class PluginHost:
                             "recording": self._recording_state(plugin_id),
                             "channel_iq": self._channel_iq_state(plugin_id),
                             "channel_iq_stopped": self._channel_iq_stopped.get(plugin_id),
-                            "hop": self._hop_state(plugin_id)})
+                            "hop": self._hop_state(plugin_id), "reservation": self._reservation_state(plugin_id)})
             if run is not None:
                 self._lost_sent[plugin_id] = run.lost_s
                 self._refused_sent[plugin_id] = self._refused(plugin_id)
@@ -888,12 +920,12 @@ class PluginHost:
         run_asked, reserve_asked = changes.get("run"), changes.get("reserve")
         if run_asked is True or reserve_asked is True:
             self._check_ended(plugin)       # may refuse: nothing changed yet
-        if (self.holder is plugin and plugin.reserve is not None and reserve_asked is not False
+        if (self.holder is plugin and plugin.reserves and reserve_asked is not False
                 and run_asked is not False):
             # Moves the receiver it holds, or refuses: nothing changed yet.
             self._move_held(plugin, self._settings[plugin.id], settings)
         if reserve_asked is True and self.holder is not plugin:
-            if plugin.reserve is None:
+            if not plugin.reserves:
                 raise ValueError(f"{plugin.name} does not take a receiver of its own")
             if self.holder is not None:
                 raise ValueError(f"the receiver is reserved for {self.holder.name}")
