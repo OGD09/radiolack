@@ -3136,7 +3136,7 @@ patented by Semtech. It only receives. For now it listens to one **free channel*
 until its **Frequency** is typed in its settings, with its **Bandwidth**, 62.5,
 125, 250 or 500 kHz, and its **Spreading factor**, 7 to 12, which must
 be the senders': LoRa APRS is most often at 433.775 MHz, 125 kHz and
-SF 12. The channel must lie within the span, whole; the receiver is not
+SF 12; until a frequency is typed, its tab says so. The channel must lie within the span, whole; the receiver is not
 tuned. **LoRa APRS**, ticked by default, reads its packets as the APRS
 plugin does, without starting it: a station, object or item an entity of
 its table and of its map, kept an hour, with the frequency, spreading
@@ -3146,7 +3146,8 @@ those settings, with its frames counted, and a line per frame in the
 journal, its bytes in hexadecimal; frames of Meshtastic and LoRaWAN show
 so too, not read, and nothing is decrypted. A frame whose CRC fails is
 left out; one that carries none may hold wrong bytes, and its line ends
-with "(no CRC)". `--decode lora` starts it at start, and `python3
+with "(no CRC)". Its decoder has been tested on synthetic signals alone:
+no real LoRa signal has been received with it yet. `--decode lora` starts it at start, and `python3
 tools/watch_plugin.py 8080 lora` prints what it hears.
 
 **The schedule** receives satellites automatically, whether or not an

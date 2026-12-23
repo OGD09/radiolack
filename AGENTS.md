@@ -1323,7 +1323,8 @@ the history under the tag `v0.1.0`.
   (`packet_of`), read by APRS's reader (`aprs.Stations`), any other
   frame raw, an entity per channel, settings and sync word, Meshtastic's
   and LoRaWAN's by their sync words on the free channel alone, a frame
-  without a CRC kept only with a known sync word and marked; received
+  without a CRC kept only with a known sync word and marked, and what to
+  do while it has no channel (`Plugin.no_channels`); received
   only so far;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):

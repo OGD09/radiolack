@@ -756,7 +756,7 @@ class PluginHost:
             except (TypeError, ValueError) as error:
                 raise ValueError(f"{plugin.name}'s channels: {error}") from None
             if not channels:
-                raise ValueError(f"{plugin.name}: {channels_wait(channels, rate_hz)}")
+                raise ValueError(f"{plugin.name}: {channels_wait(plugin, channels, rate_hz)}")
             needed_hz = min(channel.rate_hz for channel in channels)
             if rate_hz < needed_hz:
                 raise ValueError(f"{plugin.name}'s channels need {needed_hz / 1e3:g} kHz of samples: "

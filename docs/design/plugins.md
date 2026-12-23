@@ -7531,7 +7531,8 @@ plugin marks such a frame "no CRC".
 - **Pull request 4a, the plugin's engine**: `lora`, LoRa APRS's stations
   through APRS's own reader (`aprs.Stations`), any other frame raw, and
   the free channel; the band plans name no LoRa frequency until pull
-  request 5, so that the free channel alone receives, in the pane's
+  request 5, so that the free channel alone receives, its tab saying to
+  type its frequency until then (`Plugin.no_channels`), in the pane's
   general tab, LoRa's own tab waiting for the owner's approval of its
   mock-ups. Frames of Meshtastic and LoRaWAN, known by their sync words,
   show raw on the free channel alone, and are left out of a known one

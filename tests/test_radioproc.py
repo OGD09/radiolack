@@ -918,6 +918,8 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         plugins = await message_where(subscription, state("plugins", lambda message:
                                                           lora_state(message)["state"] == "waiting"))
         self.assertEqual(lora_state(plugins)["channels"], [])
+        self.assertEqual(lora_state(plugins)["why"],
+                         "no channel to decode: type the free channel's Frequency in its settings")
         radio.configure_plugin({"id": "lora", "settings": {"free_hz": fake_rtl_tcp.LORA_HZ, "free_spreading": "9"}},
                                subscription)
         plugins = await message_where(subscription, state("plugins", lambda message:

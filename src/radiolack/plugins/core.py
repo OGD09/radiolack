@@ -772,7 +772,9 @@ class Plugin:
     table or its journal under its map: Messages | Addresses.
     ``private_errors``, for a plugin of the open family that also hears
     private correspondence, LoRa's, logs and shows an error of its own by
-    its type and code lines alone, as the private family's."""
+    its type and code lines alone, as the private family's.
+    ``no_channels`` is why a "channels" plugin waits while its settings
+    and the band plan give it none."""
 
     id: str
     name: str
@@ -807,6 +809,7 @@ class Plugin:
     journal_name: str = "Journal"
     several_rates: bool = False
     private_errors: bool = False
+    no_channels: str = "the band plan names none of its channels"
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -1279,11 +1282,11 @@ def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> st
     return None
 
 
-def channels_wait(channels: Sequence[ChannelInput], rate_hz: float) -> str:
-    """Why a "channels" plugin none of whose ``channels`` lies within
-    samples at ``rate_hz`` cannot decode them."""
+def channels_wait(plugin: Plugin, channels: Sequence[ChannelInput], rate_hz: float) -> str:
+    """Why ``plugin``, of the "channels" input, none of whose ``channels``
+    lies within samples at ``rate_hz``, cannot decode them."""
     if not channels:
-        return "the band plan names none of its channels"
+        return plugin.no_channels
     needed_hz = min(channel.rate_hz for channel in channels)
     if rate_hz < needed_hz:
         return (f"its channels need {needed_hz / 1e3:g} kHz of samples: "
@@ -1646,7 +1649,7 @@ class PluginRun:
                     within = within[:MAX_DECODED]      # each costs a share of every block
                     if not within:
                         filters = None
-                        self._set_state("waiting", channels_wait(wanted_all, rate_hz))
+                        self._set_state("waiting", channels_wait(plugin, wanted_all, rate_hz))
                         continue
                     if filters is None or filters.key != (tuple(within), frequency_hz, rate_hz, queued.rate_scale):
                         filters = _Channels(within, frequency_hz, rate_hz, queued.rate_scale)

@@ -59,6 +59,7 @@ CHANNEL_WIDTH = 1.12            # a channel's width over its bandwidth: the carr
 LOWEST_BANDWIDTH_HZ, HIGHEST_BANDWIDTH_HZ = 62_500.0, 500_000.0
 HIGHEST_HZ = 10_500_000_000     # the band plan's end
 FREE_LABEL = "Free"
+NO_CHANNELS = "no channel to decode: type the free channel's Frequency in its settings"
 
 STATION_S = 3600.0              # a station leaves an hour after its latest frame
 MESSAGES = 1_000
@@ -264,4 +265,4 @@ PLUGIN = Plugin(
     rates=(OVERSAMPLING * LOWEST_BANDWIDTH_HZ, OVERSAMPLING * HIGHEST_BANDWIDTH_HZ),
     make=LoraDecoder, settings=SETTINGS, views=("map", "table", "journal"), channels=_channels,
     entity_s=STATION_S, messages=MESSAGES, entity_names=("station", "stations"), track_s=STATION_S,
-    groups=GROUPS, map_once_placed=True, private_errors=True)
+    groups=GROUPS, map_once_placed=True, private_errors=True, no_channels=NO_CHANNELS)
