@@ -3,8 +3,8 @@
 Tests, and spike 11 of scoping.md. ADS-B's decoding core
 (radiolack/plugins/mode_s.py) is the first, measured by default; each
 plugin's spike adds its own measure, which ``--plugin`` chooses: APRS's,
-SSTV's, the ISM sensors', AIS's, the pagers', FLEX's and Meteor-M's follow
-ADS-B's below.
+SSTV's, the ISM sensors', AIS's, the pagers', FLEX's Meteor-M's, FT8 and
+WSPR's, FT4's and LoRa's follow ADS-B's below.
 
 The scene is the test modulator's (tests/mode_s_modulator.py, loaded from
 its file): a busy sky of ``--frames-per-s`` frames a second on average,
@@ -260,6 +260,24 @@ that the owner set on 2026-12-21, before the measure:
 2. Messages found: at least 90% at -13 dB, the clock 1 s off.
 3. Nothing returned over ``--noise-s`` of noise alone.
 
+``--plugin lora`` measures LoRa's demodulation (radiolack/plugins/lora_phy.py
+and lora_coding.py; docs/design/plugins.md, LoRa's spike) on the test
+modulator's frames (tests/lora_modulator.py), against the rules that the
+owner set on 2026-12-23, before the measure:
+
+1. Processor time: from 2.4 MS/s, back to back, the channels' filters
+   included, one LoRa APRS channel, spreading factors 7 to 12 at once,
+   under 12% of one core, and six channels under 50%: three of LoRaWAN's,
+   where reversed chirps are sought too, one of Meshtastic's, 250 kHz
+   wide, LoRa APRS's and the free one at 125 kHz. The six share one
+   transform (dsp.FilterBank). Each channel is busy, half its time on the
+   air on average at one spreading factor or another; the same six quiet
+   are timed too, apart from the rules.
+2. Frames found: at each spreading factor, 90% at 1 dB above the SNR that
+   the SX1276's datasheet gives its demodulator, senders 10 ppm off.
+3. Nothing returned that was not sent, over the whole measure and
+   ``--noise-s`` of noise alone, both ways of the chirps sought.
+
 It needs no receiver and no network, and runs from a checkout of the
 repository; the Debian package does not install it.
 """
@@ -291,9 +309,9 @@ sys.path.insert(0, str(REPOSITORY / "src"))
 from radiolack.allocator import keep_freed_memory  # noqa: E402
 from radiolack.demod import (AUDIO_HIGH_PASS_HZ, CHANNEL_RATE_HZ, MODE_BANDWIDTHS_HZ, SQUELCH_RANGE_DB,  # noqa: E402
                               Demodulator, DemodSettings)
-from radiolack.dsp import FftFilter, shaped  # noqa: E402
+from radiolack.dsp import FftFilter, FilterBank, shaped  # noqa: E402
 from radiolack.plugins import (afsk, ais_link, ax25, ccsds, flex, ft4, ft8, gmsk, ism, ism_meters,  # noqa: E402
-                                ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, lrpt,
+                                ism_remotes, ism_rtl433_nexus, ism_rtl433_tpms_renault, ism_weather, lora_phy, lrpt,
                                 lrpt_demod, msumr, pocsag, pulses, sstv, wspr)
 from radiolack.plugins.core import ChannelInput, _Channel  # noqa: E402
 from radiolack.plugins.mode_s import Activity, Frame, FrameFinder  # noqa: E402
@@ -309,6 +327,7 @@ PAGERS_MODULATOR = REPOSITORY / "tests" / "pocsag_modulator.py"
 FLEX_MODULATOR = REPOSITORY / "tests" / "flex_modulator.py"
 LRPT_MODULATOR = REPOSITORY / "tests" / "lrpt_modulator.py"
 FT8_MODULATOR = REPOSITORY / "tests" / "ft8_modulator.py"
+LORA_MODULATOR = REPOSITORY / "tests" / "lora_modulator.py"
 RATES_HZ = (2_000_000.0, 2_400_000.0, 3_200_000.0)
 RULE_RATE_HZ = 2_400_000.0
 LIMIT_PCT = 20.0            # rule 1: of one core, back to back at 2.4 MS/s
@@ -343,6 +362,7 @@ pagers_modulator = load_modulator(PAGERS_MODULATOR, "pocsag_modulator")
 flex_modulator = load_modulator(FLEX_MODULATOR, "flex_modulator")
 lrpt_modulator = load_modulator(LRPT_MODULATOR, "lrpt_modulator")
 ft8_modulator = load_modulator(FT8_MODULATOR, "ft8_modulator")
+lora_modulator = load_modulator(LORA_MODULATOR, "lora_modulator")
 
 
 def block_size(rate_hz: float) -> int:
@@ -3562,6 +3582,220 @@ def main_ft4(options: argparse.Namespace, out: TextIO, err: TextIO, started: dat
     return write_tables("\n".join(ft4_report(result, options, started, first_load)) + "\n", options, out, err)
 
 
+LORA_RUNS = 3
+LORA_FRAMES = 60                            # at each SNR and spreading factor, in each run
+LORA_SECONDS = 12.0                         # of the busy channels, timed in each run
+LORA_LOAD = 0.5                             # frames on the air at once on a busy channel, on average
+LORA_ONE_PCT = 12.0                         # rule 1: one channel, of one core
+LORA_SIX_PCT = 50.0                         # rule 1: six channels
+LORA_FOUND_PCT = 90.0                       # rule 2: of the frames
+LORA_MARGINS_DB = (-1.0, 0.0, 1.0, 2.0)     # against the datasheet's limit
+LORA_RULE_DB = 1.0                          # rule 2: at this margin
+LORA_CARRIER_HZ = 868_300_000.0
+LORA_WIDTH = 1.12                           # a channel's width against its bandwidth
+# Rule 1's channels: their name, place, bandwidth and whether reversed chirps are sought.
+LORA_CHANNELS = (("LoRa APRS", 300_000.0, 125_000.0, False), ("free", -800_000.0, 125_000.0, False),
+                 ("Meshtastic", 700_000.0, 250_000.0, False), ("LoRaWAN 1", -400_000.0, 125_000.0, True),
+                 ("LoRaWAN 2", -200_000.0, 125_000.0, True), ("LoRaWAN 3", 0.0, 125_000.0, True))
+
+
+def lora_limit_db(spreading: int) -> float:
+    """The SX1276's demodulator's SNR limit, by its datasheet."""
+    return -7.5 - 2.5 * (spreading - 7)
+
+
+@dataclass
+class LoraRun:
+    one_pct: float
+    six_pct: float
+    six_filters_pct: float
+    quiet_pct: float
+    load: str
+
+
+@dataclass
+class LoraMeasure:
+    runs: list[LoraRun] = field(default_factory=list)
+    sent: Counter[tuple[int, float]] = field(default_factory=Counter)
+    found: Counter[tuple[int, float]] = field(default_factory=Counter)
+    busy_sent: int = 0
+    busy_found: int = 0
+    failed: int = 0                         # frames whose CRC failed, dropped
+    snr_errors: list[float] = field(default_factory=list)
+    wrong: list[str] = field(default_factory=list)      # returned, not sent
+    noise_s: float = 0.0
+    noise_frames: int = 0
+
+    def share_at(self, spreading: int, margin: float) -> float:
+        sent = self.sent[spreading, margin]
+        return 100 * self.found[spreading, margin] / sent if sent else 0.0
+
+
+def lora_sent(result: LoraMeasure, scene: Any, frames: Sequence[lora_phy.Frame]) -> int:
+    """How many of the scene's frames came; those returned that it did not
+    send are noted."""
+    sent = {(each.payload, each.spreading): each for each in scene.transmissions}
+    found = set()
+    for frame in frames:
+        key = (frame.payload, frame.spreading)
+        if key not in sent or key in found:
+            result.wrong.append(f"SF {frame.spreading}, {frame.snr_db:.1f} dB: {frame.payload[:24]!r}")
+            continue
+        found.add(key)
+        result.snr_errors.append(frame.snr_db - sent[key].snr_db)
+    return len(found)
+
+
+def find_lora(result: LoraMeasure, spreading: int, margin: float, frames: int, seed: int) -> None:
+    """Rule 2's frames through the channel's filter, from four times the
+    bandwidth: what the filter leaves beyond the band is the same as from
+    the receiver's rate."""
+    rate_hz = 4 * lora_modulator.BANDWIDTH_HZ
+    scene = lora_modulator.alone(spreading, lora_limit_db(spreading) + margin, frames, seed, rate_hz,
+                                 carrier_hz=LORA_CARRIER_HZ)
+    receiver = lora_phy.Receiver(lora_modulator.BANDWIDTH_HZ, LORA_CARRIER_HZ)
+    filtering = _Channel(ChannelInput(0.0, LORA_WIDTH * receiver.bandwidth_hz, receiver.rate_hz), 0.0, rate_hz, 1.0)
+    returned: list[lora_phy.Frame] = []
+    for block in scene.blocks(block_size(rate_hz)):
+        returned += receiver.process(filtering.filter.process(block))
+    returned += receiver.finish()
+    result.sent[spreading, margin] += len(scene.transmissions)
+    result.found[spreading, margin] += lora_sent(result, scene, returned)
+    result.failed += receiver.failed
+
+
+def time_lora(result: LoraMeasure, channels: Sequence[tuple[str, float, float, bool]], load_: float, seconds: float,
+              seed: int) -> tuple[float, float]:
+    """The channels' cost from the receiver's rate, each as busy as
+    ``load_``: percent of one core, and the filters' part."""
+    rate_hz = RECEIVER_RATE_HZ
+    sent, centres = [], []
+    for number, (_, centre_hz, bandwidth_hz, _) in enumerate(channels):
+        if load_:
+            busy = lora_modulator.busy(seconds, seed * 10 + number, rate_hz, bandwidth_hz=bandwidth_hz, load=load_,
+                                       carrier_hz=LORA_CARRIER_HZ)
+            sent += busy.transmissions
+            centres += [centre_hz] * len(busy.transmissions)
+    scene = lora_modulator.Scene(tuple(sent), seconds, seed, rate_hz, tuple(centres))
+    bank = FilterBank([_Channel(ChannelInput(centre_hz, LORA_WIDTH * bandwidth_hz, 2 * bandwidth_hz), 0.0, rate_hz,
+                                1.0).filter for _, centre_hz, bandwidth_hz, _ in channels])
+    receivers = [lora_phy.Receiver(bandwidth_hz, LORA_CARRIER_HZ, inverted=inverted)
+                 for _, _, bandwidth_hz, inverted in channels]
+    filters_s = whole_s = 0.0
+    returned: list[lora_phy.Frame] = []
+    for block in scene.blocks(block_size(rate_hz)):
+        begin = time.process_time()
+        parts = bank.process(block)
+        filters_s += time.process_time() - begin
+        for receiver, part in zip(receivers, parts):
+            returned += receiver.process(part)
+        whole_s += time.process_time() - begin
+    returned += [frame for receiver in receivers for frame in receiver.finish()]
+    result.busy_sent += len(scene.transmissions)
+    result.busy_found += lora_sent(result, scene, returned)
+    result.failed += sum(receiver.failed for receiver in receivers)
+    return 100 * whole_s / seconds, 100 * filters_s / seconds
+
+
+def measure_lora(options: argparse.Namespace, progress: Callable[[str], None]) -> LoraMeasure:
+    result = LoraMeasure()
+    for number in range(options.runs):
+        seed = options.seed + number
+        progress(f"Run {number + 1} of {options.runs}")
+        progress("  processor time")
+        one, _ = time_lora(result, LORA_CHANNELS[:1], LORA_LOAD, options.seconds, seed)
+        six, filters = time_lora(result, LORA_CHANNELS, LORA_LOAD, options.seconds, seed)
+        quiet, _ = time_lora(result, LORA_CHANNELS, 0.0, options.seconds, seed)
+        result.runs.append(LoraRun(one, six, filters, quiet, load()))
+        for spreading in lora_phy.SPREADING_FACTORS:
+            progress(f"  frames at SF {spreading}")
+            for margin in LORA_MARGINS_DB:
+                find_lora(result, spreading, margin, options.frames, seed)
+    result.noise_s = options.noise_s
+    receiver = lora_phy.Receiver(lora_modulator.BANDWIDTH_HZ, LORA_CARRIER_HZ, inverted=True)
+    scene = lora_modulator.quiet(options.noise_s, options.seed + options.runs, receiver.rate_hz)
+    size = block_size(receiver.rate_hz)
+    for index, block in enumerate(scene.blocks(size)):
+        for frame in receiver.process(block):
+            result.noise_frames += 1
+            result.wrong.append(f"noise, SF {frame.spreading}: {frame.payload[:24]!r}")
+        if index and index % round(600 * receiver.rate_hz / size) == 0:
+            progress(f"  {index * size / receiver.rate_hz / 60:.0f} min of noise")
+    result.failed += receiver.failed
+    return result
+
+
+def lora_verdicts(result: LoraMeasure) -> list[str]:
+    one = statistics.median(run.one_pct for run in result.runs)
+    six = statistics.median(run.six_pct for run in result.runs)
+    shares = {spreading: result.share_at(spreading, LORA_RULE_DB) for spreading in lora_phy.SPREADING_FACTORS}
+    worst = min(shares, key=lambda spreading: shares[spreading])
+    return [
+        f"1. Processor time, the filters included, median of the runs: one LoRa APRS channel {one:.1f}% of one core"
+        f" (rule {LORA_ONE_PCT:g}%): {'passes' if one < LORA_ONE_PCT else 'fails'}; six channels {six:.1f}%"
+        f" (rule {LORA_SIX_PCT:g}%): {'passes' if six < LORA_SIX_PCT else 'fails'}.",
+        f"2. Frames found at {LORA_RULE_DB:g} dB above the datasheet's limit: {shares[worst]:.1f}% at SF {worst}, the"
+        f" lowest: {'passes' if shares[worst] >= LORA_FOUND_PCT else 'fails'} the rule's {LORA_FOUND_PCT:g}%.",
+        f"3. Returned, not sent: {len(result.wrong)}, of which {result.noise_frames} over {result.noise_s:g} s of noise"
+        f" alone: {'passes' if not result.wrong else 'fails'} the rule, which allows none.",
+    ]
+
+
+def lora_report(result: LoraMeasure, options: argparse.Namespace, started: datetime, first_load: str) -> list[str]:
+    lines = [
+        "# LoRa's demodulation: processor time and frames found (LoRa's spike)",
+        "",
+        f"- Measured on {started:%Y-%m-%d %H:%M} UTC, {options.runs} runs; seeds {options.seed} to"
+        f" {options.seed + options.runs - 1}; then {result.noise_s:g} s of noise alone.",
+        f"- Processor: {processor()}, {os.cpu_count()} logical processors; load average {first_load} at start.",
+        f"- Python {platform.python_version()}, NumPy {np.__version__}.",
+        f"- Each run, {options.seconds:g} s of busy channels at {megas(RECEIVER_RATE_HZ)} MS/s, frames from 0 to 20 dB"
+        f" whose time on the air adds up to {LORA_LOAD:g} of each channel's, whatever the others do, so that some"
+        f" overlap; then {options.frames} frames at each spreading factor and SNR, one after another, senders"
+        " 10 ppm off, 4/5 to 4/8, every spreading factor sought.",
+        "- A frame is found when one returned carries its bytes at its spreading factor.",
+        "",
+        "## Verdicts",
+        "",
+        *lora_verdicts(result),
+        "",
+        "## Processor time, of one core",
+        "",
+        "| Run | One channel | Six channels | of which their filters | Six quiet channels | Load average |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
+    for number, run in enumerate(result.runs, 1):
+        lines.append(f"| {number} | {run.one_pct:.1f}% | {run.six_pct:.1f}% | {run.six_filters_pct:.1f}%"
+                     f" | {run.quiet_pct:.1f}% | {run.load} |")
+    lines += ["", "## Frames found, by their SNR against the datasheet's limit", "",
+              "| SF | Limit (dB) | " + " | ".join(f"{margin:+g} dB" for margin in LORA_MARGINS_DB) + " |",
+              "| --- " * (2 + len(LORA_MARGINS_DB)) + "|"]
+    for spreading in lora_phy.SPREADING_FACTORS:
+        shares = [share(result.found[spreading, margin], result.sent[spreading, margin]) for margin in LORA_MARGINS_DB]
+        lines.append(f"| {spreading} | {lora_limit_db(spreading):g} | " + " | ".join(shares) + " |")
+    lines += ["", f"On the busy channels: {share(result.busy_found, result.busy_sent)} of {result.busy_sent}, those"
+                  f" that others overlap included. Frames dropped as their CRC failed: {result.failed}."]
+    if result.snr_errors:
+        lines += ["", "The SNR reported less the SNR sent, over the frames found: median, then the lowest and the"
+                      f" highest: {spread(result.snr_errors)} dB."]
+    if result.wrong:
+        lines += ["", "## Returned, not sent", ""] + [f"- {each}" for each in result.wrong[:20]]
+    return lines
+
+
+def main_lora(options: argparse.Namespace, out: TextIO, err: TextIO, started: datetime, first_load: str) -> int:
+    """LoRa's measure, its tables printed and written."""
+    def progress(line: str) -> None:
+        print(line, file=err, flush=True)
+
+    try:
+        result = measure_lora(options, progress)
+    except KeyboardInterrupt:
+        print("Interrupted: no table.", file=err)
+        return EXIT_INTERRUPTED
+    return write_tables("\n".join(lora_report(result, options, started, first_load)) + "\n", options, out, err)
+
+
 def positive(kind: type) -> Callable[[str], object]:
     def parse(text: str) -> object:
         value = kind(text)
@@ -3595,6 +3829,7 @@ OWN = {
     "meteor": {"runs": METEOR_RUNS, "seconds": METEOR_SECONDS, "noise_s": NOISE_S},
     "ft8": {"runs": FT8_RUNS, "seconds": 10.0, "noise_s": NOISE_S, "slots": FT8_SLOTS},
     "ft4": {"runs": FT4_RUNS, "noise_s": NOISE_S, "slots": FT8_SLOTS},
+    "lora": {"runs": LORA_RUNS, "seconds": LORA_SECONDS, "noise_s": NOISE_S, "frames": LORA_FRAMES},
 }
 
 
@@ -3625,19 +3860,23 @@ def build_parser() -> argparse.ArgumentParser:
                     " anything returned over the noise alone. FT8 and WSPR's, on fictitious stations' messages,"
                     " the clock off: the processor time of a busy slot and of a band's channel, the messages"
                     " found at each SNR, and any message returned that was not sent, over the noise alone too."
-                    " FT4's likewise, the processor time of a busy slot alone. No receiver, no network.")
+                    " FT4's likewise, the processor time of a busy slot alone. LoRa's, on fictitious stations'"
+                    " frames at spreading factors 7 to 12: the processor time of one channel and of six, the"
+                    " frames found at each SNR, and any frame returned that was not sent, over the noise alone"
+                    " too. No receiver, no network.")
     parser.add_argument("--plugin", choices=tuple(OWN), default="adsb",
                         help="the plugin whose decoding is measured (default adsb)")
     parser.add_argument("--runs", type=positive(int),
                         help=f"runs, each with fresh state (default 5, SSTV {SSTV_RUNS}, ISM {ISM_RUNS},"
                              f" AIS {AIS_RUNS}, pagers {PAGERS_RUNS}, FLEX {FLEX_RUNS}, Meteor-M {METEOR_RUNS},"
-                             f" FT8 {FT8_RUNS}, FT4 {FT4_RUNS})")
+                             f" FT8 {FT8_RUNS}, FT4 {FT4_RUNS}, LoRa {LORA_RUNS})")
     parser.add_argument("--seconds", type=positive(float),
                         help="ADS-B, APRS, ISM, AIS, pagers and FLEX: seconds of signal timed at each rate in each"
                              f" run and each measure (default 10, AIS {AIS_SECONDS:g}, pagers {PAGERS_SECONDS:g},"
                              f" FLEX {FLEX_SECONDS:g}); Meteor-M: seconds of frames of each pass, at each C/N in"
                              f" each mode (default {METEOR_SECONDS:g}); FT8: seconds of a band's channel timed in"
-                             " each run (default 10)")
+                             f" each run (default 10); LoRa: seconds of busy channels timed in each run"
+                             f" (default {LORA_SECONDS:g})")
     parser.add_argument("--warmup-s", type=positive(float),
                         help="ADS-B: seconds of signal decoded first in each run, not timed (default 1)")
     parser.add_argument("--rates", type=rate_list,
@@ -3648,8 +3887,8 @@ def build_parser() -> argparse.ArgumentParser:
                         help=f"APRS: packets in each run, near the channel's centre and again off it"
                              f" (default {PACKETS})")
     parser.add_argument("--noise-s", type=positive(float),
-                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX, Meteor-M, FT8 and FT4: seconds of noise alone decoded"
-                             f" after the runs, on each of ISM's channels and in each of Meteor-M's and FT8's modes"
+                        help=f"APRS, SSTV, ISM, AIS, pagers, FLEX, Meteor-M, FT8, FT4 and LoRa: seconds of noise alone"
+                             f" decoded after the runs, on each of ISM's channels and in each of Meteor-M's and FT8's modes"
                              f" (default {NOISE_S:g})")
     parser.add_argument("--images", type=positive(int),
                         help=f"SSTV: images of each family with their VIS at each level, each way and each run"
@@ -3657,7 +3896,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--image-s", type=positive(float),
                         help=f"SSTV: seconds of lines of each of those images (default {IMAGE_S:g})")
     parser.add_argument("--frames", type=positive(int),
-                        help=f"ISM: frames of each coding at each C/N in each run (default {ISM_FRAMES})")
+                        help=f"ISM: frames of each coding at each C/N in each run (default {ISM_FRAMES});"
+                             f" LoRa: at each spreading factor and SNR in each run (default {LORA_FRAMES})")
     parser.add_argument("--pairs", type=positive(int),
                         help=f"ISM: pairs of sensors sending at once on each channel in each run (default {ISM_PAIRS})")
     parser.add_argument("--protocols", choices=ISM_PROTOCOL_CHOICES,
@@ -3716,6 +3956,8 @@ def main(argv: Sequence[str] | None = None, out: TextIO = sys.stdout, err: TextI
         return main_ft8(options, out, err, started, first_load)
     if options.plugin == "ft4":
         return main_ft4(options, out, err, started, first_load)
+    if options.plugin == "lora":
+        return main_lora(options, out, err, started, first_load)
     runs: list[Run] = []
     paced_runs: list[PacedRun] = []
     tallies = {rate: Tally() for rate in options.rates}

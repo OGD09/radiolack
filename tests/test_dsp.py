@@ -7,7 +7,7 @@ from unittest import mock
 import numpy as np
 
 from radiolack import dsp
-from radiolack.dsp import FftFilter, kaiser_length, lowpass, rate_ratio, shaped, smooth_numbers
+from radiolack.dsp import FftFilter, FilterBank, kaiser_length, lowpass, rate_ratio, shaped, smooth_numbers
 
 RNG = np.random.default_rng(7)
 
@@ -233,6 +233,53 @@ class FftFilterTest(unittest.TestCase):
             FftFilter(np.ones(3), 1.0, up=2, down=1)
         with self.assertRaises(ValueError):
             FftFilter(np.ones(0), 1.0)
+
+
+class FilterBankTest(unittest.TestCase):
+    def filters(self) -> list[FftFilter]:
+        """Channels of several widths and rates, one of which shares no
+        segment size with the others, their shifts on or near a bin of every
+        size, as a filter runs from the nearest one."""
+        made = []
+        for shift, cutoff, transition, up, down in ((100_000, 70e3, 55e3, 5, 48), (-349_998.5, 140e3, 110e3, 5, 24),
+                                                    (812_500, 35e3, 27e3, 5, 96), (0, 10e3, 5e3, 1, 75)):
+            each = FftFilter(lowpass(cutoff, transition, 2.4e6), 2.4e6, up=up, down=down)
+            each.set_shift(shift)
+            made.append(each)
+        return made
+
+    def test_gives_what_each_filter_gives_alone(self):
+        samples = complex_noise(200_000)
+        bank, alone = FilterBank(self.filters()), self.filters()
+        given: list[list[np.ndarray]] = [[] for _ in alone]
+        for chunk in np.split(samples, [0, 7, 40, 5_000, 85_000, 85_001, 165_000]):
+            for parts, part in zip(given, bank.process(chunk)):
+                parts.append(part)
+        for parts, each in zip(given, alone):
+            with self.subTest(down=each.down):
+                output = np.concatenate(parts)
+                wanted = each.process(samples)
+                self.assertGreater(len(output), 0.98 * len(wanted))
+                self.assertLessEqual(len(output), len(wanted))
+                # Within what 70 dB of attenuation leave beyond the output's band, which each segment's size cuts.
+                np.testing.assert_allclose(output, wanted[:len(output)], atol=1e-3)
+
+    def test_moves_one_channel_alone(self):
+        samples = complex_noise(160_000)
+        bank, still = FilterBank(self.filters()), FilterBank(self.filters())
+        bank.process(samples[:80_000])
+        still.process(samples[:80_000])
+        bank.filters[0].set_shift(110_000)
+        moved, kept = bank.process(samples[80_000:]), still.process(samples[80_000:])
+        self.assertGreater(np.abs(moved[0] - kept[0]).max(), 0.01)
+        for one, other in zip(moved[1:], kept[1:]):
+            np.testing.assert_array_equal(one, other)
+
+    def test_refuses_no_filter_and_two_input_rates(self):
+        with self.assertRaises(ValueError):
+            FilterBank([])
+        with self.assertRaises(ValueError):
+            FilterBank([FftFilter(np.ones(3), 48_000), FftFilter(np.ones(3), 96_000)])
 
 
 if __name__ == "__main__":

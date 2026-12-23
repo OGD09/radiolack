@@ -1256,5 +1256,73 @@ class Ft4RunTest(unittest.TestCase):
                          (plugins.FT4_RUNS, plugins.FT8_SLOTS, plugins.NOISE_S))
 
 
+class LoraRulesTest(unittest.TestCase):
+    @staticmethod
+    def verdicts(found=90, one=10.0, six=40.0, noise=0):
+        result = plugins.LoraMeasure(noise_s=3600.0, noise_frames=noise)
+        result.wrong = ["noise, SF 7: b'?'"] * noise
+        for spreading in plugins.lora_phy.SPREADING_FACTORS:
+            for margin in plugins.LORA_MARGINS_DB:
+                result.sent[spreading, margin] = result.found[spreading, margin] = 100
+        result.found[8, plugins.LORA_RULE_DB] = found
+        result.runs = [plugins.LoraRun(one, six, 9.0, 30.0, "0.10")]
+        return "\n".join(plugins.lora_verdicts(result))
+
+    def test_every_rule_passes(self):
+        text = self.verdicts()
+        self.assertRegex(text, r"1\. .*one LoRa APRS channel 10\.0% of one core \(rule 12%\): passes;"
+                               r" six channels 40\.0% \(rule 50%\): passes\.")
+        self.assertRegex(text, r"\n2\. .*: 90\.0% at SF 8, the lowest: passes the rule's 90%")
+        self.assertRegex(text, r"\n3\. Returned, not sent: 0, .*: passes the rule")
+
+    def test_each_rule_fails_on_its_limit(self):
+        self.assertIn("89.0% at SF 8, the lowest: fails", self.verdicts(found=89))
+        self.assertIn("(rule 12%): fails", self.verdicts(one=12.0))
+        self.assertIn("(rule 50%): fails", self.verdicts(six=50.0))
+        self.assertIn("1 over 3600 s of noise alone: fails", self.verdicts(noise=1))
+
+    def test_the_datasheets_limits(self):
+        self.assertEqual([plugins.lora_limit_db(each) for each in plugins.lora_phy.SPREADING_FACTORS],
+                         [-7.5, -10.0, -12.5, -15.0, -17.5, -20.0])
+
+    def test_a_frame_returned_twice_or_not_sent_is_wrong(self):
+        result = plugins.LoraMeasure()
+        scene = plugins.lora_modulator.alone(7, 0.0, 2, 1, 250_000)
+
+        def frame(payload):
+            return plugins.lora_phy.Frame(0, 7, 125_000.0, 1, 0x12, payload, True, 0.0, 0.0, False, 20)
+
+        first = scene.transmissions[0].payload
+        self.assertEqual(plugins.lora_sent(result, scene, [frame(first), frame(first), frame(b"other")]), 1)
+        self.assertEqual(len(result.wrong), 2)
+
+
+class LoraRunTest(unittest.TestCase):
+    def test_a_short_measure_writes_its_tables(self):
+        # The fastest spreading factors, few frames: a run that never reads its figures.
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(plugins, "LORA_MARGINS_DB", (plugins.LORA_RULE_DB,)), \
+                mock.patch.object(plugins.lora_phy, "SPREADING_FACTORS", (7, 8)):
+            output = Path(folder) / "table.md"
+            out, err = io.StringIO(), io.StringIO()
+            status = plugins.main(["--plugin", "lora", "--runs", "1", "--seconds", "0.5", "--frames", "2",
+                                   "--noise-s", "1", "--output", str(output)], out, err)
+            self.assertEqual(status, plugins.EXIT_DONE, err.getvalue())
+            text = output.read_text(encoding="utf-8")
+        self.assertEqual(text, out.getvalue())
+        for number in range(1, 4):
+            self.assertRegex(text, rf"\n{number}\. .*(passes|fails)")
+        self.assertEqual([row[:2] for row in tables_of(text)[1][1:]], [["7", "-7.5"], ["8", "-10"]])
+
+    def test_its_options(self):
+        for argv in (["--plugin", "lora", "--slots", "1"], ["--plugin", "lora", "--frames", "0"]):
+            with self.subTest(argv=argv), self.assertRaises(SystemExit):
+                with mock.patch("sys.stderr", io.StringIO()):
+                    plugins.parse_options(argv)
+        options = plugins.parse_options(["--plugin", "lora"])
+        self.assertEqual((options.runs, options.seconds, options.frames, options.noise_s),
+                         (plugins.LORA_RUNS, plugins.LORA_SECONDS, plugins.LORA_FRAMES, plugins.NOISE_S))
+
+
 if __name__ == "__main__":
     unittest.main()

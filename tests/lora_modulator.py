@@ -1,0 +1,311 @@
+"""LoRa frames made from known payloads, as a transmitter's chip would send
+them, for the tests and tools/measure_plugins.py (docs/design/plugins.md,
+LoRa's tests): fictitious senders, call signs under the Q prefix, which no
+country has, and positions far out at sea, never a recording.
+
+Written apart from the decoder (radiolack/plugins/lora_coding.py and
+lora_phy.py) and from gr-lora_sdr, whose code the decoder ports, from
+J. Tapparel's "Complete reverse engineering of LoRa PHY" (EPFL, 2019) and
+Semtech's SX1276 datasheet and AN1200.22, by other means where there are
+two, so that the tests compare two computations: the whitening sequence
+from a shift register, bit after bit, where the decoder holds a table;
+the Hamming code by the report's generator matrix (its section 2.3.4) and
+the header's checksum by its matrix (its equation 2.15), where the decoder
+compares codewords and computes each bit; the interleaver by the report's
+equation 2.4, one bit at a time; the CRC of 16 bits by long division.
+
+``symbols`` gives a payload's symbols, each from 0 to 2^SF - 1: the header
+in the first block, at a coding rate of 4/8 and SF - 2 bits a symbol, then
+the payload, each byte's low nibble first, whitened, then its CRC, not
+whitened. A symbol of fewer bits, the header's or the low data rate's,
+takes multiples of 4, so that an error of a bin or two costs nothing.
+
+``Transmission`` is one frame on the air: its preamble of plain up-chirps,
+the sync word's two symbols, two down-chirps and a quarter, then its
+symbols, each chirp's phase computed at every sample's time from its
+formula, so that the sender's clock may be off by any part per million, its
+carrier by the same crystal, and the samples taken at any rate.
+``Scene`` lays transmissions over white noise block after block, each at
+its SNR in its own bandwidth, as the datasheet gives the demodulator's
+limits; ``alone``, ``busy`` and ``quiet`` make the measure's scenes, whose
+payloads are LoRa APRS's packets (``packet``).
+
+It imports only NumPy, so that the measure can load it from its file
+without the tests' package.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass, field, replace
+
+import numpy as np
+
+BANDWIDTH_HZ = 125_000.0
+SPREADING_FACTORS = (7, 8, 9, 10, 11, 12)
+APRS_SYNC_WORD = 0x12
+APRS_PREFIX = b"<\xff\x01"
+CARRIER_HZ = 433_775_000.0
+LOW_RATE_SYMBOL_S = 0.016               # symbols longer than this take the low data rate
+
+# The report's section 2.3.4: d3 d2 d1 d0 times this gives d0 d1 d2 d3 p0 p1 p2 p3.
+GENERATOR = ((0, 0, 0, 1, 0, 1, 1, 1),
+             (0, 0, 1, 0, 1, 1, 0, 1),
+             (0, 1, 0, 0, 1, 1, 1, 0),
+             (1, 0, 0, 0, 1, 0, 1, 1))
+# Its equation 2.15: the header's 12 bits, first to last, times this.
+HEADER_CHECK = ((1, 1, 0, 0, 0), (1, 0, 1, 0, 0), (1, 0, 0, 1, 0), (1, 0, 0, 0, 1),
+                (0, 1, 1, 0, 0), (0, 1, 0, 1, 0), (0, 1, 0, 0, 1), (0, 0, 1, 1, 0),
+                (0, 0, 1, 0, 1), (0, 0, 0, 1, 1), (0, 0, 1, 1, 1), (0, 1, 0, 1, 1))
+
+
+def low_rate(spreading: int, bandwidth_hz: float = BANDWIDTH_HZ) -> bool:
+    """Whether a frame's payload takes the low data rate optimisation."""
+    return 2 ** spreading / bandwidth_hz > LOW_RATE_SYMBOL_S
+
+
+def whitening(count: int) -> list[int]:
+    """The whitening sequence's first bytes, from a register of 8 bits that
+    starts at ones and takes in, last, the parity of its bits 7, 5, 4 and 3."""
+    register, sequence = 0xFF, []
+    for _ in range(count):
+        sequence.append(register)
+        bit = (register >> 7 ^ register >> 5 ^ register >> 4 ^ register >> 3) & 1
+        register = (register << 1 | bit) & 0xFF
+    return sequence
+
+
+def crc(payload: bytes) -> int:
+    """The payload's CRC: the remainder of all but its last two bytes by
+    x^16 + x^12 + x^5 + 1, those two XORed with it, the last one low."""
+    if len(payload) < 2:
+        raise ValueError("a payload of two bytes at least carries a CRC here")
+    value = int.from_bytes(payload[:-2] + b"\0\0", "big")
+    for shift in range(value.bit_length() - 17, -1, -1):
+        if value >> (shift + 16) & 1:
+            value ^= 0x11021 << shift
+    return value ^ (payload[-2] << 8 | payload[-1])
+
+
+def codeword(nibble: int, parity_bits: int) -> list[int]:
+    """A nibble's codeword of 4 + ``parity_bits`` bits, d0 first."""
+    data = [nibble >> bit & 1 for bit in (3, 2, 1, 0)]
+    if parity_bits == 1:
+        return [*data[::-1], sum(data) % 2]
+    return [sum(d * row[column] for d, row in zip(data, GENERATOR)) % 2 for column in range(4 + parity_bits)]
+
+
+def header(length: int, rate: int, with_crc: bool) -> list[int]:
+    """The explicit header's five nibbles: the length, the coding rate and
+    the CRC's flag, then the checksum."""
+    fields = [length >> 4, length & 15, rate << 1 | with_crc]
+    bits = [nibble >> bit & 1 for nibble in fields for bit in (3, 2, 1, 0)]
+    check = [sum(b * row[column] for b, row in zip(bits, HEADER_CHECK)) % 2 for column in range(5)]
+    return [*fields, check[0], int("".join(map(str, check[1:])), 2)]
+
+
+def _block(nibbles: Sequence[int], spreading: int, parity_bits: int, reduced: bool) -> list[int]:
+    """An interleaver's block: one symbol per bit of its codewords."""
+    size = spreading - 2 if reduced else spreading
+    words = [codeword(nibble, parity_bits) for nibble in nibbles]
+    out = []
+    for i in range(4 + parity_bits):
+        value = 0
+        for j in range(size):
+            value = value << 1 | words[(i - (j + 1)) % size][i]
+        number = 0                      # the number whose Gray code is ``value``
+        while value:
+            number ^= value
+            value >>= 1
+        out.append(((number * 4 if reduced else number) + 1) % 2 ** spreading)
+    return out
+
+
+def symbols(payload: bytes, spreading: int, *, rate: int = 1, with_crc: bool = True,
+            low_data_rate: bool = False) -> list[int]:
+    """The symbols of a frame, its header's block first."""
+    if not 1 <= len(payload) <= 255:
+        raise ValueError("a payload has 1 to 255 bytes")
+    data = [byte ^ white for byte, white in zip(payload, whitening(len(payload)))]
+    if with_crc:
+        data += list(crc(payload).to_bytes(2, "little"))
+    nibbles = header(len(payload), rate, with_crc)
+    for byte in data:
+        nibbles += [byte & 15, byte >> 4]
+    first = spreading - 2
+    out = _block(nibbles[:first] + [0] * (first - len(nibbles[:first])), spreading, 4, True)
+    size = spreading - 2 if low_data_rate else spreading
+    for start in range(first, len(nibbles), size):
+        part = nibbles[start:start + size]
+        out += _block(part + [0] * (size - len(part)), spreading, rate, low_data_rate)
+    return out
+
+
+def _chirp(chips: np.ndarray, symbol: np.ndarray, count: int) -> np.ndarray:
+    """An up-chirp's phase in cycles at ``chips``, times from 0 to
+    ``count`` chips after its start: its frequency starts at ``symbol``
+    bins above the band's lower edge and folds at its upper edge."""
+    phase = chips * chips / (2 * count) + (symbol / count - 0.5) * chips
+    return phase - np.where(chips >= count - symbol, chips - (count - symbol), 0.0)
+
+
+@dataclass(frozen=True)
+class Transmission:
+    """One frame: its payload and settings, its start in seconds, its
+    carrier's offset from the channel's centre by its crystal's error,
+    ``ppm``, of ``carrier_hz``, and ``shift_hz`` more, its SNR in its
+    bandwidth; ``inverted`` for a gateway's, sent with I and Q swapped."""
+
+    payload: bytes
+    spreading: int
+    start_s: float
+    snr_db: float
+    bandwidth_hz: float = BANDWIDTH_HZ
+    rate: int = 1
+    sync_word: int = APRS_SYNC_WORD
+    preamble: int = 8
+    with_crc: bool = True
+    inverted: bool = False
+    ppm: float = 0.0
+    carrier_hz: float = CARRIER_HZ
+    shift_hz: float = 0.0
+    phase: float = 0.0
+    values: tuple[int, ...] = field(init=False, repr=False, default=())
+
+    def __post_init__(self) -> None:
+        low = low_rate(self.spreading, self.bandwidth_hz)
+        object.__setattr__(self, "values", tuple(symbols(
+            self.payload, self.spreading, rate=self.rate, with_crc=self.with_crc, low_data_rate=low)))
+
+    @property
+    def symbol_s(self) -> float:
+        """A symbol's length on the air, by the sender's clock."""
+        return 2 ** self.spreading / self.bandwidth_hz / (1 + self.ppm * 1e-6)
+
+    @property
+    def seconds(self) -> float:
+        return (self.preamble + 4.25 + len(self.values)) * self.symbol_s
+
+    @property
+    def end_s(self) -> float:
+        return self.start_s + self.seconds
+
+    @property
+    def offset_hz(self) -> float:
+        return self.ppm * 1e-6 * self.carrier_hz + self.shift_hz
+
+    def samples(self, times_s: np.ndarray) -> np.ndarray:
+        """Its samples of unit power at these times, zero outside it."""
+        count = 2 ** self.spreading
+        place = (times_s - self.start_s) / self.symbol_s
+        on = (place >= 0) & (place < self.preamble + 4.25 + len(self.values))
+        place = place[on]
+        # The payload's symbols start after a quarter of a down-chirp.
+        late = place >= self.preamble + 4.25
+        place = np.where(late, place + 0.75, place)
+        number = np.floor(place).astype(np.int64)
+        chips = (place - number) * count
+        sync = [(self.sync_word >> 4) * 8, (self.sync_word & 15) * 8]
+        table = np.array([0] * self.preamble + sync + [0, 0, 0] + list(self.values))
+        phase = _chirp(chips, table[number], count)
+        down = ~late & (number >= self.preamble + 2)
+        phase = np.where(down, -phase, phase)
+        if self.inverted:
+            phase = -phase
+        phase = phase + self.offset_hz * (times_s[on] - self.start_s) + self.phase
+        out = np.zeros(len(times_s), np.complex128)
+        out[on] = np.exp(2j * np.pi * (phase % 1.0))
+        return out
+
+
+@dataclass(frozen=True)
+class Scene:
+    """Transmissions over white noise at ``rate_hz``, the noise's power 1
+    over the whole of it, ``centres_hz`` each one's channel from the
+    samples' centre, 0 for all by default."""
+
+    transmissions: tuple[Transmission, ...]
+    seconds: float
+    seed: int
+    rate_hz: float
+    centres_hz: tuple[float, ...] = ()
+
+    def blocks(self, size: int) -> Iterator[np.ndarray]:
+        rng = np.random.default_rng(self.seed)
+        count = round(self.seconds * self.rate_hz)
+        centres = self.centres_hz or (0.0,) * len(self.transmissions)
+        for first in range(0, count, size):
+            length = min(size, count - first)
+            block = (rng.standard_normal(length) + 1j * rng.standard_normal(length)) * math.sqrt(0.5)
+            times = (first + np.arange(length)) / self.rate_hz
+            for each, centre in zip(self.transmissions, centres):
+                if each.start_s < times[-1] and each.end_s > times[0]:
+                    level = math.sqrt(10 ** (each.snr_db / 10) * each.bandwidth_hz / self.rate_hz)
+                    part = each.samples(times)
+                    if centre:
+                        part = part * np.exp(2j * np.pi * (centre * times % 1.0))
+                    block += level * part
+            yield block.astype(np.complex64)
+
+
+SENDERS = ("Q0AAA-7", "Q1BCD-9", "Q2XYZ", "Q3LMN-10", "Q4PQR-5", "Q5STU-12")
+
+
+def packet(rng: np.random.Generator, number: int) -> bytes:
+    """A fictitious station's LoRa APRS packet, its position in the South
+    Pacific, numbered so that no two are alike."""
+    sender = SENDERS[int(rng.integers(len(SENDERS)))]
+    south, west = 45 + rng.random() * 3, 120 + rng.random() * 5
+
+    def degrees(value: float, width: int) -> str:
+        whole = int(value)
+        return f"{whole:0{width}d}{(value - whole) * 60:05.2f}"
+
+    text = f"{sender}>APLRT1,WIDE1-1:!{degrees(south, 2)}S/{degrees(west, 3)}W>{number:05d}"
+    return APRS_PREFIX + text.encode("ascii")
+
+
+def _drawn(rng: np.random.Generator, number: int, spreading: int, start_s: float, snr_db: float,
+           ppm: float) -> Transmission:
+    return Transmission(packet(rng, number), spreading, start_s, snr_db, rate=int(rng.integers(1, 5)),
+                        ppm=float(rng.choice((-ppm, ppm))), phase=float(rng.random()))
+
+
+def alone(spreading: int, snr_db: float, count: int, seed: int, rate_hz: float, *, ppm: float = 10.0,
+          rate: int | None = None, carrier_hz: float = CARRIER_HZ) -> Scene:
+    """``count`` frames one after another at one spreading factor and SNR,
+    their senders ``ppm`` off, above or below, the coding rate drawn unless
+    given."""
+    rng = np.random.default_rng(seed)
+    sent, at = [], 0.0
+    for number in range(count):
+        gap = (2 + 4 * rng.random()) * 2 ** spreading / BANDWIDTH_HZ
+        each = _drawn(rng, number, spreading, at + gap, snr_db, ppm)
+        each = replace(each, carrier_hz=carrier_hz, rate=each.rate if rate is None else rate)
+        sent.append(each)
+        at = each.end_s
+    return Scene(tuple(sent), at + 0.2 + 4 * 2 ** spreading / BANDWIDTH_HZ, seed, rate_hz)
+
+
+def busy(seconds: float, seed: int, rate_hz: float, *, spreading: Sequence[int] = SPREADING_FACTORS,
+         bandwidth_hz: float = BANDWIDTH_HZ, load: float = 0.5, carrier_hz: float = CARRIER_HZ) -> Scene:
+    """A busy channel: frames that start at random, whatever the others do,
+    at spreading factors drawn from ``spreading``, from 0 to 20 dB, ``load``
+    of them on the air at once on average: senders that do not listen first
+    get the most through at a half."""
+    rng = np.random.default_rng(seed)
+    sent, on_air = [], 0.0
+    while True:
+        drawn = _drawn(rng, len(sent), int(rng.choice(spreading)), 0.0, float(rng.uniform(0, 20)), 10.0 * rng.random())
+        each = replace(drawn, bandwidth_hz=bandwidth_hz, carrier_hz=carrier_hz)
+        on_air += each.seconds
+        if on_air > load * seconds and sent:
+            break
+        sent.append(replace(each, start_s=float(rng.uniform(0, max(0.1, seconds - each.seconds - 0.2)))))
+    return Scene(tuple(sorted(sent, key=lambda each: each.start_s)), seconds, seed, rate_hz)
+
+
+def quiet(seconds: float, seed: int, rate_hz: float) -> Scene:
+    """Noise alone."""
+    return Scene((), seconds, seed, rate_hz)

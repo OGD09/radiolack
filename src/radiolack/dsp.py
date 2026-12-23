@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import copy
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -119,8 +119,12 @@ class FftFilter:
         taps = np.asarray(taps, np.complex128)
         if taps.ndim != 1 or not len(taps):
             raise ValueError("a filter needs at least one tap")
-        q = self.down
-        overlap = q * math.ceil((len(taps) - 1) / q)
+        self._taps = taps
+        self._segment(self.down * math.ceil((len(taps) - 1) / self.down), self.down)
+
+    def _segment(self, overlap: int, q: int) -> None:
+        """Take segments that remember ``overlap`` samples, their size a
+        multiple of ``q``, both multiples of ``down``."""
         size = q
         while size < max(_SEGMENT_FACTOR * overlap, 16 * q):
             size *= 2
@@ -134,7 +138,7 @@ class FftFilter:
         self._overlap = overlap
         self._size = size
         self._outputs = size * self.up // self.down
-        self._response = np.fft.fft(taps, size)
+        self._response = np.fft.fft(self._taps, size)
         self._plan()
 
     def set_shift(self, shift_hz: float) -> None:
@@ -312,6 +316,42 @@ class FftFilter:
             self._fine_phase = (self._fine_phase + len(output) * self._fine_hz / self.output_rate_hz) % 1.0
         self._start += usable
         return output.astype(np.complex64)
+
+
+class FilterBank:
+    """Several ``FftFilter`` that run on the same samples and share one
+    transform of them, most of what each would cost alone: channels of one
+    receiver's samples, each with its own taps, rate and shift. The filters
+    must be new and take samples at one rate; ``set_shift`` still moves
+    each, but ``process`` and ``set_taps`` are no longer theirs to call.
+    """
+
+    def __init__(self, filters: Sequence[FftFilter]) -> None:
+        if not filters:
+            raise ValueError("a bank needs at least one filter")
+        if any(each.rate_hz != filters[0].rate_hz for each in filters):
+            raise ValueError("a bank's filters take samples at one rate")
+        self.filters = tuple(filters)
+        # Whole output samples for every filter in a segment, and in what it remembers.
+        self._down = math.lcm(*(each.down for each in filters))
+        overlap = self._down * math.ceil(max(each._overlap for each in filters) / self._down)
+        for each in filters:
+            each._segment(overlap, self._down)
+
+    def process(self, samples: np.ndarray) -> list[np.ndarray]:
+        """What each filter gives for ``samples``, continuing the previous
+        ones, as ``FftFilter.process`` does."""
+        samples = np.asarray(samples, np.complex64)
+        first = self.filters[0]                     # the one that remembers for all
+        held = len(first._buffer)
+        usable = (held + len(samples) - first._overlap) // self._down * self._down
+        if usable <= 0:
+            first._buffer = np.concatenate((first._buffer, samples))
+            return [np.zeros(0, np.complex64) for _ in self.filters]
+        spectra = first._spectra(samples, usable)
+        first._buffer = (samples[usable - held:].copy() if usable >= held
+                         else np.concatenate((first._buffer[usable:], samples)))
+        return [each._output(spectra[:, each._bins], None, usable) for each in self.filters]
 
 
 def smooth_numbers(limit: int) -> list[int]:
