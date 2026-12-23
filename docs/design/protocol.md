@@ -96,7 +96,7 @@ preferences apart from this computer's.
                                  {"name": "avr", "label": "AVR", "port": 30002, "kind": "tcp"},
                                  {"name": "sbs", "label": "SBS", "port": 30003, "kind": "tcp"}],
     "transmit": [], "images": 0, "groups": [], "names": false, "notes": [], "map_once_placed": false,
-    "journal_name": "Journal"}
+    "journal_name": "Journal", "keys": false}
    ```
 
    `id` names it in the plugins state, the results and the `plugin`
@@ -253,7 +253,10 @@ preferences apart from this computer's.
    "table"]`, shows its journal and its table one at a time, its
    journal first, a switch between them: Messages | Addresses. An
    interface older than the field shows both, one under the other, and
-   calls the journal Journal: compatible.
+   calls the journal Journal: compatible. `keys` is true for a plugin
+   that reads with the keys that the user types, LoRa's, whose settings
+   list them by name (the LoRa keys message, below); false for the
+   others and from an engine older than the field.
    An engine older than the plugins sends no `plugins`: it offers none.
 
    `transmit` is transmission's gate, `radiolack.transmit.ENABLED`, false:
@@ -1160,6 +1163,19 @@ preferences apart from this computer's.
     message's `pass` names it, and every refusal to move the receiver
     names it too. An engine older than the schedule sends none.
 
+    Then, to every interface, remote ones included, the keys typed for
+    LoRa, by name and kind alone, a JSON text message (plugins.md, LoRa's
+    keys), sent again whenever they change:
+
+    ```json
+    {"type": "lora_keys", "keys": [{"id": 1, "name": "Boats", "kind": "meshtastic"}], "limit": 50}
+    ```
+
+    `id` is what a `lora_keys` message names, given again at each start;
+    `kind` is `meshtastic`, a Meshtastic channel's; `limit`, how many the
+    engine keeps at most. No message carries a key to an interface, this
+    computer's included.
+
 17. Binary spectrum frames, about 30 per second while the source streams.
     Each frame is a 40-byte little-endian header followed by one byte per FFT
     bin:
@@ -1802,6 +1818,25 @@ otherwise it saves the names and every interface receives the entity
 names message. Remote clients may name entities, as they name devices.
 Giving the name in use changes nothing. An engine older than the names
 refuses the message as one of an unknown type.
+
+A `lora_keys` message adds, replaces or removes a key typed for LoRa,
+one at a time, from this computer's interfaces alone (plugins.md, LoRa's
+keys):
+
+```json
+{"type": "lora_keys", "add": {"kind": "meshtastic", "name": "Boats", "key": "AQ=="}}
+{"type": "lora_keys", "replace": 1, "with": {"kind": "meshtastic", "name": "Boats", "key": "AQ=="}}
+{"type": "lora_keys", "remove": 1}
+```
+
+`name` is the channel's as its application shows it, 1 to 32 printable
+characters, no two keys with the same; `key`, 16 or 32 bytes in base64 or
+in hexadecimal, or Meshtastic's short form of one byte in base64, `AQ==`
+in the examples, which stands for its published key. The engine refuses
+any other field or value, and more than 50 keys, without repeating what
+was typed, changing nothing; otherwise it saves them, reads the packets
+that follow with them, and every interface receives the LoRa keys
+message.
 
 A `schedule` message ticks a satellite to receive automatically,
 changes or unticks it, or skips or schedules one of its passes, for
@@ -2554,8 +2589,8 @@ A remote client may send `source`, `demod`, `bookmark`, `band_plan`,
 `rtl_devices`, `radio`, `plugin`, `entity_names`, `satellite`, `follow`
 and `drm` messages, and `ptt` and `voice`, which the transmit gate
 refuses as it does from this computer, but neither `update`, `remote`,
-`report`, `antenna_position`, `map_tiles`, `satellite_elements` nor
-`transmit` messages, nor a `source` message that names `address`, nor a
+`report`, `antenna_position`, `map_tiles`, `satellite_elements`,
+`lora_keys` nor `transmit` messages, nor a `source` message that names `address`, nor a
 `recording` message that names `folder`, nor a `devices` message that
 names `search` or `args`, nor a `radio` message that adds a device by
 its `args`: the engine refuses them with the error "only Radiolack's
@@ -2885,6 +2920,12 @@ and later.
   Radiolack ships takes that input yet; an older interface would name
   it "Its own input", and ignores the field, and a newer one reads the
   field's absence, from an older engine, as null.
+  On 2026-12-23, LoRa's keys (plugins.md, LoRa's pull request 7b),
+  without a new version: the hello's `keys`, the LoRa keys message,
+  after the schedule, and the `lora_keys` message. An older interface
+  ignores the first two and shows LoRa's settings without its keys; an
+  older engine refuses the third as one of an unknown type, which an
+  interface sends only for a plugin whose `keys` is true.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

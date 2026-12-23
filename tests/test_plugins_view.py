@@ -653,7 +653,7 @@ class PluginsViewTest(unittest.TestCase):
                                                                {"name": "sbs", "label": "SBS", "port": 30003,
                                                                 "kind": "tcp"}],
                                   "transmit": [], "groups": [], "names": False, "notes": [],
-                                  "mapOncePlaced": False, "journalName": "Journal"})
+                                  "mapOncePlaced": False, "journalName": "Journal", "keys": False})
         # A newer engine's input and family pass; a malformed setting is left out, the others kept.
         self.assertEqual((out[1]["family"], out[1]["input"], out[1]["inputs"], out[1]["views"], out[1]["modes"]),
                          ("private", "later", ["later", "x"], ["journal"], ["NFM"]))

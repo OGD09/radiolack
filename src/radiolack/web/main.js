@@ -648,6 +648,7 @@ const stream = new EngineStream({
     pane.setAntennaPosition(position);
   },
   onEntityNames: (names) => pane.setEntityNames(names),
+  onLoraKeys: (keys) => pane.setLoraKeys(keys),
   onMapTiles: (tiles) => {
     mapSettings.setTiles(tiles);
     pane.setMapTiles(tiles);
@@ -791,6 +792,10 @@ const stream = new EngineStream({
     }
     if (command === 'satellite' || command === 'satellite_elements') {
       pane.satelliteRefused(command, message);
+      return;
+    }
+    if (command === 'lora_keys') {
+      pane.loraKeysRefused(message);
       return;
     }
     if (command === 'schedule') {

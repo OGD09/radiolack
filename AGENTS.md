@@ -323,7 +323,8 @@ the history under the tag `v0.1.0`.
   `updates` (update check: apt run
   as the user, with Radiolack's APT source alone and none of the system's
   apt configuration, in a temporary folder; only for the Debian package's
-  Radiolack), `store` (settings, bookmarks, observations, kept scans and
+  Radiolack), `store` (settings, bookmarks, observations, kept scans, LoRa's
+  keys, `lora-keys.json`, whose content a failure never logs, and
   remote access files in
   `$XDG_CONFIG_HOME/radiolack`: whole-file writes, readable by the user
   only, unreadable files set aside), `devicenames` (the names the user
@@ -1336,9 +1337,18 @@ the history under the tag `v0.1.0`.
   nothing copied: the header in the clear (`packet_of`), a channel's
   hash, AES by `python3-cryptography`, imported when a packet needs it,
   the default channel's published key (`DEFAULT_KEY`), the one key that
-  Radiolack holds, a small reader of Protocol Buffers (`parse`), a
+  Radiolack ships, a key as typed (`channel_key`), a small reader of Protocol Buffers (`parse`), a
   content shown only where it reads whole (`message_of`, `read`), and
-  the nodes, a packet repeated told once (`Nodes`);
+  the nodes, a packet repeated told once (`Nodes`); `lorakeys`, the keys
+  that the user types for LoRa (plugins.md, LoRa's keys), held by the
+  engine and handed to a plugin that declares `Plugin.keys` with each
+  block (`Block.keys`), through a radio's process too: their checks,
+  whose errors never repeat what was typed, the one command that adds,
+  replaces or removes one, this computer's interfaces' alone, and their
+  names and kinds, all that any interface gets; no `repr`, log line,
+  message, argument or environment variable may hold one, which
+  `tests/test_lorakeys.py` checks by looking for a made-up key
+  everywhere: a new place where a key could go joins that test;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1529,6 +1539,10 @@ the history under the tag `v0.1.0`.
   they show changes, the selection, the timeline's rows, blocks, presses
   and hours, and the ground track and the circle within which a
   satellite is seen, cut at the antimeridian, for the map) and
+  `lorakeys.js` (the settings' Keys part, LoRa's: the keys by name and
+  kind, the form that adds or replaces one, which forgets what was typed
+  as it closes, Remove's second press, and the names alone on a paired
+  device) and
   `satelliteform.js` (the satellites' settings: the satellites listed,
   the form that adds or changes one, its checks the engine's, Remove's
   second press, the elements' file, CelesTrak's option and the
@@ -1685,7 +1699,8 @@ the history under the tag `v0.1.0`.
   satellites message's and import's decoding, in UTC,
   `tests/test_satelliteviews.py` `satelliteviews.js`, in UTC,
   `tests/test_satelliteform.py` `satelliteform.js`'s checks against the
-  engine's, `tests/test_schedule_view.py` `schedule.js`, the schedule
+  engine's, `tests/test_lorakeys_view.py` `lorakeys.js`, the engine taking
+  what it sends, and the LoRa keys message's decoding, `tests/test_schedule_view.py` `schedule.js`, the schedule
   message's and the radios' pass's decoding, the engine's message
   included, in UTC,
   `tests/test_shapes.py` `shapes.js` and the shapes that ADS-B names,

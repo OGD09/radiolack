@@ -412,7 +412,9 @@ class Block:
     ``rate_scale``, by which the receiver's clock runs faster than its
     rate says, by the user's frequency correction: ``rate_hz`` times it
     is the rate on the air, for a decoder that must hold a long frame's
-    symbols to a share of one, LoRa's."""
+    symbols to a share of one, LoRa's; ``keys``, the user's keys, for a
+    plugin that declares it takes them (``Plugin.keys``), None for the
+    others."""
 
     samples: np.ndarray
     rate_hz: float
@@ -423,6 +425,7 @@ class Block:
     recorded: bool = False
     channel: ChannelInput | None = None
     rate_scale: float = 1.0
+    keys: Any = field(default=None, repr=False)
 
 
 @dataclass
@@ -780,7 +783,9 @@ class Plugin:
     table or its journal under its map: Messages | Addresses.
     ``private_errors``, for a plugin of the open family that also hears
     private correspondence, LoRa's, logs and shows an error of its own by
-    its type and code lines alone, as the private family's.
+    its type and code lines alone, as the private family's. ``keys``, for
+    one that decrypts with the keys that the user types, LoRa's
+    (lorakeys.py): its blocks carry them, and its settings show their list.
     ``no_channels`` is why a "channels" plugin waits while its settings
     and the band plan give it none."""
 
@@ -819,6 +824,7 @@ class Plugin:
     journal_name: str = "Journal"
     several_rates: bool = False
     private_errors: bool = False
+    keys: bool = False
     no_channels: str = "the band plan names none of its channels"
 
     def __post_init__(self) -> None:
@@ -992,7 +998,8 @@ class Plugin:
                 "transmit": [function.describe() for function in self.transmit], "images": self.images,
                 "groups": [{"value": value, "name": heading} for value, heading in self.groups],
                 "names": self.names, "notes": [{"group": heading, "text": text} for heading, text in self.notes],
-                "map_once_placed": self.map_once_placed, "journal_name": self.journal_name}
+                "map_once_placed": self.map_once_placed, "journal_name": self.journal_name,
+                "keys": self.keys}
 
     def defaults(self) -> dict[str, Value]:
         return {setting.key: setting.default for setting in self.settings}
@@ -1363,12 +1370,13 @@ class PluginRun:
 
     def __init__(self, plugin: Plugin, settings: Mapping[str, Value], on_change: Callable[[], None],
                  *, clock: Callable[[], float] = time.monotonic, queue_s: float = QUEUE_S,
-                 context: Callable[[], Any] = lambda: None,
+                 context: Callable[[], Any] = lambda: None, keys: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
                  wall: Callable[[], float] = time.time, recording: RecordingSource | None = None,
                  plan: Callable[[], Sequence[tuple[int, str]]] = lambda: ()) -> None:
         """``context`` gives a block's context, read from the plugin's
-        thread at each block; ``shift``, a channel's Doppler shift for its
+        thread at each block, and ``keys`` the user's keys, for a plugin
+        that takes them; ``shift``, a channel's Doppler shift for its
         frequency, read there too (module docstring); ``plan``, the band
         plan's frequencies that name the plugin, each with its entry's
         name, read there too, for a "channels" plugin; ``wall``, the time a
@@ -1388,6 +1396,7 @@ class PluginRun:
         self._decoder: Decoder | None = None    # the decoder that its thread holds, for ``cancel``
         self._gap = True        # a block was dropped, or the channel made again, since the latest written
         self._context = context
+        self._keys = keys if plugin.keys else lambda: None
         self._shift = shift
         self._plan = plan
         self._wall = wall
@@ -1768,7 +1777,7 @@ class PluginRun:
                     try:
                         output = decoder.process(Block(piece, piece_rate_hz, piece_hz, queued.time_s, queued.mode,
                                                        self._context(), self.recording is not None, piece_channel,
-                                                       queued.rate_scale))
+                                                       queued.rate_scale, self._keys()))
                     except Waiting as waiting:
                         waits = waiting
                         continue

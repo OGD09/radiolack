@@ -390,7 +390,11 @@ class RemoteAccessTest(unittest.IsolatedAsyncioTestCase):
                         {"type": "map_tiles", "plugin": "aprs", "source": "osm"},
                         {"type": "satellite_elements", "path": "/tmp/elements.tle"},
                         {"type": "satellite_elements", "celestrak": True},
-                        {"type": "transmit", "station": {"call_sign": "QX0ST"}}):
+                        {"type": "transmit", "station": {"call_sign": "QX0ST"}},
+                        {"type": "lora_keys", "add": {"kind": "meshtastic", "name": "Boats", "key": "AQ=="}},
+                        {"type": "lora_keys", "replace": 1,
+                         "with": {"kind": "meshtastic", "name": "Boats", "key": "AQ=="}},
+                        {"type": "lora_keys", "remove": 1}):
             with self.subTest(command=command):
                 await ws.send_json(command)
                 self.assertEqual(await self.next_error(ws),

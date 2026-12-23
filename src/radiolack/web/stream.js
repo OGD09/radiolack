@@ -50,7 +50,7 @@ const CONVERTERS = ['none', 'up', 'down', 'down_inverted'];
 const COMMANDS = ['source', 'demod', 'audio', 'fine', 'bookmark', 'scanner', 'observations', 'scans', 'preferences',
   'recording', 'recordings', 'update', 'remote', 'report', 'carrier', 'devices', 'calibration', 'rtl_devices',
   'radio', 'plugin', 'antenna_position', 'map_tiles', 'follow', 'satellite', 'satellite_elements', 'drm',
-  'entity_names', 'schedule'];
+  'entity_names', 'schedule', 'lora_keys'];
 const DEVICE_SEARCHES = ['never', 'searching', 'done', 'failed', 'unavailable'];
 const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed', 'failed', 'unavailable'];
 
@@ -210,6 +210,7 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {{group: string, text: string}[]} notes
  * @property {boolean} mapOncePlaced  its map shows only while one of its entities has a position
  * @property {string} journalName  what its journal's view is called: Journal, the pagers' Messages
+ * @property {boolean} keys  it reads with the keys that the user types, LoRa's
  */
 
 /**
@@ -914,7 +915,7 @@ const MESH_POINTS_MAX = 4096;
  * @typedef {'source' | 'demod' | 'audio' | 'fine' | 'bookmark' | 'scanner' | 'observations' | 'scans'
  *   | 'preferences' | 'recording' | 'recordings' | 'update' | 'remote' | 'report' | 'carrier' | 'devices'
  *   | 'calibration' | 'rtl_devices' | 'radio' | 'plugin' | 'antenna_position' | 'map_tiles' | 'follow'
- *   | 'satellite' | 'satellite_elements' | 'drm' | 'entity_names' | 'schedule'} Command
+ *   | 'satellite' | 'satellite_elements' | 'drm' | 'entity_names' | 'schedule' | 'lora_keys'} Command
  */
 
 /**
@@ -1046,6 +1047,8 @@ const MESH_POINTS_MAX = 4096;
  *   the band plan in use, one of `bandPlans`: sent next, then at every change
  * @property {(position: AntennaPosition | null) => void} [onAntennaPosition]
  *   the antenna's position, or null when none is set: sent next, then at every change
+ * @property {(keys: LoraKeys) => void} [onLoraKeys]
+ *   the keys typed for LoRa, by name and kind: sent next, then at every change
  * @property {(names: Record<string, string>) => void} [onEntityNames]
  *   the names that the user gave the plugins' entities, each by its plugin's
  *   id and its name's key, "ism:Nexus-TH ch 3": sent next, then at every change
@@ -1403,6 +1406,33 @@ export function decodeEntityNames(message) {
   const decoded = {};
   for (const [key, name] of Object.entries(names)) if (typeof name === 'string' && name) decoded[key] = name;
   return decoded;
+}
+
+/**
+ * A key typed for LoRa, as the engine lists it: never the key itself.
+ * @typedef {object} LoraKey
+ * @property {number} id
+ * @property {string} name
+ * @property {string} kind  "meshtastic", or a kind that a later engine adds
+ */
+
+/**
+ * @typedef {object} LoraKeys
+ * @property {LoraKey[]} keys
+ * @property {number} limit  how many the engine keeps at most
+ */
+
+/**
+ * Decode a LoRa keys message, or null for a malformed one.
+ * @param {any} message  a parsed JSON message of type "lora_keys"
+ * @returns {LoraKeys | null}
+ */
+export function decodeLoraKeys(message) {
+  if (!Array.isArray(message.keys) || !Number.isInteger(message.limit)) return null;
+  const keys = message.keys.filter((/** @type {any} */ key) => key && Number.isInteger(key.id)
+    && typeof key.name === 'string' && key.name && typeof key.kind === 'string');
+  return { keys: keys.map((/** @type {any} */ key) => ({ id: key.id, name: key.name, kind: key.kind })),
+    limit: message.limit };
 }
 
 /**
@@ -1854,6 +1884,7 @@ export function decodePlugins(list) {
         mapOncePlaced: entry.map_once_placed === true,
         // An engine older than the journal's name: Journal.
         journalName: typeof entry.journal_name === 'string' && entry.journal_name ? entry.journal_name : 'Journal',
+        keys: entry.keys === true,
       };
     });
 }
@@ -3084,6 +3115,18 @@ export class EngineStream {
   }
 
   /**
+   * Ask the engine to add, replace or remove a key typed for LoRa, which it
+   * takes from this computer alone; every interface then hears their names
+   * (`onLoraKeys`). Returns false, sending nothing, when the stream is not
+   * open.
+   * @param {Record<string, unknown>} change  `add`, `replace` and `with`, or `remove`
+   * @returns {boolean}
+   */
+  changeLoraKeys(change) {
+    return this.#send({ type: 'lora_keys', ...change });
+  }
+
+  /**
    * Change the schedule, for every interface (`onSchedule`), one change at
    * a time, as the schedule message takes it: `auto`, a satellite ticked
    * or changed, `untick`, a satellite's number, or `pass`, a pass skipped
@@ -3863,6 +3906,9 @@ export class EngineStream {
     } else if (message.type === 'antenna_position') {
       const position = decodeAntennaPosition(message);
       if (position !== undefined && this.#handlers.onAntennaPosition) this.#handlers.onAntennaPosition(position);
+    } else if (message.type === 'lora_keys') {
+      const keys = decodeLoraKeys(message);
+      if (keys && this.#handlers.onLoraKeys) this.#handlers.onLoraKeys(keys);
     } else if (message.type === 'entity_names') {
       const names = decodeEntityNames(message);
       if (names && this.#handlers.onEntityNames) this.#handlers.onEntityNames(names);

@@ -7333,7 +7333,8 @@ Each block apart from the plugin and tested alone, in
 - **Never by accident**: a refused key's error does not repeat it, and
   the log, the problem report, the journal, JSON and
   `tools/watch_plugin.py` never hold one; a test looks for a made-up key
-  in each.
+  in each. The interface forgets what was typed as soon as the key is
+  kept, or its form or the settings close.
 
 ### LoRa's results
 
@@ -7652,6 +7653,25 @@ of six runs without one, a seventh, beside other tests, set aside.
   though its message definition says hundredths. No real packet has been received yet,
   and the test transmitter was written from the same facts as the
   reader.
+- **Pull request 7b, the keys** (`lorakeys.py`, `web/lorakeys.js`):
+  under Private correspondence, Keys lists the Meshtastic channels typed,
+  by name, with Replace and Remove, a second press removing, and Add a
+  key…, on the computer that runs Radiolack; a paired device sees the
+  names alone, and the engine refuses its commands. A key is 16 or 32
+  bytes in base64 or hexadecimal, or the short form of one byte; the
+  channel's name must be the application's, as the packet's hash is made
+  of both. A packet is tried with each key whose channel's hash is its
+  own, then with the default channel's when ticked, and shows only where
+  its content reads whole, so that a wrong key whose hash agrees shows
+  nothing. `lora-keys.json` is created readable by the user alone; one
+  that does not read is set aside without its content in the log. The
+  test that looks for a made-up key, as typed, in base64 and in
+  hexadecimal, runs LoRa on the fake receiver with a radio in a process
+  of its own, and searches every message to a local and a paired
+  interface, the log, the problem report, the processes' arguments and
+  environment, every other file written and `tools/watch_plugin.py`'s
+  print; the saved journal and the outputs join it with pull request 9.
+  LoRaWAN's kinds come with pull request 8.
 
 ### LoRa's done when
 
