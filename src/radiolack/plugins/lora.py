@@ -144,10 +144,12 @@ RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_0
 RESERVED_SHARE = 0.65
 RESERVED_GUARD_HZ = 50_000.0
 LEAST_GUARD_HZ = 25_000.0
-# What a channel costs against LoRa APRS's, 125 kHz wide at every spreading factor (docs/design/plugins.md, LoRa's
-# spike's result): Meshtastic's is twice as wide, and LoRaWAN's is heard both ways. The free channel seeks one spreading
-# factor alone, and costs no more than LoRa APRS's up to 250 kHz, both ways included.
-COSTS = {FORMAT_NAMES[MESHTASTIC]: 2.0, FORMAT_NAMES[LORAWAN]: 1.5}
+# How many of the six channels decoded at once each counts for, LoRa APRS's, 125 kHz wide at every spreading factor,
+# for one: set so that the costliest sets let in, as measured, take under half a core at 8 MS/s
+# (docs/design/plugins.md, LoRa's spike's result). Meshtastic's is twice as wide, and LoRaWAN's is heard both ways:
+# Meshtastic's and three of LoRaWAN's, 868 MHz's default ones, fit, five of LoRaWAN's do not. The free channel seeks
+# one spreading factor alone, and costs no more than LoRa APRS's up to 250 kHz, both ways included.
+COSTS = {FORMAT_NAMES[MESHTASTIC]: 2.0, FORMAT_NAMES[LORAWAN]: 1.3}
 FREE_WIDE_HZ, FREE_WIDE_COST = 250_000.0, 2.0
 WAN_REACH_HZ = 1_100_000.0      # LoRaWAN's many channels held no farther from the centre: an RTL-SDR's 2.4 MS/s
 

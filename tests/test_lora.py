@@ -151,12 +151,37 @@ class ChannelsTest(unittest.TestCase):
         self.assertEqual(decoded("asia-pacific", 920.8e6, 8e6, **five), [917.875, 919.875, 922.875])
         self.assertEqual(decoded("americas", 904.6e6, 2.4e6, lora_aprs=False, lorawan=True), [903.9, 904.1, 904.3, 904.5])
         # The free channel comes before them, and counts for one, or for two at 500 kHz.
-        for bandwidth, cost, wan in (("125", 1, 3), ("250", 1, 3), ("500", 2, 2)):
+        for bandwidth, cost, wan in (("125", 1, 3), ("250", 1, 3), ("500", 2, 3)):
             with self.subTest(bandwidth=bandwidth):
                 given = {"lora_aprs": False, "lorawan": True, "free_hz": 904_600_000, "free_bandwidth": bandwidth}
                 self.assertEqual(PLUGIN.channels_for(settings(**given), PLAN)[0].cost, cost)
                 self.assertEqual(decoded("americas", 904.6e6, 2.4e6, **given),
                                  [904.6, 903.9, 904.1, 904.3, 904.5][:1 + wan])
+
+    def test_a_reserved_receiver_s_channels_are_those_decoded(self) -> None:
+        # Around 868 MHz with both formats: Meshtastic's and LoRaWAN's three default ones, 2 + 3 x 1.3 within six. At 433 MHz, beside
+        # LoRa APRS's two, one of LoRaWAN's three.
+        both = {"lora_aprs": False, "meshtastic": True, "lorawan": True}
+        self.assertEqual(self.reservation("europe", **both, band="868").channels_hz,
+                         (869_525_000, 868_100_000, 868_300_000, 868_500_000))
+        self.assertEqual(self.reservation("europe", **{**both, "lora_aprs": True}, band="433").channels_hz,
+                         (433_775_000, 433_900_000, 433_875_000, 433_175_000))
+        for plan, planned in PLANS.items():
+            named = planned.decoder_frequencies("lora")
+            for ticked in (both, {**both, "meshtastic": False}, {**both, "lora_aprs": True}):
+                for free_hz in (0, 868_950_000, 904_600_000):
+                    given = settings(**ticked, free_hz=free_hz, free_bandwidth="500")
+                    for band in PLUGIN.offered(given, named)["band"]:
+                        with self.subTest(plan=plan, ticked=ticked, free_hz=free_hz, band=band):
+                            try:
+                                found = PLUGIN.reservation({**given, "band": band}, named)
+                            except ValueError:      # a band of a format that is not ticked
+                                continue
+                            rate_hz = next(rate_hz for rate_hz in found.rates_hz if rate_hz <= 2_400_000)
+                            within = [each for each in core.held_first(PLUGIN.channels_for(given, named), found.channels_hz)
+                                      if core.channel_waits(each, found.centre_hz, rate_hz) is None]
+                            decoded = {each.frequency_hz for each in core.first_decoded(within)}
+                            self.assertLessEqual({each.frequency_hz for each in within} & set(found.channels_hz), decoded)
 
     def test_lorawan_reserved_holds_the_first_of_a_band_s_channels(self) -> None:
         for plan, band, label, held in (
