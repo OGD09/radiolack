@@ -7228,16 +7228,17 @@ entries, which reads it again.
 
   | Where | Frequency | SF, coding | Source |
   | --- | --- | --- | --- |
-  | Common usage, every region | 433.775 MHz | 12, 4/5 | IARU Region 1's VHF Managers Handbook 10.03, whose 433 MHz plan has "LORA" with its note p, 125 kHz at most; OeVSV's paper VIE19 C5-015 (2019), which proposes 433.775 MHz to the gateways and 433.900 MHz back; the LoRa APRS firmwares' default |
-  | United Kingdom | 439.9125 MHz | 12, 4/5 | LoRa APRS firmwares' settings; not in the RSGB page read |
+  | Common usage, every region | 433.775 MHz | 12, 4/5 | IARU Region 1's VHF Handbook 11.01 (December 2026), whose 70 cm plan writes "LORA" beside 434.000 MHz, the centre of digital experiments, 125 kHz at most by its notes, and digital channels from 433.625 to 433.775 MHz, naming neither frequency for LoRa; OeVSV's paper VIE19 C5-015 (2019), which proposes 433.775 MHz to the gateways and 433.900 MHz back; the LoRa APRS firmwares' default |
+  | United Kingdom | 439.9125 MHz | 12, 4/5 | The RSGB's band plan of 2026, note 9 of its 430 MHz sheet, low-power LoRa of 125 kHz at most, naming no APRS; the settings from LoRa APRS firmwares |
   | Poland | 434.855 MHz | 9, 4/7 | A LoRa APRS firmware's settings, a site naming the country |
   | Americas, an alternative | 915.000 MHz | 12, 4/5 | A LoRa APRS firmware's settings |
 
   No IARU document read for Regions 2 and 3 names a LoRa APRS
   frequency, nor does the WIA's plan of 2026: 433.775 MHz there rests on
   the firmwares and on their users' pages. A plan takes only what lies
-  within its region's amateur bands. The handbook's layout leaves to be
-  settled by its pull request which line "LORA (p)" belongs to.
+  within its region's amateur bands. The handbook's edition 10.03, read
+  first, had the same "LORA (p)"; in 11.01 the note that it means is
+  lettered k.
 - **Meshtastic**, sync word 0x2B, from its firmware's region table and
   its frequency rule, read as facts at commit 069a8b4 of
   meshtastic/firmware: a channel's name, the preset's by default, gives
