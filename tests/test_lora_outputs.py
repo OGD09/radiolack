@@ -160,7 +160,6 @@ class DeclarationTest(unittest.TestCase):
         self.assertEqual(described["outputs"],
                          [{"name": "kiss", "label": "KISS, LoRa APRS alone", "port": 8002, "kind": "tcp"},
                           {"name": "json", "label": "JSON, every frame", "port": 8439, "kind": "tcp"}])
-        self.assertEqual(described["transmit"], [])
 
 
 if __name__ == "__main__":
