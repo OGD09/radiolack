@@ -1804,7 +1804,8 @@ APRS and taken up by ADS-B:
   core writes; the line's head is common, but where the format holds
   its time: the ISM sensors' JSON lines (`.jsonl`) and AIS's NMEA
   sentences, each led by its tag block (`.nmea`), and FT8 and WSPR's
-  lines as WSJT-X writes them, in `.txt` files.
+  lines as WSJT-X writes them, in `.txt` files. LoRa's formats share no
+  file format: its lines are its own, LoRa APRS's TNC2 within them.
 - **A journal in parts**, FT8 and WSPR's since its pull request 6a: a
   plugin may name its journal's parts (`Plugin.journal_parts`), each
   line then naming its own, a file per part, its part after the
@@ -7683,7 +7684,7 @@ of six runs without one, a seventh, beside other tests, set aside.
   of its own, and searches every message to a local and a paired
   interface, the log, the problem report, the processes' arguments and
   environment, every other file written and `tools/watch_plugin.py`'s
-  print; the saved journal and the outputs join it with pull request 9.
+  print; the saved journal and the outputs joined it with pull request 9.
   LoRaWAN's kinds come with pull request 8.
 - **Pull request 8a, LoRaWAN's frames and session keys** (`lorawan.py`):
   a box, unticked at first, under Private correspondence. It brings its
@@ -7724,6 +7725,25 @@ of six runs without one, a seventh, beside other tests, set aside.
   may be older. An answer heard without its request gives the address
   alone, and says so. The test that looks for made-up keys everywhere
   hears a fictitious device join, and looks for its session keys too.
+- **Pull request 9, the saved journal and the outputs**: a line per frame,
+  the repeats that the tab tells once included, such as `LoRa APRS,
+  433.775 MHz, SF 12, 125 kHz, SNR -5.0 dB: ` and the raw TNC2 line, or
+  the sender and what the frame says; `, no CRC` after the SNR of one sent
+  without. KISS on port 8002, LoRa APRS's packets written as AX.25, their
+  digipeaters marked, for APRS's programs; those that AX.25 does not
+  carry, for a call sign or an information field too long, are left out,
+  their count logged at most once a minute while a program listens. What
+  the programs send goes through APRS's own connection, with its bounds,
+  to `transmit.request`, counted for LoRa. JSON on port 8439: `time`,
+  `format`, `frequency_hz`, `spreading_factor`, `bandwidth_hz`, `coding`,
+  `sync_word`, `snr_db`, `level_dbfs`, `crc`, `sender`, `address`,
+  `encrypted`, `repeat`, `text` and `payload`, the bytes as received;
+  `address`, `encrypted` and `repeat` for Meshtastic and LoRaWAN alone, no
+  `sender` for a raw frame. Once a key is typed, the settings say that
+  what it decrypts is written there in the clear, as the mock-ups show.
+  APRS's own journal and output are unchanged. The test that looks for
+  made-up keys everywhere reads the journal and both outputs too: what the
+  keys decrypt is there, the keys are not.
 
 ### LoRa's done when
 

@@ -165,6 +165,9 @@ export class KeysPart {
     this.close();
   }
 
+  /** Whether a key is held: the local outputs then write what it decrypts. */
+  get held() { return this.#state.keys.length > 0; }
+
   /** @param {LoraKeys} state  the engine's keys, by name and kind */
   setState(state) {
     this.#state = state;

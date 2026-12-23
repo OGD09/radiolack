@@ -5218,6 +5218,11 @@ class BrowserTest(unittest.TestCase):
                     ["Formats", "Private correspondence", "Keys", "Free channel", "Reserved receiver"])
                 keys = panel.locator("fieldset.lora-keys")
                 expect(keys.locator(".key-list")).to_have_text("No key.")
+                # Its outputs, off, and what they hold once a key is saved.
+                expect(panel.locator(".output-row label")).to_have_text(["KISS, LoRa APRS alone", "JSON, every frame"])
+                expect(panel.locator(".output-status")).to_have_text(["Off", "Off"])
+                clear = panel.get_by_text("What your keys decrypt is written there in the clear.")
+                expect(clear).to_be_hidden()
                 panel.get_by_role("checkbox", name="Meshtastic", exact=True).check()
                 add = keys.get_by_role("button", name="Add a key…")
                 add.click()
@@ -5238,6 +5243,7 @@ class BrowserTest(unittest.TestCase):
                 save.click()
                 expect(keys.locator(".key > div")).to_have_text(["BoatsMeshtastic channel"])
                 expect(add).to_be_focused()
+                expect(clear).to_be_visible()
                 boat = body.locator("tbody tr", has_text="!0c0ffee1")
                 expect(boat).to_contain_text("Boats", timeout=40_000)
                 # Closing the settings forgets what was typed in the form.

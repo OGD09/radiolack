@@ -473,7 +473,7 @@ class ShippedOutputsTest(unittest.TestCase):
         self.assertEqual(sorted(declared), [("adsb", "avr", 30002), ("adsb", "beast", 30005),
                                             ("adsb", "sbs", 30003), ("ais", "json", 8435), ("ais", "nmea", 10110),
                                             ("aprs", "kiss", 8001), ("ft8", "json", 8438), ("ft8", "wsjtx", 2237),
-                                            ("ism", "json", 8434),
+                                            ("ism", "json", 8434), ("lora", "json", 8439), ("lora", "kiss", 8002),
                                             ("pagers", "json", 8436), ("pagers", "multimonng", 8437)])
         ports = [port for _, _, port in declared]
         self.assertEqual(len(ports), len(set(ports)))

@@ -1029,10 +1029,12 @@ class KissClient:
     second, is to be dropped: the core hands every read here at once, on
     the radio's event loop, and holds none, so these are the client's
     bounds, the last one keeping a flood of frames from holding that loop.
-    ``clock`` gives the time in seconds, the tests' own."""
+    ``plugin`` is the one that serves the output, APRS or LoRa, which
+    counts them; ``clock`` gives the time in seconds, the tests' own."""
 
-    def __init__(self, radio: int, *, clock: Callable[[], float] = time.monotonic) -> None:
+    def __init__(self, radio: int, plugin: str = "aprs", *, clock: Callable[[], float] = time.monotonic) -> None:
         self._radio = radio
+        self._plugin = plugin
         self._clock = clock
         self._decoder: ax25.KissDecoder | None = ax25.KissDecoder()
         self._pending = 0           # bytes since the latest FEND, kept or dropped
@@ -1053,7 +1055,7 @@ class KissClient:
         frames = self._decoder.push(data, most=allowed)
         self._frames += len(frames)
         for frame in frames[:allowed]:
-            transmit.request("kiss", PLUGIN.id, self._radio, frame)
+            transmit.request("kiss", self._plugin, self._radio, frame)
         if self._decoder.too_long or self._pending > KISS_PENDING_LIMIT or self._frames > KISS_FRAMES_PER_S:
             self._decoder = None
             return False

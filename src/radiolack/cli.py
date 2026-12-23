@@ -153,8 +153,9 @@ def build_parser() -> argparse.ArgumentParser:
              "8434, ais:nmea, AIS's !AIVDM sentences, on 10110, ais:json, AIS's messages as JSON "
              "lines, on 8435, pagers:multimonng, the pagers' pages as multimon-ng's lines, on 8437, "
              "pagers:json, as JSON lines, on 8436, ft8:json, FT8's, FT4's and WSPR's messages as JSON "
-             "lines, on 8438, or ft8:wsjtx, those messages as WSJT-X's network messages, sent to "
-             "port 2237 where GridTracker or JTAlert listens; served on 127.0.0.1 alone, while the plugin "
+             "lines, on 8438, ft8:wsjtx, those messages as WSJT-X's network messages, sent to "
+             "port 2237 where GridTracker or JTAlert listens, lora:kiss, LoRa APRS's frames as a KISS "
+             "TNC, on 8002, or lora:json, every LoRa frame as JSON lines, on 8439; served on 127.0.0.1 alone, while the plugin "
              "runs, to feeders and other programs, without starting it; repeat it for several; "
              "when one is not valid or cannot be turned on, say why and run on without it",
     )

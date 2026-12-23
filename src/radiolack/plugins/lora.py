@@ -41,22 +41,41 @@ The receiver may be reserved for it (``_reservation``): Band chooses
 which band's channels it tunes to, among those where the band plan in use
 names LoRa or where the free channel lies.
 
+Its saved journal has a line per frame, the repeats included
+(``journal_line``): its format, frequency, settings and SNR, then its sender
+and what it says, or LoRa APRS's raw TNC2 line. Its local outputs are KISS,
+LoRa APRS's frames alone, as AX.25's for the programs that read APRS's
+(``kiss``), whose own frames ``transmit.request`` refuses, and JSON, an
+object per frame of every format (``json_line``). What a key decrypts is in
+the clear in the journal and in JSON.
+
 An error of the plugin is logged and shown by its type and code lines
 alone, as the private family's (``Plugin.private_errors``), and nothing
-that it receives goes in the log.
+that it receives goes in the log: a frame that KISS cannot carry is counted
+there, no more.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import math
 import re
-from collections.abc import Mapping, Sequence
+import threading
+import time
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from typing import Any
 
 from . import aprs, ax25, lorawan, meshtastic
-from .core import MAX_DECODED, Block, ChannelInput, Output, Plugin, Reservation, Setting, Value, mhz_text
+from .core import (MAX_DECODED, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting, Value,
+                   mhz_text)
 from .lora_phy import OVERSAMPLING, SPREADING_FACTORS, Frame, Receiver
 from .lorakeys import Keys
 from .pagers import LAW, PRIVATE
+
+log = logging.getLogger(__name__)
 
 ID = "lora"
 LORA_APRS, MESHTASTIC, LORAWAN, OTHER = "lora_aprs", "meshtastic", "lorawan", "other"      # the formats: the groups
@@ -76,6 +95,9 @@ HIGHEST_HZ = 10_500_000_000     # the band plan's end
 FREE_LABEL = "Free"
 NATIONAL_USE = "national use"   # what the band plans' entries say of a country's own frequency
 NO_CHANNELS = "no channel to decode: tick a format, or type the free channel's Frequency, in its settings"
+
+KISS_PORT, JSON_PORT = 8002, 8439
+LOG_EVERY_S = 60.0              # what KISS leaves out, logged at most this often
 
 MESH_SHAPE = "square"           # a node's on the map (web/shapes.js)
 STATION_S = 3600.0              # a station leaves an hour after its latest frame
@@ -263,6 +285,97 @@ def packet_of(text: bytes) -> ax25.Packet | None:
     return ax25.Packet(addresses[1], addresses[0], tuple(addresses[2:]), information)
 
 
+@dataclass(frozen=True)
+class Heard:
+    """A frame as the local outputs take it: its JSON output's ``line``,
+    whether it is a LoRa APRS packet, and its AX.25 ``frame`` then, None
+    where AX.25 does not carry it."""
+
+    line: str
+    packet: bool = False
+    frame: bytes | None = None
+
+
+def journal_line(frame: Frame, heard: Mapping[str, Any], name: str, text: str) -> str:
+    """A frame's line of the saved journal, after its time: ``LoRa APRS,
+    433.775 MHz, SF 12, 125 kHz, SNR -5.0 dB: text``."""
+    crc = ", no CRC" if frame.crc_passed is None else ""
+    return (f"{name}, {mhz_text(heard['frequency_hz'])} MHz, SF {frame.spreading}, {heard['bandwidth']}, "
+            f"SNR {heard['snr_db']:.1f} dB{crc}: {text}")
+
+
+def json_line(time_s: float, frame: Frame, heard: Mapping[str, Any], name: str, told: Mapping[str, Any]) -> str:
+    """A frame's line of the JSON output: its ``time`` in UTC, ISO 8601 to
+    the millisecond, its ``format``, its place and settings, ``crc`` false
+    for one sent without, what ``told`` gives, its ``sender``, ``encrypted``
+    where its format encrypts, ``repeat`` for one already heard, and its
+    ``text``, then its ``payload`` as received, in hexadecimal."""
+    utc = datetime.fromtimestamp(time_s, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    return json.dumps({"time": utc, "format": name, "frequency_hz": heard["frequency_hz"],
+                       "spreading_factor": frame.spreading, "bandwidth_hz": int(frame.bandwidth_hz),
+                       "coding": heard["coding"], "sync_word": frame.sync_word, "snr_db": heard["snr_db"],
+                       "level_dbfs": heard["level_dbfs"], "crc": frame.crc_passed is not None, **told,
+                       "payload": frame.payload.hex()})
+
+
+def json_lines(frames: Sequence[Heard]) -> bytes:
+    """The JSON output's bytes of a block's frames: a line each."""
+    return "".join(f"{frame.line}\n" for frame in frames).encode()
+
+
+class LeftOut:
+    """The packets that KISS left out, counted, logged at most once every
+    ``LOG_EVERY_S``, nothing of them but their number."""
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()       # every radio's plugin of this process counts here
+        self._count = 0
+        self._logged_s = -math.inf
+
+    def add(self, count: int) -> None:
+        with self._lock:
+            self._count += count
+            now_s = self._clock()
+            if not self._count or now_s - self._logged_s < LOG_EVERY_S:
+                return
+            count, self._count, self._logged_s = self._count, 0, now_s
+        log.warning("plugin %s: %d LoRa APRS packet%s left out of KISS, which AX.25 does not carry", ID, count,
+                    "" if count == 1 else "s")
+
+
+_left_out = LeftOut()
+
+
+def kiss(frames: Sequence[Heard]) -> bytes:
+    """The KISS output's bytes of a block's frames: LoRa APRS's packets,
+    each a data frame, those that AX.25 does not carry left out."""
+    packets = [frame.frame for frame in frames if frame.packet]
+    _left_out.add(packets.count(None))
+    return aprs.kiss([frame for frame in packets if frame is not None])
+
+
+def kiss_client(radio: int) -> aprs.KissClient:
+    """A client of the KISS output, whose frames are refused."""
+    return aprs.KissClient(radio, ID)
+
+
+def _filled(says: str, values: Mapping[str, Any]) -> str:
+    """What a message says, its values between braces written in their own
+    units, for a file or a program."""
+    for key, unit in (("speed_km_h", "km/h"), ("altitude_m", "m")):
+        if key in values:
+            says = says.replace(f"{{{key}}}", f"{values[key]:g} {unit}")
+    return says
+
+
+def _ax25_frame(packet: ax25.Packet) -> bytes | None:
+    try:
+        return ax25.packet_frame(packet)
+    except ValueError:      # a call sign too long, a letter in its SSID, or too much information
+        return None
+
+
 def _raw_key(place_hz: float, frame: Frame) -> str:
     """A raw entity's key, with spaces and longer than an APRS object's or
     item's, ten characters at most: never one of theirs."""
@@ -371,19 +484,30 @@ class LoraDecoder:
             wan = lorawan.frame_of(frame.payload, frame.inverted, frame.crc_passed is not None)
         elif frame.sync_word in PRIVATE_SYNC_WORDS and not self._is_free(taken, frame):
             return
-        told = len(output.messages)
+        shown = len(output.messages)
         if packet is not None:
-            self._read_aprs(packet, heard, now_s, output)
+            name, told = LORA_APRS, self._read_aprs(packet, heard, now_s, output)
         elif mesh is not None:
-            self._read_mesh(mesh, frame, heard, now_s, output)
+            name, told = MESHTASTIC, self._read_mesh(mesh, frame, heard, now_s, output)
         elif wan is not None:
-            self._read_wan(wan, heard, now_s, output)
+            name, told = LORAWAN, self._read_wan(wan, heard, now_s, output)
         else:
-            self._read_raw(taken, frame, heard, output)
-        if frame.crc_passed is None and len(output.messages) > told:
+            name, told = OTHER, self._read_raw(taken, frame, heard, output)
+        if frame.crc_passed is None and len(output.messages) > shown:
             output.messages[-1]["says"] += " (no CRC)"
+        name, sender = FORMAT_NAMES[name], told.get("sender")
+        if packet is not None:
+            line = packet.tnc2(raw=True)        # APRS's programs read the packet's bytes as they came
+        else:
+            line = f"{sender}: {told['text']}" if sender else told["text"]
+        output.journal.append((now_s, journal_line(frame, heard, name, line)))
+        output.frames.append(Heard(json_line(now_s, frame, heard, name, told), packet is not None,
+                                   None if packet is None else _ax25_frame(packet)))
 
-    def _read_aprs(self, packet: ax25.Packet, heard: dict[str, Any], now_s: float, output: Output) -> None:
+    # Each reader below puts its format's entities and message in ``output``, and returns what the frame told, for
+    # the journal and JSON.
+
+    def _read_aprs(self, packet: ax25.Packet, heard: dict[str, Any], now_s: float, output: Output) -> dict[str, Any]:
         said = Output()
         self._stations.read(packet, now_s, said)
         source = str(packet.source)
@@ -397,22 +521,25 @@ class LoraDecoder:
             output.entities.setdefault(key, {}).update(
                 {**fields, "family": LORA_APRS, "colour": LORA_APRS, **(heard if key == source else {})})
         output.messages.extend({**message, "format": FORMAT_NAMES[LORA_APRS], **heard} for message in said.messages)
+        return {"sender": source, "text": packet.tnc2()}
 
     def _read_mesh(self, packet: meshtastic.Packet, frame: Frame, heard: dict[str, Any], now_s: float,
-                   output: Output) -> None:
+                   output: Output) -> dict[str, Any]:
         default = meshtastic.preset_channel(frame.spreading, frame.bandwidth_hz) if self._mesh_default else None
         channels = self._keys.channels if default is None else (*self._keys.channels, default)
-        fields, name, says = self._nodes.read(packet, channels, now_s)
+        fields, name, says, repeated, encrypted = self._nodes.read(packet, channels, now_s)
         number = meshtastic.node_name(packet.sender)
         output.entities[f"{FORMAT_NAMES[MESHTASTIC]} {number}"] = {
             "address": number, **fields, "family": MESHTASTIC, "colour": MESHTASTIC, "shape": MESH_SHAPE, **heard}
-        if says:
-            # The values that the line shows between braces, for an interface to convert, as APRS's.
-            values = {key: fields[key] for key in ("speed_km_h", "altitude_m") if key in fields and f"{{{key}}}" in says}
+        # The values that the line shows between braces, for an interface to convert, as APRS's.
+        values = {key: fields[key] for key in ("speed_km_h", "altitude_m") if key in fields and f"{{{key}}}" in says}
+        if not repeated:
             output.messages.append({"says": says, "sender": name, **values, "format": FORMAT_NAMES[MESHTASTIC], **heard})
+        return {"sender": name, "address": number, "encrypted": encrypted, "repeat": repeated,
+                "text": _filled(says, values)}
 
     def _read_wan(self, frame: lorawan.Data | lorawan.JoinRequest | lorawan.JoinAccept, heard: dict[str, Any],
-                  now_s: float, output: Output) -> None:
+                  now_s: float, output: Output) -> dict[str, Any]:
         told = {"format": FORMAT_NAMES[LORAWAN], **heard}
         joiners = self._keys.joiners
         if isinstance(frame, lorawan.JoinRequest):
@@ -423,7 +550,7 @@ class LoraDecoder:
             found = self._devices.read(frame, self._keys.devices, now_s, joiners)
         if isinstance(found, str):
             output.messages.append({"says": found, **told})
-            return
+            return {"encrypted": True, "repeat": False, "text": found}
         fields = found.fields
         sender = fields.get("name", "Join request" if isinstance(frame, lorawan.JoinRequest) else fields.get("address"))
         if found.unread is not None:
@@ -433,10 +560,13 @@ class LoraDecoder:
         if found.learned is not None:
             output.learned.append(found.learned)
         output.entities[f"{FORMAT_NAMES[LORAWAN]} {found.key}"] = {**fields, "family": LORAWAN, **heard}
-        if found.says:
+        if not found.again:
             output.messages.append({"says": found.says, "sender": sender, **told})
+        encrypted = isinstance(frame, lorawan.Data) and fields["encrypted"]
+        return {"sender": sender, "address": fields.get("address"), "encrypted": encrypted, "repeat": found.again,
+                "text": found.says}
 
-    def _read_raw(self, taken: ChannelInput, frame: Frame, heard: dict[str, Any], output: Output) -> None:
+    def _read_raw(self, taken: ChannelInput, frame: Frame, heard: dict[str, Any], output: Output) -> dict[str, Any]:
         key = _raw_key(taken.frequency_hz, frame)
         count = self._raw.pop(key, 0) + 1
         self._raw[key] = count
@@ -444,10 +574,11 @@ class LoraDecoder:
             del self._raw[next(iter(self._raw))]
         size, word = len(frame.payload), f"0x{frame.sync_word:02X}"
         output.entities[key] = {"family": OTHER, **heard, "sync_word": word, "size_bytes": size, "frames": count}
-        output.messages.append({
-            "says": f"SF {frame.spreading}, {frame.bandwidth_hz / 1e3:g} kHz, sync word {word}, "
-                    f"{size} byte{'' if size == 1 else 's'}{': ' if size else ''}{frame.payload.hex(' ').upper()}",
-            "format": FORMAT_NAMES[OTHER], **heard})
+        text = (f"sync word {word}, {size} byte{'' if size == 1 else 's'}{': ' if size else ''}"
+                f"{frame.payload.hex(' ').upper()}")
+        output.messages.append({"says": f"SF {frame.spreading}, {heard['bandwidth']}, {text}",
+                                "format": FORMAT_NAMES[OTHER], **heard})
+        return {"text": text}
 
 
 PLUGIN = Plugin(
@@ -457,5 +588,7 @@ PLUGIN = Plugin(
     reserve_planned=_reservation, offered=_offered,
     entity_s=STATION_S, messages=MESSAGES, entity_names=("station", "stations"), track_s=STATION_S,
     groups=GROUPS, map_once_placed=True, private_errors=True, keys=True, no_channels=NO_CHANNELS, notes=((PRIVATE, LAW),),
+    journal="LoRa", outputs=(LocalOutput("kiss", "KISS, LoRa APRS alone", KISS_PORT, kiss, kiss_client),
+                             LocalOutput("json", "JSON, every frame", JSON_PORT, json_lines)),
     # On LoRa APRS's frequencies alone: private correspondence is never suggested.
     suggested={"amateur-digital": {APRS.key: True}})

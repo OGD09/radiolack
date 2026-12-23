@@ -199,7 +199,7 @@ preferences apart from this computer's.
    8434, a value of its own that an older interface lists as any), AIS's NMEA (on 10110) and JSON (on
    8435) likewise, the pagers' multimon-ng (`multimonng`, on 8437) and
    JSON (on 8436) likewise, FT8, FT4 and WSPR's JSON (on 8438) and WSJT-X
-   (`wsjtx`, on 2237), none from an engine older
+   (`wsjtx`, on 2237), LoRa's KISS (on 8002) and JSON (on 8439), none from an engine older
    than the field. Each also gives its `kind`: `tcp`, for one that
    listens on its port, or `udp`, for one that sends datagrams to its
    port of 127.0.0.1, where a program listens, FT8, FT4 and WSPR's WSJT-X,

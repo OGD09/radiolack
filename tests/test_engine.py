@@ -69,6 +69,8 @@ PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening":
                   {"name": "json", "on": False, "port": 8436, "listening": None, "clients": 0, "why": None}]
 FT8_OUTPUTS = [{"name": "json", "on": False, "port": 8438, "listening": None, "clients": 0, "why": None},
                {"name": "wsjtx", "on": False, "port": 2237, "listening": None, "clients": 0, "why": None}]
+LORA_OUTPUTS = [{"name": "kiss", "on": False, "port": 8002, "listening": None, "clients": 0, "why": None},
+                {"name": "json", "on": False, "port": 8439, "listening": None, "clients": 0, "why": None}]
 # LoRa's settings at first, its free channel off, and its channels, Europe's plan's (bandplan-europe.json).
 LORA_SETTINGS = {"lora_aprs": True, "meshtastic": False, "meshtastic_default": False, "lorawan": False, "free_hz": 0,
                  "free_bandwidth": "125", "free_spreading": "12", "band": "automatic"}
@@ -312,7 +314,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
             {"id": "lora", "state": "off", "why": None,
              "settings": LORA_SETTINGS,
              "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": LORA_CHANNELS,
-             "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
+             "from_plan": [], "journal": None, "journal_stopped": None, "outputs": LORA_OUTPUTS, "refused": 0,
              "image_problem": None, **RECORDINGS_OFF, "reservation": LORA_RESERVATION}],
             "holder": None})
         # No satellite followed, none ever.

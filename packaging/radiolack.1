@@ -195,9 +195,12 @@ the messages that AIS decodes, one JSON object a line, on port 8435,
 multimon-ng's lines, which pager programs such as PagerMon read, on
 port 8437, \fIpagers:json\fR, those pages, one JSON object a line,
 on port 8436, \fIft8:json\fR, the messages that FT8, FT4 and WSPR
-decode, one JSON object a line, on port 8438, or \fIft8:wsjtx\fR,
+decode, one JSON object a line, on port 8438, \fIft8:wsjtx\fR,
 those messages as WSJT-X's network messages, sent in UDP datagrams to
 port 2237, where programs such as GridTracker and JTAlert listen,
+\fIlora:kiss\fR, the frames of LoRa APRS that LoRa decodes, as a KISS
+TNC over TCP serves them, on port 8002, or \fIlora:json\fR, every
+frame that LoRa decodes, one JSON object a line, on port 8439,
 unless \fIPORT\fR or a port saved before says otherwise. The output
 listens on 127.0.0.1 alone, or sends there alone, while its plugin runs,
 for programs on this computer such as a feeder of a site that gathers

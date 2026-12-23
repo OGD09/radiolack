@@ -14,6 +14,7 @@ import io
 import json
 import logging
 import os
+import re
 import stat
 import sys
 import tempfile
@@ -44,6 +45,7 @@ DEVICE = lorawan.Device("Tide", WAN_ADDRESS, WAN_NETWORK_KEY, WAN_APPLICATION_KE
 JOINING = {"kind": "lorawan_join", "name": "Tide", "dev_eui": f"{WAN_DEV_EUI:016x}", "app_key": WAN_APP_KEY.hex("-")}
 JOINED = lorawan.Joiner("Tide", WAN_DEV_EUI, WAN_APP_KEY,
                         lorawan.Device("Tide", WAN_ADDRESS, *wan_session_keys(7)))
+OUTPUTS = ("kiss", "json")
 SECRETS = (MESH_KEY, WAN_NETWORK_KEY, WAN_APPLICATION_KEY, WAN_APP_KEY, *wan_session_keys(7))
 FORMS = (TYPED, TIDE["network_key"], TIDE["application_key"], JOINING["app_key"],
          *(form for key in SECRETS for form in (
@@ -322,7 +324,27 @@ class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):
                                         and message["status"] == "streaming"))
         listeners = [asyncio.ensure_future(listen(each)) for each in (here, away)]
         radio.configure({"centre_hz": centre_hz, "sample_rate_hz": 1_024_000})
-        radio.configure_plugin({"id": "lora", "run": True, "settings": {"lora_aprs": False, ticked: True}}, here)
+        # Its journal saved and both its outputs read, by programs of this computer: more places to look in.
+        radio.configure_plugin({"id": "lora", "run": True, "settings": {"lora_aprs": False, ticked: True},
+                                "journal": True, "outputs": {name: {"on": True, "port": 0} for name in OUTPUTS}}, here)
+        served: dict[str, bytearray] = {name: bytearray() for name in OUTPUTS}
+
+        def ports() -> dict[str, int]:
+            state = next((each for each in reversed(given) if isinstance(each, dict) and each["type"] == "plugins"), None)
+            entry = next((each for each in state["plugins"] if each["id"] == "lora"), None) if state else None
+            return {each["name"]: each["listening"] for each in entry["outputs"] if each["listening"]} if entry else {}
+        await until(lambda: set(ports()) == set(OUTPUTS), WAIT_S)
+
+        async def read_output(name: str) -> None:
+            reader, writer = await asyncio.open_connection("127.0.0.1", ports()[name])
+            try:
+                while data := await reader.read(65_536):
+                    served[name] += data
+            except ConnectionError:
+                pass
+            finally:
+                writer.close()
+        listeners += [asyncio.ensure_future(read_output(name)) for name in OUTPUTS]
         for subscription in (here, away):
             radio.configure_plugin({"results": ["lora"]}, subscription)
         await until(lambda: any("encrypted" in says for says in told), 60)
@@ -354,17 +376,21 @@ class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):
         await asyncio.gather(*listeners)
         held = {"messages": json.dumps(given, ensure_ascii=False), "log": self.log.getvalue(),
                 "recent messages": "\n".join(self.recent.lines()), "watch_plugin": printed.getvalue(),
-                "processes": commands}
+                "processes": commands, **{name: data.decode("latin-1") for name, data in served.items()}}
         for path in self.root.rglob("*"):
             if path.is_file() and path.name != KEYS_FILE:
                 held[str(path.relative_to(self.root))] = path.read_bytes().decode("utf-8", "replace")
         self.assertIn(f"config/{SETTINGS_FILE}", held)
-        for where, text in held.items():
+        # What the key decrypts is in the clear in the journal and in JSON, as the settings say; KISS has LoRa APRS alone.
+        journal, = (content for name, content in held.items() if re.fullmatch(r"recordings/.*_lora\.txt", name))
+        self.assertIn(text, journal)
+        self.assertTrue(any(text in json.loads(line)["text"] for line in held["json"].splitlines()))
+        self.assertEqual(held["kiss"], "")
+        for where, content in held.items():
             with self.subTest(where=where):
-                self.assertEqual(found_in(text), [])
+                self.assertEqual(found_in(content), [])
         # Its one place, where the next Radiolack finds it.
         self.assertEqual(found_in((self.store.directory / KEYS_FILE).read_text()), [key.hex() for key in secrets])
         self.assertEqual(LoraKeys(Store(self.store.directory).load(KEYS_FILE)["keys"]).keys(), keys)
-        # Neither a journal nor an output yet: once LoRa has them, they join the places looked in.
-        plugin = self.engine.plugins["lora"]
-        self.assertEqual((plugin.journal, plugin.outputs), (None, ()))
+        # An output added joins the places looked in.
+        self.assertEqual([each.name for each in self.engine.plugins["lora"].outputs], list(OUTPUTS))
