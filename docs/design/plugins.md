@@ -7528,6 +7528,21 @@ plugin marks such a frame "no CRC".
   the known frequencies, each with the set's name; it gives no default
   frequency, and the interface never suggests a plugin from it. No
   shipped plan has one yet.
+- **Pull request 4a, the plugin's engine**: `lora`, LoRa APRS's stations
+  through APRS's own reader (`aprs.Stations`), any other frame raw, and
+  the free channel; the band plans name no LoRa frequency until pull
+  request 5, so that the free channel alone receives, in the pane's
+  general tab, LoRa's own tab waiting for the owner's approval of its
+  mock-ups. Frames of Meshtastic and LoRaWAN, known by their sync words,
+  show raw on the free channel alone, and are left out of a known one
+  while their format is unticked. A frame at SF 10 to 12 lasts long
+  enough for the receiver's own clock to lose it from about 30 ppm: the
+  core gives each block the clock's error that the user's frequency
+  correction implies (`Block.rate_scale`), and the demodulator brings
+  the samples to twice the bandwidth; an uncorrected receiver, 30 ppm
+  off or more, may still hear nothing there. Its errors are logged by
+  their type and code lines alone, though the plugin is of the open
+  family, as it may hear private correspondence.
 
 ### LoRa's done when
 

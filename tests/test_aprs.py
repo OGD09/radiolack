@@ -366,7 +366,7 @@ class TelemetryTest(unittest.TestCase):
         for information in (":QX0TLM   :PARM.Battery,Temp,,,,Door,Light", ":QX0TLM   :UNIT.V,C",
                             ":QX0TLM   :EQNS.0,0.1,0,0,1,-40", ":QX0TLM   :BITS.11000000,Test",
                             "T#001,132,62,7,0,0,10000001"):
-            decoder._read(packet(information, source="QX0TLM"), 100.0, output)
+            decoder.stations.read(packet(information, source="QX0TLM"), 100.0, output)
         self.assertEqual(output.entities["QX0TLM"]["telemetry"],
                          "Battery 13.2 V, Temp 22 C, A3 7, A4 0, A5 0, on: Door")     # the named bits alone
         self.assertEqual(output.messages[-1]["says"], "Telemetry 001")
@@ -377,28 +377,28 @@ class TelemetryTest(unittest.TestCase):
         first = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
         output = Output()
         for information in (":QX0TLM   :PARM.Battery", ":QX0TLM   :UNIT.V", ":QX0TLM   :EQNS.0,0.1,0"):
-            first._read(packet(information, source="QX0TLM"), 100.0, output)
+            first.stations.read(packet(information, source="QX0TLM"), 100.0, output)
         self.assertEqual(output.entities["QX0TLM"]["packets"], 3)
         carried = aprs.AprsDecoder(aprs.CHANNEL_RATE_HZ, {"listen": "channel"})
         carried.carry(first)
         output = Output()
-        carried._read(packet("T#001,132,0,0,0,0", source="QX0TLM"), 101.0, output)
+        carried.stations.read(packet("T#001,132,0,0,0,0", source="QX0TLM"), 101.0, output)
         self.assertEqual((output.entities["QX0TLM"]["packets"], output.entities["QX0TLM"]["telemetry"]),
                          (4, "Battery 13.2 V, A2 0, A3 0, A4 0, A5 0"))
         # A start begins without.
         output = Output()
-        aprs.AprsDecoder(12_000.0, {"listen": "audio"})._read(packet("T#001,132,0,0,0,0", source="QX0TLM"), 102.0,
-                                                               output)
+        again = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
+        again.stations.read(packet("T#001,132,0,0,0,0", source="QX0TLM"), 102.0, output)
         self.assertEqual((output.entities["QX0TLM"]["packets"], output.entities["QX0TLM"]["telemetry"]),
                          (1, "A1 132, A2 0, A3 0, A4 0, A5 0"))
 
     def test_without_names_and_the_mic_e_sequence(self) -> None:
         decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
         output = Output()
-        decoder._read(packet("T#MIC199,000,255,073,123,01101001"), 1.0, output)
+        decoder.stations.read(packet("T#MIC199,000,255,073,123,01101001"), 1.0, output)
         self.assertEqual(output.entities["QX0AA-9"]["telemetry"],
                          "A1 199, A2 0, A3 255, A4 73, A5 123, on: B2, B3, B5, B8")
-        decoder._read(packet("T#151,45.7,2.3,190.0,91.0,-7.3,00001100"), 2.0, output)
+        decoder.stations.read(packet("T#151,45.7,2.3,190.0,91.0,-7.3,00001100"), 2.0, output)
         self.assertEqual(output.entities["QX0AA-9"]["telemetry"],
                          "A1 45.7, A2 2.3, A3 190, A4 91, A5 -7.3, on: B5, B6")
 
@@ -406,18 +406,18 @@ class TelemetryTest(unittest.TestCase):
         values = [modulator.base91(value, 2) for value in (5, 1, 8280, 300)]
         decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
         output = Output()
-        decoder._read(packet(f"!3015.00S/12030.00W>Hi |{''.join(values)}|"), 1.0, output)
+        decoder.stations.read(packet(f"!3015.00S/12030.00W>Hi |{''.join(values)}|"), 1.0, output)
         fields = output.entities["QX0AA-9"]
         self.assertEqual((fields["telemetry"], fields["comment"]), ("A1 1, A2 8280, A3 300", "Hi"))
         bits = [modulator.base91(value, 2) for value in (1, 1, 2, 3, 4, 5, 0b101)]
-        decoder._read(packet(f"!3015.00S/12030.00W>|{''.join(bits)}|"), 2.0, output)
+        decoder.stations.read(packet(f"!3015.00S/12030.00W>|{''.join(bits)}|"), 2.0, output)
         self.assertEqual(output.entities["QX0AA-9"]["telemetry"], "A1 1, A2 2, A3 3, A4 4, A5 5, on: B1, B3")
 
     def test_wrong_equations_leave_the_values_raw(self) -> None:
         decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
         output = Output()
-        decoder._read(packet(":QX0AA-9  :EQNS.1e308,1e308,0,x,1,0"), 1.0, output)
-        decoder._read(packet("T#002,999,5,0,0,0"), 2.0, output)
+        decoder.stations.read(packet(":QX0AA-9  :EQNS.1e308,1e308,0,x,1,0"), 1.0, output)
+        decoder.stations.read(packet("T#002,999,5,0,0,0"), 2.0, output)
         self.assertEqual(output.entities["QX0AA-9"]["telemetry"], "A1 999, A2 5, A3 0, A4 0, A5 0")
 
     def test_bits_other_than_eight_leave_the_default(self) -> None:
@@ -426,8 +426,8 @@ class TelemetryTest(unittest.TestCase):
             with self.subTest(bits=bits):
                 decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
                 output = Output()
-                decoder._read(packet(f":QX0AA-9  :BITS.{bits},Project"), 1.0, output)
-                decoder._read(packet("T#001,1,2,3,4,5,01101001"), 2.0, output)
+                decoder.stations.read(packet(f":QX0AA-9  :BITS.{bits},Project"), 1.0, output)
+                decoder.stations.read(packet("T#001,1,2,3,4,5,01101001"), 2.0, output)
                 self.assertEqual(output.entities["QX0AA-9"]["telemetry"],
                                  "A1 1, A2 2, A3 3, A4 4, A5 5, on: B2, B3, B5, B8")
 
@@ -443,7 +443,7 @@ class TextTest(unittest.TestCase):
                                   ("caf\xc3\xa9", "café")):
             with self.subTest(information=information):
                 output = Output()
-                decoder._read(packet(information), 1.0, output)
+                decoder.stations.read(packet(information), 1.0, output)
                 self.assertEqual(output.messages[-1]["says"], says)
                 self.assertEqual(set(output.entities["QX0AA-9"]), {"callsign", "path", "packets"})
 
@@ -456,7 +456,7 @@ class TextTest(unittest.TestCase):
             body = bytes(rng.integers(0, 256, int(rng.integers(0, 80))).tolist())
             information = heads[index % len(heads)].encode() + body
             output = Output()
-            decoder._read(packet(information, destination="S32U6T"), float(index), output)
+            decoder.stations.read(packet(information, destination="S32U6T"), float(index), output)
             self.assertEqual(len(output.messages), 1)
 
 
@@ -600,13 +600,13 @@ class DecoderTest(unittest.TestCase):
     def test_stations_are_forgotten_after_an_hour(self) -> None:
         decoder = aprs.AprsDecoder(12_000.0, {"listen": "audio"})
         output = Output()
-        decoder._read(packet(">One"), 0.0, output)
-        decoder._read(packet(">Two"), 1.0, output)
+        decoder.stations.read(packet(">One"), 0.0, output)
+        decoder.stations.read(packet(">Two"), 1.0, output)
         self.assertEqual(output.entities["QX0AA-9"]["packets"], 2)
-        decoder._read(packet(">Other", source="QX0BB"), 3601.0, Output())
-        decoder._forget(3601.0)
+        decoder.stations.read(packet(">Other", source="QX0BB"), 3601.0, Output())
+        decoder.stations.forget(3601.0)
         later = Output()
-        decoder._read(packet(">Back"), 3602.0, later)
+        decoder.stations.read(packet(">Back"), 3602.0, later)
         self.assertEqual(later.entities["QX0AA-9"]["packets"], 1)
 
 

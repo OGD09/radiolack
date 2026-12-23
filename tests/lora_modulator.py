@@ -28,7 +28,10 @@ carrier by the same crystal, and the samples taken at any rate.
 ``Scene`` lays transmissions over white noise block after block, each at
 its SNR in its own bandwidth, as the datasheet gives the demodulator's
 limits; ``alone``, ``busy`` and ``quiet`` make the measure's scenes, whose
-payloads are LoRa APRS's packets (``packet``).
+payloads are LoRa APRS's packets (``packet``). ``Band`` sends ``band``'s
+few frames round and round, LoRa APRS's of three stations and one of a
+format that nobody knows beside them, as the fake rtl_tcp's ``sky`` takes
+them.
 
 It imports only NumPy, so that the measure can load it from its file
 without the tests' package.
@@ -309,3 +312,69 @@ def busy(seconds: float, seed: int, rate_hz: float, *, spreading: Sequence[int] 
 def quiet(seconds: float, seed: int, rate_hz: float) -> Scene:
     """Noise alone."""
     return Scene((), seconds, seed, rate_hz)
+
+
+BAND_HZ = CARRIER_HZ                # where the band's LoRa APRS stations send
+BAND_RAW_SHIFT_HZ = 200_000.0       # and how far above them the frame of an unknown format
+BAND_RAW = bytes(range(0x20, 0x2C))
+BAND_GAP_S = 0.4
+
+
+def band() -> list[Transmission]:
+    """The band's frames, in the order sent: a car's position at SF 12, as
+    most LoRa APRS stations send, a gateway's at SF 9, a buoy's weather,
+    a message between two of them, and an unknown format's at SF 8, each
+    from a crystal a few parts per million off."""
+    texts = ((12, 1, -4.0, "Q0AAA-7>APLRT1,WIDE1-1:!4630.00S/12215.00W>088/036/A=000131"),
+             (9, 1, 6.0, "Q3LMN-10>APLRG1:!4612.00SL12148.00W&LoRa iGate"),
+             (10, 3, 3.0, "Q5STU-12>APLRT1:!4648.00S/12254.00W_220/004g005t057h50b10150"),
+             (9, 1, 6.0, "Q3LMN-10>APLRG1::Q0AAA-7  :Calm sea{12"))
+    sent = [Transmission(APRS_PREFIX + text.encode("ascii"), spreading, 0.0, 0.0, rate=rate, ppm=ppm)
+            for spreading, rate, ppm, text in texts]
+    return [*sent, Transmission(BAND_RAW, 8, 0.0, 0.0, rate=4, sync_word=0x57, ppm=2.0, shift_hz=BAND_RAW_SHIFT_HZ)]
+
+
+class Band:
+    """``band``'s frames sent one after another from time 0, ``BAND_GAP_S``
+    apart, round and round, each at ``snr_db`` in its bandwidth, as the
+    fake rtl_tcp's ``sky`` takes them (tests/fakes.py): their ``samples``
+    alone for a span of time, at a rate and an offset of ``BAND_HZ``, over
+    a noise whose RMS the caller gives."""
+
+    def __init__(self, snr_db: float = 12.0) -> None:
+        self.sent: list[Transmission] = []
+        at = BAND_GAP_S
+        for each in band():
+            self.sent.append(replace(each, start_s=at))
+            at = self.sent[-1].end_s + BAND_GAP_S
+        self.period_s = at
+        self._snr_db = snr_db
+        self._waves: dict[tuple[int, float], np.ndarray] = {}   # each frame's, at a rate, around BAND_HZ
+
+    def _wave(self, index: int, rate_hz: float) -> np.ndarray:
+        key = (index, rate_hz)
+        if key not in self._waves:
+            each = self.sent[index]
+            times = each.start_s + np.arange(math.ceil(each.seconds * rate_hz) + 1) / rate_hz
+            self._waves[key] = each.samples(times).astype(np.complex64)
+        return self._waves[key]
+
+    def samples(self, start_s: float, rate_hz: float, count: int, noise_rms: float,
+                offset_hz: float = 0.0) -> np.ndarray:
+        out = np.zeros(count, np.complex64)
+        end_s = start_s + count / rate_hz
+        for turn in range(max(0, math.floor(start_s / self.period_s)), math.floor(end_s / self.period_s) + 1):
+            for index, each in enumerate(self.sent):
+                begins_s = turn * self.period_s + each.start_s
+                if begins_s >= end_s or begins_s + each.seconds <= start_s:
+                    continue
+                wave = self._wave(index, rate_hz)
+                first = round((begins_s - start_s) * rate_hz)
+                low, high = max(first, 0), min(first + len(wave), count)
+                level = noise_rms * math.sqrt(10 ** (self._snr_db / 10) * each.bandwidth_hz / rate_hz)
+                if low < high:
+                    out[low:high] += level * wave[low - first:high - first]
+        if offset_hz:
+            turns = (offset_hz * start_s) % 1.0 + offset_hz / rate_hz * np.arange(count)
+            out *= np.exp(2j * np.pi * (turns % 1.0)).astype(np.complex64)
+        return out

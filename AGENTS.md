@@ -583,7 +583,7 @@ the history under the tag `v0.1.0`.
   browser), `plugins` (the plugins, docs/design/plugins.md; `PLUGINS`
   names the modules whose `PLUGIN` the engine offers, ADS-B's, APRS's,
   the satellites', SSTV's, the ISM sensors', AIS's, the pagers',
-  Meteor-M's and FT8, FT4 and WSPR's; `core`
+  Meteor-M's, FT8, FT4 and WSPR's and LoRa's; `core`
   declares a plugin, its settings, a text among them checked by the
   plugin (`Setting.check`, `TEXT_LIMIT`), what a number's or a text's
   field shows while empty (`Setting.hint`, `HINT_LIMIT`), input and rates, the VFO's channel
@@ -1296,7 +1296,7 @@ the history under the tag `v0.1.0`.
   never kept nor logged, the rest discarded, a malformed one refused
   for the output to count; received only so far;
   LoRa's demodulation from its spike (plugins.md, LoRa's decoding and
-  LoRa's spike), apart from the plugin that comes after it, ported from
+  LoRa's spike), apart from the plugin, ported from
   gr-lora_sdr, GPL-3.0-or-later, at the commit that their docstrings
   name, with the notice that `packaging/copyright` repeats: `lora_phy`, a
   channel at twice its bandwidth into its frames, SF 7 to 12 at once and
@@ -1310,7 +1310,21 @@ the history under the tag `v0.1.0`.
   waiting at a recording's end by `finish`; and `lora_coding`, the
   symbols' soft bits into the explicit header and the payload: the
   interleaving, the Hamming code decoded soft, the whitening, the
-  header's checksum and the CRC;
+  header's checksum and the CRC; samples whose rate on the air is a
+  little off twice the bandwidth, by the receiver's clock or its
+  filter's step, are brought to it first (`_Stretch`), as a long frame
+  is lost from about 30 ppm; `lora`, LoRa's plugin (plugins.md, Where
+  LoRa stands), of the open family, its errors shown by their type and
+  code lines alone, as the private family's (`Plugin.private_errors`):
+  the known channels that the band plan names, none so far, LoRa APRS's
+  first, every spreading factor at once, then the free channel typed in
+  its settings, at its own (`_channels`), each at twice its bandwidth on
+  the air (`Block.rate_scale`); LoRa APRS's text into an `ax25.Packet`
+  (`packet_of`), read by APRS's reader (`aprs.Stations`), any other
+  frame raw, an entity per channel, settings and sync word, Meshtastic's
+  and LoRaWAN's by their sync words on the free channel alone, a frame
+  without a CRC kept only with a known sync word and marked; received
+  only so far;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -2013,7 +2027,11 @@ the history under the tag `v0.1.0`.
   not, at an SNR in the bandwidth (`Transmission`), over white noise, on
   one channel or several (`Scene`), and the measure's scenes (`alone`,
   `busy`, `quiet`); `tests/test_lora_coding.py` and
-  `tests/test_lora_phy.py` test the blocks against it.
+  `tests/test_lora_phy.py` test the blocks against it. It also sends
+  three fictitious stations' LoRa APRS packets and a frame of an unknown
+  format round and round (`Band`), which the fake rtl_tcp program's
+  `lora` device serves at 433.775 MHz, and `tests/test_lora.py` tests the
+  plugin (`tests/test_radioproc.py` runs it on the device).
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -2187,8 +2205,8 @@ the history under the tag `v0.1.0`.
   receiver; `tests/test_measure_plugins.py` runs the eleven briefly,
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
-  ISM sensors, AIS's stations, the pagers' addresses or FT8 and
-  WSPR's stations, or its
+  ISM sensors, AIS's stations, the pagers' addresses, FT8 and
+  WSPR's stations or LoRa's, or its
   images, such as SSTV's, with the one being received, or Meteor-M's
   passes, with the one recorded or decoded, from a Radiolack that
   runs, through its stream on 127.0.0.1, reading only: it starts, stops
@@ -2197,7 +2215,7 @@ the history under the tag `v0.1.0`.
   runs it against a Radiolack on the fake rtl_tcp's sky, its APRS
   packets, the fictitious satellite, SSTV's test pictures, the ISM
   probes, AIS's fictitious stations, the fictitious pagers, the
-  fictitious FT8 stations and the fictitious weather satellite's pass. `build_map.py` (plugins.md, Where
+  fictitious FT8 and LoRa APRS stations and the fictitious weather satellite's pass. `build_map.py` (plugins.md, Where
   the map stands) writes `web/map-lines.bin` and `web/map-places.json`
   from four of Natural Earth's 1:10m GeoJSON layers, at the commit that
   `SOURCE_COMMIT` names, downloaded only on the owner's yes, the same

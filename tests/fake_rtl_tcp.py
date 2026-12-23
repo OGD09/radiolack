@@ -61,6 +61,10 @@ port given. The device decides what it does:
   every even minute
   (tests/ft8_modulator.py's ``Band``), its samples paced on the clock,
   until SIGTERM.
+- "lora": serves noise and, at LORA_HZ, LoRa APRS's packets of
+  fictitious stations far out at sea, and a frame of an unknown format
+  lora_modulator.BAND_RAW_SHIFT_HZ above them (tests/lora_modulator.py's
+  ``Band``), one after another, round and round, until SIGTERM.
 - any other value: serves until SIGTERM.
 
 Like rtl_tcp, it opens the receiver for a moment before it listens. Each run
@@ -78,8 +82,8 @@ import sys
 import time
 
 from radiolack import r82xx
-from tests import (afsk_modulator, ais_modulator, flex_modulator, ft8_modulator, ism_modulator, lrpt_modulator,
-                   pocsag_modulator, satellite_sky, sstv_modulator)
+from tests import (afsk_modulator, ais_modulator, flex_modulator, ft8_modulator, ism_modulator, lora_modulator,
+                   lrpt_modulator, pocsag_modulator, satellite_sky, sstv_modulator)
 from tests.fakes import FakeRtlTcp, Turns, reference_carriers
 from tests.mode_s_modulator import Flight, Traffic
 
@@ -99,6 +103,7 @@ ISM_HZ = 433_920_000
 AIS_HZ = 162_000_000                # between AIS 1 and AIS 2
 PAGERS_HZ = 439_987_500             # the amateur paging frequency
 METEOR_HZ = 137_900_000
+LORA_HZ = 433_775_000
 SATELLITE_LEAD_S = 120.0            # the "satellite" device's pass: highest this long after it starts, by default
 
 
@@ -174,6 +179,8 @@ async def serve(port: int, device: str) -> None:
         scene = {"carriers": {}, "sky": (METEOR_HZ, lrpt_modulator.Broadcast())}
     elif device == "ft8":
         scene = {"carriers": {}, "sky": (ft8_modulator.BAND_FT8_DIAL_HZ, ft8_modulator.Band()), "paced": True}
+    elif device == "lora":
+        scene = {"carriers": {}, "sky": (LORA_HZ, lora_modulator.Band())}
     async with FakeRtlTcp(port=port, chunk_bytes=8000, **scene) as fake:
         fake.on_command = lambda command, value: log(f"command {command} {value}")
         await asyncio.Event().wait()

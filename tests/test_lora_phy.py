@@ -68,6 +68,26 @@ class ReceiverTest(unittest.TestCase):
         self.check(scene, receive(scene, Receiver(125_000, CARRIER_HZ, inverted=True)))
         self.assertEqual(receive(scene, Receiver(125_000, CARRIER_HZ)), [])
 
+    def test_samples_whose_rate_is_a_little_off(self):
+        # A receiver's clock, as the user's correction gives it, and the core's filter at an unusual rate.
+        for off in (30e-6, -381e-6, 5e-3, -5e-3):
+            with self.subTest(off=off):
+                scene = in_a_row(*(Transmission(b"SF %d, off" % spreading, spreading, 0, 3.0, ppm=5.0)
+                                   for spreading in (7, 10, 12)))
+                scene = replace(scene, rate_hz=250_000.0 * (1 + off))
+                got = receive(scene, Receiver(125_000, CARRIER_HZ, rate_hz=scene.rate_hz))
+                self.assertEqual([frame.payload for frame in got], [each.payload for each in scene.transmissions])
+                for frame in got:
+                    self.assertAlmostEqual(frame.snr_db, 3.0, delta=2.0)
+        with self.assertRaisesRegex(ValueError, "come at 260000 Hz"):
+            Receiver(125_000, CARRIER_HZ, rate_hz=260_000)
+
+    def test_a_frame_s_level_is_its_mean_power(self):
+        scene = in_a_row(Transmission(b"level", 9, 0, 20.0))
+        frame, = receive(scene, Receiver(125_000, CARRIER_HZ))
+        # The scene's noise has a power of 1 over twice the bandwidth: 0.5 in it.
+        self.assertAlmostEqual(frame.level_dbfs, 20.0 - 10 * np.log10(2), delta=0.5)
+
     def test_sync_words_and_a_long_preamble(self):
         scene = in_a_row(*(Transmission(b"sync %02X" % word, 8, 0, 3.0, sync_word=word, preamble=preamble)
                            for word, preamble in ((0x00, 8), (0x12, 6), (0x2B, 16), (0x34, 8), (0xFF, 40))))
