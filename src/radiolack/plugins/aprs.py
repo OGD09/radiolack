@@ -884,14 +884,14 @@ class AprsDecoder:
         elif rate_hz != AUDIO_RATE_HZ:
             raise ValueError(f"the VFO's audio comes at {rate_hz:g} Hz, not {AUDIO_RATE_HZ:g}")
         self._demodulator = AfskDemodulator()
-        self._stations: dict[str, _Station] = {}
+        self.stations = Stations()
 
     def carry(self, previous: AprsDecoder) -> None:
         """Keep what ``previous``, the decoder that new settings or a new
         rate replaced while the plugin runs (the core's ``Decoder``), knew
         of the stations: their counts of packets, which restart only with
         the plugin, and their telemetry's names, units, equations and bits."""
-        self._stations = previous._stations
+        self.stations = previous.stations
 
     def process(self, block: Block) -> Output | None:
         if self._fm is not None:
@@ -903,11 +903,23 @@ class AprsDecoder:
             return None
         output = Output()
         for packet in packets:
-            self._read(packet, block.time_s, output)
-        self._forget(block.time_s)
+            self.stations.read(packet, block.time_s, output)
+        self.stations.forget(block.time_s)
         return output
 
-    def _read(self, packet: ax25.Packet, now_s: float, output: Output) -> None:
+
+class Stations:
+    """What it knows of the stations heard, and what each packet of theirs
+    gives an ``Output``: APRS's, or LoRa APRS's (plugins/lora.py), whose
+    packets another modulation carries."""
+
+    def __init__(self) -> None:
+        self._stations: dict[str, _Station] = {}
+
+    def read(self, packet: ax25.Packet, now_s: float, output: Output) -> None:
+        """Put in ``output`` what ``packet``, heard at ``now_s``, says: its
+        station's entity, its object's or item's, its message, its line of
+        the saved journal and its frame."""
         source = str(packet.source)
         frame = packet.tnc2()
         try:
@@ -946,7 +958,7 @@ class AprsDecoder:
         self._stations[key] = station       # the latest heard last
         return station
 
-    def _forget(self, now_s: float) -> None:
+    def forget(self, now_s: float) -> None:
         """The stations unheard for an hour, and the oldest beyond
         KEPT_STATIONS, leave."""
         for key in list(self._stations):

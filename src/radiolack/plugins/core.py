@@ -404,7 +404,11 @@ class Block:
     None; ``recorded``, true for the blocks of an I/Q recording that it
     decodes in place of its radio's samples, which come as fast as it takes
     them, their time the recording's; ``channel``, for a "channels"
-    plugin, the channel that the block comes from, None for the others."""
+    plugin, the channel that the block comes from, None for the others;
+    ``rate_scale``, by which the receiver's clock runs faster than its
+    rate says, by the user's frequency correction: ``rate_hz`` times it
+    is the rate on the air, for a decoder that must hold a long frame's
+    symbols to a share of one, LoRa's."""
 
     samples: np.ndarray
     rate_hz: float
@@ -414,6 +418,7 @@ class Block:
     context: Any = None
     recorded: bool = False
     channel: ChannelInput | None = None
+    rate_scale: float = 1.0
 
 
 @dataclass
@@ -764,7 +769,12 @@ class Plugin:
     default, the pagers' Messages. A plugin whose views name its journal
     first, the pagers', shows its journal and its table one at a time, a
     switch between them, its journal first, as a map's plugin shows its
-    table or its journal under its map: Messages | Addresses."""
+    table or its journal under its map: Messages | Addresses.
+    ``private_errors``, for a plugin of the open family that also hears
+    private correspondence, LoRa's, logs and shows an error of its own by
+    its type and code lines alone, as the private family's.
+    ``no_channels`` is why a "channels" plugin waits while its settings
+    and the band plan give it none."""
 
     id: str
     name: str
@@ -798,6 +808,8 @@ class Plugin:
     map_once_placed: bool = False
     journal_name: str = "Journal"
     several_rates: bool = False
+    private_errors: bool = False
+    no_channels: str = "the band plan names none of its channels"
 
     def __post_init__(self) -> None:
         if not self.id.isascii() or not self.id.replace("_", "").isalnum() or not self.id[:1].isalpha():
@@ -1270,11 +1282,11 @@ def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> st
     return None
 
 
-def channels_wait(channels: Sequence[ChannelInput], rate_hz: float) -> str:
-    """Why a "channels" plugin none of whose ``channels`` lies within
-    samples at ``rate_hz`` cannot decode them."""
+def channels_wait(plugin: Plugin, channels: Sequence[ChannelInput], rate_hz: float) -> str:
+    """Why ``plugin``, of the "channels" input, none of whose ``channels``
+    lies within samples at ``rate_hz``, cannot decode them."""
     if not channels:
-        return "the band plan names none of its channels"
+        return plugin.no_channels
     needed_hz = min(channel.rate_hz for channel in channels)
     if rate_hz < needed_hz:
         return (f"its channels need {needed_hz / 1e3:g} kHz of samples: "
@@ -1637,7 +1649,7 @@ class PluginRun:
                     within = within[:MAX_DECODED]      # each costs a share of every block
                     if not within:
                         filters = None
-                        self._set_state("waiting", channels_wait(wanted_all, rate_hz))
+                        self._set_state("waiting", channels_wait(plugin, wanted_all, rate_hz))
                         continue
                     if filters is None or filters.key != (tuple(within), frequency_hz, rate_hz, queued.rate_scale):
                         filters = _Channels(within, frequency_hz, rate_hz, queued.rate_scale)
@@ -1725,7 +1737,8 @@ class PluginRun:
                         continue        # nothing of this channel in this block
                     try:
                         output = decoder.process(Block(piece, piece_rate_hz, piece_hz, queued.time_s, queued.mode,
-                                                       self._context(), self.recording is not None, piece_channel))
+                                                       self._context(), self.recording is not None, piece_channel,
+                                                       queued.rate_scale))
                     except Waiting as waiting:
                         waits = waiting
                         continue
@@ -1739,7 +1752,8 @@ class PluginRun:
                 self._drop(decoder, self._clock_s if self._clock_s is not None else self._wall())
                 self._set_state("stopped", RECORDING_ENDED)
         except Exception as error:
-            if plugin.family == "private":      # its message may quote what was received (plugins.md)
+            # Its message may quote what was received (plugins.md).
+            if plugin.family == "private" or plugin.private_errors:
                 log.error("plugin %s stopped (%s at %s)", plugin.id, type(error).__name__, _code_lines(error))
                 text = type(error).__name__
             else:

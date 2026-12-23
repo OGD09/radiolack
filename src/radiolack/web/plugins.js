@@ -81,9 +81,22 @@ export function inputText(entry, state) {
   if (input === 'audio') return `The VFO's audio${inModes(entry)}`;
   if (input === 'channel') return at === null ? 'A channel of the span' : `The ${at} MHz channel of the span`;
   if (input === 'vfo') return "The VFO's channel";
-  if (input === 'channels') return `The band plan's ${channelLabels(state)}frequencies within the span`;
+  if (input === 'channels') return `${channelsText(entry, state)} within the span`;
   if (input === 'none') return 'Predictions, no samples';
   return 'Its own input';
+}
+
+/** The plugins of several channels whose settings give some too, not the band plan alone: LoRa. */
+const OWN_CHANNELS = ['lora'];
+
+/**
+ * The channels that a plugin of several takes, for a sentence's start.
+ * @param {PluginEntry} entry
+ * @param {PluginState | undefined} state
+ * @returns {string}
+ */
+function channelsText(entry, state) {
+  return OWN_CHANNELS.includes(entry.id) ? 'Its channels' : `The band plan's ${channelLabels(state)}frequencies`;
 }
 
 /**
@@ -203,7 +216,8 @@ export function startChoices(entry, state, radios, shownTunes, plugins, label) {
     }
     if (input === 'vfo') return { action: 'run', text: "Decodes the VFO's channel, wherever the VFO is, in any mode." };
     if (input === 'channels') {
-      return { action: 'run', text: `Decodes the band plan's ${channelLabels(state)}frequencies within the span, `
+      const text = channelsText(entry, state);
+      return { action: 'run', text: `Decodes ${text[0].toLowerCase()}${text.slice(1)} within the span, `
         + 'waiting while none lies there.' };
     }
     return { action: 'run', text: 'Decodes its input.' };

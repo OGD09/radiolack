@@ -136,8 +136,9 @@ def build_parser() -> argparse.ArgumentParser:
              "meteor, Meteor-M's images, holding no receiver and decoding each pass that the schedule gives it "
              "after its set, "
              "satellites, the satellites' passes and Doppler, which reads no samples, sstv, "
-             "SSTV's images in the VFO's audio, or ft8, FT8, FT4 and WSPR, on the band plan's dial frequencies "
-             "or the VFO as its Listen setting chooses; repeat it "
+             "SSTV's images in the VFO's audio, ft8, FT8, FT4 and WSPR, on the band plan's dial frequencies "
+             "or the VFO as its Listen setting chooses, or lora, LoRa, on the free channel typed in its settings, "
+             "without tuning the receiver; repeat it "
              "for several; when one cannot start, "
              "say why and run on without it",
     )

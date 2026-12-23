@@ -56,6 +56,8 @@ DETECTION = 28.0                    # their power in one bin over the mean of th
 DETECTION_CAP = 10.0                # what one window counts for at most, so that a strong frame's symbol is no preamble
 DOWN_DETECTION = 17.0               # the same of the two down-chirps
 MAX_OFFSET = 0.13                   # the largest carrier's offset, a share of the bandwidth
+MAX_RATE_ERROR = 1e-2               # the samples' rate off twice the bandwidth, at most: the core's filters leave 0.5%
+EXACT_RATE = 1e-6                   # and below this, taken as it
 MAX_TRACKS = 4                      # preambles followed at once at one spreading factor
 LOST_AFTER = 8                      # symbols without the up-chirps before their end is given up
 UPS_USED = 6                        # up-chirps that the synchronisation measures
@@ -70,8 +72,8 @@ class Frame:
     """A frame received: its start in samples since the receiver's start,
     its settings, its sync word, its payload, ``crc_passed``, None without
     a CRC, its carrier's offset from the channel's centre, its SNR in its
-    bandwidth, whether its chirps came inverted, and its symbols' count,
-    its preamble's apart."""
+    bandwidth, its level in dB of full scale, whether its chirps came
+    inverted, and its symbols' count, its preamble's apart."""
 
     start: int
     spreading: int
@@ -82,6 +84,7 @@ class Frame:
     crc_passed: bool | None
     offset_hz: float
     snr_db: float
+    level_dbfs: float
     inverted: bool
     symbols: int
 
@@ -123,17 +126,19 @@ _REACH = 12                         # the samples that the filter reads on each 
 _AFTER = _REACH // OVERSAMPLING + 2 # the chips to wait for beyond a symbol's end, for it
 
 
-def _bank() -> np.ndarray:
-    """The filter at each place between two samples, a row each, the
-    latest sample's tap first, as ``numpy.convolve`` takes them."""
+def _bank(band: float) -> np.ndarray:
+    """A low-pass filter of ``band``, a share of the samples' rate, at
+    each place between two samples, a row each, the latest sample's tap
+    first, as ``numpy.convolve`` takes them."""
     away = np.arange(-_REACH, _REACH + 1) - np.arange(_STEPS)[:, np.newaxis] / _STEPS
     span = np.clip(away / (_REACH + 1), -1, 1)
     beta = kaiser_beta(40.0)
-    taps = np.sinc(away / OVERSAMPLING) * np.i0(beta * np.sqrt(1 - span * span))
+    taps = np.sinc(away * band) * np.i0(beta * np.sqrt(1 - span * span))
     return (taps / taps.sum(axis=1, keepdims=True))[:, ::-1]
 
 
-_BANK = _bank()
+_BANK = _bank(1 / OVERSAMPLING)
+_WIDE_BANK = _bank(0.8)             # the whole channel's, to move its samples in time alone (_Stretch)
 
 # What the synchronisation reads of a tone near bin 0: its bins, in shares.
 _FINE = 4
@@ -190,6 +195,7 @@ class _Pending:
     drift: float                    # its symbols' length against ours, a share
     sync_word: int
     snr_db: float
+    level_dbfs: float
     header: Header | None = None
     nibbles: np.ndarray | None = None
     symbols: int = HEADER_SYMBOLS
@@ -210,7 +216,11 @@ class _Search:
 class Receiver:
     """The frames of one channel, from its samples at twice its bandwidth.
 
-    ``process`` takes any number of samples and returns the frames that end
+    ``rate_hz`` is the samples' rate on the air, where the receiver's clock
+    or its channel's filter leaves it a little off twice the bandwidth: they
+    are then brought to it, as a long frame loses its symbols' places at a
+    few tens of parts per million. ``process`` takes any number of samples
+    and returns the frames that end
     in them, or up to ``BATCH`` chips before them; ``finish`` those left.
     ``carrier_hz`` is the channel's frequency on the air, by which a
     carrier's offset tells how far the sender's clock is; ``inverted`` also
@@ -219,19 +229,24 @@ class Receiver:
     CRC did not."""
 
     def __init__(self, bandwidth_hz: float, carrier_hz: float, *,
-                 spreading: Sequence[int] = SPREADING_FACTORS, inverted: bool = False) -> None:
+                 spreading: Sequence[int] = SPREADING_FACTORS, inverted: bool = False,
+                 rate_hz: float | None = None) -> None:
         self.bandwidth_hz = float(bandwidth_hz)
         self.carrier_hz = float(carrier_hz)
         self.failed = 0
+        wanted_hz = OVERSAMPLING * self.bandwidth_hz
+        self.rate_hz = wanted_hz if rate_hz is None else float(rate_hz)
+        ratio = self.rate_hz / wanted_hz
+        if abs(ratio - 1) > MAX_RATE_ERROR:
+            raise ValueError(f"LoRa's samples come at {self.rate_hz:g} Hz, not {wanted_hz:g}")
+        self._stretch = _Stretch(ratio) if abs(ratio - 1) > EXACT_RATE else None
         self._paths = [_Path(self, spreading, False)]
         if inverted:
             self._paths.append(_Path(self, spreading, True))
 
-    @property
-    def rate_hz(self) -> float:
-        return OVERSAMPLING * self.bandwidth_hz
-
     def process(self, samples: np.ndarray) -> list[Frame]:
+        if self._stretch is not None:
+            samples = self._stretch.process(np.asarray(samples, np.complex64))
         frames = [frame for path in self._paths for frame in path.process(samples)]
         return sorted(frames, key=lambda frame: frame.start)
 
@@ -239,6 +254,36 @@ class Receiver:
         """The frames that wait for samples after the last ones, which a
         recording's end does not give."""
         return self.process(np.zeros(OVERSAMPLING * (BATCH + _AFTER), np.complex64))
+
+
+class _Stretch:
+    """Samples whose rate is ``ratio`` times the one wanted, taken at that
+    one: each at its own time, to an eighth of a sample."""
+
+    def __init__(self, ratio: float) -> None:
+        self._ratio = ratio
+        self._next = 0.0                            # the next sample's place, from the first held
+        self._held = np.zeros(_REACH, np.complex64)
+
+    def process(self, samples: np.ndarray) -> np.ndarray:
+        held = np.concatenate((self._held, samples))
+        room = len(held) - 2 * _REACH - 1           # the places whose filter lies within the samples held
+        count = max(0, math.ceil((room - self._next) / self._ratio))
+        places = np.round((self._next + np.arange(count) * self._ratio) * _STEPS).astype(np.int64)
+        out = np.empty(count, np.complex64)
+        # Whole runs of samples share a step of the filter, as the ratio is near 1.
+        lags = places - np.arange(count) * _STEPS
+        ends = [*(np.flatnonzero(np.diff(lags)) + 1).tolist(), count] if count else []
+        first = 0
+        for end in ends:
+            place, step = divmod(int(places[first]), _STEPS)
+            part = held[place:place + end - first + 2 * _REACH]
+            out[first:end] = np.convolve(part, _WIDE_BANK[step], "valid")
+            first = end
+        self._next += count * self._ratio
+        gone = min(max(0, math.floor(self._next)), len(held))
+        self._held, self._next = held[gone:], self._next - gone
+        return out
 
 
 class _Path:
@@ -483,7 +528,8 @@ class _Path:
         search.starts = [*search.starts[-MAX_TRACKS:], start]
         search.pending.append(_Pending(
             start, origin - (2 + UPS_USED) * length, offset, drift,
-            int(nibbles[0]) << 4 | int(nibbles[1]), 10 * math.log10(signal / noise / count) if noise > 0 else 99.0))
+            int(nibbles[0]) << 4 | int(nibbles[1]), 10 * math.log10(signal / noise / count) if noise > 0 else 99.0,
+            10 * math.log10(max(signal, 1e-30) / count ** 2)))
 
     def _amplitudes(self, search: _Search, pending: _Pending, first: int, symbols: int) -> np.ndarray | None:
         length = (1 << search.spreading) * (1 + pending.drift)
@@ -525,7 +571,7 @@ class _Path:
         return Frame(round(pending.begin * OVERSAMPLING), spreading, self.receiver.bandwidth_hz, header.parity_bits,
                      pending.sync_word, payload, passed,
                      (-1 if self.inverted else 1) * pending.offset * self.receiver.bandwidth_hz / (1 << spreading),
-                     pending.snr_db, self.inverted, pending.symbols)
+                     pending.snr_db, pending.level_dbfs, self.inverted, pending.symbols)
 
 
 def _powers(spectra: np.ndarray) -> np.ndarray:

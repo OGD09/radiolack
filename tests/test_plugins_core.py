@@ -331,12 +331,13 @@ class LoadTest(unittest.TestCase):
             with self.subTest(names=names), self.assertRaisesRegex(ValueError, message):
                 load_plugins(names)
 
-    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_ais_the_pagers_meteor_m_and_ft8(self) -> None:
-        from radiolack.plugins import PLUGINS, adsb, ais, aprs, ft8plugin, ism, meteor, pagers, satellites, sstvplugin
+    def test_the_package_ships_ads_b_aprs_the_satellites_sstv_ism_ais_the_pagers_meteor_m_ft8_and_lora(self) -> None:
+        from radiolack.plugins import (PLUGINS, adsb, ais, aprs, ft8plugin, ism, lora, meteor, pagers, satellites,
+                                       sstvplugin)
         self.assertEqual(load_plugins(PLUGINS), {"adsb": adsb.PLUGIN, "aprs": aprs.PLUGIN,
                                                  "satellites": satellites.PLUGIN, "sstv": sstvplugin.PLUGIN,
                                                  "ism": ism.PLUGIN, "ais": ais.PLUGIN, "pagers": pagers.PLUGIN,
-                                                 "meteor": meteor.PLUGIN, "ft8": ft8plugin.PLUGIN})
+                                                 "meteor": meteor.PLUGIN, "ft8": ft8plugin.PLUGIN, "lora": lora.PLUGIN})
 
 
 class ImagesTest(unittest.TestCase):
@@ -664,15 +665,17 @@ class ChannelTest(unittest.TestCase):
             mixed = dataclasses.replace(plugin, channels=lambda settings, planned, wrong=wrong: wrong)
             with self.subTest(wrong=wrong), self.assertRaises(error):
                 mixed.channels_for(settings, [])
-        self.assertEqual(core.channels_wait((), RATE_HZ), "the band plan names none of its channels")
+        self.assertEqual(core.channels_wait(plugin, (), RATE_HZ), "the band plan names none of its channels")
+        self.assertEqual(core.channels_wait(dataclasses.replace(plugin, no_channels="none typed"), (), RATE_HZ),
+                         "none typed")
         one = (ChannelInput(1e6, 1e4, 2.5e4),)
-        self.assertEqual(core.channels_wait(one, 20_000.0),
+        self.assertEqual(core.channels_wait(plugin, one, 20_000.0),
                          "its channels need 25 kHz of samples: the receiver gives 20 kHz")
-        self.assertEqual(core.channels_wait(one, RATE_HZ), "none of its channels lies within the span")
+        self.assertEqual(core.channels_wait(plugin, one, RATE_HZ), "none of its channels lies within the span")
         # The narrowest channel is what a receiver may be too slow for, wherever the plugin puts it.
         two = (ChannelInput(1e6, 4e4, 1e5), *one)
-        self.assertEqual(core.channels_wait(two, 50_000.0), "none of its channels lies within the span")
-        self.assertIn("need 25 kHz", core.channels_wait(two, 20_000.0))
+        self.assertEqual(core.channels_wait(plugin, two, 50_000.0), "none of its channels lies within the span")
+        self.assertIn("need 25 kHz", core.channels_wait(plugin, two, 20_000.0))
 
     def test_a_plugin_may_take_channels_of_several_rates(self) -> None:
         plugin = probe_plugins.RATES

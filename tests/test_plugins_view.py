@@ -217,7 +217,10 @@ console.log(JSON.stringify({
     v.inputText(entry({ input: 'vfo', inputs: ['vfo', 'channel'] }), state({ frequencyHz: null, input: 'vfo' })),
     v.inputText(entry({ input: 'channels' }), state({ channels: [{ label: 'FT8' }, { label: 'WSPR' }, { label: 'FT8' }] })),
     v.inputText(entry({ input: 'channels' }), state({ channels: [] })),
-    v.inputText(entry({ input: 'channels' }), state({ channels: [{ label: 'A' }, { label: 'B' }, { label: 'C' }] }))],
+    v.inputText(entry({ input: 'channels' }), state({ channels: [{ label: 'A' }, { label: 'B' }, { label: 'C' }] })),
+    v.inputText(entry({ id: 'lora', input: 'channels' }), state({ channels: [{ label: 'Free' }] }))],
+  ownChannelsChoice: v.startChoices(entry({ id: 'lora', input: 'channels', reserves: false }),
+    state({ state: 'off', channels: [{ label: 'Free' }] }), [], true, plugins, label)[0].text,
   channelsChoice: v.startChoices(entry({ input: 'channels', reserves: false }),
     state({ state: 'off', channels: [{ label: 'FT8' }, { label: 'WSPR' }] }), [], true, plugins, label)[0].text,
   hopChoices: [
@@ -865,7 +868,11 @@ class PluginsViewTest(unittest.TestCase):
                                          "The VFO's channel",
                                          "The band plan's FT8 and WSPR frequencies within the span",
                                          "The band plan's frequencies within the span",
-                                         "The band plan's A, B and C frequencies within the span"])
+                                         "The band plan's A, B and C frequencies within the span",
+                                         # LoRa's, some of which its settings give.
+                                         "Its channels within the span"])
+        self.assertEqual(out["ownChannelsChoice"], "Decodes its channels within the span, waiting while none lies "
+                                                   "there.")
         self.assertEqual(out["channelsChoice"], "Decodes the band plan's FT8 and WSPR frequencies within the span, "
                                                 "waiting while none lies there.")
         # A plugin of several channels whose reservation follows the clock, FT8 and WSPR's band hopping: its

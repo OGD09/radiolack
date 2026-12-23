@@ -1290,7 +1290,7 @@ class LoraRulesTest(unittest.TestCase):
         scene = plugins.lora_modulator.alone(7, 0.0, 2, 1, 250_000)
 
         def frame(payload):
-            return plugins.lora_phy.Frame(0, 7, 125_000.0, 1, 0x12, payload, True, 0.0, 0.0, False, 20)
+            return plugins.lora_phy.Frame(0, 7, 125_000.0, 1, 0x12, payload, True, 0.0, 0.0, 0.0, False, 20)
 
         first = scene.transmissions[0].payload
         self.assertEqual(plugins.lora_sent(result, scene, [frame(first), frame(first), frame(b"other")]), 1)
