@@ -7499,7 +7499,7 @@ given 38.3%; main, with channels of several rates, took 50.4% and 53.7%
 in turn with it. The code did not slow down. The processor was then at
 94 °C and slowing itself down, which the measure counts as work: the
 likely cause, not proven. The rule's 50% is thus met on a computer that
-keeps its speed, and passed by a little on a hot one.
+keeps its speed, and slightly exceeded on a hot one.
 
 ### LoRa's pull requests
 
