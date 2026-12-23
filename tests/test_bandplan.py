@@ -621,6 +621,16 @@ class EnginePlanTest(unittest.TestCase):
             with self.subTest(decoder=decoder), self.assertRaisesRegex(ValueError, "plugin's id"):
                 BandPlan.parse({**data, "channels": [{**regular, "decoder": decoder}]})
 
+    def test_the_shipped_plans_channel_sets_give_channels_to_lora_alone(self):
+        # Every other plugin's come from the known frequencies that name it alone.
+        for plan_id in bandplan.PLANS:
+            plan = bandplan.load_plan(plan_id)
+            spots = json.loads(bandplan.plan_path(plan_id).read_text(encoding="utf-8"))["spots"]
+            for plugin_id in PLUGIN_IDS - {"lora"}:
+                with self.subTest(plan=plan_id, plugin=plugin_id):
+                    self.assertEqual(sorted(frequency for frequency, _ in plan.decoder_frequencies(plugin_id)),
+                                     sorted(spot["f"] for spot in spots if spot.get("decoder") == plugin_id))
+
     def test_each_plan_names_a_frequency_for_the_pagers_but_asia_pacific_s(self):
         # Pagers' Frequency (plugins.md, Where Pagers stands, pull request 5): IARU Region 1's national usage
         # note at 439.9875 MHz, the lowest of the FCC's paging channels in the Americas, none in Asia-Pacific.
