@@ -93,11 +93,41 @@ class ChannelsTest(unittest.TestCase):
         self.assertEqual(self.reservation().rates_hz, lora.RESERVED_RATES_HZ)
         self.assertEqual(self.reservation(free_hz=434_855_000).rates_hz[-2:], (1_200_000.0, 1_024_000.0))
 
+    def test_every_band_of_every_plan_fits_an_rtl_sdr(self) -> None:
+        for plan in PLANS:
+            ticked = settings(meshtastic=True)
+            for band in PLUGIN.offered(ticked, PLANS[plan].decoder_frequencies("lora"))["band"]:
+                with self.subTest(plan=plan, band=band):
+                    found = self.reservation(plan, meshtastic=True, band=band)
+                    # At the highest rate that it takes where the first ones are beyond it.
+                    rate_hz = next(rate_hz for rate_hz in found.rates_hz if rate_hz <= 2_400_000)
+                    for frequency_hz in found.channels_hz:
+                        each = lora.channel(frequency_hz, 250_000.0, "")
+                        self.assertIsNone(core.channel_waits(each, found.centre_hz, rate_hz))
+
+    def test_meshtastic_alone_reserves_its_own_channels(self) -> None:
+        for plan, band, label, held in (
+                ("europe", "868", "868 MHz", (869_525_000,)), ("europe", "automatic", "433 MHz", (433_875_000,)),
+                # A national use comes after the others: Automatic takes the band that most use.
+                ("americas", "automatic", "907 MHz", (906_875_000,)), ("americas", "903", "903 MHz", (903_875_000,)),
+                ("asia-pacific", "923", "923 MHz", (922_875_000, 923_375_000, 923_875_000))):
+            with self.subTest(plan=plan, band=band):
+                found = self.reservation(plan, lora_aprs=False, meshtastic=True, band=band)
+                self.assertEqual((found.label, found.channels_hz), (label, held))
+
+    def test_meshtastic_s_channels_come_last_and_once_ticked(self) -> None:
+        taken = PLUGIN.channels_for(settings(meshtastic=True, **FREE_SETTINGS), PLAN)
+        self.assertEqual([(each.label, each.frequency_hz, each.rate_hz) for each in taken],
+                         [("LoRa APRS", 433_775_000.0, 250_000.0), ("Free", 433_975_000.0, 250_000.0),
+                          ("Meshtastic", 869_525_000.0, 500_000.0)])
+        # Its default channel's box alone ticks nothing.
+        self.assertEqual(PLUGIN.channels_for(settings(meshtastic_default=True), PLAN), (KNOWN,))
+
     def test_a_reservation_without_a_channel_says_why(self) -> None:
         for plan, settings, why in (
                 ("americas", {"band": "440"}, "no channel to decode at 440 MHz: choose another Band in its settings"),
                 ("europe", {"band": "440", "lora_aprs": False, "free_hz": 433_775_000}, "no channel to decode at 440 MHz"),
-                ("europe", {"lora_aprs": False}, "no channel to decode: tick LoRa APRS")):
+                ("europe", {"lora_aprs": False}, "no channel to decode: tick a format")):
             with self.subTest(plan=plan, settings=settings), self.assertRaisesRegex(ValueError, why):
                 self.reservation(plan, **settings)
 
@@ -105,9 +135,10 @@ class ChannelsTest(unittest.TestCase):
         def offered(plan: str, **settings) -> tuple[str, ...]:
             return PLUGIN.offered({**PLUGIN.defaults(), **settings}, PLANS[plan].decoder_frequencies("lora"))["band"]
         self.assertEqual({plan: offered(plan) for plan in PLANS},
-                         {"europe": ("automatic", "433", "440"), "france": ("automatic", "433", "440"),
-                          "americas": ("automatic", "433"), "asia-pacific": ("automatic", "433")})
-        self.assertEqual(offered("americas", free_hz=439_000_000), ("automatic", "433", "440"))
+                         {"europe": ("automatic", "433", "440", "868"), "france": ("automatic", "433", "440", "868"),
+                          "americas": ("automatic", "433", "903", "907"),
+                          "asia-pacific": ("automatic", "433", "470", "865", "918", "920", "923")})
+        self.assertEqual(offered("americas", free_hz=439_000_000), ("automatic", "433", "440", "903", "907"))
         # Every LoRa frequency of every plan lies in a band that Band may offer.
         for plan, each in PLANS.items():
             for frequency_hz, name in each.decoder_frequencies("lora"):

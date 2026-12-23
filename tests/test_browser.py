@@ -5111,6 +5111,46 @@ class BrowserTest(unittest.TestCase):
                 expect(first.locator(".who")).to_have_text("Q3LMN-10")
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_meshtastic_shows_encrypted_until_its_default_channel_is_ticked(self):
+        # LoRa's second format (plugins.md, Where LoRa stands, pull request 7a): unticked at first under the line on
+        # private correspondence, then its nodes by their number, encrypted; its default channel's box brings the
+        # buoy's name, its position on the map and its text, the other node's channel staying encrypted.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            url = self.serve(RtlSdrSource("lora-mesh", program=FAKE_RTL_TCP, centre_hz=434_100_000,
+                                          sample_rate_hz=1_024_000))
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                page.locator("#plugin-chips .plugin-suggest", has_text="Decode LoRa").click()
+                line, body = page.locator("#pane-slots"), page.locator("#pane-body")
+                page.get_by_role("button", name="LoRa's settings").click()
+                private = page.locator('#pane-settings fieldset[data-group="Private correspondence"]')
+                expect(private.locator(".note")).to_have_text(
+                    "Intercepting, using or disclosing private correspondence is an offence in many countries.")
+                mesh = private.get_by_role("checkbox", name="Meshtastic", exact=True)
+                default = private.get_by_role("checkbox", name="Its default channel, whose key is public")
+                expect(mesh).not_to_be_checked()
+                expect(default).not_to_be_checked()
+                mesh.check()
+                expect(line).to_have_text("3 channels: LoRa APRS 433.775, 433.900 \u00b7 Meshtastic 433.875")
+                expect(body.locator("tr.group")).to_have_text(["Meshtastic"], timeout=40_000)
+                boat, buoy = body.locator("tbody tr", has_text="!0c0ffee1"), body.locator("tbody tr", has_text="!0badf00d")
+                expect(boat).to_contain_text("encrypted", timeout=40_000)
+                expect(buoy).to_contain_text("encrypted", timeout=40_000)
+                expect(body.locator(".map-legend")).to_have_count(0)
+                default.check()
+                expect(buoy).to_contain_text("Buoy north", timeout=40_000)
+                expect(body.locator(".map-legend li")).to_have_text(["Meshtastic"], timeout=40_000)
+                expect(buoy).to_contain_text("battery 81%", timeout=40_000)
+                expect(boat).to_contain_text("encrypted")
+                page.get_by_role("button", name="LoRa's settings").click()
+                body.get_by_role("button", name="Journal", exact=True).click()
+                said = body.locator("ol.journal li", has_text='Text to all: "Sea calm, all well"').first
+                expect(said).to_be_visible(timeout=40_000)
+                expect(said.locator(".who")).to_have_text("Buoy north")
+                expect(body.locator("ol.journal")).not_to_contain_text("Made up")
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_aprs_s_channel_saved_as_i_q_is_decoded_again_from_decode(self):
         # APRS on the fake receiver's packets: Save I/Q, beside Save journal, records its channel into the
         # recordings folder. Stopped, its start in Decode offers that recording under "On a recording…",
@@ -5637,7 +5677,7 @@ class BrowserTest(unittest.TestCase):
                 page.get_by_role("button", name="LoRa's settings").click()
                 band = page.get_by_label("Band", exact=True)
                 expect(band).to_have_value("automatic")
-                expect(band.locator("option")).to_have_text(["Automatic", "433 MHz", "440 MHz"])
+                expect(band.locator("option")).to_have_text(["Automatic", "433 MHz", "440 MHz", "868 MHz"])
                 band.select_option("440")
                 expect(slots).to_have_text("1 channel: LoRa APRS 439.9125")
                 band.select_option("automatic")

@@ -809,7 +809,7 @@ class LoraReservationTest(unittest.IsolatedAsyncioTestCase):
         self.change(settings={"band": "440"})
         self.assertEqual((self.span(), self.lora()["reservation"]["label"]), ((440_032_500.0, 1_024_000.0), "440 MHz"))
         self.change(settings={"band": "automatic"})
-        with self.assertRaisesRegex(ValueError, "no channel to decode: tick LoRa APRS"):
+        with self.assertRaisesRegex(ValueError, "no channel to decode: tick a format"):
             self.change(settings={"lora_aprs": False})
         self.assertEqual((self.span(), self.lora()["settings"]["lora_aprs"]), (self.EUROPE, True))
         # Another plan's frequencies move it too, and back.

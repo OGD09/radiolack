@@ -7212,8 +7212,8 @@ errors, the keys' file, the ports, the channels' order, the limits.
 - **The receiver reserved**, from Start…: a setting, Band, says where,
   Automatic, LoRa APRS's frequency, by default, or one of the bands
   where the plan in use has a channel of the formats (433, 440, 470,
-  865, 868, 915 or 923 MHz, each with the pull request that brings its
-  channels); the receiver centred so that its channels stand clear of
+  865 or 868 MHz, and from 902 to 928 MHz five narrower ones, 903, 907,
+  918, 920 and 923 MHz, so that an RTL-SDR holds any of them whole); the receiver centred so that its channels stand clear of
   its DC, at a rate that holds them where it has one, the tab saying how
   many lie beyond its span otherwise. A band without a channel of the
   formats ticked refuses the reservation, saying so. `--decode lora`
@@ -7256,9 +7256,9 @@ entries, which reads it again.
   and Malaysia, 923.875 MHz in Taiwan and Thailand, 917.875 MHz in
   Singapore, 865.875 MHz in India, 478.875 MHz in China. The plans take
   each region's default preset; the others go through the free channel,
-  their slots computed by a tool of the pull request and checked against
-  the documentation. EU_866's and EU_N_868's narrower defaults are read
-  then.
+  their slots computed by a test of the pull request. The narrower
+  defaults of EU_866 and EU_N_868, 125 and 62.5 kHz wide, go through it
+  too.
 - **LoRaWAN**, sync word 0x34 for the public networks, 125 kHz, from
   the LoRa Alliance's Regional Parameters, RP002-1.0.3 read for the
   design: 868.1, 868.3 and 868.5 MHz in Europe; 64 uplink channels in
@@ -7344,7 +7344,9 @@ Each block apart from the plugin and tested alone, in
   and settings. Each with its frequency, spreading factor, SNR, level,
   count of frames and when it was last heard, kept an hour, the user
   naming Meshtastic's and LoRaWAN's.
-- **A message per frame**, 1,000 kept: what it says, or "encrypted".
+- **A message per frame**, 1,000 kept: what it says, or "encrypted"; a
+  Meshtastic packet that other nodes repeat within ten minutes told
+  once, or again once a key given since reads it, each frame counted.
 - **The map**: LoRa APRS's stations with their symbols' shapes, and
   Meshtastic's nodes whose position was read; shown once one is placed.
 - **Its tab and its settings** are chosen on mock-ups before any
@@ -7528,7 +7530,9 @@ of six runs without one, a seventh, beside other tests, set aside.
 5. LoRa APRS's frequencies in the four band plans, and the suggestion.
 6. The reservation and its Band.
 7. The keys, their file, command and settings, and Meshtastic, its
-   default channel and its frequencies.
+   default channel and its frequencies, in two: 7a, Meshtastic's packets,
+   its default channel under its published key, its frequencies and their
+   bands; 7b, the keys, their file, command and settings.
 8. LoRaWAN, in two: 8a, its frames, channels and session keys; 8b, the
    AppKey and the joins.
 9. The saved journal and the local outputs.
@@ -7619,6 +7623,31 @@ of six runs without one, a seventh, beside other tests, set aside.
   leaves it where it is where the plan gives none, the log saying so; a
   refusal, the release, the plugin's stop and a pass that takes the
   receiver bring it back as any other plugin's.
+- **Pull request 7a, Meshtastic's packets** (`meshtastic.py`): two
+  boxes, unticked at first, under Private correspondence and its line on
+  the law: Meshtastic, and Its default channel, whose key is public. The
+  first brings its channels and its nodes, an entity each by its number,
+  with the packet's hops and its channel's hash, "encrypted"; the second
+  tries the published key on the packets of the channel named after the
+  frame's preset, and shows their texts, names, positions, battery and
+  weather, and the port alone of any other. A content is shown only
+  where it reads whole: a known port, its fields in order, once each and
+  of their types, its payload read; 3,000 contents under wrong keys whose
+  hash agreed gave none. A content sent in the clear shows without a
+  key. The frequencies come from the firmware's region table, whose
+  presets' slots `tests/test_bandplan.py` computes again: 433.875 and
+  869.525 MHz in Europe's and France's plans, 906.875 and 903.875 MHz in
+  the Americas', eight in Asia-Pacific's. Those of a single country say
+  "national use" and come after the others, so that Automatic takes
+  907 MHz in the Americas; in Europe, without LoRa APRS, it takes
+  433 MHz, the lowest, and Band gives 868 MHz. The suggestion stays on
+  LoRa APRS's frequencies: a plugin that declares its suggested settings
+  for some types of entry alone is suggested on those alone. Without
+  `python3-cryptography`, each line says that it is missing. A position's
+  course is read in 1e-5 degrees, as the firmware's GPS.cpp writes it,
+  though its message definition says hundredths. No real packet has been received yet,
+  and the test transmitter was written from the same facts as the
+  reader.
 
 ### LoRa's done when
 

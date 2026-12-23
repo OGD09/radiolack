@@ -18,7 +18,8 @@ NODE = shutil.which("node")
 SCRIPT = """
 const t = await import(process.argv[1]);
 const shapes = await import(process.argv[2]);
-const GROUPS = [{ value: 'lora_aprs', name: 'LoRa APRS' }, { value: 'other', name: 'Other' }];
+const GROUPS = [{ value: 'lora_aprs', name: 'LoRa APRS' }, { value: 'meshtastic', name: 'Meshtastic' },
+  { value: 'other', name: 'Other' }];
 const channel = (label, frequencyHz) => ({ label, frequencyHz, widthHz: 140000, rateHz: 250000 });
 const APRS = channel('LoRa APRS', 433775000), FREE = channel('Free', 434100000), FAR = channel('Free', 868100000);
 const SPAN = { centreHz: 434000000, rateHz: 2048000 };
@@ -30,6 +31,9 @@ const car = entity('Q0AAA-7', { callsign: 'Q0AAA-7', family: 'lora_aprs', colour
   latitude: -46.5, longitude: -122.25, speed_km_h: 62, altitude_m: 40, comment: 'On the way', packets: 9, ...heard });
 const raw = entity('raw', { family: 'other', ...heard, frequency_hz: 868950000, spreading_factor: 8, sync_word: '0x57',
   size_bytes: 12, frames: 31 });
+const node = (fields) => entity('Meshtastic !0badf00d', { address: '!0badf00d', family: 'meshtastic', channel: '0x5E',
+  encrypted: true, frames: 5, ...heard, ...fields });
+const buoy = node({ name: 'Buoy north', encrypted: false, battery: '81%', latitude: -46.35, longitude: -123.1 });
 const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s', pressure: 'kpa' };
 const said = (fields) => t.loraRow(entity('Q0AAA', { family: 'lora_aprs', ...fields }), METRIC).fields.latest;
 console.log(JSON.stringify({
@@ -44,14 +48,17 @@ console.log(JSON.stringify({
     t.channelsLine(state({ recording: { name: 'r' } }), SPAN)],
   columns: [t.loraColumns(false, false), t.loraColumns(true, false), t.loraColumns(true, true)],
   rows: [t.loraRow(car, METRIC).fields, t.loraRow(raw).fields],
+  nodes: [buoy, node({}), node({ encrypted: false })].map((one) => t.loraRow(one, METRIC).fields)
+    .map(({ name, what, frames, latest }) => [name, what, frames, latest]),
   keys: [t.loraRow(car).key, t.loraRow(raw).lastS],
   latest: [said({ comment: 'LoRa iGate', altitude_m: 3 }), said({ status: 'Calm' }), said({ speed_km_h: 0 }),
     said({ altitude_m: 12 }), said({ temperature_c: 14, humidity_pct: 50 }), said({})],
   cells: [t.loraCell('mhz', 868100000), t.loraCell('snr', -14), t.loraCell('mhz', undefined), t.loraCell('latest', '')],
   details: t.loraDetails(raw, GROUPS, 2),
   heads: [{ format: 'LoRa APRS', frame: 'Q0AAA-7>APLRT1:!x>y', frequency_hz: 433775000 },
+    { format: 'Meshtastic', sender: 'Buoy north', frequency_hz: 869525000 },
     { format: 'Other', frequency_hz: 868950000 }, {}].map((fields) => t.lineHead({ sequence: 0, timeS: 0, fields })),
-  legend: [t.formatLegend(GROUPS, [car, raw]), t.formatLegend(GROUPS, [raw]), t.formatLegend(GROUPS, [])],
+  legend: [t.formatLegend(GROUPS, [car, raw]), t.formatLegend(GROUPS, [raw]), t.formatLegend(GROUPS, [buoy]), t.formatLegend(GROUPS, [])],
   colours: shapes.COLOURS,
 }));
 """
@@ -73,6 +80,8 @@ class LoraTabTest(unittest.TestCase):
         self.assertIn(f"FREE_LABEL = '{lora.FREE_LABEL}'", (WEB_DIR / "loratab.js").read_text())
         # Every format placed on the map has its colour: raw frames give no position.
         self.assertIn(lora.LORA_APRS, self.found["colours"])
+        self.assertIn(lora.MESHTASTIC, self.found["colours"])
+        self.assertIn(f"MESHTASTIC = '{lora.MESHTASTIC}'", (WEB_DIR / "loratab.js").read_text())
 
     def test_the_line_says_what_a_reserved_receiver_leaves_out(self):
         self.assertEqual(self.found["held"], [
@@ -106,6 +115,11 @@ class LoraTabTest(unittest.TestCase):
         self.assertEqual(self.found["keys"], ["Q0AAA-7", 2])
         self.assertEqual(self.found["cells"], ["868.100", "-14", "—", "—"])
 
+    def test_a_meshtastic_node_by_its_name_or_its_number(self):
+        self.assertEqual(self.found["nodes"], [["Buoy north", "!0badf00d", 5, "battery 81%"],
+                                               ["!0badf00d", "encrypted", 5, "channel 0x5E"],
+                                               ["!0badf00d", "", 5, "channel 0x5E"]])
+
     def test_the_latest_that_a_station_said(self):
         self.assertEqual(self.found["latest"], ["LoRa iGate", "Calm", "", "12 m", "14 °C, 50%", ""])
 
@@ -117,11 +131,13 @@ class LoraTabTest(unittest.TestCase):
 
     def test_a_journal_s_line_begins_with_its_format_and_its_sender(self):
         self.assertEqual(self.found["heads"], [{"format": "LoRa APRS", "who": "Q0AAA-7"},
+                                               {"format": "Meshtastic", "who": "Buoy north"},
                                                {"format": "Other", "who": "868.950 MHz"}, {"format": "", "who": ""}])
 
     def test_the_legend_names_the_formats_on_the_map(self):
         self.assertEqual(self.found["legend"], [
-            [{"kind": "band", "label": "LoRa APRS", "colour": self.found["colours"]["lora_aprs"], "path": ""}], [], []])
+            [{"kind": "band", "label": "LoRa APRS", "colour": self.found["colours"]["lora_aprs"], "path": ""}], [],
+            [{"kind": "band", "label": "Meshtastic", "colour": self.found["colours"]["meshtastic"], "path": ""}], []])
 
 
 if __name__ == "__main__":

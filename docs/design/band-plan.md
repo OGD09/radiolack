@@ -54,6 +54,7 @@ where the two differ.
 | IARU Region 1 VHF Handbook, an earlier edition, https://raag.org/wp-content/uploads/2020/12/VHF-Handbook-v8.50.pdf, and version 11.01, https://www.iaru-r1.org/wp-content/uploads/2026/12/IARU-VHF-11.01.pdf | 8.50, July 2019; 11.01, December 2026 | LoRa APRS's known frequencies alone (plugins.md, LoRa's frequencies), read on 2026-12-23: the 430 MHz band's usage note p of 8.50, "two dial frequencies for LORA APRS", 433.775 MHz from node to gateway and 433.900 MHz back, 125 kHz each. 11.01 keeps the table's "LORA (p)" and a note of 125 kHz at most, and names neither frequency. No edge of this plan was read again in either edition: version 10.03 stays the source of the rest |
 | DARC, "Bandplan 70cm, 430 - 440 MHz", https://www.darc.de/fileadmin/filemounts/referate/vus/bandplaene/UHF_Bandplan_70_cm_Mai_2025.pdf; OeVSV, "Bandplan 70cm", https://www.oevsv.at/funkbetrieb/ukw-referat/plan/Bandplan-70cm/index.html | May 2025; as served on 2026-12-23 | That both frequencies are still LoRa APRS's: DARC's "LoraAPRS RX" and "TX", 125 kHz, seen from the gateway, OeVSV's from the device to the network and back |
 | RSGB, band plan of 2026, its 430 MHz sheet | Updated January 2026, read on 2026-12-23 | 439.9125 MHz, the United Kingdom's use, labelled "national use" as the pagers' 439.9875 MHz is: low-power LoRa of 125 kHz at most by its note 9, which names no APRS; LoRa APRS's use of it there from https://lora-aprs.org/settings/, read the same day |
+| Meshtastic's firmware, https://github.com/meshtastic/firmware at commit 069a8b4, `src/mesh/RadioInterface.cpp` and `MeshRadio.h` | Read on 2026-12-23 | Meshtastic's known frequencies in the four plans (plugins.md, LoRa's frequencies): its region table's edges and its rule, a hash of the preset's name modulo the region's slots, for its default preset, LongFast, 250 kHz wide, which `tests/test_bandplan.py` computes again. Facts alone, nothing copied. No regulator's document was read for them: the entries say what the devices use, not what a country allows; "national use" marks one country's or a few's |
 
 Pull request 12 read these, on 2026-11-16, for its channel sets and known
 frequencies, besides the IARU plans and the ECA above:
@@ -212,6 +213,13 @@ from a database extracted in bulk.
 - LoRa APRS in Poland, 434.855 MHz: only https://lora-aprs.org/settings/
   and a firmware's settings give it, no society's plan read
   (2026-12-23). It is left out.
+- Meshtastic's other regions: its firmware's table gives its default
+  preset 434.425 MHz (Australia and New Zealand), 434.375 MHz (Ukraine
+  and the Philippines), 434.450 and 866.875 MHz (Kazakhstan),
+  864.875 MHz (New Zealand), 867.875 MHz (Nepal), 869.075 MHz (Russia),
+  869.375 and 917.875 MHz (the Philippines), and narrower presets in two
+  European ones. The plans take one frequency per band and area; LoRa's
+  free channel takes these.
 
 ## Second reading
 

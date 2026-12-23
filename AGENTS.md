@@ -1319,18 +1319,26 @@ the history under the tag `v0.1.0`.
   is lost from about 30 ppm; `lora`, LoRa's plugin (plugins.md, Where
   LoRa stands), of the open family, its errors shown by their type and
   code lines alone, as the private family's (`Plugin.private_errors`):
-  the known channels that the band plan names, LoRa APRS's so far,
-  first, every spreading factor at once, then the free channel typed in
-  its settings, at its own (`_channels`), each at twice its bandwidth on
+  the known channels that the band plan names, every spreading factor at
+  once, LoRa APRS's first, then the free channel typed in its settings,
+  at its own, then Meshtastic's, a national use's last (`_channels`), each at twice its bandwidth on
   the air (`Block.rate_scale`), or the receiver reserved, Band's channels
   held clear of its centre (`_reservation`, `_offered`, `BANDS`); LoRa
   APRS's text into an `ax25.Packet`
-  (`packet_of`), read by APRS's reader (`aprs.Stations`), any other
-  frame raw, an entity per channel, settings and sync word, Meshtastic's
-  and LoRaWAN's by their sync words on the free channel alone, a frame
+  (`packet_of`), read by APRS's reader (`aprs.Stations`), Meshtastic's
+  packets by `meshtastic`, any other
+  frame raw, an entity per channel, settings and sync word, LoRaWAN's
+  and an unticked Meshtastic's by their sync words on the free channel
+  alone, a frame
   without a CRC kept only with a known sync word and marked, and what to
   do while it has no channel (`Plugin.no_channels`); received
-  only so far;
+  only so far; `meshtastic`, Meshtastic's packets, its firmware's facts,
+  nothing copied: the header in the clear (`packet_of`), a channel's
+  hash, AES by `python3-cryptography`, imported when a packet needs it,
+  the default channel's published key (`DEFAULT_KEY`), the one key that
+  Radiolack holds, a small reader of Protocol Buffers (`parse`), a
+  content shown only where it reads whole (`message_of`, `read`), and
+  the nodes, a packet repeated told once (`Nodes`);
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -2046,7 +2054,11 @@ the history under the tag `v0.1.0`.
   three fictitious stations' LoRa APRS packets and a frame of an unknown
   format round and round (`Band`), which the fake rtl_tcp program's
   `lora` device serves at 433.775 MHz, and `tests/test_lora.py` tests the
-  plugin (`tests/test_radioproc.py` runs it on the device).
+  plugin (`tests/test_radioproc.py` runs it on the device). It lays out
+  Meshtastic's packets too, apart from the reader, of fictitious nodes
+  under a made-up key and the published one (`mesh_packet`, `mesh`),
+  which `tests/test_meshtastic.py` reads and the `lora-mesh` device
+  serves at 433.875 MHz.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
