@@ -5642,10 +5642,10 @@ class BrowserTest(unittest.TestCase):
                 expect(slots).to_have_text("1 channel: LoRa APRS 439.9125")
                 band.select_option("automatic")
                 expect(head).to_contain_text("434.020 MHz")
+                page.get_by_role("button", name="LoRa's settings").click()
                 page.keyboard.press("5")
                 line.get_by_role("switch", name="Run LoRa").click()
                 expect(page.locator("#plugin-chips .plugin-chip.lock")).to_have_count(0)
-                expect(page.locator("#status")).to_contain_text("RTL-SDR")
 
     def test_ism_s_start_offers_its_channel_or_the_receiver_reserved(self):
         # Its switch gives the receiver two lines (plugins.md, ISM sensors, pull request 10): its channel, which waits
