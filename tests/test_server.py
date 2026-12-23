@@ -60,7 +60,7 @@ ISM_CHANNEL = {"width_hz": 220_000.0, "rate_hz": 250_000.0}
 # FT8, FT4 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
 # 1,500 Hz above its dial, labelled by the mode its name says (plugins.md, FT8 and WSPR's band plan and suggestion).
 FT8_CHANNELS = [{"frequency_hz": dial + ft8plugin.AUDIO_CENTRE_HZ, "width_hz": ft8plugin.WIDTH_HZ,
-                 "rate_hz": ft8plugin.RATE_HZ, "label": ft8plugin.mode_of(name)}
+                 "rate_hz": ft8plugin.RATE_HZ, "label": ft8plugin.mode_of(name), "cost": 1.0}
                 for dial, name in load_plan("europe").decoder_frequencies("ft8")]
 AIS_CHANNEL = {"width_hz": 80_000.0, "rate_hz": 144_000.0}
 METEOR_CHANNEL = {"width_hz": 140_000.0, "rate_hz": 150_000.0}

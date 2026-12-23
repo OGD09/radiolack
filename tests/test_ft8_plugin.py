@@ -255,7 +255,8 @@ class HoppingTest(unittest.TestCase):
                          28_075_500, 50_314_500),
                    FT4: (3_596_500, 7_091_500, 10_141_500, 14_141_500, 18_105_500, 21_141_500, 24_920_500, 28_181_500,
                          50_319_500, 144_171_500)}
-        expected = [{"frequency_hz": float(frequency_hz), "width_hz": 3_200.0, "rate_hz": 12_000.0, "label": mode}
+        expected = [{"frequency_hz": float(frequency_hz), "width_hz": 3_200.0, "rate_hz": 12_000.0, "label": mode,
+                     "cost": 1.0}
                     for frequency_hz, mode in sorted((frequency_hz, mode) for mode, each in centres.items()
                                                      for frequency_hz in each)]
         for plan_id in bandplan.PLANS:

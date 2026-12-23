@@ -834,6 +834,22 @@ class LoraReservationTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.lora()["reservation"]["why"],
                          "no channel to decode at 440 MHz: choose another Band in its settings")
 
+    async def test_reserved_it_decodes_first_what_the_receiver_was_tuned_for(self):
+        # The band below's last channels lie within the span too, and come first in the plan.
+        self.engine.configure_band_plan({"plan": "americas"})
+        self.change(settings={"lora_aprs": False, "lorawan": True, "band": "907"})
+
+        def channels() -> list[float]:
+            return [each["frequency_hz"] for each in self.lora()["channels"]]
+        planned = channels()
+        self.change(reserve=True)
+        held = self.lora()["reservation"]["frequencies_hz"]
+        self.assertEqual(held, [905_500_000, 905_700_000, 905_900_000, 906_100_000])
+        self.assertEqual((channels()[:4], sorted(channels())), (held, sorted(planned)))
+        self.assertLess(planned.index(905_300_000), planned.index(905_500_000))
+        self.change(reserve=False)
+        self.assertEqual(channels(), planned)
+
     async def test_a_refusal_or_its_stop_leaves_the_receiver_as_it_was(self):
         self.change(settings={"band": "440"})
         self.engine.configure_band_plan({"plan": "asia-pacific"})
@@ -912,8 +928,10 @@ class SeveralChannelsTest(unittest.IsolatedAsyncioTestCase):
     async def test_its_channels_come_from_the_band_plan_and_follow_it(self):
         state = self.state()
         self.assertEqual(state["channels"], [
-            {"frequency_hz": float(self.near_hz), "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "A"},
-            {"frequency_hz": FAKE_CENTRE_HZ + 10_000_000, "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "B"}])
+            {"frequency_hz": float(self.near_hz), "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "A",
+             "cost": 1.0},
+            {"frequency_hz": FAKE_CENTRE_HZ + 10_000_000, "width_hz": 10_000.0, "rate_hz": 25_000.0, "label": "B",
+             "cost": 1.0}])
         self.assertEqual((state["input"], state["channel"], state["frequency_hz"]), ("channels", None, 14_100_000.0))
         self.radio.configure_plugin({"id": "probe_channels", "run": True})
         run = self.radio._plugins._runs["probe_channels"]
