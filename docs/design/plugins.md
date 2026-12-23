@@ -7610,7 +7610,6 @@ Its ten pull requests are written; what remains is the owner's reception
 synthetic signals of fictitious stations: no real LoRa APRS, Meshtastic or
 LoRaWAN frame has been received with it yet.
 
-
 - **Pull requests 1 and 2**: the design, and the spike, whose result is
   above.
 - **Pull request 3, channels of several rates for one plugin**: a
