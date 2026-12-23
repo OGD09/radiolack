@@ -7401,7 +7401,8 @@ Built behind `transmit.ENABLED`, False, and shown greyed, as
   narrower amateur presets (15.6 kHz), nor LoRa at 2.4 GHz, nor LoRaWAN's
   FSK and LR-FHSS.
 - Frames with an explicit header alone: LoRaWAN's beacons are not read.
-- Six channels at once at most until the spike says otherwise.
+- Six channels at once at most, as the spike measured.
+- A frame sent without a CRC may carry wrong bytes when it is weak.
 - LoRaWAN 1.1's keys, and Meshtastic's direct messages, are not taken.
 - No gateway: nothing sent to APRS-IS, a Meshtastic server or a LoRaWAN
   network.
@@ -7448,6 +7449,45 @@ Meshtastic's, 250 kHz wide, LoRa APRS's and the free one at 125 kHz.
 `tools/measure_plugins.py --plugin lora` runs it, needing no receiver;
 `tests/test_measure_plugins.py` runs it briefly, never reading its
 figures.
+
+### LoRa's spike's result (2026-12-23)
+
+Measured on the owner's laptop, roamer, an Intel Core i7-7500U, with
+`tools/measure_plugins.py --plugin lora` at its defaults, in about
+fourteen minutes, at a load of 2 to 4: three runs, each 12 s of busy
+channels, then 60 frames at each spreading factor and SNR, their senders
+10 ppm off, then an hour of noise alone. The decoder is `lora_phy` and
+`lora_coding`, ported from gr-lora_sdr; the test transmitter,
+`tests/lora_modulator.py`, is written from EPFL's report, apart from
+both. The three rules pass:
+
+- **Processor time**: one LoRa APRS channel, half its time on the air,
+  takes 7.3% of one core at the median, 8.9% at most, within the rule's
+  12%; the six channels 35.2%, 38.3% at most, within its 50%, and 25.7%
+  while nothing is heard. Six channels at once stand.
+- **Frames found**: at 1 dB above the datasheet's limit, 98.3% at SF 7,
+  the lowest, and 99.4% or 100% from SF 8 to 12, within the rule's 90%;
+  1 dB under the limit, 92.8% at SF 7. On the busy channels, whose
+  frames overlap at times, 92.4%.
+- **Nothing invented**: over an hour of noise alone, nothing returned;
+  over the signals, no frame returned that was not sent.
+- **The SNR reported**, apart from the rules, 0.2 dB under the one sent
+  at the median, up to 1.4 dB over it, and far under where another frame
+  overlaps.
+
+Two reworks came before this measure, on trials. A chip taken a fraction
+late sets the two parts of a chirp that folds against each other, and
+about 57% of the frames were found at SF 7: each chip is now taken at its
+own time, through a filter of the chirps' band. And six channels took 86%
+of one core: the search now works on many symbols at once, and the
+channels' filters share one transform of the receiver's samples
+(`dsp.FilterBank`), without which they still took 56%, over the rule.
+`dsp.FftFilter`'s own outputs are unchanged.
+
+A frame sent without a CRC, as LoRa allows, has nothing to check its
+bytes by: apart from this measure, whose frames all carry one, trials
+within 1 dB of the limit returned a few whose bytes were wrong. The
+plugin marks such a frame "no CRC".
 
 ### LoRa's pull requests
 

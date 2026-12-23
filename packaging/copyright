@@ -627,6 +627,20 @@ Comment: FT8's waterfall, candidates, soft bits, belief propagation,
  published with "The FT4 and FT8 Communication Protocols" (QEX, 2020)
  and that ft8_lib distributes.
 
+Files: src/radiolack/plugins/lora_coding.py
+ src/radiolack/plugins/lora_phy.py
+Copyright: Joachim Tapparel, Telecommunication Circuits Laboratory, EPFL
+ 2026 OGD09
+License: GPL-3+
+Comment: LoRa's synchronisation, soft bits, interleaving, Hamming code,
+ whitening sequence, header and CRC are ported to Python from
+ gr-lora_sdr, at commit
+ 862746dd1cf635c9c8a4bfbaa2c3a0ec3a5306c9
+ (https://github.com/tapparelj/gr-lora_sdr), which its MANIFEST.yml and
+ CITATION.cff put under GPL-3.0-or-later, its LICENSE file being the GNU
+ General Public License, version 3; its files carry no notice of their
+ own.
+
 Files: src/radiolack/web/map-lines.bin src/radiolack/web/map-places.json
 Copyright: none
 License: public-domain

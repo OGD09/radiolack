@@ -456,7 +456,8 @@ the history under the tag `v0.1.0`.
   the server cannot be reached; PNG, JPEG and WebP alone), `spectrum`
   (display FFT with NumPy, in double precision, noise estimate around the
   VFO, or beyond a WFM channel), `dsp` (FIR design and overlap-save FFT
-  filters that shift and resample, their segments gathered from the
+  filters that shift and resample, several of them on the same samples
+  sharing one transform (`FilterBank`), their segments gathered from the
   samples straight into double precision, which NumPy 2 transforms faster
   than single, a few samples among zeros filtered alone, the Hann window),
   `fine` (the fine spectrum of the VFO's channel for the deep zoom: FFTs
@@ -1292,6 +1293,22 @@ the history under the tag `v0.1.0`.
   Text handed to `transmit.request`, which refuses them, their content
   never kept nor logged, the rest discarded, a malformed one refused
   for the output to count; received only so far;
+  LoRa's demodulation from its spike (plugins.md, LoRa's decoding and
+  LoRa's spike), apart from the plugin that comes after it, ported from
+  gr-lora_sdr, GPL-3.0-or-later, at the commit that their docstrings
+  name, with the notice that `packaging/copyright` repeats: `lora_phy`, a
+  channel at twice its bandwidth into its frames, SF 7 to 12 at once and
+  either sense of the chirps (`Receiver`, `Frame`): the up-chirps found
+  by five windows' power in one bin, `BATCH` chips at a time, the
+  carrier's offset and the symbols' timing from them and the
+  down-chirps, the sender's clock from its carrier's offset, each chip
+  taken at its own time through a filter of the chirps' band, the soft
+  bits from the bins' amplitudes, a frame whose CRC fails dropped and
+  counted (`failed`), one without a CRC returned as such, the frames
+  waiting at a recording's end by `finish`; and `lora_coding`, the
+  symbols' soft bits into the explicit header and the payload: the
+  interleaving, the Hamming code decoded soft, the whitening, the
+  header's checksum and the CRC;
   `satellites`, the
   satellites' plugin (plugins.md, Where the satellites' plugin stands):
   no input, one entity per listed satellite with elements, its look
@@ -1983,6 +2000,18 @@ the history under the tag `v0.1.0`.
   `ft8` device serves, its samples paced on the clock (`FakeRtlTcp`'s
   `paced`), and `tests/test_ft8_plugin.py` tests the plugin
   (`tests/test_radioproc.py` runs it on the device).
+  `tests/lora_modulator.py` makes LoRa's frames of fictitious stations,
+  call signs under the Q prefix and positions far out at sea, importing
+  NumPy alone, as the measure loads it from its file, written from
+  EPFL's report "Complete Reverse Engineering of LoRa PHY" (2019), apart
+  from the decoder and from gr-lora_sdr: the header's checksum, the
+  whitening from its register, the CRC by long division, the Hamming
+  code and the interleaver, the chirps, their preamble and sync word at a
+  carrier offset with the clock off by the same crystal, inverted or
+  not, at an SNR in the bandwidth (`Transmission`), over white noise, on
+  one channel or several (`Scene`), and the measure's scenes (`alone`,
+  `busy`, `quiet`); `tests/test_lora_coding.py` and
+  `tests/test_lora_phy.py` test the blocks against it.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,
@@ -2146,8 +2175,14 @@ the history under the tag `v0.1.0`.
   spike), on the test modulator's FT4 stations, the clock 1 s off, at
   SNRs in 2,500 Hz from -17 to -10 dB: the processor time of a busy slot
   of 50 stations, the messages found at each SNR, and any message
-  returned that was not sent, over an hour of noise alone too; needing no
-  receiver; `tests/test_measure_plugins.py` runs the ten briefly,
+  returned that was not sent, over an hour of noise alone too; with
+  `--plugin lora`, LoRa's spike (plugins.md, LoRa's spike), on the test
+  modulator's frames at SF 7 to 12, their senders 10 ppm off, from 1 dB
+  under the SX1276 datasheet's limit to 2 dB above it: the processor
+  time of one channel and of six from 2.4 MS/s, busy and quiet, the
+  frames found at each SNR, and any frame returned that was not sent,
+  over an hour of noise alone too; needing no
+  receiver; `tests/test_measure_plugins.py` runs the eleven briefly,
   never reading their figures. `watch_plugin.py` (plugins.md, pull request 6) prints a
   plugin's entities, such as ADS-B's aircraft, APRS's stations, the
   ISM sensors, AIS's stations, the pagers' addresses or FT8 and
@@ -2281,7 +2316,9 @@ the history under the tag `v0.1.0`.
   [--output FILE]`; about seven minutes with its defaults. FT4's:
   `python3 tools/measure_plugins.py --plugin ft4 [--runs N] [--slots N]
   [--noise-s S] [--seed N] [--output FILE]`; about four minutes with
-  its defaults.
+  its defaults. LoRa's: `python3 tools/measure_plugins.py --plugin lora
+  [--runs N] [--frames F] [--seconds S] [--noise-s S] [--seed N]
+  [--output FILE]`; about fourteen minutes with its defaults.
 - DRM's decoder on recordings: `python3 tools/measure_drm.py RECORDING ...
   [--frequency HZ] [--iterations 0,1,2] [--seconds S] [--output FILE]`,
   with radiolack-drm's library or `RADIOLACK_DRM_LIBRARY`; recordings stay
