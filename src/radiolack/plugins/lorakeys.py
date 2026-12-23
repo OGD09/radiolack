@@ -1,6 +1,8 @@
 """The keys that the user types for LoRa's plugin (docs/design/plugins.md,
-LoRa's keys): a Meshtastic channel's, its name and its key, and a LoRaWAN
-device's session keys, with the name that the user gives it and its address.
+LoRa's keys): a Meshtastic channel's, its name and its key; a LoRaWAN
+device's session keys, with the name that the user gives it and its address;
+or a LoRaWAN device's AppKey, with its name and its DevEUI, and the session
+of its latest join once the plugin heard it (``learn``), kept beside it.
 
 They are the only secrets of other people's radios that Radiolack holds,
 and it never gives one back. ``LoraKeys`` is the engine's list, which this
@@ -16,35 +18,42 @@ unknown field's name, and no class shows a key when printed.
 
 from __future__ import annotations
 
+import dataclasses
 import string
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from .lorawan import Device, address_text
+from .lorawan import Device, Joiner, address_text
 from .meshtastic import Channel, channel_key
 
 LIMIT = 50                  # keys at most
 NAME_MAX = 32               # characters
 MESHTASTIC = "meshtastic"           # a key's kind: a Meshtastic channel's
 LORAWAN_SESSION = "lorawan_session"  # a LoRaWAN device's session keys
+LORAWAN_JOIN = "lorawan_join"        # a LoRaWAN device's AppKey
+
+Held = Channel | Device | Joiner
 
 
 @dataclass(frozen=True, repr=False)
 class Keys:
     """What the decoder reads with, in the list's order: the Meshtastic
-    channels and the LoRaWAN devices."""
+    channels, the LoRaWAN devices whose session keys were typed and those
+    that join under their AppKey."""
 
     channels: tuple[Channel, ...] = ()
     devices: tuple[Device, ...] = ()
+    joiners: tuple[Joiner, ...] = ()
 
     def __repr__(self) -> str:
         return "Keys(...)"
 
     @classmethod
-    def of(cls, held: list[Channel | Device]) -> Keys:
+    def of(cls, held: list[Held]) -> Keys:
         return cls(tuple(each for each in held if isinstance(each, Channel)),
-                   tuple(each for each in held if isinstance(each, Device)))
+                   tuple(each for each in held if isinstance(each, Device)),
+                   tuple(each for each in held if isinstance(each, Joiner)))
 
     @classmethod
     def from_copy(cls, copied: object) -> Keys:
@@ -56,7 +65,7 @@ class LoraKeys:
     """The keys, each under an id that lasts until Radiolack ends."""
 
     def __init__(self, saved: object = None) -> None:
-        self._held: dict[int, tuple[str, Channel | Device]] = {}       # each one's kind and itself
+        self._held: dict[int, tuple[str, Held]] = {}       # each one's kind and itself
         self._next = 1
         for kind, held in _entries(saved):
             if len(self._held) < LIMIT and not self._named(held.name):
@@ -94,7 +103,20 @@ class LoraKeys:
         else:
             raise ValueError("a key is added, replaced or removed, one at a time")
 
-    def _add(self, kind: str, held: Channel | Device) -> None:
+    def learn(self, joined: Joiner) -> bool:
+        """Keep the session of a device's latest join, where its AppKey is
+        still among the keys; whether anything changed."""
+        changed = False
+        for number, (kind, held) in self._held.items():
+            if (isinstance(held, Joiner) and (held.dev_eui, held.app_key) == (joined.dev_eui, joined.app_key)
+                    and joined.session is not None):
+                session = dataclasses.replace(joined.session, name=held.name)
+                if session != held.session:
+                    self._held[number] = kind, dataclasses.replace(held, session=session)
+                    changed = True
+        return changed
+
+    def _add(self, kind: str, held: Held) -> None:
         self._held[self._next] = kind, held
         self._next += 1
 
@@ -106,7 +128,7 @@ class LoraKeys:
     def _named(self, name: str, but: int | None = None) -> bool:
         return any(held.name == name for number, (_, held) in self._held.items() if number != but)
 
-    def _checked(self, given: object, but: int | None = None) -> tuple[str, Channel | Device]:
+    def _checked(self, given: object, but: int | None = None) -> tuple[str, Held]:
         kind, held = _read(given)
         if self._named(held.name, but):
             raise ValueError("a key has that name already: replace it, or remove it first")
@@ -139,45 +161,75 @@ def _device(given: Mapping[str, str]) -> Device:
                   _octets(given["network_key"], 16, "NwkSKey"), _octets(given["application_key"], 16, "AppSKey"))
 
 
+def _joiner(given: Mapping[str, str]) -> Joiner:
+    joiner = Joiner(_name(given["name"], "device"), int.from_bytes(_octets(given["dev_eui"], 8, "DevEUI"), "big"),
+                    _octets(given["app_key"], 16, "AppKey"))
+    return dataclasses.replace(joiner, session=_device(given)) if "address" in given else joiner
+
+
+def _stored_joiner(joiner: Joiner) -> dict[str, str]:
+    kept = {} if joiner.session is None else _stored_device(joiner.session)
+    return {**kept, "name": joiner.name, "dev_eui": f"{joiner.dev_eui:016X}", "app_key": joiner.app_key.hex()}
+
+
+def _stored_device(device: Device) -> dict[str, str]:
+    return {"name": device.name, "address": address_text(device.address), "network_key": device.network_key.hex(),
+            "application_key": device.application_key.hex()}
+
+
+def joined_copy(joined: Joiner) -> dict[str, str]:
+    """A device with its session, for Radiolack's process, from the radio's
+    that heard its join."""
+    return {"kind": LORAWAN_JOIN, **_stored_joiner(joined)}
+
+
+def from_joined_copy(copied: object) -> Joiner | None:
+    """The device of a ``joined_copy``, None for anything else."""
+    return next((held for _, held in _entries([copied]) if isinstance(held, Joiner)), None)
+
+
 @dataclass(frozen=True)
 class _Kind:
     """A kind of key: its fields beside ``kind``, the reader of their texts,
-    typed or saved, and the writer of those saved."""
+    typed or saved, the writer of those saved, and the fields that come
+    besides, all or none, in those saved alone."""
 
     fields: frozenset[str]
     read: Callable[[Mapping[str, str]], Any]
     stored: Callable[[Any], dict[str, str]]
+    kept: frozenset[str] = frozenset()
 
 
 _KINDS = {
     MESHTASTIC: _Kind(frozenset({"name", "key"}), _channel,
                       lambda channel: {"name": channel.name, "key": channel.key.hex()}),
     LORAWAN_SESSION: _Kind(frozenset({"name", "address", "network_key", "application_key"}), _device,
-                           lambda device: {"name": device.name, "address": address_text(device.address),
-                                           "network_key": device.network_key.hex(),
-                                           "application_key": device.application_key.hex()}),
+                           _stored_device),
+    LORAWAN_JOIN: _Kind(frozenset({"name", "dev_eui", "app_key"}), _joiner, _stored_joiner,
+                        frozenset({"address", "network_key", "application_key"})),
 }
 
 
-def _read(given: object) -> tuple[str, Channel | Device]:
-    """The kind and the key that ``given`` writes, typed or saved. Raises
-    ValueError, repeating nothing of it."""
+def _read(given: object, saved: bool = False) -> tuple[str, Held]:
+    """The kind and the key that ``given`` writes, typed, or ``saved``.
+    Raises ValueError, repeating nothing of it."""
     kind = given.get("kind") if isinstance(given, dict) else None
     if not isinstance(kind, str) or kind not in _KINDS:
         raise ValueError("a key of no known kind")
-    if set(given) != {"kind", *_KINDS[kind].fields}:
+    fields = {"kind", *_KINDS[kind].fields}
+    if set(given) != fields and not (saved and set(given) == fields | _KINDS[kind].kept):
         raise ValueError("a key gives its kind, its name and its own fields, no other")
     if not all(isinstance(value, str) for value in given.values()):
         raise ValueError("a key's fields are texts")
     return kind, _KINDS[kind].read(given)
 
 
-def _entries(saved: object) -> list[tuple[str, Channel | Device]]:
+def _entries(saved: object) -> list[tuple[str, Held]]:
     """The keys of a saved list or a copy, those that do not read left out."""
     entries = []
     for each in saved if isinstance(saved, list) else ():
         try:
-            entries.append(_read(each))
+            entries.append(_read(each, saved=True))
         except ValueError:
             continue
     return entries

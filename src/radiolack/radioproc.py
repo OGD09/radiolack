@@ -52,7 +52,8 @@ from .bandplan import load_plan
 from .bookmarks import Bookmark
 from .keptscans import KeptScans
 from .plugins.core import load_plugins
-from .plugins.lorakeys import Keys
+from .plugins.lorakeys import Keys, joined_copy
+from .plugins.lorawan import Joiner
 from .scanners import Signal
 from .sky import Sky
 from .soapy import same_rtl_receiver
@@ -406,6 +407,9 @@ class ChildEngine:
                             "scanner": self.radio.scanner_settings(), "plugins": self.radio.plugin_settings(),
                             "receivers": self.receivers.taken(),
                             "reopen": self.reopen.taken()})
+
+    def learn_lora_key(self, joined: Joiner) -> None:
+        self._channel.post({"op": "learned", "key": joined_copy(joined)})
 
     def observations_changed(self, soon: bool = False) -> None:
         pass        # Radiolack's process saves them as the signals come

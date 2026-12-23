@@ -94,6 +94,7 @@ from .observations import Observations
 from .plugins import PLUGINS
 from .plugins.core import NAME_KEY_MAX, Plugin, load_plugins
 from .plugins.lorakeys import LIMIT as LORA_KEYS_MAX, LoraKeys
+from .plugins.lorawan import Joiner
 from .position import checked_position, saved_position, stored_position
 from .preferences import check_preferences, saved_preferences
 from .radio import FRAME_RATE, Radio
@@ -793,6 +794,15 @@ class Engine:
         for subscription in self._clients:
             subscription.changed("lora_keys")
         self.settings_changed()
+
+    def learn_lora_key(self, joined: Joiner) -> None:
+        """Keep the session of a LoRaWAN device that a radio heard join
+        under its AppKey, for every radio and the next start. No interface
+        learns of it: its name and kind stay."""
+        if self._lora_keys.learn(joined):
+            self.keys = self._lora_keys.keys()
+            self._share(lora_keys=self._lora_keys.copy())
+            self.settings_changed()
 
     def configure_radios(self, changes: Mapping[str, object], subscription: Subscription) -> None:
         """Answer a client's radio message, which asks for one thing: show

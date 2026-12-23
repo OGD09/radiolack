@@ -6,6 +6,7 @@ keys."""
 from __future__ import annotations
 
 import builtins
+import dataclasses
 import random
 import unittest
 from unittest import mock
@@ -21,6 +22,8 @@ from tests import lora_modulator as made
 from tests.lora_modulator import CONFIRMED_DOWNLINK, CONFIRMED_UPLINK, DOWNLINK, UPLINK, wan_frame
 
 KNOWN = lora.channel(made.WAN_HZ, 125_000.0, "LoRaWAN")
+JOINER = lorawan.Joiner("Buoy", made.WAN_DEV_EUI, made.WAN_APP_KEY)
+JOINED = dataclasses.replace(JOINER, session=lorawan.Device("Buoy", made.WAN_ADDRESS, *made.wan_session_keys(7)))
 TIDE = lorawan.Device("Tide", made.WAN_ADDRESS, made.WAN_NETWORK_KEY, made.WAN_APPLICATION_KEY)
 DEV_EUI = "00-00-00-00-00-00-00-2A"
 
@@ -45,8 +48,9 @@ class FrameTest(unittest.TestCase):
         self.assertEqual((found.downlink, found.confirmed, found.port, found.content), (True, False, None, b""))
 
     def test_reads_the_joins(self) -> None:
-        self.assertEqual(lorawan.frame_of(made.wan_join_request(0x0102), False, True),
-                         lorawan.JoinRequest(made.WAN_JOIN_EUI, made.WAN_DEV_EUI, 0x0102))
+        sent = made.wan_join_request(0x0102)
+        self.assertEqual(lorawan.frame_of(sent, False, True),
+                         lorawan.JoinRequest(made.WAN_JOIN_EUI, made.WAN_DEV_EUI, 0x0102, sent[:-4], sent[-4:]))
         self.assertEqual(lorawan.eui_text(made.WAN_DEV_EUI), DEV_EUI)
         for size in (17, 33):
             self.assertEqual(lorawan.frame_of(b"\x20" + bytes(size - 1), True, False), lorawan.JoinAccept(bytes(size - 1)))
@@ -64,6 +68,18 @@ class FrameTest(unittest.TestCase):
                 (made.wan_join_request(1)[:-1], False, True), (b"\x20" + bytes(17), True, False)):
             with self.subTest(payload=payload, inverted=inverted, has_crc=has_crc):
                 self.assertIsNone(lorawan.frame_of(payload, inverted, has_crc))
+
+    def test_a_join_heard_whole_opens_the_device_s_session(self) -> None:
+        request = lorawan.frame_of(made.wan_join_request(7), False, True)
+        self.assertTrue(lorawan.asked(request, JOINER))
+        for other in (dataclasses.replace(JOINER, app_key=bytes(16)), dataclasses.replace(JOINER, dev_eui=1)):
+            self.assertFalse(lorawan.asked(request, other))
+        for channels in (b"", bytes(range(16))):
+            answer = lorawan.frame_of(made.wan_join_accept(channels=channels), True, False)
+            self.assertEqual(lorawan.session(answer, JOINER, 7), JOINED.session)
+            self.assertNotEqual(lorawan.session(answer, JOINER, 8), JOINED.session)
+            self.assertIsNone(lorawan.session(answer, dataclasses.replace(JOINER, app_key=bytes(16)), 7))
+        self.assertNotIn(repr(made.WAN_APP_KEY)[2:-1], f"{JOINED!r} {Keys(joiners=(JOINED,))!r}")
 
     def test_random_bytes_never_raise(self) -> None:
         rng = random.Random(8)
@@ -111,9 +127,9 @@ class FrameTest(unittest.TestCase):
 
 class PluginTest(unittest.TestCase):
     def read(self, decoder: LoraDecoder, payload: bytes, *devices: lorawan.Device, now_s: float = 100.0,
-             channel: core.ChannelInput = KNOWN) -> Output:
+             channel: core.ChannelInput = KNOWN, joiners: tuple[lorawan.Joiner, ...] = ()) -> Output:
         downlink = payload[0] >> 5 in (1, DOWNLINK, CONFIRMED_DOWNLINK)
-        decoder._keys = Keys(devices=devices)
+        decoder._keys = Keys(devices=devices, joiners=joiners)
         output = Output()
         decoder._read(channel, Frame(0, 7, 125_000.0, 1, 0x34, payload, None if downlink else True, 100.0, -7.26,
                                      -40.04, downlink, 20), now_s, output)
@@ -160,6 +176,73 @@ class PluginTest(unittest.TestCase):
                 self.assertEqual([each["says"] for each in found.messages], [says])
                 self.assertEqual(len(found.entities), not says.startswith("Join accept"))
 
+    def test_a_device_that_joins_under_its_appkey(self) -> None:
+        network_key, application_key = made.wan_session_keys(7)
+
+        def uplink(counter: int) -> bytes:
+            return wan_frame(counter, b"0.9 m", 2, network_key=network_key, application_key=application_key)
+        decoder, key = LoraDecoder(1e6, settings()), f"LoRaWAN {DEV_EUI}"
+        self.assertEqual(set(self.read(decoder, uplink(1), joiners=(JOINER,)).entities), {"LoRaWAN 0BADF00D"})
+        found = self.read(decoder, made.wan_join_request(7), joiners=(JOINER,))
+        self.assertEqual({name: found.entities[key].get(name) for name in ("name", "dev_eui", "address")},
+                         {"name": "Buoy", "dev_eui": DEV_EUI, "address": None})
+        self.assertEqual(found.messages[0]["sender"], "Buoy")
+        found = self.read(decoder, made.wan_join_accept(), joiners=(JOINER,), now_s=106.0)
+        self.assertEqual((found.messages[0]["says"], found.messages[0]["sender"], found.entities[key]["address"]),
+                         ("Join accept, address 0BADF00D (no CRC)", "Buoy", "0BADF00D"))
+        self.assertEqual(found.learned, [])     # not before a frame has passed under it
+        found = self.read(decoder, uplink(2), joiners=(JOINER,), now_s=120.0)
+        self.assertEqual((found.messages[0]["says"], found.gone, found.learned),
+                         ('Uplink 2, port 2: 30 2E 39 20 6D "0.9 m"', ["LoRaWAN 0BADF00D"], [JOINED]))
+        self.assertEqual((found.entities[key]["name"], found.entities[key]["encrypted"]), ("Buoy", False))
+        # Kept, it is neither given again nor needs another join, in a decoder that heard none.
+        self.assertEqual(self.read(decoder, uplink(3), joiners=(JOINED,), now_s=130.0).learned, [])
+        found = self.read(LoraDecoder(1e6, settings()), uplink(4), joiners=(JOINED,))
+        self.assertEqual((found.messages[0]["says"][:16], found.learned), ("Uplink 4, port 2", []))
+        # Its AppKey removed, nothing reads it any more.
+        self.assertIn("encrypted", self.read(decoder, uplink(5), now_s=140.0).messages[0]["says"])
+
+    def test_two_devices_on_one_appkey(self) -> None:
+        # As development kits often are: the answer's MIC passes under both, and the latest that asked is let in.
+        twin = dataclasses.replace(JOINER, name="Twin", dev_eui=made.WAN_DEV_EUI + 1)
+        network_key, application_key = made.wan_session_keys(7)
+        sent = wan_frame(1, b"0.9 m", 2, network_key=network_key, application_key=application_key)
+        for joiners in ((twin, JOINER), (JOINER, twin)):
+            for asked in ((), (made.wan_join_request(6, dev_eui=twin.dev_eui),)):
+                with self.subTest(joiners=joiners, both=bool(asked)):
+                    decoder = LoraDecoder(1e6, settings())
+                    for payload in asked:
+                        self.read(decoder, payload, joiners=joiners, now_s=99.0)
+                    self.read(decoder, made.wan_join_request(7), joiners=joiners)
+                    found = self.read(decoder, made.wan_join_accept(), joiners=joiners, now_s=105.0)
+                    self.assertEqual((found.messages[0]["says"], found.messages[0]["sender"]),
+                                     ("Join accept, address 0BADF00D (no CRC)", "Buoy"))
+                    found = self.read(decoder, sent, joiners=joiners, now_s=120.0)
+                    self.assertEqual((found.messages[0]["sender"], found.learned), ("Buoy", [JOINED]))
+        # No request heard: nothing says which of the two it lets in.
+        found = self.read(LoraDecoder(1e6, settings()), made.wan_join_accept(), joiners=(twin, JOINER))
+        self.assertEqual((found.messages[0]["says"], found.entities),
+                         ("Join accept, address 0BADF00D, its request not heard (no CRC)", {}))
+        self.assertNotIn("sender", found.messages[0])
+
+    def test_a_join_heard_in_part_opens_nothing(self) -> None:
+        for request, asked_s, says in ((None, 0.0, ", its request not heard"), (7, 80.0, ", its request not heard"),
+                                       (6, 95.0, "")):       # another request's: its keys would be wrong
+            with self.subTest(request=request, asked_s=asked_s):
+                decoder = LoraDecoder(1e6, settings())
+                if request is not None:
+                    self.read(decoder, made.wan_join_request(request), joiners=(JOINER,), now_s=asked_s)
+                found = self.read(decoder, made.wan_join_accept(), joiners=(JOINER,))
+                self.assertEqual(found.messages[0]["says"], f"Join accept, address 0BADF00D{says} (no CRC)")
+                network_key, application_key = made.wan_session_keys(7)
+                sent = wan_frame(1, b"a", 2, network_key=network_key, application_key=application_key)
+                found = self.read(decoder, sent, joiners=(JOINER,), now_s=110.0)
+                self.assertIn("encrypted", found.messages[0]["says"])
+                self.assertEqual(found.learned, [])
+        found = self.read(LoraDecoder(1e6, settings()), made.wan_join_request(7),
+                          joiners=(dataclasses.replace(JOINER, app_key=bytes(16)),))
+        self.assertEqual(found.messages[0]["sender"], "Join request")
+
     def test_two_devices_at_one_address_stay_apart(self) -> None:
         decoder = LoraDecoder(1e6, settings())
         twin = lorawan.Device("Twin", made.WAN_ADDRESS, bytes(16), bytes(16))
@@ -178,6 +261,7 @@ class PluginTest(unittest.TestCase):
 
     def test_without_cryptography_it_says_why_it_does_not_read(self) -> None:
         real, sent = builtins.__import__, wan_frame(1, b"a", 2)
+        join = made.wan_join_request(3), made.wan_join_accept()
 
         def refused(name: str, *args: object, **kwargs: object) -> object:
             if name.startswith("cryptography"):
@@ -186,8 +270,12 @@ class PluginTest(unittest.TestCase):
 
         with mock.patch.object(builtins, "__import__", refused):
             found = self.read(LoraDecoder(1e6, settings()), sent, TIDE)
+            joins = [self.read(LoraDecoder(1e6, settings()), payload, joiners=(JOINER,)).messages[0]["says"]
+                     for payload in join]
         self.assertEqual(found.messages[0]["says"],
                          "Uplink 1, port 2, 1 byte, encrypted (python3-cryptography is missing)")
+        self.assertEqual(joins, [f"DevEUI {DEV_EUI}, JoinEUI 00-00-00-00-DE-AD-BE-E5",
+                                 "Join accept, encrypted (python3-cryptography is missing) (no CRC)"])
 
     def test_what_it_keeps_is_bounded_forgotten_and_carried(self) -> None:
         devices = lorawan.Devices()

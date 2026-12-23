@@ -7421,6 +7421,13 @@ Built behind `transmit.ENABLED`, False, and shown greyed, as
 - A frame sent without a CRC may carry wrong bytes when it is weak.
 - With LoRaWAN ticked, a receiver whose I and Q are unbalanced may show a
   strong frame's image, on the other side of its centre, as a raw frame.
+- A device read by its AppKey is read from a join heard whole: its
+  request, on its channel, and the network's answer 5 or 6 seconds later.
+  In Europe, Asia and Korea the answer's first window is on the request's
+  channel; in the 902 to 928 MHz of the Americas and Australia, and in
+  China, it is on others, 500 kHz wide in the first two, most often
+  beyond the span. Networks answer in the second window at times, on a
+  frequency of their own. The session keys typed do without a join.
 - An AppSKey typed wrong beside a right NwkSKey shows a wrong content:
   the MIC proves the NwkSKey alone.
 - LoRaWAN 1.1's keys, and Meshtastic's direct messages, are not taken.
@@ -7703,6 +7710,22 @@ of six runs without one, a seventh, beside other tests, set aside.
   counted. The test that looks for a made-up key everywhere looks for
   these too. No real LoRaWAN frame has been received yet; the test
   transmitter computes the MIC and the encryption apart from the reader.
+- **Pull request 8b, the AppKey and the joins**: the form's LoRaWAN takes
+  Session keys or AppKey, a DevEUI and its key, as the mock-ups show. A
+  request to join names the device where its MIC passes under that key;
+  the network's answer within 10 seconds, whose MIC passes too, gives its
+  address and its session keys. They are kept beside the AppKey, in the
+  keys' file, only once a frame has passed under them: a request missed
+  between the two would make wrong ones. Another start, and every other
+  radio, then reads the device without another join; a join heard later
+  replaces them, and typing the key again forgets them. A radio in a
+  process of its own hands them to Radiolack's through their socket pair,
+  no interface learning of it, and a recording decoded keeps none, as it
+  may be older. An answer heard without its request gives the address
+  alone, and says so. Of several devices that share an AppKey, as
+  development kits do, the latest whose request was heard is let in, as
+  the answer names none. The test that looks for made-up keys everywhere
+  hears a fictitious device join, and looks for its session keys too.
 
 ### LoRa's done when
 
