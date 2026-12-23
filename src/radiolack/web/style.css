@@ -1040,7 +1040,7 @@ ol.journal .frame { display: block; margin-top: 1px; color: var(--muted); font: 
 .pane-settings-body { --pin-ground: var(--raised); padding: 0 14px 10px; }
 .pane-settings-head h3 { margin: 10px 0 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
 #pane-settings .field label { display: block; margin: 8px 0 4px; font-size: 12px; color: var(--muted); }
-#pane-settings select, #pane-settings input[type="text"] { width: 100%; font: inherit; color: var(--text); background: var(--well); border: 1px solid transparent; border-radius: 5px; padding: 4px 6px; }
+#pane-settings select, #pane-settings input[type="text"], #pane-settings input[type="password"] { width: 100%; font: inherit; color: var(--text); background: var(--well); border: 1px solid transparent; border-radius: 5px; padding: 4px 6px; }
 #pane-settings .pane-settings-part { margin: 14px 0 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--muted); }
 /* Settings that share a group, the ISM sensors' protocols by family: under their heading, as a part's. */
 #pane-settings .setting-group { margin: 14px 0 4px; padding: 0; border: 0; min-width: 0; }
@@ -1241,6 +1241,13 @@ html.one-view #pane-head.two-saves .pane-title { flex-basis: 100%; }
 #pane-settings .described-item { display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 8px; }
 #pane-settings .described-item .note { grid-column: 1 / -1; margin: -4px 0 4px 24px; }
 #pane-settings .described-item + .btn, #pane-settings .setting-group > .note + .btn { margin-top: 4px; }
+/* LoRa's keys: their names and kinds, and the form that adds or replaces one, raised under the list. */
+.lora-keys .key-list { margin: 4px 0; }
+.lora-keys .key { display: flex; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--line); }
+.lora-keys .key > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.lora-keys .key small { display: block; color: var(--muted); font-size: 11px; }
+.lora-keys .key-form { margin: 8px 0; padding: 4px 10px 10px; border-radius: 8px; background: var(--sheet); }
+.lora-keys .actions { display: flex; gap: 6px; justify-content: flex-end; margin-top: 8px; }
 /* The suggestion: outlined in cream with Decode's icon, after the chips; nothing moves or blinks. Its margins keep it
    within the line's height, as the meta buttons do, so that the readout's lines stay where they were. On one view
    its buttons take a line of their own under the S-meter, out of the readout's flow, which the menu may cover. */
@@ -1374,7 +1381,7 @@ html.one-view #plugin-card {
 /* Touch: larger targets, no hover-only readouts, step buttons shown, and the menu's icon between them. */
 @media (pointer: coarse) {
   .close { min-width: 40px; min-height: 40px; }
-  select, input[type="text"], input[type="number"], input[type="search"] { min-height: 40px; font-size: 16px; }
+  select, input[type="text"], input[type="number"], input[type="search"], input[type="password"] { min-height: 40px; font-size: 16px; }
   input[type="range"] { height: 32px; }
   .check { min-height: 36px; }
   .family-modes button { min-width: 68px; height: 40px; font-size: 13px; }

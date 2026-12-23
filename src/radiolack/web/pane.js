@@ -75,6 +75,7 @@ import { FT8_ID, headWhere, legendItems, slotsLine } from './ft8tab.js';
 import {
   LORA_ID, channelsLine, formatLegend, lineHead, loraCell, loraColumns, loraDetails, loraRow,
 } from './loratab.js';
+import { KeysPart } from './lorakeys.js';
 import { SatelliteSettings } from './satelliteform.js';
 import { PassTimeline, SkyPlot, groundTrack, passId, seenCircle, selectedSatellite, skyScene, timelineRows }
   from './satelliteviews.js';
@@ -356,6 +357,8 @@ export class PluginsPane {
   #schedule = NO_SCHEDULE;  // the schedule message's
   /** @type {{key: string, pass: import('./satelliteviews.js').SatellitePass} | null} */
   #passOpen = null;         // the pass whose card is open
+  /** @type {KeysPart} */
+  #loraKeys;
   /** @type {SatelliteSettings} */
   #satSettings;
   /** @type {string | null} */
@@ -436,6 +439,7 @@ export class PluginsPane {
   constructor(host) {
     this.#host = host;
     this.#satSettings = new SatelliteSettings(host.stream);
+    this.#loraKeys = new KeysPart((change) => host.stream.changeLoraKeys(change));
     this.#list.addEventListener('click', (event) => this.#onDecodeClick(event));
     for (const tab of this.#decodeTabs) {
       tab.addEventListener('click', () => this.#showDecodeTab(tab.dataset.decodeTab ?? ''));
@@ -934,6 +938,16 @@ export class PluginsPane {
   setEntityNames(names) {
     this.#entityNames = names;
     this.#drawBody();
+  }
+
+  /** @param {import('./stream.js').LoraKeys} keys  the keys typed for LoRa, by name and kind */
+  setLoraKeys(keys) {
+    this.#loraKeys.setState(keys);
+  }
+
+  /** @param {string} message  why the engine refused a key's change */
+  loraKeysRefused(message) {
+    this.#loraKeys.refused(message);
   }
 
   /** @param {string} message  the engine's refusal of the antenna's position */
@@ -3418,8 +3432,8 @@ export class PluginsPane {
     // A text field being typed in keeps its text while another interface changes a setting: the panel is drawn
     // again once the focus leaves it (the panel's focusout). A box or a list follows at once, and keeps the focus.
     const focused = /** @type {HTMLElement | null} */ (this.#panel.querySelector(':focus'));
-    const typing = focused instanceof HTMLInputElement && focused.type === 'text'
-      && (!!focused.dataset.setting || !!focused.dataset.port || !!focused.closest('.sat-settings'));
+    const typing = focused instanceof HTMLInputElement && (focused.type === 'text' || focused.type === 'password')
+      && (!!focused.dataset.setting || !!focused.dataset.port || !!focused.closest('.sat-settings, .lora-keys'));
     if (open && !this.#panel.hidden && typing
       && entry?.id === this.#panel.querySelector('[data-plugin]')?.getAttribute('data-plugin')) {
       this.#settingsSkipped = true;
@@ -3431,6 +3445,8 @@ export class PluginsPane {
     // Why?'s card goes with the settings it explains.
     if (this.#card.dataset.kind === 'why' && this.#whyOpener?.dataset.reply === undefined
       && (!open || this.#card.dataset.plugin !== entry?.id)) this.#closeCard();
+    // The keys' form goes with the settings, and what was typed in it.
+    if (!open || !entry?.keys) this.#loraKeys.close();
     if (!open || !entry || !state) { this.#panel.replaceChildren(); return; }
     const head = el('div', 'pane-settings-head');
     head.append(el('h3', '', `${possessive(entry.name)} settings`));
@@ -3511,6 +3527,15 @@ export class PluginsPane {
         field.append(input);
       }
       into.append(field);
+    }
+    if (entry.keys) {
+      // The keys after the private formats that they read, above the other settings.
+      this.#loraKeys.setRemote(remote);
+      const parts = [...form.querySelectorAll('.setting-group')];
+      const under = parts.find((part) => entry.notes.some((n) => n.group === /** @type {HTMLElement} */ (part)
+        .dataset.group));
+      if (under) under.after(this.#loraKeys.element);
+      else form.append(this.#loraKeys.element);
     }
     if (entry.settings.length) {
       form.append(el('p', 'note', 'Saved with this receiver; every interface follows a change at once.'));

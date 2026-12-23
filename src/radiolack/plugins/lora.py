@@ -52,6 +52,7 @@ from typing import Any
 from . import aprs, ax25, meshtastic
 from .core import Block, ChannelInput, Output, Plugin, Reservation, Setting, Value, mhz_text
 from .lora_phy import OVERSAMPLING, SPREADING_FACTORS, Frame, Receiver
+from .lorakeys import Keys
 from .pagers import LAW, PRIVATE
 
 ID = "lora"
@@ -260,6 +261,7 @@ class LoraDecoder:
         self._listening: dict[tuple[Any, ...], _Listening] = {}
         self._stations = aprs.Stations()
         self._nodes = meshtastic.Nodes()
+        self._keys = Keys()                     # the user's, as the latest block gave them
         self._raw: dict[str, int] = {}          # the raw entities' frames, the latest heard last
         self._last_s = 0.0
 
@@ -274,6 +276,8 @@ class LoraDecoder:
     def process(self, block: Block) -> Output | None:
         assert block.channel is not None
         self._last_s = block.time_s
+        if isinstance(block.keys, Keys):
+            self._keys = block.keys
         frames = self._listen(block.channel, block.rate_hz * block.rate_scale, block.time_s).process(block.samples)
         output = Output()
         for frame in frames:
@@ -359,7 +363,8 @@ class LoraDecoder:
     def _read_mesh(self, packet: meshtastic.Packet, frame: Frame, heard: dict[str, Any], now_s: float,
                    output: Output) -> None:
         default = meshtastic.preset_channel(frame.spreading, frame.bandwidth_hz) if self._mesh_default else None
-        fields, name, says = self._nodes.read(packet, () if default is None else (default,), now_s)
+        channels = self._keys.channels if default is None else (*self._keys.channels, default)
+        fields, name, says = self._nodes.read(packet, channels, now_s)
         number = meshtastic.node_name(packet.sender)
         output.entities[f"{FORMAT_NAMES[MESHTASTIC]} {number}"] = {
             "address": number, **fields, "family": MESHTASTIC, "colour": MESHTASTIC, "shape": MESH_SHAPE, **heard}
@@ -388,6 +393,6 @@ PLUGIN = Plugin(
     make=LoraDecoder, settings=SETTINGS, views=("map", "table", "journal"), channels=_channels,
     reserve_planned=_reservation, offered=_offered,
     entity_s=STATION_S, messages=MESSAGES, entity_names=("station", "stations"), track_s=STATION_S,
-    groups=GROUPS, map_once_placed=True, private_errors=True, no_channels=NO_CHANNELS, notes=((PRIVATE, LAW),),
+    groups=GROUPS, map_once_placed=True, private_errors=True, keys=True, no_channels=NO_CHANNELS, notes=((PRIVATE, LAW),),
     # On LoRa APRS's frequencies alone: private correspondence is never suggested.
     suggested={"amateur-digital": {APRS.key: True}})

@@ -52,6 +52,7 @@ from .bandplan import load_plan
 from .bookmarks import Bookmark
 from .keptscans import KeptScans
 from .plugins.core import load_plugins
+from .plugins.lorakeys import Keys
 from .scanners import Signal
 from .sky import Sky
 from .soapy import same_rtl_receiver
@@ -351,6 +352,7 @@ class ChildEngine:
         self.bookmarks = TickedBookmarks([])
         self.plan = load_plan(str(start.get("band_plan")))
         self.sky = Sky()
+        self.keys = Keys()
         self.plugins = load_plugins([str(name) for name in start.get("plugins", ())])
         self.device_search: FollowedSearch | None = None
         self.default_recordings: Path | None = None
@@ -377,6 +379,8 @@ class ChildEngine:
                 self.sky = Sky.from_copy(shared["sky"])
             except ValueError as error:
                 log.warning("the satellites' sky could not be read: %s", error)
+        if "lora_keys" in shared:
+            self.keys = Keys.from_copy(shared["lora_keys"])
         if "receivers" in shared:
             dict.update(self.receivers, shared["receivers"])
         if "radios" in shared:

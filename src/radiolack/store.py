@@ -6,10 +6,13 @@ or ``~/.config/radiolack`` when that variable is unset or not an absolute path
 format version: ``settings.json`` holds each receiver's settings and the
 interfaces' preferences, ``bookmarks.json`` the bookmarks,
 ``observations.json`` what detection found (observations.py),
-``satellites.json`` the user's satellites (satellites.py) and
-``elements.json`` the satellites' orbital elements (elements.py).
+``satellites.json`` the user's satellites (satellites.py),
+``elements.json`` the satellites' orbital elements (elements.py) and
+``lora-keys.json`` the keys typed for LoRa (plugins/lorakeys.py), of which
+no note nor log line says anything but the file's name.
 
-A file is written whole to a temporary file beside it, then renamed over it:
+A file is written whole to a temporary file beside it, which the user alone
+can read from its first byte, then renamed over it:
 a crash leaves the previous file or the new one, never half of one. A file
 that this version cannot read is renamed aside, never overwritten, and
 Radiolack starts from its defaults; a file that cannot be opened, or that
@@ -38,6 +41,7 @@ OBSERVATIONS_FILE = "observations.json"
 SCANS_FILE = "scans.json"
 SATELLITES_FILE = "satellites.json"     # the user's satellites (satellites.py)
 ELEMENTS_FILE = "elements.json"         # the satellites' orbital elements (elements.py)
+KEYS_FILE = "lora-keys.json"            # the keys typed for LoRa (plugins/lorakeys.py)
 _MAX_FILE_BYTES = 4 * 1024 * 1024       # far more than Radiolack writes
 
 log = logging.getLogger(__name__)
@@ -115,7 +119,9 @@ class Store:
             if isinstance(version, bool) or not isinstance(version, int) or version < 1:
                 raise ValueError("no format version")
         except (ValueError, RecursionError) as error:     # bad UTF-8 or JSON included
-            self._set_aside(name, str(error) or type(error).__name__)
+            # An error may quote a byte of the file, which a file of keys never shows.
+            self._set_aside(name, "not a file that Radiolack wrote" if name == KEYS_FILE
+                            else str(error) or type(error).__name__)
             return {}
         if version > FORMAT_VERSION:
             self._kept.add(name)

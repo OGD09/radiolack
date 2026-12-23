@@ -93,6 +93,7 @@ from .keptscans import KeptScans
 from .observations import Observations
 from .plugins import PLUGINS
 from .plugins.core import NAME_KEY_MAX, Plugin, load_plugins
+from .plugins.lorakeys import LIMIT as LORA_KEYS_MAX, LoraKeys
 from .position import checked_position, saved_position, stored_position
 from .preferences import check_preferences, saved_preferences
 from .radio import FRAME_RATE, Radio
@@ -110,7 +111,8 @@ from .scanners import checked_frequency
 from .spectrum import SpectrumAnalyzer
 from .devicenames import ENTITY_NAMES_MAX, checked_name, device_key, renamed, saved_names
 from .tiles import FILE_PATH_MAX, MapTiles, changed_tiles, needs_reading, read_tile_file, saved_tiles, with_file
-from .store import BOOKMARKS_FILE, ELEMENTS_FILE, OBSERVATIONS_FILE, SATELLITES_FILE, SCANS_FILE, SETTINGS_FILE, Store
+from .store import BOOKMARKS_FILE, ELEMENTS_FILE, KEYS_FILE, OBSERVATIONS_FILE, SATELLITES_FILE, SCANS_FILE, \
+    SETTINGS_FILE, Store
 from .updates import UpdateResult
 
 CLIENT_QUEUE = 4        # frames kept for a client that falls behind
@@ -568,6 +570,9 @@ class Engine:
         # The names the user gave the devices, and the plugins' entities (devicenames.py).
         self.device_names = saved_names(settings.get("device_names"))
         self.entity_names = saved_names(settings.get("entity_names"), ENTITY_NAMES_MAX)
+        # The keys typed for LoRa, in a file of their own, and what its decoder gets of them (plugins/lorakeys.py).
+        self._lora_keys = LoraKeys((store.load(KEYS_FILE) if store is not None else {}).get("keys"))
+        self.keys = self._lora_keys.keys()
         saved_choice = settings.get("source")
         # What opens each kind of source again: the receiver used last of that kind.
         self.reopen: dict[str, dict[str, Any]] = {}
@@ -626,6 +631,7 @@ class Engine:
         self.scheduler = Scheduler(settings.get("schedule"), sky=lambda: self.sky, radios=lambda: self.radios,
                                    on_change=self._schedule_changed, on_settings=self.settings_changed)
         self._states["schedule"] = lambda _: self.scheduler.state()
+        self._states["lora_keys"] = lambda _: self.lora_keys_state()
         self._schedule_receivers: dict[str, int] = {}
         # Recording: the default folder and the one chosen, if any; the
         # recordings whose thread may still write, and the clients'
@@ -770,6 +776,22 @@ class Engine:
         self.entity_names = renamed(self.entity_names, stored, name, ENTITY_NAMES_MAX)
         for subscription in self._clients:
             subscription.changed("entity_names")
+        self.settings_changed()
+
+    def lora_keys_state(self) -> dict[str, Any]:
+        """The LoRa keys message (docs/design/protocol.md): each key's id,
+        name and kind, never the key."""
+        return {"type": "lora_keys", "keys": self._lora_keys.describe(), "limit": LORA_KEYS_MAX}
+
+    def configure_lora_keys(self, changes: Mapping[str, object]) -> None:
+        """Add, replace or remove a key typed for LoRa, which this computer's
+        interfaces alone do (server.py). Raises ValueError, changing nothing
+        and repeating nothing of it, when refused."""
+        self._lora_keys.apply(changes)
+        self.keys = self._lora_keys.keys()
+        self._share(lora_keys=self._lora_keys.copy())
+        for subscription in self._clients:
+            subscription.changed("lora_keys")
         self.settings_changed()
 
     def configure_radios(self, changes: Mapping[str, object], subscription: Subscription) -> None:
@@ -1452,7 +1474,7 @@ class Engine:
         starts."""
         return {"sources": self.sources.recipe(),   # type: ignore[union-attr]
                 "receivers": self.receivers, "reopen": self.reopen, "band_plan": self._band_plan,
-                "sky": self.sky.copy(),
+                "sky": self.sky.copy(), "lora_keys": self._lora_keys.copy(),
                 "bookmarks": self.ticked_copy(),
                 "radios": self.others(radio), "search": self.search_copy(), "recordings": self._recordings_copy()}
 
@@ -1710,7 +1732,8 @@ class Engine:
         settings["recordings"] = {"folder": None if chosen is None else str(chosen)}
         contents = {SETTINGS_FILE: settings, BOOKMARKS_FILE: self.bookmarks.stored(),
                     SATELLITES_FILE: {"satellites": self.satellites.stored()},
-                    ELEMENTS_FILE: {"elements": self.elements.stored()}}
+                    ELEMENTS_FILE: {"elements": self.elements.stored()},
+                    KEYS_FILE: {"keys": self._lora_keys.stored()}}
         if self._remote is not None:
             contents[REMOTE_FILE] = self._remote.stored()
         if observations:

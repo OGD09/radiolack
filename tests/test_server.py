@@ -39,7 +39,8 @@ from tests.test_engine import FT8_HOP, FT8_SETTINGS, LORA_CHANNELS, LORA_RESERVA
 # The states a stream of this computer's interface starts with, after hello, in this order.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
           "preferences", "recording", "radios", "scans",
-          "calibration", "plugins", "follow", "storage", "update", "satellites", "entity_names", "remote", "schedule")
+          "calibration", "plugins", "follow", "storage", "update", "satellites", "entity_names", "remote", "schedule",
+          "lora_keys")
 # ADS-B's local outputs in the plugins state, all off on their own ports.
 ADSB_OUTPUTS = [{"name": "beast", "on": False, "port": 30005, "listening": None, "clients": 0, "why": None},
                 {"name": "avr", "on": False, "port": 30002, "listening": None, "clients": 0, "why": None},
@@ -418,6 +419,8 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             # No satellite received automatically.
             self.assertEqual(await ws.receive_json(timeout=5),
                              {"type": "schedule", "auto": [], "passes": [], "notice_s": 60.0})
+            # No key typed for LoRa.
+            self.assertEqual(await ws.receive_json(timeout=5), {"type": "lora_keys", "keys": [], "limit": 50})
             frames = 0
             while frames < 3:
                 message = await ws.receive(timeout=5)
@@ -475,6 +478,15 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
             for ws in (sender, other):
                 self.assertEqual(await next_text(ws),
                                  {"type": "entity_names", "names": {"ism:Nexus-TH ch 3": "Garden"}})
+            # A key typed for LoRa, whose name alone comes back; then one refused, without repeating it.
+            await sender.send_json({"type": "lora_keys", "add": {"kind": "meshtastic", "name": "Boats", "key": "Ag=="}})
+            for ws in (sender, other):
+                self.assertEqual(await next_text(ws, "lora_keys"), {
+                    "type": "lora_keys", "keys": [{"id": 1, "name": "Boats", "kind": "meshtastic"}], "limit": 50})
+            await sender.send_json({"type": "lora_keys", "add": {"kind": "meshtastic", "name": "Two", "key": "typo"}})
+            error = await next_text(sender, "error")
+            self.assertEqual(error["command"], "lora_keys")
+            self.assertNotIn("typo", error["message"])
             await sender.send_json({"type": "entity_names", "plugin": "adsb", "key": "4CA123", "name": "Mine"})
             self.assertEqual(await next_text(sender), {"type": "error", "command": "entity_names",
                                                        "message": "that plugin's entities take no names"})

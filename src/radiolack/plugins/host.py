@@ -132,9 +132,10 @@ class PluginHost:
     name, which the plugins' threads read. ``open_journal`` opens and starts a
     plugin's journal, by its id, its format (``Plugin.journal``) and its
     parts (``Plugin.journal_parts``), or raises ValueError, saying why.
-    ``context`` gives the blocks' context, and ``shift`` a channel's
+    ``context`` gives the blocks' context, ``keys`` the user's keys for
+    the plugins that take them, and ``shift`` a channel's
     Doppler shift for its frequency while the radio follows a satellite
-    (core.py), both read from the plugins' threads. ``save_image`` saves
+    (core.py), all three read from the plugins' threads. ``save_image`` saves
     a plugin's image, by its id, start, label and PNG's bytes, and the
     view's name for one of an image's other views: it raises
     ValueError, saying why, or gives a future of the file's name, which
@@ -153,7 +154,7 @@ class PluginHost:
                  planned: Callable[[str], float | None] = lambda plugin_id: None,
                  planned_frequencies: Callable[[str], Sequence[tuple[int, str]]] = lambda plugin_id: (),
                  open_journal: Callable[[str, str, Sequence[str]], Any] | None = None, radio: int = 1,
-                 context: Callable[[], Any] = lambda: None,
+                 context: Callable[[], Any] = lambda: None, keys: Callable[[], Any] = lambda: None,
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
                  save_image: Callable[..., Any] | None = None,
                  open_recording: Callable[[str], RecordingSource] | None = None,
@@ -167,6 +168,7 @@ class PluginHost:
         self._progress_sent: dict[str, int] = {}        # each recording decoded: its samples read, as told
         self._save_image = save_image
         self._context = context
+        self._keys = keys
         self._shift = shift
         self._radio = radio
         self._planned = planned
@@ -1069,12 +1071,12 @@ class PluginHost:
 
         if recording is None:
             self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
-                                              shift=self._shift, plan=plan)
+                                              keys=self._keys, shift=self._shift, plan=plan)
         else:
             # The sky as it stands, which places a Meteor-M pass recorded before, but not the Doppler of the
             # radio's Follow, which the recording followed or not as it was made.
             self._runs[plugin.id] = PluginRun(plugin, self._settings[plugin.id], changed, context=self._context,
-                                              recording=recording, plan=plan)
+                                              keys=self._keys, recording=recording, plan=plan)
             self._progress_sent[plugin.id] = 0
         self._lost_sent[plugin.id] = 0.0
         self._refused_before[plugin.id] = transmit.refused(plugin.id, self._radio)

@@ -3169,6 +3169,15 @@ names, positions, battery and weather. A packet of another channel, or a
 direct message, stays encrypted; Radiolack never guesses a key. A packet
 that other nodes repeat shows once in the journal, its frames counted.
 
+Under **Keys**, **Add a key…** takes the name and the key of a channel of
+yours, both as Meshtastic's application shows them: with **Meshtastic**
+ticked, its packets are read as the default channel's are. Once saved, a
+key is never shown again: its name alone stays, to replace or remove it.
+Keys are typed on the computer that runs Radiolack alone, 50 at most;
+paired devices see their names, and what they decrypt. They stay in a
+file that only you can read ([Settings and bookmarks](#settings-and-bookmarks)), as they are: whoever
+can read your files can read them.
+
 LoRa's tab names the channels it decodes under its head; once a station
 gives its position, its map stands over **Stations | Journal**, each
 format in its colour, named in the map's corner. The table keeps the
@@ -3364,6 +3373,9 @@ Radiolack keeps its settings and bookmarks in `~/.config/radiolack`
 - `satellites.json` holds your satellites, and `elements.json` the
   latest orbital elements of each satellite listed, with where they came
   from ([Decoding](#decoding)).
+- `lora-keys.json` holds the keys typed for LoRa ([Decoding](#decoding)),
+  unencrypted: do not share it, nor a backup that holds it, with anyone
+  who should not read your channels.
 - `observations.json` holds the channels of the History
   ([Scanners](#scanners)). It reaches the disk at most every 10 minutes, a
   few seconds after a Clear, and when Radiolack stops.

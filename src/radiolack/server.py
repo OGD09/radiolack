@@ -85,9 +85,10 @@ _MAX_CHANGE_ID = 2 ** 53 - 1         # the largest whole number JavaScript count
 _COMMANDS = ("source", "demod", "audio", "fine", "bookmark", "band_plan", "scanner", "observations", "scans",
              "preferences", "recording", "recordings", "update", "remote", "report", "carrier", "calibration",
              "devices", "rtl_devices", "radio", "plugin", "antenna_position", "map_tiles", "satellite",
-             "satellite_elements", "follow", "transmit", "drm", "ptt", "voice", "entity_names", "schedule")
+             "satellite_elements", "follow", "transmit", "drm", "ptt", "voice", "entity_names", "schedule",
+             "lora_keys")
 _LOCAL_COMMANDS = ("update", "remote", "report", "antenna_position", "map_tiles",
-                   "satellite_elements", "transmit")     # refused to remote devices
+                   "satellite_elements", "transmit", "lora_keys")    # refused to remote devices
 # The fields of other commands refused to remote devices.
 _LOCAL_FIELDS = {"source": LOCAL_SETTINGS, "recording": LOCAL_RECORDING_SETTINGS, "devices": LOCAL_DEVICE_FIELDS}
 RECORDING_KINDS = ("audio", "iq")  # what the engine records, as the hello tells
@@ -382,6 +383,8 @@ def _apply_command(engine: Engine, subscription: Subscription, remote: RemoteLis
             engine.configure_map_tiles(changes, subscription)
         elif kind == "satellite":
             engine.edit_satellites(changes)
+        elif kind == "lora_keys":
+            engine.configure_lora_keys(changes)
         elif kind == "satellite_elements":
             engine.configure_satellite_elements(changes, subscription)
         elif kind == "schedule":

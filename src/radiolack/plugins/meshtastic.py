@@ -16,7 +16,8 @@ proves the key, the nonce made of the packet's id and its sender.
 ``Channel`` is a channel's name and key. ``preset_channel`` is the one that
 every Meshtastic radio starts on, named after its modem preset, which the
 frame's settings tell, under the key that the firmware publishes
-(``DEFAULT_KEY``): the only key that Radiolack holds. Radiolack tries a
+(``DEFAULT_KEY``): the only key that Radiolack ships. The user types the
+others (``channel_key``, lorakeys.py). Radiolack tries a
 channel on a packet when their hashes agree alone, never a list of keys.
 A hash of one byte agrees by chance once in 256, and counter mode proves
 nothing: a content is read only where it parses whole as a message of a
@@ -32,7 +33,9 @@ told once and counted. Nothing here is logged.
 
 from __future__ import annotations
 
+import base64
 import math
+import string
 import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -120,6 +123,30 @@ class Message:
     port: int
     payload: bytes
     channel: str | None
+
+
+def channel_key(typed: str) -> bytes:
+    """A channel's key from its text: 16 or 32 bytes in base64, as
+    Meshtastic's applications show it, or in hexadecimal; or its short form,
+    one byte in base64, which stands for the published key with its last
+    byte moved, as the firmware makes it (Channels.cpp). Raises ValueError,
+    without repeating the text."""
+    text = "".join(typed.split())
+    try:
+        digits = text.removeprefix("0x")
+        if len(digits) in (32, 64) and all(digit in string.hexdigits for digit in digits):
+            key = bytes.fromhex(digits)
+        else:
+            whole = text.replace("-", "+").replace("_", "/").rstrip("=")
+            key = base64.b64decode(whole + "=" * (-len(whole) % 4), validate=True)
+    except ValueError:      # raised again below, outside, so that no traceback holds the text
+        key = b""
+    if len(key) == 1 and key[0] and text.endswith("=="):     # whole: two letters alone are a mistake
+        return DEFAULT_KEY[:-1] + bytes([(DEFAULT_KEY[-1] + key[0] - 1) & 0xFF])
+    if len(key) not in (16, 32):
+        raise ValueError("the key is 16 or 32 bytes in base64, as Meshtastic's application shows it, or its short "
+                         "form, such as AQ==")
+    return key
 
 
 def packet_of(payload: bytes) -> Packet | None:

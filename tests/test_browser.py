@@ -14,6 +14,7 @@ some of the browsers, as CI runs one job per browser.
 
 from __future__ import annotations
 
+import base64
 import contextlib
 import dataclasses
 import http.server
@@ -57,7 +58,7 @@ from radiolack.store import (BOOKMARKS_FILE, ELEMENTS_FILE, OBSERVATIONS_FILE, S
                              SETTINGS_FILE, Store, shown_path)
 from radiolack.synthetic import Emitter, Schedule, SyntheticBand
 from radiolack.updates import UpdateResult
-from tests import ism_modulator, lrpt_modulator, satellite_sky
+from tests import ism_modulator, lora_modulator, lrpt_modulator, satellite_sky
 from tests.fake_rtl_tcp import FLIGHTS
 from tests.fakes import (FAKE_RTL_TCP, LOOPBACK, FakeRtlTcpRuns, FakeUpdates, free_port, plug_usb_device,
                          stand_in_soapysdr)
@@ -3172,6 +3173,47 @@ class BrowserTest(unittest.TestCase):
                 expect(computer.locator("#status")).to_contain_text("fps")     # frames, which follow the preferences
                 expect(computer.locator("#wf-pal")).to_have_value("classic")
 
+    def test_a_paired_device_sees_lora_s_keys_by_name_alone(self):
+        # LoRa's keys (plugins.md, pull request 7b): the computer adds one; a paired device lists its name and kind,
+        # without a button, and says where keys are changed. The simulated band has no LoRa: the tab waits.
+        for browser in BROWSERS:
+            url = self.serve(remote_addresses=lambda: [LOOPBACK], host="radiolack-test")
+            port = free_port()
+
+            def settings(page: Page) -> Locator:
+                page.locator("#plugin-chips .plugin-chip", has_text="LoRa").click()
+                page.get_by_role("button", name="LoRa's settings").click()
+                return page.locator("#pane-settings fieldset.lora-keys")
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [computer]:
+                self.open_menu(computer, "settings")
+                computer.locator("#st-remote-port").fill(str(port))
+                computer.locator("#st-remote-port").blur()
+                computer.locator("#st-remote").click()
+                code = computer.locator("#st-remote-code")
+                expect(code).to_have_text(re.compile(r"^[2-9A-Z]{4}-[2-9A-Z]{4}$"))
+                shown_code = code.inner_text()
+                self.open_menu(computer, "decode")
+                line = computer.locator('#decode-list li[data-plugin="lora"]')
+                line.get_by_role("switch", name="Run LoRa").click()
+                expect(computer.locator("#pane-head")).to_contain_text("LoRa")
+                computer.get_by_role("button", name="LoRa's settings").click()
+                keys = computer.locator("#pane-settings fieldset.lora-keys")
+                keys.get_by_role("button", name="Add a key…").click()
+                keys.get_by_label("Channel name").fill("Boats")
+                keys.get_by_label("Key", exact=True).fill(lora_modulator.MESH_KEY.hex())
+                keys.get_by_role("button", name="Save").click()
+                expect(keys.locator(".key > div")).to_have_text(["BoatsMeshtastic channel"])
+                with self.remote_device(browser) as device:
+                    device.goto(f"https://{LOOPBACK}:{port}/")
+                    device.locator("#pair-code").fill(shown_code)
+                    device.locator("#pair-submit").click()
+                    expect(device.locator("#status")).to_contain_text("MS/s")
+                    listed = settings(device)
+                    expect(listed.locator(".key > div")).to_have_text(["BoatsMeshtastic channel"])
+                    expect(listed.get_by_role("button")).to_have_count(0)
+                    expect(listed).to_contain_text("Keys are added and removed on the computer that runs Radiolack.")
+                    self.assertNotIn(lora_modulator.MESH_KEY.hex(), device.content())
+
     def test_a_device_button_pressed_while_remote_access_changes_takes_the_click(self):
         # Every state of remote access rebuilds the list of paired devices:
         # one that comes between the press and the release of Forget, such
@@ -5154,6 +5196,76 @@ class BrowserTest(unittest.TestCase):
                 expect(body.locator("ol.journal")).not_to_contain_text("Made up")
             # Before the next browser's: three at once on one computer lose the frames that this waits for.
             server.stop()
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_a_key_typed_for_lora_reads_its_channel_and_is_never_shown_again(self):
+        # LoRa's keys (plugins.md, pull request 7b): typed in the settings, under the line on private correspondence,
+        # by its channel's name; refused, then kept, its channel's text read; only its name and kind left, in the
+        # page and after a reload; replaced, then removed by a second press.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        typed = base64.b64encode(lora_modulator.MESH_KEY).decode()
+        for browser in BROWSERS:
+            server = LocalServer(source=RtlSdrSource("lora-mesh", program=FAKE_RTL_TCP, centre_hz=434_100_000,
+                                                     sample_rate_hz=1_024_000))
+            server.start()
+            self.addCleanup(server.stop)
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                page.locator("#plugin-chips .plugin-suggest", has_text="Decode LoRa").click()
+                body, panel = page.locator("#pane-body"), page.locator("#pane-settings")
+                page.get_by_role("button", name="LoRa's settings").click()
+                expect(panel.locator("fieldset legend")).to_have_text(
+                    ["Formats", "Private correspondence", "Keys", "Free channel", "Reserved receiver"])
+                keys = panel.locator("fieldset.lora-keys")
+                expect(keys.locator(".key-list")).to_have_text("No key.")
+                panel.get_by_role("checkbox", name="Meshtastic", exact=True).check()
+                add = keys.get_by_role("button", name="Add a key…")
+                add.click()
+                name, key = keys.get_by_label("Channel name"), keys.get_by_label("Key", exact=True)
+                expect(name).to_be_focused()
+                expect(key).to_have_attribute("type", "password")
+                save, said = keys.get_by_role("button", name="Save"), keys.get_by_role("status")
+                save.click()
+                expect(said).to_have_text("Type the channel's name, as in its application.")
+                name.fill("Boats")
+                key.fill("typo")
+                key.press("Enter")
+                expect(said).to_contain_text("Refused: the key is 16 or 32 bytes in base64")
+                # Another setting changed meanwhile draws the settings again: what was typed stays.
+                panel.get_by_role("checkbox", name="LoRa APRS", exact=True).uncheck()
+                expect(name).to_have_value("Boats")
+                key.fill(typed)
+                save.click()
+                expect(keys.locator(".key > div")).to_have_text(["BoatsMeshtastic channel"])
+                expect(add).to_be_focused()
+                boat = body.locator("tbody tr", has_text="!0c0ffee1")
+                expect(boat).to_contain_text("Boats", timeout=40_000)
+                # Closing the settings forgets what was typed in the form.
+                keys.get_by_role("button", name="Replace Boats").click()
+                expect(key).to_be_focused()
+                expect(name).to_have_value("Boats")
+                key.fill("half typed")
+                key.press("Escape")
+                expect(key).to_have_count(0)
+                expect(panel).to_be_visible()
+                keys.get_by_role("button", name="Replace Boats").click()
+                expect(key).to_have_value("")
+                key.fill("half typed")
+                page.get_by_role("button", name="LoRa's settings").click()
+                expect(panel).to_be_hidden()
+                expect(body.locator("ol.journal")).to_contain_text("Made up", timeout=40_000)
+                page.reload()
+                page.locator("#plugin-chips .plugin-chip", has_text="LoRa").click()
+                page.get_by_role("button", name="LoRa's settings").click()
+                expect(keys.locator(".key > div")).to_have_text(["BoatsMeshtastic channel"])
+                for form in (typed, lora_modulator.MESH_KEY.hex(), "half typed"):
+                    self.assertNotIn(form, page.content())
+                keys.get_by_role("button", name="Remove Boats").click()
+                again = keys.get_by_role("button", name="Press again to remove Boats")
+                expect(again).to_be_focused()
+                again.click()
+                expect(keys.locator(".key-list")).to_have_text("No key.")
+            server.stop()       # before the next browser's, as above
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_aprs_s_channel_saved_as_i_q_is_decoded_again_from_decode(self):
