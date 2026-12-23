@@ -5037,21 +5037,42 @@ class BrowserTest(unittest.TestCase):
                     "Band hopping moves a receiver reserved for it alone: stop, then start it reserved.")
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_lora_s_and_the_ism_sensors_suggestions_show_whole_together_on_a_phone(self):
+        # LoRa APRS's 433.900 MHz lies beside the sensors' 433.920 MHz: both buttons, each with its whole text,
+        # within the screen and apart.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        url = self.serve(RtlSdrSource("lora", program=FAKE_RTL_TCP, centre_hz=434_000_000, sample_rate_hz=1_024_000))
+        for browser in BROWSERS:
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1, **PHONE) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                buttons = page.locator("#plugin-chips .plugin-suggest")
+                expect(buttons).to_have_text(["Decode ISM sensors 433.920", "Decode LoRa"])
+                first, second = (button.bounding_box() for button in buttons.all())
+                for box in (first, second):
+                    self.assertGreaterEqual(box["x"], 0)
+                    self.assertLessEqual(box["x"] + box["width"], page.viewport_size["width"])
+                self.assertTrue(first["x"] + first["width"] <= second["x"] or first["y"] + first["height"] <= second["y"],
+                                (first, second))
+                self.assertEqual(buttons.evaluate_all("all => all.map((b) => b.scrollWidth - b.clientWidth)"), [0, 0])
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_lora_s_tab_shows_its_channels_its_formats_and_its_stations_on_the_map(self):
-        # LoRa (plugins.md, LoRa's tab, layout A), on its free channel: a raw frame alone, without a map; then
-        # LoRa APRS's gateway, placed, the map over Stations | Journal, the formats' headings in one table, the
-        # legend, a station's card, which takes no name, and each journal line's format and sender.
+        # LoRa (plugins.md, LoRa's tab, layout A), started by its suggestion on the band plan's channels; then,
+        # LoRa APRS unticked, its free channel's raw frame alone, without a map; ticked again, LoRa APRS's
+        # gateway, placed, the map over Stations | Journal, the formats' headings in one table, the legend, a
+        # station's card, which takes no name, and each journal line's format and sender.
         FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
         for browser in BROWSERS:
             url = self.serve(RtlSdrSource("lora", program=FAKE_RTL_TCP, centre_hz=434_000_000,
                                           sample_rate_hz=1_024_000))
             with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
                 page.keyboard.press("Escape")       # the Receivers menu
-                self.open_menu(page, "decode")
-                page.get_by_role("switch", name="Run LoRa").click()
-                page.keyboard.press("Escape")
+                page.locator("#plugin-chips .plugin-suggest", has_text="Decode LoRa").click()
                 line, body = page.locator("#pane-slots"), page.locator("#pane-body")
+                expect(line).to_have_text("2 channels: LoRa APRS 433.775, 433.900")
                 page.get_by_role("button", name="LoRa's settings").click()
+                known = page.locator("#pane-settings").get_by_role("checkbox", name="LoRa APRS", exact=True)
+                known.uncheck()
                 page.locator("#ps-lora-free_spreading").select_option("8")
                 frequency = page.locator("#ps-lora-free_hz")
                 frequency.fill("433.975")
@@ -5060,10 +5081,8 @@ class BrowserTest(unittest.TestCase):
                 expect(body.locator("tr.group")).to_have_text(["Other"], timeout=40_000)
                 expect(body.locator("tbody tr[data-key]")).to_contain_text("sync word 0x57, 12 bytes")
                 expect(body.locator(".map-legend")).to_have_count(0)
-                # The free channel on LoRa APRS's gateway.
-                page.locator("#ps-lora-free_spreading").select_option("9")
-                frequency.fill("433.775")
-                frequency.press("Enter")
+                known.check()
+                expect(line).to_have_text("3 channels: LoRa APRS 433.775, 433.900 · free 433.975")
                 expect(body.locator("tr.group")).to_have_text(["LoRa APRS", "Other"], timeout=40_000)
                 expect(body.locator(".map-legend li")).to_have_text(["LoRa APRS"])
                 expect(body.locator("thead")).to_have_count(1)
@@ -5420,6 +5439,8 @@ class BrowserTest(unittest.TestCase):
                     for shown in (page, other):
                         expect(section(shown, "Vessels").locator("tbody")).to_contain_text("TEST ALBATROSS")
                         expect(section(shown, "Vessels").locator("tbody")).not_to_contain_text(name)
+                    self.assert_card_fits_a_short_window(
+                        page, vessels.locator("tbody tr", has_text="TEST ALBATROSS").locator(".pick"))
 
     def test_a_press_on_a_vessel_s_row_holds_while_its_results_come(self):
         # The table is drawn again whole as results come, every second: a row replaced between a press and its

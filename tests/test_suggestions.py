@@ -12,7 +12,8 @@ import shutil
 import subprocess
 import unittest
 
-from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, pagers, sstvplugin
+from radiolack.bandplan import load_plan
+from radiolack.plugins import adsb, ais, aprs, ft8plugin, ism, lora, pagers, sstvplugin
 from radiolack.server import WEB_DIR
 
 NODE = shutil.which("node")
@@ -30,6 +31,12 @@ WEAK_DIALS = sorted(FT8_DIALS + FT4_DIALS)
 ISM_CHANNEL = {"widthHz": 220_000.0, "rateHz": 250_000.0}
 ISM_WIDE = {"widthHz": 880_000.0, "rateHz": 1_000_000.0}
 
+# LoRa's channels as the plugins state gives them, by default.
+LORA_CHANNELS = [{"frequencyHz": each.frequency_hz, "widthHz": each.width_hz, "rateHz": each.rate_hz,
+                  "label": each.label} for each in lora.PLUGIN.channels(
+                      {setting.key: setting.default for setting in lora.SETTINGS},
+                      load_plan("europe").decoder_frequencies("lora"))]
+
 SCRIPT = """
 const { readFileSync } = await import('node:fs');
 const web = process.argv[1];
@@ -44,6 +51,7 @@ const ism = decodePlugins([ISM_ENTRY])[0];
 const ais = decodePlugins([AIS_ENTRY])[0];
 const pagers = decodePlugins([PAGERS_ENTRY])[0];
 const ft8 = decodePlugins([FT8_ENTRY])[0];
+const lora = decodePlugins([LORA_ENTRY])[0];
 const one = (id, fields = {}) => ({ id, state: 'off', why: null, settings: {}, lostS: 0, frequencyHz: null,
   input: null, fromPlan: [], journal: null, journalStopped: null, ...fields });
 const state = (fields = {}, holder = null) => ({ holder, plugins: [one('adsb', fields.adsb),
@@ -127,6 +135,21 @@ console.log(JSON.stringify({
     .map(([centre, vfo, fields]) => g.suggestions(europe, [...plugins, ft8],
       { ...state(), plugins: [...state().plugins, one('ft8', fields)] }, reach(centre, vfo))
       .filter((s) => s.id === 'ft8').map((s) => [s.press, s.frequencyHz, s.settings, s.label, s.title])),
+  // LoRa's channel at 433.775 MHz, 140 kHz wide: whole at the span's low edge, 1 Hz beyond it with 433.900 MHz's
+  // within, neither, a rate under its own, and while it runs.
+  lora: [[433705000 + 1200000, 2400000, {}], [433705001 + 1200000, 2400000, {}], [436000000, 2400000, {}],
+    [433775000, 240000, {}], [434000000, 2400000, { state: 'running' }]]
+    .map(([centre, rate, fields]) => g.suggestions(europe, [...plugins, lora],
+      { ...state(), plugins: [...state().plugins, one('lora', { channels: LORA_CHANNELS, ...fields })] },
+      reach(centre, centre, rate)).filter((s) => s.id === 'lora')
+      .map((s) => [s.press, s.frequencyHz, s.settings, s.label, s.title])),
+  // The ISM sensors' and LoRa's together, their channels overlapping at 433.9 MHz, the VFO on either's.
+  ismBeside: [433920000, 433900000].map((vfo) => g.suggestions(europe, [...plugins, ism, lora],
+    { ...state(), plugins: [...state().plugins, one('ism', { channel: ISM_CHANNEL }),
+      one('lora', { channels: LORA_CHANNELS })] }, reach(434000000, vfo)).filter((s) => s.id !== 'aprs')
+    .map((s) => [s.id, s.frequencyHz, s.label, s.settings])),
+  loraEdge: g.suggestions(europe.filter((d) => d.f === 433775000), [...plugins, lora],
+    { ...state(), plugins: [...state().plugins, one('lora', { channels: LORA_CHANNELS })] }, reach(433705001 + 1200000)),
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
     .map(([f, tunes, holder]) => g.cardChoices(plugins[0], f, tunes, holder)),
 }));
@@ -136,6 +159,7 @@ console.log(JSON.stringify({
     .replace("AIS_ENTRY", json.dumps(ais.PLUGIN.describe())) \
     .replace("PAGERS_ENTRY", json.dumps(pagers.PLUGIN.describe())) \
     .replace("FT8_ENTRY", json.dumps(ft8plugin.PLUGIN.describe())) \
+    .replace("LORA_ENTRY", json.dumps(lora.PLUGIN.describe())).replace("LORA_CHANNELS", json.dumps(LORA_CHANNELS)) \
     .replace("ISM_CHANNEL", json.dumps(ISM_CHANNEL)).replace("ISM_WIDE", json.dumps(ISM_WIDE))
 
 
@@ -156,7 +180,10 @@ class SuggestionsTest(unittest.TestCase):
         self.assertEqual(self.out["entries"], sorted(image + weak, key=lambda entry: entry[1]) + [
             ["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
             ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
+            ["lora", 433_775_000, 433_775_000, 433_775_000, "amateur-digital"],
+            ["lora", 433_900_000, 433_900_000, 433_900_000, "amateur-digital"],
             ["ism", 433_920_000, 433_920_000, 433_920_000, "licence-free"],
+            ["lora", 439_912_500, 439_912_500, 439_912_500, "amateur-digital"],
             ["pagers", 439_987_500, 439_987_500, 439_987_500, "amateur-digital"],
             ["ism", 868_300_000, 868_300_000, 868_300_000, "licence-free"],
             ["ism", 868_950_000, 868_950_000, 868_950_000, "licence-free"],
@@ -259,6 +286,20 @@ class SuggestionsTest(unittest.TestCase):
         press = ["start", None, {"listen": "channels", "ft8": True, "ft4": True, "wspr": True},
                  "Decode FT8, FT4 and WSPR", "Start FT8, FT4 and WSPR on the band plan's frequencies within the span"]
         self.assertEqual(self.out["ft8"], [[press], [press], [], [press], [], []])
+
+    def test_lora_shows_while_one_of_its_channels_fits_in_the_span(self):
+        # By its own channel's width, not FT8's margin, so that a press never starts it waiting; it ticks LoRa APRS.
+        press = ["start", None, {"lora_aprs": True}, "Decode LoRa",
+                 "Start LoRa on the band plan's frequencies within the span"]
+        self.assertEqual(self.out["lora"], [[press], [press], [], [], []])
+        self.assertEqual(self.out["loraEdge"], [])
+
+    def test_the_ism_sensors_suggestion_stays_as_it_is_beside_lora_s(self):
+        # 433.900 MHz's channel, 140 kHz wide, overlaps the sensors' at 433.920 MHz: each keeps its button.
+        ism_button = ["ism", 433_920_000, "Decode ISM sensors 433.920", {**ism.PLUGIN.suggested.get("", {}),
+                                                                       "frequency_hz": 433_920_000}]
+        lora_button = ["lora", None, "Decode LoRa", {"lora_aprs": True}]
+        self.assertEqual(self.out["ismBeside"], [[ism_button, lora_button], [lora_button, ism_button]])
 
     def test_the_card_offers_what_start_offers_on_the_receiver_shown(self):
         listening = {"how": "run", "label": "Decode while listening", "enabled": True,

@@ -51,6 +51,9 @@ where the two differ.
 | IARU Region 1, 27th General Conference, Vienna, 19 to 23 September 2026: Final Plenary minutes and Conference Report | Published in October and November 2026 | The band plan changes adopted there, and the balloon telemetry centre at 434.500 MHz |
 | J. Taylor, S. Franke and B. Somerville, "Work the World with WSJT-X, Part 1: Operating Capabilities", QST, ARRL, https://wsjt.sourceforge.io/Work_the_World_part1.pdf | October 2017, as WSJT's site serves it | FT8's and WSPR's known frequencies (plugins.md, FT8 and WSPR's band plan and suggestion): Table 1's conventional USB dial frequencies, the same in every region, from 160 m to 6 m, WSPR's 80 m at 3.5686 MHz as the table gives it, read on 2026-12-21; in the four plans |
 | J. Taylor, S. Franke and B. Somerville, "The FT4 Protocol for Digital Contesting", https://wsjt.sourceforge.io/FT4_Protocol.pdf | 2019-04-22, as WSJT's site serves it | FT4's known frequencies (plugins.md, FT4's decisions): its suggested USB dial frequencies, 3.595, 7.090, 10.140, 14.140, 18.104, 21.140, 24.919, 28.180, 50.318 and 144.170 MHz, read on 2026-12-21; in the four plans, 40 m's on the SSB QRP centre's line, "SSB QRP centre, FT4", as two lines may not stand within 100 Hz |
+| IARU Region 1 VHF Handbook, an earlier edition, https://raag.org/wp-content/uploads/2020/12/VHF-Handbook-v8.50.pdf, and version 11.01, https://www.iaru-r1.org/wp-content/uploads/2026/12/IARU-VHF-11.01.pdf | 8.50, July 2019; 11.01, December 2026 | LoRa APRS's known frequencies alone (plugins.md, LoRa's frequencies), read on 2026-12-23: the 430 MHz band's usage note p of 8.50, "two dial frequencies for LORA APRS", 433.775 MHz from node to gateway and 433.900 MHz back, 125 kHz each. 11.01 keeps the table's "LORA (p)" and a note of 125 kHz at most, and names neither frequency. No edge of this plan was read again in either edition: version 10.03 stays the source of the rest |
+| DARC, "Bandplan 70cm, 430 - 440 MHz", https://www.darc.de/fileadmin/filemounts/referate/vus/bandplaene/UHF_Bandplan_70_cm_Mai_2025.pdf; OeVSV, "Bandplan 70cm", https://www.oevsv.at/funkbetrieb/ukw-referat/plan/Bandplan-70cm/index.html | May 2025; as served on 2026-12-23 | That both frequencies are still LoRa APRS's: DARC's "LoraAPRS RX" and "TX", 125 kHz, seen from the gateway, OeVSV's from the device to the network and back |
+| RSGB, band plan of 2026, its 430 MHz sheet | Updated January 2026, read on 2026-12-23 | 439.9125 MHz, the United Kingdom's use, labelled "national use" as the pagers' 439.9875 MHz is: low-power LoRa of 125 kHz at most by its note 9, which names no APRS; LoRa APRS's use of it there from https://lora-aprs.org/settings/, read the same day |
 
 Pull request 12 read these, on 2026-11-16, for its channel sets and known
 frequencies, besides the IARU plans and the ECA above:
@@ -206,6 +209,9 @@ from a database extracted in bulk.
   Working Frequencies table is a partial screenshot, and the VHF
   Handbook names neither mode; WSJT-X's own list is another program's
   band plan, and pages that repeat it are not primary documents.
+- LoRa APRS in Poland, 434.855 MHz: only https://lora-aprs.org/settings/
+  and a firmware's settings give it, no society's plan read
+  (2026-12-23). It is left out.
 
 ## Second reading
 
@@ -612,6 +618,12 @@ answer).
   (kHz).
 - Whether the steps that come from the United States' rules hold across
   the region.
+- LoRa APRS's 433.775 MHz (plugins.md, LoRa's frequencies): a common
+  usage, as its entry says, not a plan's assignment. Neither the IARU
+  Region 2 plan nor the ARRL's page (https://www.arrl.org/band-plan)
+  names LoRa. It rests on https://lora-aprs.org/settings/, read on
+  2026-12-23, which gives it for most of North America and says that no
+  frequency is agreed at 902 to 928 MHz: 915 MHz is left out.
 
 ### Second reading
 
@@ -746,6 +758,10 @@ another program's band plan.
 - 30 m starts at 10110 kHz in the IARU plan and at 10100 kHz in Article 5:
   the band follows Article 5, its segments the plan.
 - The steps outside the amateur bands, and WFM's de-emphasis (above).
+- LoRa APRS's 433.775 MHz: a common usage, as its entry says, not a
+  plan's assignment. Neither the IARU Region 3 plan nor the WIA's of 2026
+  names LoRa. It rests on https://lora-aprs.org/settings/, read on
+  2026-12-23, which gives it for Asia-Pacific.
 
 ### Second reading
 
@@ -865,7 +881,7 @@ Each known frequency (spot):
 | `type` | One of `types`. |
 | `mode` | Optional: the demodulator a click on the spot selects. |
 | `reference` | Optional, `true`: a standard-frequency carrier. |
-| `decoder` | Optional: the id of the plugin that decodes it, `aprs` on the APRS frequencies, `ism` on the ISM sensors' frequencies (433.920 and 868.300 MHz in Europe's and France's plans, with Wireless M-Bus's 868.950 MHz from TI's AN067 and SWRA522E, 915 MHz in the Americas', from footnotes 5.138 and 5.150 and ERC Recommendation 70-03, none in Asia-Pacific's), `sstv` on the image modes' centres of activity that the IARU's plans give (3.735, 7.165, 14.230, 21.340 and 28.680 MHz in every plan, 3.845 MHz in the Americas' and Asia-Pacific's, 144.500 and 1296.500 MHz in Europe's and France's, checked again on 2026-12-12 in the editions under Sources), `pagers` on the paging frequencies (439.9875 MHz in Europe's and France's plans, from the VHF Handbook's national usage note, and the FCC's channels in the Americas', 152.24, 152.84, 158.10 and 158.70 MHz and the five shared ones at 929 MHz, with the segment of 931 to 932 MHz, none in Asia-Pacific's), which give the pagers' Frequency alone, as a private family's plugin is never suggested; the lowest that names a plugin with a planned frequency is that plugin's default frequency (plugins.md, APRS), and the interface's suggestion offers it while the span holds it, or, for a plugin of the VFO's audio, while the VFO is on it (plugins.md, The suggestion). |
+| `decoder` | Optional: the id of the plugin that decodes it, `aprs` on the APRS frequencies, `ism` on the ISM sensors' frequencies (433.920 and 868.300 MHz in Europe's and France's plans, with Wireless M-Bus's 868.950 MHz from TI's AN067 and SWRA522E, 915 MHz in the Americas', from footnotes 5.138 and 5.150 and ERC Recommendation 70-03, none in Asia-Pacific's), `sstv` on the image modes' centres of activity that the IARU's plans give (3.735, 7.165, 14.230, 21.340 and 28.680 MHz in every plan, 3.845 MHz in the Americas' and Asia-Pacific's, 144.500 and 1296.500 MHz in Europe's and France's, checked again on 2026-12-12 in the editions under Sources), `pagers` on the paging frequencies (439.9875 MHz in Europe's and France's plans, from the VHF Handbook's national usage note, and the FCC's channels in the Americas', 152.24, 152.84, 158.10 and 158.70 MHz and the five shared ones at 929 MHz, with the segment of 931 to 932 MHz, none in Asia-Pacific's), which give the pagers' Frequency alone, as a private family's plugin is never suggested, `lora` on LoRa APRS's frequencies, 125 kHz each, the entry's name holding "APRS", which tells the plugin the format (433.775, 433.900 and 439.9125 MHz in Europe's and France's plans, 433.775 MHz in the others); the lowest that names a plugin with a planned frequency is that plugin's default frequency (plugins.md, APRS), and the interface's suggestion offers it while the span holds it, or, for a plugin of the VFO's audio, while the VFO is on it (plugins.md, The suggestion). |
 
 `bandplan.js` throws on a malformed file: it ships with Radiolack and its
 tests check it, so an error there is a bug to show. It ignores fields it

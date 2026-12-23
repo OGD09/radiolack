@@ -639,6 +639,18 @@ class EnginePlanTest(unittest.TestCase):
             with self.subTest(plan=plan):
                 self.assertEqual(bandplan.load_plan(plan).decoder_frequency("pagers"), frequency)
 
+    def test_each_plan_names_lora_aprs_s_frequencies(self):
+        # LoRa APRS's (plugins.md, LoRa's frequencies; band-plan.md, Sources): the IARU Region 1 VHF Handbook 8.50's
+        # two and the RSGB's in Region 1; elsewhere the common usage, which no plan read assigns there. Each name
+        # holds "APRS", the format that the plugin reads in it.
+        common = ((433_775_000, "LoRa APRS (common usage)"),)
+        region_1 = ((433_775_000, "LoRa APRS"), (433_900_000, "LoRa APRS, from gateways"),
+                    (439_912_500, "LoRa APRS (national use)"))
+        for plan, expected in {"europe": region_1, "france": region_1, "americas": common,
+                               "asia-pacific": common}.items():
+            with self.subTest(plan=plan):
+                self.assertEqual(bandplan.load_plan(plan).decoder_frequencies("lora"), expected)
+
     def test_each_plan_names_a_frequency_for_ism_but_asia_pacific_s(self):
         # Footnote 5.138's centre and ERC Recommendation 70-03's 868.0-868.6 MHz in Region 1, with Wireless
         # M-Bus's T and C modes at 868.95 MHz (TI's AN067 and SWRA522E), footnote 5.150's 915 MHz in Region 2;

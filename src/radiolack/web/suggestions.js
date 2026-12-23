@@ -23,6 +23,7 @@ import { isActive } from './plugins.js';
 
 /** @typedef {import('./stream.js').PluginEntry} PluginEntry */
 /** @typedef {import('./stream.js').PluginsState} PluginsState */
+/** @typedef {import('./stream.js').PluginChannel} PluginChannel */
 /** @typedef {import('./bandplan.js').BandPlan} BandPlan */
 /** @typedef {import('./stream.js').FollowState} FollowState */
 /** @typedef {import('./stream.js').SatellitesState} SatellitesState */
@@ -158,16 +159,16 @@ function inputAfter(entry, current, settings) {
 /**
  * Whether `decoded` is within reach of a plugin that takes `input`: the
  * VFO on it for the audio, or a downlink followed, which the VFO follows,
- * its channel within the span for a channel, the entry within the span by
- * the same margin for several channels, each a few kilohertz from its
- * frequency, the span over it for the whole receiver.
+ * its channel within the span for a channel, and for several channels its
+ * own among them, the span over it for the whole receiver.
  * @param {string} input
  * @param {Decoded} decoded
  * @param {Reach} reach
  * @param {{widthHz: number, rateHz: number} | null} channel  the channel that the plugins state gives
+ * @param {PluginChannel[]} channels  the channels that it gives, a plugin's of several
  * @returns {boolean}
  */
-function withinReach(input, decoded, reach, channel) {
+function withinReach(input, decoded, reach, channel, channels) {
   const low = reach.centreHz - reach.rateHz / 2, high = reach.centreHz + reach.rateHz / 2;
   if (decoded.followed) return input === 'audio';
   if (input === 'audio') {
@@ -181,8 +182,13 @@ function withinReach(input, decoded, reach, channel) {
     return centre - margin >= low && centre + margin <= high;
   }
   if (input === 'channels') {
+    // The entry's own channel, the nearest: FT8's is a few kilohertz wide, LoRa's 140 kHz.
     const centre = centreOf(decoded);
-    return centre - CHANNEL_MARGIN_HZ >= low && centre + CHANNEL_MARGIN_HZ <= high;
+    const own = channels.reduce((/** @type {PluginChannel | null} */ best, one) =>
+      best && Math.abs(best.frequencyHz - centre) <= Math.abs(one.frequencyHz - centre) ? best : one, null);
+    if (own && reach.rateHz < own.rateHz) return false;
+    const margin = Math.max(CHANNEL_MARGIN_HZ, own ? own.widthHz / 2 : 0);
+    return centre - margin >= low && centre + margin <= high;
   }
   if (input === 'receiver') return decoded.from < high && decoded.to > low;
   return false;
@@ -218,7 +224,7 @@ export function suggestions(decoded, plugins, state, reach) {
     for (const one of decoded) {
       if (one.decoder !== entry.id) continue;
       const input = inputAfter(entry, current.settings, suggestedSettings(entry, one));
-      if (!withinReach(input, one, reach, current.channel ?? null)) continue;
+      if (!withinReach(input, one, reach, current.channel ?? null, current.channels ?? [])) continue;
       const away = distance(one, reach.vfoHz);
       if (away < bestDistance) { best = one; bestDistance = away; }
     }

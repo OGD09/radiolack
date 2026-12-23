@@ -583,6 +583,7 @@
     {"f": 145825000, "name": "Satellite APRS", "type": "satellite", "mode": "NFM", "decoder": "aprs"},
     {"f": 243000000, "name": "Survival craft (243 MHz)", "type": "aeronautical", "mode": "AM"},
     {"f": 327384000, "name": "Deuterium line", "type": "science"},
+    {"f": 433775000, "name": "LoRa APRS (common usage)", "type": "amateur-digital", "decoder": "lora"},
     {"f": 1176450000, "name": "Galileo E5a", "type": "navigation"},
     {"f": 1191795000, "name": "Galileo E5", "type": "navigation"},
     {"f": 1207140000, "name": "Galileo E5b", "type": "navigation"},

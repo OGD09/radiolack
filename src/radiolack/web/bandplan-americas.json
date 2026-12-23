@@ -758,6 +758,7 @@
     {"f": 243000000, "name": "Survival craft (243 MHz)", "type": "aeronautical", "mode": "AM"},
     {"f": 327384000, "name": "Deuterium line", "type": "science"},
     {"f": 432100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
+    {"f": 433775000, "name": "LoRa APRS (common usage)", "type": "amateur-digital", "decoder": "lora"},
     {"f": 902100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
     {"f": 903100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
     {"f": 915000000, "name": "ISM sensors (915 MHz)", "type": "licence-free", "decoder": "ism"},
