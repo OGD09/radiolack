@@ -3147,7 +3147,13 @@ APRS's while it is ticked, otherwise the free channel's, Meshtastic's or
 LoRaWAN's, or one of the bands where the band plan in use names LoRa, 433,
 440 or 868 MHz in France's. The receiver comes back at **Release**; where it takes no
 rate wide enough for them all, the tab says how many lie beyond its
-span. **LoRa APRS**, ticked by default,
+span. Six channels at most are decoded at once, to take under half a
+core of the laptop that measured them: LoRa APRS's count for one,
+LoRaWAN's for one and a half, Meshtastic's for two, and the free one for
+one, or two at 500 kHz. The first within the span are kept, LoRa APRS's,
+then the free one, Meshtastic's and LoRaWAN's, so four of LoRaWAN's
+alone, or three of Meshtastic's, and the tab says how many of those in
+the span are decoded, and which. **LoRa APRS**, ticked by default,
 reads its packets as the APRS plugin does, without starting it: a
 station, object or item an entity of its table and of its map, kept an
 hour, with the frequency, spreading factor, bandwidth, coding rate, SNR
@@ -3172,7 +3178,7 @@ that other nodes repeat shows once in the journal, its frames counted.
 **LoRaWAN** adds the channels of the networks of connected objects: the
 default ones, such as 868.1, 868.3 and 868.5 MHz in Europe, and the
 uplink channels of the Americas', Australia's and China's plans, those
-that a public network uses first, six decoded at once at most. A device
+that a public network uses first. A device
 shows by its address, with its frames' counter, port and size,
 "encrypted"; the network's answers show too, and a request to join gives
 the device's identifiers. The frequencies that a network adds, and its
@@ -3206,7 +3212,7 @@ format in its colour, named in the map's corner. The table keeps the
 same columns for every format, a heading before each: the name, what it
 is, its frequency, spreading factor and SNR, the latest it said and when
 it was seen; a press on a row opens its card, which gives every field.
-**Save journal** writes a line per frame into the recordings folder, the
+**Save**, in the tab, writes a line per frame into the recordings folder, the
 repeats included: its time, format, frequency, settings and SNR, then its
 sender and what it says, or LoRa APRS's packet as TNC2 writes it. Two
 local outputs, off at first, serve this computer's programs: **KISS, LoRa

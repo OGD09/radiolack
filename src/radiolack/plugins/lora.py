@@ -69,8 +69,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from . import aprs, ax25, lorasend, lorawan, meshtastic
-from .core import (MAX_DECODED, Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting,
-                   TransmitFunction, TransmitPart, Value, mhz_text)
+from .core import (Block, ChannelInput, LocalOutput, Output, Plugin, Reservation, Setting, TransmitFunction,
+                   TransmitPart, Value, first_decoded, mhz_text)
 from .lora_phy import OVERSAMPLING, SPREADING_FACTORS, Frame, Receiver
 from .lorakeys import Keys
 from .pagers import LAW, PRIVATE
@@ -144,12 +144,20 @@ RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_0
 RESERVED_SHARE = 0.65
 RESERVED_GUARD_HZ = 50_000.0
 LEAST_GUARD_HZ = 25_000.0
+# What a channel costs against LoRa APRS's, 125 kHz wide at every spreading factor (docs/design/plugins.md, LoRa's
+# spike's result): Meshtastic's is twice as wide, and LoRaWAN's is heard both ways. The free channel seeks one spreading
+# factor alone, and costs no more than LoRa APRS's up to 250 kHz, both ways included.
+COSTS = {FORMAT_NAMES[MESHTASTIC]: 2.0, FORMAT_NAMES[LORAWAN]: 1.5}
+FREE_WIDE_HZ, FREE_WIDE_COST = 250_000.0, 2.0
 WAN_REACH_HZ = 1_100_000.0      # LoRaWAN's many channels held no farther from the centre: an RTL-SDR's 2.4 MS/s
 
 
 def channel(frequency_hz: float, bandwidth_hz: float, label: str) -> ChannelInput:
-    """A LoRa channel as the core filters it."""
-    return ChannelInput(float(frequency_hz), CHANNEL_WIDTH * bandwidth_hz, OVERSAMPLING * bandwidth_hz, label=label)
+    """A LoRa channel as the core filters it, counted among those decoded
+    at once by what it costs (``COSTS``)."""
+    cost = FREE_WIDE_COST if label == FREE_LABEL and bandwidth_hz > FREE_WIDE_HZ else COSTS.get(label, 1.0)
+    return ChannelInput(float(frequency_hz), CHANNEL_WIDTH * bandwidth_hz, OVERSAMPLING * bandwidth_hz, label=label,
+                        cost=cost)
 
 
 def free_channel(settings: Mapping[str, Value]) -> tuple[float, float, int] | None:
@@ -220,15 +228,14 @@ def _centre(channels: Sequence[ChannelInput]) -> tuple[float, float]:
 
 def _held(channels: Sequence[ChannelInput]) -> tuple[ChannelInput, ...]:
     """Those of a band's channels that a receiver is reserved for: the
-    first ``MAX_DECODED``, leaving out LoRaWAN's that would take the
-    farthest edge beyond ``WAN_REACH_HZ``, as other countries' lie nearer."""
+    first that are decoded at once (``core.first_decoded``), leaving out
+    LoRaWAN's that would take the farthest edge beyond ``WAN_REACH_HZ``, as
+    other countries' lie nearer."""
     held: tuple[ChannelInput, ...] = ()
     for each in channels:
         if held and each.label == FORMAT_NAMES[LORAWAN] and _centre((*held, each))[1] > WAN_REACH_HZ:
             continue
-        held = *held, each
-        if len(held) == MAX_DECODED:
-            break
+        held = tuple(first_decoded((*held, each)))
     return held
 
 

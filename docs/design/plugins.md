@@ -6791,7 +6791,7 @@ Taken with the owner after the spike, one question at a time:
   carries a label, what its decoder knows it by. Those within the span
   are filtered, a filter each, as a `channel` plugin's, as the spike
   found one filter a band cheap enough, `MAX_DECODED` of them at most,
-  six, the lowest first, as each filter costs 6 to 7% of one core from
+  six, each counting for one (LoRa's count by their cost), the lowest first, as each filter costs 6 to 7% of one core from
   2.4 MS/s and six fit the bands that 8 MS/s spans; one decoder takes one block of
   each in turn, the block naming its channel (`Block.channel`). They
   share one rate, `MAX_CHANNELS` of them named at most, 64, each of its own: a
@@ -7414,11 +7414,12 @@ Built behind `transmit.ENABLED`, False, and shown greyed, as
   narrower amateur presets (15.6 kHz), nor LoRa at 2.4 GHz, nor LoRaWAN's
   FSK and LR-FHSS.
 - Frames with an explicit header alone: LoRaWAN's beacons are not read.
-- Six channels at once at most, as the spike measured at 125 kHz. A
-  channel of 250 kHz, Meshtastic's, takes as much processor time as two,
-  measured on noise alone: 2.4 MS/s hold three of them in any band
-  plan, but a wider receiver may hold more, over the spike's rule of
-  half a core.
+- Six channels at once at most, counted by what they cost, so that they
+  stay under the spike's rule of half a core at any rate that Radiolack
+  takes: LoRa APRS's count for one, LoRaWAN's, heard both ways, for one
+  and a half, Meshtastic's, twice as wide, for two, and the free one,
+  which seeks one spreading factor, for one, or two at 500 kHz. So four
+  of LoRaWAN's at once, or three of Meshtastic's (LoRa's spike's result).
 - A frame sent without a CRC may carry wrong bytes when it is weak.
 - With LoRaWAN ticked, a receiver whose I and Q are unbalanced may show a
   strong frame's image, on the other side of its centre, as a raw frame.
@@ -7533,6 +7534,33 @@ not follow. Both figures stand: 35.2%, within the rule's 50%, and about
 48% that evening, still within it with a pause, at or above it in five
 of six runs without one, a seventh, beside other tests, set aside.
 
+**The channels count by their cost**, since a measure of the same day:
+six channels of the costliest kinds broke the rule. Six of LoRaWAN's
+took 54.9% of a core at 2.4 MS/s, in one run, and five of Meshtastic's
+64.6% at 10 MS/s, the filters alone 24%. On noise, without the filters,
+a channel heard both ways takes 1.8 times one of LoRa APRS's, one of
+250 kHz 1.8 times too and one of 500 kHz 3.6 times; at a single
+spreading factor, both ways, the free channel takes half of one up to
+125 kHz, 0.9 at 250 kHz and 1.8 at 500 kHz. Their filters cost about the
+same whatever their kind. Hence LoRa's limits' costs, up to six
+(`core.first_decoded`), checked on busy channels as the spike's, three
+runs of 8 s, a pause of 30 s before each, at 8 MS/s, the highest rate
+that Radiolack takes, medians and extremes:
+
+| Channels at once | Cost | Of one core |
+| --- | --- | --- |
+| Four of LoRaWAN's | 6 | 42.7% (39.7 to 43.4) |
+| Three of Meshtastic's | 6 | 41.6% (40.5 to 53.9, the highest beside other tests) |
+| LoRa APRS's, Meshtastic's, two of LoRaWAN's | 6 | 43.2% (42.6 to 43.8) |
+| Two of LoRa APRS's, Meshtastic's, one of LoRaWAN's | 5.5 | 39.8% (36.4 to 41.7) |
+| Six of LoRa APRS's | 6 | 42.8% (41.5 to 45.2) |
+| One of 500 kHz at every spreading factor, LoRa APRS's, LoRaWAN's | | 46.6% (45.5 to 48.0) |
+| Five of LoRaWAN's, over the bound | 7.5 | 49.6% (49.1 to 53.9) |
+
+At 2.4 MS/s, four of LoRaWAN's took 39.5%, and the spike's own six
+channels, 8.5 by their costs, which the bound no longer lets in
+together, 48.6% (46.7 to 53.4).
+
 ### LoRa's pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md), the
@@ -7572,8 +7600,9 @@ LoRaWAN frame has been received with it yet.
   (`Plugin.several_rates`), within its declared rates: each block says
   its own, and its decoder is made for the receiver's rate, so that a
   channel that comes or goes leaves it what it holds. 256 are named at
-  most, from 64, and the first six within the span, in the plugin's
-  order, are decoded. Their filters share one transform of the
+  most, from 64, and the first within the span, in the plugin's order,
+  are decoded, up to six by their costs (`ChannelInput.cost`, 1 unless
+  the plugin says more). Their filters share one transform of the
   receiver's samples (`dsp.FilterBank`), FT8, FT4 and WSPR's too, or
   run apart where their rates have no common measure. A channel set of
   the band plan may name a plugin, its channels then coming to it with
@@ -7643,7 +7672,7 @@ LoRaWAN frame has been received with it yet.
   within 65% of half the span: 434.020 MHz at 1.024 MS/s in Europe,
   433.895 MHz in the Americas. Where it takes none of those, it takes
   its highest, and the tab says in amber how many of the band's channels
-  lie beyond the span; the bound of six decoded stands. Another band,
+  lie beyond the span; the bound of those decoded at once stands. Another band,
   format, free channel or band plan moves the receiver in place, or
   leaves it where it is where the plan gives none, the log saying so; a
   refusal, the release, the plugin's stop and a pass that takes the
@@ -7698,7 +7727,7 @@ LoRaWAN frame has been received with it yet.
   and on the free channel, for the networks' downlinks. The channels
   come from RP002-1.0.5: the default ones, and the uplinks of the
   Americas', Australia's and China's plans, whose eight in use by a
-  public network come first, as six are decoded at most. They stay out
+  public network come first, as four are decoded at most. They stay out
   of the frequency's line and of the band strip (LoRa's channels). Band
   gains 486 and 912 MHz, and its edges moved so that none parts those
   eight nor a pair of AS923's; between channels 200 kHz apart the
@@ -7729,7 +7758,9 @@ LoRaWAN frame has been received with it yet.
   process of its own hands them to Radiolack's through their socket pair,
   no interface learning of it, and a recording decoded keeps none, as it
   may be older. An answer heard without its request gives the address
-  alone, and says so. The test that looks for made-up keys everywhere
+  alone, and says so. Of several devices that share an AppKey, as
+  development kits do, the latest whose request was heard is let in, as
+  the answer names none. The test that looks for made-up keys everywhere
   hears a fictitious device join, and looks for its session keys too.
 - **Pull request 9, the saved journal and the outputs**: a line per frame,
   the repeats that the tab tells once included, such as `LoRa APRS,

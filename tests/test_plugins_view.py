@@ -802,7 +802,8 @@ class PluginsViewTest(unittest.TestCase):
             None, None])
         # A plugin's several channels, each with what it knows it by; a malformed one left out, and none for another
         # input or from an engine older than the field.
-        self.assertEqual(out["several"], [[{"frequencyHz": 50_314_500, "widthHz": 3200, "rateHz": 12_000, "label": "FT8"}],
+        self.assertEqual(out["several"], [[{"frequencyHz": 50_314_500, "widthHz": 3200, "rateHz": 12_000, "label": "FT8",
+                                            "cost": 1}],
                                           [], None, None, None])
         # What it shows: the image being received with the rows that came, RGB, or none; nothing from pixels that
         # are not the rows they say, rows beyond the image or before the first, or a malformed message.

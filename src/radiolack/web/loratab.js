@@ -23,7 +23,7 @@ import { DEFAULT_UNITS } from './units.js';
 
 /** LoRa's plugin's id. */
 export const LORA_ID = 'lora';
-/** The channels decoded at once, the first of those within the span (core.MAX_DECODED). */
+/** The channels decoded at once, the first of those within the span, by their costs (core.first_decoded). */
 export const MAX_DECODED = 6;
 /** What the line says while none of its channels lies within the span. */
 export const NONE_WITHIN = "No LoRa channel within the span: tune to one, or type a free channel's frequency.";
@@ -51,6 +51,23 @@ export function loraColumns(full, oneView) {
 }
 
 /**
+ * Those of the channels within the span that are decoded at once: each in
+ * turn while its cost still fits within `MAX_DECODED`, as the engine's.
+ * @param {PluginChannel[]} within
+ * @returns {PluginChannel[]}
+ */
+function firstDecoded(within) {
+  const decoded = [];
+  let room = MAX_DECODED;
+  for (const channel of within) {
+    if (channel.cost > room) continue;
+    decoded.push(channel);
+    room -= channel.cost;
+  }
+  return decoded;
+}
+
+/**
  * The line under the head while the plugin runs or waits: its channels
  * within the span, each format's together, those left out counted, in
  * amber, or what to do while none lies there; while it holds the receiver,
@@ -67,7 +84,7 @@ export function channelsLine(state, capture, holds) {
   if (!state.channels?.length) return null;
   const within = channelsWithin(state.channels, capture);
   if (!within.length) return { text: NONE_WITHIN, warn: true };
-  const decoded = within.slice(0, MAX_DECODED);
+  const decoded = firstDecoded(within);
   /** @type {Map<string, string[]>} */
   const byLabel = new Map();
   for (const channel of decoded) {

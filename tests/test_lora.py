@@ -138,14 +138,33 @@ class ChannelsTest(unittest.TestCase):
         # Every format of the longest plan, with a free channel, within the core's bound.
         self.assertGreater(len(taken("asia-pacific", lora_aprs=True, meshtastic=True, free_hz=100_000_000)), 200)
 
+    def test_its_channels_count_by_their_cost(self) -> None:
+        def decoded(plan: str, centre_hz: float, rate_hz: float, **given: object) -> list[float]:
+            channels = PLUGIN.channels_for(settings(**given), PLANS[plan].decoder_frequencies("lora"))
+            within = [each for each in channels if core.channel_waits(each, centre_hz, rate_hz) is None]
+            return [each.frequency_hz / 1e6 for each in core.first_decoded(within)]
+        # Asia-Pacific's five channels of Meshtastic's, all within a wide receiver's span: the first three.
+        five = {"lora_aprs": False, "meshtastic": True}
+        self.assertEqual(len([each for each in PLUGIN.channels_for(settings(**five),
+                                                                  PLANS["asia-pacific"].decoder_frequencies("lora"))
+                              if core.channel_waits(each, 920.8e6, 8e6) is None]), 5)
+        self.assertEqual(decoded("asia-pacific", 920.8e6, 8e6, **five), [917.875, 919.875, 922.875])
+        self.assertEqual(decoded("americas", 904.6e6, 2.4e6, lora_aprs=False, lorawan=True), [903.9, 904.1, 904.3, 904.5])
+        # The free channel comes before them, and counts for one, or for two at 500 kHz.
+        for bandwidth, cost, wan in (("125", 1, 3), ("250", 1, 3), ("500", 2, 2)):
+            with self.subTest(bandwidth=bandwidth):
+                given = {"lora_aprs": False, "lorawan": True, "free_hz": 904_600_000, "free_bandwidth": bandwidth}
+                self.assertEqual(PLUGIN.channels_for(settings(**given), PLAN)[0].cost, cost)
+                self.assertEqual(decoded("americas", 904.6e6, 2.4e6, **given),
+                                 [904.6, 903.9, 904.1, 904.3, 904.5][:1 + wan])
+
     def test_lorawan_reserved_holds_the_first_of_a_band_s_channels(self) -> None:
         for plan, band, label, held in (
                 ("france", "automatic", "868 MHz", (868_100_000, 868_300_000, 868_500_000)),
-                ("americas", "automatic", "903 MHz", tuple(range(903_900_000, 905_000_000, 200_000))),
-                ("asia-pacific", "486", "486 MHz", tuple(range(486_300_000, 487_400_000, 200_000))),
+                ("americas", "automatic", "903 MHz", tuple(range(903_900_000, 904_600_000, 200_000))),
+                ("asia-pacific", "486", "486 MHz", tuple(range(486_300_000, 487_000_000, 200_000))),
                 # A pair of AS923's, then the uplinks of another plan that lie near enough.
-                ("asia-pacific", "920", "920 MHz", (921_400_000, 921_600_000, 919_600_000, 919_800_000, 920_000_000,
-                                                    920_200_000))):
+                ("asia-pacific", "920", "920 MHz", (921_400_000, 921_600_000, 919_600_000, 919_800_000))):
             with self.subTest(plan=plan, band=band):
                 found = self.reservation(plan, lora_aprs=False, lorawan=True, band=band)
                 self.assertEqual((found.label, found.channels_hz), (label, held))

@@ -29,10 +29,12 @@ among its settings names (``Plugin.input_setting``), as APRS's Listen:
   "channel" plugin's is: the plugin names them from its settings and the
   band plan's known frequencies and unshown channels that name it, each
   frequency with its entry's name (``Plugin.channels``), as FT8 and
-  WSPR's dial frequencies; those within the span are decoded,
-  ``MAX_DECODED`` at most, the first that the plugin names, as each costs
+  WSPR's dial frequencies; those within the span are decoded, up to
+  ``MAX_DECODED``, the first that the plugin names, as each costs
   a share of every block, though their filters share one transform of the
-  receiver's samples (``dsp.FilterBank``), one block of each in turn by
+  receiver's samples (``dsp.FilterBank``), and one that costs more than
+  another counts for more (``ChannelInput.cost``, ``first_decoded``); one
+  block of each is taken in turn by
   one decoder, which tells them apart by ``Block.channel``, and the
   plugin waits while none lies within it. They come at one rate, for
   which the decoder is made, or, for a plugin that says so
@@ -183,7 +185,7 @@ import re
 import threading
 import time
 import traceback
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
@@ -197,7 +199,7 @@ log = logging.getLogger(__name__)
 
 INPUTS = ("audio", "channel", "channels", "receiver", "vfo", "none")
 MAX_CHANNELS = 256      # the channels that a "channels" plugin names at most, across the band plan
-MAX_DECODED = 6         # those within the span that it decodes at once, a filter each (module docstring)
+MAX_DECODED = 6         # those within the span that it decodes at once, by their costs (``first_decoded``)
 MAX_SHARED_DOWN = 4096  # the receiver's samples that their filters' outputs are whole in, to share a transform
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
 VIEWS = ("table", "journal", "map", "images")  # the shared views: entities, messages, entities with a position, images
@@ -340,14 +342,18 @@ class ChannelInput:
     """The channel of the span that a "channel" plugin takes: its centre
     frequency, its width and the rate its samples come at, above the
     width; ``label``, for one of a "channels" plugin's, what its decoder
-    knows it by, such as "WSPR"."""
+    knows it by, such as "WSPR", and ``cost`` how many of the
+    ``MAX_DECODED`` channels decoded at once it counts for."""
 
     frequency_hz: float
     width_hz: float
     rate_hz: float
     label: str = ""
+    cost: float = 1.0
 
     def __post_init__(self) -> None:
+        if not 1 <= self.cost <= MAX_DECODED:
+            raise ValueError(f"a channel counts for 1 to {MAX_DECODED} channels")
         if not (math.isfinite(self.frequency_hz) and 0 < self.width_hz < self.rate_hz
                 and math.isfinite(self.rate_hz)):
             raise ValueError("a channel needs a frequency, and a rate above its width")
@@ -1350,6 +1356,19 @@ def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> st
     return None
 
 
+def first_decoded(channels: Iterable[ChannelInput]) -> list[ChannelInput]:
+    """Those of a "channels" plugin's ``channels`` within the span that are
+    decoded at once: each in turn while its cost still fits within
+    ``MAX_DECODED``."""
+    taken: list[ChannelInput] = []
+    left: float = MAX_DECODED
+    for channel in channels:
+        if channel.cost <= left:
+            taken.append(channel)
+            left -= channel.cost
+    return taken
+
+
 def channels_wait(plugin: Plugin, channels: Sequence[ChannelInput], rate_hz: float) -> str:
     """Why ``plugin``, of the "channels" input, none of whose ``channels``
     lies within samples at ``rate_hz``, cannot decode them."""
@@ -1721,8 +1740,8 @@ class PluginRun:
                     filters = None
                 if taken_input == "channels":
                     wanted_all = plugin.channels_for(settings, self._plan())
-                    within = [one for one in wanted_all if channel_waits(one, frequency_hz, rate_hz) is None]
-                    within = within[:MAX_DECODED]      # each costs a share of every block
+                    within = first_decoded(one for one in wanted_all
+                                           if channel_waits(one, frequency_hz, rate_hz) is None)
                     if not within:
                         filters = None
                         self._set_state("waiting", channels_wait(plugin, wanted_all, rate_hz))

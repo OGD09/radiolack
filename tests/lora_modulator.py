@@ -468,8 +468,8 @@ def wan_frame(counter: int, content: bytes = b"", port: int | None = 1, *, kind:
     return message + cmac(network_key, b"\x49" + way + bytes([len(message)]) + message)[:4]
 
 
-def wan_join_request(nonce: int, key: bytes = WAN_APP_KEY) -> bytes:
-    message = b"\x00" + WAN_JOIN_EUI.to_bytes(8, "little") + WAN_DEV_EUI.to_bytes(8, "little") + nonce.to_bytes(2, "little")
+def wan_join_request(nonce: int, key: bytes = WAN_APP_KEY, dev_eui: int = WAN_DEV_EUI) -> bytes:
+    message = b"\x00" + WAN_JOIN_EUI.to_bytes(8, "little") + dev_eui.to_bytes(8, "little") + nonce.to_bytes(2, "little")
     return message + cmac(key, message)[:4]
 
 
