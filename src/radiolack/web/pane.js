@@ -3926,9 +3926,10 @@ export class PluginsPane {
       this.#card.style.top = oneView ? '' : `${Math.round(r.bottom + 6)}px`;
       this.#card.style.left = oneView ? ''
         : `${Math.round(Math.max(8, Math.min(r.left + (x ?? r.width / 2) - 150, window.innerWidth - 308)))}px`;
-      // Without room under its chip, the card stands above it.
-      if (!oneView && r.bottom + 6 + this.#card.offsetHeight > window.innerHeight - 8) {
-        this.#card.style.top = `${Math.round(Math.max(8, r.top - 6 - this.#card.offsetHeight))}px`;
+      // Without room under its chip, the card stands above it, within the window even where a row lies beyond its edge.
+      const lowest = window.innerHeight - 8 - this.#card.offsetHeight;
+      if (!oneView && r.bottom + 6 > lowest) {
+        this.#card.style.top = `${Math.round(Math.max(8, Math.min(r.top - 6 - this.#card.offsetHeight, lowest)))}px`;
       }
     }
   }

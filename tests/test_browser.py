@@ -755,7 +755,8 @@ class BrowserTest(unittest.TestCase):
         size, card = page.viewport_size, page.locator("#plugin-card")
         for height in (size["height"], 360):
             page.set_viewport_size({"width": size["width"], "height": height})
-            pick.click()
+            # By the keyboard: under a map, a list this short may show the row under its headings.
+            pick.press("Enter")
             expect(card).to_be_visible()
             box = card.bounding_box()
             self.assertGreaterEqual(box["y"], 0)

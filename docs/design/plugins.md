@@ -7490,16 +7490,21 @@ bytes by: apart from this measure, whose frames all carry one, trials
 within 1 dB of the limit returned a few whose bytes were wrong. The
 plugin marks such a frame "no CRC".
 
-**The processor time depends on the computer's heat.** Measured again
-the same day on the same laptop, its owner's Radiolack running beside,
-at a load of 2.5 to 7, the spike's own commit took 48.7% to 52.2% of a
-core for six channels, and 62.2% once with other tests running, its
-first run with the same seeds and options giving 50.0% where it had
-given 38.3%; main, with channels of several rates, took 50.4% and 53.7%
-in turn with it. The code did not slow down. The processor was then at
-94 °C and slowing itself down, which the measure counts as work: the
-likely cause, not proven. The rule's 50% is thus met on a computer that
-keeps its speed, and slightly exceeded on a hot one.
+**The processor time varies from one session to the next.** Measured
+again the same day on the same laptop, its owner's Radiolack reading a
+receiver beside, at a load of 2 to 4, the spike's own commit took 48.7%
+to 52.2% of a core for six channels and main 50.4% to 53.7%, run after
+run: the code did not slow down. With a pause of a minute before each
+run for the processor to cool, main took 46.0% to 49.7%, 48.3% at the
+median, where the spike gave 35.2%. Two other spikes' own commits,
+measured then with a pause too, moved both ways: AIS's took 12.4% at the
+median for 9.0% recorded, FT8's channel 4.7% for 6.2 to 7.4% recorded.
+So a figure of one session does not compare with another's on this
+laptop, and why is not known: the processor reached 85 to 92 °C within
+the runs, its throttling counters rising, which FT8's lower figures do
+not follow. Both figures stand: 35.2%, within the rule's 50%, and about
+48% that evening, still within it with a pause, at or above it in five
+of six runs without one, a seventh, beside other tests, set aside.
 
 ### LoRa's pull requests
 
