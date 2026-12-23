@@ -3206,7 +3206,7 @@ format in its colour, named in the map's corner. The table keeps the
 same columns for every format, a heading before each: the name, what it
 is, its frequency, spreading factor and SNR, the latest it said and when
 it was seen; a press on a row opens its card, which gives every field.
-**Save journal** writes a line per frame into the recordings folder, the
+**Save**, in the tab, writes a line per frame into the recordings folder, the
 repeats included: its time, format, frequency, settings and SNR, then its
 sender and what it says, or LoRa APRS's packet as TNC2 writes it. Two
 local outputs, off at first, serve this computer's programs: **KISS, LoRa
