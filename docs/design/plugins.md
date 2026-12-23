@@ -7416,16 +7416,16 @@ Built behind `transmit.ENABLED`, False, and shown greyed, as
 - Frames with an explicit header alone: LoRaWAN's beacons are not read.
 - Six channels at once at most, counted by what they cost, so that they
   stay under the spike's rule of half a core at any rate that Radiolack
-  takes: LoRa APRS's count for one, LoRaWAN's, heard both ways, for
-  1.3, Meshtastic's, twice as wide, for two, and the free one,
-  which seeks one spreading factor, for one, or two at 500 kHz. So four
-  of LoRaWAN's at once, or three of Meshtastic's (LoRa's spike's
-  result). At 868 MHz, Meshtastic's and LoRaWAN's three default channels are all
-  decoded, and the two others that Europe's plan names there left out, as
-  the tab says; at 433 MHz, with every format ticked, one of LoRaWAN's
-  three is decoded. Each is
-  taken in the plugin's order while it fits; one that does not is left
-  out alone, and a cheaper one after it may still be taken.
+  takes: LoRa APRS's count for one, LoRaWAN's, heard both ways, for 1.3,
+  Meshtastic's, twice as wide, for two, and the free one, which seeks one
+  spreading factor, for one, or two at 500 kHz. So four of LoRaWAN's at
+  once, or three of Meshtastic's (LoRa's spike's result). At 868 MHz,
+  Meshtastic's and LoRaWAN's three default channels are all decoded, and
+  the two others that Europe's plan names there left out, as the tab
+  says; at 433 MHz, with every format ticked, one of LoRaWAN's three is
+  decoded. Each is taken in the plugin's order while it fits; one that
+  does not is left out alone, and a cheaper one after it may still be
+  taken.
 - A frame sent without a CRC may carry wrong bytes when it is weak.
 - With LoRaWAN ticked, a receiver whose I and Q are unbalanced may show a
   strong frame's image, on the other side of its centre, as a raw frame.
