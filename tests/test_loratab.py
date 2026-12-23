@@ -36,6 +36,9 @@ console.log(JSON.stringify({
   id: t.LORA_ID, decoded: t.MAX_DECODED, none: t.NONE_WITHIN,
   lines: [t.channelsLine(state({}), SPAN), t.channelsLine(state({ channels: [APRS, FREE, FAR] }), SPAN),
     t.channelsLine(state({ channels: many }), SPAN), t.channelsLine(state({ state: 'waiting', channels: [FAR] }), SPAN)],
+  held: [[433775000, 434100000], [433775000, 435500000], [433775000, 435500000, 435700000]].map((frequenciesHz) =>
+    t.channelsLine(state({ reservation: { label: '433 MHz', frequenciesHz, why: null, offered: {} },
+      channels: frequenciesHz.map((hz) => channel('LoRa APRS', hz)) }), SPAN, true)),
   silent: [t.channelsLine(undefined, SPAN), t.channelsLine(state({ state: 'off' }), SPAN),
     t.channelsLine(state({ channels: [] }), SPAN), t.channelsLine(state({}), null),
     t.channelsLine(state({ recording: { name: 'r' } }), SPAN)],
@@ -70,6 +73,12 @@ class LoraTabTest(unittest.TestCase):
         self.assertIn(f"FREE_LABEL = '{lora.FREE_LABEL}'", (WEB_DIR / "loratab.js").read_text())
         # Every format placed on the map has its colour: raw frames give no position.
         self.assertIn(lora.LORA_APRS, self.found["colours"])
+
+    def test_the_line_says_what_a_reserved_receiver_leaves_out(self):
+        self.assertEqual(self.found["held"], [
+            {"text": "2 channels: LoRa APRS 433.775, 434.100", "warn": False},
+            {"text": "1 channel: LoRa APRS 433.775 · 1 of its 2 at 433 MHz lies beyond this receiver's span", "warn": True},
+            {"text": "1 channel: LoRa APRS 433.775 · 2 of its 3 at 433 MHz lie beyond this receiver's span", "warn": True}])
 
     def test_the_line_names_the_channels_decoded(self):
         self.assertEqual(self.found["lines"], [

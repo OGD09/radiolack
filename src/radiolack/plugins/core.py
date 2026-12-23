@@ -361,12 +361,16 @@ class Reservation:
     frequency on the air and the sample rates it takes, the one it prefers
     first, and the narrowest analogue bandwidth its signals need, which a
     receiver that chooses its bandwidth for the rate widens to while the
-    plugin holds it (engine.Source.widen_bandwidth); 0 for none."""
+    plugin holds it (engine.Source.widen_bandwidth); 0 for none.
+    ``channels_hz``, for one of several channels, are the centres of those
+    that it is to hold, so that the interfaces say which a receiver too
+    narrow for them leaves out."""
 
     centre_hz: float
     rates_hz: tuple[float, ...]
     min_bandwidth_hz: float = 0.0
-    label: str = ""     # what it tunes to, for the interfaces, a band's name for a plugin that hops; "" for none
+    label: str = ""     # what it tunes to, for the interfaces, a band's name; "" for none
+    channels_hz: tuple[float, ...] = ()
 
     def __post_init__(self) -> None:
         if not (math.isfinite(self.centre_hz) and self.centre_hz > 0 and self.rates_hz
@@ -732,7 +736,11 @@ class Plugin:
     ``modes`` it decodes, any mode when none; a "receiver", "channel" or
     "channels" plugin's ``reserve`` gives where it tunes a receiver reserved for it,
     if it may reserve one, raising ValueError, saying why, when its
-    settings give it nowhere to tune; ``hops``, for one whose reservation
+    settings give it nowhere to tune; ``reserve_planned``, in its place for
+    a "channels" plugin whose reservation follows the band plan's
+    frequencies too, LoRa's, is given them as ``channels`` is, and
+    ``offered`` then says, by a choice's key, the options that they leave
+    to it, LoRa's bands of the plan in use; ``hops``, for one whose reservation
     follows the clock, gives it for the settings at a time with the next
     one, ``reserve`` giving it at ``time.time()``. ``entity_s`` and ``messages`` bound its results.
     ``entity_names`` says what its entities are called, one and several,
@@ -788,6 +796,8 @@ class Plugin:
     channels: Callable[[Mapping[str, Value], Sequence[tuple[int, str]]], Sequence[ChannelInput]] | None = None
     vfo_channel: Callable[[Mapping[str, Value]], ChannelInput] | None = None
     reserve: Callable[[Mapping[str, Value]], Reservation] | None = None
+    reserve_planned: Callable[[Mapping[str, Value], Sequence[tuple[int, str]]], Reservation] | None = None
+    offered: Callable[[Mapping[str, Value], Sequence[tuple[int, str]]], Mapping[str, Sequence[str]]] | None = None
     hops: Callable[[Mapping[str, Value], float], Hop] | None = None
     entity_s: float = DEFAULT_ENTITY_S
     messages: int = DEFAULT_MESSAGES
@@ -841,6 +851,12 @@ class Plugin:
                 not {"channel", "channels"} & set(self.inputs)
                 or not set(self.inputs) <= {"channel", "channels", "vfo"}):
             raise ValueError(f"plugin {self.id}: a receiver or channel plugin alone reserves its receiver")
+        if self.reserve_planned is not None and (self.reserve is not None or self.inputs != ("channels",)):
+            raise ValueError(f"plugin {self.id}: a plugin that takes several channels alone reserves its receiver by"
+                             " the band plan's frequencies, in one way")
+        if self.offered is not None and self.reserve_planned is None:
+            raise ValueError(f"plugin {self.id}: a plugin that reserves by the band plan's frequencies alone offers"
+                             " its choices by them")
         if self.hops is not None and self.reserve is None:
             raise ValueError(f"plugin {self.id}: a plugin that hops reserves its receiver")
         if self.modes and ("audio" not in self.inputs or not all(isinstance(mode, str) for mode in self.modes)):
@@ -932,6 +948,20 @@ class Plugin:
         reserved for it, or a recording, gives it."""
         return next((taken for taken in ("channel", "channels") if taken in self.inputs), None)
 
+    @property
+    def reserves(self) -> bool:
+        """Whether it may reserve its receiver."""
+        return self.reserve is not None or self.reserve_planned is not None
+
+    def reservation(self, settings: Mapping[str, Value], planned: Sequence[tuple[int, str]]) -> Reservation:
+        """Where it tunes a receiver reserved for it with ``settings`` and
+        the band plan's frequencies ``planned``; raises ValueError, saying
+        why, when they give it nowhere."""
+        if self.reserve_planned is not None:
+            return self.reserve_planned(settings, planned)
+        assert self.reserve is not None
+        return self.reserve(settings)
+
     def channels_for(self, settings: Mapping[str, Value],
                      planned: Sequence[tuple[int, str]]) -> tuple[ChannelInput, ...]:
         """The channels that a "channels" plugin takes with ``settings``
@@ -954,7 +984,7 @@ class Plugin:
     def describe(self) -> dict[str, Any]:
         """What the hello says of the plugin."""
         return {"id": self.id, "name": self.name, "family": self.family, "input": self.input,
-                "inputs": list(self.inputs), "modes": list(self.modes), "reserves": self.reserve is not None,
+                "inputs": list(self.inputs), "modes": list(self.modes), "reserves": self.reserves,
                 "views": list(self.views), "entity_names": list(self.entity_names), "track_s": self.track_s,
                 "journal": self.journal, "settings": [setting.describe() for setting in self.settings],
                 "suggested": {kind: dict(settings) for kind, settings in self.suggested.items()},

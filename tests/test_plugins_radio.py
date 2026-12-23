@@ -763,6 +763,119 @@ class ChannelReservationTest(unittest.IsolatedAsyncioTestCase):
                 self.radio.configure_plugin({"id": plugin_id, "run": False})
 
 
+class LoraReservationTest(unittest.IsolatedAsyncioTestCase):
+    """A plugin of several channels whose reservation follows the band
+    plan's frequencies, LoRa's (plugins.md, Where LoRa stands, pull
+    request 6)."""
+
+    HOME = (FAKE_CENTRE_HZ, FAKE_RATE_HZ)
+    EUROPE = (434_020_000.0, 1_024_000.0)       # 50 kHz above 433.900 MHz's channel
+    AMERICAS = (433_895_000.0, 1_024_000.0)     # above 433.775 MHz's
+
+    async def asyncSetUp(self):
+        self.source = IsmSource()
+        self.engine = Engine(self.source, queue_size=4, plugins=("radiolack.plugins.lora", "radiolack.plugins.ism"))
+        self.engine.configure_band_plan({"plan": "europe"})
+        self.radio = self.engine.radios[0]
+        self.home_vfo_hz = self.radio.demod_state()["frequency_hz"]
+        self.task = asyncio.ensure_future(self.engine.run())
+
+    async def asyncTearDown(self):
+        self.engine.close()
+        self.task.cancel()
+        await asyncio.gather(self.task, return_exceptions=True)
+
+    def span(self) -> tuple[float, float]:
+        return self.source.centre_hz, self.source.sample_rate_hz
+
+    def lora(self) -> dict:
+        return plugin_entry(self.radio.plugins_state(), "lora")
+
+    def change(self, **changes: object) -> None:
+        self.radio.configure_plugin({"id": "lora", **changes})
+
+    def assert_home(self) -> None:
+        self.assertEqual((self.span(), self.source.min_bandwidth_hz), (self.HOME, 0.0))
+        self.assertEqual(self.radio.demod_state()["frequency_hz"], self.home_vfo_hz)
+
+    async def test_reserved_it_moves_with_its_settings_and_the_band_plan_and_comes_back(self):
+        self.change(reserve=True)
+        self.assertEqual((self.span(), self.radio.plugins_state()["holder"]), (self.EUROPE, "lora"))
+        state = self.lora()
+        self.assertEqual((state["state"], state["frequency_hz"], state["hop"]), ("running", None, None))
+        self.assertEqual(state["reservation"], {"label": "433 MHz", "frequencies_hz": [433_775_000, 433_900_000],
+                                                "why": None, "offered": {"band": ["automatic", "433", "440"]}})
+        # Its Band moves the receiver in place; a band of the plan in use alone, or it stays, saying why.
+        self.change(settings={"band": "440"})
+        self.assertEqual((self.span(), self.lora()["reservation"]["label"]), ((440_032_500.0, 1_024_000.0), "440 MHz"))
+        self.change(settings={"band": "automatic"})
+        with self.assertRaisesRegex(ValueError, "no channel to decode: tick LoRa APRS"):
+            self.change(settings={"lora_aprs": False})
+        self.assertEqual((self.span(), self.lora()["settings"]["lora_aprs"]), (self.EUROPE, True))
+        # Another plan's frequencies move it too, and back.
+        self.engine.configure_band_plan({"plan": "americas"})
+        self.assertEqual((self.span(), self.lora()["reservation"]["frequencies_hz"]), (self.AMERICAS, [433_775_000]))
+        self.assertEqual(self.lora()["reservation"]["offered"], {"band": ["automatic", "433"]})
+        self.engine.configure_band_plan({"plan": "europe"})
+        self.assertEqual(self.span(), self.EUROPE)
+        # A plan without the band chosen leaves the receiver where it is, and the state says where.
+        self.change(settings={"band": "440"})
+        with self.assertLogs("radiolack.plugins.host", "INFO") as logs:
+            self.engine.configure_band_plan({"plan": "americas"})
+        self.assertIn("LoRa keeps the receiver where it was: LoRa cannot reserve the receiver: no channel to decode at "
+                      "440 MHz", logs.output[0])
+        self.assertEqual((self.span()[0], self.lora()["reservation"]["label"]), (440_032_500.0, "440 MHz"))
+        # Released, the receiver and the VFO come back, the plugin running on; Start says why it cannot reserve now.
+        self.change(reserve=False)
+        self.assert_home()
+        self.assertIn(self.lora()["state"], ("running", "waiting"))
+        self.assertEqual(self.lora()["reservation"]["why"],
+                         "no channel to decode at 440 MHz: choose another Band in its settings")
+
+    async def test_a_refusal_or_its_stop_leaves_the_receiver_as_it_was(self):
+        self.change(settings={"band": "440"})
+        self.engine.configure_band_plan({"plan": "asia-pacific"})
+        with self.assertRaisesRegex(ValueError, "no channel to decode at 440 MHz"):
+            self.change(reserve=True)
+        self.assertEqual((self.radio.plugins_state()["holder"], self.lora()["state"]), (None, "off"))
+        self.assert_home()
+        self.change(settings={"band": "automatic"})
+        self.source.RATES_HZ = (FAKE_RATE_HZ,)      # a receiver that takes none of its rates
+        with self.assertRaisesRegex(ValueError, "LoRa cannot reserve the receiver"):
+            self.change(reserve=True)
+        self.assertIsNone(self.radio.plugins_state()["holder"])
+        self.assert_home()
+        del self.source.RATES_HZ
+        self.change(reserve=True)
+        self.assertEqual(self.span(), self.AMERICAS)
+        self.change(run=False)
+        self.assertIsNone(self.radio.plugins_state()["holder"])
+        self.assert_home()
+
+    async def test_a_pass_takes_its_receiver_and_gives_it_back(self):
+        self.change(reserve=True)
+        self.radio._plugins.suspend("a pass")
+        self.assertEqual((self.radio.plugins_state()["holder"], self.radio._plugins.suspended), (None, "lora"))
+        self.engine.configure_band_plan({"plan": "americas"})       # meanwhile
+        self.radio._plugins.resume()
+        self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("lora", self.AMERICAS))
+        self.change(reserve=False)
+        self.assert_home()
+
+    async def test_given_at_start_it_decodes_the_span_as_it_is(self):
+        self.radio.start_given_plugin("lora")
+        self.assertIsNone(self.radio.plugins_state()["holder"])
+        self.assertIn(self.lora()["state"], ("running", "waiting"))
+        self.assert_home()
+
+    async def test_a_receiver_learnt_once_reserved_stays_reserved(self):
+        self.change(reserve=True)
+        self.engine.receivers["test:lora"] = {"source": {"centre_hz": 146e6, "gain_db": 30.0},
+                                              "demod": {"frequency_hz": 146.1e6, "mode": "AM"}}
+        self.source.learn("test:lora")
+        self.assertEqual((self.radio.plugins_state()["holder"], self.span()), ("lora", self.EUROPE))
+
+
 def channels_plan(*spots: tuple[int, str]) -> BandPlan:
     """A band plan whose known frequencies ``spots``, each its frequency
     and name, name the probe that takes several channels."""

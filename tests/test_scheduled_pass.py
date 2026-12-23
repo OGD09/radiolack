@@ -1,11 +1,11 @@
 """A satellite's pass that takes a receiver (radio.py's take_pass and
 end_pass, schedule.py): on the fake rtl_tcp, the fictitious satellite's
 pass under way, Follow by itself and its audio, a scan and a recording
-stopped, a reserving plugin's wait, the refusals that name the pass, an
-imaging pass for Meteor-M with its Doppler, Meteor-M reserved by hand
-for a pass under way alone, and the engine's scheduler taking the pass
-and giving it back, saved with the settings. No real receiver, no
-network."""
+stopped, a reserving plugin's wait, LoRa's too, the refusals that
+name the pass, an imaging pass for Meteor-M with its Doppler, Meteor-M
+reserved by hand for a pass under way alone, and the engine's scheduler
+taking the pass and giving it back, saved with the settings. No real
+receiver, no network."""
 
 from __future__ import annotations
 
@@ -181,6 +181,76 @@ class FollowedPassTest(PassCase):
         self.radio.end_pass()
         self.assertIsNone(self.radio.summary()["reserved"])
         self.assertEqual(self.span(), (CENTRE_HZ, RATE_HZ))
+
+    async def lora_reserved(self) -> None:
+        """LoRa holding the receiver on Europe's LoRa APRS channels."""
+        self.engine.configure_band_plan({"plan": "europe"})
+        self.radio.configure_plugin({"id": "lora", "reserve": True})
+        self.assertEqual(self.span(), (434_020_000, RATE_HZ))
+
+    def assert_home(self) -> None:
+        demod = self.radio.demod_state()
+        self.assertEqual((self.span(), demod["frequency_hz"], demod["mode"]), ((CENTRE_HZ, RATE_HZ), VFO_HZ, "AM"))
+
+    async def test_lora_takes_its_receiver_back_on_its_band_after_the_pass(self):
+        # Its reservation follows the band plan's frequencies (Plugin.reserve_planned): through the engine's own
+        # scheduler, from the pass's rise to its set, on the scheduler's clock, then released.
+        await self.lora_reserved()
+        rise_s = (await self.taken())["rise_s"]
+        scheduler = self.engine.scheduler
+        scheduler.clock = lambda: rise_s - 5        # before its own loop may take the pass
+        self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": self.radio.id,
+                                                 "min_elevation_deg": 0}})
+        await scheduler.planned_now()
+        first = scheduler.planned[0]        # its times whole, which the state rounds
+        scheduler.clock = lambda: first.rise_s - 1
+        scheduler.tick()
+        self.assertEqual((self.radio.summary()["pass"], self.radio.summary()["reserved"]), (None, "lora"))
+        scheduler.clock = lambda: first.rise_s + 1
+        scheduler.tick()
+        self.assertEqual(self.radio.summary()["pass"]["number"], satellite_sky.NUMBER)
+        self.assertEqual((self.radio.summary()["reserved"], self.span()),
+                         (None, (satellite_sky.DOWNLINK_HZ - RATE_HZ / 4, RATE_HZ)))
+        await eventually(lambda: self.plugin("lora")["state"] == "waiting")
+        self.assertTrue(self.plugin("lora")["why"].startswith(f"{satellite_sky.NAME}'s pass takes the receiver until "))
+        self.assertEqual(self.radio.receiver_settings()["source"]["centre_hz"], CENTRE_HZ)
+        # Its settings change meanwhile, never the receiver, which the pass holds.
+        self.radio.configure_plugin({"id": "lora", "settings": {"band": "440"}})
+        self.assertEqual(self.span(), (satellite_sky.DOWNLINK_HZ - RATE_HZ / 4, RATE_HZ))
+        scheduler.clock = lambda: first.set_s - 1
+        scheduler.tick()
+        self.assertIsNone(self.radio.summary()["reserved"])
+        scheduler.clock = lambda: first.set_s
+        scheduler.tick()
+        self.assertIsNone(self.radio.summary()["pass"])
+        self.assertEqual((self.radio.summary()["reserved"], self.span()), ("lora", (440_032_500, RATE_HZ)))
+        await eventually(lambda: self.plugin("lora")["state"] == "running")
+        self.radio.configure_plugin({"id": "lora", "reserve": False})
+        self.assert_home()
+
+    async def test_a_band_plan_changed_during_the_pass_gives_lora_its_own_channels_after_it(self):
+        await self.lora_reserved()
+        self.radio.take_pass(await self.taken())
+        during = self.span()
+        self.engine.configure_band_plan({"plan": "americas"})
+        self.assertEqual((self.span(), self.radio.summary()["reserved"]), (during, None))
+        self.assertEqual(self.radio.follow_state()["number"], satellite_sky.NUMBER)
+        self.radio.end_pass()
+        self.assertEqual((self.radio.summary()["reserved"], self.span()), ("lora", (433_895_000, RATE_HZ)))
+        self.radio.configure_plugin({"id": "lora", "run": False})
+        self.assert_home()
+
+    async def test_a_band_plan_without_lora_s_band_leaves_the_receiver_free_after_the_pass(self):
+        await self.lora_reserved()
+        self.radio.configure_plugin({"id": "lora", "settings": {"band": "440"}})
+        self.radio.take_pass(await self.taken())
+        self.engine.configure_band_plan({"plan": "americas"})
+        with self.assertLogs("radiolack.plugins.host", "WARNING") as logs:
+            self.radio.end_pass()
+        self.assertIn("LoRa did not take its receiver back after the pass", logs.output[0])
+        self.assertIsNone(self.radio.summary()["reserved"])
+        self.assertIn("lora", self.radio.summary()["plugins"])      # it runs on, waiting for its channels
+        self.assert_home()
 
     async def test_the_engine_s_scheduler_takes_the_pass_and_skip_gives_it_back(self):
         await self.elements_in()

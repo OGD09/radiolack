@@ -290,6 +290,21 @@ const UPDATE_STATUSES = ['idle', 'checking', 'current', 'available', 'installed'
  * @property {PluginHop | null} hop  for a plugin whose reservation follows the clock, FT8 and WSPR's band hopping,
  *   where it tuned the receiver it holds, or why it cannot reserve one; null for any other or from an engine older
  *   than the field
+ * @property {PluginReservation | null} reservation  for a plugin whose reservation follows the band plan's frequencies,
+ *   LoRa's, where it tunes a receiver; null for any other or from an engine older than the field
+ */
+
+/**
+ * Where a plugin whose reservation follows the band plan's frequencies
+ * (plugins.md, Where LoRa stands) tuned the receiver it holds, or would
+ * tune one: its label, "433 MHz", and the channels that it is to hold, or
+ * `why` its settings and the plan give it none; and, by a choice's key,
+ * the options that they leave to it.
+ * @typedef {object} PluginReservation
+ * @property {string | null} label
+ * @property {number[]} frequenciesHz
+ * @property {string | null} why
+ * @property {Record<string, string[]>} offered
  */
 
 /**
@@ -1958,7 +1973,8 @@ export function decodePluginsState(message) {
       refused: Number.isInteger(p.refused) && p.refused >= 0 ? p.refused : 0,
       imageProblem: typeof p.image_problem === 'string' && p.image_problem ? p.image_problem : null,
       recording: decodeDecodedRecording(p.recording), channelIq: decodeSavedJournal(p.channel_iq),
-      channelIqStopped: decodeJournalStop(p.channel_iq_stopped), hop: decodeHop(p.hop) });
+      channelIqStopped: decodeJournalStop(p.channel_iq_stopped), hop: decodeHop(p.hop),
+      reservation: decodeReservation(p.reservation) });
   }
   return { plugins, holder: m.holder };
 }
@@ -2037,6 +2053,27 @@ function decodeHop(hop) {
   return { band, next, nextS: next !== null && isFiniteNumber(h.next_s) ? h.next_s : null,
     skipped: band === null ? null : text(h.skipped), why: band === null ? null : text(h.why),
     reserveWhy: band === null ? text(h.reserve_why) : null };
+}
+
+/**
+ * A plugins state's `reservation`, null where it is none or malformed.
+ * @param {unknown} reservation
+ * @returns {PluginReservation | null}
+ */
+function decodeReservation(reservation) {
+  if (!reservation || typeof reservation !== 'object') return null;
+  const r = /** @type {Record<string, unknown>} */ (reservation);
+  /** @param {unknown} value */
+  const text = (value) => (typeof value === 'string' && value ? value : null);
+  /** @type {Record<string, string[]>} */
+  const offered = {};
+  if (r.offered && typeof r.offered === 'object') {
+    for (const [key, options] of Object.entries(r.offered)) {
+      if (Array.isArray(options)) offered[key] = options.filter((option) => typeof option === 'string');
+    }
+  }
+  return { label: text(r.label), why: text(r.why), offered,
+    frequenciesHz: Array.isArray(r.frequencies_hz) ? r.frequencies_hz.filter(isFiniteNumber) : [] };
 }
 
 /**

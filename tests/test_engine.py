@@ -50,7 +50,7 @@ STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_
 # The calibration state before any calibration ran.
 # ADS-B's local outputs in the plugins state, all off on their own ports.
 # A plugins state's entry for a plugin that decodes no recording, records no channel and hops not.
-RECORDINGS_OFF = {"recording": None, "channel_iq": None, "channel_iq_stopped": None, "hop": None}
+RECORDINGS_OFF = {"recording": None, "channel_iq": None, "channel_iq_stopped": None, "hop": None, "reservation": None}
 # FT8, FT4 and WSPR's channels in the plugins state: Europe's plan's dials (bandplan-europe.json), a channel each
 # 1,500 Hz above its dial, labelled by the mode its name says (plugins.md, FT8 and WSPR's band plan and suggestion).
 FT8_CHANNELS = [{"frequency_hz": dial + ft8plugin.AUDIO_CENTRE_HZ, "width_hz": ft8plugin.WIDTH_HZ,
@@ -69,7 +69,10 @@ PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening":
 FT8_OUTPUTS = [{"name": "json", "on": False, "port": 8438, "listening": None, "clients": 0, "why": None},
                {"name": "wsjtx", "on": False, "port": 2237, "listening": None, "clients": 0, "why": None}]
 # LoRa's settings at first, its free channel off, and its channels, Europe's plan's (bandplan-europe.json).
-LORA_SETTINGS = {"lora_aprs": True, "free_hz": 0, "free_bandwidth": "125", "free_spreading": "12"}
+LORA_SETTINGS = {"lora_aprs": True, "free_hz": 0, "free_bandwidth": "125", "free_spreading": "12",
+                 "band": "automatic"}
+LORA_RESERVATION = {"label": "433 MHz", "frequencies_hz": [433_775_000.0, 433_900_000.0], "why": None,
+                    "offered": {"band": ["automatic", "433", "440"]}}
 LORA_CHANNELS = [{"frequency_hz": frequency_hz, "width_hz": 140_000.0, "rate_hz": 250_000.0, "label": "LoRa APRS"}
                  for frequency_hz in (433_775_000.0, 433_900_000.0, 439_912_500.0)]
 # FT8, FT4 and WSPR's default settings, its band hopping off and every band ticked, and its hop's state then: why it
@@ -309,7 +312,7 @@ class EngineTest(unittest.IsolatedAsyncioTestCase):
              "settings": LORA_SETTINGS,
              "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": LORA_CHANNELS,
              "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
-             "image_problem": None, **RECORDINGS_OFF, "hop": None}],
+             "image_problem": None, **RECORDINGS_OFF, "reservation": LORA_RESERVATION}],
             "holder": None})
         # No satellite followed, none ever.
         self.assertEqual(subscription.get_nowait(), {"type": "follow", "number": None, "ended": None})

@@ -970,8 +970,7 @@ class Radio:
         again when the plugin that holds it changes where it tunes: the
         receiver then moves in place, its home that of the first
         reservation."""
-        assert plugin.reserve is not None
-        reservation = plugin.reserve(settings)
+        reservation = self._plugins.reservation(plugin, settings)
         refused = f"{plugin.name} cannot reserve the receiver"
         by_hand = None
         if self._pass is not None and not self._pass_reserving:
@@ -1396,7 +1395,8 @@ class Radio:
         may reserve it: it goes on without any interface. Raises
         ValueError, saying why, when it cannot start."""
         plugin = self._given_plugin(plugin_id)
-        # Meteor-M waits for the passes that the scheduler gives it, holding no receiver.
+        # Meteor-M waits for the passes that the scheduler gives it, holding no receiver; LoRa, whose reservation
+        # follows the band plan's frequencies (Plugin.reserve_planned), decodes its channels in the span as it is.
         reserves = plugin.reserve is not None and plugin.id != METEOR
         if reserves and plugin.hops is not None:
             # FT8 and WSPR reserves its receiver only for the band hopping that its settings follow.
