@@ -3146,7 +3146,13 @@ those settings, with its frames counted, and a line per frame in the
 journal, its bytes in hexadecimal; frames of Meshtastic and LoRaWAN show
 so too, not read, and nothing is decrypted. A frame whose CRC fails is
 left out; one that carries none may hold wrong bytes, and its line ends
-with "(no CRC)". Its decoder has been tested on synthetic signals alone:
+with "(no CRC)". Its tab names the channels it decodes under its head;
+once a station gives its position, its map stands over **Stations |
+Journal**, each format in its colour, named in the map's corner. The
+table keeps the same columns for every format, a heading before each:
+the name, what it is, its frequency, spreading factor and SNR, the
+latest it said and when it was seen; a press on a row opens its card,
+which gives every field. Its decoder has been tested on synthetic signals alone:
 no real LoRa signal has been received with it yet. `--decode lora` starts it at start, and `python3
 tools/watch_plugin.py 8080 lora` prints what it hears.
 

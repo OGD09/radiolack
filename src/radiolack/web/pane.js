@@ -72,6 +72,9 @@ import {
 } from './schedule.js';
 import { SATELLITES_ID, headText, noticeOf, satelliteRows } from './satellitetab.js';
 import { FT8_ID, headWhere, legendItems, slotsLine } from './ft8tab.js';
+import {
+  LORA_ID, channelsLine, formatLegend, lineHead, loraCell, loraColumns, loraDetails, loraRow,
+} from './loratab.js';
 import { SatelliteSettings } from './satelliteform.js';
 import { PassTimeline, SkyPlot, groundTrack, passId, seenCircle, selectedSatellite, skyScene, timelineRows }
   from './satelliteviews.js';
@@ -233,6 +236,13 @@ function viewName(entry, view) {
 }
 
 /**
+ * Whether a press on a row opens its entity's card: a plugin whose
+ * entities take names, or LoRa's, whose table leaves fields out.
+ * @param {PluginEntry} entry
+ */
+const hasCards = (entry) => entry.names || entry.id === LORA_ID;
+
+/**
  * The switch among a plugin's views, which shows one at a time: Map |
  * Aircraft on one view, Stations | Journal under a map, and the pagers'
  * Messages | Addresses without one.
@@ -301,7 +311,7 @@ export class PluginsPane {
   /** @type {Record<string, string>} */
   #entityNames = {};        // the names that the user gave the plugins' entities, by plugin and key (nameKey)
   /** @type {string | null} */
-  #carded = null;           // the entity whose card is open, for a plugin whose entities take names
+  #carded = null;           // the entity whose card is open, for a plugin whose entities have one (hasCards)
   /**
    * The described protocol whose card is open: its plugin, the name it had
    * (null for a new one), its box, the form's timings typed for every
@@ -412,7 +422,7 @@ export class PluginsPane {
   #divider = /** @type {HTMLElement} */ (document.getElementById('pane-divider'));
   #tabs = /** @type {HTMLElement} */ (document.getElementById('pane-tabs'));
   #head = /** @type {HTMLElement} */ (document.getElementById('pane-head'));
-  #slots = /** @type {HTMLElement} */ (document.getElementById('pane-slots'));  // FT8 and WSPR's line under the head
+  #slots = /** @type {HTMLElement} */ (document.getElementById('pane-slots'));  // FT8 and WSPR's line under the head, or LoRa's
   #slotsKey = '';           // what the slots' line holds but its figures, which change in place
   #body = /** @type {HTMLElement} */ (document.getElementById('pane-body'));
   #panel = /** @type {HTMLElement} */ (document.getElementById('pane-settings'));
@@ -1836,7 +1846,8 @@ export class PluginsPane {
         : entry.id === SATELLITES_ID ? headText(this.#satellites?.satellites ?? null,
           this.#results.get(entry.id)?.entities ?? [], Date.now() / 1000)
           : entry.id === FT8_ID ? headWhere(state, this.#host.capture()) ?? inputText(entry, state)
-            : takenInput(entry, state) === 'receiver' ? null : inputText(entry, state),
+            // LoRa's line under the head names its channels.
+            : takenInput(entry, state) === 'receiver' || channelsLine(state, this.#host.capture()) ? null : inputText(entry, state),
       capture ? `${(capture.centreHz / 1e6).toFixed(3)} MHz · ${(capture.rateHz / 1e6).toFixed(1)} MS/s` : null,
       state.lostS > 0 ? `${state.lostS.toFixed(1)} s of input lost` : null,
       journalStopText(state) || null, iqStopText(state) || null].filter(Boolean).join(' · ');
@@ -1926,14 +1937,17 @@ export class PluginsPane {
   /**
    * FT8 and WSPR's line under the head (ft8tab.js): each mode's slot, the
    * clock's offset, or what to do while none of its frequencies lies
-   * within the span; hidden for the other tabs. Made again only when what
+   * within the span; or LoRa's channels (loratab.js), in the place of the
+   * band hopping; hidden for the other tabs. Made again only when what
    * it holds changes, its figures moving on in place each second.
    * @param {PluginEntry | undefined} entry
    * @param {PluginState | undefined} state
    */
   #drawSlots(entry, state) {
     const line = entry?.id === FT8_ID
-      ? slotsLine(state, this.#results.get(entry.id)?.messages ?? [], this.#host.capture(), Date.now() / 1000) : null;
+      ? slotsLine(state, this.#results.get(entry.id)?.messages ?? [], this.#host.capture(), Date.now() / 1000)
+      : entry?.id === LORA_ID ? { slots: [], clock: null, advice: null, hop: channelsLine(state, this.#host.capture()) }
+        : null;
     if (!line || (!line.slots.length && !line.clock && !line.advice && !line.hop)) {
       if (!this.#slots.hidden) {
         this.#slots.hidden = true;
@@ -2324,21 +2338,40 @@ export class PluginsPane {
     /** @type {Map<string, string>} */
     const seen = new Map();   // each row's "Seen", which moves on in place every second
     if (showsTable) {
-      // A table per group that the plugin declares, each with its own columns, or one table.
-      for (const section of tableSections(entry.groups, entities)) {
+      // A table per group that the plugin declares, each with its own columns, or one table; LoRa's, one table
+      // whose groups share their columns, a heading's row before each.
+      const lora = entry.id === LORA_ID;
+      /** @type {string[][]} */
+      const loraRows = [];
+      /** @type {Map<string, string>} */
+      const loraHeads = new Map();   // each group's name, by its first row's key
+      const loraKeys = loraColumns(this.#full, oneView);
+      const listed = lora ? entities.map((entity) => loraRow(entity, this.#units)) : entities;
+      for (const section of tableSections(entry.groups, listed)) {
         const sorted = sortEntities(section.entities, this.#sort.column, this.#sort.ascending);
         const rows = sorted.map((entity) => [entity.key,
           ...section.keys.map((k) => cellText(k, entity.fields[k], this.#units))]);
         for (const entity of sorted) seen.set(entity.key, seenText(entity.lastS, now));
+        if (lora) {
+          if (sorted.length) loraHeads.set(sorted[0].key, section.name);
+          loraRows.push(...sorted.map((entity) => [entity.key,
+            ...loraKeys.map((k) => loraCell(k, entity.fields[k]))]));
+          continue;
+        }
         keyParts.push(section.name, section.keys, rows);
-        const press = withMap ? (entry.names ? 'both' : 'map') : entry.names ? 'card' : null;
+        const press = withMap ? (hasCards(entry) ? 'both' : 'map') : hasCards(entry) ? 'card' : null;
         parts.push(() => this.#table(section.keys, rows, seen, press, section.name));
+      }
+      if (lora) {
+        keyParts.push(loraKeys, loraRows, [...loraHeads]);
+        parts.push(() => this.#table(loraKeys, loraRows, seen, withMap ? 'both' : 'card', '', loraHeads));
       }
       keyParts.push(this.#sort);
     }
     if (showsJournal) {
       const lines = (kept ? kept.messages : []).slice(-200).reverse()
-        .map((message) => journalLine(message, this.#units));
+        .map((message) => ({ ...journalLine(message, this.#units),
+          ...(entry.id === LORA_ID ? lineHead(message) : {}) }));
       keyParts.push(lines);
       parts.push(() => this.#journal(lines, entry.id));
     }
@@ -2346,6 +2379,7 @@ export class PluginsPane {
       const map = this.#pluginMap(entry);
       map.setRaster(null);
       if (entry.id === FT8_ID) map.setLegend(legendItems(entities));
+      else if (entry.id === LORA_ID) map.setLegend(formatLegend(entry.groups, entities));
       const aircraft = mapAircraft(entities, this.#units);
       const tracks = this.#tracksOf(entry.id);
       keepTracks(tracks, aircraft, now, entry.trackS);
@@ -3095,9 +3129,10 @@ export class PluginsPane {
    * @param {'map' | 'card' | 'both' | null} press  what a press on a row does: select its entity, on the map too,
    *   open its card, with its name, or both, for the ISM sensors' map; nothing for null
    * @param {string} heading  its group's, "" for a table in one piece
+   * @param {Map<string, string>} [groups]  a heading's row before the row of each key, LoRa's formats
    * @returns {HTMLElement}
    */
-  #table(keys, rows, seen, press, heading) {
+  #table(keys, rows, seen, press, heading, groups) {
     const table = el('table', 'results');
     if (heading) table.createCaption().textContent = heading;
     const head = el('tr');
@@ -3119,6 +3154,15 @@ export class PluginsPane {
     thead.append(head);
     const body = el('tbody');
     for (const [key, ...cells] of rows) {
+      const group = groups?.get(key);
+      if (group !== undefined) {
+        const row = el('tr', 'group');
+        const th = el('th', '', group);
+        th.scope = 'colgroup';
+        th.colSpan = keys.length + 1;
+        row.append(th);
+        body.append(row);
+      }
       const tr = el('tr');
       const when = el('td', '', seen.get(key) ?? '');
       when.dataset.seen = key;
@@ -3132,6 +3176,7 @@ export class PluginsPane {
           pick.type = 'button';
           // A row without a first cell's value, such as an aircraft without its call sign yet, is named by its key.
           const named = cell === '—' ? key : cell;
+          const details = groups ? 'its details' : 'its details and name';
           if (press === 'map') {
             pick.setAttribute('aria-pressed', String(key === this.#selected));
             pick.setAttribute('aria-label', `${named}: select and centre the map on it`);
@@ -3139,15 +3184,15 @@ export class PluginsPane {
             pick.setAttribute('aria-pressed', String(key === this.#selected));
             pick.setAttribute('aria-haspopup', 'dialog');
             pick.setAttribute('aria-expanded', String(key === this.#carded));
-            pick.setAttribute('aria-label', `${named}: select it on the map, its details and name`);
+            pick.setAttribute('aria-label', `${named}: select it on the map, ${details}`);
           } else {
             pick.setAttribute('aria-haspopup', 'dialog');
             pick.setAttribute('aria-expanded', String(key === this.#carded));
-            pick.setAttribute('aria-label', `${named}: its details and name`);
+            pick.setAttribute('aria-label', `${named}: ${details}`);
           }
           td.append(pick);
           tr.append(td);
-        } else tr.append(el('td', '', cell));
+        } else tr.append(el('td', groups && keys[index] === 'latest' ? 'latest' : '', cell));
       });
       if (at >= cells.length) tr.append(when);
       if (press) {
@@ -3166,7 +3211,8 @@ export class PluginsPane {
   }
 
   /**
-   * @param {import('./plugins.js').JournalLine[]} lines  the latest first
+   * @param {(import('./plugins.js').JournalLine & {format?: string, who?: string})[]} lines  the latest first, LoRa's with their format
+   *   and sender
    * @param {string} id  the plugin's
    * @returns {HTMLElement}
    */
@@ -3178,7 +3224,10 @@ export class PluginsPane {
       const says = el('span', '', line.text);
       // The frame as its standard format writes it, under what it says.
       if (line.frame) says.append(el('code', 'frame', line.frame));
-      item.append(el('time', '', line.time), says);
+      item.append(el('time', '', line.time));
+      if (line.format) item.append(el('span', 'format', line.format));
+      if (line.who) item.append(el('b', 'who', line.who));
+      item.append(says);
       // A message's Reply, greyed: Radiolack does not transmit, and Why?'s card says so.
       if (line.reply) {
         const reply = el('button', 'reply', 'Reply');
@@ -3304,13 +3353,13 @@ export class PluginsPane {
     }
     const row = /** @type {HTMLElement | null} */ (target.closest('tr[data-key]'));
     const shown = this.#tab === null ? undefined : this.#entry(this.#tab);
-    if (row && row.dataset.key && shown && shown.names && !this.#mapShown) {
+    if (row && row.dataset.key && shown && hasCards(shown) && !this.#mapShown) {
       const opener = row.querySelector('.pick');
       if (opener instanceof HTMLElement) this.#openEntityCard(shown, row.dataset.key, opener);
       return;
     }
-    if (row && row.dataset.key && shown && shown.names && this.#map) {
-      // The ISM sensors' map: the row's sensor selected on it, and its card, with its name, open; on one view,
+    if (row && row.dataset.key && shown && hasCards(shown) && this.#map) {
+      // The ISM sensors' map, or LoRa's: the row's sensor selected on it, and its card open; on one view,
       // the card a sheet over the table, the map showing it once chosen.
       const key = row.dataset.key;
       this.#choices = [];
@@ -3854,8 +3903,20 @@ export class PluginsPane {
     if (heading) heading.id = 'plugin-card-heading';
     this.#card.replaceChildren(body);
     this.#card.hidden = false;
+    this.#cardScrim.hidden = !ONE_VIEW.matches;
+    this.#placeCard(chip, kind, x);
+    chip.setAttribute('aria-expanded', 'true');
+    /** @type {HTMLButtonElement | null} */ (body.querySelector('button:not(:disabled)'))?.focus();
+  }
+
+  /**
+   * Place the open card by what opened it, for its height: again once an entity's fields fill it.
+   * @param {HTMLElement} chip
+   * @param {string} kind
+   * @param {number} [x]
+   */
+  #placeCard(chip, kind, x) {
     const oneView = ONE_VIEW.matches;
-    this.#cardScrim.hidden = !oneView;
     const r = chip.getBoundingClientRect();
     if (kind === 'describe') {
       // A wide form: at the window's top, in its middle, scrolled within.
@@ -3870,8 +3931,6 @@ export class PluginsPane {
         this.#card.style.top = `${Math.round(Math.max(8, r.top - 6 - this.#card.offsetHeight))}px`;
       }
     }
-    chip.setAttribute('aria-expanded', 'true');
-    /** @type {HTMLButtonElement | null} */ (body.querySelector('button:not(:disabled)'))?.focus();
   }
 
   /** @param {Event} event */
@@ -3959,8 +4018,8 @@ export class PluginsPane {
 
   /**
    * Open an entity's card under its row's button, for a plugin whose
-   * entities take names: its name, which the user changes, and its
-   * fields; on one view, a sheet.
+   * entities have one (`hasCards`): its name, which the user changes,
+   * where it takes one, and its fields; on one view, a sheet.
    * @param {PluginEntry} entry
    * @param {string} key  the entity's
    * @param {HTMLElement} opener  its row's button
@@ -3970,10 +4029,11 @@ export class PluginsPane {
     const entity = kept ? namedEntities(entry.id, kept.entities, this.#entityNames).find((one) => one.key === key)
       : undefined;
     const nameKey = entity?.fields.name_key;
-    if (!entity || typeof nameKey !== 'string') return;
+    if (!entity || (entry.names && typeof nameKey !== 'string')) return;
+    const named = typeof nameKey === 'string';
     if (!this.#card.hidden) this.#closeCard();
     const card = el('div', 'plugin-card-body');
-    card.append(el('h3', '', entity.key));
+    card.append(el('h3', '', named ? entity.key : entityName(entity)));
     const field = el('div', 'field');
     const label = el('label', '', 'Name');
     label.htmlFor = 'plugin-card-name';
@@ -3995,17 +4055,19 @@ export class PluginsPane {
     const save = el('button', 'btn primary', 'Save');
     save.type = 'button';
     save.dataset.act = 'name';
-    actions.append(close, save);
+    actions.append(...(named ? [close, save] : [close]));
     const status = el('p', 'note entity-status');
     status.setAttribute('role', 'status');
     status.hidden = true;
-    card.append(field, list, status, actions);
+    card.append(...(named ? [field, list, status, actions] : [list, actions]));
     this.#openCard(opener, entry.id, 'entity', card);
-    this.#card.dataset.nameKey = nameKey;
+    if (named) this.#card.dataset.nameKey = nameKey;
+    else delete this.#card.dataset.nameKey;
     this.#carded = key;
     opener.closest('tr')?.classList.add('picked');
     this.#drawEntityCard(entry, [entity], this.#clock(entry.id));
-    input.focus();
+    this.#placeCard(opener, 'entity');
+    (named ? input : close).focus();
   }
 
   /**
@@ -4021,7 +4083,8 @@ export class PluginsPane {
     const entity = entities.find((one) => one.key === this.#carded);
     if (!entity) { this.#closeCard(); return; }
     const list = this.#card.querySelector('dl');
-    const details = cardDetails(entity, now, this.#units);
+    const details = entry.id === LORA_ID ? loraDetails(entity, entry.groups, now, this.#units)
+      : cardDetails(entity, now, this.#units);
     const text = JSON.stringify(details);
     if (list instanceof HTMLElement && list.dataset.shown !== text) {
       list.dataset.shown = text;

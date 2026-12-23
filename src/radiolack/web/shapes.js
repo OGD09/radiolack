@@ -146,8 +146,8 @@ export const DEFAULT_SHAPE = 'arrow';
 
 /**
  * The colours that an entity's `colour` field names, on the dark halo
- * that outlines every shape: AIS's types of vessel and FT8 and WSPR's
- * bands. Blue is left to the
+ * that outlines every shape: AIS's types of vessel, FT8 and WSPR's
+ * bands and LoRa's formats. Blue is left to the
  * selection (mapview.js).
  * @type {Record<string, string>}
  */
@@ -176,6 +176,8 @@ export const COLOURS = {
   'band-2m': '#ffc9a8',
   'band-1_25m': '#bfe3a0',
   'band-70cm': '#e6e6a0',
+  // LoRa's formats (lora.GROUPS), whose legend loratab.js gives.
+  lora_aprs: '#6dbb86',
 };
 
 export const DEFAULT_COLOUR = 'default';

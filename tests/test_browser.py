@@ -5020,6 +5020,56 @@ class BrowserTest(unittest.TestCase):
                     "Band hopping moves a receiver reserved for it alone: stop, then start it reserved.")
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_lora_s_tab_shows_its_channels_its_formats_and_its_stations_on_the_map(self):
+        # LoRa (plugins.md, LoRa's tab, layout A), on its free channel: a raw frame alone, without a map; then
+        # LoRa APRS's gateway, placed, the map over Stations | Journal, the formats' headings in one table, the
+        # legend, a station's card, which takes no name, and each journal line's format and sender.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            url = self.serve(RtlSdrSource("lora", program=FAKE_RTL_TCP, centre_hz=434_000_000,
+                                          sample_rate_hz=1_024_000))
+            with self.subTest(browser=browser), self.interfaces(browser, url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                self.open_menu(page, "decode")
+                page.get_by_role("switch", name="Run LoRa").click()
+                page.keyboard.press("Escape")
+                line, body = page.locator("#pane-slots"), page.locator("#pane-body")
+                page.get_by_role("button", name="LoRa's settings").click()
+                page.locator("#ps-lora-free_spreading").select_option("8")
+                frequency = page.locator("#ps-lora-free_hz")
+                frequency.fill("433.975")
+                frequency.press("Enter")
+                expect(line).to_have_text("1 channel: free 433.975")
+                expect(body.locator("tr.group")).to_have_text(["Other"], timeout=40_000)
+                expect(body.locator("tbody tr[data-key]")).to_contain_text("sync word 0x57, 12 bytes")
+                expect(body.locator(".map-legend")).to_have_count(0)
+                # The free channel on LoRa APRS's gateway.
+                page.locator("#ps-lora-free_spreading").select_option("9")
+                frequency.fill("433.775")
+                frequency.press("Enter")
+                expect(body.locator("tr.group")).to_have_text(["LoRa APRS", "Other"], timeout=40_000)
+                expect(body.locator(".map-legend li")).to_have_text(["LoRa APRS"])
+                expect(body.locator("thead")).to_have_count(1)
+                page.get_by_role("button", name="LoRa's settings").click()
+                gateway = body.locator("tbody tr", has_text="Q3LMN-10")
+                expect(gateway).to_contain_text("433.775")
+                pick = gateway.locator(".pick")
+                expect(pick).to_have_attribute("aria-label", "Q3LMN-10: select it on the map, its details")
+                pick.click()
+                card = page.locator("#plugin-card")
+                expect(card).to_contain_text("Spreading factor")
+                expect(card.locator("input")).to_have_count(0)
+                box = card.bounding_box()
+                self.assertGreaterEqual(box["y"], 0)
+                self.assertLessEqual(box["y"] + box["height"], page.viewport_size["height"])
+                card.get_by_role("button", name="Close").click()
+                expect(card).to_be_hidden()
+                expect(pick).to_be_focused()
+                body.get_by_role("button", name="Journal", exact=True).click()
+                first = body.locator("ol.journal li", has_text="LoRa APRS").first
+                expect(first.locator(".who")).to_have_text("Q3LMN-10")
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_aprs_s_channel_saved_as_i_q_is_decoded_again_from_decode(self):
         # APRS on the fake receiver's packets: Save I/Q, beside Save journal, records its channel into the
         # recordings folder. Stopped, its start in Decode offers that recording under "On a recording…",

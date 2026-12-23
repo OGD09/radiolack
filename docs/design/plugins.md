@@ -7490,6 +7490,17 @@ bytes by: apart from this measure, whose frames all carry one, trials
 within 1 dB of the limit returned a few whose bytes were wrong. The
 plugin marks such a frame "no CRC".
 
+**The processor time depends on the computer's heat.** Measured again
+the same day on the same laptop, its owner's Radiolack running beside,
+at a load of 2.5 to 7, the spike's own commit took 48.7% to 52.2% of a
+core for six channels, and 62.2% once with other tests running, its
+first run with the same seeds and options giving 50.0% where it had
+given 38.3%; main, with channels of several rates, took 50.4% and 53.7%
+in turn with it. The code did not slow down. The processor was then at
+94 °C and slowing itself down, which the measure counts as work: the
+likely cause, not proven. The rule's 50% is thus met on a computer that
+keeps its speed, and passed by a little on a hot one.
+
 ### LoRa's pull requests
 
 1. This design, with its decisions in [`scoping.md`](scoping.md), the
@@ -7533,9 +7544,7 @@ plugin marks such a frame "no CRC".
   through APRS's own reader (`aprs.Stations`), any other frame raw, and
   the free channel; the band plans name no LoRa frequency until pull
   request 5, so that the free channel alone receives, its tab saying to
-  type its frequency until then (`Plugin.no_channels`), in the pane's
-  general tab, LoRa's own tab waiting for the owner's approval of its
-  mock-ups. Frames of Meshtastic and LoRaWAN, known by their sync words,
+  type its frequency until then (`Plugin.no_channels`). Frames of Meshtastic and LoRaWAN, known by their sync words,
   show raw on the free channel alone, and are left out of a known one
   while their format is unticked. A frame at SF 10 to 12 lasts long
   enough for the receiver's own clock to lose it from about 30 ppm: the
@@ -7545,6 +7554,21 @@ plugin marks such a frame "no CRC".
   off or more, may still hear nothing there. Its errors are logged by
   their type and code lines alone, though the plugin is of the open
   family, as it may hear private correspondence.
+- **Pull request 4b, its tab** (`loratab.js`): layout A of the mock-ups,
+  the owner's choice on 2026-12-23, the map first, then Stations |
+  Journal under it, the list taking the whole height until a station
+  gives its position; set aside: B, the messages first, as the pagers'.
+  The line under the head names the channels decoded, by format, and
+  says in amber when none lies within the span or when more do than it
+  decodes. The table has the same columns for every format, name, what,
+  MHz, SF, SNR, latest and seen, the frames too over the whole window,
+  and name, what, SNR and seen on a phone, a heading before each
+  format; a press on a row opens a card with every field, without a name
+  to type until pull request 7. Each line of the journal begins with its
+  format, left out on a phone, and its sender. The map draws LoRa APRS's stations
+  with their symbols' shapes, in their format's colour, which its legend
+  names. The keys' settings and the greyed functions of the same
+  mock-ups come with pull requests 7 and 10.
 
 ### LoRa's done when
 
