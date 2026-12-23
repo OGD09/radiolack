@@ -61,7 +61,9 @@ Taken with the owner on 2026-12-06, in this order:
   not now (the voice designed on 2026-12-13, [Part 3](#part-3-the-vfos-voice);
   FT8's QSO, FT4's since 2026-12-22, and WSPR's beacon built and greyed
   with their plugin, the owner's choice on 2026-12-20, amending this answer:
-  [`plugins.md`](plugins.md), FT8 and WSPR's transmission, greyed); and never, not even greyed, what no amateur licence allows.
+  [`plugins.md`](plugins.md), FT8 and WSPR's transmission, greyed; LoRa
+  APRS's five functions with LoRa's plugin, decided on 2026-12-23); and
+  never, not even greyed, what no amateur licence allows.
   Set aside: showing ADS-B's or AIS's transmission greyed, which would
   promise what no amateur licence gives.
 
@@ -116,6 +118,7 @@ APRS's now and the others with their plugins (question 2):
 | SSTV (with its plugin, [`plugins.md`](plugins.md), SSTV; its modulator with the VFO's voice) | Send an image | Transmits an image in an SSTV mode, with the station's call sign over it and in its FSK ID, through the SSB or FM modulator that the VFO's voice transmission brings ([Part 3](#part-3-the-vfos-voice), pull request 5). Built and shown greyed since SSTV's pull request 7 (plugins/sstvsend.py): the image's audio, read back by the plugin's own decoder in the tests, and its request, which `transmit.request` refuses; past it, since the voice's pull request 5, the voice's push to talk, modulators and log (`voice.Voice.image`), read back through `demod` and the decoder. |
 | FT8, FT4 and WSPR (with their plugin, [`plugins.md`](plugins.md), FT8 and WSPR; designed on 2026-12-20, built greyed in its pull request 8a on 2026-12-21, FT4's in 9c on 2026-12-22, through `voice.Voice.image`) | FT8's and FT4's QSO | Transmits FT8's or FT4's six standard messages from the station's call sign and locator, a CQ in the Mode chosen or a Reply to one from the journal in the CQ's mode, Auto Seq moving to the next as the other station answers, in the slot and at the audio frequency chosen, stopped by a watchdog; WSJT-X's UDP requests that would transmit reach the same refusal. |
 | FT8 and WSPR (the same; built greyed in its pull request 8b on 2026-12-21) | WSPR beacon | Transmits WSPR's beacon, the call sign, locator and power, on a share of the slots, 20% by default, within WSPR's 200 Hz, following WSPR's band hopping if asked. |
+| LoRa (with its plugin, [`plugins.md`](plugins.md), LoRa APRS's transmission, greyed; designed on 2026-12-23) | LoRa APRS's position beacon, acknowledgements, messages, digipeating and frames from KISS programs | APRS's five functions above, their frames written as LoRa APRS's text and sent by a LoRa modulator, on the amateur bands and in the clear alone, never encrypted. |
 
 **Not a plugin's**: the VFO's voice, in FM, USB, LSB and AM, designed
 on 2026-12-13 ([Part 3](#part-3-the-vfos-voice)); for a design of its
@@ -126,11 +129,13 @@ plugin).
 
 **Never built, never shown, not even greyed**, whatever is decided
 later, as no amateur licence allows them: ADS-B, Mode S and Mode A/C,
-AIS, the ISM sensors' protocols, pagers outside the amateur bands,
+AIS, the ISM sensors' protocols, LoRaWAN, pagers outside the amateur bands,
 anything outside the amateur bands, and the re-emission of signals
 received outside the amateur service (a replay). A digipeater's
 re-emission of amateur frames is the amateur service's own, and stays
-in the first table.
+in the first table. Meshtastic is left out too, by the owner's choice
+(2026-12-23): its networks are encrypted by default, which the amateur
+service forbids, and amateurs' use of it in the clear is not taken up.
 
 ## The path
 
