@@ -962,14 +962,15 @@ export const isFrequency = (setting) => setting.type === 'number' && setting.key
 
 /**
  * A number setting's value as its field shows it: a frequency in MHz, and
- * empty while the band plan gives it.
+ * empty while the band plan gives it, or at its default where a hint says
+ * what that is, LoRa's free channel's "Off".
  * @param {PluginSetting} setting
  * @param {boolean | string | number} value
  * @param {PluginState} state
  * @returns {string}
  */
 export function settingText(setting, value, state) {
-  if (state.fromPlan.includes(setting.key)) return '';
+  if (state.fromPlan.includes(setting.key) || (setting.hint && value === setting.default)) return '';
   if (!isFrequency(setting) || typeof value !== 'number') return String(value);
   return formatFrequency(value);
 }
@@ -989,9 +990,10 @@ export function settingValue(setting, input) {
       : { error: `${setting.name}: not one of its choices` };
   }
   const text = String(input).trim();
+  // Empty, the band plan's for a planned one, or what its hint says.
+  if (text === '' && (setting.planned || setting.hint)) return { value: setting.default };
   if (isFrequency(setting)) {
-    // A frequency typed as every frequency is; empty, the band plan's for a planned one.
-    if (text === '' && setting.planned) return { value: setting.default };
+    // A frequency typed as every frequency is.
     const hz = parseFrequency(text);
     const [lowest, highest] = setting.range ?? [-Infinity, Infinity];
     if (hz === null || hz < lowest || hz > highest) return { error: `${setting.name}: not a frequency` };

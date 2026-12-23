@@ -1316,7 +1316,7 @@ the history under the tag `v0.1.0`.
   is lost from about 30 ppm; `lora`, LoRa's plugin (plugins.md, Where
   LoRa stands), of the open family, its errors shown by their type and
   code lines alone, as the private family's (`Plugin.private_errors`):
-  the known channels that the band plan names, none so far, LoRa APRS's
+  the known channels that the band plan names, LoRa APRS's so far,
   first, every spreading factor at once, then the free channel typed in
   its settings, at its own (`_channels`), each at twice its bandwidth on
   the air (`Block.rate_scale`); LoRa APRS's text into an `ax25.Packet`

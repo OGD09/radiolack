@@ -901,10 +901,10 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any(line.endswith(" CQ Q3SEA JD84") for line in lines), lines)
         self.assertTrue(any(" Rx FT4 " in line and line.endswith(" CQ Q6FF HD27") for line in lines), lines)
 
-    async def test_lora_decodes_the_fake_band_s_stations_on_its_free_channel(self):
-        # LoRa (plugins.md, LoRa, pull request 4a), as --decode lora starts it: no band plan names its frequencies
-        # yet, so that it waits until a free channel is typed, then reads LoRa APRS's packets there, in the open
-        # family, without tuning or reserving the receiver.
+    async def test_lora_decodes_the_fake_band_s_stations_on_its_known_channels(self):
+        # LoRa (plugins.md, LoRa, pull requests 4a and 5), as --decode lora starts it: LoRa APRS's packets on the
+        # band plan's channels, whatever their spreading factor, without tuning or reserving the receiver; then,
+        # LoRa APRS unticked and no free channel typed, it waits, saying what to do, until one is.
         self.engine.close()
         self.engine = self.started(plugins=PLUGINS)
         radio, subscription = await self.shown({"kind": "rtl_sdr", "device": "lora"})
@@ -916,16 +916,10 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
             return next(entry for entry in message["plugins"] if entry["id"] == "lora")
         radio.configure_plugin({"id": "lora", "run": True}, subscription)
         plugins = await message_where(subscription, state("plugins", lambda message:
-                                                          lora_state(message)["state"] == "waiting"))
-        self.assertEqual(lora_state(plugins)["channels"], [])
-        self.assertEqual(lora_state(plugins)["why"],
-                         "no channel to decode: type the free channel's Frequency in its settings")
-        radio.configure_plugin({"id": "lora", "settings": {"free_hz": fake_rtl_tcp.LORA_HZ, "free_spreading": "9"}},
-                               subscription)
-        plugins = await message_where(subscription, state("plugins", lambda message:
                                                           lora_state(message)["state"] == "running"))
         self.assertEqual([(each["frequency_hz"], each["label"]) for each in lora_state(plugins)["channels"]],
-                         [(fake_rtl_tcp.LORA_HZ, "Free")])
+                         [(frequency_hz, "LoRa APRS") for frequency_hz in (fake_rtl_tcp.LORA_HZ, 433_900_000,
+                                                                          439_912_500)])
         radio.configure_plugin({"results": ["lora"]}, subscription)
         seen: dict[str, dict] = {}
 
@@ -936,6 +930,18 @@ class RadioProcessTest(unittest.IsolatedAsyncioTestCase):
         await message_where(subscription, heard, timeout=30)
         self.assertEqual((seen["Q3LMN-10"]["family"], seen["Q3LMN-10"]["spreading_factor"]), ("lora_aprs", 9))
         self.assertAlmostEqual(seen["Q3LMN-10"]["latitude"], -46.2)
+        radio.configure_plugin({"id": "lora", "settings": {"lora_aprs": False}}, subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message:
+                                                          lora_state(message)["state"] == "waiting"))
+        self.assertEqual((lora_state(plugins)["channels"], lora_state(plugins)["why"]),
+                         ([], "no channel to decode: tick LoRa APRS, or type the free channel's Frequency, "
+                              "in its settings"))
+        radio.configure_plugin({"id": "lora", "settings": {"free_hz": fake_rtl_tcp.LORA_HZ, "free_spreading": "9"}},
+                               subscription)
+        plugins = await message_where(subscription, state("plugins", lambda message:
+                                                          lora_state(message)["state"] == "running"))
+        self.assertEqual([(each["frequency_hz"], each["label"]) for each in lora_state(plugins)["channels"]],
+                         [(fake_rtl_tcp.LORA_HZ, "Free")])
 
     async def test_pagers_decode_the_vfo_s_channel_whatever_its_mode(self):
         # Listen's default, "The VFO" (plugins.md, Where Pagers stands, pull request 4): the channel at the VFO's

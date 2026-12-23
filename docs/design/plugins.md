@@ -7228,17 +7228,21 @@ entries, which reads it again.
 
   | Where | Frequency | SF, coding | Source |
   | --- | --- | --- | --- |
-  | Common usage, every region | 433.775 MHz | 12, 4/5 | IARU Region 1's VHF Handbook 11.01 (December 2026), whose 70 cm plan writes "LORA" beside 434.000 MHz, the centre of digital experiments, 125 kHz at most by its notes, and digital channels from 433.625 to 433.775 MHz, naming neither frequency for LoRa; OeVSV's paper VIE19 C5-015 (2019), which proposes 433.775 MHz to the gateways and 433.900 MHz back; the LoRa APRS firmwares' default |
-  | United Kingdom | 439.9125 MHz | 12, 4/5 | The RSGB's band plan of 2026, note 9 of its 430 MHz sheet, low-power LoRa of 125 kHz at most, naming no APRS; the settings from LoRa APRS firmwares |
-  | Poland | 434.855 MHz | 9, 4/7 | A LoRa APRS firmware's settings, a site naming the country |
-  | Americas, an alternative | 915.000 MHz | 12, 4/5 | A LoRa APRS firmware's settings |
+  | Region 1 | 433.775 MHz, to the gateways, and 433.900 MHz, back | 12, 4/5 | IARU Region 1's VHF Handbook 8.50 (July 2019), note p of its 430 MHz plan, both, 125 kHz each; DARC's plan of May 2025 and OeVSV's, as served, still give both; the settings from LoRa APRS firmwares |
+  | Americas, Asia-Pacific | 433.775 MHz, a common usage, no plan's assignment | 12, 4/5 | https://lora-aprs.org/settings/, read on 2026-12-23: "Most of World", North America and Asia-Pacific among them |
+  | United Kingdom | 439.9125 MHz | 12, 4/5 | The RSGB's band plan of 2026, note 9 of its 430 MHz sheet, low-power LoRa of 125 kHz at most, naming no APRS; its use for LoRa APRS from the same page |
+  | Poland, left out | 434.855 MHz | 9, 4/7, or 12, 4/5 | A LoRa APRS firmware's settings, then the same page, which disagree on the settings |
+  | Americas, an alternative, left out | 915.000 MHz | 12, 4/5 | A LoRa APRS firmware's settings; the same page says that no frequency is agreed there |
 
-  No IARU document read for Regions 2 and 3 names a LoRa APRS
-  frequency, nor does the WIA's plan of 2026: 433.775 MHz there rests on
-  the firmwares and on their users' pages. A plan takes only what lies
-  within its region's amateur bands. The handbook's edition 10.03, read
-  first, had the same "LORA (p)"; in 11.01 the note that it means is
-  lettered k.
+  The handbook 11.01 (December 2026) keeps the table's "LORA (p)", as
+  10.03 did, and a limit of 125 kHz in a note now lettered k, and names
+  neither frequency. No plan read for Regions 2 and 3 names LoRa: the
+  IARU's two, the ARRL's page and the WIA's plan of 2026, read on
+  2026-12-23. A plan takes only what lies within its region's amateur
+  bands.
+  Poland's 434.855 MHz and the Americas' 915 MHz are in no plan: no
+  society's plan read names them, only firmwares' settings and that
+  page. The free channel takes them.
 - **Meshtastic**, sync word 0x2B, from its firmware's region table and
   its frequency rule, read as facts at commit 069a8b4 of
   meshtastic/firmware: a channel's name, the preset's by default, gives
@@ -7577,6 +7581,21 @@ of six runs without one, a seventh, beside other tests, set aside.
   and the pagers' too: a long one ran past the window's bottom. The
   keys' settings and the greyed functions of the same mock-ups come with
   pull requests 7 and 10.
+- **Pull request 5, LoRa APRS's frequencies**: known frequencies of the
+  band plans that name `lora`, 433.775, 433.900 and 439.9125 MHz in
+  Europe's and France's, 433.775 MHz alone in the Americas' and
+  Asia-Pacific's, whose sources and doubts band-plan.md gives; the
+  plugin decodes those within the span from its start, every spreading
+  factor at once. The suggestion shows "Decode LoRa" while one of its
+  channels fits whole in the span, by the channel's own width, 140 kHz,
+  rather than FT8's margin, so that a press never starts it waiting; a
+  press ticks LoRa APRS. Without LoRa APRS ticked nor a free channel,
+  its tab says to do either. In the Americas' and Asia-Pacific's plans
+  its entry says "common usage", as no plan read assigns it there.
+  Poland's 434.855 MHz and the Americas' 915 MHz stay out (LoRa's
+  frequencies, by region); the free channel takes them. The ISM sensors'
+  suggestion and reservation stay as they were, though 433.900 MHz's
+  channel overlaps theirs at 433.920 MHz: each keeps its button.
 
 ### LoRa's done when
 
