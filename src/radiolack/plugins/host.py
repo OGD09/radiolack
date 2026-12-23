@@ -146,7 +146,9 @@ class PluginHost:
     ``open_channel_iq`` opens and starts a plugin's channel's recording
     (recordings.ChannelRecording), by its id, the channel's frequency,
     or None for the VFO's, and the rate that the plugin asks of its
-    channel, or raises ValueError, saying why."""
+    channel, or raises ValueError, saying why. ``learned`` takes a key that
+    a plugin completed from what it heard (``Output.learned``), on the event
+    loop."""
 
     def __init__(self, catalogue: Mapping[str, Plugin], saved: object, *, on_state: Callable[[], None],
                  on_settings: Callable[[], None], reserve: Callable[[Plugin, Mapping[str, Value]], None],
@@ -158,7 +160,8 @@ class PluginHost:
                  shift: Callable[[float], float] = lambda frequency_hz: 0.0,
                  save_image: Callable[..., Any] | None = None,
                  open_recording: Callable[[str], RecordingSource] | None = None,
-                 open_channel_iq: Callable[[str, float | None, float], Any] | None = None) -> None:
+                 open_channel_iq: Callable[[str, float | None, float], Any] | None = None,
+                 learned: Callable[[Any], None] = lambda key: None) -> None:
         self._catalogue = dict(catalogue)
         self._open_recording = open_recording
         self._open_channel_iq = open_channel_iq
@@ -169,6 +172,7 @@ class PluginHost:
         self._save_image = save_image
         self._context = context
         self._keys = keys
+        self._learned = learned
         self._shift = shift
         self._radio = radio
         self._planned = planned
@@ -1115,6 +1119,8 @@ class PluginHost:
         run = self._runs.get(plugin_id)
         if run is None or self._closed:
             return
+        while run.learned:      # the decoder's thread appending meanwhile
+            self._learned(run.learned.popleft())
         if not run.active:
             self._release_from(plugin_id)       # a plugin stopped by an error holds nothing
             # Its recording read to its end, its journal is whole.

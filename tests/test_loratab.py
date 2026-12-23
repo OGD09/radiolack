@@ -39,6 +39,7 @@ const buoy = node({ name: 'Buoy north', encrypted: false, battery: '81%', latitu
 const device = (fields) => entity('LoRaWAN 0BADF00D', { address: '0BADF00D', family: 'lorawan', encrypted: true,
   counter: 7, size_bytes: 12, port: 10, frames: 2, ...heard, ...fields });
 const joining = entity('LoRaWAN join', { address: '00-2A', join_eui: '00-05', family: 'lorawan', frames: 1, ...heard });
+const joined = device({ name: 'Tide', encrypted: false, join_eui: '00-05', dev_eui: '00-2A' });
 const METRIC = { distance: 'km', altitude: 'm', speed: 'km_h', verticalRate: 'm_s', pressure: 'kpa' };
 const said = (fields) => t.loraRow(entity('Q0AAA', { family: 'lora_aprs', ...fields }), METRIC).fields.latest;
 console.log(JSON.stringify({
@@ -57,7 +58,7 @@ console.log(JSON.stringify({
   nodes: [buoy, node({}), node({ encrypted: false })].map((one) => t.loraRow(one, METRIC).fields)
     .map(({ name, what, frames, latest }) => [name, what, frames, latest]),
   devices: [device({}), device({ name: 'Tide', encrypted: false, size_bytes: 1 }),
-    device({ port: undefined, size_bytes: 0 }), joining].map((one) => t.loraRow(one, METRIC).fields)
+    device({ port: undefined, size_bytes: 0 }), joining, joined].map((one) => t.loraRow(one, METRIC).fields)
     .map(({ name, what, frames, latest }) => [name, what, frames, latest]),
   keys: [t.loraRow(car).key, t.loraRow(raw).lastS],
   latest: [said({ comment: 'LoRa iGate', altitude_m: 3 }), said({ status: 'Calm' }), said({ speed_km_h: 0 }),
@@ -148,7 +149,8 @@ class LoraTabTest(unittest.TestCase):
         self.assertEqual(self.found["devices"], [["0BADF00D", "encrypted", 2, "port 10, 12 bytes"],
                                                  ["Tide", "0BADF00D", 2, "port 10, 1 byte"],
                                                  ["0BADF00D", "encrypted", 2, "0 bytes"],
-                                                 ["00-2A", "join request", 1, ""]])
+                                                 ["00-2A", "join request", 1, ""],
+                                                 ["Tide", "0BADF00D", 2, "port 10, 12 bytes"]])
 
     def test_a_meshtastic_node_by_its_name_or_its_number(self):
         self.assertEqual(self.found["nodes"], [["Buoy north", "!0badf00d", 5, "battery 81%"],

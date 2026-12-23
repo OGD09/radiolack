@@ -1173,7 +1173,8 @@ preferences apart from this computer's.
 
     `id` is what a `lora_keys` message names, given again at each start;
     `kind` is `meshtastic`, a Meshtastic channel's, or
-    `lorawan_session`, a LoRaWAN device's session keys; `limit`, how many the
+    `lorawan_session`, a LoRaWAN device's session keys, or
+    `lorawan_join`, a LoRaWAN device's AppKey; `limit`, how many the
     engine keeps at most. No message carries a key to an interface, this
     computer's included.
 
@@ -1840,7 +1841,9 @@ in the examples, which stands for its published key. A LoRaWAN device's
 `name` is the user's own; its `address`, 8 hexadecimal digits,
 `network_key`, its NwkSKey, and `application_key`, its AppSKey, 32 each,
 are written most significant byte first, alone or between spaces, colons
-or dashes. The engine refuses
+or dashes. The kind `lorawan_join` gives instead the device's `dev_eui`,
+16 hexadecimal digits, and its `app_key`, 32, with its `name`. The engine
+refuses
 any other field or value, and more than 50 keys, without repeating what
 was typed, changing nothing; otherwise it saves them, reads the packets
 that follow with them, and every interface receives the LoRa keys
@@ -2936,7 +2939,8 @@ and later.
   interface sends only for a plugin whose `keys` is true.
   LoRaWAN's session keys, the kind `lorawan_session`, followed with pull
   request 8a, without a new version either: an older interface lists
-  them as "Key", and an older engine refuses the kind.
+  them as "Key", and an older engine refuses the kind; the AppKeys,
+  `lorawan_join`, with pull request 8b, likewise.
 - 8 (2026-12-06): a field's key between braces in a plugin's message's
   `says`, such as `{speed_km_h}`, which the message carries as a number
   beside it and which the interface shows in the units it chooses, as

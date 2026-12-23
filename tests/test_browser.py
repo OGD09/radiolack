@@ -5310,6 +5310,28 @@ class BrowserTest(unittest.TestCase):
                 expect(body.locator("ol.journal")).to_contain_text("Tide 1.4 m", timeout=40_000)
                 for key in typed.values():
                     self.assertNotIn(key, page.content())
+                # The other way, an AppKey, on the same form: the name typed stays, the keys do not.
+                page.get_by_role("button", name="LoRa's settings").click()
+                keys.get_by_role("button", name="Add a key…").click()
+                keys.get_by_role("button", name="LoRaWAN", exact=True).click()
+                name.fill("Buoy")
+                keys.get_by_label("NwkSKey").fill("half typed")
+                keys.get_by_role("button", name="AppKey", exact=True).click()
+                expect(name).to_have_value("Buoy")
+                expect(keys.get_by_label("NwkSKey")).to_have_count(0)
+                expect(keys.locator(".key-form .note").first).to_have_text(
+                    "Reads the device once its next join is heard whole.")
+                keys.get_by_label("DevEUI").fill(f"{lora_modulator.WAN_DEV_EUI:016X}")
+                secret = keys.get_by_label("AppKey", exact=True).and_(keys.locator("input"))
+                expect(secret).to_have_attribute("type", "password")
+                secret.fill(lora_modulator.WAN_APP_KEY.hex())
+                keys.get_by_role("button", name="Save").click()
+                expect(keys.locator(".key > div")).to_have_text(
+                    ["Tide gaugeLoRaWAN device, session keys", "BuoyLoRaWAN device, AppKey"])
+                keys.get_by_role("button", name="Replace Buoy").click()     # it stays of its kind
+                expect(keys.get_by_label("DevEUI")).to_be_focused()
+                expect(keys.get_by_role("button", name="Session keys", exact=True)).to_have_count(0)
+                self.assertNotIn(lora_modulator.WAN_APP_KEY.hex(), page.content())
             server.stop()       # before the next browser's, as above
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")

@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import dataclasses
 import io
 import json
 import logging
@@ -22,14 +23,15 @@ from pathlib import Path
 
 from radiolack.engine import Engine
 from radiolack.plugins import PLUGINS, core, lorawan, meshtastic
-from radiolack.plugins.lorakeys import LIMIT, Keys, LoraKeys
+from radiolack.plugins.lorakeys import LIMIT, Keys, LoraKeys, from_joined_copy, joined_copy
 from radiolack.radioproxy import RadioProcess
 from radiolack.report import RecentMessages
 from radiolack.sources import Sources
 from radiolack.store import KEYS_FILE, SETTINGS_FILE, Store
 from tests import lora_modulator
 from tests.fakes import FAKE_RTL_TCP, FakeRtlTcpRuns, FakeSource
-from tests.lora_modulator import MESH_KEY, WAN_ADDRESS, WAN_APPLICATION_KEY, WAN_NETWORK_KEY
+from tests.lora_modulator import (MESH_KEY, WAN_ADDRESS, WAN_APP_KEY, WAN_APPLICATION_KEY, WAN_DEV_EUI, WAN_NETWORK_KEY,
+                                  wan_session_keys)
 from tests.test_radioproc import WAIT_S, message_where, state, until
 from tests.test_watch_plugin import tool as watch_plugin
 
@@ -39,8 +41,11 @@ BOATS = {"kind": "meshtastic", "name": "Boats", "key": TYPED}
 TIDE = {"kind": "lorawan_session", "name": "Tide", "address": "0bad-f00d", "network_key": WAN_NETWORK_KEY.hex(":"),
         "application_key": WAN_APPLICATION_KEY.hex("-").upper()}
 DEVICE = lorawan.Device("Tide", WAN_ADDRESS, WAN_NETWORK_KEY, WAN_APPLICATION_KEY)
-SECRETS = (MESH_KEY, WAN_NETWORK_KEY, WAN_APPLICATION_KEY)
-FORMS = (TYPED, TIDE["network_key"], TIDE["application_key"],
+JOINING = {"kind": "lorawan_join", "name": "Tide", "dev_eui": f"{WAN_DEV_EUI:016x}", "app_key": WAN_APP_KEY.hex("-")}
+JOINED = lorawan.Joiner("Tide", WAN_DEV_EUI, WAN_APP_KEY,
+                        lorawan.Device("Tide", WAN_ADDRESS, *wan_session_keys(7)))
+SECRETS = (MESH_KEY, WAN_NETWORK_KEY, WAN_APPLICATION_KEY, WAN_APP_KEY, *wan_session_keys(7))
+FORMS = (TYPED, TIDE["network_key"], TIDE["application_key"], JOINING["app_key"],
          *(form for key in SECRETS for form in (
              base64.b64encode(key).decode(), base64.b64encode(key).decode().rstrip("="), key.hex(), key.hex().upper(),
              key.hex(" "), repr(key)[2:-1])))
@@ -105,6 +110,31 @@ class LoraKeysTest(unittest.TestCase):
             self.assertEqual(found_in(str(refused.exception)), [])
             self.assertIsNone(refused.exception.__context__)
             self.assertEqual(keys.stored(), before)
+
+    def test_a_lorawan_device_s_appkey_and_the_session_of_its_join(self) -> None:
+        keys = LoraKeys()
+        keys.apply({"add": JOINING})
+        alone = dataclasses.replace(JOINED, session=None)
+        listed = [{"id": 1, "name": "Tide", "kind": "lorawan_join"}]
+        self.assertEqual((keys.describe(), keys.keys()), (listed, Keys(joiners=(alone,))))
+        for wrong in ({"dev_eui": "2a"}, {"app_key": JOINING["app_key"] + "0"}, {"name": ""},
+                      {name: TIDE[name] for name in ("address", "network_key", "application_key")}):     # kept, never typed
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError) as refused:
+                keys.apply({"replace": 1, "with": {**JOINING, **wrong}})
+            self.assertEqual(found_in(str(refused.exception)), [])
+        # Another device's session, or none, changes nothing; its own is kept once, under the name typed.
+        for other in (alone, dataclasses.replace(JOINED, dev_eui=1), dataclasses.replace(JOINED, app_key=bytes(16))):
+            self.assertFalse(keys.learn(other))
+        self.assertTrue(keys.learn(from_joined_copy(json.loads(json.dumps(joined_copy(JOINED))))))
+        self.assertFalse(keys.learn(JOINED))
+        self.assertEqual((keys.describe(), keys.keys()), (listed, Keys(joiners=(JOINED,))))
+        stored = json.loads(json.dumps(keys.stored()))
+        self.assertEqual((LoraKeys(stored).keys(), Keys.from_copy(stored)), (keys.keys(), keys.keys()))
+        self.assertEqual(LoraKeys([{**stored[0], "address": ""}]).describe(), [])
+        self.assertEqual([from_joined_copy(each) for each in (None, TIDE, {}, TYPED)], [None] * 4)
+        self.assertEqual(found_in(f"{JOINED!r} {keys!r} {keys.keys()!r} {core.Output(learned=[JOINED])!r}"), [])
+        keys.apply({"replace": 1, "with": JOINING})     # typed again: its session is forgotten
+        self.assertEqual(keys.keys(), Keys(joiners=(alone,)))
 
     def test_refuses_changing_and_repeating_nothing(self) -> None:
         keys = LoraKeys()
@@ -262,6 +292,13 @@ class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):
                                  {**TIDE, "network_key": TIDE["network_key"] + "00"}, "Tide 1.4 m",
                                  Keys(devices=(DEVICE,)), [WAN_NETWORK_KEY, WAN_APPLICATION_KEY])
 
+    @unittest.skipUnless(sys.platform == "linux", "reads /proc")
+    async def test_reads_a_device_that_joins_keeps_its_session_and_shows_nowhere(self) -> None:
+        # The radio's process hears the join: Radiolack's keeps the session, for the next start.
+        await self.read_and_look("lora-wan-join", 868_350_000, "lorawan", JOINING,
+                                 {**JOINING, "app_key": JOINING["app_key"] + "00"}, "Joined 0.9 m",
+                                 Keys(joiners=(JOINED,)), [WAN_APP_KEY, *wan_session_keys(7)])
+
     async def read_and_look(self, device: str, centre_hz: int, ticked: str, typed: dict, wrong: dict, text: str,
                             keys: Keys, secrets: list[bytes]) -> None:
         here, away = self.engine.subscribe(), self.engine.subscribe(device="5f0c2a91")
@@ -296,10 +333,12 @@ class NeverGivenBackTest(unittest.IsolatedAsyncioTestCase):
         self.engine.configure_lora_keys({"add": typed})
         await until(lambda: any(text in says for says in told), 60)
         await until(lambda: (self.store.directory / KEYS_FILE).exists())
+        await until(lambda: self.engine.keys == keys)
         radio.report({}, here)
         await until(lambda: any(isinstance(each, dict) and each["type"] == "report" for each in given))
         listed = [each["keys"] for each in given if isinstance(each, dict) and each["type"] == "lora_keys"]
-        self.assertGreaterEqual(listed.count([{"id": 1, "name": typed["name"], "kind": typed["kind"]}]), 2)    # each interface
+        # Each interface.
+        self.assertGreaterEqual(listed.count([{"id": 1, "name": typed["name"], "kind": typed["kind"]}]), 2)
 
         printed = io.StringIO()
         watch = watch_plugin.Watch(watch_plugin.build_parser().parse_args(["1", "lora", "--no-clear"]), printed)

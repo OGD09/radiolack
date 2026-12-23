@@ -117,7 +117,7 @@ function whatOf(fields) {
     return fields.encrypted === true ? 'encrypted' : fields.name ? String(fields.address) : '';
   }
   if (fields[GROUP_FIELD] === LORAWAN) {
-    if (fields.join_eui) return 'join request';
+    if (typeof fields.counter !== 'number') return 'join request';     // nothing but its join heard
     return fields.encrypted === true ? 'encrypted' : String(fields.address);
   }
   const said = [fields.symbol, fields.kind].find((value) => typeof value === 'string' && value);

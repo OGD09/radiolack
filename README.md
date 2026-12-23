@@ -3186,7 +3186,14 @@ as the default channel's are. **LoRaWAN**: a name of your choice, the
 device's address and its two session keys, **NwkSKey** and **AppSKey**,
 as the network's console shows them, most significant byte first; with
 **LoRaWAN** ticked, the device shows under that name, and its content in
-hexadecimal, and as text where it is one. Once saved, a
+hexadecimal, and as text where it is one. Or, under **AppKey**, its
+**DevEUI** and its **AppKey**: Radiolack reads the device from the next
+time that it joins its network, once it has heard its request and the
+network's answer, a few seconds later, and keeps the session's keys until
+the device joins again. A device may go months without joining: switch it
+off and on. In the Americas', Australia's and China's plans the answer
+comes on other frequencies, most often beyond the receiver's span: type
+the session keys there. Once saved, a
 key is never shown again: its name alone stays, to replace or remove it.
 Keys are typed on the computer that runs Radiolack alone, 50 at most;
 paired devices see their names, and what they decrypt. They stay in a
