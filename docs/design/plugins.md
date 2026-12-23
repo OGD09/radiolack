@@ -7511,6 +7511,24 @@ plugin marks such a frame "no CRC".
 9. The saved journal and the local outputs.
 10. LoRa APRS's transmission, greyed.
 
+### Where LoRa stands (2026-12-23)
+
+- **Pull requests 1 and 2**: the design, and the spike, whose result is
+  above.
+- **Pull request 3, channels of several rates for one plugin**: a
+  plugin that takes several channels may take each at its own rate
+  (`Plugin.several_rates`), within its declared rates: each block says
+  its own, and its decoder is made for the receiver's rate, so that a
+  channel that comes or goes leaves it what it holds. 256 are named at
+  most, from 64, and the first six within the span, in the plugin's
+  order, are decoded. Their filters share one transform of the
+  receiver's samples (`dsp.FilterBank`), FT8, FT4 and WSPR's too, or
+  run apart where their rates have no common measure. A channel set of
+  the band plan may name a plugin, its channels then coming to it with
+  the known frequencies, each with the set's name; it gives no default
+  frequency, and the interface never suggests a plugin from it. No
+  shipped plan has one yet.
+
 ### LoRa's done when
 
 The owner, on roamer with an antenna for 70 cm, starts LoRa from the

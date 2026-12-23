@@ -757,8 +757,9 @@ class PluginHost:
                 raise ValueError(f"{plugin.name}'s channels: {error}") from None
             if not channels:
                 raise ValueError(f"{plugin.name}: {channels_wait(channels, rate_hz)}")
-            if rate_hz < channels[0].rate_hz:
-                raise ValueError(f"{plugin.name}'s channels need {channels[0].rate_hz / 1e3:g} kHz of samples: "
+            needed_hz = min(channel.rate_hz for channel in channels)
+            if rate_hz < needed_hz:
+                raise ValueError(f"{plugin.name}'s channels need {needed_hz / 1e3:g} kHz of samples: "
                                  f"the recording gives {rate_hz / 1e3:g} kHz")
             if all(channel_waits(channel, centre_hz, rate_hz) is not None
                    for channel in channels for centre_hz in centres):

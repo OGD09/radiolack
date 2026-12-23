@@ -850,6 +850,7 @@ Each channel set:
 | `first`, `count`, `number` | A regular set: its first channel's centre in whole Hz, how many channels (at least one), and the first one's number. |
 | `list` | Instead of the three above, each channel: `n`, its number or name, `f`, its centre in whole Hz, and an optional `note`. |
 | `mode` | Optional, as a band's. |
+| `decoder` | Optional: the id of the plugin that decodes the set's channels, which are then among that plugin's (plugins.md, LoRa's channels). The engine alone reads it: it gives no default frequency, and the interface suggests no plugin from it. |
 
 Every channel's centre lies inside where its set applies, at least the
 spacing from the next one: a frequency is on a channel within half the

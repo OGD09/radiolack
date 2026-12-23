@@ -590,10 +590,12 @@ the history under the tag `v0.1.0`.
   (`vfo`, `Plugin.vfo_channel`), its filter shifted as the VFO moves,
   several channels at once (`channels`, `Plugin.channels`, FT8 and
   WSPR's pull request 3), named from its settings and the band plan's
-  known frequencies that name it, read at each block, those within the
-  span filtered a filter each and handed in turn to one decoder by
-  `Block.channel`, labelled, of one rate, `MAX_CHANNELS` named and
-  `MAX_DECODED` decoded at most, never
+  known frequencies and channel sets that name it, read at each block,
+  those within the span filtered a filter each, one transform shared
+  (`_Channels`), and handed in turn to one decoder by
+  `Block.channel`, labelled, of one rate, or each of its own
+  (`Plugin.several_rates`), `MAX_CHANNELS` named and
+  `MAX_DECODED` decoded at most, the first that the plugin names, never
   recorded, a setting's group,
   the heading that it shows under (`Setting.group`), the sections of its
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
