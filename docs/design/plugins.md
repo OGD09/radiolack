@@ -7415,10 +7415,16 @@ Built behind `transmit.ENABLED`, False, and shown greyed, as
 - Frames with an explicit header alone: LoRaWAN's beacons are not read.
 - Six channels at once at most, counted by what they cost, so that they
   stay under the spike's rule of half a core at any rate that Radiolack
-  takes: LoRa APRS's count for one, LoRaWAN's, heard both ways, for one
-  and a half, Meshtastic's, twice as wide, for two, and the free one,
+  takes: LoRa APRS's count for one, LoRaWAN's, heard both ways, for
+  1.3, Meshtastic's, twice as wide, for two, and the free one,
   which seeks one spreading factor, for one, or two at 500 kHz. So four
-  of LoRaWAN's at once, or three of Meshtastic's (LoRa's spike's result).
+  of LoRaWAN's at once, or three of Meshtastic's (LoRa's spike's
+  result). At 868 MHz, Meshtastic's and LoRaWAN's three default channels are all
+  decoded, and the two others that Europe's plan names there left out, as
+  the tab says; at 433 MHz, with every format ticked, one of LoRaWAN's
+  three is decoded. Each is
+  taken in the plugin's order while it fits; one that does not is left
+  out alone, and a cheaper one after it may still be taken.
 - A frame sent without a CRC may carry wrong bytes when it is weak.
 - With LoRaWAN ticked, a receiver whose I and Q are unbalanced may show a
   strong frame's image, on the other side of its centre, as a raw frame.
@@ -7542,22 +7548,34 @@ a channel heard both ways takes 1.8 times one of LoRa APRS's, one of
 spreading factor, both ways, the free channel takes half of one up to
 125 kHz, 0.9 at 250 kHz and 1.8 at 500 kHz. Their filters cost about the
 same whatever their kind. Hence LoRa's limits' costs, up to six
-(`core.first_decoded`), checked on busy channels as the spike's, three
-runs of 8 s, a pause of 30 s before each, at 8 MS/s, the highest rate
-that Radiolack takes, medians and extremes:
+(`core.first_decoded`), LoRaWAN's set lower than its ratio, as the
+measure leaves room for it: at 1.5, Europe's 868 MHz lost a channel for
+nothing. They are checked on busy channels as the spike's, three runs of
+8 s, a pause of 30 s before each, at 8 MS/s, the highest rate that
+Radiolack takes, medians and extremes. The owner's Radiolack read a
+receiver beside throughout, taking about 1.3 cores of the four with the
+receiver's service, at a load of 2 to 4:
 
 | Channels at once | Cost | Of one core |
 | --- | --- | --- |
-| Four of LoRaWAN's | 6 | 42.7% (39.7 to 43.4) |
-| Three of Meshtastic's | 6 | 41.6% (40.5 to 53.9, the highest beside other tests) |
-| LoRa APRS's, Meshtastic's, two of LoRaWAN's | 6 | 43.2% (42.6 to 43.8) |
-| Two of LoRa APRS's, Meshtastic's, one of LoRaWAN's | 5.5 | 39.8% (36.4 to 41.7) |
+| Four of LoRaWAN's | 5.2 | 42.7% (39.7 to 43.4) |
+| Three of Meshtastic's | 6 | 42.1% (42.0 to 42.7) |
+| Meshtastic's and three of LoRaWAN's | 5.9 | 43.3% (41.5 to 44.2) |
+| Two of LoRa APRS's, three of LoRaWAN's | 5.9 | 46.0% (42.4 to 46.5) |
+| LoRa APRS's, Meshtastic's, two of LoRaWAN's | 5.6 | 43.2% (42.6 to 43.8) |
+| Two of LoRa APRS's, Meshtastic's, one of LoRaWAN's | 5.3 | 39.8% (36.4 to 41.7) |
 | Six of LoRa APRS's | 6 | 42.8% (41.5 to 45.2) |
 | One of 500 kHz at every spreading factor, LoRa APRS's, LoRaWAN's | | 46.6% (45.5 to 48.0) |
-| Five of LoRaWAN's, over the bound | 7.5 | 49.6% (49.1 to 53.9) |
+| Five of LoRaWAN's, over the bound | 6.5 | 49.6% (49.1 to 53.9) |
 
-At 2.4 MS/s, four of LoRaWAN's took 39.5%, and the spike's own six
-channels, 8.5 by their costs, which the bound no longer lets in
+Three of Meshtastic's had first taken 40.5 to 53.9%, 41.6% at the
+median: the 53.9% was read while the suite ran beside, and the three
+were measured again without it.
+
+At 2.4 MS/s, four of LoRaWAN's took 39.5% (37.2 to 42.0), Meshtastic's
+and three of LoRaWAN's 40.4% (38.1 to 43.2), two of LoRa APRS's and
+three of LoRaWAN's 42.8% (39.1 to 45.6), and the spike's own six
+channels, 7.9 by their costs, which the bound no longer lets in
 together, 48.6% (46.7 to 53.4).
 
 ### LoRa's pull requests
@@ -7665,7 +7683,9 @@ together, 48.6% (46.7 to 53.4).
   within 65% of half the span: 434.020 MHz at 1.024 MS/s in Europe,
   433.895 MHz in the Americas. Where it takes none of those, it takes
   its highest, and the tab says in amber how many of the band's channels
-  lie beyond the span; the bound of those decoded at once stands. Another band,
+  lie beyond the span; the bound of those decoded at once stands,
+  the ones that the receiver was tuned for first (`core.held_first`), as
+  its span may hold the next band's too. Another band,
   format, free channel or band plan moves the receiver in place, or
   leaves it where it is where the plan gives none, the log saying so; a
   refusal, the release, the plugin's stop and a pass that takes the
