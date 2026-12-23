@@ -943,6 +943,9 @@ export class PluginsPane {
   /** @param {import('./stream.js').LoraKeys} keys  the keys typed for LoRa, by name and kind */
   setLoraKeys(keys) {
     this.#loraKeys.setState(keys);
+    // The outputs' note alone: the settings drawn again would take the focus from the keys' buttons.
+    const note = /** @type {HTMLElement | null} */ (this.#panel.querySelector('#pane-keys-note'));
+    if (note) note.hidden = !this.#loraKeys.held;
   }
 
   /** @param {string} message  why the engine refused a key's change */
@@ -3610,6 +3613,12 @@ export class PluginsPane {
     }
     const refused = refusedText(state);
     if (refused) nodes.push(el('p', 'note output-status', refused));
+    if (entry.keys) {
+      const clear = el('p', 'note', 'What your keys decrypt is written there in the clear.');
+      clear.id = 'pane-keys-note';
+      clear.hidden = !this.#loraKeys.held;
+      nodes.push(clear);
+    }
     nodes.push(el('p', 'note', remote ? "Set on this computer: a remote device shows them only."
       : `Served on ${OUTPUT_HOST} alone, while ${entry.name} runs, to this computer's programs, such as a `
         + 'feeder; saved with this receiver.'));

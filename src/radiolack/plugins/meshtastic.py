@@ -39,7 +39,7 @@ import string
 import struct
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, NamedTuple
 
 SYNC_WORD = 0x2B
 BANDWIDTH_HZ = 250_000.0        # the default preset's, LongFast, and most others'
@@ -396,6 +396,18 @@ def read(message: Message) -> Said:
     return said if said is not None else (OTHER_PORTS.get(message.port, "Message"), {})
 
 
+class Told(NamedTuple):
+    """What a packet told: its sender's fields and name, what it says,
+    whether it repeats a packet already told, which a key given since does
+    not read, and whether its content stays encrypted."""
+
+    fields: dict[str, Any]
+    name: str
+    says: str
+    repeated: bool
+    encrypted: bool
+
+
 class Nodes:
     """The nodes heard, by their number (module docstring)."""
 
@@ -415,10 +427,8 @@ class Nodes:
     def _name(self, number: int) -> str:
         return str(self._nodes.get(number, {}).get("name") or node_name(number))
 
-    def read(self, packet: Packet, channels: Sequence[Channel], now_s: float) -> tuple[dict[str, Any], str, str]:
-        """Take a packet: its sender's fields, its sender's name and what it
-        says, "" for a repeat of a packet already told, unless a key given
-        since reads it."""
+    def read(self, packet: Packet, channels: Sequence[Channel], now_s: float) -> Told:
+        """Take a packet."""
         repeat = (packet.sender, packet.packet_id)
         earlier_s, was_read = self._repeats.pop(repeat, (-math.inf, False))
         self._repeats[repeat] = now_s, was_read
@@ -456,5 +466,5 @@ class Nodes:
             node.update(given)
             node["encrypted"] = False
             node["channel"] = message.channel or "in the clear"
-        return dict(node), self._name(packet.sender), "" if repeated else says
+        return Told(dict(node), self._name(packet.sender), says, repeated, message is None)
 

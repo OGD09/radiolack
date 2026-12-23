@@ -228,6 +228,14 @@ def ui_frame(destination: str, source: str, path: Sequence[str], information: by
                   bytes(information))
 
 
+def packet_frame(packet: Packet) -> bytes:
+    """A packet's frame, its FCS left out, its digipeaters marked as it
+    says, for one that came in another form than AX.25's, LoRa APRS's text;
+    ValueError for a packet that AX.25 would not carry."""
+    return _frame([address(str(packet.destination), high=True), address(str(packet.source)),
+                   *(address(str(one), one.high) for one in packet.path)], packet.information)
+
+
 def digipeated(packet: Packet, station: str) -> bytes | None:
     """The frame that ``station``, a digipeater, sends again for ``packet``
     (module docstring), its FCS left out; None where its path does not ask

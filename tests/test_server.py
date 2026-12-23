@@ -34,7 +34,8 @@ from radiolack.updates import UpdateResult
 from tests.test_tiles import JPEG as TILE_JPEG, PNG as TILE_PNG, StandInTileServer, write_mbtiles
 from tests.fakes import (FAKE_CENTRE_HZ, FAKE_RTL_TCP, FakeRtlTcp, FakeRtlTcpRuns, FakeSource, FakeUpdates,
                          plug_usb_device)
-from tests.test_engine import FT8_HOP, FT8_SETTINGS, LORA_CHANNELS, LORA_RESERVATION, LORA_SETTINGS, RECORDINGS_OFF
+from tests.test_engine import (FT8_HOP, FT8_SETTINGS, LORA_CHANNELS, LORA_OUTPUTS, LORA_RESERVATION, LORA_SETTINGS,
+                               RECORDINGS_OFF)
 
 # The states a stream of this computer's interface starts with, after hello, in this order.
 STATES = ("source", "demod", "bookmarks", "band_plan", "antenna_position", "map_tiles", "scanner", "peaks",
@@ -395,7 +396,7 @@ class StreamTest(unittest.IsolatedAsyncioTestCase):
                 {"id": "lora", "state": "off", "why": None,
                  "settings": LORA_SETTINGS,
                  "lost_s": 0.0, "frequency_hz": None, "input": "channels", "channel": None, "channels": LORA_CHANNELS,
-                 "from_plan": [], "journal": None, "journal_stopped": None, "outputs": [], "refused": 0,
+                 "from_plan": [], "journal": None, "journal_stopped": None, "outputs": LORA_OUTPUTS, "refused": 0,
                  "image_problem": None, **RECORDINGS_OFF, "reservation": LORA_RESERVATION}],
                 "holder": None})
             # No satellite followed, none ever.

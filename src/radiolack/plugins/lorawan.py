@@ -253,14 +253,15 @@ class _Known:
 @dataclass(frozen=True)
 class Told:
     """What a frame told of a device: the key that the device goes by, its
-    fields, what the frame says, "" for one sent again as it was, unless a
-    key given since reads it, and the key under which it was heard before
-    its keys read it, if any; ``learned``, the device with the session of
+    fields, what the frame says, whether it was sent ``again`` as it was,
+    which a key given since does not read, and the key under which it was
+    heard before its keys read it, if any; ``learned``, the device with the session of
     its latest join, to keep."""
 
     key: str
     fields: dict[str, Any]
     says: str
+    again: bool = False
     unread: str | None = None
     learned: Joiner | None = dataclasses.field(default=None, repr=False)
 
@@ -400,4 +401,4 @@ class Devices:
             says += f", {_size(len(frame.content))}, encrypted{why}"
         else:
             says += f"{', network commands' if frame.port == 0 else ''}: {content_text(found[1])}"
-        return Told(key, dict(fields), "" if again and (was_read or found is None) else says, unread, learned)
+        return Told(key, dict(fields), says, again and (was_read or found is None), unread, learned)

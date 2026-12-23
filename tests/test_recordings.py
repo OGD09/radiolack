@@ -914,7 +914,7 @@ class DeleteAndReadTest(TemporaryFolder):
         self.assertEqual(sorted(path.name for path in self.folder.iterdir()), sorted(set(others)))
 
     def test_each_shipped_plugin_s_journal_keeps_its_file_s_suffix(self):
-        # The text journals, ADS-B's AVR and APRS's TNC2, keep their common head in a .txt file, as before.
+        # The text journals, ADS-B's AVR, APRS's TNC2 and LoRa's lines, keep their common head in a .txt file.
         from radiolack.plugins import PLUGINS
         from radiolack.plugins.core import load_plugins
         from radiolack.radio import _JOURNAL_SUFFIXES
@@ -922,7 +922,7 @@ class DeleteAndReadTest(TemporaryFolder):
         self.assertEqual({plugin_id: _JOURNAL_SUFFIXES.get(journal, recordings.JOURNAL_SUFFIX)
                           for plugin_id, journal in formats.items()},
                          {"adsb": ".txt", "aprs": ".txt", "ism": ".jsonl", "ais": ".nmea",
-                          "pagers": ".txt", "ft8": ".txt"})
+                          "pagers": ".txt", "ft8": ".txt", "lora": ".txt"})
         self.assertEqual(journal_name(STARTED, "adsb"), "2026-11-06_21-20-00Z_adsb.txt")
         # FT8 and WSPR's, WSJT-X's lines in a .txt file per mode, without the head.
         from radiolack.plugins.core import HEADLESS_JOURNALS

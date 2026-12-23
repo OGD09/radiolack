@@ -1331,7 +1331,13 @@ the history under the tag `v0.1.0`.
   (`packet_of`), read by APRS's reader (`aprs.Stations`), Meshtastic's
   packets by `meshtastic`, LoRaWAN's frames by `lorawan`, whose inverted
   chirps are sought while it is ticked, any other
-  frame raw, an entity per channel, settings and sync word, an
+  frame raw, an entity per channel, settings and sync word; its saved
+  journal, a line per frame (`journal_line`), and its local outputs, KISS
+  on port 8002 (`KISS_PORT`), LoRa APRS's packets alone as AX.25's
+  (`ax25.packet_frame`), those that it does not carry left out and counted
+  (`LeftOut`), its clients `aprs.KissClient`s, and JSON on port 8439
+  (`JSON_PORT`), an object per frame (`json_line`), each frame handed to
+  them as a `Heard`; an
   unticked LoRaWAN's or Meshtastic's by their sync words on the free channel
   alone, a frame
   without a CRC kept only with a known sync word and marked, and what to
@@ -2091,7 +2097,8 @@ the history under the tag `v0.1.0`.
   MIC computed step by step from RFC 4493 (`wan_frame`,
   `wan_join_request`, `wan_join_accept`, `cmac`, `wan`, `wan_joined`),
   which `tests/test_lorawan.py` reads and the `lora-wan` and
-  `lora-wan-join` devices serve at 868.1 MHz.
+  `lora-wan-join` devices serve at 868.1 MHz. `tests/test_lora_outputs.py`
+  reads its journal's lines and its outputs back.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,

@@ -32,8 +32,9 @@ def settings(**given: object) -> dict:
     return {**PLUGIN.defaults(), **given}
 
 
-def frame(payload: bytes, *, sync_word: int = 0x12, spreading: int = 12, crc_passed: bool | None = True) -> Frame:
-    return Frame(0, spreading, 125_000.0, 1, sync_word, payload, crc_passed, 100.0, -7.26, -40.04, False, 20)
+def frame(payload: bytes, *, sync_word: int = 0x12, spreading: int = 12, bandwidth_hz: float = 125_000.0,
+          crc_passed: bool | None = True, inverted: bool = False) -> Frame:
+    return Frame(0, spreading, bandwidth_hz, 1, sync_word, payload, crc_passed, 100.0, -7.26, -40.04, inverted, 20)
 
 
 def read(decoder: LoraDecoder, *frames: Frame, channel: core.ChannelInput = KNOWN, now_s: float = 100.0) -> Output:
