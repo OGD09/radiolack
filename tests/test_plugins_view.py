@@ -417,6 +417,8 @@ console.log(JSON.stringify({
     v.settingText({ ...frequency, key: 'n' }, 5, state({})),
     ...['144.8', ' 144.390 ', '', '5000', 'x'].map((text) => v.settingValue(frequency, text)),
     v.settingValue({ ...frequency, planned: false }, '')],
+  hinted: ['free_hz', 'n'].map((key) => ({ ...frequency, key, planned: false, hint: 'Off' })).flatMap((off) => [
+    v.settingText(off, 0, state({})), v.settingText(off, 144800000, state({})), v.settingValue(off, '')]),
   values: [
     v.settingValue({ key: 'c', name: 'Correct', type: 'bool', default: true, options: [], range: null,
       integer: false }, false),
@@ -1095,11 +1097,14 @@ class PluginsViewTest(unittest.TestCase):
             {"error": "Count: not a number"}])
 
     def test_a_frequency_setting(self):
-        found = self.run_script(VIEW_SCRIPT, "plugins.js")["frequencies"]
+        out = self.run_script(VIEW_SCRIPT, "plugins.js")
+        found = out["frequencies"]
         # A number whose key ends with _hz alone.
         self.assertEqual(found[:3], [True, False, False])
         # In MHz; empty while the band plan gives it; another number as it is.
         self.assertEqual(found[3:6], ["144.800", "", "5"])
+        # At its default, a field with a hint is empty, LoRa's free channel's "Off", and emptied, back to it.
+        self.assertEqual(out["hinted"], ["", "144.800", {"value": 0}, "", "144800000", {"value": 0}])
         # Typed in MHz; empty, the band plan's (its default) for a planned one alone; out of its range or not
         # a frequency refused.
         self.assertEqual(found[6:], [{"value": 144800000}, {"value": 144390000}, {"value": 0},
