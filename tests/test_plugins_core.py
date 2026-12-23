@@ -5,6 +5,7 @@ on synthetic blocks."""
 from __future__ import annotations
 
 import dataclasses
+import math
 import threading
 import time
 import unittest
@@ -654,6 +655,10 @@ class ChannelTest(unittest.TestCase):
             plugin.channels_for(settings, [(14_074_000, "FT8")] * 2)
         with self.assertRaisesRegex(ValueError, f"{core.MAX_CHANNELS} at most"):
             plugin.channels_for(settings, [(14_000_000 + index, "X") for index in range(core.MAX_CHANNELS + 1)])
+        mixed = dataclasses.replace(plugin, channels=lambda settings, planned: tuple(
+            ChannelInput(1e6 * index, 1e4, rate) for index, rate in enumerate((2.5e4, 3e4), 1)))
+        with self.assertRaisesRegex(ValueError, "at one rate, unless"):
+            mixed.channels_for(settings, [])
         for wrong, error in (((ChannelInput(1e6, 1e4, 2.5e4), ChannelInput(2e6, 1e4, 3e4)), ValueError),
                              ((1e6,), TypeError)):
             mixed = dataclasses.replace(plugin, channels=lambda settings, planned, wrong=wrong: wrong)
@@ -664,6 +669,20 @@ class ChannelTest(unittest.TestCase):
         self.assertEqual(core.channels_wait(one, 20_000.0),
                          "its channels need 25 kHz of samples: the receiver gives 20 kHz")
         self.assertEqual(core.channels_wait(one, RATE_HZ), "none of its channels lies within the span")
+        # The narrowest channel is what a receiver may be too slow for, wherever the plugin puts it.
+        two = (ChannelInput(1e6, 4e4, 1e5), *one)
+        self.assertEqual(core.channels_wait(two, 50_000.0), "none of its channels lies within the span")
+        self.assertIn("need 25 kHz", core.channels_wait(two, 20_000.0))
+
+    def test_a_plugin_may_take_channels_of_several_rates(self) -> None:
+        plugin = probe_plugins.RATES
+        taken = plugin.channels_for({}, [(1_000_000, "narrow"), (2_000_000, "wide")])
+        self.assertEqual([(channel.label, channel.rate_hz) for channel in taken], [("wide", 1e5), ("narrow", 2.5e4)])
+        beyond = dataclasses.replace(plugin, channels=lambda settings, planned: (ChannelInput(1e6, 1e4, 2e5),))
+        with self.assertRaisesRegex(ValueError, "20 kS/s to 120 kS/s"):
+            beyond.channels_for({}, [])
+        with self.assertRaisesRegex(ValueError, "alone takes several rates"):
+            dataclasses.replace(probe_plugins.CHANNELS, several_rates=True)     # it may take the VFO's channel
 
 
 class RunTest(unittest.TestCase):
@@ -832,6 +851,48 @@ class RunTest(unittest.TestCase):
         time.sleep(0.1)
         self.assertEqual(sorted(entity["key"] for entity in run.results.since(0)[0]),
                          [f"C{index}" for index in range(core.MAX_DECODED)])
+
+    def test_decodes_first_the_channels_that_the_plugin_names_first(self) -> None:
+        planned = [(CENTRE_HZ + 15_000 * index - 75_000, f"C{index}") for index in range(core.MAX_DECODED + 2)]
+        planned.append((CENTRE_HZ + 60_000, "wide"))
+        run, _ = self.start(probe_plugins.RATES, plan=lambda: planned)
+        for _ in range(12):
+            run.feed(tone(8192, 0.0), RATE_HZ, CENTRE_HZ, 1.0)
+        eventually(lambda: len(run.results.since(0)[0]) == core.MAX_DECODED)
+        time.sleep(0.1)
+        self.assertEqual(sorted(entity["key"] for entity in run.results.since(0)[0]),
+                         [*(f"C{index}" for index in range(core.MAX_DECODED - 1)), "wide"])
+
+    def test_takes_channels_of_several_rates_at_once(self) -> None:
+        # LoRa's input (plugins.md): each channel's blocks at its own rate, the decoder made for the receiver's.
+        probe_plugins.RATES_MADE.clear()
+        planned = [(144_950_000, "narrow"), (145_050_000, "wide")]
+        run, _ = self.start(probe_plugins.RATES, plan=lambda: planned)
+        both = tone(8192, 62_000.0) + tone(8192, -48_000.0)
+        for _ in range(12):
+            run.feed(both, RATE_HZ, CENTRE_HZ, 1.0)
+        wide, narrow = (self.entity(run, key)["fields"] for key in ("wide", "narrow"))
+        self.assertAlmostEqual(wide["strongest_hz"], 145_062_000.0, delta=60.0)
+        self.assertAlmostEqual(wide["rate_hz"], 100_000.0, delta=100.0)
+        self.assertAlmostEqual(narrow["strongest_hz"], 144_952_000.0, delta=20.0)
+        self.assertAlmostEqual(narrow["rate_hz"], 25_000.0, delta=100.0)
+        # One channel leaves: the decoder stays, what it holds of the other with it.
+        planned.pop(0)
+        run.feed(both, RATE_HZ, CENTRE_HZ, 2.0)
+        eventually(lambda: self.entity(run, "wide")["fields"]["blocks"] > 12)
+        self.assertEqual(probe_plugins.RATES_MADE, [RATE_HZ])
+        # Another rate of the receiver: made again.
+        run.feed(tone(8192, 0.0), 2 * RATE_HZ, CENTRE_HZ, 3.0)
+        eventually(lambda: probe_plugins.RATES_MADE == [RATE_HZ, 2 * RATE_HZ])
+
+    def test_channels_whose_rates_have_no_common_measure_filter_apart(self) -> None:
+        channels = [ChannelInput(145_050_000.0, 10_000.0, 25_013.0), ChannelInput(144_950_000.0, 10_000.0, 24_917.0)]
+        together = core._Channels(channels, CENTRE_HZ, RATE_HZ, 1.0)
+        self.assertGreater(math.lcm(*(each.filter.down for each in together.channels)), core.MAX_SHARED_DOWN)
+        samples = tone(65_536, 52_000.0) + tone(65_536, -48_000.0)
+        for piece, channel in zip(together.process(samples), channels):
+            alone = core._Channel(channel, CENTRE_HZ, RATE_HZ, 1.0)
+            np.testing.assert_array_equal(piece, alone.filter.process(samples))
 
     def test_several_channels_wait_while_none_lies_within_the_span(self) -> None:
         planned: list[tuple[int, str]] = []

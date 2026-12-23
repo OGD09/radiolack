@@ -25,7 +25,7 @@ MODES = {"NFM", "AM", "USB", "LSB", "CW", "WFM"}
 COLOUR = re.compile(r"#[0-9a-f]{6}")
 REQUIRED_KEYS = {"from", "to", "name", "type"}
 BAND_KEYS = REQUIRED_KEYS | {"short", "mode", "step", "segments", "decoder", "shift_hz"}
-CHANNEL_SET_KEYS = {"name", "from", "to", "label", "spacing", "mode", "first", "count", "number", "list"}
+CHANNEL_SET_KEYS = {"name", "from", "to", "label", "spacing", "mode", "first", "count", "number", "list", "decoder"}
 CHANNEL_KEYS = {"n", "f", "note"}
 SPOT_KEYS = {"f", "name", "type", "mode", "reference", "decoder"}
 PLUGIN_IDS = set(load_plugins(PLUGINS))      # an entry's decoder names one of them
@@ -215,6 +215,8 @@ class PlanFileChecks:
                 self.assertIn("{n}", channel_set["label"])
                 if "mode" in channel_set:
                     self.assertIn(channel_set["mode"], MODES)
+                if "decoder" in channel_set:
+                    self.assertIn(channel_set["decoder"], PLUGIN_IDS)
                 regular = {"first", "count", "number"}
                 if "list" in channel_set:
                     self.assertFalse(regular & set(channel_set))
@@ -602,6 +604,32 @@ class EnginePlanTest(unittest.TestCase):
         self.assertEqual(plan.decoder_frequencies("p"), ((300, "L"),))
         self.assertEqual((plan.decoder_frequencies("r"), BandPlan().decoder_frequencies("q")), ((), ()))
         self.assertEqual(bandplan.load_plan("europe").decoder_frequencies("aprs")[0], (144_800_000, "APRS"))
+
+    def test_a_channel_set_names_a_plugin_for_its_channels(self):
+        # LoRaWAN's (plugins.md, LoRa's channels): its channels among the known frequencies that name the plugin,
+        # each with the set's name, and never the plugin's default frequency.
+        regular = {"name": "S", "from": 200, "to": 300, "label": "ch {n}", "spacing": 20, "first": 210, "count": 2,
+                   "number": 0, "decoder": "q"}
+        listed = {"name": "T", "from": 300, "to": 400, "label": "ch {n}", "spacing": 20, "list": [{"n": "1", "f": 350}]}
+        data = {"format": bandplan.PLAN_FORMAT, "name": "P", "wfm_deemphasis_us": 50, "channels": [regular, listed],
+                "bands": [{"from": 100, "to": 501, "name": "B", "type": "t"}],
+                "spots": [{"f": 220, "name": "K", "type": "t", "decoder": "q"}]}
+        plan = BandPlan.parse(data)
+        self.assertEqual(plan.decoder_frequencies("q"), ((210, "S"), (220, "K"), (230, "S")))
+        self.assertIsNone(BandPlan.parse({**data, "spots": []}).decoder_frequency("q"))
+        for decoder in ("", "9aprs", 1, ["aprs"]):
+            with self.subTest(decoder=decoder), self.assertRaisesRegex(ValueError, "plugin's id"):
+                BandPlan.parse({**data, "channels": [{**regular, "decoder": decoder}]})
+
+    def test_the_shipped_plans_channel_sets_give_channels_to_lora_alone(self):
+        # Every other plugin's come from the known frequencies that name it alone.
+        for plan_id in bandplan.PLANS:
+            plan = bandplan.load_plan(plan_id)
+            spots = json.loads(bandplan.plan_path(plan_id).read_text(encoding="utf-8"))["spots"]
+            for plugin_id in PLUGIN_IDS - {"lora"}:
+                with self.subTest(plan=plan_id, plugin=plugin_id):
+                    self.assertEqual(sorted(frequency for frequency, _ in plan.decoder_frequencies(plugin_id)),
+                                     sorted(spot["f"] for spot in spots if spot.get("decoder") == plugin_id))
 
     def test_each_plan_names_a_frequency_for_the_pagers_but_asia_pacific_s(self):
         # Pagers' Frequency (plugins.md, Where Pagers stands, pull request 5): IARU Region 1's national usage

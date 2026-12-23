@@ -16,7 +16,9 @@ decodes, whose lowest gives that plugin's default frequency
 (``BandPlan.decoder_frequency``, plugins/core.py); a band or a segment
 may name a plugin too, whose centre, the lowest's, gives that default
 where no known frequency names the plugin: AIS's, between AIS 1 and
-AIS 2, and the interface's suggestion reads them. ``BandPlan.mode_at``
+AIS 2, and the interface's suggestion reads them; and a channel set may
+name one, whose channels are then among those of a plugin that takes
+several (``BandPlan.decoder_frequencies``). ``BandPlan.mode_at``
 gives the mode that the History's Bookmark button gives a frequency: a
 known frequency's within SPOT_TOLERANCE_HZ, else a channel set's within
 half its spacing of one of its channels, else the range's, if any; ``plan_mode`` the mode that the
@@ -95,13 +97,16 @@ class AmateurBand:
 @dataclasses.dataclass(frozen=True)
 class ChannelSet:
     """The channels of a channel set, lowest first, where it applies, from
-    ``from_hz`` to ``to_hz`` excluded."""
+    ``from_hz`` to ``to_hz`` excluded; its name and the plugin that decodes
+    its channels, if any."""
 
     from_hz: int
     to_hz: int
     spacing_hz: int
     mode: str | None
     channels: tuple[int, ...]
+    name: str = ""
+    decoder: str | None = None
 
 
 class BandPlan:
@@ -195,7 +200,8 @@ class BandPlan:
     def decoder_frequency(self, plugin_id: str) -> int | None:
         """The lowest known frequency whose decoder is the plugin
         ``plugin_id``; else the centre of the lowest band or segment whose
-        decoder it is, to the hertz below; None where none names it."""
+        decoder it is, to the hertz below; None where none names it, a
+        channel set's giving none."""
         found = next((frequency for frequency, decoder, _ in self._decoded if decoder == plugin_id), None)
         if found is None:
             found = next(((low + high) // 2 for low, high, decoder in self._decoded_ranges if decoder == plugin_id),
@@ -204,9 +210,13 @@ class BandPlan:
 
     def decoder_frequencies(self, plugin_id: str) -> tuple[tuple[int, str], ...]:
         """The known frequencies whose decoder is the plugin ``plugin_id``,
-        lowest first, each with its name: the channels of a plugin that
+        and the channels of the channel sets whose decoder it is, lowest
+        first, each with its entry's name: the channels of a plugin that
         takes several (plugins/core.py, "channels")."""
-        return tuple((frequency, name) for frequency, decoder, name in self._decoded if decoder == plugin_id)
+        known = [(frequency, name) for frequency, decoder, name in self._decoded if decoder == plugin_id]
+        numbered = [(frequency, each.name) for each in self._sets if each.decoder == plugin_id
+                    for frequency in each.channels]
+        return tuple(sorted(known + numbered))
 
     def range_at(self, frequency_hz: float) -> PlanRange | None:
         """The range that holds ``frequency_hz``, or None outside the plan."""
@@ -360,7 +370,8 @@ def _channel_set(item: object, modes: Sequence[str]) -> ChannelSet:
         channels = [first + index * spacing for index in range(count)]
     if not channels or channels[0] < low or channels[-1] >= high:
         raise ValueError(f"{name}: its channels must lie inside the set")
-    return ChannelSet(low, high, spacing, _mode(item.get("mode"), name, modes), tuple(channels))
+    return ChannelSet(low, high, spacing, _mode(item.get("mode"), name, modes), tuple(channels), name,
+                      _decoder(item, name))
 
 
 def _spot(item: object, modes: Sequence[str]) -> tuple[tuple[int, str | None], bool, str | None, str]:

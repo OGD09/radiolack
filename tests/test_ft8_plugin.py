@@ -20,6 +20,7 @@ from radiolack import bandplan
 from radiolack.plugins import core, ft4, ft8, ft8plugin, maidenhead, wspr
 from radiolack.plugins.core import Block, ChannelInput, PluginRun
 from radiolack.plugins.ft8plugin import FT4, FT8, PLUGIN, WSPR, Ft8Decoder
+from radiolack.plugins.host import PluginHost
 from radiolack.sky import Sky
 from tests import ft8_modulator
 from tests.test_plugins_core import Changes, eventually
@@ -245,6 +246,26 @@ class HoppingTest(unittest.TestCase):
             PLUGIN.reserve(none)
         with mock.patch.object(ft8plugin.time, "time", return_value=T0 + 600):
             self.assertEqual(PLUGIN.reserve(self.HOPPING).label, "20 m")
+
+    def test_the_plugins_state_gives_its_channels_in_every_band_plan(self) -> None:
+        # Its state, whole and in order, whatever the core allows other plugins (LoRa's channels of several rates).
+        centres = {WSPR: (1_838_100, 3_570_100, 7_040_100, 10_140_200, 14_097_100, 18_106_100, 21_096_100, 24_926_100,
+                          28_126_100, 50_294_500),
+                   FT8: (1_841_500, 3_574_500, 7_075_500, 10_137_500, 14_075_500, 18_101_500, 21_075_500, 24_916_500,
+                         28_075_500, 50_314_500),
+                   FT4: (3_596_500, 7_091_500, 10_141_500, 14_141_500, 18_105_500, 21_141_500, 24_920_500, 28_181_500,
+                         50_319_500, 144_171_500)}
+        expected = [{"frequency_hz": float(frequency_hz), "width_hz": 3_200.0, "rate_hz": 12_000.0, "label": mode}
+                    for frequency_hz, mode in sorted((frequency_hz, mode) for mode, each in centres.items()
+                                                     for frequency_hz in each)]
+        for plan_id in bandplan.PLANS:
+            with self.subTest(plan=plan_id):
+                host = PluginHost({PLUGIN.id: PLUGIN}, None, on_state=mock.Mock(), on_settings=mock.Mock(),
+                                  reserve=mock.Mock(), release=mock.Mock(),
+                                  planned_frequencies=bandplan.load_plan(plan_id).decoder_frequencies)
+                self.assertEqual(host.state()["plugins"][0]["channels"], expected)
+        self.assertEqual(core.MAX_DECODED, 6)
+        self.assertFalse(PLUGIN.several_rates)
 
     def test_each_band_s_channels_stand_clear_of_the_dc_and_image_in_every_band_plan(self) -> None:
         span_hz = ft8plugin.RESERVED_RATES_HZ[0]

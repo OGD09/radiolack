@@ -36,6 +36,11 @@ receiver.
   receiver at ``centre_hz``: its entity per channel, keyed by its label,
   "vfo" for the VFO's, gives the strongest frequency there and the
   blocks it took. ``NAMES`` leaves it out too.
+- ``RATES`` ("probe_rates") takes several channels too, each at its own
+  rate, as LoRa's: on each of the band plan's frequencies that name it,
+  10 kHz at 25 kHz, or 40 kHz at 100 kHz for an entry named "wide", those
+  first; its entities are ``CHANNELS``', and ``RATES_MADE`` keeps the rate
+  that each decoder was made for. ``NAMES`` leaves it out too.
 - ``JOURNALING`` ("probe_journaling") takes the receiver and gives
   ``lines`` journal lines a block, "line N", a millisecond apart from the
   block's time, as ADS-B's busy sky would, and no other result; with
@@ -76,7 +81,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 
 import numpy as np
 
@@ -249,6 +254,24 @@ CHANNELS = Plugin(
                                              for frequency_hz, name in planned),
     vfo_channel=lambda settings: ChannelInput(0.0, 10_000.0, 25_000.0),
     reserve=lambda settings: Reservation(float(settings["centre_hz"]), RESERVED_RATES_HZ))
+
+RATES_MADE: list[float] = []
+
+
+def _rates_probe(rate_hz: float, settings: Mapping[str, Value]) -> _ChannelsProbe:
+    RATES_MADE.append(rate_hz)
+    return _ChannelsProbe(rate_hz, settings)
+
+
+def _rates_channels(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]]) -> list[ChannelInput]:
+    return [ChannelInput(float(frequency_hz), *((40_000.0, 100_000.0) if name == "wide" else (10_000.0, 25_000.0)),
+                         label=name)
+            for frequency_hz, name in sorted(planned, key=lambda entry: entry[1] != "wide")]
+
+
+RATES = Plugin(
+    id="probe_rates", name="Rates probe", family="open", input="channels", rates=(20e3, 120e3), several_rates=True,
+    make=_rates_probe, views=("table",), channels=_rates_channels)
 
 # Where the hopping probe's clock puts it, an index into HOPS that a test moves, and the places: the second away
 # from the first, the third beyond the reservable source's reach.
