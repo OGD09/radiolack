@@ -69,10 +69,10 @@ PAGERS_OUTPUTS = [{"name": "multimonng", "on": False, "port": 8437, "listening":
 FT8_OUTPUTS = [{"name": "json", "on": False, "port": 8438, "listening": None, "clients": 0, "why": None},
                {"name": "wsjtx", "on": False, "port": 2237, "listening": None, "clients": 0, "why": None}]
 # LoRa's settings at first, its free channel off, and its channels, Europe's plan's (bandplan-europe.json).
-LORA_SETTINGS = {"lora_aprs": True, "free_hz": 0, "free_bandwidth": "125", "free_spreading": "12",
-                 "band": "automatic"}
+LORA_SETTINGS = {"lora_aprs": True, "meshtastic": False, "meshtastic_default": False, "free_hz": 0, "free_bandwidth": "125",
+                 "free_spreading": "12", "band": "automatic"}
 LORA_RESERVATION = {"label": "433 MHz", "frequencies_hz": [433_775_000.0, 433_900_000.0], "why": None,
-                    "offered": {"band": ["automatic", "433", "440"]}}
+                    "offered": {"band": ["automatic", "433", "440", "868"]}}
 LORA_CHANNELS = [{"frequency_hz": frequency_hz, "width_hz": 140_000.0, "rate_hz": 250_000.0, "label": "LoRa APRS"}
                  for frequency_hz in (433_775_000.0, 433_900_000.0, 439_912_500.0)]
 # FT8, FT4 and WSPR's default settings, its band hopping off and every band ticked, and its hop's state then: why it
