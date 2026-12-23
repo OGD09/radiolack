@@ -1931,7 +1931,9 @@ class BrowserTest(unittest.TestCase):
                 expect(note).to_contain_text("The first 200 rows: zoom in to see the others.")
                 self.assertLessEqual(plan.locator("li").count(), 200)     # a range comes with its known frequencies, or not at all
                 page.locator("#bm-filter").fill("APRS")
-                expect(plan.locator(".item .name")).to_have_text([f"2 m amateur {DOT} APRS", f"70 cm amateur {DOT} APRS"])
+                expect(plan.locator(".item .name")).to_have_text([
+                    f"2 m amateur {DOT} APRS", f"70 cm amateur {DOT} APRS", f"70 cm amateur {DOT} LoRa APRS",
+                    f"70 cm amateur {DOT} LoRa APRS, from gateways", f"70 cm amateur {DOT} LoRa APRS (national use)"])
                 plan.locator(".item", has_text=f"2 m amateur {DOT} APRS").click()
                 expect(page.locator("#freq")).to_have_attribute("aria-valuenow", "144800000")
                 page.locator("#bm-filter").fill("PMR446")
@@ -5075,6 +5077,8 @@ class BrowserTest(unittest.TestCase):
                 known.uncheck()
                 page.locator("#ps-lora-free_spreading").select_option("8")
                 frequency = page.locator("#ps-lora-free_hz")
+                expect(frequency).to_have_value("")
+                expect(frequency).to_have_attribute("placeholder", "Off")
                 frequency.fill("433.975")
                 frequency.press("Enter")
                 expect(line).to_have_text("1 channel: free 433.975")
@@ -5084,6 +5088,9 @@ class BrowserTest(unittest.TestCase):
                 known.check()
                 expect(line).to_have_text("3 channels: LoRa APRS 433.775, 433.900 · free 433.975")
                 expect(body.locator("tr.group")).to_have_text(["LoRa APRS", "Other"], timeout=40_000)
+                frequency.fill("")      # off again
+                frequency.press("Enter")
+                expect(line).to_have_text("2 channels: LoRa APRS 433.775, 433.900")
                 expect(body.locator(".map-legend li")).to_have_text(["LoRa APRS"])
                 expect(body.locator("thead")).to_have_count(1)
                 page.get_by_role("button", name="LoRa's settings").click()
