@@ -596,7 +596,8 @@ the history under the tag `v0.1.0`.
   (`_Channels`), and handed in turn to one decoder by
   `Block.channel`, labelled, of one rate, or each of its own
   (`Plugin.several_rates`), `MAX_CHANNELS` named and
-  `MAX_DECODED` decoded at most, the first that the plugin names, never
+  `MAX_DECODED` decoded at most, the first that the plugin names, each
+  counting by its cost (`ChannelInput.cost`, `first_decoded`), never
   recorded, a setting's group,
   the heading that it shows under (`Setting.group`), the sections of its
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
