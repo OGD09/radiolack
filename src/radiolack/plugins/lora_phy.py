@@ -234,9 +234,11 @@ class Receiver:
         self.bandwidth_hz = float(bandwidth_hz)
         self.carrier_hz = float(carrier_hz)
         self.failed = 0
-        ratio = 1.0 if rate_hz is None else float(rate_hz) / (OVERSAMPLING * self.bandwidth_hz)
+        wanted_hz = OVERSAMPLING * self.bandwidth_hz
+        self.rate_hz = wanted_hz if rate_hz is None else float(rate_hz)
+        ratio = self.rate_hz / wanted_hz
         if abs(ratio - 1) > MAX_RATE_ERROR:
-            raise ValueError(f"LoRa's samples come at {rate_hz:g} Hz, not {OVERSAMPLING * self.bandwidth_hz:g}")
+            raise ValueError(f"LoRa's samples come at {self.rate_hz:g} Hz, not {wanted_hz:g}")
         self._stretch = _Stretch(ratio) if abs(ratio - 1) > EXACT_RATE else None
         self._paths = [_Path(self, spreading, False)]
         if inverted:
