@@ -748,6 +748,22 @@ class BrowserTest(unittest.TestCase):
             error.add_note("What the page received:\n" + "\n".join(notes))
             raise
 
+    def assert_card_fits_a_short_window(self, page: Page, pick: Locator) -> None:
+        """Check that the card which ``pick``, a row's button, opens lies
+        whole within the window, as it is and 360 pixels high, its Close
+        within reach; it is closed again, and the window's size kept."""
+        size, card = page.viewport_size, page.locator("#plugin-card")
+        for height in (size["height"], 360):
+            page.set_viewport_size({"width": size["width"], "height": height})
+            pick.click()
+            expect(card).to_be_visible()
+            box = card.bounding_box()
+            self.assertGreaterEqual(box["y"], 0)
+            self.assertLessEqual(box["y"] + box["height"], height)
+            card.get_by_role("button", name="Close", exact=True).click()
+            expect(card).to_be_hidden()
+        page.set_viewport_size(size)
+
     @staticmethod
     def open_menu(page: Page, name: str) -> None:
         """Show the menu ``name`` with the pointer: the icon opens the menu,
@@ -5059,12 +5075,10 @@ class BrowserTest(unittest.TestCase):
                 card = page.locator("#plugin-card")
                 expect(card).to_contain_text("Spreading factor")
                 expect(card.locator("input")).to_have_count(0)
-                box = card.bounding_box()
-                self.assertGreaterEqual(box["y"], 0)
-                self.assertLessEqual(box["y"] + box["height"], page.viewport_size["height"])
                 card.get_by_role("button", name="Close").click()
                 expect(card).to_be_hidden()
                 expect(pick).to_be_focused()
+                self.assert_card_fits_a_short_window(page, pick)
                 body.get_by_role("button", name="Journal", exact=True).click()
                 first = body.locator("ol.journal li", has_text="LoRa APRS").first
                 expect(first.locator(".who")).to_have_text("Q3LMN-10")
@@ -5212,6 +5226,8 @@ class BrowserTest(unittest.TestCase):
                 expect(card).to_be_hidden()
                 expect(page.locator("#pane-body table.results thead th").first).to_have_text("Name")
                 expect(page.locator("#pane-body table.results tbody")).to_contain_text(f"Test pager {browser}")
+                self.assert_card_fits_a_short_window(
+                    page, page.locator("#pane-body table.results tbody tr", has_text=f"Test pager {browser}").locator(".pick"))
                 page.get_by_role("button", name="Stop Pagers").click()
                 expect(page.locator("#pane")).to_be_hidden()
 
@@ -5297,6 +5313,7 @@ class BrowserTest(unittest.TestCase):
                 page.keyboard.press("Escape")
                 expect(card).to_be_hidden()
                 expect(named.locator(".pick")).to_be_focused()
+                self.assert_card_fits_a_short_window(page, named.locator(".pick"))
 
     def test_ism_s_map_shows_once_a_sensor_gives_its_position(self):
         # A described tracker at sea (tests/ism_modulator.py's TRACKER): its row under Described, the map beside

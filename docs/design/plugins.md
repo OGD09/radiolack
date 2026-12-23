@@ -7562,13 +7562,16 @@ keeps its speed, and slightly exceeded on a hot one.
   says in amber when none lies within the span or when more do than it
   decodes. The table has the same columns for every format, name, what,
   MHz, SF, SNR, latest and seen, the frames too over the whole window,
-  and name, what, SNR and seen on a phone, a heading before each
-  format; a press on a row opens a card with every field, without a name
-  to type until pull request 7. Each line of the journal begins with its
-  format, left out on a phone, and its sender. The map draws LoRa APRS's stations
-  with their symbols' shapes, in their format's colour, which its legend
-  names. The keys' settings and the greyed functions of the same
-  mock-ups come with pull requests 7 and 10.
+  and name, what, SNR and seen on a phone, a heading before each format;
+  a press on a row opens a card with every field, without a name to type
+  until pull request 7. Each line of the journal begins with its format,
+  left out on a phone, and its sender. The map draws LoRa APRS's
+  stations with their symbols' shapes, in their format's colour, which
+  its legend names. A card is placed once its fields fill it, and
+  scrolls within the window where it is taller, the ISM sensors', AIS's
+  and the pagers' too: a long one ran past the window's bottom. The
+  keys' settings and the greyed functions of the same mock-ups come with
+  pull requests 7 and 10.
 
 ### LoRa's done when
 
@@ -7634,7 +7637,10 @@ Then one pull request per step, as APRS's were
    README.md for anything the user sees; AGENTS.md's layout for each new
    module, test and tool; a "Where … stands" section here; and
    `tools/watch_plugin.py PORT ID` to read the entities from a
-   Radiolack running on the fake rtl_tcp.
+   Radiolack running on the fake rtl_tcp. A new plugin also joins the
+   states and the maps that `tests/test_engine.py`,
+   `tests/test_server.py` and `tests/test_remote_server.py` list one by
+   one: run the three before pushing.
 
 The safety rules of AGENTS.md hold throughout: no real receiver, no
 rtl_tcp and no SoapySDR search unless the owner asks in the
