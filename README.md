@@ -3143,9 +3143,9 @@ off until its **Frequency** is typed in its settings, has its
 7 to 12, which must be the senders'. A channel must lie within the span,
 whole. In **Decode**, its switch offers the span as it is or the receiver
 reserved for it, tuned to the channels of its **Band**: **Automatic**, LoRa
-APRS's while it is ticked, otherwise the free channel's or Meshtastic's,
-or one of the bands where the band plan in use names LoRa, 433, 440 or
-868 MHz in Europe's and France's. The receiver comes back at **Release**; where it takes no
+APRS's while it is ticked, otherwise the free channel's, Meshtastic's or
+LoRaWAN's, or one of the bands where the band plan in use names LoRa, 433,
+440 or 868 MHz in France's. The receiver comes back at **Release**; where it takes no
 rate wide enough for them all, the tab says how many lie beyond its
 span. **LoRa APRS**, ticked by default,
 reads its packets as the APRS plugin does, without starting it: a
@@ -3154,7 +3154,7 @@ hour, with the frequency, spreading factor, bandwidth, coding rate, SNR
 and level it was last heard with. Any other frame shows raw under
 **Other**, an entity for each sync word heard at those settings, with
 its frames counted, and a line per frame in the journal, its bytes in
-hexadecimal; frames of LoRaWAN, and of Meshtastic while it is not
+hexadecimal; frames of LoRaWAN and of Meshtastic, while they are not
 ticked, show so on the free channel alone, not read. A frame whose CRC fails is left out; one that
 carries none may hold wrong bytes, and its line ends with "(no CRC)".
 
@@ -3169,9 +3169,24 @@ names, positions, battery and weather. A packet of another channel, or a
 direct message, stays encrypted; Radiolack never guesses a key. A packet
 that other nodes repeat shows once in the journal, its frames counted.
 
-Under **Keys**, **Add a key…** takes the name and the key of a channel of
-yours, both as Meshtastic's application shows them: with **Meshtastic**
-ticked, its packets are read as the default channel's are. Once saved, a
+**LoRaWAN** adds the channels of the networks of connected objects: the
+default ones, such as 868.1, 868.3 and 868.5 MHz in Europe, and the
+uplink channels of the Americas', Australia's and China's plans, those
+that a public network uses first, six decoded at once at most. A device
+shows by its address, with its frames' counter, port and size,
+"encrypted"; the network's answers show too, and a request to join gives
+the device's identifiers. The frequencies that a network adds, and its
+channels of 500 kHz, go through the free channel, which reads LoRaWAN too
+while it is ticked.
+
+Under **Keys**, **Add a key…** takes the keys of your own channels and
+devices. **Meshtastic**: a channel's name and key, both as its
+application shows them; with **Meshtastic** ticked, its packets are read
+as the default channel's are. **LoRaWAN**: a name of your choice, the
+device's address and its two session keys, **NwkSKey** and **AppSKey**,
+as the network's console shows them, most significant byte first; with
+**LoRaWAN** ticked, the device shows under that name, and its content in
+hexadecimal, and as text where it is one. Once saved, a
 key is never shown again: its name alone stays, to replace or remove it.
 Keys are typed on the computer that runs Radiolack alone, 50 at most;
 paired devices see their names, and what they decrypt. They stay in a

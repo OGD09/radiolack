@@ -55,6 +55,8 @@ where the two differ.
 | DARC, "Bandplan 70cm, 430 - 440 MHz", https://www.darc.de/fileadmin/filemounts/referate/vus/bandplaene/UHF_Bandplan_70_cm_Mai_2025.pdf; OeVSV, "Bandplan 70cm", https://www.oevsv.at/funkbetrieb/ukw-referat/plan/Bandplan-70cm/index.html | May 2025; as served on 2026-12-23 | That both frequencies are still LoRa APRS's: DARC's "LoraAPRS RX" and "TX", 125 kHz, seen from the gateway, OeVSV's from the device to the network and back |
 | RSGB, band plan of 2026, its 430 MHz sheet | Updated January 2026, read on 2026-12-23 | 439.9125 MHz, the United Kingdom's use, labelled "national use" as the pagers' 439.9875 MHz is: low-power LoRa of 125 kHz at most by its note 9, which names no APRS; LoRa APRS's use of it there from https://lora-aprs.org/settings/, read the same day |
 | Meshtastic's firmware, https://github.com/meshtastic/firmware at commit 069a8b4, `src/mesh/RadioInterface.cpp` and `MeshRadio.h` | Read on 2026-12-23 | Meshtastic's known frequencies in the four plans (plugins.md, LoRa's frequencies): its region table's edges and its rule, a hash of the preset's name modulo the region's slots, for its default preset, LongFast, 250 kHz wide, which `tests/test_bandplan.py` computes again. Facts alone, nothing copied. No regulator's document was read for them: the entries say what the devices use, not what a country allows; "national use" marks one country's or a few's |
+| LoRa Alliance, RP002-1.0.5, "LoRaWAN Regional Parameters", https://resources.lora-alliance.org/technical-specifications/rp002-1-0-5-lorawan-regional-parameters | 8 October 2025, read on 2026-12-23 | LoRaWAN's channels of 125 kHz in the four plans' `decoded`, which `tests/test_bandplan.py` writes again: the default channels of EU863-870 (table 8), EU433 (29), KR920-923 (78), IN865-867 (89), RU864-870 (100) and AS923 with its four groups' offsets (3.10.10), the uplinks of US902-928, AU915-928 and CN470-510, whose rasters for its two antennas overlap; and its table of countries, for the plan that each belongs in: AU915's in the Americas too, AS923-3's and RU864's in Europe's. Facts alone. What a country allows was not read elsewhere. |
+| The Things Network, its frequency plans, https://github.com/TheThingsNetwork/lorawan-frequency-plans | Read on 2026-12-23 | The eight uplinks that a public network uses in each of the United States' (903.9 to 905.3 MHz), Australia's (916.8 to 918.2 MHz) and China's (486.3 to 487.7 MHz) plans, which their files name first so that they are decoded first. Other networks may use others: Helium's page could not be read. |
 
 Pull request 12 read these, on 2026-11-16, for its channel sets and known
 frequencies, besides the IARU plans and the ECA above:
@@ -220,6 +222,9 @@ from a database extracted in bulk.
   869.375 and 917.875 MHz (the Philippines), and narrower presets in two
   European ones. The plans take one frequency per band and area; LoRa's
   free channel takes these.
+- LoRaWAN's downlink channels in China, its channels of 500 kHz and the
+  frequencies that each network adds to the default ones: none is in the
+  plans, and LoRa's free channel takes them, one at a time.
 
 ## Second reading
 
@@ -874,11 +879,22 @@ Each channel set:
 | `first`, `count`, `number` | A regular set: its first channel's centre in whole Hz, how many channels (at least one), and the first one's number. |
 | `list` | Instead of the three above, each channel: `n`, its number or name, `f`, its centre in whole Hz, and an optional `note`. |
 | `mode` | Optional, as a band's. |
-| `decoder` | Optional: the id of the plugin that decodes the set's channels, which are then among that plugin's (plugins.md, LoRa's channels). The engine alone reads it: it gives no default frequency, and the interface suggests no plugin from it. |
 
 Every channel's centre lies inside where its set applies, at least the
 spacing from the next one: a frequency is on a channel within half the
 spacing.
+
+Each entry of `decoded`, a plugin's channels that no interface shows: they
+name no frequency, take no tick and leave the Automatic step and a press
+on the spectrum as they are, where a known frequency or a channel set
+already holds the place, or would hinder other uses of it:
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Its format, as the plugin reads it: `LoRaWAN`. |
+| `decoder` | The id of the plugin that decodes them, among whose channels they are, after its known frequencies and in the file's order, the first to decode first (plugins.md, LoRa's channels). They give no default frequency, and the interface suggests no plugin from them. |
+| `first` | The centre of its only or first channel, in whole Hz. |
+| `count`, `spacing` | Together, for several: how many channels, and the whole Hz between them. |
 
 Each known frequency (spot):
 

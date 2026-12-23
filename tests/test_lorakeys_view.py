@@ -16,9 +16,8 @@ const k = await import(process.argv[1]);
 const s = await import(process.argv[2]);
 const message = JSON.parse(process.argv[3]);
 console.log(JSON.stringify({
-  kinds: ['meshtastic', 'later'].map(k.kindName),
-  changes: [[' Boats ', ' AQ==\\n', null], ['Boats', 'Ag==', 1], ['', 'AQ==', null], ['Boats', ' ', null]]
-    .map((typed) => k.keyChange(...typed)),
+  kinds: ['meshtastic', 'lorawan_session', 'later'].map(k.kindName),
+  changes: JSON.parse(process.argv[4]).map((typed) => k.keyChange(...typed)),
   decoded: [message, { ...message, keys: [...message.keys, { id: 'x', name: 'A', kind: 'b' }, null, { id: 3 }] },
     { ...message, keys: 3 }, { ...message, limit: null }].map(s.decodeLoraKeys),
 }));
@@ -31,19 +30,28 @@ class KeysPartTest(unittest.TestCase):
         keys = LoraKeys()
         keys.apply({"add": {"kind": "meshtastic", "name": "Boats", "key": "AQ=="}})
         message = {"type": "lora_keys", "keys": keys.describe(), "limit": 50}
+        device = {"name": " Tide ", "address": "0badf00d", "network_key": "0A" * 16, "application_key": "0B " * 16}
+        typed = [["meshtastic", {"name": " Boats ", "key": " AQ==\n"}, None],
+                 ["meshtastic", {"name": "Boats", "key": "Ag=="}, 1], ["lorawan_session", device, None],
+                 ["meshtastic", {"name": "", "key": "AQ=="}, None], ["meshtastic", {"name": "Boats", "key": " "}, None],
+                 *(["lorawan_session", {**device, field: ""}, None] for field in device)]
         done = subprocess.run([NODE, "--input-type=module", "-e", SCRIPT, (WEB_DIR / "lorakeys.js").as_uri(),
-                               (WEB_DIR / "stream.js").as_uri(), json.dumps(message)],
+                               (WEB_DIR / "stream.js").as_uri(), json.dumps(message), json.dumps(typed)],
                               capture_output=True, text=True, timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
         result = json.loads(done.stdout)
-        self.assertEqual(result["kinds"], ["Meshtastic channel", "Key"])
-        added, replaced, *refused = result["changes"]
+        self.assertEqual(result["kinds"], ["Meshtastic channel", "LoRaWAN device, session keys", "Key"])
+        added, replaced, joined, *refused = result["changes"]
         engine = LoraKeys()
         for change in (added, replaced):
             engine.apply(change["change"])
         self.assertEqual(engine.describe(), keys.describe())
+        engine.apply(joined["change"])
+        self.assertEqual(engine.describe()[1:], [{"id": 2, "name": "Tide", "kind": "lorawan_session"}])
         self.assertEqual([each["error"] for each in refused],
-                         ["Type the channel's name, as in its application.", "Type its key."])
+                         ["Type the channel's name, as in its application.", "Type its key.",
+                          "Type a name for the device.", "Type the device's address.", "Type its NwkSKey.",
+                          "Type its AppSKey."])
         expected = {"keys": keys.describe(), "limit": 50}
         self.assertEqual(result["decoded"], [expected, expected, None, None])
 

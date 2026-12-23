@@ -27,7 +27,7 @@ among its settings names (``Plugin.input_setting``), as APRS's Listen:
   do, then decodes that channel from it as before;
 - "channels": several channels of the span at once, each filtered as a
   "channel" plugin's is: the plugin names them from its settings and the
-  band plan's known frequencies and channel sets that name it, each
+  band plan's known frequencies and unshown channels that name it, each
   frequency with its entry's name (``Plugin.channels``), as FT8 and
   WSPR's dial frequencies; those within the span are decoded,
   ``MAX_DECODED`` at most, the first that the plugin names, as each costs
@@ -728,7 +728,7 @@ class Plugin:
     a channel names it for the settings with ``channel``, None while they
     give it no frequency; one that may take several names them with
     ``channels``, for the settings and the band plan's known frequencies
-    and channel sets' channels that name the plugin, lowest first, each its
+    that name the plugin, lowest first, then its unshown channels, each its
     frequency and its entry's name, at most ``MAX_CHANNELS``, those to
     decode first, first, none when they give it none, all of one rate
     unless ``several_rates``, their rates then within ``rates`` and

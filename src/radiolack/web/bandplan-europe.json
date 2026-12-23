@@ -1279,5 +1279,16 @@
     {"f": 6668518000, "name": "Methanol line", "type": "science"},
     {"f": 8665650000, "name": "Helium-3 ion line", "type": "science"},
     {"f": 10368200000, "name": "Narrow band centre", "type": "amateur-ssb", "mode": "USB"}
+  ],
+  "decoded": [
+    {"name": "LoRaWAN", "first": 868100000, "spacing": 200000, "count": 3, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 433175000, "spacing": 200000, "count": 3, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 868900000, "spacing": 200000, "count": 2, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 916600000, "spacing": 200000, "count": 2, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 917300000, "spacing": 200000, "count": 2, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 923200000, "spacing": 200000, "count": 2, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 865062500, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 865402500, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 865985000, "decoder": "lora"}
   ]
 }

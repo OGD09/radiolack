@@ -5268,6 +5268,51 @@ class BrowserTest(unittest.TestCase):
             server.stop()       # before the next browser's, as above
 
     @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
+    def test_a_lorawan_device_reads_once_its_session_keys_are_typed(self):
+        # LoRa's third format (plugins.md, Where LoRa stands, pull request 8a): unticked at first, then the devices by
+        # their address, encrypted; one's session keys typed in the same form bring its name and its content.
+        FakeRtlTcpRuns(self)    # where the fake rtl_tcp program imports from
+        for browser in BROWSERS:
+            server = LocalServer(source=RtlSdrSource("lora-wan", program=FAKE_RTL_TCP, centre_hz=868_250_000,
+                                                     sample_rate_hz=1_024_000))
+            server.start()
+            self.addCleanup(server.stop)
+            server.start_plugin("lora")
+            with self.subTest(browser=browser), self.interfaces(browser, server.url, 1) as [page]:
+                page.keyboard.press("Escape")       # the Receivers menu
+                line, body, panel = (page.locator(each) for each in ("#pane-slots", "#pane-body", "#pane-settings"))
+                page.get_by_role("button", name="LoRa's settings").click()
+                wan = panel.get_by_role("checkbox", name="LoRaWAN", exact=True)
+                expect(wan).not_to_be_checked()
+                wan.check()
+                expect(line).to_have_text("3 channels: LoRaWAN 868.100, 868.300, 868.500")
+                device = body.locator("tbody tr", has_text="0BADF00D")
+                expect(device).to_contain_text("encrypted", timeout=40_000)
+                keys = panel.locator("fieldset.lora-keys")
+                keys.get_by_role("button", name="Add a key…").click()
+                expect(keys.get_by_role("button", name="Meshtastic", exact=True)).to_have_attribute("aria-pressed", "true")
+                keys.get_by_role("button", name="LoRaWAN", exact=True).click()
+                expect(keys.get_by_label("Channel name")).to_have_count(0)
+                name = keys.get_by_label("Name", exact=True)
+                expect(name).to_be_focused()
+                name.fill("Tide gauge")
+                keys.get_by_label("Device address").fill("0badf00d")
+                typed = {"NwkSKey": lora_modulator.WAN_NETWORK_KEY.hex(),
+                         "AppSKey": lora_modulator.WAN_APPLICATION_KEY.hex()}
+                for label, key in typed.items():
+                    expect(keys.get_by_label(label)).to_have_attribute("type", "password")
+                    keys.get_by_label(label).fill(key)
+                keys.get_by_role("button", name="Save").click()
+                expect(keys.locator(".key > div")).to_have_text(["Tide gaugeLoRaWAN device, session keys"])
+                expect(device).to_contain_text("Tide gauge", timeout=40_000)
+                expect(body.locator("tr.group")).to_have_text(["LoRaWAN"])
+                page.get_by_role("button", name="LoRa's settings").click()
+                expect(body.locator("ol.journal")).to_contain_text("Tide 1.4 m", timeout=40_000)
+                for key in typed.values():
+                    self.assertNotIn(key, page.content())
+            server.stop()       # before the next browser's, as above
+
+    @unittest.skipUnless(os.name == "posix", "the fake rtl_tcp program stops on SIGTERM")
     def test_aprs_s_channel_saved_as_i_q_is_decoded_again_from_decode(self):
         # APRS on the fake receiver's packets: Save I/Q, beside Save journal, records its channel into the
         # recordings folder. Stopped, its start in Decode offers that recording under "On a recording…",
@@ -5794,7 +5839,8 @@ class BrowserTest(unittest.TestCase):
                 page.get_by_role("button", name="LoRa's settings").click()
                 band = page.get_by_label("Band", exact=True)
                 expect(band).to_have_value("automatic")
-                expect(band.locator("option")).to_have_text(["Automatic", "433 MHz", "440 MHz", "868 MHz"])
+                expect(band.locator("option")).to_have_text(
+                    ["Automatic", "433 MHz", "440 MHz", "865 MHz", "868 MHz", "918 MHz", "923 MHz"])
                 band.select_option("440")
                 expect(slots).to_have_text("1 channel: LoRa APRS 439.9125")
                 band.select_option("automatic")

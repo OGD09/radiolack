@@ -7,28 +7,57 @@
 /** @typedef {import('./stream.js').LoraKeys} LoraKeys */
 /** @typedef {import('./stream.js').LoraKey} LoraKey */
 
-/** @type {Record<string, string>} */
-const KINDS = { meshtastic: 'Meshtastic channel' };
+/**
+ * A field of the form: its key in the message, its label, its hint, whether
+ * it is a secret, and what Save says while it is empty.
+ * @typedef {{key: string, label: string, hint: string, secret: boolean, missing: string}} KeyField
+ */
+
+const HEX_KEY = '32 hexadecimal digits';
+
+/**
+ * The kinds of keys (lorakeys.py): how the list says one, the form's button
+ * that chooses it, and its fields, the name first.
+ * @type {Record<string, {name: string, format: string, fields: KeyField[]}>}
+ */
+export const KINDS = {
+  meshtastic: { name: 'Meshtastic channel', format: 'Meshtastic', fields: [
+    { key: 'name', label: 'Channel name', hint: 'As in its application', secret: false,
+      missing: "Type the channel's name, as in its application." },
+    { key: 'key', label: 'Key', hint: 'Base64', secret: true, missing: 'Type its key.' },
+  ] },
+  lorawan_session: { name: 'LoRaWAN device, session keys', format: 'LoRaWAN', fields: [
+    { key: 'name', label: 'Name', hint: 'Yours, shown in the list', secret: false, missing: 'Type a name for the device.' },
+    { key: 'address', label: 'Device address', hint: '8 hexadecimal digits', secret: false,
+      missing: "Type the device's address." },
+    { key: 'network_key', label: 'NwkSKey', hint: HEX_KEY, secret: true, missing: 'Type its NwkSKey.' },
+    { key: 'application_key', label: 'AppSKey', hint: HEX_KEY, secret: true, missing: 'Type its AppSKey.' },
+  ] },
+};
+const FIRST_KIND = 'meshtastic';
 export const ONCE_SAVED = 'Once saved, a key is never shown again.';
 export const ELSEWHERE = 'Keys are added and removed on the computer that runs Radiolack.';
 
 /** @param {string} kind  a key's kind, as the list says it */
 export function kindName(kind) {
-  return KINDS[kind] ?? 'Key';
+  return KINDS[kind]?.name ?? 'Key';
 }
 
 /**
  * The change that Save sends, or why it cannot: the engine checks the rest.
- * @param {string} name
- * @param {string} key  as typed
+ * @param {string} kind
+ * @param {Record<string, string>} typed  the kind's fields, as typed
  * @param {number | null} replaced  the id of the key that it replaces, or null for a new one
  * @returns {{change: Record<string, unknown>} | {error: string}}
  */
-export function keyChange(name, key, replaced) {
-  if (!name.trim()) return { error: "Type the channel's name, as in its application." };
-  if (!key.trim()) return { error: 'Type its key.' };
-  const typed = { kind: 'meshtastic', name: name.trim(), key: key.trim() };
-  return { change: replaced === null ? { add: typed } : { replace: replaced, with: typed } };
+export function keyChange(kind, typed, replaced) {
+  /** @type {Record<string, string>} */
+  const given = { kind };
+  for (const { key, missing } of KINDS[kind].fields) {
+    given[key] = (typed[key] ?? '').trim();
+    if (!given[key]) return { error: missing };
+  }
+  return { change: replaced === null ? { add: given } : { replace: replaced, with: given } };
 }
 
 /**
@@ -90,8 +119,9 @@ export class KeysPart {
   #remote = false;
   /**
    * The form open: the id of the key that it replaces, or null for a new
-   * one, its fields, and the name that Save sent, until the engine answers.
-   * @type {{replaced: number | null, name: HTMLInputElement, key: HTMLInputElement, sent: string | null} | null}
+   * one, its kind, its fields by their key, and the name that Save sent,
+   * until the engine answers.
+   * @type {{replaced: number | null, kind: string, inputs: Map<string, HTMLInputElement>, sent: string | null} | null}
    */
   #form = null;
   /** @type {number | null} */
@@ -205,28 +235,59 @@ export class KeysPart {
     this.#foot.replaceChildren(add);
   }
 
-  /** @param {LoraKey | null} replaced */
-  #open(replaced) {
+  /**
+   * @param {LoraKey | null} replaced
+   * @param {string} [kind]  the new key's
+   */
+  #open(replaced, kind = replaced?.kind ?? FIRST_KIND) {
+    this.#forget();
     this.#removing = null;
     this.#drawList();
     this.#say('');
-    const name = field('lora-key-name', 'Channel name', 'As in its application', 'text');
-    const key = field('lora-key-key', 'Key', 'Base64', 'password');
-    if (replaced) name.input.value = replaced.name;
+    /** @type {Map<string, HTMLInputElement>} */
+    const inputs = new Map();
+    const rows = KINDS[kind].fields.map(({ key, label, hint, secret }) => {
+      const { row, input } = field(`lora-key-${key.replace('_', '-')}`, label, hint, secret ? 'password' : 'text');
+      inputs.set(key, input);
+      return row;
+    });
+    const name = /** @type {HTMLInputElement} */ (inputs.get('name'));
+    if (replaced) name.value = replaced.name;
     const form = el('div', 'key-form');
     form.setAttribute('role', 'group');
     form.setAttribute('aria-label', replaced ? `Replace ${replaced.name}` : 'Add a key');
     const acts = el('div', 'actions');
     acts.append(button('Cancel', () => this.#closeForm(true)), button('Save', () => this.#save(), 'btn primary'));
-    form.append(name.row, key.row, el('p', 'note', ONCE_SAVED), acts);
-    this.#form = { replaced: replaced?.id ?? null, name: name.input, key: key.input, sent: null };
+    if (!replaced) form.append(this.#kinds(kind));      // a key replaced stays of its kind
+    form.append(...rows, el('p', 'note', ONCE_SAVED), acts);
+    this.#form = { replaced: replaced?.id ?? null, kind, inputs, sent: null };
     this.#foot.replaceChildren(form);
-    (replaced ? key.input : name.input).focus();
+    (replaced ? /** @type {HTMLInputElement} */ (inputs.get(KINDS[kind].fields[1].key)) : name).focus();
+  }
+
+  /** @param {string} chosen  the new key's kind, which the row's buttons change */
+  #kinds(chosen) {
+    const row = el('div', 'segmented');
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', 'Format');
+    for (const [kind, { format }] of Object.entries(KINDS)) {
+      const choice = button(format, () => {
+        if (kind !== chosen) this.#open(null, kind);
+      }, '');
+      choice.setAttribute('aria-pressed', String(kind === chosen));
+      row.append(choice);
+    }
+    return row;
+  }
+
+  /** What was typed leaves the form's fields. */
+  #forget() {
+    for (const input of this.#form?.inputs.values() ?? []) input.value = '';
   }
 
   /** @param {boolean} focus  whether Add a key… takes the focus */
   #closeForm(focus) {
-    if (this.#form) this.#form.key.value = '';
+    this.#forget();
     this.#form = null;
     this.#draw();
     if (focus) this.#foot.querySelector('button')?.focus();
@@ -235,7 +296,8 @@ export class KeysPart {
   #save() {
     const form = this.#form;
     if (!form || form.sent !== null) return;
-    const checked = keyChange(form.name.value, form.key.value, form.replaced);
+    const typed = Object.fromEntries([...form.inputs].map(([key, input]) => [key, input.value]));
+    const checked = keyChange(form.kind, typed, form.replaced);
     if ('error' in checked) {
       this.#say(checked.error);
       return;
@@ -244,7 +306,7 @@ export class KeysPart {
       this.#say('Not saved: Radiolack does not answer.');
       return;
     }
-    form.sent = form.name.value.trim();
+    form.sent = typed.name.trim();
     this.#say('Saving…');
   }
 

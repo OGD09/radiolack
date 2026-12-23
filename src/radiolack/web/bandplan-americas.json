@@ -793,5 +793,17 @@
     {"f": 8665650000, "name": "Helium-3 ion line", "type": "science"},
     {"f": 10364000000, "name": "Calling", "type": "amateur"},
     {"f": 10368100000, "name": "Narrow band calling", "type": "amateur-ssb", "mode": "USB"}
+  ],
+  "decoded": [
+    {"name": "LoRaWAN", "first": 903900000, "spacing": 200000, "count": 8, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 916800000, "spacing": 200000, "count": 8, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 915200000, "spacing": 200000, "count": 8, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 918400000, "spacing": 200000, "count": 48, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 902300000, "spacing": 200000, "count": 8, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 905500000, "spacing": 200000, "count": 48, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 923200000, "spacing": 200000, "count": 2, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 916600000, "spacing": 200000, "count": 2, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 433175000, "spacing": 200000, "count": 3, "decoder": "lora"},
+    {"name": "LoRaWAN", "first": 868100000, "spacing": 200000, "count": 3, "decoder": "lora"}
   ]
 }

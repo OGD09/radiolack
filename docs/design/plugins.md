@@ -219,8 +219,8 @@ second package ([`later-milestones.md`](later-milestones.md), section 6).
 
 ### The band plan's link
 
-- An optional field, `decoder`, on the band plan's bands, channel sets
-  and known frequencies, names the plugin that decodes there: the ADS-B
+- An optional field, `decoder`, on the band plan's bands, known
+  frequencies and unshown channels (`decoded`), names the plugin that decodes there: the ADS-B
   band (1087.7 to 1092.3 MHz), the known frequencies of APRS (144.800 MHz
   in Europe's plan, 144.390 MHz in the Americas'), AIS 1 and 2. The plans
   keep each region's frequencies, and the plugins know none.
@@ -7187,10 +7187,12 @@ errors, the keys' file, the ports, the channels' order, the limits.
 
 - **The band plan names them**, `decoder: "lora"`, the entry's name its
   format, as FT8's name their modes: LoRa APRS's and Meshtastic's as
-  known frequencies, LoRaWAN's as channel sets, a raster that its
-  regional parameters number, since a known frequency at 868.300 MHz is
-  already the ISM sensors'. The core reads a channel set's `decoder` for
-  a plugin's channels too, which it does not yet.
+  known frequencies, LoRaWAN's as channels that no interface shows, a
+  list of the plan's own (`decoded`), in the order in which to decode
+  them. The design meant channel sets: pull request 8a set them aside, as
+  a known frequency at 868.300 MHz is already the ISM sensors', the
+  433 MHz channels are already 70 cm FM's, and a set there would have
+  made the Automatic step 200 kHz for every other use of these bands.
 - **On a known channel, every spreading factor from 7 to 12** is sought
   at once in the format's bandwidth, 125 kHz for LoRa APRS and LoRaWAN,
   250 kHz for Meshtastic's default preset: the settings of LoRa APRS
@@ -7212,8 +7214,9 @@ errors, the keys' file, the ports, the channels' order, the limits.
 - **The receiver reserved**, from Start…: a setting, Band, says where,
   Automatic, LoRa APRS's frequency, by default, or one of the bands
   where the plan in use has a channel of the formats (433, 440, 470,
-  865 or 868 MHz, and from 902 to 928 MHz five narrower ones, 903, 907,
-  918, 920 and 923 MHz, so that an RTL-SDR holds any of them whole); the receiver centred so that its channels stand clear of
+  486, 865 or 868 MHz, and from 902 to 928 MHz six narrower ones, 903,
+  907, 912, 918, 920 and 923 MHz, so that an RTL-SDR holds the first
+  channels of any); the receiver centred so that its channels stand clear of
   its DC, at a rate that holds them where it has one, the tab saying how
   many lie beyond its span otherwise. A band without a channel of the
   formats ticked refuses the reservation, saying so. `--decode lora`
@@ -7261,12 +7264,11 @@ entries, which reads it again.
   too.
 - **LoRaWAN**, sync word 0x34 for the public networks, 125 kHz, from
   the LoRa Alliance's Regional Parameters, RP002-1.0.3 read for the
-  design: 868.1, 868.3 and 868.5 MHz in Europe; 64 uplink channels in
+  design and RP002-1.0.5 for pull request 8a: 868.1, 868.3 and 868.5 MHz in Europe; 64 uplink channels in
   the 902 to 928 MHz of the US and as many in Australia's 915 to
   928 MHz, each plan's 8 of 500 kHz left to the free channel; 923.2 and
   923.4 MHz, and their three offsets, for AS923; 922.1, 922.3 and
-  922.5 MHz in Korea; 865.0625, 865.4025 and 865.985 MHz in India; China's 470 to 510 MHz. RP002-1.0.5 is
-  published: the pull request reads that edition. A network adds
+  922.5 MHz in Korea; 865.0625, 865.4025 and 865.985 MHz in India; China's 470 to 510 MHz. A network adds
   channels of its own, which the free channel reaches one at a time.
 
 ### LoRa's decoding
@@ -7417,6 +7419,10 @@ Built behind `transmit.ENABLED`, False, and shown greyed, as
   plan, but a wider receiver may hold more, over the spike's rule of
   half a core.
 - A frame sent without a CRC may carry wrong bytes when it is weak.
+- With LoRaWAN ticked, a receiver whose I and Q are unbalanced may show a
+  strong frame's image, on the other side of its centre, as a raw frame.
+- An AppSKey typed wrong beside a right NwkSKey shows a wrong content:
+  the MIC proves the NwkSKey alone.
 - LoRaWAN 1.1's keys, and Meshtastic's direct messages, are not taken.
 - No gateway: nothing sent to APRS-IS, a Meshtastic server or a LoRaWAN
   network.
@@ -7527,7 +7533,7 @@ of six runs without one, a seventh, beside other tests, set aside.
 2. The spike: the decoding blocks, `tests/lora_modulator.py`, the
    measure and its rules.
 3. The core: channels of several rates for one plugin, their order and
-   their bound, a channel set's `decoder`.
+   their bound, a channel set's `decoder`, which 8a replaced by `decoded`.
 4. The plugin with LoRa APRS, the raw frames and the free channel, in
    two: 4a, the engine, `--decode lora`, the fake rtl_tcp's device and
    `tools/watch_plugin.py`; 4b, its tab, on mock-ups of the tab, the
@@ -7672,6 +7678,31 @@ of six runs without one, a seventh, beside other tests, set aside.
   environment, every other file written and `tools/watch_plugin.py`'s
   print; the saved journal and the outputs join it with pull request 9.
   LoRaWAN's kinds come with pull request 8.
+- **Pull request 8a, LoRaWAN's frames and session keys** (`lorawan.py`):
+  a box, unticked at first, under Private correspondence. It brings its
+  channels, after the other formats', and seeks inverted chirps on them
+  and on the free channel, for the networks' downlinks. The channels
+  come from RP002-1.0.5: the default ones, and the uplinks of the
+  Americas', Australia's and China's plans, whose eight in use by a
+  public network come first, as six are decoded at most. They stay out
+  of the frequency's line and of the band strip (LoRa's channels). Band
+  gains 486 and 912 MHz, and its edges moved so that none parts those
+  eight nor a pair of AS923's; between channels 200 kHz apart the
+  receiver's centre stands 30 kHz from their edges rather than 50. A
+  frame reads only where its header is version 1.0's and its direction
+  agrees with its chirps and its CRC, a relay's staying raw. Without
+  keys, a device is an entity by its address, "encrypted", with its
+  counter, port and size; a request to join, by its DevEUI; a join's
+  answer, a line alone, as it names nobody in the clear. Keys takes a
+  second kind, LoRaWAN: a name, the device's address, NwkSKey and
+  AppSKey. A frame is the device's only where its MIC passes, the
+  counter's high half, which the air does not carry, tried from the
+  last one known, then from 0 to 255; it then shows under the device's
+  name, its content in hexadecimal and as text where it is one, or as
+  network commands. A frame sent again as it was shows once, its frames
+  counted. The test that looks for a made-up key everywhere looks for
+  these too. No real LoRaWAN frame has been received yet; the test
+  transmitter computes the MIC and the encryption apart from the reader.
 
 ### LoRa's done when
 

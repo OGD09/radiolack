@@ -25,9 +25,10 @@ MODES = {"NFM", "AM", "USB", "LSB", "CW", "WFM"}
 COLOUR = re.compile(r"#[0-9a-f]{6}")
 REQUIRED_KEYS = {"from", "to", "name", "type"}
 BAND_KEYS = REQUIRED_KEYS | {"short", "mode", "step", "segments", "decoder", "shift_hz"}
-CHANNEL_SET_KEYS = {"name", "from", "to", "label", "spacing", "mode", "first", "count", "number", "list", "decoder"}
+CHANNEL_SET_KEYS = {"name", "from", "to", "label", "spacing", "mode", "first", "count", "number", "list"}
 CHANNEL_KEYS = {"n", "f", "note"}
 SPOT_KEYS = {"f", "name", "type", "mode", "reference", "decoder"}
+DECODED_KEYS = {"name", "first", "decoder"}     # and "spacing" and "count" together
 PLUGIN_IDS = set(load_plugins(PLUGINS))      # an entry's decoder names one of them
 LOWEST_HZ = 0
 HIGHEST_HZ = 10_500_000_000     # keeps the 3 cm amateur band whole
@@ -85,7 +86,7 @@ class PlanFileChecks:
 
     def test_header(self):
         self.assertEqual(set(self.plan), {"format", "name", "wfm_deemphasis_us", "types", "bands", "channels",
-                                          "spots"})
+                                          "spots", "decoded"})
         self.assertEqual(self.plan["format"], 2)
         self.assertTrue(self.plan["name"].strip())
         self.assertEqual(self.plan["wfm_deemphasis_us"], self.deemphasis_us)
@@ -215,8 +216,6 @@ class PlanFileChecks:
                 self.assertIn("{n}", channel_set["label"])
                 if "mode" in channel_set:
                     self.assertIn(channel_set["mode"], MODES)
-                if "decoder" in channel_set:
-                    self.assertIn(channel_set["decoder"], PLUGIN_IDS)
                 regular = {"first", "count", "number"}
                 if "list" in channel_set:
                     self.assertFalse(regular & set(channel_set))
@@ -286,6 +285,21 @@ class PlanFileChecks:
                     centres = [channel_set["first"] + i * channel_set["spacing"] for i in range(channel_set["count"])]
                 with self.subTest(spot=spot["name"], f=spot["f"]):
                     self.assertGreater(min(abs(centre - spot["f"]) for centre in centres), channel_set["spacing"] / 2)
+
+    def test_the_channels_decoded_without_showing_are_well_formed(self):
+        taken = []
+        for entry in self.plan["decoded"]:
+            with self.subTest(entry=entry):
+                self.assertIn(set(entry), (DECODED_KEYS, DECODED_KEYS | {"spacing", "count"}))
+                self.assert_name(entry["name"])
+                self.assertIn(entry["decoder"], PLUGIN_IDS)
+                count, spacing = entry.get("count", 1), entry.get("spacing", 0)
+                self.assertEqual({type(entry["first"]), type(count), type(spacing)}, {int})
+                self.assertTrue(count == 1 or spacing > 0)
+                for frequency in (entry["first"] + index * spacing for index in range(count)):
+                    self.assertIsNotNone(band_at(self.bands, frequency))
+                    taken.append(frequency)
+        self.assertTrue(taken)
 
     def test_the_standard_frequencies_are_references(self):
         references = {spot["f"] for spot in self.plan["spots"] if spot.get("reference")}
@@ -605,23 +619,27 @@ class EnginePlanTest(unittest.TestCase):
         self.assertEqual((plan.decoder_frequencies("r"), BandPlan().decoder_frequencies("q")), ((), ()))
         self.assertEqual(bandplan.load_plan("europe").decoder_frequencies("aprs")[0], (144_800_000, "APRS"))
 
-    def test_a_channel_set_names_a_plugin_for_its_channels(self):
-        # LoRaWAN's (plugins.md, LoRa's channels): its channels among the known frequencies that name the plugin,
-        # each with the set's name, and never the plugin's default frequency.
-        regular = {"name": "S", "from": 200, "to": 300, "label": "ch {n}", "spacing": 20, "first": 210, "count": 2,
-                   "number": 0, "decoder": "q"}
-        listed = {"name": "T", "from": 300, "to": 400, "label": "ch {n}", "spacing": 20, "list": [{"n": "1", "f": 350}]}
-        data = {"format": bandplan.PLAN_FORMAT, "name": "P", "wfm_deemphasis_us": 50, "channels": [regular, listed],
+    def test_a_plugin_s_channels_that_the_plan_does_not_show(self):
+        # LoRaWAN's (plugins.md, LoRa's channels): after the known frequencies that name the plugin, in the file's
+        # order, each with its entry's name, never the plugin's default frequency nor a signal's channel or mode.
+        several = {"name": "S", "first": 210, "spacing": 20, "count": 2, "decoder": "q"}
+        data = {"format": bandplan.PLAN_FORMAT, "name": "P", "wfm_deemphasis_us": 50, "channels": [],
                 "bands": [{"from": 100, "to": 501, "name": "B", "type": "t"}],
-                "spots": [{"f": 220, "name": "K", "type": "t", "decoder": "q"}]}
+                "spots": [{"f": 220, "name": "K", "type": "t", "decoder": "q"}],
+                "decoded": [several, {"name": "T", "first": 200, "decoder": "q"}, {**several, "decoder": "r"}]}
         plan = BandPlan.parse(data)
-        self.assertEqual(plan.decoder_frequencies("q"), ((210, "S"), (220, "K"), (230, "S")))
+        self.assertEqual(plan.decoder_frequencies("q"), ((220, "K"), (210, "S"), (230, "S"), (200, "T")))
         self.assertIsNone(BandPlan.parse({**data, "spots": []}).decoder_frequency("q"))
-        for decoder in ("", "9aprs", 1, ["aprs"]):
-            with self.subTest(decoder=decoder), self.assertRaisesRegex(ValueError, "plugin's id"):
-                BandPlan.parse({**data, "channels": [{**regular, "decoder": decoder}]})
+        for wrong, why in (({"decoder": "9aprs"}, "plugin's id"), ({"decoder": None}, "plugin's id"),
+                           ({"count": 0}, "count"), ({"count": True}, "count"), ({"spacing": 0}, "spacing"),
+                           ({"spacing": None}, "spacing"), ({"first": -1}, "first"), ({"name": ""}, "name")):
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, why):
+                BandPlan.parse({**data, "decoded": [{**several, **wrong}]})
+        for wrong in ({}, [3]):
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                BandPlan.parse({**data, "decoded": wrong})
 
-    def test_the_shipped_plans_channel_sets_give_channels_to_lora_alone(self):
+    def test_the_shipped_plans_unshown_channels_are_lora_s_alone(self):
         # Every other plugin's come from the known frequencies that name it alone.
         for plan_id in bandplan.PLANS:
             plan = bandplan.load_plan(plan_id)
@@ -662,7 +680,28 @@ class EnginePlanTest(unittest.TestCase):
         for plan, expected in {"europe": region_1, "france": region_1, "americas": americas,
                                "asia-pacific": asia}.items():
             with self.subTest(plan=plan):
-                self.assertEqual(bandplan.load_plan(plan).decoder_frequencies("lora"), expected)
+                self.assertEqual(tuple(each for each in bandplan.load_plan(plan).decoder_frequencies("lora")
+                                       if each[1] != "LoRaWAN"), expected)
+
+    def test_each_plan_names_lorawan_s_channels(self):
+        # RP002-1.0.5's default channels and uplinks of 125 kHz (band-plan.md, Sources), in kHz: its tables 8, 29,
+        # 100, 89 and 78, AS923's pair with its groups' offsets (3.10.10), and the fixed plans' uplinks, China's of
+        # both its antennas together.
+        eu868, eu433, russia = {868_100, 868_300, 868_500}, {433_175, 433_375, 433_575}, {868_900, 869_100}
+        india, korea = {865_062.5, 865_402.5, 865_985}, {922_100, 922_300, 922_500}
+        as1, as2, as3, as4 = ({923_200 + offset, 923_400 + offset} for offset in (0, -1_800, -6_600, -5_900))
+        us, australia = set(range(902_300, 915_000, 200)), set(range(915_200, 927_900, 200))
+        china = {each for low, high in ((470_300, 476_500), (503_500, 509_700), (476_900, 483_100),
+                                        (496_900, 503_100), (470_300, 479_700), (480_300, 489_700))
+                 for each in range(low, high + 1, 200)}
+        for plan, expected in {"europe": eu868 | eu433 | russia | as1 | as3 | as4 | india, "france": eu868 | eu433,
+                               "americas": us | australia | as1 | as3 | eu433 | eu868,
+                               "asia-pacific": as1 | as2 | as3 | korea | india | china | australia | eu433 | eu868
+                               }.items():
+            with self.subTest(plan=plan):
+                channels = [frequency / 1e3 for frequency, name in bandplan.load_plan(plan).decoder_frequencies("lora")
+                            if name == "LoRaWAN"]
+                self.assertEqual(set(channels), expected)
 
     def test_each_plan_names_a_frequency_for_ism_but_asia_pacific_s(self):
         # Footnote 5.138's centre and ERC Recommendation 70-03's 868.0-868.6 MHz in Region 1, with Wireless

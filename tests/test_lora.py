@@ -75,8 +75,8 @@ class ChannelsTest(unittest.TestCase):
                 ("europe", {"free_hz": 434_855_000}, "433 MHz", (433_775_000, 433_900_000, 434_855_000)),
                 # Without LoRa APRS, the free channel's own band, or the channel alone where none holds it.
                 ("europe", {"lora_aprs": False, "free_hz": 439_900_000}, "440 MHz", (439_900_000,)),
-                ("americas", {"lora_aprs": False, "free_hz": 915_000_000, "free_bandwidth": "500"}, "915.000 MHz",
-                 (915_000_000,))):
+                ("americas", {"lora_aprs": False, "free_hz": 780_000_000, "free_bandwidth": "500"}, "780.000 MHz",
+                 (780_000_000,))):
             with self.subTest(plan=plan, settings=settings):
                 found = self.reservation(plan, **settings)
                 self.assertEqual((found.label, found.channels_hz), (label, held))
@@ -95,10 +95,11 @@ class ChannelsTest(unittest.TestCase):
 
     def test_every_band_of_every_plan_fits_an_rtl_sdr(self) -> None:
         for plan in PLANS:
-            ticked = settings(meshtastic=True)
-            for band in PLUGIN.offered(ticked, PLANS[plan].decoder_frequencies("lora"))["band"]:
+            ticked = {"meshtastic": True, "lorawan": True}
+            for band in PLUGIN.offered(settings(), PLANS[plan].decoder_frequencies("lora"))["band"]:
                 with self.subTest(plan=plan, band=band):
-                    found = self.reservation(plan, meshtastic=True, band=band)
+                    found = self.reservation(plan, **ticked, band=band)
+                    self.assertLessEqual(len(found.channels_hz), core.MAX_DECODED)
                     # At the highest rate that it takes where the first ones are beyond it.
                     rate_hz = next(rate_hz for rate_hz in found.rates_hz if rate_hz <= 2_400_000)
                     for frequency_hz in found.channels_hz:
@@ -123,6 +124,33 @@ class ChannelsTest(unittest.TestCase):
         # Its default channel's box alone ticks nothing.
         self.assertEqual(PLUGIN.channels_for(settings(meshtastic_default=True), PLAN), (KNOWN,))
 
+    def test_lorawan_s_channels_come_last_in_the_plan_s_order(self) -> None:
+        def taken(plan: str, **given: object) -> list[float]:
+            planned = PLANS[plan].decoder_frequencies("lora")
+            channels = PLUGIN.channels_for(settings(**{"lora_aprs": False, "lorawan": True, **given}), planned)
+            self.assertEqual({each.label for each in channels[len(channels) - 3:]}, {"LoRaWAN"})
+            return [each.frequency_hz / 1e6 for each in channels]
+        self.assertEqual(taken("france"), [868.1, 868.3, 868.5, 433.175, 433.375, 433.575])
+        self.assertEqual(taken("france", lora_aprs=True)[:3], [433.775, 433.9, 439.9125])
+        # The eight uplinks that a public network uses before the others of its plan.
+        self.assertEqual(taken("americas")[:9], [903.9, 904.1, 904.3, 904.5, 904.7, 904.9, 905.1, 905.3, 916.8])
+        # Every format of the longest plan, with a free channel, within the core's bound.
+        self.assertGreater(len(taken("asia-pacific", lora_aprs=True, meshtastic=True, free_hz=100_000_000)), 200)
+
+    def test_lorawan_reserved_holds_the_first_of_a_band_s_channels(self) -> None:
+        for plan, band, label, held in (
+                ("france", "automatic", "868 MHz", (868_100_000, 868_300_000, 868_500_000)),
+                ("americas", "automatic", "903 MHz", tuple(range(903_900_000, 905_000_000, 200_000))),
+                ("asia-pacific", "486", "486 MHz", tuple(range(486_300_000, 487_400_000, 200_000))),
+                # A pair of AS923's, then the uplinks of another plan that lie near enough.
+                ("asia-pacific", "920", "920 MHz", (921_400_000, 921_600_000, 919_600_000, 919_800_000, 920_000_000,
+                                                    920_200_000))):
+            with self.subTest(plan=plan, band=band):
+                found = self.reservation(plan, lora_aprs=False, lorawan=True, band=band)
+                self.assertEqual((found.label, found.channels_hz), (label, held))
+                for frequency_hz in held:
+                    self.assertGreaterEqual(abs(frequency_hz - found.centre_hz) - 70_000, lora.LEAST_GUARD_HZ - 1)
+
     def test_a_reservation_without_a_channel_says_why(self) -> None:
         for plan, settings, why in (
                 ("americas", {"band": "440"}, "no channel to decode at 440 MHz: choose another Band in its settings"),
@@ -135,10 +163,12 @@ class ChannelsTest(unittest.TestCase):
         def offered(plan: str, **settings) -> tuple[str, ...]:
             return PLUGIN.offered({**PLUGIN.defaults(), **settings}, PLANS[plan].decoder_frequencies("lora"))["band"]
         self.assertEqual({plan: offered(plan) for plan in PLANS},
-                         {"europe": ("automatic", "433", "440", "868"), "france": ("automatic", "433", "440", "868"),
-                          "americas": ("automatic", "433", "903", "907"),
-                          "asia-pacific": ("automatic", "433", "470", "865", "918", "920", "923")})
-        self.assertEqual(offered("americas", free_hz=439_000_000), ("automatic", "433", "440", "903", "907"))
+                         {"europe": ("automatic", "433", "440", "865", "868", "918", "923"),
+                          "france": ("automatic", "433", "440", "868"),
+                          "americas": ("automatic", "433", "868", "903", "907", "912", "918", "920", "923"),
+                          "asia-pacific": ("automatic", "433", "470", "486", "865", "868", "912", "918", "920",
+                                           "923")})
+        self.assertEqual(offered("france", free_hz=923_000_000), ("automatic", "433", "440", "868", "923"))
         # Every LoRa frequency of every plan lies in a band that Band may offer.
         for plan, each in PLANS.items():
             for frequency_hz, name in each.decoder_frequencies("lora"):

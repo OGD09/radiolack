@@ -20,7 +20,10 @@ frame's format shows in its sync word and its first bytes
   what it says (``meshtastic``): an entity per node, by its number, and a
   message per packet, "encrypted" where no key reads it, one that other
   nodes repeat told once, its frames counted;
-- LoRaWAN, 0x34, known here by its sync word alone so far;
+- LoRaWAN, 0x34, while its box is ticked (``lorawan``): an entity per
+  device, by its address or, once its keys read it, by the name that the
+  user gave it, and a message per frame, "encrypted" where no key reads it;
+  its networks' downlinks, whose chirps are inverted, are sought too then;
 - anything else, or a LoRa APRS frame that does not read, raw: one entity
   per channel, settings and sync word, its frames counted, and a message
   per frame, its bytes in hexadecimal.
@@ -31,8 +34,8 @@ is kept only with a known sync word, and its message says so.
 
 The band plan names the known channels (``decoder: "lora"``), an entry's
 name saying its format. The channels are decoded in this order, up to the
-core's bound: LoRa APRS's, the free one, then Meshtastic's, a national
-use's after the others of its format.
+core's bound: LoRa APRS's, the free one, Meshtastic's, a national use's
+after the others of its format, then LoRaWAN's in the band plan's order.
 
 The receiver may be reserved for it (``_reservation``): Band chooses
 which band's channels it tunes to, among those where the band plan in use
@@ -49,22 +52,22 @@ import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from . import aprs, ax25, meshtastic
-from .core import Block, ChannelInput, Output, Plugin, Reservation, Setting, Value, mhz_text
+from . import aprs, ax25, lorawan, meshtastic
+from .core import MAX_DECODED, Block, ChannelInput, Output, Plugin, Reservation, Setting, Value, mhz_text
 from .lora_phy import OVERSAMPLING, SPREADING_FACTORS, Frame, Receiver
 from .lorakeys import Keys
 from .pagers import LAW, PRIVATE
 
 ID = "lora"
-LORA_APRS, MESHTASTIC, OTHER = "lora_aprs", "meshtastic", "other"      # the formats, the table's groups
-GROUPS = ((LORA_APRS, "LoRa APRS"), (MESHTASTIC, "Meshtastic"), (OTHER, "Other"))
+LORA_APRS, MESHTASTIC, LORAWAN, OTHER = "lora_aprs", "meshtastic", "lorawan", "other"      # the formats: the groups
+GROUPS = ((LORA_APRS, "LoRa APRS"), (MESHTASTIC, "Meshtastic"), (LORAWAN, "LoRaWAN"), (OTHER, "Other"))
 FORMAT_NAMES = dict(GROUPS)
 
 APRS_SYNC_WORD = 0x12
 APRS_PREFIX = b"<\xff\x01"
-KNOWN_SYNC_WORDS = {APRS_SYNC_WORD: "LoRa APRS", meshtastic.SYNC_WORD: "Meshtastic", 0x34: "LoRaWAN"}
+KNOWN_SYNC_WORDS = frozenset({APRS_SYNC_WORD, meshtastic.SYNC_WORD, lorawan.SYNC_WORD})
 # The private formats', left out of the known channels while their format is not ticked.
-PRIVATE_SYNC_WORDS = frozenset({meshtastic.SYNC_WORD, 0x34})
+PRIVATE_SYNC_WORDS = frozenset({meshtastic.SYNC_WORD, lorawan.SYNC_WORD})
 
 APRS_BANDWIDTH_HZ = 125_000.0
 CHANNEL_WIDTH = 1.12            # a channel's width over its bandwidth: the carriers' offsets, and the filter's edge
@@ -86,6 +89,7 @@ _SSID = re.compile(r"([A-Z0-9]+)-([1-9]|1[0-5])")
 APRS = Setting(LORA_APRS, "LoRa APRS", "bool", True, group="Formats")
 MESH = Setting(MESHTASTIC, "Meshtastic", "bool", False, group=PRIVATE)
 MESH_DEFAULT = Setting("meshtastic_default", "Its default channel, whose key is public", "bool", False, group=PRIVATE)
+WAN = Setting(LORAWAN, "LoRaWAN", "bool", False, group=PRIVATE)
 FREE_FREQUENCY = Setting("free_hz", "Frequency", "number", 0, low=0, high=HIGHEST_HZ, integer=True,
                          group="Free channel", hint="Off")
 FREE_BANDWIDTH = Setting("free_bandwidth", "Bandwidth", "choice", "125", group="Free channel",
@@ -94,25 +98,31 @@ FREE_SPREADING = Setting("free_spreading", "Spreading factor", "choice", "12", g
                          options=tuple((str(each), str(each)) for each in SPREADING_FACTORS))
 # The bands where a reserved receiver may be tuned, their edges in hertz around the frequencies that LoRa takes
 # there in any region: every LoRa entry of every band plan lies in one (tests/test_lora.py). Band offers those of the
-# plan in use. From 902 to 928 MHz they are narrow, so that an RTL-SDR holds the whole of any: countries share neither
-# their frequencies nor their edges there, and one receiver hears one country's.
+# plan in use. From 902 to 928 MHz they are narrow, so that an RTL-SDR holds the first channels of any: countries share
+# neither their frequencies nor their edges there, and one receiver hears one country's. No edge parts the eight
+# uplinks that a LoRaWAN network uses, nor a pair of AS923's.
 BANDS = (("433", "433 MHz", 432_000_000, 436_000_000), ("440", "440 MHz", 438_000_000, 440_000_000),
-         ("470", "470 MHz", 470_000_000, 510_000_000), ("865", "865 MHz", 864_000_000, 867_500_000),
-         ("868", "868 MHz", 867_500_001, 870_000_000), ("903", "903 MHz", 902_000_000, 905_000_000),
-         ("907", "907 MHz", 905_000_001, 909_000_000), ("918", "918 MHz", 917_000_000, 918_900_000),
-         ("920", "920 MHz", 918_900_001, 921_500_000), ("923", "923 MHz", 921_500_001, 925_000_000))
+         ("470", "470 MHz", 470_000_000, 483_000_000), ("486", "486 MHz", 483_000_001, 510_000_000),
+         ("865", "865 MHz", 864_000_000, 867_500_000),
+         ("868", "868 MHz", 867_500_001, 870_000_000), ("903", "903 MHz", 902_000_000, 905_400_000),
+         ("907", "907 MHz", 905_400_001, 909_000_000), ("912", "912 MHz", 909_000_001, 916_500_000),
+         ("918", "918 MHz", 916_500_001, 918_900_000), ("920", "920 MHz", 918_900_001, 921_700_000),
+         ("923", "923 MHz", 921_700_001, 928_000_000))
 AUTOMATIC = "automatic"
 BAND = Setting("band", "Band", "choice", AUTOMATIC, group="Reserved receiver",
                options=((AUTOMATIC, "Automatic"), *((value, name) for value, name, _, _ in BANDS)))
-SETTINGS = (APRS, MESH, MESH_DEFAULT, FREE_FREQUENCY, FREE_BANDWIDTH, FREE_SPREADING, BAND)
+SETTINGS = (APRS, MESH, MESH_DEFAULT, WAN, FREE_FREQUENCY, FREE_BANDWIDTH, FREE_SPREADING, BAND)
 
 # The rates of a reserved receiver, AIS's: an RTL-SDR's 1.024 MS/s, then those that other receivers start at. The
 # channels lie within RESERVED_SHARE of half the span, out of the receiver's own filter at its edges, and
-# RESERVED_GUARD_HZ at least from its centre, whose DC line would otherwise fall in one.
+# RESERVED_GUARD_HZ at least from its centre, whose DC line would otherwise fall in one; LEAST_GUARD_HZ between two
+# neighbours too near for more, LoRaWAN's, 200 kHz apart.
 RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0,
                      2_500_000.0, 3_000_000.0, 6_000_000.0)
 RESERVED_SHARE = 0.65
 RESERVED_GUARD_HZ = 50_000.0
+LEAST_GUARD_HZ = 25_000.0
+WAN_REACH_HZ = 1_100_000.0      # LoRaWAN's many channels held no farther from the centre: an RTL-SDR's 2.4 MS/s
 
 
 def channel(frequency_hz: float, bandwidth_hz: float, label: str) -> ChannelInput:
@@ -148,6 +158,7 @@ def _channels(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]])
         frequency_hz, bandwidth_hz, _ = free
         channels.setdefault((frequency_hz, bandwidth_hz), channel(frequency_hz, bandwidth_hz, FREE_LABEL))
     add(MESH, FORMAT_NAMES[MESHTASTIC], meshtastic.BANDWIDTH_HZ)
+    add(WAN, FORMAT_NAMES[LORAWAN], lorawan.BANDWIDTH_HZ)
     return tuple(channels.values())
 
 
@@ -170,28 +181,45 @@ def _centre(channels: Sequence[ChannelInput]) -> tuple[float, float]:
     """Where a receiver that holds ``channels`` is centred, and how far
     from there their farthest edge lies: above them all, between two or
     below them all, ``RESERVED_GUARD_HZ`` at least from each one's edges,
-    wherever that reach is the shortest."""
+    or in the middle of a gap that leaves ``LEAST_GUARD_HZ``, wherever that
+    reach is the shortest."""
     edges = sorted((each.frequency_hz - each.width_hz / 2, each.frequency_hz + each.width_hz / 2) for each in channels)
     lowest, highest = edges[0][0], max(high for _, high in edges)
     centres = [highest + RESERVED_GUARD_HZ, lowest - RESERVED_GUARD_HZ]
     reached = edges[0][1]
     for low, high in edges[1:]:
-        if low - reached >= 2 * RESERVED_GUARD_HZ:
+        guard_hz = min(RESERVED_GUARD_HZ, (low - reached) / 2)
+        if guard_hz >= LEAST_GUARD_HZ:
             # Within the gap, as near the middle of them all as the guard lets it.
-            centres.append(min(max((lowest + highest) / 2, reached + RESERVED_GUARD_HZ), low - RESERVED_GUARD_HZ))
+            centres.append(min(max((lowest + highest) / 2, reached + guard_hz), low - guard_hz))
         reached = max(reached, high)
     return min(((centre, max(highest - centre, centre - lowest)) for centre in centres), key=lambda one: one[1])
+
+
+def _held(channels: Sequence[ChannelInput]) -> tuple[ChannelInput, ...]:
+    """Those of a band's channels that a receiver is reserved for: the
+    first ``MAX_DECODED``, leaving out LoRaWAN's that would take the
+    farthest edge beyond ``WAN_REACH_HZ``, as other countries' lie nearer."""
+    held: tuple[ChannelInput, ...] = ()
+    for each in channels:
+        if held and each.label == FORMAT_NAMES[LORAWAN] and _centre((*held, each))[1] > WAN_REACH_HZ:
+            continue
+        held = *held, each
+        if len(held) == MAX_DECODED:
+            break
+    return held
 
 
 def _reservation(settings: Mapping[str, Value], planned: Sequence[tuple[int, str]]) -> Reservation:
     """Where a receiver reserved for it tunes: the channels of the band
     that Band chooses, Automatic taking its first channel's, LoRa APRS's
-    while it is ticked, else the free channel's, else Meshtastic's, alone
-    where no band of ``BANDS`` holds it; centred clear of its DC (``_centre``), at the
-    lowest of ``RESERVED_RATES_HZ`` that holds them, or else the highest
-    that the receiver takes, the tab then saying how many lie beyond it.
-    Raises ValueError, saying why, while its settings and the band plan
-    give it no channel there."""
+    while it is ticked, else the free channel's, else Meshtastic's, else
+    LoRaWAN's, alone where no band of ``BANDS`` holds it (``_held``);
+    centred clear of its DC (``_centre``), at the lowest of
+    ``RESERVED_RATES_HZ`` that holds them, or else the highest that the
+    receiver takes, the tab then saying how many lie beyond it. Raises
+    ValueError, saying why, while its settings and the band plan give it no
+    channel there."""
     channels = _channels(settings, planned)
     if not channels:
         raise ValueError(f"LoRa cannot reserve the receiver: {NO_CHANNELS}")
@@ -200,7 +228,7 @@ def _reservation(settings: Mapping[str, Value], planned: Sequence[tuple[int, str
     if band is None:
         held, label = channels[:1], f"{mhz_text(channels[0].frequency_hz)} MHz"
     else:
-        held = tuple(each for each in channels if _band_of(each.frequency_hz) == band)
+        held = _held([each for each in channels if _band_of(each.frequency_hz) == band])
         label = dict(BAND.options)[band]
         if not held:
             raise ValueError(f"LoRa cannot reserve the receiver: no channel to decode at {label}: choose another Band "
@@ -260,7 +288,9 @@ class LoraDecoder:
         self._free = free_channel(settings)
         self._listening: dict[tuple[Any, ...], _Listening] = {}
         self._stations = aprs.Stations()
+        self._wan = bool(settings.get(WAN.key, WAN.default))
         self._nodes = meshtastic.Nodes()
+        self._devices = lorawan.Devices()
         self._keys = Keys()                     # the user's, as the latest block gave them
         self._raw: dict[str, int] = {}          # the raw entities' frames, the latest heard last
         self._last_s = 0.0
@@ -268,9 +298,11 @@ class LoraDecoder:
     def carry(self, previous: LoraDecoder) -> None:
         """Keep what ``previous``, the decoder that new settings or a new
         rate replaced while the plugin runs, knew of the stations, of
-        Meshtastic's nodes and of the raw frames' counts."""
+        Meshtastic's nodes, of LoRaWAN's devices and of the raw frames'
+        counts."""
         self._stations = previous._stations
         self._nodes = previous._nodes
+        self._devices = previous._devices
         self._raw = previous._raw
 
     def process(self, block: Block) -> Output | None:
@@ -284,6 +316,7 @@ class LoraDecoder:
             self._read(block.channel, frame, block.time_s, output)
         self._stations.forget(block.time_s)
         self._nodes.forget(block.time_s, STATION_S)
+        self._devices.forget(block.time_s, STATION_S)
         return output if frames else None
 
     def finish(self) -> Output | None:
@@ -308,8 +341,9 @@ class LoraDecoder:
             spreading: Sequence[int] = SPREADING_FACTORS
             if taken.label == FREE_LABEL and self._free is not None:
                 spreading = (self._free[2],)
+            inverted = self._wan and taken.label in (FORMAT_NAMES[LORAWAN], FREE_LABEL)
             self._listening[key] = _Listening(Receiver(bandwidth_hz, taken.frequency_hz, spreading=spreading,
-                                                       rate_hz=rate_hz))
+                                                       inverted=inverted, rate_hz=rate_hz))
         listening = self._listening[key]
         listening.last_s = now_s
         return listening.receiver
@@ -327,12 +361,14 @@ class LoraDecoder:
         heard = {"frequency_hz": int(round(taken.frequency_hz)), "spreading_factor": frame.spreading,
                  "bandwidth": f"{frame.bandwidth_hz / 1e3:g} kHz", "coding": f"4/{4 + frame.parity_bits}",
                  "snr_db": round(frame.snr_db, 1), "level_dbfs": round(frame.level_dbfs, 1)}
-        packet, mesh = None, None
+        packet, mesh, wan = None, None, None
         if frame.sync_word == APRS_SYNC_WORD and frame.payload.startswith(APRS_PREFIX):
             if self._aprs:
                 packet = packet_of(frame.payload[len(APRS_PREFIX):])
         elif frame.sync_word == meshtastic.SYNC_WORD and self._mesh:
             mesh = meshtastic.packet_of(frame.payload)
+        elif frame.sync_word == lorawan.SYNC_WORD and self._wan:
+            wan = lorawan.frame_of(frame.payload, frame.inverted, frame.crc_passed is not None)
         elif frame.sync_word in PRIVATE_SYNC_WORDS and not self._is_free(taken, frame):
             return
         told = len(output.messages)
@@ -340,6 +376,8 @@ class LoraDecoder:
             self._read_aprs(packet, heard, now_s, output)
         elif mesh is not None:
             self._read_mesh(mesh, frame, heard, now_s, output)
+        elif wan is not None:
+            self._read_wan(wan, heard, now_s, output)
         else:
             self._read_raw(taken, frame, heard, output)
         if frame.crc_passed is None and len(output.messages) > told:
@@ -372,6 +410,26 @@ class LoraDecoder:
             # The values that the line shows between braces, for an interface to convert, as APRS's.
             values = {key: fields[key] for key in ("speed_km_h", "altitude_m") if key in fields and f"{{{key}}}" in says}
             output.messages.append({"says": says, "sender": name, **values, "format": FORMAT_NAMES[MESHTASTIC], **heard})
+
+    def _read_wan(self, frame: lorawan.Data | lorawan.JoinRequest | lorawan.JoinAccept, heard: dict[str, Any],
+                  now_s: float, output: Output) -> None:
+        told = {"format": FORMAT_NAMES[LORAWAN], **heard}
+        if isinstance(frame, lorawan.JoinAccept):       # which names no device in the clear
+            output.messages.append({"says": "Join accept, encrypted", **told})
+            return
+        if isinstance(frame, lorawan.JoinRequest):
+            key, fields, says = self._devices.join(frame, now_s)
+            sender = "Join request"
+        else:
+            key, fields, says = self._devices.read(frame, self._keys.devices, now_s)
+            sender = fields.get("name", fields["address"])
+            if "name" in fields and fields["frames"] == 1:      # heard under its address alone before its keys came
+                unread = f"{FORMAT_NAMES[LORAWAN]} {fields['address']}"
+                output.entities.pop(unread, None)
+                output.gone.append(unread)
+        output.entities[f"{FORMAT_NAMES[LORAWAN]} {key}"] = {**fields, "family": LORAWAN, **heard}
+        if says:
+            output.messages.append({"says": says, "sender": sender, **told})
 
     def _read_raw(self, taken: ChannelInput, frame: Frame, heard: dict[str, Any], output: Output) -> None:
         key = _raw_key(taken.frequency_hz, frame)

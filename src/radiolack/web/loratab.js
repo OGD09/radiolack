@@ -32,6 +32,8 @@ const FREE_LABEL = 'Free';
 
 /** Meshtastic's nodes' group (lora.MESHTASTIC). */
 const MESHTASTIC = 'meshtastic';
+/** LoRaWAN's devices' group (lora.LORAWAN). */
+const LORAWAN = 'lorawan';
 
 /** The table's columns, those that the whole window adds and those that one view keeps. */
 const COLUMNS = ['name', 'what', 'mhz', 'sf', 'snr', 'latest'];
@@ -87,8 +89,8 @@ export function channelsLine(state, capture, holds) {
 
 /**
  * What an entity is: an APRS station's symbol, a Meshtastic node's number
- * beside its name, or that nothing that it sent was read, or a raw frame's
- * settings.
+ * beside its name, or that nothing that it sent was read, a LoRaWAN device's
+ * address likewise, or that it asked to join, or a raw frame's settings.
  * @param {Record<string, unknown>} fields
  * @returns {string}
  */
@@ -97,6 +99,10 @@ function whatOf(fields) {
   if (fields[GROUP_FIELD] === MESHTASTIC) {
     return fields.encrypted === true ? 'encrypted' : fields.name ? String(fields.address) : '';
   }
+  if (fields[GROUP_FIELD] === LORAWAN) {
+    if (fields.join_eui) return 'join request';
+    return fields.encrypted === true ? 'encrypted' : String(fields.address);
+  }
   const said = [fields.symbol, fields.kind].find((value) => typeof value === 'string' && value);
   return typeof said === 'string' ? said : '';
 }
@@ -104,8 +110,8 @@ function whatOf(fields) {
 /**
  * The latest that an entity said, in one short text: how it moves and its
  * altitude, or else its comment, its status, its battery, its weather or its
- * altitude; the channel of a Meshtastic node that says none; a raw frame's
- * sync word and size.
+ * altitude; the channel of a Meshtastic node that says none; a LoRaWAN
+ * device's latest port and size; a raw frame's sync word and size.
  * @param {Record<string, unknown>} fields
  * @param {Units} units
  * @returns {string}
@@ -113,6 +119,11 @@ function whatOf(fields) {
 function latestOf(fields, units) {
   if (typeof fields.sync_word === 'string') {
     return `sync word ${fields.sync_word}, ${fields.size_bytes} byte${fields.size_bytes === 1 ? '' : 's'}`;
+  }
+  if (fields[GROUP_FIELD] === LORAWAN) {
+    if (typeof fields.size_bytes !== 'number') return '';
+    const port = typeof fields.port === 'number' ? `port ${fields.port}, ` : '';
+    return `${port}${fields.size_bytes} byte${fields.size_bytes === 1 ? '' : 's'}`;
   }
   /** @param {string[]} keys */
   const values = (keys) => keys.filter((key) => typeof fields[key] === 'number')
@@ -171,8 +182,8 @@ export function loraDetails(entity, groups, nowS, units = DEFAULT_UNITS) {
 
 /**
  * What comes before a line of the journal: its format, and who sent it, an
- * APRS packet's source from its TNC2 line, a Meshtastic packet's sender, or
- * a raw frame's frequency.
+ * APRS packet's source from its TNC2 line, a Meshtastic packet's or a
+ * LoRaWAN frame's sender, or a raw frame's frequency.
  * @param {PluginMessage} message
  * @returns {{format: string, who: string}}
  */
