@@ -804,18 +804,18 @@ class LoraReservationTest(unittest.IsolatedAsyncioTestCase):
         state = self.lora()
         self.assertEqual((state["state"], state["frequency_hz"], state["hop"]), ("running", None, None))
         self.assertEqual(state["reservation"], {"label": "433 MHz", "frequencies_hz": [433_775_000, 433_900_000],
-                                                "why": None, "offered": {"band": ["automatic", "433", "440"]}})
+                                                "why": None, "offered": {"band": ["automatic", "433", "440", "868"]}})
         # Its Band moves the receiver in place; a band of the plan in use alone, or it stays, saying why.
         self.change(settings={"band": "440"})
         self.assertEqual((self.span(), self.lora()["reservation"]["label"]), ((440_032_500.0, 1_024_000.0), "440 MHz"))
         self.change(settings={"band": "automatic"})
-        with self.assertRaisesRegex(ValueError, "no channel to decode: tick LoRa APRS"):
+        with self.assertRaisesRegex(ValueError, "no channel to decode: tick a format"):
             self.change(settings={"lora_aprs": False})
         self.assertEqual((self.span(), self.lora()["settings"]["lora_aprs"]), (self.EUROPE, True))
         # Another plan's frequencies move it too, and back.
         self.engine.configure_band_plan({"plan": "americas"})
         self.assertEqual((self.span(), self.lora()["reservation"]["frequencies_hz"]), (self.AMERICAS, [433_775_000]))
-        self.assertEqual(self.lora()["reservation"]["offered"], {"band": ["automatic", "433"]})
+        self.assertEqual(self.lora()["reservation"]["offered"], {"band": ["automatic", "433", "903", "907"]})
         self.engine.configure_band_plan({"plan": "europe"})
         self.assertEqual(self.span(), self.EUROPE)
         # A plan without the band chosen leaves the receiver where it is, and the state says where.

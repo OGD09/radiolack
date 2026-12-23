@@ -61,6 +61,9 @@ port given. The device decides what it does:
   every even minute
   (tests/ft8_modulator.py's ``Band``), its samples paced on the clock,
   until SIGTERM.
+- "lora-mesh": serves noise and, at lora_modulator.MESH_HZ, Meshtastic's
+  packets of two fictitious nodes, the published default channel's and
+  another's (tests/lora_modulator.py's ``mesh``);
 - "lora": serves noise and, at LORA_HZ, LoRa APRS's packets of
   fictitious stations far out at sea, and a frame of an unknown format
   lora_modulator.BAND_RAW_SHIFT_HZ above them (tests/lora_modulator.py's
@@ -179,6 +182,8 @@ async def serve(port: int, device: str) -> None:
         scene = {"carriers": {}, "sky": (METEOR_HZ, lrpt_modulator.Broadcast())}
     elif device == "ft8":
         scene = {"carriers": {}, "sky": (ft8_modulator.BAND_FT8_DIAL_HZ, ft8_modulator.Band()), "paced": True}
+    elif device == "lora-mesh":
+        scene = {"carriers": {}, "sky": (lora_modulator.MESH_HZ, lora_modulator.Band(sent=lora_modulator.mesh()))}
     elif device == "lora":
         scene = {"carriers": {}, "sky": (LORA_HZ, lora_modulator.Band())}
     async with FakeRtlTcp(port=port, chunk_bytes=8000, **scene) as fake:

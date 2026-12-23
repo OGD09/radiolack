@@ -334,17 +334,103 @@ def band() -> list[Transmission]:
     return [*sent, Transmission(BAND_RAW, 8, 0.0, 0.0, rate=4, sync_word=0x57, ppm=2.0, shift_hz=BAND_RAW_SHIFT_HZ)]
 
 
+# Meshtastic's packets of fictitious nodes, laid out from its firmware's facts apart from the plugin's reader
+# (radiolack/plugins/meshtastic.py); AES from python3-cryptography, imported when a packet is encrypted, as the
+# measure loads this file with NumPy alone.
+MESH_HZ = 433_875_000.0
+MESH_SYNC_WORD = 0x2B
+MESH_ALL = 0xFFFFFFFF
+MESH_KEY = bytes(range(0xA0, 0xB0))     # made up
+MESH_PUBLISHED_KEY = bytes((0xD4, 0xF1, 0xBB, 0x3A, 0x20, 0x29, 0x07, 0x59, 0xF0, 0xBC, 0xFF, 0xAB, 0xCF, 0x4E, 0x69, 1))
+
+
+def number_field(number: int, value: int) -> bytes:
+    """A Protocol Buffers field of a whole number, a negative one on 64
+    bits."""
+    return _groups(number * 8) + _groups(value % (1 << 64))
+
+
+def _groups(value: int) -> bytes:
+    """A number by groups of seven bits, the lowest first."""
+    out = []
+    while value > 127:
+        out.append(value % 128 + 128)
+        value //= 128
+    return bytes([*out, value])
+
+
+def bytes_field(number: int, value: bytes) -> bytes:
+    """A field of bytes, 127 at most, a text or a message within."""
+    assert len(value) < 128
+    return bytes([number * 8 + 2, len(value)]) + value
+
+
+def fixed_field(number: int, value: int | float) -> bytes:
+    """A field on 32 bits, a signed number or a float."""
+    return bytes([number * 8 + 5]) + (value.to_bytes(4, "little", signed=True) if isinstance(value, int)
+                                      else np.array([value], "<f4").tobytes())
+
+
+def mesh_content(port: int, payload: bytes) -> bytes:
+    """A packet's content in the clear: its port and its payload."""
+    return number_field(1, port) + bytes_field(2, payload)
+
+
+def mesh_position(latitude: float, longitude: float, altitude_m: int = 0, speed: int = 0, track: int = 0) -> bytes:
+    return (fixed_field(1, round(latitude * 1e7)) + fixed_field(2, round(longitude * 1e7)) + number_field(3, altitude_m)
+            + number_field(15, speed) + number_field(16, track * 100_000))
+
+
+def mesh_packet(sender: int, packet_id: int, content: bytes, *, to: int = MESH_ALL, hops_left: int = 3,
+                hops_first: int = 3, channel: str = "LongFast", key: bytes = MESH_PUBLISHED_KEY,
+                authenticated: bool = False) -> bytes:
+    """A packet: its header, then ``content`` under the channel's key, in
+    counter mode or authenticated by CCM, or in the clear for no key."""
+    channel_hash = 0xAE if authenticated else 0
+    for byte in channel.encode() + key:
+        channel_hash ^= byte
+    header = (to.to_bytes(4, "little") + sender.to_bytes(4, "little") + packet_id.to_bytes(4, "little")
+              + bytes([hops_left + hops_first * 32, channel_hash, 0, 0]))
+    if key:
+        from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+        from cryptography.hazmat.primitives.ciphers.aead import AESCCM
+
+        nonce = packet_id.to_bytes(8, "little") + sender.to_bytes(4, "little") + bytes(4)
+        if authenticated:
+            content = AESCCM(key, tag_length=12).encrypt(nonce[:13], content, header[4:8] + header[:4])
+        else:
+            content = Cipher(algorithms.AES(key), modes.CTR(nonce)).encryptor().update(content)
+    return header + content
+
+
+BUOY, BOAT, HIDDEN = 0x0BADF00D, 0x0C0FFEE1, 0x0DEC0DE5      # the nodes' numbers
+
+
+def mesh() -> list[Transmission]:
+    """A mesh's packets on ``MESH_HZ``, in the order sent, in the default
+    preset: a buoy's name, its position at sea, its battery and a text to
+    all on the default channel, and another node's packet on a channel of
+    its own."""
+    sent = [mesh_packet(BUOY, 1, mesh_content(4, bytes_field(2, b"Buoy north") + bytes_field(3, b"BN"))),
+            mesh_packet(BUOY, 2, mesh_content(3, mesh_position(-46.35, -123.1, 2))),
+            mesh_packet(BUOY, 3, mesh_content(67, fixed_field(1, 0) + bytes_field(2, number_field(1, 81)))),
+            mesh_packet(BUOY, 4, mesh_content(1, b"Sea calm, all well")),
+            mesh_packet(BOAT, 5, mesh_content(1, b"Made up"), channel="Boats", key=MESH_KEY)]
+    return [Transmission(payload, 11, 0.0, 0.0, bandwidth_hz=250_000.0, sync_word=MESH_SYNC_WORD, ppm=ppm,
+                         carrier_hz=MESH_HZ) for payload, ppm in zip(sent, (3.0, 3.0, 3.0, 3.0, -5.0))]
+
+
 class Band:
-    """``band``'s frames sent one after another from time 0, ``BAND_GAP_S``
+    """``sent``'s frames, ``band``'s by default, sent one after another from time 0, ``BAND_GAP_S``
     apart, round and round, each at ``snr_db`` in its bandwidth, as the
     fake rtl_tcp's ``sky`` takes them (tests/fakes.py): their ``samples``
     alone for a span of time, at a rate and an offset of ``BAND_HZ``, over
     a noise whose RMS the caller gives."""
 
-    def __init__(self, snr_db: float = 12.0) -> None:
+    def __init__(self, snr_db: float = 12.0, sent: Sequence[Transmission] = ()) -> None:
         self.sent: list[Transmission] = []
         at = BAND_GAP_S
-        for each in band():
+        for each in sent or band():
             self.sent.append(replace(each, start_s=at))
             at = self.sent[-1].end_s + BAND_GAP_S
         self.period_s = at

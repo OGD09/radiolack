@@ -639,15 +639,28 @@ class EnginePlanTest(unittest.TestCase):
             with self.subTest(plan=plan):
                 self.assertEqual(bandplan.load_plan(plan).decoder_frequency("pagers"), frequency)
 
-    def test_each_plan_names_lora_aprs_s_frequencies(self):
+    def test_each_plan_names_lora_s_frequencies(self):
         # LoRa APRS's (plugins.md, LoRa's frequencies; band-plan.md, Sources): the IARU Region 1 VHF Handbook 8.50's
         # two and the RSGB's in Region 1; elsewhere the common usage, which no plan read assigns there. Each name
         # holds "APRS", the format that the plugin reads in it.
-        common = ((433_775_000, "LoRa APRS (common usage)"),)
-        region_1 = ((433_775_000, "LoRa APRS"), (433_900_000, "LoRa APRS, from gateways"),
-                    (439_912_500, "LoRa APRS (national use)"))
-        for plan, expected in {"europe": region_1, "france": region_1, "americas": common,
-                               "asia-pacific": common}.items():
+        # Meshtastic's are its default preset's slot in each region of its firmware's table, computed here by its
+        # rule from the region's edges, apart from the plans: a hash of the preset's name modulo the slots.
+        def slot(low_mhz: float, high_mhz: float) -> int:
+            value = 5381
+            for byte in b"LongFast":
+                value = (value * 33 + byte) % (1 << 32)
+            return round(1e6 * low_mhz + 125_000 + 250_000 * (value % round((high_mhz - low_mhz) / 0.25)))
+
+        mesh, national = "Meshtastic LongFast", "Meshtastic LongFast (national use)"
+        common = (433_775_000, "LoRa APRS (common usage)")
+        region_1 = ((433_775_000, "LoRa APRS"), (slot(433, 434), mesh), (433_900_000, "LoRa APRS, from gateways"),
+                    (439_912_500, "LoRa APRS (national use)"), (slot(869.4, 869.65), mesh))
+        americas = (common, (slot(902, 907.5), national), (slot(902, 928), mesh))
+        asia = (common, *((frequency_hz, national) for frequency_hz in (
+            slot(433, 435), slot(470, 510), slot(865, 867), slot(917, 925), slot(915, 928), slot(920, 923),
+            slot(920.5, 923.5), slot(920, 925))))
+        for plan, expected in {"europe": region_1, "france": region_1, "americas": americas,
+                               "asia-pacific": asia}.items():
             with self.subTest(plan=plan):
                 self.assertEqual(bandplan.load_plan(plan).decoder_frequencies("lora"), expected)
 

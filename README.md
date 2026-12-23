@@ -3143,9 +3143,9 @@ off until its **Frequency** is typed in its settings, has its
 7 to 12, which must be the senders'. A channel must lie within the span,
 whole. In **Decode**, its switch offers the span as it is or the receiver
 reserved for it, tuned to the channels of its **Band**: **Automatic**, LoRa
-APRS's while it is ticked, otherwise the free channel's, or one of the
-bands where the band plan in use names LoRa, 433 or 440 MHz in Europe's
-and France's. The receiver comes back at **Release**; where it takes no
+APRS's while it is ticked, otherwise the free channel's or Meshtastic's,
+or one of the bands where the band plan in use names LoRa, 433, 440 or
+868 MHz in Europe's and France's. The receiver comes back at **Release**; where it takes no
 rate wide enough for them all, the tab says how many lie beyond its
 span. **LoRa APRS**, ticked by default,
 reads its packets as the APRS plugin does, without starting it: a
@@ -3154,10 +3154,22 @@ hour, with the frequency, spreading factor, bandwidth, coding rate, SNR
 and level it was last heard with. Any other frame shows raw under
 **Other**, an entity for each sync word heard at those settings, with
 its frames counted, and a line per frame in the journal, its bytes in
-hexadecimal; frames of Meshtastic and LoRaWAN show so too, not read, and
-nothing is decrypted. A frame whose CRC fails is left out; one that
+hexadecimal; frames of LoRaWAN, and of Meshtastic while it is not
+ticked, show so on the free channel alone, not read. A frame whose CRC fails is left out; one that
 carries none may hold wrong bytes, and its line ends with "(no CRC)".
-Its tab names the channels it decodes under its head; once a station
+
+Under **Private correspondence**, off at first and beside a line on the
+law, **Meshtastic** adds its default preset's frequencies, 433.875 and
+869.525 MHz in Europe's and France's plans, 906.875 and 903.875 MHz in
+the Americas', eight in Asia-Pacific's, one per country or so, and shows
+its nodes by their number, with their hops and their channel's hash,
+"encrypted". **Its default channel, whose key is public** reads the
+packets of the channel that every Meshtastic device starts on: texts,
+names, positions, battery and weather. A packet of another channel, or a
+direct message, stays encrypted; Radiolack never guesses a key. A packet
+that other nodes repeat shows once in the journal, its frames counted.
+
+LoRa's tab names the channels it decodes under its head; once a station
 gives its position, its map stands over **Stations | Journal**, each
 format in its colour, named in the map's corner. The table keeps the
 same columns for every format, a heading before each: the name, what it

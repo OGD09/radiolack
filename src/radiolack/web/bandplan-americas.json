@@ -761,6 +761,8 @@
     {"f": 433775000, "name": "LoRa APRS (common usage)", "type": "amateur-digital", "decoder": "lora"},
     {"f": 902100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
     {"f": 903100000, "name": "SSB / CW calling", "type": "amateur-ssb", "mode": "USB"},
+    {"f": 903875000, "name": "Meshtastic LongFast (national use)", "type": "licence-free", "decoder": "lora"},
+    {"f": 906875000, "name": "Meshtastic LongFast", "type": "licence-free", "decoder": "lora"},
     {"f": 915000000, "name": "ISM sensors (915 MHz)", "type": "licence-free", "decoder": "ism"},
     {"f": 929037500, "name": "Paging (shared)", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},
     {"f": 929062500, "name": "Paging (shared)", "type": "land-mobile", "mode": "NFM", "decoder": "pagers"},

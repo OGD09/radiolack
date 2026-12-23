@@ -30,6 +30,9 @@ export const NONE_WITHIN = "No LoRa channel within the span: tune to one, or typ
 /** The free channel's label (lora.FREE_LABEL), written in lower case among the formats. */
 const FREE_LABEL = 'Free';
 
+/** Meshtastic's nodes' group (lora.MESHTASTIC). */
+const MESHTASTIC = 'meshtastic';
+
 /** The table's columns, those that the whole window adds and those that one view keeps. */
 const COLUMNS = ['name', 'what', 'mhz', 'sf', 'snr', 'latest'];
 const FULL_COLUMNS = ['name', 'what', 'mhz', 'sf', 'snr', 'frames', 'latest'];
@@ -83,20 +86,26 @@ export function channelsLine(state, capture, holds) {
 }
 
 /**
- * What an entity is: an APRS station's symbol, or a raw frame's settings.
+ * What an entity is: an APRS station's symbol, a Meshtastic node's number
+ * beside its name, or that nothing that it sent was read, or a raw frame's
+ * settings.
  * @param {Record<string, unknown>} fields
  * @returns {string}
  */
 function whatOf(fields) {
   if (typeof fields.sync_word === 'string') return `SF ${fields.spreading_factor}, ${fields.bandwidth}`;
+  if (fields[GROUP_FIELD] === MESHTASTIC) {
+    return fields.encrypted === true ? 'encrypted' : fields.name ? String(fields.address) : '';
+  }
   const said = [fields.symbol, fields.kind].find((value) => typeof value === 'string' && value);
   return typeof said === 'string' ? said : '';
 }
 
 /**
  * The latest that an entity said, in one short text: how it moves and its
- * altitude, or else its comment, its status, its weather or its altitude; a raw
- * frame's sync word and size.
+ * altitude, or else its comment, its status, its battery, its weather or its
+ * altitude; the channel of a Meshtastic node that says none; a raw frame's
+ * sync word and size.
  * @param {Record<string, unknown>} fields
  * @param {Units} units
  * @returns {string}
@@ -110,7 +119,10 @@ function latestOf(fields, units) {
     .map((key) => cellText(key, fields[key], units)).join(', ');
   if (typeof fields.speed_km_h === 'number' && fields.speed_km_h > 0) return values(['speed_km_h', 'altitude_m']);
   const text = [fields.comment, fields.status].find((value) => typeof value === 'string' && value);
-  return typeof text === 'string' ? text : values(['temperature_c', 'humidity_pct']) || values(['altitude_m']);
+  return typeof text === 'string' ? text
+    : (typeof fields.battery === 'string' ? `battery ${fields.battery}` : '')
+      || values(['temperature_c', 'humidity_pct']) || values(['altitude_m'])
+      || (fields[GROUP_FIELD] === MESHTASTIC ? `channel ${fields.channel}` : '');
 }
 
 /**
@@ -159,13 +171,15 @@ export function loraDetails(entity, groups, nowS, units = DEFAULT_UNITS) {
 
 /**
  * What comes before a line of the journal: its format, and who sent it, an
- * APRS packet's source from its TNC2 line, or a raw frame's frequency.
+ * APRS packet's source from its TNC2 line, a Meshtastic packet's sender, or
+ * a raw frame's frequency.
  * @param {PluginMessage} message
  * @returns {{format: string, who: string}}
  */
 export function lineHead(message) {
-  const { format, frame, frequency_hz: hz } = message.fields;
-  const source = typeof frame === 'string' && frame.includes('>') ? frame.slice(0, frame.indexOf('>')) : '';
+  const { format, frame, sender, frequency_hz: hz } = message.fields;
+  const source = typeof frame === 'string' && frame.includes('>') ? frame.slice(0, frame.indexOf('>'))
+    : typeof sender === 'string' ? sender : '';
   return { format: typeof format === 'string' ? format : '',
     who: source || (typeof hz === 'number' ? `${formatFrequency(hz)} MHz` : '') };
 }

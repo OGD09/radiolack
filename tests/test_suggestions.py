@@ -148,6 +148,9 @@ console.log(JSON.stringify({
     { ...state(), plugins: [...state().plugins, one('ism', { channel: ISM_CHANNEL }),
       one('lora', { channels: LORA_CHANNELS })] }, reach(434000000, vfo)).filter((s) => s.id !== 'aprs')
     .map((s) => [s.id, s.frequencyHz, s.label, s.settings])),
+  meshAlone: [[869525000, {}], [869525000, { settings: { lora_aprs: true, meshtastic: true } }]].map(([hz, fields]) =>
+    g.suggestions(europe, [lora], { ...state(), plugins: [one('lora', { channels: LORA_CHANNELS, ...fields })] },
+      reach(hz))),
   loraEdge: g.suggestions(europe.filter((d) => d.f === 433775000), [...plugins, lora],
     { ...state(), plugins: [...state().plugins, one('lora', { channels: LORA_CHANNELS })] }, reach(433705001 + 1200000)),
   cards: [[1090000000, true, null], [null, true, null], [1090000000, true, 'APRS'], [1090000000, false, null]]
@@ -181,12 +184,14 @@ class SuggestionsTest(unittest.TestCase):
             ["aprs", 144_800_000, 144_800_000, 144_800_000, "amateur-digital"],
             ["aprs", 432_500_000, 432_500_000, 432_500_000, "amateur-digital"],
             ["lora", 433_775_000, 433_775_000, 433_775_000, "amateur-digital"],
+            ["lora", 433_875_000, 433_875_000, 433_875_000, "licence-free"],
             ["lora", 433_900_000, 433_900_000, 433_900_000, "amateur-digital"],
             ["ism", 433_920_000, 433_920_000, 433_920_000, "licence-free"],
             ["lora", 439_912_500, 439_912_500, 439_912_500, "amateur-digital"],
             ["pagers", 439_987_500, 439_987_500, 439_987_500, "amateur-digital"],
             ["ism", 868_300_000, 868_300_000, 868_300_000, "licence-free"],
             ["ism", 868_950_000, 868_950_000, 868_950_000, "licence-free"],
+            ["lora", 869_525_000, 869_525_000, 869_525_000, "licence-free"],
             ["sstv", 1_296_500_000, 1_296_500_000, 1_296_500_000, "amateur-ssb"],
             ["ais", 161_962_500, 162_037_500, None, ""],
             ["adsb", 1_087_700_000, 1_092_300_000, None, ""]])
@@ -293,6 +298,10 @@ class SuggestionsTest(unittest.TestCase):
                  "Start LoRa on the band plan's frequencies within the span"]
         self.assertEqual(self.out["lora"], [[press], [press], [], [], []])
         self.assertEqual(self.out["loraEdge"], [])
+
+    def test_lora_is_never_suggested_on_meshtastic_s_frequencies(self):
+        # Private correspondence (plugins.md, LoRa's privacy), its box ticked or not.
+        self.assertEqual(self.out["meshAlone"], [[], []])
 
     def test_the_ism_sensors_suggestion_stays_as_it_is_beside_lora_s(self):
         # 433.900 MHz's channel, 140 kHz wide, overlaps the sensors' at 433.920 MHz: each keeps its button.

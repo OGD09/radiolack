@@ -143,6 +143,19 @@ export function suggestedSettings(entry, decoded) {
 }
 
 /**
+ * Whether a plugin is suggested on `decoded`: on any entry that names it,
+ * but where the settings that it declares are for other types of entry
+ * alone, as LoRa's are LoRa APRS's, never Meshtastic's.
+ * @param {PluginEntry} entry
+ * @param {Decoded} decoded
+ * @returns {boolean}
+ */
+const suggestedOn = (entry, decoded) => {
+  const types = Object.keys(entry.suggested);
+  return !types.length || types.includes('') || types.includes(decoded.type);
+};
+
+/**
  * The input that a plugin takes once a press sets `settings` over its own.
  * @param {PluginEntry} entry
  * @param {Record<string, boolean | string | number>} current  its settings on the receiver shown
@@ -222,7 +235,7 @@ export function suggestions(decoded, plugins, state, reach) {
     if (!current || isActive(current)) continue;
     let best = null, bestDistance = Infinity;
     for (const one of decoded) {
-      if (one.decoder !== entry.id) continue;
+      if (one.decoder !== entry.id || !suggestedOn(entry, one)) continue;
       const input = inputAfter(entry, current.settings, suggestedSettings(entry, one));
       if (!withinReach(input, one, reach, current.channel ?? null, current.channels ?? [])) continue;
       const away = distance(one, reach.vfoHz);
