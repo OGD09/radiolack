@@ -16,8 +16,10 @@ from radiolack.plugins import core, lora, meshtastic
 from radiolack.plugins.core import Block, Output
 from radiolack.plugins.lora import PLUGIN, LoraDecoder
 from radiolack.plugins.lora_phy import Frame
+from radiolack.plugins.lorakeys import LoraKeys
 from tests import lora_modulator as made
 from tests.lora_modulator import BOAT, BUOY, MESH_KEY, mesh_content, mesh_packet
+from tests.test_plugins_core import Changes, eventually
 
 KNOWN = lora.channel(869_525_000, 250_000.0, "Meshtastic")
 DEFAULT = meshtastic.preset_channel(11, 250_000.0)
@@ -256,6 +258,37 @@ class PluginTest(unittest.TestCase):
                                  "Telemetry: battery 81%", 'Text to all: "Sea calm, all well"',
                                  "To all, 3 hops left, encrypted"])
         self.assertEqual(sorted(nodes), ["Meshtastic !0badf00d", "Meshtastic !0c0ffee1"])
+
+    def test_a_key_replaced_or_removed_while_it_runs_reads_nothing_more(self) -> None:
+        typed = {"name": "Boats", "kind": "meshtastic", "key": MESH_KEY.hex()}
+        held = LoraKeys()
+        held.apply({"add": typed})
+        run = core.PluginRun(PLUGIN, settings(meshtastic_default=False), Changes(), keys=held.keys,
+                             plan=lambda: ((int(made.MESH_HZ), "Meshtastic LongFast"),))
+        self.addCleanup(run.join)
+        self.addCleanup(run.stop)
+        rate_hz, centre_hz = 512_000.0, made.MESH_HZ + 80_000
+        rng = np.random.default_rng(4)
+
+        def told(number: int) -> str:
+            """What the run says of a packet of its own, sent now."""
+            sent = made.Transmission(mesh_packet(BOAT, number, TEXT, channel="Boats", key=MESH_KEY), 11, 0.1, 5.0,
+                                     bandwidth_hz=250_000.0, sync_word=made.MESH_SYNC_WORD, carrier_hz=made.MESH_HZ)
+            scene = made.Scene((sent,), sent.end_s + 0.2, number, rate_hz, (made.MESH_HZ - centre_hz,))
+            before = len(run.results.since(0)[1])
+            for block in scene.blocks(round(rate_hz / 10)):
+                run.feed(block, rate_hz, centre_hz, 100.0 * number)
+            quiet = (rng.standard_normal(51_200) * 0.7 + 0j).astype(np.complex64)
+            run.feed(quiet, rate_hz, centre_hz, 100.0 * number)
+            eventually(lambda: len(run.results.since(0)[1]) > before)
+            return run.results.since(0)[1][-1]["fields"]["says"]
+        self.assertEqual(told(1), 'Text to all: "Sea calm"')
+        held.apply({"replace": 1, "with": {**typed, "key": bytes(range(16)).hex()}})
+        self.assertEqual(told(2), "To all, 3 hops left, encrypted")
+        held.apply({"replace": 1, "with": typed})
+        self.assertEqual(told(3), 'Text to all: "Sea calm"')
+        held.apply({"remove": 1})
+        self.assertEqual(told(4), "To all, 3 hops left, encrypted")
 
 
 if __name__ == "__main__":
