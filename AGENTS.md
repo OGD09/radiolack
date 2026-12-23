@@ -1346,7 +1346,12 @@ the history under the tag `v0.1.0`.
   the header in the clear, its direction's chirps and CRC checked
   (`frame_of`), a device's session keys (`Device`), the MIC checked
   before anything is decrypted, the counter's high half found by it
-  (`opened`), and the devices, a frame sent again told once (`Devices`);
+  (`opened`), a device known by its AppKey (`Joiner`), whose join heard
+  whole, the request (`asked`) and the network's answer (`session`),
+  gives its session keys, kept once a frame has passed under them
+  (`Told.learned`, the core's `Output.learned`, the engine's
+  `learn_lora_key`, through a radio's process too, never from a
+  recording), and the devices, a frame sent again told once (`Devices`);
   `lorakeys`, the keys
   that the user types for LoRa (plugins.md, LoRa's keys), held by the
   engine and handed to a plugin that declares `Plugin.keys` with each
@@ -2083,8 +2088,9 @@ the history under the tag `v0.1.0`.
   which `tests/test_meshtastic.py` reads and the `lora-mesh` device
   serves at 433.875 MHz, and LoRaWAN's frames of fictitious devices, their
   MIC computed step by step from RFC 4493 (`wan_frame`,
-  `wan_join_request`, `cmac`, `wan`), which `tests/test_lorawan.py` reads
-  and the `lora-wan` device serves at 868.1 MHz.
+  `wan_join_request`, `wan_join_accept`, `cmac`, `wan`, `wan_joined`),
+  which `tests/test_lorawan.py` reads and the `lora-wan` and
+  `lora-wan-join` devices serve at 868.1 MHz.
   `tests/drm_modulator.py` is DRM's test
   transmitter, written apart from the decoder: robustness modes A to D
   at every occupancy that each takes (`Service.robustness`,

@@ -21,6 +21,7 @@ import sys
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from .plugins.lorakeys import from_joined_copy
 from .radio import source_summary
 from .radioproc import CALLS, CLOSE_S, Channel
 from .report import Report, check_page, receiver_line
@@ -363,6 +364,10 @@ class RadioProcess:
         elif op == "observe":
             found = [Signal(*entry) for entry in header["found"]]
             self._engine.follow_observations(found, header["now"], header["hour"])
+        elif op == "learned":
+            joined = from_joined_copy(header.get("key"))
+            if joined is not None:
+                self._engine.learn_lora_key(joined)
         elif op == "search":
             self._engine.start_search()
         elif op == "folder":

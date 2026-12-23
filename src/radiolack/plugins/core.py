@@ -450,7 +450,11 @@ class Output:
     their key, as a call sign heard after its image. A plugin that takes a
     channel may record it by itself, as an interface's Save I/Q does:
     ``record`` True starts its recording, False stops it, None leaves it
-    as it is, a Meteor-M pass's I/Q kept from its rise to its set."""
+    as it is, a Meteor-M pass's I/Q kept from its rise to its set. A plugin
+    that takes the user's keys gives in ``learned`` those of them that it
+    completed from what it heard, for the engine to keep, LoRaWAN's session
+    of a device that joined; never from a recording, which may be older than
+    those kept."""
 
     entities: dict[str, dict[str, Any]] = field(default_factory=dict)
     messages: list[dict[str, Any]] = field(default_factory=list)
@@ -462,6 +466,7 @@ class Output:
     pictures: list[Picture] = field(default_factory=list)
     amended: dict[str, dict[str, Any]] = field(default_factory=dict)
     record: bool | None = None
+    learned: list[Any] = field(default_factory=list, repr=False)
 
 
 @dataclass
@@ -1393,6 +1398,7 @@ class PluginRun:
         # Its decoder's ``Output.record``s in order, until the host takes them: a start and a stop that come
         # before the host's next turn are both kept, and a stop then a start too.
         self.record_asked: collections.deque[bool] = collections.deque()
+        self.learned: collections.deque[Any] = collections.deque()      # the keys completed, for the engine to keep
         self._decoder: Decoder | None = None    # the decoder that its thread holds, for ``cancel``
         self._gap = True        # a block was dropped, or the channel made again, since the latest written
         self._context = context
@@ -1629,9 +1635,14 @@ class PluginRun:
             raise TypeError("an output's frames are a list")
         if output.record is not None and not isinstance(output.record, bool):
             raise TypeError("an output's record is true, false or None")
+        if output.learned and not plugin.keys:
+            raise TypeError("a plugin that takes no keys returned one")
         self.results.add(output, time_s)
         self._save(output)
         self._publish(output)
+        if output.learned and self.recording is None:
+            self.learned.extend(output.learned)
+            self._on_change()
         if output.record is not None:
             self.record_asked.append(output.record)
             self._on_change()

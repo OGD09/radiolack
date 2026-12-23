@@ -14,11 +14,15 @@
  */
 
 const HEX_KEY = '32 hexadecimal digits';
+/** @type {KeyField} */
+const DEVICE_NAME = { key: 'name', label: 'Name', hint: 'Yours, shown in the list', secret: false,
+  missing: 'Type a name for the device.' };
 
 /**
  * The kinds of keys (lorakeys.py): how the list says one, the form's button
- * that chooses it, and its fields, the name first.
- * @type {Record<string, {name: string, format: string, fields: KeyField[]}>}
+ * that chooses its format, the second row's that tells it from the format's
+ * other kind, its fields, the name first, and a note of its own.
+ * @type {Record<string, {name: string, format: string, way?: string, fields: KeyField[], note?: string}>}
  */
 export const KINDS = {
   meshtastic: { name: 'Meshtastic channel', format: 'Meshtastic', fields: [
@@ -26,13 +30,18 @@ export const KINDS = {
       missing: "Type the channel's name, as in its application." },
     { key: 'key', label: 'Key', hint: 'Base64', secret: true, missing: 'Type its key.' },
   ] },
-  lorawan_session: { name: 'LoRaWAN device, session keys', format: 'LoRaWAN', fields: [
-    { key: 'name', label: 'Name', hint: 'Yours, shown in the list', secret: false, missing: 'Type a name for the device.' },
+  lorawan_session: { name: 'LoRaWAN device, session keys', format: 'LoRaWAN', way: 'Session keys', fields: [
+    DEVICE_NAME,
     { key: 'address', label: 'Device address', hint: '8 hexadecimal digits', secret: false,
       missing: "Type the device's address." },
     { key: 'network_key', label: 'NwkSKey', hint: HEX_KEY, secret: true, missing: 'Type its NwkSKey.' },
     { key: 'application_key', label: 'AppSKey', hint: HEX_KEY, secret: true, missing: 'Type its AppSKey.' },
   ] },
+  lorawan_join: { name: 'LoRaWAN device, AppKey', format: 'LoRaWAN', way: 'AppKey', fields: [
+    DEVICE_NAME,
+    { key: 'dev_eui', label: 'DevEUI', hint: '16 hexadecimal digits', secret: false, missing: "Type the device's DevEUI." },
+    { key: 'app_key', label: 'AppKey', hint: HEX_KEY, secret: true, missing: 'Type its AppKey.' },
+  ], note: 'Reads the device once its next join is heard whole.' },
 };
 const FIRST_KIND = 'meshtastic';
 export const ONCE_SAVED = 'Once saved, a key is never shown again.';
@@ -238,8 +247,9 @@ export class KeysPart {
   /**
    * @param {LoraKey | null} replaced
    * @param {string} [kind]  the new key's
+   * @param {string} [typed]  the name typed so far
    */
-  #open(replaced, kind = replaced?.kind ?? FIRST_KIND) {
+  #open(replaced, kind = replaced?.kind ?? FIRST_KIND, typed = replaced?.name ?? '') {
     this.#forget();
     this.#removing = null;
     this.#drawList();
@@ -252,27 +262,47 @@ export class KeysPart {
       return row;
     });
     const name = /** @type {HTMLInputElement} */ (inputs.get('name'));
-    if (replaced) name.value = replaced.name;
+    name.value = typed;
     const form = el('div', 'key-form');
     form.setAttribute('role', 'group');
     form.setAttribute('aria-label', replaced ? `Replace ${replaced.name}` : 'Add a key');
     const acts = el('div', 'actions');
     acts.append(button('Cancel', () => this.#closeForm(true)), button('Save', () => this.#save(), 'btn primary'));
-    if (!replaced) form.append(this.#kinds(kind));      // a key replaced stays of its kind
-    form.append(...rows, el('p', 'note', ONCE_SAVED), acts);
+    const { format, way, note } = KINDS[kind];
+    if (!replaced) {        // a key replaced stays of its kind
+      /** @type {Map<string, string>} */
+      const formats = new Map();
+      for (const [each, described] of Object.entries(KINDS)) {
+        if (!formats.has(described.format)) formats.set(described.format, each);
+      }
+      formats.set(format, kind);
+      form.append(this.#choices('Format', formats, kind, () => ''));
+      if (way) {
+        const ways = Object.entries(KINDS).filter(([, one]) => one.format === format);
+        rows.splice(1, 0, this.#choices('Keys', new Map(ways.map(([each, one]) => [one.way ?? '', each])), kind,
+          () => name.value));
+      }
+    }
+    form.append(...rows, ...(note ? [el('p', 'note', note)] : []), el('p', 'note', ONCE_SAVED), acts);
     this.#form = { replaced: replaced?.id ?? null, kind, inputs, sent: null };
     this.#foot.replaceChildren(form);
     (replaced ? /** @type {HTMLInputElement} */ (inputs.get(KINDS[kind].fields[1].key)) : name).focus();
   }
 
-  /** @param {string} chosen  the new key's kind, which the row's buttons change */
-  #kinds(chosen) {
+  /**
+   * A row of buttons that change the new key's kind.
+   * @param {string} label
+   * @param {Map<string, string>} kinds  each button's kind by its text
+   * @param {string} chosen  the kind open
+   * @param {() => string} typed  the name that the other kind's form begins with
+   */
+  #choices(label, kinds, chosen, typed) {
     const row = el('div', 'segmented');
     row.setAttribute('role', 'group');
-    row.setAttribute('aria-label', 'Format');
-    for (const [kind, { format }] of Object.entries(KINDS)) {
-      const choice = button(format, () => {
-        if (kind !== chosen) this.#open(null, kind);
+    row.setAttribute('aria-label', label);
+    for (const [text, kind] of kinds) {
+      const choice = button(text, () => {
+        if (kind !== chosen) this.#open(null, kind, typed());
       }, '');
       choice.setAttribute('aria-pressed', String(kind === chosen));
       row.append(choice);

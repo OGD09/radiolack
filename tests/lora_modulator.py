@@ -424,13 +424,16 @@ WAN_SYNC_WORD, WAN_HZ = 0x34, 868_100_000.0
 WAN_ADDRESS, WAN_STRANGER = 0x0BADF00D, 0x00C0FFEE       # the devices' addresses
 WAN_NETWORK_KEY, WAN_APPLICATION_KEY = bytes(range(0x20, 0x30)), bytes(range(0x60, 0x70))     # made up
 WAN_JOIN_EUI, WAN_DEV_EUI = 0x00000000DEADBEE5, 0x000000000000002A
+WAN_APP_KEY = bytes(range(0xC0, 0xD0))      # made up too
+WAN_ANSWER = b"\x05\x04\x03\x01\x00\x00"        # an answer's number and its network's, as they are sent
 UPLINK, DOWNLINK, CONFIRMED_UPLINK, CONFIRMED_DOWNLINK = 2, 3, 4, 5
 
 
-def aes_block(key: bytes, block: bytes) -> bytes:
+def aes_block(key: bytes, block: bytes, backwards: bool = False) -> bytes:
     from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 
-    return Cipher(algorithms.AES(key), modes.ECB()).encryptor().update(block)
+    cipher = Cipher(algorithms.AES(key), modes.ECB())
+    return (cipher.decryptor() if backwards else cipher.encryptor()).update(block)
 
 
 def cmac(key: bytes, message: bytes) -> bytes:
@@ -465,9 +468,35 @@ def wan_frame(counter: int, content: bytes = b"", port: int | None = 1, *, kind:
     return message + cmac(network_key, b"\x49" + way + bytes([len(message)]) + message)[:4]
 
 
-def wan_join_request(nonce: int, key: bytes = WAN_APPLICATION_KEY) -> bytes:
+def wan_join_request(nonce: int, key: bytes = WAN_APP_KEY) -> bytes:
     message = b"\x00" + WAN_JOIN_EUI.to_bytes(8, "little") + WAN_DEV_EUI.to_bytes(8, "little") + nonce.to_bytes(2, "little")
     return message + cmac(key, message)[:4]
+
+
+def wan_join_accept(address: int = WAN_ADDRESS, key: bytes = WAN_APP_KEY, channels: bytes = b"") -> bytes:
+    """A network's answer to a join request, by section 6.2.3: its number,
+    the network's, the device's address, two settings and, given, a list of
+    ``channels``, with their MIC, sealed by AES's decryption."""
+    fields = WAN_ANSWER + address.to_bytes(4, "little") + b"\x00\x01" + channels
+    clear = fields + cmac(key, b"\x20" + fields)[:4]
+    return b"\x20" + b"".join(aes_block(key, clear[at:at + 16], backwards=True) for at in range(0, len(clear), 16))
+
+
+def wan_session_keys(nonce: int, key: bytes = WAN_APP_KEY) -> tuple[bytes, bytes]:
+    """The NwkSKey and the AppSKey of the session that an answer to the
+    request of number ``nonce`` opens."""
+    tail = WAN_ANSWER + nonce.to_bytes(2, "little") + bytes(7)
+    return aes_block(key, b"\x01" + tail), aes_block(key, b"\x02" + tail)
+
+
+def wan_joined() -> list[Transmission]:
+    """A device's request to join on ``WAN_HZ``, its network's answer and
+    its first reading, under the keys of the session that they open."""
+    network_key, application_key = wan_session_keys(7)
+    sent = (wan_join_request(7), wan_join_accept(),
+            wan_frame(1, b"Joined 0.9 m", 2, network_key=network_key, application_key=application_key))
+    return [Transmission(payload, 7, 0.0, 0.0, sync_word=WAN_SYNC_WORD, ppm=4.0, carrier_hz=WAN_HZ,
+                         inverted=index == 1, with_crc=index != 1) for index, payload in enumerate(sent)]
 
 
 def wan() -> list[Transmission]:

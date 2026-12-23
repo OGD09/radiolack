@@ -386,7 +386,8 @@ class Radio:
                                    context=lambda: self._engine.sky, keys=lambda: self._engine.keys,
                                    shift=lambda frequency_hz: self._follow_shifts.get(round(frequency_hz), 0.0),
                                    save_image=self._save_image, open_recording=self._open_recording,
-                                   open_channel_iq=self._open_channel_iq)
+                                   open_channel_iq=self._open_channel_iq,
+                                   learned=lambda joined: self._engine.learn_lora_key(joined))
         self._adopt()
         self.watch_bookmarks()
 

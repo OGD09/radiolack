@@ -414,22 +414,27 @@ class LoraDecoder:
     def _read_wan(self, frame: lorawan.Data | lorawan.JoinRequest | lorawan.JoinAccept, heard: dict[str, Any],
                   now_s: float, output: Output) -> None:
         told = {"format": FORMAT_NAMES[LORAWAN], **heard}
-        if isinstance(frame, lorawan.JoinAccept):       # which names no device in the clear
-            output.messages.append({"says": "Join accept, encrypted", **told})
-            return
+        joiners = self._keys.joiners
         if isinstance(frame, lorawan.JoinRequest):
-            key, fields, says = self._devices.join(frame, now_s)
-            sender = "Join request"
+            found: lorawan.Told | str = self._devices.join(frame, joiners, now_s)
+        elif isinstance(frame, lorawan.JoinAccept):
+            found = self._devices.accept(frame, joiners, now_s)
         else:
-            key, fields, says = self._devices.read(frame, self._keys.devices, now_s)
-            sender = fields.get("name", fields["address"])
-            if "name" in fields and fields["frames"] == 1:      # heard under its address alone before its keys came
-                unread = f"{FORMAT_NAMES[LORAWAN]} {fields['address']}"
-                output.entities.pop(unread, None)
-                output.gone.append(unread)
-        output.entities[f"{FORMAT_NAMES[LORAWAN]} {key}"] = {**fields, "family": LORAWAN, **heard}
-        if says:
-            output.messages.append({"says": says, "sender": sender, **told})
+            found = self._devices.read(frame, self._keys.devices, now_s, joiners)
+        if isinstance(found, str):
+            output.messages.append({"says": found, **told})
+            return
+        fields = found.fields
+        sender = fields.get("name", "Join request" if isinstance(frame, lorawan.JoinRequest) else fields.get("address"))
+        if found.unread is not None:
+            unread = f"{FORMAT_NAMES[LORAWAN]} {found.unread}"
+            output.entities.pop(unread, None)
+            output.gone.append(unread)
+        if found.learned is not None:
+            output.learned.append(found.learned)
+        output.entities[f"{FORMAT_NAMES[LORAWAN]} {found.key}"] = {**fields, "family": LORAWAN, **heard}
+        if found.says:
+            output.messages.append({"says": found.says, "sender": sender, **told})
 
     def _read_raw(self, taken: ChannelInput, frame: Frame, heard: dict[str, Any], output: Output) -> None:
         key = _raw_key(taken.frequency_hz, frame)
