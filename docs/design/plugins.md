@@ -7722,7 +7722,9 @@ of six runs without one, a seventh, beside other tests, set aside.
   process of its own hands them to Radiolack's through their socket pair,
   no interface learning of it, and a recording decoded keeps none, as it
   may be older. An answer heard without its request gives the address
-  alone, and says so. The test that looks for made-up keys everywhere
+  alone, and says so. Of several devices that share an AppKey, as
+  development kits do, the latest whose request was heard is let in, as
+  the answer names none. The test that looks for made-up keys everywhere
   hears a fictitious device join, and looks for its session keys too.
 
 ### LoRa's done when

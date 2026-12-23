@@ -313,20 +313,28 @@ class Devices:
     def accept(self, answer: JoinAccept, joiners: Sequence[Joiner], now_s: float) -> Told | str:
         """Take a network's answer to a join: the device that it lets in,
         where its AppKey was typed, else what the frame says, as it names
-        nobody in the clear."""
+        nobody in the clear: of several devices that share an AppKey, the
+        latest whose request was heard, and none of them without one."""
+
+        def asked_s(joiner: Joiner) -> float:
+            """When its request was heard, if this may answer it."""
+            when_s = self._asked.get(joiner.dev_eui, (0, float("-inf")))[1]
+            return when_s if 0 <= now_s - when_s <= ACCEPT_S else float("-inf")
+
         try:
-            for joiner in joiners:
-                nonce, asked_s = self._asked.get(joiner.dev_eui, (0, float("-inf")))
-                found = session(answer, joiner, nonce)
+            for joiner in sorted(joiners, key=asked_s, reverse=True):
+                found = session(answer, joiner, self._asked.get(joiner.dev_eui, (0, 0.0))[0])
                 if found is not None:
                     break
             else:
                 return "Join accept, encrypted"
         except ImportError:
             return f"Join accept, encrypted ({NO_MODULE})"
-        heard = 0 <= now_s - asked_s <= ACCEPT_S
+        heard = asked_s(joiner) > float("-inf")
         if heard:
             self._sessions[joiner.dev_eui, joiner.app_key] = found
+        elif sum(other.app_key == joiner.app_key for other in joiners) > 1:
+            return f"Join accept, address {address_text(found.address)}, its request not heard"
         eui, address = eui_text(joiner.dev_eui), address_text(found.address)
         fields = self._heard(eui, now_s)
         fields.update({"name": joiner.name, "dev_eui": eui, "address": address})

@@ -202,6 +202,29 @@ class PluginTest(unittest.TestCase):
         # Its AppKey removed, nothing reads it any more.
         self.assertIn("encrypted", self.read(decoder, uplink(5), now_s=140.0).messages[0]["says"])
 
+    def test_two_devices_on_one_appkey(self) -> None:
+        # As development kits often are: the answer's MIC passes under both, and the latest that asked is let in.
+        twin = dataclasses.replace(JOINER, name="Twin", dev_eui=made.WAN_DEV_EUI + 1)
+        network_key, application_key = made.wan_session_keys(7)
+        sent = wan_frame(1, b"0.9 m", 2, network_key=network_key, application_key=application_key)
+        for joiners in ((twin, JOINER), (JOINER, twin)):
+            for asked in ((), (made.wan_join_request(6, dev_eui=twin.dev_eui),)):
+                with self.subTest(joiners=joiners, both=bool(asked)):
+                    decoder = LoraDecoder(1e6, settings())
+                    for payload in asked:
+                        self.read(decoder, payload, joiners=joiners, now_s=99.0)
+                    self.read(decoder, made.wan_join_request(7), joiners=joiners)
+                    found = self.read(decoder, made.wan_join_accept(), joiners=joiners, now_s=105.0)
+                    self.assertEqual((found.messages[0]["says"], found.messages[0]["sender"]),
+                                     ("Join accept, address 0BADF00D (no CRC)", "Buoy"))
+                    found = self.read(decoder, sent, joiners=joiners, now_s=120.0)
+                    self.assertEqual((found.messages[0]["sender"], found.learned), ("Buoy", [JOINED]))
+        # No request heard: nothing says which of the two it lets in.
+        found = self.read(LoraDecoder(1e6, settings()), made.wan_join_accept(), joiners=(twin, JOINER))
+        self.assertEqual((found.messages[0]["says"], found.entities),
+                         ("Join accept, address 0BADF00D, its request not heard (no CRC)", {}))
+        self.assertNotIn("sender", found.messages[0])
+
     def test_a_join_heard_in_part_opens_nothing(self) -> None:
         for request, asked_s, says in ((None, 0.0, ", its request not heard"), (7, 80.0, ", its request not heard"),
                                        (6, 95.0, "")):       # another request's: its keys would be wrong
