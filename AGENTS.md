@@ -1160,7 +1160,8 @@ the history under the tag `v0.1.0`.
   gain, Costas loop and Mueller and Muller clock on Q, run by NumPy on
   chunks of a second, each with a quarter second before it, half a
   symbol of every chunk at each step, each chunk's gain and carrier from
-  its own samples, the fourth power's line, and the chunks' soft bits
+  its own samples, the fourth power's line, which also tells a signal
+  locked (`line_db`, `LOCK_DB`), and the chunks' soft bits
   joined where they overlap under a shift and the signs of I and Q
   (`demodulate`, `Splicer`); `ccsds`, CCSDS 131.0-B's, 732.0-B's and
   133.0-B's layers: the convolutional code and its sync marker's coded bits,
@@ -1168,21 +1169,24 @@ the history under the tag `v0.1.0`.
   Reed-Solomon (255, 223) interleaved by four, in the conventional or
   the dual basis, its failures counted, never a wrong correction kept
   (`ReedSolomon`), the units (`Vcdu`) and the space packets put back
-  together across them, a counter's gap or a pointer that disagrees
-  resynchronising (`Packets`); `lrpt`, Meteor-M's link: the 80k mode's
+  together across them, each virtual channel's apart, a counter's gap or
+  a pointer that disagrees resynchronising (`Packets`); `lrpt`,
+  Meteor-M's link: the 80k mode's
   marker 0x27 and its interleaver of 36 branches (`deinterleave`), the
   N2-x satellites' differential coding (`differential`), each frame's
   sync marker sought under the four sign patterns at every offset
   (`frames`), Viterbi with margins, the randomiser and Reed-Solomon,
   the dual basis kept only where it corrects more of the first frames
   (`decode_frames`, `link`), and a recording's mode and coding chosen
-  on `DETECT_S` in its middle (`choose`) and decoded into images
-  (`decode`, `Decoded`); and `msumr`, the MSU-MR's image packets from
+  on the `DETECT_S` where its signal shows the most (`strongest`,
+  `choose`) and decoded into images (`decode`, `Decoded`); and `msumr`,
+  the MSU-MR's image packets from
   ITU-T T.81's Annex K tables and procedures: the Huffman codes through
   a table of 16-bit prefixes, the quality factor's scaling, the inverse
   DCT, and each channel's strips of 8 lines placed by the packets'
-  sequence counts, 43 to a period, a packet lost left black
-  (`Channels`, `Channel`), each strip's time of day from its packets
+  sequence counts, 43 to a period, the count's turns that a gap hides
+  found again, a packet lost left black (`Channels`, `Channel`), each
+  strip's time of day from its packets
   (`Channel.times`); `swath`, a pass placed on the Earth (plugins.md,
   Meteor-M's pull request 5): its lines' times fitted from the strips'
   whatever their zone (`line_times`), the MSU-MR's scan of ±54° from
@@ -1201,11 +1205,13 @@ the history under the tag `v0.1.0`.
   centred `RESERVED_OFFSET_HZ` above it at 1.024 MS/s, its channel on
   the pass's Doppler (`radio`'s `take_pass`), `--decode meteor`
   holding none; the listed satellites whose `lrpt` downlink is on it, up
-  by the radio's sky, their passes from the rise to the set written
-  to an unlinked file of the cache (`Spool`, `cache_folder`), the lock
-  by the fourth power's line (`line_db`, `LOCK_DB`), each pass decoded
+  by the radio's sky, the first to rise keeping its pass until its set,
+  their passes from the rise to the set written to an unlinked file of
+  the cache (`Spool`, `cache_folder`), the lock by `lrpt_demod`'s line,
+  each pass decoded
   after its set by `lrpt.decode` in a thread of its own, one at a time
-  (`Decoding`, `decode_pass`), its receiver given back by then or not
+  (`Decoding`, `decode_pass`), one that goes wrong told by a message, the
+  next ones going on (`decode_or_tell`), its receiver given back by then or not
   (`idle`), a recording's in `finish`, its satellite
   the listed one highest above the antenna at its middle, into one
   `Picture` whose views are its composite, chosen by itself, and its

@@ -22,8 +22,8 @@ computes every codeword's syndromes at once, then Berlekamp and Massey,
 Chien's search and Forney's values on those with errors, refusing a
 codeword whose locator's roots do not all lie within it or whose
 syndromes stay after the correction; ``Vcdu`` reads a unit's header and
-``Packets`` puts the packets back together across units, starting
-again at the next first header pointer after a unit lost.
+``Packets`` puts each virtual channel's packets back together across its
+units, starting again at the next first header pointer after a unit lost.
 """
 
 from __future__ import annotations
@@ -41,7 +41,8 @@ VCDU_BYTES = 892
 ZONE_BYTES = 882
 PARITY_BYTES = 32
 INTERLEAVING = 4
-NO_HEADER = 0x7FF
+NO_HEADER = 0x7FF                       # no packet begins in the unit's zone
+IDLE_DATA = 0x7FE                       # and its zone holds idle data alone
 IDLE_VCID = 63
 G1 = 0b1111001
 G2 = 0b1011011
@@ -364,48 +365,56 @@ class Vcdu:
 @dataclass
 class Packet:
     """A space packet: its application identifier, sequence count and
-    data field, and the unit's counter where it began."""
+    data field."""
 
     apid: int
     sequence: int
     data: bytes
-    counter: int
 
 
 class Packets:
-    """CCSDS 133.0-B's packets put back together from units in order: a
-    unit lost (its counter skipped) drops the packet under way and starts
-    again at the next unit's first header pointer."""
+    """CCSDS 133.0-B's packets put back together from units in order,
+    each virtual channel's apart from the others', as 732.0-B counts its
+    units (``_VirtualChannel``)."""
+
+    def __init__(self) -> None:
+        self._channels: dict[int, _VirtualChannel] = {}
+
+    def add(self, unit: Vcdu) -> Iterator[Packet]:
+        if unit.version != 1 or unit.vcid == IDLE_VCID:
+            return iter(())
+        return self._channels.setdefault(unit.vcid, _VirtualChannel()).add(unit)
+
+
+class _VirtualChannel:
+    """A virtual channel's packets: a unit lost (its counter skipped)
+    drops the packet under way and starts again at the next unit's first
+    header pointer; one of idle data alone is passed over, the packet
+    under way going on after it."""
 
     def __init__(self) -> None:
         self.buffer = bytearray()
         self.synchronised = False
         self.expected: int | None = None
-        self.started = 0
-        self.dropped = 0
 
     def add(self, unit: Vcdu) -> Iterator[Packet]:
-        if unit.version != 1 or unit.vcid == IDLE_VCID:
-            return
         if self.expected is not None and unit.counter != self.expected:
-            if self.buffer:
-                self.dropped += 1
             self.buffer = bytearray()
             self.synchronised = False
         self.expected = (unit.counter + 1) & 0xFFFFFF
+        if unit.first_header == IDLE_DATA:
+            return
         zone = unit.zone
         if not self.synchronised:
             if unit.first_header == NO_HEADER or unit.first_header >= ZONE_BYTES:
                 return
             zone = zone[unit.first_header:]
             self.synchronised = True
-            self.started = unit.counter
         elif unit.first_header != NO_HEADER and unit.first_header < ZONE_BYTES:
             # A packet under way must end where the next one begins.
             before = len(self.buffer) + unit.first_header
             needed = self._whole_length()
             if needed is not None and needed > before:
-                self.dropped += 1
                 self.buffer = bytearray()
                 zone = zone[unit.first_header:]
         self.buffer += zone
@@ -418,7 +427,7 @@ class Packets:
             sequence = ((header[2] & 0x3F) << 8) | header[3]
             data = bytes(self.buffer[6:needed])
             del self.buffer[:needed]
-            yield Packet(apid, sequence, data, unit.counter)
+            yield Packet(apid, sequence, data)
 
     def _whole_length(self) -> int | None:
         if len(self.buffer) < 6:
