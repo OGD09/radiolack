@@ -14,6 +14,7 @@ import json
 import logging
 import math
 import tempfile
+import threading
 import time
 import unittest
 import wave
@@ -4134,20 +4135,64 @@ class ObservationsTest(unittest.IsolatedAsyncioTestCase):
 
     async def test_the_interval_counts_from_the_end_of_a_slow_write(self):
         class SlowAtFirst(Store):
-            """A disk that takes a moment over the observations' first write."""
+            """A disk that takes ``slow_s`` over the observations' first
+            write, and when each of their writes started and ended."""
 
-            slow = True
+            def __init__(self, directory, slow_s):
+                super().__init__(directory)
+                self.slow_s = slow_s
+                self.writes = []
 
             def save(self, name, content):
-                if name == OBSERVATIONS_FILE and self.slow:
-                    self.slow = False
-                    time.sleep(0.2)
+                if name != OBSERVATIONS_FILE:
+                    return super().save(name, content)
+                started = time.monotonic()
+                if not self.writes:
+                    time.sleep(self.slow_s)
+                saved = super().save(name, content)
+                self.writes.append((started, time.monotonic()))
+                return saved
+
+        # The second time, the write outlasts the interval, whose timer fires during it.
+        for slow_s in (0.2, 0.7):
+            with self.subTest(slow_s=slow_s):
+                store = SlowAtFirst(self.directory / str(slow_s), slow_s)
+                engine = self.engine(store=store, save_delay_s=0.01, observations_save_s=0.5)
+                engine.subscribe()
+                deadline = time.monotonic() + 10
+                while len(store.writes) < 2:
+                    self.assertLess(time.monotonic(), deadline, f"written {len(store.writes)} times")
+                    await asyncio.sleep(0.01)
+                self.assertGreaterEqual(store.writes[1][0] - store.writes[0][1], 0.45)
+
+    async def test_a_clear_during_a_slow_write_is_written_once_it_ends(self):
+        writing, release = threading.Event(), threading.Event()
+        self.addCleanup(release.set)
+
+        class HeldAtFirst(Store):
+            """A disk that holds the observations' first write."""
+
+            def save(self, name, content):
+                if name == OBSERVATIONS_FILE and not writing.is_set():
+                    writing.set()
+                    release.wait(5)
                 return super().save(name, content)
 
-        engine = self.engine(store=SlowAtFirst(self.directory), save_delay_s=0.01, observations_save_s=0.5)
-        engine.subscribe()
-        writes = await self.written(2)
-        self.assertGreaterEqual(writes[1][0] - writes[0][0], 0.45)
+        recent = time.time() - 60
+        self.write([{"frequency_hz": frequency, "first_s": recent, "last_s": recent, "transmissions": 1,
+                     "active_s": 1.0, "margin_db": 15.0, "hours": [1] + [0] * 23}
+                    for frequency in (145_500_000, 433_500_000)])
+        engine = self.engine(run=False, store=HeldAtFirst(self.directory), save_delay_s=0.01,
+                             observations_save_s=3600)
+        subscription = engine.subscribe()
+        engine.configure_observations({"clear": 145_500_000}, subscription)
+        self.assertTrue(await asyncio.to_thread(writing.wait, 5))
+        engine.configure_observations({"clear_all": True}, subscription)
+        release.set()
+        deadline = time.monotonic() + 5
+        while self.read()["channels"]:
+            self.assertLess(time.monotonic(), deadline, "the clear was not saved")
+            await asyncio.sleep(0.01)
 
     async def test_written_when_the_engine_stops_and_read_at_the_next_start(self):
         engine = self.engine(observations_save_s=3600)
