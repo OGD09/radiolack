@@ -3054,7 +3054,9 @@ this computer's clock, and once five have been decoded over the latest
 two minutes, their median moves the next slots, so that a clock a few
 seconds off still decodes. The line says it (**Clock +0.4 s on 31
 signals**), in amber beyond 2 s with **set the computer's time**, as
-Radiolack never sets the clock. While none of its frequencies lies
+Radiolack never sets the clock. A computer held up for a moment, or
+samples lost while it falls behind, cost messages of the slots under way
+at most: the next ones stay in step. While none of its frequencies lies
 within the span, the line says to tune to one or to Listen to the VFO.
 A message from a hashed call sign not yet heard in full, free text and
 telemetry give no station. `--decode ft8` starts it on its channels.

@@ -19,6 +19,13 @@ count once the engine reads again: those dropped after its last read, while
 the source waits to hang up, were missed by nobody. A refused, silent or lost
 connection is a waiting state, retried with a growing delay, never an error.
 
+Each read says how much of the signal is missing just before its samples
+(``lost_s``, engine.Source): the samples dropped for a reader behind, by
+their count, exactly, and what a new connection or a change of setting
+leaves out, by the clock, from the latest samples that came before it to
+the first that come after. What rtl_tcp drops of its own queue, for a client
+that stopped reading for longer than it holds, it tells nobody.
+
 The address of an ``RtlTcpSource`` is one of its settings: the way to the
 receiver, which changes with the network the computers are on. A new address
 hangs up and connects there, with the same settings.
@@ -144,8 +151,9 @@ _CHECK_S = 0.25         # how often a connection checks its time limits
 _START_CHECK_S = 0.1    # how often RtlSdrSource tries to connect while rtl_tcp starts
 _OUTPUT_CHARS = 4096    # end of rtl_tcp's messages kept, to tell why it stopped
 # Buffers of 256 KiB that a started rtl_tcp queues at most for a reader that
-# falls behind, dropping the oldest: about half a second at 2.4 MS/s.
-_QUEUED_BUFFERS = 10
+# falls behind, dropping the oldest without a word: about 5 s at 2.4 MS/s, so
+# that the source drops them instead, which counts them (lost_s).
+_QUEUED_BUFFERS = 100
 _LOOPBACK = "127.0.0.1"
 _HEADER = struct.Struct(">4sII")    # b"RTL0", tuner type, number of gains
 _COMMAND = struct.Struct(">BI")     # command, value
@@ -386,9 +394,9 @@ class RtlTcpSource:
 
     ``centre_hz`` and ``sample_rate_hz`` describe the samples ``read`` last
     returned, with ``exact_centre_hz``, the centre in use that labels them,
-    and ``rate_scale`` (module docstring). ``describe`` gives the settings
-    asked of the receiver and the connection state, and ``on_change`` is
-    called whenever they change.
+    ``rate_scale`` and ``lost_s`` (module docstring). ``describe`` gives
+    the settings asked of the receiver and the connection state, and
+    ``on_change`` is called whenever they change.
 
     Without ``host`` and ``port``, the source reads rtl_tcp's default
     address until the engine gives it the saved one; with either of them,
@@ -423,6 +431,7 @@ class RtlTcpSource:
         self.sample_rate_hz = self._settings.sample_rate_hz
         self.exact_centre_hz = self.centre_hz
         self.rate_scale = 1.0
+        self.lost_s = 0.0
         self.on_change: Callable[[], None] | None = None
         self.status = "idle"        # "connecting", "streaming", "waiting" or "idle"
         self.detail = ""            # why the source waits
@@ -432,6 +441,10 @@ class RtlTcpSource:
         self._buffer = bytearray()  # bytes of the current setting, starting with an I byte
         self._wanted = 0            # bytes the latest read needs
         self._unread: dict[float, int] = {}     # samples dropped since the latest read, by sample rate
+        self._missing_s = 0.0       # the signal missing since the samples read last, in seconds
+        self._kept_s: float | None = None       # when the latest samples kept arrived,
+        self._kept_hz = self.sample_rate_hz     # and their sample rate
+        self._broken = False        # those to come do not follow them (_break)
         self._arrived = asyncio.Event()
         self._settle_until = 0.0
         self._last_read = -math.inf     # when the latest read ended
@@ -523,6 +536,7 @@ class RtlTcpSource:
             self._losses.add(dropped=dropped, rate_hz=rate_hz)
         self._unread.clear()
         self._losses.check()
+        self.lost_s, self._missing_s = self._missing_s, 0.0
         # The buffer only ever holds samples of the current setting.
         settings = self._settings
         tuning = _tuning(settings, self.tuner)
@@ -757,7 +771,7 @@ class RtlTcpSource:
         finally:
             connection.close("closed")
             self._connection = None
-            self._buffer.clear()    # by the next connection, these samples are old
+            self._break()       # by the next connection, these samples are old
 
     async def _connect(self) -> _Connection:
         """A new connection to rtl_tcp; raises _Waiting when none opens."""
@@ -790,7 +804,7 @@ class RtlTcpSource:
             self._connection.close("closed")
         if self._task is not None:
             self._task.cancel()
-        self._buffer.clear()
+        self._break()
         self._unread.clear()
 
     def _idle(self) -> bool:
@@ -822,20 +836,25 @@ class RtlTcpSource:
 
     def _store(self, offset: int, data: bytes) -> None:
         """Keep I/Q bytes that start ``offset`` bytes into rtl_tcp's stream."""
-        if time.monotonic() < self._settle_until:
+        now = time.monotonic()
+        if now < self._settle_until:
             return
         if self._tap is not None:
             self._hand(offset, data)
+        rate_hz = self._settings.sample_rate_hz
+        if self._broken and self._kept_s is not None:
+            self._missing_s += max(now - self._kept_s - len(data) / 2 / rate_hz, 1 / rate_hz)
+        self._broken, self._kept_s, self._kept_hz = False, now, rate_hz
         if not self._buffer and offset % 2:
             data = data[1:]         # a Q byte: start with the next pair
         self._buffer += data
-        capacity = max(2 * round(self._buffer_s * self._settings.sample_rate_hz), self._wanted)
+        capacity = max(2 * round(self._buffer_s * rate_hz), self._wanted)
         excess = len(self._buffer) - capacity
         if excess > 0:
             dropped = excess + excess % 2
             del self._buffer[:dropped]
-            rate_hz = self._settings.sample_rate_hz
             self._unread[rate_hz] = self._unread.get(rate_hz, 0) + dropped // 2
+            self._missing_s += dropped // 2 / rate_hz
         if len(self._buffer) >= self._wanted:
             self._arrived.set()
 
@@ -871,9 +890,17 @@ class RtlTcpSource:
 
     def _new_setting(self) -> None:
         """Drop the samples of the previous setting, with those still on their way."""
-        self._buffer.clear()
+        self._break()
         self._settle_until = time.monotonic() + self._settle_s
         self._tap_next = None       # a gap for the tap
+
+    def _break(self) -> None:
+        """Drop the samples that wait to be read: those to come do not
+        follow them, and what is missing in between goes by the clock
+        (``_store``)."""
+        self._missing_s += len(self._buffer) / 2 / self._kept_hz
+        self._buffer.clear()
+        self._broken = True
 
     def _set_status(self, status: str, detail: str) -> None:
         if (status, detail) != (self.status, self.detail):

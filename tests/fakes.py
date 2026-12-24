@@ -32,6 +32,7 @@ from radiolack.updates import UpdateResult
 FAKE_CENTRE_HZ = 145_000_000.0
 FAKE_RATE_HZ = 245_760.0     # 8192 samples per frame at 30 frames per second
 FAKE_TONE_BIN = 1000         # with 8192-point FFTs
+NUMBERS = 65_536             # a numbered FakeRtlTcp's samples count up to it, then from 0 again
 LOOPBACK = "127.0.0.1"
 # Runs tests/fake_rtl_tcp.py, the stand-in for the rtl_tcp program.
 FAKE_RTL_TCP = (sys.executable, str(Path(__file__).with_name("fake_rtl_tcp.py")))
@@ -215,6 +216,13 @@ def sample_codes(samples: np.ndarray) -> tuple[set[int], set[int]]:
     return set(codes[0::2].tolist()), set(codes[1::2].tolist())
 
 
+def sample_numbers(samples: np.ndarray) -> np.ndarray:
+    """The numbers, modulo NUMBERS, of the ``samples`` read from a
+    ``FakeRtlTcp`` that numbers them."""
+    codes = np.rint(samples.view(np.float32) * 127.5 + 127.5).astype(np.uint8)
+    return codes.view("<u2").astype(int)
+
+
 class Turns:
     """Skies that take turns on one frequency, as ``FakeRtlTcp``'s
     ``sky`` takes them: each one's round, its ``period_s``, then the
@@ -303,6 +311,12 @@ class FakeRtlTcp:
     falls more than a second behind goes on from the clock's time. The
     sky's time is then the computer's monotonic clock's, which goes on
     between two connections and over what such a stream skips.
+
+    ``numbered``, without ``carriers``, makes each I/Q pair its sample's
+    number in the stream, modulo NUMBERS, its low byte in I and its high
+    byte in Q (``sample_numbers``): from 0 at each connection or, paced,
+    from the clock's time, so that the samples missing between two others,
+    even across connections, are the difference of their numbers.
     """
 
     def __init__(self, *, port: int = 0, magic: bytes = b"RTL0", tuner_type: int = 5,
@@ -311,7 +325,7 @@ class FakeRtlTcp:
                  carriers: dict[float, float] | None = None, noise: float = 0.02,
                  crystal_ppb: int = 0, tuner_pll: Callable[[int, int, int, str], float] | None = None,
                  impulses: tuple[int, int] | None = None, sky: tuple[float, Any] | None = None,
-                 paced: bool = False) -> None:
+                 paced: bool = False, numbered: bool = False) -> None:
         self.port = port
         self.magic = magic
         self.tuner_type = tuner_type
@@ -327,6 +341,7 @@ class FakeRtlTcp:
         self.impulses = impulses
         self.sky = sky
         self.paced = paced
+        self.numbered = numbered
         self.sending = True             # False: send no samples
         self.frequency_hz = 100_000_000     # left by a previous client
         self.sample_rate_hz = 2_048_000
@@ -425,6 +440,7 @@ class FakeRtlTcp:
         due_s = time.monotonic()        # paced: when the next chunk's first sample is due
         if self.paced:
             self._time_s = due_s
+            offset = 2 * round(due_s * self.sample_rate_hz)
         for size in itertools.chain([self.chunk_bytes + 1], itertools.repeat(self.chunk_bytes)):
             data = b""
             if self.sending and self.carriers is not None:
@@ -432,9 +448,12 @@ class FakeRtlTcp:
                     stream += self._carrier_samples(size // 2 + 1)
                 data, stream = stream[:size], stream[size:]
             elif self.sending:
-                pair = bytes(fake_codes(self.frequency_hz, self.sample_rate_hz))
-                start = offset % 2
-                data = (pair * (size // 2 + 2))[start:start + size]
+                first, start = divmod(offset, 2)
+                if self.numbered:
+                    pairs = (np.arange(first, first + size // 2 + 2) % NUMBERS).astype("<u2").tobytes()
+                else:
+                    pairs = bytes(fake_codes(self.frequency_hz, self.sample_rate_hz)) * (size // 2 + 2)
+                data = pairs[start:start + size]
                 offset += size
             if rest or data:
                 writer.write(rest + data)
@@ -448,6 +467,7 @@ class FakeRtlTcp:
             if skipped_s > 0:
                 due_s += skipped_s
                 self._time_s += skipped_s
+                offset += 2 * round(skipped_s * self.sample_rate_hz)
             await asyncio.sleep(max(0.0, due_s - time.monotonic()))
 
     def _carrier_samples(self, count: int) -> bytes:

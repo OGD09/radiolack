@@ -100,6 +100,15 @@ I and Q bytes, spike 7), and the source needs them for nothing that the
 overflows and its own buffer do not tell; ``tools/measure_reader.py``
 reads them, with that check, where a loss must be measured.
 
+Each read says how much of the signal is missing before its samples
+(``lost_s``, engine.Source): the samples that the buffer dropped, or that a
+new label left unread, by their count, exactly; what the device lost, by
+its overflows or a read that failed, and what a retune or a new session
+leaves out, by the clock, from the latest samples kept to the next ones.
+The engine reading whole blocks, what the device lost may lie within a
+block rather than before it: it is told with the block that holds the
+first samples after it.
+
 The frequency correction is the scaling of Coverage and precision
 (correction.py): a device that declares a correction of its own
 (``hasFrequencyCorrection``, or a ``CORR`` frequency component, as
@@ -266,7 +275,9 @@ class NativeBuffer:
     device's format as bytes: at most ``capacity`` samples, or what the
     engine waits for at once if more; past that the oldest are dropped, and
     counted, so that the engine stays current when it falls behind, as the
-    rtl_tcp client's buffer does (rtltcp.py)."""
+    rtl_tcp client's buffer does (rtltcp.py). ``lost`` is how many are
+    missing before or among the samples taken last, since those taken
+    before them: those dropped, and those that ``put`` says are missing."""
 
     def __init__(self, sample_bytes: int, capacity: int) -> None:
         if sample_bytes < 1 or capacity < 1:
@@ -274,6 +285,8 @@ class NativeBuffer:
         self.sample_bytes = sample_bytes
         self.capacity = capacity
         self.dropped = 0            # samples dropped, the oldest
+        self.lost = 0
+        self._gaps: list[tuple[int, int]] = []      # samples waiting ahead of each gap, and those missing there
         self._data = bytearray()
         self._wanted = 0            # samples the engine waits for
         self._ready = threading.Condition()
@@ -282,17 +295,23 @@ class NativeBuffer:
         with self._ready:
             return len(self._data) // self.sample_bytes
 
-    def put(self, data: bytes | bytearray | memoryview) -> None:
-        """Keep whole samples: ``data`` holds a whole number of them."""
+    def put(self, data: bytes | bytearray | memoryview, missing: int = 0) -> None:
+        """Keep whole samples: ``data`` holds a whole number of them, which
+        come ``missing`` samples after the previous ones."""
         if len(data) % self.sample_bytes:
             raise ValueError(f"{len(data)} bytes are not whole samples of {self.sample_bytes} bytes")
         with self._ready:
+            if missing:
+                self._gaps.append((len(self._data) // self.sample_bytes, missing))
             self._data += data
             limit = max(self.capacity, self._wanted) * self.sample_bytes
             excess = len(self._data) - limit
             if excess > 0:
                 del self._data[:excess]
-                self.dropped += excess // self.sample_bytes
+                dropped = excess // self.sample_bytes
+                self.dropped += dropped
+                lost = dropped + self._pass(dropped + 1)        # with what was missing among them
+                self._gaps = [(0, lost), *((ahead - dropped, count) for ahead, count in self._gaps)]
             if len(self._data) >= self._wanted * self.sample_bytes:
                 self._ready.notify_all()
 
@@ -325,13 +344,25 @@ class NativeBuffer:
             self._wanted = 0
             return self._take(size)
 
-    def clear(self) -> None:
+    def unread(self) -> int:
+        """The samples not taken: those that wait, and those missing before
+        or among them."""
         with self._ready:
-            self._data.clear()
+            return len(self._data) // self.sample_bytes + sum(count for _, count in self._gaps)
+
+    def _pass(self, samples: int) -> int:
+        """Forget the gaps before any of the ``samples`` oldest, and return
+        how many are missing there."""
+        passed = sum(count for ahead, count in self._gaps if ahead < samples)
+        self._gaps = [(ahead, count) for ahead, count in self._gaps if ahead >= samples]
+        return passed
 
     def _take(self, size: int) -> bytes:
         data = bytes(self._data[:size])
         del self._data[:size]
+        taken = size // self.sample_bytes
+        self.lost = self._pass(taken)
+        self._gaps = [(ahead - taken, count) for ahead, count in self._gaps]
         return data
 
 
@@ -1387,16 +1418,19 @@ class SoapySource:
         self.sample_rate_hz = self._settings.sample_rate_hz
         self.exact_centre_hz = self.centre_hz
         self.rate_scale = 1.0
+        self.lost_s = 0.0
         self.on_change: Callable[[], None] | None = None
         self.status = "idle"        # "connecting", "streaming", "waiting" or "idle"
         self.detail = ""            # why the source waits
         self._losses = Losses(f"SoapySDR {self._args['driver']}", report_s, clock, log)
         # The buffer of the session that runs and what its samples were
-        # taken with, set by the thread under ``_buffer_lock``; the samples
-        # a read waits for.
+        # taken with, set by the thread under ``_buffer_lock``, with the
+        # seconds missing since the samples read last that no buffer tells
+        # any more; the samples a read waits for.
         self._buffer_lock = threading.Lock()
         self._buffer: NativeBuffer | None = None
         self._label: _Label | None = None
+        self._missing_s = 0.0
         self._dropped = 0           # the buffer's drops already reported
         self._waiting = 0
         self._arrived = asyncio.Event()
@@ -1425,6 +1459,10 @@ class SoapySource:
         self._tap_bytes = 0
         self._tap_posted = False
         self._tap_gap = True        # the reading thread's: the next samples kept follow a gap
+        # The reading thread's, from one session to the next: when the
+        # latest samples kept came, and whether the next ones do not follow them.
+        self._kept_s: float | None = None
+        self._broken = False
 
     # ------------------------------------------------------------ identity
 
@@ -1618,7 +1656,7 @@ class SoapySource:
         if taken is None or self._closed:
             self._returned = None
             return None
-        data, label = taken
+        data, label, self.lost_s = taken
         self.centre_hz, self.sample_rate_hz = label.centre_hz, label.sample_rate_hz
         self.exact_centre_hz, self.rate_scale = label.exact_centre_hz, label.rate_scale
         samples = to_complex(data, label.sample_format, label.full_scale)
@@ -1798,6 +1836,7 @@ class SoapySource:
                         settings, generation = self._settings, self._generation
                     if self._apply(soapy, device, applied, settings, capabilities):
                         settle_until = time.monotonic() + self._settle_s
+                        self._broken = True     # a new session's first settings too
                     applied = self._controls(receive, device, applied, settings, capabilities, generation)
                 result = device.readStream(stream, [array], mtu, 0, TIMEOUT_US)
                 count = int(result.ret)
@@ -1810,7 +1849,7 @@ class SoapySource:
                         self._post(self._set_status, "streaming", "")
                     if now >= settle_until:
                         kept = memoryview(array)[:2 * count].cast("B")
-                        self._keep(kept)
+                        self._keep(kept, self._missing(count, now))
                         if self._tap is not None:
                             self._hand(kept)
                     else:
@@ -1818,7 +1857,7 @@ class SoapySource:
                     continue
                 # Samples lost, or perhaps lost: a gap for the tap.
                 if count != soapy.SOAPY_SDR_TIMEOUT:
-                    self._tap_gap = True
+                    self._tap_gap = self._broken = True
                 if count == soapy.SOAPY_SDR_OVERFLOW:
                     self._losses.add(overflows=1)
                 elif count != soapy.SOAPY_SDR_TIMEOUT:
@@ -1833,6 +1872,7 @@ class SoapySource:
             return f"the device failed: {_text(error)}", streamed
         finally:
             with self._buffer_lock:
+                self._leave_buffer()
                 self._buffer = self._label = None
             self._power_off(receive, device, power)      # before the device is released, however the session ends
             if stream is not None:
@@ -1906,6 +1946,7 @@ class SoapySource:
             previous = self._buffer
             if previous is not None and self._label is not None:
                 self._losses.add(dropped=previous.dropped - self._dropped, rate_hz=self._label.sample_rate_hz)
+            self._leave_buffer()
             self._buffer, self._label, self._dropped = buffer, label, 0
         self._tap_gap = True        # a new label: a new capture
         return retuned
@@ -2064,13 +2105,31 @@ class SoapySource:
             except Exception as error:
                 log.warning("the antenna power %s could not be turned off: %s", setting.key, _text(error))
 
-    def _keep(self, data: memoryview) -> None:
-        """Keep samples for the engine, and tell a read that waits once
-        what it waits for is there."""
+    def _leave_buffer(self) -> None:
+        """With ``_buffer_lock``: the buffer in use, if any, goes, with the
+        samples that it still holds, which are missing before the next ones
+        read."""
+        if self._buffer is not None and self._label is not None:
+            self._missing_s += self._buffer.unread() / self._label.sample_rate_hz
+
+    def _missing(self, count: int, now: float) -> int:
+        """In the reading thread: how many samples are missing before the
+        ``count`` that came at ``now``, about to be kept: none where they
+        follow those kept before them, and by the clock where they do not,
+        one at least."""
+        label, kept_s, broken = self._label, self._kept_s, self._broken
+        self._kept_s, self._broken = now, False
+        if label is None or kept_s is None or not broken:
+            return 0
+        return max(round((now - kept_s) * label.sample_rate_hz) - count, 1)
+
+    def _keep(self, data: memoryview, missing: int) -> None:
+        """Keep samples for the engine, ``missing`` being missing before
+        them, and tell a read that waits once what it waits for is there."""
         buffer = self._buffer
         if buffer is None:
             return
-        buffer.put(data)
+        buffer.put(data, missing)
         waiting = self._waiting
         if waiting and len(buffer) >= waiting:
             self._post(self._arrived.set)
@@ -2124,13 +2183,18 @@ class SoapySource:
                 log.exception("the samples' tap failed: it is left")
                 self._tap = None
 
-    def _take(self, count: int) -> tuple[bytes, _Label] | None:
+    def _take(self, count: int) -> tuple[bytes, _Label, float] | None:
+        """The next ``count`` samples if they are there, their label and
+        the seconds missing before them (``lost_s``)."""
         with self._buffer_lock:
             buffer, label = self._buffer, self._label
             if buffer is None or label is None:
                 return None
             data = buffer.take_now(count)
-            return None if data is None else (data, label)
+            if data is None:
+                return None
+            lost_s, self._missing_s = self._missing_s + buffer.lost / label.sample_rate_hz, 0.0
+            return data, label, lost_s
 
     def _report(self) -> None:
         """Count the samples the buffer dropped since the latest count, and

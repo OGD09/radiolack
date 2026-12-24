@@ -101,6 +101,14 @@ a rate outside those its decoder takes, a channel outside the span or,
 for a plugin that may reserve the receiver, its frequency outside the
 span, waits, and says why.
 
+Each block says how much of its input the decoder missed before it
+(``Block.lost_s``; docs/design/plugins.md, Lost samples), whatever
+lost it: the source, which tells the radio (``engine.Source.lost_s``),
+the queue, a block that did not reach the decoder while it waited, or a
+channel's filter made again. Each loss is told once, to every input that
+missed it (``_Missed``), and never on a recording, whose holes show by its
+blocks' times.
+
 A setting may take its default from the band plan in use (``Setting.planned``):
 the lowest frequency among the plan's entries whose decoder names the
 plugin, until the user gives one; the radio's plugins (host.py) follow
@@ -198,7 +206,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from .. import pngfile
-from ..dsp import FftFilter, FilterBank, lowpass, rate_ratio
+from ..dsp import FftFilter, FilterBank, exact_ratio, lowpass, rate_ratio
 from ..report import unreported
 from ..rtltcp import Losses, finite_number
 
@@ -208,6 +216,7 @@ INPUTS = ("audio", "channel", "channels", "receiver", "vfo", "none")
 MAX_CHANNELS = 256      # the channels that a "channels" plugin names at most, across the band plan
 MAX_DECODED = 6         # those within the span that it decodes at once, by their costs (``first_decoded``)
 MAX_SHARED_DOWN = 4096  # the receiver's samples that their filters' outputs are whole in, to share a transform
+MAX_EXACT_DOWN = 8192   # those that a channel's are whole in, for its exact rate: 4,375 from 7 MS/s to 38.4 kS/s
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
 VIEWS = ("table", "journal", "map", "images")  # the shared views: entities, messages, entities with a position, images
 SETTING_KINDS = ("bool", "choice", "number", "text")
@@ -415,7 +424,7 @@ class Block:
     """What a decoder receives: ``samples``, complex for the receiver and a
     channel, floats from -1 to 1 for the audio, at ``rate_hz``;
     ``frequency_hz``, the receiver's centre in use, the channel's centre or
-    the VFO's frequency; ``time_s``, when the radio read them, as
+    the VFO's frequency; ``time_s``, when the radio read the last of them, as
     ``time.time()``; ``mode``, the VFO's, for the audio alone; ``context``,
     what the radio gives the plugins that need more than their input, the
     satellites' sky for the satellites' plugin (plugins/satellites.py), or
@@ -428,7 +437,14 @@ class Block:
     is the rate on the air, for a decoder that must hold a long frame's
     symbols to a share of one, LoRa's; ``keys``, the user's keys, for a
     plugin that declares it takes them (``Plugin.keys``), None for the
-    others."""
+    others; ``lost_s``, the seconds of this input that the decoder, or
+    the one it carries from (``Decoder``), missed since the previous block
+    of it, a "channels" plugin's channel being an input each: 0.0 exactly
+    while the samples follow those of that block, for a first block and on
+    a recording, above 0 as soon as they do not, however little, and
+    without a limit, hours after a long wait. It is exact to a sample where
+    Radiolack dropped samples that it had, by the clock elsewhere, as while
+    the receiver retuned (docs/design/plugins.md, Lost samples)."""
 
     samples: np.ndarray
     rate_hz: float
@@ -440,6 +456,7 @@ class Block:
     channel: ChannelInput | None = None
     rate_scale: float = 1.0
     keys: Any = field(default=None, repr=False)
+    lost_s: float = 0.0
 
 
 @dataclass
@@ -747,7 +764,8 @@ class Decoder(Protocol):
     takes what outlasts its decoder, the counts of ADS-B's frames, APRS's
     packets, the ISM sensors' frames, AIS's messages and the pagers'
     pages and what they know of each entity, until the plugin stops; a
-    start begins without. One that works in threads of its own, Meteor-M's
+    start begins without. Its blocks' ``lost_s`` go on from the previous
+    one's too. One that works in threads of its own, Meteor-M's
     decoding of a pass, may have ``cancel() -> None``, which the core calls
     from any thread once its plugin stops, on the decoder that it holds and
     on the one dropped for the next one's ``carry``: it asks that work to
@@ -1324,12 +1342,18 @@ class _Channel:
 
     def __init__(self, channel: ChannelInput, centre_hz: float, rate_hz: float, rate_scale: float) -> None:
         self.key = (channel, centre_hz, rate_hz, rate_scale)
-        up, down = rate_ratio(rate_hz, channel.rate_hz)
+        up, down = channel_ratio(rate_hz, channel.rate_hz)
         taps = lowpass(channel.width_hz / 2, (channel.rate_hz - channel.width_hz) / 2, rate_hz,
                        CHANNEL_ATTENUATION_DB)
         self.filter = FftFilter(taps, rate_hz, up=up, down=down)
         self.rate_hz = self.filter.output_rate_hz
         self.follow(0.0)
+
+    @property
+    def held_s(self) -> float:
+        """How long the samples taken go on after those given: those that its
+        filter holds until a whole one comes out."""
+        return self.filter.held / self.filter.rate_hz
 
     def follow(self, shift_hz: float) -> None:
         """Take the channel ``shift_hz`` away from its frequency."""
@@ -1356,11 +1380,20 @@ class _Channels:
         return [piece for bank in self._banks for piece in bank.process(samples)]
 
 
+def channel_ratio(rate_hz: float, channel_rate_hz: float) -> tuple[int, int]:
+    """(up, down), how a channel asking ``channel_rate_hz`` is resampled
+    from samples at ``rate_hz``: exactly at every rate that the receivers
+    offer, which a decoder that places its symbols by their count needs,
+    otherwise as near as ``dsp.rate_ratio`` comes. Raises ValueError when
+    the samples come slower."""
+    return exact_ratio(rate_hz, channel_rate_hz, MAX_EXACT_DOWN) or rate_ratio(rate_hz, channel_rate_hz)
+
+
 def channel_rate(rate_hz: float, channel_rate_hz: float) -> float:
     """The rate that a channel asking ``channel_rate_hz`` comes at from
     samples at ``rate_hz``, as its filter resamples them (``_Channel``).
     Raises ValueError when the samples come slower."""
-    up, down = rate_ratio(rate_hz, channel_rate_hz)
+    up, down = channel_ratio(rate_hz, channel_rate_hz)
     return rate_hz * up / down
 
 
@@ -1438,6 +1471,68 @@ class _Queued:
     time_s: float
     mode: str | None        # the VFO's, for the audio, when the radio gives it
     vfo_hz: float | None = None     # the VFO's frequency, with the receiver's samples, for the VFO's channel
+    lost_s: float = 0.0     # the seconds missing before it, those that the queue dropped among them
+
+
+@dataclass
+class _Input:
+    """What ``_Missed`` knows of an input: the channel's filter that took
+    its latest samples, if any, the seconds missed since its latest block,
+    and whether the queue's latest block reached it."""
+
+    made: _Channel | None
+    missed_s: float = 0.0
+    reached: bool = True
+
+
+class _Missed:
+    """What a run's decoder missed of each of its inputs between two blocks
+    of it (``Block.lost_s``): of each channel of a "channels" plugin, by
+    its ``ChannelInput``, or, for any other, of its one input, None. The
+    seconds missed are added up, rather than taken from the difference of
+    two times, so that nothing missed is 0.0 exactly."""
+
+    def __init__(self) -> None:
+        self._inputs: dict[ChannelInput | None, _Input] = {}       # those given to the decoder so far
+        self._length_s = 0.0        # the latest block's
+
+    def block(self, lost_s: float, length_s: float) -> None:
+        """The queue's next block, ``length_s`` long, comes ``lost_s``
+        after the one before, which the inputs that it did not reach
+        missed whole."""
+        for one in self._inputs.values():
+            one.missed_s += lost_s if one.reached else lost_s + self._length_s
+            one.reached = False
+        self._length_s = length_s
+
+    def given(self, channel: ChannelInput | None, made: _Channel | None) -> float:
+        """The block reaches the decoder, through the filter ``made`` for a
+        channel: what was missed before it."""
+        if channel not in self._inputs:
+            self._inputs[channel] = _Input(made)
+        one = self._reached(self._inputs[channel], made)
+        missed_s, one.missed_s = one.missed_s, 0.0
+        return missed_s
+
+    def waits(self, channel: ChannelInput | None, made: _Channel | None) -> None:
+        """Too short for a sample of this input, the block stays in its
+        filter ``made``, which gives it with the next one."""
+        if channel in self._inputs:
+            self._reached(self._inputs[channel], made)
+
+    def forget(self) -> None:
+        """A decoder that carries nothing begins."""
+        self._inputs.clear()
+
+    @staticmethod
+    def _reached(one: _Input, made: _Channel | None) -> _Input:
+        """The block reaches an input through the filter ``made``: one made
+        again starts from silence, without the samples that the previous one
+        held, one missing at least."""
+        if one.made is not None and one.made is not made:
+            one.missed_s += max(one.made.held_s, 1 / one.made.filter.rate_hz)
+        one.made, one.reached = made, True
+        return one
 
 
 class PluginRun:
@@ -1476,7 +1571,7 @@ class PluginRun:
         self.record_asked: collections.deque[bool] = collections.deque()
         self.learned: collections.deque[Any] = collections.deque()      # the keys completed, for the engine to keep
         self._decoder: Decoder | None = None    # the decoder that its thread holds, for ``cancel``
-        self._gap = True        # a block was dropped, or the channel made again, since the latest written
+        self._gap = True        # samples were lost, or the channel made again, since the latest written
         self._context = context
         self._keys = keys if plugin.keys else lambda: None
         self._shift = shift
@@ -1535,26 +1630,29 @@ class PluginRun:
             self._settings_changed = True
 
     def feed(self, samples: np.ndarray, rate_hz: float, frequency_hz: float, time_s: float,
-             rate_scale: float = 1.0, mode: str | None = None, vfo_hz: float | None = None) -> None:
+             rate_scale: float = 1.0, mode: str | None = None, vfo_hz: float | None = None,
+             lost_s: float = 0.0) -> None:
         """Queue a block, the oldest going when a second waits already; it
         never waits for the plugin. The receiver's samples are complex, with
         the VFO's frequency ``vfo_hz`` for the VFO's channel, the VFO's
-        audio real, with the VFO's ``mode``. A run on a recording takes
-        none."""
+        audio real, with the VFO's ``mode``; ``lost_s``, the seconds
+        missing between the block fed before and this one. A run on a
+        recording takes none."""
         if self.recording is not None:
             return
         length_s = len(samples) / rate_hz
         with self._condition:
             if self._stopping:
                 return
-            self._queue.append(_Queued(samples, rate_hz, frequency_hz, rate_scale, time_s, mode, vfo_hz))
+            self._queue.append(_Queued(samples, rate_hz, frequency_hz, rate_scale, time_s, mode, vfo_hz, lost_s))
             self._queued_s += length_s
             while self._queued_s > self._queue_s and len(self._queue) > 1:
                 dropped = self._queue.popleft()
-                self._queued_s -= len(dropped.samples) / dropped.rate_hz
+                dropped_s = len(dropped.samples) / dropped.rate_hz
+                self._queued_s -= dropped_s
                 self.losses.add(dropped=len(dropped.samples), rate_hz=dropped.rate_hz)
-                self.lost_s += len(dropped.samples) / dropped.rate_hz
-                self._gap = True
+                self.lost_s += dropped_s
+                self._queue[0].lost_s += dropped.lost_s + dropped_s     # missing before the next one now
             self._condition.notify()
         with unreported(self.plugin.unreported):
             self.losses.check()
@@ -1792,22 +1890,28 @@ class PluginRun:
         decoder_settings: Mapping[str, Value] = {}
         channel: _Channel | None = None
         filters: _Channels | None = None                # a "channels" plugin's
+        missed = _Missed()
         try:
             while (taken := self._take(self._idle_in_s(decoder))) is not None:
                 queued, settings, changed = taken
                 self._idle(decoder, self._wall() if queued is None else queued.time_s)
                 if queued is None:
                     continue
+                missed.block(queued.lost_s, len(queued.samples) / queued.rate_hz)
+                if queued.lost_s:
+                    self._gap = True
                 if changed and _decoded(plugin, settings) != _decoded(plugin, decoder_settings):
                     decoder = self._drop(decoder, queued.time_s)    # made again for the new settings
                 samples, rate_hz, frequency_hz = queued.samples, queued.rate_hz, queued.frequency_hz
                 taken_input = plugin.input_for(settings)
                 if taken_input != "none" and (taken_input == "audio") == np.iscomplexobj(samples):
                     continue        # queued before its input changed
-                # A "channels" plugin's: each channel's samples, their rate and their frequency.
-                pieces: list[tuple[np.ndarray, float, float, ChannelInput | None]] | None = None
+                # A "channels" plugin's: each channel's samples, their rate and their frequency, and its filter.
+                pieces: list[tuple[np.ndarray, float, float, ChannelInput | None, _Channel | None]] | None = None
                 if taken_input != "channels":
                     filters = None
+                if taken_input not in ("channel", "vfo"):
+                    channel = None
                 if taken_input == "channels":
                     wanted_all = held_first(plugin.channels_for(settings, self._plan()), self._held())
                     within = first_decoded(one for one in wanted_all
@@ -1820,7 +1924,7 @@ class PluginRun:
                         filters = _Channels(within, frequency_hz, rate_hz, queued.rate_scale)
                     for made, one in zip(filters.channels, within):
                         made.follow(self._shift(one.frequency_hz))
-                    pieces = [(piece, made.rate_hz, one.frequency_hz, one)
+                    pieces = [(piece, made.rate_hz, one.frequency_hz, one, made)
                               for piece, made, one in zip(filters.process(samples), filters.channels, within)]
                     if not plugin.several_rates:
                         rate_hz = filters.channels[0].rate_hz
@@ -1840,7 +1944,7 @@ class PluginRun:
                     channel.follow(shift_hz)
                     samples = channel.filter.process(samples)
                     rate_hz, frequency_hz = channel.rate_hz, wanted.frequency_hz
-                    self._record(samples, rate_hz, frequency_hz, queued.time_s, shift_hz or None)
+                    self._record(samples, rate_hz, frequency_hz, queued.time_s - channel.held_s, shift_hz or None)
                 elif taken_input == "vfo":
                     # The VFO's channel: the filter made at 0 Hz, then shifted to the VFO wherever it moves.
                     assert plugin.vfo_channel is not None
@@ -1857,7 +1961,7 @@ class PluginRun:
                     channel.follow(vfo_hz)
                     samples = channel.filter.process(samples)
                     rate_hz, frequency_hz = channel.rate_hz, shape.frequency_hz + vfo_hz
-                    self._record(samples, rate_hz, frequency_hz, queued.time_s, None)
+                    self._record(samples, rate_hz, frequency_hz, queued.time_s - channel.held_s, None)
                 elif taken_input == "audio":
                     if plugin.modes and queued.mode not in plugin.modes:
                         decoder = self._drop(decoder, queued.time_s)
@@ -1890,20 +1994,27 @@ class PluginRun:
                     if self._dropped is not None:
                         decoder.carry(self._dropped)    # type: ignore[attr-defined]  # as the one dropped has
                         self._dropped = None
+                    else:
+                        missed.forget()
                 if pieces is None:
                     if not len(samples) and taken_input != "none":
+                        missed.waits(None, channel)
                         self._set_state("running", None)        # nothing to decode in this block
                         continue
-                    pieces = [(samples, rate_hz, frequency_hz, None)]
+                    pieces = [(samples, rate_hz, frequency_hz, None, channel)]
                 waits: Waiting | None = None
                 outputs: list[Output] = []
-                for piece, piece_rate_hz, piece_hz, piece_channel in pieces:
+                for piece, piece_rate_hz, piece_hz, piece_channel, made in pieces:
                     if not len(piece) and taken_input != "none":
+                        missed.waits(piece_channel, made)
                         continue        # nothing of this channel in this block
+                    lost_s = missed.given(piece_channel, made)
+                    time_s = queued.time_s - (0.0 if made is None else made.held_s)
                     try:
-                        output = decoder.process(Block(piece, piece_rate_hz, piece_hz, queued.time_s, queued.mode,
+                        output = decoder.process(Block(piece, piece_rate_hz, piece_hz, time_s, queued.mode,
                                                        self._context(), self.recording is not None, piece_channel,
-                                                       queued.rate_scale, self._keys()))
+                                                       queued.rate_scale, self._keys(),
+                                                       lost_s if self.recording is None else 0.0))
                     except Waiting as waiting:
                         waits = waiting
                         continue

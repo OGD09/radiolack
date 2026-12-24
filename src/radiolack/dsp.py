@@ -15,11 +15,14 @@ from __future__ import annotations
 import copy
 import math
 from collections.abc import Callable, Sequence
+from fractions import Fraction
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-_SEGMENT_FACTOR = 3     # FFT segments hold at least 3 times the filter's memory
+_SEGMENT_FACTOR = 3     # FFT segments hold at least 3 times the filter's memory,
+_PERIODS = 16           # and 16 times the samples that whole outputs take (down), fewer where those are many:
+_LONG_SEGMENT = 16_384  # for them alone a segment is no longer than this, as longer transforms cost more a sample
 # NumPy 2 transforms an array in place; NumPy 1 returns a new one.
 _FFT_IN_PLACE = np.lib.NumpyVersion(np.__version__) >= "2.0.0"
 
@@ -114,6 +117,11 @@ class FftFilter:
     def shift_hz(self) -> float:
         return self._shift_hz
 
+    @property
+    def held(self) -> int:
+        """The input samples that wait for the next call, too few for a whole output sample."""
+        return len(self._buffer) - self._overlap
+
     def set_taps(self, taps: np.ndarray) -> None:
         """Change the filter, keeping the samples it remembers."""
         taps = np.asarray(taps, np.complex128)
@@ -126,7 +134,7 @@ class FftFilter:
         """Take segments that remember ``overlap`` samples, their size a
         multiple of ``q``, both multiples of ``down``."""
         size = q
-        while size < max(_SEGMENT_FACTOR * overlap, 16 * q):
+        while size < max(_SEGMENT_FACTOR * overlap, min(_PERIODS * q, _LONG_SEGMENT)):
             size *= 2
         # Keep the remembered samples: pad with silence before them, or drop the oldest.
         grow = overlap - self._overlap
@@ -342,16 +350,21 @@ class FilterBank:
         """What each filter gives for ``samples``, continuing the previous
         ones, as ``FftFilter.process`` does."""
         samples = np.asarray(samples, np.complex64)
-        first = self.filters[0]                     # the one that remembers for all
+        first = self.filters[0]
         held = len(first._buffer)
         usable = (held + len(samples) - first._overlap) // self._down * self._down
         if usable <= 0:
-            first._buffer = np.concatenate((first._buffer, samples))
+            self._remember(np.concatenate((first._buffer, samples)))
             return [np.zeros(0, np.complex64) for _ in self.filters]
         spectra = first._spectra(samples, usable)
-        first._buffer = (samples[usable - held:].copy() if usable >= held
-                         else np.concatenate((first._buffer[usable:], samples)))
+        self._remember(samples[usable - held:].copy() if usable >= held
+                       else np.concatenate((first._buffer[usable:], samples)))
         return [each._output(spectra[:, each._bins], None, usable) for each in self.filters]
+
+    def _remember(self, buffer: np.ndarray) -> None:
+        """The filters remember the same samples, one array for all."""
+        for each in self.filters:
+            each._buffer = buffer
 
 
 def smooth_numbers(limit: int) -> list[int]:
@@ -383,3 +396,15 @@ def rate_ratio(rate_hz: float, target_hz: float, max_down: int = 1024) -> tuple[
     up, down = best
     common = math.gcd(up, down)
     return up // common, down // common
+
+
+def exact_ratio(rate_hz: float, target_hz: float, max_down: int) -> tuple[int, int] | None:
+    """(up, down) in lowest terms, ``down`` up to ``max_down`` whatever its
+    factors, such that ``rate_hz * up / down`` is ``target_hz``, to a
+    float's rounding; None where there is none."""
+    if not 0 < target_hz <= rate_hz:
+        raise ValueError(f"cannot bring {rate_hz} Hz to {target_hz} Hz")
+    ratio = Fraction(target_hz / rate_hz).limit_denominator(max_down)
+    if abs(rate_hz * float(ratio) / target_hz - 1) > 1e-12:
+        return None
+    return ratio.numerator, ratio.denominator

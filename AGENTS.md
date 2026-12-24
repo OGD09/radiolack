@@ -473,7 +473,9 @@ the history under the tag `v0.1.0`.
   filters that shift and resample, several of them on the same samples
   sharing one transform (`FilterBank`), their segments gathered from the
   samples straight into double precision, which NumPy 2 transforms faster
-  than single, a few samples among zeros filtered alone, the Hann window),
+  than single, a few samples among zeros filtered alone, the ratio from
+  one rate to another, near (`rate_ratio`, the VFO's) or exact
+  (`exact_ratio`, the plugins' channels'), the Hann window),
   `fine` (the fine spectrum of the VFO's channel for the deep zoom: FFTs
   of 8192 bins of the front filter's output, about ten frames a second,
   started again at each change of setting, and the binary fine frame),
@@ -505,7 +507,10 @@ the history under the tag `v0.1.0`.
   `RtlSdrSource` runs rtl_tcp itself while it connects; a lost server is a
   waiting state; the samples dropped for an engine behind logged at most
   once a minute, by `Losses`, which `soapy`, the plugins' queues and
-  `transmit`'s refusals share, a span under a second left out; direct sampling below the tuner's range for shortwave;
+  `transmit`'s refusals share, a span under a second left out; the
+  seconds missing before the samples of each read, `lost_s`, as every
+  source tells them (`engine.Source`), by the count of those dropped or by
+  the clock; direct sampling below the tuner's range for shortwave;
   the antenna power, off at each connection unless turned on, never saved,
   turned off before the source closes; the converter in front of the
   receiver, converting only the frequency it sends and swapping I and Q
@@ -568,7 +573,8 @@ the history under the tag `v0.1.0`.
   for it, even stuck in a module's C code, so that the engine still
   closes the other radios and saves; settings under driver and serial number, the
   engine restoring them once the device is found; overflows, drops and,
-  beside a loss, late blocks logged at most once a minute; pull request 5: the samples
+  beside a loss, late blocks logged at most once a minute, and what they
+  leave out told with each read (`lost_s`, `NativeBuffer.lost`); pull request 5: the samples
   kept, in the device's format, handed to an I/Q recording's tap through
   the event loop, a second at most waiting for it, those beyond left out
   and counted, I and Q swapped behind an inverted converter, and
@@ -611,7 +617,8 @@ the history under the tag `v0.1.0`.
   (`Plugin.several_rates`), `MAX_CHANNELS` named and
   `MAX_DECODED` decoded at most, the first that the plugin names, each
   counting by its cost (`ChannelInput.cost`, `first_decoded`), never
-  recorded, a setting's group,
+  recorded, a channel's rate exactly the one asked whatever the
+  receiver's (`channel_ratio`), a setting's group,
   the heading that it shows under (`Setting.group`), the sections of its
   table by its entities' `family` (`Plugin.groups`, `GROUP_FIELD`),
   whether the user may name its entities, each by its `name_key`
@@ -650,7 +657,9 @@ the history under the tag `v0.1.0`.
   (`Plugin.reserve_planned`), the channels that it is to hold and the
   options that they leave to its choices (`Plugin.offered`), loads them and runs
   one in a thread of its own, behind a queue of a second that drops the
-  oldest, its losses logged at most once a minute, an exception stopping
+  oldest, its losses logged at most once a minute, each block saying how
+  much of its input its decoder missed before it, whatever lost it
+  (`Block.lost_s`, `_Missed`, plugins.md, Lost samples), an exception stopping
   it alone, a private plugin's logged and shown by its type and code
   lines alone, its start refused while a stopped run's thread still
   decodes a block (`host._check_ended`), or on an I/Q recording, read in
@@ -1251,7 +1260,8 @@ the history under the tag `v0.1.0`.
   a channel each
   `WIDTH_HZ` wide centred `AUDIO_CENTRE_HZ` above the dial at 12 kS/s,
   labelled by its mode, or The VFO, its frequency the dial; each
-  channel's USB audio kept against the clock (`_Stream`), each slot of
+  channel's USB audio kept against the clock (`_Stream`), what is
+  missing filled with silence, the blocks that come late moving nothing, each slot of
   UTC, FT4's of 7.5 s (`SLOTS`), cut once whole and decoded in a thread
   of its own, FT4's by `ft4.Decoder` on FT8's call signs heard, `MAX_WAITING`
   waiting at most (`_Work`), a recording's at once; each message's
@@ -1899,7 +1909,12 @@ the history under the tag `v0.1.0`.
   computations, as `tools/measure_pll.py` does; the fake rtl_tcp
   program's `references` device serves a carrier on every
   standard-frequency station through a crystal that is off, for the
-  automatic calibration (`tests/test_calibration.py`).
+  automatic calibration (`tests/test_calibration.py`), and its `numbered`
+  device gives samples that count up (`fakes.sample_numbers`), by which
+  `tests/test_lost_samples.py` checks what `Block.lost_s` tells, from the
+  receiver to the decoder, a radio's process held up included.
+  `tests/test_channel_rates.py` checks every shipped plugin's channels at
+  every rate that a receiver may give.
   `tests/mode_s_modulator.py` makes Mode S frames of fictitious aircraft
   as a receiver's samples, each pulse averaged over each sample, and a
   busy sky of them, importing NumPy alone so that
@@ -2174,7 +2189,8 @@ the history under the tag `v0.1.0`.
   0.1 s, which `tests/test_plugins_radio.py` sends and saves, and
   `SELF_RECORDING`, outside `NAMES` too, which asks for its channel's
   recording itself and stops it, which `tests/test_plugin_recordings.py`
-  runs, and `HOPPING`, outside `NAMES` too, whose reservation follows a
+  runs, `NUMBERED`, outside `NAMES` too, which compares what it is told
+  missing with its samples' own numbers, and `HOPPING`, outside `NAMES` too, whose reservation follows a
   clock that a test moves, which `tests/test_plugins_radio.py` hops,
   which `tests/test_plugins_core.py`, `tests/test_plugins_radio.py`,
   `tests/test_plugin_outputs.py` and `tests/test_radioproc.py` give an

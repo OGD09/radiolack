@@ -22,7 +22,7 @@ receiver.
   NFM, as its ``listen`` setting chooses, its channel at ``frequency_hz``,
   which the band plan gives (``planned``), none at 0: its entity "heard"
   gives what reaches it, the rate, the mode and the samples' kind, and a
-  block read at time 0 says "gone" and removes it. ``NAMES`` leaves it
+  block whose time is not above 0 says "gone" and removes it. ``NAMES`` leaves it
   out: the tests that take it name it.
 - ``TUNED`` ("probe_tuned") takes the VFO's channel, 10 kHz at 25 kHz, or
   its channel at ``frequency_hz``, as its ``listen`` setting chooses, the
@@ -75,6 +75,12 @@ receiver.
   moves: ``HOPS[HOP_AT[0]]``, the next one after it, a minute later, its
   ``hop`` setting off refusing the reservation, as FT8 and WSPR's band
   hopping. ``NAMES`` leaves it out too.
+- ``NUMBERED`` ("probe_numbered") takes the receiver, whose samples are
+  those that ``tests.fakes.FakeRtlTcp`` numbers: its entity "numbers"
+  gives the blocks, those with samples missing before them (``losses``)
+  and the seconds missing (``lost_s``), as ``Block.lost_s`` tells them,
+  and by how many samples at most the numbers belie it (``astray``).
+  ``NAMES`` leaves it out too.
 """
 
 from __future__ import annotations
@@ -87,6 +93,7 @@ import numpy as np
 
 from radiolack.plugins.core import (Block, ChannelInput, Hop, Live, LocalOutput, Mesh, Output, Picture, Plugin,
                                     Reservation, Setting, UDP, Value)
+from tests.fakes import NUMBERS, sample_numbers
 
 RELEASE = threading.Event()
 INBOUND: list[bytes] = []       # what "probe_outputs"'s "upper" clients sent
@@ -161,7 +168,7 @@ class _Listening:
         pass
 
     def process(self, block: Block) -> Output:
-        if block.time_s == 0:
+        if block.time_s <= 0:
             return Output(gone=["heard"], messages=[{"gone": True}])
         return Output(entities={"heard": {"rate_hz": block.rate_hz, "mode": block.mode,
                                           "complex": bool(np.iscomplexobj(block.samples)),
@@ -428,6 +435,31 @@ SELF_RECORDING = Plugin(
     settings=(Setting("frequency_hz", "Frequency", "number", 145_050_000.0, low=0.0, high=10.5e9),
               Setting("blocks", "Blocks", "number", 30, low=2, high=100_000, integer=True)),
     channel=lambda settings: ChannelInput(float(settings["frequency_hz"]), 10_000.0, 25_000.0))
+
+
+class _Numbered:
+    def __init__(self, rate_hz: float, settings: Mapping[str, Value]) -> None:
+        self._latest: int | None = None     # the number of the latest sample
+        self._blocks = self._losses = self._astray = 0
+        self._lost_s = 0.0
+
+    def process(self, block: Block) -> Output:
+        numbers = sample_numbers(block.samples)
+        steps = np.diff(numbers) - 1        # none missing within the block, whose numbers start again after NUMBERS
+        if self._latest is not None:
+            steps = np.append(steps, numbers[0] - self._latest - 1 - round(block.lost_s * block.rate_hz))
+        astray = (steps + NUMBERS // 2) % NUMBERS - NUMBERS // 2
+        self._latest = int(numbers[-1])
+        self._blocks += 1
+        self._losses += block.lost_s > 0
+        self._lost_s += block.lost_s
+        self._astray = max(self._astray, int(np.abs(astray).max()))
+        return Output(entities={"numbers": {"rate_hz": block.rate_hz, "blocks": self._blocks, "losses": self._losses,
+                                            "lost_s": self._lost_s, "astray": self._astray}})
+
+
+NUMBERED = Plugin(id="probe_numbered", name="Numbered probe", family="open", input="receiver", rates=(1e3, 1e8),
+                  make=_Numbered, views=("table",))
 
 NAMES = ("tests.probe_plugins", "tests.probe_plugins:CHANNEL", "tests.probe_plugins:AUDIO",
          "tests.probe_plugins:HELD", "tests.probe_plugins:RESERVING")

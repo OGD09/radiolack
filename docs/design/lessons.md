@@ -30,10 +30,13 @@ engine reuses; the details are in those files.
   dongle), "usb_claim_interface error" (another program holds the dongle),
   "Failed to open rtlsdr device", "Address already in use". Stop only the
   child Radiolack started: terminate, wait 3 s, then kill. The rewrite runs
-  `rtl_tcp -a 127.0.0.1 -p <free port> -n 10 -d <device>` for each
+  `rtl_tcp -a 127.0.0.1 -p <free port> -n 100 -d <device>` for each
   connection and sends the settings as commands, as to any rtl_tcp; it keeps
   the end of rtl_tcp's stderr in memory for those hints, and logs the
-  messages it does not know.
+  messages it does not know. With `-n 10`, until 2026-12-24, rtl_tcp dropped
+  its oldest buffers, telling nobody, once Radiolack was held up for more
+  than about 2 s; with 100, about 5 s of samples at 2.4 MS/s (26 MB), the
+  source drops them instead, and counts them (plugins.md, Lost samples).
 - Sample rates used: 1.024, 1.8, 2.048 and 2.4 MS/s.
 
 ## Peak detection (for the peak scanner)

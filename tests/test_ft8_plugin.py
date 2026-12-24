@@ -16,7 +16,7 @@ from unittest import mock
 
 import numpy as np
 
-from radiolack import bandplan
+from radiolack import bandplan, rtltcp
 from radiolack.plugins import core, ft4, ft8, ft8plugin, maidenhead, wspr
 from radiolack.plugins.core import Block, ChannelInput, PluginRun
 from radiolack.plugins.ft8plugin import FT4, FT8, PLUGIN, WSPR, Ft8Decoder
@@ -72,6 +72,30 @@ def fed(decoder: Ft8Decoder, samples: np.ndarray, start_s: float, frequency_hz: 
     return outputs
 
 
+def held_up(decoder: Ft8Decoder, samples: np.ndarray, start_s: float, frequency_hz: float, channel: ChannelInput,
+            at_s: float, stall_s: float) -> tuple[list[core.Output], float]:
+    """``samples`` through ``decoder`` in blocks of 1/30 s as the radio
+    reads them live, held up for ``stall_s`` once ``at_s`` of them came:
+    the source keeps the latest rtltcp.BUFFER_S meanwhile, then the blocks
+    that waited are read one after another, late, and the next ones on
+    time. Their outputs, each slot decoded at once, and the seconds lost."""
+    size, outputs, lost_s = 400, [], 0.0
+    at, now = 0, 0.0            # the next sample to read, and the clock, in seconds from the first sample
+    with mock.patch.object(ft8plugin._Work, "add", lambda work, job: work._done.append(work.decode(job))):
+        while at + size <= len(samples):
+            if now >= at_s:
+                now, stall_s = now + stall_s, 0.0
+            missing = max(0, round((now - rtltcp.BUFFER_S) * 12_000) - at)
+            at += missing + size
+            now = max(now + 0.005, at / 12_000)     # 5 ms for the radio to process a block, once its samples came
+            output = decoder.process(Block(samples[at - size:at], 12_000.0, frequency_hz, start_s + now, None, None,
+                                           False, channel, lost_s=missing / 12_000))
+            lost_s += missing / 12_000
+            if output is not None:
+                outputs.append(output)
+    return outputs, lost_s
+
+
 def ft4_stations() -> list[ft8_modulator.Ft4Station]:
     """Two fictitious FT4 stations, a CQ with its locator, at 0.1 s behind
     the slot."""
@@ -90,6 +114,13 @@ def ft8_slot(clock_s: float = 0.0, seed: int = 1) -> tuple[np.ndarray, float]:
     lead_s = ft8.SEARCH_S + 1.0
     return slot_channel(stations(), ft8.audio_samples() / 12_000.0 + 3.0, lead_s, seed), \
         T0 + ft8.START_S - lead_s + clock_s
+
+
+def ft4_slot() -> tuple[np.ndarray, float]:
+    """The FT4 slot of 08:00:07.5's channel and the time of its first sample."""
+    lead_s = ft4.SEARCH_S + 1.0
+    return slot_channel(ft4_stations(), ft4.audio_samples() / 12_000.0 + 2.0, lead_s, seed=5), \
+        T0 + 7.5 + ft4.START_S - lead_s
 
 
 def messages(outputs: list[core.Output]) -> list[dict]:
@@ -319,22 +350,88 @@ class HoppingTest(unittest.TestCase):
 
 
 class StreamTest(unittest.TestCase):
-    def test_follows_the_clock_fills_a_short_gap_and_starts_again_after_a_long_one(self) -> None:
+    """A channel's audio against the clock, in blocks of 0.1 s."""
+
+    SOUND = np.ones(BLOCK, np.complex64)
+
+    def on_time(self, seconds: float, start_s: float = T0) -> ft8plugin._Stream:
+        """A stream's first ``seconds``, from ``start_s``, each block on time."""
         stream = ft8plugin._Stream()
-        block = np.zeros(BLOCK, np.complex64)
-        stream.add(block, T0 + 0.1)
-        self.assertAlmostEqual(stream.start_s, T0)
-        # A block a little late moves the clock by a share of it.
-        stream.add(block, T0 + 0.3)
-        self.assertAlmostEqual(stream.start_s, T0 + ft8plugin.FOLLOW * 0.1)
-        # A second missing: silence in its place, the samples kept in time.
-        stream.add(block, T0 + 1.4)
-        self.assertAlmostEqual(stream.end_s, T0 + 1.4, delta=0.02)
-        self.assertAlmostEqual(len(stream.audio), 1.4 * 12_000, delta=100)
-        # Ten seconds missing, or a clock back: it starts again.
-        for end_s in (T0 + 11.5, T0 + 5.0):
-            stream.add(block, end_s)
-            self.assertEqual((stream.start_s, len(stream.audio)), (end_s - 0.1, BLOCK))
+        self.go_on(stream, seconds, start_s)
+        return stream
+
+    def go_on(self, stream: ft8plugin._Stream, seconds: float, start_s: float, late_s: float = 0.0) -> None:
+        for number in range(1, round(seconds * 10) + 1):
+            stream.add(self.SOUND, start_s + 0.1 * number + late_s)
+
+    def check(self, stream: ft8plugin._Stream, start_s: float, blocks: int) -> None:
+        self.assertAlmostEqual(stream.start_s, start_s, places=5)
+        self.assertEqual(len(stream.audio), blocks * BLOCK)
+
+    def test_replaces_what_is_missing_with_as_much_silence(self) -> None:
+        for lost_s, blocks in ((0.1, 1), (0.4, 4), (ft8plugin.GAP_S, round(ft8plugin.GAP_S * 10))):
+            with self.subTest(lost_s=lost_s):
+                stream = self.on_time(1.0)
+                stream.add(self.SOUND, T0 + 1.1 + lost_s, lost_s)
+                self.check(stream, T0, 11 + blocks)
+                self.assertFalse(stream.audio[10 * BLOCK:(10 + blocks) * BLOCK].any())
+                self.assertTrue(stream.audio[(10 + blocks) * BLOCK:].any())
+        # Beyond, it starts again, however late its block came.
+        stream = self.on_time(1.0)
+        stream.slots((FT8,))
+        stream.add(self.SOUND, T0 + 4.2, ft8plugin.GAP_S + 0.1)
+        self.check(stream, T0 + 4.1, 1)
+        self.assertEqual(stream.next, {})
+
+    def test_the_blocks_that_waited_while_the_computer_was_held_up_move_nothing(self) -> None:
+        stream = self.on_time(3.0)
+        for number, late_s in enumerate((0.45, 0.36, 0.27, 0.18, 0.09, 0.0, 0.0), 31):
+            stream.add(self.SOUND, T0 + 0.1 * number + late_s)
+        self.check(stream, T0, 37)
+        # Held up for 1.2 s, the source kept the latest half second: 0.7 s missing, then the blocks that waited.
+        for number, late_s in enumerate((0.4, 0.31, 0.22, 0.13, 0.04, 0.0), 45):
+            stream.add(self.SOUND, T0 + 0.1 * number + late_s, 0.7 if number == 45 else 0.0)
+        self.check(stream, T0, 50)
+        self.assertFalse(stream.audio[37 * BLOCK:44 * BLOCK].any())
+        self.go_on(stream, 3.0, T0 + 5.0)
+        self.check(stream, T0, 80)
+
+    def test_its_time_follows_the_earliest_blocks(self) -> None:
+        # Its first block came late: the next one, on time, tells.
+        stream = ft8plugin._Stream()
+        stream.add(self.SOUND, T0 + 0.1 + 0.3)
+        self.check(stream, T0 + 0.3, 1)
+        stream.add(self.SOUND, T0 + 0.2)
+        self.check(stream, T0, 2)
+        # Every block 0.2 s late, as after the clock went forward: believed after FOLLOW_S of audio.
+        self.go_on(stream, ft8plugin.FOLLOW_S - 0.1, T0 + 0.2, late_s=0.2)
+        self.check(stream, T0, 1 + round(ft8plugin.FOLLOW_S * 10))
+        self.go_on(stream, 0.1, T0 + 0.1 + ft8plugin.FOLLOW_S, late_s=0.2)
+        self.check(stream, T0 + 0.2, 2 + round(ft8plugin.FOLLOW_S * 10))
+
+    def test_the_clock_set_moves_its_audio_and_finds_the_slots_again(self) -> None:
+        # Back, at once; forward, once every block of FOLLOW_S in a row came late.
+        for moved_s, after_s in ((-2.0, 0.1), (-3_600.0, 0.1), (2.0, 2 * ft8plugin.FOLLOW_S)):
+            with self.subTest(moved_s=moved_s):
+                stream = self.on_time(5.0, T0 - 5.0)
+                self.assertEqual((stream.slots((FT8,)), stream.next), ([], {FT8: T0}))
+                kept = len(stream.audio) // BLOCK
+                self.go_on(stream, after_s, T0 + moved_s)
+                self.check(stream, T0 + moved_s - kept / 10, kept + round(after_s * 10))
+                self.assertEqual(stream.next, {})
+        # Forward by more than GAP_S, the clock set or the computer asleep: the audio before is let go.
+        stream = self.on_time(5.0, T0 - 5.0)
+        self.go_on(stream, 2 * ft8plugin.FOLLOW_S, T0 + 100.0)
+        self.assertGreaterEqual(stream.start_s, T0 + 100.0 - 1e-5)
+        self.assertAlmostEqual(stream.end_s, T0 + 100.0 + 2 * ft8plugin.FOLLOW_S, places=5)
+
+    def test_a_recording_s_times_tell_its_holes(self) -> None:
+        stream = ft8plugin._Stream()
+        # Half a second missing, then 10 ms, a clock's jitter, then ten seconds.
+        for end_s, start_s, blocks in ((T0 + 0.1, T0, 1), (T0 + 0.7, T0, 7), (T0 + 0.81, T0, 8),
+                                       (T0 + 10.9, T0 + 10.8, 1)):
+            stream.add(self.SOUND, end_s, recorded=True)
+            self.check(stream, start_s, blocks)
 
     def test_gives_each_slot_once_its_audio_is_whole_and_lets_the_rest_go(self) -> None:
         stream = ft8plugin._Stream()
@@ -358,6 +455,29 @@ class StreamTest(unittest.TestCase):
 
 
 class DecoderTest(unittest.TestCase):
+    def test_held_up_in_the_middle_of_a_slot_it_loses_no_message(self) -> None:
+        # Below half a second the source keeps every sample; beyond, its latest half second.
+        slots = ((FT8, *ft8_slot(), stations(), DIAL_HZ, 9.0), (FT4, *ft4_slot(), ft4_stations(), FT4_DIAL_HZ, 5.0))
+        for mode, samples, start_s, sent, dial_hz, at_s in slots:
+            channel = ChannelInput(dial_hz + 1_500.0, ft8plugin.WIDTH_HZ, 12_000.0, label=mode)
+            for stall_s, lost_s in ((0.4, 0.0), (0.8, 0.3), (2.0, 1.5)):
+                with self.subTest(mode=mode, stall_s=stall_s):
+                    outputs, missing_s = held_up(self.decoder(), samples, start_s, dial_hz + 1_500.0, channel, at_s,
+                                                 stall_s)
+                    self.assertAlmostEqual(missing_s, lost_s, delta=0.04)
+                    self.assertEqual(sorted(one["message"] for one in messages(outputs)),
+                                     sorted(one.text for one in sent))
+
+    def test_the_vfo_s_audio_keeps_the_time_that_it_spent_on_another_dial(self) -> None:
+        decoder, sound = self.decoder(), StreamTest.SOUND
+        for number in range(1, 21):
+            dial_hz = DIAL_HZ if not 10 < number <= 15 else FT4_DIAL_HZ
+            decoder.process(Block(sound, 12_000.0, dial_hz + 1_500.0, T0 + 0.1 * number))
+        stream = next(stream for (dial_hz, _), stream in decoder._streams.items() if dial_hz == DIAL_HZ)
+        self.assertEqual(len(stream.audio), 20 * BLOCK)
+        self.assertFalse(stream.audio[10 * BLOCK:15 * BLOCK].any())
+        self.assertAlmostEqual(stream.start_s, T0, places=5)
+
     def decoder(self, **settings) -> Ft8Decoder:
         decoder = Ft8Decoder(12_000.0, {**PLUGIN.defaults(), **settings})
         self.addCleanup(decoder.cancel)
@@ -413,12 +533,10 @@ class DecoderTest(unittest.TestCase):
     def test_decodes_an_ft4_slot_on_its_channel(self) -> None:
         # An FT4 slot of 7.5 s, 08:00:07.5's, on its channel: its messages and stations, FT4's plus in their
         # lines, their journal's lines in ALL.TXT's file with FT8's, FT4's square on the map.
-        lead_s = ft4.SEARCH_S + 1.0
-        samples = slot_channel(ft4_stations(), ft4.audio_samples() / 12_000.0 + 1.0, lead_s, seed=5)
+        samples, start_s = ft4_slot()
         t0_s = T0 + 7.5
         channel = ChannelInput(FT4_DIAL_HZ + 1_500.0, 3_200.0, 12_000.0, label=FT4)
-        outputs = fed(self.decoder(), samples, t0_s + ft4.START_S - lead_s, FT4_DIAL_HZ + 1_500.0, channel,
-                      context=Sky(position=ANTENNA))
+        outputs = fed(self.decoder(), samples, start_s, FT4_DIAL_HZ + 1_500.0, channel, context=Sky(position=ANTENNA))
         found = messages(outputs)
         texts = [one.text for one in ft4_stations()]
         self.assertEqual(sorted(message["message"] for message in found), sorted(texts))
@@ -632,13 +750,20 @@ class RunTest(unittest.TestCase):
         wide *= np.exp(2j * np.pi * offset_hz * np.arange(len(wide)) / self.RATE_HZ)
         return (0.3 * wide).astype(np.complex64), start_s
 
-    def feed(self, run: PluginRun, samples: np.ndarray, start_s: float, vfo_hz: float | None = None) -> None:
-        """``samples`` in blocks of 0.1 s, then quiet blocks, which bring the
-        slots decoded meanwhile, until three messages come."""
-        size = round(self.RATE_HZ / 10)
-        for at in range(0, len(samples), size):
+    def feed(self, run: PluginRun, samples: np.ndarray, start_s: float, vfo_hz: float | None = None,
+             lost: range = range(0)) -> None:
+        """``samples`` in blocks of 0.1 s, but those that ``lost`` numbers,
+        then quiet blocks, which bring the slots decoded meanwhile, until
+        three messages come."""
+        size, lost_s = round(self.RATE_HZ / 10), 0.0
+        for number, at in enumerate(range(0, len(samples), size)):
             piece = samples[at:at + size]
-            run.feed(piece, self.RATE_HZ, self.CENTRE_HZ, start_s + (at + len(piece)) / self.RATE_HZ, vfo_hz=vfo_hz)
+            if number in lost:
+                lost_s += len(piece) / self.RATE_HZ
+                continue
+            run.feed(piece, self.RATE_HZ, self.CENTRE_HZ, start_s + (at + len(piece)) / self.RATE_HZ, vfo_hz=vfo_hz,
+                     lost_s=lost_s)
+            lost_s = 0.0
         end_s = start_s + len(samples) / self.RATE_HZ
         deadline = time.monotonic() + 60.0
         while len(run.results.since(0)[1]) < 3 and time.monotonic() < deadline:
@@ -656,6 +781,15 @@ class RunTest(unittest.TestCase):
                          sorted(one.text for one in stations()))
         self.assertEqual({message["fields"]["dial_hz"] for message in found}, {DIAL_HZ})
         self.assertEqual(run.state, "running")
+
+    def test_samples_lost_in_the_middle_of_a_slot_cost_no_message(self) -> None:
+        samples, start_s = self.span()
+        for settings, vfo_hz in (({}, None), ({"listen": "vfo"}, DIAL_HZ)):
+            with self.subTest(settings=settings):
+                run = self.run_on(settings, lambda: ((round(DIAL_HZ), "FT8"),))
+                self.feed(run, samples, start_s, vfo_hz, lost=range(90, 94))
+                self.assertEqual(sorted(message["fields"]["message"] for message in run.results.since(0)[1]),
+                                 sorted(one.text for one in stations()))
 
     def test_waits_while_the_band_plan_names_none(self) -> None:
         run = self.run_on({}, lambda: ())

@@ -15,7 +15,8 @@ import numpy as np
 
 from radiolack.rtltcp import RtlSdrSource, RtlTcpSource, _to_samples, parse_address, tuner_for
 from radiolack import r82xx
-from tests.fakes import FAKE_RTL_TCP, LOOPBACK, FakeRtlTcp, FakeRtlTcpRuns, fake_codes, free_port, sample_codes
+from tests.fakes import (FAKE_RTL_TCP, LOOPBACK, NUMBERS, FakeRtlTcp, FakeRtlTcpRuns, fake_codes, free_port,
+                         sample_codes, sample_numbers)
 
 FAST = {"settle_s": 0.15, "idle_s": 1.0, "read_wait_s": 0.2, "timeout_s": 0.5, "retry_s": (0.05, 0.2)}
 COUNT = 400         # samples per read: less than one chunk of the fake server
@@ -206,6 +207,73 @@ class StreamingTest(SourceTest):
             await self.read(source)
             source.close()
             await source.wait_closed()
+
+
+class LostSamplesTest(SourceTest):
+    """``lost_s``, what each read says is missing before its samples,
+    against the samples' own numbers."""
+
+    RATE_HZ = 240_000           # NUMBERS samples last 273 ms
+
+    async def numbered(self, *, paced: bool, buffer_s: float = 5.0, **options) -> RtlTcpSource:
+        fake = FakeRtlTcp(numbered=True, paced=paced)
+        fake.sample_rate_hz = self.RATE_HZ      # as the previous client left it: numbered at one rate throughout
+        source = await self.start(fake, sample_rate_hz=self.RATE_HZ, buffer_s=buffer_s, **options)
+        self.last = int(sample_numbers(await self.read(source))[-1])
+        self.assertEqual(source.lost_s, 0.0)
+        return source
+
+    async def missing(self, source: RtlTcpSource) -> int:
+        """Read on: how many samples are missing before those read, by
+        their numbers, modulo NUMBERS."""
+        numbers = sample_numbers(await self.read(source))
+        np.testing.assert_array_equal(np.diff(numbers) % NUMBERS, 1)
+        missing, self.last = (int(numbers[0]) - self.last - 1) % NUMBERS, int(numbers[-1])
+        return missing
+
+    async def test_none_are_missing_while_the_reader_keeps_up(self):
+        source = await self.numbered(paced=False)
+        for _ in range(40):
+            self.assertEqual((await self.missing(source), source.lost_s), (0, 0.0))
+
+    async def test_counts_those_dropped_for_a_reader_behind(self):
+        source = await self.numbered(paced=False, buffer_s=0.01)
+        for _ in range(3):
+            await asyncio.sleep(0.1)            # far more than the source keeps
+            told = []
+            for _ in range(3):                  # each loss told once, before the samples that come after it
+                missing = await self.missing(source)
+                told.append(source.lost_s * self.RATE_HZ)
+                self.assertAlmostEqual(told[-1], round(told[-1]), places=6)
+                self.assertEqual(round(told[-1]) % NUMBERS, missing)
+            self.assertGreater(told[0], 0)
+
+    async def told_by_the_clock(self, source: RtlTcpSource, at_least_s: float) -> None:
+        """The samples that waited, if any, follow those read before; then
+        what is missing, and the next ones follow."""
+        while (missing := await self.missing(source)) == 0 == source.lost_s:
+            pass
+        self.assertGreaterEqual(source.lost_s, at_least_s)
+        error = (source.lost_s * self.RATE_HZ - missing + NUMBERS / 2) % NUMBERS - NUMBERS / 2
+        self.assertLess(abs(error) / self.RATE_HZ, 0.1)
+        self.assertEqual((await self.missing(source), source.lost_s), (0, 0.0))
+
+    async def test_a_retune_s_go_by_the_clock(self):
+        source = await self.numbered(paced=True)
+        source.configure({"centre_hz": 433_000_000})
+        await self.told_by_the_clock(source, FAST["settle_s"] - 0.01)
+
+    async def test_a_lost_connection_s_go_by_the_clock(self):
+        source = await self.numbered(paced=True)
+        self.fake.drop()
+        await self.told_by_the_clock(source, FAST["settle_s"] - 0.01)
+        self.assertEqual(self.fake.connections, 2)
+
+    async def test_what_nobody_read_counts_too(self):
+        source = await self.numbered(paced=True, idle_s=0.3)
+        await eventually(lambda: source.status == "idle")
+        await asyncio.sleep(0.1)
+        await self.told_by_the_clock(source, 0.3)
 
 
 class SettingsTest(SourceTest):
@@ -1335,7 +1403,7 @@ class RtlSdrSourceTest(SourceTest):
         self.assertEqual(self.runs.started(), [])
         self.assert_labelled(source, await self.read(source, timeout=10))
         [(_, arguments)] = self.runs.started()
-        self.assertRegex(arguments, r"^-a 127\.0\.0\.1 -p [1-9]\d* -n 10 -d 0$")
+        self.assertRegex(arguments, r"^-a 127\.0\.0\.1 -p [1-9]\d* -n 100 -d 0$")
         state = source.describe()
         self.assertEqual((state["kind"], state["status"], state["address"], state["tuner"]),
                          ("rtl_sdr", "streaming", None, "Rafael Micro R820T"))
