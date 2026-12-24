@@ -5,7 +5,10 @@ images, and the demodulator on a short pass."""
 
 from __future__ import annotations
 
+import dataclasses
 import unittest
+from collections.abc import Iterable, Iterator
+from unittest import mock
 
 import numpy as np
 
@@ -119,6 +122,20 @@ class LinkTest(unittest.TestCase):
         self.assertTrue(linked.dual_basis)
         self.assertGreaterEqual(linked.corrected, len(passing.frames) - 2)
 
+    def test_the_80k_mode_told_by_any_of_its_blocks(self) -> None:
+        # A fade over the first blocks, or a cut that moves the markers, hides nothing from the others.
+        rng, block = np.random.default_rng(10), 80 * 256
+        sent = soft(modulator.interleaved((2 * rng.integers(0, 2, 72 * 1100) - 1).astype(np.int8), rng))
+        noise = rng.integers(-60, 61, len(sent)).astype(np.int8)
+        with mock.patch.object(lrpt, "MARKER_BLOCK", block):
+            self.assertTrue(lrpt.marked(sent))
+            self.assertTrue(lrpt.marked(np.concatenate((noise, sent[33:]))))
+            self.assertTrue(lrpt.marked(np.concatenate((sent[33:], noise))))
+            between = np.concatenate((noise[:3 * block // 10], sent[33:33 + 7 * block // 5], noise))
+            self.assertTrue(lrpt.marked(between))               # astride two blocks, 70% of each
+            self.assertFalse(lrpt.marked(noise))
+            self.assertTrue(lrpt.marked(sent[:80 * 100]))       # shorter than a block
+
     def test_noise_gives_nothing(self) -> None:
         noise = np.random.default_rng(9).integers(-127, 128, 2_000_000).astype(np.int8)
         for mode, coded in (("72k", True), ("72k", False)):
@@ -141,6 +158,20 @@ class ImageTest(unittest.TestCase):
                                             if start + 20 < len(units) * modulator.ZONE_BYTES]) - 1)
         for packet, start, end in zip(packets, starts, starts[1:]):
             self.assertEqual(stream[start + 6:end], packet.data)
+
+    def test_another_virtual_channel_and_idle_units_cost_no_packet(self) -> None:
+        units = [ccsds.Vcdu.read(bytes(unit)) for unit in self.passing.frames]
+        expected = packets_of(units)
+        mixed = []
+        for index, unit in enumerate(units):
+            if index % 5 == 2:      # another channel's, with a count of its own
+                mixed.append(dataclasses.replace(unit, vcid=12, counter=index // 5, first_header=ccsds.NO_HEADER,
+                                                 zone=bytes(ccsds.ZONE_BYTES)))
+            mixed.append(unit)
+        self.assertEqual(packets_of(mixed), expected)
+        idle = dataclasses.replace(units[20], first_header=ccsds.IDLE_DATA, zone=b"\x55" * ccsds.ZONE_BYTES)
+        later = [dataclasses.replace(unit, counter=unit.counter + 1) for unit in units[20:]]
+        self.assertEqual(packets_of([*units[:20], idle, *later]), expected)
 
     def test_strips(self) -> None:
         units = [ccsds.Vcdu.read(bytes(unit)) for unit in self.passing.frames]
@@ -171,6 +202,58 @@ class ImageTest(unittest.TestCase):
         channel = gathered.channels()[64]
         self.assertFalse(channel.came[1][7])
         self.assertEqual(int(channel.strips[1][:, 7 * 112:8 * 112].max()), 0)
+
+    def packets(self, strips: Iterable[int]) -> Iterator[tuple[int, int, bytes]]:
+        """The packets of ``strips`` of a pass, whose sequence count and
+        clock run on between them."""
+        picture = self.passing.picture
+        for strip in strips:
+            sequence, milliseconds = strip * msumr.PERIOD, 36_000_000 + strip * modulator.STRIP_MS
+            for apid in modulator.APIDS:
+                for packet in range(msumr.PACKETS_PER_LINE):
+                    yield apid, sequence % msumr.SEQUENCE_MODULO, modulator.image_packet(
+                        apid, 0, milliseconds, packet, picture.quality,
+                        picture.data[(apid, strip % picture.strips, packet)])[6:]
+                    sequence += 1
+            yield (msumr.TELEMETRY_APID, sequence % msumr.SEQUENCE_MODULO,
+                   modulator.time_stamp(milliseconds) + bytes(114))
+
+    def test_a_long_gap_leaves_the_later_strips_in_their_place(self) -> None:
+        # The count turns every 381 strips, 7.6 minutes: it may turn unseen in a gap, once, twice or more.
+        for later in (150, 250, 400, 900):
+            with self.subTest(later=later):
+                gathered = msumr.Channels()
+                for packet in self.packets((370, 371, 370 + later, 371 + later)):
+                    gathered.add(*packet)
+                channels = gathered.channels()
+                self.assertEqual(gathered.origin // msumr.PERIOD, 370)
+                for apid in modulator.APIDS:
+                    self.assertEqual(sorted(channels[apid].strips), [0, 1, later, later + 1])
+                    self.assertEqual(channels[apid].whole_lines(), 32)
+                self.assertEqual(gathered.misplaced, 0)
+
+    def test_another_application_s_packets_are_left_aside(self) -> None:
+        gathered = msumr.Channels()
+        for index, (apid, sequence, data) in enumerate(self.packets(range(4))):
+            gathered.add(apid, sequence, data)
+            if index % 10 == 0:         # one with a count of its own
+                gathered.add(100, 9000 if index % 20 else 100, data)
+        channels = gathered.channels()
+        self.assertEqual({apid: sorted(channel.strips) for apid, channel in channels.items()},
+                         {apid: [0, 1, 2, 3] for apid in modulator.APIDS})
+        self.assertEqual(gathered.unread + gathered.misplaced, 0)
+
+    def test_codes_cut_short_or_made_up_never_raise(self) -> None:
+        header = modulator.time_stamp(0) + bytes((0, 0, 0, 0xFF, 0xF0, modulator.QUALITY))
+        for packet in (0, 5):
+            data = self.passing.picture.data[(65, 1, packet)]
+            self.assertIsNotNone(msumr.read_packet(65, 0, header + data))
+            for length in range(len(data)):
+                self.assertIsNone(msumr.read_packet(65, 0, header + data[:length]), length)
+        rng = np.random.default_rng(11)
+        for length in (1, 2, 5, 20, 100):
+            for _ in range(100):
+                msumr.read_packet(65, 0, header + rng.integers(0, 256, length).astype(np.uint8).tobytes())
 
     def test_damaged_codes_unread(self) -> None:
         data = bytearray(self.passing.picture.data[(64, 0, 0)])
@@ -207,6 +290,49 @@ class DemodulatorTest(unittest.TestCase):
     def test_80k(self) -> None:
         self.check("80k")
 
+    def test_a_last_chunk_of_a_few_samples_costs_the_others_nothing(self) -> None:
+        rate_hz = modulator.CHANNEL_RATE_HZ
+        core = round(0.04 * rate_hz)
+        for mode, rest in (("72k", 2), ("80k", 8)):
+            samples = modulator.Pass(seconds=0.3, level_db=10, mode=mode, seed=3).samples(0, 4 * core)
+
+            def bits(count: int) -> np.ndarray:
+                return lrpt_demod.demodulate(samples[:count], rate_hz, lrpt.symbol_rate(mode), chunk_s=0.04,
+                                             warmup_s=0.03).bits.astype(int)
+
+            whole = bits(3 * core)[:-200]       # but its end, which the samples after it change
+            self.assertGreater(len(whole), 0.95 * 0.12 * 2 * lrpt.symbol_rate(mode))
+            # To the rounding: the samples are not filtered in the same blocks.
+            np.testing.assert_allclose(bits(3 * core + rest)[:len(whole)], whole, atol=1)
+        with mock.patch.object(lrpt_demod, "TIMING_LIMIT", np.inf):
+            bits(3 * core + 8)          # its clock far ahead of the others: cut short, never an error
+
+    def test_a_sample_far_too_loud_costs_its_chunk_alone(self) -> None:
+        rate_hz = modulator.CHANNEL_RATE_HZ
+        core, chunk_bits = round(0.08 * rate_hz), 11_520
+        samples = modulator.Pass(seconds=0.5, level_db=10, seed=3).samples(0, 4 * core).astype(np.complex64)
+        loud = samples.copy()
+        loud[2 * core + round(0.035 * rate_hz)] = 1e12      # in the third chunk alone
+        sound, damaged = (lrpt_demod.demodulate(each, rate_hz, 72_000.0, chunk_s=0.08, warmup_s=0.04).bits.astype(int)
+                          for each in (samples, loud))
+        self.assertLessEqual(abs(len(damaged) - len(sound)), 8)
+        before = 2 * chunk_bits - 100
+        np.testing.assert_allclose(damaged[:before], sound[:before], atol=1)
+        # The last chunk's bits, joined on damaged ones: the same but for a shift and the signs of I and Q.
+        first = 3 * chunk_bits + 100
+        last = np.sign(sound[first:-100].reshape(-1, 2))
+        self.assertGreater(max(float(np.abs(np.mean(last * np.sign(damaged[start:start + last.size].reshape(-1, 2)),
+                                                    axis=0)).min()) for start in range(first - 8, first + 9)), 0.99)
+
+    def test_the_line_tells_a_signal_from_noise(self) -> None:
+        count, rate_hz = lrpt_demod.LINE_SAMPLES, modulator.CHANNEL_RATE_HZ
+        for seed in range(4):
+            passing = modulator.Pass(seconds=0.1, level_db=4, offset_hz=1500, seed=seed)
+            self.assertGreaterEqual(lrpt_demod.line_db(passing.samples(0, count), rate_hz), lrpt_demod.LOCK_DB)
+            noise = modulator.noise_samples(rate_hz, 0, count, seed)
+            self.assertLess(lrpt_demod.line_db(noise, rate_hz), lrpt_demod.LOCK_DB)
+        self.assertEqual(lrpt_demod.line_db(np.zeros(count, np.complex64), rate_hz), 0.0)
+
 
 class ChainTest(unittest.TestCase):
     def test_a_short_pass_into_images(self) -> None:
@@ -224,6 +350,24 @@ class ChainTest(unittest.TestCase):
                     self.assertLessEqual(np.abs(rows.astype(int) - expected).max(), 2)
                     whole += 1
         self.assertGreaterEqual(whole, 3 * (modulator.strips_carried(passing) - 1))
+
+    def test_the_mode_and_coding_chosen_where_the_signal_is(self) -> None:
+        # A satellite heard at the end of its recording alone, the middle in noise, without the differential coding.
+        rate_hz = modulator.CHANNEL_RATE_HZ
+        passing = modulator.Pass(seconds=1.6, level_db=10, differential=False, seed=6)
+        heard = passing.samples(0, passing.length())
+        samples = np.concatenate((modulator.noise_samples(rate_hz, 0, round(3 * rate_hz), 7), heard))
+        with mock.patch.object(lrpt, "DETECT_S", 1.2), mock.patch.object(lrpt, "LOOK_S", 0.2), \
+                mock.patch.object(lrpt_demod, "CHUNK_S", 0.1), mock.patch.object(lrpt_demod, "WARMUP_S", 0.05):
+            self.assertGreaterEqual(lrpt.strongest(samples, rate_hz), 3 * rate_hz)
+            self.assertEqual(lrpt.choose(samples, rate_hz), ("72k", False))
+            decoded = lrpt.decode(samples, rate_hz, "72k")          # the mode imposed: the coding alone
+            self.assertFalse(decoded.coded)
+            self.assertGreaterEqual(decoded.linked.corrected, modulator.frames_carried(passing) - 2)
+            # Heard throughout, or nowhere: its middle; shorter than what chooses: all of it.
+            self.assertEqual(lrpt.strongest(heard, rate_hz), round(0.2 * rate_hz))
+            self.assertEqual(lrpt.strongest(samples[:round(3 * rate_hz)], rate_hz), round(0.9 * rate_hz))
+            self.assertEqual(lrpt.strongest(heard[:round(rate_hz)], rate_hz), 0)
 
 
 if __name__ == "__main__":

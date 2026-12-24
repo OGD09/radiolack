@@ -16,14 +16,19 @@ with an LRPT downlink at that frequency, above the horizon by the
 satellites' sky (``Block.context``), its channel is written to a file of
 its own (``Spool``), unlinked in Radiolack's cache folder, so that
 nothing stays behind whatever ends it, stopped short of
-``recordings.MIN_FREE_BYTES`` free on its disk; every ``LOOK_EVERY_S``
-the line that its samples to the fourth power show over ``LINE_SAMPLES``
-tells whether a signal is locked (``line_db``) and its level. At the set,
-the pass is decoded from its start in a thread of its own (``Decoding``),
-its progress shown, a new pass meanwhile recorded then decoded in turn.
+``recordings.MIN_FREE_BYTES`` free on its disk, a sample that is no
+number written as silence (``cleaned``); every ``LOOK_EVERY_S`` the line
+that its samples to the fourth power show tells whether a signal is
+locked (``lrpt_demod.line_db``) and its level. Of two satellites up at
+once on the Downlink, the first to rise keeps its pass until its set,
+whichever is higher (``_look``). At the set, the pass is decoded from its
+start in a thread of its own (``Decoding``), its progress shown, a new
+pass meanwhile recorded then decoded in turn; one that goes wrong gives a
+message that says so, and the next ones go on (``decode_or_tell``).
 Keep the pass's I/Q records the channel into the recordings folder too,
 from the rise to the set, as an interface's Save I/Q would
-(``Output.record``). Between passes it waits, naming the next rise.
+(``Output.record``), or from when it is ticked until it no longer is.
+Between passes it waits, naming the next rise.
 
 The receiver has often left the channel by the set, as a scheduled pass
 gives it back then: the core's idle calls (``idle``) end the pass and give
@@ -82,7 +87,7 @@ from ..elements import Elements
 from ..orbits import PredictionError
 from ..report import unreported
 from ..sky import Sky, Tracker
-from . import lrpt, msumr, swath
+from . import lrpt, lrpt_demod, msumr, swath
 from .core import Block, ChannelInput, Live, Output, Picture, Plugin, Reservation, Setting, Value, Waiting
 
 log = logging.getLogger(__name__)
@@ -98,10 +103,10 @@ RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_0
 RESERVED_OFFSET_HZ = 256_000.0
 IMAGES = 20                     # the gallery keeps the latest passes
 LOOK_EVERY_S = 5.0              # the satellites' elevations, the lock and the level, this often
+LOUDEST = 1e6                   # no signal is louder, a receiver's full scale being 1
+JUST_RISEN_DEG = 1.0            # a satellite under this that comes closer has just risen, about 17 s before
 PASSES_EVERY_S = 600.0          # the next rise searched again this often
 PASSES_HOURS = 24.0
-LINE_SAMPLES = 4096             # 27 ms at 150 kS/s: noise alone shows 11 dB at most, a signal at 4 dB of C/N 18
-LOCK_DB = 14.0                  # the line over the spectrum's median that tells a signal locked
 MAX_PASS_S = 1200.0             # a pass's channel written, at most: 20 minutes, above the longest pass
 MIN_PASS_S = 5.0                # shorter, nothing is decoded
 TIMES_MARGIN_S = 60.0           # a pass's lines' times within its recording's, this margin apart
@@ -139,10 +144,12 @@ def cache_folder(environ: Mapping[str, str] | None = None) -> Path:
 @dataclass
 class Spool:
     """One pass's channel, written as it comes to a file unlinked at once,
-    complex64 at ``rate_hz``: its satellite, its start and its highest
-    elevation seen, and its satellite's catalogue number and orbital
-    elements, which place its image. Its writes stop at ``MAX_PASS_S`` or
-    short of ``recordings.MIN_FREE_BYTES`` free (``short``); thread-safe."""
+    complex64 at ``rate_hz``: its satellite, its start, the end of its
+    latest samples written, later than their length says where the channel
+    left meanwhile, its highest elevation seen, and its satellite's
+    catalogue number and orbital elements, which place its image. Its
+    writes stop at ``MAX_PASS_S`` or short of ``recordings.MIN_FREE_BYTES``
+    free (``short``); thread-safe."""
 
     rate_hz: float
     started_s: float
@@ -159,12 +166,19 @@ class Spool:
     def __post_init__(self) -> None:
         self.folder.mkdir(parents=True, exist_ok=True, mode=0o700)
         self._file: Any = tempfile.TemporaryFile(dir=self.folder)
+        self.ended_s = self.started_s
 
     @property
     def seconds(self) -> float:
         return self.count / self.rate_hz
 
-    def write(self, samples: np.ndarray) -> None:
+    @property
+    def middle_s(self) -> float:
+        return (self.started_s + self.ended_s) / 2
+
+    def write(self, samples: np.ndarray, time_s: float | None = None) -> None:
+        """Write the samples, the last of them read at ``time_s``, or that
+        follow those written before."""
         with self._lock:
             if self._file is None or self.short is not None:
                 return
@@ -172,16 +186,17 @@ class Spool:
             data = np.asarray(samples[:room], np.complex64)
             if len(data) < len(samples):
                 self.short = "it lasted longer than 20 minutes"
-            info = os.statvfs(self.folder)
-            if info.f_bavail * info.f_frsize - data.nbytes < recordings.MIN_FREE_BYTES:
-                self.short = "less than 2 GiB is free on its disk"
-                return
             try:
+                info = os.fstatvfs(self._file.fileno())     # its folder may be gone, not the file
+                if info.f_bavail * info.f_frsize - data.nbytes < recordings.MIN_FREE_BYTES:
+                    self.short = "less than 2 GiB is free on its disk"
+                    return
                 self._file.write(data.tobytes())
             except OSError as error:
                 self.short = f"a disk error ({error.strerror or error})"
                 return
             self.count += len(data)
+            self.ended_s = self.ended_s + len(data) / self.rate_hz if time_s is None else time_s
 
     def samples(self) -> np.ndarray:
         """What was written, read back from the disk."""
@@ -265,7 +280,7 @@ class Decoding:
                 job = self.current = self._jobs.popleft()
             self.progress = 0.0
             try:
-                done = decode_pass(job.spool, job.rate, self._tell, job.lines)
+                done = decode_or_tell(job.spool, job.rate, self._tell, job.lines)
             except Cancelled:
                 done = None
             finally:
@@ -276,13 +291,36 @@ class Decoding:
                     self.current = None     # what the plugin shows once it gives them
 
 
+def decode_or_tell(spool: Spool, rate: str, tell: Any, lines: bool) -> tuple[Picture | None, dict[str, Any]]:
+    """``decode_pass``, whatever goes wrong told by the pass's message, so
+    that the plugin and the passes after it go on; ``Cancelled`` alone is
+    raised."""
+    try:
+        return decode_pass(spool, rate, tell, lines)
+    except Cancelled:
+        raise
+    except Exception as error:
+        with unreported():
+            log.exception("a Meteor-M pass could not be decoded")
+        if isinstance(error, MemoryError):
+            why = "not enough memory"
+        else:
+            why = (error.strerror if isinstance(error, OSError) else None) or type(error).__name__
+        return None, {"says": f"{spool.satellite or 'LRPT'}: could not be decoded ({why})", **_base(spool)}
+
+
+def _base(spool: Spool) -> dict[str, Any]:
+    """What every message of a pass decoded gives."""
+    return {"satellite": spool.satellite, "frequency_hz": spool.frequency_hz, "recorded_s": round(spool.seconds, 1)}
+
+
 def decode_pass(spool: Spool, rate: str, tell: Any = None,
                 lines: bool = True) -> tuple[Picture | None, dict[str, Any]]:
     """A pass's channel into its picture, None without an image, and its
     message; its composite's file drawn with the coastlines and borders
     while ``lines``."""
     name = spool.satellite or "LRPT"
-    base = {"satellite": spool.satellite, "frequency_hz": spool.frequency_hz, "recorded_s": round(spool.seconds, 1)}
+    base = _base(spool)
     if spool.seconds < MIN_PASS_S:
         return None, {"says": f"{name}: {spool.seconds:.0f} s recorded, too short to decode", **base}
     decoded = lrpt.decode(spool.samples(), spool.rate_hz, None if rate == AUTOMATIC else rate, progress=tell)
@@ -307,7 +345,7 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
             overlay = None if overlay is None else turned(overlay)
             views = {view: turned(grey) for view, grey in views.items()}
     fields = {**base, "channels": found.channels, "lines": found.lines, "lines_lost": found.lost,
-              "complete": found.lost == 0,
+              "complete": not (found.lost or decoded.left_out),
               "elevation_deg": None if spool.highest_deg is None else round(spool.highest_deg, 1),
               "coded": decoded.coded, "placed": placed is not None,
               **({"northbound": placed.northward()} if placed is not None else {"unplaced": why})}
@@ -317,6 +355,7 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
     channel_text = ", ".join(str(number) for number in found.channels)
     message = {"says": f"{name}, {decoded.mode}, channels {channel_text}, {found.lines} lines"
                        + (f", {found.lost} lost" if found.lost else "")
+                       + (f", {decoded.left_out} packets left out" if decoded.left_out else "")
                        + ("" if placed is not None else f", not placed: {why}"), **fields}
     return picture, message
 
@@ -333,10 +372,10 @@ def place(found: Views, spool: Spool) -> tuple[swath.Swath | None, str | None]:
     if spool.elements is None:
         return None, ("its satellite's orbital elements are not known" if spool.satellite
                       else "its satellite is not known")
-    times = swath.line_times(found.times, found.first, found.last, spool.started_s + spool.seconds / 2)
+    times = swath.line_times(found.times, found.first, found.last, spool.middle_s)
     if times is None:
         return None, "its lines' times do not read"
-    if times[0] < spool.started_s - TIMES_MARGIN_S or times[-1] > spool.started_s + spool.seconds + TIMES_MARGIN_S:
+    if times[0] < spool.started_s - TIMES_MARGIN_S or times[-1] > spool.ended_s + TIMES_MARGIN_S:
         return None, "its lines' times disagree with its recording's"
     offset_s, roll_deg = swath.OFFSETS.get(spool.number if spool.number is not None else -1, (0.0, 0.0))
     times = times + offset_s
@@ -424,19 +463,14 @@ def composite(channels: Mapping[int, msumr.Channel]) -> Views | None:
                  first, last, times)
 
 
-def line_db(samples: np.ndarray) -> float:
-    """The line that OQPSK's samples to the fourth power show within the
-    demodulator's reach, over its spectrum's median, in dB."""
-    part = np.asarray(samples[:LINE_SAMPLES], np.complex128)
-    power = float(np.mean(np.abs(part) ** 2)) if len(part) else 0.0
-    if power <= 0:
-        return 0.0
-    fourth = part ** 4 / power ** 2 * np.hanning(len(part))
-    spectrum = np.abs(np.fft.fft(fourth, 1 << 14)) ** 2
-    frequencies = np.fft.fftfreq(1 << 14, 1 / CHANNEL_RATE_HZ) / 4
-    spectrum = spectrum[np.abs(frequencies) <= 6_000.0]
-    median = float(np.median(spectrum))
-    return 0.0 if median <= 0 else round(10 * math.log10(float(spectrum.max()) / median), 1)
+def cleaned(samples: np.ndarray) -> np.ndarray:
+    """``samples`` as the spool writes them, those that are no number or
+    louder than ``LOUDEST`` read as silence: one would end the pass's
+    demodulation, or the plugin by its level."""
+    with np.errstate(all="ignore"):
+        kept = np.asarray(samples, np.complex64)
+        sound = np.abs(kept) <= LOUDEST         # not so of what is no number
+    return kept if sound.all() else np.where(sound, kept, np.complex64(0))
 
 
 class MeteorDecoder:
@@ -458,25 +492,27 @@ class MeteorDecoder:
         self._sky: Any = None
         self._signal: dict[str, Any] = {}
         self._recorded = False
+        self._kept: Spool | None = None     # the pass whose channel's recording was asked for
 
     def process(self, block: Block) -> Output:
         output = Output()
+        samples = cleaned(block.samples)
         if block.recorded:
             self._recorded = True
             self._sky = block.context
             if self._spool is None:
                 self._spool = Spool(self._rate_hz, block.time_s, frequency_hz=block.frequency_hz)
-            self._spool.write(block.samples)
-            if block.time_s - self._looked_s >= LOOK_EVERY_S:
+            self._spool.write(samples, block.time_s)
+            if self._due(block.time_s):
                 self._looked_s = block.time_s
-                self._measure(block)
+                self._measure(samples)
             output.live = Live({"state": "reading", "recorded_s": round(self._spool.seconds, 1), **self._signal},
                                None)
             return output
-        if block.time_s - self._looked_s >= LOOK_EVERY_S or block.context is not self._sky:
+        if self._due(block.time_s) or block.context is not self._sky:
             self._looked_s = block.time_s
             self._look(block.context, block.time_s)
-            self._measure(block)
+            self._measure(samples)
         up = self._up
         if up is not None and self._spool is None:
             elements = self._sky.elements.get(up[2]) if isinstance(self._sky, Sky) else None
@@ -484,12 +520,11 @@ class MeteorDecoder:
                                 elements=elements)
             output.messages.append({"says": f"{up[0]} rose: recording its pass", "satellite": up[0],
                                     "frequency_hz": block.frequency_hz})
-            if self._keep:
-                output.record = True
         elif self._spool is not None and self._over(self._spool, block.time_s):
             self._end_pass(output)
+        self._keep_channel(output)
         if self._spool is not None:
-            self._spool.write(block.samples)
+            self._spool.write(samples, block.time_s)
             if up is not None:
                 self._spool.highest_deg = max(self._spool.highest_deg or -90.0, up[1])
         self._give(output)
@@ -502,15 +537,16 @@ class MeteorDecoder:
         """While no block comes (``core.Decoder``): the pass being recorded
         ends at its set and the images decoded are given all the same; no
         pass begins."""
-        if self._spool is None and not self._decoding.busy:
+        if self._spool is None and self._kept is None and not self._decoding.busy:
             return None
         output = Output()
         self._signal = {}
-        if time_s - self._looked_s >= LOOK_EVERY_S or context is not self._sky:
+        if self._due(time_s) or context is not self._sky:
             self._looked_s = time_s
             self._look(context, time_s)
         if self._spool is not None and self._over(self._spool, time_s):
             self._end_pass(output)
+        self._keep_channel(output)
         self._give(output)
         output.live = Live(self._live(), None)
         return output
@@ -524,7 +560,7 @@ class MeteorDecoder:
             spool, self._spool = self._spool, None
             self._identify(spool)
             try:
-                picture, message = decode_pass(spool, self._rate, self._decoding._tell, self._lines)
+                picture, message = decode_or_tell(spool, self._rate, self._decoding._tell, self._lines)
             except Cancelled:
                 return output
             finally:
@@ -547,6 +583,7 @@ class MeteorDecoder:
             else:
                 self._decoding.add(Job(spool, previous._rate, previous._lines))
         self._up, self._sky, self._signal = previous._up, previous._sky, previous._signal
+        self._kept = previous._kept
 
     def cancel(self) -> None:
         """Its plugin stopped: the decodes end, and the pass being recorded
@@ -558,10 +595,9 @@ class MeteorDecoder:
 
     def _over(self, spool: Spool, now_s: float) -> bool:
         """Whether the pass that ``spool`` records is over: its satellite is
-        no longer the one up, or nothing came for longer than a pass lasts,
-        as on a computer that slept, the one up being on a later pass."""
-        return (self._up is None or self._up[0] != spool.satellite
-                or now_s - spool.started_s - spool.seconds > MAX_PASS_S)
+        no longer up, or nothing came for longer than a pass lasts, as on a
+        computer that slept, its satellite being on a later pass."""
+        return self._up is None or self._up[2] != spool.number or now_s - spool.ended_s > MAX_PASS_S
 
     def _end_pass(self, output: Output) -> None:
         spool, self._spool = self._spool, None
@@ -570,8 +606,16 @@ class MeteorDecoder:
         output.messages.append({"says": f"{spool.satellite or 'LRPT'} set: {spool.seconds:.0f} s recorded, decoding"
                                         + (f" (stopped short: {spool.short})" if spool.short else ""),
                                 "satellite": spool.satellite, "recorded_s": round(spool.seconds, 1)})
-        if self._keep:
-            output.record = False
+
+    def _keep_channel(self, output: Output) -> None:
+        """Keep the pass's I/Q: the channel's recording asked for while the
+        box is ticked and a pass under way, a recording per pass, and ended
+        once either is not, the box unticked during the pass included."""
+        wanted = self._spool if self._keep else None
+        if self._kept is None and wanted is not None:
+            self._kept, output.record = wanted, True
+        elif self._kept is not None and self._kept is not wanted:
+            self._kept, output.record = None, False
 
     def _give(self, output: Output) -> None:
         for picture, message in self._decoding.take():
@@ -579,18 +623,24 @@ class MeteorDecoder:
                 output.pictures.append(picture)
             output.messages.append(message)
 
-    def _measure(self, block: Block) -> None:
-        samples = block.samples
-        if len(samples) < LINE_SAMPLES:
+    def _due(self, now_s: float) -> bool:
+        """Whether to look again: ``LOOK_EVERY_S`` after the latest look, or
+        before it, the computer's clock set back."""
+        return abs(now_s - self._looked_s) >= LOOK_EVERY_S
+
+    def _measure(self, samples: np.ndarray) -> None:
+        if len(samples) < lrpt_demod.LINE_SAMPLES:
             return
-        line = line_db(samples)
-        power = float(np.mean(np.abs(samples[:LINE_SAMPLES].astype(np.complex128)) ** 2))
-        self._signal = {"line_db": line, "locked": line >= LOCK_DB,
+        line = lrpt_demod.line_db(samples, self._rate_hz)
+        power = float(np.mean(np.abs(samples[:lrpt_demod.LINE_SAMPLES].astype(np.complex128)) ** 2))
+        self._signal = {"line_db": line, "locked": line >= lrpt_demod.LOCK_DB,
                         "level_db": round(10 * math.log10(power), 1) if power > 0 else None}
 
     def _look(self, sky: Any, now_s: float) -> None:
         """Which satellite is above the horizon on its Downlink, and why
-        none may be followed, from ``sky``."""
+        none may be received, from ``sky``: the one whose pass is under way,
+        which keeps it until its set, else the one that has just risen, which
+        a scheduled pass begins with, else the highest."""
         self._sky, self._up, self._why = sky, None, None
         if not isinstance(sky, Sky):
             self._why = "the satellites are not known yet"
@@ -606,24 +656,31 @@ class MeteorDecoder:
         if not any(satellite.number in sky.elements for satellite in listed):
             self._why = f"it needs {listed[0].name}'s orbital elements: import a file of them, or turn on CelesTrak's"
             return
-        highest: tuple[str, float, int] | None = None
-        try:
-            for satellite in listed:
-                elements = sky.elements.get(satellite.number)
-                if elements is None:
-                    continue
-                look = self._tracker.propagator(elements).looks(sky.observer, [now_s])[0]
-                if look is not None and look.elevation_deg >= 0 and (highest is None
-                                                                      or look.elevation_deg > highest[1]):
-                    highest = (satellite.name, look.elevation_deg, satellite.number)
-            if highest is None and (self._next is None or now_s - self._next[0] >= PASSES_EVERY_S
-                                    or (self._next[1] is not None and self._next[1][1] <= now_s)):
-                self._next = (now_s, self._next_rise(sky, listed, now_s))
-        except PredictionError as error:
-            self._why = str(error)
-            return
-        self._up = highest
+        under_way = None if self._spool is None else self._spool.number
+        first: tuple[bool, bool, float] | None = None
+        placed, failed = False, None
+        for satellite in listed:
+            elements = sky.elements.get(satellite.number)
+            if elements is None:
+                continue
+            try:
+                look = self._tracker.propagator(elements).look(sky.observer, now_s)
+            except PredictionError as error:
+                failed = str(error)
+                continue
+            placed = True
+            if look.elevation_deg < 0:
+                continue
+            just_risen = look.elevation_deg < JUST_RISEN_DEG and look.range_rate_km_s < 0
+            order = (satellite.number == under_way, just_risen, look.elevation_deg)
+            if first is None or order > first:
+                first, self._up = order, (satellite.name, look.elevation_deg, satellite.number)
         self._tracker.keep(sky.elements.values())
+        if not placed:
+            self._why = failed
+        elif self._up is None and (self._next is None or abs(now_s - self._next[0]) >= PASSES_EVERY_S
+                                   or (self._next[1] is not None and self._next[1][1] <= now_s)):
+            self._next = (now_s, self._next_rise(sky, listed, now_s))
 
     def _listed(self, sky: Sky) -> list[Any]:
         """The satellites listed with an LRPT downlink on the Downlink."""
@@ -637,17 +694,16 @@ class MeteorDecoder:
         sky = self._sky
         if spool.elements is not None or not isinstance(sky, Sky) or sky.observer is None:
             return
-        middle_s = spool.started_s + spool.seconds / 2
         best: tuple[float, Any, Elements] | None = None
         for satellite in self._listed(sky):
             elements = sky.elements.get(satellite.number)
             if elements is None:
                 continue
             try:
-                look = self._tracker.propagator(elements).looks(sky.observer, [middle_s])[0]
+                look = self._tracker.propagator(elements).look(sky.observer, spool.middle_s)
             except PredictionError:
-                return
-            if look is not None and look.elevation_deg >= 0 and (best is None or look.elevation_deg > best[0]):
+                continue
+            if look.elevation_deg >= 0 and (best is None or look.elevation_deg > best[0]):
                 best = (look.elevation_deg, satellite, elements)
         if best is not None:
             spool.satellite, spool.number, spool.elements = best[1].name, best[1].number, best[2]

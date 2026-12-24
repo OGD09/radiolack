@@ -24,11 +24,13 @@ decoded by Viterbi with ``ccsds.MARGIN_BITS`` on each side, derandomised
 and corrected by Reed-Solomon, in the conventional basis, or the dual one
 where it corrects more of the first frames (``decode_frames``, ``link``).
 ``decode`` takes a recording's channel into images, its mode and coding
-chosen first when not given (``choose``).
+chosen first when not given (``choose``), on the ``DETECT_S`` where its
+signal shows the most (``strongest``).
 """
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -301,7 +303,8 @@ def coded_bits_per_s() -> float:
     return 2 * MODES["72k"][0]
 
 
-DETECT_S = 30.0                          # the middle of a recording that chooses the mode
+DETECT_S = 30.0                          # what chooses a recording's mode and coding
+LOOK_S = 1.0                             # its signal looked for this often, to find them
 CHOSEN_SHARE = 0.1                       # a decode's progress once its mode is chosen, as a pass's takes
 DEMODULATED_SHARE = 0.9                  # and once demodulated
 
@@ -309,7 +312,8 @@ DEMODULATED_SHARE = 0.9                  # and once demodulated
 @dataclass
 class Decoded:
     """A recording decoded: its mode and coding, the link's frames, the
-    channels' images, and the counts that the plugin shows."""
+    channels' images, and the image packets that came but do not read or
+    have no place."""
 
     mode: str
     coded: bool
@@ -317,48 +321,61 @@ class Decoded:
     channels: dict[int, msumr.Channel]
     origin: int
     locked: float
-    dropped_packets: int
-    unread_packets: int
+    left_out: int
+
+
+def strongest(samples: np.ndarray, rate_hz: float) -> int:
+    """Where the ``DETECT_S`` that choose a recording's mode and coding
+    begin: those where a signal shows the most often, looked for every
+    ``LOOK_S``, the nearest to its middle, where a pass is highest, of
+    several alike."""
+    count, step = round(DETECT_S * rate_hz), round(LOOK_S * rate_hz)
+    middle = max(0, (len(samples) - count) // 2)
+    first = middle % step
+    looks = [lrpt_demod.line_db(samples[start:], rate_hz) >= lrpt_demod.LOCK_DB
+             for start in range(first, len(samples) - lrpt_demod.LINE_SAMPLES + 1, step)]
+    shown = np.concatenate(([0], np.cumsum(looks)))
+    within = math.ceil(count / step)
+    starts = range(first, max(first, len(samples) - count) + 1, step)
+    return max(starts, key=lambda start: (shown[min((start - first) // step + within, len(looks))]
+                                          - shown[(start - first) // step], -abs(start - middle)))
 
 
 def choose(samples: np.ndarray, rate_hz: float) -> tuple[str, bool]:
-    """The mode and coding of a recording from ``DETECT_S`` in its middle,
-    where a pass is highest: 80k when its demodulator's bits carry the
-    markers, 72k otherwise, and the coding that corrects the most frames,
-    the differential one when neither does."""
-    count = round(DETECT_S * rate_hz)
-    start = max(0, (len(samples) - count) // 2)
-    part = samples[start:start + count]
+    """The mode and coding of a recording from its ``strongest``
+    ``DETECT_S``: 80k when its demodulator's bits carry the markers, 72k
+    otherwise, and the coding (``_coding``)."""
+    start = strongest(samples, rate_hz)
+    part = samples[start:start + round(DETECT_S * rate_hz)]
     bits = lrpt_demod.demodulate(part, rate_hz, symbol_rate("80k")).bits
-    hard = np.where(bits[:MARKER_BLOCK] < 0, -1, 1).astype(np.int8)
-    mode = "80k" if markers(hard)[2] >= MARKER_SHARE else "72k"
+    mode = "80k" if marked(bits) else "72k"
     if mode == "72k":
         bits = lrpt_demod.demodulate(part, rate_hz, symbol_rate(mode)).bits
-    best = (0, True)
-    for coded in (True, False):
-        corrected = link(bits, mode, coded).corrected
-        if corrected > best[0]:
-            best = (corrected, coded)
-    return mode, best[1]
+    return mode, _coding(bits, mode)
+
+
+def marked(bits: np.ndarray) -> bool:
+    """Whether the 80k mode's markers stand in one ``MARKER_BLOCK`` of
+    ``bits`` at least, looked for every half block: a fade, or samples
+    lost, hides them in others."""
+    hard = np.where(bits < 0, -1, 1).astype(np.int8)
+    return any(markers(hard[start:start + MARKER_BLOCK])[2] >= MARKER_SHARE
+               for start in range(0, max(1, len(hard) - MARKER_BLOCK + 1), MARKER_BLOCK // 2))
 
 
 def _coding(bits: np.ndarray, mode: str) -> bool:
-    """The coding of a mode imposed, from the bits of ``DETECT_S`` in the
-    middle of its recording: the differential one unless none corrects
-    more frames, as ``choose`` decides."""
-    count = round(DETECT_S * coded_bits_per_s())
-    start = max(0, (len(bits) - count) // 2)
-    part = bits[start:start + count]
-    return link(part, mode, False).corrected <= link(part, mode, True).corrected
+    """The coding of a mode's ``bits``: the differential one unless none
+    corrects more frames."""
+    return link(bits, mode, False).corrected <= link(bits, mode, True).corrected
 
 
 def decode(samples: np.ndarray, rate_hz: float, mode: str | None = None, coded: bool | None = None,
            dual: bool | None = None, chunk_s: float | None = None, warmup_s: float | None = None,
            progress: Callable[[float], None] | None = None) -> Decoded:
     """A recording's channel, centred, at ``rate_hz``, into images: its
-    mode and coding chosen when not given, the coding alone from the bits
-    of a mode imposed (``_coding``); the demodulator's chunks as
-    ``lrpt_demod.demodulate`` takes them; ``progress`` told the share done
+    mode and coding chosen when not given (``choose``), the coding alone
+    from the same stretch's bits when the mode is; the demodulator's chunks
+    as ``lrpt_demod.demodulate`` takes them; ``progress`` told the share done
     now and then, ``CHOSEN_SHARE`` once the mode is chosen and
     ``DEMODULATED_SHARE`` once demodulated, which may raise to stop."""
     tell = progress or (lambda share: None)
@@ -371,7 +388,8 @@ def decode(samples: np.ndarray, rate_hz: float, mode: str | None = None, coded: 
         samples, rate_hz, symbol_rate(mode), chunk_s, warmup_s,
         progress=lambda share: tell(CHOSEN_SHARE + (DEMODULATED_SHARE - CHOSEN_SHARE) * share))
     if coded is None:
-        coded = _coding(demodulated.bits, mode)
+        first = 2 * round(strongest(samples, rate_hz) / rate_hz * symbol_rate(mode))
+        coded = _coding(demodulated.bits[first:first + 2 * round(DETECT_S * symbol_rate(mode))], mode)
     linked = link(demodulated.bits, mode, coded, dual)
     tell(DEMODULATED_SHARE + (1 - DEMODULATED_SHARE) / 2)
     packets = ccsds.Packets()
@@ -380,5 +398,5 @@ def decode(samples: np.ndarray, rate_hz: float, mode: str | None = None, coded: 
         for packet in packets.add(unit):
             gathered.add(packet.apid, packet.sequence, packet.data)
     channels = gathered.channels()
-    return Decoded(mode, coded, linked, channels, gathered.origin, demodulated.locked, packets.dropped,
+    return Decoded(mode, coded, linked, channels, gathered.origin, demodulated.locked,
                    gathered.unread + gathered.misplaced)

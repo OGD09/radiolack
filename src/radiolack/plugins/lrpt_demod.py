@@ -35,7 +35,10 @@ cut into chunks of ``CHUNK_S``, each with ``WARMUP_S`` before it and
 a symbol of each at each step (``run_chunks``, ``demodulate``); each chunk's gain starts
 at its own level and its carrier at the line that its samples to the
 fourth power show (``coarse_offsets``), where meteor_demod sweeps from
-zero, a chunk being too short for the sweep; the sine and cosine are
+zero, a chunk being too short for the sweep; the clock's error is held
+within ``TIMING_LIMIT``, which no signal reaches, so that a chunk whose
+gain starts far off, as one of a few samples and then silence, never
+runs ahead of the others or behind them; the sine and cosine are
 NumPy's rather than its fixed-point ones; the interpolated filter's
 outputs are computed for a block of samples at once; and the chunks'
 symbols are joined where they overlap (``Splicer``), each chunk's
@@ -81,6 +84,9 @@ COARSE_SIZE = 1 << 16
 BLOCK = 2048                    # samples filtered at once
 SOFT_SCALE = 64.0 / TARGET_MAGNITUDE   # a symbol at the target's magnitude as 64 in int8
 SHIFTS = range(-4, 5)
+TIMING_LIMIT = 5 * TARGET_MAGNITUDE     # a chunk's clock drifts by 1,200 samples at most, less than SPLICE_S
+LINE_SAMPLES = 4096             # 27 ms at 150 kS/s: noise alone shows 11 dB at most, a signal at 4 dB of C/N 18
+LOCK_DB = 14.0                  # the line over the spectrum's median that tells a signal locked
 
 
 def rrc_coefficient(stage: int, taps: int, oversampling: float, alpha: float) -> float:
@@ -154,6 +160,21 @@ def coarse_offsets(chunks: np.ndarray, rate_hz: float) -> np.ndarray:
         delta = np.where(curvature < 0, 0.5 * (left - right) / curvature, 0.0)
     step = rate_hz / COARSE_SIZE / 4
     return frequencies[peak] + np.clip(delta, -0.5, 0.5) * step
+
+
+def line_db(samples: np.ndarray, rate_hz: float) -> float:
+    """The line that the first ``LINE_SAMPLES`` to the fourth power show
+    within ``MAX_OFFSET_HZ``, over its spectrum's median, in dB."""
+    part = np.asarray(samples[:LINE_SAMPLES], np.complex128)
+    power = float(np.mean(np.abs(part) ** 2)) if len(part) else 0.0
+    if power <= 0:
+        return 0.0
+    fourth = part ** 4 / power ** 2 * np.hanning(len(part))
+    spectrum = np.abs(np.fft.fft(fourth, 1 << 14)) ** 2
+    frequencies = np.fft.fftfreq(1 << 14, 1 / rate_hz) / 4
+    spectrum = spectrum[np.abs(frequencies) <= MAX_OFFSET_HZ]
+    median = float(np.median(spectrum))
+    return 0.0 if median <= 0 else round(10 * math.log10(float(spectrum.max()) / median), 1)
 
 
 def _alpha_beta(damping: float, bandwidth: float) -> tuple[float, float]:
@@ -234,7 +255,7 @@ def run_chunks(chunks: np.ndarray, starts: np.ndarray, rate_hz: float, symbol_ra
             if sample.max() >= window_start + window.shape[2]:
                 window_start = int(sample.min())
                 low = max(0, window_start - taps + 1)
-                high = min(length, window_start + BLOCK)
+                high = min(length, max(window_start + BLOCK, int(sample.max()) + BLOCK // 2))
                 window = filtered(chunks[:, low:high], rows)[:, :, window_start - low:]
             value = window[every, step % INTERPOLATION, sample - window_start].astype(np.complex128)
             # agc_apply
@@ -250,7 +271,7 @@ def run_chunks(chunks: np.ndarray, starts: np.ndarray, rate_hz: float, symbol_ra
                 continue
             quad = value.imag * cosine - value.real * sine
             # retime
-            timing_error = _sign(previous_q) * quad - _sign(quad) * previous_q
+            timing_error = np.clip(_sign(previous_q) * quad - _sign(quad) * previous_q, -TIMING_LIMIT, TIMING_LIMIT)
             previous_q = quad
             clock = clock - (2 * math.pi + timing_alpha * timing_error)
             clock_frequency = centre + np.clip(clock_frequency - centre - timing_beta * timing_error,
