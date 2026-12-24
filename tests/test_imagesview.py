@@ -61,7 +61,10 @@ console.log(JSON.stringify({
     squelch: v.infoParts({ kind: 'live', image: { ...live, fields: { found: 'VIS', muted_s: 0.6, vfo_mode: 'NFM' } } },
       {}, null),
     silent: v.infoParts({ kind: 'latest', image: image(1, { muted_s: 2, vfo_mode: 'USB' }) }, {}, null),
-    unheard: v.infoParts({ kind: 'latest', image: image(1, { muted_s: 0.04, vfo_mode: 'NFM' }) }, {}, null),
+    unheard: v.infoParts({ kind: 'latest', image: image(1, { muted_s: 0.04, lost_s: 0.04, vfo_mode: 'NFM' }) }, {},
+      null),
+    lost: v.infoParts({ kind: 'latest', image: image(1, { muted_s: 0, lost_s: 0.5, vfo_mode: 'NFM' }) }, {}, null),
+    both: v.infoParts({ kind: 'latest', image: image(1, { muted_s: 0.3, lost_s: 1.2, vfo_mode: 'NFM' }) }, {}, null),
   },
   captions: [v.caption(image(1)), v.caption({ ...image(2, { complete: false }), saved: true })],
   labels: LABELS.map(v.imageLabel),
@@ -128,6 +131,10 @@ class ImagesViewTest(unittest.TestCase):
                                            {"text": "squelch cut the audio for 0.6 s", "warn": True}])
         self.assertEqual(info["silent"][-1], {"text": "audio silent for 2.0 s", "warn": True})
         self.assertNotIn("warn", info["unheard"][-1])
+        # The audio lost during it, apart from the squelch's cut.
+        self.assertEqual([part["text"] for part in info["lost"] if "warn" in part], ["0.5 s of audio lost"])
+        self.assertEqual([part["text"] for part in info["both"] if "warn" in part],
+                         ["squelch cut the audio for 0.3 s", "1.2 s of audio lost"])
 
     def test_times_durations_and_captions(self):
         self.assertEqual(self.found["times"], ["13:50:45", "13:50"])
