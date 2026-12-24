@@ -4124,8 +4124,9 @@ but the clients of a local output, which APRS's audit had capped:
   whose errors pass its 8-bit digest no longer makes a sensor that does
   not exist (ISM-02); the THGR810 reads its channel nibble as it comes
   and its identifiers F?24 and F8B4, as rtl_433 does, a sensor that
-  sends 4 showing "ch 4" (ISM-05); Bresser's rows keep rtl_433's
-  lengths.
+  sends 4 showing "ch 4" (ISM-05), and, since 2026-12-24, its
+  temperature's sign in one bit and its bounds, -50 to 70 degrees
+  Celsius, likewise; Bresser's rows keep rtl_433's lengths.
 - **Tyres**: SMD3MA4's window of 90 to 115 chips, rtl_433's without
   its four trailing zeros (ISM-07); Renault's chips read as the other
   tyres', its preamble found anywhere (ISM-08); Hyundai-VDO's and Kia's
