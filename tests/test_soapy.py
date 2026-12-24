@@ -35,7 +35,7 @@ from radiolack.sources import Sources
 from radiolack.store import SETTINGS_FILE, Store
 from radiolack.synthetic import SyntheticBand
 from tests.sigmf_check import check_sigmf
-from tests.fakes import STAND_IN_SOAPYSDR, stand_in_soapysdr
+from tests.fakes import NUMBERS, STAND_IN_SOAPYSDR, stand_in_soapysdr
 from tests.test_engine import (calibrated_ppm, eventually, next_carrier, next_frame, next_recording, next_reply,
                                with_iq_file)
 
@@ -116,6 +116,37 @@ class BufferTest(unittest.TestCase):
         self.assertEqual((buffer.dropped, buffer.take_now(2)), (2, b"gh"))
         with self.assertRaises(ValueError):
             buffer.take_now(0)
+
+    def test_each_take_tells_how_many_are_missing_before_or_among_its_samples(self):
+        buffer = NativeBuffer(1, 6)
+        buffer.put(b"ab")
+        buffer.put(b"cd", missing=5)
+        buffer.put(b"ef", missing=7)
+        taken = [(buffer.take_now(count), buffer.lost) for count in (1, 1, 1, 3)]
+        self.assertEqual(taken, [(b"a", 0), (b"b", 0), (b"c", 5), (b"def", 7)])
+        # Those dropped, with what was missing before and among them, and before the first one left.
+        buffer.put(b"ab", missing=1)
+        buffer.put(b"cd", missing=20)
+        buffer.put(b"efgh", missing=300)
+        self.assertEqual(buffer.dropped, 2)
+        self.assertEqual([(buffer.take_now(count), buffer.lost) for count in (1, 1, 1, 3)],
+                         [(b"c", 23), (b"d", 0), (b"e", 300), (b"fgh", 0)])
+        # Nobody reading, those dropped make one gap, however many.
+        for _ in range(100):
+            buffer.put(b"abcdef", missing=1)
+        self.assertEqual(len(buffer._gaps), 1)      # noqa: SLF001
+        self.assertEqual((buffer.take_now(6), buffer.lost), (b"abcdef", 99 * 6 + 100))
+
+    def test_tells_how_many_were_not_taken(self):
+        buffer = NativeBuffer(2, 3)
+        self.assertEqual(buffer.unread(), 0)
+        buffer.put(b"aabb", missing=4)
+        buffer.put(b"cc", missing=10)
+        self.assertEqual(buffer.unread(), 17)
+        buffer.put(b"dd")               # one too many: dropped, and missing all the same
+        self.assertEqual(buffer.unread(), 18)
+        buffer.take_now(1)
+        self.assertEqual((buffer.lost, buffer.unread()), (5, 12))
 
     def test_only_whole_samples_go_in(self):
         with self.assertRaises(ValueError):
@@ -726,6 +757,104 @@ class SourceTest(SourceCase):
         self.assertTrue(device.closed and device.streams[0].closed)
         self.assertTrue(is_tone(await self.samples(source)))       # opened again for the next read
         self.assertEqual(len(self.soapy.opened), 2)
+
+
+class LostSamplesTest(SourceCase):
+    """``lost_s``, what each read says is missing before or among its
+    samples, against the samples' own numbers: the stand-in's carrier turns
+    once in NUMBERS samples, its phase their number."""
+
+    RATE_HZ = 250_000.0         # NUMBERS samples last 262 ms
+
+    async def numbered(self, *, buffer_s: float = 5.0, settle_s: float = 0.0, **settings) -> SoapySource:
+        self.device(rates_hz=(self.RATE_HZ,), carrier_hz=145e6 + self.RATE_HZ / NUMBERS, **settings)
+        source = self.source(buffer_s=buffer_s, settle_s=settle_s)
+        self.last = int(self.numbers(await self.samples(source, 1024))[-1])
+        self.assertEqual(source.lost_s, 0.0)
+        return source
+
+    def numbers(self, samples: np.ndarray) -> np.ndarray:
+        return np.rint(np.angle(samples) / (2 * np.pi) * NUMBERS).astype(int) % NUMBERS
+
+    async def missing(self, source: SoapySource, count: int = 1024) -> int:
+        """Read on: how many samples are missing before or among those read,
+        by their numbers, modulo NUMBERS."""
+        numbers = self.numbers(await self.samples(source, count))
+        missing, self.last = (int(numbers[-1]) - self.last - count) % NUMBERS, int(numbers[-1])
+        return missing
+
+    async def lost(self, source: SoapySource) -> int:
+        """The samples missing at the first read that tells some, those
+        before it telling none."""
+        deadline = time.monotonic() + 10
+        while (missing := await self.missing(source)) == 0 == source.lost_s:
+            self.assertLess(time.monotonic(), deadline)
+        self.assertGreater(source.lost_s, 0.0)
+        return missing
+
+    async def told_by_the_clock(self, source: SoapySource) -> None:
+        missing = await self.lost(source)
+        error = (source.lost_s * self.RATE_HZ - missing + NUMBERS / 2) % NUMBERS - NUMBERS / 2
+        self.assertLess(abs(error) / self.RATE_HZ, 0.1)
+        self.assertEqual((await self.missing(source), source.lost_s), (0, 0.0))
+
+    async def test_none_are_missing_while_the_reader_keeps_up(self):
+        # A read that times out loses nothing: the device had no samples ready.
+        source = await self.numbered(events={3: "timeout", 5: "timeout"})
+        for _ in range(60):
+            self.assertEqual((await self.missing(source), source.lost_s), (0, 0.0))
+
+    async def test_counts_those_dropped_for_an_engine_behind(self):
+        source = await self.numbered(buffer_s=0.05)
+        for _ in range(3):
+            await asyncio.sleep(0.15)
+            await self.told_exactly(source)
+
+    async def told_exactly(self, source: SoapySource) -> None:
+        missing = await self.lost(source)
+        for _ in range(3):              # each loss told once, before the samples that come after it
+            lost = source.lost_s * self.RATE_HZ
+            self.assertAlmostEqual(lost, round(lost), places=6)
+            self.assertEqual(round(lost) % NUMBERS, missing)
+            missing = await self.missing(source)
+
+    async def test_counts_those_that_a_new_label_leaves_unread(self):
+        # A correction that the device does not take changes the label alone: nothing is retuned.
+        source = await self.numbered()
+        await asyncio.sleep(0.1)
+        source.configure({"ppm": 1.5})
+        await self.told_exactly(source)
+
+    async def test_an_overflow_s_go_by_the_clock(self):
+        await self.told_by_the_clock(await self.numbered(events={4: "overflow"}, drop=25_000))
+
+    async def test_a_read_that_fails_tells_one_at_least(self):
+        source = await self.numbered(events={4: "error"})
+        await self.lost(source)
+        self.assertEqual((await self.missing(source), source.lost_s), (0, 0.0))
+
+    async def test_a_retune_s_go_by_the_clock_with_those_never_read(self):
+        source = await self.numbered(settle_s=0.13)     # longer than the clock may err here
+        # The samples of the previous centre that wait are left; a whole rate away, the carrier turns alike.
+        await asyncio.sleep(0.05)
+        source.configure({"centre_hz": 145e6 + self.RATE_HZ})
+        await self.told_by_the_clock(source)
+        self.assertEqual(source.centre_hz, 145e6 + self.RATE_HZ)
+
+    async def test_a_new_session_s_go_by_the_clock(self):
+        source = await self.numbered()
+        [device] = self.soapy.devices
+        began = time.monotonic()
+        device.present = False
+        await self.state(source, "waiting", "no test device found with its serial number")
+        await asyncio.sleep(0.1)
+        device.present = True
+        while len(self.soapy.opened) < 2 or not source.lost_s:
+            await self.samples(source, 1024)
+        self.assertGreater(source.lost_s, 0.1)
+        self.assertLess(source.lost_s, time.monotonic() - began + 0.1)
+        self.last = int(self.numbers(await self.samples(source, 1024))[-1])
+        self.assertEqual((await self.missing(source), source.lost_s), (0, 0.0))
 
 
 class CloseTest(SourceCase):

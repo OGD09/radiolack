@@ -149,7 +149,12 @@ class Source(Protocol):
     receiver sits on the air as far as the source knows, and
     ``rate_scale``, how much faster than ``sample_rate_hz`` the receiver
     truly samples, as the source alone corrects it, which scales the VFO's
-    distance from the centre. ``centre_in_use`` gives the centre in use
+    distance from the centre, and ``lost_s``, the seconds of signal missing
+    between those it returned before and them, 0.0 exactly while none are:
+    by the count of the samples that the source dropped, by the clock where
+    nobody counts them, as while a receiver retunes or its connection comes
+    back; what a receiver reports lost may lie within the samples returned
+    (soapy.py). ``centre_in_use`` gives the centre in use
     for a centre asked, and ``grid_hz`` how far apart those lie for a
     receiver that places its centres on a grid (rtltcp.py), 0 for others;
     ``pll_tuning`` and ``centre_off_grid`` are what the check of the
@@ -176,6 +181,7 @@ class Source(Protocol):
     centre_hz: float
     exact_centre_hz: float
     rate_scale: float
+    lost_s: float
     sample_rate_hz: float
     given: frozenset[str]
     on_change: Callable[[], None] | None
@@ -253,6 +259,7 @@ class FixedSource:
     on_change: Callable[[], None] | None = None
     raw_format: tuple[str, float | None] | None = None
     rate_scale = 1.0
+    lost_s = 0.0
     grid_hz = 0.0
 
     @property

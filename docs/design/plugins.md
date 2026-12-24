@@ -131,7 +131,11 @@ Taken with the owner on 2026-12-03, in this order.
   then decode while the owner listens within the 70 cm band, and APRS
   at 144.800 MHz within the 2 m band. The plugin
   names the channel's frequency, width and rate; a channel outside the
-  span waits.
+  span waits. It comes at that rate exactly from every rate that the
+  receivers offer, by a ratio whose denominator may reach 8,192
+  (`core.channel_ratio`, 48/3125 from 2.5 MS/s to the pagers'
+  38.4 kS/s), since a decoder that counts its symbols' samples takes no
+  other; from another rate, as near as the VFO's filters come.
 - **The whole receiver**: its samples as the radio reads them, at its
   rate, for a plugin that needs the span itself, such as ADS-B at
   1090 MHz and 2.4 MS/s. A passive plugin takes the span as it is; a
@@ -165,11 +169,75 @@ Taken with the owner on 2026-12-03, in this order.
   input at most, the oldest blocks dropped when it falls behind: a slow
   plugin never delays the radio's blocks, its audio or its spectrum. Its
   losses are counted, shown with its state and logged at most once a
-  minute, as the sources' are (`rtltcp.Losses`).
+  minute, as the sources' are (`rtltcp.Losses`), and told to its decoder
+  ([Lost samples](#lost-samples-2026-12-24)).
 - An exception stops that plugin alone, which says why in its state and
   in the log; the radio goes on.
 - A radio keeps its receiver open while one of its plugins runs, as it
   does for a scan or a recording: a plugin runs without any interface.
+
+### Lost samples (2026-12-24)
+
+Four plugins' audits found the same cause: a decoder read the samples on
+either side of a loss as one signal, so that a page reached an address
+never sent, FT8's slots shifted, a LoRa frame without a CRC joined two
+halves and a loss of 33 ms took 18 s of a Meteor-M image at 80k. The core
+now tells each decoder how much it missed, with each block:
+
+- **`Block.lost_s`**, the seconds of its input missing before the block,
+  since the previous one of the same input, each channel of a plugin of
+  several channels being an input of its own. It is 0.0 exactly while the
+  samples follow and for the first block; above 0 as soon as they do not,
+  however little. Each loss is told once.
+- **What counts**: what the source lost (`engine.Source.lost_s`): the
+  oldest samples that its buffer of half a second drops for an engine
+  held up, a SoapySDR device's overflow, a read that failed, a retune
+  with the time it settles, a new connection or session, another
+  receiver. What the plugin's queue dropped. A block that did not reach
+  the decoder, whole, as while its channel lies outside the span or the
+  VFO is in a mode that it does not decode. And the samples that a
+  channel's filter held when it is made again, for a new rate or centre
+  frequency, one at least.
+- **What does not**: the VFO that moves, or changes mode, whose samples
+  follow (`Block.frequency_hz` and `mode` tell it); and what nobody tells
+  Radiolack: a receiver that loses samples without a word, a computer
+  asleep, or rtl_tcp's own queue, whose oldest buffers go once Radiolack
+  has not read it for longer than it holds, about 5 s at 2.4 MS/s for the
+  rtl_tcp that Radiolack starts (`rtltcp._QUEUED_BUFFERS`).
+- **How exact**: to a sample where Radiolack had the samples, in the
+  source's buffer or the plugin's queue; by the clock elsewhere, to some
+  tens of milliseconds, one sample at least.
+- **Where**: before the block's first sample; in a channel, whose filter
+  holds and delays the samples, up to 3 ms after it, 10 ms in the pagers'
+  from 62.5 kS/s. A SoapySDR device's overflow and a loss in the VFO's
+  audio may lie anywhere in the block.
+- **Without a limit**: hours, after a night outside the span. A decoder
+  bounds what it does with it.
+- **From a recording**, 0.0 always, as nothing is dropped: what the
+  recording itself lacks shows by its blocks' times, `Block.time_s` being
+  there exactly the time of the block's last sample, whatever the
+  channel's filter holds.
+- **A late block tells no loss.** Live, `time_s` is when the radio read
+  the block's last sample: after the computer was held up, the blocks
+  that waited, half a second of them at most, come one after another,
+  late, with nothing missing between them.
+
+A decoder made again for new settings or a new rate goes on from the
+previous one's latest block if it takes from it (`carry`), and otherwise
+begins, with 0.0. What a decoder does with a loss is its own:
+
+- **one that follows symbols** starts its search again at any loss, `if
+  block.lost_s:`, what it was receiving being cut, and keeps what it had
+  read whole;
+- **one whose frames may come without a check** leaves out those that a
+  loss cuts;
+- **one that counts time or symbols far apart** puts as much silence in
+  its place, `round(block.lost_s * block.rate_hz)` zeros, the remainder
+  kept for the next loss where several may add up, up to a few seconds,
+  and starts again beyond.
+
+FT8, FT4 and WSPR's, the first to use it, does the last
+([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)).
 
 ### Building blocks
 
@@ -1020,7 +1088,9 @@ changed what follows; the owner chose the bound and the map's fit.
   input going on with it through its own `idle`, an opt-in too, called
   once a second while no block reaches it (Meteor-M's pass, which its
   receiver leaves at the set),
-  a channel's `dsp.FftFilter` in the plugin's thread, its states, and its
+  a channel's `dsp.FftFilter` in the plugin's thread, what each input
+  missed between two blocks (`_Missed`, since 2026-12-24,
+  [Lost samples](#lost-samples-2026-12-24)), its states, and its
   results (`Results`): entities by key, gone after the plugin's time
   without news, 5,000 at most, and its latest messages.
 - `plugins/host.py` holds a radio's plugins: the plugins state, the
@@ -7875,7 +7945,10 @@ Then one pull request per step, as APRS's were
    plugin and tested alone, as `mode_s`, `afsk` and `ax25` are; a
    block taken from another project only under a licence compatible
    with GPL-3.0-or-later, named in its docstring and in
-   `packaging/copyright`.
+   `packaging/copyright`. One that goes on from a block of samples to the
+   next, for a symbol, a frame or a slot, must say what it does when some
+   are missing in between
+   ([Lost samples](#lost-samples-2026-12-24)).
 2. **The test modulator**, in `tests/` as `mode_s_modulator.py` and
    `afsk_modulator.py` are, importing NumPy alone: the signal from
    known content with noise, fictitious identifiers only, its checksums
@@ -7892,6 +7965,9 @@ Then one pull request per step, as APRS's were
    manual page (`packaging/radiolack.1`) and `tests/test_cli.py`;
    `tests/test_ID.py` end to end on the modulator's samples, and
    `tests/test_radioproc.py` for a radio in its own process.
+   `tests/test_channel_rates.py` takes the plugin by itself and checks
+   that its channels come at the rate it asks for, whatever the
+   receiver's; it lists the plugins that reserve one.
 4. **The band plan**: the `decoder` field on the entries that the
    plugin decodes, in every `bandplan-*.json` from the primary
    documents ([`band-plan.md`](band-plan.md)), which gives its planned

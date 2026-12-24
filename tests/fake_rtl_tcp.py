@@ -16,6 +16,9 @@ port given. The device decides what it does:
   automatic calibration measures.
 - "crackle": serves noise with an impulse of CRACKLE_SAMPLES samples every
   CRACKLE_PERIOD, which a noise blanker removes, until SIGTERM.
+- "numbered": serves samples that hold their numbers (tests/fakes.py's
+  ``numbered``), paced on the clock, until SIGTERM: what is missing
+  between two of them shows.
 - "adsb": serves noise and, at 1090 MHz, the Mode S frames that FLIGHTS,
   fictitious aircraft, send (tests/mode_s_modulator.py), from its first
   sample, until SIGTERM.
@@ -164,6 +167,8 @@ async def serve(port: int, device: str) -> None:
         scene = {"carriers": reference_carriers(), "crystal_ppb": REFERENCES_CRYSTAL_PPB}
     elif device == "crackle":
         scene = {"carriers": {}, "impulses": (CRACKLE_PERIOD, CRACKLE_SAMPLES)}
+    elif device == "numbered":
+        scene = {"numbered": True, "paced": True}
     elif device == "adsb":
         scene = {"carriers": {}, "sky": (ADSB_HZ, Traffic(FLIGHTS))}
     elif device == "aprs":

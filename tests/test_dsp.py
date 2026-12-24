@@ -292,6 +292,21 @@ class FilterBankTest(unittest.TestCase):
                 # Within what 70 dB of attenuation leave beyond the output's band, which each segment's size cuts.
                 np.testing.assert_allclose(output, wanted[:len(output)], atol=1e-3)
 
+    def test_each_filter_tells_the_samples_that_wait_for_a_whole_output(self):
+        samples = complex_noise(200_000)
+        bank, alone = FilterBank(self.filters()), self.filters()
+        together = np.lcm.reduce([each.down for each in alone])     # what the bank's segments advance by
+        fed, given = 0, np.zeros((2, len(alone)), int)
+        for chunk in np.split(samples, [0, 7, 40, 5_000, 85_000, 85_001, 165_000]):
+            fed += len(chunk)
+            given[0] += [len(part) for part in bank.process(chunk)]
+            given[1] += [len(each.process(chunk)) for each in alone]
+            self.assertEqual([each.held for each in bank.filters], [fed % together] * len(alone))
+            self.assertEqual([each.held for each in alone], [fed % each.down for each in alone])
+            for filters, counts in zip((bank.filters, alone), given):
+                self.assertEqual([fed - each.held for each in filters],
+                                 [count * each.down // each.up for count, each in zip(counts, filters)])
+
     def test_moves_one_channel_alone(self):
         samples = complex_noise(160_000)
         bank, still = FilterBank(self.filters()), FilterBank(self.filters())
