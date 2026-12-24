@@ -179,6 +179,30 @@ class LoraKeysTest(unittest.TestCase):
                 self.assertEqual(LoraKeys(saved).describe(), [])
                 self.assertEqual(Keys.from_copy(saved), Keys())
 
+    def test_what_does_not_read_stays_for_its_file_alone(self) -> None:
+        keys = LoraKeys()
+        keys.apply({"add": BOATS})
+        boats, = json.loads(json.dumps(keys.stored()))
+        later = {"kind": "meshtastic_pair", "name": "Later", "keys": [TYPED, None, 1.5]}
+        named, wider = {**boats, "key": "02" * 16}, {**boats, "name": "Wide", "rounds": "14"}
+        crowd = [{**boats, "name": f"Boat {number}"} for number in range(LIMIT)]
+        for saved, names, unread in (
+                ([later, boats], ["Boats"], [later]),                       # a kind of a later Radiolack's
+                ([boats, named], ["Boats"], [named]),                       # a name twice
+                ([wider, boats, None], ["Boats"], [wider, None]),           # a field, or an entry, that is not one
+                ([*crowd, boats], [each["name"] for each in crowd], [boats]),
+                ({"Boats": boats}, [], [{"Boats": boats}]), ([boats, boats], ["Boats"], [])):
+            with self.subTest(unread=len(unread), names=len(names)):
+                keys = LoraKeys(json.loads(json.dumps(saved)))
+                self.assertEqual(([each["name"] for each in keys.describe()], keys.left_out), (names, len(unread)))
+                self.assertEqual(keys.stored(), [*keys.copy(), *unread])
+                self.assertEqual(keys.copy(), [each for each in crowd + [boats] if each["name"] in names])
+                self.assertEqual(LoraKeys(keys.stored()).stored(), keys.stored())
+                self.assertEqual(found_in(f"{keys!r} {keys!s}"), [])
+        # Half a surrogate pair, which no Radiolack writes and no file of its own takes, does not stop the saving.
+        keys = LoraKeys(json.loads('[{"kind": "other", "name": "\\ud800"}]'))
+        self.assertEqual((keys.left_out, keys.stored()), (1, []))
+
     def test_never_shows_a_key_when_printed(self) -> None:
         keys = LoraKeys()
         keys.apply({"add": BOATS})
@@ -235,6 +259,31 @@ class KeysFileTest(unittest.TestCase):
                     self.assertNotIn("0xff", text)
                 self.assertFalse((self.directory / KEYS_FILE).exists())
         self.assertEqual(len(list(self.directory.glob(f"{KEYS_FILE}.invalid-*"))), 3)
+
+
+class LeftOutTest(unittest.IsolatedAsyncioTestCase):
+    """Saved keys that this version does not read: counted in the log, and
+    still in their file once another key changes."""
+
+    async def test_they_are_counted_and_stay_in_their_file(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        directory = Path(temporary.name) / "radiolack"
+        later = [{"kind": "meshtastic_pair", "name": "Later", "key": TYPED}, {**TIDE, "relay": BASE64}]
+        Store(directory).save(KEYS_FILE, {"keys": later})
+        for command, before, after in (({"add": BOATS}, [], ["Boats"]), ({"remove": 1}, ["Boats"], [])):
+            with self.subTest(command=list(command)):
+                with self.assertLogs("radiolack", "WARNING") as logged:
+                    engine = Engine(FakeSource(), store=Store(directory))
+                self.assertEqual(logged.output, ["WARNING:radiolack.engine:saved LoRa keys left out, which do not read "
+                                                 "and stay in lora-keys.json: 2"])
+                self.assertEqual([each["name"] for each in engine.lora_keys_state()["keys"]], before)
+                engine.configure_lora_keys(command)
+                engine.close()
+                await asyncio.wait_for(engine.wait_closed(), WAIT_S)
+                saved = Store(directory).load(KEYS_FILE)["keys"]
+                self.assertEqual([each["name"] for each in saved[:-2]], after)
+                self.assertEqual(saved[-2:], later)
 
 
 class KeptAtTheStopTest(unittest.IsolatedAsyncioTestCase):

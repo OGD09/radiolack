@@ -7480,7 +7480,8 @@ Each block apart from the plugin and tested alone, in
 - **A file of their own**, `lora-keys.json`, beside the settings,
   readable by the user alone, the keys in it as they are, since
   Radiolack has no password to guard them with; never in the settings'
-  file, which a user may share.
+  file, which a user may share. An entry that a version does not read,
+  of a kind that a later one adds, goes back to the file as it came.
 - **One way in**: the command that adds, replaces or removes a key is
   this computer's interfaces' alone, refused from any paired device; no
   message to any interface, this computer's included, carries a key
@@ -7804,8 +7805,8 @@ LoRaWAN frame has been received with it yet.
   run apart where their rates have no common measure. A channel set of
   the band plan may name a plugin, its channels then coming to it with
   the known frequencies, each with the set's name; it gives no default
-  frequency, and the interface never suggests a plugin from it. No
-  shipped plan has one yet.
+  frequency, and the interface never suggests a plugin from it. The first
+  are LoRaWAN's, with pull request 8a.
 - **Pull request 4a, the plugin's engine**: `lora`, LoRa APRS's stations
   through APRS's own reader (`aprs.Stations`), any other frame raw, and
   the free channel; the band plans name no LoRa frequency until pull
@@ -8059,6 +8060,11 @@ the formats:
   a join's answer a null `sender` and `address`.
 - **KISS** (LORA-10) leaves out LoRa APRS's packets sent without a CRC,
   counted with those that AX.25 does not carry.
+- **Saved keys that do not read** (LORA-08), of a later version's kind,
+  changed by hand, of a name twice or beyond 50, were left out without a
+  word, then lost at the next change of the keys. The log now counts them,
+  no more, and they stay in their file as they came, never sent to a
+  radio's process.
 - **The time spent forgetting** (LORA-15): each block of each channel went
   through every node, packet and device kept, up to 1.9 ms with full
   tables, more than noise takes to decode at 125 kHz; it now stops at the

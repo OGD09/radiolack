@@ -1424,7 +1424,9 @@ the history under the tag `v0.1.0`.
   block (`Block.keys`), through a radio's process too: their checks,
   whose errors never repeat what was typed, the one command that adds,
   replaces or removes one, this computer's interfaces' alone, and their
-  names and kinds, all that any interface gets; no `repr`, log line,
+  names and kinds, all that any interface gets, and the entries of the
+  file that do not read, counted and written back as they came
+  (`LoraKeys.left_out`); no `repr`, log line,
   message, argument or environment variable may hold one, which
   `tests/test_lorakeys.py` checks by looking for a made-up key
   everywhere: a new place where a key could go joins that test;
