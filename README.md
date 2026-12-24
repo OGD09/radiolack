@@ -2944,9 +2944,11 @@ elements and the antenna's position, which the satellites' settings
 hold, it writes the channel to a file of its own in Radiolack's cache
 folder, about 1.2 MB a second, deleted once decoded whatever ends it,
 and shows whether a signal is locked and its level every 5 seconds. At
-the set it decodes the pass in a thread of its own, about half the
-pass's length on one core, showing its progress; a pass that comes
-meanwhile is recorded, then decoded in turn. Between passes it waits,
+the set, the receiver given back or not, it decodes the pass in a thread
+of its own, about half the pass's length on one core, showing its
+progress; a pass that comes meanwhile is recorded, then decoded in turn.
+A pass whose receiver leaves earlier, given back or unplugged, is decoded
+at its set from what was recorded. Between passes it waits,
 naming the next rise in UTC. Its **Rate**, Automatic, 72k or 80k, is
 the satellite's: Automatic reads 30 s in the middle of the pass.
 Each pass decoded is one image of several views: its colour composite,

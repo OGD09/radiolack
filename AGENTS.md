@@ -650,7 +650,9 @@ the history under the tag `v0.1.0`.
   settings but the one that saves its images, and for a new rate, a
   decoder dropped while it runs giving what it holds through its
   `finish` (`Decoder`), and the next one taking from it through its
-  `carry`, a stopped plugin's decoders told through their `cancel`, a
+  `carry`, one whose work outlasts its input called once a second
+  through its `idle` while no block reaches it, a stopped plugin's
+  decoders told through their `cancel`, a
   block read from a recording marked (`Block.recorded`), its channel's
   recording asked for by the decoder itself (`Output.record`,
   `PluginRun.record_asked`), the counts of ADS-B, APRS, ISM, AIS and the pagers, its image being received cleared, one that may
@@ -1179,7 +1181,8 @@ the history under the tag `v0.1.0`.
   to an unlinked file of the cache (`Spool`, `cache_folder`), the lock
   by the fourth power's line (`line_db`, `LOCK_DB`), each pass decoded
   after its set by `lrpt.decode` in a thread of its own, one at a time
-  (`Decoding`, `decode_pass`), a recording's in `finish`, its satellite
+  (`Decoding`, `decode_pass`), its receiver given back by then or not
+  (`idle`), a recording's in `finish`, its satellite
   the listed one highest above the antenna at its middle, into one
   `Picture` whose views are its composite, chosen by itself, and its
   channels (`composite`, `stretched`), placed by `swath`, turned north

@@ -20,7 +20,7 @@ import numpy as np
 
 from radiolack import recordings
 from radiolack.plugins import lrpt_demod, meteor, msumr, swath
-from radiolack.plugins.core import Block, Output, Waiting
+from radiolack.plugins.core import Block, Output, Picture, Waiting
 from radiolack.satellites import checked_satellite
 from radiolack.sky import Sky
 from tests import lrpt_modulator as modulator
@@ -292,6 +292,82 @@ class DecoderTest(unittest.TestCase):
         time.sleep(0.1)
         self.assertRegex(self.outputs(decoder, Block(noise, RATE_HZ, DOWNLINK_HZ, later + 10, None, context)),
                          r"^next pass: ")
+
+    def test_a_pass_whose_channel_left_ends_at_its_set_and_gives_its_image(self) -> None:
+        # A scheduled pass's set gives the receiver back: from then on the core calls ``idle`` alone.
+        release = threading.Event()
+        decoded: list[tuple[str | None, float, float]] = []
+
+        def decode(spool, rate, tell, lines):
+            tell(0.5)
+            release.wait(10)
+            decoded.append((spool.satellite, spool.started_s, spool.seconds))
+            return Picture("1", spool.started_s, "N9-9", np.zeros((8, 4, 3), np.uint8), 8), {"says": "decoded"}
+
+        self.enterContext(mock.patch.object(meteor, "decode_pass", decode))
+        self.addCleanup(release.set)
+        decoder = meteor.MeteorDecoder(RATE_HZ, {**SETTINGS, "keep_iq": True})
+        context = sky()
+        self.assertIsNone(decoder.idle(HIGHEST_S, context))     # no pass begins without its channel
+        for block in blocks(np.zeros(round(RATE_HZ), np.complex64), HIGHEST_S, context):
+            decoder.process(block)
+        # Gone before the set: the pass stays open, for the channel may come back; no signal is shown meanwhile.
+        away = decoder.idle(HIGHEST_S + 60, context)
+        assert away is not None and away.live is not None
+        self.assertEqual((away.messages, away.record), ([], None))
+        self.assertEqual((away.live.fields["state"], away.live.fields["recorded_s"]), ("recording", 1.0))
+        self.assertNotIn("locked", away.live.fields)
+        # At the set, it is decoded as it would be with its channel.
+        ended = decoder.idle(HIGHEST_S + 3 * 3600, context)
+        assert ended is not None
+        self.assertIs(ended.record, False)
+        self.assertEqual([message["says"] for message in ended.messages], ["Meteor-M N9-9 set: 1 s recorded, decoding"])
+        deadline = time.monotonic() + 10
+        while decoder._decoding.progress != 0.5 and time.monotonic() < deadline:
+            time.sleep(0.005)
+        waiting = decoder.idle(HIGHEST_S + 3 * 3600 + 1, context)
+        assert waiting is not None and waiting.live is not None
+        self.assertEqual(waiting.live.fields["decoding"], {"satellite": "Meteor-M N9-9", "progress": 0.5})
+        release.set()
+        given = None
+        while time.monotonic() < deadline:
+            given = decoder.idle(HIGHEST_S + 3 * 3600 + 2, context)
+            if given is None or given.pictures:
+                break
+            time.sleep(0.005)
+        assert given is not None and given.live is not None
+        self.assertEqual(([picture.label for picture in given.pictures], given.messages), (["N9-9"], [{"says": "decoded"}]))
+        self.assertNotIn("decoding", given.live.fields)         # nothing left to show but the next pass
+        self.assertIsNotNone(given.live.fields["next"])
+        self.assertEqual(decoded, [("Meteor-M N9-9", HIGHEST_S, 1.0)])
+        while decoder._decoding.busy and time.monotonic() < deadline:
+            time.sleep(0.005)
+        self.assertIsNone(decoder.idle(HIGHEST_S + 3 * 3600 + 3, context))
+        # The same satellite's next pass starts its own.
+        later = HIGHEST_S + 5 * 3600
+        following = Sky([WEATHER], {satellite_sky.NUMBER: satellite_sky.overhead(later)}, satellite_sky.POSITION)
+        rose = decoder.process(Block(np.zeros(5000, np.complex64), RATE_HZ, DOWNLINK_HZ, later, None, following))
+        self.assertEqual(([message["says"] for message in rose.messages], rose.record),
+                         (["Meteor-M N9-9 rose: recording its pass"], True))
+        assert decoder._spool is not None
+        self.assertEqual((decoder._spool.started_s, decoder._spool.count), (later, 5000))
+        decoder.cancel()
+
+    def test_a_later_pass_never_joins_one_left_open(self) -> None:
+        # As on a computer that slept from one pass of a satellite to its next.
+        self.enterContext(mock.patch.object(meteor, "decode_pass", lambda *_: (None, {"says": "decoded"})))
+        decoder = meteor.MeteorDecoder(RATE_HZ, {**SETTINGS, "keep_iq": True})
+        silence = np.zeros(5000, np.complex64)
+        decoder.process(Block(silence, RATE_HZ, DOWNLINK_HZ, HIGHEST_S, None, sky()))
+        later = HIGHEST_S + 6000
+        following = Sky([WEATHER], {satellite_sky.NUMBER: satellite_sky.overhead(later)}, satellite_sky.POSITION)
+        ended = decoder.process(Block(silence, RATE_HZ, DOWNLINK_HZ, later, None, following))
+        self.assertEqual((ended.messages[0]["says"], ended.record), ("Meteor-M N9-9 set: 0 s recorded, decoding", False))
+        rose = decoder.process(Block(silence, RATE_HZ, DOWNLINK_HZ, later + 1, None, following))
+        self.assertEqual((rose.messages[0]["says"], rose.record), ("Meteor-M N9-9 rose: recording its pass", True))
+        assert decoder._spool is not None
+        self.assertEqual(decoder._spool.started_s, later + 1)
+        decoder.cancel()
 
     @fast
     def test_a_recording_decoded_once_read_whole(self) -> None:

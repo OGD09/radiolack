@@ -1012,7 +1012,10 @@ changed what follows; the owner chose the bound and the map's fit.
   image that ended, which an FSK ID after a change of Mode no longer
   amends, AIS's NMEA sequential ID and its unread frames' log line,
   ADS-B's count of samples for Beast's ticks, and the ISM chain's frames
-  read again within `SAME_FRAME_S`),
+  read again within `SAME_FRAME_S`), and one whose work outlasts its
+  input going on with it through its own `idle`, an opt-in too, called
+  once a second while no block reaches it (Meteor-M's pass, which its
+  receiver leaves at the set),
   a channel's `dsp.FftFilter` in the plugin's thread, its states, and its
   results (`Results`): entities by key, gone after the plugin's time
   without news, 5,000 at most, and its latest messages.
@@ -6007,8 +6010,14 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   without an image giving only a message. A plugin stopped cancels it
   (the core's `Decoder.cancel`, new); a decoder made again for new
   settings carries it, and the pass under way when the Downlink stays
-  (`carry`). On a recording (pull request 3a), the channel goes to a
-  spool as it is read, and `finish` decodes it at its end.
+  (`carry`). A pass ends at its set wherever the receiver is then, which
+  a scheduled pass gives back at that moment: the core calls the
+  decoder's `idle` while its channel does not come, which ends the pass
+  and gives its images. A receiver that leaves the channel before the
+  set, or stops, leaves the pass open until then, as the channel may
+  come back; it is decoded from what was recorded. On a recording (pull
+  request 3a), the channel goes to a spool as it is read, and `finish`
+  decodes it at its end.
 - **The images**: a pass is one `Picture` of several views
   (`Picture.views`, new): its composite first, `colour`, `infrared` or
   the one channel in grey, then each channel in grey, `ch1` to `ch6`,
@@ -6027,7 +6036,8 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   progress, the passes queued and the next rise.
 - **The tests**: `tests/test_meteor.py`, the composite, the spool, the
   lock, a short pass decoded, the decoder's waits, a live pass through
-  the thread with Keep the pass's I/Q, a recording, carry and cancel;
+  the thread with Keep the pass's I/Q, one whose channel leaves before
+  its set, a recording, carry and cancel;
   `tests/lrpt_modulator.py`'s `Broadcast`, a pass round and round,
   which the fake rtl_tcp program's `meteor` device serves at
   137.900 MHz, `tests/satellite_sky.py`'s `weather_entry` telling when
@@ -6200,8 +6210,9 @@ the engine alone, its interface left to 7b:
   refuses and the refused commands; `tests/test_scheduled_pass.py`, a
   pass on the fake rtl_tcp: Follow by itself and its audio, a scan and
   a recording stopped, a reserving plugin's wait, the refusals, an
-  imaging pass on its Doppler, Meteor-M by hand and from `--decode`,
-  the engine's scheduler and the saved settings;
+  imaging pass on its Doppler, two that give their images after their
+  sets with the receiver back home, Meteor-M by hand and from
+  `--decode`, the engine's scheduler and the saved settings;
   `tests/test_radioproc.py`, a pass given to a radio in its process.
 
 Pull request 7b, the scheduler's interface, as the mock-ups of

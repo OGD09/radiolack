@@ -25,6 +25,12 @@ Keep the pass's I/Q records the channel into the recordings folder too,
 from the rise to the set, as an interface's Save I/Q would
 (``Output.record``). Between passes it waits, naming the next rise.
 
+The receiver has often left the channel by the set, as a scheduled pass
+gives it back then: the core's idle calls (``idle``) end the pass and give
+its images wherever the receiver is. One that leaves earlier, given back,
+moved or lost, leaves the pass open until its set, for its channel may
+come back: it is then decoded from what was recorded.
+
 On an I/Q recording of the folder (``Block.recorded``) it writes every
 block, then decodes them once the recording is read whole, in its
 ``finish``: its images come minutes after the read's end.
@@ -266,6 +272,7 @@ class Decoding:
             if done is not None:
                 with self._lock:
                     self._done.append(done)
+                    self.current = None     # what the plugin shows once it gives them
 
 
 def decode_pass(spool: Spool, rate: str, tell: Any = None,
@@ -477,7 +484,7 @@ class MeteorDecoder:
                                     "frequency_hz": block.frequency_hz})
             if self._keep:
                 output.record = True
-        elif self._spool is not None and (up is None or up[0] != self._spool.satellite):
+        elif self._spool is not None and self._over(self._spool, block.time_s):
             self._end_pass(output)
         if self._spool is not None:
             self._spool.write(block.samples)
@@ -486,6 +493,23 @@ class MeteorDecoder:
         self._give(output)
         if self._spool is None and not self._decoding.busy and not output.messages and output.record is None:
             raise Waiting(self._waiting_text())
+        output.live = Live(self._live(), None)
+        return output
+
+    def idle(self, time_s: float, context: Any) -> Output | None:
+        """While no block comes (``core.Decoder``): the pass being recorded
+        ends at its set and the images decoded are given all the same; no
+        pass begins."""
+        if self._spool is None and not self._decoding.busy:
+            return None
+        output = Output()
+        self._signal = {}
+        if time_s - self._looked_s >= LOOK_EVERY_S or context is not self._sky:
+            self._looked_s = time_s
+            self._look(context, time_s)
+        if self._spool is not None and self._over(self._spool, time_s):
+            self._end_pass(output)
+        self._give(output)
         output.live = Live(self._live(), None)
         return output
 
@@ -529,6 +553,13 @@ class MeteorDecoder:
         spool = self._spool
         if spool is not None:
             spool.close()
+
+    def _over(self, spool: Spool, now_s: float) -> bool:
+        """Whether the pass that ``spool`` records is over: its satellite is
+        no longer the one up, or nothing came for longer than a pass lasts,
+        as on a computer that slept, the one up being on a later pass."""
+        return (self._up is None or self._up[0] != spool.satellite
+                or now_s - spool.started_s - spool.seconds > MAX_PASS_S)
 
     def _end_pass(self, output: Output) -> None:
         spool, self._spool = self._spool, None

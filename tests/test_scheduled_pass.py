@@ -2,10 +2,10 @@
 end_pass, schedule.py): on the fake rtl_tcp, the fictitious satellite's
 pass under way, Follow by itself and its audio, a scan and a recording
 stopped, a reserving plugin's wait, LoRa's too, the refusals that
-name the pass, an imaging pass for Meteor-M with its Doppler, Meteor-M
-reserved by hand for a pass under way alone, and the engine's scheduler
-taking the pass and giving it back, saved with the settings. No real
-receiver, no network."""
+name the pass, an imaging pass for Meteor-M with its Doppler, decoded
+after its set with the receiver back home, Meteor-M reserved by hand for a
+pass under way alone, and the engine's scheduler taking the pass and
+giving it back, saved with the settings. No real receiver, no network."""
 
 from __future__ import annotations
 
@@ -16,8 +16,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import numpy as np
+
 from radiolack.engine import Engine
-from radiolack.plugins import PLUGINS
+from radiolack.plugins import PLUGINS, core, meteor
 from radiolack.rtltcp import RtlTcpSource
 from radiolack.schedule import Auto, plan
 from radiolack.sky import Tracker
@@ -35,10 +37,11 @@ RATE_HZ = 1_024_000
 @needs_sgp4
 class PassCase(unittest.IsolatedAsyncioTestCase):
     """An engine on the fake rtl_tcp at 144 MHz, its sky holding the
-    fictitious satellite, highest over the antenna a minute after the
+    fictitious satellite, highest over the antenna HIGHEST_IN_S after the
     start: its pass is under way."""
 
     WEATHER = False
+    HIGHEST_IN_S = 60.0
 
     async def asyncSetUp(self):
         self.enterContext(mock.patch("radiolack.plugins.host.RESULTS_INTERVAL_S", 0.05))
@@ -51,7 +54,7 @@ class PassCase(unittest.IsolatedAsyncioTestCase):
         self.subscription = self.engine.subscribe()
         self.engine.edit_satellites({"action": "add", **(satellite_sky.weather_entry() if self.WEATHER
                                                          else satellite_sky.satellite_entry())})
-        self.set_elements(time.time() + 60)
+        self.set_elements(time.time() + self.HIGHEST_IN_S)
         self.engine.configure_antenna_position({"latitude": satellite_sky.POSITION[0],
                                                 "longitude": satellite_sky.POSITION[1]})
         self.radio.configure_demod({"frequency_hz": VFO_HZ, "mode": "AM"})
@@ -345,6 +348,80 @@ class ImagingPassTest(PassCase):
         self.radio.start_given_plugin("meteor")
         self.assertIn("meteor", self.radio.summary()["plugins"])
         self.assertIsNone(self.radio.summary()["reserved"])
+
+
+class SetPassTest(PassCase):
+    """Imaging passes that the engine's scheduler takes and that set seconds
+    later, the receiver then back at 144 MHz, Meteor-M's channel out of its
+    span."""
+
+    WEATHER = True
+    HIGHEST_IN_S = -3600.0      # long over: older elements never replace those of the passes that follow
+    SETS_IN_S = 4.0
+
+    async def asyncSetUp(self):
+        self.enterContext(mock.patch.object(core, "IDLE_EVERY_S", 0.1))
+        self.enterContext(mock.patch.object(meteor, "LOOK_EVERY_S", 0.1))
+        self.enterContext(mock.patch.object(meteor, "decode_pass", self.decoded))
+        self.began: list[float] = []        # when each pass decoded began, by its recording
+        await super().asyncSetUp()
+
+    def decoded(self, spool, rate, tell, lines):
+        """An image of the pass, whose signal the fake receiver does not send."""
+        self.began.append(spool.started_s)
+        return (core.Picture(f"{spool.started_s:.3f}", spool.started_s, "Test", np.full((8, 4, 3), 90, np.uint8), 8),
+                {"says": f"{spool.satellite}, an image"})
+
+    async def pass_begins(self) -> dict:
+        """The scheduler gives the radio a pass that sets SETS_IN_S later."""
+        await self.elements_in()
+        before = self.engine.sky.elements[satellite_sky.NUMBER]
+        self.set_elements(time.time() + self.SETS_IN_S - satellite_sky.SETS_AFTER_S)
+        await eventually(lambda: self.engine.sky.elements[satellite_sky.NUMBER] is not before)
+        await self.engine.scheduler.planned_now()
+        # Scheduled again, for the scheduler: a rise so close to the pass before is that pass.
+        self.engine.configure_schedule({"pass": {"number": satellite_sky.NUMBER, "on": True,
+                                                 "rise_s": self.engine.scheduler.planned[0].rise_s}})
+        self.engine.scheduler.tick()
+        self.assertEqual(self.radio.summary()["reserved"], "meteor")
+        return self.radio.summary()["pass"]
+
+    def files(self, pattern: str) -> list[Path]:
+        return sorted((self.folder / "recordings").glob(pattern))
+
+    async def test_each_pass_gives_its_image_after_its_set_with_the_receiver_back_home(self):
+        self.engine.configure_schedule({"auto": {"number": satellite_sky.NUMBER, "radio": self.radio.id,
+                                                 "min_elevation_deg": 0}})
+        self.radio.configure_plugin({"id": "meteor", "settings": {"keep_iq": True}})
+        first = await self.pass_begins()
+        await eventually(lambda: self.plugin("meteor")["channel_iq"] is not None)
+        await eventually(lambda: self.radio.summary()["pass"] is None)
+        self.assertGreaterEqual(time.time(), first["set_s"])
+        self.assertEqual(self.span(), (CENTRE_HZ, RATE_HZ))
+        # Nothing asked for, no interface open: its image is written, and its channel's recording ends.
+        await eventually(lambda: len(self.files("*_meteor_*.png")) == 1)
+        entry = self.plugin("meteor")
+        self.assertEqual((entry["state"], entry["channel_iq"]), ("waiting", None))
+        self.assertRegex(entry["why"], "lies outside the span$")
+        run = self.radio._plugins._runs["meteor"]
+        [image] = run.results.images()
+        await eventually(lambda: run.results.images()[0]["saved"])
+        self.assertNotIn("decoding", run.results.live(None, 0)[0])
+        self.assertEqual(self.says("meteor")[-1], f"{satellite_sky.WEATHER_NAME}, an image")
+        self.assertEqual(len(self.files("*.sigmf-data")), 1)
+        kept = self.files("*.sigmf-data")[0].stat().st_size
+        # The same satellite's next pass starts its own, decoded too though its receiver stops before its set.
+        second = await self.pass_begins()
+        await eventually(lambda: len(self.files("*.sigmf-data")) == 2)
+        self.fake.sending = False
+        await eventually(lambda: self.radio.summary()["pass"] is None)
+        await eventually(lambda: len(self.files("*_meteor_*.png")) == 2)
+        self.assertIsNone(self.plugin("meteor")["channel_iq"])
+        self.assertEqual(self.files("*.sigmf-data")[0].stat().st_size, kept)
+        [first_s, second_s] = self.began
+        self.assertEqual(first_s, image["started_s"])
+        self.assertLess(first_s, first["set_s"])
+        self.assertTrue(first["set_s"] < second_s < second["set_s"])
 
 
 if __name__ == "__main__":

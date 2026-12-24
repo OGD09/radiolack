@@ -7,6 +7,7 @@ followed; then both in their radio: the plugin command's ``recording`` and
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import tempfile
@@ -266,6 +267,24 @@ class RunTest(Folder):
         eventually_sync(lambda: run.state == "stopped")
         [entity] = run.results.since(0)[0]
         self.assertAlmostEqual(entity["fields"]["strongest_hz"], 145_052_000.0, delta=20.0)
+
+    def test_a_decoder_never_idles_on_a_recording(self) -> None:
+        self.enterContext(mock.patch.object(core, "IDLE_EVERY_S", 0.0))
+        calls: list[float] = []
+
+        class Idling:
+            def process(self, block) -> None:
+                return None
+
+            def idle(self, time_s: float, context) -> None:
+                calls.append(time_s)
+
+        plugin = dataclasses.replace(probe_plugins.PLUGIN, make=lambda rate_hz, settings: Idling())
+        count = round(1.0 * RATE_HZ)
+        name = written(self.folder, self.recording(), [(cu8(tone(count, 0.0)), CENTRE_HZ, STARTED + 1, False)])
+        run, _ = self.start(plugin, recording=IQReader(self.folder, name))
+        eventually_sync(lambda: run.state == "stopped")
+        self.assertEqual((run.why, calls), (core.RECORDING_ENDED, []))
 
     def test_a_stop_closes_the_recording_part_read(self) -> None:
         probe_plugins.RELEASE.clear()
