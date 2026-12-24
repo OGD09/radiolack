@@ -583,6 +583,9 @@ As built, where this section left a choice open or a rule had to bend
   plenary minutes were read instead. None of its adopted changes moves an
   edge used here; its supplementary 23 cm plan applies only where ECC
   Decision (25)01 is implemented, a national matter, and is left out.
+  The VHF Handbook 11.01 of December 2026 includes them; the plans were
+  compared with it on 2026-12-24
+  ([`band-plan.md`](band-plan.md#the-vhf-handbook-1101)).
 - The amateur bands are shown over the uses they share their range with,
   as the 3 cm band is: 13 cm up to 2450 MHz, 9 cm (3400 to 3410 MHz) and
   6 cm (5650 to 5850 MHz) are new, with Wi-Fi, mobile networks and

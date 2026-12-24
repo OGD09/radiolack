@@ -46,12 +46,12 @@ where the two differ.
 | CEPT ECC, ERC Recommendation 70-03, Short Range Devices, Annex 1 (Non-specific Short Range Devices), https://docdb.cept.org/document/845 | Of 6 October 1997, latest amended on 9 October 2026 (FM#114) | The ISM sensors' known frequencies (plugins.md, ISM sensors): 433.920 MHz within its entries g1 and g2, 433.05 to 434.79 MHz, and 868.300 MHz, the centre of its entry h1.5, 868 to 868.6 MHz, read on 2026-12-14 |
 | Texas Instruments, AN067, "Wireless MBUS Implementation with CC1101 and MSP430" (SWRA234), https://www.ti.com/lit/an/swra234/swra234.pdf, and "CC13xx Combined wM-Bus C-Mode and T-Mode" (SWRA522E), https://www.ti.com/lit/an/swra522/swra522.pdf | SWRA234 as served on 2026-12-15; SWRA522E, June 2016, revised October 2018 | Wireless M-Bus's known frequency for the ISM sensors' meters (plugins.md, ISM sensors): 868.950 MHz, radio link B's carrier for the T modes in AN067's table 6 and the frequency that SWRA522E sets for the C and T modes, read on 2026-12-15 |
 | IARU Region 1 HF Band Plan | Effective from 16 October 2020 | The segments of the amateur bands from 2200 m to 10 m |
-| IARU Region 1 VHF Managers Handbook | Version 10.03, February 2026 | The segments of the amateur bands from 6 m to 3 cm, and their FM channel spacings; the pagers' known frequency (plugins.md, Where Pagers stands, pull request 5), 439.9875 MHz, from the 430 MHz band's national usage note q, "POCSAG (Paging)", read again on 2026-12-17 |
+| IARU Region 1 VHF Handbook, https://www.iaru-r1.org/wp-content/uploads/2026/12/IARU-VHF-11.01.pdf | Version 11.01, December 2026, its file dated 17 December 2026, read on 2026-12-24; the plan was first written from version 10.03, February 2026 ([The VHF Handbook 11.01](#the-vhf-handbook-1101)) | The segments of the amateur bands from 6 m to 3 cm, their FM channel spacings and designators, and their centres of activity, but 70 cm FM simplex's 25 kHz, from 10.03; the balloon telemetry centre at 434.500 MHz; the pagers' known frequency (plugins.md, Where Pagers stands, pull request 5), 439.9875 MHz, from the 430 MHz band's national usage notes, "POCSAG (Paging)" |
 | CEPT ECC Decision (05)02, the band 169.4 to 169.8125 MHz, https://docdb.cept.org/document/385 | Approved 18 March 2005, latest amended 8 March 2024 | Nothing: read on 2026-12-17 for the pagers, it leaves the existing paging systems out of its frequency plan, letting them remain while their licences run, and ERMES's designation was withdrawn; the ECA names no paging there either, and its on-site paging across 440 to 470 MHz (EN 300 224) is local call-out, no network's channel |
-| IARU Region 1, 27th General Conference, Vienna, 19 to 23 September 2026: Final Plenary minutes and Conference Report | Published in October and November 2026 | The band plan changes adopted there, and the balloon telemetry centre at 434.500 MHz |
+| IARU Region 1, 27th General Conference, Vienna, 19 to 23 September 2026: Final Plenary minutes and Conference Report | Published in October and November 2026 | The band plan changes adopted there, the balloon telemetry centre at 434.500 MHz among them, which the VHF Handbook 11.01 now gives |
 | J. Taylor, S. Franke and B. Somerville, "Work the World with WSJT-X, Part 1: Operating Capabilities", QST, ARRL, https://wsjt.sourceforge.io/Work_the_World_part1.pdf | October 2017, as WSJT's site serves it | FT8's and WSPR's known frequencies (plugins.md, FT8 and WSPR's band plan and suggestion): Table 1's conventional USB dial frequencies, the same in every region, from 160 m to 6 m, WSPR's 80 m at 3.5686 MHz as the table gives it, read on 2026-12-21; in the four plans |
 | J. Taylor, S. Franke and B. Somerville, "The FT4 Protocol for Digital Contesting", https://wsjt.sourceforge.io/FT4_Protocol.pdf | 2019-04-22, as WSJT's site serves it | FT4's known frequencies (plugins.md, FT4's decisions): its suggested USB dial frequencies, 3.595, 7.090, 10.140, 14.140, 18.104, 21.140, 24.919, 28.180, 50.318 and 144.170 MHz, read on 2026-12-21; in the four plans, 40 m's on the SSB QRP centre's line, "SSB QRP centre, FT4", as two lines may not stand within 100 Hz |
-| IARU Region 1 VHF Handbook, an earlier edition, https://raag.org/wp-content/uploads/2020/12/VHF-Handbook-v8.50.pdf, and version 11.01, https://www.iaru-r1.org/wp-content/uploads/2026/12/IARU-VHF-11.01.pdf | 8.50, July 2019; 11.01, December 2026 | LoRa APRS's known frequencies alone (plugins.md, LoRa's frequencies), read on 2026-12-23: the 430 MHz band's usage note p of 8.50, "two dial frequencies for LORA APRS", 433.775 MHz from node to gateway and 433.900 MHz back, 125 kHz each. 11.01 keeps the table's "LORA (p)" and a note of 125 kHz at most, and names neither frequency. No edge of this plan was read again in either edition: version 10.03 stays the source of the rest |
+| IARU Region 1 VHF Handbook, an earlier edition, https://raag.org/wp-content/uploads/2020/12/VHF-Handbook-v8.50.pdf | 8.50, July 2019 | LoRa APRS's known frequencies alone (plugins.md, LoRa's frequencies), read on 2026-12-23: the 430 MHz band's usage note p of 8.50, "two dial frequencies for LORA APRS", 433.775 MHz from node to gateway and 433.900 MHz back, 125 kHz each. 11.01 keeps the table's "LORA (p)" and a note of 125 kHz at most, and names neither frequency. No edge of this plan comes from 8.50 |
 | DARC, "Bandplan 70cm, 430 - 440 MHz", https://www.darc.de/fileadmin/filemounts/referate/vus/bandplaene/UHF_Bandplan_70_cm_Mai_2025.pdf; OeVSV, "Bandplan 70cm", https://www.oevsv.at/funkbetrieb/ukw-referat/plan/Bandplan-70cm/index.html | May 2025; as served on 2026-12-23 | That both frequencies are still LoRa APRS's: DARC's "LoraAPRS RX" and "TX", 125 kHz, seen from the gateway, OeVSV's from the device to the network and back |
 | RSGB, band plan of 2026, its 430 MHz sheet | Updated January 2026, read on 2026-12-23 | 439.9125 MHz, the United Kingdom's use, labelled "national use" as the pagers' 439.9875 MHz is: low-power LoRa of 125 kHz at most by its note 9, which names no APRS; LoRa APRS's use of it there from https://lora-aprs.org/settings/, read the same day |
 | Meshtastic's firmware, https://github.com/meshtastic/firmware at commit 069a8b4, `src/mesh/RadioInterface.cpp` and `MeshRadio.h` | Read on 2026-12-23 | Meshtastic's known frequencies in the four plans (plugins.md, LoRa's frequencies): its region table's edges and its rule, a hash of the preset's name modulo the region's slots, for its default preset, LongFast, 250 kHz wide, which `tests/test_bandplan.py` computes again. Facts alone, nothing copied. No regulator's document was read for them: the entries say what the devices use, not what a country allows; "national use" marks one country's or a few's |
@@ -75,13 +75,14 @@ frequencies, besides the IARU plans and the ECA above:
 | Recommendation ITU-R RA.314, preferred bands for radio astronomy | RA.314-11 (12/2023), table 1 | The spectral lines below 10.5 GHz, the hydrogen line among them |
 | Galileo Open Service Signal-in-Space Interface Control Document | Issue 2.1, November 2023 | Galileo's carrier frequencies E1, E5, E5a, E5b and E6 |
 
-The Vienna conference adopted band plan changes, which no new edition of
-the HF band plan or the VHF Handbook included on 2026-11-16. None of them
-moves an edge that this plan uses: the 10 m bandwidth limits, the bandwidth
+The Vienna conference adopted band plan changes, none of which moves an
+edge that this plan uses: the 10 m bandwidth limits, the bandwidth
 limit removed in 144.500 to 144.794 MHz, a balloon telemetry frequency at
 434.500 MHz (a known frequency, for pull request 12), and a supplementary
 23 cm plan for the countries that implement ECC Decision (25)01, which is
-national and therefore left out.
+national and therefore left out. No new edition of the HF band plan or the
+VHF Handbook included them on 2026-11-16; the VHF Handbook 11.01 has the
+last three ([The VHF Handbook 11.01](#the-vhf-handbook-1101)).
 
 Only frequencies and facts are taken from these documents. Every name is
 written for Radiolack. Nothing comes from another program's band plan or
@@ -364,6 +365,67 @@ Could not be checked by the reviewer either: whether the HF standard
 frequencies are on the air and heard in Europe; the IMO's use of 490 kHz;
 the modes, which the sources give only for 121.5, 123.1 MHz and 2182 kHz;
 the Vienna conference's changes beyond its minutes.
+
+## The VHF Handbook 11.01
+
+On 2026-12-24, Europe's and France's plans were compared with the IARU
+Region 1 VHF Handbook 11.01, and the handbook with version 10.03
+(https://www.iaru-r1.org/wp-content/uploads/2026/02/VHF_Handbook_V10_03_final.pdf),
+from which the plans were written: every segment edge, maximum bandwidth,
+mode, usage and note of its band plans from 6 m to 3 cm, its FM channel
+designators (section 8.4), against which every FM channel of the two plans
+was computed again, and, by script, the text of its other chapters. The
+conference's minutes and report, and the VHF committee's newsletter 98
+(https://www.iaru-r1.org/wp-content/uploads/2026/10/VHF-Newsletter-edition-98-1.pdf,
+15 October 2026), told what was decided from what was only rewritten.
+
+The handbook says that it is based on 10.03 with its band plan chapters
+revised. It names the Vienna conference of 2026 nowhere, but holds the
+three changes above 30 MHz that the conference's minutes give (Sources,
+above). Its other chapters keep 10.03's text, but for a few lines moved.
+
+Nothing in the two plans had to change. What 11.01 changes:
+
+| Band | 11.01 | In the plans |
+| --- | --- | --- |
+| 6 m, 13 cm, 9 cm, 6 cm, 3 cm | Nothing | Nothing |
+| 4 m | 70.4625 and 70.4750 MHz, listed without a use in 10.03, are gone | Nothing: neither was there |
+| 2 m | 144.500 to 144.794 MHz: no bandwidth limit, 20 kHz before | Nothing: the plans show no bandwidth |
+| 70 cm | FM simplex, 433.400 to 433.600 MHz: "simplex channels, 25 kHz spacing" and their range, 433.400 to 433.575 MHz, are gone, with no spacing in their place | Nothing: 25 kHz kept, below |
+| 70 cm | 434.500 MHz, balloon telemetry's centre of activity, is new | Nothing: it was there, from the conference's minutes |
+| 23 cm | A supplemental plan for the countries where ECC Decision (25)01 is implemented; the band's own plan is unchanged | Nothing: left out, below |
+
+France's plan has the same amateur segments, channels and known
+frequencies in these bands, without 4 m and 9 cm, and stays as it is too.
+
+Kept, and why:
+
+- 70 cm FM simplex's 25 kHz step and channels (U272 to U286, every other
+  designator). No spacing replaces the line that 11.01 drops, and none of
+  the conference's recommendations touches it, so the edition may have lost
+  it in its new layout. The designators count by 12.5 kHz, as they did in
+  10.03 beside the 25 kHz: they number channels and recommend no spacing.
+  To read again in the next edition.
+
+Left out, and why:
+
+- The supplemental 23 cm plan. The handbook adds it beside the band's plan,
+  which it keeps, "to support those cases" where the Decision is
+  implemented nationally: it moves the repeaters' inputs to 1257 to
+  1258 MHz, paired 40 and 41 MHz below their outputs, keeps 1258 to
+  1296 MHz for very low power and satellite uplinks, and gives 1299 to
+  1299.85 MHz to Moon bounce, narrow band centres (1299.200, 1299.450 and
+  1299.550 MHz) and beacons. Those contradict the band's own plan, which
+  has repeater inputs at 1291 MHz and fast data at 1299 MHz: one file
+  cannot hold both. A national plan would take it once its country's table
+  implements the Decision. France's sets a limit on 1258 to 1300 MHz from
+  27 June 2028 (note F53b) without its conditions: to read again then.
+- The Irish plans of 8 m and 5 m (section 7.17), national, in both editions.
+
+Read as meant, in both editions: 433.6 to 434.0 MHz ends at "433.5875", a
+typing error. The notes' letters no longer match the tables' in 11.01:
+70 cm's LoRa points to note p, which is now k, and POCSAG's, q before, is
+the first of the national usage notes.
 
 ## France
 
@@ -821,7 +883,7 @@ none, and the Voice card's Automatic shift leaves it simplex.
 
 | Plan | Outputs | Shift | Where the document gives it |
 | --- | --- | --- | --- |
-| Europe, France | 6 m, 50.700 to 50.900 MHz | +500 kHz | VHF Managers Handbook 10.03, 50 MHz usage note b: outputs 500 kHz below the inputs (51.210 to 51.390 MHz) |
+| Europe, France | 6 m, 50.700 to 50.900 MHz | +500 kHz | VHF Handbook 10.03 and 11.01, 50 MHz usage note b: outputs 500 kHz below the inputs (51.210 to 51.390 MHz) |
 | Europe, France | 6 m, 51.810 to 52.000 MHz | −600 kHz | The same note: outputs 600 kHz above the inputs |
 | Europe, France | 2 m, 145.575 to 145.794 MHz | −600 kHz | The 144 MHz plan's exclusive input (144.975 to 145.194 MHz) and output segments, of the same 12.5 kHz channels, paired one by one |
 | Europe, France | 70 cm, 438.650 to 439.800 MHz | −7.6 MHz | The 430 MHz plan: "Repeater Output Region 1, 12.5 kHz spacing, 7.6 MHz shift" |
