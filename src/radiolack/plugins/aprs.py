@@ -247,11 +247,14 @@ def text_of(value: str) -> str:
 
 def symbol(table: str, code: str) -> tuple[str, str]:
     """A symbol's name and the shape the map draws it with: an overlay
-    character in the table's place stands on the alternate table."""
+    character in the table's place stands on the alternate table. One of no
+    table is named by its two characters, by their code where they do not
+    show."""
     overlaid = table in OVERLAYS
     found = SYMBOLS.get(("\\" if overlaid else table) + code)
     if found is None:
-        return f"Symbol {table}{code}", "point"
+        shown = "".join(each if "!" <= each <= "~" else f"0x{ord(each):02X}" for each in table + code)
+        return f"Symbol {shown}", "point"
     name, shape = found
     return (f"{name} ({table})" if overlaid else name), shape
 
