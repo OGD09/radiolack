@@ -198,7 +198,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from .. import pngfile
-from ..dsp import FftFilter, FilterBank, lowpass, rate_ratio
+from ..dsp import FftFilter, FilterBank, exact_ratio, lowpass, rate_ratio
 from ..report import unreported
 from ..rtltcp import Losses, finite_number
 
@@ -208,6 +208,7 @@ INPUTS = ("audio", "channel", "channels", "receiver", "vfo", "none")
 MAX_CHANNELS = 256      # the channels that a "channels" plugin names at most, across the band plan
 MAX_DECODED = 6         # those within the span that it decodes at once, by their costs (``first_decoded``)
 MAX_SHARED_DOWN = 4096  # the receiver's samples that their filters' outputs are whole in, to share a transform
+MAX_EXACT_DOWN = 8192   # those that a channel's are whole in, for its exact rate: 4,375 from 7 MS/s to 38.4 kS/s
 FAMILIES = ("open", "private")      # private correspondence is never suggested nor started by itself
 VIEWS = ("table", "journal", "map", "images")  # the shared views: entities, messages, entities with a position, images
 SETTING_KINDS = ("bool", "choice", "number", "text")
@@ -1324,7 +1325,7 @@ class _Channel:
 
     def __init__(self, channel: ChannelInput, centre_hz: float, rate_hz: float, rate_scale: float) -> None:
         self.key = (channel, centre_hz, rate_hz, rate_scale)
-        up, down = rate_ratio(rate_hz, channel.rate_hz)
+        up, down = channel_ratio(rate_hz, channel.rate_hz)
         taps = lowpass(channel.width_hz / 2, (channel.rate_hz - channel.width_hz) / 2, rate_hz,
                        CHANNEL_ATTENUATION_DB)
         self.filter = FftFilter(taps, rate_hz, up=up, down=down)
@@ -1356,11 +1357,20 @@ class _Channels:
         return [piece for bank in self._banks for piece in bank.process(samples)]
 
 
+def channel_ratio(rate_hz: float, channel_rate_hz: float) -> tuple[int, int]:
+    """(up, down), how a channel asking ``channel_rate_hz`` is resampled
+    from samples at ``rate_hz``: exactly at every rate that the receivers
+    offer, which a decoder that places its symbols by their count needs,
+    otherwise as near as ``dsp.rate_ratio`` comes. Raises ValueError when
+    the samples come slower."""
+    return exact_ratio(rate_hz, channel_rate_hz, MAX_EXACT_DOWN) or rate_ratio(rate_hz, channel_rate_hz)
+
+
 def channel_rate(rate_hz: float, channel_rate_hz: float) -> float:
     """The rate that a channel asking ``channel_rate_hz`` comes at from
     samples at ``rate_hz``, as its filter resamples them (``_Channel``).
     Raises ValueError when the samples come slower."""
-    up, down = rate_ratio(rate_hz, channel_rate_hz)
+    up, down = channel_ratio(rate_hz, channel_rate_hz)
     return rate_hz * up / down
 
 

@@ -7,7 +7,8 @@ from unittest import mock
 import numpy as np
 
 from radiolack import dsp
-from radiolack.dsp import FftFilter, FilterBank, kaiser_length, lowpass, rate_ratio, shaped, smooth_numbers
+from radiolack.dsp import (FftFilter, FilterBank, exact_ratio, kaiser_length, lowpass, rate_ratio, shaped,
+                           smooth_numbers)
 
 RNG = np.random.default_rng(7)
 
@@ -73,6 +74,17 @@ class DesignTest(unittest.TestCase):
                 self.assertAlmostEqual(rate * up / down / 48_000, 1.0, delta=0.005)
         with self.assertRaises(ValueError):
             rate_ratio(24_000, 48_000)
+
+    def test_exact_ratio_is_exact_or_none(self):
+        for rate, target, ratio in ((2_500_000, 38_400, (48, 3125)), (7_000_000, 38_400, (24, 4375)),
+                                    (8_000_000, 12_000, (3, 2000)), (912_000, 12_000, (1, 76)),
+                                    (48_000, 48_000, (1, 1)), (2_500_000, 38_401, None),
+                                    (2_345_678, 48_000, None), (1e12, 1, None)):
+            with self.subTest(rate=rate, target=target):
+                self.assertEqual(exact_ratio(rate, target, 8192), ratio)
+        self.assertIsNone(exact_ratio(2_500_000, 38_400, 3124))
+        with self.assertRaises(ValueError):
+            exact_ratio(24_000, 48_000, 8192)
 
 
 class FftFilterTest(unittest.TestCase):
@@ -168,6 +180,22 @@ class FftFilterTest(unittest.TestCase):
         self.assertLess(tone_purity_db(steady), -60.0)
         spectrum = np.abs(np.fft.fft(steady * np.blackman(len(steady))))
         self.assertAlmostEqual(abs(np.fft.fftfreq(len(steady), 1 / 48_000)[np.argmax(spectrum)]), 2_000, delta=10)
+
+    def test_changes_the_rate_by_a_fraction_of_thousands_cleanly(self):
+        # A pagers' channel at 2.5 MS/s, exactly at 38.4 kS/s: a segment holds few of its whole outputs' 3,125 samples.
+        rate = 2_500_000.0
+        up, down = exact_ratio(rate, 38_400, 8192)
+        filter_ = FftFilter(lowpass(10_000, 9_200, rate), rate, up=up, down=down)
+        filter_.set_shift(-300_123.0)
+        t = np.arange(700_000)
+        samples = np.exp(2j * np.pi * (-300_123.0 + 2_000) * t / rate).astype(np.complex64)
+        output = in_chunks(filter_, samples, range(0, len(t), 83_333))
+        self.assertEqual((filter_.output_rate_hz, len(output)), (38_400.0, len(t) // down * up))
+        steady = output[1_000:]
+        np.testing.assert_allclose(np.abs(steady), 1.0, atol=1e-3)
+        self.assertLess(tone_purity_db(steady), -60.0)
+        turns = np.unwrap(np.angle(steady)) / (2 * np.pi)
+        self.assertAlmostEqual((turns[-1] - turns[0]) / (len(steady) - 1) * 38_400, 2_000, delta=0.01)
 
     def test_new_taps_keep_the_remembered_samples(self):
         taps = lowpass(0.1, 0.05, 1.0)
