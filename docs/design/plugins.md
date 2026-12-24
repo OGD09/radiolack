@@ -3732,7 +3732,9 @@ Pull request 9 comes in two:
   its DC line and the channel's IQ image in its filter's stop band, and
   2 MS/s for 1 MHz, its DC line still within the channel but 200 kHz
   from its centre; its analogue bandwidth reaching that far edge on
-  either side, 620 kHz and 1.28 MHz. The shared
+  either side, 620 kHz and 1.28 MHz. Since the pagers' audit
+  (2026-12-24), the rates go on to 2.5, 3 and 6 MS/s, an Airspy's, which
+  it refused. The shared
   suggestion asked 12.5 kHz within the span's edges of every channel,
   APRS's widest: the plugins state now gives each plugin's `channel`,
   its width and rate, and the suggestion asks half the width, ISM's
@@ -5740,6 +5742,17 @@ far, each measured on the test modulators' transmissions:
   block late, 33 ms, or 100 ms from a recording, `Block.time_s` being
   that of a block's last sample: it is now the signal's, to a
   millisecond.
+- **An Airspy's rates** (PAGERS-14). `RESERVED_RATES_HZ` ended at
+  2.4 MS/s, so that an Airspy R2, 2.5 MS/s at its lowest, and an Airspy
+  Mini, 3 MS/s, were refused: 2.5, 3 and 6 MS/s follow, in the ISM
+  sensors' too, each of which brings the channel to its rate exactly.
+- **A rate that does not suit** (PAGERS-18). At a sample rate typed that
+  does not bring its channel to its rate exactly, a plugin said "it takes
+  38.4 kS/s to 38.4 kS/s: its input comes at 38.2653 kS/s". It now says
+  what to change (`core.rate_waits`): "its channel needs 38.4 kS/s:
+  choose another sample rate than 2.34568 MS/s".
+- **FLEX's measure** counts the pages that POCSAG's receiver returns on
+  its scenes, which send none.
 
 On 400 transmissions drawn at random, of both codes, at every rate and
 mode, each cut by one such event or by none, the former code gave 69

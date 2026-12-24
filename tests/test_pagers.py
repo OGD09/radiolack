@@ -652,6 +652,9 @@ class PluginTest(unittest.TestCase):
         reservation = pagers.PLUGIN.reserve({"frequency_hz": FREQUENCY_HZ})
         self.assertEqual((reservation.centre_hz, reservation.rates_hz[0]), (440_243_500.0, 1_024_000.0))
         self.assertEqual(list(reservation.rates_hz), sorted(reservation.rates_hz))
+        for airspy in ({2_500_000.0, 10_000_000.0}, {3_000_000.0, 6_000_000.0}):    # the R2's rates, the Mini's
+            self.assertTrue(airspy & set(reservation.rates_hz))
+        self.assertLessEqual(reservation.rates_hz[-1], 8e6)     # a SoapySDR source's highest
         low, high = FREQUENCY_HZ - 10_000 - reservation.centre_hz, FREQUENCY_HZ + 10_000 - reservation.centre_hz
         self.assertLess(high, 0)        # all below the centre: its image, from -high to -low, lies apart
         self.assertLessEqual(-low, 0.65 * reservation.rates_hz[0] / 2)

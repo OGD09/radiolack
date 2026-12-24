@@ -952,7 +952,8 @@ polarities, at C/N from 6 to 24 dB: the processor time with POCSAG's
 decoding on a busy channel, the channel's filter included, the messages
 found with a codeword corrected of no bit, of one and of two at most,
 the most that its rule keeps, and any message returned that was not
-sent, over an hour of noise alone too; `--messages` sets how many each
+sent, over an hour of noise alone too, or any page that POCSAG's
+decoding returns meanwhile; `--messages` sets how many each
 run sends at each C/N and mode; about eleven minutes. With
 `--plugin meteor`, the decoding of Meteor-M's LRPT, on a test picture's
 passes in the 72k and 80k modes, at C/N from 2 to 10 dB in 150 kHz, with
@@ -2580,7 +2581,8 @@ under each receiver's own line, "Receiver 1, reserved", for a receiver
 given to the sensors: reserved, the receiver is centred 200 kHz above
 the Frequency, so that its DC line leaves the sensors' frequency, at its
 lowest rate of 1 MS/s or above that keeps the channel off the span's
-edges, 1.024 MS/s for 250 kHz on an RTL-SDR and 2 MS/s for 1 MHz, the
+edges, 1.024 MS/s for 250 kHz on an RTL-SDR and 2 MS/s for 1 MHz, or
+2.5 MS/s for either on an Airspy R2, the
 channel filtered from it as before, and follows the Frequency, the
 Width and the band plan until Release or Stop brings it back, as ADS-B's
 does; `--decode ism` reserves it at start. So far it reads weather
@@ -2853,7 +2855,8 @@ type one: 439.9875 MHz, the amateur paging frequency that IARU Region
 and 152.240 MHz, the lowest of the FCC's paging channels, in the
 Americas'; Asia-Pacific's names none. Decode's switch also offers "Receiver
 1, reserved": the receiver centred 256 kHz above the Frequency, at its
-lowest rate of 1 MS/s or above, 1.024 MS/s on an RTL-SDR, so that
+lowest rate of 1 MS/s or above, 1.024 MS/s on an RTL-SDR, 2.5 MS/s on
+an Airspy R2, so that
 neither its DC nor its image falls on the channel, until Release or
 Stop brings it back, as AIS's does; `--decode pagers` reserves it at
 start, with the Frequency saved. Reserved, it decodes its channel:

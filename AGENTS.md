@@ -2306,8 +2306,9 @@ the history under the tag `v0.1.0`.
   the processor time back to back with POCSAG's receiver on a busy
   channel, the channel's filter from 2.4 MS/s included, the messages
   found at each C/N and mode, the configuration that the rule keeps,
-  and any message returned that was not sent, over an hour of noise
-  alone too; with `--plugin meteor`, Meteor-M's spike (plugins.md,
+  any message returned that was not sent, over an hour of noise
+  alone too, and the pages that POCSAG's receiver returns on the same
+  scenes, which send none; with `--plugin meteor`, Meteor-M's spike (plugins.md,
   Meteor-M's spike), on the LRPT test modulator's passes in the 72k and
   80k modes, at C/N from 2 to 10 dB in 150 kHz, around a pass's highest
   point with its Doppler and the clock 50 ppm off: the processor time of

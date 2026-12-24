@@ -16,7 +16,7 @@ import numpy as np
 from radiolack import pngfile
 from radiolack.plugins import PLUGINS, adsb, aprs, core, ism
 from radiolack.plugins.core import (ChannelInput, Live, Mesh, Output, Picture, Plugin, PluginRun, Reservation, Results,
-                                    Setting, TransmitFunction, channel_waits, load_plugins)
+                                    Setting, TransmitFunction, channel_waits, load_plugins, rate_waits)
 from tests import probe_plugins
 from tests.fakes import captured_log
 from tests.test_sstv import png_pixels
@@ -638,6 +638,18 @@ class ChannelTest(unittest.TestCase):
         self.assertIn("outside the span", channel_waits(channel, CENTRE_HZ - 100_000.0, RATE_HZ))
         self.assertIn("needs 25 kHz", channel_waits(channel, 145_100_000.0, 20_000.0))
 
+    def test_a_rate_that_a_plugin_does_not_take_says_what_to_change(self) -> None:
+        one, several = (38_399.99, 38_400.01), (2.4e6, 3.2e6)
+        self.assertIsNone(rate_waits(one, "vfo", 38_400.0, 2_345_678.0))
+        self.assertIsNone(rate_waits(several, "receiver", 2.4e6, 2.4e6))
+        for taken_input in ("channel", "channels", "vfo"):
+            self.assertEqual(rate_waits(one, taken_input, 38_265.3, 2_345_678.0),
+                             "its channel needs 38.4 kS/s: choose another sample rate than 2.34568 MS/s")
+        self.assertEqual(rate_waits(several, "receiver", 1.024e6, 1.024e6),
+                         "it takes 2.4 MS/s to 3.2 MS/s: choose another sample rate than 1.024 MS/s")
+        self.assertEqual(rate_waits((8e3, 48e3), "audio", 4e3, 4e3),
+                         "it takes 8 kS/s to 48 kS/s: its input comes at 4 kS/s")
+
     def test_needs_a_rate_above_its_width(self) -> None:
         with self.assertRaises(ValueError):
             ChannelInput(1e6, 25_000.0, 25_000.0)
@@ -819,6 +831,15 @@ class RunTest(unittest.TestCase):
         eventually(lambda: run.state == "waiting")
         self.assertEqual(run.why, "its channel, 146.000 MHz, lies outside the span")
         run.feed(tone(8192, 0.0), RATE_HZ, 146_000_000.0, 1.0)
+        eventually(lambda: run.state == "running")
+
+    def test_a_channel_that_the_receiver_s_rate_does_not_give_exactly_waits(self) -> None:
+        run, _ = self.start(dataclasses.replace(probe_plugins.CHANNEL, rates=(25_000.0, 25_000.0)),
+                            {"frequency_hz": 145_050_000.0, "width_hz": 10_000.0})
+        run.feed(np.zeros(8192, np.complex64), 2_345_678.0, CENTRE_HZ, 1.0)
+        eventually(lambda: run.state == "waiting")
+        self.assertEqual(run.why, "its channel needs 25 kS/s: choose another sample rate than 2.34568 MS/s")
+        run.feed(np.zeros(8192, np.complex64), 2_400_000.0, CENTRE_HZ, 2.0)
         eventually(lambda: run.state == "running")
 
     def test_takes_several_channels_of_the_span_from_the_band_plan(self) -> None:

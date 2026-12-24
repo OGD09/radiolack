@@ -1409,6 +1409,21 @@ def channel_waits(channel: ChannelInput, centre_hz: float, rate_hz: float) -> st
     return None
 
 
+def rate_waits(rates: tuple[float, float], taken_input: str, rate_hz: float, source_hz: float) -> str | None:
+    """Why a plugin that takes ``rates``, the lowest and the highest, cannot
+    decode its input at ``rate_hz``, and what to change, or None: the
+    sample rate, ``source_hz``, that the receiver's samples or a channel of
+    them come from."""
+    low, high = rates
+    if low <= rate_hz <= high:
+        return None
+    needed = " to ".join(dict.fromkeys((_rate(low), _rate(high))))     # one rate, or a range
+    if taken_input == "audio":
+        return f"it takes {needed}: its input comes at {_rate(rate_hz)}"
+    what = "it takes" if taken_input == "receiver" else "its channel needs"
+    return f"{what} {needed}: choose another sample rate than {_rate(source_hz)}"
+
+
 def first_decoded(channels: Iterable[ChannelInput]) -> list[ChannelInput]:
     """Those of a "channels" plugin's ``channels`` within the span that are
     decoded at once: each in turn while its cost still fits within
@@ -1981,11 +1996,11 @@ class PluginRun:
                         decoder = self._drop(decoder, queued.time_s)
                         self._set_state("waiting", why)
                         continue
-                low, high = plugin.rates
-                if taken_input != "none" and not plugin.several_rates and not low <= rate_hz <= high:
+                why = None if taken_input == "none" or plugin.several_rates else rate_waits(
+                    plugin.rates, taken_input, rate_hz, queued.rate_hz)
+                if why is not None:
                     decoder = self._drop(decoder, queued.time_s)
-                    self._set_state("waiting", f"it takes {_rate(low)} to {_rate(high)}: "
-                                               f"its input comes at {_rate(rate_hz)}")
+                    self._set_state("waiting", why)
                     continue
                 if decoder is not None and rate_hz != decoder_rate:
                     decoder = self._drop(decoder, queued.time_s)

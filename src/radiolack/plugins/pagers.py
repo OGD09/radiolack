@@ -100,9 +100,10 @@ RATE_TOLERANCE = 1e-6           # the channel's rate, as the core computes it, t
 MOVED_HZ = 1_000.0              # the channel moved further than this from where the receivers began: another one
 HOLE_S = 0.5 / pocsag.CHANNEL_RATE_HZ       # a recording's block this late or early does not follow the latest
 # The rates of a receiver reserved for the pagers, the lowest it takes first: an RTL-SDR's 1.024 MS/s, then those
-# that other receivers start at; and how far above the channel it is centred, so that the channel, its image and
-# the DC lie apart, as AIS's (docs/design/plugins.md, What AIS is).
-RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0)
+# that other receivers start at, an Airspy's among them (2.5, 3 and 6 MS/s); and how far above the channel it is
+# centred, so that the channel, its image and the DC lie apart, as AIS's (docs/design/plugins.md, What AIS is).
+RESERVED_RATES_HZ = (1_024_000.0, 1_200_000.0, 1_400_000.0, 1_800_000.0, 2_000_000.0, 2_048_000.0, 2_400_000.0,
+                     2_500_000.0, 3_000_000.0, 6_000_000.0)
 RESERVED_OFFSET_HZ = 256_000.0
 AUTOMATIC, NUMERIC, ALPHANUMERIC = "automatic", "numeric", "alphanumeric"
 TONE_ONLY = "tone only"
