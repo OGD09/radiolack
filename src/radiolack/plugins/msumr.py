@@ -22,7 +22,8 @@ places a packet's strip by its sequence count.
 
 ``Channels`` gathers the packets of a pass: each channel's strips by
 their number since the first, each with the packets that came, so that a
-packet lost leaves its 112 by 8 pixels black and is counted.
+packet lost leaves its 112 by 8 pixels black and is counted, and a gap,
+however many turns of the count it hides, its lines.
 """
 
 from __future__ import annotations
@@ -40,7 +41,8 @@ PACKETS_PER_LINE = BLOCKS_PER_LINE // BLOCKS
 IMAGE_APIDS = range(64, 70)
 TELEMETRY_APID = 70
 PERIOD = 43                     # packets per 8 lines: 14 for each of three channels and one of telemetry
-SEQUENCE_MODULO = 1 << 14
+SEQUENCE_MODULO = 1 << 14       # a turn: 381 periods and one packet, 7.6 minutes
+MISSED_TURNS = 3                # at most, across a gap: a pass's 20 minutes hold no more
 HEADER_BYTES = 14               # time 8, MCU number 1, scan header 2, segment header 3
 
 LUMINANCE = np.array([
@@ -151,6 +153,8 @@ def huffman(payload: bytes) -> np.ndarray | None:
         out[block, 0] = dc
         index = 1
         while index < 64:
+            if position > end:              # a packet cut short: nothing more to read
+                return None
             prefix = int(text[position:position + PEEK], 2)
             length = int(ac_lengths[prefix])
             if not length:
@@ -254,7 +258,9 @@ class Channels:
     """A pass's image packets placed by their sequence counts: the count
     unwrapped across its 14 bits, each channel's place within the 43
     packets of a period taken from its packets, the period's start after
-    the telemetry's packet, or at the earliest channel's without it."""
+    the telemetry's packet, or at the earliest channel's without it.
+    Another application's packets, which have a count of their own, are
+    left aside."""
 
     def __init__(self) -> None:
         self.segments: list[tuple[int, Segment]] = []
@@ -264,28 +270,46 @@ class Channels:
         self.origin = 0
         self._last: int | None = None
         self._turns = 0
+        self._gap = False
+        self._places: dict[int, int] = {}       # each channel's within its period, from its latest packet
 
     def _unwrap(self, sequence: int) -> int:
         if self._last is not None:
             previous = self._last % SEQUENCE_MODULO
+            self._gap |= (sequence - previous) % SEQUENCE_MODULO > PERIOD
             if sequence < previous and previous - sequence > SEQUENCE_MODULO // 2:
                 self._turns += 1
         value = self._turns * SEQUENCE_MODULO + sequence
         self._last = value
         return value
 
+    def _across_gap(self, unwrapped: int, segment: Segment) -> int:
+        """``unwrapped`` with the turns that a gap hid from ``_unwrap``: a
+        turn being a packet more than whole periods, each one missed puts
+        the channel's packets a place before their own."""
+        place = (unwrapped - segment.first_block // BLOCKS) % PERIOD
+        if self._gap:
+            self._gap = False
+            missed = (self._places.get(segment.apid, place) - place) % PERIOD
+            if missed <= MISSED_TURNS:
+                self._turns += missed
+                unwrapped += missed * SEQUENCE_MODULO
+                place = (place + missed) % PERIOD
+        self._places[segment.apid] = place
+        return unwrapped
+
     def add(self, apid: int, sequence: int, data: bytes) -> None:
+        if apid != TELEMETRY_APID and apid not in IMAGE_APIDS:
+            return
         unwrapped = self._unwrap(sequence)
         if apid == TELEMETRY_APID:
             self.telemetry.append(unwrapped)
-            return
-        if apid not in IMAGE_APIDS:
             return
         segment = read_packet(apid, sequence, data)
         if segment is None:
             self.unread += 1
             return
-        self.segments.append((unwrapped, segment))
+        self.segments.append((self._across_gap(unwrapped, segment), segment))
 
     def channels(self) -> dict[int, Channel]:
         """Each channel's strips, numbered from the period that ``origin``,

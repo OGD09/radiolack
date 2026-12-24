@@ -22,7 +22,7 @@ from unittest import mock
 import numpy as np
 
 from radiolack import orbits, recordings
-from radiolack.plugins import lrpt_demod, meteor, msumr, swath
+from radiolack.plugins import lrpt, lrpt_demod, meteor, msumr, swath
 from radiolack.plugins.core import Block, Output, Picture, Waiting
 from radiolack.satellites import checked_satellite
 from radiolack.sky import Sky
@@ -173,16 +173,6 @@ class SpoolTest(unittest.TestCase):
                          Path("/h/.cache/radiolack/meteor"))
 
 
-class LockTest(unittest.TestCase):
-    def test_the_line_tells_a_signal_from_noise(self) -> None:
-        for seed in range(4):
-            passing = modulator.Pass(seconds=0.1, level_db=4, offset_hz=1500, seed=seed)
-            self.assertGreaterEqual(meteor.line_db(passing.samples(0, meteor.LINE_SAMPLES)), meteor.LOCK_DB)
-            noise = modulator.noise_samples(RATE_HZ, 0, meteor.LINE_SAMPLES, seed)
-            self.assertLess(meteor.line_db(noise), meteor.LOCK_DB)
-        self.assertEqual(meteor.line_db(np.zeros(meteor.LINE_SAMPLES, np.complex64)), 0.0)
-
-
 class DecodePassTest(unittest.TestCase):
     @fast
     def test_a_pass_into_its_views(self) -> None:
@@ -267,6 +257,20 @@ class DecodePassTest(unittest.TestCase):
         under = orbits.propagator(elements).look(orbits.Observer(*satellite_sky.POSITION), start_s + 1.2 * 299 + 1.05)
         self.assertAlmostEqual(float(latitude[0]), under.latitude_deg, delta=0.05)
         self.assertAlmostEqual(float(longitude[0]), under.longitude_deg, delta=0.05)
+
+    def test_packets_left_out_are_told(self) -> None:
+        channels = {apid: strip_channel(apid, {0: 50, 1: 60}) for apid in (64, 65, 66)}
+        spool = meteor.Spool(RATE_HZ, HIGHEST_S, "Meteor-M N9-9", DOWNLINK_HZ)
+        self.addCleanup(spool.close)
+        spool.write(np.zeros(round(meteor.MIN_PASS_S * RATE_HZ), np.complex64))
+        for left_out, told in ((0, ""), (3, ", 3 packets left out")):
+            decoded = lrpt.Decoded("72k", True, lrpt.Linked(), channels, 0, 1.0, left_out)
+            with mock.patch.object(lrpt, "decode", return_value=decoded):
+                picture, message = meteor.decode_pass(spool, "auto")
+            assert picture is not None
+            self.assertEqual(message["says"], f"Meteor-M N9-9, 72k, channels 1, 2, 3, 16 lines{told}, "
+                                              "not placed: its satellite's orbital elements are not known")
+            self.assertEqual((picture.fields["lines_lost"], picture.fields["complete"]), (0, not left_out))
 
     @fast
     def test_noise_gives_no_image_and_a_short_pass_nothing(self) -> None:
@@ -497,7 +501,7 @@ class DecoderTest(unittest.TestCase):
                 output = decoder.process(Block(damaged, RATE_HZ, DOWNLINK_HZ, HIGHEST_S, None, sky(), recorded))
                 assert output.live is not None and decoder._spool is not None
                 json.dumps(output.live.fields, allow_nan=False)     # as the core checks it
-                self.assertEqual(output.live.fields["line_db"], meteor.line_db(silent))
+                self.assertEqual(output.live.fields["line_db"], lrpt_demod.line_db(silent, RATE_HZ))
                 np.testing.assert_array_equal(decoder._spool.samples(), silent)
                 decoder.cancel()
         self.assertTrue(np.isnan(damaged[100]))         # the receiver's samples left as they are

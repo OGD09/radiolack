@@ -18,14 +18,13 @@ its own (``Spool``), unlinked in Radiolack's cache folder, so that
 nothing stays behind whatever ends it, stopped short of
 ``recordings.MIN_FREE_BYTES`` free on its disk, a sample that is no
 number written as silence (``cleaned``); every ``LOOK_EVERY_S`` the line
-that its samples to the fourth power show over ``LINE_SAMPLES`` tells
-whether a signal is locked (``line_db``) and its level. Of two satellites
-up at once on the Downlink, the first to rise keeps its pass until its
-set, whichever is higher (``_look``). At the set, the pass is decoded
-from its start in a thread of its own (``Decoding``), its progress shown,
-a new pass meanwhile recorded then decoded in turn; one that goes wrong
-gives a message that says so, and the next ones go on
-(``decode_or_tell``).
+that its samples to the fourth power show tells whether a signal is
+locked (``lrpt_demod.line_db``) and its level. Of two satellites up at
+once on the Downlink, the first to rise keeps its pass until its set,
+whichever is higher (``_look``). At the set, the pass is decoded from its
+start in a thread of its own (``Decoding``), its progress shown, a new
+pass meanwhile recorded then decoded in turn; one that goes wrong gives a
+message that says so, and the next ones go on (``decode_or_tell``).
 Keep the pass's I/Q records the channel into the recordings folder too,
 from the rise to the set, as an interface's Save I/Q would
 (``Output.record``), or from when it is ticked until it no longer is.
@@ -88,7 +87,7 @@ from ..elements import Elements
 from ..orbits import PredictionError
 from ..report import unreported
 from ..sky import Sky, Tracker
-from . import lrpt, msumr, swath
+from . import lrpt, lrpt_demod, msumr, swath
 from .core import Block, ChannelInput, Live, Output, Picture, Plugin, Reservation, Setting, Value, Waiting
 
 log = logging.getLogger(__name__)
@@ -108,8 +107,6 @@ LOUDEST = 1e6                   # no signal is louder, a receiver's full scale b
 JUST_RISEN_DEG = 1.0            # a satellite under this that comes closer has just risen, about 17 s before
 PASSES_EVERY_S = 600.0          # the next rise searched again this often
 PASSES_HOURS = 24.0
-LINE_SAMPLES = 4096             # 27 ms at 150 kS/s: noise alone shows 11 dB at most, a signal at 4 dB of C/N 18
-LOCK_DB = 14.0                  # the line over the spectrum's median that tells a signal locked
 MAX_PASS_S = 1200.0             # a pass's channel written, at most: 20 minutes, above the longest pass
 MIN_PASS_S = 5.0                # shorter, nothing is decoded
 TIMES_MARGIN_S = 60.0           # a pass's lines' times within its recording's, this margin apart
@@ -348,7 +345,7 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
             overlay = None if overlay is None else turned(overlay)
             views = {view: turned(grey) for view, grey in views.items()}
     fields = {**base, "channels": found.channels, "lines": found.lines, "lines_lost": found.lost,
-              "complete": found.lost == 0,
+              "complete": not (found.lost or decoded.left_out),
               "elevation_deg": None if spool.highest_deg is None else round(spool.highest_deg, 1),
               "coded": decoded.coded, "placed": placed is not None,
               **({"northbound": placed.northward()} if placed is not None else {"unplaced": why})}
@@ -358,6 +355,7 @@ def decode_pass(spool: Spool, rate: str, tell: Any = None,
     channel_text = ", ".join(str(number) for number in found.channels)
     message = {"says": f"{name}, {decoded.mode}, channels {channel_text}, {found.lines} lines"
                        + (f", {found.lost} lost" if found.lost else "")
+                       + (f", {decoded.left_out} packets left out" if decoded.left_out else "")
                        + ("" if placed is not None else f", not placed: {why}"), **fields}
     return picture, message
 
@@ -463,21 +461,6 @@ def composite(channels: Mapping[int, msumr.Channel]) -> Views | None:
             times[strip] = float(np.median(stamped))
     return Views(view, np.ascontiguousarray(rgb), views, lines, lost, [CHANNEL_NAMES[apid] for apid in sorted(greys)],
                  first, last, times)
-
-
-def line_db(samples: np.ndarray) -> float:
-    """The line that OQPSK's samples to the fourth power show within the
-    demodulator's reach, over its spectrum's median, in dB."""
-    part = np.asarray(samples[:LINE_SAMPLES], np.complex128)
-    power = float(np.mean(np.abs(part) ** 2)) if len(part) else 0.0
-    if power <= 0:
-        return 0.0
-    fourth = part ** 4 / power ** 2 * np.hanning(len(part))
-    spectrum = np.abs(np.fft.fft(fourth, 1 << 14)) ** 2
-    frequencies = np.fft.fftfreq(1 << 14, 1 / CHANNEL_RATE_HZ) / 4
-    spectrum = spectrum[np.abs(frequencies) <= 6_000.0]
-    median = float(np.median(spectrum))
-    return 0.0 if median <= 0 else round(10 * math.log10(float(spectrum.max()) / median), 1)
 
 
 def cleaned(samples: np.ndarray) -> np.ndarray:
@@ -646,11 +629,11 @@ class MeteorDecoder:
         return abs(now_s - self._looked_s) >= LOOK_EVERY_S
 
     def _measure(self, samples: np.ndarray) -> None:
-        if len(samples) < LINE_SAMPLES:
+        if len(samples) < lrpt_demod.LINE_SAMPLES:
             return
-        line = line_db(samples)
-        power = float(np.mean(np.abs(samples[:LINE_SAMPLES].astype(np.complex128)) ** 2))
-        self._signal = {"line_db": line, "locked": line >= LOCK_DB,
+        line = lrpt_demod.line_db(samples, self._rate_hz)
+        power = float(np.mean(np.abs(samples[:lrpt_demod.LINE_SAMPLES].astype(np.complex128)) ** 2))
+        self._signal = {"line_db": line, "locked": line >= lrpt_demod.LOCK_DB,
                         "level_db": round(10 * math.log10(power), 1) if power > 0 else None}
 
     def _look(self, sky: Any, now_s: float) -> None:
