@@ -178,7 +178,7 @@ export function slotsLine(state, messages, capture, nowS) {
 
 /**
  * Where it decodes, for the head: its frequencies within the span, each by
- * its mode, "FT8 14.074 · FT4 14.14 · WSPR 14.0956 MHz"; null while it listens to the
+ * its mode, "FT8 14.074 · FT4 14.080 · WSPR 14.0956 MHz"; null while it listens to the
  * VFO or none lies there, the head then saying its input.
  * @param {PluginState | undefined} state
  * @param {{centreHz: number, rateHz: number} | null} capture

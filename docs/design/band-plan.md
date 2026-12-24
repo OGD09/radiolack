@@ -50,7 +50,8 @@ where the two differ.
 | CEPT ECC Decision (05)02, the band 169.4 to 169.8125 MHz, https://docdb.cept.org/document/385 | Approved 18 March 2005, latest amended 8 March 2024 | Nothing: read on 2026-12-17 for the pagers, it leaves the existing paging systems out of its frequency plan, letting them remain while their licences run, and ERMES's designation was withdrawn; the ECA names no paging there either, and its on-site paging across 440 to 470 MHz (EN 300 224) is local call-out, no network's channel |
 | IARU Region 1, 27th General Conference, Vienna, 19 to 23 September 2026: Final Plenary minutes and Conference Report | Published in October and November 2026 | The band plan changes adopted there, the balloon telemetry centre at 434.500 MHz among them, which the VHF Handbook 11.01 now gives |
 | J. Taylor, S. Franke and B. Somerville, "Work the World with WSJT-X, Part 1: Operating Capabilities", QST, ARRL, https://wsjt.sourceforge.io/Work_the_World_part1.pdf | October 2017, as WSJT's site serves it | FT8's and WSPR's known frequencies (plugins.md, FT8 and WSPR's band plan and suggestion): Table 1's conventional USB dial frequencies, the same in every region, from 160 m to 6 m, WSPR's 80 m at 3.5686 MHz as the table gives it, read on 2026-12-21; in the four plans |
-| J. Taylor, S. Franke and B. Somerville, "The FT4 Protocol for Digital Contesting", https://wsjt.sourceforge.io/FT4_Protocol.pdf | 2019-04-22, as WSJT's site serves it | FT4's known frequencies (plugins.md, FT4's decisions): its suggested USB dial frequencies, 3.595, 7.090, 10.140, 14.140, 18.104, 21.140, 24.919, 28.180, 50.318 and 144.170 MHz, read on 2026-12-21; in the four plans, 40 m's on the SSB QRP centre's line, "SSB QRP centre, FT4", as two lines may not stand within 100 Hz |
+| J. Taylor, S. Franke and B. Somerville, "The FT4 Protocol for Digital Contesting", https://wsjt.sourceforge.io/FT4_Protocol.pdf | 2019-04-22, as WSJT's site serves it | FT4's known frequencies (plugins.md, FT4's decisions): its suggested USB dial frequencies, 10.140, 18.104, 21.140, 24.919, 28.180, 50.318 and 144.170 MHz, read on 2026-12-21, but not its 3.595, 7.090 and 14.140 MHz, which the next source replaces; in the four plans |
+| WSJT-X's source, `models/FrequencyList.cpp`, https://github.com/WSJTX/wsjtx | At commit `967c85a6119110788b0df3782cf796485b2cee14`, read on 2026-12-24 | Three of FT4's known frequencies and nothing else, the exception that What could not be checked describes: 3.575, 7.0475 and 14.080 MHz, the USB dial frequencies that it gives FT4 on 80, 40 and 20 m in every region; in the four plans |
 | IARU Region 1 VHF Handbook, an earlier edition, https://raag.org/wp-content/uploads/2020/12/VHF-Handbook-v8.50.pdf | 8.50, July 2019 | LoRa APRS's known frequencies alone (plugins.md, LoRa's frequencies), read on 2026-12-23: the 430 MHz band's usage note p of 8.50, "two dial frequencies for LORA APRS", 433.775 MHz from node to gateway and 433.900 MHz back, 125 kHz each. 11.01 keeps the table's "LORA (p)" and a note of 125 kHz at most, and names neither frequency. No edge of this plan comes from 8.50 |
 | DARC, "Bandplan 70cm, 430 - 440 MHz", https://www.darc.de/fileadmin/filemounts/referate/vus/bandplaene/UHF_Bandplan_70_cm_Mai_2025.pdf; OeVSV, "Bandplan 70cm", https://www.oevsv.at/funkbetrieb/ukw-referat/plan/Bandplan-70cm/index.html | May 2025; as served on 2026-12-23 | That both frequencies are still LoRa APRS's: DARC's "LoraAPRS RX" and "TX", 125 kHz, seen from the gateway, OeVSV's from the device to the network and back |
 | RSGB, band plan of 2026, its 430 MHz sheet | Updated January 2026, read on 2026-12-23 | 439.9125 MHz, the United Kingdom's use, labelled "national use" as the pagers' 439.9875 MHz is: low-power LoRa of 125 kHz at most by its note 9, which names no APRS; LoRa APRS's use of it there from https://lora-aprs.org/settings/, read the same day |
@@ -85,8 +86,10 @@ VHF Handbook included them on 2026-11-16; the VHF Handbook 11.01 has the
 last three ([The VHF Handbook 11.01](#the-vhf-handbook-1101)).
 
 Only frequencies and facts are taken from these documents. Every name is
-written for Radiolack. Nothing comes from another program's band plan or
-from a database extracted in bulk.
+written for Radiolack. Nothing comes from another program's band plan,
+three of FT4's frequencies excepted
+([What could not be checked](#what-could-not-be-checked)), or from a
+database extracted in bulk.
 
 ## How the plan is written
 
@@ -213,6 +216,14 @@ from a database extracted in bulk.
   Working Frequencies table is a partial screenshot, and the VHF
   Handbook names neither mode; WSJT-X's own list is another program's
   band plan, and pages that repeat it are not primary documents.
+- One exception to that rule, the owner's choice of 2026-12-24: FT4's
+  frequencies on 80, 40 and 20 m come from WSJT-X's own list, 3.575,
+  7.0475 and 14.080 MHz, taken as facts, nothing copied. The 2019
+  document gave 3.595, 7.090 and 14.140 MHz as "initial guidelines",
+  and its authors' program, WSJT-X, has given these since: a station
+  that keeps its defaults calls there. The exception stops at these
+  three: the list's other frequencies, 60 m's and Region 3's 3.568 MHz
+  among them, stay out.
 - LoRa APRS in Poland, 434.855 MHz: only https://lora-aprs.org/settings/
   and a firmware's settings give it, no society's plan read
   (2026-12-23). It is left out.
@@ -617,7 +628,9 @@ The Radio Regulations and TF.768 are free downloads of the ITU; the IARU
 plan is published for amateurs to use; Title 47 and NOAA's pages are works
 of the United States government, in the public domain. Only frequencies
 and facts are taken from them: every name is written for Radiolack, and
-nothing comes from another program's band plan.
+nothing comes from another program's band plan, Europe's exception, three
+of FT4's frequencies, aside
+([What could not be checked](#what-could-not-be-checked)).
 
 The IARU Region 2 General Assembly of 2025 revised the band plan, but no
 new edition was published on 2026-11-21: the revisions went to the member
@@ -768,7 +781,8 @@ The Radio Regulations and TF.768 are free downloads of the ITU; the IARU
 Region 3 site says its materials may be subject to copyright, and the plan
 is published for amateurs to use. Only frequencies and facts are taken
 from them: every name is written for Radiolack, and nothing comes from
-another program's band plan.
+another program's band plan, Europe's exception, three of FT4's
+frequencies, aside ([What could not be checked](#what-could-not-be-checked)).
 
 ### How the plan of Asia-Pacific is written
 
