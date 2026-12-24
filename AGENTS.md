@@ -426,31 +426,34 @@ the history under the tag `v0.1.0`.
   settings' key with a minimum elevation, a downlink and Record the
   audio, and its passes skipped or added by their rise, within
   `MATCH_S`, saved with the settings as `schedule`; `plan`, in a
-  worker thread, each one's passes above the horizon over 24 hours,
-  scheduled, skipped, below the minimum or, the second to rise on one
-  receiver, skipped for the overlap; `Scheduler`, run by the engine
-  from start to close, planned again at each change and every
-  `PLAN_EVERY_S`, ticked every `TICK_S`, what a tick logs out of the
-  problem reports (`report.unreported`), as what a radio logs of a pass
-  taken or given back: a pass that rose given to the
-  radio that reads its receiver, `Radio.take_pass`, through a radio's
-  process too, taken back at its set, skipped or unticked
-  (`end_pass`), a receiver not there or a radio's refusal skipping it,
-  the clients told as the minute's notice, `NOTICE_S`, begins and ends;
-  the schedule message and the `schedule` command, any client's; the
-  radio's side: a scan, the recordings, kept, Follow by hand, a
-  calibration and the driver's check stopped, a plugin that held the
-  receiver suspended until the set (`PluginHost.suspend`, `resume`),
-  an imaging pass Meteor-M's reservation on its Doppler, any other
-  Follow by itself with the satellites' plugin and, when asked, the
-  VFO's audio recorded, every refusal to move the receiver naming the
-  pass, the set bringing back the receiver, the VFO, its mode and
-  filter; Meteor-M's journal told of a pass of its satellites taken
-  and, at its rise, of one skipped and why, on its receiver's radio or
-  else every radio where it runs (`_tell_skipped`,
+  worker thread, each one's passes above the horizon over 24 hours;
+  `settled`, each scheduled, skipped, below the minimum or, the second
+  to rise on one receiver, skipped for the overlap, or taken once the
+  first has set when a client scheduled it (`takes_s`), after what
+  became of those that rose (`Outcome`); `Scheduler`, run by the engine
+  from start to close, planned again at each change, every
+  `PLAN_EVERY_S` and once the clock goes back, ticked every `TICK_S`, what a
+  tick logs out of the problem reports (`report.unreported`), as what a
+  radio logs of a pass taken or given back: a pass that rose given to the
+  radio that reads its receiver, once, `Radio.take_pass`, through a radio's
+  process too, taken back at its set, skipped, unticked or moved
+  (`end_pass`), a receiver not there or a radio's refusal skipping it, the
+  clients told as the minute's notice, `NOTICE_S`, begins and ends; the
+  schedule message and the `schedule` command, any client's; the radio's
+  side: once the receiver is known to tune to the pass (the sources'
+  `check`), a scan, the recordings, kept, Follow by hand, a calibration and
+  the driver's check stopped, a plugin that held the receiver suspended
+  until the set (`PluginHost.suspend`, `resume`), an imaging pass Meteor-M's
+  reservation on its Doppler, any other Follow by itself with the
+  satellites' plugin and, when asked, the VFO's audio recorded, every
+  refusal to move the receiver naming the pass, the set bringing back the
+  receiver, the VFO, its mode and filter; Meteor-M's journal told of a pass
+  of its satellites taken and, at its rise, of one skipped and why, on its
+  receiver's radio or else every radio where it runs (`Scheduler._skip`,
   `Radio.pass_skipped`, through a radio's process too, and
-  `PluginHost.note`); `tests/test_schedule.py` on its own clock with stand-in
-  radios, `tests/test_scheduled_pass.py` on the fake rtl_tcp), `tiles` (the
+  `PluginHost.note`); `tests/test_schedule.py` on its own clock with
+  stand-in radios, `tests/test_scheduled_pass.py` on the fake rtl_tcp),
+  `tiles` (the
   maps' backgrounds, plugins.md, Where the online backgrounds
   stand, each plugin's map's own, map-settings.md, Where each setting
   is kept, a file saved before read as every map's: Natural Earth
@@ -510,7 +513,8 @@ the history under the tag `v0.1.0`.
   `transmit`'s refusals share, a span under a second left out; the
   seconds missing before the samples of each read, `lost_s`, as every
   source tells them (`engine.Source`), by the count of those dropped or by
-  the clock; direct sampling below the tuner's range for shortwave;
+  the clock; `check`, as `soapy`'s, whether settings would be taken,
+  changing nothing; direct sampling below the tuner's range for shortwave;
   the antenna power, off at each connection unless turned on, never saved,
   turned off before the source closes; the converter in front of the
   receiver, converting only the frequency it sends and swapping I and Q
@@ -1160,7 +1164,8 @@ the history under the tag `v0.1.0`.
   gain, Costas loop and Mueller and Muller clock on Q, run by NumPy on
   chunks of a second, each with a quarter second before it, half a
   symbol of every chunk at each step, each chunk's gain and carrier from
-  its own samples, the fourth power's line, which also tells a signal
+  its own samples, but the silence in the place of samples lost
+  (`heard`), the fourth power's line, which also tells a signal
   locked (`line_db`, `LOCK_DB`), and the chunks' soft bits
   joined where they overlap under a shift and the signs of I and Q
   (`demodulate`, `Splicer`); `ccsds`, CCSDS 131.0-B's, 732.0-B's and
@@ -1172,7 +1177,8 @@ the history under the tag `v0.1.0`.
   together across them, each virtual channel's apart, a counter's gap or
   a pointer that disagrees resynchronising (`Packets`); `lrpt`,
   Meteor-M's link: the 80k mode's
-  marker 0x27 and its interleaver of 36 branches (`deinterleave`), the
+  marker 0x27 and its interleaver of 36 branches, the groups counted over
+  a fade or bits lost (`deinterleave`), the
   N2-x satellites' differential coding (`differential`), each frame's
   sync marker sought under the four sign patterns at every offset
   (`frames`), Viterbi with margins, the randomiser and Reed-Solomon,
@@ -1207,7 +1213,8 @@ the history under the tag `v0.1.0`.
   holding none; the listed satellites whose `lrpt` downlink is on it, up
   by the radio's sky, the first to rise keeping its pass until its set,
   their passes from the rise to the set written to an unlinked file of
-  the cache (`Spool`, `cache_folder`), the lock by `lrpt_demod`'s line,
+  the cache, silence in the place of samples lost (`Spool`,
+  `cache_folder`), the lock by `lrpt_demod`'s line,
   each pass decoded
   after its set by `lrpt.decode` in a thread of its own, one at a time
   (`Decoding`, `decode_pass`), one that goes wrong told by a message, the

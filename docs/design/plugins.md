@@ -238,8 +238,11 @@ begins, with 0.0. What a decoder does with a loss is its own:
 
 FT8, FT4 and WSPR's, the first to use it, does the last
 ([Where FT8 and WSPR's audit stands](#where-ft8-and-wsprs-audit-stands-2026-12-24)),
-and LoRa's the last two
-([Where LoRa's audit stands](#where-loras-audit-stands-2026-12-24)).
+LoRa's the last two
+([Where LoRa's audit stands](#where-loras-audit-stands-2026-12-24)), and
+Meteor-M's writes the silence in its pass's file, up to the 18 s that the
+80k mode's interleaver spans
+([Where Meteor-M stands](#where-meteor-m-stands-2026-12-19)).
 
 ### Building blocks
 
@@ -358,18 +361,18 @@ satellites plugin's passes
   horizon, as a reservation does
   ([Reserved receivers](#reserved-receivers)): nobody moves it, naming
   the pass, and its set brings back the receiver's settings and the
-  VFO. An imaging satellite's pass is Meteor-M's, started on that radio
-  if it does not run; any other satellite's pass is Follow by itself,
-  the satellites' plugin started on that radio if it does not run:
-  the receiver tuned so that the downlink lies within the span, Follow
-  on the downlink that the schedule names (by default the first by its
-  use, as [Follow's downlink](#follows-downlink) orders them), the
-  plugins that run on the radio decoding as they do during Follow
-  (APRS's channel, SSTV's VFO audio), and, when its box asks, the VFO's
-  audio recorded through the pass as a user's recording is, off by
-  default. The scheduler starts no other plugin, and a plugin that it
-  started goes on once the pass has set, holding no receiver, its
-  results kept, until the user stops it.
+  VFO. A pass that the receiver does not tune to stops nothing: it is
+  skipped, saying why. An imaging satellite's pass is Meteor-M's, started on
+  that radio if it does not run; any other satellite's pass is Follow by
+  itself, the satellites' plugin started on that radio if it does not run:
+  the receiver tuned so that the downlink lies within the span, Follow on
+  the downlink that the schedule names (by default the first by its use, as
+  [Follow's downlink](#follows-downlink) orders them), the plugins that run
+  on the radio decoding as they do during Follow (APRS's channel, SSTV's VFO
+  audio), and, when its box asks, the VFO's audio recorded through the pass
+  as a user's recording is, off by default. The scheduler starts no other
+  plugin, and a plugin that it started goes on once the pass has set,
+  holding no receiver, its results kept, until the user stops it.
 - **A minute before**, every interface that shows the receiver says so,
   in the status line and the satellites' tab, with Skip, which any
   client presses, remote devices included: "Meteor-M N2-4 takes
@@ -379,10 +382,14 @@ satellites plugin's passes
   recording stops and is kept, Follow by hand ends, a plugin that held
   the receiver waits, saying why, and takes it back at the set. Two
   passes that overlap on one receiver: the first to rise keeps it, the
-  other is skipped and logged.
+  other is skipped and logged, whole: once the first has set, what is
+  left of it is not received either, unless a client schedules it (the
+  owner, 2026-12-24, over taking its end without being asked).
 - **A receiver that is not there** at the rise, its radio removed or its
   device gone, skips the pass, which the log and Meteor-M's journal
-  say; the scheduler opens no receiver by itself.
+  say; the scheduler opens no receiver by itself. A pass skipped at its
+  rise stays so, though its receiver comes back, unless a client
+  schedules it.
 - **The problem reports**, which the user may make public, leave out what
   is logged of the passes (one taken, skipped or given back, and its
   recordings), of Meteor-M's decoder and of the satellites' one, and say
@@ -5827,7 +5834,15 @@ the spike's pull request:
   Reed-Solomon (255, 223), interleaved by four, correcting each frame;
   a frame that it cannot correct is dropped and counted. Before it, the
   N2-x satellites' differential coding undone, I and Q apart, and in the
-  80k mode, the markers removed and the 36 branches deinterleaved.
+  80k mode, the markers removed and the 36 branches deinterleaved. The
+  branches' delays count the markers' groups, over 18 s: the markers are
+  sought again every half second, and neither a stretch without any, as
+  in a fade, nor a few bits lost changes the count (2026-12-24). On 45 s
+  of the test modulator's 80k pass, 238 frames whole, half a second of
+  samples lost, the clock 50 ppm fast, costs none with silence in their
+  place and 129 when the samples close up; a fade of 1 s costs none and
+  one of 4 s 71 to 83, against about 20 and 131 to 136 with the markers
+  sought every 2 s and their groups not counted.
   Reed-Solomon's basis: CCSDS 131.0-B requires the dual basis, which
   meteor_decode does not use, reading Meteor-M's in the conventional
   one; the decoder reads the conventional basis and keeps the dual one
@@ -6083,11 +6098,18 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   channel goes to a `Spool`, an unlinked temporary file in
   `$XDG_CACHE_HOME/radiolack/meteor`, about 1.2 MB a second, stopped
   after 20 minutes or short of 2 GiB free, deleted once decoded
-  whatever ends it; a sample that is no number is written as silence.
-  The lock, every 5 s: the fourth power's line over
-  4096 samples, 27 ms, within ±6 kHz over the spectrum's median, locked from 14 dB,
-  which noise alone stays under (11 dB at most measured) and a signal
-  at 4 dB of C/N passes (18 dB at least).
+  whatever ends it; a sample that is no number is written as silence, and
+  so is what was lost before a block
+  ([Lost samples](#lost-samples-2026-12-24)), to the sample, 18 s at
+  most, as samples closed up over a loss of 33 ms would cost an 80k pass
+  the 18 s that its interleaver spans. The demodulator takes the level and
+  the carrier of each of its chunks from what came alone, so that this
+  silence costs a 72k pass no more than samples closed up: 252 of 263
+  frames either way at 6 dB, a second lost. The lock, every 5 s: the
+  fourth power's line over 4096 samples, 27 ms, within ±6 kHz over the
+  spectrum's median, locked from 14 dB, which noise alone stays under
+  (11 dB at most measured) and a signal at 4 dB of C/N passes (18 dB at
+  least).
 - **The decoding**, in a thread of its own (`Decoding`), one pass at a
   time, a pass that comes meanwhile queued: `lrpt.decode` with its
   progress, the mode imposed by Rate or chosen on the 30 s where the
@@ -6123,10 +6145,10 @@ Pull request 4a, the engine, `plugins/meteor.py`:
   line's level and lock, the channel's level, the decoding and its
   progress, the passes queued and the next rise.
 - **The tests**: `tests/test_meteor.py`, the composite, the spool, a
-  short pass decoded, one whose decoding goes wrong, the decoder's
-  waits, two satellites up at once, a live pass through the thread with
-  Keep the pass's I/Q, one whose channel leaves before its set, a
-  recording, carry and cancel;
+  short pass decoded, one whose decoding goes wrong, an 80k one that lost
+  samples, the decoder's waits, two satellites up at once, a live pass
+  through the thread with Keep the pass's I/Q, one whose channel leaves
+  before its set, a recording, carry and cancel;
   `tests/lrpt_modulator.py`'s `Broadcast`, a pass round and round,
   which the fake rtl_tcp program's `meteor` device serves at
   137.900 MHz, `tests/satellite_sky.py`'s `weather_entry` telling when
@@ -6258,24 +6280,30 @@ the engine alone, its interface left to 7b:
   default one by its use, and Record the audio, off by default, and the
   passes skipped or added, 50 each at most, a pass being the one whose
   rise lies within ten minutes (`MATCH_S`), as new elements move it by
-  seconds, forgotten an hour after its rise (`KEPT_S`); saved with the
-  settings under `schedule`, an entry that does not read left out and
-  logged. `plan`, in a worker thread: each satellite's passes above
-  the horizon over 24 hours from the radios' sky, scheduled, skipped or
-  below the minimum, and, of two scheduled passes on one receiver, the
-  second to rise skipped for the overlap and logged, and why a
-  satellite has none. `Scheduler`: planned again at each change of the
-  sky or of the satellites ticked and every 10 minutes, ticked every
-  second, it gives a pass that rose to the radio that reads its
-  receiver, takes it back at its set, once skipped or unticked, skips a
-  pass whose receiver is not there, or whose radio refuses it, saying
-  why, and tells the clients as the minute's notice begins and ends.
+  seconds, forgotten an hour after its rise (`KEPT_S`), once it has set;
+  saved with the settings under `schedule`, an entry that does not read
+  left out and logged. `plan`, in a worker thread: each satellite's passes above
+  the horizon over 24 hours from the radios' sky, one up for hours on a
+  high orbit included, and why a satellite has none. `settled`: each
+  scheduled, skipped or below the minimum, and when it takes its
+  receiver, by the satellites ticked now and by what became of the
+  passes that rose (`Outcome`): of two scheduled passes on one receiver,
+  the second to rise is skipped for the overlap and logged, or taken once
+  the first has set when a client scheduled it. `Scheduler`: planned
+  again at each change of the sky or of the satellites ticked, every 10
+  minutes and once the computer's clock goes back, ticked every second,
+  it gives a pass that rose to the radio that reads its receiver, once,
+  takes it back at its set, once skipped, unticked or moved to another
+  receiver, skips a pass whose receiver is not there, or whose radio
+  refuses it, saying why, its receiver then free for the next one, and
+  tells the clients as the minute's notice begins and ends.
 - **The engine**: the scheduler from start to close, whether or not an
   interface is open; the schedule message and the `schedule` command,
   any client's, remote devices included; CelesTrak's fetch while a
   satellite is ticked too.
 - **The radio** (`take_pass`, `end_pass`, through a radio's process
-  too): a pass stops a scan, the recordings, kept, Follow by hand, a
+  too): once the receiver is known to tune to it (`Source.check`), a pass
+  stops a scan, the recordings, kept, Follow by hand, a
   calibration and the driver's check, and a plugin that held the
   receiver lets it go without it coming back, waiting, its state naming
   the pass, until the set (`PluginHost.suspend`, `resume`). An imaging
@@ -6287,8 +6315,11 @@ the engine alone, its interface left to 7b:
   Until the set, every refusal to move the receiver, start a scan,
   follow by hand or reserve it names the pass; the set brings back the
   receiver, the VFO, its mode and filter, and the plugin that held the
-  receiver, a plugin that the pass started running on holding none.
-  The radios message gains `pass`.
+  receiver, a plugin that the pass started running on holding none;
+  Radiolack stopped during the pass saves them as the pass found them. A
+  recording that a client starts during the pass goes on after it, and a
+  pass that a client reserved Meteor-M for stays the client's until its
+  set, whatever the schedule says of it. The radios message gains `pass`.
 - **Meteor-M** no longer holds its receiver while it runs: `--decode
   meteor` starts it holding none, and a client's reservation holds the
   receiver for a pass under way of one of its satellites alone, given
@@ -6307,18 +6338,19 @@ the engine alone, its interface left to 7b:
 - **The tests**: `tests/test_schedule.py`, the plan and the scheduler on
   its own clock with stand-in radios: the minute's notice, a pass taken
   and given back, Skip, untick, a pass below the minimum scheduled by
-  hand, two passes overlapping, a receiver missing, a radio that
-  refuses and the refused commands; `tests/test_scheduled_pass.py`, a
-  pass on the fake rtl_tcp: Follow by itself and its audio, a scan and
-  a recording stopped, a reserving plugin's wait, the refusals, an
-  imaging pass on its Doppler, two that give their images after their
-  sets with the receiver back home, Meteor-M by hand and from
-  `--decode`, the engine's scheduler and the saved settings;
-  `tests/test_radioproc.py`, a pass given to a radio in its process;
-  the three, what they log of a pass, out of the problem reports, and
-  `tests/test_report.py`, every warning and error of the package on the
-  passes, read in its source: within `unreported`, or listed there with
-  why a report may give it.
+  hand, two passes overlapping, the second scheduled by hand, a receiver
+  missing, or back during the pass, a radio that refuses, a clock that goes
+  back and the refused commands; `tests/test_scheduled_pass.py`, a pass on
+  the fake rtl_tcp: Follow by itself and its audio, a scan and a recording
+  stopped, a reserving plugin's wait, a receiver that does not tune to the
+  pass, the VFO back as it was, the refusals, an imaging pass on its
+  Doppler, two that give their images after their sets with the receiver
+  back home, Meteor-M by hand and from `--decode`, the engine's scheduler
+  and the saved settings; `tests/test_radioproc.py`, a pass given to a radio
+  in its process; the three, what they log of a pass, out of the problem
+  reports, and `tests/test_report.py`, every warning and error of the
+  package on the passes, read in its source: within `unreported`, or listed
+  there with why a report may give it.
 
 Pull request 7b, the scheduler's interface, as the mock-ups of
 [Scheduling](#scheduling) showed it:
@@ -6327,7 +6359,8 @@ Pull request 7b, the scheduler's interface, as the mock-ups of
   passes as the interface reads them, a pass of the satellites'
   plugin matched with the schedule's by its rise within `MATCH_S`, its
   kind on the timeline, its card's words and Skip or Schedule, the
-  minute's notice on the receiver shown, the pass that holds it, the
+  minute's notice on the receiver shown, counted to when the pass takes
+  it, the pass that holds it, the
   satellites received automatically as their settings show them, and
   the commands. `stream.js` decodes the schedule message and the radios'
   `pass`, and sends `schedule`.
@@ -6353,7 +6386,7 @@ Pull request 7b, the scheduler's interface, as the mock-ups of
   receiver, and one skipped at its rise, for the user, for the overlap,
   for a receiver missing or a radio's refusal, while it runs on the
   receiver or, without one, on any radio
-  (`Scheduler._tell_skipped`, `Radio.pass_skipped`, `PluginHost.note`).
+  (`Scheduler._skip`, `Radio.pass_skipped`, `PluginHost.note`).
 - **The tests**: `tests/test_schedule_view.py`, `schedule.js` and the
   decoding in Node, the engine's message included;
   `tests/test_schedule.py`, the journal's notes once at a rise;
